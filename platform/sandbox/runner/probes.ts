@@ -625,7 +625,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     return result.ok ? OK : NO;
   }
   if (command === PROBE.egress) {
-    return egressCommand(args);
+    return egressCommand(args, openForwarder);
   }
   const [engine, provider, api, model, ...resolvers] = args;
   if (model === undefined) {

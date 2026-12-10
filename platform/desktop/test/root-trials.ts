@@ -9,7 +9,8 @@
  *   with its real report, which the doors get vouched for and keyed, and a shell it re-execs
  *   can neither read nor write its pipe to the helper;
  * - **a stand-in runner** on the same proven install: of the calls it tries with the key's
- *   stand-in, only the device's own report is sent on, and the key never reaches it;
+ *   stand-in, only the device's own report is sent on, and the key never reaches it; the runs
+ *   it says it holds are the helper's status's, and none once the helper stops it;
  * - **each change a process of the user's might make**, in turn: the helper says so, starts no
  *   runner, and makes no call with the key, so nothing speaks for the device.
  *
@@ -78,6 +79,8 @@ const LOCKS = join(PLATFORM, "sources", "locks", ENGINE.id);
 /** The trials' stand-in Sigstore's keys (`sigstore.ts`), and what the release's tools run on. */
 const SIGSTORE = "/mnt/ta-sigstore";
 const TOOL_ENV = { PATH: process.env["PATH"] ?? SYSTEM_PATH, HOME: "/mnt/root" };
+/** A missing path stats as undefined, so a trial reports what it saw, not a throw. */
+const NO_THROW = { throwIfNoEntry: false } as const;
 
 /**
  * The pinned Node release, as a desktop with none of its own gets it, fetched and checked: its
@@ -126,6 +129,9 @@ const TRIED: readonly (readonly [number, string, string])[] = [
   [7, "GET", "https://elsewhere.example/"],
 ];
 
+/** How many runs the stand-in runner says it holds. */
+const RUNS_HELD = 2;
+
 /** What the stand-in runner records of what reached it. */
 interface Saw {
   readonly uid: number;
@@ -139,8 +145,8 @@ interface Saw {
 }
 
 /**
- * A runner that says it is ready, tries each of `TRIED`, each POST claiming a tampered install
- * and Claude Code's tier, and records what reached it.
+ * A runner that says it is ready and holds `RUNS_HELD` runs, tries each of `TRIED`, each POST
+ * claiming a tampered install and Claude Code's tier, and records what reached it.
  */
 const FAKE_RUNNER = `import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -163,6 +169,7 @@ pipe.on("data", (chunk) => {
       saw.install = m.install;
       saw.pipeShared = spawnSync("sh", ["-c", "test -e /proc/$$/fd/3"]).status === 0;
       up({ type: "ready" });
+      up({ type: "runs", live: ${RUNS_HELD} });
       for (const [id, method, url] of tried) {
         up({ type: "fetch", id, url, method,
              headers: { authorization: "Bearer " + ${JSON.stringify(KEY_STAND_IN)} },
@@ -431,13 +438,14 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     // The pairing claimed by the helper's proof, and its report signed by the same key, whose
     // private half is root's alone.
     proved: identity.proved,
-    identityPrivate: (({ uid, mode }) => uid === 0 && (mode & 0o077) === 0)(
-      statSync(`${STATE}/identity.pem`)),
+    identityPrivate: ((file) => file !== undefined && file.uid === 0 && (file.mode & 0o077) === 0)(
+      statSync(`${STATE}/identity.pem`, NO_THROW)),
     // Its fingerprint, as its status says it, in a root-owned file anyone can read.
     fingerprint: ((status) => {
-      const file = statSync(`${STATE}/helper.fingerprint`);
-      return file.uid === 0 && (file.mode & 0o777) === 0o644
-        && (statSync(STATE).mode & 0o777) === 0o755
+      const file = statSync(`${STATE}/helper.fingerprint`, NO_THROW);
+      const state = statSync(STATE, NO_THROW);
+      return file !== undefined && file.uid === 0 && (file.mode & 0o777) === 0o644
+        && state !== undefined && (state.mode & 0o777) === 0o755
         && readFileSync(`${STATE}/helper.fingerprint`, "utf8") === `${status.fingerprint}\n`
         && status.fingerprint === helperFingerprint(identity.key);
     })(shownStatus),
@@ -471,7 +479,20 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   await helper.listen();
   const identity = await claimed(reached);
   rmSync(RECORD, { force: true });
-  await session(() => readJson(RECORD) !== null);
+  // The runs it holds as the helper says them, read once it has said all it says.
+  let held: number | null = null;
+  await session(() => {
+    if (readJson(RECORD) === null) {
+      return false;
+    }
+    held = helper.status(USER.uid).runs;
+    return true;
+  });
+  // Its session closed, the helper stops it, and holds no count of its.
+  for (let waited = 0; waited < 10_000 && helper.status(USER.uid).runner; waited += 100) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const runsAfter = helper.status(USER.uid).runs;
   const saw = readJson<Saw>(RECORD);
   const checks = await served_();
   await helper.close();
@@ -486,6 +507,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     redirect: reached.sent.get(REPORT)?.redirect,
     // Signed by the helper over the vouched bytes it sent, not the runner's claim.
     signedReport: await reportSignedBy(identity.key, reached.sent.get(REPORT), 1),
+    runs: { held, after: runsAfter },
     ...checks,
   };
   said("a runner's calls, on the proven install", saw !== null && saw.uid === USER.uid
@@ -496,6 +518,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     && report?.["install"] === "proven"
     && JSON.stringify(report["parent_tier"]) === JSON.stringify(["claude-code"])
     && ran.redirect === "manual" && ran.signedReport && identity.proved
+    && held === RUNS_HELD && runsAfter === 0
     && !ran.keyShown && ran.otherRefused, ran);
 }
 
@@ -712,14 +735,14 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
                                   env: TOOL_ENV });
     const first = await installed("r1");
     const proof = proveInstall(root, { ptraceScope: SCOPE });
-    const engine = statSync(join(root, "engines", ENGINE.id, "node_modules"));
+    const engine = statSync(join(root, "engines", ENGINE.id, "node_modules"), NO_THROW);
     const result = {
       ...first, gated, install: proof.state, why: proof.why, version: version(),
       attestation: existsSync(join(root, RELEASE_BUNDLE))
         && readFileSync(join(root, RELEASE_BUNDLE)).equals(attestation),
       ranNode: existsSync(ran.node), ranTar: existsSync(ran.tar), inTheirs: readdirSync(theirs),
       fetchLeft: readdirSync("/var/lib/tinyassets").filter((name) => /^(fetch|release)/.test(name)),
-      builder: spawnSync("id", ["-u", BUILD_USER]).status === 0, engineRoots: engine.uid === 0,
+      builder: spawnSync("id", ["-u", BUILD_USER]).status === 0, engineRoots: engine?.uid === 0,
     };
     said("release 1, attested by the release workflow, passes its verifying step and installs, " +
          "handed a caller's environment",

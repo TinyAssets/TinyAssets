@@ -1288,8 +1288,9 @@ async function forwarderDown(): Promise<void> {
 /**
  * The forwarder started afresh where a run lives, at `renewed`: each connection it holds to the
  * egress host was made before the resume, to the node the sandbox left, and a call reusing one
- * fails on the socket, not at a verify `trustedFetch` sends again after. Node's `fetch` keeps its
- * pool where no API of Node's reaches it, so the pool goes with the process.
+ * fails on the socket, not at a verify `trustedFetch` sends again after. The pool is the
+ * forwarder process's own (`core/send.ts`), which `renewed`, another process, cannot reach, so
+ * the pool goes with the process.
  */
 async function forwarderAfresh(): Promise<void> {
   await forwarderDown();

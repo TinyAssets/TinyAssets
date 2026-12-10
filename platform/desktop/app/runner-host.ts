@@ -29,16 +29,19 @@
  * device-node.md`).
  *
  * The engines the runner installs here go up as it tells them (`engines`, each as the window
- * shows it, none while no runner runs), and so does the last report of a sign-in or sign-out
- * (`signin`); the owner's asks go down to it (`ask`: Install, Sign in, a pasted code, Cancel,
- * Sign out); each change is said (`changed`). The sign-in's page reaches the owner's browser
- * only through `signinPage`, held again to its record's device page.
+ * shows it, none while no runner runs), and so do the last report of a sign-in or sign-out
+ * (`signin`) and how many runs it holds (`live`, 0 once it exits, since a runner that exits
+ * holds no run, so no count outlives it); the owner's asks go down to it (`ask`: Install,
+ * Sign in, a pasted code, Cancel, Sign out); each change is said (`changed`). The sign-in's
+ * page reaches the owner's browser only through `signinPage`, held again to its record's
+ * device page.
  */
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 
 import { type UtilityProcess, utilityProcess } from "electron";
 
+import { runCount } from "../../contract/src/device.ts";
 import { signinShape } from "../../sources/src/signin.ts";
 import { servedRecord } from "../../sources/src/served.ts";
 import { runnerPath } from "../install/env.ts";
@@ -80,6 +83,8 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
   #engines: unknown = null;
   /** The last report of a sign-in or sign-out the running runner told; none before one. */
   #signin: Signin | null = null;
+  /** How many runs the running runner holds, as it last told; 0 while none runs. */
+  #live = 0;
   readonly #frame = (frame: Frame) => this.#child?.postMessage({ type: "frame", frame });
   readonly #state = (state: LinkState) =>
     this.#child?.postMessage({ type: "link", up: state.kind === "online" });
@@ -115,6 +120,11 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
   /** The last sign-in's or sign-out's report, as the running runner told it; null if none. */
   get signin(): unknown {
     return this.#signin;
+  }
+
+  /** How many runs the running runner holds now, as it told; 0 while none runs. */
+  get live(): number {
+    return this.#live;
   }
 
   /** The owner's ask, of the running runner (none: nothing to ask). */
@@ -207,6 +217,12 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
       } else if (message.type === "signin" && this.#child === child) {
         this.#signin = message as Signin;
         this.emit("changed");
+      } else if (message.type === "runs" && this.#child === child) {
+        const { live } = message as { live?: unknown };
+        if (runCount(live)) {
+          this.#live = live;
+          this.emit("changed");
+        }
       }
     });
     child.once("exit", () => {
@@ -240,9 +256,10 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
     this.#link?.off("frame", this.#frame);
     this.#link?.off("state", this.#state);
     this.#link = null;
-    if (this.#engines !== null || this.#signin !== null) {
+    if (this.#engines !== null || this.#signin !== null || this.#live !== 0) {
       this.#engines = null;
       this.#signin = null;
+      this.#live = 0;
       this.emit("changed");
     }
   }

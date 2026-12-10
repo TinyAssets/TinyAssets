@@ -65,6 +65,7 @@ async function open(o: Extract<Down, { type: "open" }>): Promise<DeviceRunner> {
   opened = await DeviceRunner.open({
     layout, key: KEY_STAND_IN, fetch: relay.fetch,
     reattach: () => up({ type: "reattach" }),
+    live: (count) => up({ type: "runs", live: count }),
     capacity: o.capacity,
     program: { text: TA_HOOK_PROGRAM, digest: sha256Hex(TA_HOOK_PROGRAM) },
     install: o.install,

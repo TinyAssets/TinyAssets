@@ -5,8 +5,8 @@
 // page, the runner's link), so a packaged app is a built one:
 // - `app/main.mjs`, its main process (`app/main.ts`) as one ES module by the workspace's own
 //   esbuild, Electron left to the process that loads it, JSON built in;
-// - `app/preload.cjs` and `app/page/`, as they are, beside it, where the main process finds
-//   them (`window.ts`);
+// - `app/preload.cjs`, `app/page/` and `app/tray/` (the tray's image), as they are, beside
+//   it, where the main process finds them (`window.ts`, `lifecycle.ts`);
 // - the device runner's bundle (`./runner.mjs` `build`), where the main process finds it, and
 //   its SHA-256 beside it (`writeBundle`): the bundle is unpacked, outside what the archive's
 //   integrity covers, so the main process checks it against the SHA-256, which the archive
@@ -59,7 +59,9 @@ export async function stageApp({ version, out }) {
     metafile: true,
   });
   cpSync(join(desktop, "app", "preload.cjs"), join(out, "app", "preload.cjs"));
-  cpSync(join(desktop, "app", "page"), join(out, "app", "page"), { recursive: true });
+  for (const folder of ["page", "tray"]) {
+    cpSync(join(desktop, "app", folder), join(out, "app", folder), { recursive: true });
+  }
   mkdirSync(dirname(join(out, RUNNER_BUNDLE)), { recursive: true });
   const runner = await build("desktop/runner/main.ts");
   writeBundle(join(out, RUNNER_BUNDLE), runner);
@@ -69,8 +71,9 @@ export async function stageApp({ version, out }) {
   const filesIn = (dir) => readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name).slice(dir.length + 1)).sort();
-  const copied = ["preload.cjs", ...filesIn(join(desktop, "app", "page")).map((file) =>
-    join("page", file))].map((file) => join("desktop", "app", file));
+  const copied = ["preload.cjs", ...["page", "tray"].flatMap((folder) =>
+    filesIn(join(desktop, "app", folder)).map((file) => join(folder, file)))]
+    .map((file) => join("desktop", "app", file));
   return { files: filesIn(out),
            inputs: [...new Set([...Object.keys(main.metafile.inputs), ...runner.inputs,
                                 ...copied])].sort() };

@@ -22,6 +22,7 @@
  * - **Sign-in and sign-out**, the owner's, from the app's window: an engine's vendor sign-in
  *   or sign-out (`signin.ts`), one of either at a time, each of its reports told as it goes.
  * - **Away.** While the link is down every run's posts are held, and posted at the reattach.
+ * - **How many runs are live here**, told to its host at each launch and each end (`live`).
  * - **Every call to the doors** goes by `fetch`, the app's own network: the report, each
  *   run's posts and sync (the key and the run's secret put on, `send`), and the forwarder's;
  *   and so does an install's fetch from its record's registry.
@@ -91,6 +92,11 @@ export interface DeviceOptions {
   readonly fetch: Fetch;
   /** Opens the link afresh, so the object asks a fresh `signin-check`. */
   readonly reattach: () => void;
+  /**
+   * Told how many runs are live here at each launch and each end, so its host keeps this
+   * computer awake while one is (`app/awake.ts`), and asks before a quit stops one.
+   */
+  readonly live: (count: number) => void;
   /**
    * The owner's own runs at once here, as its host hands it at the open (`runsAtOnce`, which
    * the app and the helper hold it to); null, off: the platform's ceiling.
@@ -358,9 +364,11 @@ export class DeviceRunner {
                                        program: this.#o.program });
     run.away = !this.#up;
     this.#runs.set(start.run, run);
+    this.#o.live(this.#runs.size);
     void run.run().catch((error: unknown) => console.error("a run here failed", error))
       .finally(() => {
         this.#runs.delete(start.run);
+        this.#o.live(this.#runs.size);
         void this.signinsChanged();
       });
   }

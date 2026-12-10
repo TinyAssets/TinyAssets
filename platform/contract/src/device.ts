@@ -384,3 +384,13 @@ export function runsAtOnce(value: unknown): number | null {
   }
   return value;
 }
+
+/**
+ * Whether `value` is a count of the runs a device's runner holds now, as it tells its app (its
+ * `runs`, up the app's own runner's port or the helper's pipe, `desktop/runner/relay.ts`): a
+ * whole number, 0 or more. The helper, its status's reader in the app and the app's host each
+ * take no other, so a count none of them can read is no count, never 0.
+ */
+export function runCount(value: unknown): value is number {
+  return whole(value, 0);
+}

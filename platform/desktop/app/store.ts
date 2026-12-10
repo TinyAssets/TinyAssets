@@ -7,9 +7,10 @@
  *   itself, with its key's proof, and keeps the device key root's alone, so the app never
  *   holds it. It holds the link for the runner it starts from the install. The app sees only
  *   what the helper says (its key, the install's state, the pairing without its key, the
- *   link's state), and while its session is open the helper keeps the user's runner running
- *   (`run`), handed the owner's runs at once (`capacity.ts`), which the app hands the helper
- *   before that runner starts and again at each change (`capacity`).
+ *   link's state, and how many runs its runner holds, `live`), and while its session is open
+ *   the helper keeps the user's runner running (`run`), handed the owner's runs at once
+ *   (`capacity.ts`), which the app hands the helper before that runner starts and again at each
+ *   change (`capacity`).
  * - **The keychain**, where no helper runs (declined, or not installed): the app keeps the key
  *   sealed and holds the link, as before, and its runner names no tier, so the device holds no
  *   rule kind (`runner/main.ts`).
@@ -18,7 +19,9 @@ import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
 
-import { helperFingerprintFile, type InstallState } from "../../contract/src/device.ts";
+import {
+  helperFingerprintFile, type InstallState, runCount,
+} from "../../contract/src/device.ts";
 import { helperSocket } from "../helper/paths.ts";
 import { type InstallSystem, systemOf } from "../install/system.ts";
 
@@ -163,20 +166,49 @@ interface Said {
   readonly paired: Omit<Device, "device_key"> | null;
   readonly runner: boolean;
   readonly link: LinkState | null;
+  /** How many runs its runner holds now; missing from an older helper's (`HelperStore.live`). */
+  readonly runs?: unknown;
 }
 
 /** How often the app reads the helper's status, for the link's state it shows. */
 const STATUS_MS = 2000;
 
-/** The helper's store: the app keeps nothing, and the helper holds the link. */
-export class HelperStore implements DeviceStore {
+/**
+ * An ask of the protected copy's helper once its socket closed (the helper stopped, or was
+ * restarted or updated): none is answered again, so each is refused, by this, at once.
+ */
+export class HelperGone extends Error {
+  constructor() {
+    super("the protected copy of TinyAssets on this computer stopped answering the app: quit " +
+          "TinyAssets and open it again");
+    this.name = "HelperGone";
+  }
+}
+
+/** An ask sent, waiting on its answer, or on its refusal once the socket closes. */
+interface Waiting {
+  readonly resolve: (answer: Record<string, unknown>) => void;
+  readonly reject: (error: HelperGone) => void;
+}
+
+/**
+ * The helper's store: the app keeps nothing, and the helper holds the link and runs the runner,
+ * so the count of runs going here is the helper's (`live`), each change of it told (`changed`).
+ * It is connected once, at the app's start: once its socket closes, every ask waiting and every
+ * later one is refused (`HelperGone`), never left waiting.
+ */
+export class HelperStore extends EventEmitter<{ changed: [] }> implements DeviceStore {
   readonly #socket: Socket;
   readonly #system: InstallSystem;
-  readonly #waiting = new Map<number, (answer: Record<string, unknown>) => void>();
+  readonly #waiting = new Map<number, Waiting>();
   #next = 0;
   #said: Said | null = null;
+  #gone = false;
+  /** Closed by the app itself (`close`, at its quit): not said as a failure. */
+  #closing = false;
 
   private constructor(socket: Socket, system: InstallSystem) {
+    super();
     this.#socket = socket;
     this.#system = system;
     let buffered = "";
@@ -186,10 +218,40 @@ export class HelperStore implements DeviceStore {
       for (let at = buffered.indexOf("\n"); at >= 0; at = buffered.indexOf("\n")) {
         const answer = JSON.parse(buffered.slice(0, at)) as Record<string, unknown>;
         buffered = buffered.slice(at + 1);
-        this.#waiting.get(answer["id"] as number)?.(answer);
+        this.#waiting.get(answer["id"] as number)?.resolve(answer);
         this.#waiting.delete(answer["id"] as number);
       }
     });
+    socket.on("close", () => {
+      this.#gone = true;
+      if (!this.#closing) {
+        console.error(`the protected copy's helper closed the app's connection: ${
+          new HelperGone().message}`);
+      }
+      for (const waiting of this.#waiting.values()) {
+        waiting.reject(new HelperGone());
+      }
+      this.#waiting.clear();
+      // The helper stops this user's runner once the app's socket closes (`helper.ts`).
+      this.#ended();
+    });
+    socket.on("error", (error) => {
+      console.error(`the protected copy's helper's connection failed: ${error.message}`);
+    });
+  }
+
+  /**
+   * No run of the helper's runner is going here once the helper stops that runner: at a
+   * forget, and once this socket closes (`helper.ts` `#stop`). The count is 0 then, never left
+   * at what the last status said, since nothing reads the status again (the pairing's
+   * `HelperLink`, which polls it, ends with the pairing), so keep awake lets go, and the tray
+   * and a quit's question count none.
+   */
+  #ended(): void {
+    if (this.#said !== null && this.live !== 0) {
+      this.#said = { ...this.#said, runs: 0 };
+      this.emit("changed");
+    }
   }
 
   /**
@@ -215,7 +277,12 @@ export class HelperStore implements DeviceStore {
     }
     const store = new HelperStore(socket, system);
     await store.#status();
-    capacity.on("changed", () => void store.#capacity(capacity));
+    capacity.on("changed", () => {
+      store.#capacity(capacity).catch((error: unknown) => {
+        console.error("the runs at once was not handed to the protected copy's helper: " +
+                      `${error instanceof Error ? error.message : String(error)}`);
+      });
+    });
     await store.#capacity(capacity);
     await store.ask("run");
     return store;
@@ -224,9 +291,9 @@ export class HelperStore implements DeviceStore {
   /**
    * The owner's runs at once handed to the helper. A limit it refuses, while that limit is still
    * the one in force (a refusal answered after a later change is of a value no longer set), is
-   * said in the window and stands off (`RunsAtOnce.refused`), which hands it off in turn; a
-   * refused off leaves the helper's runner taking the ceiling all the same, so it is only
-   * logged.
+   * said in the window in its own words and stands off (`RunsAtOnce.refused`), which hands it
+   * off in turn; a refused off leaves the helper's runner taking the ceiling all the same, so it
+   * is only logged.
    */
   async #capacity(capacity: RunsAtOnce): Promise<void> {
     const value = capacity.value;
@@ -241,19 +308,37 @@ export class HelperStore implements DeviceStore {
     }
   }
 
-  /** One request answered (`helper.ts`). */
+  /** One request answered (`helper.ts`), or refused once the socket closed (`HelperGone`). */
   ask(op: string, extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    if (this.#gone) {
+      return Promise.reject(new HelperGone());
+    }
     const id = this.#next++;
-    return new Promise((resolve) => {
-      this.#waiting.set(id, resolve);
+    return new Promise((resolve, reject) => {
+      this.#waiting.set(id, { resolve, reject });
       this.#socket.write(`${JSON.stringify({ id, op, ...extra })}\n`);
     });
   }
 
   async #status(): Promise<Said> {
     const answer = await this.ask("status");
+    const live = this.live;
     this.#said = answer["status"] as Said;
+    if (this.live !== live) {
+      this.emit("changed");
+    }
     return this.#said;
+  }
+
+  /**
+   * How many runs the helper's runner holds now, as its status last said (read every
+   * `STATUS_MS` while paired, `HelperLink`): 0 while none runs. Null where it does not say: an
+   * older helper, updated apart from the app, whose status has no `runs`, so no count is
+   * guessed.
+   */
+  get live(): number | null {
+    const runs = this.#said?.runs;
+    return runCount(runs) ? runs : null;
   }
 
   async can(): Promise<boolean> {
@@ -294,6 +379,7 @@ export class HelperStore implements DeviceStore {
 
   async forget(): Promise<void> {
     await this.ask("forget");
+    this.#ended();
   }
 
   link(): LinkView {
@@ -314,6 +400,7 @@ export class HelperStore implements DeviceStore {
   }
 
   close(): void {
+    this.#closing = true;
     this.#socket.destroy();
   }
 }
@@ -328,12 +415,15 @@ class HelperLink extends EventEmitter<{ state: [LinkState] }> implements LinkVie
     super();
     this.#store = store;
     this.#timer = setInterval(() => {
-      void store.linkState().then((state) => {
+      // A helper gone leaves no link the app can read: it is offline, in that refusal's words.
+      void store.linkState().catch((error: unknown) => ({
+        kind: "offline" as const,
+        said: error instanceof Error ? error.message : String(error) })).then((state) => {
         if (JSON.stringify(state) !== JSON.stringify(this.#state)) {
           this.#state = state;
           this.emit("state", state);
         }
-      }, () => {});
+      });
     }, STATUS_MS);
   }
 
@@ -342,7 +432,10 @@ class HelperLink extends EventEmitter<{ state: [LinkState] }> implements LinkVie
   }
 
   reattach(): void {
-    void this.#store.ask("reattach");
+    this.#store.ask("reattach").catch((error: unknown) => {
+      console.error(`the helper's link was not reattached: ${
+        error instanceof Error ? error.message : String(error)}`);
+    });
   }
 
   close(): void {

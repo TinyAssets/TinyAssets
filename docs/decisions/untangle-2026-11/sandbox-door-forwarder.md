@@ -53,6 +53,10 @@ and every door URL a CLI holds points at it.
   not the runner's to empty: no API of `fetch` drops it. So `renewed` stops the
   forwarder and starts it again while a run lives (`forwarderAfresh`). A call in flight at that
   moment fails, as it would have under the old CA.
+  Corrected by untangle/egress-held (`egress-held.md`): the forwarder's sends have a pool of
+  their own (`trustedFetch` on undici's `Agent`), and a refusal of the transform's headers
+  (`TRANSFORM_CODES`) is sent once more on a fresh one. The restart at `renewed` stays, for
+  another reason: the pool is the forwarder process's own, which `renewed` cannot reach.
 - **`adopt` stops the forwarder.** Otherwise a runner adopted onto a box would leave the
   earlier runner's forwarder serving its runs, with the earlier code's `live`.
 - **Stopping the forwarder waits for its port to close** (`forwarderDown` polls). A `SIGKILL`

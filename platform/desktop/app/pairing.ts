@@ -222,6 +222,11 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
              protectedKey: this.#store.protectedKey() };
   }
 
+  /** Whether this computer is paired now, the app or the protected install's helper its keeper. */
+  get paired(): boolean {
+    return this.#paired !== null;
+  }
+
   /**
    * The device's key, while this computer is paired and the app keeps it: handed by message
    * to the app's device runner alone (`runner-host.ts`), never to a window, an environment or
@@ -296,7 +301,10 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
    */
   cancel(): void {
     if (this.#cancel !== null) {
-      void this.#store.cancelClaim?.();
+      this.#store.cancelClaim?.().catch((error: unknown) => {
+        console.error(`the pairing's claim was not cancelled: ${
+          error instanceof Error ? error.message : String(error)}`);
+      });
     }
     this.#cancel?.abort();
   }
@@ -398,11 +406,14 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     this.#paired = paired;
     paired.link.on("state", (state) => {
       if (state.kind === "revoked") {
-        void this.#forget(REMOVED);
+        this.#forget(REMOVED).catch((error: unknown) => {
+          console.error(`this computer, removed in TinyAssets, was not forgotten here: ${
+            error instanceof Error ? error.message : String(error)}`);
+        });
         return;
       }
       if (state.kind === "online" && !paired.sealed) {
-        void this.#store.keep(device).then(async (kept) => {
+        this.#store.keep(device).then(async (kept) => {
           // Unpaired, or paired again, while the keychain sealed it: the file is put back to
           // what is held now, so no forgotten key outlives its Unpair there.
           if (this.#paired !== paired) {
@@ -412,6 +423,9 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
           }
           paired.sealed = kept;
           this.emit("changed");
+        }).catch((error: unknown) => {
+          console.error(`this computer's pairing was not kept: ${
+            error instanceof Error ? error.message : String(error)}`);
         });
       }
       this.emit("changed");
@@ -422,7 +436,10 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     this.#paired?.link.close();
     this.#paired = null;
     this.#said = said;
-    await this.#store.forget();
-    this.emit("changed");
+    try {
+      await this.#store.forget();
+    } finally {
+      this.emit("changed");
+    }
   }
 }
