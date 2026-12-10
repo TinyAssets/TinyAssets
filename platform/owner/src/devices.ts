@@ -23,7 +23,7 @@
  *   the first `attached`. Anything the device sends but its ping closes it `frame_refused`.
  */
 import {
-  type AttachedFrame, type CancelFrame, claimMessage, DEVICE_CLOSE, DEVICE_OSES,
+  type AttachedFrame, type CancelFrame, claimMessage, DEVICE_CLOSE, DEVICE_OSES, DEVICE_REVOKED,
   DEVICE_SHAPE_HEADERS, DEVICE_SOCKET_URL, type DeviceCloseKind, type DeviceReport, HELPER_KEY,
   helperFingerprint, helperFingerprintFile, helperSigned, type InstallState, reportMessage,
   type LaunchFrame, LINK_PING,
@@ -68,8 +68,6 @@ export function notHelpedOn(os: string): string {
 }
 /** The notice a device with no helper's key holds while it reports (`deviceReport`). */
 export const NOT_PROTECTED = "device_not_protected";
-/** The code a revoke settles a device's live runs with. */
-export const DEVICE_REVOKED = "device_revoked";
 
 /** A paired device as the owner is shown it. */
 export interface Device {

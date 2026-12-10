@@ -185,7 +185,8 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // §13), and which system's install this is (where its helper's socket and key's file are):
     // it never installs from its own files. Of the runner's layout, only its data folder, which
     // holds the app's own data too (`userData`), so one name decides both
-    // (`desktop-release.md`); of the runner itself, only the owner's asks it takes (`Ask`).
+    // (`desktop-release.md`); of the runner itself, only the owner's asks it takes (`Ask`), and
+    // how long its stop may take before it is killed (`END_MS`, `desktop-quit-settles.md`).
     // Of the install's environments, only the PATH its runner runs on,
     // which the helper sets alike (`device-node.md`). Of the source records, only an engine's
     // sign-in page as its record pins it, which it checks again before the owner's browser
@@ -194,12 +195,13 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     files: ["platform/desktop/app/**", ...NOT_TESTS],
     may: ["platform/desktop/app/**", "platform/desktop/runner/link.ts",
           "platform/desktop/runner/layout.ts", "platform/desktop/runner/device.ts",
-          "platform/desktop/helper/paths.ts",
+          "platform/desktop/runner/stop.ts", "platform/desktop/helper/paths.ts",
           "platform/desktop/install/release.ts", "platform/desktop/install/system.ts",
           "platform/desktop/install/env.ts", "platform/sources/src/signin.ts",
           "platform/sources/src/served.ts", ...CONTRACT, ...NOT_TESTS],
     names: { "platform/desktop/runner/layout.ts": ["dataFolder", "deviceSystem"],
              "platform/desktop/runner/device.ts": ["Ask"],
+             "platform/desktop/runner/stop.ts": ["END_MS"],
              "platform/desktop/install/release.ts": ["RELEASES_PAGE"],
              "platform/desktop/install/system.ts": ["DEVICE_OS", "InstallSystem", "systemOf"],
              "platform/desktop/install/env.ts": ["runnerPath"],
@@ -212,7 +214,8 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // The device's protected install and its helper, run as root from the install
     // (`device-root-install.md`): the install's proof, its installer, and the helper that keeps
     // the device key, starts the runner as its user, and holds its link and its pipe (the
-    // runner's `link.ts` and `relay.ts`). Of the runner's core, only where an engine's entry
+    // runner's `link.ts` and `relay.ts`), stopping it within the bound the app's host keeps
+    // (`stop.ts` `END_MS`). Of the runner's core, only where an engine's entry
     // sits in a layout, the mark that says it is its record's install, and the kinds of
     // `script` its system table names for a sign-in's terminal (`device-signin.md`). Its
     // release's builder builds the bundles a release carries, by the desktop's build (§13); its
@@ -221,9 +224,11 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     files: ["platform/desktop/install/**", "platform/desktop/helper/**", ...NOT_TESTS],
     may: ["platform/desktop/install/**", "platform/desktop/helper/**",
           "platform/desktop/runner/link.ts", "platform/desktop/runner/relay.ts",
-          "platform/sandbox/runner/core/layout.ts", "platform/sandbox/runner/core/login.ts",
+          "platform/desktop/runner/stop.ts", "platform/sandbox/runner/core/layout.ts",
+          "platform/sandbox/runner/core/login.ts",
           "platform/desktop/build/runner.mjs", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
-    names: { "platform/sandbox/runner/core/layout.ts": ["engineBin", "markInstalled"],
+    names: { "platform/desktop/runner/stop.ts": ["END_MS"],
+             "platform/sandbox/runner/core/layout.ts": ["engineBin", "markInstalled"],
              "platform/sandbox/runner/core/login.ts": ["Terminal"],
              "platform/desktop/build/runner.mjs": ["build"] },
     packages: ["@sigstore/bundle", "@sigstore/protobuf-specs", "@sigstore/verify",

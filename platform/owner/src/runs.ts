@@ -68,9 +68,11 @@
  * after the cancel; a revoked or changed client grant's `revoked`, at once), `unknown` when
  * the runner was lost (its lease lapsed, its own heartbeat lapsed, or a start whose answer
  * never came). A device's run whose heartbeat lapsed is `away` instead, unsettled, and is
- * settled `unknown` only by its device's report without it, a revoke, a Stop, or the owner's
- * own bound on away (ADR-040 decision 7; `lost`, `deviceReported`). Unknown is never
- * replayed. The run grant goes with it (a cancel revokes it at once), and the lease when no
+ * settled `unknown` only by its device's report without it, a revoke, a Stop, the owner's
+ * own bound on away, or its device's own word that TinyAssets quit there (ADR-040 decision 7;
+ * `lost`, `deviceReported`): a run whose device said so (`QUIT_FRAME`) is `failed`
+ * (`device_quit`) at its end, or `unknown` once its heartbeat lapses, never `away`. Unknown is
+ * never replayed. The run grant goes with it (a cancel revokes it at once), and the lease when no
  * live run holds it any more; every settle prunes the receipts to `RUNS_KEPT`.
  * There is no platform deadline: a run's lease's tokens live while its heartbeat renews it
  * (`LEASE_LIVED`), so its only time bound is the sandbox's own, the vendor's.
@@ -96,7 +98,7 @@ import {
   placesAt, planProvider, servedRecord, signsIn, tierCovers,
 } from "../../sources/src/served";
 import {
-  definitionDirs, EVENTS_RACED, type Frame, FRAME_VERSION, readEvent, RUN_REFUSALS,
+  definitionDirs, EVENTS_RACED, type Frame, FRAME_VERSION, QUIT_FRAME, readEvent, RUN_REFUSALS,
   type RunRefusalCode, SESSION_ID, VENDOR_LIMIT,
 } from "../../contract/src/run-events";
 import type { CliSpec } from "../../sources/src/schema";
@@ -139,7 +141,9 @@ import type { Relay } from "./relay";
 import type { Binding, Origin } from "../../contract/src/binding";
 import type { RunLimit } from "../../contract/src/owner";
 import type { Bodies, Placed } from "./bodies";
-import type { ReportedRun } from "../../contract/src/device";
+import {
+  AWAY_BOUND, DEVICE_LOST, DEVICE_QUIT, type ReportedRun,
+} from "../../contract/src/device";
 import { clock } from "./clock";
 import { fittedRun } from "./pages";
 import { placedAs } from "./bodies";
@@ -179,14 +183,6 @@ const TIER_SANDBOXES_CODE = "tier_sandboxes";
  * owner lets it at once (its report's `capacity`). Held for room as the tier's wait is.
  */
 export const DEVICE_BUSY = "device_busy";
-/**
- * Why a device's run settled `unknown` (ADR-040 decision 7): its device's report at an attach
- * did not hold it (`device_lost`), or it was away past the owner's own bound
- * (`places.away_s`, `away_bound`). A revoke's is `devices.ts` `DEVICE_REVOKED`; a Stop's,
- * `cancelled`.
- */
-export const DEVICE_LOST = "device_lost";
-export const AWAY_BOUND = "away_bound";
 /**
  * Why a sandbox's run settled `unknown` (`lost`): which of `Runs.lost`'s rules found it, fixed
  * text naming no id and no secret. It leads the run's error, read by its owner and by the
@@ -857,7 +853,7 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
                held: (path: string) => boolean): {
   last: number; result: string | null; resultCut: boolean; error: string | null;
   session: string | null; deferred: boolean; limit: { reset: number | null } | null;
-  relayed: Frame[];
+  quit: boolean; relayed: Frame[];
 } {
   let last = row.last_seq;
   let result = row.result;
@@ -865,6 +861,8 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
   let error = row.error;
   let session: string | null = null;
   let deferred = row.code === TOOL_DEFERRED;
+  // Its device's word that TinyAssets quit there, from its runner alone: a VM's never quits so.
+  let quit = row.code === DEVICE_QUIT;
   // The vendor's refusals in this batch, and the latest reset they state.
   let limit: { reset: number | null } | null = null;
   const relayed: Frame[] = [];
@@ -899,6 +897,7 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
       error = null;
     }
     deferred ||= read.deferred;
+    quit ||= atDevice(row.place) && (frame.event as { type?: unknown } | null)?.type === QUIT_FRAME;
     if (read.vendor_limit !== null) {
       const resets: number[] = [limit?.reset, read.vendor_limit.reset]
         .filter((reset): reset is number => typeof reset === "number");
@@ -907,7 +906,7 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
     relayed.push(Object.freeze({ v: FRAME_VERSION, run: row.id, seq: frame.seq, at: frame.at,
                                  kind: read.kind, event: frame.event }));
   }
-  return { last, result, resultCut, error, session, deferred, limit, relayed };
+  return { last, result, resultCut, error, session, deferred, limit, quit, relayed };
 }
 
 /**
@@ -2437,7 +2436,7 @@ export class Runs {
     if (record === undefined) {
       throw new Error(`run ${runId}'s engine ${row.source} has no record`);
     }
-    const { last, result, resultCut, error, session, deferred, limit, relayed } =
+    const { last, result, resultCut, error, session, deferred, limit, quit, relayed } =
       batch(row, record.cli, frames, (path) => this.#host.held(path));
     // A state of the run's place, a sandbox or a device, which each sync-out reports, zero
     // included (`unnamedReport`): some tells it, none lets it go, each only when newer by its
@@ -2503,7 +2502,8 @@ export class Runs {
                      "state END, " +
                      "started_at = coalesce(started_at, ?), beat_at = ? WHERE id = ?",
                    last, result, resultCut ? 1 : 0, error,
-                   deferred ? TOOL_DEFERRED : limited ? VENDOR_LIMIT : row.code, reset,
+                   deferred ? TOOL_DEFERRED : limited ? VENDOR_LIMIT : quit ? DEVICE_QUIT
+                     : row.code, reset,
                    now, now, runId);
     // The vendor's limit holds the schedules from the batch that brings it, to the run's reset
     // (a refused call's settle may have stated one first), and again where a later batch
@@ -2527,7 +2527,7 @@ export class Runs {
       if (!failed) {
         this.#lift(row, now);  // the vendor served it: its limit has passed
       }
-      this.settle(runId, settled, failed && limited ? VENDOR_LIMIT
+      this.settle(runId, settled, failed && limited ? VENDOR_LIMIT : failed && quit ? DEVICE_QUIT
         : end.exit_code !== 0 ? "exit" : error !== null ? "engine_error"
           : deferred ? TOOL_DEFERRED : null, end.exit_code, now);
     }
@@ -2718,7 +2718,8 @@ export class Runs {
    * the lapsed leases' rows gone. A device's run whose heartbeat lapsed is not lost but `away`
    * (ADR-040 decision 7): it goes on when its device comes back with it, and is settled only by
    * its device's report without it, a revoke, a Stop, or the owner's own bound on away
-   * (`places.away_s`, off by default), past which it is settled `unknown` (`away_bound`). It
+   * (`places.away_s`, off by default), past which it is settled `unknown` (`away_bound`); one
+   * whose device said TinyAssets quit there is settled `unknown` (`device_quit`) at once. It
    * finds them by the runs' own rows; only choosing the reason reads a grant, so a run whose
    * grant is gone is still found. Each lost one's error says which rule found it (`LOST_WHY`),
    * then the error its batches left, if any, cut as every error is. The lost sandbox runs' ids,
@@ -2729,9 +2730,9 @@ export class Runs {
       .map((lease) => `${lease.lease_id}/${lease.epoch}`));
     const beating = this.#sql.exec<{ run: string; lease_id: string; epoch: number;
                                      beat_at: number; place: string; cancel_requested: number;
-                                     error: string | null }>(
-      "SELECT id AS run, lease_id, epoch, beat_at, place, cancel_requested, error FROM runs " +
-        `WHERE ${BEATING} ORDER BY seq`).toArray();
+                                     code: string | null; error: string | null }>(
+      "SELECT id AS run, lease_id, epoch, beat_at, place, cancel_requested, code, error " +
+        `FROM runs WHERE ${BEATING} ORDER BY seq`).toArray();
     const lost = beating.filter((row) => !atDevice(row.place)
       && (!leases.has(`${row.lease_id}/${row.epoch}`) || row.beat_at + LEASE_TTL_S <= now));
     for (const row of lost) {
@@ -2742,11 +2743,15 @@ export class Runs {
       this.settle(row.run, "unknown", "lost", null, now);
     }
     // A device's run the owner stopped, whose runner never ended it: settled as a Stop of an
-    // away one is (`cancel`), since its device cannot post its end with its grant gone.
+    // away one is (`cancel`), since its device cannot post its end with its grant gone. One
+    // whose device said TinyAssets quit there, whose end never came (the quit's bound passed,
+    // or the system's shutdown cut it): settled for that, since its device is not asleep.
     for (const row of beating) {
       if (atDevice(row.place) && row.beat_at + LEASE_TTL_S <= now) {
         if (row.cancel_requested === 1) {
           this.settle(row.run, "unknown", "cancelled", null, now);
+        } else if (row.code === DEVICE_QUIT) {
+          this.settle(row.run, "unknown", DEVICE_QUIT, null, now);
         } else {
           this.#sql.exec("UPDATE runs SET state = 'away' WHERE id = ?", row.run);
         }

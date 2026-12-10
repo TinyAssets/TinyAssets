@@ -332,6 +332,20 @@ export interface CancelFrame {
   readonly run: string;
 }
 
+/**
+ * Why a device's run ended for its device (ADR-040 decision 7; `owner/src/runs.ts`), each in
+ * the owner's app's own words (`doors/app/app.js` `DEVICE_ENDED`): its device came back without
+ * it, was revoked, was away past the owner's own bound (`places.away_s`), each `unknown`; or its
+ * device said TinyAssets quit there (its runner's `QUIT_FRAME`), `failed` once its end came,
+ * else `unknown` once its heartbeat lapsed, never `away`. A Stop's is `cancelled`.
+ */
+export const DEVICE_LOST = "device_lost";
+export const DEVICE_REVOKED = "device_revoked";
+export const AWAY_BOUND = "away_bound";
+export const DEVICE_QUIT = "device_quit";
+export const DEVICE_ENDS = Object.freeze([DEVICE_LOST, DEVICE_REVOKED, AWAY_BOUND,
+                                          DEVICE_QUIT] as const);
+
 /** A run the device holds live, under the lease epoch it was launched with. */
 export interface ReportedRun {
   readonly run_id: string;
