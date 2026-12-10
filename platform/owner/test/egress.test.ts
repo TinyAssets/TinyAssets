@@ -981,8 +981,9 @@ describe("a call's reservation", () => {
 
   it("refuses a model its vendor's listing no longer serves the key", async () => {
     const r = await gated();
-    // Two of the models `connect` records, from the catalog: no other connection's read is
-    // left to take the listing armed for this one.
+    // Two of the models `connect` records, from the catalog. The gate hands this owner's
+    // next `listing` to whichever read asks first (`ci/gate-worker.ts`), so no other
+    // connection of this owner may have a read in flight when it is armed.
     const [served, dropped] = byHolds(await catalog(OPENROUTER)).map(({ model }) => model.id);
     await r.gateway.arm("listing", { answer: { models: [{ id: served!, score: null }] } });
     const connection = await r.connect("sk-good", OPENROUTER, "Key", undefined,
