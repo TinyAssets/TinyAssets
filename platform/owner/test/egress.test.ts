@@ -769,12 +769,17 @@ async function recordsOf(r: Gated, connection: string): Promise<ModelRecord[]> {
     .map(({ record }) => JSON.parse(String(record)) as ModelRecord);
 }
 
-/** A connection's priced models, each with what one call of it holds at most (µ$). */
-async function pricedModels(r: Gated, connection: string) {
-  return (await recordsOf(r, connection)).filter((model) => model.cost.output > 0)
+/** Models' priced ones, each with what one call of it holds at most (µ$), cheapest first. */
+function byHolds(models: ModelRecord[]) {
+  return models.filter((model) => model.cost.output > 0)
     .map((model) => ({ model, holds: egressPrice([model], model.contextWindow,
                                                  model.maxTokens) }))
     .sort((a, b) => a.holds - b.holds);
+}
+
+/** A connection's priced models, each with what one call of it holds at most (µ$). */
+async function pricedModels(r: Gated, connection: string) {
+  return byHolds(await recordsOf(r, connection));
 }
 
 /** A connection's priced chat-completions models that are no router, cheapest first. */
@@ -976,9 +981,10 @@ describe("a call's reservation", () => {
 
   it("refuses a model its vendor's listing no longer serves the key", async () => {
     const r = await gated();
-    const probe = await r.connect("sk-good", OPENROUTER);
-    const [served, dropped] = (await pricedModels(r, probe)).map(({ model }) => model.id);
-    await r.stub.connectionRevoke(r.session(), { connection: probe });
+    // Two of the models `connect` records, from the catalog. The gate hands this owner's
+    // next `listing` to whichever read asks first (`ci/gate-worker.ts`), so no other
+    // connection of this owner may have a read in flight when it is armed.
+    const [served, dropped] = byHolds(await catalog(OPENROUTER)).map(({ model }) => model.id);
     await r.gateway.arm("listing", { answer: { models: [{ id: served!, score: null }] } });
     const connection = await r.connect("sk-good", OPENROUTER, "Key", undefined,
                                        "openrouter");

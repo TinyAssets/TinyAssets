@@ -112,6 +112,9 @@ They now run at every pair check.
   pinning was tested), `dropped_open` `answered`; fixed by untangle/egress-held
   (`egress-held.md`): `held` now judges the forwarder's call (`forwarded`) and measures S1
   (`s1`). Every other egress step passed.
-- [ ] live: the first sandbox-template.yml mode pair run on main after untangle/egress-held
+- [x] ~~live: the first sandbox-template.yml mode pair run on main after untangle/egress-held
   merges passes every egress step, forwarded egress_token_missing, s1 recorded; its
-  passed-json entry and run id land in a follow-up PR that ticks tasks.md item 4.
+  passed-json entry and run id land in a follow-up PR that ticks tasks.md item 4.~~
+  Passed, run 48497362554 (job 148982857100, main f822116a1 at #6015's merge, 2026-12-10): every
+  egress step passed; `forwarded` `egress_token_missing`; measured `s1` `old`, `held_ms` 883,
+  `dropped_open` `answered`.
