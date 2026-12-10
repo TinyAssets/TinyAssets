@@ -333,12 +333,7 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
       });
     });
     void store.#connect(Promise.resolve(socket));
-    try {
-      await store.#attachedInTime();
-    } catch (error) {
-      store.close();
-      throw error;
-    }
+    await store.#attachedInTime();
     return store;
   }
 
@@ -360,13 +355,19 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
     }
   }
 
-  /** Once a connection is attached: now, or at the next attach within `START_MS`. */
+  /**
+   * Once a connection is attached: now, or at the next attach within `START_MS`. Past it the
+   * start has failed (`HelperSilent`), so the store is closed and tries no more.
+   */
   #attachedInTime(): Promise<void> {
     if (this.#attached) {
       return Promise.resolve();
     }
     return new Promise((resolve, reject) => {
-      const silent = setTimeout(() => reject(new HelperSilent()), START_MS);
+      const silent = setTimeout(() => {
+        this.close();
+        reject(new HelperSilent());
+      }, START_MS);
       this.#awaiting.push(() => {
         clearTimeout(silent);
         resolve();
@@ -504,7 +505,7 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
    * The device the helper keeps, as the app's start reads it: read once a connection is
    * attached, and again at the next one if that connection is lost first, so a helper
    * restarting as the app starts never ends the start; one not attached within `START_MS`
-   * does (`HelperSilent`).
+   * does (`HelperSilent`), and the store tries no more.
    */
   async open(): Promise<Opened> {
     for (;;) {

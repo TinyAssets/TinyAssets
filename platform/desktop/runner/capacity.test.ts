@@ -456,6 +456,46 @@ describe("the owner's runs at once at the protected install's helper", () => {
        expect(vi.getTimerCount()).toBe(0);
      });
 
+  it("fails the start's read of the device by name, and tries no more, once a helper lost " +
+     "under it stays away past the start's bound", async () => {
+       answer = () => ({ ok: true });
+       const store = (await connect(await restart()))!;
+       const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+       const lines = () => said.mock.calls.map(([line]) => String(line));
+       // Each try again at half its ceiling: 1 s, 2 s, 4 s ... on the test's clock.
+       const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+       // The helper drops the attached connection and takes no other.
+       const stopped = new Promise((resolve) => server.close(resolve));
+       for (const socket of sockets.splice(0)) {
+         socket.destroy();
+       }
+       await stopped;
+       /** Once `check` holds, the real event loop turned between reads; 5 s its liveness. */
+       const settled = async (check: () => boolean) => {
+         for (const deadline = Date.now() + 5000; !check();) {
+           expect(Date.now()).toBeLessThan(deadline);
+           await new Promise((resolve) => setImmediate(resolve));
+         }
+       };
+       // The loss seen: a try again set.
+       await settled(() => vi.getTimerCount() === 1);
+       // The start's read waits, its bound set beside that try.
+       const reading = store.open();
+       reading.catch(() => undefined);
+       await vi.advanceTimersByTimeAsync(START_MS - 1);
+       // The tries that fell before the bound found no helper, said so, and set the next.
+       await settled(() => lines().some((line) => line.startsWith(
+         "the protected copy's helper did not take the app's connection")) &&
+         vi.getTimerCount() === 2);
+       await vi.advanceTimersByTimeAsync(1);
+       await expect(reading).rejects.toThrow(HelperSilent);
+       // Closed at the bound: the next try is gone with it.
+       expect(vi.getTimerCount()).toBe(0);
+       random.mockRestore();
+       said.mockRestore();
+     });
+
   it("hands a runs at once set while a connection attaches on that connection", async () => {
        answer = () => ({ ok: true });
        next = { op: "run", then: "hold" };

@@ -49,7 +49,9 @@ no file with it.
   person looking at nothing). Past it the start fails with its own error, `HelperSilent`,
   which promises no reconnect: "TinyAssets could not start: the protected copy of TinyAssets
   on this computer did not answer the app as it started: open TinyAssets again, and if this
-  keeps happening, install it again" (`main.ts`'s `stopped`), and the store tries no more.
+  keeps happening, install it again" (`main.ts`'s `stopped`), and the store tries no more:
+  both waits (`connect`'s and `open`'s) end in the one bounded wait (`#attachedInTime`), which
+  closes the store at the bound.
   After the start the window is up and says `HelperGone`'s words, so the store tries again
   for as long as the app runs. The difference has one reason: before anything is visible,
   failing loudly is the only way to tell the person (Fact 8).
@@ -94,6 +96,8 @@ no file with it.
     waits for it, never ends;
   - a helper that takes the start's connection and never answers fails the start with
     `HelperSilent` at `START_MS` and not a moment before (a fake clock), no timer left;
+  - a helper lost under the start's read of the device, and away past `START_MS`, fails that
+    read with `HelperSilent`, and the store's next try is gone with it (a fake clock);
   - a runs at once set while the helper holds its answer to `run` is handed on that attaching
     connection;
   - `powerMonitor`'s `resume` makes the pairing's `HelperLink` ask the helper `reattach`, and
