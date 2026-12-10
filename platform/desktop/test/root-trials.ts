@@ -33,8 +33,8 @@ import { createConnection } from "node:net";
 import { join } from "node:path";
 
 import {
-  claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, helperFingerprint, helperSigned,
-  LINK_VERSION,
+  claimMessage, DEVICE_CLOSE, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, helperFingerprint,
+  helperSigned, LINK_VERSION,
   REPORT_SIGNATURE_HEADER, reportMessage,
 } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
@@ -70,7 +70,7 @@ const STATE = `${BASE}/state`;
 const RUN = `${BASE}/run`;
 const SCOPE = `${BASE}/ptrace_scope`;
 const RECORD = `${BASE}/home/runner-saw.json`;
-/** A line a start of the stand-in runner, so a trial counts its starts. */
+/** A line a start of the stand-in runner, when it started, so a trial counts and orders them. */
 const STARTS = `${BASE}/home/runner-starts`;
 /** While this file is there, the stand-in runner does not stop at its `stop`. */
 const DEAF = `${BASE}/home/runner-deaf`;
@@ -179,7 +179,7 @@ pipe.on("data", (chunk) => {
     saw.keyed ||= line.includes(${JSON.stringify(DEVICE.device_key)});
     const m = JSON.parse(line);
     if (m.type === "open") {
-      appendFileSync(${JSON.stringify(STARTS)}, "started\\n");
+      appendFileSync(${JSON.stringify(STARTS)}, Date.now() + "\\n");
       saw.install = m.install;
       saw.pipeShared = spawnSync("sh", ["-c", "test -e /proc/$$/fd/3"]).status === 0;
       up({ type: "ready" });
@@ -338,8 +338,12 @@ async function reportSignedBy(key: string, init: RequestInit | undefined, epoch:
   return helperSigned(key, reportMessage(DEVICE.device_id, epoch, sha256Hex(text)), signature);
 }
 
-/** The link as the helper opens it here: its bearer recorded, `frames` sent down. */
-function link(frames: readonly object[]): { readonly net: LinkNet; readonly bearers: string[] } {
+/**
+ * The link as the helper opens it here: its bearer recorded, `frames` sent down, then, where
+ * `closed` names one, closed as the owner's object closes it (`DEVICE_CLOSE`).
+ */
+function link(frames: readonly object[], closed?: readonly [number, string]):
+    { readonly net: LinkNet; readonly bearers: string[] } {
   const bearers: string[] = [];
   return {
     bearers,
@@ -355,6 +359,9 @@ function link(frames: readonly object[]): { readonly net: LinkNet; readonly bear
                 setTimeout(() => (listener as (event: { data: unknown }) => void)(
                   { data: JSON.stringify(frame) }), 50);
               }
+            } else if (type === "close" && closed !== undefined) {
+              setTimeout(() => (listener as (event: { code: number; reason: string }) => void)(
+                { code: closed[0], reason: closed[1] }), 500);
             }
           },
         };
@@ -405,6 +412,27 @@ async function session(done: () => boolean): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   socket.destroy();
+}
+
+/** The helper's record of a runner it killed past its bound (`helper.ts` `#start`). */
+const KILLED = new RegExp(`user ${USER.uid}'s runner stopped (\\d+) ms after it was asked ` +
+                          "\\(SIGKILL\\)");
+
+/**
+ * What this process logs from here on (the helper runs in it), each line with when it was
+ * said, until `stop`, which gives back `console.log` and the lines.
+ */
+function recorded(): { stop: () => { at: number; line: string }[] } {
+  const lines: { at: number; line: string }[] = [];
+  const log = console.log;
+  console.log = (...args: unknown[]) => {
+    lines.push({ at: Date.now(), line: args.map(String).join(" ") });
+    log(...args);
+  };
+  return { stop: () => {
+    console.log = log;
+    return lines;
+  } };
 }
 
 /** `path` read as JSON once it is whole; null before. */
@@ -563,8 +591,8 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   await helper.listen();
   await claimed(reached);
   rmSync(RECORD, { force: true });
+  const heard = recorded();
   await session(() => readJson(RECORD) !== null);
-  const asked = Date.now();
   // The app opened again while it stops: its `run` is answered, and waits on that exit.
   const again = await new Promise<ReturnType<typeof createConnection>>((resolve) => {
     const s = createConnection(helperSocket(RUN, USER.uid), () => resolve(s));
@@ -575,7 +603,8 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   for (let waited = 0; waited < END_MS + 10_000 && lines() < 2; waited += 100) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  const restartedAfter = Date.now() - asked;
+  const startedAt = existsSync(STARTS)
+    ? readFileSync(STARTS, "utf8").split("\n").filter(Boolean).map(Number) : [];
   const starts = lines();
   const runner = helper.status(USER.uid).runner;
   rmSync(DEAF, { force: true });
@@ -585,10 +614,60 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   }
   const checks = await served_();
   await helper.close();
-  const ran = { starts, runner, restartedAfter, ...checks };
+  const killed = heard.stop().find(({ line }) => KILLED.test(line));
+  const ran = { starts, runner, killed: killed?.line ?? null,
+                restartedAfterKill: killed === undefined || startedAt[1] === undefined ? null
+                  : startedAt[1] - killed.at, ...checks };
   said("a runner that does not stop, killed past its bound, and a session opened meanwhile",
-       starts === 2 && runner && restartedAfter >= END_MS - 1_000
-       && restartedAfter < END_MS + 5_000 && !ran.keyShown && ran.otherRefused, ran);
+       starts === 2 && runner && killed !== undefined
+       && Number(killed.line.match(KILLED)![1]) >= END_MS
+       && ran.restartedAfterKill !== null && ran.restartedAfterKill >= 0
+       && !ran.keyShown && ran.otherRefused, ran);
+}
+
+// A revoked key ends its runner, runs held and all, within its bound, whatever the runner does
+// (this stand-in holds two runs and does not stop at its `stop`, as a runner whose posts wait
+// on a link that never comes back would not), and starts none again while the session is open.
+{
+  setUp();
+  writeFileSync(DEAF, "");
+  rmSync(STARTS, { force: true });
+  const reached = doors();
+  const linked = link([{ v: LINK_VERSION, type: "attached", ping: "ping", ping_s: 30 }],
+                      DEVICE_CLOSE.revoked);
+  const helper = helperOn(reached, linked);
+  await helper.listen();
+  await claimed(reached);
+  const heard = recorded();
+  const socket = await new Promise<ReturnType<typeof createConnection>>((resolve) => {
+    const s = createConnection(helperSocket(RUN, USER.uid), () => resolve(s));
+  });
+  socket.write(`${JSON.stringify({ id: 1, op: "run" })}\n`);
+  const status = () => helper.status(USER.uid);
+  const linkKind = () => (status().link as { kind?: string } | null)?.kind ?? null;
+  let held = 0;
+  for (let waited = 0; waited < 10_000 && linkKind() !== "revoked"; waited += 100) {
+    held = Math.max(held, status().runs);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const link_ = linkKind();
+  for (let waited = 0; waited < END_MS + 5_000 && status().runner; waited += 100) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const runner = status().runner;
+  // A while past the exit, the session still open: no runner started again.
+  await new Promise((resolve) => setTimeout(resolve, 2_000));
+  const starts = existsSync(STARTS) ? readFileSync(STARTS, "utf8").split("\n").length - 1 : 0;
+  const after = status().runner;
+  rmSync(DEAF, { force: true });
+  socket.destroy();
+  const checks = await served_();
+  await helper.close();
+  const killed = heard.stop().find(({ line }) => KILLED.test(line))?.line ?? null;
+  const ran = { held, link: link_, runner, after, starts, killed, ...checks };
+  said("a revoked key ends its runner, its runs held, within its bound, and starts none again",
+       held === RUNS_HELD && link_ === "revoked" && !runner && !after && starts === 1
+       && killed !== null && !ran.keyShown && ran.otherRefused, ran);
 }
 
 // The fresh-download installer, from releases made as the release workflow makes them, attested

@@ -48,8 +48,20 @@ const pipe = new Socket({ fd: 3, readable: true, writable: true });
 const up = (message: Up) => pipe.write(`${JSON.stringify(message)}\n`);
 const relay = relayedFetch(up);
 let runner: Promise<DeviceRunner> | null = null;
-/** The runner once open, which its end stops (`exitStopped`, or `halt` with the helper gone). */
+/**
+ * The runner once open, which its end stops (`exitStopped`), or halts where nothing it holds can
+ * be posted (`exitHalted`).
+ */
 let opened: DeviceRunner | null = null;
+
+/**
+ * Each run's CLI stopped, and this runner's exit, at once: where nothing it holds can be posted,
+ * the helper gone or the device's key revoked, so a stop would only wait on posts held for ever.
+ */
+function exitHalted(): void {
+  opened?.halt();
+  process.exit(0);
+}
 
 // The system's own stop, at a logout or a shutdown, is the helper's `stop`: the same end.
 process.on("SIGTERM", () => exitStopped(opened));
@@ -91,7 +103,7 @@ lines(pipe, (heard) => {
     void runner?.then((opened) => {
       opened.link(message.state.kind === "online");
       if (message.state.kind === "revoked") {
-        exitStopped(opened);
+        exitHalted();
       }
     });
   } else if (message.type === "stop") {
@@ -100,8 +112,4 @@ lines(pipe, (heard) => {
     relay.down(message);
   }
 });
-// The helper gone, nothing it holds can be posted: each run's CLI stopped, and its exit.
-pipe.on("close", () => {
-  opened?.halt();
-  process.exit(0);
-});
+pipe.on("close", exitHalted);

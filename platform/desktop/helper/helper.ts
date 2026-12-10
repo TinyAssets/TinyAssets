@@ -466,7 +466,8 @@ export class Helper {
    * `user`'s runner started from the install as the user, if they are paired and none runs:
    * its install's state proven now and said to it, and its link opened by the helper once it
    * is ready for the link's frames. While one is stopping, it is started once that one exits,
-   * if their session is still open then (the app opened again, a new pairing claimed).
+   * if their session is still open then (the app opened again, a new pairing claimed) and its
+   * key was not revoked.
    */
   #start(user: User): string | null {
     const held = this.held(user.account.uid);
@@ -501,6 +502,11 @@ export class Helper {
         link.on("state", (state) => {
           user.link = state.kind === "online" ? { kind: "online" } : state;
           down({ type: "link", state });
+          // The key revoked: nothing the runner holds can be posted, so it ends (`helped.ts`
+          // halts at the word), bounded by its stop, whatever it does, and starts no other.
+          if (state.kind === "revoked") {
+            void this.#stop(user);
+          }
         });
         // A runner that starts holds no run, so its device's runs are asked of it afresh.
         link.reattach();
@@ -515,6 +521,7 @@ export class Helper {
     pipe.on("error", () => {});
     user.exited = new Promise((resolve) => runner.once("exit", (code, signal) => {
       const asked = user.stopping;
+      const revoked = user.deviceLink?.state.kind === "revoked";
       if (asked !== null) {
         console.log(`user ${uid}'s runner stopped ${Date.now() - asked} ms after it was asked ` +
                     `(${signal ?? `exit ${code}`})`);
@@ -527,7 +534,7 @@ export class Helper {
       user.link = null;
       user.runs = 0;
       resolve();
-      if (asked !== null && user.session !== null && !this.#closing) {
+      if (asked !== null && user.session !== null && !this.#closing && !revoked) {
         this.#start(user);
       }
     }));

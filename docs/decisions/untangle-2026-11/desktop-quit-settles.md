@@ -24,9 +24,12 @@ run is paused. It goes on when your computer wakes." until the app's next start 
   nothing can be posted.
 - **Asked by a message, not a signal** [N1][E1]. Both hosts send `{ type: "stop" }` on the
   channel they have: the utility process's port (`runner/main.ts`) and the helper's fd 3 pipe
-  (`runner/helped.ts`, `relay.ts`). A SIGTERM (the OS's, at a logout) takes the same path, and
-  so does the helper's revoke. Each entry exits 0 once the stop resolves, 1 if it threw
-  (`runner/stop.ts` `exitStopped`).
+  (`runner/helped.ts`, `relay.ts`). A SIGTERM (the OS's, at a logout) takes the same path.
+  Each entry exits 0 once the stop resolves, 1 if it threw (`runner/stop.ts` `exitStopped`).
+  A revoke does not: with the key revoked nothing the runner holds can be posted, and its
+  posters would hold for ever, so `helped.ts` halts its runs and exits at the word
+  (`exitHalted`, as at its pipe closing), and the helper takes a revoked link through its own
+  bounded `#stop` and starts no runner again for it.
 - **The bound is the host's**, `END_MS` (10 s), then SIGKILL, as before; no runner-side timer.
   `RunnerHost.stop()` (`app/runner-host.ts`) resolves at the runner's exit, and every `#end`
   (unpair, lost key, re-paired link) is the same stop. Each host logs the stop's time, from the
@@ -100,6 +103,12 @@ run is paused. It goes on when your computer wakes." until the app's next start 
   device's report without it, `unknown` `device_lost`, before its lapse reads `device_quit`.
 - **A Linux shutdown** cuts the settle at logind's `InhibitDelayMaxSec=` (5 s by default) [L1]
   [E6]; the `ta.quit` frame, posted within about 250 ms, is what settles the run then.
+- **A quit while offline**: the runner's `stop()` waits on its held posts, which cannot go
+  out, so the host's bound ends it: SIGKILL at `END_MS`, the app gone about 10 s after the
+  quit. No `ta.quit` reaches the owner, so the run takes the `away` path until the app's next
+  start, whose device report settles it `unknown` `device_lost`, as the owed live step says.
+- **A revoke in the app** (`runner-host.ts` `#end` at the lost key) is the same stop, so its
+  runner, whose posts are held too, is ended by the same bound, 10 s after the revoke.
 - **Windows** sends no `before-quit` or `will-quit` at a shutdown or logout [E2]: recorded for
   `untangle/device-windows`; nothing changes there.
 
@@ -124,7 +133,9 @@ run is paused. It goes on when your computer wakes." until the app's next start 
 - `test/root-trials.ts` (a stand-in runner on the proven install, as root): at the session's
   close the helper sends `stop`, still relays the runner's last call (a device report sent after
   `stop`, keyed) and only then stops it, inside `END_MS`; a runner deaf to `stop` is killed
-  past `END_MS`, and a session opened meanwhile starts it again once the old one exits.
+  past `END_MS` (the helper's own "stopped N ms after it was asked (SIGKILL)" line), and a
+  session opened meanwhile starts it again after that kill; a revoked key ends the user's
+  runner, its runs held, inside its bound, and starts none again.
 - `test/window-fixture.cjs` and `test/window.e2e.mjs`: the stand-in runner exits on `stop`.
 - `test/app.e2e.mjs` (Electron, CI, the real `main.ts`, the real runner bundle, the doors in
   workerd): Quit TinyAssets in the paired window stops the runner by its `stop` (exit 0, not
