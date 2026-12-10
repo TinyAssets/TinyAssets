@@ -1833,7 +1833,8 @@ describe("auto and the owner's sign-ins", () => {
     const PAID = "~anthropic/claude-fable-latest";
     const models = [{ ...base!, id: PAID }, { ...base!, id: "openrouter/auto", cost: zero },
                     { ...base!, id: "cohere/north-mini-code:free", cost: zero },
-                    { ...base!, id: FREE, cost: zero }];
+                    { ...base!, id: FREE, cost: zero },
+                    { ...base!, id: "openrouter/free", cost: zero }];
     const keyed = async (pays: boolean) => {
       const r = await gated();
       await r.gateway.arm("credit", { answer: { pays } });
@@ -1841,7 +1842,7 @@ describe("auto and the owner's sign-ins", () => {
       // The vendor scores none of them, and no longer serves the other free one, first by id.
       await r.gateway.arm("listing", { answer: { models: [
         { id: PAID, score: null }, { id: "openrouter/auto", score: null },
-        { id: FREE, score: null }] } });
+        { id: FREE, score: null }, { id: "openrouter/free", score: null }] } });
       await r.connect("sk-good", OPENAI, "OpenRouter", models, "openrouter");
       await drainDue(r.stub);
       await meteredFallback(r.stub, r.bind());
@@ -1849,8 +1850,10 @@ describe("auto and the owner's sign-ins", () => {
       return r;
     };
     const free = await keyed(false);
-    expect((await ownerRun(free.stub, free.bind(), undefined, "helper")).run)
-      .toMatchObject({ credential: "api_key", model: FREE });
+    // The vendor's router to its free models alone is served such a key, and walked to.
+    expect(await ownerRun(free.stub, free.bind(), undefined, "helper"))
+      .toMatchObject({ run: { credential: "api_key", model: FREE },
+                       start: { fallbacks: ["openrouter/free"] } });
     expect((await ownerRun(free.stub, free.bind(), { engine: "pi", scopes: [] }, "engine")).run)
       .toMatchObject({ engine: "pi", model: FREE });
     // A model the agent names is its own choice.
@@ -1877,6 +1880,10 @@ describe("auto and the owner's sign-ins", () => {
     // Unscored and unranked, so in id order, after the router's; one more than a run's
     // fallbacks and its model.
     const FREE = Array.from({ length: RUN_FALLBACKS + 2 }, (_, at) => `vendor/m-${at}:free`);
+    // Each free model's window and cap, as the live ones differ (pi-ai 1.6.0's catalog): the
+    // chosen's the shortest window and cap of all but one, which a free call never outgrows.
+    const SHAPES = [[262_144, 32_768], [1_048_576, 262_144], [256_000, 65_536],
+                    [200_000, 4_096], [1_000_000, 131_072]] as const;
     const MID = "acme/mid-1";
     const DEAR = "acme/dear-1";
     const CHEAP = "acme/cheap-1";
@@ -1885,7 +1892,9 @@ describe("auto and the owner's sign-ins", () => {
       { ...base!, id: CHEAP, cost: rates(0.5, 1) },
       // A router to every model, the dear one among them: its own zero is no price of its own.
       { ...base!, id: "openrouter/auto", cost: rates(0, 0) },
-      ...FREE.map((id) => ({ ...base!, id, cost: rates(0, 0) }))];
+      ...FREE.map((id, at) => ({ ...base!, id, cost: rates(0, 0),
+                                 contextWindow: SHAPES[at % SHAPES.length]![0],
+                                 maxTokens: SHAPES[at % SHAPES.length]![1] }))];
     const keyed = async (pays: boolean) => {
       const r = await gated();
       await r.gateway.arm("credit", { answer: { pays } });

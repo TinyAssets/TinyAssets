@@ -8,9 +8,12 @@
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { describe, expect, it } from "vitest";
 
+import type { ModelRecord } from "../../contract/src/model-record";
+
 import { bundledRecords } from "../src/catalog";
 import { sourceRecord } from "../src/check";
 import { pickable, rankingOf, shippedRanking } from "../src/ranking";
+import { pricedBy } from "../src/routers";
 import { planProvider, served, signsIn } from "../src/served";
 import shipped from "../src/model-ranking.json" with { type: "json" };
 
@@ -79,9 +82,17 @@ describe("the platform's ranking", () => {
           + cost.cacheWrite !== 0).map((model) => model.id), pattern).toEqual([]);
       }
       expect(listed.some((model) => pickable(record, model.id, false)), record.id).toBe(true);
+      // And a call of each is priced at nothing, whatever a router among them routes it to.
+      const models = listed as unknown as ModelRecord[];
+      for (const model of models.filter((each) => pickable(record, each.id, false))) {
+        expect(pricedBy(record, models, model)?.models.filter(({ cost }) => cost.input
+          + cost.output + cost.cacheRead + cost.cacheWrite !== 0), model.id).toEqual([]);
+      }
     }
     const openrouter = reporting.find((record) => record.id === "openrouter")!;
     expect(pickable(openrouter, "nvidia/nemotron-3-ultra-550b-a55b:free", false)).toBe(true);
+    // The vendor's router to its free models alone, priced by them (`routers.ts` `pricedBy`).
+    expect(pickable(openrouter, "openrouter/free", false)).toBe(true);
     // A priced model, and a router the catalog prices at zero that routes to priced ones.
     for (const id of ["~anthropic/claude-fable-latest", "openrouter/auto"]) {
       expect(pickable(openrouter, id, false), id).toBe(false);

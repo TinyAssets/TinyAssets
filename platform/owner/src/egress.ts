@@ -113,6 +113,7 @@ import type { Notices } from "./notices";
 import type { Runs } from "./runs";
 import { bundledSources } from "../../sources/src/catalog";
 import { type PricedBy, pricedBy } from "../../sources/src/routers";
+import type { SourceRecord } from "../../sources/src/schema";
 import { clock, clockMs } from "./clock";
 
 /** The lease a call is under: a sandbox's, or a device's run's own; what both have. */
@@ -261,6 +262,36 @@ export function egressPrice(models: readonly ModelRecord[], input: number,
   return Math.max(...models.map((model) => priced(dearest(model),
                                                   Math.min(input, model.contextWindow),
                                                   Math.min(output, model.maxTokens))));
+}
+
+/**
+ * Whether a call of `model` holds no more than one of `than` alone, under the owner's `caps`,
+ * both of a connection's `models` on a source of `record`, so a fallback the owner hands
+ * beside `than` (`runs.ts` `#pick`) never raises a hold `#reserve` makes that may bind, and
+ * the owner's caps only ever limit the model `auto` chose (Fact 15).
+ * - Its charge, which a cost cap may bind: each model `model` is priced by (`pricedBy`) costs,
+ *   by `egressPrice` at `model`'s window, at most one `than` is priced by at `than`'s, at every
+ *   output the door may hold, up to `than`'s cap. Each price is linear in the output but where
+ *   a cap bends it, so comparing at those outputs compares at every one, to within 1 µ$ (each
+ *   rounds up). A model priced at nothing holds nothing, whatever its window and cap.
+ * - Its tokens, which only the owner's `run_tokens` binds (off unless set): the input held is
+ *   the longest window a call lists, so under that cap `model`'s is no longer than `than`'s.
+ * One whose price is not known is never one.
+ */
+export function heldAtMost(record: SourceRecord | undefined, models: readonly ModelRecord[],
+                           model: ModelRecord, than: ModelRecord,
+                           caps: Pick<EgressCaps, "run_tokens">): boolean {
+  const own = pricedBy(record, models, model);
+  const bound = pricedBy(record, models, than);
+  if (own === null || bound === null
+      || (caps.run_tokens !== null && model.contextWindow > than.contextWindow)) {
+    return false;
+  }
+  const most = than.maxTokens;
+  return own.models.every((each) => bound.models.some((by) =>
+    [0, most, each.maxTokens, by.maxTokens].filter((output) => output <= most).every((output) =>
+      egressPrice([each], model.contextWindow, output)
+        <= egressPrice([by], than.contextWindow, output))));
 }
 
 

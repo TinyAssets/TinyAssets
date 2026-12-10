@@ -103,7 +103,8 @@ route, is the vendor's fact, so it is source-record data (Direction 2).
   - On a key that pays for nothing, a router the agent names is still reserved at its paid
     routes, which the vendor then refuses. `pickable` keeps `auto` from picking one.
     `openrouter/free` is the free router and could be a free key's pick, but adding it to
-    `credit.free` is ranking work (`untangle/free-model-ranking`), not metering.
+    `credit.free` is ranking work (`untangle/free-model-ranking`), not metering. (Added by
+    `free-walk.md`.)
   - `auto` could pick a model `pricedBy` refuses only when no ranked or scored model is
     pickable. Its call is then refused loudly at the reserve.
   - A paid router's answer naming a free model, or a dated id of a listed one, settles

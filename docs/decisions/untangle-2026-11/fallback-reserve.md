@@ -32,6 +32,10 @@ catalog update; read at call time, the dearer fallback is held at its new price 
 the owner's own list nothing changes: each fallback `pricedAtMost` admits costs no more than
 the chosen at every output, so the hold equals the chosen's alone. `pricedAtMost` stays the
 pick rule that keeps a run's list from raising its holds; the door no longer depends on it.
+(Corrected by `free-walk.md`: the rule is now `owner/src/egress.ts` `heldAtMost`. It keeps
+both holds that may bind: the charge, by the door's own `egressPrice`, and, only under the
+owner's `run_tokens` cap, the input held at the longest window listed, so a fallback is then
+no wider than the chosen. With no token cap, a free mate of any window is handed.)
 
 **Refused before any reserve, at the gateway** (nothing charged): a fallback path holding
 anything but a list or null, or an entry that is neither a model id nor an object holding only
@@ -57,7 +61,9 @@ holds its own smaller one (the Messages API's 3), and the owner never hands more
 - **`pricedAtMost` gains the output cap** (#5956's review): each model a fallback is priced by
   gives no more output than the smallest cap of those the chosen is priced by. A router to A
   (cheap, 100k output) and B (dear, 4k) is held at each one's rates for its own output; a
-  fallback at B's rates with 100k would have raised the hold.
+  fallback at B's rates with 100k would have raised the hold. (Corrected by `free-walk.md`:
+  the window and cap bounds became the hold itself, each price by `egressPrice` at every
+  output the door may hold, which refuses that fallback and admits a free one of any window.)
 
 ## Problems found (untangle step 2)
 
