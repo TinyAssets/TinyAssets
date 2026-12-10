@@ -576,8 +576,9 @@ def owed_problems(base: str, head: str, *, cwd: Path | None = None) -> list[str]
     done = [text for _, _, ticked, text in after if ticked]
     kept |= {text[2:end.start()] for text in done if text.startswith("~~")
              for end in _STRUCK_END_RE.finditer(text, 3)}
-    return [f"{path}: an open owed item is gone without being ticked done (or was reworded): "
-            f"{text[:200]}" for path, text in before
+    return [f"{path}: an open owed item is gone without being ticked done (or was reworded); "
+            f"close it as - [x] <its text>, or, done in part, as - [x] ~~<its text>~~ <what "
+            f"was done>, with a space after the strike: {text[:200]}" for path, text in before
             if text not in kept and not any(tick.startswith(text) for tick in done)] + [
         f"{path}:{line}: an owed item names no PR (#123), branch (untangle/, fix/, process/, "
         f"land/) or live: wait: {text[:200]}"

@@ -20,7 +20,8 @@
  * - **All of it in `<engines>/.<id>.next`**, renamed over `<engines>/<id>` only once whole, so
  *   no run and no `installedAt` sees half an install, and a failed one leaves the last whole.
  *   The last is moved aside to `.<id>.old` for the swap; an install cut short between the
- *   two renames leaves it there, and the next install puts it back before anything else.
+ *   two renames leaves it there, and `putBack` puts it back: the next install before anything
+ *   else, and a device's runner as it opens.
  *
  * The tar reader is this module's own: the pinned tarballs hold ustar regular files, folders
  * (`@types/node`'s) and pax headers that only restate the next file's path and size
@@ -493,6 +494,19 @@ async function verified(record: Served, install: NpmInstall, bin: string, home: 
 }
 
 /**
+ * `record`'s last install under `engines` put back where an install cut short between its two
+ * renames left it aside (`.<id>.old`, with no `<id>`), so it reads as installed again.
+ */
+export function putBack(engines: string, record: Served): void {
+  const dest = join(engines, record.id);
+  const old = join(engines, `.${record.id}.old`);
+  if (lstatSync(dest, { throwIfNoEntry: false }) === undefined
+      && lstatSync(old, { throwIfNoEntry: false }) !== undefined) {
+    renameSync(old, dest);
+  }
+}
+
+/**
  * `record`'s CLI installed under `engines` from `lock`, as this module's head says: the last
  * whole install replaced only by a new whole one, or kept, with the refusal thrown.
  */
@@ -501,10 +515,7 @@ export async function installEngine(o: InstallOptions): Promise<void> {
   const install = npmOf(record);
   const dest = join(o.engines, record.id);
   const old = join(o.engines, `.${record.id}.old`);
-  if (lstatSync(dest, { throwIfNoEntry: false }) === undefined
-      && lstatSync(old, { throwIfNoEntry: false }) !== undefined) {
-    renameSync(old, dest);
-  }
+  putBack(o.engines, record);
   if (lockDigest(o.lock) !== install.lock_sha256) {
     throw new InstallRefused(`${record.id}'s lock is not its record's (lock_sha256)`);
   }

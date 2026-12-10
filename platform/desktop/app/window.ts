@@ -5,7 +5,9 @@
  * served there. It holds no Node, an isolated context and the OS sandbox, and reaches the main
  * process only through the preload's few calls, each answered only to that window's own page.
  * Nothing in it navigates or opens a window: the owner's TinyAssets app opens in the owner's
- * browser, as the sign-in does. Every web permission is refused. (Electron's security
+ * browser, as the sign-in does, and so does an engine's vendor sign-in page, only on the
+ * owner's click and only as its record pins it (`RunnerHost.signinPage`). Every web
+ * permission is refused. (Electron's security
  * checklist, https://www.electronjs.org/docs/latest/tutorial/security, items 3 to 18 as they
  * apply to a local page; `guards/security.test.ts` holds the source to them.)
  */
@@ -17,6 +19,7 @@ import {
 } from "electron";
 
 import { APP_RESOURCE } from "../../contract/src/identity.ts";
+import { SIGNIN_REFUSALS } from "../../sources/src/signin.ts";
 import { type Owner, Refused } from "./account.ts";
 import { type Pairing, PairingFailed, type PairingView } from "./pairing.ts";
 import { installable, installProtected } from "./install.ts";
@@ -47,9 +50,12 @@ function servePage(): void {
 
 /**
  * What the window shows, as its page reads it (`page/window.js`): this computer's pairing too,
- * and each engine its runner installs here (`RunnerHost.engines`; null while none runs).
+ * each engine its runner installs here (`RunnerHost.engines`; null while none runs), and the
+ * last report of an engine's sign-in or sign-out here (`RunnerHost.signin`), a refusal's
+ * reason in words (`said`).
  */
-export type View = { readonly device: PairingView; readonly engines: unknown } & (
+export type View = { readonly device: PairingView; readonly engines: unknown;
+                     readonly signin: unknown } & (
   | { readonly kind: "signed-out"; readonly kept: boolean; readonly said: string | null }
   | { readonly kind: "signing-in"; readonly kept: boolean }
   | { readonly kind: "signed-in"; readonly kept: boolean; readonly said: string | null;
@@ -64,6 +70,11 @@ function said(error: unknown): string {
     return `TinyAssets answered: ${error.message}.`;
   }
   return `TinyAssets could not be reached: ${error instanceof Error ? error.message : error}.`;
+}
+
+/** Whether `engine` is an engine's id as a record names it. */
+function engineId(engine: unknown): engine is string {
+  return typeof engine === "string" && /^[a-z0-9-]{1,64}$/.test(engine);
 }
 
 /** Every navigation and new window of every web contents refused, and every permission. */
@@ -102,23 +113,28 @@ export async function openWindow(owner: Owner, pairing: Pairing,
     const device = paired.state === "paired" ? { ...paired, installable: installable() }
       : paired;
     const engines = host.engines;
+    const report = host.signin as { readonly reason?: unknown } | null;
+    const signin = report === null ? null : { ...report, said: typeof report.reason === "string"
+      && Object.hasOwn(SIGNIN_REFUSALS, report.reason)
+      ? SIGNIN_REFUSALS[report.reason as keyof typeof SIGNIN_REFUSALS] : null };
     if (owner.signingIn) {
-      return { device, engines, kind: "signing-in", kept: owner.kept };
+      return { device, engines, signin, kind: "signing-in", kept: owner.kept };
     }
     if (owner.signedIn) {
       try {
         const [account, runs] = await Promise.all([owner.read("account"), owner.read("runs")]);
-        return { device, engines, kind: "signed-in", kept: owner.kept, said: shown, account,
-                 runs };
+        return { device, engines, signin, kind: "signed-in", kept: owner.kept, said: shown,
+                 account, runs };
       } catch (error) {
         if (!owner.signedIn) {
-          return { device, engines, kind: "signed-out", kept: owner.kept, said: said(error) };
+          return { device, engines, signin, kind: "signed-out", kept: owner.kept,
+                   said: said(error) };
         }
-        return { device, engines, kind: "signed-in", kept: owner.kept, said: said(error),
-                 account: null, runs: null };
+        return { device, engines, signin, kind: "signed-in", kept: owner.kept,
+                 said: said(error), account: null, runs: null };
       }
     }
-    return { device, engines, kind: "signed-out", kept: owner.kept, said: shown };
+    return { device, engines, signin, kind: "signed-out", kept: owner.kept, said: shown };
   };
   const changed = () => {
     if (!window.isDestroyed()) {
@@ -194,11 +210,36 @@ export async function openWindow(owner: Owner, pairing: Pairing,
       changed();
     }
   });
-  // An engine's install, by its id: the runner installs only a record's (`DeviceRunner.install`).
-  ipcMain.handle("desktop:install-engine", (event, engine: unknown) => {
+  // An engine's install, sign-in or sign-out, by its id: the runner takes only a record's
+  // (`DeviceRunner`).
+  for (const type of ["install", "login", "logout"] as const) {
+    ipcMain.handle(`desktop:engine-${type}`, (event, engine: unknown) => {
+      ours(event);
+      if (engineId(engine)) {
+        host.ask({ type, engine });
+      }
+    });
+  }
+  // A code the owner pasted, for that engine's sign-in's CLI alone: never kept or logged.
+  ipcMain.handle("desktop:engine-code", (event, engine: unknown, code: unknown) => {
     ours(event);
-    if (typeof engine === "string" && /^[a-z0-9-]{1,64}$/.test(engine)) {
-      host.install(engine);
+    if (engineId(engine) && typeof code === "string") {
+      host.ask({ type: "code", engine, code });
+    }
+  });
+  ipcMain.handle("desktop:engine-cancel", (event) => {
+    ours(event);
+    host.ask({ type: "cancel-login" });
+  });
+  ipcMain.handle("desktop:signin-page", async (event) => {
+    ours(event);
+    failure = null;
+    try {
+      await shell.openExternal(host.signinPage());
+    } catch (error) {
+      failure = "The sign-in page was not opened: " +
+        `${error instanceof Error ? error.message : String(error)}.`;
+      changed();
     }
   });
   ipcMain.handle("desktop:open-app", async (event) => {

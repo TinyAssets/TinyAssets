@@ -8,6 +8,7 @@ import { WORKSPACE } from "../../contract/src/paths";
 import type { Served } from "../../sources/src/served";
 
 import { engineBin, type Layout } from "./core/layout";
+import type { Terminal } from "./core/login";
 import { hookProgram, STATE_DIR } from "./protocol";
 
 /** Where the template installs each engine's CLI (`template/image.ts`). */
@@ -34,3 +35,6 @@ export const SANDBOX: Layout = Object.freeze({
   ruleOwner: 0, bin: binPath, hookProgram, place: "sandbox", node: [process.execPath],
   doorsPort: 711,
 });
+
+/** The VM's `script`, by which a sign-in runs on a terminal of its own (`onTerminal`). */
+export const TERMINAL: Terminal = "util-linux";

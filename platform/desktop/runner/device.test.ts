@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type InstallState, LINK_VERSION } from "../../contract/src/device.ts";
 import {
@@ -25,7 +25,7 @@ import {
 import { ORIGIN } from "../../contract/src/identity.ts";
 import { bundledSources } from "../../sources/src/catalog.ts";
 import { runEnv } from "../../sources/src/run-env.ts";
-import { served } from "../../sources/src/served.ts";
+import { served, type SignsIn } from "../../sources/src/served.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 import { feedOf, Files } from "../../sandbox/runner/test/sync-door.ts";
 import { alive, processLine } from "../../sandbox/runner/core/pid-lock.ts";
@@ -33,11 +33,12 @@ import { KILL_GRACE_MS } from "../../sandbox/runner/core/session.ts";
 import { markInstalled } from "../../sandbox/runner/core/layout.ts";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
-import { RUN_FALLBACKS } from "../../contract/src/limits.ts";
+import { RUN_FALLBACKS, SIGNIN_PASTE_MAX } from "../../contract/src/limits.ts";
 // @ts-expect-error: the build's script is JavaScript, typed by its use here.
 import { buildHooks } from "../build/runner.mjs";
 
 import { DeviceRunner } from "./device.ts";
+import { signIn, type SigninReport } from "./signin.ts";
 import { Fence } from "./fence.ts";
 import { launchStart } from "./start.ts";
 import { fencedPaths, whoIn } from "./run.ts";
@@ -393,6 +394,15 @@ describe("this computer's runner", () => {
     expect(row).toMatchObject({ state: "failed" });
     expect((row as { said: string }).said).toMatch(/answered 404$/);
     expect(existsSync(join(layout.engines, "pi"))).toBe(false);
+    await closed(device);
+  });
+
+  it("puts back an install an update cut short left aside, as it opens", async () => {
+    installPi();
+    renameSync(join(layout.engines, "pi"), join(layout.engines, ".pi.old"));
+    const { device } = await runner();
+    expect(device.engines().find((row) => row.engine === "pi")!.state).toBe("installed");
+    expect(existsSync(join(layout.engines, ".pi.old"))).toBe(false);
     await closed(device);
   });
 
@@ -823,6 +833,243 @@ setInterval(() => undefined, 1000);`);
     expect(JSON.parse(report.body)).toEqual(expect.objectContaining({ epoch: 4, capacity: 2 }));
     await closed(device);
   });
+});
+
+describe("a vendor sign-in from the window", () => {
+  const CLAUDE = served().get("claude-code") as SignsIn;
+  /** The code a test pastes: never in a report. */
+  const CODE = "a-test-code";
+
+  /** The page Claude Code's login shows, as its record pins it, at `at`. */
+  function page(at = `https://${CLAUDE.cli.login.url.hosts[0]}${CLAUDE.cli.login.url.path}`):
+      string {
+    const query = new URLSearchParams({ ...CLAUDE.cli.login.url.params as Record<string, string>,
+                                        code_challenge: "c".repeat(43), state: "s".repeat(43) });
+    return `${at}?${query.toString()}`;
+  }
+
+  /**
+   * Claude Code installed here as a fake CLI whose login shows `shown`, then signs in at
+   * `CODE`'s line, then runs `then`, and fails at any other; its status says whether it is
+   * signed in, and its logout signs it out.
+   */
+  function installSigning(shown = page(), then = ""): void {
+    const bin = layout.bin(CLAUDE);
+    mkdirSync(join(bin, ".."), { recursive: true });
+    writeFileSync(bin, `#!${process.execPath}
+const fs = require("node:fs");
+const signed = process.env.CLAUDE_CONFIG_DIR + "/signed-in";
+const [verb, sub] = process.argv.slice(2);
+if (verb === "auth" && sub === "status") {
+  console.log(JSON.stringify({ loggedIn: fs.existsSync(signed), authMethod: "claude.ai",
+                               subscriptionType: "pro" }));
+  process.exit(0);
+}
+if (verb === "auth" && sub === "logout") {
+  fs.rmSync(signed, { force: true });
+  process.exit(0);
+}
+// Its own process and its parent, for a test to see both gone at a cancel.
+fs.writeFileSync(process.env.CLAUDE_CONFIG_DIR + "/pids", process.pid + " " + process.ppid);
+console.log("Browser didn't open? Use the url below to sign in:");
+console.log(${JSON.stringify(shown)});
+console.log("Paste code here if prompted >");
+let got = "";
+process.stdin.on("data", (data) => {
+  got += data.toString("utf8");
+  const line = got.split("\\n");
+  if (line.length > 1) {
+    if (line[0].trim() === ${JSON.stringify(CODE)}) {
+      fs.writeFileSync(signed, "");
+      ${then}
+      process.exit(0);
+    }
+    process.exit(1);
+  }
+});
+`);
+    chmodSync(bin, 0o755);
+    markInstalled(join(layout.engines, CLAUDE.id), CLAUDE);
+  }
+
+  /** The reports a sign-in told, and the window's row of its engine. */
+  function reports(): { told: SigninReport[]; tell: (report: SigninReport) => void } {
+    const told: SigninReport[] = [];
+    return { told, tell: (report) => { told.push(report); } };
+  }
+
+  const row = (device: DeviceRunner) =>
+    device.engines().find((each) => each.engine === CLAUDE.id)!;
+
+  it("shows the record's page, sends a pasted code to the CLI alone, and reattaches once " +
+     "signed in, as again once signed out", async () => {
+    installSigning();
+    const { device, reattached } = await runner();
+    await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 1 });
+    expect(row(device).signed_in).toBe(false);
+    const { told, tell } = reports();
+    const going = device.login(CLAUDE.id, tell);
+    await until(() => told.some((report) => report.state === "open"));
+    expect(told.find((report) => report.state === "open")).toEqual(
+      { engine: CLAUDE.id, state: "open", url: page(), code: null, accepts_code: true,
+        reason: null });
+    device.code(CLAUDE.id, ` ${CODE} `);
+    await going;
+    expect(told.map((report) => report.state)).toEqual(
+      ["starting", "open", "code_sent", "signed_in"]);
+    expect(JSON.stringify(told)).not.toContain(CODE);
+    expect(row(device).signed_in).toBe(true);
+    expect(reattached()).toBe(1);
+    // The reattach's check reports it signed in.
+    await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 2 });
+    expect(JSON.parse(took.filter((call) => call.path === "/device/report").at(-1)!.body))
+      .toMatchObject({ signins: expect.arrayContaining([{ engine: CLAUDE.id,
+                                                          signed_in: true }]) });
+    const out = reports();
+    await device.logout(CLAUDE.id, out.tell);
+    expect(out.told.map((report) => report.state)).toEqual(["signed_out"]);
+    expect(row(device).signed_in).toBe(false);
+    expect(reattached()).toBe(2);
+    await closed(device);
+  });
+
+  it.each([
+    // The record's pattern finds it, but its host is not the record's page's.
+    ["url", () => page("https://claude.ai/oauth/authorize")],
+    // A free parameter holding a token's shape.
+    ["credential", () => page().replace(/state=s+/, `state=eyJ${"a".repeat(8)}.` +
+                                                    `${"b".repeat(8)}.${"c".repeat(8)}`)],
+  ])("ends a sign-in whose page is not its record's refused (%s), the page never told",
+     async (reason, shown) => {
+       installSigning(shown());
+       const { device } = await runner();
+       const { told, tell } = reports();
+       await device.login(CLAUDE.id, tell);
+       expect(told.map((report) => report.state)).toEqual(["starting", "refused"]);
+       expect(told.at(-1)).toMatchObject({ url: null, reason });
+       expect(row(device).signed_in).toBe(false);
+       await closed(device);
+     });
+
+  it("sends no pasted code holding a line break or past its bound", async () => {
+    installSigning();
+    const { device } = await runner();
+    const { told, tell } = reports();
+    const going = device.login(CLAUDE.id, tell);
+    await until(() => told.some((report) => report.state === "open"));
+    device.code(CLAUDE.id, `wrong\n${CODE}`);
+    device.code(CLAUDE.id, "x".repeat(SIGNIN_PASTE_MAX + 1));
+    device.code(CLAUDE.id, "");
+    // Any of those sent would reach the CLI first, and end it failed at its first line.
+    device.code(CLAUDE.id, CODE);
+    await going;
+    expect(told.map((report) => report.state)).toEqual(
+      ["starting", "open", "code_sent", "signed_in"]);
+    await closed(device);
+  });
+
+  it("ends a sign-in at the owner's cancel, every process of it with it", async () => {
+    installSigning();
+    const { device } = await runner();
+    const { told, tell } = reports();
+    const going = device.login(CLAUDE.id, tell);
+    await until(() => told.some((report) => report.state === "open"));
+    // One sign-in at a time.
+    const other = reports();
+    await device.login(CLAUDE.id, other.tell);
+    expect(other.told).toEqual([]);
+    const pids = readFileSync(join(engineHome(layout, CLAUDE), ".claude", "pids"), "utf8")
+      .split(" ").map(Number);
+    expect(pids.every(alive)).toBe(true);
+    device.cancelLogin();
+    await going;
+    expect(told.at(-1)!.state).toBe("cancelled");
+    // Its CLI and what ran it on its terminal.
+    await until(() => !pids.some(alive), 2000);
+    expect(row(device).signed_in).toBe(false);
+    await closed(device);
+  });
+
+  it("ends a sign-in past its record's deadline", async () => {
+    installSigning();
+    const quick = { ...CLAUDE, cli: { ...CLAUDE.cli, login: {
+      ...CLAUDE.cli.login, expires: { s: 0.5, citation: "a test's" } } } } as SignsIn;
+    expect((await signIn(layout, quick, () => undefined).end).state).toBe("expired");
+  });
+
+  /** The engine's config folder made a link to itself moved aside, as a hostile process might. */
+  const linked = (config: string) => {
+    renameSync(config, `${config}-moved`);
+    symlinkSync(`${config}-moved`, config);
+  };
+  /** The config folder put back, so the next sign-in's home is not refused as it starts. */
+  const unlinked = (config: string) => {
+    rmSync(config);
+    renameSync(`${config}-moved`, config);
+  };
+
+  it.each([
+    // Its terminal never starts: no `script` on the PATH it is handed.
+    { case: "its terminal never started", then: "", paste: false,
+      before: (empty: string) => { vi.stubEnv("PATH", empty); }, after: () => undefined },
+    // Its home's config folder is a link before the owner's click: refused as it starts.
+    { case: "its home was refused as it started", then: "", paste: false,
+      before: (_empty: string, config: string) => { linked(config); }, after: unlinked },
+    // Its CLI exits 0, but its home's config folder is a link at the status check.
+    { case: "its home was refused at its check",
+      then: `const dir = process.env.CLAUDE_CONFIG_DIR;
+      fs.renameSync(dir, dir + "-moved");
+      fs.symlinkSync(dir + "-moved", dir);`, paste: true,
+      before: () => undefined, after: unlinked },
+  ])("ends a sign-in that threw failed, said, the runner left to sign in again ($case)",
+     async ({ then, paste, before, after }) => {
+       installSigning(page(), then);
+       const empty = join(root, "empty");
+       mkdirSync(empty);
+       const config = join(engineHome(layout, CLAUDE), ".claude");
+       const { device } = await runner();
+       const said = vi.spyOn(console, "error");
+       const { told, tell } = reports();
+       let lines: string[];
+       try {
+         before(empty, config);
+         const going = device.login(CLAUDE.id, tell);
+         if (paste) {
+           await until(() => told.some((report) => report.state === "open"));
+           device.code(CLAUDE.id, CODE);
+         }
+         await going;
+       } finally {
+         vi.unstubAllEnvs();
+         lines = said.mock.calls.flat().map(String);
+         said.mockRestore();
+       }
+       expect(told.at(-1)).toMatchObject({ state: "failed" });
+       expect(lines.join(" ")).toMatch(/the claude-code sign-in failed here: /);
+       expect(JSON.stringify([told, lines])).not.toContain(CODE);
+       after(config);
+       // No sign-in is left going.
+       const again = reports();
+       const next = device.login(CLAUDE.id, again.tell);
+       expect(again.told.map((report) => report.state)).toEqual(["starting"]);
+       device.cancelLogin();
+       await next;
+       await closed(device);
+     });
+
+  it("signs in no engine not installed here, nor one whose sign-in a device may not make",
+     async () => {
+       const { device } = await runner();
+       const { told, tell } = reports();
+       await device.login(CLAUDE.id, tell);
+       install("gemini");
+       await device.login("gemini", tell);
+       await device.login("pi", tell);
+       expect(told).toEqual([]);
+       expect(Object.fromEntries(device.engines().map((each) => [each.engine, each.signed_in])))
+         .toEqual({ "claude-code": false, codex: false, gemini: null, pi: null });
+       await closed(device);
+     });
 });
 
 describe("a conversation's sessions at this device", () => {

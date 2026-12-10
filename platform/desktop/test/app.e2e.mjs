@@ -132,7 +132,15 @@ async function launch(dir, at, store) {
       }
     });
   }
-  return { app, page: await app.firstWindow() };
+  try {
+    return { app, page: await app.firstWindow() };
+  } catch (error) {
+    // No window: the app's main failed to load or start, and may not quit when asked. Its
+    // whole group killed here (Playwright starts it as a group's leader), since no hook holds
+    // it to close, so the suite never waits on it; and its own words said, loudly.
+    process.kill(-app.process().pid, "SIGKILL");
+    throw new Error(`the app opened no window (${error.message}); it said: ${said}`);
+  }
 }
 
 /**

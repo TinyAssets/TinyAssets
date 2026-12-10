@@ -37,6 +37,7 @@ import { lockDigest, scriptProblems } from "../src/lock";
 import { RUN_BASICS, runEnv } from "../src/run-env";
 import { type Install, type SourceRecord, SourceRecordError } from "../src/schema";
 import { placesAt } from "../src/served";
+import { signinShape } from "../src/signin";
 import { supportedApis } from "../../contract/src/api-rules";
 import { source } from "../../contract/src/egress-scope";
 import { readEvent } from "../../contract/src/run-events";
@@ -67,6 +68,7 @@ const claude = records.get("claude-code") as Record<string, unknown>;
 const anthropic = records.get("anthropic") as Record<string, unknown>;
 const pi = records.get("pi") as Record<string, unknown>;
 const geminiRecord = records.get("gemini") as Record<string, unknown>;
+const codexRecord = records.get("codex") as Record<string, unknown>;
 type Json = Record<string, unknown>;
 const claudeCli = claude["cli"] as Json;
 
@@ -725,6 +727,46 @@ describe("the engine records", () => {
     }
   });
 
+  it("pin Codex's sign-in at a device as the page its browser login shows, at either port, " +
+     "and each place's page alone at its place", () => {
+    const codex = sourceRecord(records.get("codex"));
+    const login = codex.cli!.login!;
+    expect(login.device!.url.hosts.every((host) => codex.cli!.hosts.login.includes(host)))
+      .toBe(true);
+    // As codex-rs 0.166.0's `build_authorize_url` builds it (`login/src/server.rs`), by its
+    // own order and form encoding.
+    const page = (port: number) => `https://auth.openai.com/oauth/authorize?${
+      new URLSearchParams([
+        ["response_type", "code"], ["client_id", "app_EMoamEEZ73f0CkXaXp7hrann"],
+        ["redirect_uri", `http://127.0.0.1:${port}/auth/callback`],
+        ["code_challenge", "c".repeat(43)], ["code_challenge_method", "S256"],
+        ["state", "s".repeat(43)],
+        ["scope", "openid profile email offline_access api.connectors.read " +
+                  "api.connectors.invoke"],
+        ["id_token_add_organizations", "true"], ["codex_cli_simplified_flow", "true"],
+        ["originator", "codex_cli_rs"]]).toString()}`;
+    for (const port of [1455, 1457]) {
+      expect(signinShape(codex, "device", page(port), null), String(port)).toBeNull();
+      expect(signinShape(codex, "sandbox", page(port), null)).toBe("url");
+    }
+    expect(signinShape(codex, "device", page(1456), null)).toBe("url");
+    expect(signinShape(codex, "device", `${page(1455)}&allowed_workspace_id=w`, null))
+      .toBe("url");
+    // The sandbox's device-code page is no page a device's login shows.
+    const sandbox = `https://${login.url.hosts[0]}${login.url.path}`;
+    expect(signinShape(codex, "device", sandbox, null)).toBe("url");
+  });
+
+  it("complete no sign-in a device may make on its state alone, which a device never reads",
+     () => {
+       for (const record of engines) {
+         const login = record.cli!.login;
+         if (login?.use.device.verdict === "allowed") {
+           expect(login.complete_on_state, record.id).toBeUndefined();
+         }
+       }
+     });
+
   it("never pass a prompt as a bare argument", () => {
     for (const record of engines) {
       const { engine } = record.cli!;
@@ -1046,6 +1088,19 @@ describe("an engine record that does not fit", () => {
       at(s, "login")["expires"] = { s: 600 }; })],
     ["a code lifetime that is no whole seconds", cli((s) => {
       at(s, "login")["expires"] = { s: 0.5, citation: "x" }; })],
+    // A device's own sign-in page, pinned as the sandbox's is.
+    ["a device login with no pinned page", cli((s) => {
+      delete at(s, "login.device")["url"]; }, codexRecord)],
+    ["a device login with no code lifetime", cli((s) => {
+      delete at(s, "login.device")["expires"]; }, codexRecord)],
+    ["a device login holding what only a sign-in's record says", cli((s) => {
+      at(s, "login.device")["use"] = at(s, "login")["use"]; }, codexRecord)],
+    ["a pinned parameter listing one value", cli((s) => {
+      at(s, "login.url.params")["code"] = ["true"]; })],
+    ["a pinned parameter listing five values", cli((s) => {
+      at(s, "login.url.params")["code"] = ["a", "b", "c", "d", "e"]; })],
+    ["a pinned parameter listing one value twice", cli((s) => {
+      at(s, "login.url.params")["code"] = ["true", "true"]; })],
     ["an npm install unpinned", cli((s) => { at(s, "install")["integrity"] = "sha1-x"; })],
     ["an npm install with no lock", cli((s) => { delete at(s, "install")["lock_sha256"]; })],
     ["an unknown install manager", cli((s) => { at(s, "install")["manager"] = "brew"; })],

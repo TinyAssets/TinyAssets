@@ -1,9 +1,9 @@
 // Written by `npm run generate` (`write-records.ts`) from the lock folders in `locks/`:
 // never by hand.
-import claudeCode from "../locks/claude-code/package-lock.json";
-import codex from "../locks/codex/package-lock.json";
-import gemini from "../locks/gemini/package-lock.json";
-import pi from "../locks/pi/package-lock.json";
+import claudeCode from "../locks/claude-code/package-lock.json" with { type: "json" };
+import codex from "../locks/codex/package-lock.json" with { type: "json" };
+import gemini from "../locks/gemini/package-lock.json" with { type: "json" };
+import pi from "../locks/pi/package-lock.json" with { type: "json" };
 
 /**
  * Each npm engine's lock, by its record's id, as `locks/<id>/package-lock.json` holds it:

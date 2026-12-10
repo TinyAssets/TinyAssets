@@ -157,23 +157,22 @@ So the reader takes these two shapes, and nothing more (the coordinator's call):
   through (#6008's form): its keychain half is the ceiling above, and the rest is owed anew
   there to `untangle/desktop-release-signed`.
 
-## The founder's steps (keychain mode, after this PR)
+## The founder's steps (keychain mode, after this PR and `untangle/device-signin`)
 
-1. Install the app as `desktop-release.md` says ("The founder's install").
+1. Install the app as `desktop-release.md` says ("The founder's install"); its one Terminal
+   line stays until `untangle/desktop-release-signed`.
 2. Open TinyAssets, sign in in the browser, choose **Pair**, and approve in the TinyAssets web
    app.
 3. In the window's **Engines**, choose **Install** beside Claude Code, and wait for
-   "Installed". No Terminal step installs an engine.
-4. Until `untangle/device-signin` puts the sign-in in the window, sign Claude Code in once in
-   Terminal, in its home on this computer, and follow its browser page:
+   "Installed".
+4. Choose **Sign in** beside Claude Code. The browser opens claude.com: sign in and approve.
+   If the page shows a code, paste it into the box in the TinyAssets window. The row says
+   "Signed in" (`device-signin.md`).
+5. The same for Codex: **Install**, **Sign in**, and approve in the browser.
+6. Go on with 7b in the web app: the computer shows online with Claude Code signed in; start
+   the run.
 
-   ```sh
-   t="$HOME/Library/Application Support/TinyAssets"
-   CLAUDE_CONFIG_DIR="$t/homes/engine-claude-code/.claude" \
-     "$t/engines/claude-code/node_modules/.bin/claude" auth login
-   ```
-
-5. Go on with 7b in the web app: the computer shows online with Claude Code signed in.
+No Terminal step for engines or sign-in remains.
 
 ## How it was proved
 
@@ -207,9 +206,14 @@ So the reader takes these two shapes, and nothing more (the coordinator's call):
 
 ## Owed
 
-- [ ] Each engine's vendor sign-in from the window (`onTerminal` by system, the runner's
+- [x] ~~Each engine's vendor sign-in from the window (`onTerminal` by system, the runner's
   `login`, `code`, `cancel-login` and `logout`, the paste box), and Codex's device-code
-  sign-in as record data (`login.device`): `untangle/device-signin` (B).
+  sign-in as record data (`login.device`): `untangle/device-signin` (B).~~ Done in
+  `untangle/device-signin` (`device-signin.md`): Sign in and Sign out on Claude Code's and
+  Codex's rows, the page opened on the owner's click after `signinShape`, the paste box, the
+  runner's four asks, `onTerminal` by the system table's `terminal`. Codex's device sign-in
+  is its browser login, pinned as `login.device`, since its device code needs a ChatGPT
+  setting.
 - [x] The app's own pinned Node at `Contents/Helpers/node`, `runAsNode` off, `layout.node`
   from the host, and the runner's PATH, so Codex, Gemini and pi run from an app opened in
   Finder: `untangle/device-node` (C). Done in #6006 (`device-node.md`).

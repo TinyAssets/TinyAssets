@@ -46,13 +46,13 @@
  * A record from outside the platform's own (an MCP server's authorization server, a source
  * from an owner's package) is marked `curated: false`; none exists yet.
  */
-import type { HookKind } from "../../contract/src/acts";
-import type { HookEvent } from "../../contract/src/agent-definition";
+import type { HookKind } from "../../contract/src/acts.ts";
+import type { HookEvent } from "../../contract/src/agent-definition.ts";
 import type {
   CreditRead, Endpoint, ListingRead, Upstream,
-} from "../../contract/src/egress-scope";
-import type { EngineEvents } from "../../contract/src/run-events";
-import type { CredentialKind, EnginePlace } from "../../contract/src/sandbox";
+} from "../../contract/src/egress-scope.ts";
+import type { EngineEvents } from "../../contract/src/run-events.ts";
+import type { CredentialKind, EnginePlace } from "../../contract/src/sandbox.ts";
 
 export type ConnectMethod = "api_key" | "oauth" | "cli";
 
@@ -421,29 +421,44 @@ export interface StateCheck {
 }
 
 /**
- * The vendor's own sign-in in the sandbox, as the runner drives it (always on a terminal of
- * its own): its command, what of its output is shown (`url_pattern` on the record's login
- * hosts, its page pinned by `url`, `code_pattern`), whether it takes a pasted code, its
- * status (`status_argv` and `status_equals`, or `state_checks` over its store), its sign-out
- * (`logout_argv`, the vendor's own, before its secrets are deleted), the vendor's code's
- * lifetime (`expires`, cited: the sign-in's deadline), and the verdict on the vendor's terms
- * for its use at each place an engine runs (`use`, cited, ADR-040 decision 9): the sandbox's
- * sets whether the platform offers it there unless the control record says otherwise.
+ * What a sign-in runs and shows the owner: its command, what of its output is shown
+ * (`url_pattern` on the record's login hosts, its page pinned by `url`, `code_pattern`),
+ * whether it takes a pasted code, and the vendor's code's lifetime (`expires`, cited: the
+ * sign-in's deadline).
  */
-export interface LoginSpec {
+export interface LoginPrompt {
   readonly argv: readonly string[];
   readonly url_pattern: string;
   /**
    * The vendor's sign-in page exactly: its hosts (among the login hosts), its path, its fixed
-   * parameters, its free ones.
+   * parameters (each one value, or one of a few), its free ones.
    */
   readonly url: { readonly hosts: readonly string[]; readonly path: string;
-                  readonly params: Readonly<Record<string, string>>;
+                  readonly params: Readonly<Record<string, string | readonly string[]>>;
                   readonly free: readonly string[] };
   readonly code_pattern?: string;
   readonly accepts_code?: true;
   /** The vendor's code's lifetime, whole seconds, and where that is documented or measured. */
   readonly expires: { readonly s: number; readonly citation: string };
+}
+
+/**
+ * The vendor's own sign-in, as a runner drives it (always on a terminal of its own): what it
+ * runs and shows (`LoginPrompt`), the device's own where it differs (`device`), its status
+ * (`status_argv` and `status_equals`, or `state_checks` over its store), its sign-out
+ * (`logout_argv`, the vendor's own, before its secrets are deleted), and the verdict on the
+ * vendor's terms for its use at each place an engine runs (`use`, cited, ADR-040 decision 9):
+ * the sandbox's sets whether the platform offers it there unless the control record says
+ * otherwise.
+ */
+export interface LoginSpec extends LoginPrompt {
+  /**
+   * The device's own sign-in, where the sandbox's would not serve its owner as well (Codex's
+   * device code needs a ChatGPT setting; on the owner's own computer its browser flow, its
+   * loopback completing it, needs none): each of its prompt's fields the device's, none
+   * taken from the sandbox's (`loginAt`).
+   */
+  readonly device?: LoginPrompt;
   readonly use: Readonly<Record<EnginePlace, { readonly verdict: UseVerdict;
                                                 readonly citation: string }>>;
   /**
