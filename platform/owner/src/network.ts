@@ -53,7 +53,8 @@
  *   its transform, once, when it accepts it, and E2B's firewall passes every established
  *   packet but UDP's, which it judges per datagram (e2b-dev/infra `tcpfirewall/handlers.go`,
  *   `network/firewall.go`). So an applied narrowing cuts no open TCP flow: run 48480627761
- *   measured both, and every pair check's `egress-probe` measures the cut (`dropped_open`).
+ *   measured the TCP half (the judging and the pinning), and every pair check's
+ *   `egress-probe` measures the cut (`dropped_open`).
  *   A TCP flow may last until it closes or the run or sign-in holding it ends, when the
  *   runner ends every process of its user, and the owner is told so (`BOUNDARY_NOTE`), as
  *   AWS and GCP tell theirs (`narrow-open-flows.md`).

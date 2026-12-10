@@ -55,7 +55,7 @@ describe("the network document", () => {
       mode: "open", unexpressed: [], boundary: false, note: BOUNDARY_NOTE });
   });
 
-  it.each(EGRESS_MODES)("tells the owner a change spares open connections, in %s mode",
+  it.each(EGRESS_MODES)("tells the owner a held connection may outlast a change, in %s mode",
     (mode) => {
       // E2B judges a TCP connection once, at its accept (`narrow-open-flows.md`).
       expect(networkDocument({ mode, destinations: DESTINATIONS }, 1).note).toContain(
