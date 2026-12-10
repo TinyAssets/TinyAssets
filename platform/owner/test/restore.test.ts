@@ -769,8 +769,8 @@ const FLOOR = FORWARD.findLastIndex((refused) => refused !== null) + 1;
 
 /** The words a restore fails with when a migration lands under it, begun a schema before. */
 const LANDED = "a migration landed while it was under way: begun at schema " +
-  `${MIGRATIONS.length - 1}, this object's is ${MIGRATIONS.length}; wipe it and restore again, ` +
-  "from the same generation";
+  `${MIGRATIONS.length - 1}, this object's is ${MIGRATIONS.length}; this reader accepts the ` +
+  "generation's schema. Restarting from it requires a confirmed wipe";
 
 describe("a generation of an older schema", () => {
   it(`of schema ${FLOOR}, the floor, written by an object at it, restores a production-shaped ` +
@@ -880,7 +880,7 @@ describe("a restore a migration lands under", () => {
     expect(stopped).toMatchObject({ step: "failed",
                                     failed: expect.stringContaining(refused.message) });
     expect(stopped).not.toMatchObject({
-      failed: expect.stringContaining("restore again, from the same generation"),
+      failed: expect.stringContaining("Restarting from it requires a confirmed wipe"),
     });
   });
 

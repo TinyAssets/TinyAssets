@@ -766,7 +766,8 @@ async function piece(o: RestoreDoorNeeds, door: Door<undefined>, source: Bucket)
         console.error("a migration landed under a restore; the owner is not admitted");
         const retry = held.source === null
           ? "the generation's schema was not recorded. Check compatibility before wiping"
-          : unforwardable(held.source) ?? "wipe it and restore again, from the same generation";
+          : unforwardable(held.source) ?? "this reader accepts the generation's schema. " +
+            "Restarting from it requires a confirmed wipe";
         move("failed", held.at, null, "a migration landed while it was under way: begun at " +
              `schema ${String(held.schema)}, this object's is ${MIGRATIONS.length}; ${retry}`);
       }
