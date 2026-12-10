@@ -76,8 +76,8 @@ describe("the owner app's pages", () => {
   });
 
   it("tell every device's run's end for its computer in plain words", async () => {
-    const app = await (await get("/app/static/app.js")).text();
-    const words = /const DEVICE_ENDED = Object\.freeze\(\{([^}]*)\}\)/.exec(app)![1]!;
+    const view = await (await get("/app/static/view.js")).text();
+    const words = /const DEVICE_ENDED = Object\.freeze\(\{([^}]*)\}\)/.exec(view)![1]!;
     expect([...words.matchAll(/^\s*(\w+):/gm)].map((match) => match[1]))
       .toEqual([...DEVICE_ENDS]);
   });
