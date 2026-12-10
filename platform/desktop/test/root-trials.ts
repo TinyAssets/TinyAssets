@@ -159,10 +159,11 @@ interface Saw {
  * A runner that says it is ready and holds `RUNS_HELD` runs, tries each of `TRIED`, each POST
  * claiming a tampered install and Claude Code's tier, and records what reached it; at its
  * `stop` it sends one more report, as a run's last posts go out at a quit, and exits once that
- * is answered, unless `DEAF` is there. Each start is a line of `STARTS`.
+ * is answered, unless `DEAF` is there. Each start is a line of `STARTS`: its pid, and `alone`
+ * when every runner started before it had exited by then, else `beside`.
  */
 const FAKE_RUNNER = `import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { Socket } from "node:net";
 const pipe = new Socket({ fd: 3, readable: true, writable: true });
 const up = (message) => pipe.write(JSON.stringify(message) + "\\n");
@@ -179,7 +180,19 @@ pipe.on("data", (chunk) => {
     saw.keyed ||= line.includes(${JSON.stringify(DEVICE.device_key)});
     const m = JSON.parse(line);
     if (m.type === "open") {
-      appendFileSync(${JSON.stringify(STARTS)}, Date.now() + "\\n");
+      const before = existsSync(${JSON.stringify(STARTS)})
+        ? readFileSync(${JSON.stringify(STARTS)}, "utf8").split("\\n").filter(Boolean) : [];
+      const gone = (pid) => {
+        try {
+          process.kill(pid, 0);
+          return false;
+        } catch (error) {
+          return error.code === "ESRCH";
+        }
+      };
+      const alone = before.every((line) => gone(Number(line.split(" ")[0])));
+      appendFileSync(${JSON.stringify(STARTS)},
+                     process.pid + (alone ? " alone" : " beside") + "\\n");
       saw.install = m.install;
       saw.pipeShared = spawnSync("sh", ["-c", "test -e /proc/$$/fd/3"]).status === 0;
       up({ type: "ready" });
@@ -419,19 +432,29 @@ async function session(done: () => boolean): Promise<void> {
   socket.destroy();
 }
 
-/** The helper's record of a runner it killed past its bound (`helper.ts` `#start`). */
-const KILLED = new RegExp(`user ${USER.uid}'s runner stopped (\\d+) ms after it was asked ` +
+/**
+ * The helper's record of a runner it killed past its bound (`helper.ts` `#start`): only its
+ * `#stop`'s timer at `END_MS` sends SIGKILL, so the signal is the record, never the ms it says.
+ */
+const KILLED = new RegExp(`user ${USER.uid}'s runner stopped \\d+ ms after it was asked ` +
                           "\\(SIGKILL\\)");
 
+/** The `n`th runner start's record (`FAKE_RUNNER`): `alone` or `beside`; null before it. */
+function startOf(n: number): string | null {
+  const line = existsSync(STARTS)
+    ? readFileSync(STARTS, "utf8").split("\n").filter(Boolean)[n] : undefined;
+  return line?.split(" ")[1] ?? null;
+}
+
 /**
- * What this process logs from here on (the helper runs in it), each line with when it was
- * said, until `stop`, which gives back `console.log` and the lines.
+ * What this process logs from here on (the helper runs in it), in order, until `stop`, which
+ * gives back `console.log` and the lines.
  */
-function recorded(): { stop: () => { at: number; line: string }[] } {
-  const lines: { at: number; line: string }[] = [];
+function recorded(): { stop: () => string[] } {
+  const lines: string[] = [];
   const log = console.log;
   console.log = (...args: unknown[]) => {
-    lines.push({ at: Date.now(), line: args.map(String).join(" ") });
+    lines.push(args.map(String).join(" "));
     log(...args);
   };
   return { stop: () => {
@@ -608,8 +631,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   for (let waited = 0; waited < END_MS + 10_000 && lines() < 2; waited += 100) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  const startedAt = existsSync(STARTS)
-    ? readFileSync(STARTS, "utf8").split("\n").filter(Boolean).map(Number) : [];
+  const second = startOf(1);
   const starts = lines();
   const runner = helper.status(USER.uid).runner;
   rmSync(DEAF, { force: true });
@@ -619,14 +641,11 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   }
   const checks = await served_();
   await helper.close();
-  const killed = heard.stop().find(({ line }) => KILLED.test(line));
-  const ran = { starts, runner, killed: killed?.line ?? null,
-                restartedAfterKill: killed === undefined || startedAt[1] === undefined ? null
-                  : startedAt[1] - killed.at, ...checks };
+  const killed = heard.stop().find((line) => KILLED.test(line));
+  // The deaf runner ends only at its SIGKILL, so the next one found it gone: started after it.
+  const ran = { starts, runner, killed: killed ?? null, second, ...checks };
   said("a runner that does not stop, killed past its bound, and a session opened meanwhile",
-       starts === 2 && runner && killed !== undefined
-       && Number(killed.line.match(KILLED)![1]) >= END_MS
-       && ran.restartedAfterKill !== null && ran.restartedAfterKill >= 0
+       starts === 2 && runner && killed !== undefined && second === "alone"
        && !ran.keyShown && ran.otherRefused, ran);
 }
 
@@ -667,7 +686,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   socket.destroy();
   const checks = await served_();
   await helper.close();
-  const killed = heard.stop().find(({ line }) => KILLED.test(line))?.line ?? null;
+  const killed = heard.stop().find((line) => KILLED.test(line)) ?? null;
   const ran = { held, link: link_, runner, starts, killed, ...checks };
   said("a revoked key ends its runner, its runs held, within its bound, and starts none again",
        held === RUNS_HELD && link_ === "revoked" && !runner && starts === 1
@@ -703,15 +722,14 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   }
   const claim = await ask(USER, "claim", { device_code: again, interval: 1, expires_in: 60 });
   // The old runner, deaf to its stop, still stopping as the claim is answered.
-  const stoppingAtClaim = status().runner && !heard.stop().some(({ line }) => KILLED.test(line));
+  const stoppingAtClaim = status().runner && !heard.stop().some((line) => KILLED.test(line));
   const after = recorded();
   const lines = () => existsSync(STARTS) ? readFileSync(STARTS, "utf8").split("\n").length - 1
     : 0;
   for (let waited = 0; waited < END_MS + 10_000 && lines() < 2; waited += 100) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  const startedAt = existsSync(STARTS)
-    ? readFileSync(STARTS, "utf8").split("\n").filter(Boolean).map(Number) : [];
+  const second = startOf(1);
   const starts = lines();
   const runner = status().runner;
   for (let waited = 0; waited < 5_000 && linked.bearers.length < 2; waited += 100) {
@@ -724,14 +742,12 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   }
   const checks = await served_();
   await helper.close();
-  const killed = after.stop().find(({ line }) => KILLED.test(line));
-  const ran = { claim: claim["ok"], stoppingAtClaim, starts, runner, killed: killed?.line ?? null,
-                restartedAfterKill: killed === undefined || startedAt[1] === undefined ? null
-                  : startedAt[1] - killed.at,
-                newLink: linked.bearers.at(-1) === `Bearer ${newKey}`, ...checks };
+  const killed = after.stop().find((line) => KILLED.test(line));
+  const ran = { claim: claim["ok"], stoppingAtClaim, starts, runner, killed: killed ?? null,
+                second, newLink: linked.bearers.at(-1) === `Bearer ${newKey}`, ...checks };
   said("a pairing claimed again while a revoked key's runner stops starts the new key's at its " +
        "exit", claim["ok"] === true && stoppingAtClaim && starts === 2 && runner
-       && ran.restartedAfterKill !== null && ran.restartedAfterKill >= 0 && ran.newLink
+       && killed !== undefined && second === "alone" && ran.newLink
        && !ran.keyShown && ran.otherRefused, ran);
 }
 
