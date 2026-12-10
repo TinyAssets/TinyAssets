@@ -3546,9 +3546,11 @@ export const ledgerDoors = Object.freeze({
         return o.archive.archivedParent(door.request);
       });
       const archived = parent === null ? null : await o.archive.archived(parent.seq, parent.id);
-      // In each unit: the parent the gate found hot is hot still.
+      // In each unit: the parent the gate found hot is hot still. One the gate found not hot
+      // and its segment does not hold (an id that carries a seq but names no message held,
+      // or a deleted agent's mail) is no parent: archived mail never returns hot.
       const kept = () => {
-        if (archived === null && o.archive.archivedParent(door.request) !== null) {
+        if (parent === null && o.archive.archivedParent(door.request) !== null) {
           throw parentMoved();
         }
       };

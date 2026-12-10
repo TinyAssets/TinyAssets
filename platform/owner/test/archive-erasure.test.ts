@@ -130,7 +130,7 @@ describe("an agent's deletion", () => {
     }
     await sealed(r, DOT, dm(dot));
     await settle(r);
-    const archivedGone = [];
+    const archivedGone: string[] = [];
     for (const id of gone) {
       if ((await sqlIn(r.stub, "SELECT 1 FROM ledger_messages WHERE message_id = ?", id))
         .length === 0) {
@@ -145,6 +145,10 @@ describe("an agent's deletion", () => {
                                                                      limit: 10 }))).message)
         .toBe("no such message held");
     }
+    // Nor a post names it as its parent: no parent, never the archive moving.
+    expect((await failure(() => r.post(null, dm(dot), { cmid: "p1", body: "x",
+                                                         parent: archivedGone[0]! })))
+      .message).toBe("parent is not a message to this sender in this room");
     await settle(r);
     expect(await sqlIn(r.stub, "SELECT * FROM archive_purges")).toEqual([]);
     // Rewritten: every segment's records are Dot's alone, and every Dot mail still reads.
