@@ -27,8 +27,8 @@ import { AGENT_ID, codePoints, SOURCE_ID } from "./text.ts";
 /**
  * The refusal of an IP-literal egress destination. Workers `fetch` shows no resolved
  * address, so the gateway fetches strictly publicly, E2B filters the sandbox's CIDRs (its
- * private addresses are unreachable, `sandbox-probe.md`), and a destination is a DNS name,
- * matched by SNI.
+ * proxy never dials a private address, every pair check's `egress-probe`), and a destination
+ * is a DNS name, matched by SNI.
  */
 export const EGRESS_IP_LITERAL = "egress_ip_literal: an egress destination is a DNS name, " +
   "never an IP literal";

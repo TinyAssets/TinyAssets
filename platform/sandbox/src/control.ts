@@ -119,14 +119,14 @@ import {
 } from "../../contract/src/sandbox";
 
 import { install } from "../e2b/install";
-import type { Exec, Handle } from "../e2b/transport";
+import type { Exec, Handle, SandboxInfo } from "../e2b/transport";
 import { type AnswerFields, ANSWERS, CARRY_FILE, CARRY_MAX_BYTES, type CarryAnswer, COMMAND,
          COMMAND_MS, EXIT,
          inboxCode, inboxDoc, type JobKind, JOBS, LEASE_FILE, type LeaseFile, LOADER,
          type OwnCommand, type QuietAnswer, SPEAKS, type SigninDoc, type StartDoc,
          type StateAnswer, type WorkerCommand } from "../runner/protocol";
 
-import { AtLimit, type E2b, noRoom, runtimeE2b, type SandboxInfo } from "./e2b";
+import { AtLimit, type E2b, noRoom, runtimeE2b } from "./e2b";
 import { runnerBytes, runnerDigest } from "./runner-bytes";
 import { CONTROL_MIGRATIONS } from "./schema";
 import type { SandboxEnv } from "./env";
