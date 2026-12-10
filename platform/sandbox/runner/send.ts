@@ -74,8 +74,9 @@ async function transformRefusal(answer: Response): Promise<string | null> {
  *   node's proxy CA (E2B rewrites the bundle at each resume; Node read it only at launch).
  * - **The door refused the headers E2B's transform set** (`TRANSFORM_CODES`): E2B keeps a
  *   connection's transform as it was when the connection opened, so after a network's re-apply
- *   or a new lease's, a pooled connection carries the old one (`egress-held.md`). A fresh one
- *   carries the current one; one refused again is the caller's.
+ *   or a new lease's, a pooled connection carries the old one (`egress-held.md`; the
+ *   transform's rule is `owner/src/network.ts`'s). A fresh one carries the current one; one
+ *   refused again is the caller's.
  *
  * Each comes before any byte of the call goes upstream, so the second send is the first the
  * door passes on. Every such process's call to the doors is sent by it: the run's and the
