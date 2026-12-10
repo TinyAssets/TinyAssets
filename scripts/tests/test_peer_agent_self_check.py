@@ -103,12 +103,16 @@ def _git(repo: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, env=env)
 
 
+_WRITERS = '{"items": [{"login": "a", "role_name": "write"}], "nextPage": null}'
+
+
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
     main = tmp_path / "main"
     main.mkdir()
     _git(main, "init", "-q")
     _git(main, "commit", "-q", "--allow-empty", "-m", "A")
+    (main / ".review-writers.json").write_text(_WRITERS)
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
@@ -267,6 +271,28 @@ def test_a_brief_whose_writers_file_is_not_mains_starts_no_session(setup, named,
     said = _dispatch(setup, f"Review PR 1. {named.format(main=main)}",
                      *(["--system", system] if system else []))
     assert f"must name its writers file as --writers {main}/.review-writers.json" in said
+    assert not (tmp_path / "calls").exists()
+
+
+@pytest.mark.parametrize(("writers", "said"), [
+    (None, "cannot be read"),
+    ("not json", "cannot be read"),
+    ('{"items": [{"login": "a", "role_name": "read"}], "nextPage": null}',
+     "names no admin, maintain or write account")])
+def test_a_writers_file_the_poster_would_refuse_starts_no_session(setup, writers, said):
+    """The poster reads the writers file at the review's first step and refuses one
+    that is missing or not a list of writers, so the review posts nothing (review
+    6009's first dispatch). The dispatch reads it with the poster's own loader and
+    fails here, before any session starts."""
+    main, _, _, tmp_path = setup
+    path = main / ".review-writers.json"
+    if writers is None:
+        path.unlink()
+    else:
+        path.write_text(writers)
+    (tmp_path / "act").write_text("refuse")
+    out = _dispatch(setup, f"Review PR 1 with --writers {path}.")
+    assert said in out and "save list_repository_collaborators" in out
     assert not (tmp_path / "calls").exists()
 
 
