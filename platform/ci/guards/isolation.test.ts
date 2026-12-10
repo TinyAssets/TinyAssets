@@ -103,6 +103,15 @@ describe("the import layers", () => {
     ["the device's runner reaching the sandbox's sender's package", {
       "platform/desktop/runner/probe.ts": 'import { Agent } from "undici";' },
      ["platform/desktop/runner/probe.ts imports undici"]],
+    ["the sandbox's runner reaching a package not its own", {
+      "platform/sandbox/runner/probe.ts": 'import { net } from "electron";' },
+     ["platform/sandbox/runner/probe.ts imports electron"]],
+    ["the probes reaching a package not theirs", {
+      "platform/sandbox/runner/route.ts": 'import { Agent } from "undici";' },
+     ["platform/sandbox/runner/route.ts imports undici"]],
+    ["the template reaching a package not its own", {
+      "platform/sandbox/template/probe.ts": 'import { Agent } from "undici";' },
+     ["platform/sandbox/template/probe.ts imports undici"]],
     ["the runner's core taking the wire's root-only paths, or all of it", {
       "platform/sandbox/runner/core/probe.ts": [
         'import { COMMAND, STATE_DIR as at } from "../protocol";',

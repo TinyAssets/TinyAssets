@@ -52,6 +52,9 @@ guard's by `npx vitest run guards/isolation.test.ts` in `platform/ci`.
 | Drop the core layer's `packages` | the new isolation case: no `imports undici` |
 | Leave `undici` in `core/send.ts` | the whole-tree isolation check |
 | Drop the device runner layer's `packages` | the device isolation case: no `imports undici` |
+| Drop "the runner" layer's `packages` | its isolation case: no `imports electron` |
+| Drop "the probes" layer's `packages` | its isolation case: no `imports undici` |
+| Drop "the template" layer's `packages` | its isolation case: no `imports undici` |
 
 ## Measured
 
@@ -91,6 +94,20 @@ SHAs, and the pair's tag, move. No size gate trips.
   of what its non-test files import today (`electron`, `node:child_process`, `node:crypto`,
   `node:events`, `node:fs`, `node:net`, `node:os`, `node:path`, `node:readline`,
   `node:stream`), and the isolation test a case refusing `undici` from a device runner file.
+- Fixed, a missing guard that predates this PR (review 6276437702): "the runner", "the
+  probes" and "the template" layers allowed any package too, so any could have been bundled
+  into `runner.mjs` or `probes.mjs` unseen. Each gains a `packages` list of what its non-test
+  files import today, `undici` in the runner's alone (`send.ts`), and the isolation test a
+  case each refusing a package not its own.
 - Fact 17 retro-check: this guard would have refused #6015's `undici` import in
   `core/send.ts`. No open PR adds a package import under `runner/core/`.
 - Added: none of the four kinds. No re-export from `core/send.ts`, which would be an alias.
+
+## Owed
+
+- [ ] live: the next pair check (`sandbox-template.yml` mode `pair`) on `s17d0baa06d4a3de1`
+  with this tree's runner and probes, whose digests this PR moves from the pair
+  `…-r9ef1ccf89f4f3b4f-p874793b2014ac872`, passes every standing check; its record
+  (`passed.json`, the run's `passed-json` artifact, and a "pair for" section in
+  `template-pin.md`) lands in its own PR after this one merges. Nothing is claimed passed for
+  the new digests until then.

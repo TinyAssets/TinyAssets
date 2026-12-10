@@ -243,20 +243,27 @@ export const LAYERS: readonly Layer[] = Object.freeze([
                "node:sqlite", "node:stream", "node:zlib"],
   },
   {
+    // The sandbox's shell, bundled into the runner the Worker ships. Of packages, Node's own
+    // modules and the sandbox's sender's undici (`send.ts`) alone.
     name: "the runner",
     files: ["platform/sandbox/runner/**", "!platform/sandbox/runner/core/**",
             "!platform/sandbox/runner/{probes,route,door-probe,egress-probe}.ts", ...NOT_TESTS],
     may: ["platform/sandbox/runner/**",
           "!platform/sandbox/runner/{probes,route,door-probe,egress-probe}.ts", ...CONTRACT,
           ...SOURCES, ...NOT_TESTS],
+    packages: ["node:child_process", "node:fs", "node:net", "node:path", "node:readline",
+               "node:tls", "undici"],
   },
   {
     // The plan names each sealed API's model from the gateway's own catalog, the one the
-    // same tree's gateway lists connections by.
+    // same tree's gateway lists connections by. Of packages, Node's own modules only.
     name: "the probes",
     files: ["platform/sandbox/runner/{probes,route,door-probe,egress-probe}.ts"],
     may: ["platform/sandbox/runner/**", "platform/gateway/src/catalog.ts", ...CONTRACT,
           ...SOURCES, ...NOT_TESTS],
+    packages: ["node:child_process", "node:crypto", "node:dgram", "node:dns", "node:fs",
+               "node:http", "node:net", "node:path", "node:readline", "node:stream",
+               "node:tls"],
   },
   {
     // E2B's client outside a Worker's runtime: the transport, the tools' calls and a
@@ -269,12 +276,15 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     packages: [],
   },
   {
-    // The pin's one reader (`pair.ts`) reads the sandbox's config by `ci/wrangler.ts`.
+    // The pin's one reader (`pair.ts`) reads the sandbox's config by `ci/wrangler.ts`. Of
+    // packages, Node's own modules only.
     name: "the template",
     files: ["platform/sandbox/template/**", ...NOT_TESTS],
     may: ["platform/sandbox/template/**", "platform/sandbox/runner/**",
           "platform/sandbox/e2b/**", "platform/ci/wrangler.ts", ...CONTRACT, ...SOURCES,
           ...NOT_TESTS],
+    packages: ["node:child_process", "node:crypto", "node:fs", "node:module", "node:os",
+               "node:path", "node:url", "node:util"],
   },
   {
     // The sandbox Worker's build (`wrangler.jsonc`'s `build.command`): the runner and
