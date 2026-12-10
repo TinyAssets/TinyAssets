@@ -1,0 +1,24 @@
+# Run limit after a call receipt expires
+
+On main `5c8d5eb5`, an account refusal takes precedence over an upstream refusal for the same run. The [ordinary regression](https://github.com/TinyAssets/TinyAssets/commit/fd1da62707d283518d6f12ce261806eb2370a03c) shows that the next scheduled run depends on whether the first call still fits in the Owner's shared window of 2,000 settled calls. Both refusals were received by the Owner. No vendor was contacted.
+
+| Successful unrelated calls between refusals | Run classification | Recurring schedule after the same failed run |
+| --- | --- | --- |
+| 1,998 | Account | Held, no next time |
+| 1,999 | Upstream | Enabled, retains its next time |
+
+The full Node 24 Owner runs file returned 64 passes and one failure. Only the new eviction case failed. Full platform types passed. The permanent cases seed the unrelated rows and use normal settlement for the two refusals. The first checkout lacked nested workspace dependencies and stopped before tests. An independent local Worker used a second run to open and settle all 1,999 intervening calls through the ordinary Owner entrypoints. Its account-hold assertion failed in the same way. That rehearsal initially stopped on a test-class timeout override and then on a fixture that assumed the peer opened a fresh sandbox. Using the registered large class and the existing shared-lease fixture removed those setup failures.
+
+Two further local Workerd cases sealed and restored the states on either side of eviction. Both reproduced their original run classification and schedule time, with no run grants restored. Restore did not repair the earlier scheduling decision.
+
+## What older data can establish
+
+In a separate native SQLite check, the production settlement and pruning methods processed three variants of the first refusal on the frozen schema-50 catalog with two run rows. An account, upstream or unnamed first refusal was followed by the same 1,999 successful calls and the same final upstream refusal. Before eviction each variant produced its expected class. After eviction all three produced upstream. With capture off, all 90 tables had identical row contents across the three variants. This was a synthetic database comparison, separate from the sealed Worker controls.
+
+With change capture spanning the refusals, each journal retained a settled image of the original call and its later deletion. The remaining call rows were identical but the journals differed. A generation whose capture began later need not contain that witness. A surviving account refusal proves an account limit. A surviving upstream refusal cannot rule out an earlier account or unnamed refusal. A completely empty window cannot establish that no refusal occurred.
+
+## Open design
+
+`Egress.refusedOf` counts calls that are still kept. `Egress.limitOf` reads that same window to classify the whole run. Single-run receipts, the probe, schedule holds and notices consume the classification. An individual run and an individual call are retained on different schedules. The run's reset timestamp, code and spend totals do not identify whose limit was reached.
+
+Review a bounded classification on the run, updated in the same unit that settles the refusal. Preserve the precedence of account over unnamed over upstream, late settlement, the existing reset rules and the documented behavior in which a different run can lift an earlier hold. Keep the per-call window bounded. Any migration must separately address already-pruned histories, the exported run row and capture triggers. No migration, forwarding rule or runtime change is selected here.
