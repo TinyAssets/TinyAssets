@@ -6,7 +6,8 @@
  * refused and said at the start, so none is sent, never clamped; where no keychain keeps
  * it, held until the app quits, and said so; and one the protected install's helper refuses
  * (`app/store.ts`, a stand-in helper on its socket), at the app's connect or at a change,
- * said the same way and standing off, the helper told off too.
+ * said the same way and standing off, the helper told off too. That store also reads how many
+ * runs the helper's runner holds from its status, and no count from an older helper's.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
@@ -132,10 +133,13 @@ describe("the owner's runs at once at the protected install's helper", () => {
   let answer: (value: unknown) => Record<string, unknown> | null;
   /** Each op the helper was asked, in order, a `capacity` op with its value. */
   let asked: unknown[][];
+  /** The helper's status, a test's: an older helper's, with no count of runs, unless set. */
+  let status: Record<string, unknown>;
   let server: Server;
   const sockets: Socket[] = [];
   beforeEach(async () => {
     asked = [];
+    status = { paired: null };
     helperRun.at = userData;
     server = createServer((socket) => {
       sockets.push(socket);
@@ -149,7 +153,7 @@ describe("the owner's runs at once at the protected install's helper", () => {
           buffered = buffered.slice(at + 1);
           asked.push(ask.op === "capacity" ? [ask.op, ask.capacity] : [ask.op]);
           const said = ask.op === "capacity" ? answer(ask.capacity)
-            : { ok: true, status: { paired: null } };
+            : { ok: true, status };
           if (said === null) {
             held = `${JSON.stringify({ id: ask.id, ok: false, said: "past 5" })}\n`;
             continue;
@@ -236,5 +240,24 @@ describe("the owner's runs at once at the protected install's helper", () => {
        expect(asked).toHaveLength(5);
        store!.close();
        said.mockRestore();
+     });
+
+  it("reads how many runs the helper's runner holds from its status, and no count at all, " +
+     "never 0, from an older helper's that does not say", async () => {
+       answer = () => ({ ok: true });
+       const store = await HelperStore.connect(await restart());
+       expect(store!.live).toBeNull();
+       let told = 0;
+       store!.on("changed", () => told++);
+       status = { paired: null, runs: 2 };
+       await store!.open();
+       expect([store!.live, told]).toEqual([2, 1]);
+       status = { paired: null, runs: 0 };
+       await store!.open();
+       expect([store!.live, told]).toEqual([0, 2]);
+       status = { paired: null, runs: -1 };
+       await store!.open();
+       expect([store!.live, told]).toEqual([null, 3]);
+       store!.close();
      });
 });
