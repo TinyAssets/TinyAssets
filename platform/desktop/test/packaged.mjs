@@ -153,7 +153,12 @@ async function quit(run, by) {
   }
 }
 
-/** Every process of the group `pid` leads sent SIGKILL, until none is left. */
+/**
+ * Every process of the group `pid` leads sent SIGKILL, until none is left. On macOS the group
+ * of a killed app answered EPERM, not ESRCH, while its helpers ended (CI run 48470068681: a
+ * zombie not yet reaped refuses a signal there), so EPERM is tried again: a process that
+ * never goes fails the caller's bound.
+ */
 async function groupGone(pid) {
   for (;;) {
     try {
@@ -162,7 +167,9 @@ async function groupGone(pid) {
       if (error.code === "ESRCH") {
         return;
       }
-      throw error;
+      if (error.code !== "EPERM") {
+        throw error;
+      }
     }
     await new Promise((done) => setTimeout(done, 50));
   }
