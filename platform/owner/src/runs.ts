@@ -2419,14 +2419,21 @@ export class Runs {
   }
 
   /**
-   * In a unit: every live run at `place` settled `unknown` with `code`, never replayed: its
-   * place is gone (a device revoked, ADR-040 decision 7), so what it did is not known. Their
-   * ids.
+   * Settle live runs at the supplied places in caller order, then receipt order within
+   * each place. Losing a device leaves its runs with an unknown outcome (ADR-040).
    */
-  endPlace(place: string, code: string, now: number): string[] {
-    const ended = this.#sql.exec<{ id: string }>(
-      `SELECT id FROM runs WHERE place = ? AND ${LIVE} ORDER BY seq`, place).toArray()
-      .map(({ id }) => id);
+  endPlaces(places: readonly string[], code: string, now: number): string[] {
+    if (places.length === 0) {
+      return [];
+    }
+    const grouped = new Map<string, string[]>(places.map(place => [place, []]));
+    const live = this.#sql.exec<{ id: string; place: string }>(
+      `SELECT id, place FROM runs WHERE ${LIVE} AND place IN ` +
+        "(SELECT value FROM json_each(?)) ORDER BY seq", JSON.stringify(places));
+    for (const row of live) {
+      grouped.get(row.place)!.push(row.id);
+    }
+    const ended = [...grouped.values()].flat();
     for (const run of ended) {
       this.settle(run, "unknown", code, null, now);
     }

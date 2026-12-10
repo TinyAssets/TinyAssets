@@ -139,7 +139,7 @@ import { clientGone } from "./client-gone";
 import type { Keys } from "./keys";
 import type { Notices } from "./notices";
 import type { Launcher } from "./launch";
-import { settleRevokedDevice, type DeviceLink, type Devices } from "./devices";
+import { settleRevokedDevices, type DeviceLink, type Devices } from "./devices";
 import type { Runs } from "./runs";
 import type { Relay } from "./relay";
 import { addNames, emptyFilter, filterOf, mayHold } from "./names-filter";
@@ -693,9 +693,7 @@ function fence(o: RestoreDoorNeeds, now: number): void {
   for (const client of o.grants.revokeAll(now)) {
     clientGone(o, client, now);
   }
-  for (const device of o.devices.fenced(now)) {
-    settleRevokedDevice(o.runs, device, now);
-  }
+  settleRevokedDevices(o.runs, o.devices.fenced(now), now);
   o.inbound.disableAll(now);
   o.connections.secretsLost();
 }
@@ -1039,7 +1037,7 @@ export interface RestoreDoorNeeds extends Pick<DoorUnits, "door" | "quiet" | "sy
   readonly relay: Pick<Relay, "closeAll">;
   readonly link: Pick<DeviceLink, "closeAll">;
   readonly devices: Pick<Devices, "fenced">;
-  readonly runs: Pick<Runs, "endPlace">;
+  readonly runs: Pick<Runs, "endPlaces">;
   readonly notices: Pick<Notices, "forgetSandbox">;
 }
 

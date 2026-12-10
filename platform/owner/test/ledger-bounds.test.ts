@@ -9,6 +9,7 @@
  * acked mail out; nothing is ever evicted (`archive-move.test.ts` covers the lane; "the ledger at
  * its production limits", below, both ceilings in the object).
  */
+import { countedStorage } from "./sql-counts";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
@@ -341,37 +342,6 @@ describe("the ledger's bounds", () => {
   });
 });
 
-/**
- * `storage` with every statement's rows read and written counted, as its cursors count them
- * (`rowsRead`, `rowsWritten`, triggers' work included): exact, whatever the host.
- */
-function counted(storage: DurableObjectStorage) {
-  const cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = [];
-  const bound = <T extends object>(target: T, prop: string | symbol) => {
-    const value = Reflect.get(target, prop, target) as unknown;
-    return typeof value === "function" ? value.bind(target) : value;
-  };
-  const sql = new Proxy(storage.sql, { get: (target, prop) => prop !== "exec"
-    ? bound(target, prop)
-    : (query: string, ...bindings: unknown[]) => {
-      const cursor = target.exec(query, ...bindings);
-      cursors.push(cursor);
-      return cursor;
-    } });
-  return {
-    storage: new Proxy(storage, { get: (target, prop) => prop === "sql" ? sql
-      : bound(target, prop) }),
-    /** The rows read and written since the last take. */
-    take: () => {
-      const rows = cursors.reduce((sum, cursor) => ({ read: sum.read + cursor.rowsRead,
-                                                      written: sum.written + cursor.rowsWritten }),
-                                  { read: 0, written: 0 });
-      cursors.length = 0;
-      return rows;
-    },
-  };
-}
-
 describe("the ledger at its production limits (rs_cap §2.2)", () => {
   /** A message's body: over 335 bytes, as most mail is, so a segment seals by its bytes. */
   const BODY = "m".repeat(600);
@@ -384,7 +354,7 @@ describe("the ledger at its production limits (rs_cap §2.2)", () => {
     const muse = await r.register(MUSE);
     const room = dm(muse);
     const filled = await runInDurableObject(r.stub, (_i: OwnerDO, state) => {
-      const count = counted(state.storage);
+      const count = countedStorage(state.storage);
       const { ledger, gate } = storesOn({ id: state.id, storage: count.storage });
       return gate.write(() => {
         const acked = () => {
@@ -482,7 +452,7 @@ describe("the ledger at its production limits (rs_cap §2.2)", () => {
     const muse = await r.register(MUSE);
     const dot = await r.register(DOT, "Dot");
     const seen = await runInDurableObject(r.stub, (_i: OwnerDO, state) => {
-      const count = counted(state.storage);
+      const count = countedStorage(state.storage);
       const { ledger, gate } = storesOn({ id: state.id, storage: count.storage });
       return gate.write(() => {
         const unread = () => state.storage.sql.exec<{ n: number }>(

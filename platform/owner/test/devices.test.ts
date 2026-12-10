@@ -10,7 +10,9 @@ import { DEVICE_SOCKET_URL, PAIR_STATES } from "../../contract/src/device";
 import { BINDING_HEADER } from "../../contract/src/socket-shape";
 import { randomHex } from "../../contract/src/ids";
 import { verifyToken } from "../../contract/src/routing-mac";
-import { DEVICE_REVOKED, Devices, NOT_DEVICE } from "../src/devices";
+import { DEVICE_REVOKED, Devices, NOT_DEVICE, settleRevokedDevices } from "../src/devices";
+import { Runs, type RunHost } from "../src/runs";
+import { countedStorage } from "./sql-counts";
 import type { OwnerDO } from "../src/owner-do";
 import { rig, type Rig } from "./ledger-support";
 import { failure, inFiles } from "./support";
@@ -49,6 +51,43 @@ async function liveAt(r: Rig, device: string): Promise<string> {
 }
 
 describe("a device's revoke", () => {
+  it("looks up saved devices together when the live receipts belong elsewhere", async () => {
+    const r = await rig();
+    const other = await paired(r);
+    const saved = Array.from({ length: 12 }, () => randomHex(8));
+    const liveCount = 24;
+    for (let n = 0; n < liveCount; n++) {
+      await liveAt(r, other);
+    }
+    const rows = await runInDurableObject(r.stub, (_instance: OwnerDO, state) => {
+      const count = countedStorage(state.storage);
+      const runs = new Runs(count.storage, {} as RunHost);
+      expect(settleRevokedDevices(runs, saved, Date.now() / 1000)).toEqual([]);
+      return count.take();
+    });
+    expect(rows.written).toBe(0);
+    expect(rows.read).toBeLessThan(liveCount * saved.length);
+  });
+
+  it("settles each device in receipt order before moving to the next device", async () => {
+    const r = await rig();
+    const first = await paired(r);
+    const second = await paired(r);
+    const earlier = await liveAt(r, first);
+    const between = await liveAt(r, second);
+    const later = await liveAt(r, first);
+    const expected = [between, earlier, later];
+    const ended = await runInDurableObject(r.stub, (_instance: OwnerDO, state) => {
+      const notifications: string[] = [];
+      const host = { ended(id: string) { notifications.push(id); } } as RunHost;
+      const runs = new Runs(state.storage, host);
+      const receipts = state.storage.transactionSync(() =>
+        settleRevokedDevices(runs, [second, first], Date.now() / 1000));
+      return { receipts, notifications };
+    });
+    expect(ended).toEqual({ receipts: expected, notifications: expected });
+  });
+
   it("includes already revoked devices in restore settlement and keeps their revocation time", async () => {
     const r = await rig();
     const old = await paired(r);

@@ -72,9 +72,9 @@ export const NOT_PROTECTED = "device_not_protected";
 export const DEVICE_REVOKED = "device_revoked";
 
 /** Revocation ends the live receipts at that device with an unknown outcome (ADR-040). */
-export function settleRevokedDevice(runs: Pick<Runs, "endPlace">, device: string, now: number):
-    string[] {
-  return runs.endPlace(devicePlace(device), DEVICE_REVOKED, now);
+export function settleRevokedDevices(runs: Pick<Runs, "endPlaces">, devices: readonly string[],
+                                     now: number): string[] {
+  return runs.endPlaces(devices.map(devicePlace), DEVICE_REVOKED, now);
 }
 
 /** A paired device as the owner is shown it. */
@@ -595,7 +595,7 @@ export interface DevicesDoorNeeds extends Pick<DoorUnits, "door" | "sync">,
   readonly env: Pick<OwnerEnv, "ROUTING_KEYRING">;
   readonly devices: Devices;
   readonly link: Pick<DeviceLink, "present" | "close" | "command" | "reported" | "install">;
-  readonly runs: Pick<Runs, "endPlace" | "deviceReported" | "reportDeviceSignins">;
+  readonly runs: Pick<Runs, "endPlaces" | "deviceReported" | "reportDeviceSignins">;
   readonly notices: Pick<Notices, "state">;
 }
 
@@ -730,7 +730,7 @@ export const devicesDoors = Object.freeze({
       if (done.state === "paired" && done.replaced !== undefined) {
         letGo(o, done.replaced, now);
         if (o.devices.remove(done.replaced)) {
-          settleRevokedDevice(o.runs, done.replaced, now);
+          settleRevokedDevices(o.runs, [done.replaced], now);
         }
         o.link.close(done.replaced, "revoked");
       }
@@ -803,7 +803,7 @@ export const devicesDoors = Object.freeze({
       const device = deviceId(door.request?.device_id);
       letGo(o, device, clock());
       const ended = o.devices.remove(device)
-        ? settleRevokedDevice(o.runs, device, clock()) : null;
+        ? settleRevokedDevices(o.runs, [device], clock()) : null;
       o.link.close(device, "revoked");
       return { device_id: device, revoked: ended !== null, runs: ended?.length ?? 0 };
     });
