@@ -73,3 +73,14 @@ button.quiet {
 
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+
+.capacity input {
+  font: inherit;
+  width: 7em;
+  padding: 6px 8px;
+  margin-right: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+}

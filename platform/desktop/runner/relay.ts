@@ -7,8 +7,9 @@
  * sends it on with the key put in, only if it is one of the device's own calls (`helper.ts`
  * `deviceCall`), so no process of the user's ever reads the key.
  *
- * - down: `open` first, then the link's `frame`s and `link` states, and each call's answer
- *   (`head`, its body's `chunk`s, `end`; or `fail`);
+ * - down: `open` first (with the owner's runs at once, null for off), then the link's
+ *   `frame`s and `link` states, the owner's runs at once as they set it again (`capacity`),
+ *   and each call's answer (`head`, its body's `chunk`s, `end`; or `fail`);
  * - up: `ready` once the runner is open, `reattach`, and each `fetch`.
  */
 import type { Readable } from "node:stream";
@@ -24,7 +25,8 @@ export const KEY_STAND_IN = "ta_key_held_by_the_helper";
 /** What the helper says down the pipe. */
 export type Down =
   | { readonly type: "open"; readonly claimed_at: number; readonly install: InstallState;
-      readonly engines: string }
+      readonly engines: string; readonly capacity: number | null }
+  | { readonly type: "capacity"; readonly capacity: number | null }
   | { readonly type: "frame"; readonly frame: Frame }
   | { readonly type: "link"; readonly state: LinkState }
   | { readonly type: "head"; readonly id: number; readonly status: number;

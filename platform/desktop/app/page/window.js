@@ -116,8 +116,42 @@ function keyShown(key) {
       h("code", {}, `cat ${key.file}`), ", a file only an administrator can write.")];
 }
 
+/** Why the last runs at once typed here was not sent, until the next one is. */
+let capacityRefused = null;
+
+/**
+ * The owner's runs at once here (`capacity.ts` `RunsAtOnceView`): the value in force, Off or
+ * a number, and the owner's Set and Turn off. A number off its range (`most`, the platform's
+ * ceiling) is refused here, and the app is not asked.
+ */
+function runsAtOnce(capacity) {
+  const box = h("input", { type: "number", min: "1", max: String(capacity.most), step: "1",
+                           required: "", "aria-label": "Runs at once",
+                           value: capacity.value === null ? "" : String(capacity.value) });
+  return h("div", { class: "capacity" },
+    h("p", {}, capacity.value === null
+      ? `Runs at once: Off. This computer takes as many of your runs at once as TinyAssets ` +
+        `allows (${capacity.most}).`
+      : `Runs at once: ${capacity.value}. This computer takes at most ${capacity.value} of ` +
+        "your runs at once."),
+    capacity.said === null ? null : h("p", { class: "bad", role: "alert" }, capacity.said),
+    capacityRefused === null ? null : h("p", { class: "bad", role: "alert" }, capacityRefused),
+    capacity.value === null || capacity.kept ? null : h("p", { class: "muted" },
+      "This computer has not kept it, so it lasts until you quit the app."),
+    h("p", {}, box,
+      act("Set runs at once", async () => {
+        capacityRefused = box.checkValidity() ? null
+          : `Runs at once is Off, or a whole number from 1 to ${capacity.most}.`;
+        if (capacityRefused === null) {
+          await window.tinyassets.setCapacity(box.valueAsNumber);
+        }
+      }),
+      capacity.value === null ? null
+        : act("Turn runs at once off", () => window.tinyassets.setCapacity(null), true)));
+}
+
 /** This computer's pairing: paired, being paired, or not, and the owner's acts on it. */
-function computer({ device }, signedIn) {
+function computer({ device, capacity }, signedIn) {
   const title = h("h2", {}, "This computer");
   if (device.state === "pairing") {
     return h("section", {}, title,
@@ -133,6 +167,7 @@ function computer({ device }, signedIn) {
       h("p", {}, `Paired as ${device.name}.`),
       h("p", { class: device.link.kind === "online" ? "good" : "muted" },
         LINK[device.link.kind](device.link)),
+      runsAtOnce(capacity),
       device.install === "proven"
         ? h("p", { class: "muted" }, "Your agents run here as you: the rule and hook files " +
           "they use are files on this computer, which you, and an agent you let edit files or " +
@@ -206,13 +241,17 @@ const ENGINE = Object.freeze({
   failed: (row) => [`Not installed: ${row.said}`, "Install"],
 });
 
-/** A sign-in's states while it waits (`SIGNIN_STATES`), each in plain words. */
+/**
+ * A sign-in's states while it waits (`SIGNIN_STATES`), and a sign-out's (`signing_out`), each
+ * in plain words: while one waits, no other is offered (`runner/device.ts`, one at a time).
+ */
 const WAITING = Object.freeze({
   starting: () => "Starting the sign-in…",
   open: (report) => report.code === null
     ? "Sign in on the page your browser opened. If none opened, open it here."
     : `Sign in on the page your browser opened, with the code ${report.code}.`,
   code_sent: () => "Code sent. Finishing the sign-in…",
+  signing_out: (_report, row) => `Signing out of ${row.name}…`,
 });
 
 /** How a sign-in ended, where the engine's own line does not say it already. */
@@ -249,11 +288,13 @@ function signin(row, report) {
   const mine = report !== null && report.engine === row.engine ? report : null;
   if (mine !== null && Object.hasOwn(WAITING, mine.state)) {
     return h("div", { class: "signin" },
-      h("p", {}, WAITING[mine.state](mine)),
+      h("p", {}, WAITING[mine.state](mine, row)),
       mine.url === null ? null
         : act("Open the sign-in page", () => window.tinyassets.openSigninPage()),
       mine.accepts_code && mine.state === "open" ? pasteBox(row) : null,
-      act("Cancel the sign-in", () => window.tinyassets.cancelSignIn(), true));
+      // A sign-out is the CLI's own, ending within its bound: the window offers no cancel.
+      mine.state === "signing_out" ? null
+        : act("Cancel the sign-in", () => window.tinyassets.cancelSignIn(), true));
   }
   const going = report !== null && Object.hasOwn(WAITING, report.state);
   return h("div", { class: "signin" },

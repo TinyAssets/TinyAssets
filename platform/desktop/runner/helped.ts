@@ -65,6 +65,7 @@ async function open(o: Extract<Down, { type: "open" }>): Promise<DeviceRunner> {
   opened = await DeviceRunner.open({
     layout, key: KEY_STAND_IN, fetch: relay.fetch,
     reattach: () => up({ type: "reattach" }),
+    capacity: o.capacity,
     program: { text: TA_HOOK_PROGRAM, digest: sha256Hex(TA_HOOK_PROGRAM) },
     install: o.install,
   });
@@ -84,6 +85,10 @@ lines(pipe, (heard) => {
   } else if (message.type === "frame") {
     void runner?.then((opened) => opened.frame(message.frame)).catch((error: unknown) =>
       console.error("a frame down the link failed here", error));
+  } else if (message.type === "capacity") {
+    void runner?.then((opened) => {
+      opened.capacity = message.capacity;
+    });
   } else if (message.type === "link") {
     void runner?.then(async (opened) => {
       opened.link(message.state.kind === "online");

@@ -217,8 +217,10 @@ No Terminal step for engines or sign-in remains.
 - [x] The app's own pinned Node at `Contents/Helpers/node`, `runAsNode` off, `layout.node`
   from the host, and the runner's PATH, so Codex, Gemini and pi run from an app opened in
   Finder: `untangle/device-node` (C). Done in #6006 (`device-node.md`).
-- [ ] The capacity setting kept in the app, sent at each runner open, and the helper's op:
-  `untangle/device-capacity` (D).
+- [x] The capacity setting kept in the app, sent at each runner open, and the helper's op:
+  `untangle/device-capacity` (D). Done in `untangle/device-capacity` (`device-capacity.md`):
+  "Runs at once", off by default, held to one range (`runsAtOnce`) at the window, the app and
+  the helper's `capacity` op, kept in `capacity.bin`, sent at each `open` and each change.
 - [ ] A helped runner's vendor sign-in, after a probe that a root daemon's child reaches the
   user's login keychain: `untangle/device-install-helper-signin`.
 - [ ] One script-free install for every place: the protected install and the sandbox's

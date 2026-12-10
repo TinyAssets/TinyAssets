@@ -16,10 +16,12 @@
  *   whether it signed in, by the record's own status check (`signedIn`). A throw in its start or
  *   end (its home refused as it starts or at the check, its terminal never started) ends it
  *   `failed`, said.
- * - **A sign-out** is the record's `logout_argv`, in the same home, its throw alike.
+ * - **A sign-out** is the record's `logout_argv`, in the same home, its throw alike: told
+ *   `signing_out` while it runs, so the window shows it waiting, and stopped as a sign-in is.
  *
- * Every report carries a sign-in's fixed states alone (`SIGNIN_STATES`), the record's own URL
- * and code, and a refusal's fixed reason (`SIGNIN_REFUSALS`).
+ * Every report carries a sign-in's fixed states alone (`SIGNIN_STATES`) or a sign-out's
+ * `signing_out`, the record's own URL and code, and a refusal's fixed reason
+ * (`SIGNIN_REFUSALS`).
  */
 import { FRAME_UNITS_MAX } from "../../contract/src/run-events.ts";
 import type { LoginSpec } from "../../sources/src/schema.ts";
@@ -37,10 +39,10 @@ import { SYSTEMS } from "../install/system.ts";
 import { type DeviceLayout, deviceSystem } from "./layout.ts";
 import { engineHome, signedIn } from "./signins.ts";
 
-/** A sign-in's report, as the app's window shows it. */
+/** A sign-in's or sign-out's report, as the app's window shows it. */
 export interface SigninReport {
   readonly engine: string;
-  readonly state: SigninState;
+  readonly state: SigninState | "signing_out";
   /** The record's own sign-in page, as its CLI showed it; null until it does. */
   readonly url: string | null;
   readonly code: string | null;
@@ -55,7 +57,7 @@ export function signsInHere(rec: SignsIn): boolean {
   return rec.cli.login.use.device.verdict === "allowed";
 }
 
-/** One sign-in going: a pasted code for it, its cancel, and its end's report. */
+/** One sign-in or sign-out going: a pasted code for it, its cancel, and its end's report. */
 export interface Signing {
   readonly engine: string;
   code(pasted: string): void;
@@ -65,7 +67,7 @@ export interface Signing {
 
 /** The login a device runs for `rec`, and how a report of it reads. */
 function reporter(rec: SignsIn): { login: LoginSpec;
-                                   report: (state: SigninState, shown: Prompt,
+                                   report: (state: SigninReport["state"], shown: Prompt,
                                             reason?: SigninRefusal) => SigninReport } {
   const login = loginAt(rec.cli.login, "device");
   return { login, report: (state, shown, reason) => ({
@@ -158,24 +160,32 @@ export function signIn(layout: DeviceLayout, rec: SignsIn,
 }
 
 /**
- * `rec` signed out here by its record's own sign-out (`logout_argv`) in its home: `signed_out`
- * once its status check says so, else `failed`.
+ * `rec`'s sign-out here, started now: its record's own sign-out (`logout_argv`) in its home,
+ * `told` `signing_out` as it starts; its end `signed_out` once its status check says so, else
+ * `failed`. It takes no code, and its cancel stops its process group.
  */
-export async function signOut(layout: DeviceLayout, rec: SignsIn): Promise<SigninReport> {
+export function signOut(layout: DeviceLayout, rec: SignsIn,
+                        told: (report: SigninReport) => void): Signing {
   const { report } = reporter(rec);
   const none = { url: null, code: null };
   const logout = rec.cli.login.logout_argv;
-  try {
-    if (logout !== undefined) {
-      const home = engineHome(layout, rec);
-      await spawnBounded(logout.map((arg) => arg.replaceAll("{bin}", layout.bin(rec))
-        .replaceAll("{home}", home)), { env: engineEnv(rec, home), cwd: home, stdio: "ignore" },
-                         COMMAND_MS).exit;
+  let cli: Bounded | null = null;
+  told(report("signing_out", none));
+  const end = (async (): Promise<SigninReport> => {
+    try {
+      if (logout !== undefined) {
+        const home = engineHome(layout, rec);
+        cli = spawnBounded(logout.map((arg) => arg.replaceAll("{bin}", layout.bin(rec))
+          .replaceAll("{home}", home)), { env: engineEnv(rec, home), cwd: home,
+                                          stdio: "ignore" }, COMMAND_MS);
+        await cli.exit;
+      }
+      return report(await signedIn(layout, rec) ? "failed" : "signed_out", none);
+    } catch (error) {
+      return failedHere(rec, "sign-out", error, report("failed", none));
     }
-    return report(await signedIn(layout, rec) ? "failed" : "signed_out", none);
-  } catch (error) {
-    return failedHere(rec, "sign-out", error, report("failed", none));
-  }
+  })();
+  return { engine: rec.id, code: () => undefined, cancel: () => cli?.stop(), end };
 }
 
 /**

@@ -8,7 +8,8 @@
  *   holds it. It holds the link for the runner it starts from the install. The app sees only
  *   what the helper says (its key, the install's state, the pairing without its key, the
  *   link's state), and while its session is open the helper keeps the user's runner running
- *   (`run`).
+ *   (`run`), handed the owner's runs at once (`capacity.ts`), which the app hands the helper
+ *   before that runner starts and again at each change (`capacity`).
  * - **The keychain**, where no helper runs (declined, or not installed): the app keeps the key
  *   sealed and holds the link, as before, and its runner names no tier, so the device holds no
  *   rule kind (`runner/main.ts`).
@@ -21,6 +22,7 @@ import { helperFingerprintFile, type InstallState } from "../../contract/src/dev
 import { helperSocket } from "../helper/paths.ts";
 import { type InstallSystem, systemOf } from "../install/system.ts";
 
+import type { RunsAtOnce } from "./capacity.ts";
 import { keychain, Kept } from "./keychain.ts";
 import { Link, type LinkState } from "./link.ts";
 
@@ -191,10 +193,11 @@ export class HelperStore implements DeviceStore {
   }
 
   /**
-   * The helper serving this user, if one runs (`<run>/<uid>.sock`, its system's); its session
-   * opened, so it keeps the user's runner running while the app runs.
+   * The helper serving this user, if one runs (`<run>/<uid>.sock`, its system's), handed the
+   * owner's runs at once (`capacity`), then its session opened, so it keeps the user's runner
+   * running while the app runs, that runner opened with it.
    */
-  static async connect(): Promise<HelperStore | null> {
+  static async connect(capacity: RunsAtOnce): Promise<HelperStore | null> {
     const system = systemOf();
     if (system === null) {
       return null;
@@ -212,8 +215,19 @@ export class HelperStore implements DeviceStore {
     }
     const store = new HelperStore(socket, system);
     await store.#status();
+    await store.#capacity(capacity.value);
+    capacity.on("changed", () => void store.#capacity(capacity.value));
     await store.ask("run");
     return store;
+  }
+
+  /** The owner's runs at once handed to the helper; one it refuses is said, loudly. */
+  async #capacity(value: number | null): Promise<void> {
+    const answer = await this.ask("capacity", { capacity: value });
+    if (answer["ok"] !== true) {
+      console.error(`the protected copy's helper refused the runs at once: ${
+        String(answer["said"])}`);
+    }
   }
 
   /** One request answered (`helper.ts`). */

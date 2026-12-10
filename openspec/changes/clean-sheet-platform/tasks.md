@@ -837,7 +837,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     key kind on ADR-028's keys, the doors' `/device` socket to the owner object's hibernating
     socket, presence, the link's frames down it, and revoke settling the device's runs
     `unknown` (`untangle/device-door`; `device-door.md`).
-  - [ ] PL5, the device runner: the device shell over the core, as the user, in a workspace
+  - [x] PL5, the device runner: the device shell over the core, as the user, in a workspace
     folder; its bytes fetched by digest; sign-in status only; `session_paths` sync and each
     engine's cross-place resume probed; `away` and the outbox flush; a device run's lease, and
     the egress-host doors admitting a device key plus the run's secret under it; the commands
@@ -848,7 +848,8 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     `untangle/device-case`, as `device-sync.md` splits it) and `untangle/device-install` (with
     `untangle/device-signin`, `untangle/device-node` and `untangle/device-capacity`,
     as `device-install.md` splits it), as `device-runner.md`, `device-run.md` and
-    `device-shell.md` split it).
+    `device-shell.md` split it). Done with `untangle/device-capacity` (`device-capacity.md`),
+    the last branch it names.
   - [ ] PL6, the desktop app before the cutover (founder, 2026-11-28): the Electron app
     (`platform/desktop/`) hosts the runner, Morphy-like; its sign-in through the platform's auth
     session (Step 19's desktop shell twin, list3 P33, moves here; done with the shell and its

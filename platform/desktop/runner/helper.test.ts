@@ -1,0 +1,63 @@
+/**
+ * The protected install's helper (`helper/helper.ts`) as this test's own user, at a socket in
+ * a temporary folder: its `capacity` request takes the owner's runs at once only as the app
+ * holds it, off or a whole number from 1 to `RUNS_CEILING`, and refuses any other, saying
+ * why. That its runner is opened with it is the root trial's (`test/root-trials.ts`), since
+ * only root starts one from a proven install.
+ */
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createConnection } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { RUNS_CEILING } from "../../contract/src/control.ts";
+import { Helper } from "../helper/helper.ts";
+import { helperSocket } from "../helper/paths.ts";
+
+const UID = process.getuid!();
+let dir = "";
+let helper: Helper;
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "ta-helper-"));
+  mkdirSync(join(dir, "state", "users", String(UID)), { recursive: true });
+  helper = new Helper({ root: join(dir, "root"), state: join(dir, "state"), run: join(dir, "run"),
+                        account: (uid) => uid === UID ? { uid, gid: process.getgid!(), home: dir,
+                                                          name: "owner" } : null });
+  await helper.listen();
+});
+afterEach(async () => {
+  await helper.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** One request to the helper at this user's socket, answered. */
+async function ask(request: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const socket = createConnection(helperSocket(join(dir, "run"), UID));
+  socket.setEncoding("utf8");
+  socket.write(`${JSON.stringify({ id: 1, ...request })}\n`);
+  let heard = "";
+  for await (const chunk of socket) {
+    heard += chunk as string;
+    if (heard.includes("\n")) {
+      break;
+    }
+  }
+  socket.destroy();
+  return JSON.parse(heard) as Record<string, unknown>;
+}
+
+describe("the helper's runs at once", () => {
+  it.each([null, 1, 12, RUNS_CEILING])("takes %s", async (capacity) => {
+    expect(await ask({ op: "capacity", capacity })).toEqual({ id: 1, ok: true });
+  });
+
+  it.each([0, RUNS_CEILING + 1, 2.5, -1, "3", undefined])(
+    "refuses %s, saying why", async (capacity) => {
+      expect(await ask({ op: "capacity", capacity })).toEqual({
+        id: 1, ok: false,
+        said: `runs at once is off, or a whole number from 1 to ${RUNS_CEILING}` });
+    });
+});
