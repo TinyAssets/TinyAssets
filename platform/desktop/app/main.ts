@@ -1,9 +1,10 @@
 /**
  * The TinyAssets desktop app's main process (ADR-040 decision 8): one instance per computer,
  * its owner's sign-in (`account.ts`), this computer's pairing and its link (`pairing.ts`), and
- * its window (`window.ts`), and while paired its device runner (`runner-host.ts`). What keeps
- * it awake and grants it folders comes in later PRs
- * (`docs/decisions/untangle-2026-11/desktop-app.md`).
+ * its window (`window.ts`), and while paired its device runner (`runner-host.ts`), kept running
+ * past its window, with its tray and a quit that asks while a run is going (`lifecycle.ts`), and
+ * this computer kept awake for its runs by the owner's setting (`awake.ts`). What grants it
+ * folders comes in a later PR (`docs/decisions/untangle-2026-11/desktop-app.md`).
  *
  * Its start is a continuation of `whenReady`, not a top-level `await`: Electron's ready waits
  * for the entry module to finish evaluating when a loader is attached (Playwright's), so a
@@ -12,40 +13,43 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { app, type BrowserWindow, dialog } from "electron";
+import { app, dialog } from "electron";
 
 import { dataFolder, deviceSystem } from "../runner/layout.ts";
 import { Owner } from "./account.ts";
+import { KeepAwake } from "./awake.ts";
+import { RunsAtOnce } from "./capacity.ts";
+import { runOn } from "./lifecycle.ts";
 import { Pairing, type Replacing } from "./pairing.ts";
 import { runnerAt } from "./runner-bundle.ts";
-import { RunsAtOnce } from "./capacity.ts";
 import { RunnerHost } from "./runner-host.ts";
 import { type DeviceStore, HelperStore, KeychainStore } from "./store.ts";
 import { openWindow, registerPageScheme } from "./window.ts";
 
 /**
  * Where this computer's device is kept (`store.ts`): the protected install's helper where one
- * runs, handed the owner's runs at once (`capacity`); else the keychain at `file`. A device
- * the keychain kept from before the helper is never handed to it (its key was where any
- * process of the user's could copy it): the helper's own pairing replaces it, revoking that
- * key, once the owner approves (`device-root-install.md` §12).
+ * runs, handed the owner's runs at once (`capacity`), which then runs the runner (`helper`);
+ * else the keychain at `file`, the app's own host running it. A device the keychain kept from
+ * before the helper is never handed to it (its key was where any process of the user's could
+ * copy it): the helper's own pairing replaces it, revoking that key, once the owner approves
+ * (`device-root-install.md` §12).
  */
 async function deviceStore(file: string, capacity: RunsAtOnce):
-    Promise<{ store: DeviceStore; replacing: Replacing | null }> {
+    Promise<{ store: DeviceStore; helper: HelperStore | null; replacing: Replacing | null }> {
   const local = new KeychainStore(file);
   const helper = await HelperStore.connect(capacity);
   if (helper === null) {
-    return { store: local, replacing: null };
+    return { store: local, helper, replacing: null };
   }
   const kept = await helper.open() === null && await local.can() ? await local.open() : null;
-  return { store: helper,
+  return { store: helper, helper,
            replacing: kept === null || kept === "unreadable" ? null
              : { device_id: kept.device_id, name: kept.name, forget: () => local.forget() } };
 }
 
 /**
  * The app's own data (`userData`: its kept sign-in, its keychain-kept device, the owner's
- * runs at once, Chromium's profile), in a folder of its own under its runner's
+ * runs at once and keep awake, Chromium's profile), in a folder of its own under its runner's
  * (`runner/layout.ts`), the user's alone. Electron scopes the instance lock below to
  * `userData`, whose default is named by the app's name (a run from this tree's
  * `@tinyassets/desktop`, a packaged app's `TinyAssets`), while the runner's folder is one by
@@ -69,31 +73,31 @@ function stopped(title: string, error: unknown): void {
   app.exit(1);
 }
 
-// A second launch focuses the first, so two never hold the same sign-in.
+// A second launch shows the first (`lifecycle.ts`), so two never hold the same sign-in.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  let window: BrowserWindow | null = null;
-  app.on("second-instance", () => {
-    if (window !== null && !window.isDestroyed()) {
-      if (window.isMinimized()) {
-        window.restore();
-      }
-      window.focus();
-    }
-  });
+  // Reached while unpaired, and once a quit has begun: a paired window otherwise hides at its
+  // close (`lifecycle.ts`).
   app.on("window-all-closed", () => app.quit());
   registerPageScheme();
   app.whenReady()
     .then(async () => {
       const owner = await Owner.open(join(userData, "signin.bin"));
       const capacity = await RunsAtOnce.open(join(userData, "capacity.bin"));
-      const { store, replacing } = await deviceStore(join(userData, "device.bin"), capacity);
+      const { store, helper, replacing } = await deviceStore(join(userData, "device.bin"),
+                                                             capacity);
       const pairing = await Pairing.open(store, owner, replacing);
       const host = new RunnerHost(pairing, runner, capacity,
                                   (error) => stopped("TinyAssets stopped its runner", error));
-      app.on("will-quit", () => host.stop());
-      window = await openWindow(owner, pairing, host, capacity);
+      // The runs going here, from whichever runs the runner: the helper, else the app's host.
+      const runs = helper ?? host;
+      const awake = await KeepAwake.open(join(userData, "awake.bin"), runs);
+      app.on("will-quit", () => {
+        awake.stop();
+        host.stop();
+      });
+      runOn(await openWindow(owner, pairing, host, capacity, awake), pairing, runs, awake);
     })
     .catch((error: unknown) => stopped("TinyAssets could not start", error));
 }

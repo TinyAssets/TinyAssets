@@ -854,8 +854,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     (`platform/desktop/`) hosts the runner, Morphy-like; its sign-in through the platform's auth
     session (Step 19's desktop shell twin, list3 P33, moves here; done with the shell and its
     read-only window in `untangle/desktop-app`, `desktop-app.md`); pairing (done in
-    `untangle/desktop-pairing`, `desktop-pairing.md`); keep-awake by the owner's setting,
-    folder grants one at a time and the release, each owed there with its branch.
+    `untangle/desktop-pairing`, `desktop-pairing.md`); keep-awake by the owner's setting
+    (done in `untangle/desktop-keep-awake`, `desktop-keep-awake.md`), folder grants one at a
+    time and the release, each owed there with its branch.
   - [x] PL7, the vendors' own agents take runs: a run handed to a main agent (attended to a
     push one, schedules and mail to the owner's own agents by the unattended orders) as mail
     held until it acks, its reply the run's result, each wake record's `can`, `due`, an unread
@@ -1062,8 +1063,8 @@ account, the founder's own test (§8) too.
     less, read for every engine, `fact15-caps-2.md`): a stream its provider stalls past it
     settles `aborted` and ends the provider's request; each CLI's real concurrency against a run's cost cap, and whether
     frontier-model calls serialize under the default caps.
-- [ ] 4. The egress door's live probes (G4), standing in every pair check's `egress` sandbox
-  (`egress-probe`; its first `sandbox-template.yml` pair run is owed, `egress-probes.md`):
+- [x] 4. The egress door's live probes (G4), standing in every pair check's `egress` sandbox
+  (`egress-probe`; passed live: run 48497362554, `egress-probes.md`, `egress-held.md`):
   - E2B's proxy never dials a loopback, private or metadata address by `Host` or SNI in
     open mode;
   - the guest's MMDS holds nothing of a transform;
