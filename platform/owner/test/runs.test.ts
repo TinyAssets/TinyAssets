@@ -26,6 +26,7 @@ import { INLINE_BYTES, QUEUE_BYTES, QUEUE_ROWS, RUN_FALLBACKS, SLOT_WAIT_MS }
 import { slotBusy } from "../../contract/src/slots";
 import { clock } from "../src/clock";
 import { SAID_BESIDE } from "../src/notices";
+import { EGRESS_LIMITS } from "../src/egress";
 import { periods } from "../src/money";
 import {
   NO_CONVERSATION, NO_RUN, PLACE_WAITING, PREFERENCE_UNMET, QUEUE_FULL, RUN_ENDED,
@@ -1148,6 +1149,52 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       expect((await r.stub.probeState(platform, { run_id: `run_${"0".repeat(32)}` })).run)
         .toBeNull();
     }
+  });
+
+  it.each([false, true])("keeps an account limit when newer calls fill the receipt window (%s)",
+      async (evicts) => {
+    const [model] = await catalog(ANTHROPIC);
+    const r = await gated();
+    const connection = await r.connect("sk-good");
+    const { start } = await ownerRun(r.stub, r.bind(), { engine: "pi",
+                                                         pin: keyPin(connection), scopes: [] });
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
+    const egress = r.bind({ sandbox: {
+      kind: "egress", generation: 1, secret: hashed(secretOf(start)), token: verifyToken(
+        env.ROUTING_KEYRING, "egress", egressTokenOf(start.network!.network)!)!.hash } });
+    const refused = async (limit: "account" | "upstream") => {
+      const opened = await r.stub.egressOpen(egress, {
+        run: start.run, connection, method: "POST", path: "/v1/messages", bytes_hint: 120 });
+      const { reservation } = opened as { reservation: string };
+      expect(await r.stub.egressReserve(egress, { reservation, model: model!.id, tier: null,
+                                                  fallbacks: [] })).toMatchObject({ ok: true });
+      expect(await r.stub.egressSettle(egress, { reservation, outcome: "complete", status: 429,
+        bytes: 0, spend: { state: "failed", limit } })).toEqual({ settled: true });
+      return reservation;
+    };
+    const first = await refused("account");
+    // Unrelated successful receipts arrive between two genuine refusals for this run.
+    // The second settle prunes the oldest receipt only in the full-window case.
+    const others = EGRESS_LIMITS.receiptsKept - (evicts ? 1 : 2);
+    await r.sql("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < ?) " +
+      "INSERT INTO egress_reservations (id, run, token, connection_id, method, path, " +
+      "generation, opened_at, state, outcome, status, settled_at) SELECT lower(hex(randomblob(16))), " +
+      "?, token, connection_id, method, path, generation, opened_at, 'settled', 'complete', " +
+      "200, opened_at FROM n JOIN egress_reservations ON id = ?", others,
+      "run_" + "a".repeat(32), first);
+    await refused("upstream");
+    expect(await r.sql("SELECT COUNT(*) AS n FROM egress_reservations WHERE id = ?", first))
+      .toEqual([{ n: evicts ? 0 : 1 }]);
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [
+      { seq: 1, at: 1, event: { type: "auto_retry_end", success: false,
+                                finalError: "429 Rate limit exceeded" } }] });
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 1 } });
+    const run = await r.stub.agentStatus(r.bind(), { run_id: start.run });
+    const schedule = await r.sql("SELECT next_at, last_error FROM run_schedules");
+    expect({ run, schedule }).toMatchObject({
+      run: { state: "failed", code: "vendor_limit", limit: "account" },
+      schedule: [{ next_at: null, last_error: VENDOR_HELD }],
+    });
   });
 
   it("an upstream-refused vendor_limit run holds no schedule and says its provider was busy, " +
