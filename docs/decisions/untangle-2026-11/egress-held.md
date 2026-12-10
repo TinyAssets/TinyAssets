@@ -130,11 +130,15 @@ forwarder's new pool holding a connection opened under the open network, which i
 
 ## Owed
 
-- [ ] live: the first sandbox-template.yml mode pair run on main after untangle/egress-held
+- [x] ~~live: the first sandbox-template.yml mode pair run on main after untangle/egress-held
   merges passes every egress step, forwarded egress_token_missing, s1 recorded; its
   passed-json entry and run id land in a follow-up PR that ticks tasks.md item 4. It ticks
   "the resend proven live" only when `s1` reads `old` (pinning still live) and `held_ms` is
-  under undici's 4 s idle bound, so the warmed socket was still pooled.
+  under undici's 4 s idle bound, so the warmed socket was still pooled.~~
+  Passed, run 48497362554 (job 148982857100, main f822116a1 at #6015's merge, 2026-12-10): every
+  egress step passed; `forwarded` `egress_token_missing`; measured `s1` `old`, `held_ms` 883,
+  `dropped_open` `answered`. `s1` `old` with `held_ms` under 4 s: the warmed socket was still
+  pooled and still pinned, so the resend is proven live.
 - [ ] untangle/sandbox-sender-place: the sandbox's sender (`trustedFetch`, `sendWith`,
   `TRUST_ENV`, `reloadTrust`, the pool) moved from `runner/core/send.ts` to the sandbox's
   shell beside `forward.ts`, its tests with it; `core/send.ts` keeps the core's `Send`,

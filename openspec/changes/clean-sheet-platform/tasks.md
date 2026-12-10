@@ -1063,8 +1063,8 @@ account, the founder's own test (§8) too.
     less, read for every engine, `fact15-caps-2.md`): a stream its provider stalls past it
     settles `aborted` and ends the provider's request; each CLI's real concurrency against a run's cost cap, and whether
     frontier-model calls serialize under the default caps.
-- [ ] 4. The egress door's live probes (G4), standing in every pair check's `egress` sandbox
-  (`egress-probe`; its first `sandbox-template.yml` pair run is owed, `egress-probes.md`):
+- [x] 4. The egress door's live probes (G4), standing in every pair check's `egress` sandbox
+  (`egress-probe`; passed live: run 48497362554, `egress-probes.md`, `egress-held.md`):
   - E2B's proxy never dials a loopback, private or metadata address by `Host` or SNI in
     open mode;
   - the guest's MMDS holds nothing of a transform;
