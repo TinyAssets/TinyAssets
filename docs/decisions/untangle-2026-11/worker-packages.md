@@ -1,6 +1,6 @@
 # worker-packages as built (2026-12-10)
 
-`untangle/worker-packages`: the optional nit of review 6276643532 on #6020 (thread
+`untangle/worker-packages` (#6024): the optional nit of review 6276643532 on #6020 (thread
 4869777805), built as its own PR (Fact 17). In `platform/ci/kit/layers.ts`, "a Worker's
 source" held one `packages` list for every Worker, so any Worker could import a package only
 another bundles, and wrangler would bundle it in unseen: `doors/src/` could import
