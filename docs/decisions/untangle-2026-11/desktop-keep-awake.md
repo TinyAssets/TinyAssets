@@ -182,6 +182,10 @@ capacity uses; `capacity.test.ts`'s tests run unchanged against the move.
   about 30 to 60 s after a wake, inside "online again within a minute" but only just: the app's
   `powerMonitor` `resume` relayed to the helper as a `reattach`
   (`untangle/desktop-quit-settles`, or the helper's slice).
+- [ ] The app connects to the helper again once its socket closes (the helper restarted or
+  updated), so no owner is told to quit TinyAssets and open it again: `HelperStore` connects
+  afresh, re-sends the owner's runs at once and `run`, and reads the status, until then
+  refusing each ask by name as now (`HelperGone`) (`untangle/desktop-quit-settles`).
 
 ## The research, in brief
 
