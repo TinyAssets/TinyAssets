@@ -12,7 +12,8 @@
  * (`app/awake.ts`) lets go; once that socket closes, every ask refused by name, never left
  * waiting, until the store connects again on its own and hands the helper the owner's runs at
  * once and the session again, the start's read of the device waiting for it; a first
- * connection closed before it attaches tried again the same way, the start waiting; a runs at
+ * connection closed before it attaches tried again the same way, the start waiting, up to its
+ * bound, past which it fails by name, the store trying no more; a runs at
  * once set while a connection attaches handed on it; and the system's wake relayed to the
  * helper's link. The links' backoff (`runner/link.ts` `retryIn`), which that store waits by,
  * is bounded.
@@ -69,7 +70,7 @@ vi.mock("../install/system.ts", async (real) => ({
 }));
 
 const { FORGOTTEN, helperRefused, REFUSED, RunsAtOnce } = await import("../app/capacity.ts");
-const { HelperGone, HelperStore } = await import("../app/store.ts");
+const { HelperGone, HelperSilent, HelperStore, START_MS } = await import("../app/store.ts");
 const { KeepAwake } = await import("../app/awake.ts");
 const { retryIn } = await import("./link.ts");
 
@@ -429,6 +430,30 @@ describe("the owner's runs at once at the protected install's helper", () => {
          `later: ${new HelperGone().message}`]);
        random.mockRestore();
        said.mockRestore();
+     });
+
+  it("fails the app's start by name, promising no reconnect, once a helper that took its " +
+     "connection has not answered by the start's bound", async () => {
+       answer = () => ({ ok: true });
+       // A helper that takes the connection, then never answers.
+       next = { op: "status", then: "hold" };
+       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+       let settled = false;
+       const starting = HelperStore.connect(await restart());
+       starting.then(() => { settled = true; }, () => { settled = true; });
+       // The helper asked, and the start's bound set: read from the clock's own record.
+       for (const deadline = Date.now() + 5000; vi.getTimerCount() === 0 || asked.length === 0;) {
+         expect(Date.now()).toBeLessThan(deadline);
+         await new Promise((resolve) => setImmediate(resolve));
+       }
+       expect(asked).toEqual([["status"]]);
+       await vi.advanceTimersByTimeAsync(START_MS - 1);
+       expect(settled).toBe(false);
+       await vi.advanceTimersByTimeAsync(1);
+       await expect(starting).rejects.toThrow(HelperSilent);
+       await expect(starting).rejects.toThrow("did not answer the app as it started: open " +
+                                              "TinyAssets again");
+       expect(vi.getTimerCount()).toBe(0);
      });
 
   it("hands a runs at once set while a connection attaches on that connection", async () => {

@@ -42,8 +42,17 @@ no file with it.
   so the app keeps the device itself; once one is taken, it waits for a connection to attach,
   tried again as above. The start's read of the kept device (`open`, which `main.ts` and
   `Pairing.open` call) waits for an attached connection and reads again at the next one if
-  that one is lost first; every other ask is still refused while none is attached. So no
-  restart of the helper, at the start or after it, ends the app.
+  that one is lost first; every other ask is still refused while none is attached. So a
+  restart or an update of the helper, at the start or after it, does not end the app.
+- **The start's wait is bounded; the reconnect's is not.** Each of the start's waits for an
+  attach stops at `START_MS` (30 s: past a helper restarting or updating, short of leaving a
+  person looking at nothing). Past it the start fails with its own error, `HelperSilent`,
+  which promises no reconnect: "TinyAssets could not start: the protected copy of TinyAssets
+  on this computer did not answer the app as it started: open TinyAssets again, and if this
+  keeps happening, install it again" (`main.ts`'s `stopped`), and the store tries no more.
+  After the start the window is up and says `HelperGone`'s words, so the store tries again
+  for as long as the app runs. The difference has one reason: before anything is visible,
+  failing loudly is the only way to tell the person (Fact 8).
 - **The quit closes the store** (`main.ts`'s `will-quit` calls `helper?.close()`): the
   helper's session ends by the app's word, and no retry outlives the quit.
 - **`HelperGone`'s words** lose "quit TinyAssets and open it again", which the reconnect
@@ -59,10 +68,10 @@ no file with it.
 - **`changed` is told by the status read** (a change of the count), not at every reconnect:
   its listeners (keep awake, the tray, the quit) read the count alone, and the window reads
   the link's state through `HelperLink`'s poll, which reads the new connection unchanged.
-- **A helper that takes the start's first connection and never answers again** keeps the
-  start waiting, each kind of failure in the log, with no window: nothing tells it apart from
-  a helper restarting. The one case the code tells apart, no helper taking a first connection
-  at all, still falls back to the keychain at once.
+- **A helper that takes the start's first connection and never answers again** cannot be told
+  apart from one restarting, so only time tells: the start's bound (`START_MS`, above). The
+  one case the code tells apart, no helper taking a first connection at all, still falls back
+  to the keychain at once.
 - **The quit's call sits in `main.ts`'s `will-quit`, where `main` has the quit today.**
   `untangle/desktop-quit-settles` (#6022) moves the quit into `lifecycle.ts`; whichever of the
   two merges second carries the call there.
@@ -83,6 +92,8 @@ no file with it.
     start's read of the device, asked while none was attached, answered at the attach;
   - a first connection the helper closes before it attaches is tried again, and the start
     waits for it, never ends;
+  - a helper that takes the start's connection and never answers fails the start with
+    `HelperSilent` at `START_MS` and not a moment before (a fake clock), no timer left;
   - a runs at once set while the helper holds its answer to `run` is handed on that attaching
     connection;
   - `powerMonitor`'s `resume` makes the pairing's `HelperLink` ask the helper `reattach`, and

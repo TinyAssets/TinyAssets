@@ -175,6 +175,25 @@ interface Said {
 const STATUS_MS = 2000;
 
 /**
+ * How long the app's start waits for the helper to attach (`HelperStore.connect`, `open`): past
+ * a helper restarting or updating, short of leaving a person looking at nothing.
+ */
+export const START_MS = 30_000;
+
+/**
+ * The app's start given up on the helper (`START_MS`). Before the window is up nothing else can
+ * tell the person, so the start fails loudly and promises no reconnect; once the window is up,
+ * the store tries again for as long as the app runs (`HelperGone`).
+ */
+export class HelperSilent extends Error {
+  constructor() {
+    super("the protected copy of TinyAssets on this computer did not answer the app as it " +
+          "started: open TinyAssets again, and if this keeps happening, install it again");
+    this.name = "HelperSilent";
+  }
+}
+
+/**
  * An ask of the protected copy's helper while no connection to it is attached: from its
  * socket's close (the helper stopped, or was restarted or updated) until the store connects
  * again (`HelperStore`), each is refused, by this, at once.
@@ -266,7 +285,7 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
   /** The newest connection, attaching or attached (`#attached`); none between tries. */
   #connection: Connection | null = null;
   #attached = false;
-  /** Each wait for a connection to attach (`#whenAttached`), resolved at the next. */
+  /** Each start's wait for a connection to attach (`#attachedInTime`), resolved at the next. */
   readonly #awaiting: (() => void)[] = [];
   #said: Said | null = null;
   /** Tries since a connection last attached: the backoff's exponent. */
@@ -289,7 +308,8 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
    * connection now; else null, and the app keeps the device itself), once a connection to it
    * attached (`#attach`), so it keeps the user's runner running while the app runs. A first
    * connection that closes before it attaches (the helper restarting or updating as the app
-   * starts) is tried again as any lost one is, and this waits for it. Each later change of the
+   * starts) is tried again as any lost one is, and this waits for it, up to `START_MS`; past
+   * it, the start fails (`HelperSilent`) and the store tries no more. Each later change of the
    * runs at once is handed on as it is made.
    */
   static async connect(capacity: RunsAtOnce): Promise<HelperStore | null> {
@@ -313,7 +333,12 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
       });
     });
     void store.#connect(Promise.resolve(socket));
-    await store.#whenAttached();
+    try {
+      await store.#attachedInTime();
+    } catch (error) {
+      store.close();
+      throw error;
+    }
     return store;
   }
 
@@ -335,10 +360,18 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
     }
   }
 
-  /** Once a connection is attached: now, or at the next attach. */
-  #whenAttached(): Promise<void> {
-    return this.#attached ? Promise.resolve()
-      : new Promise((resolve) => this.#awaiting.push(resolve));
+  /** Once a connection is attached: now, or at the next attach within `START_MS`. */
+  #attachedInTime(): Promise<void> {
+    if (this.#attached) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      const silent = setTimeout(() => reject(new HelperSilent()), START_MS);
+      this.#awaiting.push(() => {
+        clearTimeout(silent);
+        resolve();
+      });
+    });
   }
 
   /**
@@ -470,11 +503,12 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
   /**
    * The device the helper keeps, as the app's start reads it: read once a connection is
    * attached, and again at the next one if that connection is lost first, so a helper
-   * restarting as the app starts never ends the start.
+   * restarting as the app starts never ends the start; one not attached within `START_MS`
+   * does (`HelperSilent`).
    */
   async open(): Promise<Opened> {
     for (;;) {
-      await this.#whenAttached();
+      await this.#attachedInTime();
       try {
         const paired = (await this.#status()).paired;
         return paired === null ? null : { ...paired, device_key: "" };
