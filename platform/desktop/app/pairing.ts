@@ -358,6 +358,8 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     let interval = asked.interval;
     const lapses = Date.now() + asked.expires_in * 1000;
     for (;;) {
+      // Its output keeps the cadence it chose, which `test/app.e2e.mjs` holds to §3.5.
+      console.log(`this computer's pairing polls the doors in ${interval} s`);
       await wait(interval * 1000, undefined, { signal });
       if (Date.now() >= lapses) {
         throw new PairingFailed(LAPSED);

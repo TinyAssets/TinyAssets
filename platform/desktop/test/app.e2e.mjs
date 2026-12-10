@@ -41,7 +41,7 @@ import { _electron as electron } from "playwright";
 import { installed } from "../../ci/deps.ts";
 import { PLATFORM } from "../../ci/paths.ts";
 import { workerConfig } from "../../ci/workers.ts";
-import { DEVICE_TOKEN_PATH, KEY_SETTLED_S } from "../../contract/src/device.ts";
+import { DEVICE_TOKEN_PATH, KEY_SETTLED_S, PAIR_INTERVAL_S } from "../../contract/src/device.ts";
 import {
   APP_RESOURCE, DESKTOP_CLIENT, HOST, ORIGIN,
 } from "../../contract/src/identity.ts";
@@ -522,7 +522,10 @@ describe("on a computer with a keychain", () => {
     await row.getByRole("button", { name: button }).click();
   }
 
-  /** The doors' poll answered `slow_down` once in their place, each poll's time recorded. */
+  /**
+   * The doors' poll answered `slow_down` once in their place; each poll's answer recorded, its
+   * `error`, or null for the device's key.
+   */
   async function slowedOnce() {
     await app.evaluate(({ net }, path) => {
       globalThis.doorsFetch ??= net.fetch;
@@ -532,12 +535,13 @@ describe("on a computer with a keychain", () => {
         if (new URL(url).pathname !== path) {
           return real(url, init);
         }
-        globalThis.polls.push(Date.now());
-        return globalThis.polls.length === 1
-          ? Response.json({ error: "slow_down" }, { status: 400 }) : real(url, init);
+        const answer = globalThis.polls.length === 0
+          ? Response.json({ error: "slow_down" }, { status: 400 }) : await real(url, init);
+        globalThis.polls.push((await answer.clone().json()).error ?? null);
+        return answer;
       };
     }, DEVICE_TOKEN_PATH);
-    return { polls: () => app.evaluate(() => globalThis.polls) };
+    return { answers: () => app.evaluate(() => globalThis.polls) };
   }
 
   /** This computer paired end to end, the owner approving it in their own app. */
@@ -562,7 +566,7 @@ describe("on a computer with a keychain", () => {
     await tab.getByRole("link", { name: "Your computers" }).waitFor();
 
     const poll = await slowedOnce();
-    const askedAt = Date.now();
+    const before = said.length;
     const { asked, code } = await askToPair();
     assert.equal(`${asked.origin}${asked.pathname}${asked.hash}`,
                  `${APP_RESOURCE}#devices/${code}`);
@@ -578,10 +582,16 @@ describe("on a computer with a keychain", () => {
     assert.match(main, /which installs once from TinyAssets' signed release, with an /);
     assert.match(main, /So runs with rules or hooks go to your sandbox, and runs with neither /);
     assert.doesNotMatch(main, /Here your rules hold/);
-    // RFC 8628 §3.5: the first poll waits its interval, and a `slow_down` adds 5 s to it.
-    const [first, second] = await poll.polls();
-    assert.ok(first - askedAt >= 5_000, `the first poll waited ${first - askedAt} ms`);
-    assert.ok(second - first >= 10_000, `the poll after slow_down waited ${second - first} ms`);
+    // RFC 8628 §3.5, read from the app's record of each wait it chose, never from a clock:
+    // the first poll waits the interval the doors asked, and a `slow_down` adds 5 s to it. The
+    // doors' own rule, `slow_down` to a poll sooner than its interval, found none early.
+    const answers = await poll.answers();
+    const WAIT = /this computer's pairing polls the doors in (\d+) s/g;
+    await hear(new RegExp(`(${WAIT.source}[\\s\\S]*){${answers.length}}`), 5_000);
+    const waits = [...said.slice(before).matchAll(WAIT)].map(([, seconds]) => Number(seconds));
+    assert.deepEqual({ answers, waits }, {
+      answers: ["slow_down", ...answers.slice(1, -1).map(() => "authorization_pending"), null],
+      waits: [PAIR_INTERVAL_S, ...answers.slice(1).map(() => PAIR_INTERVAL_S + 5)] });
     await doorsAnswer(app, {});
 
     // The key is in the keychain's seal, and in no other file of the app's.

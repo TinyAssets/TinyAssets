@@ -832,10 +832,10 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   };
-  /** `answer` if it comes within `ms` (three of the claim's one-second turns), else "pending". */
-  const within = (answer: Promise<Record<string, unknown>>, ms = 3_000) =>
+  /** `answer` if it comes within three of the claim's one-second turns, a liveness bound. */
+  const within = (answer: Promise<Record<string, unknown>>) =>
     Promise.race([answer, new Promise<"pending">((resolve) =>
-      setTimeout(() => resolve("pending"), ms))]);
+      setTimeout(() => resolve("pending"), 3_000))]);
   // Claimed, polled, cancelled, then approved: it is not polled again, and ends.
   const first = claim(cancelled);
   await until(() => !polled(cancelled));
@@ -850,21 +850,23 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
   const supersededAt = reached.polls.length;
   reached.approved.set(superseded, "dev_superseded");
   const secondAnswer = await within(second);
-  // The latest polls on, pending, until the owner approves it.
-  const thirdWaiting = await within(third, 1_500);
+  // The latest polls on, pending, until the owner approves it: polled again after a pending
+  // answer, as the doors' record shows, so that answer did not end its claim.
+  await until(() => pollsOf(latest, supersededAt) < 2);
+  const latestPolledPending = pollsOf(latest, supersededAt);
   reached.approved.set(latest, "dev_latest");
   const thirdAnswer = await within(third);
   const paired = ((await ask(USER, "status"))["status"] as { paired: { device_id: string } })
     .paired;
   await helper.close();
-  const ran = { first: firstAnswer, second: secondAnswer, thirdWaiting, third: thirdAnswer,
+  const ran = { first: firstAnswer, second: secondAnswer, latestPolledPending, third: thirdAnswer,
                 cancelledPolledAfter: pollsOf(cancelled, cancelledAt),
                 supersededPolledAfter: pollsOf(superseded, supersededAt),
                 paired: paired?.device_id };
   const ended = (answer: unknown) => answer !== "pending"
     && (answer as Record<string, unknown>)["ok"] === false;
   said("a move cancelled, then asked again: only the latest pairing is claimed",
-       ended(firstAnswer) && ended(secondAnswer) && thirdWaiting === "pending"
+       ended(firstAnswer) && ended(secondAnswer) && latestPolledPending >= 2
        && thirdAnswer !== "pending" && thirdAnswer["ok"] === true
        && ran.cancelledPolledAfter === 0 && ran.supersededPolledAfter === 0
        && ran.paired === "dev_latest", ran);
