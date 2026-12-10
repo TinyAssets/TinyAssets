@@ -206,7 +206,14 @@ Sources: [E2B: update sandbox network](https://e2b.dev/docs/api-reference/sandbo
 
 ## Owed
 
-- [ ] live: at the dark redeploy's sandbox probe, whether E2B's network update takes a
+- [x] ~~live: at the dark redeploy's sandbox probe, whether E2B's network update takes a
   paused sandbox (so a kept re-apply could land before the resume), and whether it cuts a
   connection already open to a host it drops; if either holds, the Worker's resume and this
-  bound are revisited.
+  bound are revisited.~~ The paused half is settled by E2B's source: its network update answers
+  `409` for a sandbox that is not running (e2b-dev/infra `api/internal/orchestrator/
+  update_network.go`, read 2026-12-10), so the Worker's kept plan for the resume stands and
+  nothing is revisited (`egress-probes.md`). The cut half is measured by every pair check
+  (`egress-probe` `held`, `dropped_open`: `answered`, or the cut's own code, where `closed`
+  or `ECONNRESET` is a cut and `silent` proves none); its first run is owed in
+  `egress-probes.md`. Either
+  answer leaves this bound as built: stopping the workload ends an open stream.

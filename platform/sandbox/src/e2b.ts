@@ -1,8 +1,8 @@
 /**
  * E2B's sandbox lifecycle, as the sandbox Worker runs it, over the one transport
  * (`../e2b/transport.ts`, which holds the platform API's one call, envd and the calls every
- * caller shares): create (`POST /v2/sandboxes`, `secure: true`, so envd takes only the
- * sandbox's own envd token, probed live), info (`GET /sandboxes/{id}`), pause
+ * caller shares, a sandbox's info among them): create (`POST /v2/sandboxes`, `secure: true`,
+ * so envd takes only the sandbox's own envd token, probed live), pause
  * (`POST /sandboxes/{id}/pause`, `503` while a previous snapshot finishes: the sandbox keeps
  * running), connect, which resumes a paused sandbox and only extends its timeout
  * (`POST /v2/sandboxes/{id}/connect`), the team's running count, and the list of an owner's
@@ -11,7 +11,6 @@
  * never imports.
  */
 import type { NetworkDocument } from "../../contract/src/sandbox";
-import { object } from "../../contract/src/checks";
 import {
   created, E2bError, E2bTransport, fetchUntil, type Handle, runtimeFetch, sandboxId,
 } from "../e2b/transport";
@@ -45,35 +44,6 @@ function atLimit(error: unknown): unknown {
     ? new AtLimit(error) : error;
 }
 
-/** What the platform API tells of one sandbox. */
-export interface SandboxInfo {
-  readonly sandboxID: string;
-  readonly state: "running" | "paused";
-  readonly endAt: string;
-  /** What its last pause saved: `filesystem` reboots it on resume, memory lost. */
-  readonly pauseMode: "full" | "filesystem" | null;
-  readonly envdAccessToken: string | null;
-  readonly metadata: Readonly<Record<string, string>>;
-  readonly network: unknown;
-}
-
-function info(value: unknown): SandboxInfo {
-  if (!object(value) || typeof value["sandboxID"] !== "string"
-      || (value["state"] !== "running" && value["state"] !== "paused")
-      || typeof value["endAt"] !== "string") {
-    throw new E2bError(502, null, "E2B's sandbox info is out of shape");
-  }
-  const mode = value["pauseMode"];
-  return {
-    sandboxID: value["sandboxID"], state: value["state"], endAt: value["endAt"],
-    pauseMode: mode === "full" || mode === "filesystem" ? mode : null,
-    envdAccessToken: typeof value["envdAccessToken"] === "string"
-      ? value["envdAccessToken"] : null,
-    metadata: object(value["metadata"]) ? value["metadata"] as Record<string, string> : {},
-    network: value["network"] ?? null,
-  };
-}
-
 /** The Worker's `E2b`, on the runtime's own fetch, each call cut at `until` where it is a time. */
 export function runtimeE2b(key: string, until: number): E2b {
   return new E2b(key, Number.isFinite(until) ? fetchUntil(until) : runtimeFetch);
@@ -95,18 +65,6 @@ export class E2b extends E2bTransport {
       metadata: request.metadata,
     }, [201, 200]).catch((error: unknown) => { throw atLimit(error); });
     return created(json);
-  }
-
-  /** The sandbox's info, or null when E2B has no such sandbox (killed). */
-  async info(id: string): Promise<SandboxInfo | null> {
-    try {
-      return info((await this.api("GET", `/sandboxes/${sandboxId(id)}`)).json);
-    } catch (error) {
-      if (error instanceof E2bError && error.status === 404) {
-        return null;
-      }
-      throw error;
-    }
   }
 
   /**

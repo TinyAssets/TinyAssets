@@ -11,7 +11,10 @@
  * lifetime; the shipped runner installed by the loader as the Worker installs it
  * (`e2b/install.ts`); its setup; the runner's own `prepare`, the production command; the
  * probes installed the same way; then each step, `ta-runner <probes> <step>`, its exit code
- * as envd gives it. Every sandbox is killed whatever happens.
+ * as envd gives it. Every sandbox is killed whatever happens. Every network given to E2B, at
+ * a create or a replacement, is read back by the project's key (the sandbox's info), and its
+ * door transform must be the one given, or the checks stop before any record: the sandbox
+ * Worker's re-apply at a resume keeps the egress token it reads back so (`control.ts` `#due`).
  *
  *   node <pair.ts checksArgv(mode)> [--record <passed.json>]
  *
@@ -27,7 +30,10 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
+import { doorHeaders } from "../../contract/src/egress";
+import type { NetworkDocument } from "../../contract/src/sandbox";
 import { E2bAdmin } from "../e2b/admin";
 import { install } from "../e2b/install";
 import { type Handle, runtimeFetch } from "../e2b/transport";
@@ -72,6 +78,20 @@ function answer(stdout: string): Record<string, unknown> {
   return { ok: false, reason: "no answer" };
 }
 
+/**
+ * `network`, given to the sandbox `name` (`id`) at its create or as its replacement, read
+ * back by the project's key: its door transform must be the one given, or this throws, naming
+ * the sandbox alone (the transform's values are the token's custody).
+ */
+async function readBack(e2b: E2bAdmin, name: string, id: string,
+                        network: NetworkDocument): Promise<void> {
+  const found = await e2b.info(id);
+  if (!isDeepStrictEqual(doorHeaders(found?.network ?? null), doorHeaders(network))) {
+    throw new Error(`the ${name} sandbox's network, read back, does not carry the door ` +
+                    "transform it was given");
+  }
+}
+
 /** A bundle uploaded and installed by the loader, timed. */
 async function installed(e2b: E2bAdmin, box: Handle, bundle: Bundle, timeoutS: number):
     Promise<Installed> {
@@ -89,6 +109,9 @@ async function sandbox(e2b: E2bAdmin, template: string, plan: Plan, each: PlanSa
                                                       check: each.name } });
   const outcomes: Outcome[] = [];
   try {
+    if (each.network !== null) {
+      await readBack(e2b, each.name, box.sandboxID, each.network);
+    }
     const install = await installed(e2b, box, runner, plan.install_s);
     for (const setup of each.setup) {
       const done = await e2b.exec(box, setup.argv, { timeoutMs: setup.timeout_s * 1000,
@@ -107,11 +130,13 @@ async function sandbox(e2b: E2bAdmin, template: string, plan: Plan, each: PlanSa
     }
     if (each.prepared !== null) {
       await e2b.network(box.sandboxID, each.prepared);
+      await readBack(e2b, each.name, box.sandboxID, each.prepared);
     }
     await installed(e2b, box, probes, plan.install_s);
     for (const step of each.steps) {
       if (step.network !== null) {
         await e2b.network(box.sandboxID, step.network);
+        await readBack(e2b, each.name, box.sandboxID, step.network);
       }
       const done = await e2b.exec(box, [LOADER, probes.sha, ...step.argv],
                                   { timeoutMs: step.timeout_s * 1000, keepalive: true });
@@ -148,6 +173,10 @@ function entry(template: string, runner: Bundle, probes: Bundle, outcomes: reado
     door: of("door").map((r) => ({
       ok: r["ok"], ms: r["ms"] ?? null,
       forwarded_ms: (r["forwarded"] as { ms?: number } | undefined)?.ms ?? null })),
+    // E2B's network under an owner's open network and across its narrowing: each check's code
+    // and time, and whether a connection open to a dropped host was cut (`egress-probe.ts`).
+    egress: of("egress").map((r) => ({ probe: r["probe"], ok: r["ok"], checks: r["checks"],
+                                       measured: r["measured"] })),
     install,
   };
 }

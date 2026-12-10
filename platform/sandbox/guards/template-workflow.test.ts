@@ -8,7 +8,9 @@
  * - each sandbox of the probes' plan, in order: made to be killed at its lifetime, the
  *   runner installed by the loader, its setup, the runner's own `prepare`, the probes
  *   installed, then each step through the loader; every sandbox killed, a failed one too;
- * - nothing recorded or tagged unless every step passed;
+ * - every network given, at a create or a replacement, read back at once;
+ * - nothing recorded or tagged unless every step passed and every network read back carries
+ *   the door transform it was given;
  * - `build` builds only a tag E2B holds no ready build of, and an answer it cannot read
  *   stops it before anything is spent.
  */
@@ -32,7 +34,8 @@ const PINNED = pinned();
 
 /**
  * E2B as the checks reach it, by `globalThis.fetch`: the alias and tag lookups (`E2B_READY`:
- * ready, absent or 500), sandboxes made, networks replaced, files uploaded, processes run
+ * ready, absent or 500), sandboxes made, networks replaced and read back (`E2B_READBACK`
+ * `lost`: the door transform's headers gone from the info), files uploaded, processes run
  * (each answered by `answer`), sandboxes killed and tags assigned, each call logged a line.
  * `E2B_FAIL` names a step that fails: a probe command, or `prepare`.
  */
@@ -41,6 +44,7 @@ import { appendFileSync } from "node:fs";
 const log = (line) => appendFileSync(process.env.E2B_LOG, line + "\\n");
 const fail = process.env.E2B_FAIL ?? "";
 let made = 0;
+const networks = new Map();
 const envelope = (message, flags = 0) => {
   const body = Buffer.from(JSON.stringify(message));
   const head = Buffer.alloc(5);
@@ -70,6 +74,13 @@ const answered = (argv) => {
     return [failed ? 3 : 0, JSON.stringify({ ok: !failed, ms: 120,
       reason: failed ? "the post reached no door: UNABLE_TO_VERIFY_LEAF_SIGNATURE" : null,
       forwarded: { ok: !failed, reason: null, ms: 40 } })];
+  }
+  if (command === "egress-probe") {
+    return [failed ? 3 : 0, JSON.stringify({ probe: rest[0], ok: !failed,
+      reason: failed ? "r2: egress_token_unknown" : null,
+      checks: { r2: { ok: !failed, code: "egress_token_missing", ms: 30 } },
+      measured: rest[0] === "held"
+        ? { dropped_open: "closed", s1_ended_ms: "open", held_ms: 2_000 } : null })];
   }
   if (command === "route-probe") {
     return [failed ? 3 : 0, JSON.stringify({ engine: rest[0], provider: rest[1], api: rest[2],
@@ -101,6 +112,7 @@ globalThis.fetch = async (input, init = {}) => {
     if (url.pathname === "/v2/sandboxes" && method === "POST") {
       const body = JSON.parse(init.body);
       made += 1;
+      networks.set("sb" + made, body.network ?? null);
       log("create sb" + made + " " + body.templateID + " timeout=" + body.timeout +
           " autoPause=" + body.autoPause + " network=" + (body.network === undefined ? "open"
             : body.network.allowOut.join(",")));
@@ -110,9 +122,20 @@ globalThis.fetch = async (input, init = {}) => {
     if (url.pathname.endsWith("/network") && method === "PUT") {
       const body = JSON.parse(init.body);
       const rules = Object.keys(body.rules ?? {});
+      networks.set(url.pathname.split("/")[2], body);
       log("network " + url.pathname.split("/")[2] + " " + (body.allowOut.join(",") || "none") +
           (rules.length === 0 ? "" : " rules=" + rules.join(",")));
       return new Response(null, { status: 204 });
+    }
+    if (url.pathname.startsWith("/sandboxes/") && method === "GET") {
+      const id = url.pathname.split("/")[2];
+      log("info " + id);
+      const network = networks.get(id) ?? null;
+      const rules = Object.fromEntries(Object.entries(network?.rules ?? {}).map(([host, each]) =>
+        [host, process.env.E2B_READBACK === "lost"
+          ? each.map((rule) => ({ transform: { ...rule.transform, headers: {} } })) : each]));
+      return Response.json({ sandboxID: id, state: "running", endAt: "2026-12-10T00:00:00Z",
+                             network: network === null ? null : { ...network, rules } });
     }
     if (url.pathname.startsWith("/sandboxes/") && method === "DELETE") {
       log("kill " + url.pathname.split("/")[2]);
@@ -189,7 +212,7 @@ function sandboxes(calls: readonly string[]): string[][] {
     if (call.startsWith("create ")) {
       out.push([]);
     }
-    const id = /^create (sb\d+)|^(?:upload|exec|network|kill) (sb\d+)/.exec(call);
+    const id = /^create (sb\d+)|^(?:upload|exec|network|info|kill) (sb\d+)/.exec(call);
     if (id !== null) {
       out.at(-1)!.push(call.replace(/ sb\d+/, ""));
     }
@@ -199,11 +222,19 @@ function sandboxes(calls: readonly string[]): string[][] {
 
 describe("the template's checks", () => {
   it("run each sandbox in order: the runner installed and prepared, then the probes, then " +
-     "each step; every sandbox killed, and the passed pair recorded and tagged", () => {
+     "each step; every network read back; every sandbox killed, and the passed pair recorded " +
+     "and tagged", () => {
     const ran = checks("pair");
     expect(ran.status, ran.err).toBe(0);
-    const boxes = sandboxes(ran.calls);
-    expect(boxes).toHaveLength(2);
+    const read = sandboxes(ran.calls);
+    expect(read).toHaveLength(3);
+    for (const calls of read) {
+      const given = calls.flatMap((call, at) =>
+        /^create .* network=(?!open)|^network /.test(call) ? [at] : []);
+      expect(given.length).toBeGreaterThan(0);
+      expect(given.map((at) => calls[at + 1])).toEqual(given.map(() => "info"));
+    }
+    const boxes = read.map((calls) => calls.filter((call) => call !== "info"));
     for (const box of boxes) {
       const at = (prefix: string) => box.findIndex((call) => call.startsWith(prefix));
       expect(box[0]).toMatch(new RegExp(`^create ${PINNED} timeout=\\d+ autoPause=false`));
@@ -228,9 +259,17 @@ describe("the template's checks", () => {
       "network egress.tinyassets.io rules=egress.tinyassets.io");
     expect(door).toBeLessThan(boxes[0]!.findIndex((call) => / login-probe /.test(call)));
     expect(boxes[0]!.filter((call) => / login-probe /.test(call)).length).toBeGreaterThan(0);
-    expect(boxes[1]!.indexOf("network none")).toBeGreaterThan(
-      boxes[1]!.findIndex((call) => / prepare /.test(call)));
-    expect(boxes[1]!.filter((call) => / route-probe /.test(call)).length).toBeGreaterThan(0);
+    // E2B's network under an owner's open network, then narrowed to the door before `held`.
+    const egress = boxes[1]!;
+    expect(egress[0]).toContain("network=*,egress.tinyassets.io");
+    const probed = egress.filter((call) => / egress-probe /.test(call))
+      .map((call) => call.replace(/ \(keepalive\)$/, "").split(" egress-probe ")[1]);
+    expect(probed).toEqual(["edge", "hold", "held"]);
+    expect(egress[egress.findIndex((call) => / egress-probe held/.test(call)) - 1]).toBe(
+      "network egress.tinyassets.io rules=egress.tinyassets.io");
+    expect(boxes[2]!.indexOf("network none")).toBeGreaterThan(
+      boxes[2]!.findIndex((call) => / prepare /.test(call)));
+    expect(boxes[2]!.filter((call) => / route-probe /.test(call)).length).toBeGreaterThan(0);
     // Only now: the record, then the pair's tag at E2B.
     const pair = `${PINNED.slice(PINNED.indexOf(":") + 1)}-r${runner.sha.slice(0, 16)}-p${
       probes.sha.slice(0, 16)}`;
@@ -248,10 +287,16 @@ describe("the template's checks", () => {
     // recorded with their round trips.
     expect(routes.every((route) => (route as { mcp?: unknown }).mcp === true)).toBe(true);
     expect(entry!["door"]).toEqual([{ ok: true, ms: 120, forwarded_ms: 40 }]);
+    // Each egress step's checks, and the narrowing's measurement.
+    expect(entry!["egress"]).toEqual(["edge", "hold", "held"].map((probe) => ({
+      probe, ok: true, checks: { r2: { ok: true, code: "egress_token_missing", ms: 30 } },
+      measured: probe === "held"
+        ? { dropped_open: "closed", s1_ended_ms: "open", held_ms: 2_000 } : null })));
   });
 
   it.each([["the door's post", "door-probe"], ["a sign-in", "login-probe"],
-           ["a route", "route-probe"], ["the runner's prepare", "prepare"]])(
+           ["the egress probe", "egress-probe"], ["a route", "route-probe"],
+           ["the runner's prepare", "prepare"]])(
     "record and tag nothing when %s fails, and kill every sandbox they made", (_what, fail) => {
       const ran = checks("pair", { E2B_FAIL: fail });
       expect(ran.status).toBe(1);
@@ -263,6 +308,19 @@ describe("the template's checks", () => {
       expect(ran.calls.some((call) => call.startsWith("tag "))).toBe(false);
       expect(ran.record).toBe("[]\n");
     });
+
+  it("record and tag nothing when a network read back lacks the door transform it was given, " +
+     "naming the sandbox alone", () => {
+    const ran = checks("pair", { E2B_READBACK: "lost" });
+    expect(ran.status).toBe(1);
+    expect(ran.err).toContain("the logins sandbox's network, read back, does not carry the " +
+                              "door transform it was given");
+    expect(ran.err).not.toContain("not-a-token");
+    const made = ran.calls.filter((call) => call.startsWith("create ")).length;
+    expect(ran.calls.filter((call) => call.startsWith("kill "))).toHaveLength(made);
+    expect(ran.calls.some((call) => call.startsWith("tag "))).toBe(false);
+    expect(ran.record).toBe("[]\n");
+  });
 
   it.each([
     ["exits 3 though it printed ok", "exit"],
