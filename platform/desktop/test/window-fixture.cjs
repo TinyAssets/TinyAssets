@@ -11,16 +11,25 @@
 // (`app/runner-host.ts`, `globalThis.host`), on a pairing that stands paired with its link
 // online, hands the runs at once to that runner and tells keep awake how many runs it holds.
 // Each hold keep awake asks of the system (Electron's `powerSaveBlocker`) is kept, in order, in
-// `globalThis.blocked`, as `start` with its kind or `stop`, and made.
+// `globalThis.blocked`, as `start` with its kind or `stop`, and made. The app past its window
+// is the app's own (`app/lifecycle.ts`), so the page's Quit TinyAssets (`quit`) quits as the
+// app's does, a run going asked about first: each question is kept in `globalThis.questions`,
+// and answered by `globalThis.answer`'s button (1, "Quit and stop", unless a test sets it).
 "use strict";
 const { EventEmitter } = require("node:events");
 const { join } = require("node:path");
-const { app, BrowserWindow, ipcMain, powerSaveBlocker } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker } = require("electron");
 
 const APP = join(__dirname, "..", "app");
 globalThis.view = null;
 globalThis.asks = [];
 globalThis.blocked = [];
+globalThis.questions = [];
+globalThis.answer = 1;
+dialog.showMessageBox = async (options) => {
+  globalThis.questions.push(options.message);
+  return { response: globalThis.answer };
+};
 
 const { start, stop } = powerSaveBlocker;
 Object.assign(powerSaveBlocker, {
@@ -41,7 +50,7 @@ async function settings(bundle) {
   const runs = await RunsAtOnce.open(join(app.getPath("userData"), "capacity.bin"));
   const link = Object.assign(new EventEmitter(), { state: { kind: "online" },
                                                    reattach: () => undefined });
-  const pairing = Object.assign(new EventEmitter(), { key: "a-test-key", link });
+  const pairing = Object.assign(new EventEmitter(), { key: "a-test-key", link, paired: true });
   // It runs while the pairing, which holds it, stands paired.
   globalThis.host = new RunnerHost(pairing, { bundle, digest: `${bundle}.sha256`,
                                               node: process.execPath }, runs, (error) => {
@@ -60,7 +69,11 @@ async function settings(bundle) {
     globalThis.asks.push(["keep-awake", value]);
     await awake.set(value);
   });
-  return { runs, awake };
+  ipcMain.handle("desktop:quit", () => {
+    globalThis.asks.push(["quit"]);
+    app.quit();
+  });
+  return { runs, awake, pairing };
 }
 
 app.whenReady().then(async () => {
@@ -78,4 +91,8 @@ app.whenReady().then(async () => {
     preload: join(APP, "preload.cjs"), sandbox: true, contextIsolation: true,
     nodeIntegration: false } });
   shown.loadFile(join(APP, "page", "index.html"));
+  if (kept !== null) {
+    const { runOn } = await import("../app/lifecycle.ts");
+    runOn(shown, kept.pairing, globalThis.host, kept.awake);
+  }
 });

@@ -30,8 +30,10 @@ was no tray.
   app's main by `build/app.mjs`. A desktop may show no tray (vanilla GNOME shows none without an
   extension, and the app cannot know), so the window says, while paired: "Closing this window
   keeps TinyAssets running, so your runs here go on. Open TinyAssets again to come back, or quit
-  it from its icon in the menu bar or tray." A tray that cannot be made is said in the log, and
-  the app runs on without it (Fact 8).
+  it below, or from its icon in the menu bar or tray where your desktop shows one.", above a
+  quiet "Quit TinyAssets", the app's own quit (`desktop:quit`), so a run going is asked about
+  first: with no tray (plain GNOME), it is the one named way out. A tray that cannot be made is
+  said in the log, and the app runs on without it (Fact 8).
 - **A quit with a run going asks first** (`before-quit`): "A run is going on this computer." /
   "If you quit, TinyAssets stops it here and it does not finish. To let it finish, close the
   window instead: TinyAssets keeps running without it.", with "Keep running" (the default and
@@ -155,11 +157,14 @@ capacity uses; `capacity.test.ts`'s tests run unchanged against the move.
   the staged image.
 - `test/window.e2e.mjs` (Electron, CI): off by default, its words and the closing words shown;
   turned on in the window; the blocker started with a run going, one for two runs, stopped at
-  the last one's end; kept on across a restart; turned off, the blocker stopped.
+  the last one's end; kept on across a restart; turned off, the blocker stopped; Quit
+  TinyAssets in the window, with a run going, asks first (the app's own `lifecycle.ts`, the
+  question stood in for), stays at Keep running, and quits at Quit and stop it.
 - `test/app.e2e.mjs` (Electron, CI, the real `main.ts` and doors): unpaired, closing the window
   quits the app; paired, it hides, the app stays running and the owner's app still has the
   computer "on now", and a second launch shows the window again; the paired window says that
-  closing keeps TinyAssets running.
+  closing keeps TinyAssets running; its Quit TinyAssets quits the app (exit 0), which opens
+  paired again.
 - Each mutation was run once against its test and failed it (the PR body holds the table).
 
 ## Owed

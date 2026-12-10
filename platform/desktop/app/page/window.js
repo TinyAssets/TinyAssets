@@ -198,7 +198,9 @@ function computer({ device, capacity, awake }, signedIn) {
       h("p", { class: device.link.kind === "online" ? "good" : "muted" },
         LINK[device.link.kind](device.link)),
       h("p", {}, "Closing this window keeps TinyAssets running, so your runs here go on. Open " +
-        "TinyAssets again to come back, or quit it from its icon in the menu bar or tray."),
+        "TinyAssets again to come back, or quit it below, or from its icon in the menu bar or " +
+        "tray where your desktop shows one."),
+      h("p", {}, act("Quit TinyAssets", () => window.tinyassets.quit(), true)),
       runsAtOnce(capacity),
       keepAwake(awake),
       device.install === "proven"

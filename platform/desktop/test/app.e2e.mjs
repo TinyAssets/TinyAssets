@@ -611,8 +611,8 @@ describe("on a computer with a keychain", () => {
   test("closing the paired window leaves the app running and its computer on, the window " +
        "saying so, and a second launch shows it again", { timeout: 60_000 }, async () => {
     assert.ok((await shown("Online:", page)).includes("Closing this window keeps TinyAssets " +
-      "running, so your runs here go on. Open TinyAssets again to come back, or quit it from " +
-      "its icon in the menu bar or tray."));
+      "running, so your runs here go on. Open TinyAssets again to come back, or quit it below, " +
+      "or from its icon in the menu bar or tray where your desktop shows one."));
     await closeWindow(app);
     await windowShown(app, false);
     // Still running, its link still open: the owner's app still has it on.
@@ -626,6 +626,15 @@ describe("on a computer with a keychain", () => {
                            stdio: "ignore" });
     assert.equal(await new Promise((resolve) => second.once("exit", resolve)), 0);
     await windowShown(app, true);
+  });
+
+  test("Quit TinyAssets in the paired window quits the app, which opens paired again",
+       { timeout: 60_000 }, async () => {
+    const exited = new Promise((resolve) => app.process().once("exit", resolve));
+    await page.getByRole("button", { name: "Quit TinyAssets" }).click();
+    assert.equal(await exited, 0);
+    ({ app, page } = await launch(kept, port, keychain));
+    assert.match(await shown("Online:", page), new RegExp(`Paired as ${NAME}\\.`));
   });
 
   test("a removal in the owner's app closes the link, and the app forgets the key and says " +

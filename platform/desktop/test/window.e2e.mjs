@@ -13,7 +13,8 @@
 // host (`app/runner-host.ts`), its runner a stand-in that writes down each message it gets;
 // and the owner's keep awake (`untangle/desktop-keep-awake`) the same way (`app/awake.ts`),
 // its words, and the system's hold (`powerSaveBlocker`, recorded by the fixture) asked only
-// while it is on and the stand-in says a run is going, let go at the last one's end.
+// while it is on and the stand-in says a run is going, let go at the last one's end; and its
+// Quit TinyAssets, the app's own quit (`app/lifecycle.ts`), asking first while a run is going.
 //
 // Run: `npm run test:app` in platform/desktop.
 import assert from "node:assert/strict";
@@ -232,6 +233,7 @@ test("an engine installed as its record pins it shows its version, with no butto
 const RUNS_DATA = mkdtempSync(join(tmpdir(), "ta-window-runs-"));
 /** The keep-awake launches' own `userData`, kept across their restart. */
 const AWAKE_DATA = mkdtempSync(join(tmpdir(), "ta-window-awake-"));
+const QUIT_DATA = mkdtempSync(join(tmpdir(), "ta-window-quit-"));
 const RUNNER = mkdtempSync(join(tmpdir(), "ta-window-runner-"));
 /** Each message the stand-in runner got, a line each. */
 const SAW = join(RUNNER, "saw.jsonl");
@@ -252,7 +254,7 @@ process.parentPort.on("message", (event) => {
 writeFileSync(`${STAND_IN}.sha256`,
               createHash("sha256").update(readFileSync(STAND_IN)).digest("hex"));
 after(() => {
-  for (const dir of [RUNS_DATA, AWAKE_DATA, RUNNER]) {
+  for (const dir of [RUNS_DATA, AWAKE_DATA, QUIT_DATA, RUNNER]) {
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -373,7 +375,8 @@ const ON = "Keep this computer awake: On. While a run is going here, TinyAssets 
 const ASKS_ONLY = "The screen can still turn off. Closing a laptop's lid, choosing Sleep, or a " +
   "low battery still puts it to sleep; the run then waits, and goes on when it wakes.";
 const CLOSING = "Closing this window keeps TinyAssets running, so your runs here go on. Open " +
-  "TinyAssets again to come back, or quit it from its icon in the menu bar or tray.";
+  "TinyAssets again to come back, or quit it below, or from its icon in the menu bar or tray " +
+  "where your desktop shows one.";
 
 test("keep awake is off by default, turned on in the window and kept across a restart, and " +
      "holds this computer awake only while a run is going here", async () => {
@@ -408,5 +411,51 @@ test("keep awake is off by default, turned on in the window and kept across a re
                                                   ["stop"]]);
   } finally {
     await launched.close();
+  }
+});
+
+test("Quit TinyAssets in the window quits the app, asking first while a run is going here, " +
+     "and stays at Keep running", async () => {
+  const { launched, section } = await runsWindow(QUIT_DATA);
+  const quit = () => section.getByRole("button", { name: "Quit TinyAssets" })
+    .dispatchEvent("click");
+  const questions = async (count) => {
+    const asked = () => launched.evaluate(() => globalThis.questions);
+    for (const deadline = Date.now() + 10_000; (await asked()).length < count;) {
+      assert.ok(Date.now() < deadline, `no question asked: ${JSON.stringify(await asked())}`);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return await asked();
+  };
+  let closed = false;
+  try {
+    await shows(section, CLOSING);
+    await launched.evaluate(() => {
+      globalThis.answer = 0;
+    });
+    await holding(launched, 1);
+    for (const deadline = Date.now() + 10_000;
+      await launched.evaluate(() => globalThis.host.live) !== 1;) {
+      assert.ok(Date.now() < deadline, "the host did not count the run");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    await quit();
+    assert.deepEqual(await questions(1), ["A run is going on this computer."]);
+    // Keep running: the app and its window stay.
+    await shows(section, CLOSING);
+    assert.equal(launched.process().exitCode, null);
+    await launched.evaluate(() => {
+      globalThis.answer = 1;
+    });
+    const exited = new Promise((resolve) => launched.process().once("exit", resolve));
+    await quit();
+    assert.equal(await exited, 0);
+    closed = true;
+    assert.deepEqual(await questions(2), ["A run is going on this computer.",
+                                          "A run is going on this computer."]);
+  } finally {
+    if (!closed) {
+      await launched.close();
+    }
   }
 });

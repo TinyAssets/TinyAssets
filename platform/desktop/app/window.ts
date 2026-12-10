@@ -280,6 +280,12 @@ export async function openWindow(owner: Owner, pairing: Pairing, host: RunnerHos
     ours(event);
     await shell.openExternal(APP_RESOURCE);
   });
+  // Quit TinyAssets, the way out where the desktop shows no tray: the app's own quit, so a run
+  // going here is asked about first (`lifecycle.ts`).
+  ipcMain.handle("desktop:quit", (event) => {
+    ours(event);
+    app.quit();
+  });
 
   await window.loadURL(PAGE_URL);
   return window;
