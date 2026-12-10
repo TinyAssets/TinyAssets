@@ -2352,3 +2352,42 @@ describe("the protected install's own Node, where the desktop has none", () => {
     }
   });
 });
+
+describe("a fresh device runner reading a restored file version", () => {
+  it.each(["retained folder", "empty folder", "later version"] as const)(
+    "reads the current file with a %s", async (fixture) => {
+      const path = "/workspace/agents/main/view.txt";
+      FILES.set(path, { version: 30, text: "earlier view" });
+      const print = 'console.log(JSON.stringify({type:"fixture_file", text:require("node:fs").readFileSync("view.txt","utf8")}));';
+      installPi(print);
+      const first = (await runner()).device;
+      first.link(true);
+      await first.frame(launch(piStart()));
+      await until(() => posted().end !== undefined && first.runs.size === 0);
+      expect(posted().frames.find(f => f.event["type"] === "fixture_file")?.event["text"])
+        .toBe("earlier view");
+      await closed(first);
+      FILES.set(path, { version: fixture === "later version" ? 31 : 30, text: "new restored view" });
+      // The runner restarts with a new device key. The selected folder may keep its mirror.
+      const boundary = took.length;
+      if (fixture === "empty folder") {
+        layout = deviceLayout(join(root, "replacement-data"), process.execPath);
+        installPi(print);
+      }
+      const key = `ta_key_${"b".repeat(16)}_${"m".repeat(43)}`;
+      const second = await DeviceRunner.open({ layout, key, fetch: fetchHere, program: PROGRAM,
+        reattach: () => {}, install: "proven", capacity: null, live: () => {} });
+      try {
+        second.link(true);
+        const id = "run_" + "9".repeat(32);
+        await second.frame(launch(piStart({ run: id, urls: runUrls(id, SECRET),
+          lease: { lease_id: "d".repeat(32), epoch: 8 } })));
+        await until(() => posted(id).end !== undefined && second.runs.size === 0);
+        expect(posted(id).end).toEqual({exit_code: 0});
+        const result = posted(id).frames.find(f => f.event["type"] === "fixture_file")?.event["text"];
+        const calls = took.slice(boundary);
+        expect(calls.some(c => c.headers[DEVICE_HEADER] === key && c.path === "/sync/changes")).toBe(true);
+        expect(result).toBe("new restored view");
+      } finally { await closed(second); }
+    });
+});
