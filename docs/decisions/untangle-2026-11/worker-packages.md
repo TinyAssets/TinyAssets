@@ -35,3 +35,19 @@ another bundles, and wrangler would bundle it in unseen: `doors/src/` could impo
 - Fact 17 retro-check: of the five open PRs, one touches a Worker's source and adds no
   package import there; the whole-tree check holds main's.
 - Added: none of the four kinds.
+
+## Exact lists
+
+`untangle/worker-packages-exact`: the optional nit of review 6277532192 on #6024 (thread
+4870481980). The lists could only be too narrow: a package a Worker stopped importing, or an
+`also` key for a Worker removed or renamed, stayed and still allowed what it named.
+
+- **The check.** `layerProblems` reports `unused` beside `unplaced`, the table's own error,
+  never owed: each package a layer lists that none of its files imports (the name or a
+  subpath), each key of `also` that is no Worker, and each package or path an `also` entry
+  names that none of that Worker's files imports. A `{a,b}` path is held per alternative; a
+  `!` path allows nothing, so it is held to nothing.
+- **Few files.** Only the whole tree can show an allowance unused, so the whole-tree test
+  reads `unused` and the cases that hold a few files against the real table read the other
+  fields alone; the cases for `unused` bring a table of their own.
+- **Found on the tree.** One stale name, deleted: the source records' `node:crypto`.

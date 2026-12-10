@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { closure, inlineImports, layerProblems, layersOf, repoLinks, repoScripts }
   from "../kit/imports";
-import { INLINE, type Layer, LAYERS } from "../kit/layers";
+import { INLINE, type Layer, LAYERS, type WorkerAlso } from "../kit/layers";
 import { type Owed, owedLists, ratchet, unheld } from "../kit/owed";
 import { PLATFORM, REPO } from "../paths";
 import { workerFolders } from "../wrangler";
@@ -62,6 +62,10 @@ describe("the import layers", () => {
     };
     expect([...LAYERS, INLINE].filter((layer) => !stated(layer)).map((layer) => layer.name))
       .toEqual([]);
+  });
+
+  it("name only what is used: each listed package, and each Worker's own and its key", () => {
+    expect(tree().unused).toEqual([]);
   });
 
   it("find every import where its layer may import it, but for exactly what is owed", () => {
@@ -486,6 +490,32 @@ describe("the import layers", () => {
       "node --input-type=module -e \"import { parse } from 'yaml';\"\n"
       + "node --import ./sandbox/template/resolve.mjs sandbox/template/checks.ts", "platform") }))
       .toEqual([]);
+  });
+
+  // Each case's table is its own, so the few files here use all of it but what the case leaves
+  // unused.
+  const imported = new Map([
+    ["platform/doors/src/a.ts", 'import "node:fs";\nimport "../../contract/src/text";'],
+    ["platform/gateway/src/a.ts", 'import "@earendil-works/pi-ai/models";']]);
+  it.each<[string, string[], Record<string, WorkerAlso>, string[]]>([
+    ["nothing, where each name is used", ["node:fs"], {
+      doors: { may: ["platform/contract/src/*.ts", "!platform/contract/src/ids.ts"] },
+      gateway: { packages: ["@earendil-works/pi-ai"] } }, []],
+    ["a package no file of its layer imports", ["node:fs", "node:os"], {},
+     ["probe lists node:os, which none of its files imports"]],
+    ["a Worker's package none of its own files imports", [], {
+      gateway: { packages: ["@earendil-works/pi-ai", "node:fs"] } },
+     ["probe lists node:fs for gateway, which none of its files imports"]],
+    ["a key of also that is no Worker", ["node:fs"], { nowhere: { packages: ["node:fs"] } },
+     ["probe names nowhere in also, which is no Worker"]],
+    ["each alternative of a Worker's path, which none of its files imports", ["node:fs"], {
+      doors: { may: ["platform/contract/src/{text,ids}.ts"] } },
+     ["probe lets doors import platform/contract/src/ids.ts, which none of its files imports"]],
+  ])("sees an allowance unused: %s", (_what, packages, also, expected) => {
+    const layers: Layer[] = [{ name: "probe", files: ["platform/<worker>/src/**"], may: ["**"],
+                               packages, also }];
+    expect(layerProblems({ files: imported, layers, workers: WORKERS }).unused)
+      .toEqual(expected);
   });
 
   it("sees a file two layers hold, and the last pattern decides", () => {

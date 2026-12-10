@@ -21,6 +21,8 @@
  * nothing on its own, any package (`Unlisted`, with its reason), and nothing that names a place
  * another way (an absolute path, a URL, a `#` name). In a layer whose files are named by
  * `<worker>`, each Worker's files may import, too, what its entry in `also` names.
+ * The lists are exact: each package a layer lists, its files import (the name or a subpath),
+ * and each key of `also` is a Worker, whose files import each package and path it names.
  * A module a workflow's step names inline (`node -e "import … from './…'"`) is checked as its
  * own layer, `INLINE`.
  *
@@ -114,7 +116,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     name: "the source records",
     files: ["platform/sources/src/**", ...NOT_TESTS],
     may: [...SOURCES, ...CONTRACT, ...NOT_TESTS],
-    packages: ["node:crypto"],
+    packages: [],
   },
   {
     // A Worker's own data beside its config (`doors/shared-apps.json`) and its build's
