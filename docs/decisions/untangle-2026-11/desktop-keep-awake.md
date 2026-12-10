@@ -72,7 +72,7 @@ into `Setting<T>`, a value held to a check given it (`Check<T>`, which throws fo
 take and gives null for off). `RunsAtOnce` is now its open (`runsAtOnce`, its words) and its view
 (`most`); `KeepAwake` is its open (on as `true`, off as null, its words) and its hold. The
 refusal by the helper (`Setting.refused`, said in `helperRefused`'s words) is the one part only
-capacity uses; `capacity.test.ts` runs unchanged against the move.
+capacity uses; `capacity.test.ts`'s tests run unchanged against the move.
 
 ## What the build settled past the research
 
@@ -114,7 +114,9 @@ capacity uses; `capacity.test.ts` runs unchanged against the move.
   keychain keeping nothing; on with 0 runs holds nothing; a run starts one
   `prevent-app-suspension`, two hold one; the run's end, the off and the quit each let go; a
   start finding it on with a run going holds at once; a runner that does not say holds nothing.
-- `runner/capacity.test.ts`, unchanged: "Runs at once" on the shared module.
+- `runner/capacity.test.ts`: "Runs at once" on the shared module, its tests unchanged; and
+  `HelperStore` reads its helper's count from the status, and none, never 0, where the status
+  does not say one (an older helper).
 - `runner/lifecycle.test.ts`: a quit with a run going asks in §7's words and stays at "Keep
   running", quits at "Quit and stop them", asks once while open, and never asks with no run,
   at a shutdown, or for a runner that does not say; a paired window hides and an unpaired one
