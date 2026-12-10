@@ -587,16 +587,27 @@ describe("this computer's runner", () => {
     await closed(device);
   });
 
-  it("reports a run to the owner and host from launch until its end is acknowledged", async () => {
+  it.each([200, 404])("reports a run until its terminal post finishes with HTTP %i",
+     async (status) => {
     const pidFile = join(root, "cli-pid");
     installPi(`require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
 setInterval(() => undefined, 1000);`);
     const firstBeat = Promise.withResolvers<void>();
     const end = Promise.withResolvers<void>();
+    const retry = Promise.withResolvers<void>();
+    let offers = 0;
     const { device, told } = await runner("proven", async (url, init) => {
       const answer = await fetchHere(url, init);
       if (url.endsWith("/events")) {
-        await (JSON.parse(String(init.body)).end === undefined ? firstBeat : end).promise;
+        if (JSON.parse(String(init.body)).end === undefined) {
+          await firstBeat.promise;
+        } else if (++offers === 1) {
+          await end.promise;
+          return new Response(null, { status: 503, headers: { "retry-after": "1" } });
+        } else {
+          await retry.promise;
+          return new Response(null, { status });
+        }
       }
       return answer;
     });
@@ -628,11 +639,16 @@ setInterval(() => undefined, 1000);`);
       await check(12, true);
 
       end.resolve();
+      await until(() => offers === 2);
+      await check(13, true);
+      retry.resolve();
       await until(() => told.length === 2);
-      await check(13, false);
+      expect(offers).toBe(2);
+      await check(14, false);
     } finally {
       firstBeat.resolve();
       end.resolve();
+      retry.resolve();
       await closed(device);
     }
   });
