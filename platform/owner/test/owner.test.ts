@@ -94,6 +94,41 @@ describe("schema migration on wake", () => {
     }
   });
 
+  it("keeps the placement holds recorded on either side of a schema-46 connection change",
+     async () => {
+    const { stub } = await unseededObject();
+    await runInDurableObject(stub, async (_instance: OwnerDO, state) => {
+      await state.storage.deleteAll();
+      migrate(state.storage, MIGRATIONS.slice(0, 46));
+      const sql = state.storage.sql;
+      const cv = "cv_" + "1".repeat(32);
+      sql.exec("INSERT INTO conversations (id, agent, source, created_at, last_at) " +
+               "VALUES (?, 'main', 'claude-code', 1, 1)", cv);
+      sql.exec("INSERT INTO connections (id, source, kind, display_name, provider, status, " +
+               "version, created_at, pending_until, revocable) VALUES (?, 'test', 'api_key', " +
+               "'Test', 'test', 'pending', 1, 1, 2, 0)", "c".repeat(25));
+      const wait = (id: string) => sql.exec("INSERT INTO runs (id, agent, conversation, " +
+        "source, credential, place, state, initiator, unattended, created_at, held) " +
+        "VALUES (?, 'main', ?, 'claude-code', 'vendor_login', 'sandbox', 'waiting', " +
+        "'owner', 0, 1, 'place')", id, cv);
+      const holds = () => sql.exec<{ held: string | null }>(
+        "SELECT held FROM runs ORDER BY id").toArray().map((row) => row.held);
+      const activate = () => sql.exec("UPDATE connections SET status = 'active', pending_until = NULL");
+      wait("run_" + "1".repeat(32));
+      expect(holds()).toEqual(["place"]);
+      activate();
+      wait("run_" + "2".repeat(32));
+      expect(holds()).toEqual([null, "place"]);
+
+      migrate(state.storage, MIGRATIONS.slice(0, 47));
+      expect(holds()).toEqual([null, "place"]);
+      // At 47 the connection code rings the run. Replaying SQL alone cannot supply that ring.
+      sql.exec("UPDATE connections SET status = 'pending', pending_until = 3");
+      activate();
+      expect(holds()).toEqual([null, "place"]);
+    });
+  });
+
   it("rolls a failing migration back whole and leaves the version where it was", async () => {
     const { stub } = await ownerObject();
     await runInDurableObject(stub, (_instance: OwnerDO, state) => {
