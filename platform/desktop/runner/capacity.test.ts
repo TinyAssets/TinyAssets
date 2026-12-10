@@ -200,6 +200,7 @@ describe("the owner's runs at once at the protected install's helper", () => {
     });
   });
   afterEach(async () => {
+    vi.useRealTimers();
     for (const store of stores.splice(0)) {
       store.close();
     }
@@ -343,6 +344,8 @@ describe("the owner's runs at once at the protected install's helper", () => {
        answer = () => null;
        const waiting = store.ask("capacity", { capacity: 3 });
        await heard(4);
+       // The link's poll of the status run by the test, on its fake clock.
+       vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
        const link = store.link();
        const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
        // Each try again at once (`retryIn`, its jitter 0), so the test waits on no backoff.
@@ -357,8 +360,9 @@ describe("the owner's runs at once at the protected install's helper", () => {
        await expect(store.open()).rejects.toThrow(new HelperGone().message);
        expect(asked).toHaveLength(4);
        // Its link, read from its status, is offline in that refusal's words.
-       expect(await new Promise((resolve) => link.once("state", resolve)))
-         .toEqual({ kind: "offline", said: new HelperGone().message });
+       const state = new Promise((resolve) => link.once("state", resolve));
+       vi.runOnlyPendingTimers();
+       expect(await state).toEqual({ kind: "offline", said: new HelperGone().message });
        expect(said).toHaveBeenCalledWith("the protected copy's helper closed the app's " +
                                          `connection: ${new HelperGone().message}`);
        // A later limit is refused the same way, and said in the log, not left waiting.
@@ -366,6 +370,9 @@ describe("the owner's runs at once at the protected install's helper", () => {
        const lines = () => said.mock.calls.map(([line]) => String(line));
        await until(() => lines().includes("the runs at once was not handed to the protected " +
                                           `copy's helper: ${new HelperGone().message}`));
+       // Tried again while no helper takes it, and said so.
+       const tried = "the protected copy's helper did not take the app's connection again";
+       await until(() => lines().some((line) => line.startsWith(tried)));
        // The helper started again, its runner holding a run: the store connects to it.
        answer = () => ({ ok: true });
        status = { paired: null, runs: 1 };
@@ -379,8 +386,7 @@ describe("the owner's runs at once at the protected install's helper", () => {
        // Its count read anew: 0 at the close, then the new runner's.
        expect([store.live, told]).toEqual([1, 2]);
        // Each try that found no helper said once in the log, however many there were.
-       expect(lines().filter((line) => line.startsWith(
-         "the protected copy's helper did not take the app's connection again"))).toHaveLength(1);
+       expect(lines().filter((line) => line.startsWith(tried))).toHaveLength(1);
        link.close();
        random.mockRestore();
        said.mockRestore();
