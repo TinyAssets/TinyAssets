@@ -148,6 +148,26 @@ describe("a run", () => {
     expect((await r.sql("SELECT COUNT(*) AS n FROM run_grants"))[0]).toEqual({ n: 2 });
   });
 
+  it("keeps the completed receipt while its agent is disabled", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    const ask = { message: "hi", client_send_id: "paused-after-exit" };
+    const run = await r.stub.agentSubmit(r.bind(), ask);
+    const start = await startOf(r.stub, run.run_id);
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
+    const kept = { run_id: run.run_id, state: "succeeded", exit_code: 0 };
+    expect(await r.stub.agentSubmit(r.bind(), ask)).toMatchObject(kept);
+
+    await defineAgent(r.stub, r.bind(), "main", { ...SIGNED_IN, enabled: false });
+    expect(await failure(() => r.stub.agentSubmit(r.bind(), ask)))
+      .toMatchObject({ code: "agent_disabled" });
+    expect(await r.stub.agentStatus(r.bind(), { run_id: run.run_id })).toMatchObject(kept);
+
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    expect(await r.stub.agentSubmit(r.bind(), ask)).toMatchObject(kept);
+    expect((await recorder(r.stub)).starts).toHaveLength(1);
+  });
+
   it("is the same run when its request is retried", async () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
