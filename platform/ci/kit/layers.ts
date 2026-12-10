@@ -17,8 +17,9 @@
  * type imported by path, `import()`, `require()` (under any name), a test's module mock and a
  * `/// <reference>` by path. A relative one is held to `may` by the path it lands on, and so
  * is one that names a workspace by its package (`@tinyassets/owner/src/x`). Any other is held
- * to `packages`, where a layer names them; where it names none, any package may be imported,
- * and nothing that names a place another way (an absolute path, a URL, a `#` name).
+ * to `packages`, which every layer states: the ones it names, or, for a layer that ships
+ * nothing on its own, any package (`Unlisted`, with its reason), and nothing that names a place
+ * another way (an absolute path, a URL, a `#` name).
  * A module a workflow's step names inline (`node -e "import … from './…'"`) is checked as its
  * own layer, `INLINE`.
  *
@@ -31,6 +32,14 @@
  * loads every module by name at its top, never by `import()` or `require()` at run time.
  */
 
+/**
+ * A layer's packages left unlisted, and why: it ships nothing on its own (a test, a guard, a
+ * tool), so it may import any package.
+ */
+export interface Unlisted {
+  readonly unlisted: string;
+}
+
 export interface Layer {
   /** What the layer is, as a problem names it. */
   readonly name: string;
@@ -42,9 +51,9 @@ export interface Layer {
   readonly also?: Readonly<Record<string, readonly string[]>>;
   /**
    * The only specifiers other than a path it may import (a package, a runtime module, an
-   * absolute path), each a name and its subpaths. Absent: any package, and no absolute path.
+   * absolute path), each a name and its subpaths; or `Unlisted`.
    */
-  readonly packages?: readonly string[];
+  readonly packages: readonly string[] | Unlisted;
   /** It may import a module named at run time: a guard or a tool loading what it reads. */
   readonly computed?: boolean;
   /**
@@ -118,6 +127,11 @@ export const LAYERS: readonly Layer[] = Object.freeze([
       sandbox: ["platform/sandbox/runner/protocol.ts",
                 "platform/sandbox/e2b/{transport,install}.ts"],
     },
+    // Of packages, what wrangler bundles into each Worker: its runtime's, the MCP and OAuth
+    // servers, the agents SDK and pi's, by name and their subpaths.
+    packages: ["@cloudflare/workers-oauth-provider", "@earendil-works/pi-ai",
+               "@earendil-works/pi-codemode", "@modelcontextprotocol/server", "agents",
+               "cloudflare:workers", "node:buffer", "node:crypto"],
   },
   {
     // The owner Worker's entry: its one importer of the object's module.
@@ -125,6 +139,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     files: ["platform/owner/src/index.ts"],
     eager: true,
     may: ["platform/owner/src/**", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
+    packages: [],
   },
   {
     // The owner app's pages, run in the browser: they import one another by the path the
@@ -163,6 +178,8 @@ export const LAYERS: readonly Layer[] = Object.freeze([
              "platform/desktop/install/env.ts": ["runnerPath"],
              "platform/sources/src/signin.ts": ["SIGNIN_REFUSALS", "signinShape"],
              "platform/sources/src/served.ts": ["servedRecord"] },
+    packages: ["electron", "node:crypto", "node:events", "node:fs", "node:http", "node:net",
+               "node:os", "node:path", "node:timers", "node:url"],
   },
   {
     // The device's protected install and its helper, run as root from the install
@@ -182,6 +199,9 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     names: { "platform/sandbox/runner/core/layout.ts": ["engineBin", "markInstalled"],
              "platform/sandbox/runner/core/login.ts": ["Terminal"],
              "platform/desktop/build/runner.mjs": ["build"] },
+    packages: ["@sigstore/bundle", "@sigstore/protobuf-specs", "@sigstore/verify",
+               "node:buffer", "node:child_process", "node:crypto", "node:fs", "node:net",
+               "node:path", "node:url"],
   },
   {
     // The device's runner, in the desktop app's utility process (`desktop/runner/main.ts`):
@@ -308,6 +328,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
           "platform/ci/{paths,wrangler,history}.ts", "platform/ci/kit/locks.ts",
           "platform/<worker>/*.json", "platform/sandbox/runner/{protocol,speaks,runner-speaks}.json",
           ...NOT_TESTS],
+    packages: { unlisted: "it runs in CI's deploy jobs and on a host, never shipped" },
   },
   {
     // The starter's package, to count what it seeds, as the owner reads it; and the owner's
@@ -349,6 +370,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     may: ["platform/ci/**", "!platform/ci/guards/**", ...CONTRACT, "platform/deploy/control.json",
           "platform/cutover.json"],
     computed: true,
+    packages: { unlisted: "it runs the tests and checks in CI, never shipped" },
   },
   {
     // They read what they guard as files, or load it by a computed path; they import the kit.
@@ -356,6 +378,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     files: ["platform/ci/guards/**"],
     may: ["platform/ci/**", ...CONTRACT],
     computed: true,
+    packages: { unlisted: "they are tests, run in CI, never shipped" },
   },
   {
     // A workspace's tools are the scripts at its top but its test configs (d2 §G14, d3 §O6):
@@ -365,6 +388,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     files: ["platform/<ws>/*.{ts,mts,cts,js,mjs,cjs}", "!platform/{ci,deploy,import}/*",
             "!platform/<ws>/vitest.config.ts", "!platform/sandbox/root-tests.mjs"],
     may: ["platform/<ws>/**", "!platform/<ws>/guards/**", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
+    packages: { unlisted: "generators and builds, run at a build, never shipped" },
   },
   {
     // A workspace's test configs and its test runner sit at its top beside its tools.
@@ -376,6 +400,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
             "!platform/desktop/test/**", "!platform/desktop/runner/**/*.test.*"],
     may: TESTS_MAY,
     inherits: true,
+    packages: { unlisted: "they are tests, never shipped" },
   },
   {
     // The desktop app signs in at the real doors in its test, as the owner's web app's does:
@@ -384,6 +409,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     files: ["platform/desktop/test/**"],
     may: [...TESTS_MAY, "platform/doors/test/e2e-doors.mjs"],
     inherits: true,
+    packages: { unlisted: "they are tests, never shipped" },
   },
   {
     // The device's runner syncs on folding disks only a Mac has (`runner/fold.test.ts`),
@@ -392,6 +418,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     files: ["platform/desktop/runner/**/*.test.*"],
     may: [...TESTS_MAY, "platform/sandbox/runner/test/sync-door.ts"],
     inherits: true,
+    packages: { unlisted: "they are tests, never shipped" },
   },
   {
     // A guard loads what it reads (a page's module, a built bundle) by a computed path.
@@ -400,12 +427,14 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     may: TESTS_MAY,
     computed: true,
     inherits: true,
+    packages: { unlisted: "they are tests, never shipped" },
   },
   {
     name: "the repository's scripts",
     files: ["scripts/**"],
     may: ["scripts/**"],
     computed: true,
+    packages: { unlisted: "the repository's own tooling, run by hand or in CI" },
   },
 ]);
 
@@ -419,6 +448,7 @@ export const INLINE: Layer = Object.freeze({
   name: "a workflow's inline module",
   files: [".github/workflows/*.{yml,yaml}", ".github/actions/*/action.{yml,yaml}"],
   may: ["scripts/**"],
+  packages: { unlisted: "a workflow step's own module, run in CI, never shipped" },
 });
 
 /** The scripts the layers hold: every file with one of these extensions. */

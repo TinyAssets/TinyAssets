@@ -55,6 +55,11 @@ guard's by `npx vitest run guards/isolation.test.ts` in `platform/ci`.
 | Drop "the runner" layer's `packages` | its isolation case: no `imports electron` |
 | Drop "the probes" layer's `packages` | its isolation case: no `imports undici` |
 | Drop "the template" layer's `packages` | its isolation case: no `imports undici` |
+| Drop "the ci kit"'s declaration | the every-layer-states case, the whole-tree checks, `tsc` |
+| "a Worker's source" `Unlisted` | its isolation case: no `imports undici` |
+| "the owner Worker's entry" `Unlisted` | its isolation case: no `imports cloudflare:workers` |
+| "the desktop app" `Unlisted` | its isolation case: no `imports undici` |
+| "the device's install and helper" `Unlisted` | its isolation case: no `imports undici` |
 
 ## Measured
 
@@ -99,6 +104,31 @@ SHAs, and the pair's tag, move. No size gate trips.
   into `runner.mjs` or `probes.mjs` unseen. Each gains a `packages` list of what its non-test
   files import today, `undici` in the runner's alone (`send.ts`), and the isolation test a
   case each refusing a package not its own.
+- Fixed, the root of those three, a missing guard that predates this PR (review 6276516664):
+  a layer could state no `packages` and so allow any, which each review found one more of.
+  `Layer.packages` is now required (`ci/kit/layers.ts`): a list, or `Unlisted`
+  (`{ unlisted: <why> }`) for a layer that ships nothing on its own. `tsc` refuses a layer
+  that states neither, the checker (`imports.ts`) throws on one, and an isolation case names
+  any. Every layer whose code ships gains a list of what its non-test files import today:
+  - "a Worker's source": `@cloudflare/workers-oauth-provider`, `@earendil-works/pi-ai`,
+    `@earendil-works/pi-codemode`, `@modelcontextprotocol/server`, `agents`,
+    `cloudflare:workers`, `node:buffer`, `node:crypto`;
+  - "the owner Worker's entry": none;
+  - "the desktop app": `electron`, `node:crypto`, `node:events`, `node:fs`, `node:http`,
+    `node:net`, `node:os`, `node:path`, `node:timers`, `node:url`;
+  - "the device's install and helper" (the helper runs as root): `@sigstore/bundle`,
+    `@sigstore/protobuf-specs`, `@sigstore/verify`, `node:buffer`, `node:child_process`,
+    `node:crypto`, `node:fs`, `node:net`, `node:path`, `node:url`. From main's files; #6021,
+    which touches the helper, meets this list when it merges main.
+  - Each of those four gains an isolation case refusing a package not its own.
+  - Left `Unlisted`, each with its reason in the table:
+    - "the deploy kit": it runs in CI's deploy jobs and on a host, never shipped;
+    - "the ci kit": it runs the tests and checks in CI, never shipped;
+    - "the ci guards", "a workspace's guards", "a workspace's tests and memory legs", "the
+      desktop app's tests" and "the device runner's tests": they are tests, never shipped;
+    - "a workspace's tools": generators and builds, run at a build, never shipped;
+    - "the repository's scripts": the repository's own tooling, run by hand or in CI;
+    - "a workflow's inline module" (`INLINE`): a workflow step's own module, run in CI.
 - Fact 17 retro-check: this guard would have refused #6015's `undici` import in
   `core/send.ts`. No open PR adds a package import under `runner/core/`.
 - Added: none of the four kinds. No re-export from `core/send.ts`, which would be an alias.
