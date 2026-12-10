@@ -1400,6 +1400,44 @@ describe("a restore into a live owner", () => {
             (await env.BLOBS.list({ prefix: objectPrefix(ns) })).objects]).toEqual([true, []]);
   });
 
+  it.each(["release", "undo", "waiting"] as const)(
+    "preserves a later cancellation and a still-waiting sibling across %s", async (choice) => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
+      await ownerPlaces(r.stub, r.bind(), (places) => ({
+        ...places, agents: { desk: { places: ["device"] } },
+      }));
+      const original = await paired(r);
+      const stopped = await submit(r, "desk");
+      const pending = await submit(r, "desk");
+      expect([stopped.state, pending.state]).toEqual(["waiting", "waiting"]);
+      const before = await generate(r.stub);
+      await r.stub.agentCancel(r.bind(), { run_id: stopped.run_id });
+      expect(await status(r, stopped)).toMatchObject({ code: "cancelled" });
+      expect((await status(r, pending)).state).toBe("waiting");
+      const hold = await pinnedTo(r.stub, r.name, before.gen);
+      let stub = r.stub;
+      let device = original;
+      if (choice === "release") {
+        await stub.restoreRelease(platform(r.name));
+      } else {
+        stub = await wipedWith(stub, r.name, hold.confirm!);
+        const gen = choice === "undo" ? hold.fresh! : before.gen;
+        await stub.restoreBegin(platform(r.name), { namespace: hold.namespace, gen });
+        expect((await stepped(stub, r.name)).at(-1)).toMatchObject({ step: "done", gen });
+        expect(await sqlIn(stub, "SELECT run FROM run_grants")).toEqual([]);
+        expect(await sqlIn(stub, "SELECT lease_id FROM sandbox_leases")).toEqual([]);
+        later(120);
+        device = await paired({ ...r, stub }, "Replacement");
+      }
+      const restored = { ...r, stub };
+      const link = await attach(restored, device);
+      await report(restored, device, link);
+      await lanePass(restored);
+      await until(() => launched(link).includes(pending.run_id), "the sibling's first launch");
+      expect(launched(link)).toEqual([pending.run_id]);
+    });
+
   async function completedDeviceWait() {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
