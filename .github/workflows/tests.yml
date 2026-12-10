@@ -445,14 +445,18 @@ jobs:
   # change to compare. Each shard records its part of base and head at once. Required through
   # `required-tests`' needs; held by platform/ci/guards/legs.test.ts.
   #
-  # The count: past 7 minutes a shard, it rises before the watchdog moves. Six puts the
-  # slowest shard under the run's slowest other leg at the cost of two shards' setup, about
-  # 150 runner-seconds a run (docs/decisions/untangle-2026-11/recorder-shards.md).
+  # The count: past 7 minutes a shard, it rises before the watchdog moves
+  # (docs/decisions/untangle-2026-11/recorder-shards.md). At six, 223 of 482 shards took
+  # over 7 minutes, from 2026-12-08 to 2026-12-10; nine is the least count whose slowest
+  # shard, about 390 s by that measure, is under it, for about 240 runner-seconds a run more
+  # (docs/decisions/untangle-2026-11/recorder-hang.md).
   #
   # timeout-minutes is a watchdog: the queue's ceiling (`required-tests`' watchdog), since
   # about 6 x the slowest shard, as `platform-tests`', would be past it. The slowest shard
   # took 513 s (merge-group run 44924361778), in 300 Tests runs from 2026-11-21 to
-  # 2026-11-23 (docs/decisions/untangle-2026-11/dry-run-timeout.md).
+  # 2026-11-23 (docs/decisions/untangle-2026-11/dry-run-timeout.md). The check ends its own
+  # runs 4 minutes inside it, each one not done failed as timed out with its log
+  # (platform/ci/record.ts WATCHDOG_MINUTES, held equal to this by legs.test.ts).
   platform-recorders:
     name: platform-recorders
     runs-on: ubuntu-latest
@@ -463,7 +467,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
+        shard: [1/9, 2/9, 3/9, 4/9, 5/9, 6/9, 7/9, 8/9, 9/9]
     steps:
       - uses: actions/checkout@v4
         with:

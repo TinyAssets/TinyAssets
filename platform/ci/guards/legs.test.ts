@@ -31,16 +31,20 @@
  * in `tests.yml`. No figure is pinned here: a time limit is never a design input.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, matchesGlob } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { keyed } from "../../contract/src/checks";
 import { ELSEWHERE, REPORTING } from "../coverage";
 import { packagesOf } from "../kit/imports";
-import { dealt, declared, problems as recordProblems, RECORDED, shardOf } from "../record";
+import {
+  DEADLINE_MINUTES, dealt, declared, type Outcome, problems as recordProblems, ran as recordRan,
+  RECORDED, shardOf, type Stopped, TAIL_LINES, WATCHDOG_MINUTES,
+} from "../record";
 import { type PlatformGuard, platformGuards } from "../timeouts";
 import { PLATFORM, REPO } from "../paths";
 import { type Data, json, workflow, workflowNames } from "../workflows";
@@ -884,8 +888,9 @@ describe("platform-recorders", () => {
                  Object.keys(job ?? {}).sort().join(", "));
     }
     if (job?.name !== "platform-recorders" || job?.["runs-on"] !== "ubuntu-latest" ||
-        !Number.isInteger(job?.["timeout-minutes"])) {
-      found.push("platform-recorders is one job of that name, on the plain runner, watched");
+        job?.["timeout-minutes"] !== WATCHDOG_MINUTES) {
+      found.push("platform-recorders is one job of that name, on the plain runner, watched " +
+                 "by the watchdog its check's deadline is under (record.ts WATCHDOG_MINUTES)");
     }
     if (JSON.stringify(job?.permissions) !==
         JSON.stringify({ contents: "read", "pull-requests": "read" })) {
@@ -938,6 +943,9 @@ describe("platform-recorders", () => {
     },
     "a step after the check": (job) => { job.steps.push({ run: "true" }); },
     "a write permission": (job) => { job.permissions.contents = "write"; },
+    "a watchdog the check's deadline is not under": (job) => {
+      job["timeout-minutes"] = DEADLINE_MINUTES;
+    },
   };
   for (const [name, mutate] of Object.entries(mutations)) {
     it(`catches the mutation: ${name}`, () => {
@@ -951,12 +959,94 @@ describe("platform-recorders", () => {
     expect(recordProblems(["rpc", "rv"], [], declared("Recorders-Differ: rpc, rv -- a door")))
       .toEqual([]);
     expect(recordProblems(["wire"], [], declared("Recorders-Differ: rpc\r\n"))).toHaveLength(1);
-    expect(recordProblems([], ["head owner"], declared("Recorders-Differ: rv"))).toHaveLength(1);
+    expect(recordProblems([], [{ run: "head owner", outcome: "timed out" }],
+                          declared("Recorders-Differ: rv"))).toHaveLength(1);
     expect(recordProblems(["tools"], [], declared("> Recorders-Differ: tools"))).toHaveLength(1);
     for (const body of ["Recorders-Differ: rcp", "Recorders-Differ:",
                         "Recorders-Differ: rpc\nRecorders-Differ: rv"]) {
       expect(() => declared(body), body).toThrow();
     }
+  });
+
+  /**
+   * `script` run by `ran`: how it ended, every line it printed, and what `ran` printed to the
+   * job's output. The check stops it, as its deadline does, once it prints a line `stopAt`
+   * names.
+   */
+  async function runOf(script: string, stopAt?: string):
+      Promise<{ outcome: Outcome; printed: string[]; shown: string }> {
+    const dir = mkdtempSync(join(tmpdir(), "ran-"));
+    const stop = new AbortController();
+    const shown: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((text) => { shown.push(text); });
+    try {
+      const printed: string[] = [];
+      const outcome = await recordRan("a script's run", [process.execPath, "-e", script], dir,
+                                      join(dir, "run.log"), stop.signal, (text) => {
+        printed.push(text);
+        if (stopAt !== undefined && text.startsWith(stopAt)) {
+          stop.abort("timed out" satisfies Stopped);
+        }
+        return false;
+      });
+      return { outcome, printed, shown: shown.join("\n") };
+    } finally {
+      log.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  /** Whether process `pid` still runs: its record is there, and not a zombie's. */
+  function running(pid: number): boolean {
+    expect(Number.isInteger(pid) && pid > 0, `a pid, not ${pid}`).toBe(true);
+    try {
+      return !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        return false;
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * A script that prints to its log, starts a child that holds its output open, prints the
+   * child's pid, then runs `then`.
+   */
+  const parent = (then: string) =>
+    "console.error('started'); " +
+    "const child = require('node:child_process').spawn(process.execPath, " +
+    "['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' }); " +
+    `console.log('child ' + child.pid); ${then}`;
+  const pidOf = (printed: string[]) => Number(printed.find((text) => text.startsWith("child "))
+    ?.slice("child ".length));
+
+  it("prints a failed run's log to the job's output, its last lines when long", async () => {
+    const { outcome, shown } = await runOf(
+      "for (let i = 0; i < 1000; i++) console.error('line ' + i); process.exitCode = 3");
+    expect(outcome).toBe("failed");
+    expect(shown).toContain("::group::a script's run failed");
+    expect(shown).toContain(`its last ${TAIL_LINES} lines, ${1001 - TAIL_LINES} cut`);
+    expect(shown).toContain("line 999");
+    expect(shown).toContain(`line ${1001 - TAIL_LINES}\n`);
+    expect(shown).not.toContain(`line ${1000 - TAIL_LINES}\n`);
+    expect((await runOf("console.error('quiet')")).shown).toBe("");
+  });
+
+  it("kills a run at its deadline with all it started, and prints its log as timed out",
+     async () => {
+    const { outcome, printed, shown } = await runOf(parent("setInterval(() => {}, 1000)"),
+                                                    "child ");
+    expect(outcome).toBe("timed out");
+    expect(shown).toContain("::group::a script's run timed out");
+    expect(shown).toContain("started");
+    expect(running(pidOf(printed))).toBe(false);
+  });
+
+  it("ends a run when it exits, with what it started that still holds its output", async () => {
+    const { outcome, printed } = await runOf(parent("child.unref()"));
+    expect(outcome).toBe("passed");
+    expect(running(pidOf(printed))).toBe(false);
   });
 
   it("loads on the bare checkout its job runs it on: its check imports no package", () => {
