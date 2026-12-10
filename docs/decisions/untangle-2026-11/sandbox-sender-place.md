@@ -113,6 +113,9 @@ SHAs, and the pair's tag, move. No size gate trips.
   - "a Worker's source": `@cloudflare/workers-oauth-provider`, `@earendil-works/pi-ai`,
     `@earendil-works/pi-codemode`, `@modelcontextprotocol/server`, `agents`,
     `cloudflare:workers`, `node:buffer`, `node:crypto`;
+    - Corrected by untangle/worker-packages (`worker-packages.md`): one list let each Worker
+      import another's packages (review 6276643532, thread 4869777805). Each Worker now has
+      its own list in `also`, and the shared list is empty.
   - "the owner Worker's entry": none;
   - "the desktop app": `electron`, `node:crypto`, `node:events`, `node:fs`, `node:http`,
     `node:net`, `node:os`, `node:path`, `node:timers`, `node:url`;
