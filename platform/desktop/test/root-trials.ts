@@ -78,6 +78,8 @@ const LOCKS = join(PLATFORM, "sources", "locks", ENGINE.id);
 /** The trials' stand-in Sigstore's keys (`sigstore.ts`), and what the release's tools run on. */
 const SIGSTORE = "/mnt/ta-sigstore";
 const TOOL_ENV = { PATH: process.env["PATH"] ?? SYSTEM_PATH, HOME: "/mnt/root" };
+/** A path's stat, or null when it is missing, so a trial reports what it saw, not a throw. */
+const statOf = (path: string) => existsSync(path) ? statSync(path) : null;
 
 /**
  * The pinned Node release, as a desktop with none of its own gets it, fetched and checked: its
@@ -431,13 +433,14 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     // The pairing claimed by the helper's proof, and its report signed by the same key, whose
     // private half is root's alone.
     proved: identity.proved,
-    identityPrivate: (({ uid, mode }) => uid === 0 && (mode & 0o077) === 0)(
-      statSync(`${STATE}/identity.pem`)),
+    identityPrivate: ((file) => file !== null && file.uid === 0 && (file.mode & 0o077) === 0)(
+      statOf(`${STATE}/identity.pem`)),
     // Its fingerprint, as its status says it, in a root-owned file anyone can read.
     fingerprint: ((status) => {
-      const file = statSync(`${STATE}/helper.fingerprint`);
-      return file.uid === 0 && (file.mode & 0o777) === 0o644
-        && (statSync(STATE).mode & 0o777) === 0o755
+      const file = statOf(`${STATE}/helper.fingerprint`);
+      const state = statOf(STATE);
+      return file !== null && file.uid === 0 && (file.mode & 0o777) === 0o644
+        && state !== null && (state.mode & 0o777) === 0o755
         && readFileSync(`${STATE}/helper.fingerprint`, "utf8") === `${status.fingerprint}\n`
         && status.fingerprint === helperFingerprint(identity.key);
     })(shownStatus),
@@ -712,14 +715,14 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
                                   env: TOOL_ENV });
     const first = await installed("r1");
     const proof = proveInstall(root, { ptraceScope: SCOPE });
-    const engine = statSync(join(root, "engines", ENGINE.id, "node_modules"));
+    const engine = statOf(join(root, "engines", ENGINE.id, "node_modules"));
     const result = {
       ...first, gated, install: proof.state, why: proof.why, version: version(),
       attestation: existsSync(join(root, RELEASE_BUNDLE))
         && readFileSync(join(root, RELEASE_BUNDLE)).equals(attestation),
       ranNode: existsSync(ran.node), ranTar: existsSync(ran.tar), inTheirs: readdirSync(theirs),
       fetchLeft: readdirSync("/var/lib/tinyassets").filter((name) => /^(fetch|release)/.test(name)),
-      builder: spawnSync("id", ["-u", BUILD_USER]).status === 0, engineRoots: engine.uid === 0,
+      builder: spawnSync("id", ["-u", BUILD_USER]).status === 0, engineRoots: engine?.uid === 0,
     };
     said("release 1, attested by the release workflow, passes its verifying step and installs, " +
          "handed a caller's environment",
