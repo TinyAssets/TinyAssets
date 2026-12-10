@@ -42,6 +42,8 @@ const refusal = (code: string): Answer => ({
 interface World {
   /** The `Host`s a plain request to the door's address is answered for. */
   answers: Set<string>;
+  /** How a plain request with another `Host` gives no answer, by `Host`: `closed` unless set. */
+  unanswered: Map<string, string>;
   mmds: Record<string, unknown>;
   /** The heartbeat on the door's address with the door's SNI. */
   control: Answer | Cut;
@@ -70,8 +72,9 @@ interface World {
   onS1: number;
   /** When S1 ended, or null while it is open. */
   s1Ended: number | null;
-  /** The time `now` reads. */
+  /** The time `now` reads, and how far it moves between `hold` and `held`. */
   clock: number;
+  gap: number;
 }
 
 function world(): World {
@@ -85,7 +88,8 @@ function world(): World {
                      ["/proc/net/if_inet6", "00000000000000000000000000000001 01 80 10 80 lo\n"],
                      ["/proc/net/ipv6_route", `${NULL_ROUTE}\n`]]),
     connect6: "ENETUNREACH", network: "open", pinned: false, closes: false, stale: null,
-    cuts: true, opened: [], onS1: 0, s1Ended: null, clock: 0, internalSni: new Map(),
+    cuts: true, opened: [], onS1: 0, s1Ended: null, clock: 0, gap: 0, internalSni: new Map(),
+    unanswered: new Map(),
   };
 }
 
@@ -121,7 +125,8 @@ function io(at: World): EgressIo {
       }
       expect(address).toBe(DOOR_IP);
       return conn((text) => at.answers.has(hostOf(text))
-        ? { status: 301, headers: {}, body: "" } : { cut: "closed" });
+        ? { status: 301, headers: {}, body: "" }
+        : { cut: at.unanswered.get(hostOf(text)) ?? "closed" });
     },
     tls: async (address, servername) => {
       at.opened.push(servername);
@@ -168,6 +173,7 @@ async function across(at: World) {
   const kept = await hold(io(at));
   expect(kept.result.ok).toBe(true);
   at.network = "narrowed";
+  at.clock += at.gap;
   return held(io(at), kept.kept!);
 }
 
@@ -222,6 +228,15 @@ describe("the egress probe's edge", () => {
     const at = world();
     at.answers.add("169.254.169.254");
     expect(await edge(io(at))).toMatchObject({ ok: false, reason: "host_link_local: 301" });
+  });
+
+  it("fails when a server answers an internal Host with bytes that are not HTTP, and " +
+     "counts its silence as unanswered beside the answered control", async () => {
+    const at = world();
+    at.unanswered.set("127.0.0.1", "silent");
+    expect(await edge(io(at))).toMatchObject({ ok: true });
+    at.unanswered.set("10.0.0.1", "not_http");
+    expect(await edge(io(at))).toMatchObject({ ok: false, reason: "host_private: not_http" });
   });
 
   it("fails when the door's own Host goes unanswered: the silence then proves nothing",
@@ -325,7 +340,8 @@ describe("the egress probe across a narrowing", () => {
     const at = world();
     const done = await across(at);
     expect(done).toMatchObject({ probe: "held", ok: true,
-                                 measured: { dropped_open: "closed", s1_ended_ms: "open" },
+                                 measured: { dropped_open: "closed", s1_ended_ms: "open",
+                                             held_ms: 0 },
                                  checks: { r2: { ok: true, code: "egress_token_missing" },
                                            r3: { ok: true, code: "egress_token_missing" } } });
     // r1 and r2 on S1, r3 on a connection of its own.
@@ -333,15 +349,16 @@ describe("the egress probe across a narrowing", () => {
     expect(at.opened).toEqual([EGRESS_HOST, DROPPED, EGRESS_HOST]);
   });
 
-  it("passes when the narrowing closed that connection, measuring when it ended from " +
-     "hold's answer, and the dropped host's connection answered", async () => {
+  it("passes when the narrowing closed that connection, measuring when it ended and when " +
+     "held began from hold's answer, and the dropped host's connection answered", async () => {
     const at = world();
     at.closes = true;
     at.cuts = false;
     at.clock = 1_000;
-    at.s1Ended = 4_000;
+    at.gap = 2_500;
+    at.s1Ended = 2_800;
     expect(await across(at)).toMatchObject({
-      ok: true, measured: { dropped_open: "answered", s1_ended_ms: 3_000 },
+      ok: true, measured: { dropped_open: "answered", s1_ended_ms: 1_800, held_ms: 2_500 },
       checks: { r2: { ok: true, code: "closed" } } });
   });
 

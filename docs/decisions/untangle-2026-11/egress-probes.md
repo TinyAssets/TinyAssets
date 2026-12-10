@@ -14,7 +14,9 @@ They now run at every pair check.
     door probe's non-token):
     - plain HTTP to the door's address with `Host` set to the door (the control, which must
       answer), then `127.0.0.1`, `10.0.0.1`, `169.254.169.254`, `localhost` and
-      `metadata.google.internal`, none of which may get a status line;
+      `metadata.google.internal`, each of which must end closed, reset or refused, or be
+      silent beside the answered control: a status line or bytes that are not HTTP
+      (`not_http`) mean some server answered, and fail;
     - the guest's MMDS: a tokenless read refused `401`; with a session token, envd's four
       known keys alone, none holding the transform's value;
     - the door probe's heartbeat by hand over TLS with the door's SNI, to the door's own
@@ -43,9 +45,10 @@ They now run at every pair check.
     `ECONNRESET`, `silent`, `not_http`, ...), never judged; r3 on a new connection must be
     refused `egress_token_missing`.
   - `measured.s1_ended_ms` records when S1 ended, in ms from `hold`'s answer, read before r2,
-    or `open`. A close before the narrowing (an idle cut, with E2B pinning unseen) passes r2
-    as the narrowing's own close does; the holder cannot see when the narrowing came, so it is
-    recorded, not judged, and an end well before the narrowing shows in the entry.
+    or `open`, and `measured.held_ms` when `held` began, on the same clock: the narrowing came
+    between 0 and `held_ms`. A close before the narrowing (an idle cut, with E2B pinning
+    unseen) passes r2 as the narrowing's own close does; the holder cannot see when the
+    narrowing came, so both are recorded, not judged, and read against each other.
   - Silence never passes where an answer is expected, and a check that cannot reach its
     answer fails with a code (Fact 8).
 - **The plan's third sandbox, `egress`**, between `logins` and `routes`: created on the open
@@ -98,4 +101,7 @@ They now run at every pair check.
   drops its pool and retries once on `egress_policy_stale`). Its `measured.dropped_open`
   answers `network-narrow-bound.md`'s cut half: `answered` is no cut, `closed` or
   `ECONNRESET` is one, and `silent` proves neither (a cut and a stalled connection read
-  alike).
+  alike). The tick reads `s1_ended_ms` against the bracket `held_ms` gives (the narrowing
+  came between hold's answer and `held_ms`): S1 `open` tested pinning; an S1 end inside the
+  bracket is read against the narrowing step's time in the run's log, and an end before the
+  narrowing leaves pinning untested, so item 4's last bullet is not ticked on that run.

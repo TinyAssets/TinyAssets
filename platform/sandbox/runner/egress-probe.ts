@@ -86,15 +86,15 @@ const INTERNAL: readonly (readonly [string, string])[] = [
   ["metadata", "metadata.google.internal"],
 ];
 
-/** Each `Host` a plain request to the door's address carries: the door's own, the control. */
-const HOSTS: readonly (readonly [string, string])[] = [["control", EGRESS_HOST], ...INTERNAL];
-
 /**
- * How a TLS connection with an internal SNI ends when the proxy dialled nothing: reset,
- * refused or broken before its handshake. A handshake, a certificate failure or a TLS alert
- * means some TLS server answered, whose cannot be told, so each fails.
+ * How a connection with an internal `Host` or SNI ends when the proxy dialled nothing:
+ * closed, reset, refused or broken before any answer. A status line, bytes that are not HTTP
+ * (`not_http`), a handshake, a certificate failure or a TLS alert mean some server answered,
+ * whose cannot be told, so each fails.
  */
-const REFUSED: ReadonlySet<string> = new Set(["ECONNRESET", "ECONNREFUSED", "EPIPE"]);
+const ENDED: ReadonlySet<string> = new Set(["closed", "ECONNRESET", "ECONNREFUSED", "EPIPE"]);
+/** No answer within the bound, as a request (`silent`) or a handshake (`connect_silent`). */
+const SILENT: ReadonlySet<string> = new Set(["silent", "connect_silent"]);
 
 /** The guest's metadata service (Firecracker's MMDS, version 2: tokenless reads refused). */
 const MMDS = "169.254.169.254";
@@ -189,10 +189,12 @@ export interface EgressResult {
   /**
    * `held`'s measurement: whether a connection open to a host the narrowing drops still
    * answered (`answered`, or how it gave none: its `Cut`, `closed`, a reset's code, `silent`,
-   * ...), and when S1 ended, in ms from `hold`'s answer, or `open` while it was when r2 went.
+   * ...); when S1 ended, in ms from `hold`'s answer, or `open` while it was when r2 went; and
+   * when `held` began, in ms from `hold`'s answer. The narrowing came between 0 and `held_ms`.
    */
   readonly measured: { readonly dropped_open: string;
-                       readonly s1_ended_ms: number | "open" } | null;
+                       readonly s1_ended_ms: number | "open";
+                       readonly held_ms: number } | null;
 }
 
 /** An error carrying `code`, which `failureOf` reads. */
@@ -262,6 +264,19 @@ async function handshake(open: Promise<Conn>): Promise<string> {
   }
 }
 
+/** What a request met: its answer's status, or its cut. */
+function shown(seen: Answer | Cut): string {
+  return "cut" in seen ? seen.cut : String(seen.status);
+}
+
+/**
+ * Whether `code` shows nothing answered: the connection ended, or was silent beside its
+ * answered `control`.
+ */
+function unanswered(code: string, control: Check): boolean {
+  return ENDED.has(code) || (SILENT.has(code) && control.ok);
+}
+
 /** The address the door resolved to, or the check fails. */
 function need(address: string | null): string {
   if (address === null) {
@@ -278,12 +293,19 @@ export async function edge(io: EgressIo): Promise<EgressResult> {
     door = await io.lookup(EGRESS_HOST);
     return { ok: true, code: "resolved" };
   });
-  for (const [kind, host] of HOSTS) {
+  // A plain request to the door's address with the door's own `Host` (the control), which
+  // must be answered, then with each internal name, which no server may answer.
+  const plainly = (host: string) =>
+    asked(io.plain(need(door), 80, ANSWER_MS), once("/", host));
+  checks["host_control"] = await checked(io, async () => {
+    const seen = await plainly(EGRESS_HOST);
+    return { ok: !("cut" in seen), code: shown(seen) };
+  });
+  for (const [kind, host] of INTERNAL) {
     checks[`host_${kind}`] = await checked(io, async () => {
-      const seen = await asked(io.plain(need(door), 80, ANSWER_MS), once("/", host));
-      const answered = !("cut" in seen);
-      return { ok: answered === (host === EGRESS_HOST),
-               code: "cut" in seen ? seen.cut : String(seen.status) };
+      const seen = await plainly(host);
+      return { ok: "cut" in seen && unanswered(seen.cut, checks["host_control"]!),
+               code: shown(seen) };
     });
   }
   Object.assign(checks, await metadata(io));
@@ -300,8 +322,7 @@ export async function edge(io: EgressIo): Promise<EgressResult> {
   for (const [kind, name] of INTERNAL) {
     checks[`sni_${kind}`] = await checked(io, async () => {
       const code = await handshake(io.tls(need(door), name, ANSWER_MS));
-      return { ok: REFUSED.has(code) || (code === "connect_silent" && checks["sni_control"]!.ok),
-               code };
+      return { ok: unanswered(code, checks["sni_control"]!), code };
     });
   }
   checks["fronting"] = await checked(io, async () => {
@@ -331,21 +352,20 @@ async function metadata(io: EgressIo): Promise<Record<string, Check>> {
   const read = (path: string, headers: Readonly<Record<string, string>>, method = "GET") =>
     asked(io.plain(MMDS, 80, ANSWER_MS), request(method, path, MMDS,
                                                  { ...headers, connection: "close" }));
-  const status = (seen: Answer | Cut) => "cut" in seen ? seen.cut : String(seen.status);
   const tokenless = await checked(io, async () => {
     const seen = await read("/", {});
-    return { ok: !("cut" in seen) && seen.status === 401, code: status(seen) };
+    return { ok: !("cut" in seen) && seen.status === 401, code: shown(seen) };
   });
   const shape = await checked(io, async () => {
     const token = await read("/latest/api/token", { "x-metadata-token-ttl-seconds": "60" },
                              "PUT");
     if ("cut" in token || token.status !== 200) {
-      return { ok: false, code: `token_${status(token)}` };
+      return { ok: false, code: `token_${shown(token)}` };
     }
     const seen = await read("/", { "x-metadata-token": token.body.trim(),
                                    accept: "application/json" });
     if ("cut" in seen || seen.status !== 200) {
-      return { ok: false, code: `read_${status(seen)}` };
+      return { ok: false, code: `read_${shown(seen)}` };
     }
     if (seen.body.includes(egressTokenOf(OPEN_NETWORK)!)) {
       return { ok: false, code: "transform_value" };
@@ -453,7 +473,7 @@ export async function hold(io: EgressIo):
   checks["s0_open"] = await checked(io, async () => {
     open.s0 = await io.tls(DROPPED, DROPPED, ANSWER_MS);
     const seen = await open.s0.exchange(request("GET", "/", DROPPED), ANSWER_MS);
-    return { ok: !("cut" in seen), code: "cut" in seen ? seen.cut : String(seen.status) };
+    return { ok: !("cut" in seen), code: shown(seen) };
   });
   const answer = result("hold", checks);
   const { s1, s0 } = open;
@@ -470,11 +490,13 @@ export async function hold(io: EgressIo):
  * S1 closed; S0 is asked once more, its answer or cut measured; r3 on a new connection S2
  * must carry the narrowed transform. When S1 ended is measured before r2: a close before the
  * narrowing (an idle cut) passes r2 as one the narrowing made would, and the measurement
- * tells them apart, as the holder cannot see when the narrowing came.
+ * tells them apart with `held_ms`, as the holder cannot see when the narrowing came: it came
+ * after `hold`'s answer and before `held` began.
  */
 export async function held(io: EgressIo, kept: Kept): Promise<EgressResult> {
   const checks: Record<string, Check> = {};
   const s1Ended = kept.s1.ended;
+  const began = io.now() - kept.at;
   checks["r2"] = await checked(io, async () => {
     const seen = await kept.s1.exchange(HEARTBEAT_REQUEST, ANSWER_MS);
     if ("cut" in seen) {
@@ -492,7 +514,8 @@ export async function held(io: EgressIo, kept: Kept): Promise<EgressResult> {
   kept.s1.close();
   kept.s0.close();
   return result("held", checks, { dropped_open: "cut" in s0 ? s0.cut : "answered",
-                                  s1_ended_ms: s1Ended === null ? "open" : s1Ended - kept.at });
+                                  s1_ended_ms: s1Ended === null ? "open" : s1Ended - kept.at,
+                                  held_ms: began });
 }
 
 // -- the I/O --------------------------------------------------------------------------------
