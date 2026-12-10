@@ -31,11 +31,21 @@ no file with it.
   `Connection` is one socket and its waiting asks, each refused `HelperGone` at its close. A
   connection is attached once the helper has answered, in order, `status`, `capacity` (the
   owner's runs at once as they are then) and `run` (the session, so the helper starts the
-  user's runner); until then the app's own asks are refused. That one path serves the app's
-  start and every reconnect. When an attached connection's socket closes (not by the app's
+  user's runner); until then the app's own asks are refused. One path (`#connect`) serves the
+  app's start and every reconnect, and a connection that fails before it attaches is tried
+  again by it as a lost one is. When an attached connection's socket closes (not by the app's
   own `close`), today's refusals stand (every waiting ask refused, the count 0, the close
   logged), and the store connects again after `retryIn`, for as long as the app runs, each
   kind of failure logged once. The backoff starts over at each attach.
+- **The start survives a helper restarting under it.** `HelperStore.connect` returns null, as
+  before, where no helper takes a first connection (none installed, or its socket refusing),
+  so the app keeps the device itself; once one is taken, it waits for a connection to attach,
+  tried again as above. The start's read of the kept device (`open`, which `main.ts` and
+  `Pairing.open` call) waits for an attached connection and reads again at the next one if
+  that one is lost first; every other ask is still refused while none is attached. So no
+  restart of the helper, at the start or after it, ends the app.
+- **The quit closes the store** (`main.ts`'s `will-quit` calls `helper?.close()`): the
+  helper's session ends by the app's word, and no retry outlives the quit.
 - **`HelperGone`'s words** lose "quit TinyAssets and open it again", which the reconnect
   removes: "the protected copy of TinyAssets on this computer is not answering the app just
   now; it connects again on its own".
@@ -49,8 +59,13 @@ no file with it.
 - **`changed` is told by the status read** (a change of the count), not at every reconnect:
   its listeners (keep awake, the tray, the quit) read the count alone, and the window reads
   the link's state through `HelperLink`'s poll, which reads the new connection unchanged.
-- **The app's first connect** still fails the start if its socket closes before it attaches
-  (as before): a reconnect follows only a connection that attached.
+- **A helper that takes the start's first connection and never answers again** keeps the
+  start waiting, each kind of failure in the log, with no window: nothing tells it apart from
+  a helper restarting. The one case the code tells apart, no helper taking a first connection
+  at all, still falls back to the keychain at once.
+- **The quit's call sits in `main.ts`'s `will-quit`, where `main` has the quit today.**
+  `untangle/desktop-quit-settles` (#6022) moves the quit into `lifecycle.ts`; whichever of the
+  two merges second carries the call there.
 - **`CHROMIUM` is typed by `satisfies LinkNet`**, so its `woke` is known to be there and
   `HelperLink` calls it with no fallback for a network that has none.
 - **`runner-host.ts`'s restart backoff** (the same two constants and formula) is left to
@@ -64,7 +79,12 @@ no file with it.
     in those words, the close logged, a later runs at once refused and logged; the helper
     started again, the store connects on its own (its jitter stubbed to 0) and asks `status`,
     `capacity` with the value set while it was gone, then `run`; asks are answered again, the
-    count read anew from the new runner, and the tries that found no helper logged once;
+    count read anew from the new runner, the tries that found no helper logged once, and the
+    start's read of the device, asked while none was attached, answered at the attach;
+  - a first connection the helper closes before it attaches is tried again, and the start
+    waits for it, never ends;
+  - a runs at once set while the helper holds its answer to `run` is handed on that attaching
+    connection;
   - `powerMonitor`'s `resume` makes the pairing's `HelperLink` ask the helper `reattach`, and
     none once it is closed;
   - `retryIn` doubles its ceiling from 2 s and stops at 60 s.

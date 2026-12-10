@@ -266,13 +266,15 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
   /** The newest connection, attaching or attached (`#attached`); none between tries. */
   #connection: Connection | null = null;
   #attached = false;
+  /** Each wait for a connection to attach (`#whenAttached`), resolved at the next. */
+  readonly #awaiting: (() => void)[] = [];
   #said: Said | null = null;
   /** Tries since a connection last attached: the backoff's exponent. */
   #failures = 0;
   #retry: NodeJS.Timeout | null = null;
   /** The last failure to connect again said in the log, so each kind is said once. */
   #lastSaid: string | null = null;
-  /** Closed by the app itself (`close`, at its quit): not said as a failure, nor tried again. */
+  /** Closed by the app at its quit (`close`, `main.ts`): not said as a failure, nor tried again. */
   #closing = false;
 
   private constructor(system: InstallSystem, path: string, capacity: RunsAtOnce) {
@@ -283,10 +285,12 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
   }
 
   /**
-   * The helper serving this user, if one runs (`<run>/<uid>.sock`, its system's), handed the
-   * owner's runs at once, then its session opened, so it keeps the user's runner running while
-   * the app runs, that runner opened with it (`#attach`). Each later change of the runs at once
-   * is handed on as it is made.
+   * The helper serving this user, if one runs (`<run>/<uid>.sock`, its system's, taking a
+   * connection now; else null, and the app keeps the device itself), once a connection to it
+   * attached (`#attach`), so it keeps the user's runner running while the app runs. A first
+   * connection that closes before it attaches (the helper restarting or updating as the app
+   * starts) is tried again as any lost one is, and this waits for it. Each later change of the
+   * runs at once is handed on as it is made.
    */
   static async connect(capacity: RunsAtOnce): Promise<HelperStore | null> {
     const system = systemOf();
@@ -308,7 +312,8 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
                       `${error instanceof Error ? error.message : String(error)}`);
       });
     });
-    await store.#attach(socket);
+    void store.#connect(Promise.resolve(socket));
+    await store.#whenAttached();
     return store;
   }
 
@@ -325,11 +330,21 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
     this.#attached = true;
     this.#failures = 0;
     this.#lastSaid = null;
+    for (const attached of this.#awaiting.splice(0)) {
+      attached();
+    }
+  }
+
+  /** Once a connection is attached: now, or at the next attach. */
+  #whenAttached(): Promise<void> {
+    return this.#attached ? Promise.resolve()
+      : new Promise((resolve) => this.#awaiting.push(resolve));
   }
 
   /**
-   * The connection's socket closed. One that never attached refuses its own attach, which says
-   * so; an attached one ends the helper's runner (`helper.ts` `#stop`), and is tried again.
+   * The connection's socket closed. One that never attached refuses its own attach, which is
+   * tried again (`#connect`); an attached one ends the helper's runner (`helper.ts` `#stop`),
+   * and is tried again here.
    */
   #lost(): void {
     const attached = this.#attached;
@@ -348,12 +363,17 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
 
   #again(): void {
     this.#failures += 1;
-    this.#retry = setTimeout(() => void this.#reconnect(), retryIn(this.#failures));
+    const opening = () => void this.#connect(opened(this.#path));
+    this.#retry = setTimeout(opening, retryIn(this.#failures));
   }
 
-  async #reconnect(): Promise<void> {
+  /**
+   * A connection attached from `socket` once it opens: the app's first, and each one after a
+   * loss. One that fails is said in the log, each kind once, and tried again later.
+   */
+  async #connect(opening: Promise<Socket>): Promise<void> {
     try {
-      const socket = await opened(this.#path);
+      const socket = await opening;
       if (this.#closing) {
         socket.destroy();
         return;
@@ -365,8 +385,8 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
       }
       const said = error instanceof Error ? error.message : String(error);
       if (said !== this.#lastSaid) {
-        console.error(`the protected copy's helper did not take the app's connection again, ` +
-                      `so it is tried again later: ${said}`);
+        console.error(`the protected copy's helper did not take the app's connection, so it ` +
+                      `is tried again later: ${said}`);
       }
       this.#lastSaid = said;
       this.#again();
@@ -447,9 +467,23 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
     return true;
   }
 
+  /**
+   * The device the helper keeps, as the app's start reads it: read once a connection is
+   * attached, and again at the next one if that connection is lost first, so a helper
+   * restarting as the app starts never ends the start.
+   */
   async open(): Promise<Opened> {
-    const paired = (await this.#status()).paired;
-    return paired === null ? null : { ...paired, device_key: "" };
+    for (;;) {
+      await this.#whenAttached();
+      try {
+        const paired = (await this.#status()).paired;
+        return paired === null ? null : { ...paired, device_key: "" };
+      } catch (error) {
+        if (!(error instanceof HelperGone)) {
+          throw error;
+        }
+      }
+    }
   }
 
   /** The helper keeps what it claimed itself: kept once it says it is paired. */

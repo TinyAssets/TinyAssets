@@ -11,8 +11,11 @@
  * none once the helper stops that runner, at a forget or once its socket closes, so keep awake
  * (`app/awake.ts`) lets go; once that socket closes, every ask refused by name, never left
  * waiting, until the store connects again on its own and hands the helper the owner's runs at
- * once and the session again; and the system's wake relayed to the helper's link. The links'
- * backoff (`runner/link.ts` `retryIn`), which that store waits by, is bounded.
+ * once and the session again, the start's read of the device waiting for it; a first
+ * connection closed before it attaches tried again the same way, the start waiting; a runs at
+ * once set while a connection attaches handed on it; and the system's wake relayed to the
+ * helper's link. The links' backoff (`runner/link.ts` `retryIn`), which that store waits by,
+ * is bounded.
  */
 import { EventEmitter } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -158,6 +161,12 @@ describe("the owner's runs at once at the protected install's helper", () => {
   let asked: unknown[][];
   /** The helper's status, a test's: an older helper's, with no count of runs, unless set. */
   let status: Record<string, unknown>;
+  /**
+   * What the helper does at its next ask of `op` but `capacity`, once, a test's: `drop` closes
+   * the socket unanswered (the helper restarting), `hold` keeps its answer until `release`.
+   */
+  let next: { op: string; then: "drop" | "hold" } | null;
+  let release: () => void;
   let server: Server;
   const sockets: Socket[] = [];
   /** Each store a test connected, closed after it, so none connects again past its test. */
@@ -172,6 +181,7 @@ describe("the owner's runs at once at the protected install's helper", () => {
   beforeEach(async () => {
     asked = [];
     status = { paired: null };
+    next = null;
     helperRun.at = userData;
     server = createServer((socket) => {
       sockets.push(socket);
@@ -184,6 +194,17 @@ describe("the owner's runs at once at the protected install's helper", () => {
                                                              capacity?: unknown };
           buffered = buffered.slice(at + 1);
           asked.push(ask.op === "capacity" ? [ask.op, ask.capacity] : [ask.op]);
+          if (next?.op === ask.op) {
+            const { then } = next;
+            next = null;
+            if (then === "drop") {
+              socket.destroy();
+              return;
+            }
+            const reply = `${JSON.stringify({ id: ask.id, ok: true, status })}\n`;
+            release = () => socket.write(reply);
+            continue;
+          }
           const said = ask.op === "capacity" ? answer(ask.capacity)
             : { ok: true, status };
           if (said === null) {
@@ -357,7 +378,8 @@ describe("the owner's runs at once at the protected install's helper", () => {
        await stopped;
        await expect(waiting).rejects.toThrow(HelperGone);
        await expect(store.ask("status")).rejects.toThrow(HelperGone);
-       await expect(store.open()).rejects.toThrow(new HelperGone().message);
+       // The device as the app's start reads it waits for the next connection instead.
+       const reopened = store.open();
        expect(asked).toHaveLength(4);
        // Its link, read from its status, is offline in that refusal's words.
        const state = new Promise((resolve) => link.once("state", resolve));
@@ -371,7 +393,7 @@ describe("the owner's runs at once at the protected install's helper", () => {
        await until(() => lines().includes("the runs at once was not handed to the protected " +
                                           `copy's helper: ${new HelperGone().message}`));
        // Tried again while no helper takes it, and said so.
-       const tried = "the protected copy's helper did not take the app's connection again";
+       const tried = "the protected copy's helper did not take the app's connection";
        await until(() => lines().some((line) => line.startsWith(tried)));
        // The helper started again, its runner holding a run: the store connects to it.
        answer = () => ({ ok: true });
@@ -380,9 +402,9 @@ describe("the owner's runs at once at the protected install's helper", () => {
        await new Promise<void>((resolve) => {
          server.listen(socketPath(), resolve);
        });
-       expect((await heard(7)).slice(4)).toEqual([["status"], ["capacity", 2], ["run"]]);
+       expect((await heard(7)).slice(4, 7)).toEqual([["status"], ["capacity", 2], ["run"]]);
        await until(() => store.ask("status").then(() => true, () => false));
-       expect(await store.open()).toBeNull();
+       expect(await reopened).toBeNull();
        // Its count read anew: 0 at the close, then the new runner's.
        expect([store.live, told]).toEqual([1, 2]);
        // Each try that found no helper said once in the log, however many there were.
@@ -390,6 +412,35 @@ describe("the owner's runs at once at the protected install's helper", () => {
        link.close();
        random.mockRestore();
        said.mockRestore();
+     });
+
+  it("connects again on its own when the helper closes its first connection before it " +
+     "attaches, the app's start waiting for it, never ended by it", async () => {
+       answer = () => ({ ok: true });
+       // The helper restarting as the app starts: the first connection closes unanswered.
+       next = { op: "status", then: "drop" };
+       const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+       const random = vi.spyOn(Math, "random").mockReturnValue(0);
+       const store = (await connect(await restart()))!;
+       expect(asked).toEqual([["status"], ["status"], ["capacity", null], ["run"]]);
+       expect(await store.open()).toBeNull();
+       expect(said.mock.calls.map(([line]) => String(line))).toEqual([
+         "the protected copy's helper did not take the app's connection, so it is tried again " +
+         `later: ${new HelperGone().message}`]);
+       random.mockRestore();
+       said.mockRestore();
+     });
+
+  it("hands a runs at once set while a connection attaches on that connection", async () => {
+       answer = () => ({ ok: true });
+       next = { op: "run", then: "hold" };
+       const runs = await restart();
+       const connecting = connect(runs);
+       expect(await heard(3)).toEqual([["status"], ["capacity", null], ["run"]]);
+       await runs.set(4);
+       expect(await heard(4)).toEqual([["status"], ["capacity", null], ["run"], ["capacity", 4]]);
+       release();
+       expect(await connecting).not.toBeNull();
      });
 
   it("asks the helper to open its link afresh at each wake of this computer, and not once that " +

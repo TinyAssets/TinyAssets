@@ -96,6 +96,8 @@ if (!app.requestSingleInstanceLock()) {
       app.on("will-quit", () => {
         awake.stop();
         host.stop();
+        // The helper's session ends by the app's word, not by its process's exit (`store.ts`).
+        helper?.close();
       });
       runOn(await openWindow(owner, pairing, host, capacity, awake), pairing, runs, awake);
     })
