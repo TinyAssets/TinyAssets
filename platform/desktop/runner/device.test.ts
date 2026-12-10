@@ -220,11 +220,11 @@ ${then}
  * (`told`), started from an install its host proved (`install`, `proven` unless a test says
  * otherwise).
  */
-async function runner(install: InstallState = "proven"):
+async function runner(install: InstallState = "proven", fetch = fetchHere):
     Promise<{ device: DeviceRunner; reattached: () => number; told: number[] }> {
   let reattached = 0;
   const told: number[] = [];
-  const device = await DeviceRunner.open({ layout, key: KEY, fetch: fetchHere, program: PROGRAM,
+  const device = await DeviceRunner.open({ layout, key: KEY, fetch, program: PROGRAM,
                                            reattach: () => { reattached += 1; }, install,
                                            capacity: null, live: (count) => told.push(count) });
   return { device, reattached: () => reattached, told };
@@ -587,17 +587,54 @@ describe("this computer's runner", () => {
     await closed(device);
   });
 
-  it("tells its host how many runs are live here at each launch and each end", async () => {
-    installPi("setInterval(() => undefined, 1000);");
-    const { device, told } = await runner();
-    device.link(true);
-    await device.frame(launch(piStart()));
-    expect(told).toEqual([1]);
-    await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"));
-    await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
-    await until(() => told.length === 2);
-    expect(told).toEqual([1, 0]);
-    await closed(device);
+  it("reports a run to the owner and host from launch until its end is acknowledged", async () => {
+    const pidFile = join(root, "cli-pid");
+    installPi(`require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+setInterval(() => undefined, 1000);`);
+    const firstBeat = Promise.withResolvers<void>();
+    const end = Promise.withResolvers<void>();
+    const { device, told } = await runner("proven", async (url, init) => {
+      const answer = await fetchHere(url, init);
+      if (url.endsWith("/events")) {
+        await (JSON.parse(String(init.body)).end === undefined ? firstBeat : end).promise;
+      }
+      return answer;
+    });
+    const check = async (epoch: number, holding: boolean) => {
+      await device.frame({ v: LINK_VERSION, type: "signin-check", epoch });
+      const report = took.filter((call) => call.path === "/device/report").at(-1)!;
+      expect(JSON.parse(report.body)).toMatchObject({
+        epoch, runs: holding ? [{ run_id: RUN, epoch: 7 }] : [],
+      });
+      expect(told).toEqual(holding ? [1] : [1, 0]);
+    };
+    try {
+      device.link(true);
+      await device.frame(launch(piStart()));
+      await until(() => took.some((call) => call.path.endsWith("/events")));
+      expect(existsSync(pidFile)).toBe(false);
+      await check(10, true);
+
+      firstBeat.resolve();
+      await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").length > 0);
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      expect(alive(pid)).toBe(true);
+      await check(11, true);
+
+      await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
+      await until(() => posted().end !== undefined);
+      expect(posted().end).toEqual({ exit_code: 128 + 15 });
+      expect(alive(pid)).toBe(false);
+      await check(12, true);
+
+      end.resolve();
+      await until(() => told.length === 2);
+      await check(13, false);
+    } finally {
+      firstBeat.resolve();
+      end.resolve();
+      await closed(device);
+    }
   });
 
   it("refuses a run whose engine is not installed here, loudly, before any sync", async () => {
