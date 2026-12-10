@@ -142,6 +142,13 @@ async function willQuit(): Promise<boolean> {
   return event.preventDefault.mock.calls.length === 0;
 }
 
+/** `count` turns of the event loop, each a `setImmediate`. */
+async function turns(count: number): Promise<void> {
+  for (let turn = 0; turn < count; turn += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
 /** The window's close (its button, Cmd-W): whether it closed. */
 function close(): boolean {
   const event = { preventDefault: vi.fn() };
@@ -222,11 +229,29 @@ describe("a quit", () => {
     expect(stop.calls).toBe(1);
     expect(app.quit).not.toHaveBeenCalled();
     stop.settle();
-    await new Promise((resolve) => setImmediate(resolve));
+    await turns(2);
     expect(app.quit).toHaveBeenCalledTimes(1);
     // The quit it asked goes on.
     expect(await willQuit()).toBe(true);
     expect(stop.calls).toBe(1);
+  });
+
+  it("asks the quit again only once its will-quit has returned, as Electron drops an " +
+     "app.quit() its microtasks make before it lets go: a stop already settled included",
+     async () => {
+    (app as unknown as EventEmitter).removeAllListeners();
+    runOn(new Window() as never, pairing as never, runs as never, awake as never,
+          () => Promise.resolve());
+    const event = { preventDefault: vi.fn() };
+    (app as unknown as EventEmitter).emit("will-quit", event);
+    // Electron's microtask checkpoint, still inside the `will-quit` it holds.
+    for (let turn = 0; turn < 10; turn += 1) {
+      await Promise.resolve();
+    }
+    expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    expect(app.quit).not.toHaveBeenCalled();
+    await turns(1);
+    expect(app.quit).toHaveBeenCalledTimes(1);
   });
 
   it("quits once the runner's stop fails, saying so", async () => {
@@ -235,6 +260,7 @@ describe("a quit", () => {
     runOn(new Window() as never, pairing as never, runs as never, awake as never,
           () => Promise.reject(new Error("no exit")));
     expect(await willQuit()).toBe(false);
+    await turns(1);
     expect(app.quit).toHaveBeenCalled();
     expect(said).toHaveBeenCalledWith("TinyAssets's runner did not stop cleanly",
                                       expect.any(Error));

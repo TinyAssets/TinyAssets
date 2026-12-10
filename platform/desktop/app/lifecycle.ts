@@ -147,7 +147,10 @@ export function runOn(window: BrowserWindow, pairing: Pairing, runs: LiveRuns,
       console.error("TinyAssets's runner did not stop cleanly", error);
     }).then(() => {
       stopped = true;
-      app.quit();
+      // Asked again only once this `will-quit` has returned: Electron runs its microtasks
+      // before it lets go of the quit it holds (`Browser::NotifyAndShutdown`), and drops an
+      // `app.quit()` made meanwhile, so a stop already settled (no runner) would hang the quit.
+      setImmediate(() => app.quit());
     });
   });
 

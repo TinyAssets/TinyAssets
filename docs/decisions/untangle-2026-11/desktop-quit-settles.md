@@ -75,6 +75,12 @@ run is paused. It goes on when your computer wakes." until the app's next start 
 - **`device_quit` only on a failed end.** The research's settle chain read `quit ? device_quit`
   after `vendor_limit`; the build reads `failed && quit`, so a run whose CLI finished cleanly
   inside the quit's bound keeps its plain end, never a quit's reason on a success.
+- **The quit is asked again from the next turn, never from the `will-quit` it held.** Electron
+  runs the handler's microtasks before `Browser::NotifyAndShutdown` lets go of a prevented
+  quit (`is_quitting_` still set), so an `app.quit()` made there is dropped. A stop already
+  settled (no runner, as in a signed-out app) made exactly that call, and the packaged Mac
+  app's launch check hung at its SIGTERM (CI run 48507554129). The quit is now asked by
+  `setImmediate`, and `lifecycle.test.ts` holds it.
 - **The helper's own close starts nothing again.** `close()` sets `#closing` before it stops its
   users' runners, so the restart after a stopping exit is only for a session still open.
 - **The backoff stays.** The research has whichever of this PR and
