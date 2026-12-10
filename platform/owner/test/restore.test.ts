@@ -1400,7 +1400,7 @@ describe("a restore into a live owner", () => {
             (await env.BLOBS.list({ prefix: objectPrefix(ns) })).objects]).toEqual([true, []]);
   });
 
-  it.each(["release", "undo", "waiting"] as const)(
+  it.each(["release", "undo", "waiting", "backup under way"] as const)(
     "preserves a later cancellation and a still-waiting sibling across %s", async (choice) => {
       const r = await gated();
       await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
@@ -1411,10 +1411,14 @@ describe("a restore into a live owner", () => {
       const stopped = await submit(r, "desk");
       const pending = await submit(r, "desk");
       expect([stopped.state, pending.state]).toEqual(["waiting", "waiting"]);
-      const before = await generate(r.stub);
+      const opened = await generate(r.stub, { onePass: choice === "backup under way" });
+      if (choice === "backup under way") expect(opened.e).toBe(-1);
       await r.stub.agentCancel(r.bind(), { run_id: stopped.run_id });
       expect(await status(r, stopped)).toMatchObject({ code: "cancelled" });
       expect((await status(r, pending)).state).toBe("waiting");
+      const before = choice === "backup under way" ? await generate(r.stub) : opened;
+      expect(before.gen).toBe(opened.gen);
+      expect(before.e).toBeGreaterThanOrEqual(0);
       const hold = await pinnedTo(r.stub, r.name, before.gen);
       let stub = r.stub;
       let device = original;
