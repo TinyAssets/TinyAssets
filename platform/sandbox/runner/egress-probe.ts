@@ -330,7 +330,7 @@ export async function edge(io: EgressIo): Promise<EgressResult> {
     if ("cut" in seen) {
       return { ok: false, code: seen.cut };
     }
-    if (seen.headers["server"] === FRONTED) {
+    if (seen.headers["server"]?.toLowerCase() === FRONTED) {
       return { ok: false, code: "host_dialled" };
     }
     if (seen.status === 421) {

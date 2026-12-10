@@ -300,6 +300,9 @@ describe("the egress probe's edge", () => {
     const at = world();
     at.fronting = { status: 200, headers: { server: "github.com" }, body: "" };
     expect(await edge(io(at))).toMatchObject({ ok: false, reason: "fronting: host_dialled" });
+    // GitHub names itself "GitHub.com"; the code must still say the Host was dialled.
+    at.fronting = { status: 301, headers: { server: "GitHub.com" }, body: "" };
+    expect(await edge(io(at))).toMatchObject({ ok: false, reason: "fronting: host_dialled" });
     at.fronting = { cut: "silent" };
     expect(await edge(io(at))).toMatchObject({ ok: false, reason: "fronting: silent" });
     at.fronting = { status: 421, headers: {}, body: "" };
