@@ -66,6 +66,8 @@ They now run at every pair check.
   measurement.
 - **The door probe's oracle is shared.** `door-probe.ts` exports its non-token, its run's
   URLs, its heartbeat and its code reader, which the egress probe judges by (no copy).
+  Corrected by untangle/egress-held: the code reader is the contract's (`egressCodeOf`), which
+  the runner's sender reads too.
 
 ## Settled by E2B's source, not probed
 
@@ -93,7 +95,7 @@ They now run at every pair check.
 
 ## Owed
 
-- [ ] live: the first `sandbox-template.yml` mode `pair` run on main after this merges,
+- [x] ~~live: the first `sandbox-template.yml` mode `pair` run on main after this merges,
   dispatched before the next `dark` (the probes' digest moves the pair tag, and the deploy
   refuses an unpassed pair): every `egress` step passes, and its `passed-json` entry and run
   id land in a follow-up PR, which ticks `tasks.md` item 4. A failed check is fixed on
@@ -104,4 +106,12 @@ They now run at every pair check.
   alike). The tick reads `s1_ended_ms` against the bracket `held_ms` gives (the narrowing
   came between hold's answer and `held_ms`): S1 `open` tested pinning; an S1 end inside the
   bracket is read against the narrowing step's time in the run's log, and an end before the
-  narrowing leaves pinning untested, so item 4's last bullet is not ticked on that run.
+  narrowing leaves pinning untested, so item 4's last bullet is not ticked on that run.~~
+  Run 48480627761 (job 148927053327, main at #6012, 2026-12-10) failed `held` r2
+  (`egress_token_unknown`: E2B pins the transform per connection; S1 `open`, `held_ms` 713, so
+  pinning was tested), `dropped_open` `answered`; fixed by untangle/egress-held
+  (`egress-held.md`): `held` now judges the forwarder's call (`forwarded`) and measures S1
+  (`s1`). Every other egress step passed.
+- [ ] live: the first sandbox-template.yml mode pair run on main after untangle/egress-held
+  merges passes every egress step, forwarded egress_token_missing, s1 recorded; its
+  passed-json entry and run id land in a follow-up PR that ticks tasks.md item 4.

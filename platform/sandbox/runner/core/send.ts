@@ -10,6 +10,13 @@
 import { readFileSync } from "node:fs";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
 
+import { Agent, fetch as poolFetch } from "undici";
+
+import { egressCodeOf, TRANSFORM_CODES } from "../../../contract/src/egress";
+import { REFUSALS } from "../../../contract/src/refusal";
+
+import { failureOf } from "./failure";
+
 /** One call as the core makes it: a method, a JSON body, its own headers, and its deadline. */
 export interface SendInit {
   readonly method: "POST";
@@ -37,27 +44,83 @@ const UNTRUSTED: ReadonlySet<string> = new Set([
   "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "SELF_SIGNED_CERT_IN_CHAIN",
   "DEPTH_ZERO_SELF_SIGNED_CERT", "CERT_UNTRUSTED", "CERT_SIGNATURE_FAILURE"]);
 
+/** The statuses `TRANSFORM_CODES` are answered with, so no other answer's body is read. */
+const TRANSFORM_STATUSES: ReadonlySet<number> = new Set(
+  TRANSFORM_CODES.map((code) => REFUSALS[code].status));
+
 /**
- * A call by the runtime's own `fetch`. One its peer's certificate failed to verify reloads this
- * process's trust (`reloadTrust`) and is sent once more: a verify failure comes before any
- * byte of the request is sent, so the retry is the first the door sees. It is the one place a
- * process living across a resume meets the new node's proxy CA (E2B rewrites the bundle at
- * each resume; Node read it only at launch), so every such process's call to the doors is
- * sent by it: the run's and the sign-in's jobs' posts and their sign-in reports, the sync
- * agent's, the run's job's decide check, and the sandbox's forwarder's (`../forward.ts`). A CLI
- * is no such process: it reads the bundle once, at its start, so its door calls go through the
- * forwarder (`forwarder.ts`, `door-forwarder.md`), as its `http` hook's start check does.
+ * This process's connections to the doors: a keep-alive pool of its own (undici's, pinned to
+ * the version Node's own `fetch` is), since Node's `fetch` keeps its pool where no API of
+ * Node's reaches it, and a connection that went stale outside this process must be let go.
+ */
+let pool = new Agent();
+
+/**
+ * A pool in place of `used`, unless another call already put one: `used` is closed once its
+ * calls end (`close`, never `destroy`, so another call's stream on it runs to its end).
+ */
+function afresh(used: Agent): void {
+  if (pool === used) {
+    pool = new Agent();
+    void used.close();
+  }
+}
+
+/** A call sent on `on`. */
+async function sent(url: string, init: RequestInit, on: Agent): Promise<Response> {
+  return await poolFetch(url, { ...init, dispatcher: on } as Parameters<typeof poolFetch>[1]) as
+    unknown as Response;
+}
+
+/** The transform's refusal `answer` is (`TRANSFORM_CODES`), read from a copy, or null. */
+async function transformRefusal(answer: Response): Promise<string | null> {
+  if (!TRANSFORM_STATUSES.has(answer.status)) {
+    return null;
+  }
+  const code = egressCodeOf(await answer.clone().text());
+  return (TRANSFORM_CODES as readonly (string | null)[]).includes(code) ? code : null;
+}
+
+/**
+ * A call on this process's own pool, sent once more on a fresh one when the connection it
+ * went on was stale outside this process:
+ *
+ * - **Its peer's certificate failed to verify.** This process's trust is reloaded
+ *   (`reloadTrust`) first. It is the one place a process living across a resume meets the new
+ *   node's proxy CA (E2B rewrites the bundle at each resume; Node read it only at launch).
+ * - **The door refused the headers E2B's transform set** (`TRANSFORM_CODES`): E2B keeps a
+ *   connection's transform as it was when the connection opened, so after a network's re-apply
+ *   or a new lease's, a pooled connection carries the old one (`egress-held.md`). A fresh one
+ *   carries the current one; one refused again is the caller's.
+ *
+ * Each comes before any byte of the call goes upstream, so the second send is the first the
+ * door passes on. Every such process's call to the doors is sent by it: the run's and the
+ * sign-in's jobs' posts and their sign-in reports, the sync agent's, the run's job's decide
+ * check, and the sandbox's forwarder's (`../forward.ts`). A CLI is no such process: it reads
+ * the bundle once, at its start, so its door calls go through the forwarder (`forwarder.ts`,
+ * `door-forwarder.md`), as its `http` hook's start check does.
  */
 export const trustedFetch: Fetch = async (url, init) => {
+  const used = pool;
+  let answer: Response;
   try {
-    return await fetch(url, init);
+    answer = await sent(url, init, used);
   } catch (error) {
     if (!UNTRUSTED.has(failureOf(error))) {
       throw error;
     }
     reloadTrust();
-    return await fetch(url, init);
+    afresh(used);
+    return await sent(url, init, pool);
   }
+  const code = await transformRefusal(answer);
+  if (code === null) {
+    return answer;
+  }
+  console.error(`the door refused the transform's headers, ${code}: sent once more, afresh`);
+  await answer.body?.cancel();
+  afresh(used);
+  return await sent(url, init, pool);
 };
 
 /** `trustedFetch`'s calls, each with `headers` (a credential) put on. */
@@ -100,19 +163,4 @@ function reloadTrust(): void {
       console.error(line);
     }
   }
-}
-
-/**
- * Why a send threw, by its code alone: the first `code` on the error or its causes (`fetch`
- * wraps the socket's: `UNABLE_TO_VERIFY_LEAF_SIGNATURE`, `ECONNREFUSED`, `ENOTFOUND`), else
- * the error's name. Never its message, which may carry the URL, nor anything of the request.
- */
-export function failureOf(error: unknown): string {
-  for (let at: unknown = error; at instanceof Error; at = at.cause) {
-    const code = (at as { code?: unknown }).code;
-    if (typeof code === "string" && code !== "") {
-      return code;
-    }
-  }
-  return error instanceof Error ? error.name : typeof error;
 }

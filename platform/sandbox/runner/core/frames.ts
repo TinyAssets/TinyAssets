@@ -15,7 +15,8 @@ import {
   EVENT_FRAMES_MAX, EVENTS_BODY_MAX, FRAME_UNITS_MAX,
 } from "../../../contract/src/run-events";
 
-import { failureOf, type Send } from "./send";
+import { failureOf } from "./failure";
+import type { Send } from "./send";
 
 /**
  * The runner's heartbeat: the lease's renewal cadence, a post at least every 20 s

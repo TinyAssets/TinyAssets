@@ -18,7 +18,7 @@ import { MAINTENANCE } from "../../contract/src/control";
 import { EGRESS_BODY_MAX } from "../../contract/src/limits";
 import {
   EGRESS_ORIGIN, egressTokenOf, GENERATION_HEADER, generationOf, RUNNER_HEADER,
-  SANDBOX_HEADER,
+  SANDBOX_HEADER, TRANSFORM_CODES,
 } from "../../contract/src/egress";
 import type { DoorsEnv } from "../src/env";
 import { OUTCOME_WAIT_MS, serveEgress } from "../src/egress";
@@ -801,6 +801,34 @@ describe("a refused call", () => {
     const unapplied = await send(egressRequest(box, COMPLETIONS, { generation: "2" }));
     expect([unapplied.status, await codeOf(unapplied)]).toEqual([409, "egress_network_stale"]);
     expect(await forwarded()).toEqual([]);
+  });
+
+  it("for the headers E2B's transform set reaches no gateway, so the sandbox may send it " +
+     "once more on a fresh connection (`TRANSFORM_CODES`)", async () => {
+    let called = false;
+    const watching: DoorsEnv = { ...doorsEnv, EGRESS: {
+      forward: async () => {
+        called = true;
+        return { response: new Response("ok"), outcome: new ReadableStream() };
+      } } };
+    const box = await sandbox();
+    const closed = await sandbox();
+    await over(closed);
+    const past = mintToken(env.ROUTING_KEYRING, "egress", box.owner,
+                           Math.floor(Date.now() / 1000) - 1).token;
+    const requests: Record<string, Request> = {
+      egress_token_missing: egressRequest({ ...box, token: "" }),
+      egress_token_unknown: egressRequest({ ...box, token: "not-a-token" }),
+      egress_token_expired: egressRequest({ ...box, token: past }),
+      egress_lease_closed: egressRequest(closed),
+      egress_policy_stale: egressRequest(box, COMPLETIONS, { generation: null }),
+    };
+    expect(Object.keys(requests).sort()).toEqual([...TRANSFORM_CODES].sort());
+    for (const [code, request] of Object.entries(requests)) {
+      const response = await send(request, watching);
+      expect(await codeOf(response), code).toBe(code);
+    }
+    expect(called).toBe(false);
   });
 
   it("is refused in maintenance before any object, in the gateway's own shape", async () => {

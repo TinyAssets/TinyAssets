@@ -11,16 +11,20 @@
  *   known keys alone and nothing of the transform; a transformed host is dialled by its
  *   SNI's name, never by the address the sandbox chose, and fronting it reaches only its
  *   SNI's edge; the sandbox resolves through the pinned resolver alone; the VM has no IPv6.
- * - `hold`, then `held` once the checks narrowed the network: a request on a
- *   connection opened before the update carries the new transform, or finds its connection
- *   closed; whether a connection open to a host the narrowing drops is cut is measured,
- *   never judged (`network-narrow-bound.md`), and so is when the door's connection ended, so
- *   a close before the narrowing shows. A holder in a session of its own keeps the
- *   connections across the two steps (`hold` starts it, `held` asks it).
+ * - `hold`, then `held` once the checks narrowed the network: a call through the sandbox's
+ *   forwarder, whose pool `hold` warmed under the open network, reaches the door with the
+ *   narrowed transform (the platform's path, judged: E2B keeps a connection's transform as it
+ *   was when it opened, so the forwarder's sender sends a refusal of it once more, afresh,
+ *   `core/send.ts`), and so does a new connection. What E2B does to a connection opened before
+ *   the narrowing is measured, never judged: the door's (`s1`: the old transform, the new, or
+ *   its cut), whether one to a host the narrowing drops is cut (`network-narrow-bound.md`),
+ *   and when the door's ended, so a close before the narrowing shows. A holder in a session of
+ *   its own keeps the forwarder and the connections across the two steps (`hold` starts it,
+ *   `held` asks it).
  *
  * Each step answers one JSON line of codes, booleans and times alone: no header value,
  * address or body, since the Actions log that shows it is public. Pure but its I/O
- * (`EgressIo`, `nodeIo`) and the holder's process.
+ * (`EgressIo`, `nodeIo`, the forwarder's opener) and the holder's process.
  */
 import { randomInt } from "node:crypto";
 import { createSocket } from "node:dgram";
@@ -30,14 +34,16 @@ import { connect as netConnect, createServer, type Socket } from "node:net";
 import type { Readable } from "node:stream";
 import { connect as tlsConnect } from "node:tls";
 
-import { closedNetwork, DNS_SERVERS, EGRESS_HOST, egressTokenOf, withEgressToken,
+import { closedNetwork, DNS_SERVERS, EGRESS_HOST, egressCodeOf, egressTokenOf, withEgressToken,
          withGeneration } from "../../contract/src/egress";
 import type { EgressCode } from "../../contract/src/refusal";
 import type { NetworkDocument } from "../../contract/src/sandbox";
 
-import { failureOf } from "./core/send";
+import { failureOf } from "./core/failure";
 import { spawnBounded } from "./core/session";
-import { codeOf, DOOR_ANSWER, HEARTBEAT, NOT_A_TOKEN, PROBE_URLS } from "./door-probe";
+import type { Forwarder } from "./core/forwarder";
+import { DOOR_ANSWER, HEARTBEAT, initialize, NOT_A_TOKEN, type OpenForwarder, PROBE_URLS,
+         probeForwarder } from "./door-probe";
 import { EXIT, STATE_DIR } from "./protocol";
 
 /** This bundle's command (`probes.ts` `PROBE`). */
@@ -189,10 +195,13 @@ export interface EgressResult {
   /**
    * `held`'s measurement: whether a connection open to a host the narrowing drops still
    * answered (`answered`, or how it gave none: its `Cut`, `closed`, a reset's code, `silent`,
-   * ...); when S1 ended, in ms from `hold`'s answer, or `open` while it was when r2 went; and
-   * when `held` began, in ms from `hold`'s answer. The narrowing came between 0 and `held_ms`.
+   * ...); which transform a request on S1, the door's connection opened under the open
+   * network, carried (`old`, `new`, or its cut's or answer's own code); when S1 ended, in ms
+   * from `hold`'s answer, or `open` while it was when that request went; and when `held` began,
+   * in ms from `hold`'s answer. The narrowing came between 0 and `held_ms`.
    */
   readonly measured: { readonly dropped_open: string;
+                       readonly s1: string;
                        readonly s1_ended_ms: number | "open";
                        readonly held_ms: number } | null;
 }
@@ -241,7 +250,7 @@ const once = (path: string, host: string, headers: Readonly<Record<string, strin
 
 /** What a door answered: its refusal's code, its status when it gave none, or the cut. */
 function doorCode(seen: Answer | Cut): string {
-  return "cut" in seen ? seen.cut : codeOf(seen.body) ?? String(seen.status);
+  return "cut" in seen ? seen.cut : egressCodeOf(seen.body) ?? String(seen.status);
 }
 
 /** `text` sent on a connection `open` opens, which is closed after. */
@@ -452,59 +461,74 @@ export interface Kept {
   readonly s1: Conn;
   /** To the host the narrowing drops, opened while it was let out. */
   readonly s0: Conn;
+  /** The sandbox's forwarder, its pool warmed under the open network. */
+  readonly forwarder: Forwarder;
   /** When `hold` answered, by `EgressIo.now`. */
   readonly at: number;
 }
 
-/**
- * `hold`: S1 opened to the door and its first heartbeat refused as the open network's
- * transform makes it; S0 opened to `DROPPED`, which the narrowing drops, and answered. The
- * connections are kept only when both held.
- */
-export async function hold(io: EgressIo):
-    Promise<{ result: EgressResult; kept: Kept | null }> {
-  const open: { s1?: Conn; s0?: Conn } = {};
-  const checks: Record<string, Check> = {};
-  checks["r1"] = await checked(io, async () => {
-    open.s1 = await io.tls(EGRESS_HOST, EGRESS_HOST, ANSWER_MS);
-    const code = doorCode(await open.s1.exchange(HEARTBEAT_REQUEST, ANSWER_MS));
-    return { ok: code === UNDER_OPEN, code };
-  });
-  checks["s0_open"] = await checked(io, async () => {
-    open.s0 = await io.tls(DROPPED, DROPPED, ANSWER_MS);
-    const seen = await open.s0.exchange(request("GET", "/", DROPPED), ANSWER_MS);
-    return { ok: !("cut" in seen), code: shown(seen) };
-  });
-  const answer = result("hold", checks);
-  const { s1, s0 } = open;
-  if (!answer.ok || s1 === undefined || s0 === undefined) {
-    s1?.close();
-    s0?.close();
-    return { result: answer, kept: null };
-  }
-  return { result: answer, kept: { s1, s0, at: io.now() } };
+/** The probe run's MCP door called through `forwarder`, as a CLI calls: the door's code. */
+async function forwardedCode(forwarder: Forwarder): Promise<string> {
+  const answer = await initialize(forwarder);
+  return egressCodeOf(await answer.text()) ?? String(answer.status);
 }
 
 /**
- * `held`, once the network was narrowed: r2 on S1 must carry the narrowed transform, or find
- * S1 closed; S0 is asked once more, its answer or cut measured; r3 on a new connection S2
- * must carry the narrowed transform. When S1 ended is measured before r2: a close before the
- * narrowing (an idle cut) passes r2 as one the narrowing made would, and the measurement
- * tells them apart with `held_ms`, as the holder cannot see when the narrowing came: it came
- * after `hold`'s answer and before `held` began.
+ * `hold`: S1 opened to the door and its first heartbeat refused as the open network's
+ * transform makes it; S0 opened to `DROPPED`, which the narrowing drops, and answered; then,
+ * last, the sandbox's forwarder opened by `open` and its pool warmed by a call through it,
+ * refused as the open network's transform makes it. All are kept only when each held.
+ */
+export async function hold(io: EgressIo, open: OpenForwarder):
+    Promise<{ result: EgressResult; kept: Kept | null }> {
+  const opened: { s1?: Conn; s0?: Conn; forwarder?: Forwarder } = {};
+  const checks: Record<string, Check> = {};
+  checks["r1"] = await checked(io, async () => {
+    opened.s1 = await io.tls(EGRESS_HOST, EGRESS_HOST, ANSWER_MS);
+    const code = doorCode(await opened.s1.exchange(HEARTBEAT_REQUEST, ANSWER_MS));
+    return { ok: code === UNDER_OPEN, code };
+  });
+  checks["s0_open"] = await checked(io, async () => {
+    opened.s0 = await io.tls(DROPPED, DROPPED, ANSWER_MS);
+    const seen = await opened.s0.exchange(request("GET", "/", DROPPED), ANSWER_MS);
+    return { ok: !("cut" in seen), code: shown(seen) };
+  });
+  checks["fwd_warm"] = await checked(io, async () => {
+    opened.forwarder = await probeForwarder(open);
+    const code = await forwardedCode(opened.forwarder);
+    return { ok: code === UNDER_OPEN, code };
+  });
+  const answer = result("hold", checks);
+  const { s1, s0, forwarder } = opened;
+  if (!answer.ok || s1 === undefined || s0 === undefined || forwarder === undefined) {
+    s1?.close();
+    s0?.close();
+    await forwarder?.close();
+    return { result: answer, kept: null };
+  }
+  return { result: answer, kept: { s1, s0, forwarder, at: io.now() } };
+}
+
+/**
+ * `held`, once the network was narrowed. First, before anything else reaches the network, a
+ * call through the forwarder `hold` warmed must reach the door with the narrowed transform
+ * (`forwarded`): whatever E2B does to the forwarder's pooled connection, the platform's path
+ * must carry the new one. Then a request on S1 measures what E2B did to a connection opened
+ * before the narrowing (`s1`); S0 is asked once more, its answer or cut measured; r3 on a new
+ * connection S2 must carry the narrowed transform. When S1 ended is measured first: a close
+ * before the narrowing (an idle cut) and one the narrowing made are told apart with
+ * `held_ms`, as the holder cannot see when the narrowing came: after `hold`'s answer and
+ * before `held` began.
  */
 export async function held(io: EgressIo, kept: Kept): Promise<EgressResult> {
   const checks: Record<string, Check> = {};
   const s1Ended = kept.s1.ended;
   const began = io.now() - kept.at;
-  checks["r2"] = await checked(io, async () => {
-    const seen = await kept.s1.exchange(HEARTBEAT_REQUEST, ANSWER_MS);
-    if ("cut" in seen) {
-      return { ok: seen.cut !== "silent" && seen.cut !== "not_http", code: seen.cut };
-    }
-    const code = doorCode(seen);
+  checks["forwarded"] = await checked(io, async () => {
+    const code = await forwardedCode(kept.forwarder);
     return { ok: code === UNDER_NARROWED, code };
   });
+  const s1 = doorCode(await kept.s1.exchange(HEARTBEAT_REQUEST, ANSWER_MS));
   const s0 = await kept.s0.exchange(request("GET", "/", DROPPED), ANSWER_MS);
   checks["r3"] = await checked(io, async () => {
     const code = doorCode(await asked(io.tls(EGRESS_HOST, EGRESS_HOST, ANSWER_MS),
@@ -513,9 +537,12 @@ export async function held(io: EgressIo, kept: Kept): Promise<EgressResult> {
   });
   kept.s1.close();
   kept.s0.close();
-  return result("held", checks, { dropped_open: "cut" in s0 ? s0.cut : "answered",
-                                  s1_ended_ms: s1Ended === null ? "open" : s1Ended - kept.at,
-                                  held_ms: began });
+  await kept.forwarder.close();
+  return result("held", checks, {
+    dropped_open: "cut" in s0 ? s0.cut : "answered",
+    s1: s1 === UNDER_OPEN ? "old" : s1 === UNDER_NARROWED ? "new" : s1,
+    s1_ended_ms: s1Ended === null ? "open" : s1Ended - kept.at,
+    held_ms: began });
 }
 
 // -- the I/O --------------------------------------------------------------------------------
@@ -782,9 +809,9 @@ function heard(probe: "hold" | "held", got: { line: string } | Cut, ms: number):
  * `holder` (started by `hold`, never by the plan): `hold`, its answer on stdout once
  * it listens for `held`, then `held` for the one caller that asks, or nothing past its life.
  */
-async function holder(io: EgressIo): Promise<void> {
+async function holder(io: EgressIo, open: OpenForwarder): Promise<void> {
   rmSync(HOLDER_SOCKET, { force: true });
-  const { result: answer, kept } = await hold(io);
+  const { result: answer, kept } = await hold(io, open);
   if (kept === null) {
     process.stdout.write(`${JSON.stringify(answer)}\n`);
     return;
@@ -800,7 +827,7 @@ async function holder(io: EgressIo): Promise<void> {
       kept.s1.close();
       kept.s0.close();
       server.close();
-      resolve();
+      void kept.forwarder.close().then(resolve);
     }, HOLDER_LIFE_MS);
     server.once("connection", (socket: Socket) => {
       clearTimeout(life);
@@ -833,11 +860,15 @@ async function askHolder(): Promise<EgressResult> {
   return heard("held", got, Date.now() - began);
 }
 
-/** `egress-probe edge | hold | held`: its one JSON line, and 0 when it passed. */
-export async function egressCommand(args: readonly string[]): Promise<number> {
+/**
+ * `egress-probe edge | hold | held`: its one JSON line, and 0 when it passed. The holder opens
+ * the sandbox's forwarder by `open` (`forward.ts` `openForwarder`).
+ */
+export async function egressCommand(args: readonly string[], open: OpenForwarder):
+    Promise<number> {
   const [step, ...rest] = args;
   if (step === "holder" && rest.length === 0) {
-    await holder(nodeIo());
+    await holder(nodeIo(), open);
     return EXIT.ok;
   }
   const answer = rest.length > 0 ? null : step === "edge" ? await edge(nodeIo())

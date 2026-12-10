@@ -1,90 +1,182 @@
 /**
- * The runner's own send (`send.ts` `sendWith`), against a stubbed `fetch`: a call whose peer's
- * certificate did not verify reloads the process's trust from its bundle and is sent once
- * more; a call that failed otherwise is the caller's at once; a bundle with no certificate,
- * or none at all, keeps the old trust, named in the log once, and the call's failure stands.
+ * The runner's own send (`send.ts` `sendWith`, `trustedFetch`), against local doors that count
+ * their connections: a call whose peer's certificate did not verify reloads the process's
+ * trust from its bundle and is sent once more on a fresh connection; a call that failed
+ * otherwise is the caller's at once; a bundle with no certificate, or none at all, keeps the
+ * old trust, named in the log once, and the call's failure stands. A call the door refused for
+ * the headers E2B's transform set (`TRANSFORM_CODES`) on a pooled connection, which keeps the
+ * transform it opened under, is sent once more on a fresh pool, and the caller gets that
+ * answer; any other refusal, or a second, is the caller's; a stream on the old pool runs to its
+ * end across the swap.
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer as createPlain, type IncomingMessage, type ServerResponse }
+  from "node:http";
+import { createServer as createTls } from "node:https";
+import { createServer as createTcp, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getCACertificates } from "node:tls";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { failureOf, sendWith, TRUST_ENV } from "./send";
+import { TRANSFORM_CODES } from "../../../contract/src/egress";
+import { REFUSALS } from "../../../contract/src/refusal";
+
+import { failureOf } from "./failure";
+import { sendWith, TRUST_ENV } from "./send";
 
 let dir = "";
+let servers: Server[] = [];
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "ta-send-"));
+  servers = [];
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  for (const server of servers) {
+    (server as Server & { closeAllConnections?: () => void }).closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+  }
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** A failure as `fetch` throws one: its cause the socket's, with `code`. */
-const failed = (code: string) => new TypeError("fetch failed", {
-  cause: Object.assign(new Error(`${code} at the peer`), { code }) });
-
-/** `fetch` answering by `answers` in turn, a thrown one for each error. */
-function fetching(...answers: (Response | Error)[]) {
-  const stub = vi.fn(async () => {
-    const next = answers.shift()!;
-    if (next instanceof Error) {
-      throw next;
-    }
-    return next;
-  });
-  vi.stubGlobal("fetch", stub);
-  return stub;
+/** `server` listening on the loopback, its connections counted: its origin and the count. */
+async function listening(server: Server, scheme: "http" | "https"):
+    Promise<{ origin: string; connections: () => number }> {
+  let connections = 0;
+  server.on("connection", () => { connections += 1; });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { origin: `${scheme}://127.0.0.1:${(server.address() as { port: number }).port}`,
+           connections: () => connections };
 }
 
 /** One call, as the run's job posts. */
-const post = () => sendWith({ "x-ta-runner": "token" })("https://egress.test/events",
+const post = (origin: string, path = "/events") => sendWith({ "x-ta-runner": "token" })(
+  `${origin}${path}`,
   { method: "POST", body: "{}", headers: { "content-type": "application/json" } });
 
-/** A proxy CA of a node, as E2B writes it to the bundle: PEM, its key thrown away. */
-function nodeCa(): string {
-  const at = (file: string) => join(dir, file);
-  const made = spawnSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt",
-                                     "ec_paramgen_curve:prime256v1", "-nodes", "-keyout",
-                                     at("ca.key"), "-out", at("ca.pem"), "-days", "1", "-subj",
-                                     "/CN=next node proxy CA"], { encoding: "utf8" });
+/** `openssl` with `args`, in the test's folder. */
+function openssl(...args: string[]): void {
+  const made = spawnSync("openssl", args, { cwd: dir, encoding: "utf8" });
   expect(made.status, made.stderr).toBe(0);
-  return readFileSync(at("ca.pem"), "utf8");
+}
+
+/**
+ * A proxy CA of a node, as E2B writes it to the bundle (PEM), and the certificate it signed for
+ * the loopback, with its key: the door as that node's proxy shows it.
+ */
+function nodeCa(): { ca: string; key: string; cert: string } {
+  const ec = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"];
+  openssl("req", "-x509", ...ec, "-keyout", "ca.key", "-out", "ca.pem", "-days", "1",
+          "-subj", "/CN=next node proxy CA");
+  openssl("req", ...ec, "-keyout", "leaf.key", "-out", "leaf.csr", "-subj", "/CN=127.0.0.1");
+  writeFileSync(join(dir, "leaf.ext"), "subjectAltName=IP:127.0.0.1\n");
+  openssl("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key",
+          "-CAcreateserial", "-out", "leaf.pem", "-days", "1", "-extfile", "leaf.ext");
+  const read = (file: string) => readFileSync(join(dir, file), "utf8");
+  return { ca: read("ca.pem"), key: read("leaf.key"), cert: read("leaf.pem") };
 }
 
 const trusted = () => getCACertificates("default").map((pem) => pem.trim());
 
+/** What the doors took: each call's path, headers and body, and the connection it came on. */
+interface Took {
+  readonly path: string;
+  readonly headers: IncomingMessage["headers"];
+  readonly body: string;
+  readonly socket: number;
+}
+
+/**
+ * Local doors behind E2B's transform as it keeps it: each connection carries the generation
+ * current when it opened (`narrow` moves it), and `answer` answers each call by it.
+ */
+async function doors(answer: (call: Took, generation: number, now: number,
+                              response: ServerResponse) => void) {
+  const took: Took[] = [];
+  let now = 1;
+  const opened = new Map<Socket, { id: number; generation: number }>();
+  const server = createPlain((request, response) => {
+    const parts: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => { parts.push(chunk); });
+    request.on("end", () => {
+      const at = opened.get(request.socket)!;
+      const call = { path: request.url ?? "", headers: request.headers, socket: at.id,
+                     body: Buffer.concat(parts).toString("utf8") };
+      took.push(call);
+      answer(call, at.generation, now, response);
+    });
+  });
+  server.on("connection", (socket: Socket) => {
+    opened.set(socket, { id: opened.size + 1, generation: now });
+  });
+  const { origin, connections } = await listening(server, "http");
+  return { origin, connections, took, narrow: () => { now += 1; } };
+}
+
+/** The door's refusal of `code`, at its status. */
+function refuse(response: ServerResponse, code: string, status: number): void {
+  response.writeHead(status, { "content-type": "application/json" });
+  response.end(JSON.stringify({ error: { code, message: code } }));
+}
+
+/** Answered as E2B's transform makes it: a connection from before the narrowing is refused. */
+const pinned = (code: string, status: number) =>
+  (_: Took, generation: number, now: number, response: ServerResponse) => {
+    if (generation < now) {
+      refuse(response, code, status);
+      return;
+    }
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ ok: true }));
+  };
+
+/**
+ * A call to `origin` answered and read, its connection then back in the pool: the pool takes it
+ * back on the event loop's next turn after its answer was read, so the next call finds it.
+ */
+async function warmed(origin: string, path: string): Promise<void> {
+  expect(await (await post(origin, path)).json()).toEqual({ ok: true });
+  await new Promise((resolve) => setImmediate(resolve));
+}
+
 describe("the runner's send", () => {
   it("sends a call its peer's certificate failed once more, trusting the bundle read again",
      async () => {
-    const ca = nodeCa();
+    const { ca, key, cert } = nodeCa();
     const bundle = join(dir, "ca-certificates.crt");
     writeFileSync(bundle, ca);
     vi.stubEnv(TRUST_ENV, bundle);
-    const stub = fetching(failed("UNABLE_TO_VERIFY_LEAF_SIGNATURE"), new Response("{}"));
+    const took: IncomingMessage["headers"][] = [];
+    const tls = createTls({ key, cert }, (request, response) => {
+      took.push(request.headers);
+      response.end("{}");
+    });
+    const { origin, connections } = await listening(tls, "https");
     expect(trusted()).not.toContain(ca.trim());
-    expect((await post()).status).toBe(200);
+    expect((await post(origin)).status).toBe(200);
     expect(trusted()).toContain(ca.trim());
-    expect(stub).toHaveBeenCalledTimes(2);
-    for (const [, init] of stub.mock.calls as unknown as [string, RequestInit][]) {
-      expect(init.headers).toEqual({ "content-type": "application/json",
-                                     "x-ta-runner": "token" });
-    }
+    expect(connections()).toBe(2);
+    expect(took).toHaveLength(1);
+    expect(took[0]).toMatchObject({ "content-type": "application/json", "x-ta-runner": "token" });
     expect(console.error).not.toHaveBeenCalled();
   });
 
   it("never sends again a call that failed otherwise", async () => {
-    const stub = fetching(failed("ECONNREFUSED"), new Response("{}"));
-    expect(failureOf(await post().catch((error: unknown) => error))).toBe("ECONNREFUSED");
-    expect(stub).toHaveBeenCalledTimes(1);
+    const { origin, connections } = await listening(
+      createTcp((socket) => socket.destroy()), "http");
+    const failed = await post(origin).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(Error);
+    expect(failureOf(failed)).not.toBe("UNABLE_TO_VERIFY_LEAF_SIGNATURE");
+    expect(connections()).toBe(1);
+    expect(console.error).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -92,20 +184,88 @@ describe("the runner's send", () => {
     ["is gone", () => undefined],
   ])("keeps the old trust when the bundle %s, names why once, and the call's failure stands",
      async (_, spoil) => {
+    const { key, cert } = nodeCa();
     const bundle = join(dir, "ca-certificates.crt");
     spoil(bundle);
     vi.stubEnv(TRUST_ENV, bundle);
     const before = trusted();
-    const untrusted = () => failed("UNABLE_TO_VERIFY_LEAF_SIGNATURE");
-    const stub = fetching(untrusted(), untrusted(), untrusted(), untrusted());
+    const { origin, connections } = await listening(
+      createTls({ key, cert }, (_request, response) => response.end("{}")), "https");
     for (let call = 1; call <= 2; call += 1) {
-      expect(failureOf(await post().catch((error: unknown) => error)))
+      expect(failureOf(await post(origin).catch((error: unknown) => error)))
         .toBe("UNABLE_TO_VERIFY_LEAF_SIGNATURE");
     }
-    expect(stub).toHaveBeenCalledTimes(4);
+    expect(connections()).toBe(4);
     expect(trusted()).toEqual(before);
     const logged = vi.mocked(console.error).mock.calls.map((call) => String(call[0]));
     expect(logged).toHaveLength(1);
     expect(logged[0]).toContain(`the trust bundle ${bundle} was not read again`);
+  });
+
+  it.each(TRANSFORM_CODES.map((code) => [code, REFUSALS[code].status] as const))(
+    "sends a call the door refused %s on a pooled connection once more on a fresh one, and " +
+    "the caller gets its answer", async (code, status) => {
+      const door = await doors(pinned(code, status));
+      await warmed(door.origin, "/warm");
+      door.narrow();
+      const got = await post(door.origin);
+      expect([got.status, await got.json()]).toEqual([200, { ok: true }]);
+      // The warm call and the refused one on the pooled connection, the resend on a new one.
+      expect(door.took.map((call) => [call.path, call.socket])).toEqual([
+        ["/warm", 1], ["/events", 1], ["/events", 2]]);
+      expect(door.took[2]!.body).toBe("{}");
+      expect(door.took[2]!.headers["x-ta-runner"]).toBe("token");
+      const logged = vi.mocked(console.error).mock.calls.map((call) => String(call[0]));
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).toContain(code);
+      expect(logged[0]).not.toContain(door.origin);
+    });
+
+  it.each([
+    ["egress_network_stale", 409], ["egress_run_closed", 401], ["invalid_api_key", 401],
+  ] as const)("passes the door's %s on, never sent again", async (code, status) => {
+    const door = await doors((_call, _generation, _now, response) =>
+      refuse(response, code, status));
+    const got = await post(door.origin);
+    expect([got.status, await got.json()]).toEqual([status, { error: { code, message: code } }]);
+    expect(door.took).toHaveLength(1);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it("passes a second refusal of the transform's headers on: sent once more only", async () => {
+    const door = await doors((_call, _generation, _now, response) =>
+      refuse(response, "egress_policy_stale", 409));
+    const got = await post(door.origin);
+    expect([got.status, ((await got.json()) as { error: { code: string } }).error.code])
+      .toEqual([409, "egress_policy_stale"]);
+    expect(door.took.map((call) => call.socket)).toEqual([1, 2]);
+  });
+
+  it("lets a stream on the old pool run to its end across the swap", async () => {
+    let release: () => void = () => undefined;
+    const door = await doors((call, generation, now, response) => {
+      if (call.path === "/stream") {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write("data: one\n\n");
+        release = () => response.end("data: two\n\n");
+        return;
+      }
+      pinned("egress_lease_closed", 401)(call, generation, now, response);
+    });
+    const stream = await post(door.origin, "/stream");
+    const reader = stream.body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe("data: one\n\n");
+    // A call beside the stream opens a second connection, which then idles in the pool.
+    await warmed(door.origin, "/warm");
+    door.narrow();
+    expect((await post(door.origin)).status).toBe(200);
+    expect(door.took.map((call) => [call.path, call.socket])).toEqual([
+      ["/stream", 1], ["/warm", 2], ["/events", 2], ["/events", 3]]);
+    release();
+    let rest = "";
+    for (let read = await reader.read(); !read.done; read = await reader.read()) {
+      rest += new TextDecoder().decode(read.value);
+    }
+    expect(rest).toBe("data: two\n\n");
   });
 });

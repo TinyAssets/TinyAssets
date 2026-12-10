@@ -1072,8 +1072,9 @@ account, the founder's own test (§8) too.
   - the API key reads each applied transform back;
   - the sandbox resolves through the pinned resolver alone;
   - the VM has no IPv6;
-  - a request on a connection opened before `updateNetwork` carries the new transform, or
-    finds its connection closed.
+  - a call through the sandbox's forwarder after `updateNetwork` carries the new transform,
+    whatever E2B does to the connections already open (E2B pins them: measured `s1`,
+    `egress-held.md`).
 
   Closed earlier by every pair check:
   - [x] E2B's transform on `/r/<run>/events` and `/r/<run>/<secret>/mcp` (`door-probe`, both

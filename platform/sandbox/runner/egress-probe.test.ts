@@ -2,10 +2,12 @@
  * The egress probe (`egress-probe.ts`), on a fake of E2B's network (`World`): the probes'
  * plan (the built bundle's `plan`) makes its sandbox on an owner's open network with the
  * door's transform, then narrows it to the door; every check passes only on its answer, and
- * a negative only beside its control's answer; a request on a connection opened before the
- * narrowing is judged on that connection, and when it ended is measured; the open connection
- * to a dropped host is measured either way, by its answer or its cut's own code. Its own I/O
- * speaks HTTP/1.1 by hand on one connection, which a local server checks.
+ * a negative only beside its control's answer; a call through the real forwarder `hold`
+ * opened and warmed is judged after the narrowing, whatever E2B did to its pooled connection;
+ * which transform a request on the door's connection opened before the narrowing carried, and
+ * when it ended, are measured, never judged; the open connection to a dropped host is measured
+ * either way, by its answer or its cut's own code. Its own I/O speaks HTTP/1.1 by hand on one
+ * connection, which a local server checks.
  */
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -16,7 +18,8 @@ import { ALL_TRAFFIC, DNS_SERVERS, EGRESS_HOST, egressTokenOf, generationOf }
   from "../../contract/src/egress";
 import type { NetworkDocument } from "../../contract/src/sandbox";
 
-import { NOT_A_TOKEN } from "./door-probe";
+import { Forwarder } from "./core/forwarder";
+import { NOT_A_TOKEN, type OpenForwarder } from "./door-probe";
 import { type Answer, type Conn, type Cut, DROPPED, edge, type EgressIo, held, hold, nodeIo }
   from "./egress-probe";
 import { probesBundle } from "./test/harness";
@@ -72,6 +75,14 @@ interface World {
   onS1: number;
   /** When S1 ended, or null while it is open. */
   s1Ended: number | null;
+  /**
+   * The forwarder's call after the narrowing still carries the open network's transform: its
+   * sender kept the connection E2B pinned and never sent it afresh.
+   */
+  forwarderStale: boolean;
+  /** Forwarders opened, and the calls their sender sent on to the door. */
+  forwarders: number;
+  forwarded: number;
   /** The time `now` reads, and how far it moves between `hold` and `held`. */
   clock: number;
   gap: number;
@@ -89,7 +100,23 @@ function world(): World {
                      ["/proc/net/ipv6_route", `${NULL_ROUTE}\n`]]),
     connect6: "ENETUNREACH", network: "open", pinned: false, closes: false, stale: null,
     cuts: true, opened: [], onS1: 0, s1Ended: null, clock: 0, gap: 0, internalSni: new Map(),
-    unanswered: new Map(),
+    unanswered: new Map(), forwarderStale: false, forwarders: 0, forwarded: 0,
+  };
+}
+
+/**
+ * The sandbox's forwarder as `forward.ts` opens it, on a port of the system's choosing, its
+ * sender answered by the door as `at`'s network makes it.
+ */
+function opener(at: World): OpenForwarder {
+  return async (live) => {
+    at.forwarders += 1;
+    return await Forwarder.open(0, {}, async () => {
+      at.forwarded += 1;
+      const old = at.network === "open" || at.forwarderStale;
+      return new Response(refusal(old ? "egress_token_unknown" : "egress_token_missing").body,
+                          { status: 401, headers: { "content-type": "application/json" } });
+    }, live);
   };
 }
 
@@ -170,7 +197,7 @@ function io(at: World): EgressIo {
 
 /** `hold`, the narrowing, then `held`, on `at`. */
 async function across(at: World) {
-  const kept = await hold(io(at));
+  const kept = await hold(io(at), opener(at));
   expect(kept.result.ok).toBe(true);
   at.network = "narrowed";
   at.clock += at.gap;
@@ -337,23 +364,55 @@ describe("the egress probe's edge", () => {
 });
 
 describe("the egress probe across a narrowing", () => {
-  it("passes when the next request on a connection opened before it carries the new " +
-     "transform, and measures the dropped host's connection by its cut's own code",
+  it("passes when the call through the forwarder hold warmed carries the new transform, " +
+     "measuring S1's request and the dropped host's connection by its cut's own code",
      async () => {
     const at = world();
     const done = await across(at);
     expect(done).toMatchObject({ probe: "held", ok: true,
-                                 measured: { dropped_open: "closed", s1_ended_ms: "open",
-                                             held_ms: 0 },
-                                 checks: { r2: { ok: true, code: "egress_token_missing" },
-                                           r3: { ok: true, code: "egress_token_missing" } } });
-    // r1 and r2 on S1, r3 on a connection of its own.
+                                 measured: { dropped_open: "closed", s1: "new",
+                                             s1_ended_ms: "open", held_ms: 0 },
+                                 checks: { r3: { ok: true, code: "egress_token_missing" } } });
+    expect(Object.keys(done.checks)).toEqual(["forwarded", "r3"]);
+    expect(done.checks["forwarded"]).toMatchObject({ ok: true, code: "egress_token_missing" });
+    // r1 and S1's measured request on S1, r3 on a connection of its own.
     expect(at.onS1).toBe(2);
     expect(at.opened).toEqual([EGRESS_HOST, DROPPED, EGRESS_HOST]);
   });
 
-  it("passes when the narrowing closed that connection, measuring when it ended and when " +
-     "held began from hold's answer, and the dropped host's connection answered", async () => {
+  it("calls in held through the forwarder hold opened and warmed, never another", async () => {
+    const at = world();
+    const kept = await hold(io(at), opener(at));
+    expect(kept.result.checks["fwd_warm"]).toMatchObject({ ok: true,
+                                                          code: "egress_token_unknown" });
+    expect([at.forwarders, at.forwarded]).toEqual([1, 1]);
+    at.network = "narrowed";
+    expect(await held(io(at), kept.kept!)).toMatchObject({ ok: true });
+    expect([at.forwarders, at.forwarded]).toEqual([1, 2]);
+  });
+
+  it("passes when E2B keeps a connection's transform from its opening, measured as old, " +
+     "while the forwarder's call carries the new one", async () => {
+    const at = world();
+    at.pinned = true;
+    expect(await across(at)).toMatchObject({
+      ok: true, measured: { s1: "old" },
+      checks: { forwarded: { ok: true, code: "egress_token_missing" } } });
+    expect(at.onS1).toBe(2);
+  });
+
+  it("fails when the forwarder's call still carries the open network's transform",
+     async () => {
+    const at = world();
+    at.pinned = true;
+    at.forwarderStale = true;
+    expect(await across(at)).toMatchObject({ ok: false,
+                                             reason: "forwarded: egress_token_unknown",
+                                             measured: { s1: "old" } });
+  });
+
+  it("passes when the narrowing closed S1, measuring its cut, when it ended and when held " +
+     "began from hold's answer, and the dropped host's connection answered", async () => {
     const at = world();
     at.closes = true;
     at.cuts = false;
@@ -361,17 +420,8 @@ describe("the egress probe across a narrowing", () => {
     at.gap = 2_500;
     at.s1Ended = 2_800;
     expect(await across(at)).toMatchObject({
-      ok: true, measured: { dropped_open: "answered", s1_ended_ms: 1_800, held_ms: 2_500 },
-      checks: { r2: { ok: true, code: "closed" } } });
-  });
-
-  it("fails when E2B keeps a connection's transform from its opening, on that connection " +
-     "and never a new one", async () => {
-    const at = world();
-    at.pinned = true;
-    expect(await across(at)).toMatchObject({ ok: false, reason: "r2: egress_token_unknown" });
-    expect(at.onS1).toBe(2);
-    expect(at.opened).toEqual([EGRESS_HOST, DROPPED, EGRESS_HOST]);
+      ok: true, measured: { dropped_open: "answered", s1: "closed", s1_ended_ms: 1_800,
+                            held_ms: 2_500 } });
   });
 
   it("fails when a new connection after the narrowing does not carry its transform",
@@ -385,7 +435,7 @@ describe("the egress probe across a narrowing", () => {
   it("keeps nothing when the first heartbeat is not the open network's refusal", async () => {
     const at = world();
     at.network = "narrowed";
-    const kept = await hold(io(at));
+    const kept = await hold(io(at), opener(at));
     expect(kept).toMatchObject({ kept: null,
                                  result: { ok: false, reason: "r1: egress_token_missing" } });
   });
