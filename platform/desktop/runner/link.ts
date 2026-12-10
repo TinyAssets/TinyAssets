@@ -49,6 +49,14 @@ export type LinkState =
 const FIRST_S = 1;
 const MOST_S = 60;
 
+/**
+ * How long to wait, in ms, before trying again after `failures` failed in a row: a capped
+ * exponential backoff with full jitter, so the many cut off at once do not all come back at once.
+ */
+export function retryIn(failures: number): number {
+  return Math.random() * Math.min(MOST_S, FIRST_S * 2 ** failures) * 1000;
+}
+
 /** A socket the link reads and writes, as its host's network opens it. */
 export interface LinkSocket {
   send(text: string): void;
@@ -211,8 +219,7 @@ export class Link extends EventEmitter<{ state: [LinkState]; frame: [Frame] }> {
       return;
     }
     this.#failures += 1;
-    const ceiling = Math.min(MOST_S, FIRST_S * 2 ** this.#failures);
-    this.#retry = setTimeout(() => this.#open(), Math.random() * ceiling * 1000);
+    this.#retry = setTimeout(() => this.#open(), retryIn(this.#failures));
     this.#set({ kind: "offline", said: reason === "" ? `closed (${code})` : reason });
   }
 }

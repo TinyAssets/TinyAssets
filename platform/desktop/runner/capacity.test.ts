@@ -9,9 +9,16 @@
  * said the same way and standing off, the helper told off too. That store also reads how many
  * runs the helper's runner holds from its status, and no count from an older helper's; and
  * none once the helper stops that runner, at a forget or once its socket closes, so keep awake
- * (`app/awake.ts`) lets go; and, once that socket closes, every ask refused by name, never
- * left waiting.
+ * (`app/awake.ts`) lets go; once that socket closes, every ask refused by name, never left
+ * waiting, until the store connects again on its own and hands the helper the owner's runs at
+ * once and the session again, the start's read of the device waiting for it; a first
+ * connection closed before it attaches tried again the same way, the start waiting, up to its
+ * bound, past which it fails by name, the store trying no more; a runs at
+ * once set while a connection attaches handed on it; and the system's wake relayed to the
+ * helper's link. The links' backoff (`runner/link.ts` `retryIn`), which that store waits by,
+ * is bounded.
  */
+import { EventEmitter } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -27,7 +34,10 @@ const keychain = { available: true };
 /** Each hold of this computer awake, started and stopped, as `app/awake.ts` asks it. */
 const holds: unknown[][] = [];
 let nextHold = 1;
+/** The system's wake as the app hears it (`powerMonitor`'s `resume`), a test's to say. */
+const power = new EventEmitter();
 vi.mock("electron", () => ({
+  powerMonitor: power,
   powerSaveBlocker: {
     start: (kind: string) => {
       holds.push(["start", kind]);
@@ -60,8 +70,9 @@ vi.mock("../install/system.ts", async (real) => ({
 }));
 
 const { FORGOTTEN, helperRefused, REFUSED, RunsAtOnce } = await import("../app/capacity.ts");
-const { HelperGone, HelperStore } = await import("../app/store.ts");
+const { HelperGone, HelperSilent, HelperStore, START_MS } = await import("../app/store.ts");
 const { KeepAwake } = await import("../app/awake.ts");
+const { retryIn } = await import("./link.ts");
 
 let userData = "";
 let file = "";
@@ -151,11 +162,27 @@ describe("the owner's runs at once at the protected install's helper", () => {
   let asked: unknown[][];
   /** The helper's status, a test's: an older helper's, with no count of runs, unless set. */
   let status: Record<string, unknown>;
+  /**
+   * What the helper does at its next ask of `op` but `capacity`, once, a test's: `drop` closes
+   * the socket unanswered (the helper restarting), `hold` keeps its answer until `release`.
+   */
+  let next: { op: string; then: "drop" | "hold" } | null;
+  let release: () => void;
   let server: Server;
   const sockets: Socket[] = [];
+  /** Each store a test connected, closed after it, so none connects again past its test. */
+  const stores: { close(): void }[] = [];
+  /** Where the stand-in helper listens. */
+  const socketPath = () => join(userData, `${process.getuid!()}.sock`);
+  async function connect(runs: Parameters<typeof HelperStore.connect>[0]) {
+    const store = await HelperStore.connect(runs);
+    stores.push(store!);
+    return store;
+  }
   beforeEach(async () => {
     asked = [];
     status = { paired: null };
+    next = null;
     helperRun.at = userData;
     server = createServer((socket) => {
       sockets.push(socket);
@@ -168,6 +195,17 @@ describe("the owner's runs at once at the protected install's helper", () => {
                                                              capacity?: unknown };
           buffered = buffered.slice(at + 1);
           asked.push(ask.op === "capacity" ? [ask.op, ask.capacity] : [ask.op]);
+          if (next?.op === ask.op) {
+            const { then } = next;
+            next = null;
+            if (then === "drop") {
+              socket.destroy();
+              return;
+            }
+            const reply = `${JSON.stringify({ id: ask.id, ok: true, status })}\n`;
+            release = () => socket.write(reply);
+            continue;
+          }
           const said = ask.op === "capacity" ? answer(ask.capacity)
             : { ok: true, status };
           if (said === null) {
@@ -180,22 +218,31 @@ describe("the owner's runs at once at the protected install's helper", () => {
       });
     });
     await new Promise<void>((resolve) => {
-      server.listen(join(userData, `${process.getuid!()}.sock`), resolve);
+      server.listen(socketPath(), resolve);
     });
   });
   afterEach(async () => {
+    vi.useRealTimers();
+    for (const store of stores.splice(0)) {
+      store.close();
+    }
     for (const socket of sockets.splice(0)) {
       socket.destroy();
     }
     await new Promise((resolve) => server.close(resolve));
   });
 
-  /** The ops the helper was asked once `count` were. */
-  async function heard(count: number): Promise<unknown[][]> {
-    for (const deadline = Date.now() + 5000; asked.length < count;) {
+  /** Once `check` holds, read again every 10 ms; 5 s is its liveness bound alone. */
+  async function until(check: () => boolean | Promise<boolean>): Promise<void> {
+    for (const deadline = Date.now() + 5000; !await check();) {
       expect(Date.now()).toBeLessThan(deadline);
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
+  }
+
+  /** The ops the helper was asked once `count` were. */
+  async function heard(count: number): Promise<unknown[][]> {
+    await until(() => asked.length >= count);
     return asked;
   }
 
@@ -206,7 +253,7 @@ describe("the owner's runs at once at the protected install's helper", () => {
     await (await restart()).set(3);
     const runs = await restart();
     const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const store = await HelperStore.connect(runs);
+    const store = await connect(runs);
     expect(runs.view()).toEqual({ value: null, most: RUNS_CEILING, kept: true,
                                   said: helperRefused("the helper does not know that request") });
     expect(await heard(4)).toEqual([["status"], ["capacity", 3], ["capacity", null], ["run"]]);
@@ -223,7 +270,7 @@ describe("the owner's runs at once at the protected install's helper", () => {
          ? { ok: false, said: "runs at once is off, or a whole number from 1 to 5" }
          : { ok: true };
        const runs = await restart();
-       const store = await HelperStore.connect(runs);
+       const store = await connect(runs);
        const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
        await runs.set(7);
        expect(await heard(5)).toEqual([["status"], ["capacity", null], ["run"],
@@ -240,7 +287,7 @@ describe("the owner's runs at once at the protected install's helper", () => {
        // A helper refusing past 5, its refusal of 7 answered only once 3 is asked.
        answer = (value) => typeof value === "number" && value > 5 ? null : { ok: true };
        const runs = await restart();
-       const store = await HelperStore.connect(runs);
+       const store = await connect(runs);
        const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
        await runs.set(7);
        await heard(4);
@@ -248,10 +295,7 @@ describe("the owner's runs at once at the protected install's helper", () => {
        expect(await heard(5)).toEqual([["status"], ["capacity", null], ["run"],
                                        ["capacity", 7], ["capacity", 3]]);
        // The refusal of 7 read, and said in the log alone.
-       for (const deadline = Date.now() + 5000; said.mock.calls.length === 0;) {
-         expect(Date.now()).toBeLessThan(deadline);
-         await new Promise((resolve) => setTimeout(resolve, 10));
-       }
+       await until(() => said.mock.calls.length > 0);
        expect(runs.view()).toEqual({ value: 3, most: RUNS_CEILING, kept: true, said: null });
        expect(asked).toHaveLength(5);
        store!.close();
@@ -261,7 +305,7 @@ describe("the owner's runs at once at the protected install's helper", () => {
   it("reads how many runs the helper's runner holds from its status, and no count at all, " +
      "never 0, from an older helper's that does not say", async () => {
        answer = () => ({ ok: true });
-       const store = await HelperStore.connect(await restart());
+       const store = await connect(await restart());
        expect(store!.live).toBeNull();
        let told = 0;
        store!.on("changed", () => told++);
@@ -282,7 +326,7 @@ describe("the owner's runs at once at the protected install's helper", () => {
        answer = () => ({ ok: true });
        holds.length = 0;
        nextHold = 1;
-       const store = (await HelperStore.connect(await restart()))!;
+       const store = (await connect(await restart()))!;
        const awake = await KeepAwake.open(join(userData, "awake.bin"), store);
        await awake.set(true);
        status = { paired: null, runs: 1 };
@@ -294,15 +338,14 @@ describe("the owner's runs at once at the protected install's helper", () => {
        expect([store.live, awake.view().held]).toEqual([0, false]);
        await store.open();
        expect([store.live, awake.view().held]).toEqual([1, true]);
-       // The helper gone, or restarted: it stops its runner once the app's socket closes.
+       // The helper gone, or restarted: it stops its runner once the app's socket closes, and
+       // a restarted one's holds none.
        const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+       status = { paired: null, runs: 0 };
        for (const socket of sockets) {
          socket.destroy();
        }
-       for (const deadline = Date.now() + 5000; store.live !== 0;) {
-         expect(Date.now()).toBeLessThan(deadline);
-         await new Promise((resolve) => setTimeout(resolve, 10));
-       }
+       await until(() => store.live === 0);
        expect(awake.view().held).toBe(false);
        expect(holds).toEqual([["start", "prevent-app-suspension"], ["stop", 1],
                               ["start", "prevent-app-suspension"], ["stop", 2]]);
@@ -310,39 +353,184 @@ describe("the owner's runs at once at the protected install's helper", () => {
        said.mockRestore();
      });
 
-  it("refuses an ask waiting at its socket's close, and every later one at once, by name, " +
-     "saying so in the log, its link offline", async () => {
+  it("refuses an ask waiting at its socket's close, and every new one at once, by name, its " +
+     "link offline, until it connects again on its own and hands the helper the owner's runs " +
+     "at once as they are now and the session, then is answered", async () => {
        answer = () => ({ ok: true });
        const runs = await restart();
-       const store = (await HelperStore.connect(runs))!;
-       // A helper that holds its answer to the next limit, then goes.
+       const store = (await connect(runs))!;
+       let told = 0;
+       store.on("changed", () => told++);
+       // A helper that holds its answer to the next limit, then goes, and takes no connection
+       // until it is started again.
        answer = () => null;
        const waiting = store.ask("capacity", { capacity: 3 });
        await heard(4);
+       // The link's poll of the status run by the test, on its fake clock.
+       vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
        const link = store.link();
        const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
-       for (const socket of sockets) {
+       // Each try again at once (`retryIn`, its jitter 0), so the test waits on no backoff.
+       const random = vi.spyOn(Math, "random").mockReturnValue(0);
+       const stopped = new Promise((resolve) => server.close(resolve));
+       for (const socket of sockets.splice(0)) {
          socket.destroy();
        }
+       await stopped;
        await expect(waiting).rejects.toThrow(HelperGone);
        await expect(store.ask("status")).rejects.toThrow(HelperGone);
-       await expect(store.open()).rejects.toThrow(new HelperGone().message);
+       // The device as the app's start reads it waits for the next connection instead.
+       const reopened = store.open();
        expect(asked).toHaveLength(4);
        // Its link, read from its status, is offline in that refusal's words.
-       expect(await new Promise((resolve) => link.once("state", resolve)))
-         .toEqual({ kind: "offline", said: new HelperGone().message });
-       link.close();
+       const state = new Promise((resolve) => link.once("state", resolve));
+       vi.runOnlyPendingTimers();
+       expect(await state).toEqual({ kind: "offline", said: new HelperGone().message });
        expect(said).toHaveBeenCalledWith("the protected copy's helper closed the app's " +
                                          `connection: ${new HelperGone().message}`);
        // A later limit is refused the same way, and said in the log, not left waiting.
        await runs.set(2);
-       for (const deadline = Date.now() + 5000; said.mock.calls.length < 2;) {
-         expect(Date.now()).toBeLessThan(deadline);
-         await new Promise((resolve) => setTimeout(resolve, 10));
-       }
-       expect(said).toHaveBeenLastCalledWith("the runs at once was not handed to the " +
-                                             `protected copy's helper: ${
-                                               new HelperGone().message}`);
+       const lines = () => said.mock.calls.map(([line]) => String(line));
+       await until(() => lines().includes("the runs at once was not handed to the protected " +
+                                          `copy's helper: ${new HelperGone().message}`));
+       // Tried again while no helper takes it, and said so.
+       const tried = "the protected copy's helper did not take the app's connection";
+       await until(() => lines().some((line) => line.startsWith(tried)));
+       // The helper started again, its runner holding a run: the store connects to it.
+       answer = () => ({ ok: true });
+       status = { paired: null, runs: 1 };
+       rmSync(socketPath(), { force: true });
+       await new Promise<void>((resolve) => {
+         server.listen(socketPath(), resolve);
+       });
+       expect((await heard(7)).slice(4, 7)).toEqual([["status"], ["capacity", 2], ["run"]]);
+       await until(() => store.ask("status").then(() => true, () => false));
+       expect(await reopened).toBeNull();
+       // Its count read anew: 0 at the close, then the new runner's.
+       expect([store.live, told]).toEqual([1, 2]);
+       // Each try that found no helper said once in the log, however many there were.
+       expect(lines().filter((line) => line.startsWith(tried))).toHaveLength(1);
+       link.close();
+       random.mockRestore();
        said.mockRestore();
+     });
+
+  it("connects again on its own when the helper closes its first connection before it " +
+     "attaches, the app's start waiting for it, never ended by it", async () => {
+       answer = () => ({ ok: true });
+       // The helper restarting as the app starts: the first connection closes unanswered.
+       next = { op: "status", then: "drop" };
+       const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+       const random = vi.spyOn(Math, "random").mockReturnValue(0);
+       const store = (await connect(await restart()))!;
+       expect(asked).toEqual([["status"], ["status"], ["capacity", null], ["run"]]);
+       expect(await store.open()).toBeNull();
+       expect(said.mock.calls.map(([line]) => String(line))).toEqual([
+         "the protected copy's helper did not take the app's connection, so it is tried again " +
+         `later: ${new HelperGone().message}`]);
+       random.mockRestore();
+       said.mockRestore();
+     });
+
+  it("fails the app's start by name, promising no reconnect, once a helper that took its " +
+     "connection has not answered by the start's bound", async () => {
+       answer = () => ({ ok: true });
+       // A helper that takes the connection, then never answers.
+       next = { op: "status", then: "hold" };
+       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+       let settled = false;
+       const starting = HelperStore.connect(await restart());
+       starting.then(() => { settled = true; }, () => { settled = true; });
+       // The helper asked, and the start's bound set: read from the clock's own record.
+       for (const deadline = Date.now() + 5000; vi.getTimerCount() === 0 || asked.length === 0;) {
+         expect(Date.now()).toBeLessThan(deadline);
+         await new Promise((resolve) => setImmediate(resolve));
+       }
+       expect(asked).toEqual([["status"]]);
+       await vi.advanceTimersByTimeAsync(START_MS - 1);
+       expect(settled).toBe(false);
+       await vi.advanceTimersByTimeAsync(1);
+       await expect(starting).rejects.toThrow(HelperSilent);
+       await expect(starting).rejects.toThrow("did not answer the app as it started: open " +
+                                              "TinyAssets again");
+       expect(vi.getTimerCount()).toBe(0);
+     });
+
+  it("fails the start's read of the device by name, and tries no more, once a helper lost " +
+     "under it stays away past the start's bound", async () => {
+       answer = () => ({ ok: true });
+       const store = (await connect(await restart()))!;
+       const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+       const lines = () => said.mock.calls.map(([line]) => String(line));
+       // Each try again at half its ceiling: 1 s, 2 s, 4 s ... on the test's clock.
+       const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+       // The helper drops the attached connection and takes no other.
+       const stopped = new Promise((resolve) => server.close(resolve));
+       for (const socket of sockets.splice(0)) {
+         socket.destroy();
+       }
+       await stopped;
+       /** Once `check` holds, the real event loop turned between reads; 5 s its liveness. */
+       const settled = async (check: () => boolean) => {
+         for (const deadline = Date.now() + 5000; !check();) {
+           expect(Date.now()).toBeLessThan(deadline);
+           await new Promise((resolve) => setImmediate(resolve));
+         }
+       };
+       // The loss seen: a try again set.
+       await settled(() => vi.getTimerCount() === 1);
+       // The start's read waits, its bound set beside that try.
+       const reading = store.open();
+       reading.catch(() => undefined);
+       await vi.advanceTimersByTimeAsync(START_MS - 1);
+       // The tries that fell before the bound found no helper, said so, and set the next.
+       await settled(() => lines().some((line) => line.startsWith(
+         "the protected copy's helper did not take the app's connection")) &&
+         vi.getTimerCount() === 2);
+       await vi.advanceTimersByTimeAsync(1);
+       await expect(reading).rejects.toThrow(HelperSilent);
+       // Closed at the bound: the next try is gone with it.
+       expect(vi.getTimerCount()).toBe(0);
+       random.mockRestore();
+       said.mockRestore();
+     });
+
+  it("hands a runs at once set while a connection attaches on that connection", async () => {
+       answer = () => ({ ok: true });
+       next = { op: "run", then: "hold" };
+       const runs = await restart();
+       const connecting = connect(runs);
+       expect(await heard(3)).toEqual([["status"], ["capacity", null], ["run"]]);
+       await runs.set(4);
+       expect(await heard(4)).toEqual([["status"], ["capacity", null], ["run"], ["capacity", 4]]);
+       release();
+       expect(await connecting).not.toBeNull();
+     });
+
+  it("asks the helper to open its link afresh at each wake of this computer, and not once that " +
+     "link is closed", async () => {
+       answer = () => ({ ok: true });
+       const store = (await connect(await restart()))!;
+       const link = store.link();
+       power.emit("resume");
+       expect(await heard(4)).toEqual([["status"], ["capacity", null], ["run"], ["reattach"]]);
+       link.close();
+       power.emit("resume");
+       await store.open();
+       expect(asked).toEqual([["status"], ["capacity", null], ["run"], ["reattach"],
+                              ["status"]]);
+     });
+});
+
+describe("the links' backoff", () => {
+  it("waits a random part of a ceiling that doubles from 2 s with each failure, to 60 s at most",
+     () => {
+       const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+       expect([1, 2, 5, 6, 7, 1100].map(retryIn))
+         .toEqual([1000, 2000, 16_000, 30_000, 30_000, 30_000]);
+       random.mockReturnValue(0);
+       expect(retryIn(3)).toBe(0);
+       random.mockRestore();
      });
 });
