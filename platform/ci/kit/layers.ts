@@ -19,7 +19,8 @@
  * is one that names a workspace by its package (`@tinyassets/owner/src/x`). Any other is held
  * to `packages`, which every layer states: the ones it names, or, for a layer that ships
  * nothing on its own, any package (`Unlisted`, with its reason), and nothing that names a place
- * another way (an absolute path, a URL, a `#` name).
+ * another way (an absolute path, a URL, a `#` name). In a layer whose files are named by
+ * `<worker>`, each Worker's files may import, too, what its entry in `also` names.
  * A module a workflow's step names inline (`node -e "import … from './…'"`) is checked as its
  * own layer, `INLINE`.
  *
@@ -40,6 +41,14 @@ export interface Unlisted {
   readonly unlisted: string;
 }
 
+/** What more one Worker's files may import than their layer's `may` and `packages` allow. */
+export interface WorkerAlso {
+  /** By the path an import lands on. */
+  readonly may?: readonly string[];
+  /** The specifiers other than a path, each a name and its subpaths. */
+  readonly packages?: readonly string[];
+}
+
 export interface Layer {
   /** What the layer is, as a problem names it. */
   readonly name: string;
@@ -47,8 +56,8 @@ export interface Layer {
   readonly files: readonly string[];
   /** What it may import, by the path an import lands on. */
   readonly may: readonly string[];
-  /** What more one Worker's source may import, by that Worker's folder. */
-  readonly also?: Readonly<Record<string, readonly string[]>>;
+  /** What more one Worker's files may import, by that Worker's folder. */
+  readonly also?: Readonly<Record<string, WorkerAlso>>;
   /**
    * The only specifiers other than a path it may import (a package, a runtime module, an
    * absolute path), each a name and its subpaths; or `Unlisted`.
@@ -120,18 +129,25 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     may: ["platform/<worker>/src/**", "!platform/owner/src/owner-do.ts",
           "platform/<worker>/*.json", "platform/<worker>/dist/**", ...CONTRACT, ...SOURCES,
           ...NOT_TESTS],
+    // Of packages, what wrangler bundles into each Worker, by name and their subpaths: here
+    // only those every Worker imports (none today), and each Worker's own in `also`, so no
+    // package reaches a Worker that does not bundle it.
+    packages: [],
     also: {
-      owner: ["platform/starter/starter.json"],
+      codemode: { packages: ["@earendil-works/pi-codemode", "cloudflare:workers"] },
+      doors: { packages: ["@cloudflare/workers-oauth-provider", "@modelcontextprotocol/server",
+                          "node:crypto"] },
+      files: { packages: ["cloudflare:workers"] },
+      gateway: { packages: ["@earendil-works/pi-ai", "cloudflare:workers"] },
+      owner: { may: ["platform/starter/starter.json"],
+               packages: ["@earendil-works/pi-ai", "@earendil-works/pi-codemode", "agents",
+                          "cloudflare:workers", "node:buffer", "node:crypto"] },
       // The Worker↔runner wire: the Worker writes the documents the runner reads. E2B's
       // transport and a bundle's install, never the tools' calls (`admin.ts`).
-      sandbox: ["platform/sandbox/runner/protocol.ts",
-                "platform/sandbox/e2b/{transport,install}.ts"],
+      sandbox: { may: ["platform/sandbox/runner/protocol.ts",
+                       "platform/sandbox/e2b/{transport,install}.ts"],
+                 packages: ["cloudflare:workers"] },
     },
-    // Of packages, what wrangler bundles into each Worker: its runtime's, the MCP and OAuth
-    // servers, the agents SDK and pi's, by name and their subpaths.
-    packages: ["@cloudflare/workers-oauth-provider", "@earendil-works/pi-ai",
-               "@earendil-works/pi-codemode", "@modelcontextprotocol/server", "agents",
-               "cloudflare:workers", "node:buffer", "node:crypto"],
   },
   {
     // The owner Worker's entry: its one importer of the object's module.
