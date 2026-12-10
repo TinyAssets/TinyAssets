@@ -629,11 +629,17 @@ describe("the runs' rows", () => {
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
     const { run, start } = await ownerRun(r.stub, r.bind(), undefined, "main");
     const owner = r.bind();
+    const firstRequest = { message: "x", client_send_id: "w-0", conversation_id: run.conversation_id };
+    let firstRun = "";
     await r.in(async (instance) => {
       for (let i = 0; i < 3400; i++) {
         const waiting = await instance.agentSubmit(owner, {
           message: "x", client_send_id: `w-${i}`, conversation_id: run.conversation_id });
         await instance.agentCancel(owner, { run_id: waiting.run_id });
+        if (i === 0) {
+          firstRun = waiting.run_id;
+          expect((await instance.agentSubmit(owner, firstRequest)).run_id).toBe(firstRun);
+        }
         // Its runner keeps it alive, however slow the loop runs: unbeaten, its own heartbeat
         // would lapse and the lane settle it `unknown`.
         await instance.runEvents(runnerBinding(r, start), { frames: [] });
@@ -643,6 +649,12 @@ describe("the runs' rows", () => {
     expect(n).toBeLessThanOrEqual(RUNS_KEPT + 1);
     expect(await r.sql("SELECT state FROM runs WHERE id = ?", run.run_id))
       .toEqual([{ state: "running" }]);
+
+    expect(await r.sql("SELECT id FROM runs WHERE id = ?", firstRun)).toEqual([]);
+    const retried = await r.stub.agentSubmit(owner, firstRequest);
+    expect(retried.run_id).not.toBe(firstRun);
+    expect(retried.conversation_id).toBe(run.conversation_id);
+    expect((await r.stub.agentSubmit(owner, firstRequest)).run_id).toBe(retried.run_id);
   });
 });
 

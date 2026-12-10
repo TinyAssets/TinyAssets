@@ -3357,8 +3357,8 @@ export const runsDoors = Object.freeze({
   /**
    * A message to one of the owner's agents (`converse`): a run in a new conversation, or in
    * one of the caller's own (`conversation_id`), resuming its engine's session. A retry with
-   * the same `client_send_id` is the same run. Waits up to `wait_ms` for the run to settle,
-   * then answers the run as it stands; its status is `agentStatus`'s.
+   * the same `client_send_id` returns the run while its receipt is kept. Waits up to `wait_ms`
+   * for the run to settle, then answers the run as it stands; its status is `agentStatus`'s.
    */
   async agentSubmit(o: RunsDoorNeeds, door: Door<SubmitRequest>): Promise<RunView> {
     const asked = await o.door(() => {

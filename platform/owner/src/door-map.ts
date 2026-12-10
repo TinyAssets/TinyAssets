@@ -540,8 +540,9 @@ export interface DoorMethods<H> {
     Promise<AnswerIn<H, "fileRestore">>;
   /**
    * Send a message to one of the owner's agents: a run of its engine in a new conversation, or in
-   * one of yours by conversation_id. A retry with the same client_send_id is the same run. Waits up
-   * to wait_ms for the run to end, then answers the run as it stands: read one not ended yet with
+   * one of yours by conversation_id. A retry with the same client_send_id returns the same run
+   * while its receipt is kept. Once the receipt is gone, a retry can start another run. Waits up to
+   * wait_ms for the run to end, then answers the run as it stands: read one not ended yet with
    * run_status, by its run_id.
    */
   agentSubmit(binding: Binding, request: RequestIn<H, "agentSubmit">):
