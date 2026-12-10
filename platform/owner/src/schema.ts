@@ -3679,9 +3679,9 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   ]),
   // 49 (`runs.ts`, `devices.ts`; `untangle-2026-11/device-sync.md`): the place where each
   // conversation's session was written (`session_place`), the place of the run whose events
-  // named it, so a run placed elsewhere is told its session moved. Every session from
-  // before was the sandbox's: no device's run's session reached another place. Its table is
-  // exported, so its capture triggers image the column. And each device's newest applied
+  // named it, so a run placed elsewhere is told its session moved. Earlier rows record no
+  // writer place. This migration labels every saved session sandbox, even one a device named. The
+  // conversation capture triggers include the new column. And each device's newest applied
   // sync report (`device_syncs`), a sandbox lease's `unnamed_at` for a device, not exported.
   Object.freeze([
     "ALTER TABLE conversations ADD COLUMN session_place TEXT CHECK (session_place IS NULL " +

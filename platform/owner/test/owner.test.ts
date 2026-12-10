@@ -94,6 +94,33 @@ describe("schema migration on wake", () => {
     }
   });
 
+  it("uses the sandbox fallback for pre-49 sessions regardless of the last run's place", async () => {
+    const { stub } = await unseededObject();
+    const sessions = await runInDurableObject(stub, async (_instance: OwnerDO, state) => {
+      await state.storage.deleteAll();
+      migrate(state.storage, MIGRATIONS.slice(0, 48));
+      const sql = state.storage.sql;
+      for (const [index, session, place] of [
+        [1, "s1", "device:0123456789abcdef"], [2, "s2", "sandbox"], [3, null, "sandbox"],
+      ] as const) {
+        const conversation = `cv_${String(index).padStart(32, "0")}`;
+        const run = `run_${String(index).padStart(32, "0")}`;
+        sql.exec("INSERT INTO conversations (id, agent, source, session_id, last_run, " +
+                 "created_at, last_at) VALUES (?, 'main', 'claude-code', ?, ?, 1, 2)",
+                 conversation, session, run);
+        sql.exec("INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
+                 "initiator, unattended, created_at, settled_at) VALUES (?, 'main', ?, " +
+                 "'claude-code', 'vendor_login', ?, 'succeeded', 'owner', 0, 1, 2)",
+                 run, conversation, place);
+      }
+      migrate(state.storage, MIGRATIONS.slice(0, 49));
+      return sql.exec("SELECT session_id, session_place FROM conversations ORDER BY id").toArray();
+    });
+    expect(sessions).toEqual([{ session_id: "s1", session_place: "sandbox" },
+                              { session_id: "s2", session_place: "sandbox" },
+                              { session_id: null, session_place: null }]);
+  });
+
   it("rolls a failing migration back whole and leaves the version where it was", async () => {
     const { stub } = await ownerObject();
     await runInDurableObject(stub, (_instance: OwnerDO, state) => {
