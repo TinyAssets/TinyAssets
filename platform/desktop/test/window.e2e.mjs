@@ -230,12 +230,14 @@ const RUNS_DATA = mkdtempSync(join(tmpdir(), "ta-window-runs-"));
 const RUNNER = mkdtempSync(join(tmpdir(), "ta-window-runner-"));
 /** Each message the stand-in runner got, a line each. */
 const SAW = join(RUNNER, "saw.jsonl");
+/** The stand-in runner, its SHA-256 beside it, as the app's host checks a bundle. */
+const STAND_IN = join(RUNNER, "stand-in.mjs");
 
 /** The window with the app's own runs at once and runner host, on `RUNS_DATA`, paired. */
 async function runsWindow() {
   const launched = await electron.launch({
     env: { ...ENV, KEYCHAIN_SEAL: "test-keychain:", KEYCHAIN_ROTATED: "test-keychain-rotated:",
-           WINDOW_RUNNER: RUNNER },
+           WINDOW_RUNNER: STAND_IN },
     args: ["--no-sandbox", "--ozone-platform=headless", "--disable-gpu",
            `--user-data-dir=${RUNS_DATA}`, "-r", join(HERE, "keychain.cjs"),
            join(HERE, "window-fixture.cjs")] });
@@ -270,14 +272,13 @@ const changed = (capacity) => (message) => message.type === "capacity"
 test("the owner's runs at once is set in the window, refused there off its range, kept " +
      "across a restart, and shown and handed to the runner each time; off is no limit",
      async () => {
-  const bundle = join(RUNNER, "runner.mjs");
-  writeFileSync(bundle, `import { appendFileSync } from "node:fs";
+  writeFileSync(STAND_IN, `import { appendFileSync } from "node:fs";
 process.parentPort.on("message", (event) => {
   appendFileSync(${JSON.stringify(SAW)}, JSON.stringify(event.data) + "\\n");
 });
 `);
-  writeFileSync(`${bundle}.sha256`,
-                createHash("sha256").update(readFileSync(bundle)).digest("hex"));
+  writeFileSync(`${STAND_IN}.sha256`,
+                createHash("sha256").update(readFileSync(STAND_IN)).digest("hex"));
   let { launched, section } = await runsWindow();
   try {
     assert.ok((await section.innerText()).includes("Runs at once: Off. This computer takes " +
