@@ -63,7 +63,9 @@ import { runnerPath } from "../install/env.ts";
 import { PROVEN, type Proof, proveInstall } from "../install/proof.ts";
 import type { Account } from "../install/system.ts";
 import { Link, type LinkNet, NODE_NET } from "../runner/link.ts";
-import { type Call, type Down, KEY_STAND_IN, lines, type Up } from "../runner/relay.ts";
+import {
+  type Call, type Down, KEY_STAND_IN, lines, runCount, type Up,
+} from "../runner/relay.ts";
 
 import { helperIdentity, publicKeyOf, stateFolder } from "./identity.ts";
 import { helperSocket } from "./paths.ts";
@@ -495,8 +497,7 @@ export class Helper {
         link.reattach();
       } else if (message.type === "reattach") {
         user.deviceLink?.reattach();
-      } else if (message.type === "runs" && user.runner === runner
-                 && Number.isSafeInteger(message.live) && message.live >= 0) {
+      } else if (message.type === "runs" && user.runner === runner && runCount(message.live)) {
         user.runs = message.live;
       } else if (message.type === "fetch") {
         void this.#send(message, held, install, down);

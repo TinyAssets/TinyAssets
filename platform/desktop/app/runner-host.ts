@@ -45,6 +45,7 @@ import { signinShape } from "../../sources/src/signin.ts";
 import { servedRecord } from "../../sources/src/served.ts";
 import { runnerPath } from "../install/env.ts";
 import type { Ask } from "../runner/device.ts";
+import { runCount } from "../runner/relay.ts";
 import type { RunsAtOnce } from "./capacity.ts";
 import type { Frame, Link, LinkState } from "./link.ts";
 import type { Pairing } from "./pairing.ts";
@@ -218,7 +219,7 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
         this.emit("changed");
       } else if (message.type === "runs" && this.#child === child) {
         const { live } = message as { live?: unknown };
-        if (typeof live === "number" && Number.isSafeInteger(live) && live >= 0) {
+        if (runCount(live)) {
           this.#live = live;
           this.emit("changed");
         }

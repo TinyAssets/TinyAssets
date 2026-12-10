@@ -22,6 +22,7 @@ import { createConnection, type Socket } from "node:net";
 import { helperFingerprintFile, type InstallState } from "../../contract/src/device.ts";
 import { helperSocket } from "../helper/paths.ts";
 import { type InstallSystem, systemOf } from "../install/system.ts";
+import { runCount } from "../runner/relay.ts";
 
 import { helperRefused, type RunsAtOnce } from "./capacity.ts";
 import { keychain, Kept } from "./keychain.ts";
@@ -276,7 +277,7 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
    */
   get live(): number | null {
     const runs = this.#said?.runs;
-    return typeof runs === "number" && Number.isSafeInteger(runs) && runs >= 0 ? runs : null;
+    return runCount(runs) ? runs : null;
   }
 
   async can(): Promise<boolean> {
