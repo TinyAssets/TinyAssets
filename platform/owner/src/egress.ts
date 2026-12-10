@@ -113,6 +113,7 @@ import type { Notices } from "./notices";
 import type { Runs } from "./runs";
 import { bundledSources } from "../../sources/src/catalog";
 import { type PricedBy, pricedBy } from "../../sources/src/routers";
+import type { SourceRecord } from "../../sources/src/schema";
 import { clock, clockMs } from "./clock";
 
 /** The lease a call is under: a sandbox's, or a device's run's own; what both have. */
@@ -261,6 +262,30 @@ export function egressPrice(models: readonly ModelRecord[], input: number,
   return Math.max(...models.map((model) => priced(dearest(model),
                                                   Math.min(input, model.contextWindow),
                                                   Math.min(output, model.maxTokens))));
+}
+
+/**
+ * Whether a call of `model` holds no more than one of `than` alone, both of a connection's
+ * `models` on a source of `record`, so a fallback the owner hands beside `than` (`runs.ts`
+ * `#pick`) never raises the charge `#reserve` holds for the call: each model `model` is priced
+ * by (`pricedBy`) costs, by `egressPrice` at `model`'s window, at most one `than` is priced by
+ * at `than`'s, at every output the door may hold, up to `than`'s cap. Each price is linear in
+ * the output but where a cap bends it, so comparing at those outputs compares at every one,
+ * to the µ$ each rounds up to. A model priced at nothing holds nothing, whatever its window
+ * and cap; one whose price is not known is never one.
+ */
+export function pricedAtMost(record: SourceRecord | undefined, models: readonly ModelRecord[],
+                             model: ModelRecord, than: ModelRecord): boolean {
+  const own = pricedBy(record, models, model);
+  const bound = pricedBy(record, models, than);
+  if (own === null || bound === null) {
+    return false;
+  }
+  const most = than.maxTokens;
+  return own.models.every((each) => bound.models.some((by) =>
+    [0, most, each.maxTokens, by.maxTokens].filter((output) => output <= most).every((output) =>
+      egressPrice([each], model.contextWindow, output)
+        <= egressPrice([by], than.contextWindow, output))));
 }
 
 

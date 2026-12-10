@@ -57,7 +57,9 @@ holds its own smaller one (the Messages API's 3), and the owner never hands more
 - **`pricedAtMost` gains the output cap** (#5956's review): each model a fallback is priced by
   gives no more output than the smallest cap of those the chosen is priced by. A router to A
   (cheap, 100k output) and B (dear, 4k) is held at each one's rates for its own output; a
-  fallback at B's rates with 100k would have raised the hold.
+  fallback at B's rates with 100k would have raised the hold. (Corrected by `free-walk.md`:
+  the window and cap bounds became the hold itself, each price by `egressPrice` at every
+  output the door may hold, which refuses that fallback and admits a free one of any window.)
 
 ## Problems found (untangle step 2)
 

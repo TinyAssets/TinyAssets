@@ -22,7 +22,7 @@ import {
 } from "../../contract/src/egress";
 import {
   EGRESS_LIMITS, egressPrice,
-  LOST_AFTER_S,
+  LOST_AFTER_S, pricedAtMost,
 } from "../src/egress";
 import {
   EGRESS_DEADLINE_S, METERED_COST_MAX, RESET_LATEST_S, RUN_FALLBACKS, SPEND_KEPT,
@@ -54,7 +54,6 @@ import {
   type NetworkPlan, SANDBOX_WAITING, type SandboxSignin, type SandboxStart,
 } from "../../contract/src/sandbox";
 import { bundledSources } from "../../sources/src/catalog";
-import { pricedAtMost } from "../../sources/src/routers";
 import { RUN_BASICS, runEnv } from "../../sources/src/run-env";
 import { erasedWhole } from "./erasure-support";
 
@@ -1185,6 +1184,59 @@ describe("the spend caps", () => {
     // 1.5 µ$ of input.
     expect(priced({ cost: { input: 0.5, output: 0.25, cacheRead: 0, cacheWrite: 0 } }, 3, 0))
       .toBe(2);
+  });
+
+  it("admit a fallback only where its call holds no more than the one reserved for the chosen",
+     () => {
+    const record = bundledSources().get("openrouter")!;
+    const rates = { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 1 };
+    const ZERO = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    const model = (id: string, cost: Partial<ModelRecord["cost"]> = {}, contextWindow = 100_000,
+                   maxTokens = 10_000) =>
+      ({ id, contextWindow, maxTokens, cost: { ...rates, ...cost } }) as ModelRecord;
+    const CHOSEN = model("acme/chosen");
+    const at = (fallback: ModelRecord, chosen = CHOSEN, more: ModelRecord[] = []) =>
+      pricedAtMost(record, [chosen, fallback, ...more], fallback, chosen);
+    // Priced alike, or below, on the same window or a shorter one: admitted.
+    expect(at(model("acme/same"))).toBe(true);
+    expect(at(model("acme/cheap", { input: 0.5, output: 1 }, 50_000))).toBe(true);
+    // Dearer on any rate a call is reserved at: refused.
+    expect(at(model("acme/output", { output: 2.5 }))).toBe(false);
+    expect(at(model("acme/write", { cacheWrite: 1.25 }))).toBe(false);
+    expect(at(model("acme/read", { cacheRead: 1.5 }))).toBe(false);
+    // Alike at its base rates but dearer past a long context: refused.
+    const tier = { inputTokensAbove: 50_000, ...rates, input: 2, cacheWrite: 2 };
+    expect(at(model("acme/long", { tiers: [tier] }))).toBe(false);
+    // A longer window at the same rates holds its longer input: refused.
+    expect(at(model("acme/wide", {}, 200_000))).toBe(false);
+    // Bounded by the hold, not by the window or the cap: a longer window at a cheaper input,
+    // and a larger cap, whose output the call is clamped to the chosen's, hold no more.
+    expect(at(model("acme/wide-cheap", { input: 0.4, cacheWrite: 0.4 }, 200_000))).toBe(true);
+    expect(at(model("acme/long-output", {}, 100_000, 20_000))).toBe(true);
+    // A free model holds nothing whatever its window: every free mate is admitted, and a
+    // priced one whose longer window raises the hold is not.
+    const FREE = model("acme/chosen:free", ZERO, 262_144, 32_768);
+    expect(at(model("acme/wide:free", ZERO, 1_048_576, 262_144), FREE)).toBe(true);
+    expect(at(model("acme/wide-priced", {}, 1_048_576, 262_144), FREE)).toBe(false);
+    // A router is what it may route to: refused while that holds a dearer model.
+    const router = model("openrouter/auto", ZERO);
+    expect(at(router, CHOSEN, [model("acme/cheap", { input: 0.5 })])).toBe(true);
+    expect(at(router, CHOSEN, [model("acme/dear", { output: 3 })])).toBe(false);
+    // A model whose price is not known (listed at zero, no router and not free): never.
+    expect(at(model("acme/unpriced", ZERO))).toBe(false);
+    // A router to a cheap model of a long output and a dear one of a short output is held at
+    // each one's rates for its own output: a fallback at the dear one's rates with the cheap
+    // one's output would bill past what was held, unless its output is the shortest.
+    const routes = { ...record, routers: [{ models: ["acme/router"], to: ["acme/a", "acme/b"],
+                                            cite: record.routers![0]!.cite }] };
+    const routed = [model("acme/router", ZERO, 100_000, 100_000),
+                    model("acme/a", { input: 0.5, output: 1 }, 100_000, 100_000),
+                    model("acme/b", { output: 4 }, 100_000, 4_000)];
+    const fallback = (maxTokens: number) => model("acme/f", { output: 4 }, 100_000, maxTokens);
+    const over = (maxTokens: number) => pricedAtMost(routes, [...routed, fallback(maxTokens)],
+                                                     fallback(maxTokens), routed[0]!);
+    expect(over(100_000)).toBe(false);
+    expect(over(4_000)).toBe(true);
   });
 
   it("find the most output a cost room takes by bisection, about log2 of the bound in prices",

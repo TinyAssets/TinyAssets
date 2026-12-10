@@ -118,13 +118,13 @@ import {
 } from "../../contract/src/limits";
 import { type Candidate, type Plan, ranked, type Usable } from "./auto";
 import { pickable, type Ranking } from "../../sources/src/ranking";
-import { pricedAtMost } from "../../sources/src/routers";
 import { nextOccurrence, parseCron } from "./cron";
 import { Refusal } from "../../contract/src/refusal";
 import type { DoorRequests } from "../../contract/src/requests";
 import type { FileReaction } from "./files";
 import type { OwnerStorage } from "./gate";
 import { periods } from "./money";
+import { pricedAtMost } from "./egress";
 import { refuseRestoring } from "./restore";
 import type { RunMeter } from "./sandbox-time";
 import { SIGNIN_OFF, switchedOn } from "./signins";
