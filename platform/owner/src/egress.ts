@@ -265,20 +265,26 @@ export function egressPrice(models: readonly ModelRecord[], input: number,
 }
 
 /**
- * Whether a call of `model` holds no more than one of `than` alone, both of a connection's
- * `models` on a source of `record`, so a fallback the owner hands beside `than` (`runs.ts`
- * `#pick`) never raises the charge `#reserve` holds for the call: each model `model` is priced
- * by (`pricedBy`) costs, by `egressPrice` at `model`'s window, at most one `than` is priced by
- * at `than`'s, at every output the door may hold, up to `than`'s cap. Each price is linear in
- * the output but where a cap bends it, so comparing at those outputs compares at every one,
- * to the µ$ each rounds up to. A model priced at nothing holds nothing, whatever its window
- * and cap; one whose price is not known is never one.
+ * Whether a call of `model` holds no more than one of `than` alone, under the owner's `caps`,
+ * both of a connection's `models` on a source of `record`, so a fallback the owner hands
+ * beside `than` (`runs.ts` `#pick`) never raises a hold `#reserve` makes that may bind, and
+ * the owner's caps only ever limit the model `auto` chose (Fact 15).
+ * - Its charge, which a cost cap may bind: each model `model` is priced by (`pricedBy`) costs,
+ *   by `egressPrice` at `model`'s window, at most one `than` is priced by at `than`'s, at every
+ *   output the door may hold, up to `than`'s cap. Each price is linear in the output but where
+ *   a cap bends it, so comparing at those outputs compares at every one, to within 1 µ$ (each
+ *   rounds up). A model priced at nothing holds nothing, whatever its window and cap.
+ * - Its tokens, which only the owner's `run_tokens` binds (off unless set): the input held is
+ *   the longest window a call lists, so under that cap `model`'s is no longer than `than`'s.
+ * One whose price is not known is never one.
  */
-export function pricedAtMost(record: SourceRecord | undefined, models: readonly ModelRecord[],
-                             model: ModelRecord, than: ModelRecord): boolean {
+export function heldAtMost(record: SourceRecord | undefined, models: readonly ModelRecord[],
+                           model: ModelRecord, than: ModelRecord,
+                           caps: Pick<EgressCaps, "run_tokens">): boolean {
   const own = pricedBy(record, models, model);
   const bound = pricedBy(record, models, than);
-  if (own === null || bound === null) {
+  if (own === null || bound === null
+      || (caps.run_tokens !== null && model.contextWindow > than.contextWindow)) {
     return false;
   }
   const most = than.maxTokens;

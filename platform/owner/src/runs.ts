@@ -124,7 +124,7 @@ import type { DoorRequests } from "../../contract/src/requests";
 import type { FileReaction } from "./files";
 import type { OwnerStorage } from "./gate";
 import { periods } from "./money";
-import { pricedAtMost } from "./egress";
+import { heldAtMost } from "./egress";
 import { refuseRestoring } from "./restore";
 import type { RunMeter } from "./sandbox-time";
 import { SIGNIN_OFF, switchedOn } from "./signins";
@@ -240,6 +240,7 @@ type Initiator = "owner" | "client" | "schedule" | "mail";
 
 /** The owner's own spending caps, in µ$, as the model policy leaves them. */
 export interface SpendCaps {
+  readonly run_tokens: number | null;
   readonly daily_cost: number | null;
   readonly monthly_cost: number | null;
   readonly sources: { readonly [source: string]: { readonly daily_cost?: number | null;
@@ -2076,8 +2077,8 @@ export class Runs {
     });
     // The models a key's model `auto` chose may be served on instead when its own is refused
     // (`model-fallbacks.md`): the rest of that connection's that it may pick there (`offered`,
-    // `auto`'s order), each a call on which costs no more than one reserved for the chosen;
-    // none on a plan, or for a model the agent names, which is its own choice.
+    // `auto`'s order), each a call on which holds no more than one reserved for the chosen,
+    // under the owner's caps; none on a plan, or for a model the agent names, its own choice.
     const fallbacksOf = (chosen: Offered, offered: readonly Offered[]): string[] => {
       if (chosen.connection === null || file.model !== null) {
         return [];
@@ -2085,13 +2086,15 @@ export class Runs {
       const key = keys.find((one) => one.connection === chosen.connection)!;
       const record = sources.get(key.source);
       const modelOf = (id: string) => key.models.find((model) => model.id === id)!;
+      const caps = this.#host.caps();
       const fallbacks: string[] = [];
       for (const other of offered) {
         if (fallbacks.length === RUN_FALLBACKS) {
           break;
         }
         if (other !== chosen && other.connection === chosen.connection
-            && pricedAtMost(record, key.models, modelOf(other.model), modelOf(chosen.model))) {
+            && heldAtMost(record, key.models, modelOf(other.model), modelOf(chosen.model),
+                          caps)) {
           fallbacks.push(other.model);
         }
       }

@@ -32,6 +32,10 @@ catalog update; read at call time, the dearer fallback is held at its new price 
 the owner's own list nothing changes: each fallback `pricedAtMost` admits costs no more than
 the chosen at every output, so the hold equals the chosen's alone. `pricedAtMost` stays the
 pick rule that keeps a run's list from raising its holds; the door no longer depends on it.
+(Corrected by `free-walk.md`: the rule is now `owner/src/egress.ts` `heldAtMost`. It keeps
+both holds that may bind: the charge, by the door's own `egressPrice`, and, only under the
+owner's `run_tokens` cap, the input held at the longest window listed, so a fallback is then
+no wider than the chosen. With no token cap, a free mate of any window is handed.)
 
 **Refused before any reserve, at the gateway** (nothing charged): a fallback path holding
 anything but a list or null, or an entry that is neither a model id nor an object holding only

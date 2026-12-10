@@ -19,19 +19,31 @@ pattern (`*:free`), so `auto` never offered it to a free key.
 
 ## As built
 
-- **(a1) The bound is the hold** (`owner/src/egress.ts` `pricedAtMost`). Each model a fallback
-  is priced by (`pricedBy`) must cost, by the door's own `egressPrice` at the fallback's window,
-  at most one the chosen is priced by at the chosen's, at every output the door may hold (up to
-  the chosen's cap, which the gateway clamps every call to). Each price is linear in the output
-  but where a cap bends it, so it compares at 0, the chosen's cap and the two models' caps. A
-  free model holds nothing, so every free mate passes, whatever its window or cap; a priced one
-  whose longer window raises the input held is still refused; one whose price is not known is
-  never handed. A longer window at a cheaper input, or a larger cap, now passes where it holds
-  no more.
+- **(a1) The bound is the holds that may bind** (`owner/src/egress.ts` `heldAtMost`, renamed
+  from `pricedAtMost`: it now bounds tokens too). Two, the two `#reserve` makes:
+  - **The charge**, which a cost cap may bind. Each model a fallback is priced by (`pricedBy`)
+    must cost, by the door's own `egressPrice` at the fallback's window, at most one the chosen
+    is priced by at the chosen's, at every output the door may hold (up to the chosen's cap,
+    which the gateway clamps every call to). Each price is linear in the output but where a cap
+    bends it, so it compares at 0, the chosen's cap and the two models' caps, to within 1 µ$
+    (`egressPrice` rounds each up; comparing unrounded totals would take a second price path
+    for a µ$). A free model holds nothing, so every free mate passes, whatever its window or
+    cap; a priced one whose longer window raises the input held is still refused. A longer
+    window at a cheaper input, or a larger cap, now passes where it holds no more.
+  - **The tokens**, which only the owner's own `run_tokens` binds (off by default,
+    `MODEL_SETTINGS`). `#reserve` holds a call's input at the longest window it lists and
+    counts it, with the output, against that cap, and an open call's `est_tokens` count in the
+    run's tokens. So under that cap a fallback's window is at most the chosen's; with it off,
+    the token hold binds nothing and the free walk is whole. The window compared is the
+    fallback's own, as `#reserve` reads it (a router's routes do not enter the input held).
+  - One rule beside the price bound, not a check in `#pick`: `#pick` hands it the owner's caps
+    (`RunHost.caps`, now with `run_tokens`), the same caps the door reserves against, so what
+    it admits is what the door would hold, and a change to either hold lands in one function.
+  - One whose price is not known is never handed.
 - **It moved to the door.** The bound must price as the door prices, and the door prices by
   pi-ai's `calculateCost` (`money.ts` `priced`), which the source records' layer may not import
   (`ci/kit/layers.ts`: the contract, its own files and `node:crypto`). So rather than move the
-  price rule to `sources/` or `contract/`, the bound moved to the price rule: `pricedAtMost`
+  price rule to `sources/` or `contract/`, the bound moved to the price rule: it
   left `sources/src/routers.ts` for `owner/src/egress.ts`, beside `egressPrice`, its one caller
   (`runs.ts` `#pick`) importing it there. No copy of the rule is left; its test moved with it.
 - **(a2) `openrouter/free` is a free model** (`sources/records/openrouter.json` `credit.free`).
@@ -69,11 +81,11 @@ pattern (`*:free`), so `auto` never offered it to a free key.
 
 ## Decided past the research
 
-- **The token hold may grow.** `#reserve` holds a call's input at the longest window it lists,
-  and counts it against the run's own `run_tokens` cap. A free mate with a 1M window makes a
-  262k model's call hold 1M input tokens there. That is the most the call can really take,
-  so it is the honest bound; the cap is the owner's own, off by default (`MODEL_SETTINGS`), and
-  still binds. Only the charge is the fallbacks' bound, as the brief names it.
+- **The token hold is a hold too** (review 6278337580 of #6026, thread 4871127461). The first
+  head bounded the charge alone, so under an owner's `run_tokens` cap a wider free mate raised
+  the input held past the cap and the call was refused `run_tokens`, where main ran it. The
+  window bound is back only where that cap is set: the owner's cap then limits what `auto`
+  chose, never a fallback the platform added.
 - The bound is checked against one model the chosen is priced by at a time, as before, not
   against the most of them, so it may refuse a fallback the most of a router's routes would
   cover. It never admits one that raises the hold.
@@ -82,8 +94,10 @@ pattern (`*:free`), so `auto` never offered it to a free key.
 
 - **A hidden copy of the price rule:** `routers.ts` `charged` and the window and cap terms
   restated, by hand, what `egressPrice` computes. Fixed: the bound calls `egressPrice`.
+- **A hold the bound did not know:** the window bound was the token hold's, kept for every
+  owner. Fixed: it holds where the token cap is set, read from the caps the door reads.
 - **Drift:** `model-fallbacks.md` and `fallback-reserve.md` stated the window and cap bounds,
-  and `model-fallbacks.md` and `router-metering.md` placed or deferred `pricedAtMost` and
+  and `model-fallbacks.md` and `router-metering.md` placed or deferred the bound and
   `openrouter/free`. Corrected in place.
 
 ## The tests that fail first
@@ -92,6 +106,11 @@ pattern (`*:free`), so `auto` never offered it to a free key.
   reserved for the chosen" (moved from `sources/guards/routers.test.ts`): a free chosen model
   with a 262k window admits a free mate of 1M and a larger cap, and refuses a priced one of 1M;
   a longer window at a cheaper input and a larger cap are admitted. On main all three refused.
+  Under a `run_tokens` cap the wider free mate is refused and a narrower one admitted.
+- `owner/test/egress.test.ts` "reserves, under the owner's token cap, an auto run's call on a
+  free key whose wider free mates the cap would refuse, ...": with `run_tokens` 500000, a
+  262k chosen model is handed only its 200k mate, not its 1M one, and its call is reserved.
+  On the first head it was handed both and refused `run_tokens`.
 - `owner/test/runs.test.ts` "gives an auto run on a key that pays for nothing the rest of the
   free models ...": its free models now have the live mixed windows and caps; the free key
   hands all 7 mates, the paying key every free one. On main it hands fewer.
