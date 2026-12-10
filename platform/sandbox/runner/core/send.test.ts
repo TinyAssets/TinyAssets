@@ -206,15 +206,19 @@ describe("the runner's send", () => {
     "sends a call the door refused %s on a pooled connection once more on a fresh one, and " +
     "the caller gets its answer", async (code, status) => {
       const door = await doors(pinned(code, status));
-      await warmed(door.origin, "/warm");
+      // Two connections in the pool, both from before the narrowing: a resend on this pool
+      // would find the other.
+      await Promise.all([warmed(door.origin, "/warm"), warmed(door.origin, "/warm")]);
       door.narrow();
       const got = await post(door.origin);
       expect([got.status, await got.json()]).toEqual([200, { ok: true }]);
-      // The warm call and the refused one on the pooled connection, the resend on a new one.
-      expect(door.took.map((call) => [call.path, call.socket])).toEqual([
-        ["/warm", 1], ["/events", 1], ["/events", 2]]);
-      expect(door.took[2]!.body).toBe("{}");
-      expect(door.took[2]!.headers["x-ta-runner"]).toBe("token");
+      // The refused call on a pooled connection, the resend on a new one.
+      expect(door.took.map((call) => call.path)).toEqual(["/warm", "/warm", "/events",
+                                                          "/events"]);
+      expect(door.took[2]!.socket).toBeLessThan(3);
+      expect(door.took[3]!.socket).toBe(3);
+      expect(door.took[3]!.body).toBe("{}");
+      expect(door.took[3]!.headers["x-ta-runner"]).toBe("token");
       const logged = vi.mocked(console.error).mock.calls.map((call) => String(call[0]));
       expect(logged).toHaveLength(1);
       expect(logged[0]).toContain(code);
