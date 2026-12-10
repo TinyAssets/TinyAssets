@@ -977,6 +977,9 @@ describe("a call's reservation", () => {
   it("refuses a model its vendor's listing no longer serves the key", async () => {
     const r = await gated();
     const probe = await r.connect("sk-good", OPENROUTER);
+    // The probe's own models read done first: one still in flight past the revoke would make
+    // its listing call after the arming below, and use up the answer meant for `connection`.
+    await drainDue(r.stub);
     const [served, dropped] = (await pricedModels(r, probe)).map(({ model }) => model.id);
     await r.stub.connectionRevoke(r.session(), { connection: probe });
     await r.gateway.arm("listing", { answer: { models: [{ id: served!, score: null }] } });
