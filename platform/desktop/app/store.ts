@@ -222,9 +222,11 @@ export class HelperStore implements DeviceStore {
   }
 
   /**
-   * The owner's runs at once handed to the helper. A limit it refuses is said in the window and
-   * stands off (`RunsAtOnce.refused`), which hands it off in turn; a refused off leaves the
-   * helper's runner taking the ceiling all the same, so it is only logged.
+   * The owner's runs at once handed to the helper. A limit it refuses, while that limit is still
+   * the one in force (a refusal answered after a later change is of a value no longer set), is
+   * said in the window and stands off (`RunsAtOnce.refused`), which hands it off in turn; a
+   * refused off leaves the helper's runner taking the ceiling all the same, so it is only
+   * logged.
    */
   async #capacity(capacity: RunsAtOnce): Promise<void> {
     const value = capacity.value;
@@ -234,7 +236,7 @@ export class HelperStore implements DeviceStore {
     }
     const said = String(answer["said"]);
     console.error(`the protected copy's helper refused the runs at once: ${said}`);
-    if (value !== null) {
+    if (value !== null && capacity.value === value) {
       capacity.refused(said);
     }
   }

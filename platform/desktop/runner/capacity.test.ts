@@ -125,8 +125,11 @@ describe("the owner's runs at once", () => {
 });
 
 describe("the owner's runs at once at the protected install's helper", () => {
-  /** The helper's answer to its `capacity` op of `value`, a test's. */
-  let answer: (value: unknown) => Record<string, unknown>;
+  /**
+   * The helper's answer to its `capacity` op of `value`, a test's; null holds it back until the
+   * next op is asked, and answered just before that op's.
+   */
+  let answer: (value: unknown) => Record<string, unknown> | null;
   /** Each op the helper was asked, in order, a `capacity` op with its value. */
   let asked: unknown[][];
   let server: Server;
@@ -137,6 +140,7 @@ describe("the owner's runs at once at the protected install's helper", () => {
     server = createServer((socket) => {
       sockets.push(socket);
       let buffered = "";
+      let held = "";
       socket.on("data", (chunk) => {
         buffered += chunk.toString("utf8");
         for (let at = buffered.indexOf("\n"); at >= 0; at = buffered.indexOf("\n")) {
@@ -146,7 +150,12 @@ describe("the owner's runs at once at the protected install's helper", () => {
           asked.push(ask.op === "capacity" ? [ask.op, ask.capacity] : [ask.op]);
           const said = ask.op === "capacity" ? answer(ask.capacity)
             : { ok: true, status: { paired: null } };
-          socket.write(`${JSON.stringify({ id: ask.id, ...said })}\n`);
+          if (said === null) {
+            held = `${JSON.stringify({ id: ask.id, ok: false, said: "past 5" })}\n`;
+            continue;
+          }
+          socket.write(`${held}${JSON.stringify({ id: ask.id, ...said })}\n`);
+          held = "";
         }
       });
     });
@@ -202,6 +211,29 @@ describe("the owner's runs at once at the protected install's helper", () => {
        expect(runs.view()).toEqual({ value: null, most: RUNS_CEILING, kept: true,
                                      said: helperRefused("runs at once is off, or a whole " +
                                                          "number from 1 to 5") });
+       store!.close();
+       said.mockRestore();
+     });
+
+  it("keeps a later limit the helper took when an earlier one's refusal comes after it",
+     async () => {
+       // A helper refusing past 5, its refusal of 7 answered only once 3 is asked.
+       answer = (value) => typeof value === "number" && value > 5 ? null : { ok: true };
+       const runs = await restart();
+       const store = await HelperStore.connect(runs);
+       const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+       await runs.set(7);
+       await heard(4);
+       await runs.set(3);
+       expect(await heard(5)).toEqual([["status"], ["capacity", null], ["run"],
+                                       ["capacity", 7], ["capacity", 3]]);
+       // The refusal of 7 read, and said in the log alone.
+       for (const deadline = Date.now() + 5000; said.mock.calls.length === 0;) {
+         expect(Date.now()).toBeLessThan(deadline);
+         await new Promise((resolve) => setTimeout(resolve, 10));
+       }
+       expect(runs.view()).toEqual({ value: 3, most: RUNS_CEILING, kept: true, said: null });
+       expect(asked).toHaveLength(5);
        store!.close();
        said.mockRestore();
      });
