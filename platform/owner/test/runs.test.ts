@@ -40,7 +40,7 @@ import { MCP, MUSE, signedIn } from "./ledger-support";
 import {
   ALL_SCOPES, defineAgent, hashed, inSession, keyPin, later, meteredFallback, OPEN_RECORD,
   cancelled, openRecord, ownerFile, ownerRun, ownerWaits, recorder, released, runBinding,
-  runnerBinding, runnerSandbox, scripted, startOf, TIERS, whileOut,
+  runnerBinding, runnerSandbox, sandboxOf, scripted, startOf, TIERS, whileOut,
 } from "./runs-support";
 import { RANKING } from "../../contract/src/paths";
 import type { ActionRule } from "../../contract/src/policy-document";
@@ -1151,17 +1151,14 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
     }
   });
 
-  it.each([false, true])("keeps an account limit when newer calls fill the receipt window (%s)",
-      async (evicts) => {
+  async function atReceiptLimit(evicts: boolean, history: "seeded" | "peer"): Promise<void> {
     const [model] = await catalog(ANTHROPIC);
     const r = await gated();
     const connection = await r.connect("sk-good");
     const { start } = await ownerRun(r.stub, r.bind(), { engine: "pi",
                                                          pin: keyPin(connection), scopes: [] });
     await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
-    const egress = r.bind({ sandbox: {
-      kind: "egress", generation: 1, secret: hashed(secretOf(start)), token: verifyToken(
-        env.ROUTING_KEYRING, "egress", egressTokenOf(start.network!.network)!)!.hash } });
+    const egress = sandboxOf(r, start, { secret: hashed(secretOf(start)) });
     const refused = async (limit: "account" | "upstream") => {
       const opened = await r.stub.egressOpen(egress, {
         run: start.run, connection, method: "POST", path: "/v1/messages", bytes_hint: 120 });
@@ -1176,12 +1173,27 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
     // Unrelated successful receipts arrive between two genuine refusals for this run.
     // The second settle prunes the oldest receipt only in the full-window case.
     const others = EGRESS_LIMITS.receiptsKept - (evicts ? 1 : 2);
-    await r.sql("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < ?) " +
-      "INSERT INTO egress_reservations (id, run, token, connection_id, method, path, " +
-      "generation, opened_at, state, outcome, status, settled_at) SELECT lower(hex(randomblob(16))), " +
-      "?, token, connection_id, method, path, generation, opened_at, 'settled', 'complete', " +
-      "200, opened_at FROM n JOIN egress_reservations ON id = ?", others,
-      "run_" + "a".repeat(32), first);
+    if (history === "seeded") {
+      await r.sql("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < ?) " +
+        "INSERT INTO egress_reservations (id, run, token, connection_id, method, path, " +
+        "generation, opened_at, state, outcome, status, settled_at) SELECT lower(hex(randomblob(16))), " +
+        "?, token, connection_id, method, path, generation, opened_at, 'settled', 'complete', " +
+        "200, opened_at FROM n JOIN egress_reservations ON id = ?", others,
+        "run_" + "a".repeat(32), first);
+    } else {
+      const peer = await ownerRun(r.stub, r.bind(), { engine: "pi", pin: keyPin(connection),
+                                                        scopes: [] }, "peer");
+      const other = sandboxOf(r, peer.start, { secret: hashed(secretOf(peer.start)) });
+      for (let i = 0; i < others; i++) {
+        const opened = await r.stub.egressOpen(other, {
+          run: peer.start.run, connection, method: "POST", path: "/v1/messages", bytes_hint: 120 });
+        const { reservation } = opened as { reservation: string };
+        expect(await r.stub.egressSettle(other, { reservation, outcome: "complete", status: 200,
+          bytes: 0, spend: { state: "unknown" } })).toEqual({ settled: true });
+      }
+      expect(await r.sql("SELECT count(*) AS n FROM egress_reservations WHERE run = ? " +
+        "AND state = 'settled' AND status = 200", peer.start.run)).toEqual([{ n: others }]);
+    }
     await refused("upstream");
     expect(await r.sql("SELECT COUNT(*) AS n FROM egress_reservations WHERE id = ?", first))
       .toEqual([{ n: evicts ? 0 : 1 }]);
@@ -1195,7 +1207,13 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       run: { state: "failed", code: "vendor_limit", limit: "account" },
       schedule: [{ next_at: null, last_error: VENDOR_HELD }],
     });
-  });
+  }
+
+  it.each([false, true])("keeps an account limit when newer calls fill the receipt window (%s)",
+    (evicts) => atReceiptLimit(evicts, "seeded"));
+
+  it("keeps the account limit after a peer run fills the settled-call window",
+     { tags: ["large"] }, () => atReceiptLimit(true, "peer"));
 
   it("an upstream-refused vendor_limit run holds no schedule and says its provider was busy, " +
      "whichever of the settle and the batch lands first; account and unknown hold as before",
