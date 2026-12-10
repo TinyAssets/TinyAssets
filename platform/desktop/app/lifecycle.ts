@@ -87,12 +87,6 @@ export function runOn(window: BrowserWindow, pairing: Pairing, runs: LiveRuns,
   };
   app.on("second-instance", show);
   app.on("activate", show);
-  window.on("close", (event) => {
-    if (!quitting && pairing.paired) {
-      event.preventDefault();
-      window.hide();
-    }
-  });
   powerMonitor.on("shutdown", () => {
     shutdown = true;
   });
