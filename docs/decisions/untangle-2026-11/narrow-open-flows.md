@@ -1,11 +1,11 @@
 # narrow-open-flows as built (2026-12-10)
 
-`untangle/narrow-open-flows`: an applied narrowing reaches new connections only, and the
-platform now says so. Built as the `egress-held` research's finding 2 and its PR B decide
-(read on origin/main `481e4656b`, #6012 merged; e2b-dev/infra `08b89af151af`, e2b-dev/fc-kernels
-`82a58ea8` and cilium/cilium `f9c934bc`, read 2026-12-10). Its PR A, `untangle/egress-held`,
-fixes the forwarder's pooled sends and the probe's `held` judgement, and shares no file with
-this one.
+`untangle/narrow-open-flows`: an applied narrowing reaches new connections, and an open TCP
+one may outlive it; the platform now says so. Built as the `egress-held` research's finding
+2 and its PR B decide (read on origin/main `481e4656b`, #6012 merged; e2b-dev/infra
+`08b89af151af`, e2b-dev/fc-kernels `82a58ea8` and cilium/cilium `f9c934bc`, read
+2026-12-10). Its PR A, `untangle/egress-held`, fixes the forwarder's pooled sends and the
+probe's `held` judgement, and shares no file with this one.
 
 ## The evidence
 
@@ -63,11 +63,11 @@ not.
 - **(b) End and resume the live runs on a narrowed sandbox.** Rejected already
   (`network-narrow-bound.md` §4(b)): it stops every run on every narrowing.
 - **(c) Say it honestly.** Chosen. The bound exists (`network-narrow-bound.md`): the runner
-  ends every process of the run's user at the run's end, so no flow outlives its run. The
-  allowlist is already no data boundary (`BOUNDARY_NOTE`: the resolver on every port), so (a)
-  would close no exfiltration path, only an honest tool's open stream. It matches AWS and GCP,
-  adds no special case, and stays true whatever E2B does ("may last"). If a need appears, (a) is
-  the known path and the costs above are its research.
+  ends every process of a run's or a sign-in's user at its end, so no flow outlives its
+  holder. The allowlist is already no data boundary (`BOUNDARY_NOTE`: the resolver on every
+  port), so (a) would close no exfiltration path, only an honest tool's open stream. It
+  matches AWS and GCP, adds no special case, and stays true whatever E2B does ("may last").
+  If a need appears, (a) is the known path and the costs above are its research.
 
 ## As built
 

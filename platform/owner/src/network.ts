@@ -79,7 +79,7 @@ import type { NetworkPlan, Unexpressed } from "../../contract/src/sandbox";
 
 /**
  * What the owner is told of every network: an allowlist is not a data boundary in v1, and a
- * change reaches new connections only (above).
+ * change reaches new connections, while a held one may last (above).
  */
 export const BOUNDARY_NOTE = "An egress allowlist keeps the sandbox's tools to the listed " +
   "hosts, but is not a data boundary: the sandbox's DNS resolver is reachable on every port, " +
