@@ -35,7 +35,7 @@ import { sha256Hex } from "../../contract/src/digest";
 import { AGENTS_DIR } from "../../contract/src/paths";
 
 import { DECIDE_ENV } from "./core/decide";
-import { TRUST_ENV } from "./core/send";
+import { TRUST_ENV } from "./send";
 import { DOORS } from "./forward";
 import { asText, dispatcherArgv, dispatcherCommand, fill, invocation } from "./core/engine";
 import { dispatch } from "./core/hooks";

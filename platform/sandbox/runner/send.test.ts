@@ -1,13 +1,15 @@
 /**
- * The runner's own send (`send.ts` `sendWith`, `trustedFetch`), against local doors that count
+ * The sandbox's sender (`send.ts` `sendWith`, `trustedFetch`), against local doors that count
  * their connections: a call whose peer's certificate did not verify reloads the process's
- * trust from its bundle and is sent once more on a fresh connection; a call that failed
- * otherwise is the caller's at once; a bundle with no certificate, or none at all, keeps the
- * old trust, named in the log once, and the call's failure stands. A call the door refused for
- * the headers E2B's transform set (`TRANSFORM_CODES`) on a pooled connection, which keeps the
- * transform it opened under, is sent once more on a fresh pool, and the caller gets that
- * answer; any other refusal, or a second, is the caller's; a stream on the old pool runs to its
- * end across the swap.
+ * trust from its bundle and is sent once more on a fresh pool, so no connection from before it
+ * is used again; a call that failed otherwise is the caller's at once; a bundle with no
+ * certificate, or none at all, keeps the old trust, named in the log once, and the call's
+ * failure stands. A call the door refused for the headers E2B's transform set
+ * (`TRANSFORM_CODES`) on a pooled connection, which keeps the transform it opened under, is
+ * sent once more on a fresh pool, and the caller gets that answer; refusals at once make one
+ * fresh pool, never closing one a resend went out on; any other refusal, or a second, is the
+ * caller's; a stream on the old pool runs to its end across the swap. The sandbox's forwarder
+ * (`core/forwarder.ts`, as `forward.ts` opens it) sends by it, so a CLI's call is resent too.
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -21,11 +23,12 @@ import { getCACertificates } from "node:tls";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { TRANSFORM_CODES } from "../../../contract/src/egress";
-import { REFUSALS } from "../../../contract/src/refusal";
+import { EGRESS_ORIGIN, runUrls, TRANSFORM_CODES } from "../../contract/src/egress";
+import { REFUSALS } from "../../contract/src/refusal";
 
-import { failureOf } from "./failure";
-import { sendWith, TRUST_ENV } from "./send";
+import { failureOf } from "./core/failure";
+import { Forwarder } from "./core/forwarder";
+import { sendWith, trustedFetch, TRUST_ENV } from "./send";
 
 let dir = "";
 let servers: Server[] = [];
@@ -147,7 +150,7 @@ async function warmed(origin: string, path: string): Promise<void> {
   await new Promise((resolve) => setImmediate(resolve));
 }
 
-describe("the runner's send", () => {
+describe("the sandbox's sender", () => {
   it("sends a call its peer's certificate failed once more, trusting the bundle read again",
      async () => {
     const { ca, key, cert } = nodeCa();
@@ -166,6 +169,25 @@ describe("the runner's send", () => {
     expect(connections()).toBe(2);
     expect(took).toHaveLength(1);
     expect(took[0]).toMatchObject({ "content-type": "application/json", "x-ta-runner": "token" });
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it("lets go of the old pool's warmed connections after a verify failure", async () => {
+    const { ca, key, cert } = nodeCa();
+    const bundle = join(dir, "ca-certificates.crt");
+    writeFileSync(bundle, ca);
+    vi.stubEnv(TRUST_ENV, bundle);
+    const door = await doors(pinned("egress_lease_closed", 401));
+    // Connection 1 idles in the pool, then carries an old transform, as after a resume.
+    await warmed(door.origin, "/warm");
+    door.narrow();
+    const tls = await listening(
+      createTls({ key, cert }, (_request, response) => response.end("{}")), "https");
+    expect((await post(tls.origin)).status).toBe(200);
+    // The pool the verify failure left holds no connection from before it: a new one opens.
+    expect((await post(door.origin)).status).toBe(200);
+    expect(door.took.map((call) => [call.path, call.socket]))
+      .toEqual([["/warm", 1], ["/events", 2]]);
     expect(console.error).not.toHaveBeenCalled();
   });
 
@@ -271,5 +293,60 @@ describe("the runner's send", () => {
       rest += new TextDecoder().decode(read.value);
     }
     expect(rest).toBe("data: two\n\n");
+  });
+
+  it("makes one fresh pool for refusals at once, and closes none a resend went out on",
+     async () => {
+    const refused = pinned("egress_policy_stale", 409);
+    const held: (() => void)[] = [];
+    const door = await doors((call, generation, now, response) => {
+      if (call.path === "/events" && generation === now) {
+        // A resend, on a new connection: both answered once both are in, so both are open.
+        held.push(() => refused(call, generation, now, response));
+        if (held.length === 2) {
+          held.splice(0).forEach((answer) => answer());
+        }
+        return;
+      }
+      refused(call, generation, now, response);
+    });
+    await Promise.all([warmed(door.origin, "/warm"), warmed(door.origin, "/warm")]);
+    door.narrow();
+    const resent = await Promise.all([post(door.origin), post(door.origin)]);
+    expect(resent.map((got) => got.status)).toEqual([200, 200]);
+    await Promise.all(resent.map((got) => got.json()));
+    // As `warmed`: both connections back in the pool.
+    await new Promise((resolve) => setImmediate(resolve));
+    const next = await Promise.all([post(door.origin, "/next"), post(door.origin, "/next")]);
+    expect(next.map((got) => got.status)).toEqual([200, 200]);
+    const sockets = (path: string) => door.took.filter((call) => call.path === path)
+      .map((call) => call.socket).sort();
+    expect(sockets("/events")).toEqual([1, 2, 3, 4]);
+    expect(sockets("/next")).toEqual([3, 4]);
+    expect(door.connections()).toBe(4);
+  });
+});
+
+describe("the sandbox's forwarder, which sends by it", () => {
+  const RUN = `run_${"5".repeat(32)}`;
+  const SECRET = "6".repeat(64);
+
+  it("sends a CLI's call the doors refused for the transform's headers once more, on a " +
+     "fresh connection, and the CLI gets that answer", async () => {
+    const door = await doors(pinned("egress_policy_stale", 409));
+    await warmed(door.origin, "/warm");
+    door.narrow();
+    const forwarder = await Forwarder.open(
+      0, {}, (url, init) => trustedFetch(url.replace(EGRESS_ORIGIN, door.origin), init),
+      (run) => run === RUN);
+    try {
+      const got = await fetch(runUrls(RUN, SECRET).mcp.replace(EGRESS_ORIGIN, forwarder.origin),
+                              { method: "POST", body: "{\"id\":2}" });
+      expect([got.status, await got.json()]).toEqual([200, { ok: true }]);
+    } finally {
+      await forwarder.close();
+    }
+    expect(door.took.map((call) => [call.socket, call.body]))
+      .toEqual([[1, "{}"], [1, "{\"id\":2}"], [2, "{\"id\":2}"]]);
   });
 });
