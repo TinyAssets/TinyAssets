@@ -32,7 +32,7 @@ import type { Pairing } from "./pairing.ts";
  * macOS draws a `Template` image's shape in the menu bar's own colour, and its `@2x` beside it
  * on a Retina display.
  */
-const ICON = join(import.meta.dirname, "tray", "trayTemplate.png");
+const ICON = join(import.meta.dirname, "trays", "trayTemplate.png");
 
 /** The tray's status line: how many runs are going here, and whether it is kept awake. */
 export function trayStatus(paired: boolean, live: number | null, held: boolean): string | null {
