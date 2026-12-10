@@ -21,6 +21,10 @@
  * nothing on its own, any package (`Unlisted`, with its reason), and nothing that names a place
  * another way (an absolute path, a URL, a `#` name). In a layer whose files are named by
  * `<worker>`, each Worker's files may import, too, what its entry in `also` names.
+ * The lists are exact: each package a layer lists, its files import (the name or a subpath);
+ * each path of its own `may` but each whole shared list it spreads (`SHARED`), they land on;
+ * and each key of `also` is a Worker, whose files import each package and path it names that
+ * their layer does not already allow.
  * A module a workflow's step names inline (`node -e "import … from './…'"`) is checked as its
  * own layer, `INLINE`.
  *
@@ -103,6 +107,13 @@ const NOT_TESTS = Object.freeze(["!**/test/**", "!**/*.test.*"]);
 const TESTS_MAY = Object.freeze(["platform/<ws>/**", "platform/contract/**", "platform/sources/**",
                                  "platform/ci/**", "!platform/ci/guards/**"]);
 
+/**
+ * The lists above, which many layers share: each names more than any one layer imports, by
+ * design, so a layer's own `may` is held exact but for each whole one of these it holds.
+ */
+export const SHARED: readonly (readonly string[])[] =
+  Object.freeze([CONTRACT, SOURCES, NOT_TESTS, TESTS_MAY]);
+
 export const LAYERS: readonly Layer[] = Object.freeze([
   {
     name: "the contract",
@@ -114,7 +125,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     name: "the source records",
     files: ["platform/sources/src/**", ...NOT_TESTS],
     may: [...SOURCES, ...CONTRACT, ...NOT_TESTS],
-    packages: ["node:crypto"],
+    packages: [],
   },
   {
     // A Worker's own data beside its config (`doors/shared-apps.json`) and its build's
@@ -163,7 +174,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // the doors' routes (`src/app.ts` `AppAnswer`, in JSDoc, which no browser loads).
     name: "the owner app's pages",
     files: ["platform/doors/app/**", ...NOT_TESTS],
-    may: ["platform/doors/app/**", "platform/doors/src/app.ts", ...NOT_TESTS],
+    may: ["platform/doors/src/app.ts"],
     packages: ["/app/static"],
   },
   {
@@ -327,22 +338,22 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // the probes, by the workspace's esbuild, from entries it names by path, not by import.
     name: "the sandbox's build",
     files: ["platform/sandbox/build/**", ...NOT_TESTS],
-    may: ["platform/sandbox/build/**", ...NOT_TESTS],
+    may: [],
     packages: ["esbuild", "node:crypto", "node:fs", "node:module", "node:path", "node:url"],
   },
   {
-    // A Worker's own data beside its config is the deploy kit's to read: it deploys them; and
-    // the runner protocols the sandbox speaks, whose records it holds the owner to. The
-    // migration locks' kit names the Workers whose locks it runs, from the contract and the
-    // wrangler module alone, which the deploy kit may already import. A file at an earlier
-    // commit (`ci/history.ts`) is what its plan reads of the versions the stage serves.
+    // The runner protocols the sandbox speaks are the deploy kit's to read: it holds the
+    // owner to their records. The migration locks' kit names the Workers whose locks it runs,
+    // from the contract and the wrangler module alone, which the deploy kit may already
+    // import. A file at an earlier commit (`ci/history.ts`) is what its plan reads of the
+    // versions the stage serves.
     name: "the deploy kit",
     files: ["platform/deploy/**", "!platform/deploy/guards/**",
             "!platform/deploy/vitest.config.ts", ...NOT_TESTS],
     may: ["platform/deploy/**", "!platform/deploy/guards/**", ...CONTRACT, ...SOURCES,
           "platform/sandbox/e2b/**", "platform/sandbox/template/pair.ts",
           "platform/ci/{paths,wrangler,history}.ts", "platform/ci/kit/locks.ts",
-          "platform/<worker>/*.json", "platform/sandbox/runner/{protocol,speaks,runner-speaks}.json",
+          "platform/sandbox/runner/{protocol,speaks,runner-speaks}.json",
           ...NOT_TESTS],
     packages: { unlisted: "it runs in CI's deploy jobs and on a host, never shipped" },
   },
@@ -355,7 +366,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     files: ["platform/import/**", "!platform/import/guards/**",
             "!platform/import/vitest.config.ts", ...NOT_TESTS],
     may: ["platform/import/**", "!platform/import/guards/**", ...CONTRACT,
-          "platform/deploy/{facts,cloudflare}.ts", "platform/ci/paths.ts",
+          "platform/deploy/cloudflare.ts",
           "platform/owner/src/starter-package.ts",
           "platform/owner/src/{authority,bodies,collections,files,gate,manifest}.ts",
           "platform/owner/src/{schema,storage-full}.ts",
@@ -377,7 +388,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // alone, so the deploy kit never loads TypeScript or miniflare.
     name: "the wrangler module",
     files: ["platform/ci/{paths,wrangler}.ts"],
-    may: ["platform/ci/{paths,wrangler}.ts", "platform/contract/src/{checks,refusal}.ts"],
+    may: ["platform/ci/paths.ts", "platform/contract/src/checks.ts"],
     packages: ["node:fs", "node:module", "node:path", "node:url"],
   },
   {
@@ -437,9 +448,19 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     packages: { unlisted: "they are tests, never shipped" },
   },
   {
+    // The importer's guards hold its stage and window to the names the deploy kit writes to
+    // the window's facts (`deploy/facts.ts --import`), which the importer itself only reads.
+    name: "the importer's guards",
+    files: ["platform/import/guards/**"],
+    may: [...TESTS_MAY, "platform/deploy/facts.ts"],
+    computed: true,
+    inherits: true,
+    packages: { unlisted: "they are tests, never shipped" },
+  },
+  {
     // A guard loads what it reads (a page's module, a built bundle) by a computed path.
     name: "a workspace's guards",
-    files: ["platform/<ws>/guards/**", "!platform/ci/**"],
+    files: ["platform/<ws>/guards/**", "!platform/ci/**", "!platform/import/guards/**"],
     may: TESTS_MAY,
     computed: true,
     inherits: true,
@@ -448,7 +469,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
   {
     name: "the repository's scripts",
     files: ["scripts/**"],
-    may: ["scripts/**"],
+    may: [],
     computed: true,
     packages: { unlisted: "the repository's own tooling, run by hand or in CI" },
   },

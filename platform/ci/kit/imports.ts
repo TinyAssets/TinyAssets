@@ -10,7 +10,8 @@
  * included). Over the table lies the cutover layer (`cutover.ts`): the files the cutover's
  * manifest deletes may import one another, and a file that stays imports them only where the
  * manifest names the import. Where a layer limits what it takes of a module (`names`), it
- * takes only the names listed (`nameViolations`). `ci/guards/isolation.test.ts` holds it over
+ * takes only the names listed (`nameViolations`), and each package, path and Worker the table
+ * names is one its files use (`unusedAllowances`). `ci/guards/isolation.test.ts` holds it over
  * every file, with what each workspace owes (`owed.ts`) the only exceptions.
  *
  * **Banned names** (`<workspace>/guards/rules.ts`, `ImportRules`). A workspace names what no
@@ -40,7 +41,7 @@ import { parse as parseYaml } from "yaml";
 import { PLATFORM, REPO } from "../paths.ts";
 import { workerFolders } from "../wrangler.ts";
 import { type CutoverLayer, cutoverLayer, isGone } from "./cutover.ts";
-import { INLINE, type Layer, LAYERS, SCRIPT, SOLE_IMPORTERS, type WorkerAlso }
+import { INLINE, type Layer, LAYERS, SCRIPT, SHARED, SOLE_IMPORTERS, type WorkerAlso }
   from "./layers.ts";
 import type { Found } from "./owed.ts";
 import { KINDS, parse, reporter, scriptsIn, workerSources } from "./sources.ts";
@@ -472,13 +473,20 @@ function mayImport(layer: Layer, ws: string | null, to: string,
                 workers);
 }
 
+/** Whether `specifier` names the package `name`, or a subpath of it. */
+const namesPackage = (name: string, specifier: string) =>
+  specifier === name || specifier.startsWith(`${name}/`);
+
+/** Whether `layer`'s own `packages`, not its `also`, allow the package `specifier` names. */
+function packagesAllow(layer: Layer, specifier: string): boolean {
+  return "unlisted" in layer.packages ? PACKAGE.test(specifier)
+    : layer.packages.some((name) => namesPackage(name, specifier));
+}
+
 /** Whether `layer`, holding a file of `ws`, may import the package `specifier` names. */
 function mayImportPackage(layer: Layer, ws: string | null, specifier: string): boolean {
-  if ("unlisted" in layer.packages) {
-    return PACKAGE.test(specifier);
-  }
-  return [...layer.packages, ...alsoOf(layer, ws).packages ?? []]
-    .some((name) => specifier === name || specifier.startsWith(`${name}/`));
+  return packagesAllow(layer, specifier)
+    || (alsoOf(layer, ws).packages ?? []).some((name) => namesPackage(name, specifier));
 }
 
 /**
@@ -628,6 +636,15 @@ function landing(from: string, specifier: string, has: (path: string) => boolean
   return tries.find(has) ?? at;
 }
 
+/**
+ * Where `specifier`, from `from`, lands where it names a path: a relative one, or one that
+ * names a workspace by its package. Null for any other (a package, a runtime's module).
+ */
+function pathOf(from: string, specifier: string, has: (path: string) => boolean): string | null {
+  return specifier.startsWith("./") || specifier.startsWith("../")
+    ? landing(from, specifier, has) : workspaceNamed(specifier);
+}
+
 /** The files `source`, at `from`, reaches by relative specifiers, each where it lands. */
 export function relativeLoads(from: string, source: string,
                               has: (path: string) => boolean): string[] {
@@ -649,13 +666,12 @@ function edgeViolations(layer: Layer, layers: readonly Layer[], from: string, ws
   const goes = isGone(cutover.gone, at);
   const out: string[] = [];
   for (const specifier of named) {
+    const to = specifier === null ? null : pathOf(from, specifier, has);
     if (specifier === null) {
       if (layer.computed !== true) {
         out.push(`${from} imports a computed module`);
       }
-    } else if (specifier.startsWith("./") || specifier.startsWith("../")
-               || workspaceNamed(specifier) !== null) {
-      const to = workspaceNamed(specifier) ?? landing(from, specifier, has);
+    } else if (to !== null) {
       const gone = isGone(cutover.gone, to);
       if (goes && gone) {
         continue;
@@ -779,10 +795,132 @@ function runtimeLoads(path: string, source: string): number {
   return loads;
 }
 
-/** What the layer table finds over a set of files: files in no layer or two, and violations. */
+/** What each layer's files import, by the workspace each is in (null for one in none). */
+type Uses = Map<Layer, Map<string | null, { packages: Set<string>; paths: Set<string> }>>;
+
+/** Records that a file `layer` holds, in `ws`, imports `packages` and lands on `paths`. */
+function use(uses: Uses, layer: Layer, ws: string | null, packages: readonly string[],
+             paths: readonly string[]): void {
+  const byWs = uses.get(layer) ?? new Map();
+  uses.set(layer, byWs);
+  const its = byWs.get(ws) ?? { packages: new Set<string>(), paths: new Set<string>() };
+  byWs.set(ws, its);
+  packages.forEach((each) => its.packages.add(each));
+  paths.forEach((each) => its.paths.add(each));
+}
+
+/** What `named`, imported from `from`, names: its packages, and the paths it lands on. */
+function parted(from: string, named: readonly (string | null)[],
+                has: (path: string) => boolean): { packages: string[]; paths: string[] } {
+  const packages: string[] = [];
+  const paths: string[] = [];
+  for (const specifier of named) {
+    const to = specifier === null ? null : pathOf(from, specifier, has);
+    if (to !== null) {
+      paths.push(to);
+    } else if (specifier !== null) {
+      packages.push(specifier);
+    }
+  }
+  return { packages, paths };
+}
+
+/** `pattern` with each `{a,b}` taken apart: one pattern for each of its alternatives. */
+function alternatives(pattern: string): string[] {
+  const brace = /\{([^}]*)\}/.exec(pattern);
+  return brace === null ? [pattern] : brace[1]!.split(",").flatMap((one) => alternatives(
+    pattern.slice(0, brace.index) + one + pattern.slice(brace.index + brace[0].length)));
+}
+
+/**
+ * `may` without each whole run of a shared list (`SHARED`), as a spread writes it: the
+ * entries the layer chose itself. A lone entry that matches one of a shared list's is its own.
+ */
+function ownPaths(may: readonly string[]): string[] {
+  const own = [...may];
+  for (const list of SHARED) {
+    for (let at = 0; at + list.length <= own.length;) {
+      if (list.every((each, i) => own[at + i] === each)) {
+        own.splice(at, list.length);
+      } else {
+        at++;
+      }
+    }
+  }
+  return own;
+}
+
+/** The patterns of `patterns` that allow: each alternative of each, but a `!` one's. */
+const allowing = (patterns: readonly string[]) =>
+  patterns.filter((each) => !each.startsWith("!")).flatMap(alternatives);
+
+/**
+ * Each allowance of `layers` that `uses` shows unused: a package a layer lists that none of
+ * its files imports (the name or a subpath), a path of its own `may` that none lands on (but
+ * the shared lists', `SHARED`), and of its `also`, a key that is no Worker, or a package or a
+ * path that none of that Worker's files imports, or that its layer already allows them. A
+ * `{a,b}` path is held per alternative; a `!` one allows nothing, so it is held to nothing.
+ * A layer's entries are held to its own files alone: a test that `inherits` them uses none.
+ */
+function unusedAllowances(layers: readonly Layer[], uses: Uses,
+                          workers: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const layer of layers) {
+    const byWs = [...uses.get(layer) ?? []];
+    const imports = (name: string) => byWs.some(([_ws, its]) =>
+      [...its.packages].some((specifier) => namesPackage(name, specifier)));
+    if (!("unlisted" in layer.packages)) {
+      for (const name of layer.packages.filter((each) => !imports(each))) {
+        out.push(`${layer.name} lists ${name}, which none of its files imports`);
+      }
+    }
+    for (const pattern of allowing(ownPaths(layer.may))) {
+      if (!byWs.some(([ws, its]) => [...its.paths].some((to) =>
+        within([pattern], to, ws, boundWorker(layer, ws), workers)))) {
+        out.push(`${layer.name} may import ${pattern}, which none of its files imports`);
+      }
+    }
+    for (const [worker, also] of Object.entries(layer.also ?? {})) {
+      if (!workers.includes(worker)) {
+        out.push(`${layer.name} names ${worker} in also, which is no Worker`);
+        continue;
+      }
+      const its = byWs.filter(([ws]) => boundWorker(layer, ws) === worker)
+        .map(([_ws, each]) => each);
+      // What `also` names is used where it allows an import its layer alone would not.
+      const held = (what: string, used: readonly string[],
+                    layerAllows: (one: string) => boolean) =>
+        used.length === 0 ? [`${what}, which none of its files imports`]
+          : used.every(layerAllows) ? [`${what}, which its layer allows already`] : [];
+      for (const name of also.packages ?? []) {
+        out.push(...held(`${layer.name} lists ${name} for ${worker}`,
+                         its.flatMap((each) => [...each.packages])
+                           .filter((specifier) => namesPackage(name, specifier)),
+                         (specifier) => packagesAllow(layer, specifier)));
+      }
+      for (const pattern of allowing(also.may ?? [])) {
+        out.push(...held(`${layer.name} lets ${worker} import ${pattern}`,
+                         its.flatMap((each) => [...each.paths])
+                           .filter((to) => within([pattern], to, worker, worker, workers)),
+                         (to) => within(layer.may, to, worker, worker, workers)));
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * What the layer table finds over a set of files: files in no layer or two, allowances no file
+ * uses, and violations.
+ */
 export interface LayerReport {
   /** Each file in no layer, or in more than one: the table's own error, never owed. */
   readonly unplaced: readonly string[];
+  /**
+   * Each allowance no file uses (`unusedAllowances`): the table's own error, never owed. Only a
+   * set that holds every file a layer holds can show one, so it is read over the whole tree.
+   */
+  readonly unused: readonly string[];
   /** Each import a layer does not allow, by the workspace that owes it. */
   readonly violations: readonly Found[];
 }
@@ -800,9 +938,9 @@ export interface LayerInputs {
 
 /**
  * Every file of `files` in exactly one layer, and every import of each, and of each workflow's
- * inline modules, where its layer may import. A file's violation is owed by its workspace
- * (`scripts` for the repository's scripts, which owe nothing), and a workflow's by the ci
- * workspace, whose guard reads the workflows.
+ * inline modules, where its layer may import; and every allowance of the table used. A file's
+ * violation is owed by its workspace (`scripts` for the repository's scripts, which owe
+ * nothing), and a workflow's by the ci workspace, whose guard reads the workflows.
  */
 export function layerProblems(inputs: LayerInputs): LayerReport {
   const { files, workflows = new Map<string, string>(), layers = LAYERS, inline = INLINE,
@@ -810,6 +948,7 @@ export function layerProblems(inputs: LayerInputs): LayerReport {
   const has = (path: string) => files.has(path) || isFile(join(REPO, path));
   const unplaced: string[] = [];
   const violations: Found[] = [];
+  const uses: Uses = new Map();
   for (const [path, source] of files) {
     const placed = layersOf(path, layers, workers);
     if (placed.length !== 1) {
@@ -818,8 +957,11 @@ export function layerProblems(inputs: LayerInputs): LayerReport {
       continue;
     }
     const ws = workspaceOf(path);
-    for (const what of edgeViolations(placed[0]!, layers, path, ws, specifiers(path, source),
-                                      has, workers, cutover, path)) {
+    const named = specifiers(path, source);
+    const { packages, paths } = parted(path, named, has);
+    use(uses, placed[0]!, ws, packages, paths);
+    for (const what of edgeViolations(placed[0]!, layers, path, ws, named, has, workers,
+                                      cutover, path)) {
       violations.push({ workspace: ws ?? path.split("/")[0]!, what });
     }
     for (const what of nameViolations(placed[0]!, path, source, has)) {
@@ -844,6 +986,8 @@ export function layerProblems(inputs: LayerInputs): LayerReport {
         [posix.join(dir, "[inline]"), named.filter((_each, at) => rooted[at] == null)],
         ["[inline]", rooted.filter((each) => each != null).map((each) => `./${each}`)],
       ] as const) {
+        const { packages, paths } = parted(from, held, has);
+        use(uses, inline, null, packages, paths);
         for (const what of edgeViolations(inline, layers, from, null, held, has, workers,
                                           cutover, path)) {
           found.add(`${path}${what.slice(from.length)}`);
@@ -852,7 +996,7 @@ export function layerProblems(inputs: LayerInputs): LayerReport {
     }
     violations.push(...[...found].map((what) => ({ workspace: "ci", what })));
   }
-  return { unplaced, violations };
+  return { unplaced, unused: unusedAllowances([...layers, inline], uses, workers), violations };
 }
 
 function isFile(path: string): boolean {

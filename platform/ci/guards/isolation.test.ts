@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { closure, inlineImports, layerProblems, layersOf, repoLinks, repoScripts }
   from "../kit/imports";
-import { INLINE, type Layer, LAYERS } from "../kit/layers";
+import { INLINE, type Layer, LAYERS, type WorkerAlso } from "../kit/layers";
 import { type Owed, owedLists, ratchet, unheld } from "../kit/owed";
 import { PLATFORM, REPO } from "../paths";
 import { workerFolders } from "../wrangler";
@@ -64,6 +64,10 @@ describe("the import layers", () => {
       .toEqual([]);
   });
 
+  it("name only what is used: each listed package, and each Worker's own and its key", () => {
+    expect(tree().unused).toEqual([]);
+  });
+
   it("find every import where its layer may import it, but for exactly what is owed", () => {
     expect(ratchet("layers", tree().violations, OWED)).toEqual([]);
     expect(unheld(OWED)).toEqual([]);
@@ -92,6 +96,11 @@ describe("the import layers", () => {
 
   const OWNER_DO = "platform/owner/src/owner-do.ts";
   it.each([
+    ["the importer, or another workspace's guards, reaching the deploy facts", {
+      "platform/import/probe.ts": 'import { f } from "../deploy/facts";',
+      "platform/owner/guards/probe.test.ts": 'import { f } from "../../deploy/facts";' },
+     ["platform/import/probe.ts imports platform/deploy/facts.ts",
+      "platform/owner/guards/probe.test.ts imports platform/deploy/facts.ts"]],
     ["a runner import of the owner's source", {
       "platform/sandbox/runner/probe.ts": 'import { x } from "../../owner/src/owner-do";' },
      [`platform/sandbox/runner/probe.ts imports ${OWNER_DO}`]],
@@ -449,19 +458,19 @@ describe("the import layers", () => {
         'import type { StartDoc } from "../protocol";\nimport { remove } from "./fsafe";\n' +
         'import { createHash } from "node:crypto";',
       "platform/sandbox/template/probe.ts": 'import type { Plan } from "../runner/probes";' }],
-    ["the deploy kit the pair, its paths and a Worker's own data, and its tests the same", {
-      "platform/deploy/probe.ts": [
-        'import { pairTag } from "../sandbox/template/pair";',
-        'import { REPO } from "../ci/paths";', 'import apps from "../doors/shared-apps.json";',
-      ].join("\n"),
+    ["the deploy kit the pair and its paths, and its tests the same", {
+      "platform/deploy/probe.ts":
+        'import { pairTag } from "../sandbox/template/pair";\nimport { REPO } from "../ci/paths";',
       "platform/deploy/guards/probe.test.ts":
         'import { pairTag } from "../../sandbox/template/pair";\nimport "../../ci/workers";' }],
-    ["the importer the contract, the deploy facts and the starter's package", {
+    ["the importer the contract, the deploy kit's Cloudflare module and the starter's package", {
       "platform/import/probe.ts": [
-        'import { x } from "../contract/src/content";', 'import { f } from "../deploy/facts";',
+        'import { x } from "../contract/src/content";',
+        'import { cf } from "../deploy/cloudflare";',
         'import { carried } from "../owner/src/starter-package";',
-        'import { REPO } from "../ci/paths";',
-      ].join("\n") }],
+      ].join("\n"),
+      "platform/import/guards/probe.test.ts":
+        'import { f } from "../../deploy/facts";' }],
     ["the owner app its own pages, by the path they are served at", {
       "platform/doors/app/probe.js": 'import { h } from "/app/static/view.js";' }],
     ["a test its own workspace, the contract, the records and the ci kit", {
@@ -486,6 +495,49 @@ describe("the import layers", () => {
       "node --input-type=module -e \"import { parse } from 'yaml';\"\n"
       + "node --import ./sandbox/template/resolve.mjs sandbox/template/checks.ts", "platform") }))
       .toEqual([]);
+  });
+
+  // Each case's table is its own, and the files here hold every landing their imports make, so
+  // they use all of the table but what the case leaves unused.
+  const imported = new Map([
+    ["platform/doors/src/a.ts", 'import "node:fs";\nimport "../../contract/src/text";'],
+    ["platform/gateway/src/a.ts", 'import "@earendil-works/pi-ai/models";'],
+    ["platform/contract/src/text.ts", "export {};"]]);
+  it.each<[string, Pick<Layer, "may" | "packages" | "also">, string[]]>([
+    ["nothing, where each name is used", {
+      packages: ["node:fs"], may: ["platform/contract/src/*.ts", "!platform/contract/src/ids.ts"],
+      also: { gateway: { packages: ["@earendil-works/pi-ai"] } } }, []],
+    ["a package no file of its layer imports", { packages: ["node:fs", "node:os"], may: [] },
+     ["probe lists node:os, which none of its files imports"]],
+    ["each alternative of its own path, which none of its files imports", {
+      packages: ["node:fs"], may: ["platform/contract/src/{text,ids}.ts"] },
+     ["probe may import platform/contract/src/ids.ts, which none of its files imports"]],
+    ["its own path written out alone, though a shared list holds the same", {
+      packages: ["node:fs"], may: ["platform/contract/src/*.ts", "platform/ci/**"] },
+     ["probe may import platform/ci/**, which none of its files imports"]],
+    ["a Worker's package none of its own files imports", { packages: [], may: [],
+      also: { gateway: { packages: ["@earendil-works/pi-ai", "node:fs"] } } },
+     ["probe lists node:fs for gateway, which none of its files imports"]],
+    ["a key of also that is no Worker", { packages: ["node:fs"], may: [],
+      also: { nowhere: { packages: ["node:fs"] } } },
+     ["probe names nowhere in also, which is no Worker"]],
+    ["each alternative of a Worker's path, which none of its files imports", {
+      packages: ["node:fs"], may: [],
+      also: { doors: { may: ["platform/contract/src/{text,ids}.ts"] } } },
+     ["probe lets doors import platform/contract/src/ids.ts, which none of its files imports"]],
+    ["a Worker's package its layer allows already", {
+      packages: ["node:fs", "@earendil-works/pi-ai"], may: [],
+      also: { gateway: { packages: ["@earendil-works/pi-ai"] } } },
+     ["probe lists @earendil-works/pi-ai for gateway, which its layer allows already"]],
+    ["a Worker's path its layer allows already", {
+      packages: ["node:fs"], may: ["platform/contract/src/*.ts"],
+      also: { doors: { may: ["platform/contract/src/text.ts"] } } },
+     ["probe lets doors import platform/contract/src/text.ts, which its layer allows already"]],
+  ])("sees an allowance unused: %s", (_what, table, expected) => {
+    const layers: Layer[] = [{ name: "probe", files: ["platform/<worker>/src/**"], ...table }];
+    const inline: Layer = { name: "inline", files: [], may: [], packages: [] };
+    expect(layerProblems({ files: imported, layers, inline, workers: WORKERS }).unused)
+      .toEqual(expected);
   });
 
   it("sees a file two layers hold, and the last pattern decides", () => {
