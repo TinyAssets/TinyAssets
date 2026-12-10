@@ -7,8 +7,8 @@
  * of the owner's is in force. The window sets it; the runner the app hosts (`runner-host.ts`)
  * and the protected install's helper (`store.ts`) are handed it at each runner's open and at
  * each change. One the helper refuses (an older helper that knows no such op among them) is
- * said in its own words (`helperRefused`) and stands off here (`Setting.refused`), so the
- * window never shows a limit its runner does not take.
+ * said in its own words (`helperRefused`) and stands off here (`refused`), so the window never
+ * shows a limit its runner does not take.
  */
 import { RUNS_CEILING } from "../../contract/src/control.ts";
 import { runsAtOnce } from "../../contract/src/device.ts";
@@ -43,5 +43,13 @@ export class RunsAtOnce extends Setting<number> {
 
   override view(): RunsAtOnceView {
     return { ...super.view(), most: RUNS_CEILING };
+  }
+
+  /**
+   * The value in force refused by the protected install's helper, `said` why in its words:
+   * said in the window in `helperRefused`'s, and off here, so the helper is handed off.
+   */
+  refused(said: string): void {
+    this.standOff(helperRefused(said));
   }
 }

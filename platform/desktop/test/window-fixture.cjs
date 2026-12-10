@@ -12,9 +12,10 @@
 // online, hands the runs at once to that runner and tells keep awake how many runs it holds.
 // Each hold keep awake asks of the system (Electron's `powerSaveBlocker`) is kept, in order, in
 // `globalThis.blocked`, as `start` with its kind or `stop`, and made. The app past its window
-// is the app's own (`app/lifecycle.ts`), so the page's Quit TinyAssets (`quit`) quits as the
-// app's does, a run going asked about first: each question is kept in `globalThis.questions`,
-// and answered by `globalThis.answer`'s button (1, "Quit and stop", unless a test sets it).
+// is the app's own (`app/lifecycle.ts`), and so is the page's Quit TinyAssets (`quit`, answered
+// by `window.ts` `answerQuit`), which quits as the app's does, a run going asked about first:
+// each question is kept in `globalThis.questions`, and answered by `globalThis.answer`'s button
+// (1, "Quit and stop", unless a test sets it).
 "use strict";
 const { EventEmitter } = require("node:events");
 const { join } = require("node:path");
@@ -69,9 +70,10 @@ async function settings(bundle) {
     globalThis.asks.push(["keep-awake", value]);
     await awake.set(value);
   });
-  ipcMain.handle("desktop:quit", () => {
+  // The app's own quit (`window.ts`), each call let through as this page's (not `app://`).
+  const { answerQuit } = await import("../app/window.ts");
+  answerQuit(() => {
     globalThis.asks.push(["quit"]);
-    app.quit();
   });
   return { runs, awake, pairing };
 }

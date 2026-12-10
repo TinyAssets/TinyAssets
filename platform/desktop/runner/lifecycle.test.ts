@@ -213,7 +213,7 @@ describe("the tray", () => {
     runs.live = 1;
     awake.held = true;
     awake.emit("changed");
-    expect(menu()[0]!.label).toBe("1 run going here · keeping this computer awake");
+    expect(menu()[0]!.label).toBe("1 run going here · asking this computer to stay awake");
     runs.live = 2;
     awake.held = false;
     awake.emit("changed");

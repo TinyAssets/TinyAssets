@@ -388,10 +388,10 @@ test("keep awake is off by default, turned on in the window and kept across a re
     // A run going with keep awake off: nothing held.
     await holding(launched, 1);
     await section.getByRole("button", { name: "Keep awake during runs" }).dispatchEvent("click");
-    await shows(section, "Keeping this computer awake: 1 run is going here.");
+    await shows(section, "Asking this computer to stay awake: 1 run is going here.");
     assert.deepEqual(await blocked(launched, 1), [["start", "prevent-app-suspension"]]);
     await holding(launched, 2);
-    await shows(section, "Keeping this computer awake: 2 runs are going here.");
+    await shows(section, "Asking this computer to stay awake: 2 runs are going here.");
     await holding(launched, 0);
     await shows(section, ON);
     assert.deepEqual(await blocked(launched, 2), [["start", "prevent-app-suspension"],

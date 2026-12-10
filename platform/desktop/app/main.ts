@@ -77,7 +77,8 @@ function stopped(title: string, error: unknown): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  // Reached only while unpaired: a paired window hides at its close (`lifecycle.ts`).
+  // Reached while unpaired, and once a quit has begun: a paired window otherwise hides at its
+  // close (`lifecycle.ts`).
   app.on("window-all-closed", () => app.quit());
   registerPageScheme();
   app.whenReady()

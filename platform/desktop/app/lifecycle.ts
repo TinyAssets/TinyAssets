@@ -34,7 +34,7 @@ import type { Pairing } from "./pairing.ts";
  */
 const ICON = join(import.meta.dirname, "tray", "trayTemplate.png");
 
-/** The tray's status line: how many runs are going here, and whether it is kept awake. */
+/** The tray's status line: how many runs are going here, and whether it asks to stay awake. */
 export function trayStatus(paired: boolean, live: number | null, held: boolean): string | null {
   if (!paired) {
     return "This computer is not paired";
@@ -44,7 +44,7 @@ export function trayStatus(paired: boolean, live: number | null, held: boolean):
   }
   const runs = live === 0 ? "No run going here"
     : live === 1 ? "1 run going here" : `${live} runs going here`;
-  return held ? `${runs} · keeping this computer awake` : runs;
+  return held ? `${runs} · asking this computer to stay awake` : runs;
 }
 
 /** What a quit with `live` runs going here asks, and its two answers, "Keep running" first. */

@@ -108,11 +108,12 @@ export class Setting<T> extends EventEmitter<{ changed: [] }> {
   }
 
   /**
-   * The value in force refused where it is taken, `said` why in words: said in the window, and
-   * off here, so the window shows none of it in force, and each taker is told off (`changed`).
-   * The kept value stays the owner's, read again at the next start.
+   * The value in force set off here, `said` why in words (a setting refused where it is taken,
+   * `capacity.ts` `refused`): said in the window, so it shows none of it in force, and each
+   * taker is told off (`changed`). The kept value stays the owner's, read again at the next
+   * start.
    */
-  refused(said: string): void {
+  protected standOff(said: string): void {
     this.#said = said;
     this.#value = null;
     this.emit("changed");

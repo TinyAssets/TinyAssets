@@ -151,10 +151,10 @@ function runsAtOnce(capacity) {
 }
 
 /**
- * The owner's keep awake here (`awake.ts` `KeepAwakeView`): off, on, or on and holding this
- * computer awake for the runs going here, what it cannot stop, and the owner's turning it on or
- * off. Where the runner does not say how many runs it holds (an older protected copy), the window
- * says so, and nothing is held for them.
+ * The owner's keep awake here (`awake.ts` `KeepAwakeView`): off, on, or on and asking this
+ * computer to stay awake for the runs going here, what it cannot stop, and the owner's turning it
+ * on or off. Where the runner does not say how many runs it holds (an older protected copy), the
+ * window says so, and nothing is held for them.
  */
 function keepAwake(awake) {
   const on = awake.value === true;
@@ -163,7 +163,7 @@ function keepAwake(awake) {
       ? "Keep this computer awake: Off. It may sleep on its own during a run, and the run " +
         "waits until it wakes."
       : awake.held
-        ? `Keeping this computer awake: ${awake.live === 1 ? "1 run is"
+        ? `Asking this computer to stay awake: ${awake.live === 1 ? "1 run is"
           : `${awake.live} runs are`} going here.`
         : "Keep this computer awake: On. While a run is going here, TinyAssets asks this " +
           "computer not to sleep on its own."),

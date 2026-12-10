@@ -24,10 +24,10 @@ was no tray.
   forced: `openWindow` registers its IPC handlers and the page's scheme once, so a closed window
   cannot be opened again.
 - **The tray**, one on every system (`Tray`): its tooltip "TinyAssets", a status line ("No run
-  going here", "1 run going here", "2 runs going here", with " · keeping this computer awake"
-  while held; "This computer is not paired"), "Show TinyAssets" and "Quit TinyAssets". Its image
-  is the brand mark, made a `Template` image with an `@2x` (`app/tray/`), staged beside the
-  app's main by `build/app.mjs`. A desktop may show no tray (vanilla GNOME shows none without an
+  going here", "1 run going here", "2 runs going here", with " · asking this computer to stay
+  awake" while held; "This computer is not paired"), "Show TinyAssets" and "Quit TinyAssets". Its
+  image is the brand mark, made a `Template` image with an `@2x` (`app/tray/`), staged beside
+  the app's main by `build/app.mjs`. A desktop may show no tray (vanilla GNOME shows none without an
   extension, and the app cannot know), so the window says, while paired: "Closing this window
   keeps TinyAssets running, so your runs here go on. Open TinyAssets again to come back, or quit
   it below, or from its icon in the menu bar or tray where your desktop shows one.", above a
@@ -51,7 +51,9 @@ was no tray.
   computer": "Keep this computer awake: Off. It may sleep on its own during a run, and the run
   waits until it wakes." ("Keep awake during runs"); "Keep this computer awake: On. While a run
   is going here, TinyAssets asks this computer not to sleep on its own." ("Turn keep awake
-  off"); "Keeping this computer awake: 1 run is going here." (or "2 runs are"); and always "The
+  off"); "Asking this computer to stay awake: 1 run is going here." (or "2 runs are"), which
+  says what is asked, since a Linux desktop with no session bus holds nothing and says nothing
+  (Fact 8); and always "The
   screen can still turn off. Closing a laptop's lid, choosing Sleep, or a low battery still puts
   it to sleep; the run then waits, and goes on when it wakes."
 - **The live count**, told up by both runners. `DeviceRunner` takes `live`, a callback told the
@@ -84,8 +86,9 @@ unreadable seal: forgotten and said; a refused value: said), `set` (off forgets 
 into `Setting<T>`, a value held to a check given it (`Check<T>`, which throws for what it does not
 take and gives null for off). `RunsAtOnce` is now its open (`runsAtOnce`, its words) and its view
 (`most`); `KeepAwake` is its open (on as `true`, off as null, its words) and its hold. The
-refusal by the helper (`Setting.refused`, said in `helperRefused`'s words) is the one part only
-capacity uses; `capacity.test.ts`'s tests run unchanged against the move.
+refusal by the helper is the one part only capacity uses, so it is `RunsAtOnce.refused`, said in
+`helperRefused`'s words over `Setting`'s protected `standOff`, and no other setting can be refused
+so; `capacity.test.ts`'s tests run unchanged against the move.
 
 ## What the build settled past the research
 
@@ -158,8 +161,9 @@ capacity uses; `capacity.test.ts`'s tests run unchanged against the move.
 - `test/window.e2e.mjs` (Electron, CI): off by default, its words and the closing words shown;
   turned on in the window; the blocker started with a run going, one for two runs, stopped at
   the last one's end; kept on across a restart; turned off, the blocker stopped; Quit
-  TinyAssets in the window, with a run going, asks first (the app's own `lifecycle.ts`, the
-  question stood in for), stays at Keep running, and quits at Quit and stop it.
+  TinyAssets in the window, with a run going, asks first (the app's own `window.ts`
+  `answerQuit` and `lifecycle.ts`, the question stood in for), stays at Keep running, and quits
+  at Quit and stop it.
 - `test/app.e2e.mjs` (Electron, CI, the real `main.ts` and doors): unpaired, closing the window
   quits the app; paired, it hides, the app stays running and the owner's app still has the
   computer "on now", and a second launch shows the window again; the paired window says that

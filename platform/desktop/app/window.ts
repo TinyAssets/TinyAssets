@@ -81,6 +81,18 @@ function engineId(engine: unknown): engine is string {
   return typeof engine === "string" && /^[a-z0-9-]{1,64}$/.test(engine);
 }
 
+/**
+ * Quit TinyAssets, the page's way out where the desktop shows no tray, answered to each call
+ * `ours` lets through: the app's own quit, so a run going here is asked about first
+ * (`lifecycle.ts`). The window test's page is answered by it too (`test/window-fixture.cjs`).
+ */
+export function answerQuit(ours: (event: IpcMainInvokeEvent) => void): void {
+  ipcMain.handle("desktop:quit", (event) => {
+    ours(event);
+    app.quit();
+  });
+}
+
 /** Every navigation and new window of every web contents refused, and every permission. */
 function lockDown(): void {
   app.on("web-contents-created", (_event, contents) => {
@@ -280,12 +292,7 @@ export async function openWindow(owner: Owner, pairing: Pairing, host: RunnerHos
     ours(event);
     await shell.openExternal(APP_RESOURCE);
   });
-  // Quit TinyAssets, the way out where the desktop shows no tray: the app's own quit, so a run
-  // going here is asked about first (`lifecycle.ts`).
-  ipcMain.handle("desktop:quit", (event) => {
-    ours(event);
-    app.quit();
-  });
+  answerQuit(ours);
 
   await window.loadURL(PAGE_URL);
   return window;
