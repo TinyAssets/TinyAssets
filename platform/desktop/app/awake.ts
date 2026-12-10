@@ -71,6 +71,7 @@ export class KeepAwake extends Setting<true> {
     super(read);
     this.#runs = runs;
     this.on("changed", this.#hold);
+    runs.on("changed", this.#told);
     this.#follow();
   }
 
