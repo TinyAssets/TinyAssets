@@ -161,10 +161,10 @@ describe("the owner's runs at once at the protected install's helper", () => {
   let server: Server;
   const sockets: Socket[] = [];
   /** Each store a test connected, closed after it, so none connects again past its test. */
-  const stores: InstanceType<typeof HelperStore>[] = [];
+  const stores: { close(): void }[] = [];
   /** Where the stand-in helper listens. */
   const socketPath = () => join(userData, `${process.getuid!()}.sock`);
-  async function connect(runs: InstanceType<typeof RunsAtOnce>) {
+  async function connect(runs: Parameters<typeof HelperStore.connect>[0]) {
     const store = await HelperStore.connect(runs);
     stores.push(store!);
     return store;
