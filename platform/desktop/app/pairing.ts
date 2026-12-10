@@ -388,7 +388,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
         continue;
       }
       if (error === PAIR_STATES.slow) {
-        interval += SLOW_DOWN_S - 1;
+        interval += SLOW_DOWN_S;
         continue;
       }
       throw new PairingFailed(error === PAIR_STATES.denied
