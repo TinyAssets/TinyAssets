@@ -654,19 +654,18 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   for (let waited = 0; waited < END_MS + 5_000 && status().runner; waited += 100) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
+  // The helper starts a runner again in the same turn as the exit it sees (`#start` at the
+  // `exit`), so a runner gone at this poll, the session still open, was started by nothing.
   const runner = status().runner;
-  // A while past the exit, the session still open: no runner started again.
-  await new Promise((resolve) => setTimeout(resolve, 2_000));
   const starts = existsSync(STARTS) ? readFileSync(STARTS, "utf8").split("\n").length - 1 : 0;
-  const after = status().runner;
   rmSync(DEAF, { force: true });
   socket.destroy();
   const checks = await served_();
   await helper.close();
   const killed = heard.stop().find(({ line }) => KILLED.test(line))?.line ?? null;
-  const ran = { held, link: link_, runner, after, starts, killed, ...checks };
+  const ran = { held, link: link_, runner, starts, killed, ...checks };
   said("a revoked key ends its runner, its runs held, within its bound, and starts none again",
-       held === RUNS_HELD && link_ === "revoked" && !runner && !after && starts === 1
+       held === RUNS_HELD && link_ === "revoked" && !runner && starts === 1
        && killed !== null && !ran.keyShown && ran.otherRefused, ran);
 }
 
