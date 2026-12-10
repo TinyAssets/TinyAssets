@@ -11,3 +11,11 @@ Four additional synthetic backups distinguished receiving a quit message from re
 The first full atomic-page invocation exited 137 during concurrent testing. The completed Node 24 ordinary retry returned 81 passes and one failure, with four size cases excluded. Running all four size cases separately added three passes and one failure. Across the two files all 86 distinct tests ran. Restore had 73 passes and two failures. All 11 change-log cases passed. Both failures were the earlier device wait launching again, once with the original success still retained and once after it expired. The three other size cases passed, including restoring a segmented log whose total bytes exceeded the limit while its final rows fit.
 
 Atomic application keeps a page and its cursor consistent. Retry of an earlier waiting generation still lacks a durable answer about its later launch. No generation-forwarding or launch-replay rule was selected.
+
+## In-place compatibility and restore into an empty database
+
+A separate native SQLite rehearsal used each frozen writer schema from 44 through 50. Each stock database had an early waiting run and 1,000 live runs. It refused one more waiting insert. Promoting the earlier wait produced 1,001 live rows. Installing the experimental AFTER predicates in place retained that data on all seven versions.
+
+On a fresh database of the matching version, those predicates refused the same overfull rows in either insertion order. The transaction left no partially restored rows. After draining the excess, both the drained set and the drained set plus a waiting row restored exactly. These were direct SQL fixtures. The current schema-50 reader independently refuses headers 44 through 49 and admits 50 at its schema check.
+
+Passing the current header check does not prove the historical rows will load. Retaining the old rows during an in-place upgrade does not prove they can be restored after loss. Neither page atomicity nor a count of current live rows establishes whether a specific run launched after a waiting pin was taken. Both the forwarding rule and the source of durable launch evidence remain open.
