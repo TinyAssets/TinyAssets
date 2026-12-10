@@ -997,21 +997,30 @@ process.stdin.on("data", (data) => {
     expect((await signIn(layout, quick, () => undefined).end).state).toBe("expired");
   });
 
+  /** The engine's config folder made a link to itself moved aside, as a hostile process might. */
+  const linked = (config: string) => {
+    renameSync(config, `${config}-moved`);
+    symlinkSync(`${config}-moved`, config);
+  };
+  /** The config folder put back, so the next sign-in's home is not refused as it starts. */
+  const unlinked = (config: string) => {
+    rmSync(config);
+    renameSync(`${config}-moved`, config);
+  };
+
   it.each([
     // Its terminal never starts: no `script` on the PATH it is handed.
     { case: "its terminal never started", then: "", paste: false,
       before: (empty: string) => { vi.stubEnv("PATH", empty); }, after: () => undefined },
-    // Its CLI exits 0, but its home's config folder is a link at the status check; put back
-    // after, so the next sign-in's home is not refused as it starts.
+    // Its home's config folder is a link before the owner's click: refused as it starts.
+    { case: "its home was refused as it started", then: "", paste: false,
+      before: (_empty: string, config: string) => { linked(config); }, after: unlinked },
+    // Its CLI exits 0, but its home's config folder is a link at the status check.
     { case: "its home was refused at its check",
       then: `const dir = process.env.CLAUDE_CONFIG_DIR;
       fs.renameSync(dir, dir + "-moved");
       fs.symlinkSync(dir + "-moved", dir);`, paste: true,
-      before: () => undefined,
-      after: (config: string) => {
-        rmSync(config);
-        renameSync(`${config}-moved`, config);
-      } },
+      before: () => undefined, after: unlinked },
   ])("ends a sign-in that threw failed, said, the runner left to sign in again ($case)",
      async ({ then, paste, before, after }) => {
        installSigning(page(), then);
@@ -1023,7 +1032,7 @@ process.stdin.on("data", (data) => {
        const { told, tell } = reports();
        let lines: string[];
        try {
-         before(empty);
+         before(empty, config);
          const going = device.login(CLAUDE.id, tell);
          if (paste) {
            await until(() => told.some((report) => report.state === "open"));

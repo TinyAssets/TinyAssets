@@ -13,8 +13,9 @@
  * - **A pasted code** goes to the CLI's stdin alone (`pastedLine`): never written, logged or
  *   told.
  * - **Its end**: the CLI's exit, its deadline (`expires`), or the owner's cancel; then
- *   whether it signed in, by the record's own status check (`signedIn`). A throw in its end
- *   (its terminal never started, its home refused at the check) ends it `failed`, said.
+ *   whether it signed in, by the record's own status check (`signedIn`). A throw in its start or
+ *   end (its home refused as it starts or at the check, its terminal never started) ends it
+ *   `failed`, said.
  * - **A sign-out** is the record's `logout_argv`, in the same home, its throw alike.
  *
  * Every report carries a sign-in's fixed states alone (`SIGNIN_STATES`), the record's own URL
@@ -30,7 +31,7 @@ import { COMMAND_MS } from "../../sandbox/runner/protocol.ts";
 import {
   loginArgv, onTerminal, pastedLine, plain, type Prompt, prompted,
 } from "../../sandbox/runner/core/login.ts";
-import { engineEnv, spawnBounded } from "../../sandbox/runner/core/session.ts";
+import { type Bounded, engineEnv, spawnBounded } from "../../sandbox/runner/core/session.ts";
 
 import { SYSTEMS } from "../install/system.ts";
 import { type DeviceLayout, deviceSystem } from "./layout.ts";
@@ -79,48 +80,53 @@ function reporter(rec: SignsIn): { login: LoginSpec;
 export function signIn(layout: DeviceLayout, rec: SignsIn,
                        told: (report: SigninReport) => void): Signing {
   const { login, report } = reporter(rec);
-  const home = engineHome(layout, rec);
   let shown: Prompt = { url: null, code: null };
   let text = "";
   let reason: SigninRefusal | null = null;
   let cancelled = false;
   let expired = false;
+  /** Its CLI on its terminal, once started; none if its start threw. */
+  let cli: Bounded | null = null;
   told(report("starting", shown));
-  const argv = onTerminal(loginArgv(login, layout.bin(rec)), SYSTEMS[deviceSystem()].terminal);
-  const cli = spawnBounded(argv, { env: engineEnv(rec, home), cwd: home,
-                                   stdio: ["pipe", "pipe", "pipe"] },
-                           Number.POSITIVE_INFINITY);
-  const read = (data: Buffer) => {
-    if (reason !== null) {
-      return;
-    }
-    // Its tail, as much as one frame shows: a prompt is a line of it.
-    text = (text + plain(data.toString("utf8"))).slice(-FRAME_UNITS_MAX);
-    const next = prompted(login, text, shown);
-    if (next.url === shown.url && next.code === shown.code) {
-      return;
-    }
-    reason = signinShape(rec, "device", next.url, next.code);
-    if (reason !== null) {
-      cli.stop();
-      return;
-    }
-    shown = next;
-    told(report("open", shown));
-  };
-  cli.child.stdout!.on("data", read);
-  cli.child.stderr!.on("data", read);
-  cli.child.stdin!.on("error", () => undefined);
-  // The vendor's code's lifetime (`expires`, cited), past which its prompt is dead.
-  const expiry = setTimeout(() => {
-    expired = true;
-    cli.stop();
-  }, login.expires.s * 1000);
+  // Its start runs here, before `end`'s first await, so a cancel or a code finds its CLI.
   const end = (async (): Promise<SigninReport> => {
     try {
+      const home = engineHome(layout, rec);
+      const argv = onTerminal(loginArgv(login, layout.bin(rec)),
+                              SYSTEMS[deviceSystem()].terminal);
+      const started = spawnBounded(argv, { env: engineEnv(rec, home), cwd: home,
+                                           stdio: ["pipe", "pipe", "pipe"] },
+                                   Number.POSITIVE_INFINITY);
+      cli = started;
+      const read = (data: Buffer) => {
+        if (reason !== null) {
+          return;
+        }
+        // Its tail, as much as one frame shows: a prompt is a line of it.
+        text = (text + plain(data.toString("utf8"))).slice(-FRAME_UNITS_MAX);
+        const next = prompted(login, text, shown);
+        if (next.url === shown.url && next.code === shown.code) {
+          return;
+        }
+        reason = signinShape(rec, "device", next.url, next.code);
+        if (reason !== null) {
+          started.stop();
+          return;
+        }
+        shown = next;
+        told(report("open", shown));
+      };
+      started.child.stdout!.on("data", read);
+      started.child.stderr!.on("data", read);
+      started.child.stdin!.on("error", () => undefined);
+      // The vendor's code's lifetime (`expires`, cited), past which its prompt is dead.
+      const expiry = setTimeout(() => {
+        expired = true;
+        started.stop();
+      }, login.expires.s * 1000);
       let exit: number;
       try {
-        exit = await cli.exit;
+        exit = await started.exit;
       } finally {
         clearTimeout(expiry);
       }
@@ -130,7 +136,7 @@ export function signIn(layout: DeviceLayout, rec: SignsIn,
             : exit === 0 && await signedIn(layout, rec) ? report("signed_in", shown)
               : report("failed", shown);
     } catch (error) {
-      // Its terminal never started, or its home was refused at its check.
+      // Its home refused as it starts or at its check, or its terminal never started.
       return failedHere(rec, "sign-in", error, report("failed", shown));
     }
   })();
@@ -138,14 +144,14 @@ export function signIn(layout: DeviceLayout, rec: SignsIn,
     engine: rec.id,
     code: (pasted) => {
       const line = pastedLine(login, shown, pasted);
-      if (line !== null && reason === null) {
+      if (line !== null && reason === null && cli !== null) {
         cli.child.stdin!.write(line);
         told(report("code_sent", shown));
       }
     },
     cancel: () => {
       cancelled = true;
-      cli.stop();
+      cli?.stop();
     },
     end,
   };
