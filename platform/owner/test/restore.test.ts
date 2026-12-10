@@ -29,7 +29,6 @@ import { loadOrder, RESTORING, SEEDED } from "../src/restore";
 import { FORWARD, MIGRATIONS } from "../src/schema";
 
 const LOAD = loadOrder();
-import { DEVICE_LOST } from "../src/runs";
 import {
   asRun, attach, CLAUDE, deviceToken, lanePass, paired, placedAt, report, status,
 } from "./device-support";
@@ -272,7 +271,7 @@ describe("a restore", () => {
     if (exit === null) expect((await status(r, run)).state).toBe("away");
     const back = await attach(r, device);
     await report(r, device, back, { runs: [] });
-    const expected = exit === null ? { state: "unknown", exit_code: null, code: DEVICE_LOST }
+    const expected = exit === null ? { state: "unknown", exit_code: null, code: "device_lost" }
       : { state: exit === 0 ? "succeeded" : "failed", exit_code: exit };
     expect(await status(r, run)).toMatchObject(expected);
 
