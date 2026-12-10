@@ -294,7 +294,7 @@ describe("a restore", () => {
     const rows = "SELECT seq FROM policy_receipts WHERE bucket = 'refusal' ORDER BY seq";
     const count = "SELECT refusal_receipts FROM policy_usage";
     const cursor = "SELECT gen, step, at, after FROM owner_restore";
-    await expect(stepped(stub, o.name)).rejects.toThrow(/last receipt interrupted/);
+    expect((await failure(() => stepped(stub, o.name))).message).toContain("last receipt interrupted");
     const position = await sqlIn(stub, cursor);
     expect(position).toMatchObject([{ gen: gen.gen, step: "apply" }]);
     expect(await sqlIn(stub, rows)).toEqual([{ seq: 70 }]);
@@ -302,7 +302,8 @@ describe("a restore", () => {
 
     await reset(stub);
     const reopened = env.OWNER.getByName(o.name);
-    await expect(reopened.restoreStep(operator)).rejects.toThrow(/last receipt interrupted/);
+    expect((await failure(() => reopened.restoreStep(operator))).message)
+      .toContain("last receipt interrupted");
     expect(await sqlIn(reopened, cursor)).toEqual(position);
     expect(await sqlIn(reopened, rows)).toEqual([{ seq: 70 }]);
     expect(await sqlIn(reopened, count)).toEqual([{ refusal_receipts: 1 }]);
