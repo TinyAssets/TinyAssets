@@ -1,7 +1,9 @@
 /**
  * The kernel guard: where the platform has one module that does a thing, no source in that
- * module's reach does it again. Each kernel names its one home, the layers of the import table
- * (`layers.ts`) it holds, by their names there, and the folder it holds them under:
+ * module's reach does it again. Each kernel names its one home and the layers of the import
+ * table (`layers.ts`) it holds, by their names there; of their files, it holds each that may
+ * import its home (`imports.ts`'s `mayLand`), so the table alone says where a copy could have
+ * been an import:
  *
  * - SHA-256 is `contract/src/digest.ts`'s, in the contract beside it (every Worker's code
  *   too), every Worker's source and the runner (its core and its shell). An HMAC is a key's,
@@ -9,8 +11,9 @@
  *   import nothing by rule: their layers are not held.
  * - Now is the owner's clock's (`owner/src/clock.ts`), in the owner's source.
  * - The test that a value is a JSON object is `contract/src/checks.ts`'s (`object`, `keyed`),
- *   in every layer that may import the contract: a type guard of `Record<string, unknown>`
- *   anywhere else is its copy. `refusal.ts`'s, the contract's leaf, guards its own `Facts`.
+ *   in every layer: a type guard of `Record<string, unknown>` (or of a type its file names for
+ *   it) anywhere that may import it is its copy. `refusal.ts`'s, the contract's leaf, guards
+ *   its own `Facts`.
  * - The test that an object has exactly a set of keys is `checks.ts`'s too (`keyed`), in the
  *   same layers: `Object.keys(…).sort()` joined or stringified, then compared or named to
  *   compare, is its copy. Sorted keys in a message or a log line, or kept as a list (to read
@@ -25,7 +28,7 @@
 import ts from "typescript";
 
 import { workerFolders } from "../wrangler.ts";
-import { layersOf, workspaceOf } from "./imports.ts";
+import { layersOf, mayLand, workspaceOf } from "./imports.ts";
 import { LAYERS } from "./layers.ts";
 import { type Found, kernelBreak } from "./owed.ts";
 import { parse } from "./sources.ts";
@@ -35,10 +38,8 @@ export interface Kernel {
   readonly name: string;
   /** The one source that may do it, from the repository root. */
   readonly home: string;
-  /** The layers it holds, by their names in `layers.ts`. */
+  /** The layers it holds, by their names in `layers.ts`: their files that may import `home`. */
   readonly layers: readonly string[];
-  /** The folder it holds them under, from the repository root. */
-  readonly under: string;
   /** Whether `node` does what the kernel does. */
   readonly does: (node: ts.Node) => boolean;
 }
@@ -68,10 +69,26 @@ function hashesSha256(node: ts.Node): boolean {
         && namesSha256(each.initializer)))));
 }
 
-/** A type guard that its argument is a `Record<string, unknown>`: an object test. */
-const testsObject = (node: ts.Node): boolean => ts.isFunctionLike(node) && node.type !== undefined
-  && ts.isTypePredicateNode(node.type) && node.type.type !== undefined
-  && node.type.type.getText().replace(/\s/g, "") === "Record<string,unknown>";
+/** `type` as written, without its spaces. */
+const spelled = (type: ts.TypeNode): string => type.getText().replace(/\s/g, "");
+
+/**
+ * A type guard that its argument is a `Record<string, unknown>`, by that name or by a type its
+ * file names for it (`type Fields = Record<string, unknown>`): an object test.
+ */
+function testsObject(node: ts.Node): boolean {
+  if (!ts.isFunctionLike(node) || node.type === undefined || !ts.isTypePredicateNode(node.type)
+      || node.type.type === undefined) {
+    return false;
+  }
+  const guarded = node.type.type;
+  const named = ts.isTypeReferenceNode(guarded) && guarded.typeArguments === undefined
+    ? guarded.typeName.getText() : null;
+  return [guarded, ...guarded.getSourceFile().statements
+    .filter((each): each is ts.TypeAliasDeclaration =>
+      ts.isTypeAliasDeclaration(each) && each.name.text === named)
+    .map((each) => each.type)].some((type) => spelled(type) === "Record<string,unknown>");
+}
 
 /** `Object.keys(…).sort()`: an object's keys, sorted. */
 function sortsKeys(node: ts.Node | undefined): boolean {
@@ -110,24 +127,22 @@ const readsNow = (node: ts.Node): boolean => ts.isPropertyAccessExpression(node)
   && ts.isIdentifier(node.expression) && node.expression.text === "Date"
   && node.name.text === "now";
 
-/** Every layer that may import the contract, where its shape checks are held. */
-const CONTRACT_READERS = Object.freeze([
-  "the contract", "the source records", "a Worker's source", "the runner's core", "the runner",
-  "the probes", "the E2B client", "the template", "the deploy kit", "the importer",
-  "the wrangler module", "the ci kit", "the ci guards", "a workspace's tools",
-  "a workspace's tests and memory legs", "a workspace's guards", "the importer's guards",
-]);
+/** Every layer: a shape check is held wherever its home may be imported. */
+const EVERY_LAYER = Object.freeze(LAYERS.map((layer) => layer.name));
+
+/** A Worker's source, its owner's entry among it. */
+const WORKER_SOURCE = Object.freeze(["a Worker's source", "the owner Worker's entry"]);
 
 export const KERNELS: readonly Kernel[] = Object.freeze([
   { name: "SHA-256", home: "platform/contract/src/digest.ts",
-    layers: ["the contract", "a Worker's source", "the runner's core", "the runner"],
-    under: "platform/", does: hashesSha256 },
-  { name: "Date.now()", home: "platform/owner/src/clock.ts", layers: ["a Worker's source"],
-    under: "platform/owner/src/", does: readsNow },
-  { name: "the object test", home: "platform/contract/src/checks.ts", layers: CONTRACT_READERS,
-    under: "platform/", does: testsObject },
-  { name: "the key-set test", home: "platform/contract/src/checks.ts", layers: CONTRACT_READERS,
-    under: "platform/", does: comparesKeys },
+    layers: ["the contract", ...WORKER_SOURCE, "the runner's core", "the runner"],
+    does: hashesSha256 },
+  { name: "Date.now()", home: "platform/owner/src/clock.ts", layers: WORKER_SOURCE,
+    does: readsNow },
+  { name: "the object test", home: "platform/contract/src/checks.ts", layers: EVERY_LAYER,
+    does: testsObject },
+  { name: "the key-set test", home: "platform/contract/src/checks.ts", layers: EVERY_LAYER,
+    does: comparesKeys },
 ]);
 
 /** How many times `file` does what each of `kernels` does, in one walk of its tree. */
@@ -164,9 +179,10 @@ export function kernelProblems(files: ReadonlyMap<string, string>): Found[] {
     if (workspace === null) {
       continue;
     }
-    const layers = layersOf(path, LAYERS, workers).map((layer) => layer.name);
-    const held = KERNELS.filter((kernel) => path !== kernel.home && path.startsWith(kernel.under)
-      && kernel.layers.some((name) => layers.includes(name)));
+    const placed = layersOf(path, LAYERS, workers);
+    const held = KERNELS.filter((kernel) => path !== kernel.home && placed.some((layer) =>
+      kernel.layers.includes(layer.name)
+      && mayLand(layer, workspace, kernel.home, LAYERS, workers)));
     if (held.length === 0) {
       continue;
     }

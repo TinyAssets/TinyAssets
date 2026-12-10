@@ -47,7 +47,9 @@ describe("the kernel guard", () => {
       "const record = (v: unknown): v is Record< string, unknown > => true;",
       "function text(value: unknown): value is string { return true; }",
       "function facts(value: unknown): value is Facts { return true; }",
-    ].join("\n"))).toEqual(["doors platform/doors/src/a.ts: the object test ×2"]);
+      "type Fields = Record<string, unknown>;",
+      "const fields = (v: unknown): v is Fields => true;",
+    ].join("\n"))).toEqual(["doors platform/doors/src/a.ts: the object test ×3"]);
     expect(found("platform/contract/src/checks.ts",
                  "function object(v: unknown): v is Record<string, unknown> { return true; }"))
       .toEqual([]);
@@ -65,19 +67,36 @@ describe("the kernel guard", () => {
     ].join("\n"))).toEqual(["owner platform/owner/src/a.ts: the key-set test ×3"]);
   });
 
-  it("holds each kernel's layers under its folder, and not its home", () => {
+  it("holds the object test in each file that may import its home, and in no other", () => {
+    const isObj = "function isObj(v: unknown): v is Record<string, unknown> { return true; }";
+    const paths = ["platform/owner/src/index.ts", "platform/desktop/app/a.ts",
+                   "platform/desktop/install/a.ts", "platform/desktop/runner/a.ts",
+                   "platform/desktop/test/a.ts", "platform/desktop/runner/a.test.ts",
+                   "platform/doors/app/a.ts", "platform/desktop/build/a.ts",
+                   "platform/sandbox/build/a.ts", "scripts/a.ts"];
+    expect(paths.map((path) => found(path, isObj))).toEqual([
+      ...paths.slice(0, 6).map((path) => [`${path.split("/")[1]} ${path}: the object test ×1`]),
+      [], [], [], [],
+    ]);
+  });
+
+  it("holds each kernel's layers where its home may be imported, and not its home", () => {
     const both = 'createHash("sha256"); Date.now();';
     expect([
       found("platform/contract/src/digest.ts", both),
       found("platform/contract/src/a.ts", both),
       found("platform/owner/src/clock.ts", both),
+      found("platform/owner/src/index.ts", both),
       found("platform/owner/test/a.test.ts", both),
       found("platform/doors/src/a.ts", both),
       found("platform/sandbox/runner/a.ts", both),
       found("platform/sandbox/template/pair.ts", both),
     ]).toEqual([
       [], ["contract platform/contract/src/a.ts: SHA-256 ×1"],
-      ["owner platform/owner/src/clock.ts: SHA-256 ×1"], [],
+      ["owner platform/owner/src/clock.ts: SHA-256 ×1"],
+      ["owner platform/owner/src/index.ts: SHA-256 ×1",
+       "owner platform/owner/src/index.ts: Date.now() ×1"],
+      [],
       ["doors platform/doors/src/a.ts: SHA-256 ×1"],
       ["sandbox platform/sandbox/runner/a.ts: SHA-256 ×1"], [],
     ]);
