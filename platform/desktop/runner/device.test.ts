@@ -587,6 +587,31 @@ describe("this computer's runner", () => {
     await closed(device);
   });
 
+  it.each([true, false])("reports exit one with or without a CLI start (installed %s)",
+     async (installed) => {
+    const ran = join(root, "entered-cli");
+    if (installed) {
+      installPi(`require("node:fs").writeFileSync(${JSON.stringify(ran)}, "entered");
+process.exitCode = 1;`);
+    }
+    const { device, told } = await runner();
+    try {
+      device.link(true);
+      await device.frame(launch(piStart()));
+      await until(() => told.includes(0));
+      expect(existsSync(ran)).toBe(installed);
+      const first = took.find((call) => call.path === `/r/${RUN}/events`)!;
+      expect(JSON.parse(first.body)).toEqual({ frames: [], sent_at: expect.any(Number) });
+      const { frames, end } = posted();
+      expect(end).toEqual({ exit_code: 1 });
+      expect(frames.some(({ event }) => event["type"] === "seen")).toBe(installed);
+      expect(frames.some(({ event }) => event["type"] === "ta.refused"
+        && event["code"] === "engine_not_installed")).toBe(!installed);
+    } finally {
+      await closed(device);
+    }
+  });
+
   it.each([200, 404])("reports a run until its terminal post finishes with HTTP %i",
      async (status) => {
     const pidFile = join(root, "cli-pid");
