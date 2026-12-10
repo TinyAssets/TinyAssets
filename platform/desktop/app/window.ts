@@ -89,7 +89,7 @@ function engineId(engine: unknown): engine is string {
 export function answerQuit(ours: (event: IpcMainInvokeEvent) => void): void {
   ipcMain.handle("desktop:quit", (event) => {
     ours(event);
-    app.quit();
+    app.exit(0);
   });
 }
 
