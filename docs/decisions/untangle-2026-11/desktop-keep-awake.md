@@ -188,24 +188,16 @@ so; `capacity.test.ts`'s tests run unchanged against the move.
   helper's path relays the same; the quit's question then says so
   (`untangle/desktop-quit-settles`).~~ Built in `desktop-quit-settles.md`, its reason's words
   "TinyAssets quit on your computer, so the run ended there before it finished".
-- [x] ~~The helper's link wakes by its ping alone (`NODE_NET` has no `woke`), so it comes back
+- [x] The helper's link wakes by its ping alone (`NODE_NET` has no `woke`), so it comes back
   about 30 to 60 s after a wake, inside "online again within a minute" but only just: the app's
   `powerMonitor` `resume` relayed to the helper as a `reattach`
-  (`untangle/desktop-quit-settles`, or the helper's slice).~~ Left to the helper's own slice,
-  owed anew below.
-- [x] ~~The app connects to the helper again once its socket closes (the helper restarted or
+  (`untangle/desktop-quit-settles`, or the helper's slice). Done in
+  `untangle/desktop-helper-link` (`desktop-helper-link.md`).
+- [x] The app connects to the helper again once its socket closes (the helper restarted or
   updated), so no owner is told to quit TinyAssets and open it again: `HelperStore` connects
   afresh, re-sends the owner's runs at once and `run`, and reads the status, until then
-  refusing each ask by name as now (`HelperGone`) (`untangle/desktop-quit-settles`).~~ Left to
-  the helper's own slice, owed anew below.
-- [ ] The helper's link wakes by its ping alone (`NODE_NET` has no `woke`), so it comes back
-  about 30 to 60 s after a wake, inside "online again within a minute" but only just: the app's
-  `powerMonitor` `resume` relayed to the helper as a `reattach`
-  (`untangle/desktop-helper-link`).
-- [ ] The app connects to the helper again once its socket closes (the helper restarted or
-  updated), so no owner is told to quit TinyAssets and open it again: `HelperStore` connects
-  afresh, re-sends the owner's runs at once and `run`, and reads the status, until then
-  refusing each ask by name as now (`HelperGone`) (`untangle/desktop-helper-link`).
+  refusing each ask by name as now (`HelperGone`) (`untangle/desktop-quit-settles`). Done in
+  `untangle/desktop-helper-link` (`desktop-helper-link.md`).
 
 ## The research, in brief
 

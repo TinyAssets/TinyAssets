@@ -4,8 +4,9 @@
  * the app's (Electron's `utilityProcess.fork`, a Node child the app's main process starts and
  * stops), handed the device's key by message, so it is in no environment or argument of any
  * process; the link's frames and state go down to it as they come, and its asks for a fresh
- * link (`reattach`) come up. A runner that exits is started again after a capped backoff, and
- * its start reattaches the link, since a fresh runner holds no run of the old one's. One runner
+ * link (`reattach`) come up. A runner that exits is started again after the link's own
+ * backoff (`retryIn`), and its start reattaches the link, since a fresh runner holds no run of
+ * the old one's. One runner
  * runs at a time: a runner is forked only once the last one's exit is seen (`#end`), so the
  * new one's open (`reclaimHomes`) never meets a run of the old one's. A runner is stopped by
  * its `stop` message, never a signal (`docs/decisions/untangle-2026-11/desktop-quit-settles.md`),
@@ -48,14 +49,12 @@ import { signinShape } from "../../sources/src/signin.ts";
 import { servedRecord } from "../../sources/src/served.ts";
 import { runnerPath } from "../install/env.ts";
 import type { Ask } from "../runner/device.ts";
+import { retryIn } from "../runner/link.ts";
 import { END_MS } from "../runner/stop.ts";
 import type { RunsAtOnce } from "./capacity.ts";
 import type { Frame, Link, LinkState } from "./link.ts";
 import type { Pairing } from "./pairing.ts";
 import { checkRunner, type RunnerAt, RunnerUnfit } from "./runner-bundle.ts";
-
-const FIRST_S = 1;
-const MOST_S = 60;
 
 /** A sign-in's report as the runner tells it (`runner/signin.ts` `SigninReport`). */
 interface Signin {
@@ -229,8 +228,7 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
       this.#unhook();
       this.#child = null;
       this.#failures += 1;
-      const ceiling = Math.min(MOST_S, FIRST_S * 2 ** this.#failures);
-      this.#retry = setTimeout(() => this.#follow(), Math.random() * ceiling * 1000);
+      this.#retry = setTimeout(() => this.#follow(), retryIn(this.#failures));
     });
   }
 

@@ -83,10 +83,12 @@ run is paused. It goes on when your computer wakes." until the app's next start 
   `setImmediate`, and `lifecycle.test.ts` holds it.
 - **The helper's own close starts nothing again.** `close()` sets `#closing` before it stops its
   users' runners, so the restart after a stopping exit is only for a session still open.
-- **The backoff stays.** The research has whichever of this PR and
-  `untangle/desktop-helper-link` merges second move `runner-host.ts`'s `FIRST_S`/`MOST_S` onto
-  that PR's shared `retryIn` (`runner/link.ts`). It had not merged when this PR was built, so
-  this PR leaves the copy alone and `untangle/desktop-helper-link` moves it.
+- **One backoff.** `untangle/desktop-helper-link` (#6021) merged first, with the shared
+  `retryIn` (`runner/link.ts`), so this PR, merging second, moved `runner-host.ts`'s own
+  `FIRST_S`/`MOST_S` copy onto it, as the research has it, and ticked that PR's owed line.
+  #6021's `helper?.close()` in `main.ts`'s `will-quit` is the stop's own first call here, so
+  the quit stays one path (`lifecycle.ts`), the helper's session ended once beside the runner's
+  stop.
 
 ## Known edges
 

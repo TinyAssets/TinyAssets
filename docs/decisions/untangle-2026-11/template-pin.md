@@ -126,3 +126,13 @@ every standing check on the tag with this tree's runner and probes, the `egress`
 `edge`, `hold` and `held` among them: the pair
 `tinyassets-sandbox:s17d0baa06d4a3de1-r9ef1ccf89f4f3b4f-p874793b2014ac872`. `passed.json` is
 that run's `passed-json` artifact byte for byte. The pin and `forward.changes` do not move.
+
+## The pair for the sender's place (2026-12-10)
+
+Moving the sandbox's sender beside the forwarder (#6020, `sandbox-sender-place.md`) moved the
+runner and the probes, not the image, so the tag stays `s17d0baa06d4a3de1` and a new pair is
+due. `sandbox-template.yml mode=pair` on main 743c4f4f3 at #6020's merge (run 48512986328, job
+149035718727) passed every standing check on the tag with this tree's runner and probes, the
+`egress` sandbox's `edge`, `hold` and `held` among them (`held_ms` 672): the pair
+`tinyassets-sandbox:s17d0baa06d4a3de1-r990e216b0d6db929-p7c7f8a4a7abaa8bd`. `passed.json` is
+that run's `passed-json` artifact byte for byte. The pin and `forward.changes` do not move.

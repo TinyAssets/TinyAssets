@@ -9,8 +9,8 @@
  *   what the helper says (its key, the install's state, the pairing without its key, the
  *   link's state, and how many runs its runner holds, `live`), and while its session is open
  *   the helper keeps the user's runner running (`run`), handed the owner's runs at once
- *   (`capacity.ts`), which the app hands the helper before that runner starts and again at each
- *   change (`capacity`).
+ *   (`capacity.ts`), which the app hands the helper before that runner starts, at each change
+ *   (`capacity`), and each time it connects to the helper again.
  * - **The keychain**, where no helper runs (declined, or not installed): the app keeps the key
  *   sealed and holds the link, as before, and its runner names no tier, so the device holds no
  *   rule kind (`runner/main.ts`).
@@ -24,10 +24,11 @@ import {
 } from "../../contract/src/device.ts";
 import { helperSocket } from "../helper/paths.ts";
 import { type InstallSystem, systemOf } from "../install/system.ts";
+import { retryIn } from "../runner/link.ts";
 
 import type { RunsAtOnce } from "./capacity.ts";
 import { keychain, Kept } from "./keychain.ts";
-import { Link, type LinkState } from "./link.ts";
+import { CHROMIUM, Link, type LinkState } from "./link.ts";
 
 /** The device as its poll was answered once, and when. The helper's has no key. */
 export interface Device {
@@ -174,13 +175,33 @@ interface Said {
 const STATUS_MS = 2000;
 
 /**
- * An ask of the protected copy's helper once its socket closed (the helper stopped, or was
- * restarted or updated): none is answered again, so each is refused, by this, at once.
+ * How long the app's start waits for the helper to attach (`HelperStore.connect`, `open`): past
+ * a helper restarting or updating, short of leaving a person looking at nothing.
+ */
+export const START_MS = 30_000;
+
+/**
+ * The app's start given up on the helper (`START_MS`). Before the window is up nothing else can
+ * tell the person, so the start fails loudly and promises no reconnect; once the window is up,
+ * the store tries again for as long as the app runs (`HelperGone`).
+ */
+export class HelperSilent extends Error {
+  constructor() {
+    super("the protected copy of TinyAssets on this computer did not answer the app as it " +
+          "started: open TinyAssets again, and if this keeps happening, install it again");
+    this.name = "HelperSilent";
+  }
+}
+
+/**
+ * An ask of the protected copy's helper while no connection to it is attached: from its
+ * socket's close (the helper stopped, or was restarted or updated) until the store connects
+ * again (`HelperStore`), each is refused, by this, at once.
  */
 export class HelperGone extends Error {
   constructor() {
-    super("the protected copy of TinyAssets on this computer stopped answering the app: quit " +
-          "TinyAssets and open it again");
+    super("the protected copy of TinyAssets on this computer is not answering the app just " +
+          "now; it connects again on its own");
     this.name = "HelperGone";
   }
 }
@@ -191,26 +212,25 @@ interface Waiting {
   readonly reject: (error: HelperGone) => void;
 }
 
-/**
- * The helper's store: the app keeps nothing, and the helper holds the link and runs the runner,
- * so the count of runs going here is the helper's (`live`), each change of it told (`changed`).
- * It is connected once, at the app's start: once its socket closes, every ask waiting and every
- * later one is refused (`HelperGone`), never left waiting.
- */
-export class HelperStore extends EventEmitter<{ changed: [] }> implements DeviceStore {
+/** A socket to the helper (`<run>/<uid>.sock`) opened, or why not. */
+function opened(path: string): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const socket = createConnection(path, () => {
+      socket.off("error", reject);
+      resolve(socket);
+    });
+    socket.once("error", reject);
+  });
+}
+
+/** One socket to the helper: each ask on it answered, or refused once it closes. */
+class Connection {
   readonly #socket: Socket;
-  readonly #system: InstallSystem;
   readonly #waiting = new Map<number, Waiting>();
   #next = 0;
-  #said: Said | null = null;
-  #gone = false;
-  /** Closed by the app itself (`close`, at its quit): not said as a failure. */
-  #closing = false;
 
-  private constructor(socket: Socket, system: InstallSystem) {
-    super();
+  constructor(socket: Socket, lost: () => void) {
     this.#socket = socket;
-    this.#system = system;
     let buffered = "";
     socket.setEncoding("utf8");
     socket.on("data", (chunk: string) => {
@@ -223,41 +243,74 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
       }
     });
     socket.on("close", () => {
-      this.#gone = true;
-      if (!this.#closing) {
-        console.error(`the protected copy's helper closed the app's connection: ${
-          new HelperGone().message}`);
-      }
       for (const waiting of this.#waiting.values()) {
         waiting.reject(new HelperGone());
       }
       this.#waiting.clear();
-      // The helper stops this user's runner once the app's socket closes (`helper.ts`).
-      this.#ended();
+      lost();
     });
     socket.on("error", (error) => {
       console.error(`the protected copy's helper's connection failed: ${error.message}`);
     });
   }
 
-  /**
-   * No run of the helper's runner is going here once the helper stops that runner: at a
-   * forget, and once this socket closes (`helper.ts` `#stop`). The count is 0 then, never left
-   * at what the last status said, since nothing reads the status again (the pairing's
-   * `HelperLink`, which polls it, ends with the pairing), so keep awake lets go, and the tray
-   * and a quit's question count none.
-   */
-  #ended(): void {
-    if (this.#said !== null && this.live !== 0) {
-      this.#said = { ...this.#said, runs: 0 };
-      this.emit("changed");
-    }
+  /** Asked only while it is the store's: its close ends that (`HelperStore.#lost`). */
+  ask(op: string, extra: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const id = this.#next++;
+    return new Promise((resolve, reject) => {
+      this.#waiting.set(id, { resolve, reject });
+      this.#socket.write(`${JSON.stringify({ id, op, ...extra })}\n`);
+    });
+  }
+
+  close(): void {
+    this.#socket.destroy();
+  }
+}
+
+/**
+ * The helper's store: the app keeps nothing, and the helper holds the link and runs the runner,
+ * so the count of runs going here is the helper's (`live`), each change of it told (`changed`).
+ *
+ * Its connection is attached once the helper has said its status and been handed the owner's
+ * runs at once and the session (`run`), at the app's start and again each time its socket
+ * closes (the helper stopped, restarted or updated): it connects again after the links' backoff
+ * (`retryIn`), for as long as the app runs, each kind of failure said once. While none is
+ * attached, every ask waiting and every new one is refused (`HelperGone`), never left waiting.
+ */
+export class HelperStore extends EventEmitter<{ changed: [] }> implements DeviceStore {
+  readonly #system: InstallSystem;
+  readonly #path: string;
+  readonly #capacity: RunsAtOnce;
+  /** The newest connection, attaching or attached (`#attached`); none between tries. */
+  #connection: Connection | null = null;
+  #attached = false;
+  /** Each start's wait for a connection to attach (`#attachedInTime`), resolved at the next. */
+  readonly #awaiting: (() => void)[] = [];
+  #said: Said | null = null;
+  /** Tries since a connection last attached: the backoff's exponent. */
+  #failures = 0;
+  #retry: NodeJS.Timeout | null = null;
+  /** The last failure to connect again said in the log, so each kind is said once. */
+  #lastSaid: string | null = null;
+  /** Closed by the app at its quit (`close`, `main.ts`): not said as a failure, nor tried again. */
+  #closing = false;
+
+  private constructor(system: InstallSystem, path: string, capacity: RunsAtOnce) {
+    super();
+    this.#system = system;
+    this.#path = path;
+    this.#capacity = capacity;
   }
 
   /**
-   * The helper serving this user, if one runs (`<run>/<uid>.sock`, its system's), handed the
-   * owner's runs at once (`capacity`), then its session opened, so it keeps the user's runner
-   * running while the app runs, that runner opened with it.
+   * The helper serving this user, if one runs (`<run>/<uid>.sock`, its system's, taking a
+   * connection now; else null, and the app keeps the device itself), once a connection to it
+   * attached (`#attach`), so it keeps the user's runner running while the app runs. A first
+   * connection that closes before it attaches (the helper restarting or updating as the app
+   * starts) is tried again as any lost one is, and this waits for it, up to `START_MS`; past
+   * it, the start fails (`HelperSilent`) and the store tries no more. Each later change of the
+   * runs at once is handed on as it is made.
    */
   static async connect(capacity: RunsAtOnce): Promise<HelperStore | null> {
     const system = systemOf();
@@ -268,36 +321,137 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
     if (!existsSync(path)) {
       return null;
     }
-    const socket = await new Promise<Socket | null>((resolve) => {
-      const s = createConnection(path, () => resolve(s));
-      s.once("error", () => resolve(null));
-    });
+    const socket = await opened(path).catch(() => null);
     if (socket === null) {
       return null;
     }
-    const store = new HelperStore(socket, system);
-    await store.#status();
+    const store = new HelperStore(system, path, capacity);
     capacity.on("changed", () => {
-      store.#capacity(capacity).catch((error: unknown) => {
+      store.#handCapacity().catch((error: unknown) => {
         console.error("the runs at once was not handed to the protected copy's helper: " +
                       `${error instanceof Error ? error.message : String(error)}`);
       });
     });
-    await store.#capacity(capacity);
-    await store.ask("run");
+    void store.#connect(Promise.resolve(socket));
+    await store.#attachedInTime();
     return store;
   }
 
   /**
-   * The owner's runs at once handed to the helper. A limit it refuses, while that limit is still
-   * the one in force (a refusal answered after a later change is of a value no longer set), is
-   * said in the window in its own words and stands off (`RunsAtOnce.refused`), which hands it
-   * off in turn; a refused off leaves the helper's runner taking the ceiling all the same, so it
-   * is only logged.
+   * A connection attached once the helper answers, in order: its status, the owner's runs at
+   * once, and the session (`run`). Until then the app's own asks are refused; a socket that
+   * closes first refuses this too.
    */
-  async #capacity(capacity: RunsAtOnce): Promise<void> {
+  async #attach(socket: Socket): Promise<void> {
+    this.#connection = new Connection(socket, () => this.#lost());
+    this.#took(await this.#send("status"));
+    await this.#handCapacity();
+    await this.#send("run");
+    this.#attached = true;
+    this.#failures = 0;
+    this.#lastSaid = null;
+    for (const attached of this.#awaiting.splice(0)) {
+      attached();
+    }
+  }
+
+  /**
+   * Once a connection is attached: now, or at the next attach within `START_MS`. Past it the
+   * start has failed (`HelperSilent`), so the store is closed and tries no more.
+   */
+  #attachedInTime(): Promise<void> {
+    if (this.#attached) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      const silent = setTimeout(() => {
+        this.close();
+        reject(new HelperSilent());
+      }, START_MS);
+      this.#awaiting.push(() => {
+        clearTimeout(silent);
+        resolve();
+      });
+    });
+  }
+
+  /**
+   * The connection's socket closed. One that never attached refuses its own attach, which is
+   * tried again (`#connect`); an attached one ends the helper's runner (`helper.ts` `#stop`),
+   * and is tried again here.
+   */
+  #lost(): void {
+    const attached = this.#attached;
+    this.#connection = null;
+    this.#attached = false;
+    if (!attached) {
+      return;
+    }
+    this.#ended();
+    if (!this.#closing) {
+      console.error(`the protected copy's helper closed the app's connection: ${
+        new HelperGone().message}`);
+      this.#again();
+    }
+  }
+
+  #again(): void {
+    this.#failures += 1;
+    const opening = () => void this.#connect(opened(this.#path));
+    this.#retry = setTimeout(opening, retryIn(this.#failures));
+  }
+
+  /**
+   * A connection attached from `socket` once it opens: the app's first, and each one after a
+   * loss. One that fails is said in the log, each kind once, and tried again later.
+   */
+  async #connect(opening: Promise<Socket>): Promise<void> {
+    try {
+      const socket = await opening;
+      if (this.#closing) {
+        socket.destroy();
+        return;
+      }
+      await this.#attach(socket);
+    } catch (error) {
+      if (this.#closing) {
+        return;
+      }
+      const said = error instanceof Error ? error.message : String(error);
+      if (said !== this.#lastSaid) {
+        console.error(`the protected copy's helper did not take the app's connection, so it ` +
+                      `is tried again later: ${said}`);
+      }
+      this.#lastSaid = said;
+      this.#again();
+    }
+  }
+
+  /**
+   * No run of the helper's runner is going here once the helper stops that runner: at a
+   * forget, and once the socket closes (`helper.ts` `#stop`). The count is 0 then, never left
+   * at what the last status said, until a status says it again (the next connection's, or the
+   * pairing's poll, `HelperLink`), so keep awake lets go, and the tray and a quit's question
+   * count none.
+   */
+  #ended(): void {
+    if (this.#said !== null && this.live !== 0) {
+      this.#said = { ...this.#said, runs: 0 };
+      this.emit("changed");
+    }
+  }
+
+  /**
+   * The owner's runs at once handed to the helper, on the newest connection, attached or
+   * attaching. A limit it refuses, while that limit is still the one in force (a refusal
+   * answered after a later change is of a value no longer set), is said in the window in its
+   * own words and stands off (`RunsAtOnce.refused`), which hands it off in turn; a refused off
+   * leaves the helper's runner taking the ceiling all the same, so it is only logged.
+   */
+  async #handCapacity(): Promise<void> {
+    const capacity = this.#capacity;
     const value = capacity.value;
-    const answer = await this.ask("capacity", { capacity: value });
+    const answer = await this.#send("capacity", { capacity: value });
     if (answer["ok"] === true) {
       return;
     }
@@ -308,20 +462,22 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
     }
   }
 
-  /** One request answered (`helper.ts`), or refused once the socket closed (`HelperGone`). */
+  /** One request on the newest connection, attached or attaching; refused with none. */
+  #send(op: string, extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    return this.#connection?.ask(op, extra) ?? Promise.reject(new HelperGone());
+  }
+
+  /** One request answered (`helper.ts`), or refused while no connection is attached. */
   ask(op: string, extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
-    if (this.#gone) {
-      return Promise.reject(new HelperGone());
-    }
-    const id = this.#next++;
-    return new Promise((resolve, reject) => {
-      this.#waiting.set(id, { resolve, reject });
-      this.#socket.write(`${JSON.stringify({ id, op, ...extra })}\n`);
-    });
+    return this.#attached ? this.#send(op, extra) : Promise.reject(new HelperGone());
   }
 
   async #status(): Promise<Said> {
-    const answer = await this.ask("status");
+    return this.#took(await this.ask("status"));
+  }
+
+  /** The helper's status, as an answer said it, kept; a change of its count told. */
+  #took(answer: Record<string, unknown>): Said {
     const live = this.live;
     this.#said = answer["status"] as Said;
     if (this.live !== live) {
@@ -345,9 +501,24 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
     return true;
   }
 
+  /**
+   * The device the helper keeps, as the app's start reads it: read once a connection is
+   * attached, and again at the next one if that connection is lost first, so a helper
+   * restarting as the app starts never ends the start; one not attached within `START_MS`
+   * does (`HelperSilent`), and the store tries no more.
+   */
   async open(): Promise<Opened> {
-    const paired = (await this.#status()).paired;
-    return paired === null ? null : { ...paired, device_key: "" };
+    for (;;) {
+      await this.#attachedInTime();
+      try {
+        const paired = (await this.#status()).paired;
+        return paired === null ? null : { ...paired, device_key: "" };
+      } catch (error) {
+        if (!(error instanceof HelperGone)) {
+          throw error;
+        }
+      }
+    }
   }
 
   /** The helper keeps what it claimed itself: kept once it says it is paired. */
@@ -401,14 +572,20 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
 
   close(): void {
     this.#closing = true;
-    this.#socket.destroy();
+    clearTimeout(this.#retry ?? undefined);
+    this.#connection?.close();
   }
 }
 
-/** The helper's runner's link, as the app reads it: its state polled from the helper. */
+/**
+ * The helper's runner's link, as the app reads it: its state polled from the helper. Only the
+ * app hears the system wake (the helper's Node has none, `runner/link.ts` `NODE_NET`), so at
+ * each wake it asks the helper to open its link afresh, as the app's own link does.
+ */
 class HelperLink extends EventEmitter<{ state: [LinkState] }> implements LinkView {
   readonly #store: HelperStore;
   readonly #timer: NodeJS.Timeout;
+  readonly #unwake: () => void;
   #state: LinkState = { kind: "connecting" };
 
   constructor(store: HelperStore) {
@@ -425,6 +602,7 @@ class HelperLink extends EventEmitter<{ state: [LinkState] }> implements LinkVie
         }
       });
     }, STATUS_MS);
+    this.#unwake = CHROMIUM.woke(() => this.reattach());
   }
 
   get state(): LinkState {
@@ -440,5 +618,6 @@ class HelperLink extends EventEmitter<{ state: [LinkState] }> implements LinkVie
 
   close(): void {
     clearInterval(this.#timer);
+    this.#unwake();
   }
 }

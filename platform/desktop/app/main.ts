@@ -94,8 +94,9 @@ if (!app.requestSingleInstanceLock()) {
       // The runs going here, from whichever runs the runner: the helper, else the app's host.
       const runs = helper ?? host;
       const awake = await KeepAwake.open(join(userData, "awake.bin"), runs);
-      // At the quit: the helper's session ended, which stops its runner as the host's own is
-      // stopped (`helper.ts` `#stop`), the helper relaying its runs' ends past this app's exit.
+      // At the quit, once, beside the runner's stop: the helper's session ends by the app's
+      // word, not by its process's exit (`store.ts`), which stops its runner as the host's own
+      // is stopped (`helper.ts` `#stop`), the helper relaying its runs' ends past this app's exit.
       runOn(await openWindow(owner, pairing, host, capacity, awake), pairing, runs, awake,
             () => {
               helper?.close();
