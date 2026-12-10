@@ -1499,6 +1499,69 @@ describe("a restore into a live owner", () => {
         .toEqual({ run: original.run_id, launches: [] });
     });
 
+  it.each(["succeeded", "cancelled"] as const)(
+    "keeps the second history's terminal receipt when the first %s", async (firstOutcome) => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
+      await ownerPlaces(r.stub, r.bind(), (places) => ({
+        ...places, agents: { desk: { places: ["device"] } },
+      }));
+      const device = await paired(r);
+      const empty = await generate(r.stub);
+      const ask = { agent_id: "desk", message: "one request", client_send_id: "same-send" };
+      async function settle(stub: Stub, at: string, success: boolean) {
+        const owner = { ...r, stub };
+        const run = await stub.agentSubmit(r.bind(), ask);
+        expect(run.state).toBe("waiting");
+        if (success) {
+          const link = await attach(owner, at);
+          await report(owner, at, link);
+          await lanePass(owner);
+          await until(() => launched(link).includes(run.run_id), "the device launch");
+          const frame = link.frames.find((entry) => entry.type === "launch")!;
+          await finishDeviceRun(owner, at, frame["start"] as SandboxStart);
+          expect(launched(link)).toEqual([run.run_id]);
+        } else {
+          await stub.agentCancel(r.bind(), { run_id: run.run_id });
+        }
+        expect(await status(owner, run)).toMatchObject(success ?
+          { state: "succeeded", exit_code: 0 } : { code: "cancelled" });
+        expect(await stub.agentSubmit(r.bind(), ask)).toMatchObject({ run_id: run.run_id });
+        return run;
+      }
+      async function restore(stub: Stub, hold: RestoreHold, gen: string) {
+        const back = await wipedWith(stub, r.name, hold.confirm!);
+        await back.restoreBegin(platform(r.name), { namespace: hold.namespace, gen });
+        expect((await stepped(back, r.name)).at(-1)).toMatchObject({ step: "done", gen });
+        expect(await sqlIn(back, "SELECT run FROM run_grants")).toEqual([]);
+        expect(await sqlIn(back, "SELECT lease_id FROM sandbox_leases")).toEqual([]);
+        return back;
+      }
+      const first = await settle(r.stub, device, firstOutcome === "succeeded");
+      const original = await pinnedTo(r.stub, r.name, empty.gen);
+      let stub = await restore(r.stub, original, empty.gen);
+      const available = (await stub.restoreSource(platform(r.name))).generations.map((g) => g.gen);
+      expect(available).not.toContain(original.fresh);
+      expect((await failure(() => pinOf(stub, r.name, original.fresh!))).message)
+        .toContain("not one of the owner's finished generations");
+      later(120);
+      const replacement = await paired({ ...r, stub }, "Replacement");
+      const second = await settle(stub, replacement, firstOutcome === "cancelled");
+      expect(second.run_id).not.toBe(first.run_id);
+      const current = await pinnedTo(stub, r.name, empty.gen);
+      expect(current.fresh).not.toBe(original.fresh);
+      stub = await restore(stub, current, current.fresh!);
+      expect(await sqlIn(stub, "SELECT id FROM runs WHERE id = ?", first.run_id)).toEqual([]);
+      expect(await status({ ...r, stub }, second)).toMatchObject(firstOutcome === "cancelled" ?
+        { state: "succeeded", exit_code: 0 } : { code: "cancelled" });
+      const observer = await paired({ ...r, stub }, "After undo");
+      const link = await attach({ ...r, stub }, observer);
+      await report({ ...r, stub }, observer, link);
+      expect(await stub.agentSubmit(r.bind(), ask)).toMatchObject({ run_id: second.run_id });
+      await lanePass({ ...r, stub });
+      expect(launched(link)).toEqual([]);
+    });
+
   async function completedDeviceWait() {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
