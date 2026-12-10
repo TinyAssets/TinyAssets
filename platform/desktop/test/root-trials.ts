@@ -33,6 +33,7 @@ import {
   LINK_VERSION,
   REPORT_SIGNATURE_HEADER, reportMessage,
 } from "../../contract/src/device.ts";
+import { keyed } from "../../contract/src/checks.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { heldTokenHash } from "../../contract/src/routing-mac.ts";
 import { EGRESS_ORIGIN } from "../../contract/src/egress.ts";
@@ -299,8 +300,8 @@ async function claimed(reached: ReturnType<typeof doors>): Promise<{ key: string
   const answer = await ask(USER, "claim", { device_code: CODE, interval: 1, expires_in: 60 });
   const key = ((await ask(USER, "status"))["status"] as { helper_key: string }).helper_key;
   const poll = reached.polls.at(-1);
-  const proved = answer["ok"] === true && poll !== undefined
-    && Object.keys(poll).sort().join() === "device_code,proof" && poll["device_code"] === CODE
+  const proved = answer["ok"] === true && keyed(poll, ["device_code", "proof"])
+    && poll["device_code"] === CODE
     && await helperSigned(key, claimMessage(heldTokenHash(CODE)!), String(poll["proof"]));
   return { key, proved };
 }

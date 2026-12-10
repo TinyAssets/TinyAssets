@@ -11,6 +11,7 @@
  * (`DocMcpServer`); and every other field it reads to its type. Anything else is null, and
  * the launch is not run.
  */
+import { keyed, object, whole } from "../../contract/src/checks.ts";
 import { CREDENTIAL_KINDS, startFallbacks } from "../../contract/src/sandbox.ts";
 import { decideDoor, EGRESS_ORIGIN, egressDoor } from "../../contract/src/egress.ts";
 import { CONVERSATION_ID, RUN_ID } from "../../contract/src/ids.ts";
@@ -18,24 +19,15 @@ import { AGENT_ID } from "../../contract/src/text.ts";
 import { servedRecord } from "../../sources/src/served.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 
-type Fields = Record<string, unknown>;
-
-const isObject = (value: unknown): value is Fields =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === "string";
 const isTexts = (value: unknown): value is string[] => Array.isArray(value) && value.every(isText);
-const isWhole = (value: unknown): value is number =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 /** Whether `value` is one of a start's own MCP servers: a URL, or a command, its args, its env. */
 function isServer(value: unknown): boolean {
-  if (!isObject(value)) {
-    return false;
-  }
-  const keys = Object.keys(value).sort().join();
-  return keys === "url" ? isText(value["url"])
-    : keys === "args,command,env" && isText(value["command"]) && isTexts(value["args"])
-      && isObject(value["env"]) && Object.values(value["env"]).every(isText);
+  return keyed(value, ["url"]) ? isText(value["url"])
+    : keyed(value, ["args", "command", "env"]) && isText(value["command"])
+      && isTexts(value["args"]) && object(value["env"])
+      && Object.values(value["env"]).every(isText);
 }
 
 /** Whether `url` is on the egress host, at the door `door` names. */
@@ -48,7 +40,7 @@ function onEgress(url: unknown, door: string): boolean {
 
 /** `value` as a run's start, or null when it is not one this runner may run. */
 export function launchStart(value: unknown): StartDoc | null {
-  if (!isObject(value)) {
+  if (!object(value)) {
     return null;
   }
   const { run, agent, conversation, engine, credential, model, fallbacks = [], session_id,
@@ -62,14 +54,14 @@ export function launchStart(value: unknown): StartDoc | null {
     && (session_id === null || isText(session_id)) && typeof session_moved === "boolean"
     && isText(prompt)
     && typeof unattended === "boolean" && authority === "owner"
-    && isObject(lease) && isText(lease["lease_id"]) && isWhole(lease["epoch"])
-    && isObject(config) && isWhole(config["generation"]) && isObject(config["egress"])
-    && isObject(config["env"]) && Object.values(config["env"]).every(isText)
+    && object(lease) && isText(lease["lease_id"]) && whole(lease["epoch"], 0)
+    && object(config) && whole(config["generation"], 0) && object(config["egress"])
+    && object(config["env"]) && Object.values(config["env"]).every(isText)
     && isTexts(config["inherit"])
-    && isObject(urls) && onEgress(urls["mcp"], "mcp") && onEgress(urls["mcp_bare"], "mcp")
+    && object(urls) && onEgress(urls["mcp"], "mcp") && onEgress(urls["mcp_bare"], "mcp")
     && onEgress(urls["events"], "events") && isText(urls["signin"])
-    && isObject(mcp_servers) && Object.values(mcp_servers).every(isServer)
-    && isObject(hooks) && Object.values(hooks).every(Array.isArray);
+    && object(mcp_servers) && Object.values(mcp_servers).every(isServer)
+    && object(hooks) && Object.values(hooks).every(Array.isArray);
   if (!held) {
     return null;
   }
