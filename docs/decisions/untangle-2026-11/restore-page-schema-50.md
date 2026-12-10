@@ -33,3 +33,16 @@ Two controls put the later work in a different conversation. After the ordinary 
 Three joined Workerd checks compared the same [desktop exit-143 messages](https://github.com/TinyAssets/TinyAssets/commit/e6907e3004cf03720f5e87fd9d9edc33d41c6ebb) on either side of an Owner cancellation. If the terminal post arrived first, the sealed and restored receipt was failed with code exit and exit status 143. If the Owner accepted Stop first, the run was still running with its cancellation flag set, no exit and no grant. A late terminal post was refused as run_ended. With or without the late attempt, restoring that pending cutoff left the flag set and settled the run as unknown with code device_revoked and no exit. All three restores had zero run grants and sandbox leases. The initial expectations of code cancelled at that fence and an accepted late end both failed. The earlier empty-report reattachment check settles a missing exit after cancellation as unknown with code cancelled before backup. The order of those two observations matters.
 
 Neither the cancellation flag, the conversation pointer nor an empty device report proves a process began. The independent [desktop regression](https://github.com/TinyAssets/TinyAssets/commit/e41bfc0438d4317d0318f044684be7f5554ea4e1) checked both sides of actual process entry. Preserve cancellation intent and the refusal of late callbacks while reviewing old generations. No change to generation forwarding follows from these results.
+
+## A cancelled run at the live-row ceiling
+
+Four Workerd fixtures combined an ordinary device start, first heartbeat and Stop or exit with directly seeded peer receipts. Each used the real backup writer, deleted the Owner database, began a restore from the sealed generation and stepped the normal page reader. Only the experimental targets replaced the stock insert trigger with the proposed AFTER insert and promotion predicates. The first attempt set a custom timeout and the test harness rejected all four before execution. All four then passed using the ordinary timeout.
+
+| Saved cutoff | Target | Result |
+| --- | --- | --- |
+| Stop accepted before exit, 1,000 live and one later waiting | Stock trigger | Restore refused with runs_full |
+| Same state and row counts | Experimental predicates | Restore finished. The original run was unknown/device_revoked, with its cancellation flag set and no exit. |
+| Exit 143 received before backup, 999 live and one later waiting | Stock trigger | Restore finished. The original failed/exit receipt retained exit 143. |
+| Stop accepted, later waiting row also promoted, 1,001 live | Experimental predicates | Restore refused with runs_full |
+
+The original run had no surviving grant in any of the four saved cutoffs. All four targets had zero run grants and sandbox leases at the observation. Cancellation can revoke a grant while its receipt still occupies a live place. Discarding such a receipt or treating it as already terminal would change the writer's state. Allowing the later waiting receipt through the trigger does not settle that question or establish which commands ran. Generation forwarding and historical launch policy remain open.
