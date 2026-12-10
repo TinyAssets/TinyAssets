@@ -95,6 +95,11 @@ describe("the import layers", () => {
         'import { take } from "../users";\nimport { SANDBOX } from "../sandbox";' },
      ["platform/sandbox/runner/core/probe.ts imports platform/sandbox/runner/users.ts",
       "platform/sandbox/runner/core/probe.ts imports platform/sandbox/runner/sandbox.ts"]],
+    ["the runner's core reaching a package, or the sandbox's sender", {
+      "platform/sandbox/runner/core/probe.ts":
+        'import { Agent } from "undici";\nimport { trustedFetch } from "../send";' },
+     ["platform/sandbox/runner/core/probe.ts imports undici",
+      "platform/sandbox/runner/core/probe.ts imports platform/sandbox/runner/send.ts"]],
     ["the runner's core taking the wire's root-only paths, or all of it", {
       "platform/sandbox/runner/core/probe.ts": [
         'import { COMMAND, STATE_DIR as at } from "../protocol";',
@@ -400,7 +405,8 @@ describe("the import layers", () => {
       "platform/sandbox/runner/probes.ts": 'import { reply } from "./route";',
       "platform/sandbox/runner/probe.ts": 'import { LOADER } from "./protocol";',
       "platform/sandbox/runner/core/probe.ts":
-        'import type { StartDoc } from "../protocol";\nimport { remove } from "./fsafe";',
+        'import type { StartDoc } from "../protocol";\nimport { remove } from "./fsafe";\n' +
+        'import { createHash } from "node:crypto";',
       "platform/sandbox/template/probe.ts": 'import type { Plan } from "../runner/probes";' }],
     ["the deploy kit the pair, its paths and a Worker's own data, and its tests the same", {
       "platform/deploy/probe.ts": [

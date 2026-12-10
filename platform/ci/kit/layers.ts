@@ -226,13 +226,17 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // What every place a run runs on runs (`core/layout.ts`), as whatever user it gives: never
     // its shell (the sandbox's root, users, `lockDown` and envd commands), and of the wire
     // only the documents and verbs any place's runner reads, never the sandbox's root-only
-    // paths beside them (`STATE_DIR`, `INBOX`, `RUNNERS` and the rest).
+    // paths beside them (`STATE_DIR`, `INBOX`, `RUNNERS` and the rest). Of packages, only
+    // Node's own modules, never one a place's shell brings, such as the sandbox's sender's
+    // undici (`runner/send.ts`).
     name: "the runner's core",
     files: ["platform/sandbox/runner/core/**", ...NOT_TESTS],
     may: ["platform/sandbox/runner/core/**", "platform/sandbox/runner/protocol.ts", ...CONTRACT,
           ...SOURCES, ...NOT_TESTS],
     names: { "platform/sandbox/runner/protocol.ts": ["COMMAND", "COMMAND_MS", "StartDoc",
                                                      "DocHook", "DocMcpServer"] },
+    packages: ["node:child_process", "node:crypto", "node:fs", "node:http", "node:path",
+               "node:sqlite", "node:stream", "node:zlib"],
   },
   {
     name: "the runner",

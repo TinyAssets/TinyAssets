@@ -39,6 +39,8 @@ Research cause 1a: Node's TLS through E2B's re-signing proxy to `egress.tinyasse
   run's job's decide check (`core/decide.ts` `hookTools`, a bare `fetch` before) and, since
   #5943, its `http` hook's start check (`core/checks.ts` `startCheck`), each made once,
   before its CLI starts, never again at a resume; and `door-probe`.
+  Corrected by untangle/sandbox-sender-place (`sandbox-sender-place.md`): the send is the
+  sandbox's shell's, `runner/send.ts`.
 - One place, not two: the reload at `renewed` (review 6220932322) is gone. It reached only the
   run's job (`told` tells live runs), never the sync agent (its own process, spawned per sync)
   or the sign-in's job. The send's reload covers each. A CA changed with no renewal (a proxy
@@ -60,6 +62,8 @@ Research cause 1a: Node's TLS through E2B's re-signing proxy to `egress.tinyasse
   each times out.
 - Removing the reload's check of a bundle with no certificate, or letting its error out of
   `sendWith`, fails `core/send.test.ts` and the box test of a spoiled bundle.
+  Corrected by untangle/sandbox-sender-place (`sandbox-sender-place.md`): that test is
+  `runner/send.test.ts`.
 
 ## Problems, under the fix that removes each
 

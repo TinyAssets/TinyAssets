@@ -15,7 +15,7 @@
  *   forwarder, whose pool `hold` warmed under the open network, reaches the door with the
  *   narrowed transform (the platform's path, judged: E2B keeps a connection's transform as it
  *   was when it opened, so the forwarder's sender sends a refusal of it once more, afresh,
- *   `core/send.ts`), and so does a new connection. What E2B does to a connection opened before
+ *   `send.ts`), and so does a new connection. What E2B does to a connection opened before
  *   the narrowing is measured, never judged: the door's (`s1`: the old transform, the new, or
  *   its cut), whether one to a host the narrowing drops is cut (`network-narrow-bound.md`),
  *   and when the door's ended, so a close before the narrowing shows. A holder in a session of

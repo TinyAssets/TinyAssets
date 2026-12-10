@@ -10,6 +10,8 @@ No engine's CLI ever holds the egress proxy's CA. Each place runs one loopback d
 and every door URL a CLI holds (its MCP door, its connectors, its model base URL, decide)
 points at it. Only the runner's own process speaks TLS to the doors, so a CA change at a
 resume onto another node meets one trust consumer, `core/send.ts`'s reload, and no CLI.
+Corrected by untangle/sandbox-sender-place (`sandbox-sender-place.md`): the reload is the
+sandbox's sender's, in its shell (`runner/send.ts`).
 
 - The device already runs this shape (`device-shell.md` §6). So the build shares the device's
   forwarder and `relocated`; it writes no new one.
@@ -46,6 +48,9 @@ resume onto another node meets one trust consumer, `core/send.ts`'s reload, and 
   own (undici's `fetch` and `Agent`), and a refusal of the transform's headers
   (`TRANSFORM_CODES`) is sent once more on a fresh one; `failureOf` moved to `core/failure.ts`,
   so the device's bundle carries none of the sandbox's sender.
+  Corrected by untangle/sandbox-sender-place (`sandbox-sender-place.md`): the sender
+  (`trustedFetch`, `sendWith`, `TRUST_ENV`, the reload and the pool) moved to the sandbox's
+  shell, `runner/send.ts`; `core/send.ts` keeps the core's `Send`, `SendInit` and `Fetch`.
 - **The device** imports the forwarder and `Fetch` from the core and opens it with
   `{ [DEVICE_HEADER]: key }`. It still sends by its app's network (`net.fetch`, or the helper's
   relay), which needs no reload. Its behaviour is otherwise the same.

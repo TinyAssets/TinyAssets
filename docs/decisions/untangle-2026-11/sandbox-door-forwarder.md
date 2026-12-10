@@ -34,6 +34,8 @@ and every door URL a CLI holds points at it.
   - It leaves the decide helper's `env -i` (`core/decide.ts`, `core/checks.ts`, pi's decide
     template).
   - The sync agent keeps it, named once as `TRUST_ENV` in `core/send.ts`.
+    Corrected by untangle/sandbox-sender-place (`sandbox-sender-place.md`): `TRUST_ENV` is in
+    `runner/send.ts`.
 - **The route probe** runs each CLI on the forwarder's origin. Its capture server binds the
   fixed port and answers MCP (`mcpReply`), and `routeVerdict` requires the CLI's `tools/list`
   (`mcpListed`).

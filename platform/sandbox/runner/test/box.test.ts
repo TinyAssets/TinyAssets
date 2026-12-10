@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { EGRESS_HOST, EGRESS_ORIGIN } from "../../../contract/src/egress";
-import { TRUST_ENV } from "../core/send";
+import { TRUST_ENV } from "../send";
 import { SANDBOX } from "../sandbox";
 import { authority, Box, DOORS_PORT, mountsOf, simulated, TRUST } from "./harness";
 import { NODE, POOL_GIDS, POOL_UIDS } from "./layout";

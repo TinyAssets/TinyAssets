@@ -40,6 +40,8 @@ Its open firewall judges a TCP connection once, at its accept (e2b-dev/infra `08
 - **`trustedFetch` sends on a pool of its own** (`core/send.ts`): undici's `fetch` on an undici
   `Agent`. `undici` is pinned at `6.23.0`, the version Node 22.22.0's own `fetch` is, and the
   runner and probes bundle it.
+  Corrected by untangle/sandbox-sender-place (`sandbox-sender-place.md`): the pool and
+  `trustedFetch` are in the sandbox's shell, `runner/send.ts`.
   - A transform refusal is sent once more on a fresh pool. It is recognised by its status (`REFUSALS`'
     401 or 409) and its JSON code, read from a `clone()`.
   - A verify failure swaps the pool too, after its trust is reloaded, so there is one "stale
@@ -135,7 +137,7 @@ forwarder's new pool holding a connection opened under the open network, which i
   passed-json entry and run id land in a follow-up PR that ticks tasks.md item 4. It ticks
   "the resend proven live" only when `s1` reads `old` (pinning still live) and `held_ms` is
   under undici's 4 s idle bound, so the warmed socket was still pooled.
-- [ ] untangle/sandbox-sender-place: the sandbox's sender (`trustedFetch`, `sendWith`,
+- [x] untangle/sandbox-sender-place (#PR): the sandbox's sender (`trustedFetch`, `sendWith`,
   `TRUST_ENV`, `reloadTrust`, the pool) moved from `runner/core/send.ts` to the sandbox's
   shell beside `forward.ts`, its tests with it; `core/send.ts` keeps the core's `Send`,
   `SendInit` and `Fetch`.
