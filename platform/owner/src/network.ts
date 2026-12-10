@@ -40,14 +40,23 @@
  *   token elsewhere: every pair check's `egress-probe` checks it.
  * - `rules` holds one transform, on `egress.tinyassets.io` only: E2B's egress proxy sets
  *   the sandbox's egress token (`x-ta-sandbox`) and the egress generation this document was
- *   made under (`x-ta-network-generation`) on every HTTPS request to the door, outside the
- *   VM, replacing any header of the same names the sandbox sent. The door admits a request
- *   only under the current egress generation, which moves only when the policy's egress
- *   table does, so a request through a stale network is refused until the new one is
- *   applied: the `runs` lane re-applies each live lease's (`Launcher.reapply`, the sandbox
- *   Worker's `network`). The token is never in the VM; whoever holds the project's E2B API
+ *   made under (`x-ta-network-generation`) on every request to the door, as the network was
+ *   when the request's connection opened, outside the VM, replacing any header of the same
+ *   names the sandbox sent. The door admits a request only under the current egress
+ *   generation, which moves only when the policy's egress table does, so a request through
+ *   a stale network, or on a connection opened before the new one was applied, is refused:
+ *   the `runs` lane re-applies each live lease's (`Launcher.reapply`, the sandbox Worker's
+ *   `network`). The token is never in the VM; whoever holds the project's E2B API
  *   key can read it back from the sandbox's info (`SandboxNetworkRuleInfo`), so that key is
  *   a platform secret with the token's custody.
+ * - **A change applies to new connections.** E2B's proxy judges a TCP connection, and pins
+ *   its transform, once, when it accepts it, and E2B's firewall passes every established
+ *   packet but UDP's, which it judges per datagram (e2b-dev/infra `tcpfirewall/handlers.go`,
+ *   `network/firewall.go`). So an applied narrowing cuts no open TCP flow: run 48480627761
+ *   measured both, and every pair check's `egress-probe` measures the cut (`dropped_open`).
+ *   A flow lasts until it closes or its run ends, when the runner ends every process of the
+ *   run's user, and the owner is told so (`BOUNDARY_NOTE`), as AWS and GCP tell theirs
+ *   (`narrow-open-flows.md`).
  *
  * **The agent's own MCP servers** (`agentServers`) are held to the same rule at each run's
  * admission: one its sandbox's network would never let out is left out of the run, and the
@@ -68,10 +77,14 @@ import {
 import { Refusal } from "../../contract/src/refusal";
 import type { NetworkPlan, Unexpressed } from "../../contract/src/sandbox";
 
-/** What the owner is told of an allowlist: not a data boundary in v1 (above). */
+/**
+ * What the owner is told of every network: an allowlist is not a data boundary in v1, and a
+ * change reaches new connections only (above).
+ */
 export const BOUNDARY_NOTE = "An egress allowlist keeps the sandbox's tools to the listed " +
   "hosts, but is not a data boundary: the sandbox's DNS resolver is reachable on every port, " +
-  "so code that means to send data elsewhere can.";
+  "so code that means to send data elsewhere can. A change to these hosts applies to new " +
+  "connections; one the sandbox already holds lasts until it closes or its run ends.";
 
 /** The ports E2B matches a name on: HTTP's `Host` and TLS's SNI. */
 const NAMED_PORTS: readonly number[] = Object.freeze([80, 443]);

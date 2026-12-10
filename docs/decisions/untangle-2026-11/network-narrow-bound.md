@@ -194,15 +194,18 @@ Sources: [E2B: update sandbox network](https://e2b.dev/docs/api-reference/sandbo
   applies a kept network. For that moment, the VM runs on its old network. If the update
   fails, the resume throws and the VM goes on running. The owner's bound now catches the
   failure, since the lease stays unconfirmed and is given back. The moment itself can close
-  only if E2B takes a network update on a paused sandbox, which is unprobed.
+  only if E2B takes a network update on a paused sandbox, which it does not (corrected by
+  `narrow-open-flows.md`: E2B's update answers `409` for a sandbox that is not running, Owed
+  below).
 - A run or sign-in that starts while a lease owes a narrowing joins that lease, so its CLI
   launches on the older network until a re-apply lands. It is ended at the same bound as the
   lease's other runs: the mark keeps the write's time (`COALESCE`), and no renewal or join
   moves it. Refusing the join would refuse every start in the round trip a re-apply takes
   when all is well, and close nothing the bound does not (review).
 - An applied update may leave an open connection to a dropped host alive, as AWS's tracked
-  connections are (research §2). Stopping the workload ends it. Whether E2B cuts it is
-  unprobed.
+  connections are (research §2). Stopping the workload ends it. Corrected by
+  `narrow-open-flows.md`: measured, E2B does not cut it (run 48480627761, Owed below). It
+  lasts until it closes or its run ends, and the spec and the owner's network note say so.
 
 ## Owed
 
@@ -216,4 +219,8 @@ Sources: [E2B: update sandbox network](https://e2b.dev/docs/api-reference/sandbo
   (`egress-probe` `held`, `dropped_open`: `answered`, or the cut's own code, where `closed`
   or `ECONNRESET` is a cut and `silent` proves none); its first run is owed in
   `egress-probes.md`. Either
-  answer leaves this bound as built: stopping the workload ends an open stream.
+  answer leaves this bound as built: stopping the workload ends an open stream. Measured: run
+  48480627761 (job 148927053327, 2026-12-10, main at #6012's merge) recorded `dropped_open`
+  `answered` with S1 `open` and `held_ms` 713, so an applied narrowing does not cut an open
+  flow. The bound stands, and the owner-object spec and the owner's network note now say so
+  (`narrow-open-flows.md`).

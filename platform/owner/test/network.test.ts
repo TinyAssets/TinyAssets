@@ -55,6 +55,14 @@ describe("the network document", () => {
       mode: "open", unexpressed: [], boundary: false, note: BOUNDARY_NOTE });
   });
 
+  it.each(EGRESS_MODES)("tells the owner a change spares open connections, in %s mode",
+    (mode) => {
+      // E2B judges a TCP connection once, at its accept (`narrow-open-flows.md`).
+      expect(networkDocument({ mode, destinations: DESTINATIONS }, 1).note).toContain(
+        "A change to these hosts applies to new connections; one the sandbox already holds " +
+        "lasts until it closes or its run ends.");
+    });
+
   it("in allowlist mode allows the policy's names and the door, once each, in order", () => {
     const plan = networkDocument({ mode: "allowlist", destinations: DESTINATIONS }, 1);
     expect(plan.network).toEqual({
