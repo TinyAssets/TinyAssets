@@ -631,7 +631,13 @@ describe("on a computer with a keychain", () => {
   test("Quit TinyAssets in the paired window quits the app, which opens paired again",
        { timeout: 60_000 }, async () => {
     const exited = new Promise((resolve) => app.process().once("exit", resolve));
-    await page.getByRole("button", { name: "Quit TinyAssets" }).click();
+    // The quit may close the page before the click returns, so the exit is the proof (5 s).
+    await page.getByRole("button", { name: "Quit TinyAssets" }).click().catch(async (error) => {
+      const timer = new Promise((resolve) => setTimeout(resolve, 5_000, "running"));
+      if (await Promise.race([exited, timer]) === "running") {
+        throw error;
+      }
+    });
     assert.equal(await exited, 0);
     ({ app, page } = await launch(kept, port, keychain));
     assert.match(await shown("Online:", page), new RegExp(`Paired as ${NAME}\\.`));

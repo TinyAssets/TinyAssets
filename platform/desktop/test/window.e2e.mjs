@@ -417,17 +417,32 @@ test("keep awake is off by default, turned on in the window and kept across a re
 test("Quit TinyAssets in the window quits the app, asking first while a run is going here, " +
      "and stays at Keep running", { timeout: 60_000 }, async () => {
   const { launched, section } = await runsWindow(QUIT_DATA);
+  let quitWith;
+  const exited = new Promise((resolve) => launched.process().once("exit", (code, signal) => {
+    quitWith = code ?? signal;
+    resolve(code);
+  }));
+  /** After `error` from the app: thrown while it runs on; nothing once it has quit (5 s). */
+  const unlessQuit = async (error) => {
+    const timer = new Promise((resolve) => setTimeout(resolve, 5_000, "running"));
+    if (await Promise.race([exited, timer]) === "running") {
+      throw error;
+    }
+  };
+  // A quit it asks for may close the page before the click returns, so the exit is the proof.
   const quit = () => section.getByRole("button", { name: "Quit TinyAssets" })
-    .dispatchEvent("click");
+    .dispatchEvent("click").catch(unlessQuit);
   const questions = async (count) => {
-    const asked = () => launched.evaluate(() => globalThis.questions);
-    for (const deadline = Date.now() + 10_000; (await asked()).length < count;) {
-      assert.ok(Date.now() < deadline, `no question asked: ${JSON.stringify(await asked())}`);
+    for (const deadline = Date.now() + 10_000; ;) {
+      const asked = await launched.evaluate(() => globalThis.questions).catch(unlessQuit);
+      assert.equal(quitWith, undefined, `the app quit (${quitWith}) with no question asked`);
+      if (asked.length >= count) {
+        return asked;
+      }
+      assert.ok(Date.now() < deadline, `no question asked: ${JSON.stringify(asked)}`);
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    return await asked();
   };
-  let closed = false;
   try {
     await shows(section, CLOSING);
     await launched.evaluate(() => {
@@ -448,12 +463,10 @@ test("Quit TinyAssets in the window quits the app, asking first while a run is g
       globalThis.answer = 1;
     });
     // Quit and stop it: with the run still counted, the app quits only through that answer.
-    const exited = new Promise((resolve) => launched.process().once("exit", resolve));
     await quit();
     assert.equal(await exited, 0);
-    closed = true;
   } finally {
-    if (!closed) {
+    if (quitWith === undefined) {
       // Its question answered Quit and stop it, so a run still counted never holds the close.
       await launched.evaluate(() => {
         globalThis.answer = 1;
