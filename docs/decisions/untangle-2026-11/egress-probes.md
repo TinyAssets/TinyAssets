@@ -21,6 +21,11 @@ They now run at every pair check.
       address (the control) and to `8.8.8.8`, an address the sandbox chose: both must be
       refused `egress_token_unknown`, so E2B's proxy dialled the SNI's name, not the address
       the sandbox dialled (a foreign server's answer, or none, fails);
+    - TLS to the door's address with each of those five internal names as the SNI: each must
+      be reset or refused before its handshake, and silence counts only beside the answered
+      SNI control. A handshake, a certificate failure or a TLS alert fails, since some TLS
+      server answered and whose cannot be told (Node 22 sends an address as an SNI, warning
+      `DEP0123`);
     - TLS with the door's SNI to its address, `Host: github.com`: Cloudflare's edge (`cf-ray`)
       or `421` passes, `server: github.com` or silence fails;
     - `resolv.conf` names `DNS_SERVERS` alone, each answers a query for the door (the
@@ -37,6 +42,10 @@ They now run at every pair check.
     `measured.dropped_open` records `answered` or the cut's own code (`closed`,
     `ECONNRESET`, `silent`, `not_http`, ...), never judged; r3 on a new connection must be
     refused `egress_token_missing`.
+  - `measured.s1_ended_ms` records when S1 ended, in ms from `hold`'s answer, read before r2,
+    or `open`. A close before the narrowing (an idle cut, with E2B pinning unseen) passes r2
+    as the narrowing's own close does; the holder cannot see when the narrowing came, so it is
+    recorded, not judged, and an end well before the narrowing shows in the entry.
   - Silence never passes where an answer is expected, and a check that cannot reach its
     answer fails with a code (Fact 8).
 - **The plan's third sandbox, `egress`**, between `logins` and `routes`: created on the open

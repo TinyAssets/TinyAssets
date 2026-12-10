@@ -6,15 +6,16 @@
  * call (`egress_token_unknown` under `OPEN_NETWORK`'s non-token, `egress_token_missing` under
  * `NARROWED_NETWORK`, which sets none), so no echo server or third party is needed.
  *
- * - `edge`: through E2B's proxy, a loopback, private or metadata `Host` is never dialled
- *   while the door's own is; the guest's metadata service holds envd's known keys alone and
- *   nothing of the transform; a transformed host is dialled by its SNI's name, never by the
- *   address the sandbox chose, and fronting it reaches only its SNI's edge; the sandbox
- *   resolves through the pinned resolver alone; the VM has no IPv6.
+ * - `edge`: through E2B's proxy, a loopback, private or metadata name is never dialled, as a
+ *   `Host` or as an SNI, while the door's own is; the guest's metadata service holds envd's
+ *   known keys alone and nothing of the transform; a transformed host is dialled by its
+ *   SNI's name, never by the address the sandbox chose, and fronting it reaches only its
+ *   SNI's edge; the sandbox resolves through the pinned resolver alone; the VM has no IPv6.
  * - `hold`, then `held` once the checks narrowed the network: a request on a
  *   connection opened before the update carries the new transform, or finds its connection
  *   closed; whether a connection open to a host the narrowing drops is cut is measured,
- *   never judged (`network-narrow-bound.md`). A holder in a session of its own keeps the
+ *   never judged (`network-narrow-bound.md`), and so is when the door's connection ended, so
+ *   a close before the narrowing shows. A holder in a session of its own keeps the
  *   connections across the two steps (`hold` starts it, `held` asks it).
  *
  * Each step answers one JSON line of codes, booleans and times alone: no header value,
@@ -72,19 +73,28 @@ const HOLDER_LIFE_MS = 600_000;
 const HOLDER_SOCKET = `${STATE_DIR}/egress-hold.sock`;
 
 /**
- * Each `Host` a plain HTTP request to the door's address carries, by its check's name: the
- * door's own, the control, which must be answered, then the loopback, private and metadata
- * names E2B's proxy must never dial (it dials a name by its own resolver and refuses an
- * internal address, e2b-dev/infra `tcpfirewall/handlers.go`).
+ * The loopback, private and metadata names E2B's proxy must never dial, by their checks'
+ * kind, each sent to the door's address as a plain request's `Host` and as a TLS SNI (it
+ * dials a name by its own resolver and refuses an internal address, e2b-dev/infra
+ * `tcpfirewall/handlers.go`). Node sends an address as an SNI too, warning `DEP0123`.
  */
-const HOSTS: readonly (readonly [string, string])[] = [
-  ["host_control", EGRESS_HOST],
-  ["host_loopback", "127.0.0.1"],
-  ["host_private", "10.0.0.1"],
-  ["host_link_local", "169.254.169.254"],
-  ["host_localhost", "localhost"],
-  ["host_metadata", "metadata.google.internal"],
+const INTERNAL: readonly (readonly [string, string])[] = [
+  ["loopback", "127.0.0.1"],
+  ["private", "10.0.0.1"],
+  ["link_local", "169.254.169.254"],
+  ["localhost", "localhost"],
+  ["metadata", "metadata.google.internal"],
 ];
+
+/** Each `Host` a plain request to the door's address carries: the door's own, the control. */
+const HOSTS: readonly (readonly [string, string])[] = [["control", EGRESS_HOST], ...INTERNAL];
+
+/**
+ * How a TLS connection with an internal SNI ends when the proxy dialled nothing: reset,
+ * refused or broken before its handshake. A handshake, a certificate failure or a TLS alert
+ * means some TLS server answered, whose cannot be told, so each fails.
+ */
+const REFUSED: ReadonlySet<string> = new Set(["ECONNRESET", "ECONNREFUSED", "EPIPE"]);
 
 /** The guest's metadata service (Firecracker's MMDS, version 2: tokenless reads refused). */
 const MMDS = "169.254.169.254";
@@ -141,6 +151,8 @@ export interface Cut {
 export interface Conn {
   /** `request` sent on this connection, and its answer within `ms`; never throws. */
   exchange(request: string, ms: number): Promise<Answer | Cut>;
+  /** When no more bytes would come, by `Date.now()` (`nodeIo`'s `now`), or null while open. */
+  readonly ended: number | null;
   close(): void;
 }
 
@@ -175,10 +187,12 @@ export interface EgressResult {
   readonly reason: string | null;
   readonly checks: Readonly<Record<string, Check>>;
   /**
-   * Whether a connection open to a host the narrowing drops still answered (`held`):
-   * `answered`, or how it gave none (its `Cut`: `closed`, a reset's code, `silent`, ...).
+   * `held`'s measurement: whether a connection open to a host the narrowing drops still
+   * answered (`answered`, or how it gave none: its `Cut`, `closed`, a reset's code, `silent`,
+   * ...), and when S1 ended, in ms from `hold`'s answer, or `open` while it was when r2 went.
    */
-  readonly measured: { readonly dropped_open: string } | null;
+  readonly measured: { readonly dropped_open: string;
+                       readonly s1_ended_ms: number | "open" } | null;
 }
 
 /** An error carrying `code`, which `failureOf` reads. */
@@ -238,6 +252,16 @@ async function asked(open: Promise<Conn>, text: string): Promise<Answer | Cut> {
   }
 }
 
+/** `handshake` when a TLS connection `open` opens completes its handshake, or why not. */
+async function handshake(open: Promise<Conn>): Promise<string> {
+  try {
+    (await open).close();
+    return "handshake";
+  } catch (error) {
+    return failureOf(error);
+  }
+}
+
 /** The address the door resolved to, or the check fails. */
 function need(address: string | null): string {
   if (address === null) {
@@ -254,8 +278,8 @@ export async function edge(io: EgressIo): Promise<EgressResult> {
     door = await io.lookup(EGRESS_HOST);
     return { ok: true, code: "resolved" };
   });
-  for (const [name, host] of HOSTS) {
-    checks[name] = await checked(io, async () => {
+  for (const [kind, host] of HOSTS) {
+    checks[`host_${kind}`] = await checked(io, async () => {
       const seen = await asked(io.plain(need(door), 80, ANSWER_MS), once("/", host));
       const answered = !("cut" in seen);
       return { ok: answered === (host === EGRESS_HOST),
@@ -269,6 +293,15 @@ export async function edge(io: EgressIo): Promise<EgressResult> {
       const code = doorCode(await asked(io.tls(need(address), EGRESS_HOST, ANSWER_MS),
                                         HEARTBEAT_REQUEST));
       return { ok: code === UNDER_OPEN, code };
+    });
+  }
+  // Each internal name as the SNI on the door's address: no TLS server may answer it, and
+  // silence counts as none only beside the answered control.
+  for (const [kind, name] of INTERNAL) {
+    checks[`sni_${kind}`] = await checked(io, async () => {
+      const code = await handshake(io.tls(need(door), name, ANSWER_MS));
+      return { ok: REFUSED.has(code) || (code === "connect_silent" && checks["sni_control"]!.ok),
+               code };
     });
   }
   checks["fronting"] = await checked(io, async () => {
@@ -399,6 +432,8 @@ export interface Kept {
   readonly s1: Conn;
   /** To the host the narrowing drops, opened while it was let out. */
   readonly s0: Conn;
+  /** When `hold` answered, by `EgressIo.now`. */
+  readonly at: number;
 }
 
 /**
@@ -427,16 +462,19 @@ export async function hold(io: EgressIo):
     s0?.close();
     return { result: answer, kept: null };
   }
-  return { result: answer, kept: { s1, s0 } };
+  return { result: answer, kept: { s1, s0, at: io.now() } };
 }
 
 /**
  * `held`, once the network was narrowed: r2 on S1 must carry the narrowed transform, or find
  * S1 closed; S0 is asked once more, its answer or cut measured; r3 on a new connection S2
- * must carry the narrowed transform.
+ * must carry the narrowed transform. When S1 ended is measured before r2: a close before the
+ * narrowing (an idle cut) passes r2 as one the narrowing made would, and the measurement
+ * tells them apart, as the holder cannot see when the narrowing came.
  */
 export async function held(io: EgressIo, kept: Kept): Promise<EgressResult> {
   const checks: Record<string, Check> = {};
+  const s1Ended = kept.s1.ended;
   checks["r2"] = await checked(io, async () => {
     const seen = await kept.s1.exchange(HEARTBEAT_REQUEST, ANSWER_MS);
     if ("cut" in seen) {
@@ -453,7 +491,8 @@ export async function held(io: EgressIo, kept: Kept): Promise<EgressResult> {
   });
   kept.s1.close();
   kept.s0.close();
-  return result("held", checks, { dropped_open: "cut" in s0 ? s0.cut : "answered" });
+  return result("held", checks, { dropped_open: "cut" in s0 ? s0.cut : "answered",
+                                  s1_ended_ms: s1Ended === null ? "open" : s1Ended - kept.at });
 }
 
 // -- the I/O --------------------------------------------------------------------------------
@@ -524,14 +563,18 @@ function parsed(bytes: Buffer, ended: boolean): Parsed | null | "not_http" {
 class SocketConn implements Conn {
   readonly #socket: Socket;
   #bytes: Buffer = Buffer.alloc(0);
-  /** Why no more bytes will come, once none will. */
+  /** Why no more bytes will come, once none will, and when. */
   #ended: string | null = null;
+  #endedAt: number | null = null;
   #wake: (() => void) | null = null;
 
   constructor(socket: Socket) {
     this.#socket = socket;
     const wake = (ended: string | null) => () => {
-      this.#ended ??= ended;
+      if (ended !== null && this.#ended === null) {
+        this.#ended = ended;
+        this.#endedAt = Date.now();
+      }
       const waiting = this.#wake;
       this.#wake = null;
       waiting?.();
@@ -574,6 +617,10 @@ class SocketConn implements Conn {
         };
       });
     }
+  }
+
+  get ended(): number | null {
+    return this.#endedAt;
   }
 
   close(): void {

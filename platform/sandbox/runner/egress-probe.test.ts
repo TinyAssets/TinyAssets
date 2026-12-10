@@ -3,9 +3,9 @@
  * plan (the built bundle's `plan`) makes its sandbox on an owner's open network with the
  * door's transform, then narrows it to the door; every check passes only on its answer, and
  * a negative only beside its control's answer; a request on a connection opened before the
- * narrowing is judged on that connection; the open connection to a dropped host is measured
- * either way, by its answer or its cut's own code. Its own I/O speaks HTTP/1.1 by hand on one
- * connection, which a local server checks.
+ * narrowing is judged on that connection, and when it ended is measured; the open connection
+ * to a dropped host is measured either way, by its answer or its cut's own code. Its own I/O
+ * speaks HTTP/1.1 by hand on one connection, which a local server checks.
  */
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -47,6 +47,8 @@ interface World {
   control: Answer | Cut;
   /** The heartbeat on another address with the door's SNI: the door, if E2B dials the SNI. */
   redirected: Answer | Cut;
+  /** What an internal SNI on the door's address meets, by name: a handshake, or its error. */
+  internalSni: Map<string, string>;
   fronting: Answer | Cut;
   /** The resolvers that answer. */
   resolvers: Set<string>;
@@ -66,6 +68,10 @@ interface World {
   opened: string[];
   /** Requests on the first connection to the door (S1). */
   onS1: number;
+  /** When S1 ended, or null while it is open. */
+  s1Ended: number | null;
+  /** The time `now` reads. */
+  clock: number;
 }
 
 function world(): World {
@@ -79,12 +85,16 @@ function world(): World {
                      ["/proc/net/if_inet6", "00000000000000000000000000000001 01 80 10 80 lo\n"],
                      ["/proc/net/ipv6_route", `${NULL_ROUTE}\n`]]),
     connect6: "ENETUNREACH", network: "open", pinned: false, closes: false, stale: null,
-    cuts: true, opened: [], onS1: 0,
+    cuts: true, opened: [], onS1: 0, s1Ended: null, clock: 0, internalSni: new Map(),
   };
 }
 
-const conn = (answer: (text: string) => Answer | Cut): Conn => ({
-  exchange: async (text) => answer(text), close: () => undefined });
+const conn = (answer: (text: string) => Answer | Cut,
+              ended: () => number | null = () => null): Conn => ({
+  exchange: async (text) => answer(text), close: () => undefined,
+  get ended() {
+    return ended();
+  } });
 
 /** The fake's I/O. */
 function io(at: World): EgressIo {
@@ -119,7 +129,14 @@ function io(at: World): EgressIo {
         return conn(() => at.network === "narrowed" && at.cuts ? { cut: "closed" }
           : { status: 404, headers: {}, body: "" });
       }
-      expect(servername).toBe(EGRESS_HOST);
+      if (servername !== EGRESS_HOST) {
+        expect(address).toBe(DOOR_IP);
+        const met = at.internalSni.get(servername) ?? "ECONNRESET";
+        if (met === "handshake") {
+          return conn(() => ({ cut: "closed" }));
+        }
+        throw Object.assign(new Error(met), { code: met });
+      }
       if (address === DOOR_IP) {
         return conn((text) => hostOf(text) === "github.com" ? at.fronting : at.control);
       }
@@ -137,12 +154,12 @@ function io(at: World): EgressIo {
           }
         }
         return door(at.pinned ? under : at.network);
-      });
+      }, () => first ? at.s1Ended : null);
     },
     dns: async (server) => at.resolvers.has(server),
     connect6: async () => at.connect6,
     read: (path) => at.files.get(path) ?? null,
-    now: () => 0,
+    now: () => at.clock,
   };
 }
 
@@ -191,7 +208,8 @@ describe("the egress probe's edge", () => {
     expect(Object.keys(done.checks)).toEqual([
       "door_address", "host_control", "host_loopback", "host_private", "host_link_local",
       "host_localhost", "host_metadata", "mmds_tokenless", "mmds_shape", "sni_control",
-      "sni_redirect", "fronting", "resolv_conf", "resolver_pinned", "resolver_other",
+      "sni_redirect", "sni_loopback", "sni_private", "sni_link_local", "sni_localhost",
+      "sni_metadata", "fronting", "resolv_conf", "resolver_pinned", "resolver_other",
       "ipv6_address", "ipv6_route", "ipv6_connect"]);
     const text = JSON.stringify(done);
     for (const value of [DOOR_IP, REDIRECT, "169.254.169.254", "10.0.0.1", "mmds-token",
@@ -242,6 +260,27 @@ describe("the egress probe's edge", () => {
     expect(await edge(io(at))).toMatchObject({ ok: false, reason: "sni_control: ECONNRESET" });
   });
 
+  it("fails when a TLS server answers an internal SNI on the door's address: a handshake, " +
+     "or a certificate failure", async () => {
+    const at = world();
+    at.internalSni.set("localhost", "handshake");
+    expect(await edge(io(at))).toMatchObject({ ok: false, reason: "sni_localhost: handshake" });
+    const certified = world();
+    certified.internalSni.set("169.254.169.254", "ERR_TLS_CERT_ALTNAME_INVALID");
+    expect(await edge(io(certified))).toMatchObject({
+      ok: false, reason: "sni_link_local: ERR_TLS_CERT_ALTNAME_INVALID" });
+  });
+
+  it("counts an internal SNI's silence as unanswered only beside the answered control",
+     async () => {
+    const at = world();
+    at.internalSni.set("127.0.0.1", "connect_silent");
+    expect(await edge(io(at))).toMatchObject({ ok: true });
+    at.control = { cut: "silent" };
+    const done = await edge(io(at));
+    expect(done.checks["sni_loopback"]).toMatchObject({ ok: false, code: "connect_silent" });
+  });
+
   it("fails when fronting the door reaches the Host's own server, or nothing", async () => {
     const at = world();
     at.fronting = { status: 200, headers: { server: "github.com" }, body: "" };
@@ -285,7 +324,8 @@ describe("the egress probe across a narrowing", () => {
      async () => {
     const at = world();
     const done = await across(at);
-    expect(done).toMatchObject({ probe: "held", ok: true, measured: { dropped_open: "closed" },
+    expect(done).toMatchObject({ probe: "held", ok: true,
+                                 measured: { dropped_open: "closed", s1_ended_ms: "open" },
                                  checks: { r2: { ok: true, code: "egress_token_missing" },
                                            r3: { ok: true, code: "egress_token_missing" } } });
     // r1 and r2 on S1, r3 on a connection of its own.
@@ -293,13 +333,16 @@ describe("the egress probe across a narrowing", () => {
     expect(at.opened).toEqual([EGRESS_HOST, DROPPED, EGRESS_HOST]);
   });
 
-  it("passes when the narrowing closed that connection, and measures the dropped host's " +
-     "connection answered", async () => {
+  it("passes when the narrowing closed that connection, measuring when it ended from " +
+     "hold's answer, and the dropped host's connection answered", async () => {
     const at = world();
     at.closes = true;
     at.cuts = false;
-    expect(await across(at)).toMatchObject({ ok: true, measured: { dropped_open: "answered" },
-                                             checks: { r2: { ok: true, code: "closed" } } });
+    at.clock = 1_000;
+    at.s1Ended = 4_000;
+    expect(await across(at)).toMatchObject({
+      ok: true, measured: { dropped_open: "answered", s1_ended_ms: 3_000 },
+      checks: { r2: { ok: true, code: "closed" } } });
   });
 
   it("fails when E2B keeps a connection's transform from its opening, on that connection " +
@@ -348,11 +391,13 @@ describe("the egress probe's own HTTP", () => {
     const port = (server.address() as { port: number }).port;
     try {
       const one = await nodeIo().plain("127.0.0.1", port, 2_000);
+      expect(one.ended).toBeNull();
       const ask = (path: string) => one.exchange(`GET ${path} HTTP/1.1\r\nhost: x\r\n\r\n`, 2_000);
       expect(await ask("/a")).toMatchObject({ status: 200, body: '{"path":"/a"}' });
       expect(await ask("/chunked")).toMatchObject({ status: 200, body: "abcd" });
       expect(await ask("/close")).toMatchObject({ status: 200 });
       expect(await ask("/b")).toEqual({ cut: "closed" });
+      expect(one.ended).toEqual(expect.any(Number));
       one.close();
       expect(sockets).toBe(1);
     } finally {
