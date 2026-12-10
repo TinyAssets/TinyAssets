@@ -859,6 +859,31 @@ describe("a generation of an older schema", () => {
 });
 
 describe("a restore a migration lands under", () => {
+  it("reports why the same generation cannot be retried after a migration",
+     async () => {
+    const o = await owner();
+    await shapedFiles(o);
+    const previous = FLOOR - 1;
+    const gen = await headerOnly(o, previous);
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const namespace = space!["ns"] as string;
+    const stub = await lose(o);
+    // The verified header and the reader that began this restore both predate the new floor.
+    await sqlIn(stub, "INSERT INTO owner_restore (only, ns, gen, step, at, since, schema, " +
+      "source) VALUES (1, ?, ?, 'index', 0, 1, ?, ?)", namespace, gen, previous, previous);
+    const operator = platform(o.name);
+    const stopped = await stub.restoreStep(operator);
+    const hold = await stub.restorePin(operator, { namespace, gen });
+    const wiped = await wipedWith(stub, o.name, hold.confirm!);
+    const refused = await failure(() => wiped.restoreBegin(operator, { namespace, gen }));
+    expect(refused.message).toContain(`the generation is of schema ${previous}`);
+    expect(stopped).toMatchObject({ step: "failed",
+                                    failed: expect.stringContaining(refused.message) });
+    expect(stopped).not.toMatchObject({
+      failed: expect.stringContaining("restore again, from the same generation"),
+    });
+  });
+
   it("fails at its next piece at any step under way, named, loading nothing, and is wiped and " +
      "begun again from the same generation", async () => {
     const o = await owner();
@@ -1834,8 +1859,8 @@ describe("a restore's sweep of the chunks no row names", () => {
       if (under) {
         expect([step, await stub.restoreStep(platform(name))]).toEqual([step, {
           step: "failed", done: false, failed: "a migration landed while it was under way: " +
-            `begun at schema 15, this object's is ${MIGRATIONS.length}; wipe it and restore ` +
-            "again, from the same generation" }]);
+            `begun at schema 15, this object's is ${MIGRATIONS.length}; the generation's schema ` +
+            "was not recorded. Check compatibility before wiping" }]);
       }
     }
   });
