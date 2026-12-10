@@ -9,7 +9,8 @@
  * said the same way and standing off, the helper told off too. That store also reads how many
  * runs the helper's runner holds from its status, and no count from an older helper's; and
  * none once the helper stops that runner, at a forget or once its socket closes, so keep awake
- * (`app/awake.ts`) lets go.
+ * (`app/awake.ts`) lets go; and, once that socket closes, every ask refused by name, never
+ * left waiting.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
@@ -59,7 +60,7 @@ vi.mock("../install/system.ts", async (real) => ({
 }));
 
 const { FORGOTTEN, helperRefused, REFUSED, RunsAtOnce } = await import("../app/capacity.ts");
-const { HelperStore } = await import("../app/store.ts");
+const { HelperGone, HelperStore } = await import("../app/store.ts");
 const { KeepAwake } = await import("../app/awake.ts");
 
 let userData = "";
@@ -294,6 +295,7 @@ describe("the owner's runs at once at the protected install's helper", () => {
        await store.open();
        expect([store.live, awake.view().held]).toEqual([1, true]);
        // The helper gone, or restarted: it stops its runner once the app's socket closes.
+       const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
        for (const socket of sockets) {
          socket.destroy();
        }
@@ -305,5 +307,42 @@ describe("the owner's runs at once at the protected install's helper", () => {
        expect(holds).toEqual([["start", "prevent-app-suspension"], ["stop", 1],
                               ["start", "prevent-app-suspension"], ["stop", 2]]);
        awake.stop();
+       said.mockRestore();
+     });
+
+  it("refuses an ask waiting at its socket's close, and every later one at once, by name, " +
+     "saying so in the log, its link offline", async () => {
+       answer = () => ({ ok: true });
+       const runs = await restart();
+       const store = (await HelperStore.connect(runs))!;
+       // A helper that holds its answer to the next limit, then goes.
+       answer = () => null;
+       const waiting = store.ask("capacity", { capacity: 3 });
+       await heard(4);
+       const link = store.link();
+       const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+       for (const socket of sockets) {
+         socket.destroy();
+       }
+       await expect(waiting).rejects.toThrow(HelperGone);
+       await expect(store.ask("status")).rejects.toThrow(HelperGone);
+       await expect(store.open()).rejects.toThrow(new HelperGone().message);
+       expect(asked).toHaveLength(4);
+       // Its link, read from its status, is offline in that refusal's words.
+       expect(await new Promise((resolve) => link.once("state", resolve)))
+         .toEqual({ kind: "offline", said: new HelperGone().message });
+       link.close();
+       expect(said).toHaveBeenCalledWith("the protected copy's helper closed the app's " +
+                                         `connection: ${new HelperGone().message}`);
+       // A later limit is refused the same way, and said in the log, not left waiting.
+       await runs.set(2);
+       for (const deadline = Date.now() + 5000; said.mock.calls.length < 2;) {
+         expect(Date.now()).toBeLessThan(deadline);
+         await new Promise((resolve) => setTimeout(resolve, 10));
+       }
+       expect(said).toHaveBeenLastCalledWith("the runs at once was not handed to the " +
+                                             `protected copy's helper: ${
+                                               new HelperGone().message}`);
+       said.mockRestore();
      });
 });

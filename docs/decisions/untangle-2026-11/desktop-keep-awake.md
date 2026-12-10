@@ -60,7 +60,13 @@ was no tray.
   `HelperStore` reads it from its status poll (`live`), and counts 0 once the helper stops
   that runner, at a forget (Unpair, or a removal in the owner's app, which ends the poll) and
   once its socket closes, so no count outlives what reads it; `RunnerHost` counts 0 at an
-  unpair too, as it stops its runner. The app reads one count from whichever
+  unpair too, as it stops its runner. Once the helper's socket closes (the helper stopped,
+  restarted or updated), every ask of it waiting and every later one is refused by name
+  (`HelperGone`: "the protected copy of TinyAssets on this computer stopped answering the
+  app: quit TinyAssets and open it again"), never left waiting: the close is said in the log,
+  the link shows offline in those words, and each caller that sends one unasked (a change of
+  runs at once, a reattach, a cancelled claim, a removal) logs its refusal. The store is
+  connected once, at the app's start, so it answers again only once the app is opened again. The app reads one count from whichever
   runs the runner, the helper's store or the app's host (`main.ts`), and keep awake, the tray
   and the quit read that alone. A helper whose status has no `runs` (an older one, updated apart
   from the app) is `null`, never 0: nothing is held for it, the quit does not ask, and the window
@@ -133,7 +139,10 @@ capacity uses; `capacity.test.ts`'s tests run unchanged against the move.
 - `runner/capacity.test.ts`: "Runs at once" on the shared module, its tests unchanged; and
   `HelperStore` reads its helper's count from the status, and none, never 0, where the status
   does not say one (an older helper); a count of 1, then forgotten, then the socket closed,
-  reads 0 each time, and a real `KeepAwake` on that store lets go of its hold each time.
+  reads 0 each time, and a real `KeepAwake` on that store lets go of its hold each time; at
+  the socket's close an ask waiting is refused by name, as is each later one, the close is
+  logged, the link goes offline in the refusal's words, and a later runs at once's refusal is
+  logged.
 - `runner/lifecycle.test.ts`: a quit with a run going asks in §7's words and stays at "Keep
   running", quits at "Quit and stop them", asks once while open, and never asks with no run,
   at a shutdown, for a runner that does not say, or once the window is gone; a paired window

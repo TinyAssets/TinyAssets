@@ -174,15 +174,38 @@ interface Said {
 const STATUS_MS = 2000;
 
 /**
+ * An ask of the protected copy's helper once its socket closed (the helper stopped, or was
+ * restarted or updated): none is answered again, so each is refused, by this, at once.
+ */
+export class HelperGone extends Error {
+  constructor() {
+    super("the protected copy of TinyAssets on this computer stopped answering the app: quit " +
+          "TinyAssets and open it again");
+    this.name = "HelperGone";
+  }
+}
+
+/** An ask sent, waiting on its answer, or on its refusal once the socket closes. */
+interface Waiting {
+  readonly resolve: (answer: Record<string, unknown>) => void;
+  readonly reject: (error: HelperGone) => void;
+}
+
+/**
  * The helper's store: the app keeps nothing, and the helper holds the link and runs the runner,
  * so the count of runs going here is the helper's (`live`), each change of it told (`changed`).
+ * It is connected once, at the app's start: once its socket closes, every ask waiting and every
+ * later one is refused (`HelperGone`), never left waiting.
  */
 export class HelperStore extends EventEmitter<{ changed: [] }> implements DeviceStore {
   readonly #socket: Socket;
   readonly #system: InstallSystem;
-  readonly #waiting = new Map<number, (answer: Record<string, unknown>) => void>();
+  readonly #waiting = new Map<number, Waiting>();
   #next = 0;
   #said: Said | null = null;
+  #gone = false;
+  /** Closed by the app itself (`close`, at its quit): not said as a failure. */
+  #closing = false;
 
   private constructor(socket: Socket, system: InstallSystem) {
     super();
@@ -195,12 +218,23 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
       for (let at = buffered.indexOf("\n"); at >= 0; at = buffered.indexOf("\n")) {
         const answer = JSON.parse(buffered.slice(0, at)) as Record<string, unknown>;
         buffered = buffered.slice(at + 1);
-        this.#waiting.get(answer["id"] as number)?.(answer);
+        this.#waiting.get(answer["id"] as number)?.resolve(answer);
         this.#waiting.delete(answer["id"] as number);
       }
     });
-    // The helper stops this user's runner once the app's socket closes (`helper.ts`).
-    socket.on("close", () => this.#ended());
+    socket.on("close", () => {
+      this.#gone = true;
+      if (!this.#closing) {
+        console.error(`the protected copy's helper closed the app's connection: ${
+          new HelperGone().message}`);
+      }
+      for (const waiting of this.#waiting.values()) {
+        waiting.reject(new HelperGone());
+      }
+      this.#waiting.clear();
+      // The helper stops this user's runner once the app's socket closes (`helper.ts`).
+      this.#ended();
+    });
     socket.on("error", (error) => {
       console.error(`the protected copy's helper's connection failed: ${error.message}`);
     });
@@ -243,7 +277,12 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
     }
     const store = new HelperStore(socket, system);
     await store.#status();
-    capacity.on("changed", () => void store.#capacity(capacity));
+    capacity.on("changed", () => {
+      store.#capacity(capacity).catch((error: unknown) => {
+        console.error("the runs at once was not handed to the protected copy's helper: " +
+                      `${error instanceof Error ? error.message : String(error)}`);
+      });
+    });
     await store.#capacity(capacity);
     await store.ask("run");
     return store;
@@ -270,11 +309,14 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
     }
   }
 
-  /** One request answered (`helper.ts`). */
+  /** One request answered (`helper.ts`), or refused once the socket closed (`HelperGone`). */
   ask(op: string, extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    if (this.#gone) {
+      return Promise.reject(new HelperGone());
+    }
     const id = this.#next++;
-    return new Promise((resolve) => {
-      this.#waiting.set(id, resolve);
+    return new Promise((resolve, reject) => {
+      this.#waiting.set(id, { resolve, reject });
       this.#socket.write(`${JSON.stringify({ id, op, ...extra })}\n`);
     });
   }
@@ -359,6 +401,7 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
   }
 
   close(): void {
+    this.#closing = true;
     this.#socket.destroy();
   }
 }
@@ -373,12 +416,15 @@ class HelperLink extends EventEmitter<{ state: [LinkState] }> implements LinkVie
     super();
     this.#store = store;
     this.#timer = setInterval(() => {
-      void store.linkState().then((state) => {
+      // A helper gone leaves no link the app can read: it is offline, in that refusal's words.
+      void store.linkState().catch((error: unknown) => ({
+        kind: "offline" as const,
+        said: error instanceof Error ? error.message : String(error) })).then((state) => {
         if (JSON.stringify(state) !== JSON.stringify(this.#state)) {
           this.#state = state;
           this.emit("state", state);
         }
-      }, () => {});
+      });
     }, STATUS_MS);
   }
 
@@ -387,7 +433,10 @@ class HelperLink extends EventEmitter<{ state: [LinkState] }> implements LinkVie
   }
 
   reattach(): void {
-    void this.#store.ask("reattach");
+    this.#store.ask("reattach").catch((error: unknown) => {
+      console.error(`the helper's link was not reattached: ${
+        error instanceof Error ? error.message : String(error)}`);
+    });
   }
 
   close(): void {
