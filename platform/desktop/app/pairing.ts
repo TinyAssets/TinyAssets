@@ -222,6 +222,11 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
              protectedKey: this.#store.protectedKey() };
   }
 
+  /** Whether this computer is paired now, the app or the protected install's helper its keeper. */
+  get paired(): boolean {
+    return this.#paired !== null;
+  }
+
   /**
    * The device's key, while this computer is paired and the app keeps it: handed by message
    * to the app's device runner alone (`runner-host.ts`), never to a window, an environment or

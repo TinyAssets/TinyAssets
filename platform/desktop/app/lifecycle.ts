@@ -1,0 +1,144 @@
+/**
+ * The app past its window (`docs/decisions/untangle-2026-11/desktop-keep-awake.md`): while this
+ * computer is paired, closing the window hides it and the app runs on, linked, so a run going
+ * here goes on; opening TinyAssets again (a second launch, `second-instance`, or the Dock's
+ * `activate` on macOS) shows it. Unpaired, closing it lets it close, and the app quits
+ * (`main.ts`): nothing runs here to stay for.
+ *
+ * Its icon in the menu bar or tray (Electron's `Tray`, one on every system) says how many runs
+ * are going here, and offers "Show TinyAssets" and "Quit TinyAssets". A desktop may show no tray
+ * at all (GNOME Shell shows none without an extension), and the app cannot know it, so the tray
+ * is never the only way back: the window says how to come back. A tray that cannot be made is
+ * said in the log, and the app runs on without it.
+ *
+ * A quit while a run is going here asks first, "Keep running" its default, since the quit stops
+ * that run and it does not finish; it never asks as the system shuts down or logs out
+ * (`powerMonitor`'s `shutdown`). Where the runner does not say how many runs it holds (an older
+ * protected copy's), none is taken to be going, so the quit does not ask.
+ */
+import { join } from "node:path";
+
+import {
+  app, type BrowserWindow, dialog, Menu, type MenuItemConstructorOptions,
+  type MessageBoxOptions, nativeImage, powerMonitor, Tray,
+} from "electron";
+
+import type { KeepAwake, LiveRuns } from "./awake.ts";
+import type { Pairing } from "./pairing.ts";
+
+/**
+ * The tray's image, from the brand mark (`build/app.mjs` stages it beside the app's main):
+ * macOS draws a `Template` image's shape in the menu bar's own colour, and its `@2x` beside it
+ * on a Retina display.
+ */
+const ICON = join(import.meta.dirname, "tray", "trayTemplate.png");
+
+/** The tray's status line: how many runs are going here, and whether it is kept awake. */
+export function trayStatus(paired: boolean, live: number | null, held: boolean): string | null {
+  if (!paired) {
+    return "This computer is not paired";
+  }
+  if (live === null) {
+    return null;
+  }
+  const runs = live === 0 ? "No run going here"
+    : live === 1 ? "1 run going here" : `${live} runs going here`;
+  return held ? `${runs} · keeping this computer awake` : runs;
+}
+
+/** What a quit with `live` runs going here asks, and its two answers, "Keep running" first. */
+export function quitAsk(live: number): MessageBoxOptions {
+  const one = live === 1;
+  return {
+    type: "warning",
+    message: one ? "A run is going on this computer." : `${live} runs are going on this computer.`,
+    detail: one ? "If you quit, TinyAssets stops it here and it does not finish. To let it " +
+      "finish, close the window instead: TinyAssets keeps running without it."
+      : "If you quit, TinyAssets stops them here and they do not finish. To let them finish, " +
+        "close the window instead: TinyAssets keeps running without it.",
+    buttons: ["Keep running", one ? "Quit and stop it" : "Quit and stop them"],
+    defaultId: 0,
+    cancelId: 0,
+  };
+}
+
+/**
+ * The app kept running past `window` while `pairing` is paired, its tray told by `runs` and
+ * `awake`, and a quit while one of `runs` is going asked first.
+ */
+export function runOn(window: BrowserWindow, pairing: Pairing, runs: LiveRuns,
+                      awake: KeepAwake): void {
+  /** A quit has begun: the window closes, and nothing asks again. */
+  let quitting = false;
+  /** The system is shutting down or logging out: a quit never asks. */
+  let shutdown = false;
+  /** The quit's question is open: a second quit asks nothing more. */
+  let asking = false;
+
+  const show = () => {
+    if (window.isDestroyed()) {
+      return;
+    }
+    if (window.isMinimized()) {
+      window.restore();
+    }
+    window.show();
+    window.focus();
+  };
+  app.on("second-instance", show);
+  app.on("activate", show);
+  window.on("close", (event) => {
+    if (!quitting && pairing.paired) {
+      event.preventDefault();
+      window.hide();
+    }
+  });
+  powerMonitor.on("shutdown", () => {
+    shutdown = true;
+  });
+  app.on("before-quit", (event) => {
+    const live = runs.live ?? 0;
+    if (quitting || shutdown || live === 0) {
+      quitting = true;
+      return;
+    }
+    event.preventDefault();
+    if (asking) {
+      return;
+    }
+    asking = true;
+    void dialog.showMessageBox(quitAsk(live)).then(({ response }) => {
+      asking = false;
+      if (response === 1) {
+        quitting = true;
+        app.quit();
+      }
+    });
+  });
+
+  let tray: Tray;
+  try {
+    const image = nativeImage.createFromPath(ICON);
+    if (image.isEmpty()) {
+      throw new Error(`its image is not at ${ICON}`);
+    }
+    tray = new Tray(image);
+  } catch (error) {
+    console.error("TinyAssets has no icon in the menu bar or tray here: " +
+                  `${error instanceof Error ? error.message : String(error)}`);
+    return;
+  }
+  tray.setToolTip("TinyAssets");
+  const menu = () => {
+    const status = trayStatus(pairing.paired, runs.live, awake.view().held);
+    const items: MenuItemConstructorOptions[] = [
+      { label: "Show TinyAssets", click: show },
+      { label: "Quit TinyAssets", click: () => app.quit() },
+    ];
+    tray.setContextMenu(Menu.buildFromTemplate(status === null ? items
+      : [{ label: status, enabled: false }, { type: "separator" }, ...items]));
+  };
+  menu();
+  pairing.on("changed", menu);
+  awake.on("changed", menu);
+}

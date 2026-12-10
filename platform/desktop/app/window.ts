@@ -21,6 +21,7 @@ import {
 import { APP_RESOURCE } from "../../contract/src/identity.ts";
 import { SIGNIN_REFUSALS } from "../../sources/src/signin.ts";
 import { type Owner, Refused } from "./account.ts";
+import type { KeepAwake, KeepAwakeView } from "./awake.ts";
 import type { RunsAtOnce, RunsAtOnceView } from "./capacity.ts";
 import { type Pairing, PairingFailed, type PairingView } from "./pairing.ts";
 import { installable, installProtected } from "./install.ts";
@@ -53,10 +54,12 @@ function servePage(): void {
  * What the window shows, as its page reads it (`page/window.js`): this computer's pairing too,
  * each engine its runner installs here (`RunnerHost.engines`; null while none runs), the
  * last report of an engine's sign-in or sign-out here (`RunnerHost.signin`), a refusal's
- * reason in words (`said`), and the owner's runs at once (`capacity.ts`).
+ * reason in words (`said`), the owner's runs at once (`capacity.ts`), and their keep awake
+ * with how many runs are going here (`awake.ts`).
  */
 export type View = { readonly device: PairingView; readonly engines: unknown;
-                     readonly signin: unknown; readonly capacity: RunsAtOnceView } & (
+                     readonly signin: unknown; readonly capacity: RunsAtOnceView;
+                     readonly awake: KeepAwakeView } & (
   | { readonly kind: "signed-out"; readonly kept: boolean; readonly said: string | null }
   | { readonly kind: "signing-in"; readonly kept: boolean }
   | { readonly kind: "signed-in"; readonly kept: boolean; readonly said: string | null;
@@ -93,7 +96,8 @@ function lockDown(): void {
 }
 
 export async function openWindow(owner: Owner, pairing: Pairing, host: RunnerHost,
-                                 capacity: RunsAtOnce): Promise<BrowserWindow> {
+                                 capacity: RunsAtOnce, awake: KeepAwake):
+    Promise<BrowserWindow> {
   servePage();
   lockDown();
   const window = new BrowserWindow({
@@ -115,6 +119,7 @@ export async function openWindow(owner: Owner, pairing: Pairing, host: RunnerHos
       : paired;
     const report = host.signin as { readonly reason?: unknown } | null;
     const here = { device, engines: host.engines, capacity: capacity.view(),
+                   awake: awake.view(),
                    signin: report === null ? null : { ...report,
                      said: typeof report.reason === "string"
                        && Object.hasOwn(SIGNIN_REFUSALS, report.reason)
@@ -145,6 +150,7 @@ export async function openWindow(owner: Owner, pairing: Pairing, host: RunnerHos
   pairing.on("changed", changed);
   host.on("changed", changed);
   capacity.on("changed", changed);
+  awake.on("changed", changed);
   /** A call from anything but this window's own page is refused. */
   const ours = (event: IpcMainInvokeEvent): void => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame
@@ -242,6 +248,19 @@ export async function openWindow(owner: Owner, pairing: Pairing, host: RunnerHos
       await capacity.set(value);
     } catch (error) {
       failure = `Runs at once was not set: ${error instanceof Error ? error.message
+        : String(error)}.`;
+    }
+    changed();
+  });
+  // The owner's keep awake, on (true) or off (null), held to that here again
+  // (`KeepAwake.set`), whatever the page sent.
+  ipcMain.handle("desktop:keep-awake", async (event, value: unknown) => {
+    ours(event);
+    failure = null;
+    try {
+      await awake.set(value);
+    } catch (error) {
+      failure = `Keep this computer awake was not set: ${error instanceof Error ? error.message
         : String(error)}.`;
     }
     changed();

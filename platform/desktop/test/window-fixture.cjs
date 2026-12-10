@@ -5,20 +5,37 @@
 // kept, in order, in `globalThis.asks`, as its channel's name and its arguments.
 //
 // With `WINDOW_RUNNER` set (a runner bundle, its SHA-256 beside it), the owner's runs
-// at once is the app's own (`app/capacity.ts`), kept in this launch's `userData`, and the view
-// shows it; the page's setting of it is asked (`capacity`) and set as the app's window sets it;
-// and the app's own runner host (`app/runner-host.ts`), on a pairing that stands paired with
-// its link online, hands it to that runner.
+// at once and keep awake are the app's own (`app/capacity.ts`, `app/awake.ts`), kept in this
+// launch's `userData`, and the view shows them; the page's setting of each is asked
+// (`capacity`, `keep-awake`) and set as the app's window sets it; and the app's own runner host
+// (`app/runner-host.ts`, `globalThis.host`), on a pairing that stands paired with its link
+// online, hands the runs at once to that runner and tells keep awake how many runs it holds.
+// Each hold keep awake asks of the system (Electron's `powerSaveBlocker`) is kept, in order, in
+// `globalThis.blocked`, as `start` with its kind or `stop`, and made.
 "use strict";
 const { EventEmitter } = require("node:events");
 const { join } = require("node:path");
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, powerSaveBlocker } = require("electron");
 
 const APP = join(__dirname, "..", "app");
 globalThis.view = null;
 globalThis.asks = [];
+globalThis.blocked = [];
 
-async function runsAtOnce(bundle) {
+const { start, stop } = powerSaveBlocker;
+Object.assign(powerSaveBlocker, {
+  start: (kind) => {
+    globalThis.blocked.push(["start", kind]);
+    return start.call(powerSaveBlocker, kind);
+  },
+  stop: (id) => {
+    globalThis.blocked.push(["stop"]);
+    return stop.call(powerSaveBlocker, id);
+  },
+});
+
+async function settings(bundle) {
+  const { KeepAwake } = await import("../app/awake.ts");
   const { RunsAtOnce } = await import("../app/capacity.ts");
   const { RunnerHost } = await import("../app/runner-host.ts");
   const runs = await RunsAtOnce.open(join(app.getPath("userData"), "capacity.bin"));
@@ -26,22 +43,31 @@ async function runsAtOnce(bundle) {
                                                    reattach: () => undefined });
   const pairing = Object.assign(new EventEmitter(), { key: "a-test-key", link });
   // It runs while the pairing, which holds it, stands paired.
-  new RunnerHost(pairing, { bundle, digest: `${bundle}.sha256`, node: process.execPath }, runs,
-                 (error) => {
+  globalThis.host = new RunnerHost(pairing, { bundle, digest: `${bundle}.sha256`,
+                                              node: process.execPath }, runs, (error) => {
     console.error(error);
     app.exit(1);
   });
+  const awake = await KeepAwake.open(join(app.getPath("userData"), "awake.bin"),
+                                     globalThis.host);
+  awake.on("changed", () =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send("desktop:changed"));
   ipcMain.handle("desktop:capacity", async (_event, value) => {
     globalThis.asks.push(["capacity", value]);
     await runs.set(value);
   });
-  return runs;
+  ipcMain.handle("desktop:keep-awake", async (_event, value) => {
+    globalThis.asks.push(["keep-awake", value]);
+    await awake.set(value);
+  });
+  return { runs, awake };
 }
 
 app.whenReady().then(async () => {
-  const runs = process.env.WINDOW_RUNNER ? await runsAtOnce(process.env.WINDOW_RUNNER) : null;
-  ipcMain.handle("desktop:view", () => runs === null || globalThis.view === null
-    ? globalThis.view : { ...globalThis.view, capacity: runs.view() });
+  const kept = process.env.WINDOW_RUNNER ? await settings(process.env.WINDOW_RUNNER) : null;
+  ipcMain.handle("desktop:view", () => kept === null || globalThis.view === null
+    ? globalThis.view
+    : { ...globalThis.view, capacity: kept.runs.view(), awake: kept.awake.view() });
   for (const ask of ["engine-install", "engine-login", "engine-code", "engine-cancel",
                      "engine-logout", "signin-page"]) {
     ipcMain.handle(`desktop:${ask}`, (_event, ...args) => {

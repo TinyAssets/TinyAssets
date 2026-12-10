@@ -272,8 +272,8 @@ Left, with reasons:
   process, launching the user's own signed-in CLIs; the words that the owner's rule files are
   editable on this computer; basic steps needing neither code mode nor "always allow"
   (`untangle/device-runner`, PL5).
-- [ ] Keep awake by the owner's setting (`powerSaveBlocker`), and the tray, so closing the
-  window leaves a run going (`untangle/desktop-keep-awake`).
+- [x] Keep awake by the owner's setting (`powerSaveBlocker`), and the tray, so closing the
+  window leaves a run going (`untangle/desktop-keep-awake`). Done in `desktop-keep-awake.md`.
 - [ ] Folder grants one at a time, through the system's folder picker, never synced or counted
   (`untangle/desktop-folders`).
 - [x] The release: packaging (Electron Forge or electron-builder, researched there), Electron's

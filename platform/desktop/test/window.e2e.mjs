@@ -10,7 +10,10 @@
 // (`untangle/device-capacity`), which the app's paired window alone shows: set in the window,
 // kept in the app's data across a restart, and shown and handed to the runner each time, by
 // the app's own setting (`app/capacity.ts`, on the test keychain, `keychain.cjs`) and runner
-// host (`app/runner-host.ts`), its runner a stand-in that writes down each message it gets.
+// host (`app/runner-host.ts`), its runner a stand-in that writes down each message it gets;
+// and the owner's keep awake (`untangle/desktop-keep-awake`) the same way (`app/awake.ts`),
+// its words, and the system's hold (`powerSaveBlocker`, recorded by the fixture) asked only
+// while it is on and the stand-in says a run is going, let go at the last one's end.
 //
 // Run: `npm run test:app` in platform/desktop.
 import assert from "node:assert/strict";
@@ -227,19 +230,42 @@ test("an engine installed as its record pins it shows its version, with no butto
 
 /** The runs-at-once launches' own `userData`, kept across their restart, and their runner. */
 const RUNS_DATA = mkdtempSync(join(tmpdir(), "ta-window-runs-"));
+/** The keep-awake launches' own `userData`, kept across their restart. */
+const AWAKE_DATA = mkdtempSync(join(tmpdir(), "ta-window-awake-"));
 const RUNNER = mkdtempSync(join(tmpdir(), "ta-window-runner-"));
 /** Each message the stand-in runner got, a line each. */
 const SAW = join(RUNNER, "saw.jsonl");
-/** The stand-in runner, its SHA-256 beside it, as the app's host checks a bundle. */
+/**
+ * The stand-in runner, its SHA-256 beside it, as the app's host checks a bundle: it writes down
+ * each message it gets, and says it holds the runs a `runs` message down names, as a runner
+ * says it at each launch and each end.
+ */
 const STAND_IN = join(RUNNER, "stand-in.mjs");
+writeFileSync(STAND_IN, `import { appendFileSync } from "node:fs";
+process.parentPort.on("message", (event) => {
+  appendFileSync(${JSON.stringify(SAW)}, JSON.stringify(event.data) + "\\n");
+  if (event.data.type === "runs") {
+    process.parentPort.postMessage({ type: "runs", live: event.data.live });
+  }
+});
+`);
+writeFileSync(`${STAND_IN}.sha256`,
+              createHash("sha256").update(readFileSync(STAND_IN)).digest("hex"));
+after(() => {
+  for (const dir of [RUNS_DATA, AWAKE_DATA, RUNNER]) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
-/** The window with the app's own runs at once and runner host, on `RUNS_DATA`, paired. */
-async function runsWindow() {
+/**
+ * The window with the app's own runs at once, keep awake and runner host, on `data`, paired.
+ */
+async function runsWindow(data = RUNS_DATA) {
   const launched = await electron.launch({
     env: { ...ENV, KEYCHAIN_SEAL: "test-keychain:", KEYCHAIN_ROTATED: "test-keychain-rotated:",
            WINDOW_RUNNER: STAND_IN },
     args: ["--no-sandbox", "--ozone-platform=headless", "--disable-gpu",
-           `--user-data-dir=${RUNS_DATA}`, "-r", join(HERE, "keychain.cjs"),
+           `--user-data-dir=${data}`, "-r", join(HERE, "keychain.cjs"),
            join(HERE, "window-fixture.cjs")] });
   const shownPage = await launched.firstWindow();
   await launched.evaluate(({ BrowserWindow }, view) => {
@@ -292,13 +318,6 @@ const changed = (capacity) => (message) => message.type === "capacity"
 test("the owner's runs at once is set in the window, refused there off its range, kept " +
      "across a restart, and shown and handed to the runner each time; off is no limit",
      async () => {
-  writeFileSync(STAND_IN, `import { appendFileSync } from "node:fs";
-process.parentPort.on("message", (event) => {
-  appendFileSync(${JSON.stringify(SAW)}, JSON.stringify(event.data) + "\\n");
-});
-`);
-  writeFileSync(`${STAND_IN}.sha256`,
-                createHash("sha256").update(readFileSync(STAND_IN)).digest("hex"));
   let { launched, section } = await runsWindow();
   try {
     assert.ok((await section.innerText()).includes("Runs at once: Off. This computer takes " +
@@ -329,7 +348,65 @@ process.parentPort.on("message", (event) => {
     await handed(changed(null));
   } finally {
     await launched.close();
-    rmSync(RUNS_DATA, { recursive: true, force: true });
-    rmSync(RUNNER, { recursive: true, force: true });
+  }
+});
+
+/** What keep awake asked of the system, once it has asked `count` holds and lets-go. */
+async function blocked(launched, count) {
+  const asked = () => launched.evaluate(() => globalThis.blocked);
+  for (const deadline = Date.now() + 10_000; (await asked()).length < count;) {
+    assert.ok(Date.now() < deadline, `keep awake did not ask ${count} times: ${
+      JSON.stringify(await asked())}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return await asked();
+}
+
+/** The runner says it holds `live` runs, as it says it at a launch or an end. */
+const holding = (launched, live) => launched.evaluate((_electron, count) =>
+  globalThis.host.ask({ type: "runs", live: count }), live);
+
+const OFF = "Keep this computer awake: Off. It may sleep on its own during a run, and the run " +
+  "waits until it wakes.";
+const ON = "Keep this computer awake: On. While a run is going here, TinyAssets asks this " +
+  "computer not to sleep on its own.";
+const ASKS_ONLY = "The screen can still turn off. Closing a laptop's lid, choosing Sleep, or a " +
+  "low battery still puts it to sleep; the run then waits, and goes on when it wakes.";
+const CLOSING = "Closing this window keeps TinyAssets running, so your runs here go on. Open " +
+  "TinyAssets again to come back, or quit it from its icon in the menu bar or tray.";
+
+test("keep awake is off by default, turned on in the window and kept across a restart, and " +
+     "holds this computer awake only while a run is going here", async () => {
+  let { launched, section } = await runsWindow(AWAKE_DATA);
+  try {
+    for (const words of [OFF, ASKS_ONLY, CLOSING]) {
+      await shows(section, words);
+    }
+    // A run going with keep awake off: nothing held.
+    await holding(launched, 1);
+    await section.getByRole("button", { name: "Keep awake during runs" }).dispatchEvent("click");
+    await shows(section, "Keeping this computer awake: 1 run is going here.");
+    assert.deepEqual(await blocked(launched, 1), [["start", "prevent-app-suspension"]]);
+    await holding(launched, 2);
+    await shows(section, "Keeping this computer awake: 2 runs are going here.");
+    await holding(launched, 0);
+    await shows(section, ON);
+    assert.deepEqual(await blocked(launched, 2), [["start", "prevent-app-suspension"],
+                                                  ["stop"]]);
+    assert.deepEqual(await launched.evaluate(() => globalThis.asks), [["keep-awake", true]]);
+  } finally {
+    await launched.close();
+  }
+  ({ launched, section } = await runsWindow(AWAKE_DATA));
+  try {
+    await shows(section, ON);
+    await holding(launched, 1);
+    assert.deepEqual(await blocked(launched, 1), [["start", "prevent-app-suspension"]]);
+    await section.getByRole("button", { name: "Turn keep awake off" }).dispatchEvent("click");
+    await shows(section, OFF);
+    assert.deepEqual(await blocked(launched, 2), [["start", "prevent-app-suspension"],
+                                                  ["stop"]]);
+  } finally {
+    await launched.close();
   }
 });

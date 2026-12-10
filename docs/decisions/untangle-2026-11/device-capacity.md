@@ -45,7 +45,8 @@ process ended at a quit, and a sign-out held in the one sign-in's slot.
   op (`runsAtOnce` again). The host reads only the checked value. A limit the helper refuses,
   at the app's connect before `run` or at a change (an older helper, updated apart from the
   app, knows no such op), reaches the window as a refused kept value does: said
-  (`RunsAtOnce.refused`, `helperRefused`), the value standing off, and the helper told off,
+  (`Setting.refused`, in `helperRefused`'s words, since `untangle/desktop-keep-awake` moved
+  the kept setting into `setting.ts`), the value standing off, and the helper told off,
   so the window never shows a limit the helper's runner does not take. The kept value stays
   the owner's, asked again at the next start. A refusal answered after a later change, of a
   value no longer set, is only logged, so it never turns off a later value the helper took;

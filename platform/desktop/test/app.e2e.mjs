@@ -14,7 +14,9 @@
 // sign-in kept across restarts, and forgotten only when it cannot be read or the doors no
 // longer know it; then this computer paired, the owner approving it in their own app in the
 // stand-in browser, its key kept, its link to the doors' `/device` open and present, and
-// removed from either end. The test answers in the doors' place only a poll's `slow_down`
+// removed from either end. A window closed quits the app while it is unpaired, and only hides
+// while paired, the app and its link running on until a second launch shows it again
+// (`untangle/desktop-keep-awake`). The test answers in the doors' place only a poll's `slow_down`
 // and a lapsed code, each once. Electron runs with no display (`--ozone-platform=headless`)
 // and without Chromium's OS sandbox (`--no-sandbox`), which a CI runner's user namespaces and
 // a root user refuse; the window's own renderer sandbox (`sandbox: true`) is unchanged.
@@ -31,8 +33,9 @@ import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
+import electronBinary from "electron";
 import { _electron as electron } from "playwright";
 
 import { installed } from "../../ci/deps.ts";
@@ -193,6 +196,25 @@ async function landed() {
   return await tab.evaluate(() => document.body.innerText.trim());
 }
 
+/** Whether `app`'s one window is shown, once it is `visible`; a liveness bound only. */
+async function windowShown(app, visible) {
+  const shown = () => app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().map((one) => one.isVisible()));
+  for (const deadline = Date.now() + 10_000;
+    JSON.stringify(await shown()) !== JSON.stringify([visible]);) {
+    assert.ok(Date.now() < deadline, `the window is not ${visible ? "shown" : "hidden"}: ${
+      JSON.stringify(await shown())}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+/** `app`'s one window closed, as its close button closes it. */
+function closeWindow(app) {
+  return app.evaluate(({ BrowserWindow }) => {
+    setImmediate(() => BrowserWindow.getAllWindows()[0].close());
+  });
+}
+
 /** The main text of `page`, once `text` is in it. */
 async function shown(text, page) {
   await page.getByText(text).first().waitFor();
@@ -327,6 +349,13 @@ test("the window never leaves the app's own page", async () => {
   assert.equal(now, page);
 });
 
+test("closing the window of an app not paired quits it", { timeout: 30_000 }, async () => {
+  const quit = desktop.waitForEvent("close");
+  await closeWindow(desktop);
+  await quit;
+  desktop = undefined;
+});
+
 describe("on a computer with a keychain", () => {
   const kept = mkdtempSync(join(tmpdir(), "ta-desktop-kept-"));
   const file = join(appData(kept), "signin.bin");
@@ -344,7 +373,7 @@ describe("on a computer with a keychain", () => {
   }
 
   before(async () => {
-    await desktop.close();
+    await desktop?.close();
     desktop = undefined;
   });
 
@@ -577,6 +606,26 @@ describe("on a computer with a keychain", () => {
     assert.match(await shown("Online:", page), new RegExp(`Paired as ${NAME}\\.`));
     await devicesScreen();
     assert.equal(await pairedList().locator("li").count(), 1);
+  });
+
+  test("closing the paired window leaves the app running and its computer on, the window " +
+       "saying so, and a second launch shows it again", { timeout: 60_000 }, async () => {
+    assert.ok((await shown("Online:", page)).includes("Closing this window keeps TinyAssets " +
+      "running, so your runs here go on. Open TinyAssets again to come back, or quit it from " +
+      "its icon in the menu bar or tray."));
+    await closeWindow(app);
+    await windowShown(app, false);
+    // Still running, its link still open: the owner's app still has it on.
+    assert.equal(app.process().exitCode, null);
+    await devicesScreen();
+    await pairedList().locator("li", { hasText: NAME }).getByText("on now").waitFor();
+    // Opening TinyAssets again: a second launch on the same computer hands over to it and
+    // quits.
+    const second = spawn(electronBinary, [...switches(port), ...keychain.args, MAIN],
+                         { env: { ...ENV, ...keychain.env, ...dataHome(kept) },
+                           stdio: "ignore" });
+    assert.equal(await new Promise((resolve) => second.once("exit", resolve)), 0);
+    await windowShown(app, true);
   });
 
   test("a removal in the owner's app closes the link, and the app forgets the key and says " +

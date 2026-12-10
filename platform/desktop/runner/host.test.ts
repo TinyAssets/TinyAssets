@@ -7,7 +7,9 @@
  * Node handed it at its open (`device-node.md`); the owner's asks go to the runner, and a
  * sign-in's page is opened only while it waits, and only its record's own (`signinShape`);
  * and the owner's runs at once goes to the runner at each open and at each change, off as
- * null, no limit (`device-capacity.md`).
+ * null, no limit (`device-capacity.md`); and how many runs are going here follows the running
+ * runner's word, and is 0 once it exits, so nothing is kept awake for a runner that is gone
+ * (`desktop-keep-awake.md`).
  */
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -213,6 +215,29 @@ describe("the runner's host", () => {
     host.stop();
     set(5);
     expect(sent(forked[1]!)).toEqual([]);
+  });
+
+  it("counts the runs going here as the running runner tells them, and none once it exits",
+     () => {
+    const pairing = new Pairing();
+    const host = new RunnerHost(pairing as never, bundle, capacity as never, refuse);
+    let told = 0;
+    host.on("changed", () => { told += 1; });
+    expect(host.live).toBe(0);
+    forked[0]!.emit("message", { type: "runs", live: 2 });
+    expect([host.live, told]).toEqual([2, 1]);
+    // A runner that crashes holds no run: its count goes with it.
+    forked[0]!.emit("exit", 1);
+    expect([host.live, told]).toEqual([0, 2]);
+    vi.runAllTimers();
+    // A new link's runner: the old one's word is not counted once it is told to stop.
+    forked[1]!.emit("message", { type: "runs", live: 1 });
+    pairing.link = new Link();
+    pairing.emit("changed");
+    expect(host.live).toBe(0);
+    forked[1]!.emit("message", { type: "runs", live: 3 });
+    expect(host.live).toBe(0);
+    host.stop();
   });
 
   it("hands the owner's asks to the runner, and opens only a waiting sign-in's page held to " +

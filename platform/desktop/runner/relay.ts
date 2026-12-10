@@ -10,7 +10,8 @@
  * - down: `open` first (with the owner's runs at once, null for off), then the link's
  *   `frame`s and `link` states, the owner's runs at once as they set it again (`capacity`),
  *   and each call's answer (`head`, its body's `chunk`s, `end`; or `fail`);
- * - up: `ready` once the runner is open, `reattach`, and each `fetch`.
+ * - up: `ready` once the runner is open, `reattach`, how many runs it holds at each launch and
+ *   each end (`runs`), and each `fetch`.
  */
 import type { Readable } from "node:stream";
 
@@ -47,7 +48,11 @@ export interface Call {
 }
 
 /** What the runner says up the pipe. */
-export type Up = { readonly type: "ready" } | { readonly type: "reattach" } | Call;
+export type Up =
+  | { readonly type: "ready" }
+  | { readonly type: "reattach" }
+  | { readonly type: "runs"; readonly live: number }
+  | Call;
 
 /** Each whole line of `stream`, parsed, to `heard`; a line that is not JSON ends it. */
 export function lines(stream: Readable, heard: (message: unknown) => void): void {

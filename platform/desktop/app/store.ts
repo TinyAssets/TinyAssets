@@ -7,9 +7,10 @@
  *   itself, with its key's proof, and keeps the device key root's alone, so the app never
  *   holds it. It holds the link for the runner it starts from the install. The app sees only
  *   what the helper says (its key, the install's state, the pairing without its key, the
- *   link's state), and while its session is open the helper keeps the user's runner running
- *   (`run`), handed the owner's runs at once (`capacity.ts`), which the app hands the helper
- *   before that runner starts and again at each change (`capacity`).
+ *   link's state, and how many runs its runner holds, `live`), and while its session is open
+ *   the helper keeps the user's runner running (`run`), handed the owner's runs at once
+ *   (`capacity.ts`), which the app hands the helper before that runner starts and again at each
+ *   change (`capacity`).
  * - **The keychain**, where no helper runs (declined, or not installed): the app keeps the key
  *   sealed and holds the link, as before, and its runner names no tier, so the device holds no
  *   rule kind (`runner/main.ts`).
@@ -22,7 +23,7 @@ import { helperFingerprintFile, type InstallState } from "../../contract/src/dev
 import { helperSocket } from "../helper/paths.ts";
 import { type InstallSystem, systemOf } from "../install/system.ts";
 
-import type { RunsAtOnce } from "./capacity.ts";
+import { helperRefused, type RunsAtOnce } from "./capacity.ts";
 import { keychain, Kept } from "./keychain.ts";
 import { Link, type LinkState } from "./link.ts";
 
@@ -163,13 +164,18 @@ interface Said {
   readonly paired: Omit<Device, "device_key"> | null;
   readonly runner: boolean;
   readonly link: LinkState | null;
+  /** How many runs its runner holds now; missing from an older helper's (`HelperStore.live`). */
+  readonly runs?: unknown;
 }
 
 /** How often the app reads the helper's status, for the link's state it shows. */
 const STATUS_MS = 2000;
 
-/** The helper's store: the app keeps nothing, and the helper holds the link. */
-export class HelperStore implements DeviceStore {
+/**
+ * The helper's store: the app keeps nothing, and the helper holds the link and runs the runner,
+ * so the count of runs going here is the helper's (`live`), each change of it told (`changed`).
+ */
+export class HelperStore extends EventEmitter<{ changed: [] }> implements DeviceStore {
   readonly #socket: Socket;
   readonly #system: InstallSystem;
   readonly #waiting = new Map<number, (answer: Record<string, unknown>) => void>();
@@ -177,6 +183,7 @@ export class HelperStore implements DeviceStore {
   #said: Said | null = null;
 
   private constructor(socket: Socket, system: InstallSystem) {
+    super();
     this.#socket = socket;
     this.#system = system;
     let buffered = "";
@@ -224,7 +231,8 @@ export class HelperStore implements DeviceStore {
   /**
    * The owner's runs at once handed to the helper. A limit it refuses, while that limit is still
    * the one in force (a refusal answered after a later change is of a value no longer set), is
-   * said in the window and stands off (`RunsAtOnce.refused`), which hands it off in turn; a
+   * said in the window in its own words (`helperRefused`) and stands off (`Setting.refused`),
+   * which hands it off in turn; a
    * refused off leaves the helper's runner taking the ceiling all the same, so it is only
    * logged.
    */
@@ -237,7 +245,7 @@ export class HelperStore implements DeviceStore {
     const said = String(answer["said"]);
     console.error(`the protected copy's helper refused the runs at once: ${said}`);
     if (value !== null && capacity.value === value) {
-      capacity.refused(said);
+      capacity.refused(helperRefused(said));
     }
   }
 
@@ -252,8 +260,23 @@ export class HelperStore implements DeviceStore {
 
   async #status(): Promise<Said> {
     const answer = await this.ask("status");
+    const live = this.live;
     this.#said = answer["status"] as Said;
+    if (this.live !== live) {
+      this.emit("changed");
+    }
     return this.#said;
+  }
+
+  /**
+   * How many runs the helper's runner holds now, as its status last said (read every
+   * `STATUS_MS` while paired, `HelperLink`): 0 while none runs. Null where it does not say: an
+   * older helper, updated apart from the app, whose status has no `runs`, so no count is
+   * guessed.
+   */
+  get live(): number | null {
+    const runs = this.#said?.runs;
+    return typeof runs === "number" && Number.isSafeInteger(runs) && runs >= 0 ? runs : null;
   }
 
   async can(): Promise<boolean> {

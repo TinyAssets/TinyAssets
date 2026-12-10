@@ -1,0 +1,236 @@
+/**
+ * The app past its window (`app/lifecycle.ts`), Electron's `app`, `dialog`, `powerMonitor` and
+ * `Tray` stand-ins: a quit while a run is going here asks first, "Keep running" its default,
+ * and quits only at "Quit and stop it"; with no run going, at the system's shutdown, or where
+ * the runner does not say how many it holds, it never asks; a paired window hides at its close
+ * and an unpaired one closes, as one does once a quit has begun; a second launch and the Dock
+ * show it; and the tray says how many runs are going here, with Show and Quit
+ * (`desktop-keep-awake.md`). That a hidden window leaves the app and its link online, and that
+ * an unpaired one's close quits the real app, is the app's own end-to-end test's
+ * (`test/app.e2e.mjs`).
+ */
+import { EventEmitter } from "node:events";
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/** Each tray made, its menu as last set; whether one can be made; the quit's answer. */
+const electron = vi.hoisted(() => ({ trays: [] as { menu: unknown; tip: string }[],
+                                     trayFails: false, answer: 0 }));
+const { trays } = electron;
+vi.mock("electron", async () => {
+  const { EventEmitter: Emitter } = await import("node:events");
+  return {
+    app: Object.assign(new Emitter(), { quit: vi.fn() }),
+    powerMonitor: new Emitter(),
+    dialog: { showMessageBox: vi.fn(async () => ({ response: electron.answer })) },
+    nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
+    Menu: { buildFromTemplate: (items: unknown) => items },
+    Tray: class {
+      readonly made = { menu: null as unknown, tip: "" };
+      constructor() {
+        if (electron.trayFails) {
+          throw new Error("no status notifier here");
+        }
+        electron.trays.push(this.made);
+      }
+      setToolTip(tip: string): void {
+        this.made.tip = tip;
+      }
+      setContextMenu(menu: unknown): void {
+        this.made.menu = menu;
+      }
+    },
+  };
+});
+
+const { app, dialog, powerMonitor } = await import("electron");
+const { quitAsk, runOn } = await import("../app/lifecycle.ts");
+
+/** The one window: hidden, shown and focused as the test's records. */
+class Window extends EventEmitter {
+  visible = true;
+  focused = 0;
+  isDestroyed = () => false;
+  isMinimized = () => false;
+  restore(): void {}
+  hide(): void {
+    this.visible = false;
+  }
+  show(): void {
+    this.visible = true;
+  }
+  focus(): void {
+    this.focused += 1;
+  }
+}
+
+class Pairing extends EventEmitter {
+  paired = true;
+}
+
+/** How many runs are going here, the test's; and keep awake's hold. */
+class Runs extends EventEmitter {
+  live: number | null = 0;
+}
+class Awake extends EventEmitter {
+  held = false;
+  view(): { held: boolean } {
+    return { held: this.held };
+  }
+}
+
+let window = new Window();
+let pairing = new Pairing();
+let runs = new Runs();
+let awake = new Awake();
+beforeEach(() => {
+  (app as unknown as EventEmitter).removeAllListeners();
+  (powerMonitor as unknown as EventEmitter).removeAllListeners();
+  vi.mocked(app.quit).mockClear();
+  vi.mocked(dialog.showMessageBox).mockClear();
+  trays.length = 0;
+  electron.trayFails = false;
+  electron.answer = 0;
+  window = new Window();
+  pairing = new Pairing();
+  runs = new Runs();
+  awake = new Awake();
+  runOn(window as never, pairing as never, runs as never, awake as never);
+});
+
+/** A quit asked of the app (Cmd-Q, the tray's Quit): whether it went on. */
+async function quit(): Promise<boolean> {
+  const event = { preventDefault: vi.fn() };
+  (app as unknown as EventEmitter).emit("before-quit", event);
+  await new Promise((resolve) => setImmediate(resolve));
+  return event.preventDefault.mock.calls.length === 0;
+}
+
+/** The window's close (its button, Cmd-W): whether it closed. */
+function close(): boolean {
+  const event = { preventDefault: vi.fn() };
+  window.emit("close", event);
+  return event.preventDefault.mock.calls.length === 0;
+}
+
+describe("a quit", () => {
+  it("with a run going asks first, and stays at its default, Keep running", async () => {
+    runs.live = 1;
+    expect(await quit()).toBe(false);
+    expect(dialog.showMessageBox).toHaveBeenCalledWith({
+      type: "warning", message: "A run is going on this computer.",
+      detail: "If you quit, TinyAssets stops it here and it does not finish. To let it finish, " +
+        "close the window instead: TinyAssets keeps running without it.",
+      buttons: ["Keep running", "Quit and stop it"], defaultId: 0, cancelId: 0 });
+    expect(app.quit).not.toHaveBeenCalled();
+    // A paired window still only hides: no quit has begun.
+    expect(close()).toBe(false);
+  });
+
+  it("with runs going quits at Quit and stop them, closing the window", async () => {
+    runs.live = 2;
+    electron.answer = 1;
+    expect(await quit()).toBe(false);
+    expect(dialog.showMessageBox).toHaveBeenCalledWith(quitAsk(2));
+    expect(quitAsk(2)).toMatchObject({ message: "2 runs are going on this computer.",
+                                       buttons: ["Keep running", "Quit and stop them"] });
+    expect(app.quit).toHaveBeenCalledTimes(1);
+    // The quit it asked goes on, unasked, and the window closes for it.
+    expect(await quit()).toBe(true);
+    expect(dialog.showMessageBox).toHaveBeenCalledTimes(1);
+    expect(close()).toBe(true);
+  });
+
+  it("asks once while its question is open", async () => {
+    runs.live = 1;
+    vi.mocked(dialog.showMessageBox).mockReturnValueOnce(new Promise(() => undefined));
+    expect(await quit()).toBe(false);
+    expect(await quit()).toBe(false);
+    expect(dialog.showMessageBox).toHaveBeenCalledTimes(1);
+  });
+
+  it("with no run going never asks", async () => {
+    expect(await quit()).toBe(true);
+    expect(dialog.showMessageBox).not.toHaveBeenCalled();
+  });
+
+  it("never asks as the system shuts down or logs out", async () => {
+    runs.live = 3;
+    (powerMonitor as unknown as EventEmitter).emit("shutdown");
+    expect(await quit()).toBe(true);
+    expect(dialog.showMessageBox).not.toHaveBeenCalled();
+  });
+
+  it("never asks where the runner does not say how many runs it holds", async () => {
+    runs.live = null;
+    expect(await quit()).toBe(true);
+    expect(dialog.showMessageBox).not.toHaveBeenCalled();
+  });
+});
+
+describe("the window", () => {
+  it("hides at its close while paired, and closes once unpaired", () => {
+    expect(close()).toBe(false);
+    expect(window.visible).toBe(false);
+    pairing.paired = false;
+    expect(close()).toBe(true);
+  });
+
+  it("is shown and focused again by a second launch and by the Dock", () => {
+    for (const event of ["second-instance", "activate"]) {
+      window.hide();
+      (app as unknown as EventEmitter).emit(event);
+      expect(window.visible).toBe(true);
+    }
+    expect(window.focused).toBe(2);
+  });
+});
+
+describe("the tray", () => {
+  type Item = { label?: string; enabled?: boolean; type?: string; click?: () => void };
+  const menu = () => trays[0]!.menu as Item[];
+
+  it("says how many runs are going here, and whether it keeps this computer awake", () => {
+    expect(trays[0]!.tip).toBe("TinyAssets");
+    expect(menu().map((item) => item.label ?? item.type)).toEqual([
+      "No run going here", "separator", "Show TinyAssets", "Quit TinyAssets"]);
+    expect(menu()[0]!.enabled).toBe(false);
+    runs.live = 1;
+    awake.held = true;
+    awake.emit("changed");
+    expect(menu()[0]!.label).toBe("1 run going here · keeping this computer awake");
+    runs.live = 2;
+    awake.held = false;
+    awake.emit("changed");
+    expect(menu()[0]!.label).toBe("2 runs going here");
+    runs.live = null;
+    awake.emit("changed");
+    expect(menu().map((item) => item.label)).toEqual(["Show TinyAssets", "Quit TinyAssets"]);
+    pairing.paired = false;
+    pairing.emit("changed");
+    expect(menu()[0]!.label).toBe("This computer is not paired");
+  });
+
+  it("shows the window, and quits the app", () => {
+    window.hide();
+    menu().find((item) => item.label === "Show TinyAssets")!.click!();
+    expect(window.visible).toBe(true);
+    menu().find((item) => item.label === "Quit TinyAssets")!.click!();
+    expect(app.quit).toHaveBeenCalledTimes(1);
+  });
+
+  it("that cannot be made is said in the log, and the window still hides and shows", () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    (app as unknown as EventEmitter).removeAllListeners();
+    electron.trayFails = true;
+    const other = new Window();
+    runOn(other as never, pairing as never, runs as never, awake as never);
+    expect(said).toHaveBeenCalledWith("TinyAssets has no icon in the menu bar or tray here: " +
+                                      "no status notifier here");
+    other.emit("close", { preventDefault: () => undefined });
+    other.hide();
+    (app as unknown as EventEmitter).emit("second-instance");
+    expect(other.visible).toBe(true);
+    said.mockRestore();
+  });
+});

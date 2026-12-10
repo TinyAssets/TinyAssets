@@ -13,8 +13,9 @@
  *   `{type: "logout", engine}`;
  * - up: `{type: "reattach"}`, for a fresh link and so a fresh check, `{type: "ready"}`,
  *   `{type: "engines", engines}`, each engine as the window shows it (`EngineRow`), once open,
- *   at each step of an install and at each sign-in's or sign-out's end, and
- *   `{type: "signin", ...}`, each report of a sign-in or sign-out (`SigninReport`).
+ *   at each step of an install and at each sign-in's or sign-out's end,
+ *   `{type: "signin", ...}`, each report of a sign-in or sign-out (`SigninReport`), and
+ *   `{type: "runs", live}`, how many runs it holds, at each launch and each end.
  *
  * Its calls to the doors go by Electron's `net.fetch`, Chromium's network in this process
  * (the owner's system proxy and certificate store), as the app's own calls do.
@@ -97,6 +98,7 @@ port.on("message", (event: { data: Down }) => {
     key: message.key,
     fetch: (url, init) => net.fetch(url, init),
     reattach: () => port.postMessage({ type: "reattach" }),
+    live: (count) => port.postMessage({ type: "runs", live: count }),
     capacity: message.capacity,
     program: { text: TA_HOOK_PROGRAM, digest: sha256Hex(TA_HOOK_PROGRAM) },
     // The app's own runner is no protected install's: its device holds no rule kind

@@ -854,8 +854,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     (`platform/desktop/`) hosts the runner, Morphy-like; its sign-in through the platform's auth
     session (Step 19's desktop shell twin, list3 P33, moves here; done with the shell and its
     read-only window in `untangle/desktop-app`, `desktop-app.md`); pairing (done in
-    `untangle/desktop-pairing`, `desktop-pairing.md`); keep-awake by the owner's setting,
-    folder grants one at a time and the release, each owed there with its branch.
+    `untangle/desktop-pairing`, `desktop-pairing.md`); keep-awake by the owner's setting
+    (done in `untangle/desktop-keep-awake`, `desktop-keep-awake.md`), folder grants one at a
+    time and the release, each owed there with its branch.
   - [x] PL7, the vendors' own agents take runs: a run handed to a main agent (attended to a
     push one, schedules and mail to the owner's own agents by the unattended orders) as mail
     held until it acks, its reply the run's result, each wake record's `can`, `due`, an unread

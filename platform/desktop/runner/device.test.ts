@@ -216,16 +216,18 @@ ${then}
 }
 
 /**
- * The runner, its asks for a fresh link counted, started from an install its host proved
- * (`install`, `proven` unless a test says otherwise).
+ * The runner, its asks for a fresh link counted and each count of its live runs it told kept
+ * (`told`), started from an install its host proved (`install`, `proven` unless a test says
+ * otherwise).
  */
 async function runner(install: InstallState = "proven"):
-    Promise<{ device: DeviceRunner; reattached: () => number }> {
+    Promise<{ device: DeviceRunner; reattached: () => number; told: number[] }> {
   let reattached = 0;
+  const told: number[] = [];
   const device = await DeviceRunner.open({ layout, key: KEY, fetch: fetchHere, program: PROGRAM,
                                            reattach: () => { reattached += 1; }, install,
-                                           capacity: null });
-  return { device, reattached: () => reattached };
+                                           capacity: null, live: (count) => told.push(count) });
+  return { device, reattached: () => reattached, told };
 }
 
 /** The frames `run`'s event door took, and its end. */
@@ -291,7 +293,7 @@ function quitRunner(): string {
       const device = await DeviceRunner.open({
         layout: deviceLayout(o.data, process.execPath), key: o.key, program: o.program,
         install: "proven", capacity: null,
-        reattach: () => undefined,
+        reattach: () => undefined, live: () => undefined,
         fetch: (url, init) =>
           fetch(url.replace(EGRESS_ORIGIN, o.origin).replace(ORIGIN, o.origin), init) });
       if (o.login === undefined) {
@@ -388,7 +390,7 @@ describe("this computer's runner", () => {
     const asked: string[] = [];
     const device = await DeviceRunner.open({
       layout, key: KEY, program: PROGRAM, reattach: () => undefined, install: "proven",
-      capacity: null, fetch: (url, init) => {
+      capacity: null, live: () => undefined, fetch: (url, init) => {
         if (!url.startsWith(ORIGIN) && !url.startsWith(EGRESS_ORIGIN)) {
           asked.push(new URL(url).host);
           return Promise.resolve(new Response("", { status: 404 }));
@@ -582,6 +584,19 @@ describe("this computer's runner", () => {
     await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
     await until(() => posted().end !== undefined);
     expect(posted().end).toEqual({ exit_code: 128 + 15 });
+    await closed(device);
+  });
+
+  it("tells its host how many runs are live here at each launch and each end", async () => {
+    installPi("setInterval(() => undefined, 1000);");
+    const { device, told } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart()));
+    expect(told).toEqual([1]);
+    await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"));
+    await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
+    await until(() => told.length === 2);
+    expect(told).toEqual([1, 0]);
     await closed(device);
   });
 

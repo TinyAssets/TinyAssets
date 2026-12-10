@@ -2,8 +2,9 @@
  * The protected install's helper (`helper/helper.ts`) as this test's own user, at a socket in
  * a temporary folder: its `capacity` request takes the owner's runs at once only as the app
  * holds it, off or a whole number from 1 to `RUNS_CEILING`, and refuses any other, saying
- * why. That its runner is opened with it is the root trial's (`test/root-trials.ts`), since
- * only root starts one from a proven install.
+ * why; and its status says how many runs its runner holds, none while none runs. That its
+ * runner is opened with it, and that the count is its runner's word, are the root trial's
+ * (`test/root-trials.ts`), since only root starts one from a proven install.
  */
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createConnection } from "node:net";
@@ -60,4 +61,11 @@ describe("the helper's runs at once", () => {
         id: 1, ok: false,
         said: `runs at once is off, or a whole number from 1 to ${RUNS_CEILING}` });
     });
+});
+
+describe("the helper's status", () => {
+  it("says how many runs its runner holds: none while none runs", async () => {
+    const said = await ask({ op: "status" });
+    expect(said).toMatchObject({ id: 1, ok: true, status: { runner: false, runs: 0 } });
+  });
 });
