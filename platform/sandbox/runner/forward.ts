@@ -16,7 +16,7 @@
 import { readFileSync } from "node:fs";
 
 import { Forwarder, forwarderOrigin } from "./core/forwarder";
-import { trustedFetch } from "./core/send";
+import { trustedFetch } from "./send";
 import { SANDBOX } from "./sandbox";
 
 /** Where every run's CLI calls its doors in the sandbox. */

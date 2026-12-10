@@ -299,6 +299,8 @@ reattaches, so the next report says it.
 - **A place's credential is its shell's** (`core/send.ts` `Send`, `sendWith`; `Poster` and
   `SyncClient` take one). The sandbox passes its runner and sync secrets in their headers; the
   device passes its key and the run's secret.
+  Corrected by untangle/sandbox-sender-place (`sandbox-sender-place.md`): `sendWith` is the
+  sandbox's shell's (`runner/send.ts`); `Send` stays in `core/send.ts`.
   - Removes: `RUNNER_HEADER` and `SYNC_HEADER` named in the core.
 - **A device's job never lapses** (`Poster`'s `lapses`). The object's refusal still ends it.
   - Removes: the lapse every place took, which only the sandbox's renewal needs.

@@ -111,7 +111,7 @@ import {
 import { SkillRefused } from "./core/plugin";
 import { DECIDE_ENV, hookTools } from "./core/decide";
 import { FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster } from "./core/frames";
-import { sendWith, TRUST_ENV } from "./core/send";
+import { sendWith, TRUST_ENV } from "./send";
 import { relocated } from "./core/forwarder";
 import { type CheckAt, envFiles, hooksCheck, startCheck } from "./core/checks";
 import { remove, safeDirs, safePieces, safeRead, safeWrite, walkFiles } from "./core/fsafe";
@@ -1289,7 +1289,7 @@ async function forwarderDown(): Promise<void> {
  * The forwarder started afresh where a run lives, at `renewed`: each connection it holds to the
  * egress host was made before the resume, to the node the sandbox left, and a call reusing one
  * fails on the socket, not at a verify `trustedFetch` sends again after. The pool is the
- * forwarder process's own (`core/send.ts`), which `renewed`, another process, cannot reach, so
+ * forwarder process's own (`send.ts`), which `renewed`, another process, cannot reach, so
  * the pool goes with the process.
  */
 async function forwarderAfresh(): Promise<void> {

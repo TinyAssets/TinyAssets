@@ -1,6 +1,6 @@
 /**
  * The door probe (`probes.ts`'s `door-probe`, at every pair check): one heartbeat posted by the
- * runner's own send (`core/send.ts`), under the loader's trust, to the real egress door's
+ * runner's own send (`send.ts`), under the loader's trust, to the real egress door's
  * event door, through E2B's transform on a network whose transform sets a value that is no
  * egress token. E2B re-signs the TLS of a host it transforms, and only of such a host, so
  * without the transform the post would verify the door's public certificate and prove nothing.

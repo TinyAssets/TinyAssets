@@ -33,7 +33,7 @@ import { served } from "../../../sources/src/served";
 import { temporaryFolder } from "../../../sources/test/temporary.mjs";
 
 import { BUNDLES, bundles } from "../../template/pair";
-import { TRUST_ENV } from "../core/send";
+import { TRUST_ENV } from "../send";
 import { binPath } from "../sandbox";
 import { incoming, inboxDoc, INSTALL, LEASE_FILE, type LeaseFile, LOADER, RUNNERS,
          type SigninDoc, type StartDoc } from "../protocol";

@@ -652,7 +652,7 @@ function edgeViolations(layer: Layer, layers: readonly Layer[], from: string, ws
       }
     } else if (specifier.startsWith("#")) {
       out.push(`${from} imports ${specifier}, a name its package maps to a path`);
-    } else if (layer.packages === undefined ? !PACKAGE.test(specifier)
+    } else if ("unlisted" in layer.packages ? !PACKAGE.test(specifier)
                : !layer.packages.some((name) => specifier === name
                                       || specifier.startsWith(`${name}/`))) {
       out.push(`${from} imports ${specifier}`);

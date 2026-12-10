@@ -46,9 +46,11 @@
  *   generation, which moves only when the policy's egress table does, so a request through
  *   a stale network, or on a connection opened before the new one was applied, is refused:
  *   the `runs` lane re-applies each live lease's (`Launcher.reapply`, the sandbox Worker's
- *   `network`). The token is never in the VM; whoever holds the project's E2B API
- *   key can read it back from the sandbox's info (`SandboxNetworkRuleInfo`), so that key is
- *   a platform secret with the token's custody.
+ *   `network`), and the sandbox's sender sends a call refused on a connection from before
+ *   once more on a fresh pool (`sandbox/runner/send.ts` `trustedFetch`). The token is never
+ *   in the VM; whoever holds the project's E2B API key can read it back from the sandbox's
+ *   info (`SandboxNetworkRuleInfo`), so that key is a platform secret with the token's
+ *   custody.
  * - **A change applies to new connections.** E2B's proxy judges a TCP connection, and pins
  *   its transform, once, when it accepts it, and E2B's firewall passes every established
  *   packet but UDP's, which it judges per datagram (e2b-dev/infra `tcpfirewall/handlers.go`,
