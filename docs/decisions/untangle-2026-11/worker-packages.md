@@ -49,14 +49,19 @@ another bundles, and wrangler would bundle it in unseen: `doors/src/` could impo
   Worker's files imports, or that its layer already allows them (review 6278322941, threads
   4871115867 and 4871115896). A `{a,b}` path is held per alternative; a `!` path allows
   nothing, so it is held to nothing.
-- **The shared lists are not held.** A layer's own `may` is held but for the patterns of
-  `CONTRACT`, `SOURCES`, `NOT_TESTS` and `TESTS_MAY` (`layers.ts`'s `SHARED`, by value, as a
-  spread keeps no identity): each is shared by many layers and names more than any one of
-  them imports, by design. Every other entry is one layer's own choice and can drift wide as
-  `also` could.
-- **Inherited use counts.** A test layer that `inherits` imports what its workspace's other
-  layers may; where its own `may` does not allow a landing, the layer that does counts it as
-  used (the importer's `platform/deploy/facts.ts`, which only its guards import).
+- **The shared lists are not held.** A layer's own `may` is held but for each whole run of
+  `CONTRACT`, `SOURCES`, `NOT_TESTS` or `TESTS_MAY` in it (`layers.ts`'s `SHARED`), as a
+  spread writes one: each is shared by many layers and names more than any one of them
+  imports, by design. A spread keeps no identity, so its origin is read as the whole list in
+  order; an entry written out alone is held even where it matches one of a shared list's
+  (the ci kit's and the ci guards' `platform/ci/**`, the tools' `platform/<ws>/**`; review
+  6278499653, thread 4871259526). Every other entry is one layer's own choice and can drift
+  wide as `also` could.
+- **Each layer to its own files.** A layer's entries are held to the files it holds: a test
+  layer that `inherits` them uses none of them (thread 4871259540). What only a layer's tests
+  import is its tests' own entry: the importer's `platform/deploy/facts.ts`, which only its
+  guards import, is now "the importer's guards"' own, a layer split from "a workspace's
+  guards" as the desktop's tests are from "a workspace's tests".
 - **Few files.** Only the whole tree can show an allowance unused, so the whole-tree test
   reads `unused` and the cases that hold a few files against the real table read the other
   fields alone; the cases for `unused` bring a table of their own, and hold every file their
@@ -67,7 +72,8 @@ another bundles, and wrangler would bundle it in unseen: `doors/src/` could impo
     doors serve them at);
   - the sandbox's build's `platform/sandbox/build/**`;
   - the deploy kit's `platform/<worker>/*.json`;
-  - the importer's `platform/ci/paths.ts`;
+  - the importer's `platform/ci/paths.ts`, and its `platform/deploy/facts.ts` (moved to its
+    guards, above);
   - the wrangler module's `platform/ci/wrangler.ts` and `platform/contract/src/refusal.ts`
     (of `{paths,wrangler}` and `{checks,refusal}`);
   - the repository's scripts' `scripts/**`.

@@ -115,7 +115,7 @@ const CONTRACT_READERS = Object.freeze([
   "the contract", "the source records", "a Worker's source", "the runner's core", "the runner",
   "the probes", "the E2B client", "the template", "the deploy kit", "the importer",
   "the wrangler module", "the ci kit", "the ci guards", "a workspace's tools",
-  "a workspace's tests and memory legs", "a workspace's guards",
+  "a workspace's tests and memory legs", "a workspace's guards", "the importer's guards",
 ]);
 
 export const KERNELS: readonly Kernel[] = Object.freeze([

@@ -96,6 +96,11 @@ describe("the import layers", () => {
 
   const OWNER_DO = "platform/owner/src/owner-do.ts";
   it.each([
+    ["the importer, or another workspace's guards, reaching the deploy facts", {
+      "platform/import/probe.ts": 'import { f } from "../deploy/facts";',
+      "platform/owner/guards/probe.test.ts": 'import { f } from "../../deploy/facts";' },
+     ["platform/import/probe.ts imports platform/deploy/facts.ts",
+      "platform/owner/guards/probe.test.ts imports platform/deploy/facts.ts"]],
     ["a runner import of the owner's source", {
       "platform/sandbox/runner/probe.ts": 'import { x } from "../../owner/src/owner-do";' },
      [`platform/sandbox/runner/probe.ts imports ${OWNER_DO}`]],
@@ -458,11 +463,14 @@ describe("the import layers", () => {
         'import { pairTag } from "../sandbox/template/pair";\nimport { REPO } from "../ci/paths";',
       "platform/deploy/guards/probe.test.ts":
         'import { pairTag } from "../../sandbox/template/pair";\nimport "../../ci/workers";' }],
-    ["the importer the contract, the deploy facts and the starter's package", {
+    ["the importer the contract, the deploy kit's Cloudflare module and the starter's package", {
       "platform/import/probe.ts": [
-        'import { x } from "../contract/src/content";', 'import { f } from "../deploy/facts";',
+        'import { x } from "../contract/src/content";',
+        'import { cf } from "../deploy/cloudflare";',
         'import { carried } from "../owner/src/starter-package";',
-      ].join("\n") }],
+      ].join("\n"),
+      "platform/import/guards/probe.test.ts":
+        'import { f } from "../../deploy/facts";' }],
     ["the owner app its own pages, by the path they are served at", {
       "platform/doors/app/probe.js": 'import { h } from "/app/static/view.js";' }],
     ["a test its own workspace, the contract, the records and the ci kit", {
@@ -504,6 +512,9 @@ describe("the import layers", () => {
     ["each alternative of its own path, which none of its files imports", {
       packages: ["node:fs"], may: ["platform/contract/src/{text,ids}.ts"] },
      ["probe may import platform/contract/src/ids.ts, which none of its files imports"]],
+    ["its own path written out alone, though a shared list holds the same", {
+      packages: ["node:fs"], may: ["platform/contract/src/*.ts", "platform/ci/**"] },
+     ["probe may import platform/ci/**, which none of its files imports"]],
     ["a Worker's package none of its own files imports", { packages: [], may: [],
       also: { gateway: { packages: ["@earendil-works/pi-ai", "node:fs"] } } },
      ["probe lists node:fs for gateway, which none of its files imports"]],

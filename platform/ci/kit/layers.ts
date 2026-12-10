@@ -22,9 +22,9 @@
  * another way (an absolute path, a URL, a `#` name). In a layer whose files are named by
  * `<worker>`, each Worker's files may import, too, what its entry in `also` names.
  * The lists are exact: each package a layer lists, its files import (the name or a subpath);
- * each path of its own `may` but the shared lists' (`SHARED`), they land on; and each key of
- * `also` is a Worker, whose files import each package and path it names that their layer
- * does not already allow.
+ * each path of its own `may` but each whole shared list it spreads (`SHARED`), they land on;
+ * and each key of `also` is a Worker, whose files import each package and path it names that
+ * their layer does not already allow.
  * A module a workflow's step names inline (`node -e "import … from './…'"`) is checked as its
  * own layer, `INLINE`.
  *
@@ -108,11 +108,11 @@ const TESTS_MAY = Object.freeze(["platform/<ws>/**", "platform/contract/**", "pl
                                  "platform/ci/**", "!platform/ci/guards/**"]);
 
 /**
- * The patterns of the lists above, which many layers share: each names more than any one
- * layer imports, by design, so a layer's own `may` is held exact but for these.
+ * The lists above, which many layers share: each names more than any one layer imports, by
+ * design, so a layer's own `may` is held exact but for each whole one of these it holds.
  */
-export const SHARED: ReadonlySet<string> =
-  new Set([...CONTRACT, ...SOURCES, ...NOT_TESTS, ...TESTS_MAY]);
+export const SHARED: readonly (readonly string[])[] =
+  Object.freeze([CONTRACT, SOURCES, NOT_TESTS, TESTS_MAY]);
 
 export const LAYERS: readonly Layer[] = Object.freeze([
   {
@@ -366,7 +366,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     files: ["platform/import/**", "!platform/import/guards/**",
             "!platform/import/vitest.config.ts", ...NOT_TESTS],
     may: ["platform/import/**", "!platform/import/guards/**", ...CONTRACT,
-          "platform/deploy/{facts,cloudflare}.ts",
+          "platform/deploy/cloudflare.ts",
           "platform/owner/src/starter-package.ts",
           "platform/owner/src/{authority,bodies,collections,files,gate,manifest}.ts",
           "platform/owner/src/{schema,storage-full}.ts",
@@ -448,9 +448,19 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     packages: { unlisted: "they are tests, never shipped" },
   },
   {
+    // The importer's guards hold its stage and window to the names the deploy kit writes to
+    // the window's facts (`deploy/facts.ts --import`), which the importer itself only reads.
+    name: "the importer's guards",
+    files: ["platform/import/guards/**"],
+    may: [...TESTS_MAY, "platform/deploy/facts.ts"],
+    computed: true,
+    inherits: true,
+    packages: { unlisted: "they are tests, never shipped" },
+  },
+  {
     // A guard loads what it reads (a page's module, a built bundle) by a computed path.
     name: "a workspace's guards",
-    files: ["platform/<ws>/guards/**", "!platform/ci/**"],
+    files: ["platform/<ws>/guards/**", "!platform/ci/**", "!platform/import/guards/**"],
     may: TESTS_MAY,
     computed: true,
     inherits: true,
