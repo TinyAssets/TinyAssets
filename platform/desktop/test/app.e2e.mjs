@@ -636,7 +636,9 @@ describe("on a computer with a keychain", () => {
        "answering while the quit waits, and quits the app, which opens paired again",
        { timeout: 60_000 }, async () => {
     // A utility process, as the runner is, asked to fetch the doors once the quit is held at
-    // `will-quit`, holding it until answered: what it says is the runner's network then.
+    // `will-quit`, holding it until answered: what it says is the runner's network then. The
+    // probe's hold would hide the app's own, so whether the app's own `will-quit` held the quit
+    // is read apart, from the event (a listener put first counts the app's `preventDefault`).
     const probe = join(kept, "quit-probe.mjs");
     writeFileSync(probe, `import { net } from "electron";
 process.parentPort.once("message", async ({ data }) => {
@@ -649,11 +651,25 @@ process.parentPort.once("message", async ({ data }) => {
 `);
     await app.evaluate(({ app: quitting, utilityProcess }, [script, url]) => {
       let probed = null;
+      let held = 0;
+      const holds = new WeakMap();
+      quitting.prependListener("will-quit", (event) => {
+        const prevent = event.preventDefault.bind(event);
+        holds.set(event, prevent);
+        held = 0;
+        event.preventDefault = () => {
+          held += 1;
+          prevent();
+        };
+      });
       quitting.on("will-quit", (event) => {
+        if (probed === null) {
+          console.log(`the app's own will-quit held the quit: ${held > 0}`);
+        }
         if (probed === "done") {
           return;
         }
-        event.preventDefault();
+        holds.get(event)();
         if (probed !== null) {
           return;
         }
@@ -682,6 +698,10 @@ process.parentPort.once("message", async ({ data }) => {
     const quit = said.slice(start);
     const stopped = /this computer's runner stopped (\d+) ms after it was asked \(exit (\S+)\)/;
     const [, ms, code] = quit.match(stopped) ?? [];
+    // What the quit measured, said in CI's log whether it passes or not.
+    console.log(quit.split("\n").filter((line) => /runner stopped|the quit's|will-quit held/
+      .test(line)).join("\n"));
+    assert.match(quit, /the app's own will-quit held the quit: true/);
     assert.equal(code, "0", quit);
     assert.ok(Number(ms) < END_MS, `the runner stopped ${ms} ms after it was asked`);
     assert.match(quit, /the quit's network, from a utility process while it was held: status 200/);
