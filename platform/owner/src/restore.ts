@@ -16,17 +16,15 @@
  * **The object takes the generation's namespace and wrapped key** (`file_space`), so every
  * chunk a content names is found where it is, under the same key: no chunk moves.
  *
- * **The steps**, each a unit or a bounded run of units, each resuming from the object's own
- * record (`owner_restore`), so a crash anywhere repeats nothing that committed and a second
- * run goes on or refuses, never loads a row twice:
- * 1. `restoreBegin {namespace, gen}`: refused unless the object is `pending` and empty
- *    (`emptiness`), and unless the root opens for the namespace and part 0's header names
- *    format `tinyassets-export` version 3, this object's owner, this generation and a schema
- *    this code brings forward (`unforwardable`: from 9 on). Then, in one unit, the namespace
- *    and key adopted and the record made, with this object's schema and the generation's.
- *    A migration that lands under a restore fails it at its next piece, named: the object's
- *    tables were migrated half loaded, so it is wiped and begun again, from the same
- *    generation.
+ * **Restore steps** use the object's own record (`owner_restore`) to find the next page
+ * when a call resumes.
+ * 1. `restoreBegin {namespace, gen}` requires a pending, empty object (`emptiness`).
+ *    The root must open for the namespace. The first part must name the expected format,
+ *    version, owner and generation, and its schema must pass `unforwardable`. Begin then
+ *    adopts the namespace and key and records both the reader's and the generation's schemas.
+ *    If the reader changes schema mid-restore, the next step records a failure. The saved
+ *    source schema determines whether this reader accepts that generation's header on retry.
+ *    Its rows and chunks still have to pass the later steps.
  * 2. **index**: each base part's span of tables (the export's order), one unit a part.
  * 3. **log**: each log segment's lines staged in `restore_rows`, one unit a segment, the last
  *    line per key winning and a `gone` line's key held as gone: the stream read as the owner
