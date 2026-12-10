@@ -612,6 +612,41 @@ process.exitCode = 1;`);
     }
   });
 
+  it.each(["before", "after"] as const)("cancels a device run %s entry into its CLI",
+     async (phase) => {
+    const entered = join(root, "entered-cli");
+    installPi(`require("node:fs").writeFileSync(${JSON.stringify(entered)}, String(process.pid));
+setInterval(() => undefined, 1000);`);
+    const heartbeat = Promise.withResolvers<void>();
+    const proceed = Promise.withResolvers<void>();
+    const { device, told } = await runner("proven", async (url, init) => {
+      const response = await fetchHere(url, init);
+      if (url.endsWith("/events")) {
+        heartbeat.resolve();
+        await proceed.promise;
+      }
+      return response;
+    });
+    try {
+      device.link(true);
+      await device.frame(launch(piStart()));
+      await heartbeat.promise;
+      if (phase === "after") {
+        proceed.resolve();
+        await until(() => existsSync(entered) && readFileSync(entered, "utf8").length > 0);
+      }
+      await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
+      proceed.resolve();
+      await until(() => told.includes(0));
+      expect(posted().end).toEqual({ exit_code: 143 });
+      expect(existsSync(entered)).toBe(phase === "after");
+      if (phase === "after") expect(alive(Number(readFileSync(entered, "utf8")))).toBe(false);
+    } finally {
+      proceed.resolve();
+      await closed(device);
+    }
+  });
+
   it.each([200, 404])("reports a run until its terminal post finishes with HTTP %i",
      async (status) => {
     const pidFile = join(root, "cli-pid");
