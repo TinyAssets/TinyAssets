@@ -2777,9 +2777,9 @@ export class Files {
   }
 
   /**
-   * In a unit, once a restore has loaded the rows (`restore.ts`): the version allocator past
-   * every version they name, so none is given again, and the change feed's floor there, so
-   * every reader's cursor is behind it and reads again whole.
+   * Once restore has loaded the rows, advance the allocator to the highest version they name
+   * and raise the change-feed floor to the allocator. Readers below the floor must rescan.
+   * A numeric cursor saved after the backup can equal or exceed that floor.
    */
   restored(): void {
     this.#sql.exec("UPDATE file_space SET seq = latest FROM (SELECT max(" +
