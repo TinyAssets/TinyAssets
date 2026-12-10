@@ -56,13 +56,15 @@ function handle(message: Down): void {
   } else if (message.type === "install") {
     void runner.install(message.engine, engines);
   } else if (message.type === "login") {
-    void runner.login(message.engine, signin).then(engines);
+    void runner.login(message.engine, signin).catch((error: unknown) =>
+      console.error("a sign-in here failed", error)).then(engines);
   } else if (message.type === "code") {
     runner.code(message.engine, message.code);
   } else if (message.type === "cancel-login") {
     runner.cancelLogin();
   } else if (message.type === "logout") {
-    void runner.logout(message.engine, signin).then(engines);
+    void runner.logout(message.engine, signin).catch((error: unknown) =>
+      console.error("a sign-out here failed", error)).then(engines);
   }
 }
 

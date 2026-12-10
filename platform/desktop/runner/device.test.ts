@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type InstallState, LINK_VERSION } from "../../contract/src/device.ts";
 import {
@@ -850,10 +850,10 @@ describe("a vendor sign-in from the window", () => {
 
   /**
    * Claude Code installed here as a fake CLI whose login shows `shown`, then signs in at
-   * `CODE`'s line and fails at any other; its status says whether it is signed in, and its
-   * logout signs it out.
+   * `CODE`'s line, then runs `then`, and fails at any other; its status says whether it is
+   * signed in, and its logout signs it out.
    */
-  function installSigning(shown = page()): void {
+  function installSigning(shown = page(), then = ""): void {
     const bin = layout.bin(CLAUDE);
     mkdirSync(join(bin, ".."), { recursive: true });
     writeFileSync(bin, `#!${process.execPath}
@@ -881,6 +881,7 @@ process.stdin.on("data", (data) => {
   if (line.length > 1) {
     if (line[0].trim() === ${JSON.stringify(CODE)}) {
       fs.writeFileSync(signed, "");
+      ${then}
       process.exit(0);
     }
     process.exit(1);
@@ -995,6 +996,57 @@ process.stdin.on("data", (data) => {
       ...CLAUDE.cli.login, expires: { s: 0.5, citation: "a test's" } } } } as SignsIn;
     expect((await signIn(layout, quick, () => undefined).end).state).toBe("expired");
   });
+
+  it.each([
+    // Its terminal never starts: no `script` on the PATH it is handed.
+    { case: "its terminal never started", then: "", paste: false,
+      before: (empty: string) => { vi.stubEnv("PATH", empty); }, after: () => undefined },
+    // Its CLI exits 0, but its home's config folder is a link at the status check; put back
+    // after, so the next sign-in's home is not refused as it starts.
+    { case: "its home was refused at its check",
+      then: `const dir = process.env.CLAUDE_CONFIG_DIR;
+      fs.renameSync(dir, dir + "-moved");
+      fs.symlinkSync(dir + "-moved", dir);`, paste: true,
+      before: () => undefined,
+      after: (config: string) => {
+        rmSync(config);
+        renameSync(`${config}-moved`, config);
+      } },
+  ])("ends a sign-in that threw failed, said, the runner left to sign in again ($case)",
+     async ({ then, paste, before, after }) => {
+       installSigning(page(), then);
+       const empty = join(root, "empty");
+       mkdirSync(empty);
+       const config = join(engineHome(layout, CLAUDE), ".claude");
+       const { device } = await runner();
+       const said = vi.spyOn(console, "error");
+       const { told, tell } = reports();
+       let lines: string[];
+       try {
+         before(empty);
+         const going = device.login(CLAUDE.id, tell);
+         if (paste) {
+           await until(() => told.some((report) => report.state === "open"));
+           device.code(CLAUDE.id, CODE);
+         }
+         await going;
+       } finally {
+         vi.unstubAllEnvs();
+         lines = said.mock.calls.flat().map(String);
+         said.mockRestore();
+       }
+       expect(told.at(-1)).toMatchObject({ state: "failed" });
+       expect(lines.join(" ")).toMatch(/the claude-code sign-in failed here: /);
+       expect(JSON.stringify([told, lines])).not.toContain(CODE);
+       after(config);
+       // No sign-in is left going.
+       const again = reports();
+       const next = device.login(CLAUDE.id, again.tell);
+       expect(again.told.map((report) => report.state)).toEqual(["starting"]);
+       device.cancelLogin();
+       await next;
+       await closed(device);
+     });
 
   it("signs in no engine not installed here, nor one whose sign-in a device may not make",
      async () => {

@@ -79,6 +79,10 @@ the research's §3, and its tests §8 B (`device-install.research.md`, read from
   (`ERR_MODULE_NOT_FOUND`), so no window opened. They are spelled whole now, the records'
   by their generator (`sources/write-records.ts`). `app.e2e.mjs` ends an app that opens no
   window, its whole group, and fails with what it said, so a failed hook never hangs the job.
+- **A throw in a sign-in's end is a `failed` report** (review 6271559306): its terminal never
+  started, or its home refused at the status check, ends it `failed`, said with the error's
+  message alone; a sign-out's alike, and the runner's entry catches what `login` or `logout`
+  still throws, so no rejection is left unhandled in the runner's process.
 - **A pinned parameter may list two to four values.** Codex's login server falls back from
   port 1455 to 1457 (`server.rs`, `FALLBACK_PORT`, kept "in sync with the Codex CLI Hydra
   redirect URI allow-list"), so its `redirect_uri` is one of two. A list is distinct values

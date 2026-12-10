@@ -13,8 +13,9 @@
  * - **A pasted code** goes to the CLI's stdin alone (`pastedLine`): never written, logged or
  *   told.
  * - **Its end**: the CLI's exit, its deadline (`expires`), or the owner's cancel; then
- *   whether it signed in, by the record's own status check (`signedIn`).
- * - **A sign-out** is the record's `logout_argv`, in the same home.
+ *   whether it signed in, by the record's own status check (`signedIn`). A throw in its end
+ *   (its terminal never started, its home refused at the check) ends it `failed`, said.
+ * - **A sign-out** is the record's `logout_argv`, in the same home, its throw alike.
  *
  * Every report carries a sign-in's fixed states alone (`SIGNIN_STATES`), the record's own URL
  * and code, and a refusal's fixed reason (`SIGNIN_REFUSALS`).
@@ -116,17 +117,22 @@ export function signIn(layout: DeviceLayout, rec: SignsIn,
     cli.stop();
   }, login.expires.s * 1000);
   const end = (async (): Promise<SigninReport> => {
-    let exit: number;
     try {
-      exit = await cli.exit;
-    } finally {
-      clearTimeout(expiry);
+      let exit: number;
+      try {
+        exit = await cli.exit;
+      } finally {
+        clearTimeout(expiry);
+      }
+      return reason !== null ? report("refused", shown, reason)
+        : cancelled ? report("cancelled", shown)
+          : expired ? report("expired", shown)
+            : exit === 0 && await signedIn(layout, rec) ? report("signed_in", shown)
+              : report("failed", shown);
+    } catch (error) {
+      // Its terminal never started, or its home was refused at its check.
+      return failedHere(rec, "sign-in", error, report("failed", shown));
     }
-    return reason !== null ? report("refused", shown, reason)
-      : cancelled ? report("cancelled", shown)
-        : expired ? report("expired", shown)
-          : exit === 0 && await signedIn(layout, rec) ? report("signed_in", shown)
-            : report("failed", shown);
   })();
   return {
     engine: rec.id,
@@ -153,11 +159,26 @@ export async function signOut(layout: DeviceLayout, rec: SignsIn): Promise<Signi
   const { report } = reporter(rec);
   const none = { url: null, code: null };
   const logout = rec.cli.login.logout_argv;
-  if (logout !== undefined) {
-    const home = engineHome(layout, rec);
-    await spawnBounded(logout.map((arg) => arg.replaceAll("{bin}", layout.bin(rec))
-      .replaceAll("{home}", home)), { env: engineEnv(rec, home), cwd: home, stdio: "ignore" },
-                       COMMAND_MS).exit;
+  try {
+    if (logout !== undefined) {
+      const home = engineHome(layout, rec);
+      await spawnBounded(logout.map((arg) => arg.replaceAll("{bin}", layout.bin(rec))
+        .replaceAll("{home}", home)), { env: engineEnv(rec, home), cwd: home, stdio: "ignore" },
+                         COMMAND_MS).exit;
+    }
+    return report(await signedIn(layout, rec) ? "failed" : "signed_out", none);
+  } catch (error) {
+    return failedHere(rec, "sign-out", error, report("failed", none));
   }
-  return report(await signedIn(layout, rec) ? "failed" : "signed_out", none);
+}
+
+/**
+ * `failed`, `rec`'s `what` having thrown `error`, said with the error's own message alone: a
+ * spawn's or a home's refusal, never a prompt's text or a pasted code, which no error carries.
+ */
+function failedHere(rec: SignsIn, what: string, error: unknown,
+                    failed: SigninReport): SigninReport {
+  console.error(`the ${rec.id} ${what} failed here: ${
+    error instanceof Error ? error.message : String(error)}`);
+  return failed;
 }
