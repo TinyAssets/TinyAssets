@@ -29,7 +29,8 @@ run is paused. It goes on when your computer wakes." until the app's next start 
   A revoke does not: with the key revoked nothing the runner holds can be posted, and its
   posters would hold for ever, so `helped.ts` halts its runs and exits at the word
   (`exitHalted`, as at its pipe closing), and the helper takes a revoked link through its own
-  bounded `#stop` and starts no runner again for it.
+  bounded `#stop` and starts no runner again on that key; a pairing claimed while it stops
+  starts the new key's runner at its exit (the record's key, read then, not the old link's).
 - **The bound is the host's**, `END_MS` (10 s), then SIGKILL, as before; no runner-side timer.
   `RunnerHost.stop()` (`app/runner-host.ts`) resolves at the runner's exit, and every `#end`
   (unpair, lost key, re-paired link) is the same stop. Each host logs the stop's time, from the
@@ -121,6 +122,9 @@ run is paused. It goes on when your computer wakes." until the app's next start 
 - `runner/host.test.ts` (a stand-in `utilityProcess`): `stop()` posts `{ type: "stop" }` and
   never a signal, resolves only at the exit, at the quit and at an unpair alike, logs its time,
   and SIGKILLs past `END_MS`.
+- `runner/device.test.ts`, `helped.ts` as built, on a pipe as the helper runs it: at its key
+  revoked, a run live, it exits 0 with its run's CLI stopped, and no call went up after the
+  revoke (no `ta.quit`, no sync out, no end), as a stop's would, only to be held.
 - `runner/lifecycle.test.ts`: `will-quit` is prevented until the stop resolves, keep-awake let
   go, then `app.quit()` once and the next `will-quit` passes; a stop that fails is said and the
   quit goes on; `shutdown` calls `preventDefault()` and `app.quit()`; the question's new words.
@@ -135,7 +139,9 @@ run is paused. It goes on when your computer wakes." until the app's next start 
   `stop`, keyed) and only then stops it, inside `END_MS`; a runner deaf to `stop` is killed
   past `END_MS` (the helper's own "stopped N ms after it was asked (SIGKILL)" line), and a
   session opened meanwhile starts it again after that kill; a revoked key ends the user's
-  runner, its runs held, inside its bound, and starts none again.
+  runner, its runs held, inside its bound, and starts none again; a pairing claimed again while
+  such a runner stops is answered paired, and the new key's runner starts after the kill, its
+  link the new key's.
 - `test/window-fixture.cjs` and `test/window.e2e.mjs`: the stand-in runner exits on `stop`.
 - `test/app.e2e.mjs` (Electron, CI, the real `main.ts`, the real runner bundle, the doors in
   workerd): Quit TinyAssets in the paired window stops the runner by its `stop` (exit 0, not

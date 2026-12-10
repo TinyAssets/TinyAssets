@@ -15,6 +15,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
+import type { Socket } from "node:net";
 import { dirname, join } from "node:path";
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,7 +38,7 @@ import { sha256Hex } from "../../contract/src/digest.ts";
 import { RUN_FALLBACKS, SIGNIN_PASTE_MAX } from "../../contract/src/limits.ts";
 import { QUIT_FRAME } from "../../contract/src/run-events.ts";
 // @ts-expect-error: the build's script is JavaScript, typed by its use here.
-import { buildHooks } from "../build/runner.mjs";
+import { build, buildHooks } from "../build/runner.mjs";
 
 import { DeviceRunner } from "./device.ts";
 import { signIn, type SigninReport } from "./signin.ts";
@@ -46,7 +47,7 @@ import { launchStart } from "./start.ts";
 import { fencedPaths, whoIn } from "./run.ts";
 import { engineHome, policyTier } from "./signins.ts";
 import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
-import { type Call, KEY_STAND_IN, relayedFetch, type Up } from "./relay.ts";
+import { type Call, type Down, KEY_STAND_IN, lines, relayedFetch, type Up } from "./relay.ts";
 import { deviceCall } from "../helper/helper.ts";
 import { stagingFolder } from "../install/release.ts";
 import { NODE_RELEASE, nodeSystem, nodeTarball, nodeTarballs } from "../install/runtime.ts";
@@ -134,8 +135,10 @@ beforeEach(async () => {
 });
 
 afterAll(() => {
-  if (quitBundle !== null) {
-    rmSync(dirname(quitBundle), { recursive: true, force: true });
+  for (const bundle of [quitBundle, helpedBundle]) {
+    if (bundle !== null) {
+      rmSync(dirname(bundle), { recursive: true, force: true });
+    }
   }
 });
 
@@ -316,6 +319,19 @@ function quitRunner(): string {
     logLevel: "error" });
   quitBundle = entry;
   return entry;
+}
+
+/** `helped.ts` as its bundle builds it (`build/runner.mjs`), bundled once for this file. */
+let helpedBundle: string | null = null;
+async function helpedRunner(): Promise<string> {
+  if (helpedBundle === null) {
+    const built = await (build as (entry: string) => Promise<{ bytes: Buffer }>)(
+      "desktop/runner/helped.ts");
+    const entry = join(mkdtempSync(join(tmpdir(), "ta-helped-runner-")), "helped-runner.mjs");
+    writeFileSync(entry, built.bytes);
+    helpedBundle = entry;
+  }
+  return helpedBundle;
 }
 
 /**
@@ -577,6 +593,60 @@ describe("this computer's runner", () => {
     expect(types(posted().frames)).toEqual(types(stopped.frames));
     expect(types(stopped.frames)).toContain(QUIT_FRAME);
     expect(posted().end).toEqual(stopped.end);
+  });
+
+  it("halts on the helper's pipe at its key revoked, its run's CLI stopped, and exits at once, " +
+     "sending nothing more up, since nothing it holds could be posted", async () => {
+    installPi("setInterval(() => undefined, 1000);");
+    // Started as the helper starts it (`helper.ts` `#start`), its data folder under this
+    // test's root, each call up the pipe sent on to the fake doors as the helper sends it.
+    const home = join(root, "home");
+    const env = { ...process.env, HOME: home, XDG_DATA_HOME: join(root, "xdg") };
+    const data = dataFolder(deviceSystem(), env, home);
+    const child = spawn(process.execPath, [await helpedRunner()],
+                        { env, stdio: ["ignore", "ignore", "inherit", "pipe"] });
+    let code: number | null = null;
+    child.once("exit", (exited) => { code = exited; });
+    const pipe = child.stdio[3] as Socket;
+    const down = (message: Down) => pipe.write(`${JSON.stringify(message)}\n`);
+    const heard: Up[] = [];
+    lines(pipe, (message) => {
+      const up = message as Up;
+      heard.push(up);
+      if (up.type !== "fetch") {
+        return;
+      }
+      void fetchHere(up.url, { method: up.method, headers: up.headers,
+                               body: up.body === null ? null : Buffer.from(up.body, "base64") })
+        .then(async (answer) => {
+          down({ type: "head", id: up.id, status: answer.status, headers: [...answer.headers] });
+          const body = Buffer.from(await answer.arrayBuffer()).toString("base64");
+          down({ type: "chunk", id: up.id, data: body });
+          down({ type: "end", id: up.id });
+        }, (error: unknown) => down({ type: "fail", id: up.id, said: String(error) }));
+    });
+    try {
+      down({ type: "open", claimed_at: Date.now(), install: "proven", engines: layout.engines,
+             capacity: null });
+      await until(() => heard.some((up) => up.type === "ready"), 20_000);
+      down({ type: "link",
+             state: { kind: "online", attached: { v: LINK_VERSION, type: "attached" } } });
+      down({ type: "frame", frame: launch(piStart()) });
+      await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"),
+                  20_000);
+      const cli = Number(readFileSync(`${data}/state/clis/${RUN}`, "utf8").split(" ")[0]);
+      const said = heard.length;
+      down({ type: "link", state: { kind: "revoked" } });
+      await until(() => code !== null);
+      // Halted, not stopped: no `ta.quit`, no sync out and no end went up the pipe after the
+      // revoke, as a stop's would, only to be held for ever.
+      expect(code).toBe(0);
+      expect(heard.slice(said).filter((up) => up.type === "fetch")).toEqual([]);
+      expect(posted().frames.map((frame) => frame.event["type"])).not.toContain(QUIT_FRAME);
+      await until(() => !alive(cli));
+    } finally {
+      child.kill("SIGKILL");
+    }
   });
 
   it("signals no process a CLI's record no longer names, its id another's or of another boot, " +

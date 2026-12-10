@@ -466,8 +466,8 @@ export class Helper {
    * `user`'s runner started from the install as the user, if they are paired and none runs:
    * its install's state proven now and said to it, and its link opened by the helper once it
    * is ready for the link's frames. While one is stopping, it is started once that one exits,
-   * if their session is still open then (the app opened again, a new pairing claimed) and its
-   * key was not revoked.
+   * if their session is still open then (the app opened again, a new pairing claimed), unless
+   * its key was revoked and is still the one held.
    */
   #start(user: User): string | null {
     const held = this.held(user.account.uid);
@@ -521,7 +521,10 @@ export class Helper {
     pipe.on("error", () => {});
     user.exited = new Promise((resolve) => runner.once("exit", (code, signal) => {
       const asked = user.stopping;
-      const revoked = user.deviceLink?.state.kind === "revoked";
+      // Revoked, and still the key held: no runner on it again. A key claimed while it stopped
+      // (a pairing again) starts its own, as the claim found one stopping (`#claim`).
+      const revoked = user.deviceLink?.state.kind === "revoked"
+        && this.held(uid)?.device_key === held.device_key;
       if (asked !== null) {
         console.log(`user ${uid}'s runner stopped ${Date.now() - asked} ms after it was asked ` +
                     `(${signal ?? `exit ${code}`})`);

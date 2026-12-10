@@ -288,14 +288,16 @@ function copied(from: string, to: string): void {
  */
 function doors(): { readonly fetch: typeof fetch; readonly sent: Map<string, RequestInit>;
                     readonly polls: Record<string, unknown>[];
-                    readonly approved: Map<string, string> } {
+                    readonly approved: Map<string, string>;
+                    readonly keys: Map<string, string> } {
   const sent = new Map<string, RequestInit>();
   const polls: Record<string, unknown>[] = [];
   // Each device code the owner approved, with the device id its claim is answered; any other
-  // poll is pending.
+  // poll is pending. Its key is `DEVICE`'s, unless `keys` names another for that code.
   const approved = new Map([[CODE, DEVICE.device_id]]);
+  const keys = new Map<string, string>();
   return {
-    sent, polls, approved,
+    sent, polls, approved, keys,
     fetch: (url, init) => {
       if (String(url).endsWith(DEVICE_TOKEN_PATH)) {
         const poll = JSON.parse(String(init?.body)) as Record<string, unknown>;
@@ -303,7 +305,8 @@ function doors(): { readonly fetch: typeof fetch; readonly sent: Map<string, Req
         const id = approved.get(String(poll["device_code"]));
         return Promise.resolve(id === undefined
           ? Response.json({ error: "authorization_pending" }, { status: 400 })
-          : Response.json({ device_key: DEVICE.device_key, device_id: id, name: DEVICE.name }));
+          : Response.json({ device_key: keys.get(String(poll["device_code"])) ?? DEVICE.device_key,
+                            device_id: id, name: DEVICE.name }));
       }
       sent.set(String(url), init ?? {});
       return Promise.resolve(new Response("{}", { status: 200 }));
@@ -340,7 +343,8 @@ async function reportSignedBy(key: string, init: RequestInit | undefined, epoch:
 
 /**
  * The link as the helper opens it here: its bearer recorded, `frames` sent down, then, where
- * `closed` names one, closed as the owner's object closes it (`DEVICE_CLOSE`).
+ * `closed` names one, closed as the owner's object closes it (`DEVICE_CLOSE`), if it is
+ * `DEVICE`'s key's: a key paired again keeps its link.
  */
 function link(frames: readonly object[], closed?: readonly [number, string]):
     { readonly net: LinkNet; readonly bearers: string[] } {
@@ -359,7 +363,8 @@ function link(frames: readonly object[], closed?: readonly [number, string]):
                 setTimeout(() => (listener as (event: { data: unknown }) => void)(
                   { data: JSON.stringify(frame) }), 50);
               }
-            } else if (type === "close" && closed !== undefined) {
+            } else if (type === "close" && closed !== undefined
+                       && headers["Authorization"] === BEARER) {
               setTimeout(() => (listener as (event: { code: number; reason: string }) => void)(
                 { code: closed[0], reason: closed[1] }), 500);
             }
@@ -667,6 +672,67 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   said("a revoked key ends its runner, its runs held, within its bound, and starts none again",
        held === RUNS_HELD && link_ === "revoked" && !runner && starts === 1
        && killed !== null && !ran.keyShown && ran.otherRefused, ran);
+}
+
+// A pairing claimed again while a revoked key's runner stops: the claim is answered paired at
+// once, and the new key's runner starts at that runner's exit (killed past its bound), its link
+// the new key's, as a session opened meanwhile gets one.
+{
+  setUp();
+  writeFileSync(DEAF, "");
+  rmSync(STARTS, { force: true });
+  const reached = doors();
+  const again = `owner_trial.1700000000.${"p".repeat(43)}.k1.${"m".repeat(43)}`;
+  const newKey = "ta_key_trial_paired_again";
+  reached.approved.set(again, DEVICE.device_id);
+  reached.keys.set(again, newKey);
+  const linked = link([{ v: LINK_VERSION, type: "attached", ping: "ping", ping_s: 30 }],
+                      DEVICE_CLOSE.revoked);
+  const helper = helperOn(reached, linked);
+  await helper.listen();
+  await claimed(reached);
+  const heard = recorded();
+  const socket = await new Promise<ReturnType<typeof createConnection>>((resolve) => {
+    const s = createConnection(helperSocket(RUN, USER.uid), () => resolve(s));
+  });
+  socket.write(`${JSON.stringify({ id: 1, op: "run" })}\n`);
+  const status = () => helper.status(USER.uid);
+  const linkKind = () => (status().link as { kind?: string } | null)?.kind ?? null;
+  for (let waited = 0; waited < 10_000 && linkKind() !== "revoked"; waited += 100) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const claim = await ask(USER, "claim", { device_code: again, interval: 1, expires_in: 60 });
+  // The old runner, deaf to its stop, still stopping as the claim is answered.
+  const stoppingAtClaim = status().runner && !heard.stop().some(({ line }) => KILLED.test(line));
+  const after = recorded();
+  const lines = () => existsSync(STARTS) ? readFileSync(STARTS, "utf8").split("\n").length - 1
+    : 0;
+  for (let waited = 0; waited < END_MS + 10_000 && lines() < 2; waited += 100) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const startedAt = existsSync(STARTS)
+    ? readFileSync(STARTS, "utf8").split("\n").filter(Boolean).map(Number) : [];
+  const starts = lines();
+  const runner = status().runner;
+  for (let waited = 0; waited < 5_000 && linked.bearers.length < 2; waited += 100) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  rmSync(DEAF, { force: true });
+  socket.destroy();
+  for (let waited = 0; waited < 10_000 && status().runner; waited += 100) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const checks = await served_();
+  await helper.close();
+  const killed = after.stop().find(({ line }) => KILLED.test(line));
+  const ran = { claim: claim["ok"], stoppingAtClaim, starts, runner, killed: killed?.line ?? null,
+                restartedAfterKill: killed === undefined || startedAt[1] === undefined ? null
+                  : startedAt[1] - killed.at,
+                newLink: linked.bearers.at(-1) === `Bearer ${newKey}`, ...checks };
+  said("a pairing claimed again while a revoked key's runner stops starts the new key's at its " +
+       "exit", claim["ok"] === true && stoppingAtClaim && starts === 2 && runner
+       && ran.restartedAfterKill !== null && ran.restartedAfterKill >= 0 && ran.newLink
+       && !ran.keyShown && ran.otherRefused, ran);
 }
 
 // The fresh-download installer, from releases made as the release workflow makes them, attested
