@@ -373,6 +373,9 @@ export function eventShown(event) {
              facts: { type, files: event.files, skipped: event.skipped
                .map((each) => ({ path: each.path, code: each.code })) } };
   }
+  if (type === "ta.quit") {
+    return { words: "TinyAssets quit on this computer: this run stops here.", facts: { type } };
+  }
   if (type === "ta.cli_refused" && event.code === "runner_type") {
     return { words: "A CLI's line may not carry the runner's own event type (ta.…).",
              facts: { type, text: event.text } };

@@ -253,14 +253,27 @@ s.on("error", (e) => process.stdout.write(JSON.stringify({ error: e.code })));`]
        { out: probe.stdout.trim(), err: probe.stderr.trim().slice(0, 300) });
 }
 
-// Nothing of the build account's left running.
+// Nothing of the build account's left running, each one left named (its pid, age and command),
+// read until none is left or `LEFT_MS` passes: a liveness bound only, as the installer's sweep's
+// is, since a process ended there is listed until it is reaped.
 {
+  const LEFT_MS = 10_000;
   const id = run(["id", "-u", BUILD_USER]);
-  const left = run(["ps", "-A", "-o", "uid="]).out.split("\n")
-    .filter((uid) => uid.trim() !== "" && uid.trim() === id.out.trim()).length;
+  const listed = () => run(["ps", "-A", "-o", "uid=,pid=,etime=,command="]).out.split("\n")
+    .map((line) => line.trim().split(/\s+/))
+    .filter(([uid]) => uid !== undefined && uid !== "" && uid === id.out.trim())
+    .map(([, pid, age, ...command]) => ({ pid, age, command: command.join(" ").slice(0, 200) }));
+  // What was running at the first look, and how long they took to go, said even on a pass.
+  const first = listed();
+  let left = first;
+  let waited = 0;
+  for (; waited < LEFT_MS && left.length > 0; waited += 200) {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    left = listed();
+  }
   said("the build account is a system account of its own, with nothing left running",
-       id.status === 0 && Number(id.out) > 0 && Number(id.out) < 500 && left === 0,
-       { uid: id.out.trim(), left });
+       id.status === 0 && Number(id.out) > 0 && Number(id.out) < 500 && left.length === 0,
+       { uid: id.out.trim(), left, first, waited });
 }
 
 // Each change a process of the user's could make if root let it: the install is `tampered`.

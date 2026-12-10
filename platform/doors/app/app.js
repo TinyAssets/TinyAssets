@@ -79,19 +79,22 @@ const WAITS = Object.freeze({
 });
 
 /**
- * Why a device's run ended `unknown` (`owner/src/runs.ts`, ADR-040 decision 7), in plain words:
- * its computer came back without it, was removed, or was away past the owner's own bound.
+ * Why a device's run ended for its computer (`contract/src/device.ts` `DEVICE_ENDS`, ADR-040
+ * decision 7), in plain words: its computer came back without it, was removed, was away past
+ * the owner's own bound, or TinyAssets quit there.
  */
-const AWAY_ENDED = Object.freeze({
+const DEVICE_ENDED = Object.freeze({
   device_lost: w`your computer came back without it, so what it did is not known`,
   device_revoked: w`your computer was removed while it ran, so what it did is not known`,
   away_bound: [w`your computer was asleep longer than your policy lets a run wait for it, `,
     w`so what it did is not known`],
+  device_quit: [w`TinyAssets quit on your computer, so the run ended there before it `,
+    w`finished`],
 });
 
-/** A code in plain words: a start's, a wait's or an away run's end, else as it came. */
+/** A code in plain words: a start's, a wait's or a device's run's end, else as it came. */
 function inWords(code) {
-  return NOT_STARTED[code] ?? WAITS[code] ?? AWAY_ENDED[code] ?? code;
+  return NOT_STARTED[code] ?? WAITS[code] ?? DEVICE_ENDED[code] ?? code;
 }
 
 /**
@@ -210,11 +213,17 @@ const LIVE_STATES = Object.freeze(["waiting", "queued", "running", "away"]);
 
 /**
  * Why a run stopped short: its code's plain words, the object's, or its own error, which an
- * engine's VM may have written, shown apart from the app's words as a frame's facts are.
+ * engine's VM may have written, shown apart from the app's words as a frame's facts are. A
+ * device's run's end for its computer leads, its error after it: a CLI stopped mid-call at a
+ * quit may write an error, which would otherwise hide why.
  * @param {Run} run
  */
 function runWhy(run) {
-  return run.error ? factsShown([run.error]) : run.code ? inWords(run.code) : null;
+  const error = run.error ? factsShown([run.error]) : null;
+  if (Object.hasOwn(DEVICE_ENDED, run.code ?? "")) {
+    return error === null ? DEVICE_ENDED[run.code] : [DEVICE_ENDED[run.code], w`: `, error];
+  }
+  return error ?? (run.code ? inWords(run.code) : null);
 }
 
 // -- Messages -------------------------------------------------------------------------

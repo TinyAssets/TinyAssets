@@ -12,8 +12,9 @@
 // online, hands the runs at once to that runner and tells keep awake how many runs it holds.
 // Each hold keep awake asks of the system (Electron's `powerSaveBlocker`) is kept, in order, in
 // `globalThis.blocked`, as `start` with its kind or `stop`, and made. The app past its window
-// is the app's own (`app/lifecycle.ts`), and so is the page's Quit TinyAssets (`quit`, answered
-// by `window.ts` `answerQuit`), which quits as the app's does, a run going asked about first:
+// is the app's own (`app/lifecycle.ts`), its quit held until the host's runner stops, and so is
+// the page's Quit TinyAssets (`quit`, answered by `window.ts` `answerQuit`), which quits as the
+// app's does, a run going asked about first:
 // each question is kept in `globalThis.questions`, and answered by `globalThis.answer`'s button
 // (1, "Quit and stop", unless a test sets it).
 "use strict";
@@ -95,6 +96,6 @@ app.whenReady().then(async () => {
   shown.loadFile(join(APP, "page", "index.html"));
   if (kept !== null) {
     const { runOn } = await import("../app/lifecycle.ts");
-    runOn(shown, kept.pairing, globalThis.host, kept.awake);
+    runOn(shown, kept.pairing, globalThis.host, kept.awake, () => globalThis.host.stop());
   }
 });

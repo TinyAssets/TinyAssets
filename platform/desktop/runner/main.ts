@@ -7,10 +7,11 @@
  *   the Node its hooks run on, the one the app carries, `app/runner-bundle.ts`, and the
  *   owner's runs at once, null for off), then each link frame `{type: "frame", frame}`, the
  *   link's state `{type: "link", up}`, the owner's runs at once as they set it again
- *   `{type: "capacity", capacity}`, and the owner's asks from the app's window
+ *   `{type: "capacity", capacity}`, the owner's asks from the app's window
  *   (`Ask`): `{type: "install", engine}`, `{type: "login", engine}`, `{type: "code", engine,
  *   code}` (a pasted code, for that sign-in's CLI alone), `{type: "cancel-login"}` and
- *   `{type: "logout", engine}`;
+ *   `{type: "logout", engine}`, and at the end `{type: "stop"}`, its runs ended, then its exit
+ *   (`exitStopped`), as at a SIGTERM;
  * - up: `{type: "reattach"}`, for a fresh link and so a fresh check, `{type: "ready"}`,
  *   `{type: "engines", engines}`, each engine as the window shows it (`EngineRow`), once open,
  *   at each step of an install and at each sign-in's or sign-out's end,
@@ -27,6 +28,7 @@ import { sha256Hex } from "../../contract/src/digest.ts";
 import { type Ask, DeviceRunner, type Frame } from "./device.ts";
 import { dataFolder, deviceLayout, deviceSystem } from "./layout.ts";
 import type { SigninReport } from "./signin.ts";
+import { exitStopped } from "./stop.ts";
 
 /** The hook program built into this bundle (`build/runner.mjs`, from `hook-entry.ts`). */
 declare const TA_HOOK_PROGRAM: string;
@@ -37,6 +39,7 @@ type Down =
   | { readonly type: "frame"; readonly frame: Frame }
   | { readonly type: "link"; readonly up: boolean }
   | { readonly type: "capacity"; readonly capacity: number | null }
+  | { readonly type: "stop" }
   | Ask;
 
 const port = process.parentPort;
@@ -81,14 +84,15 @@ function engines(): void {
   port.postMessage({ type: "engines", engines: runner?.engines() ?? [] });
 }
 
-// Its end (`RunnerHost` kills this process): each run's CLI stopped with it (`halt`).
-process.on("SIGTERM", () => {
-  runner?.halt();
-  process.exit(128 + 15);
-});
+// The system's own stop, at a logout or a shutdown, is its host's: the same end.
+process.on("SIGTERM", () => exitStopped(runner));
 
 port.on("message", (event: { data: Down }) => {
   const message = event.data;
+  if (message.type === "stop") {
+    exitStopped(runner);
+    return;
+  }
   if (message.type !== "open") {
     handle(message);
     return;

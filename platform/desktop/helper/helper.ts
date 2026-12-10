@@ -33,9 +33,9 @@
  * of a pairing the app asked with this helper's key, which the helper polls itself until it
  * is answered, a new one ending the one under way); `cancel` (the claim under way ended);
  * `forget`; `run` (this connection is the user's session: their runner runs while it stays
- * open); `reattach`; `capacity` (the owner's runs at once, which their app keeps: null for off,
- * else held to `runsAtOnce`, and handed to their runner at each start and at once while one
- * runs).
+ * open, and is stopped once it closes, its runs ended as at a quit, `#stop`); `reattach`;
+ * `capacity` (the owner's runs at once, which their app keeps: null for off, else held to
+ * `runsAtOnce`, and handed to their runner at each start and at once while one runs).
  */
 import { Buffer } from "node:buffer";
 import { type ChildProcess, spawn } from "node:child_process";
@@ -65,6 +65,7 @@ import { PROVEN, type Proof, proveInstall } from "../install/proof.ts";
 import type { Account } from "../install/system.ts";
 import { Link, type LinkNet, NODE_NET } from "../runner/link.ts";
 import { type Call, type Down, KEY_STAND_IN, lines, type Up } from "../runner/relay.ts";
+import { END_MS } from "../runner/stop.ts";
 
 import { helperIdentity, publicKeyOf, stateFolder } from "./identity.ts";
 import { helperSocket } from "./paths.ts";
@@ -139,6 +140,10 @@ interface User {
   down: ((message: Down) => void) | null;
   /** How many runs their runner holds now, as it last said; 0 while none runs. */
   runs: number;
+  /** Their runner's exit, resolved once it exits; resolved while none runs. */
+  exited: Promise<void>;
+  /** When their runner was asked to stop (`#stop`), until it exits; else null. */
+  stopping: number | null;
 }
 
 const DEVICE_FILE = "device.json";
@@ -202,6 +207,8 @@ export function vouched(report: Record<string, unknown>, install: InstallState):
 export class Helper {
   readonly #o: HelperOptions;
   readonly #users = new Map<number, User>();
+  /** Stopping for good (`close`): no runner is started again. */
+  #closing = false;
 
   constructor(o: HelperOptions) {
     this.#o = o;
@@ -245,10 +252,11 @@ export class Helper {
     }
   }
 
-  /** Every socket closed and every runner stopped. */
+  /** Every runner stopped (`#stop`), all at once, then every socket closed. */
   async close(): Promise<void> {
+    this.#closing = true;
+    await Promise.all([...this.#users.values()].map((user) => this.#stop(user)));
     for (const user of this.#users.values()) {
-      this.#stop(user);
       await new Promise((resolve) => user.server.close(resolve));
     }
     this.#users.clear();
@@ -297,7 +305,8 @@ export class Helper {
     chmodSync(path, 0o600);
     this.#users.set(account.uid, { account, server, runner: null, session: null,
                                    deviceLink: null, link: null, claims: 0, capacity: null,
-                                   down: null, runs: 0 });
+                                   down: null, runs: 0, exited: Promise.resolve(),
+                                   stopping: null });
   }
 
   #client(uid: number, socket: Socket): void {
@@ -327,7 +336,7 @@ export class Helper {
       const user = this.#users.get(uid);
       if (user?.session === socket) {
         user.session = null;
-        this.#stop(user);
+        void this.#stop(user);
       }
     });
     socket.on("error", () => socket.destroy());
@@ -346,7 +355,7 @@ export class Helper {
         user.claims++;
         return { ok: true };
       case "forget":
-        this.#stop(user);
+        void this.#stop(user);
         rmSync(this.#deviceFile(uid), { force: true });
         return { ok: true };
       case "run": {
@@ -415,7 +424,7 @@ export class Helper {
         const device = { device_key: key, device_id: id, name, claimed_at: Date.now() };
         this.#keep(user.account, device);
         if (user.session !== null) {
-          this.#stop(user);
+          void this.#stop(user);
           this.#start(user);
         }
         return { ok: true, paired: { device_id: id, name, claimed_at: device.claimed_at } };
@@ -456,7 +465,9 @@ export class Helper {
   /**
    * `user`'s runner started from the install as the user, if they are paired and none runs:
    * its install's state proven now and said to it, and its link opened by the helper once it
-   * is ready for the link's frames.
+   * is ready for the link's frames. While one is stopping, it is started once that one exits,
+   * if their session is still open then (the app opened again, a new pairing claimed), unless
+   * its key was revoked and is still the one held.
    */
   #start(user: User): string | null {
     const held = this.held(user.account.uid);
@@ -491,6 +502,11 @@ export class Helper {
         link.on("state", (state) => {
           user.link = state.kind === "online" ? { kind: "online" } : state;
           down({ type: "link", state });
+          // The key revoked: nothing the runner holds can be posted, so it ends (`helped.ts`
+          // halts at the word), bounded by its stop, whatever it does, and starts no other.
+          if (state.kind === "revoked") {
+            void this.#stop(user);
+          }
         });
         // A runner that starts holds no run, so its device's runs are asked of it afresh.
         link.reattach();
@@ -503,11 +519,28 @@ export class Helper {
       }
     });
     pipe.on("error", () => {});
-    runner.once("exit", () => {
-      if (user.runner === runner) {
-        this.#stop(user);
+    user.exited = new Promise((resolve) => runner.once("exit", (code, signal) => {
+      const asked = user.stopping;
+      // Revoked, and still the key held: no runner on it again. A key claimed while it stopped
+      // (a pairing again) starts its own, as the claim found one stopping (`#claim`).
+      const revoked = user.deviceLink?.state.kind === "revoked"
+        && this.held(uid)?.device_key === held.device_key;
+      if (asked !== null) {
+        console.log(`user ${uid}'s runner stopped ${Date.now() - asked} ms after it was asked ` +
+                    `(${signal ?? `exit ${code}`})`);
       }
-    });
+      user.deviceLink?.close();
+      user.deviceLink = null;
+      user.runner = null;
+      user.stopping = null;
+      user.down = null;
+      user.link = null;
+      user.runs = 0;
+      resolve();
+      if (asked !== null && user.session !== null && !this.#closing && !revoked) {
+        this.#start(user);
+      }
+    }));
     return null;
   }
 
@@ -558,13 +591,20 @@ export class Helper {
     }
   }
 
-  #stop(user: User): void {
-    user.deviceLink?.close();
-    user.deviceLink = null;
-    user.runner?.kill();
-    user.runner = null;
-    user.down = null;
-    user.link = null;
-    user.runs = 0;
+  /**
+   * `user`'s runner stopped (`docs/decisions/untangle-2026-11/desktop-quit-settles.md`): asked
+   * by `stop` down its pipe, so it ends its runs, each posting its end; its link and its calls'
+   * relay kept until it exits, so those posts still go out with the key; sent SIGKILL past
+   * `END_MS`. At its exit its link is closed (`#start`). Resolves then.
+   */
+  #stop(user: User): Promise<void> {
+    const runner = user.runner;
+    if (runner !== null && user.stopping === null) {
+      user.stopping = Date.now();
+      user.down?.({ type: "stop" });
+      const kill = setTimeout(() => runner.kill("SIGKILL"), END_MS);
+      void user.exited.then(() => clearTimeout(kill));
+    }
+    return user.exited;
   }
 }

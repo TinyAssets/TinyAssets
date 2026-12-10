@@ -107,10 +107,10 @@ no file with it.
 
 ## Owed
 
-- [ ] `app/runner-host.ts`'s restart backoff (`FIRST_S`, `MOST_S` and its full-jitter
+- [x] `app/runner-host.ts`'s restart backoff (`FIRST_S`, `MOST_S` and its full-jitter
   formula) moved onto `runner/link.ts` `retryIn`, so one backoff serves the link, the store
   and the runner host (`untangle/desktop-quit-settles`, or whichever of it and
-  `untangle/desktop-helper-link` merges second).
+  `untangle/desktop-helper-link` merges second). Done in `untangle/desktop-quit-settles`.
 - [ ] The helper's link back within seconds of a wake, and the app connected again to a
   restarted helper, on a Mac with the protected copy installed (`live:` the founder's step
   7b).

@@ -5,11 +5,11 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
-import { DEVICE_SOCKET_URL, PAIR_STATES } from "../../contract/src/device";
+import { DEVICE_REVOKED, DEVICE_SOCKET_URL, PAIR_STATES } from "../../contract/src/device";
 import { BINDING_HEADER } from "../../contract/src/socket-shape";
 import { randomHex } from "../../contract/src/ids";
 import { verifyToken } from "../../contract/src/routing-mac";
-import { DEVICE_REVOKED, NOT_DEVICE } from "../src/devices";
+import { NOT_DEVICE } from "../src/devices";
 import { rig, type Rig } from "./ledger-support";
 import { failure, inFiles } from "./support";
 
