@@ -1144,9 +1144,11 @@ process.stdin.on("data", (data) => {
     const { device } = await runner();
     const told: Told[] = [];
     device.ask({ type: "login", engine: CLAUDE.id }, (each) => { told.push(each); });
-    await until(() => told.some((each) => each.type === "signin" && each.state === "open"));
+    await until("the sign-in's page open",
+                () => told.some((each) => each.type === "signin" && each.state === "open"));
     device.ask({ type: "code", engine: CLAUDE.id, code: CODE }, () => undefined);
-    await until(() => told.some((each) => each.type === "signin" && each.state === "signed_in"));
+    await until("the sign-in kept",
+                () => told.some((each) => each.type === "signin" && each.state === "signed_in"));
     const home = engineHome(layout, CLAUDE);
     expect(JSON.parse(readFileSync(join(home, ".claude", "reach"), "utf8")))
       .toEqual(homeReach(layout, home));
