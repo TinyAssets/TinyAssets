@@ -25,11 +25,9 @@ import type { SourceRecord } from "./schema";
  */
 export function joins(record: SourceRecord | undefined, named: readonly string[],
                       id: string): boolean {
-  const routerOf = (model: string) =>
-    record?.routers?.find((entry) => matches(entry.models, model));
-  const own = routerOf(id);
+  const own = routerOf(record, id);
   return own === undefined || named.every((model) => {
-    const theirs = routerOf(model);
+    const theirs = routerOf(record, model);
     return theirs === undefined || (!own.alone && !theirs.alone);
   });
 }
@@ -42,6 +40,10 @@ export interface PricedBy {
 
 const matches = (patterns: readonly string[], id: string) =>
   patterns.some((pattern) => matcher(pattern)(id));
+
+/** The router `record` names `id` as, if any. */
+const routerOf = (record: SourceRecord | undefined, id: string) =>
+  record?.routers?.find((entry) => matches(entry.models, id));
 
 /** Whether the catalog prices `model` at nothing, every rate and tier. */
 function zero({ cost }: ModelRecord): boolean {
@@ -59,7 +61,7 @@ function zero({ cost }: ModelRecord): boolean {
 export function pricedBy(record: SourceRecord | undefined, models: readonly ModelRecord[],
                          model: ModelRecord): PricedBy | null {
   const { id } = model;
-  const router = record?.routers?.find((entry) => matches(entry.models, id));
+  const router = routerOf(record, id);
   if (router !== undefined) {
     const to = models.filter((entry) => matches(router.to, entry.id));
     return to.length === 0 ? null
