@@ -36,6 +36,7 @@ import {
   replay, standing,
 } from "./generation-support";
 import { MUSE } from "./ledger-support";
+import { defineAgent, OPEN_RECORD, ownerWaits } from "./runs-support";
 import { erasedWhole } from "./erasure-support";
 import { clock } from "../src/clock";
 import { markErasing } from "../src/erasure";
@@ -124,6 +125,26 @@ const busy = (count: number) => async ({ files, gate, n }: { files: Files; gate:
 };
 
 describe("the owner export", () => {
+  it("opens on the waiting receipt after a fresh control record rings it", async () => {
+    const o = await owner();
+    await defineAgent(o.stub, o.session(), "helper", { engine: "auto", scopes: [] });
+    const run = await ownerWaits(o.stub, o.bind(), "helper");
+    const before = await generate(o.stub);
+    const prior = await exportFrom(o, null);
+    expect(prior.lines[0]).toMatchObject({ gen: before.gen });
+    const waiting = (lines: Line[]) => lines.find((line) => line.t === "row"
+      && line["table"] === "runs" && (line["row"] as { id: string }).id === run.run_id);
+    expect(waiting(prior.lines)).toMatchObject({ row: { held: "place", state: "waiting" } });
+
+    const control = JSON.stringify({ ...JSON.parse(OPEN_RECORD), inbound: true });
+    const first = await o.stub.ownerExport({ ...o.session(), control }, { cursor: null });
+    const selected = await sqlIn(o.stub, "SELECT gen FROM owner_exports WHERE export_id = ?",
+                                 first.export_id);
+    expect(await sqlIn(o.stub, "SELECT held FROM runs WHERE id = ?", run.run_id))
+      .toEqual([{ held: null }]);
+    expect(selected[0]!["gen"]).not.toBe(before.gen);
+  });
+
   it("lists every exported table's rows and every chunk, whose bytes round-trip", async () => {
     const o = await owner();
     // A policy written in the owner's session first: its receipt names that session.
