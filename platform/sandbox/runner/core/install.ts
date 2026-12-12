@@ -524,15 +524,24 @@ function givenTo(dir: string, runs: Runs): void {
  * A folder another user owns, emptied by that user (`find -delete`, which follows no link, its
  * folders first made that user's to write), in a bounded child started in it (its folder, this
  * process's, holds it in place, and the child needs no way through the folders above): what
- * that user may not remove stays, so the caller's `rmdir` after refuses it.
+ * that user may not remove stays, so the caller's `rmdir` after refuses it. Its end is said, its
+ * exit code or the signal that killed it, for that refusal to say.
  */
-async function emptiedByOwner(dir: string, owner: { uid: number; gid: number }): Promise<void> {
+async function emptiedByOwner(dir: string, owner: { uid: number; gid: number }): Promise<string> {
+  const started = performance.now();
   const emptying = spawnBounded(
     ["/bin/sh", "-c", "chmod u+rwx .; find . -mindepth 1 -type d -exec chmod u+rwx {} +; " +
      "find . -mindepth 1 -delete"],
     { env: { PATH: "/usr/bin:/bin" }, cwd: dir, uid: owner.uid, gid: owner.gid,
       stdio: "ignore" }, VERIFY_MS);
+  const ended = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+    (resolve) => emptying.child.once("close", (code, signal) => resolve({ code, signal })));
   await emptying.exit;
+  const { code, signal } = await ended;
+  const after = Math.round(performance.now() - started);
+  return signal === null
+    ? `its user's emptying exited ${code}`
+    : `its user's emptying was killed by ${signal} after ${after} ms (its bound: ${VERIFY_MS} ms)`;
 }
 
 /**
@@ -541,7 +550,8 @@ async function emptiedByOwner(dir: string, owner: { uid: number; gid: number }):
  * while root walks it (`fsafe.ts`). A link or file is unlinked where it is (its folder this
  * process's); a folder this process owns is emptied entry by entry, then removed; one another
  * user owns is emptied by that user (`emptiedByOwner`), then removed by `rmdir`, which follows
- * nothing. A folder its user's processes still fill is refused, left for the next try.
+ * nothing. A folder its user's processes still fill is refused, left for the next try, and so is
+ * one another user owns where this process is not root, which cannot act as that user.
  */
 export async function removedTree(path: string): Promise<void> {
   const found = lstatSync(path, { throwIfNoEntry: false });
@@ -553,16 +563,18 @@ export async function removedTree(path: string): Promise<void> {
     return;
   }
   const own = process.getuid?.() ?? found.uid;
+  let emptied = "emptied by this process, and written to since";
   if (found.uid === own) {
     for (const name of readdirSync(path)) {
       await removedTree(join(path, name));
     }
-  } else if (own === 0) {
-    await emptiedByOwner(path, found);
+  } else {
+    emptied = own === 0 ? await emptiedByOwner(path, found)
+      : "not emptied: this process is not root";
   }
   if (!removeEmpty(path)) {
-    throw new InstallRefused(`${path} is uid ${found.uid}'s and still holds what it wrote, ` +
-                             "so it was left as it is: nothing was installed");
+    throw new InstallRefused(`${path} is uid ${found.uid}'s and still holds what it wrote ` +
+                             `(${emptied}), so it was left as it is`);
   }
 }
 

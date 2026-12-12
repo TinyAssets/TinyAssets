@@ -1,51 +1,93 @@
 /**
- * Every module the desktop's own scripts load runs in Node as it is (type stripping): the
- * build, the packaged app's checks and the release's tools are `.mjs` files Node runs with no
- * bundler, so each `.ts` module they import, and each that one imports, must resolve as
- * written. A sibling imported without its `.ts` is found by a bundler and by vitest, never by
- * Node: the Mac app job's `packaged.mjs` met `core/layout.ts`'s `./fsafe` so
- * (`docs/decisions/untangle-2026-11/engine-install-one.md`).
+ * Every module the desktop's own scripts load resolves in Node as it is written: the build, the
+ * packaged app's checks, the window's fixtures (in Electron) and the release's tools are `.mjs`
+ * and `.cjs` files Node runs with no bundler, which resolves a relative specifier only as
+ * written. A sibling imported without its `.ts` is found by a bundler, by vitest and by tsc,
+ * never by Node: the Mac app job's `packaged.mjs` met `core/layout.ts`'s `./fsafe` so
+ * (`docs/decisions/untangle-2026-11/engine-install-one.md`). So each script's graph is walked,
+ * by every import Node runs (`from`, `export … from`, `import()`; never a type-only one), and
+ * each relative specifier must name a file. It is read, not run: the window's modules import
+ * Electron, which only Electron loads.
  */
-import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { PLATFORM } from "../../ci/paths";
 
 const DESKTOP = join(PLATFORM, "desktop");
 
-/** Every `.mjs` script of the desktop's own, never a build's output. */
+/** Every `.mjs` or `.cjs` script of the desktop's own, never a build's output. */
 function scripts(dir = DESKTOP): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) {
       return ["out", "node_modules", "dist"].includes(entry.name) ? [] : scripts(path);
     }
-    return entry.name.endsWith(".mjs") ? [path] : [];
+    return /\.[mc]js$/.test(entry.name) ? [path] : [];
   });
 }
 
-describe("the desktop's scripts in Node", () => {
-  it("load every `.ts` module they import under Node's type stripping, as Node runs them", () => {
-    const modules = [...new Set(scripts().flatMap((script) =>
-      [...readFileSync(script, "utf8").matchAll(/from "(\.{1,2}\/[^"]+\.ts)"/g)]
-        .map((found) => pathToFileURL(resolve(dirname(script), found[1]!)).href)))].sort();
-    expect(modules.length).toBeGreaterThan(0);
-    // Each module on its own, so every one that fails is named, not only the first.
-    const load = `const failed = [];
-      for (const url of ${JSON.stringify(modules)}) {
-        await import(url).catch((error) =>
-          failed.push(url.slice(url.indexOf("/platform/") + 10) + ": "
-            + error.message.split("\\n")[0]));
+/** The relative specifiers `source` (at `path`) has Node load: never a type-only import. */
+function loaded(path: string, source: string): string[] {
+  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true,
+                                   path.endsWith(".ts") ? ts.ScriptKind.TS : ts.ScriptKind.JS);
+  const found: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)
+        && node.importClause?.isTypeOnly !== true) {
+      found.push(node.moduleSpecifier.text);
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined
+               && ts.isStringLiteral(node.moduleSpecifier) && !node.isTypeOnly) {
+      found.push(node.moduleSpecifier.text);
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword
+               && node.arguments[0] !== undefined && ts.isStringLiteral(node.arguments[0])) {
+      found.push(node.arguments[0].text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found.filter((specifier) => specifier.startsWith("./") || specifier.startsWith("../"));
+}
+
+/** Each relative specifier under the scripts' graphs that names no file, and where. */
+function unresolved(entries: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const missing: string[] = [];
+  const queue = [...entries];
+  for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
+    if (seen.has(path)) {
+      continue;
+    }
+    seen.add(path);
+    for (const specifier of loaded(path, readFileSync(path, "utf8"))) {
+      const target = resolve(dirname(path), specifier);
+      if (!existsSync(target) || !statSync(target).isFile()) {
+        missing.push(`${relative(PLATFORM, path)} imports ${specifier}`);
+      } else if (/\.(?:ts|mjs|cjs|js)$/.test(target)) {
+        queue.push(target);
       }
-      console.log(JSON.stringify(failed));`;
-    const ran = spawnSync(process.execPath, ["--experimental-strip-types", "--no-warnings",
-                                             "--input-type=module", "-e", load],
-                          { cwd: PLATFORM, encoding: "utf8" });
-    expect([ran.status, ran.stderr]).toEqual([0, ""]);
-    expect(JSON.parse(ran.stdout)).toEqual([]);
+    }
+  }
+  return missing;
+}
+
+describe("the desktop's scripts in Node", () => {
+  it("load only modules each named as written, down their whole graph", () => {
+    const entries = scripts();
+    expect(entries.some((path) => path.endsWith("window-fixture.cjs"))).toBe(true);
+    expect(unresolved(entries)).toEqual([]);
+  });
+
+  it("see each import Node runs, and no type-only one", () => {
+    const source = ['import { a } from "./a.ts";', 'import type { B } from "./b";',
+                    'export { c } from "./c.ts";', 'export type { D } from "./d";',
+                    'const e = await import("../e.ts");', 'import f from "node:fs";',
+                    'import "./g";'].join("\n");
+    expect(loaded("x.ts", source)).toEqual(["./a.ts", "./c.ts", "../e.ts", "./g"]);
+    expect(loaded("x.cjs", 'module.exports = async () => (await import("./h"));'))
+      .toEqual(["./h"]);
   });
 });

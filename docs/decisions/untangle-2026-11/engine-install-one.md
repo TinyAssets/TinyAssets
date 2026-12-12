@@ -21,7 +21,9 @@ template. No place runs npm or an install script, so the build account is gone.
   to its user, whose processes could swap a folder in it for a link mid-walk. So it is removed
   by `removedTree`: a folder this process owns entry by entry, one another user owns emptied by
   that user in a bounded child started in it (`find -delete`), then removed by `rmdir`. What
-  that user may not remove stays, and the install is refused. The protected install removes a
+  that user may not remove stays, and the install is refused, the refusal naming the child's
+  exit code or the signal that killed it, with its time and its bound, or that this process is
+  not root and so emptied nothing (review 6314668738). The protected install removes a
   cut-short `<root>.next` the same way (found in review 6314447519).
 - **`InstallRecord`**, the record's fields the install reads (id, `install`, `home_env`, `env`,
   `no_update`, the registry hosts), with `installRecord()` to pick them. `spawnBounded` moved
@@ -61,8 +63,10 @@ template. No place runs npm or an install script, so the build account is gone.
 - **`core/layout.ts` imports `./fsafe.ts` with its extension:** the desktop's scripts
   (`packaged.mjs`, the e2e tests, the release tools) load it in Node as it is, which resolves a
   specifier only as written; CI's Mac app jobs and desktop app leg found it.
-  `desktop/guards/node.test.ts` now loads every `.ts` module those scripts import under Node's
-  type stripping, as `contract/guards/node.test.ts` does for the contract.
+  `desktop/guards/node.test.ts` now walks each `.mjs` and `.cjs` script's whole graph, by every
+  import Node runs (`from`, `export ... from`, `import()`; no type-only one), and each relative
+  specifier must name a file: read, not run, as the window fixture's modules import Electron
+  (review 6314668738).
 - **The image's install bundle was a second Node and esbuild each call** of `tag()` and
   `stage()` (review 6314447519): one in-process `buildSync`, kept for the process. The deploy
   guard "names the pair it deploys…" went from about 1.55 s to about 1.1-1.3 s alone.
@@ -79,7 +83,9 @@ template. No place runs npm or an install script, so the build account is gone.
   the image's tag, a model's change does not; the engines' bundle carries no record, catalog,
   `served.ts`, protocol, frames or session.
 - `core/install.test.ts` also: a home its user left, holding a folder only root may empty
-  and a link out, is removed with that user's rights alone, and refused until it can be.
+  and a link out, is removed with that user's rights alone, and refused until it can be; the
+  refusal names the emptying's exit code, the signal that killed it, or this process not
+  being root.
 - The Linux root trials: release 1 installs under a caller's umask 077 through a `CONNECT`
   proxy given by `HTTPS_PROXY` (`connect-proxy.ts`), every engine marked, root's, fetched by
   the proxy and run by the user naming its version; the stand-in install written under a umask

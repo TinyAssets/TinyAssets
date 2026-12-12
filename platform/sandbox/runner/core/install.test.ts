@@ -37,10 +37,17 @@ import type { Install } from "../../../sources/src/schema";
 
 import {
   FETCH_MAX_BYTES, FETCH_MS, hostSystem, installEngine, type InstallRecord, type Progress,
-  type Runs,
+  removedTree, type Runs, VERIFY_MS,
 } from "./install";
 import { installedAt, markInstalled } from "./layout";
 import type { Fetch } from "./send";
+import { spawnBounded } from "./spawn";
+
+// Each process the install starts is the real one; a test may start another in its place.
+vi.mock("./spawn", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./spawn")>();
+  return { ...actual, spawnBounded: vi.fn(actual.spawnBounded) };
+});
 
 type NpmInstall = Extract<Install, { readonly manager: "npm" }>;
 
@@ -490,7 +497,8 @@ describe("an install's check of its CLI", () => {
     const runs = { uid: OTHER, gid: OTHER, path: "/usr/bin:/bin" };
     // What its user may not remove stays, and so does the home: nothing is installed.
     await expect(install(record, lock, loopback, runs))
-      .rejects.toThrow(/uid 4242's and still holds what it wrote/);
+      .rejects.toThrow(
+        /uid 4242's and still holds what it wrote [(]its user's emptying exited 1[)]/);
     expect(existsSync(join(home, "roots", "file"))).toBe(true);
     expect(readdirSync(home)).toEqual(["roots"]);
     expect(readdirSync(outside)).toEqual(["kept"]);
@@ -500,6 +508,34 @@ describe("an install's check of its CLI", () => {
     await install(record, lock, loopback, runs);
     expect(installedAt(engines, record)).toBe(true);
     expect(readdirSync(engines)).toEqual(["standin"]);
+  });
+
+  it("says why a home its user left was not emptied: the signal that killed the emptying, or "
+     + "this process not being root", async () => {
+    mkdirSync(join(engines, ".standin.home", "theirs"), { recursive: true });
+    const home = join(engines, ".standin.home");
+    chownSync(home, OTHER, OTHER);
+    chownSync(join(home, "theirs"), OTHER, OTHER);
+    // Its user's emptying killed before it empties anything, as its bound kills it.
+    const { spawnBounded: real } = await vi.importActual<typeof import("./spawn")>("./spawn");
+    vi.mocked(spawnBounded).mockImplementationOnce((_argv, opts, ms) =>
+      real(["/bin/sh", "-c", "kill -KILL $$"], opts, ms));
+    await expect(removedTree(home)).rejects.toThrow(new RegExp(
+      `uid 4242's and still holds what it wrote [(]its user's emptying was killed by SIGKILL ` +
+      `after [0-9]+ ms [(]its bound: ${VERIFY_MS} ms[)][)]`));
+    expect(readdirSync(home)).toEqual(["theirs"]);
+    // A process that is not root starts nothing as that user, and says so.
+    const notRoot = vi.spyOn(process, "getuid").mockReturnValue(1000);
+    try {
+      await expect(removedTree(home)).rejects.toThrow(
+        /uid 4242's and still holds what it wrote [(]not emptied: this process is not root[)]/);
+    } finally {
+      notRoot.mockRestore();
+    }
+    expect(readdirSync(home)).toEqual(["theirs"]);
+    // Root, its user's emptying let run, removes it.
+    await removedTree(home);
+    expect(existsSync(home)).toBe(false);
   });
 
   it("refuses a CLI whose check names another version, and installs nothing", async () => {
