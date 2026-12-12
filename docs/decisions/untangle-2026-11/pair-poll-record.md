@@ -34,8 +34,12 @@ asked `interval` and `expires_in`, the poll as a function (one POST, answered wi
 throwing when no answer comes), and an `AbortSignal`. It holds one interval rule: a whole number
 of seconds, 1 or more, else `PAIR_INTERVAL_S`; so a 0 waits 5 s in both. It says each wait as it
 chooses it (`this computer's pairing polls the doors in N s`), the device's record of its
-cadence for the app's output and the helper's log alike. It answers `expired_token` itself once
-`expires_in` has passed, so both callers map one set of answers. It waits on the global
+cadence for the app's output and the helper's log alike. It answers `expired_token` itself when
+`expires_in` passes, so both callers map one set of answers: a wait that would end at or past
+the lapse ends at it instead (`this computer's pairing code lapses in N s`), because the
+doubling after a failed poll has no cap of its own. Checked only after a whole wait, an
+offline device's 900 s code read lapsed at 1275 s, after a 640 s doubled wait (review
+6314643567). It waits on the global
 `setTimeout`, no Node module, so the Workers that import the contract bundle nothing more, and
 the fake clock holds it (`contract/guards/device-poll.test.ts`).
 
@@ -45,7 +49,8 @@ the fake clock holds it (`contract/guards/device-poll.test.ts`).
   rather than after the wait under way. Its local `whole` is gone with its last caller.
 
 Held by: the contract guard (no poll a millisecond before its wait; 5 s more at `slow_down`;
-twice as long after a failed poll; the interval rule; the lapse; the abort), the app e2e (the
+twice as long after a failed poll; the interval rule; the lapse, at it even with every poll
+failing; the abort), the app e2e (the
 app's said waits `[5, 10]`), and the first root trial (the helper's said waits `[1, 6]`, its
 stand-in doors answering the claim's first poll `slow_down`).
 
@@ -54,4 +59,6 @@ stand-in doors answering the claim's first poll `slow_down`).
 `helper.ts` `#stop` sends SIGKILL past `END_MS`. The root trials hold the kill's `(SIGKILL)`
 record; that it comes only once `END_MS` has passed is `desktop/runner/helper-stop.test.ts`'s,
 on the fake clock, as `runner/host.test.ts` holds the app's host: the helper with a fake child
-and its install's proof taken as proven.
+and its install's proof taken as proven. The app e2e's quit held the app's runner stopping as
+`ms < END_MS` from two `Date.now()` reads; it now holds the app's own record of the end
+(`runner-host.ts` `#end`), `(exit 0)`, where a runner killed at `END_MS` says `exit null`.

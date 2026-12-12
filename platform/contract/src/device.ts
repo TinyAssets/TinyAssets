@@ -71,10 +71,12 @@ export const PAIR_STATES = Object.freeze({
  * answered with its body, which throws when no answer comes. It waits `asked.interval` (a
  * whole number of seconds, 1 or more, else `PAIR_INTERVAL_S`) before each poll, `SLOW_DOWN_S`
  * more at each `slow_down`, twice as long after a poll that throws; it polls again at
- * `authorization_pending`, and is answered `expired_token` once `asked.expires_in` (else
- * `PAIR_S`) has passed. Resolves with the first other answer: the device's key, or why not.
- * Each wait is said in the device's output, its record of the cadence it chose. `signal` ends
- * it at its next wait, rejecting with its reason; a poll already sent is answered as it comes.
+ * `authorization_pending`, and is answered `expired_token` when `asked.expires_in` (else
+ * `PAIR_S`) has passed: a wait that would end at or past the lapse ends at it instead, so a
+ * device whose polls all fail still hears its code lapse when it does, not a doubled wait
+ * later. Resolves with the first other answer: the device's key, or why not. Each wait is
+ * said in the device's output, its record of the cadence it chose. `signal` ends it at its
+ * next wait, rejecting with its reason; a poll already sent is answered as it comes.
  */
 export async function devicePoll(asked: { readonly interval?: unknown;
                                           readonly expires_in?: unknown },
@@ -83,11 +85,14 @@ export async function devicePoll(asked: { readonly interval?: unknown;
   let interval = whole(asked.interval, 1) ? asked.interval : PAIR_INTERVAL_S;
   const lapses = Date.now() + (whole(asked.expires_in, 1) ? asked.expires_in : PAIR_S) * 1000;
   for (;;) {
-    console.log(`this computer's pairing polls the doors in ${interval} s`);
-    await waited(interval * 1000, signal);
-    if (Date.now() >= lapses) {
+    const left = lapses - Date.now();
+    if (left <= interval * 1000) {
+      console.log(`this computer's pairing code lapses in ${Math.ceil(left / 1000)} s`);
+      await waited(Math.max(left, 0), signal);
       return { error: PAIR_STATES.expired };
     }
+    console.log(`this computer's pairing polls the doors in ${interval} s`);
+    await waited(interval * 1000, signal);
     let answer: Record<string, unknown>;
     try {
       answer = await poll();

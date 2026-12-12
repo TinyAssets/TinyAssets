@@ -17,9 +17,9 @@
 // removed from either end. A window closed quits the app while it is unpaired, and only hides
 // while paired, the app and its link running on until a second launch shows it again
 // (`untangle/desktop-keep-awake`). Its quit asks its runner to stop and waits for it, the runner
-// exiting 0 by its `stop` inside `END_MS`, a utility process's network still answering while
-// the quit is held (`untangle/desktop-quit-settles`). The test answers in the doors' place only
-// a poll's `slow_down` and a lapsed code, each once. Electron runs with no display
+// exiting 0 by its `stop`, not killed at `END_MS`, a utility process's network still answering
+// while the quit is held (`untangle/desktop-quit-settles`). The test answers in the doors'
+// place only a poll's `slow_down` and a lapsed code, each once. Electron runs with no display
 // (`--ozone-platform=headless`) and without Chromium's OS sandbox (`--no-sandbox`), which a CI
 // runner's user namespaces and a root user refuse; the window's own renderer sandbox
 // (`sandbox: true`) is unchanged.
@@ -54,7 +54,6 @@ import { runnerAt } from "../app/runner-bundle.ts";
 import { buildHooks } from "../build/runner.mjs";
 import { NODE_RELEASE } from "../install/runtime.ts";
 import { dataFolder } from "../runner/layout.ts";
-import { END_MS } from "../runner/stop.ts";
 
 installed();
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -708,16 +707,16 @@ process.parentPort.once("message", async ({ data }) => {
       }
     });
     assert.equal(await exited, 0);
-    // The runner asked by its `stop`, not killed (143), and gone well inside its bound.
+    // The runner asked by its `stop` and gone by it: the app's own record of its end
+    // (`runner-host.ts` `#end`) says `exit 0`, where one it killed at `END_MS` says `exit null`.
     const quit = said.slice(start);
-    const stopped = /this computer's runner stopped (\d+) ms after it was asked \(exit (\S+)\)/;
-    const [, ms, code] = quit.match(stopped) ?? [];
+    const stopped = /this computer's runner stopped \d+ ms after it was asked \(exit (\S+)\)/;
+    const [, code] = quit.match(stopped) ?? [];
     // What the quit measured, said in CI's log whether it passes or not.
     console.log(quit.split("\n").filter((line) => /runner stopped|the quit's|will-quit held/
       .test(line)).join("\n"));
     assert.match(quit, /the app's own will-quit held the quit: true/);
     assert.equal(code, "0", quit);
-    assert.ok(Number(ms) < END_MS, `the runner stopped ${ms} ms after it was asked`);
     assert.match(quit, /the quit's network, from a utility process while it was held: status 200/);
     ({ app, page } = await launch(kept, port, keychain));
     assert.match(await shown("Online:", page), new RegExp(`Paired as ${NAME}\\.`));
