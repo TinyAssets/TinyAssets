@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { RUNS_CEILING } from "../src/control.ts";
 import {
-  DEVICE_REPORT_MAX, REPORT_ENGINE_BYTES, REPORT_RUN_BYTES, REPORT_SIGNIN_BYTES,
+  CONFINED_STATES, DEVICE_REPORT_MAX, REPORT_ENGINE_BYTES, REPORT_RUN_BYTES, REPORT_SIGNIN_BYTES,
   INSTALL_STATES,
 } from "../src/device.ts";
 import { RUN_ID } from "../src/ids.ts";
@@ -50,6 +50,8 @@ describe("the device report's byte bound", () => {
       parent_tier: Array.from({ length: ENGINE_SIGNINS }, () => "e".repeat(SOURCE_ID_CHARS)),
       // The widest install state.
       install: [...INSTALL_STATES].sort((a, b) => b.length - a.length)[0],
+      // The widest confinement.
+      confined: [...CONFINED_STATES].sort((a, b) => b.length - a.length)[0],
     };
     // Every field at its widest, capacity among them: the bound is tight at its ceiling, but
     // for the comma each array's last entry does not take.

@@ -1458,6 +1458,17 @@ const INSTALL_SAID = Object.freeze({
 });
 
 /**
+ * Why a computer takes no runs, by its report's `confined` (`ConfinedState`): only one that
+ * keeps each run to its own folders takes any (`device-confine.md`).
+ */
+const CONFINED_SAID = Object.freeze({
+  seatbelt_missing: w`This Mac has no sandbox-exec, which keeps a run to its own folders.`,
+  profile_failed: w`When TinyAssets started there, its check that a run stays in its own folders failed.`,
+  launcher_missing: w`TinyAssets can't keep a run to its own folders on Linux yet.`,
+  runner_outdated: w`Its TinyAssets is older than runs kept to their own folders: update it.`,
+});
+
+/**
  * The owner's paired computers and the pairings waiting for an answer. A pairing is the
  * desktop app's, and its code is shown here beside what it named itself, so the owner pairs
  * only the computer in front of them (RFC 8628 §5.4). `arg` is the code the desktop app's link
@@ -1475,8 +1486,10 @@ async function devices(arg = null) {
   paint(turn,
        h("h1", {}, w`Your computers`),
        h("p", { class: "muted" }, [w`A paired computer runs your agents with the apps and `,
-         w`sign-ins on it, while it is on. On your computer, your rule files are editable by `,
-         w`you and by what runs there. Everything else works with none paired.`]),
+         w`sign-ins on it, while it is on. A run there reaches your TinyAssets files, its `,
+         w`engine's own folder and the network, and none of your other folders. Your rule `,
+         w`files are among your TinyAssets files, so you and what runs there can edit them. `,
+         w`Everything else works with none paired.`]),
        h("section", {},
          h("h2", {}, w`Waiting for you`),
          pairings.length === 0 ? h("p", { class: "muted" }, w`No computer is asking to pair.`)
@@ -1529,6 +1542,9 @@ async function devices(arg = null) {
                : d.install !== null
                  ? h("small", {}, [INSTALL_SAID[d.install] ?? INSTALL_SAID.missing,
                                    w` So runs with rules or hooks go to your sandbox. `]) : null,
+             d.confined !== null && d.confined !== "held"
+               ? h("small", {}, [CONFINED_SAID[d.confined] ?? CONFINED_SAID.runner_outdated,
+                                 w` So it takes no runs: they go to your sandbox. `]) : null,
              confirmed(w`Remove`, [w`Remove ${d.name}? What it is running now stops, and it `,
                          w`must pair again to come back.`], w`Remove it`, async () => {
                await call("devices/revoke", { device_id: d.device_id });

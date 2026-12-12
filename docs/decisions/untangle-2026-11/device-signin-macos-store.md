@@ -169,10 +169,17 @@ mach-lookup (global-name "com.apple.SecurityServer"))'` with the view as built, 
 
 ## Owed
 
-- [ ] `untangle/device-confine` reads each context's `confined` record under a profile whose
+- [x] ~~`untangle/device-confine` reads each context's `confined` record under a profile whose
   self-test holds, for its profile's securityd stance (its research's §1 and §6, "Keychain
   choice": the file everywhere, securityd denied only if Claude Code's writes still land with
-  the view as built): `untangle/device-confine`.
+  the view as built): `untangle/device-confine`.~~ Read at 5cea28cf8, every context's
+  confinement held (job 150845034795): under `confined`'s profile, which denies securityd
+  alone, the raw add hangs to 10 s and Claude Code's write is skipped (about 2.2 s, no file).
+  Under the device's own profile, with the view as built, the package check's write lands in
+  `.credentials.json` within 500 ms (jobs 150845034910, 150845034699; `device-confine.md` §8).
+- [ ] Each context's record taken under the device's own profile, not `confined`'s, so the
+  stance holds in the helper's and the user's sessions alike, not only the job's:
+  `untangle/device-confine-trial` (`device-confine.md` Owed).
 
 The live step stays the founder's, owed in `device-signin.md` (`live:` the founder's first
 device sign-in), now expected to pass for Claude Code on a keychain Mac.

@@ -25,6 +25,7 @@ import { net } from "electron";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
 
+import { confinement } from "./confine.ts";
 import { type Ask, DeviceRunner, type Frame, type Told } from "./device.ts";
 import { dataFolder, deviceLayout, deviceSystem } from "./layout.ts";
 import { exitStopped } from "./stop.ts";
@@ -84,9 +85,9 @@ port.on("message", (event: { data: Down }) => {
     handle(message);
     return;
   }
-  void DeviceRunner.open({
-    layout: deviceLayout(dataFolder(deviceSystem(), process.env), message.node),
-    key: message.key,
+  const layout = deviceLayout(dataFolder(deviceSystem(), process.env), message.node);
+  void confinement(deviceSystem(), layout).then((confined) => DeviceRunner.open({
+    layout, key: message.key, confinement: confined,
     fetch: (url, init) => net.fetch(url, init),
     reattach: () => port.postMessage({ type: "reattach" }),
     live: (count) => port.postMessage({ type: "runs", live: count }),
@@ -95,7 +96,7 @@ port.on("message", (event: { data: Down }) => {
     // The app's own runner is no protected install's: its device holds no rule kind
     // (`device-root-install.md` §9); the helper's runner is `helped.ts`.
     install: "missing",
-  }).then((opened) => {
+  })).then((opened) => {
     runner = opened;
     for (const each of waiting.splice(0)) {
       handle(each);

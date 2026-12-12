@@ -123,7 +123,8 @@ export async function attach(r: Gated, device: string): Promise<Link> {
 
 /**
  * The device's report of its attach's check: Claude Code signed in, every engine installed
- * and hooks carried, from a proven protected install (a device that takes any run), and
+ * and hooks carried, from a proven protected install that keeps each run to its own paths (a
+ * device that takes any run), and
  * `runs` it holds.
  */
 export async function report(r: Gated, device: string, link: Link,
@@ -132,7 +133,7 @@ export async function report(r: Gated, device: string, link: Link,
     epoch: link.check, capacity: 4, runs: [],
     signins: [{ engine: "claude-code", signed_in: true }],
     installed: [...served().keys()], hooks: true, parent_tier: [...served().keys()],
-    install: "proven" as const, ...extra };
+    install: "proven" as const, confined: "held" as const, ...extra };
   // A runner from before the protected install names none.
   const { install: _, ...bare } = body;
   const sent = await signedReport(device, before ? bare : body);

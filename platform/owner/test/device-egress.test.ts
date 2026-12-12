@@ -167,7 +167,8 @@ describe("a device's run's sync", () => {
 });
 
 describe("a device's refusal of its run", () => {
-  for (const code of ["device_hooks_owed", "engine_not_installed", "agent_missing"]) {
+  for (const code of ["device_hooks_owed", "engine_not_installed", "agent_missing",
+                      "device_unconfined"]) {
     it(`repeats ${code} as the run's error, and tells the owner in a computer's words`,
        async () => {
       const r = await gated();

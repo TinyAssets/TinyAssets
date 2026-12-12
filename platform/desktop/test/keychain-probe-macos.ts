@@ -36,8 +36,9 @@
  * alone), then both removed; how many `SecurityAgent` processes ran; `claude auth status`'s
  * answer and time; the raw item, one write and the status check again under a profile denying
  * securityd (`confined`, recorded alone, each `security` call bounded by `CONFINED_MS`); and the
- * real `claude auth login` by `signIn`, its page shown of the record's device shape, then
- * cancelled, every process of it gone.
+ * real `claude auth login` by `signIn`, kept as that context's runner keeps it (`confinement`,
+ * its state recorded), its page shown of the record's device shape, then cancelled, every
+ * process of it gone.
  *
  * D, J, A and G (where its domain is) each fail the job unless: the user's real search list and
  * default keychain are as they were; the view was written within `SECURITY_MS` and the engine
@@ -48,7 +49,8 @@
  * landed in `.credentials.json` (0600), the second adding to the first, with no keychain item
  * of its with either `HOME`; `auth status` answered, signed out, within `COMMAND_MS`; and the
  * login page showed and the sign-in ended at its cancel, nothing of it left. The user's login
- * keychain, searched in the job's session right after D, must hold no Claude Code item, and
+ * keychain, searched in the job's session right after D, must hold no Claude Code item; D's
+ * confinement must have held, so its login ran kept as the helper's runner keeps it; and
  * nothing of the probe may be left (no item, plist, loaded service or process). It prints one
  * JSON line a context and exits 0 only then.
  */
@@ -70,6 +72,7 @@ import { served, type SignsIn } from "../../sources/src/served.ts";
 import { runnerEnv } from "../helper/helper.ts";
 import { runnerPath, SYSTEM_PATH } from "../install/env.ts";
 import { DAEMON_LABEL, accountOf, helperDaemon, SYSTEMS } from "../install/system.ts";
+import { confinement } from "../runner/confine.ts";
 import { dataFolder, deviceLayout, engineHomeName } from "../runner/layout.ts";
 import { signIn, type SigninReport } from "../runner/signin.ts";
 import { engineHome } from "../runner/signins.ts";
@@ -304,7 +307,8 @@ async function child(context: string, engines: string, run: string): Promise<unk
   // The real login, as the runner starts it: its page shown, then cancelled.
   const started = Date.now();
   let shownMs: number | null = null;
-  const signing = signIn(layout, ENGINE, (report: SigninReport) => {
+  const kept = await confinement("darwin", layout);
+  const signing = signIn(layout, kept, ENGINE, (report: SigninReport) => {
     if (report.state === "open" && shownMs === null) {
       shownMs = Date.now() - started;
       signing.cancel();
@@ -329,7 +333,8 @@ async function child(context: string, engines: string, run: string): Promise<unk
   const login = { shownMs, ended: end?.state ?? null, left: left() };
 
   return { context, where, realBefore, step, entry, homes, keychains, item, securityAgent,
-           service, store, gone, status, confined, login, realAfter: realView() };
+           service, store, gone, status, confined, confinement: kept.state, login,
+           realAfter: realView() };
 }
 
 // -- the daemon's root program: the child started as the helper starts its runner -----------
@@ -516,6 +521,8 @@ async function main(): Promise<void> {
     gone?: { remove: Ran[]; keychain: Record<string, Ran> };
     status?: Ran & { loggedIn: unknown };
     login?: { shownMs: number | null; ended: string | null; left: number };
+    // This computer's confinement (`confinement`), as the context's runner proves it.
+    confinement?: string;
   };
   const childOf = (context: string): Child | null => {
     const ran = (records[context] as { child?: Partial<Child> | null } | undefined)?.child;
@@ -583,7 +590,11 @@ async function main(): Promise<void> {
          login.shownMs !== null && login.ended === "cancelled" && login.left === 0, login);
   };
 
-  asserted("D", "under the helper's launch daemon", childOf("D"));
+  const d = childOf("D");
+  asserted("D", "under the helper's launch daemon", d);
+  // The helper's runner signs in kept to the engine's home, so D's login ran so too.
+  said("D: this computer's confinement held, as the helper's runner proves it at its start",
+       d?.confinement === "held", { confinement: d?.confinement ?? null });
   // A 44 means looked for and not found only where the user's login keychain is searched
   // there: J, in the same session with the real HOME, adds and finds a raw item of its own.
   const j = childOf("J");

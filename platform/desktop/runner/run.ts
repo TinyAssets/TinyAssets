@@ -9,7 +9,8 @@
  *    `lapses`): while the link is down the run is `away` at the object and its frames wait in
  *    the outbox, posted at the reattach. A post the object refuses (the run settled) ends it.
  * 2. Its engine's CLI must be installed here, its record's pinned package (`engineBin`); one
- *    that is not is refused, never a CLI found on the user's `PATH`.
+ *    that is not is refused, never a CLI found on the user's `PATH`. A runner that can't keep
+ *    a run to its own paths refuses every run (`device_unconfined`, `confine.ts`).
  * 3. A run that carries a hook (the owner's rules naming a tool its CLI's hook matches, or the
  *    agent's own hooks) runs only where its record places that hook at a device and the
  *    device's policy tier holds for its credential (`placesAt`, `tierCovers`); any other is
@@ -24,6 +25,7 @@
  *    its CLI starts (the core's `storeResume`).
  * 6. Its CLI's doors are the forwarder's (`relocated`); its frames are its lines, its session
  *    ids read from them, each owed (`#owe`) as it arrives, as the start's is before its resume.
+ *    Its CLI, and each hook check run before it, is kept to the run's own paths (`runReach`).
  * 7. At its end, its sessions are staged out by id (`#stage`), its files synced out, what the
  *    sync reported said, and its end posted.
  */
@@ -76,9 +78,10 @@ import {
   type SyncReport, tookSessions,
 } from "../../sandbox/runner/core/sync.ts";
 
+import { type Confinement, type Reach, runReach } from "./confine.ts";
 import { Fence } from "./fence.ts";
 import { type DeviceLayout, type DeviceSystem, deviceSystem, engineHomeName } from "./layout.ts";
-import { engineHome, homeKeychain, policyTier } from "./signins.ts";
+import { engineHome, homeKeychain, homeTmp, policyTier, statusesOnce } from "./signins.ts";
 
 /** Whether a start carries the agent's own hooks. */
 function ownHooks(start: Pick<StartDoc, "hooks">): boolean {
@@ -334,6 +337,8 @@ export interface RunPlace {
   readonly live: (run: string) => boolean;
   /** The hook program's text (built into the runner's bundle) and its SHA-256. */
   readonly program: HookProgram;
+  /** How this computer keeps a run to its own paths, or why it can't (`confine.ts`). */
+  readonly confinement: Confinement;
 }
 
 /** The hook program the runner carries (`hook-entry.ts`), and its digest, which names it. */
@@ -399,6 +404,9 @@ export class DeviceRun {
                            authority: this.start.authority, records: served() };
     let rec: Served | null = null;
     try {
+      if (this.#place.confinement.state !== "held") {
+        this.#refuse("device_unconfined");
+      }
       rec = record(this.start.engine);
       if (!installedAt(layout.engines, rec)) {
         this.#refuse("engine_not_installed");
@@ -505,7 +513,8 @@ export class DeviceRun {
    * checks, each run as the CLI will run it, in its own environment.
    */
   async #held(rec: Served, call: Invocation, home: string, system: string,
-              hook: { tools: string[]; digest: string } | undefined): Promise<void> {
+              hook: { tools: string[]; digest: string } | undefined, reach: Reach):
+      Promise<void> {
     const cli = rec.cli;
     const hooked = hook !== undefined && hook.tools.length > 0;
     const forbid = [...cli.per_credential?.[this.start.credential]?.forbid_env ?? [],
@@ -526,7 +535,8 @@ export class DeviceRun {
     if (call.shared !== null) {
       this.#refuse("device_hooks_owed");  // a file every run would share: none at a device
     }
-    const at: CheckAt = { layout: this.#place.layout, digest: hook.digest, as: (argv) => argv };
+    const at: CheckAt = { layout: this.#place.layout, digest: hook.digest,
+                          as: (argv) => this.#confined(reach, argv) };
     const decide = cli.decide;
     if (hooked && !("unsupported" in decide)) {
       await startCheck(at, call, decide,
@@ -711,7 +721,21 @@ export class DeviceRun {
 
   /** Whether `rec`'s device tier holds here now (`policyTier`), its status checked once. */
   async #tier(rec: Served): Promise<boolean> {
-    return (await policyTier(deviceSystem(), this.#place.layout)).includes(rec.id);
+    const { layout, confinement } = this.#place;
+    return (await policyTier(deviceSystem(), layout, statusesOnce(layout, confinement)))
+      .includes(rec.id);
+  }
+
+  /**
+   * `argv` kept to `reach` (`confine.ts`); a runner that can't keep it refused the run as it
+   * began (`run`), so here one throws.
+   */
+  #confined(reach: Reach, argv: readonly string[]): string[] {
+    const { confinement } = this.#place;
+    if (confinement.state !== "held") {
+      throw new Error(`a run here is never started unconfined (${confinement.state})`);
+    }
+    return confinement.wrap(reach, argv);
   }
 
   /**
@@ -729,11 +753,14 @@ export class DeviceRun {
     const system = systemOf(layout, this.start.run);
     safeDirs("/", system, 0o700);
     const program = hook === undefined ? null : this.#program();
-    const call = this.#invoked(() => invocation(rec, relocated(this.start, this.#place.doors),
+    const made = this.#invoked(() => invocation(rec, relocated(this.start, this.#place.doors),
                                                 process.env, {
       layout, home, sessions: sessionHomes(layout, rec)[this.#kind()].dir, system,
       skills: [...skillsOf(layout.workspace, this.start.agent).values()],
       ...(hook === undefined ? {} : { hook }) }));
+    // The home's own temporary folder, which the confinement writes, for the CLI and each of
+    // its hook checks alike, as for its sign-in (`engineHomeEnv`).
+    const call: Invocation = { ...made, env: { ...made.env, TMPDIR: homeTmp(home) } };
     if (!existsSync(join(call.cwd, "agent.json"))) {
       this.#refuse("agent_missing");
     }
@@ -748,7 +775,8 @@ export class DeviceRun {
       }
       safeWrite(system, path, bytes, 0o600);
     }
-    await this.#held(rec, call, home, system, hook);
+    const reach = runReach(layout, home, system, program);
+    await this.#held(rec, call, home, system, hook, reach);
     let altered = false;
     const fenced = fencedPaths(rec, home, deviceSystem(), hook !== undefined);
     const holds = async () => {
@@ -774,7 +802,7 @@ export class DeviceRun {
       if (altered || !fence.now()) {
         this.#refuse("rules_altered");
       }
-      const code = await this.#spawn(call, home, rec);
+      const code = await this.#spawn(call, rec, reach);
       if (altered || !await fence.held()) {
         this.#refuse("rules_altered");
       }
@@ -784,10 +812,13 @@ export class DeviceRun {
     }
   }
 
-  /** The CLI spawned by `call`, its lines its frames and its session ids, to its exit. */
-  async #spawn(call: Invocation, home: string, rec: Served): Promise<number> {
-    const cli = spawnBounded(call.argv, {
-      cwd: call.cwd, env: { ...call.env, TMPDIR: join(home, "tmp") },
+  /**
+   * The CLI spawned by `call`, kept to `reach`, its lines its frames and its session ids, to
+   * its exit.
+   */
+  async #spawn(call: Invocation, rec: Served, reach: Reach): Promise<number> {
+    const cli = spawnBounded(this.#confined(reach, call.argv), {
+      cwd: call.cwd, env: call.env,
       stdio: [call.stdin === null ? "ignore" : "pipe", "pipe", "pipe"] },
     Number.POSITIVE_INFINITY);
     // Named at once, with no await before it, so a runner stopped from here on leaves it named

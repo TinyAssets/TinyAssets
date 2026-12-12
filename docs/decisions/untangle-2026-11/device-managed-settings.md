@@ -293,6 +293,11 @@ Fixed:
   runner among them), by one OS prompt, and what the app says when it is declined:
   `untangle/device-managed-settings`. Split out, and owed on the next line.
 - The root-owned install is owed once, in `device-hooks.md` (`untangle/device-root-install`).
+- [ ] `policyTier`'s `there` parameter (`desktop/runner/signins.ts`) is set only by its tests,
+  which stub the admin sources through it (found in #6045's review). The tests reach the
+  sources another way (the paths are the record's, under `/etc` and `/Library`, which a test
+  can't write), chosen by its research, and the parameter goes
+  (`untangle/device-policy-there`).
 
 ## Sources
 

@@ -7,11 +7,12 @@
  * - **`signin-check`**, sent at each attach: answered once with the report (`POST
  *   DEVICE_REPORT_PATH`, the key its bearer): the check's epoch, the device's capacity, each
  *   signing engine's sign-in here (status only), its live runs with their lease epochs, and
- *   what runs it takes (the engines installed here, and the runs' hooks).
+ *   what runs it takes (the engines installed here, the runs' hooks, and whether it keeps
+ *   each run to its own paths, `confined`: none where it can't, `confine.ts`).
  *   A report the doors could not take is sent again, its wait doubling to a heartbeat, while
  *   that check is the latest; any refusal is the end of that check (a newer one answers).
- * - **`launch`**: the start run here (`DeviceRun`), once; the same start sent again is the
- *   same run. **`cancel`**: the run stopped, its end posted.
+ * - **`launch`**: the start run here (`DeviceRun`), once, kept to its own paths; the same
+ *   start sent again is the same run. **`cancel`**: the run stopped, its end posted.
  * - **Stop** (`stop`), its host's at a quit, or the system's SIGTERM: each live run told
  *   TinyAssets quit here, then ended through its own end, no launch taken meanwhile, then the
  *   runner's exit (`stop.ts`), bounded by its host (`END_MS`).
@@ -52,13 +53,16 @@ import { installedAt } from "../../sandbox/runner/core/layout.ts";
 import type { Fetch, Send } from "../../sandbox/runner/core/send.ts";
 import { runnerPath } from "../install/env.ts";
 
+import type { Confinement } from "./confine.ts";
 import { type DeviceLayout, deviceSystem } from "./layout.ts";
 import {
   DeviceRun, type HookProgram, reclaimHomes, runSecret, Serial, Writing,
 } from "./run.ts";
 import { launchStart } from "./start.ts";
 import { type Signing, signIn, type SigninReport, signOut, signsInHere } from "./signin.ts";
-import { installed, policyTier, type Signin, signins, statusesOnce } from "./signins.ts";
+import {
+  installed, policyTier, type Signin, signins, type Statuses, statusesOnce,
+} from "./signins.ts";
 
 /** A frame down the link, as the app's link hands it (`app/link.ts` `Frame`). */
 export interface Frame {
@@ -128,6 +132,12 @@ export interface DeviceOptions {
    * (`install/proof.ts`): only `proven` names any engine's tier (`device-root-install.md` §6).
    */
   readonly install: InstallState;
+  /**
+   * This computer's confinement, as its host proved it at this start (`confine.ts`
+   * `confinement`): each run, sign-in and status check kept to its own paths, or, where it
+   * can't be, no run taken, and its report saying why.
+   */
+  readonly confinement: Confinement;
 }
 
 export class DeviceRunner {
@@ -175,7 +185,7 @@ export class DeviceRunner {
     const forwarder = await Forwarder.open(o.layout.doorsPort, { [DEVICE_HEADER]: o.key },
                                            o.fetch, (run) => runner!.#runs.has(run));
     runner = new DeviceRunner(o, forwarder);
-    runner.#signins = await signins(o.layout);
+    runner.#signins = await signins(o.layout, runner.#statuses());
     return runner;
   }
 
@@ -219,9 +229,15 @@ export class DeviceRunner {
     }
   }
 
+  /** Each engine's status check here, each run once, kept as this computer keeps them. */
+  #statuses(): Statuses {
+    return statusesOnce(this.#o.layout, this.#o.confinement);
+  }
+
   /** The sign-ins and installs read again (one changed here): a change reattaches. */
   async signinsChanged(): Promise<void> {
-    const now = { signins: await signins(this.#o.layout), installed: installed(this.#o.layout) };
+    const now = { signins: await signins(this.#o.layout, this.#statuses()),
+                  installed: installed(this.#o.layout) };
     this.#signins = now.signins;
     if (this.#reported !== null && JSON.stringify(now) !== JSON.stringify(this.#reported)) {
       this.#o.reattach();
@@ -316,7 +332,8 @@ export class DeviceRunner {
    * reports: in the one slot a sign-in or a sign-out holds here (`#hold`).
    */
   async login(engine: string, told: (report: SigninReport) => void): Promise<void> {
-    await this.#hold(engine, told, (rec) => signIn(this.#o.layout, rec, told));
+    await this.#hold(engine, told,
+                     (rec) => signIn(this.#o.layout, this.#o.confinement, rec, told));
   }
 
   /** A code the owner pasted for the sign-in of `engine` going here, to its CLI alone. */
@@ -333,7 +350,8 @@ export class DeviceRunner {
 
   /** The owner's sign-out of `engine` here, as `login`, in the same slot. */
   async logout(engine: string, told: (report: SigninReport) => void): Promise<void> {
-    await this.#hold(engine, told, (rec) => signOut(this.#o.layout, rec, told));
+    await this.#hold(engine, told,
+                     (rec) => signOut(this.#o.layout, this.#o.confinement, rec, told));
   }
 
   /**
@@ -426,7 +444,8 @@ export class DeviceRunner {
     const run = new DeviceRun(start, { layout: this.#o.layout, send, serial: this.#serial,
                                        writing: this.#writing, doors: this.#forwarder.origin,
                                        live: (each) => this.#runs.has(each),
-                                       program: this.#o.program });
+                                       program: this.#o.program,
+                                       confinement: this.#o.confinement });
     run.away = !this.#up;
     this.#runs.set(start.run, run);
     this.#o.live(this.#runs.size);
@@ -444,21 +463,22 @@ export class DeviceRunner {
   async #answer(epoch: number): Promise<void> {
     this.#check = epoch;
     // Each engine's status check run once, read by its sign-in and by its policy tier.
-    const status = statusesOnce(this.#o.layout);
+    const status = this.#statuses();
     const found = await signins(this.#o.layout, status);
     const runs: ReportedRun[] = [...this.#runs.values()].map((run) =>
       ({ run_id: run.start.run, epoch: run.start.lease.epoch }));
     // What it takes: the engines installed here, and the runs' hooks, each as its record
-    // places them at a device (`device-hooks.md`), which `choose` reads beside this.
+    // places them at a device (`device-hooks.md`), which `choose` reads beside this; and
+    // none where it can't keep a run to its own paths (`confined`).
     const here = installed(this.#o.layout);
     // A runner its host could not prove started from the protected install names no tier,
     // so the device holds no rule kind (`device-root-install.md` §6).
     const report: DeviceReport = { epoch, capacity: this.#capacity, signins: found, runs,
                                    installed: here, hooks: true,
                                    parent_tier: this.#o.install !== "proven" ? []
-                                     : await policyTier(deviceSystem(), this.#o.layout,
-                                                        undefined, status),
-                                   install: this.#o.install };
+                                     : await policyTier(deviceSystem(), this.#o.layout, status),
+                                   install: this.#o.install,
+                                   confined: this.#o.confinement.state };
     for (let wait = HEARTBEAT_MS / 20; this.#check === epoch; wait = Math.min(wait * 2,
                                                                                 HEARTBEAT_MS)) {
       let status: number;
