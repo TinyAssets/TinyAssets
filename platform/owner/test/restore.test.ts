@@ -1577,42 +1577,56 @@ async function heldAt(stub: Stub, name: string, files: ReturnType<typeof gateFor
 }
 
 describe("a restore's sweep of the chunks no row names", () => {
-  it("reads a new file written with bytes collected after its backup was made", async () => {
-    const o = await owner();
-    const bytes = filled(INLINE_BYTES + 100, 41);
-    const hash = sha256Hex(bytes);
-    const path = `${W}/released.bin`;
-    const written = await o.stub.fileWrite(o.bind(), { path, expected_etag: null, content: bytes });
-    if (!("entry" in written)) throw new Error("the original write conflicted");
-    await o.stub.fileRemove(o.bind(), { path, expected_etag: written.entry.etag, recursive: false });
-    await o.stub.fileHistoryPurge(o.bind(), { path });
+  it.each(["fileWrite", "fileUploadCommit"] as const)(
+    "reads a new file written through %s using bytes collected after the backup", async (door) => {
+      const o = await owner();
+      const bytes = filled(INLINE_BYTES + 100, 41);
+      const hash = sha256Hex(bytes);
+      const path = `${W}/released.bin`;
+      const written = await o.stub.fileWrite(o.bind(), { path, expected_etag: null, content: bytes });
+      if (!("entry" in written)) {
+        throw new Error("the original write conflicted");
+      }
+      await o.stub.fileRemove(o.bind(), { path, expected_etag: written.entry.etag, recursive: false });
+      await o.stub.fileHistoryPurge(o.bind(), { path });
 
-    const gen = await generate(o.stub);
-    expect(gen.lines).toContainEqual(expect.objectContaining({
-      t: "row", table: "file_chunks", row: expect.objectContaining({ sha256: hash, state: "garbage" }),
-    }));
-    expect(gen.lines).not.toContainEqual(expect.objectContaining({ t: "chunk", sha256: hash }));
-    expect(await bucketed(o.stub, [hash])).toEqual(["stored"]);
-    await setFiles(o, { max_bytes: 0 });
-    await runInDurableObject(o.stub, async (_, state) => {
-      const now = Date.now() / 1000;
-      await storesOn(state).files.run(now, now + 60);
+      const gen = await generate(o.stub);
+      expect(gen.lines).toContainEqual(expect.objectContaining({
+        t: "row", table: "file_chunks",
+        row: expect.objectContaining({ sha256: hash, state: "garbage" }),
+      }));
+      expect(gen.lines).not.toContainEqual(expect.objectContaining({ t: "chunk", sha256: hash }));
+      expect(await bucketed(o.stub, [hash])).toEqual(["stored"]);
+      await setFiles(o, { max_bytes: 0 });
+      await runInDurableObject(o.stub, async (_, state) => {
+        const now = Date.now() / 1000;
+        await storesOn(state).files.run(now, now + 60);
+      });
+      expect(await bucketed(o.stub, [hash])).toEqual(["missing"]);
+      expect((await o.stub.restoreSource(platform(o.name))).generations)
+        .toContainEqual(expect.objectContaining({ gen: gen.gen, restorable: true }));
+      const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+      const stub = await lose(o);
+      await stub.restoreBegin(platform(o.name), { namespace: space!["ns"] as string, gen: gen.gen });
+      expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done" });
+
+      const copy = `${W}/written-after-restore.bin`;
+      if (door === "fileWrite") {
+        await stub.fileWrite(o.bind(), { path: copy, expected_etag: null, content: bytes });
+      } else {
+        const upload = await stub.fileUploadBegin(o.bind(), { size: bytes.byteLength, chunks: [hash] });
+        if (upload.missing.includes(hash)) {
+          await stub.fileUploadChunks(o.bind(), { intent_id: upload.intent_id,
+                                                  chunks: [{ sha256: hash, bytes }] });
+        }
+        await stub.fileUploadCommit(o.bind(), { intent_id: upload.intent_id, path: copy,
+                                                expected_etag: null });
+      }
+      const read = await stub.fileRead(o.bind(), { path: copy });
+      const result = await stub.fileReadChunks(o.bind(), { path: copy, version: read.entry.version,
+                                                          first: 0, count: 1 });
+      expect(result.chunks).toEqual([bytes]);
     });
-    expect(await bucketed(o.stub, [hash])).toEqual(["missing"]);
-    expect((await o.stub.restoreSource(platform(o.name))).generations)
-      .toContainEqual(expect.objectContaining({ gen: gen.gen, restorable: true }));
-    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
-    const stub = await lose(o);
-    await stub.restoreBegin(platform(o.name), { namespace: space!["ns"] as string, gen: gen.gen });
-    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done" });
-
-    const copy = `${W}/written-after-restore.bin`;
-    await stub.fileWrite(o.bind(), { path: copy, expected_etag: null, content: bytes });
-    const read = await stub.fileRead(o.bind(), { path: copy });
-    const result = await stub.fileReadChunks(o.bind(), { path: copy, version: read.entry.version,
-                                                        first: 0, count: 1 });
-    expect(result.chunks).toEqual([bytes]);
-  });
 
   it("deletes a chunk put after E, and keeps every chunk a row names: a live file's, an " +
      "upload's held at E, and a deleted one's an open export reads, which revives", async () => {
