@@ -1,117 +1,94 @@
 /**
  * An engine home's keychain view (`homeKeychain`, `device-signin-macos-store.md`), on any host:
- * the system table's data, and the calls a home's making runs, each to a stand-in `security`
- * that keeps a home's default keychain in that home, as macOS keeps it in the preferences
- * `HOME` names. What the real `security` and each CLI then do is the keychain probe's
- * (`test/keychain-probe-macos.ts`, CI's macOS runners).
+ * the system table's data, and the preferences a home's making writes. What `security` and
+ * each CLI then do with them is the keychain probe's (`test/keychain-probe-macos.ts`, CI's
+ * macOS runners).
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { served } from "../../sources/src/served.ts";
+import { SYSTEMS } from "../install/system.ts";
 
-/** The system the runner takes itself to be on, and the stand-in `security`'s path. */
-const stand = vi.hoisted(() => ({ system: "darwin" as "darwin" | "linux", security: "" }));
+/** The system the runner takes itself to be on. */
+const stand = vi.hoisted(() => ({ system: "darwin" as "darwin" | "linux" }));
 
 vi.mock("./layout.ts", async (real) => ({
   ...await real<typeof import("./layout.ts")>(),
   deviceSystem: () => stand.system,
 }));
-vi.mock("../install/system.ts", async (real) => {
-  const actual = await real<typeof import("../install/system.ts")>();
-  const view = actual.SYSTEMS.darwin.homeKeychain!;
-  const at = (argv: readonly string[]) => [stand.security, ...argv.slice(1)];
-  return { ...actual, SYSTEMS: { ...actual.SYSTEMS, darwin: { ...actual.SYSTEMS.darwin,
-    get homeKeychain() {
-      return { keychain: view.keychain, read: at(view.read), set: at(view.set) };
-    } } } };
-});
 
-const { SYSTEMS } = await vi.importActual<typeof import("../install/system.ts")>(
-  "../install/system.ts");
 const { deviceLayout } = await import("./layout.ts");
 const { engineHome } = await import("./signins.ts");
 
 const CLAUDE = served().get("claude-code")!;
-const SYSTEM_KEYCHAIN = "/Library/Keychains/System.keychain";
+const VIEW = SYSTEMS.darwin.homeKeychain!;
 
 let dir = "";
-let calls = "";
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "ta-signins-"));
-  calls = join(dir, "calls");
   stand.system = "darwin";
-  stand.security = join(dir, "security");
-  // Each call's `HOME` and arguments, one a line; a home's default kept in it, as
-  // `security` prints it (quoted, indented); a set refused while `refuse` is there.
-  writeFileSync(stand.security, `#!/bin/sh
-echo "\${HOME-none}|$*" >> '${calls}'
-case "$*" in
-  "default-keychain -d user")
-    [ -f "$HOME/default" ] || { echo "no default keychain" >&2; exit 1; }
-    printf '    "%s"\\n' "$(cat "$HOME/default")";;
-  "default-keychain -d user -s "*)
-    [ -f '${dir}/refuse' ] && { echo "refused here" >&2; exit 50; }
-    printf '%s' "$5" > "$HOME/default";;
-  *) exit 2;;
-esac
-`, { mode: 0o755 });
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const called = () => existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : [];
+/** Each `<key>` of a property list, and each value of its entries, in order. */
+const keys = (plist: string) => [...plist.matchAll(/<key>([^<]+)<\/key>/g)].map((key) => key[1]);
+const values = (plist: string) => [...plist.matchAll(
+  /<(?:string|integer)>([^<]+)<\/(?:string|integer)>/g)].map((each) => each[1]);
 
 describe("an engine home's keychain view", () => {
-  it("is macOS's System keychain, read and set in the home's own preference domain", () => {
-    const read = ["/usr/bin/security", "default-keychain", "-d", "user"];
-    expect(SYSTEMS.darwin.homeKeychain).toEqual({ keychain: SYSTEM_KEYCHAIN, read,
-                                                  set: [...read, "-s", SYSTEM_KEYCHAIN] });
+  it("is macOS's System keychain, the default and whole search list of the home's preferences",
+     () => {
+    expect(VIEW.path).toBe("Library/Preferences/com.apple.security.plist");
+    expect(VIEW.entry).toEqual({ DbName: "/Library/Keychains/System.keychain",
+                                 GUID: "{87191ca3-0fc9-11d4-849a-000502b52122}",
+                                 SubserviceType: 6 });
+    const entry = ["DbName", "GUID", "SubserviceType"];
+    expect(keys(VIEW.plist)).toEqual(["DLDBSearchList", ...entry, "DefaultKeychain", ...entry]);
+    const each = [VIEW.entry.DbName, VIEW.entry.GUID, String(VIEW.entry.SubserviceType)];
+    expect(values(VIEW.plist)).toEqual([...each, ...each]);
     expect(SYSTEMS.linux.homeKeychain).toBeNull();
   });
 
-  it("is set where the home names no default, HOME its whole env, and only read after", () => {
+  it("is written in the home where none is, the user's alone, and kept as it is after", () => {
     const layout = deviceLayout(join(dir, "data"), process.execPath);
     const home = engineHome(layout, CLAUDE);
-    expect(called()).toEqual([`${home}|default-keychain -d user`,
-                              `${home}|default-keychain -d user -s ${
-                                SYSTEM_KEYCHAIN}`]);
-    expect(readFileSync(join(home, "default"), "utf8")).toBe(SYSTEM_KEYCHAIN);
+    const file = join(home, VIEW.path);
+    expect(readFileSync(file, "utf8")).toBe(VIEW.plist);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    const written = statSync(file).ino;
     expect(engineHome(layout, CLAUDE)).toBe(home);
-    expect(called().slice(2)).toEqual([`${home}|default-keychain -d user`]);
+    expect(statSync(file).ino).toBe(written);
   });
 
-  it("is set again where the home names another default", () => {
+  it("is written again where the home's preferences say anything else", () => {
+    const layout = deviceLayout(join(dir, "data"), process.execPath);
+    const file = join(engineHome(layout, CLAUDE), VIEW.path);
+    writeFileSync(file, VIEW.plist.replace(VIEW.entry.DbName, "/Users/a/login.keychain-db"));
+    engineHome(layout, CLAUDE);
+    expect(readFileSync(file, "utf8")).toBe(VIEW.plist);
+  });
+
+  it("fails the home loudly where a link stands on its path", () => {
     const layout = deviceLayout(join(dir, "data"), process.execPath);
     const home = engineHome(layout, CLAUDE);
-    writeFileSync(join(home, "default"), `${home}/Library/Keychains/login.keychain-db`);
-    engineHome(layout, CLAUDE);
-    expect(called().slice(2).map((call) => call.split("|")[1]))
-      .toEqual(["default-keychain -d user", `default-keychain -d user -s ${SYSTEM_KEYCHAIN}`]);
-    expect(readFileSync(join(home, "default"), "utf8")).toBe(SYSTEM_KEYCHAIN);
+    rmSync(join(home, "Library"), { recursive: true });
+    mkdirSync(join(dir, "elsewhere"));
+    symlinkSync(join(dir, "elsewhere"), join(home, "Library"));
+    expect(() => engineHome(layout, CLAUDE)).toThrow();
   });
 
-  it("refused, fails the home loudly, saying why", () => {
-    const layout = deviceLayout(join(dir, "data"), process.execPath);
-    writeFileSync(join(dir, "refuse"), "");
-    expect(() => engineHome(layout, CLAUDE))
-      .toThrow(/keychain view of .*engine-claude-code failed: .*-s \/Library\/Keychains\/System\.keychain exited 50: refused here/);
-  });
-
-  it("whose command cannot start, fails the home loudly", () => {
-    const layout = deviceLayout(join(dir, "data"), process.execPath);
-    rmSync(stand.security);
-    expect(() => engineHome(layout, CLAUDE)).toThrow(/keychain view of .* failed: .*ENOENT/);
-  });
-
-  it("is none on Linux: no call", () => {
+  it("is none on Linux: no preferences written", () => {
     stand.system = "linux";
     const layout = deviceLayout(join(dir, "data"), process.execPath);
-    expect(existsSync(engineHome(layout, CLAUDE))).toBe(true);
-    expect(called()).toEqual([]);
+    const home = engineHome(layout, CLAUDE);
+    expect(statSync(join(home, "Library"), { throwIfNoEntry: false })).toBeUndefined();
   });
 });

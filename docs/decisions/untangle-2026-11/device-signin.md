@@ -148,10 +148,10 @@ A helped runner's sign-in is `untangle/device-install-helper-signin`. Its probe 
 this PR's macOS keychain device could not keep Claude Code's sign-in: in the user's session
 with `HOME` the engine home, `security` hung and Claude Code's write landed nowhere, so its
 sign-in read not signed in at the status check. `untangle/device-signin-macos-store` gives
-every engine home the System keychain as its default, so Claude Code keeps its sign-in in the
-engine home's `.credentials.json` there too (`device-runner.md` §2,
-`device-signin-macos-store.md`): the live step above is expected to pass for Claude Code on a
-keychain Mac, and records any dialog macOS shows a person there.
+every engine home keychain preferences naming the System keychain its default and search
+list, so Claude Code keeps its sign-in in the engine home's `.credentials.json` there too
+(`device-runner.md` §2, `device-signin-macos-store.md`): the live step above is expected to
+pass for Claude Code on a keychain Mac, and records any dialog macOS shows a person there.
 
 ## Sources (read 2026-12-09)
 

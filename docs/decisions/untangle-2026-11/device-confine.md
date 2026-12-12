@@ -84,10 +84,12 @@ real move (Direction 5). Below are the facts, the design, and the proposed split
   - bubblewrap needs unprivileged user namespaces. Ubuntu 24.04 restricts those by AppArmor by
     default, and a profile in `/etc/apparmor.d` (root) lifts the restriction [U1].
 - **Keychains.** On a device Claude Code keeps its sign-in in the engine home's
-  `.credentials.json`, never the macOS Keychain: every engine home's default keychain is the
-  System keychain (`device-runner.md` §2, `device-signin-macos-store.md`), so a confinement
-  needs no keychain exception for a sign-in. What `security` answers under a profile denying
-  securityd is the `keychain-probe` job's context C, recorded for that research. The
+  `.credentials.json`, never the macOS Keychain: every engine home's own keychain preferences
+  name the System keychain its default and search list (`device-runner.md` §2,
+  `device-signin-macos-store.md`), so a confinement needs no keychain exception for a sign-in.
+  What `security` and Claude Code do with that view under a profile denying securityd is each
+  `keychain-probe` context's `confined` record, kept for that research (on 5ff6c9edf it was
+  taken under a profile whose self-test did not yet hold, so it is not yet a reading). The
   confinement runs the CLI as the same user, under an OS profile.
 
 ## 4. The design chosen

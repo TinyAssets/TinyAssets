@@ -94,14 +94,25 @@ export interface InstallSystem {
   readonly terminal: Terminal;
   /**
    * The keychain view every engine home a device makes gets (`homeKeychain`;
-   * `device-signin-macos-store.md`), or null where a home needs none: `keychain`, the default
-   * keychain the home's own preferences name, one the user cannot write, so a CLI run with
-   * `HOME` that home finds no item and has its write refused at once, and keeps its sign-in in
-   * its own file store, as under the helper's daemon; `read`, the command printing the home's
-   * default; `set`, the one naming `keychain` its default. Each runs with `HOME` the home.
+   * `device-signin-macos-store.md`), or null where a home needs none: the home's own keychain
+   * preferences (`path`, under the home: the file the Security framework reads for the user's
+   * domain, by `HOME`), whose text (`plist`) names `entry`, a keychain the user cannot write, its
+   * default and its whole search list. So a CLI run with `HOME` that home finds no item and has
+   * its write refused at once, and keeps its sign-in in its own file store, as under the
+   * helper's daemon.
    */
-  readonly homeKeychain: { readonly keychain: string; readonly read: readonly string[];
-                           readonly set: readonly string[] } | null;
+  readonly homeKeychain: { readonly path: string; readonly entry: KeychainEntry;
+                           readonly plist: string } | null;
+}
+
+/**
+ * A keychain as an entry of the Security framework's preferences (`DLDBListCFPref.cpp`): its
+ * path, its storage module's GUID and that module's subservice type.
+ */
+export interface KeychainEntry {
+  readonly DbName: string;
+  readonly GUID: string;
+  readonly SubserviceType: number;
 }
 
 /** The helper's launch daemon's label (macOS). */
@@ -266,10 +277,26 @@ const LINUX: InstallSystem = {
   homeKeychain: null,
 };
 
-/** macOS's System keychain, which every user reads and none but root writes. */
-const SYSTEM_KEYCHAIN = "/Library/Keychains/System.keychain";
-/** `security(1)`'s default keychain in the user's preference domain, the one `HOME` names. */
-const DEFAULT_KEYCHAIN = ["/usr/bin/security", "default-keychain", "-d", "user"] as const;
+/**
+ * macOS's System keychain, which every user reads and none but root writes, as the entry
+ * `security list-keychains -s` writes for it: the Apple file CSP/DL module's GUID, a CSP and DL
+ * (6). Set as a default by `security default-keychain -s`, it is refused, since the user does
+ * not own it (`StorageManager.cpp` `keychainOwnerPermissionsValidForDomain`); read from the
+ * file, it is honoured. The keychain probe holds this entry to the one `security` writes.
+ */
+const SYSTEM_KEYCHAIN: KeychainEntry = Object.freeze({
+  DbName: "/Library/Keychains/System.keychain", GUID: "{87191ca3-0fc9-11d4-849a-000502b52122}",
+  SubserviceType: 6 });
+
+/** Keychain preferences naming `entry` the default keychain and the whole search list. */
+function keychainPlist(entry: KeychainEntry): string {
+  const dict = ["\t\t<dict>", "\t\t\t<key>DbName</key>", `\t\t\t<string>${entry.DbName}</string>`,
+                "\t\t\t<key>GUID</key>", `\t\t\t<string>${entry.GUID}</string>`,
+                "\t\t\t<key>SubserviceType</key>",
+                `\t\t\t<integer>${entry.SubserviceType}</integer>`, "\t\t</dict>"];
+  return plist(["DLDBSearchList", "DefaultKeychain"].flatMap((key) =>
+    [`\t<key>${key}</key>`, "\t<array>", ...dict, "\t</array>"]));
+}
 
 const MACOS: InstallSystem = {
   os: DEVICE_OS["darwin"]!,
@@ -307,8 +334,8 @@ const MACOS: InstallSystem = {
                        ran(["codesign", "--display", "--entitlements", "-", "--xml", runtime]).out);
   },
   terminal: "bsd",
-  homeKeychain: { keychain: SYSTEM_KEYCHAIN, read: DEFAULT_KEYCHAIN,
-                  set: [...DEFAULT_KEYCHAIN, "-s", SYSTEM_KEYCHAIN] },
+  homeKeychain: { path: "Library/Preferences/com.apple.security.plist", entry: SYSTEM_KEYCHAIN,
+                  plist: keychainPlist(SYSTEM_KEYCHAIN) },
 };
 
 /** Every system the protected install installs on, by Node's name for it. */

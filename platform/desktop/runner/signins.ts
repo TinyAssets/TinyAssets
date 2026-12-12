@@ -7,14 +7,13 @@
  * credential is read into the report: a status check's answer is read for its
  * `status_equals` fields alone.
  */
-import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import type { DevicePlacement } from "../../sources/src/schema.ts";
 import { type Served, served, signsIn } from "../../sources/src/served.ts";
 import { COMMAND_MS } from "../../sandbox/runner/protocol.ts";
-import { safeDirs, safeRead } from "../../sandbox/runner/core/fsafe.ts";
+import { safeDirs, safeRead, safeWrite } from "../../sandbox/runner/core/fsafe.ts";
 import { installedAt } from "../../sandbox/runner/core/layout.ts";
 import { statesHold } from "../../sandbox/runner/core/login.ts";
 import { engineEnv, homeDirs } from "../../sandbox/runner/core/engine-env.ts";
@@ -44,35 +43,20 @@ export function engineHome(layout: DeviceLayout, rec: Served): string {
 
 /**
  * `home` given the system's keychain view (`InstallSystem.homeKeychain`; macOS's alone,
- * `device-signin-macos-store.md`): its default keychain read with `HOME` the home its whole
- * environment (each command names its program by its path), and set only when it names
- * another or none. Nothing here touches a keychain item. Each call is bounded
- * (`COMMAND_MS`) and runs before this returns, so no caller starts a CLI in a home without it;
- * one that fails or outlasts its bound throws, so the home takes no run and its caller says why.
+ * `device-signin-macos-store.md`): its own keychain preferences, written whole where they say
+ * anything else, so they name the System keychain its default and search list. Nothing here
+ * runs `security` or touches a keychain item. A write that fails throws (a link on its path is
+ * refused), so the home takes no run and its caller says why.
  */
 export function homeKeychain(home: string): void {
   const view = SYSTEMS[deviceSystem()].homeKeychain;
   if (view === null) {
     return;
   }
-  const call = (argv: readonly string[]) => {
-    const done = spawnSync(argv[0]!, argv.slice(1), {
-      env: { HOME: home }, encoding: "utf8", timeout: COMMAND_MS,
-      killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] });
-    if (done.error !== undefined) {
-      throw new Error(`the keychain view of ${home} failed: ${argv.join(" ")}: ${
-        done.error.message}`);
-    }
-    return done;
-  };
-  const read = call(view.read);
-  if (read.status === 0 && read.stdout.trim().replace(/^"|"$/g, "") === view.keychain) {
-    return;
-  }
-  const set = call(view.set);
-  if (set.status !== 0) {
-    throw new Error(`the keychain view of ${home} failed: ${view.set.join(" ")} exited ${
-      set.status ?? set.signal}: ${set.stderr.trim()}`);
+  const path = join(home, view.path);
+  const plist = new TextEncoder().encode(view.plist);
+  if (safeRead(home, path)?.equals(plist) !== true) {
+    safeWrite(home, path, plist, 0o600);
   }
 }
 

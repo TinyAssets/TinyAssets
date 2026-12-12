@@ -108,10 +108,10 @@ export function systemsOf(program: string): string {
  * vendor keeps one home, the engine's own, so its sign-in (Claude Code's `.credentials.json`
  * under its config folder; Codex's file under `CODEX_HOME`) is there for every run; a run on a
  * key alone is its own, made fresh, so a key run reads no vendor sign-in. On macOS each home's
- * default keychain is the System keychain (`homeKeychain`), so every CLI there keeps its
- * sign-in in its own file, never a Keychain item: nothing of TinyAssets touches a keychain item
- * with `HOME` a home here, and sets only that home's default keychain
- * (`device-signin-macos-store.md`).
+ * own keychain preferences name the System keychain its default and search list
+ * (`homeKeychain`), so every CLI there keeps its sign-in in its own file, never a Keychain
+ * item: nothing of TinyAssets touches a keychain item with `HOME` a home here, and writes only
+ * that home's keychain preferences (`device-signin-macos-store.md`).
  */
 export function engineHomeName(record: Served): string {
   return `engine-${record.id}`;

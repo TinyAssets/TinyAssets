@@ -15,8 +15,8 @@ name: Desktop protected install (macOS)
 # trial writes the machine's own paths: it runs only on this throwaway runner (root.mjs refuses
 # elsewhere). The Linux trials are the desktop app leg's, in tests.yml.
 #
-# keychain-probe: that every engine home a device makes, given the System keychain as its
-# default (homeKeychain), keeps Claude Code's sign-in in its own .credentials.json, in each
+# keychain-probe: that every engine home a device makes, its keychain preferences naming the
+# System keychain its default and search list (homeKeychain), keeps Claude Code's sign-in in its own .credentials.json, in each
 # context a runner runs in (the helper's launch daemon, the user's own session) and leaves the
 # user's own keychains be, and what a profile denying securityd does to it
 # (platform/desktop/test/keychain-probe-macos.ts;
@@ -121,9 +121,9 @@ jobs:
         # arm64 and Intel on macOS 15, and arm64 on macOS 26: standard runners alone.
         runner: [macos-15, macos-15-intel, macos-26]
     runs-on: ${{ matrix.runner }}
-    # A watchdog: Claude Code's install, then five contexts, four each up to two minutes of its
-    # login (about 4 minutes in all on #6040's runs, which waited out three 60 s hangs this
-    # view removes).
+    # A watchdog: Claude Code's install, then four contexts, each up to two minutes of its
+    # login and a few 10 s bounds of its confined record (5ff6c9edf's runs, which waited out
+    # six candidates' hangs in each, took under 15 minutes).
     timeout-minutes: 15
     defaults:
       run:
