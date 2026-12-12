@@ -77,3 +77,34 @@ another bundles, and wrangler would bundle it in unseen: `doors/src/` could impo
   - the wrangler module's `platform/ci/wrangler.ts` and `platform/contract/src/refusal.ts`
     (of `{paths,wrangler}` and `{checks,refusal}`);
   - the repository's scripts' `scripts/**`.
+
+## The kernels' layers, from the table
+
+`untangle/contract-readers`: the two findings review 6278686017 left on #6025.
+
+- **Pre-existing: the shape checks' layers were a hand-kept copy of the table.**
+  `ci/kit/kernels.ts`'s `CONTRACT_READERS` named "every layer that may import the contract"
+  and missed six that may: the owner Worker's entry, the desktop app, the device's install
+  and helper, the device's runner, the desktop app's tests and the device runner's tests
+  (#6025 had added the importer's guards by hand for the same reason). A kernel now holds,
+  of the layers it names, each file that may import its home, by the import table's own
+  rule (`imports.ts`'s `mayLand`, which the layer check uses too, an `inherits` layer's
+  workspace included). The object and key-set tests name every layer, so the table alone
+  says where they are held; the list is deleted. A kernel's `under` folder is deleted too:
+  of a Worker's source only the owner's may import its clock, and no repository script may
+  import the contract, so the rule says what the folders said.
+- **Found by it, each fixed:** `desktop/runner/start.ts`'s own object test (`isObject`, a
+  guard of a name its file gave `Record<string, unknown>`), its whole-number test and its
+  key-set test, now `checks.ts`'s `object`, `whole` and `keyed`; and
+  `desktop/test/root-trials.ts`'s key-set test of the helper's poll, now `keyed`. The object
+  test now sees a guard of a type its own file names for `Record<string, unknown>`, the
+  form `start.ts`'s copy took, the only one in the tree.
+- **The same gap in the other kernels' lists:** SHA-256 and `Date.now()` held "a Worker's
+  source" but not the owner Worker's entry, split from it by #5652. Both now hold it; it
+  holds neither today.
+- **Nit (thread 4871408324):** a case holds that a file in an `inherits` layer credits none
+  of its workspace's other layers' entries, which only `layerProblems`' one `use` per file
+  enforced.
+- Fact 17 retro-check: of the three open PRs, #6027 touches `desktop/test/root-trials.ts`
+  and `desktop/app/pairing.ts` and adds no object or key-set test; #5692 and #5343 touch no
+  file the kernels now hold that they did not.
