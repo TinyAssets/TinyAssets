@@ -500,6 +500,16 @@ function ownLayers(layer: Layer, ws: string, layers: readonly Layer[],
     && pattern.replaceAll("<ws>", ws).replaceAll("<worker>", ws).startsWith(`platform/${ws}/`)));
 }
 
+/**
+ * Whether a file `layer` holds, in `ws`, may import what lands at `to`: by its layer's `may`,
+ * or, where the layer `inherits`, by its workspace's other layers'.
+ */
+export function mayLand(layer: Layer, ws: string | null, to: string,
+                        layers: readonly Layer[], workers: readonly string[]): boolean {
+  return [layer, ...(layer.inherits === true && ws !== null
+    ? ownLayers(layer, ws, layers, workers) : [])].some((each) => mayImport(each, ws, to, workers));
+}
+
 /** A script whose JSDoc types it (JavaScript), by its name. */
 const SCRIPT_DOCS = /\.[cm]?jsx?$/;
 
@@ -661,8 +671,6 @@ export function relativeLoads(from: string, source: string,
 function edgeViolations(layer: Layer, layers: readonly Layer[], from: string, ws: string | null,
                         named: readonly (string | null)[], has: (path: string) => boolean,
                         workers: readonly string[], cutover: CutoverLayer, at: string): string[] {
-  const holders = [layer, ...(layer.inherits === true && ws !== null
-    ? ownLayers(layer, ws, layers, workers) : [])];
   const goes = isGone(cutover.gone, at);
   const out: string[] = [];
   for (const specifier of named) {
@@ -677,7 +685,7 @@ function edgeViolations(layer: Layer, layers: readonly Layer[], from: string, ws
         continue;
       }
       const sole = importersOf(to);
-      if (!holders.some((each) => mayImport(each, ws, to, workers))) {
+      if (!mayLand(layer, ws, to, layers, workers)) {
         out.push(`${from} imports ${to}`);
       } else if (sole !== undefined && !sole.includes(from)) {
         out.push(`${from} imports ${to}, which only ${sole.join(" and ")} may import`);
