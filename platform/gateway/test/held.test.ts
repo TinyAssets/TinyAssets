@@ -120,7 +120,7 @@ describe("a held call's length, weight and holds", () => {
                                         headers: { "content-length": String(EGRESS_BODY_MAX) } }),
       granting(), stop.readable);
     // It holds only what its bytes need: one slot, not the pool.
-    await until(() => pool.state().held === 1, "the unit held", 1500);
+    await until(() => pool.state().held === 1, "the unit held");
     const small = JSON.stringify({ model: model.id, input: "hi" });
     const other = await egress.forward("alice", C1, 1, blob, posted("/v1/responses", small,
       steer({ mode: "echo" })), granting(), new ReadableStream());
@@ -132,7 +132,7 @@ describe("a held call's length, weight and holds", () => {
     expect([stopped.response.status, await stopped.response.json()]).toEqual(
       [499, { error: { code: "aborted", message: "aborted" } }]);
     expect(await outcome(stopped)).toEqual({ state: "failed" });
-    await until(() => pool.state().held === 0, "the unit let go", 1500);
+    await until(() => pool.state().held === 0, "the unit let go");
   });
 
   it("refuses a body stalled past its deadline, its slots let go", async () => {
@@ -179,7 +179,7 @@ describe("a held call's length, weight and holds", () => {
         asked = true;
         return new Promise(() => undefined);  // the owner's object never answers
       }, stop.readable);
-    await until(() => asked, "the reserve asked", 1500);
+    await until(() => asked, "the reserve asked");
     await stop.writable.getWriter().close();
     const stopped = await answer;
     expect(await stopped.response.json()).toMatchObject({ error: { code: "aborted" } });
@@ -229,18 +229,18 @@ describe("a held call's sender, and its weight past ASCII", () => {
           method: "POST", headers: { "content-length": String(EGRESS_BODY_MAX) },
           body: new ReadableStream<Uint8Array>({ start() { /* sends nothing */ } }),
         }), granting(), new ReadableStream()));
-      await until(() => pool.state().held === GATEWAY_POOL_SLOTS, "the pool held", 1500);
+      await until(() => pool.state().held === GATEWAY_POOL_SLOTS, "the pool held");
       // Alice's ordinary call (one unit), a moment later, waits while mallory's silent calls
       // hold the pool, up to their units' deadline; at it they go, and she lands.
       await vi.advanceTimersByTimeAsync(1);
       const text = JSON.stringify({ model: model.id, input: "hi" });
       const asked = egress.forward("alice", C1, 1, alice, posted("/v1/responses", text,
         steer({ mode: "echo" })), granting(), new ReadableStream());
-      await until(() => pool.state().waiting === 1, "alice's wait", 1500);
+      await until(() => pool.state().waiting === 1, "alice's wait");
       await vi.advanceTimersByTimeAsync(SLOT_WAIT_MS - 2);
       expect(pool.state()).toMatchObject({ held: GATEWAY_POOL_SLOTS, waiting: 1 });
       await vi.advanceTimersByTimeAsync(1);
-      await until(() => pool.state().waiting === 0, "alice's unit", 1500);
+      await until(() => pool.state().waiting === 0, "alice's unit");
       const answer = await asked;
       expect(answer.response.status).toBe(200);
       await answer.response.body?.cancel();
@@ -250,7 +250,7 @@ describe("a held call's sender, and its weight past ASCII", () => {
     } finally {
       vi.useRealTimers();
     }
-    await until(() => pool.state().held === 0, "the pool let go", 1500);
+    await until(() => pool.state().held === 0, "the pool let go");
   });
 
   it("never counts a wait for a unit against the sender", async () => {

@@ -23,6 +23,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OPEN_GATES, writeControl } from "../../ci/fixtures";
+import { polled, until } from "../../ci/workerd";
 import {
   closedNetwork, EGRESS_HOST, egressTokenOf, GENERATION_HEADER, generationOf, runUrls,
   signinUrls, withEgressToken, withGeneration,
@@ -86,58 +87,14 @@ interface Seen {
 
 const seen = async (): Promise<Seen> => await e2b("/state") as unknown as Seen;
 
-/** How often a wait reads again. */
-const POLL_MS = 20;
-
-/**
- * When the running test's own timeout ends it, on `performance`'s clock (a test that fakes
- * `Date` leaves it be): set as each test begins (`beforeEach`).
- */
-let testEnds = Number.NaN;
-
-/**
- * `read`'s answer once `holds` of it, read every `POLL_MS`: what another request makes,
- * awaited. The wait is the test's own budget: it ends a poll before the test's timeout,
- * throwing what `missed` makes of the last answer, so a test that runs out of time names what
- * never came rather than only that it timed out.
- */
-async function polled<T>(read: () => Promise<T>, holds: (value: T) => boolean,
-                         missed: (last: T | undefined) => string): Promise<T> {
-  if (Number.isNaN(testEnds)) {
-    throw new Error("a wait runs only inside a test, whose timeout bounds it");
-  }
-  const began = performance.now();
-  let last: T | undefined;
-  let done = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const ended = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(
-      `${missed(last)}, in ${Math.round(performance.now() - began)} ms, to a poll before ` +
-      "the test's own timeout")), testEnds - POLL_MS - began);
-  });
-  const poll = async (): Promise<T> => {
-    while (!done) {
-      last = await read();
-      if (holds(last)) {
-        return last;
-      }
-      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-    }
-    return ended;
-  };
-  try {
-    return await Promise.race([poll(), ended]);
-  } finally {
-    done = true;
-    clearTimeout(timer);
-  }
-}
-
 /** What the fake saw, once `found` holds of it: a call another request makes, awaited. */
 async function seenOnce(found: (state: Seen) => boolean, what: string): Promise<Seen> {
-  return polled(seen, found, (last) => `the fake never saw ${what} (it saw ${last === undefined
-    ? "nothing yet" : `${last.pages.length} pages, ${last.rings.length} rings and ` +
-      `${last.commands.length} commands`})`);
+  const last = await polled(seen, found);
+  if (!found(last)) {
+    throw new Error(`the fake never saw ${what} (it saw ${last.pages.length} pages, ` +
+                    `${last.rings.length} rings and ${last.commands.length} commands)`);
+  }
+  return last;
 }
 
 /**
@@ -262,15 +219,12 @@ async function armedAfter(act: () => Promise<unknown>, read: () => Promise<numbe
   expect(at!).toBeLessThanOrEqual(after + delay);
 }
 
-beforeEach(async (context) => {
+beforeEach(async () => {
   await e2b("/reset", {});
   await control({ ...OPEN, ...NUMBERS });
-  // Last, so the test's own clock, which starts after every hook, never ends before this one.
-  testEnds = performance.now() + context.task.timeout;
 });
 
 afterEach(async () => {
-  testEnds = Number.NaN;
   // A look of this test's owners that runs on into the next test meets the fake's next reset
   // (`fake-e2b.ts` `born`), so nothing of it lands in that test's record.
   for (const who of made.splice(0)) {
@@ -1314,8 +1268,7 @@ describe("the look before the runtime ceiling", () => {
     // The release finds the sandbox gone: forgotten, its slot owed, and no row left to look at.
     expect(await stub(who).release({ lease_id: LEASE.lease_id })).toEqual({ paused: false });
     // The look armed at once takes it to the line, with no one running the alarm by hand.
-    await polled(reserved, (held) => held === 0,
-                 (held) => `the line never took the owed slot back (${held} held)`);
+    await until(async () => await reserved() === 0, "the line to take the owed slot back");
   });
 
   it("gives back every slot owed before an erasure deletes the object's storage", async () => {
@@ -1591,8 +1544,7 @@ describe("the runner, by digest", () => {
         expect((await seen()).sandboxes[0]!.state).toBe("running");
         expect(await runInDurableObject(stub(who), (_instance, state) =>
           state.storage.sql.exec("SELECT paused FROM sandboxes").one().paused)).toBe(0);
-        await polled(() => alarmOf(who), (at) => at !== null,
-                     () => "the look was never armed");
+        await until(async () => await alarmOf(who) !== null, "the look armed");
       }
     });
   }
