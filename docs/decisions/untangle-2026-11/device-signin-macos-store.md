@@ -179,7 +179,7 @@ mach-lookup (global-name "com.apple.SecurityServer"))'` with the view as built, 
   `.credentials.json` within 500 ms (jobs 150845034910, 150845034699; `device-confine.md` §8).
 - [ ] Each context's record taken under the device's own profile, not `confined`'s, so the
   stance holds in the helper's and the user's sessions alike, not only the job's:
-  `untangle/device-confine`.
+  `untangle/device-confine-trial` (`device-confine.md` Owed).
 
 The live step stays the founder's, owed in `device-signin.md` (`live:` the founder's first
 device sign-in), now expected to pass for Claude Code on a keychain Mac.
