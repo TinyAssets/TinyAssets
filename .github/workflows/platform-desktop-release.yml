@@ -33,7 +33,7 @@ name: Platform desktop release (manual, founder-approved)
 #                 holds nothing; Developer ID, it gains the `production` environment
 #                 (`untangle/desktop-release-signed`).
 #   build       - no token beyond reading, no environment: the pinned tools installed with no
-#                 scripts, then the release's files (bundles by esbuild, locks, manifest,
+#                 scripts, then the release's files (bundles by esbuild, manifest,
 #                 installer, `build-release.mjs`), the signed apps beside them, uploaded as this
 #                 run's artifact. What the jobs before attest build is what the release holds:
 #                 the attestation covers the files they built, so their output is trusted for

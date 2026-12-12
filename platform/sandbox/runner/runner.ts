@@ -101,7 +101,7 @@ import type { Definition } from "../../sources/src/schema";
 import { type Served, served, signsIn } from "../../sources/src/served";
 import { SIGNIN_REFUSALS, type SigninRefusal, signinShape } from "../../sources/src/signin";
 import { DECIDE_HEADER, decideDoor, RUNNER_HEADER, SYNC_HEADER } from "../../contract/src/egress";
-import { CHUNK_BYTES, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
+import { CHUNK_BYTES, HEARTBEAT_MS, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
 import { WORKSPACE } from "../../contract/src/paths";
 import { FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
 
@@ -110,7 +110,7 @@ import {
 } from "./core/engine";
 import { SkillRefused } from "./core/plugin";
 import { DECIDE_ENV, hookTools } from "./core/decide";
-import { FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster } from "./core/frames";
+import { FLUSH_MS, lineEvent, Outbox, Poster } from "./core/frames";
 import { sendWith, TRUST_ENV } from "./send";
 import { relocated } from "./core/forwarder";
 import { type CheckAt, envFiles, hooksCheck, startCheck } from "./core/checks";
@@ -134,9 +134,10 @@ import { CARRY_FILE, CARRY_MAX_BYTES, type CarryAnswer, CODE_SUFFIX, type Comman
          COMMAND_MS, EXIT, type HookCommand, hookProgram, inboxCode, inboxDoc, JOB_FILES,
          type JobKind, JOBS, INBOX, LEASE_FILE, type LeaseFile, PROTOCOL, type QuietAnswer,
          RUNNERS, type SigninDoc, type StartDoc, type StateAnswer, STATE_DIR } from "./protocol";
-import { type Bounded, dropHome, engineEnv, generationsDir, homeOf, keepHome, KILLED_BY_TERM,
-         locksDir, nextGeneration, readJson, record, sortedWalk, spawnBounded, storeDir,
-         storeHome, systemOf, withStore } from "./core/session";
+import { engineEnv } from "./core/engine-env";
+import { dropHome, generationsDir, homeOf, keepHome, locksDir, nextGeneration, readJson, record,
+         sortedWalk, storeDir, storeHome, systemOf, withStore } from "./core/session";
+import { type Bounded, KILLED_BY_TERM, spawnBounded } from "./core/spawn";
 import { loginFiles, withRunUser } from "./run-user";
 import { binPath, SANDBOX, SYNC_HOME, TERMINAL } from "./sandbox";
 import { DOORS, openForwarder } from "./forward";

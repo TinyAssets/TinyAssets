@@ -1153,11 +1153,21 @@ describe("platform-recorders", () => {
     }
   }
 
-  /** Whether process `pid` still runs: its record is there, and not a zombie's. */
+  /** The flag Linux sets on a process once it has begun to exit (`include/linux/sched.h`). */
+  const PF_EXITING = 0x4;
+
+  /**
+   * Whether process `pid` still runs: its record is there, and is neither a zombie's nor one
+   * the kernel has begun ending (`PF_EXITING` in its flags). A killed process closes its files,
+   * and so the run's output, before it is a zombie, so a run can end while one it started is
+   * still exiting.
+   */
   function running(pid: number): boolean {
     expect(Number.isInteger(pid) && pid > 0, `a pid, not ${pid}`).toBe(true);
     try {
-      return !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+      const [state, , , , , , flags] = readFileSync(`/proc/${pid}/stat`, "utf8")
+        .replace(/^.*\) /s, "").split(" ");
+      return state !== "Z" && (Number(flags) & PF_EXITING) === 0;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {
         return false;

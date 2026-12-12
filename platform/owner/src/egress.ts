@@ -54,7 +54,8 @@
  * binding cap its `rule`). Its input is held at the model's context window, so the charge
  * bounds the call's cost. Then the open row charged and the output cap the charge leaves
  * (the gateway clamps the request's own to it), with whether the model is a router
- * (`routed`, which the gateway prices the answer by); or the row a refusal receipt and its
+ * (`routed`, which the gateway prices the answer by) and the fallbacks it held, the only ones
+ * the gateway sends (`fallbacks`); or the row a refusal receipt and its
  * stream ended. Until it is
  * reserved an admitted call is open as any other (it counts to the rate, is beaten, and
  * settled lost when its beats stop), charged nothing.
@@ -265,26 +266,23 @@ export function egressPrice(models: readonly ModelRecord[], input: number,
 }
 
 /**
- * Whether a call of `model` holds no more than one of `than` alone, under the owner's `caps`,
- * both of a connection's `models` on a source of `record`, so a fallback the owner hands
- * beside `than` (`runs.ts` `#pick`) never raises a hold `#reserve` makes that may bind, and
- * the owner's caps only ever limit the model `auto` chose (Fact 15).
- * - Its charge, which a cost cap may bind: each model `model` is priced by (`pricedBy`) costs,
- *   by `egressPrice` at `model`'s window, at most one `than` is priced by at `than`'s, at every
- *   output the door may hold, up to `than`'s cap. Each price is linear in the output but where
- *   a cap bends it, so comparing at those outputs compares at every one, to within 1 µ$ (each
- *   rounds up). A model priced at nothing holds nothing, whatever its window and cap.
- * - Its tokens, which only the owner's `run_tokens` binds (off unless set): the input held is
- *   the longest window a call lists, so under that cap `model`'s is no longer than `than`'s.
- * One whose price is not known is never one.
+ * Whether a call of `model` is charged no more than one of `than` alone, both of a
+ * connection's `models` on a source of `record`, so a fallback the owner hands beside `than`
+ * (`runs.ts` `#pick`) never raises the charge `#reserve` holds, which a cost cap may bind, and
+ * the owner's caps only ever limit the model `auto` chose (Fact 15): each model `model` is
+ * priced by (`pricedBy`) costs, by `egressPrice` at `model`'s window, at most one `than` is
+ * priced by at `than`'s, at every output the door may hold, up to `than`'s cap. Each price is
+ * linear in the output but where a cap bends it, so comparing at those outputs compares at
+ * every one, to within 1 µ$ (each rounds up). A model priced at nothing holds nothing,
+ * whatever its window and cap. One whose price is not known is never one. It reads no cap,
+ * so a cap the owner sets while a run is live cannot break it; the token hold, which only the
+ * owner's `run_tokens` binds, is `#reserve`'s, at each call.
  */
 export function heldAtMost(record: SourceRecord | undefined, models: readonly ModelRecord[],
-                           model: ModelRecord, than: ModelRecord,
-                           caps: Pick<EgressCaps, "run_tokens">): boolean {
+                           model: ModelRecord, than: ModelRecord): boolean {
   const own = pricedBy(record, models, model);
   const bound = pricedBy(record, models, than);
-  if (own === null || bound === null
-      || (caps.run_tokens !== null && model.contextWindow > than.contextWindow)) {
+  if (own === null || bound === null) {
     return false;
   }
   const most = than.maxTokens;
@@ -570,7 +568,8 @@ export class Egress {
   /**
    * In the door's unit, once the gateway parsed the admitted call's body: its charge, for
    * the model, tier and fallbacks that parse read (`#reserve`), set on its open row, and the
-   * metering the gateway holds the call to; or refused, the row a refusal receipt with its
+   * metering the gateway holds the call to, the fallbacks it held among them; or refused, the
+   * row a refusal receipt with its
    * code and its stream ended. The model and each fallback must be one the connection lists
    * on the call's API, its price known, and the model, where its API's path names it, the
    * path's; the tier one its rules price. Only an admitted model call still streaming, never
@@ -639,7 +638,8 @@ export class Egress {
                    charge.est_tokens, charge.est_cost, charge.day, charge.month, row.id);
     return { ok: true, metering: hand("metering", {
       max_output_tokens: charge.max_output_tokens, input_bytes: row.bytes_hint!, model: model.id,
-      tier, routed: by.routed }) };
+      tier, routed: by.routed,
+      fallbacks: charge.held.slice(1).map((each) => each.model.id) }) };
   }
 
   /**
@@ -676,14 +676,19 @@ export class Egress {
    * at the dearest rates of what it is priced by (`pricedBy`: the model itself, or every model
    * a router may route it to), times its tier's `multiplier`, so what it holds bounds what it
    * can cost, at the prices of the call, not of the pick; the settle gives the difference
-   * back. Refused, with the cap that binds, below `MIN_OUTPUT`.
+   * back. Under the owner's `run_tokens`, which counts the input held, a fallback wider than
+   * the named model is not held (`held`): the gateway sends only those held, so the cap, read
+   * here at every call, limits only the model the call names (Fact 15; review 6278793690).
+   * Refused, with the cap that binds, below `MIN_OUTPUT`.
    */
   #reserve(runId: string, source: string, candidates: readonly Candidate[],
            multiplier: number, now: number):
-      ({ ok: true } & Charged) | { ok: false; rule: string } {
+      ({ ok: true; held: readonly Candidate[] } & Charged) | { ok: false; rule: string } {
     const { model } = candidates[0]!;
-    const input = Math.max(...candidates.map((each) => each.model.contextWindow));
     const caps = this.#deps.caps(source);
+    const held = caps.run_tokens === null ? candidates
+      : candidates.filter((each) => each.model.contextWindow <= model.contextWindow);
+    const input = Math.max(...held.map((each) => each.model.contextWindow));
     const run = this.#deps.runUsage(runId);
     if (caps.run_requests !== null && run.requests >= caps.run_requests) {
       return { ok: false, rule: "run_requests" };
@@ -712,7 +717,7 @@ export class Egress {
       : caps.run_tokens - run.tokens - input;
     // Priced at the most any model it may be served on charges (`egressPrice`),
     // non-decreasing in the output.
-    const price = (output: number) => Math.ceil(Math.max(...candidates.map((each) =>
+    const price = (output: number) => Math.ceil(Math.max(...held.map((each) =>
       egressPrice(each.by.models, each.model.contextWindow, output))) * multiplier);
     const fits = (output: number) => price(output) <= costRoom;
     const output = largestFitting(Math.min(most, byTokens), fits);
@@ -720,7 +725,7 @@ export class Egress {
       const byTokensBinds = byTokens < floor && (byTokens < 0 || fits(byTokens));
       return { ok: false, rule: byTokensBinds ? "run_tokens" : costRule };
     }
-    return { ok: true, source, max_output_tokens: output, est_tokens: input + output,
+    return { ok: true, held, source, max_output_tokens: output, est_tokens: input + output,
              est_cost: price(output), day, month };
   }
 

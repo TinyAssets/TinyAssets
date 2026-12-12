@@ -17,21 +17,22 @@
  * (`TA_TRUSTED_ROOT`, `verify.ts`); never older than the release installed; each of its files
  * checked against the manifest; and the Node it runs on, the release's own tarball, checked
  * against the manifest too. The user it registers is the one who asked (`SUDO_UID`), or
- * `--uid`.
+ * `--uid`, by their account on this computer. Its engines are every npm record's, each from
+ * the lock this file carries (`install.ts`).
  */
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { helperFingerprint, helperFingerprintFile } from "../../contract/src/device.ts";
-import { served } from "../../sources/src/served.ts";
+import { npmInstalled, served } from "../../sources/src/served.ts";
 
 import { helperIdentity, publicKeyOf } from "../helper/identity.ts";
 import { askedBy, carried } from "./env.ts";
 import { install } from "./install.ts";
 import { fileDigest } from "./proof.ts";
-import { installedVersion, lockFiles, stagingFolder } from "./release.ts";
+import { installedVersion, stagingFolder } from "./release.ts";
 import { nodeSystem } from "./runtime.ts";
-import { installSystem } from "./system.ts";
+import { accountOf, installSystem } from "./system.ts";
 import { fetchRelease } from "./verify.ts";
 
 /** The Sigstore trusted root this installer was built with (JSON), or null for none (`build/`). */
@@ -70,6 +71,7 @@ if (base === undefined || release === undefined || !/^[1-9][0-9]*$/.test(release
 
 const system = installSystem();
 const { root, state } = system;
+const user = accountOf(system, uid) ?? fail(`uid ${uid} has no account on this computer`);
 // The release's files staged under the helper's own state, which root alone writes, never
 // `TMPDIR`, and gone once the install is done or fails.
 let staging = "";
@@ -91,22 +93,10 @@ try {
     throw new Error(`the Node this installer runs on is not release ${
       staged.release.version}'s for ${nodeSystem()}`);
   }
-  // Each engine the release carries a lock for, its two files in a folder of their own, as
-  // `install` takes a record's lock folder.
-  const engines = [...served().values()]
-    .filter((record) => record.cli?.install.manager === "npm"
-      && lockFiles(record.id).lock in staged.release.files)
-    .map((record) => {
-      const locks = join(staging, "locks", record.id);
-      mkdirSync(locks, { recursive: true, mode: 0o700 });
-      copyFileSync(join(staging, lockFiles(record.id).manifest), join(locks, "package.json"));
-      copyFileSync(join(staging, lockFiles(record.id).lock), join(locks, "package-lock.json"));
-      return { record, locks };
-    });
-  install({
-    root, state, uid, node: node!,
+  await install({
+    root, state, user, node: node!,
     bundles: { helper: join(staging, "helper.mjs"), runner: join(staging, "helped-runner.mjs") },
-    engines,
+    engines: [...served().values()].filter(npmInstalled),
     release: staged,
     service: !args.includes("--no-unit"),
   });

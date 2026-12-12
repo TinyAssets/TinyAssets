@@ -2,17 +2,19 @@
  * The protected install's root trial on macOS (`docs/decisions/untangle-2026-11/
  * device-root-install.md` §14, "Slice 2, as built"), run by `root.mjs` as root on CI's throwaway
  * macOS runner alone: macOS has no mount namespace to keep its writes, so it writes the
- * machine's own paths (the install, the helper's state, its launch daemon, the build account),
- * and `root.mjs` refuses to run it anywhere else.
+ * machine's own paths (the install, the helper's state, its launch daemon), and `root.mjs`
+ * refuses to run it anywhere else.
  *
  * A release made as the release workflow makes one, attested by a stand-in Sigstore
  * (`made-release.ts`), served here over HTTPS, is installed by its fresh-download installer as
- * `sudo` runs it for the runner's user, its launch daemon too. Then:
+ * `sudo` runs it for the runner's user, its launch daemon too, under a caller's umask of 077
+ * and with the network's way out a proxy (`HTTPS_PROXY`, `connect-proxy.ts`). Then:
  *
  * - the install proves, or is `unprotected` for SIP alone where this runner runs with it off,
  *   and every path in it is root's;
  * - its Node is re-signed with the hardened runtime and no `get-task-allow`, and runs, as does
- *   the engine installed from its lock, as the user, on the helped runner's environment;
+ *   each engine the core installed from its lock, fetched by the proxy, as the user, on the
+ *   helped runner's environment;
  * - an engine started by `#!/usr/bin/env node` (Codex) runs on the install's Node on that
  *   environment, never on a `node` planted in `/usr/local/bin`, which Homebrew gives an Intel
  *   Mac's user to write (`device-node.md`);
@@ -21,7 +23,6 @@
  * - a program the installed runtime starts doesn't hold the pipe the helper hands it at fd 3,
  *   as `runner/helped.ts` checks before it starts: on macOS, by libuv's spawn default
  *   (`POSIX_SPAWN_CLOEXEC_DEFAULT`), not fd 3's own flag;
- * - nothing of the build account's is left running;
  * - an ACL that lets the user write the install, or a mode that lets a group, makes it
  *   `tampered`.
  *
@@ -37,13 +38,13 @@ import { join, relative } from "node:path";
 
 import { helperFingerprintFile } from "../../contract/src/device.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
-import { served } from "../../sources/src/served.ts";
+import { npmInstalled, served } from "../../sources/src/served.ts";
 import { runnerEnv } from "../helper/helper.ts";
 import { helperSocket } from "../helper/paths.ts";
-import { BUILD_USER } from "../install/install.ts";
 import { PROVEN, proveInstall } from "../install/proof.ts";
 import { nodeSystem, nodeTarball, pinnedNodeTarball } from "../install/runtime.ts";
 import { accountOf, DAEMON_LABEL, runtimeOpen, sipHeld, SYSTEMS } from "../install/system.ts";
+import { connectProxy } from "./connect-proxy.ts";
 import { madeRelease } from "./made-release.ts";
 
 const PLATFORM = process.env["TA_PLATFORM"] ?? "";
@@ -112,12 +113,16 @@ madeRelease({ platform: PLATFORM, keys: `${WORK}/sigstore`, version: 1, out: `${
               env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: WORK } });
 
 // Its fresh-download installer, as `sudo sh tinyassets-install` runs it for this runner's user,
-// trusting the trial's certificate as the network's.
+// trusting the trial's certificate as the network's, under a caller's umask of 077, its way
+// out the proxy.
+const proxy = await connectProxy();
 const installed = await new Promise<{ status: number | null; out: string; err: string }>(
   (resolve) => {
-    const child = spawn("/bin/sh", [`${releases}/r1/tinyassets-install`], {
+    const child = spawn("/bin/sh", ["-c", 'umask 077 && exec /bin/sh "$@"', "sh",
+                                    `${releases}/r1/tinyassets-install`], {
       env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", SUDO_UID: String(UID),
              SSL_CERT_FILE: `${WORK}/cert.pem`, NODE_EXTRA_CA_CERTS: `${WORK}/cert.pem`,
+             HTTPS_PROXY: proxy.url, https_proxy: proxy.url,
              NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" },
       stdio: ["ignore", "pipe", "pipe"] });
     let [out, err] = ["", ""];
@@ -130,6 +135,7 @@ const installed = await new Promise<{ status: number | null; out: string; err: s
     child.once("close", (status) => resolve({ status, out, err }));
   });
 server.close();
+proxy.close();
 said("the fresh-download installer installs release 1 on macOS", installed.status === 0,
      { status: installed.status, out: installed.out.slice(-600), err: installed.err.slice(-1500) });
 if (installed.status !== 0) {
@@ -160,17 +166,25 @@ const sip = run(["csrutil", "status"]).out.trim();
 }
 
 // The runtime: re-signed with the hardened runtime and none of Node's own entitlements, and it
-// runs; the engine from its lock runs on it, as the user.
+// runs; each engine the core installed from its lock runs on it, as the user, naming its version.
 {
   const display = run(["codesign", "--display", "--verbose=1", RUNTIME]);
   const entitlements = run(["codesign", "--display", "--entitlements", "-", "--xml", RUNTIME]);
   const runs = run([RUNTIME, "-e", "console.log(6 * 7)"], USER);
-  const engine = run([entry, "--version"], USER, runnerEnv(ACCOUNT!, RUNTIME));
+  const engines = Object.fromEntries([...served().values()].filter(npmInstalled).map((record) => {
+    const ran = run([engineBin(join(ROOT, "engines"), record), "--version"], USER,
+                    runnerEnv(ACCOUNT!, RUNTIME));
+    return [record.id, ran.status === 0 && ran.out.includes(record.cli.install.version)
+      && record.cli.hosts.registry.every((host) => proxy.tunnels.includes(`${host}:443`))
+      || { said: (ran.out || ran.err).trim().slice(0, 300),
+           tunnels: [...new Set(proxy.tunnels)] }];
+  }));
   const open = runtimeOpen(display.err, entitlements.out);
-  said("the runtime is hardened and runs, and the engine runs on it", open === null && HOME !== ""
-    && runs.out.trim() === "42" && engine.status === 0,
+  said("the runtime is hardened and runs, and each engine, fetched by the proxy, runs on it",
+       open === null && HOME !== "" && runs.out.trim() === "42"
+       && Object.values(engines).every((ok) => ok === true),
   { open, flags: display.err.match(/flags=\S+/)?.[0], runs: runs.out.trim() || runs.err,
-    engine: (engine.out || engine.err).trim().slice(0, 300) });
+    engines });
 }
 
 // An engine started by `#!/usr/bin/env node` (Codex), as the user on the helped runner's
@@ -251,29 +265,6 @@ s.on("error", (e) => process.stdout.write(JSON.stringify({ error: e.code })));`]
     stdio: ["ignore", "pipe", "pipe", "pipe"] });
   said("no program the runtime starts holds the pipe at fd 3", probe.stdout.trim() === "closed",
        { out: probe.stdout.trim(), err: probe.stderr.trim().slice(0, 300) });
-}
-
-// Nothing of the build account's left running, each one left named (its pid, age and command),
-// read until none is left or `LEFT_MS` passes: a liveness bound only, as the installer's sweep's
-// is, since a process ended there is listed until it is reaped.
-{
-  const LEFT_MS = 10_000;
-  const id = run(["id", "-u", BUILD_USER]);
-  const listed = () => run(["ps", "-A", "-o", "uid=,pid=,etime=,command="]).out.split("\n")
-    .map((line) => line.trim().split(/\s+/))
-    .filter(([uid]) => uid !== undefined && uid !== "" && uid === id.out.trim())
-    .map(([, pid, age, ...command]) => ({ pid, age, command: command.join(" ").slice(0, 200) }));
-  // What was running at the first look, and how long they took to go, said even on a pass.
-  const first = listed();
-  let left = first;
-  let waited = 0;
-  for (; waited < LEFT_MS && left.length > 0; waited += 200) {
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    left = listed();
-  }
-  said("the build account is a system account of its own, with nothing left running",
-       id.status === 0 && Number(id.out) > 0 && Number(id.out) < 500 && left.length === 0,
-       { uid: id.out.trim(), left, first, waited });
 }
 
 // Each change a process of the user's could make if root let it: the install is `tampered`.

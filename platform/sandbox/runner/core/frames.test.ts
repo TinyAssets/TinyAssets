@@ -10,7 +10,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LEASE_TTL_S } from "../../../contract/src/limits";
 
-import { HEARTBEAT_MS, Outbox, Poster } from "./frames";
+import { HEARTBEAT_MS } from "../../../contract/src/limits";
+
+import { Outbox, Poster } from "./frames";
 import type { Send } from "./send";
 
 const TTL_MS = LEASE_TTL_S * 1000;

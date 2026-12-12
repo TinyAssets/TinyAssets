@@ -15,13 +15,22 @@
  *   more than `UNPACKED_MAX_BYTES` fails the install loudly (Fact 8).
  * - **Then** the record's `placed` (the one file a script would have put in place), and its
  *   bin linked at `node_modules/.bin`, as `npm ci` lays it out (`layout.ts` `engineBin`); its
- *   `verify_argv` run, its output naming the record's version; and the marker
+ *   `verify_argv` run as the place runs an engine (`runs`: its user and its PATH, so no vendor
+ *   code runs as the process that installs, which may be root, and an engine's `env node`
+ *   finds the place's Node), its output naming the record's version; and the marker
  *   (`markInstalled`) written last.
+ * - **Every folder and file** has its mode set whatever the umask: folders 0755 (the engines'
+ *   own 0700 where this makes it), files 0644 or 0755, so a tree root writes under a umask of
+ *   077 is the same tree its user's runner can run.
  * - **All of it in `<engines>/.<id>.next`**, renamed over `<engines>/<id>` only once whole, so
  *   no run and no `installedAt` sees half an install, and a failed one leaves the last whole.
  *   The last is moved aside to `.<id>.old` for the swap; an install cut short between the
  *   two renames leaves it there, and `putBack` puts it back: the next install before anything
  *   else, and a device's runner as it opens.
+ *
+ * It reads of a record its install and the home its check runs in (`InstallRecord`), and
+ * imports nothing that reads a record whole, so the template's bundle of it
+ * (`template/engines.ts`) carries no record but those it installs.
  *
  * The tar reader is this module's own: the pinned tarballs hold ustar regular files, folders
  * (`@types/node`'s) and pax headers that only restate the next file's path and size
@@ -30,25 +39,23 @@
  */
 import { createHash } from "node:crypto";
 import {
-  chmodSync, closeSync, copyFileSync, createReadStream, linkSync, lstatSync,
-  mkdirSync, openSync, renameSync, rmSync, symlinkSync, writeSync,
+  chmodSync, closeSync, copyFileSync, createReadStream, lchownSync, linkSync, lstatSync,
+  openSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeSync,
 } from "node:fs";
-import { join, posix } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { pipeline } from "node:stream";
 import { createGunzip } from "node:zlib";
 
 import {
   lockDigest, type LockEntry, lockPackages, scriptProblems,
 } from "../../../sources/src/lock";
-import type { Install } from "../../../sources/src/schema";
-import type { Served } from "../../../sources/src/served";
+import type { CliSpec, Install } from "../../../sources/src/schema";
 
-import { COMMAND_MS } from "../protocol";
-
-import { safeDirs, safeStream } from "./fsafe";
+import { engineEnv, homeDirs } from "./engine-env";
+import { removeEmpty, safeDirs, safeStream } from "./fsafe";
 import { markInstalled } from "./layout";
 import type { Fetch } from "./send";
-import { engineEnv, homeDirs, spawnBounded } from "./session";
+import { spawnBounded } from "./spawn";
 
 /**
  * One package's fetch, body included, its bound: about 150 MB of a native package (Codex's)
@@ -59,6 +66,8 @@ export const FETCH_MS = 10 * 60_000;
 export const FETCH_MAX_BYTES = 1024 ** 3;
 /** One package unpacked, its bound: four times the largest pinned (Codex's, 456 MB). */
 export const UNPACKED_MAX_BYTES = 2 * 1024 ** 3;
+/** The CLI's check, its bound: a cold start of the largest (Codex's native) on a slow disk. */
+export const VERIFY_MS = 60_000;
 
 /** An install that cannot be made from its record and lock, and why: nothing was installed. */
 export class InstallRefused extends Error {
@@ -71,14 +80,43 @@ export interface Progress {
   readonly of: number;
 }
 
+/**
+ * What an install reads of a record: its id, its install, the home and environment its check
+ * runs on, and its registry. A served record is one.
+ */
+export interface InstallRecord {
+  readonly id: string;
+  readonly cli: Pick<CliSpec, "install" | "home_env" | "env" | "no_update">
+    & { readonly hosts: Pick<CliSpec["hosts"], "registry"> };
+}
+
+/** `record`'s `InstallRecord` alone: what a place carries of a record to install it. */
+export function installRecord(record: InstallRecord): InstallRecord {
+  const { install, home_env, env, no_update, hosts } = record.cli;
+  return { id: record.id, cli: { install, home_env, ...env === undefined ? {} : { env },
+                                 no_update, hosts: { registry: hosts.registry } } };
+}
+
+/**
+ * How a place runs an engine: as which user and group, and on which PATH (the folder of the
+ * Node its runs run on first, so an engine started by `#!/usr/bin/env node` runs on it).
+ */
+export interface Runs {
+  readonly uid: number;
+  readonly gid: number;
+  readonly path: string;
+}
+
 export interface InstallOptions {
   /** Where each engine's CLI is installed (`<engines>/<id>`, `layout.ts` `engineBin`). */
   readonly engines: string;
-  readonly record: Served;
+  readonly record: InstallRecord;
   /** The record's lock (`sources/src/locks.ts`), as its file holds it. */
   readonly lock: unknown;
   /** The place's network, which reaches the registry. */
   readonly fetch: Fetch;
+  /** How the place runs the engine, as its CLI's check runs it. */
+  readonly runs: Runs;
   readonly progress: (progress: Progress) => void;
 }
 
@@ -91,7 +129,7 @@ export function hostSystem(): string {
   return `${process.platform}-${process.arch}`;
 }
 
-function npmOf(record: Served): NpmInstall {
+function npmOf(record: InstallRecord): NpmInstall {
   const install = record.cli.install;
   if (install.manager !== "npm") {
     throw new InstallRefused(`${record.id} is not an npm package, which this installs`);
@@ -113,7 +151,7 @@ function takes(list: unknown, value: string): boolean {
 }
 
 /** The packages `system` takes, by path, in the lock's order. */
-function wanted(record: Served, install: NpmInstall,
+function wanted(record: InstallRecord, install: NpmInstall,
                 packages: Readonly<Record<string, LockEntry>>,
                 system: string): [string, LockEntry][] {
   const [os = "", cpu = ""] = system.split("-");
@@ -145,7 +183,7 @@ function wanted(record: Served, install: NpmInstall,
 }
 
 /** `entry`'s `resolved`, an https URL on the record's registry, or a refusal. */
-function urlOf(record: Served, path: string, entry: LockEntry): string {
+function urlOf(record: InstallRecord, path: string, entry: LockEntry): string {
   let url: URL | null = null;
   try {
     url = typeof entry.resolved === "string" ? new URL(entry.resolved) : null;
@@ -311,12 +349,12 @@ function paxOf(body: Buffer): { path?: string; size?: string } {
 }
 
 /**
- * The gzipped tarball `file` unpacked under `into`: its regular files and folders alone, each
- * pax header skipped once its `path` and `size` are the next entry's own (any other record of
- * it ignored), or a refusal.
+ * The gzipped tarball `file` unpacked under `into` (a folder under `next`): its regular files
+ * and folders alone, each pax header skipped once its `path` and `size` are the next entry's
+ * own (any other record of it ignored), or a refusal.
  */
-async function unpacked(file: string, into: string): Promise<void> {
-  mkdirSync(into, { recursive: true, mode: 0o755 });
+async function unpacked(file: string, next: string, into: string): Promise<void> {
+  safeDirs(next, into, 0o755);
   let header = Buffer.alloc(0);
   let out: ReturnType<typeof safeStream> | null = null;
   // A pax header's body as it is read, its bytes `paxLeft` still to come.
@@ -463,22 +501,99 @@ function linkBin(next: string, install: NpmInstall, packages: Readonly<Record<st
     throw new InstallRefused(`${install.package}'s bin ${normal} is not in its package`);
   }
   chmodSync(file, 0o755);
-  mkdirSync(join(next, "node_modules", ".bin"), { recursive: true, mode: 0o755 });
+  safeDirs(next, join(next, "node_modules", ".bin"), 0o755);
   const bin = join(next, "node_modules", ".bin", install.bin);
   symlinkSync(posix.join("..", install.package, normal), bin);
   return bin;
 }
 
-/** The installed CLI's `verify_argv`, in a home of its own, naming the record's version. */
-async function verified(record: Served, install: NpmInstall, bin: string, home: string):
-    Promise<void> {
-  rmSync(home, { recursive: true, force: true });
-  mkdirSync(home, { mode: 0o700 });
+/** Every entry under `dir`, then `dir`, given to `runs`, the deepest first. */
+function givenTo(dir: string, runs: Runs): void {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (lstatSync(path).isDirectory()) {
+      givenTo(path, runs);
+    } else {
+      lchownSync(path, runs.uid, runs.gid);
+    }
+  }
+  lchownSync(dir, runs.uid, runs.gid);
+}
+
+/**
+ * A folder another user owns, emptied by that user (`find -delete`, which follows no link, its
+ * folders first made that user's to write), in a bounded child started in it (its folder, this
+ * process's, holds it in place, and the child needs no way through the folders above): what
+ * that user may not remove stays, so the caller's `rmdir` after refuses it. Its end is said, its
+ * exit code or the signal that killed it, for that refusal to say.
+ */
+async function emptiedByOwner(dir: string, owner: { uid: number; gid: number }): Promise<string> {
+  const started = performance.now();
+  const emptying = spawnBounded(
+    ["/bin/sh", "-c", "chmod u+rwx .; find . -mindepth 1 -type d -exec chmod u+rwx {} +; " +
+     "find . -mindepth 1 -delete"],
+    { env: { PATH: "/usr/bin:/bin" }, cwd: dir, uid: owner.uid, gid: owner.gid,
+      stdio: "ignore" }, VERIFY_MS);
+  const ended = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+    (resolve) => emptying.child.once("close", (code, signal) => resolve({ code, signal })));
+  await emptying.exit;
+  const { code, signal } = await ended;
+  const after = Math.round(performance.now() - started);
+  return signal === null
+    ? `its user's emptying exited ${code}`
+    : `its user's emptying was killed by ${signal} after ${after} ms (its bound: ${VERIFY_MS} ms)`;
+}
+
+/**
+ * `path` removed without this process walking a folder another user may write: a check's home
+ * is given to the user the check runs as, whose processes could swap a folder in it for a link
+ * while root walks it (`fsafe.ts`). A link or file is unlinked where it is (its folder this
+ * process's); a folder this process owns is emptied entry by entry, then removed; one another
+ * user owns is emptied by that user (`emptiedByOwner`), then removed by `rmdir`, which follows
+ * nothing. A folder its user's processes still fill is refused, left for the next try, and so is
+ * one another user owns where this process is not root, which cannot act as that user.
+ */
+export async function removedTree(path: string): Promise<void> {
+  const found = lstatSync(path, { throwIfNoEntry: false });
+  if (found === undefined) {
+    return;
+  }
+  if (!found.isDirectory()) {
+    unlinkSync(path);
+    return;
+  }
+  const own = process.getuid?.() ?? found.uid;
+  let emptied = "emptied by this process, and written to since";
+  if (found.uid === own) {
+    for (const name of readdirSync(path)) {
+      await removedTree(join(path, name));
+    }
+  } else {
+    emptied = own === 0 ? await emptiedByOwner(path, found)
+      : "not emptied: this process is not root";
+  }
+  if (!removeEmpty(path)) {
+    throw new InstallRefused(`${path} is uid ${found.uid}'s and still holds what it wrote ` +
+                             `(${emptied}), so it was left as it is`);
+  }
+}
+
+/**
+ * The installed CLI's `verify_argv`, run as `runs` on its PATH, in a home of its own that
+ * `runs` owns (given to it last, so nothing of its user's reaches the home while root makes
+ * it), naming the record's version. The home is removed by `removedTree`, before and after.
+ */
+async function verified(record: InstallRecord, install: NpmInstall, bin: string, home: string,
+                        runs: Runs): Promise<void> {
+  await removedTree(home);
+  safeDirs(dirname(home), home, 0o700);
   try {
     homeDirs(home, record);
+    givenTo(home, runs);
     const check = spawnBounded(install.verify_argv.map((arg) => arg.replaceAll("{bin}", bin)),
-                               { env: engineEnv(record, home), cwd: home,
-                                 stdio: ["ignore", "pipe", "pipe"] }, COMMAND_MS);
+                               { env: { ...engineEnv(record, home), PATH: runs.path },
+                                 cwd: home, uid: runs.uid, gid: runs.gid,
+                                 stdio: ["ignore", "pipe", "pipe"] }, VERIFY_MS);
     const said: Buffer[] = [];
     check.child.stdout!.on("data", (chunk: Buffer) => { said.push(chunk); });
     check.child.stderr!.on("data", (chunk: Buffer) => { said.push(chunk); });
@@ -488,16 +603,19 @@ async function verified(record: Served, install: NpmInstall, bin: string, home: 
       throw new InstallRefused(`${record.id}'s ${install.verify_argv.join(" ")} exited ${code}, ` +
                                `not naming ${install.version}: ${text.slice(0, 300).trim()}`);
     }
-  } finally {
-    rmSync(home, { recursive: true, force: true });
+  } catch (error) {
+    // The check's refusal is the one told; a home its user still fills is the next try's.
+    await removedTree(home).catch(() => undefined);
+    throw error;
   }
+  await removedTree(home);
 }
 
 /**
  * `record`'s last install under `engines` put back where an install cut short between its two
  * renames left it aside (`.<id>.old`, with no `<id>`), so it reads as installed again.
  */
-export function putBack(engines: string, record: Served): void {
+export function putBack(engines: string, record: { readonly id: string }): void {
   const dest = join(engines, record.id);
   const old = join(engines, `.${record.id}.old`);
   if (lstatSync(dest, { throwIfNoEntry: false }) === undefined
@@ -528,17 +646,17 @@ export async function installEngine(o: InstallOptions): Promise<void> {
   const fetching = wanted(record, install, packages, system);
   const plan = fetching.map(([path, entry]) => ({ path, url: urlOf(record, path, entry),
                                                   integrity: entry.integrity }));
-  mkdirSync(o.engines, { recursive: true, mode: 0o700 });
+  safeDirs(dirname(o.engines), o.engines, 0o700);
   const next = join(o.engines, `.${record.id}.next`);
   rmSync(next, { recursive: true, force: true });
-  mkdirSync(next, { mode: 0o755 });
+  safeDirs(o.engines, next, 0o755);
   try {
     o.progress({ done: 0, of: plan.length });
     for (const [done, step] of plan.entries()) {
       const tarball = join(next, ".tarball.tgz");
       try {
         await fetched(o.fetch, step.url, tarball, step.integrity);
-        await unpacked(tarball, join(next, step.path));
+        await unpacked(tarball, next, join(next, step.path));
       } finally {
         rmSync(tarball, { force: true });
       }
@@ -546,7 +664,7 @@ export async function installEngine(o: InstallOptions): Promise<void> {
     }
     place(next, install, system);
     const bin = linkBin(next, install, packages);
-    await verified(record, install, bin, join(o.engines, `.${record.id}.home`));
+    await verified(record, install, bin, join(o.engines, `.${record.id}.home`), o.runs);
     markInstalled(next, record);
     rmSync(old, { recursive: true, force: true });
     if (lstatSync(dest, { throwIfNoEntry: false }) !== undefined) {

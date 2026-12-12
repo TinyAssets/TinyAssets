@@ -1,10 +1,10 @@
 // The package check's engines (`engines.mjs`): each engine a computer installs, installed here
 // as the app's runner installs it (`installEngine`, `sandbox/runner/core/install.ts`), from
 // its record's lock and registry alone, with no package manager and no install script, then
-// run: its `verify_argv` names its pinned version, or the install fails. It runs on the PATH
-// the packaged app's host gives its runner (`runnerPath`), whatever PATH the app was opened
-// with, so each engine that starts by `#!/usr/bin/env node` runs on the app's own Node. Each
-// lands in a temporary folder of its own, gone when this ends.
+// run as the runner runs it: as this user, on the PATH the packaged app's host gives its runner
+// (`runnerPath`), whatever PATH the app was opened with, so each engine that starts by
+// `#!/usr/bin/env node` runs on the app's own Node; its `verify_argv` names its pinned version,
+// or the install fails. Each lands in a temporary folder of its own, gone when this ends.
 //
 // Then each engine whose sign-in a device may make starts it as the runner does (`signIn`,
 // `desktop/runner/signin.ts`): its real login, on a terminal of the system's own `script`, in
@@ -42,7 +42,7 @@ if (at < 0 || process.argv[at + 1] === undefined) {
 }
 const app = join(resolve(process.argv[at + 1]!), `${PRODUCT}.app`);
 const node = runnerAt(join(app, "Contents", "Resources", "app.asar")).node;
-// As the app's host sets it for its runner, whose verify of each engine inherits it.
+// As the app's host sets it for its runner, whose sign-ins inherit it.
 process.env["PATH"] = runnerPath(node);
 console.log(`on the app's Node, ${node}`);
 
@@ -52,6 +52,8 @@ for (const record of [...served().values()].filter(npmInstalled)) {
   const started = Date.now();
   try {
     await installEngine({ engines: layout.engines, record, lock: LOCKS[record.id], fetch,
+                          runs: { uid: process.getuid!(), gid: process.getgid!(),
+                                  path: runnerPath(node) },
                           progress: () => undefined });
     if (!installedAt(layout.engines, record)) {
       throw new Error("installed, yet not counted installed");
