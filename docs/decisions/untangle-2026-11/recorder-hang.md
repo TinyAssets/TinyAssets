@@ -56,7 +56,8 @@ file's tests only when the file ends. So the job showed nothing after the doors.
      never set reaches the check, which fails on it.
    - A stopped check starts no run: `ran()` returns null for one asked after the stop, so the
      `::error::` lines name only the runs it cut off, and one more says that it compared no
-     recorder (`problems`' `stopped`).
+     recorder (`problems`' `stopped`): `compare`, which the check calls, records and then
+     compares only when it was not stopped.
    - Both trees' installs run to their end (`installs`, `Promise.allSettled`) before the
      check goes on or removes the base tree, and each that failed is its own `::error::`.
    - The recording runs with vitest's `verbose` reporter, one line per test as it ends, with
@@ -113,6 +114,7 @@ once and restored:
 | a run not started still writes and prints its lines | the stopped-check test |
 | a run not started named as failed | the stopped-check test |
 | a stopped check's problem dropped | the problems test |
+| a stopped check still compares (`compare`'s plain `problems()`) | the stopped-check test |
 
 ## Left
 

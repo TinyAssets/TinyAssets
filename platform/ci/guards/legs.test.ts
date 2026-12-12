@@ -45,7 +45,7 @@ import { ELSEWHERE, REPORTING } from "../coverage";
 import { packagesOf } from "../kit/imports";
 import {
   DEADLINE_MINUTES, dealt, declared, installs, type Outcome, problems as recordProblems,
-  ran as recordRan, record as recordAll, RECORDED, shardOf, type Stopped, TAIL_LINES,
+  ran as recordRan, compare as recordCompare, RECORDED, shardOf, type Stopped, TAIL_LINES,
   WATCHDOG_MINUTES,
 } from "../record";
 import { type PlatformGuard, platformGuards } from "../timeouts";
@@ -1300,7 +1300,7 @@ describe("platform-recorders", () => {
     expect(printed).toContain("removed, interrupted");
   });
 
-  it("starts no run once the check is stopped, so its errors name only the runs it cut off",
+  it("starts and compares nothing once the check stops, naming only the runs it cut off",
      async () => {
     const dir = mkdtempSync(join(tmpdir(), "record-"));
     const shown: string[] = [];
@@ -1341,9 +1341,10 @@ describe("platform-recorders", () => {
         }
       }));
       try {
-        expect(await recordAll(sides, shardOf("1/1"), stop.signal)).toEqual([
-          { run: "base doors", outcome: "timed out" }, { run: "head doors", outcome: "timed out" },
-        ]);
+        expect(await recordCompare(sides[0]!, sides[1]!, shardOf("1/1"), new Set(), stop.signal))
+          .toEqual(["the base doors recorders' run timed out (its log is above)",
+                    "the head doors recorders' run timed out (its log is above)",
+                    "the check timed out, so it compared no recorder"]);
       } finally {
         watchers.forEach((watcher) => watcher.close());
       }

@@ -300,16 +300,18 @@ async function recordWorkspace(sides: readonly Side[], workspace: string, shard:
 }
 
 /**
- * Shard `shard` of every recorder, on every side, until `stop`, after which no run starts:
- * the runs that did not pass.
+ * Shard `shard` of every recorder recorded on `base` and `head` until `stop`, after which no
+ * run starts, and their lines compared unless it stopped, `wanted` the recorders the body
+ * says differ: why the check fails (`problems`).
  */
-export async function record(sides: readonly Side[], shard: Shard, stop: AbortSignal):
-    Promise<Failed[]> {
+export async function compare(base: Side, head: Side, shard: Shard, wanted: ReadonlySet<string>,
+                              stop: AbortSignal): Promise<string[]> {
   const failed: Failed[] = [];
   for (const workspace of new Set(TABLE.map((recorder) => recorder.workspace))) {
-    failed.push(...await recordWorkspace(sides, workspace, shard, stop));
+    failed.push(...await recordWorkspace([base, head], workspace, shard, stop));
   }
-  return failed;
+  return stop.aborted ? problems([], failed, wanted, stop.reason as Stopped)
+    : problems(differences(base.out, head.out), failed, wanted);
 }
 
 /** The recorders whose lines in `base` and `head` differ, each shown as `diff -u` shows it. */
@@ -379,9 +381,7 @@ async function check(base: string, shard: Shard, body: string,
     }
     const found = await installs([from, to], stop);
     if (found.length === 0) {
-      const failed = await record([from, to], shard, stop);
-      found.push(...stop.aborted ? problems([], failed, wanted, stop.reason as Stopped)
-        : problems(differences(from.out, to.out), failed, wanted));
+      found.push(...await compare(from, to, shard, wanted, stop));
     }
     for (const problem of found) {
       console.error(`::error::recorders ${shard.index}/${shard.count}: ${problem}`);
