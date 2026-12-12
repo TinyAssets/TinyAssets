@@ -1308,7 +1308,7 @@ describe("the spend caps", () => {
     // each one's rates for its own output: a fallback at the dear one's rates with the cheap
     // one's output would bill past what was held, unless its output is the shortest.
     const routes = { ...record, routers: [{ models: ["acme/router"], to: ["acme/a", "acme/b"],
-                                            cite: record.routers![0]!.cite }] };
+                                            alone: false, cite: record.routers![0]!.cite }] };
     const routed = [model("acme/router", ZERO, 100_000, 100_000),
                     model("acme/a", { input: 0.5, output: 1 }, 100_000, 100_000),
                     model("acme/b", { output: 4 }, 100_000, 4_000)];

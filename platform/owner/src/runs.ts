@@ -127,6 +127,7 @@ import type { FileReaction } from "./files";
 import type { OwnerStorage } from "./gate";
 import { periods } from "./money";
 import { heldAtMost } from "./egress";
+import { joins } from "../../sources/src/routers";
 import { refuseRestoring } from "./restore";
 import type { RunMeter } from "./sandbox-time";
 import { SIGNIN_OFF, switchedOn } from "./signins";
@@ -2077,10 +2078,12 @@ export class Runs {
     // (`model-fallbacks.md`): the rest of that connection's that it may pick there (`offered`,
     // `auto`'s order), each a call on which is charged no more than one reserved for the
     // chosen, as many as its source's vendor takes in a request (`most`; none where it names
-    // no list); none on a plan, or for a model the agent names, its own choice. The door holds
-    // a mate wider than the chosen only while the owner sets no `run_tokens` (`#reserve`, at
-    // each call), so the slots go first to the mates no wider, then to the wider, and are
-    // listed in `auto`'s order: a cap never leaves a call fewer mates than the narrow ones.
+    // no list), and none its record says may not share the request with the chosen or another
+    // kept (`joins`); none on a plan, or for a model the agent names, its own choice. The door
+    // holds a mate wider than the chosen only while the owner sets no `run_tokens`
+    // (`#reserve`, at each call), so the slots go first to the mates no wider, then to the
+    // wider, and are listed in `auto`'s order: a cap never leaves a call fewer mates than the
+    // narrow ones.
     const fallbacksOf = (chosen: Offered, offered: readonly Offered[]): string[] => {
       if (chosen.connection === null || file.model !== null) {
         return [];
@@ -2093,16 +2096,21 @@ export class Runs {
       const narrow: Offered[] = [];
       const wide: Offered[] = [];
       for (const other of offered) {
-        if (narrow.length === most) {
-          break;
-        }
         if (other !== chosen && other.connection === chosen.connection
             && heldAtMost(record, key.models, modelOf(other.model), modelOf(chosen.model))) {
           (modelOf(other.model).contextWindow <= window ? narrow : wide).push(other);
         }
       }
-      const kept = new Set([...narrow, ...wide].slice(0, most));
-      return offered.filter((other) => kept.has(other)).map((other) => other.model);
+      const kept: Offered[] = [];
+      for (const other of [...narrow, ...wide]) {
+        if (kept.length === most) {
+          break;
+        }
+        if (joins(record, [chosen.model, ...kept.map((one) => one.model)], other.model)) {
+          kept.push(other);
+        }
+      }
+      return offered.filter((other) => kept.includes(other)).map((other) => other.model);
     };
     // The first place that can run an acceptable source; one that would, but has no room for
     // it now, makes the run wait for a sandbox.
