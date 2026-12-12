@@ -1275,6 +1275,76 @@ const schemaOf = (stub: Stub) => sqlIn(stub, "SELECT type, name FROM sqlite_mast
                                              "substr(name, 1, 4) != '_cf_' ORDER BY 1, 2");
 
 describe("a restore into a live owner", () => {
+  it.each(["pinned", "lost"] as const)(
+    "keeps the first-change deadline of a %s generation after restore", async (path) => {
+      const o = await owner();
+      const stable = "current notice";
+      const transient = "superseded notice";
+      await sqlIn(o.stub, "INSERT INTO owner_notices (at, type, detail) VALUES (1, 'retention', ?)",
+                  stable);
+      // Keep capture open across two segment writes. Replay keeps only the last notice,
+      // while the first sealed segment still holds its superseded text.
+      await sqlIn(o.stub, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n " +
+        "WHERE i < ?) INSERT INTO owner_notices (at, type, detail) " +
+        "SELECT 0, 'pad', printf('%.1000c', 'x') FROM n", BURST + 3 * PAGE);
+      let changed = false;
+      let reverted = false;
+      const generation = await generate(o.stub, {
+        afterUnit: async ({ gate, stores }) => {
+          if (!changed && gate.storage.sql.exec("SELECT capturing FROM log_capture").one().capturing === 1) {
+            changed = true;
+            await gate.write(() => {
+              gate.storage.sql.exec("UPDATE owner_notices SET detail = ? WHERE type = 'retention'",
+                                    transient);
+              stores.backups.mark(gate.storage.sql);
+            });
+          }
+        },
+        duringCall: async ({ kind, gate }) => {
+          if (kind === "segment" && !reverted) {
+            reverted = true;
+            await gate.write(() => {
+              gate.storage.sql.exec("UPDATE owner_notices SET detail = ? WHERE type = 'retention'",
+                                    stable);
+            });
+          }
+        },
+      });
+      const versions = generation.lines.filter(line => line.t === "row" && line["seq"] !== undefined
+        && line["table"] === "owner_notices" && (line["row"] as { type: string }).type === "retention");
+      expect(versions.map(line => (line["row"] as { detail: string }).detail))
+        .toEqual([transient, stable]);
+
+      const gen = generation.gen;
+      const [source] = await sqlIn(o.stub, "SELECT changed_at FROM owner_backups WHERE gen = ?", gen);
+      expect(source?.["changed_at"]).toEqual(expect.any(Number));
+      const deadline = (source!["changed_at"] as number) + RESTORABLE_LIFE_S;
+      expect(await runInDurableObject(o.stub, (_, state) =>
+        storesOn(state).backups.restorable(gen, deadline))).toBe(false);
+      const offered = async (stub: Stub) => (await stub.restoreSource(platform(o.name))).generations
+        .some(row => row.gen === gen && row.restorable);
+      vi.useFakeTimers({ toFake: ["Date"], now: (deadline - 86_400) * 1000 });
+      expect(await offered(o.stub)).toBe(true);
+      const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+      let target: Stub;
+      if (path === "pinned") {
+        const hold = await pinnedTo(o.stub, o.name, gen);
+        await reset(o.stub);
+        target = await wipedWith(env.OWNER.getByName(o.name), o.name, hold.confirm!);
+      } else {
+        target = await lose(o);
+      }
+      await target.restoreBegin(platform(o.name), { namespace: space!["ns"] as string, gen });
+      expect((await stepped(target, o.name)).at(-1)).toMatchObject({ step: "done", gen });
+      expect(await sqlIn(target, "SELECT detail FROM owner_notices WHERE type = 'retention'"))
+        .toEqual([{ detail: stable }]);
+
+      vi.setSystemTime(deadline * 1000);
+      const atDeadline = await offered(target);
+      vi.setSystemTime((deadline + 2 * 86_400) * 1000);
+      expect([atDeadline, await offered(target)]).toEqual([false, false]);
+    });
+
   it("pins the generation, holds the owner and writes its present state, wipes the object " +
      "to pending and empty with R2 untouched, and restores the pinned one equal at E",
      async () => {
