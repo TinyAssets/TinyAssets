@@ -95,6 +95,29 @@ describe("a device's poll of its pairing", () => {
        expect(said.at(-1)).toBe("this computer's pairing code lapses in 265 s");
      });
 
+  it("is answered expired_token at once by a poll that comes back past the lapse, saying " +
+     "it lapses in 0 s", async () => {
+    // Sent 3 s in with 2 s left, it comes back 30 s later (the app's `POLL_TIMEOUT_S`).
+    let polled = 0;
+    const poll = () => {
+      polled++;
+      return new Promise<Record<string, unknown>>((resolve) => {
+        setTimeout(() => resolve({ error: PAIR_STATES.pending }), 30_000);
+      });
+    };
+    let ended: unknown;
+    void devicePoll({ interval: 3, expires_in: 5 }, poll, new AbortController().signal)
+      .then((answer) => { ended = answer; });
+    await vi.advanceTimersByTimeAsync(33_000 - 1);
+    expect(ended).toBeUndefined();
+    // Its answer at 33 s, then a 0 ms wait: no more time passes.
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.runOnlyPendingTimersAsync();
+    expect(ended).toEqual({ error: PAIR_STATES.expired });
+    expect(polled).toBe(1);
+    expect(said.at(-1)).toBe("this computer's pairing code lapses in 0 s");
+  });
+
   it("ends at its next wait once its signal aborts, and polls no more", async () => {
     const { polled, poll } = doors({ error: PAIR_STATES.pending });
     const cancel = new AbortController();

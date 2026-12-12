@@ -85,10 +85,11 @@ export async function devicePoll(asked: { readonly interval?: unknown;
   let interval = whole(asked.interval, 1) ? asked.interval : PAIR_INTERVAL_S;
   const lapses = Date.now() + (whole(asked.expires_in, 1) ? asked.expires_in : PAIR_S) * 1000;
   for (;;) {
-    const left = lapses - Date.now();
+    // A poll that comes back past the lapse leaves none: nothing to wait, and none to say.
+    const left = Math.max(lapses - Date.now(), 0);
     if (left <= interval * 1000) {
       console.log(`this computer's pairing code lapses in ${Math.ceil(left / 1000)} s`);
-      await waited(Math.max(left, 0), signal);
+      await waited(left, signal);
       return { error: PAIR_STATES.expired };
     }
     console.log(`this computer's pairing polls the doors in ${interval} s`);
