@@ -38,7 +38,7 @@ Untangle the code a change touches, or a whole area, and finish the job.
 - **Every reviewer**, whatever engine built the PR, follows `REVIEW.md`,
   which includes this skill: it reviews every head and never fixes.
 - After each batch of merges, a step-5 search across everything merged and
-  open looks for drift between PRs; unopened branches wait for it.
+  open looks for drift between PRs.
 - CI is the one full run; a coordinator's prompt adds or drops no check this
   section names. Push a draft once it compiles, having run once only what the
   diff can break (the done-check: `docs/reference/executable-gates.md`), one

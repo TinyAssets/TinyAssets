@@ -17,8 +17,8 @@ fix lists two fewer of its problems.
 
 Every remote branch with no open PR on 2026-12-12. The founder sent the Codex session the
 same rule as a prompt: each of its branches is opened as a PR, folded into the PR it
-supports, or deleted once its content is proven on `main` (Fact 13). This session ticks each
-line on `process/codex-branch-triage` as its branch is settled.
+supports, or deleted once its content is proven on `main` (Fact 13). The Claude Code
+session ticks each line on `process/codex-branch-triage` as its branch is settled.
 
 - [ ] `codex/archived-handoff-reply`: opened as a PR, folded into one, or deleted
   (`process/codex-branch-triage`).
