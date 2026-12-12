@@ -994,10 +994,10 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
         }
         await e2b.upload(handle, inboxDoc(job.id), json(job.document));
         launching = true;
-        const launched = await this.#run(handle, [JOBS[job.kind].launch, job.id]);
+        const command = JOBS[job.kind].launch;
+        const launched = await this.#run(handle, [command, job.id]);
         if (launched.code !== EXIT.ok) {
-          throw new Error(`the runner did not launch ${job.kind === "run" ? "run" : "sign-in"} ${
-            job.id}`);
+          throw new Error(`${command} ${job.id} exited with code ${launched.code} (launch outcome unknown)`);
         }
         this.#sql.exec("INSERT OR REPLACE INTO launched (run, authority, lease_id, hosts) " +
                          "VALUES (?, ?, ?, ?)", job.id, request.authority,

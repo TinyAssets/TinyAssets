@@ -48,6 +48,8 @@ interface FakeSandbox {
 }
 
 interface Script {
+  /** Exit codes delivered normally for the selected runner commands. */
+  exits: Record<string, number>;
   signin: Record<string, number>;
   state: { live: number; quiet: boolean };
   /** Other projects' running sandboxes E2B counts beside these. */
@@ -108,7 +110,7 @@ function reset(): void {
   fake.commands = [];
   fake.rings = [];
   fake.held = [];
-  fake.script = { signin: {}, state: { live: 1, quiet: false }, others: 0, busy: 0,
+  fake.script = { exits: {}, signin: {}, state: { live: 1, quiet: false }, others: 0, busy: 0,
                   full: false, pauseMode: "full", noCount: false, down: 0,
                   refuseResume: false, broken: null, tampered: null,
                   protocol: (env as unknown as { RUNNER_PROTOCOL: number }).RUNNER_PROTOCOL,
@@ -191,6 +193,9 @@ function loader(box: FakeSandbox, raw: string[]):
 function runner(argv: string[]): { code: number; out: string } {
   const { exit } = protocol();
   const [, command, arg] = argv;
+  if (command !== undefined && Object.hasOwn(fake.script.exits, command)) {
+    return { code: fake.script.exits[command]!, out: "" };
+  }
   if (command === "signin-check") {
     return { code: fake.script.signin[arg ?? ""] ?? exit.no, out: "" };
   }

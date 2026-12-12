@@ -409,6 +409,15 @@ describe("a start", () => {
     }
   });
 
+  it.each([3, 79])("keeps a run launch exit %i distinct from a refusal before launch", async (code) => {
+    await e2b("/script", { signin: { "claude-code": 0 }, exits: { "launch": code } });
+    const error = await stub(owner()).start(start()).then(() => null, (cause: unknown) => cause);
+    expect(refusalOf(error)).toBeNull();
+    expect(String(error)).toContain(code === 3
+      ? `launch ${RUN} exited with code 3 (launch outcome unknown)`
+      : "ta-runner launch failed (79)");
+  });
+
   it("lets out the vendor hosts the start hands, and reads no record for them", async () => {
     await e2b("/script", { signin: { "claude-code": 0 } });
     const who = owner();
@@ -1775,6 +1784,15 @@ describe("a sign-in", () => {
              hosts: ["auth.openai.com", "api.openai.com"], route: ROUTE, urls: signinUrls(SI),
              ...over };
   }
+
+  it.each([3, 79])("keeps a sign-in launch exit %i distinct from a refusal before launch", async (code) => {
+    await e2b("/script", { signin: { "claude-code": 0 }, exits: { "login-launch": code } });
+    const error = await stub(owner()).signin(signin() as never).then(() => null, (cause: unknown) => cause);
+    expect(refusalOf(error)).toBeNull();
+    expect(String(error)).toContain(code === 3
+      ? `login-launch ${SI} exited with code 3 (launch outcome unknown)`
+      : "ta-runner login-launch failed (79)");
+  });
 
   it("notifies an earlier run when sign-in makes a box it can share, with the peer next", async () => {
     await control({ ...OPEN, ...NUMBERS, sandbox_concurrency_ceiling: 1 });
