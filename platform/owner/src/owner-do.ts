@@ -192,6 +192,7 @@ import { carried } from "./starter-package";
 import { migrate } from "../../contract/src/migrate";
 import { Archive } from "./archive";
 import { MIGRATIONS } from "./schema";
+import LOCK from "../migrations.json" with { type: "json" };
 import { Backups } from "./backup";
 import { OpenExports } from "./open-exports";
 import { ChangeLog } from "./changelog";
@@ -762,7 +763,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       if (this.#tombstone) {
         return;  // an erased owner: nothing is made here again
       }
-      await write(() => migrate(storage, MIGRATIONS));
+      await write(() => migrate(storage, MIGRATIONS, LOCK));
       // This code may be a new deploy's: its records and orders (`objectStarted`), and its
       // models read's code and source records, which a connection's blob is brought forward
       // to (`readCodeMoved`).

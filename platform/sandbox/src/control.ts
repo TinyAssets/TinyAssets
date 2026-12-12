@@ -129,6 +129,7 @@ import { type AnswerFields, ANSWERS, CARRY_FILE, CARRY_MAX_BYTES, type CarryAnsw
 import { AtLimit, type E2b, noRoom, runtimeE2b } from "./e2b";
 import { runnerBytes, runnerDigest } from "./runner-bytes";
 import { CONTROL_MIGRATIONS } from "./schema";
+import LOCK from "../migrations/SandboxControl.json" with { type: "json" };
 import type { SandboxEnv } from "./env";
 import { SLOTS, type SandboxSlots } from "./slots";
 
@@ -558,7 +559,7 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
   constructor(ctx: DurableObjectState, env: SandboxEnv) {
     super(ctx, env);
     this.#sql = ctx.storage.sql;
-    migrate(ctx.storage, CONTROL_MIGRATIONS);
+    migrate(ctx.storage, CONTROL_MIGRATIONS, LOCK);
     this.#kept = new SqlKeeper(ctx.storage.sql);
     this.#e2b = () => runtimeE2b(env.E2B_API_KEY, this.#until);
     this.#digest = runnerDigest();
@@ -2160,7 +2161,7 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
       await this.#slots().leave(this.#owner);
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
-      migrate(this.ctx.storage, CONTROL_MIGRATIONS);
+      migrate(this.ctx.storage, CONTROL_MIGRATIONS, LOCK);
       if (ids.size > 0) {
         await this.#freed();
       }

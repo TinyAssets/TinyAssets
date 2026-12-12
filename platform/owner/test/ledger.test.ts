@@ -12,11 +12,12 @@ import { displayName } from "../src/ledger";
 import { OWNER } from "../src/authority";
 import type { OwnerDO } from "../src/owner-do";
 import { MIGRATIONS } from "../src/schema";
+import LOCK from "../migrations.json" with { type: "json" };
 import { apiKeyOrigin } from "../../contract/src/binding";
 import { migrate } from "../../contract/src/migrate";
 import { policyDigest } from "../../contract/src/policy-document";
 import { asking, DOT, MCP, MUSE, origin, rig, subscription, dm } from "./ledger-support";
-import { failure, ownerObject, starterSeed } from "./support";
+import { failure, olderObject, ownerObject, starterSeed } from "./support";
 
 describe("the sender is the verified identity", () => {
   it("attributes, chains, times the reply and moves recipient states", async () => {
@@ -540,13 +541,7 @@ describe("the ledger's binding", () => {
     const receipts = MIGRATIONS.findIndex((each) => each.includes("DROP TABLE ledger_receipts"));
     const moved = await runInDurableObject((await ownerObject()).stub, (_instance: OwnerDO, state) => {
       const sql = state.storage.sql;
-      // Back to an object of the migrations before it, the owner's tables gone first.
-      for (const { name } of sql.exec<{ name: string }>("SELECT name FROM sqlite_master " +
-          "WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' " +
-          "AND name NOT GLOB 'cf_*'").toArray()) {
-        sql.exec(`DROP TABLE "${name}"`);
-      }
-      migrate(state.storage, MIGRATIONS.slice(0, receipts));
+      olderObject(state, receipts);
       // Three messages to Muse: read twice, failed, and neither; a wake's failure beside them.
       // The last two reply to the first: one's receipt went, so its time is its parent's.
       for (const [seq, held] of [[1, "replied"], [2, "failed"], [3, "queued"]] as const) {
@@ -565,7 +560,7 @@ describe("the ledger's binding", () => {
         sql.exec("INSERT INTO ledger_receipts (agent_id, kind, ref, at, detail_json) VALUES " +
                    "('muse', ?, ?, ?, ?)", kind, ref, at, detail);
       }
-      migrate(state.storage, MIGRATIONS);
+      migrate(state.storage, MIGRATIONS, LOCK);
       return {
         rows: sql.exec("SELECT message_id, read_at, failed_reason FROM ledger_recipients " +
                        "ORDER BY seq").toArray(),
@@ -592,12 +587,7 @@ describe("the ledger's binding", () => {
     const after = await runInDurableObject((await ownerObject()).stub,
                                            (_instance: OwnerDO, state) => {
       const sql = state.storage.sql;
-      for (const { name } of sql.exec<{ name: string }>("SELECT name FROM sqlite_master " +
-          "WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' " +
-          "AND name NOT GLOB 'cf_*'").toArray()) {
-        sql.exec(`DROP TABLE "${name}"`);
-      }
-      migrate(state.storage, MIGRATIONS.slice(0, dropped));
+      olderObject(state, dropped);
       sql.exec("INSERT INTO outside_clients (client, source, mode, scopes, generation, name, " +
                  "first_seen, last_seen, owner_set) VALUES (?, 'mcp', 'scoped', ?, 1, 'x', " +
                  "1, 1, 1)", client, JSON.stringify([
@@ -632,7 +622,7 @@ describe("the ledger's binding", () => {
       for (const [at, type] of [[1, "agent_registration"], [2, "held_request_evicted"]]) {
         sql.exec("INSERT INTO owner_notices (at, type, detail) VALUES (?, ?, 'x')", at, type);
       }
-      migrate(state.storage, MIGRATIONS);
+      migrate(state.storage, MIGRATIONS, LOCK);
       return {
         agents: sql.exec("SELECT agent_id FROM outside_agents ORDER BY agent_id").toArray(),
         clients: sql.exec("SELECT client, agents, scopes FROM outside_clients ORDER BY client")
@@ -673,12 +663,7 @@ describe("the ledger's binding", () => {
     const made = await runInDurableObject((await ownerObject()).stub,
                                           (_instance: OwnerDO, state) => {
       const sql = state.storage.sql;
-      for (const { name } of sql.exec<{ name: string }>("SELECT name FROM sqlite_master " +
-          "WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' " +
-          "AND name NOT GLOB 'cf_*'").toArray()) {
-        sql.exec(`DROP TABLE "${name}"`);
-      }
-      migrate(state.storage, MIGRATIONS.slice(0, rooms));
+      olderObject(state, rooms);
       const [outside, own] = ["agent_0123456789abcdef", "ta_0123456789abcdef"];
       for (const [seq, room] of [[1, `dm:${own}`], [2, `dm:${outside}`],
                                  [3, `dm:${outside}+${own}`], [4, `dm:${own}`]] as const) {
@@ -691,7 +676,7 @@ describe("the ledger's binding", () => {
       sql.exec("INSERT INTO native_agents (agent_id, agent, created_at) VALUES (?, 'main', 1)",
                own);
       sql.exec("INSERT INTO archive_purges (agent_id, at) VALUES ('agent_ffffffffffffffff', 1)");
-      migrate(state.storage, MIGRATIONS);
+      migrate(state.storage, MIGRATIONS, LOCK);
       return {
         rooms: sql.exec("SELECT room_id, members_key, created_at FROM rooms ORDER BY room_id")
           .toArray(),
