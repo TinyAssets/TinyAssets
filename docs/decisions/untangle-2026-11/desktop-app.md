@@ -280,9 +280,9 @@ Left, with reasons:
   forwarder), so "other local folders are off until granted" (ADR-040 decision 8) holds: today
   a device run's CLI reaches all the user's files. Seatbelt on macOS, Landlock on Linux; a
   computer that cannot be confined takes no device runs and says so (Fact 8). Why, and the
-  research so far: `device-confine.md` (`untangle/device-confine`).
-- [ ] Folder grants one at a time, through the system's folder picker, never synced or counted,
-  each joining the run's confinement, after `untangle/device-confine`
+  research so far: `device-confine.md` (`untangle/device-confine`). It lands before the folder
+  grants below, each of which then joins the run's confinement.
+- [ ] Folder grants one at a time, through the system's folder picker, never synced or counted
   (`untangle/desktop-folders`).
 - [x] The release: packaging (Electron Forge or electron-builder, researched there), Electron's
   fuses (checklist item 19), signing and notarization once the founder's asks above are
