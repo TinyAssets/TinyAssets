@@ -492,7 +492,8 @@ jobs:
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         # The merge group's PR is read from its ref as scripts/review_checks.py `queued_pr`
-        # reads it, and the body is asked again after a 5xx answer as its `_gh_read` asks.
+        # reads it, and the body is asked again after a 5xx answer as its `_gh_read` asks:
+        # bash copies, held equal to the originals by platform/ci/guards/legs.test.ts.
         run: |
           set -euo pipefail
           if [ "$EVENT" = pull_request ]; then

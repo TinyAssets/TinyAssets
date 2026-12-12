@@ -922,6 +922,30 @@ describe("platform-recorders", () => {
     }
   }
 
+  /**
+   * The body's read's bash copies of review_checks.py's merge-group ref pattern and its
+   * read's retries, each against its original: the read runs no checkout code with the token.
+   */
+  function copiesProblems(read: string, review: string): string[] {
+    const one = (text: string, pattern: RegExp) => pattern.exec(text)?.[1];
+    const original = {
+      queued: one(review, /^_QUEUE_REF_RE = re\.compile\(\s*r"([^"]+)"\s*\)$/m)
+        ?.replaceAll("(?:", "("),
+      waits: one(review, /^_GH_READ_WAITS = \(([0-9, ]+)\)$/m)?.split(", ").concat("0").join(" "),
+      retried: one(review, /^_GH_READ_RETRIED = r"([^"]+)"$/m)?.replaceAll("\\d", "[0-9]"),
+      seconds: one(review, /^_GH_READ_SECONDS = ([0-9]+)$/m),
+    };
+    const copy = {
+      queued: one(read, /^ *QUEUED='([^']+)'$/m),
+      waits: one(read, /^ *for wait in ([0-9 ]+); do$/m),
+      retried: one(read, /grep -q '([^']+)'/),
+      seconds: one(read, /timeout ([0-9]+) gh api/),
+    };
+    return Object.values(original).every(Boolean) && isDeepStrictEqual(copy, original) ? []
+      : ["platform-recorders' body read repeats review_checks.py's merge-group ref pattern " +
+         `and read retries: ${JSON.stringify(copy)}, not ${JSON.stringify(original)}`];
+  }
+
   /** Each way the body's read or the comparison could pass a shard it did not compare. */
   function stepsProblems(read: string, compare: string): string[] {
     const found: string[] = [];
@@ -1012,6 +1036,8 @@ describe("platform-recorders", () => {
                  "hold the token");
     }
     found.push(...stepsProblems(String(body.run), String(compare.run)));
+    found.push(...copiesProblems(String(body.run),
+                                 readFileSync(join(REPO, "scripts", "review_checks.py"), "utf8")));
     if (json("package.json").scripts["record:check"] !== "node ci/record.ts check") {
       found.push("record:check is not ci/record.ts's check");
     }
@@ -1064,6 +1090,12 @@ describe("platform-recorders", () => {
     },
     "a run not a PR's that leaves the comparison on": (job) => {
       job.steps[2].run = job.steps[2].run.replace('echo "compare=false"', "true");
+    },
+    "the merge-group ref pattern changed in the copy alone": (job) => {
+      job.steps[2].run = job.steps[2].run.replace("queue/[^/]+/pr-", "queue/[^/]*/pr-");
+    },
+    "the read's time changed in the copy alone": (job) => {
+      job.steps[2].run = job.steps[2].run.replace("timeout 120 gh api", "timeout 60 gh api");
     },
     "a 5xx answer not asked again": (job) => {
       job.steps[2].run = job.steps[2].run.replace("for wait in 5 10 0", "for wait in 0");
@@ -1225,33 +1257,42 @@ describe("platform-recorders", () => {
 
   it("takes a second SIGINT, as npm sends one, until the check has removed what it made",
      async () => {
+    // The check's work, as `record:check` runs it under `stopping`: it stops on the first
+    // SIGINT, then removes what it made only once the test has sent the second.
     const child = spawn(process.execPath, ["--input-type=module", "-e",
-      `import { stopOf } from ${JSON.stringify(join(PLATFORM, "ci", "record.ts"))}; ` +
-      // A run holds the check open until it stops; then the check removes what it made.
-      "const stop = stopOf(60_000); const run = setInterval(() => {}, 1000); " +
-      "try { console.log('ready'); " +
-      "await new Promise((done) => stop.signal.addEventListener('abort', done)); " +
-      "clearInterval(run); console.log('stopping'); " +
-      "await new Promise((done) => setTimeout(done, 1000)); " +
-      "console.log('removed, ' + stop.signal.reason); } finally { stop.release(); }"],
-      { stdio: ["ignore", "pipe", "inherit"] });
+      `import { stopping } from ${JSON.stringify(join(PLATFORM, "ci", "record.ts"))}; ` +
+      "import { createInterface } from 'node:readline'; " +
+      "const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator](); " +
+      "await stopping(60_000, async (stop) => { try { console.log('ready'); " +
+      "await new Promise((done) => stop.addEventListener('abort', done)); " +
+      "console.log('stopping'); await lines.next(); " +
+      "} finally { console.log('removed, ' + stop.reason); } });"],
+      { stdio: ["pipe", "pipe", "inherit"] });
     let printed = "";
+    let closed = false;
+    let look = () => {};
     const ended = new Promise<[number | null, string | null]>((done) => {
-      child.on("close", (code, signal) => done([code, signal]));
+      child.on("close", (code, signal) => {
+        closed = true;
+        look();
+        done([code, signal]);
+      });
     });
-    let looks: (() => void)[] = [];
     child.stdout.on("data", (chunk: Buffer) => {
       printed += chunk.toString();
-      looks.forEach((look) => look());
+      look();
     });
+    // A child already ended reads no more; how it ended is what the test checks.
+    child.stdin.on("error", () => {});
     const seen = (text: string) => new Promise<void>((done) => {
-      looks = [() => printed.includes(text) && done()];
-      looks[0]!();
+      look = () => (printed.includes(text) || closed) && done();
+      look();
     });
     await seen("ready");
     child.kill("SIGINT");
     await seen("stopping");
     child.kill("SIGINT");
+    child.stdin.end("removed\n");
     expect(await ended).toEqual([0, null]);
     expect(printed).toContain("removed, interrupted");
   });

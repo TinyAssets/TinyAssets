@@ -36,8 +36,8 @@ file's tests only when the file ends. So the job showed nothing after the doors.
      minutes for the job around the check: at most 27 s before it and 32 s after its last
      recording in the 482 shards, about 30 s and 175 s on a 5x runner. A SIGINT or SIGTERM
      stops the runs the same way, and each later one (npm forwards a Ctrl-C again) is taken
-     until the check's `finally` has removed its base worktree and printed its `::error::`
-     lines.
+     until the check has ended (`stopping`, which `record:check` runs it under), its `finally`
+     removing its base worktree and its `::error::` lines printed.
    - `ran()` starts each run in a process group of its own and kills the group when its
      command exits and when the check stops it, so nothing it started holds its output open.
    - A run that does not pass prints its log's last 400 lines (`TAIL_LINES`), and how many
@@ -47,9 +47,10 @@ file's tests only when the file ends. So the job showed nothing after the doors.
    - The job's token reads the PR's body in its own step (`tests.yml`), by the runner's own
      `gh`, so no code from the checkout runs with it (the merge group's PR comes from its ref
      by `review_checks.py` `queued_pr`'s pattern, and a 5xx answer is asked again as its
-     `_gh_read` does). The checkout keeps no credential, so no run of the check, whose logs
-     it prints, holds one; `ran()` no longer removes `CLOUDSDK_AUTH_ACCESS_TOKEN`, a host's
-     variable, by name.
+     `_gh_read` does: bash copies of `_QUEUE_REF_RE` and `_GH_READ_WAITS`, `_GH_READ_RETRIED`
+     and `_GH_READ_SECONDS`, which the guard holds equal to them). The checkout keeps no
+     credential, so no run of the check, whose logs it prints, holds one; `ran()` no longer
+     removes `CLOUDSDK_AUTH_ACCESS_TOKEN`, a host's variable, by name.
    - That step writes `compare=false` for a run that is not a PR's, and otherwise a base that
      is a 40-hex SHA or it fails; the comparison skips only on `compare=false`, so a base
      never set reaches the check, which fails on it.
@@ -91,6 +92,13 @@ once and restored:
 | a run not a PR's that writes no `compare=false` | the guard |
 | a 5xx answer not asked again | the guard |
 | the signal handlers removed on the first signal | the second-SIGINT test |
+| `stopping` releasing before the check's work ends (no `await`) | the second-SIGINT test |
+| `stopping` releasing before the check's work starts | the second-SIGINT test |
+| the merge-group ref pattern changed in `review_checks.py` alone | the guard |
+| a wait added to `_GH_READ_WAITS` alone | the guard |
+| `_GH_READ_RETRIED` changed alone | the guard |
+| `_GH_READ_SECONDS` changed alone | the guard |
+| the guard taking any copy | its mutations of the ref pattern and the read's time in the copy |
 
 ## Left
 
