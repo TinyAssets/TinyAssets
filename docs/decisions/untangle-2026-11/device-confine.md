@@ -208,7 +208,11 @@ The full notes, with their probes, were the builder's; what decides the build is
   runner's `state/` and `sync/`, other engines' homes; no Unix socket but
   `/private/var/run/mDNSResponder` (DNS); no Mach service but
   `opendirectoryd.libinfo`, `trustd.agent`, `SystemConfiguration.configd` and
-  `.DNSConfiguration`, so no Keychain, no `open`, no `osascript`.
+  `.DNSConfiguration`, so no Keychain, no `open`, no `osascript`. Of `/` itself it reads the
+  listing, the names at the top of the disk alone, which dyld needs at every start (below).
+  Left denied, as the Node starts without them: the `kern.bootargs` and
+  `security.mac.lockdown_mode_state` sysctls, `notification_center` (notifyd) and `logd`
+  (only a run's `os_log` is lost), and the real home's `.CFUserTextEncoding`.
 - **Ceilings (Fact 15), each with its reason:**
   - IP, TCP and UDP, to any address, loopback and the local network among them: ADR-040
     decision 8 makes a device run's network the user's own machine's. A local service on TCP
@@ -222,7 +226,17 @@ The full notes, with their probes, were the builder's; what decides the build is
   `seatbelt_missing`; the pinned Node under the profile writes inside its one folder and is
   refused a file planted beside it and a Unix socket listening beside it, else
   `profile_failed`. Linux says `launcher_missing` until its launcher lands. Each is said in
-  the runner's log; none ever falls back to an unconfined run (Fact 8).
+  the runner's log; none ever falls back to an unconfined run (Fact 8). The self-test names
+  the signal that ended a Node, where `spawnBounded` would say every one as SIGTERM's 143.
+- **The first runs on macOS CI** (#6045, macOS 15, arm64 and Intel alike): every confined
+  Node aborted at start (SIGABRT), saying nothing, the packaged one and setup-node's alike.
+  Adding the sandbox's own syscalls, dynamic code (MAP_JIT), both, or `--jitless` changed
+  nothing; `(allow default)` started. Seatbelt logged three denials of the Node, and of the
+  variants only reading `/` as data started it. The crash report named the cause: dyld's
+  shared-cache finder (`dyld4::CacheFinder`, from `ProcessConfig`) reads the root's listing
+  and halts the process (`abort_with_reason`) when refused. Jobs 150826249727 and
+  150826249978 (the variants), 150828692272 and 150828692632 (the bisect and the report,
+  arm64 and Intel alike).
 - **The report and placement.** The report's `confined` is `held` or why not
   (`CONFINED_STATES`), absent read as `runner_outdated`. A device takes a run only where it
   is `held` (`runs.ts` `takes`), so `choose` places elsewhere. A run that reaches a runner
@@ -239,8 +253,9 @@ The full notes, with their probes, were the builder's; what decides the build is
   home's `security` read and write under the profile (exit and ms, bounded at 10 s; it calls
   none unconfined, which hangs), and where Claude Code's own store write lands (`claude mcp
   add --client-secret`, a random value): the file, its mode and keys, or nowhere. Where the
-  self-test fails it prints the evidence: the Node's exit or signal under the profile and
-  under each rule a cause would need, and what Seatbelt logged it denied (`log show`). The
+  self-test fails it prints the evidence: every Seatbelt denial of the Node (`log show`) and
+  the newest Node crash report's reason and aborting frames, which is how the dyld halt was
+  found. The
   `confine` job of `platform-desktop-macos.yml` runs the self-test on the job's own Node
   (`confine.test.ts`). The `keychain-probe` job's sign-in runs as each context's runner keeps
   it, and D, the helper's way, fails unless its confinement held. The unit tests hold the

@@ -77,6 +77,17 @@ describe("the run profile", () => {
     }
   });
 
+  it("reads the root's own listing, which dyld needs, and nothing under the root by it", () => {
+    const root = rules(profile).filter((rule) => rule.includes('"/"'));
+    expect(root).toEqual([
+      '(allow file-read-metadata (literal "/") (literal "/etc") (literal "/var") ' +
+        '(literal "/tmp") (literal "/private") (literal "/private/var"))',
+      '(allow file-read-data (literal "/"))']);
+    expect(profile).not.toContain('(subpath "/")');
+    expect(profile).not.toContain("kern.bootargs");
+    expect(profile).not.toContain("lockdown_mode_state");
+  });
+
   it("reads the system's own folders, never /usr/local, and writes none of them", () => {
     expect(profile).toContain('(deny file-read* file-map-executable (subpath "/usr/local"))');
     const allowsUsr = rules(profile).findIndex((rule) => rule.includes('(subpath "/usr")'));

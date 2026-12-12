@@ -132,6 +132,11 @@ export function seatbeltProfile(reads: number, writes: number): string {
       "(subpath \"/private/var/select\") (literal \"/private/var/db/xcode_select_link\"))",
     "(allow file-read-metadata (literal \"/\") (literal \"/etc\") (literal \"/var\") " +
       "(literal \"/tmp\") (literal \"/private\") (literal \"/private/var\"))",
+    "; The root's own listing, its names alone: dyld's shared-cache finder reads it at every",
+    "; start, and halts the process when refused (CI, #6045).",
+    "(allow file-read-data (literal \"/\"))",
+    "; What libc opens so a lookup triggers no automount.",
+    "(allow file-read* (literal \"/dev/autofs_nowait\"))",
     "(allow file-read* file-write-data (literal \"/dev/null\") (literal \"/dev/zero\") " +
       "(subpath \"/dev/fd\"))",
     "(allow file-read* (literal \"/dev/urandom\") (literal \"/dev/random\"))",

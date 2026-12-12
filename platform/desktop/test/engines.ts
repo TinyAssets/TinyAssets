@@ -21,16 +21,14 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 import { runnerAt } from "../app/runner-bundle.ts";
 // @ts-expect-error: the build's module is plain JavaScript, typed by its use here
 import { PRODUCT } from "../build/mac.mjs";
 import { runnerPath } from "../install/env.ts";
 import { SYSTEMS } from "../install/system.ts";
-import {
-  confinement, engineCommand, homeReach, SANDBOX_EXEC, seatbeltProfile,
-} from "../runner/confine.ts";
+import { confinement, engineCommand, homeReach } from "../runner/confine.ts";
 import { deviceLayout, deviceSystem } from "../runner/layout.ts";
 import { signIn, type SigninReport, signsInHere } from "../runner/signin.ts";
 import { engineHome } from "../runner/signins.ts";
@@ -87,33 +85,13 @@ if (confined.state !== "held") {
 }
 
 /**
- * Where the profile failed, the evidence: the app's Node started under it, and under it with
- * each rule the last denials name, each run's exit or signal and what it said; what Seatbelt
- * logged it denied the Node (`log show`); and the crash report of its abort, which names the
- * code that aborted. So the next change is made from the evidence, not a guess.
+ * Where the profile failed, the evidence: what Seatbelt logged it denied the Node (`log show`)
+ * and the crash report of a Node that aborted, which names the code that stopped it, as the
+ * one that found dyld halting at a refused read of `/` did (#6045). Apple does not document
+ * the profile language, so a macOS update that breaks it is read here, not guessed.
  */
 function diagnose(): void {
-  const started = Date.now();
-  const built = seatbeltProfile(1, 0);
-  // Each denial the first diagnosis logged (#6045, darwin-arm64).
-  const sysctls = '(allow sysctl-read (sysctl-name "security.mac.lockdown_mode_state") ' +
-    '(sysctl-name "kern.bootargs"))';
-  const root = '(allow file-read-data (literal "/"))';
-  const variants: Array<[string, string]> = [
-    ["as built", built],
-    ["and the lockdown and boot-args sysctls", `${built}\n${sysctls}`],
-    ["and reading / as data", `${built}\n${root}`],
-    ["and both", `${built}\n${sysctls}\n${root}`],
-    ["allow default", "(version 1)\n(allow default)"],
-  ];
-  for (const [name, profile] of variants) {
-    const ran = spawnSync(SANDBOX_EXEC, ["-p", profile, `-DREAD_0=${dirname(node)}`, "--", node,
-                                         "-e", "process.stdout.write('started')"],
-                          { encoding: "utf8", timeout: 30_000, env: { PATH: "/usr/bin:/bin" } });
-    console.error(`the app's Node under the profile ${name}: exit ${String(ran.status)}, ` +
-                  `signal ${String(ran.signal)}, said ${JSON.stringify(ran.stdout)} ` +
-                  `${JSON.stringify((ran.stderr ?? "").slice(-1000))}`);
-  }
+  const since = Date.now() - 60_000;
   // Seatbelt's denials of the Node and its launcher alone, every one.
   const log = spawnSync("/usr/bin/log", [
     "show", "--style", "compact", "--last", "3m", "--predicate",
@@ -126,7 +104,7 @@ function diagnose(): void {
   for (const line of lines.slice(-1000)) {
     console.error(line);
   }
-  // The newest crash report of a Node that aborted since this began, when the system wrote
+  // The newest crash report of a Node that aborted in the last minute, when the system wrote
   // one: its reason and the aborting thread's frames.
   const reports = join(process.env["HOME"] ?? "", "Library", "Logs", "DiagnosticReports");
   let newest: string | null = null;
@@ -134,7 +112,7 @@ function diagnose(): void {
     const found = existsSync(reports) ? readdirSync(reports)
       .filter((name) => name.startsWith("node") && name.endsWith(".ips"))
       .map((name) => join(reports, name))
-      .filter((path) => statSync(path).mtimeMs >= started - 60_000)
+      .filter((path) => statSync(path).mtimeMs >= since)
       .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs) : [];
     newest = found[0] ?? null;
     if (newest === null) {
