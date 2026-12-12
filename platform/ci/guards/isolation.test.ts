@@ -540,6 +540,21 @@ describe("the import layers", () => {
       .toEqual(expected);
   });
 
+  it("sees an allowance unused: a path only a test that inherits it lands on", () => {
+    const layers: Layer[] = [
+      { name: "source", files: ["platform/<ws>/src/**"], may: ["platform/contract/src/text.ts"],
+        packages: [] },
+      { name: "tests", files: ["platform/<ws>/test/**"], may: [], inherits: true,
+        packages: [] }];
+    const inline: Layer = { name: "inline", files: [], may: [], packages: [] };
+    const files = new Map([["platform/doors/src/a.ts", "export {};"],
+                           ["platform/doors/test/a.test.ts", 'import "../../contract/src/text";'],
+                           ["platform/contract/src/text.ts", "export {};"]]);
+    const { unused, violations } = layerProblems({ files, layers, inline, workers: WORKERS });
+    expect([unused, violations]).toEqual([
+      ["source may import platform/contract/src/text.ts, which none of its files imports"], []]);
+  });
+
   it("sees a file two layers hold, and the last pattern decides", () => {
     const layers: Layer[] = [{ name: "a", files: ["platform/doors/**", "!platform/doors/x/**",
                                                   "platform/doors/x/y.ts"], may: [], packages: [] },
