@@ -271,10 +271,9 @@ beforeEach(async (context) => {
 
 afterEach(async () => {
   testEnds = Number.NaN;
-  // Each owner's object ends its look with the test: no alarm of it fires in the next one. A
-  // look already running there meets the fake's next reset (`fake-e2b.ts` `born`).
+  // A look of this test's owners that runs on into the next test meets the fake's next reset
+  // (`fake-e2b.ts` `born`), so nothing of it lands in that test's record.
   for (const who of made.splice(0)) {
-    await runInDurableObject(stub(who), (_instance, state) => state.storage.deleteAlarm());
     await slots().leave(who);
   }
   await env.SLOTS_GATE.disarm();
