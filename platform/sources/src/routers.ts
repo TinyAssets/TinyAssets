@@ -19,6 +19,21 @@ import type { ModelRecord } from "../../contract/src/model-record";
 import { matcher } from "./ranking";
 import type { SourceRecord } from "./schema";
 
+/**
+ * Whether `id` may join a request to a source of `record` that already names the models
+ * `named`: unless both are routers it names (`routers`) and either stands alone (`alone`).
+ */
+export function joins(record: SourceRecord | undefined, named: readonly string[],
+                      id: string): boolean {
+  const routerOf = (model: string) =>
+    record?.routers?.find((entry) => matches(entry.models, model));
+  const own = routerOf(id);
+  return own === undefined || named.every((model) => {
+    const theirs = routerOf(model);
+    return theirs === undefined || (!own.alone && !theirs.alone);
+  });
+}
+
 /** What a call is reserved by: the models whose prices bound it, and whether it is routed. */
 export interface PricedBy {
   readonly routed: boolean;

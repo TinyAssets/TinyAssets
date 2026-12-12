@@ -82,7 +82,10 @@ Each mutation was run once against its test and restored.
 
 - [ ] live: the next stage deploy's full run passes, or its refusals name a walk of 3 and no
   400 (`fix/free-walk-400`)
-- [ ] OpenRouter's auto router page: "Don't combine `openrouter/auto` with another router
+- [x] OpenRouter's auto router page: "Don't combine `openrouter/auto` with another router
   model in the same request". The walk could hand both only beside the dearest model on a
   listing of at most 2 other priced models, so no live listing reaches it; the record would
-  say which routers stand alone and the walk follow it (`fix/router-alone`)
+  say which routers stand alone and the walk follow it (`fix/router-alone`). Done
+  (`router-alone.md`): a router entry's `alone`, true for OpenRouter's Auto family, and
+  `routers.ts` `joins`, which `fallbacksOf` asks of each fallback against the run's model and
+  those handed.

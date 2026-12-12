@@ -53,7 +53,8 @@ route, is the vendor's fact, so it is source-record data (Direction 2).
 - **A source record names its routers** (`routers`: each router's model patterns, the patterns
   of the models it may route to, and the vendor's page). OpenRouter's: `openrouter/free` routes
   to `*:free`; `auto`, `openrouter/auto`, `openrouter/auto-beta` and `openrouter/pareto-code`
-  route to `*`.
+  route to `*`. (Corrected by `router-alone.md`: each entry also says whether it stands
+  alone, `alone`, true for the Auto family.)
 - **One rule says what a call is priced by** (`sources/src/routers.ts` `pricedBy`): a router's
   call by every model the connection lists that it may route to; any other model by itself. A
   record that names routers says its vendor's zero is no price of its own, so a model it lists

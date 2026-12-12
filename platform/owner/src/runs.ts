@@ -127,6 +127,7 @@ import type { FileReaction } from "./files";
 import type { OwnerStorage } from "./gate";
 import { periods } from "./money";
 import { heldAtMost } from "./egress";
+import { joins } from "../../sources/src/routers";
 import { refuseRestoring } from "./restore";
 import type { RunMeter } from "./sandbox-time";
 import { SIGNIN_OFF, switchedOn } from "./signins";
@@ -2078,7 +2079,8 @@ export class Runs {
     // (`model-fallbacks.md`): the rest of that connection's that it may pick there (`offered`,
     // `auto`'s order), each a call on which holds no more than one reserved for the chosen,
     // under the owner's caps, as many as its source's vendor takes in a request (`most`; none
-    // where it names no list); none on a plan, or for a model the agent names, its own choice.
+    // where it names no list), and none its record says may not share the request (`joins`);
+    // none on a plan, or for a model the agent names, its own choice.
     const fallbacksOf = (chosen: Offered, offered: readonly Offered[]): string[] => {
       if (chosen.connection === null || file.model !== null) {
         return [];
@@ -2095,7 +2097,8 @@ export class Runs {
         }
         if (other !== chosen && other.connection === chosen.connection
             && heldAtMost(record, key.models, modelOf(other.model), modelOf(chosen.model),
-                          caps)) {
+                          caps)
+            && joins(record, [chosen.model, ...fallbacks], other.model)) {
           fallbacks.push(other.model);
         }
       }

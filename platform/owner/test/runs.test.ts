@@ -1926,6 +1926,40 @@ describe("auto and the owner's sign-ins", () => {
       .toMatchObject({ fallbacks: [] });
   });
 
+  it("never hands a run a router its source's record says stands alone beside another router, " +
+     "its own model among them", async () => {
+    // OpenRouter's auto router page: "Don't combine `openrouter/auto` with another router
+    // model in the same request". Its routers are unscored and priced at zero, so in id order
+    // after every priced model: the walk reaches them past a dearest model's few cheaper ones.
+    const [base] = await catalog(OPENAI);
+    const rates = (input: number, output: number) =>
+      ({ input, output, cacheRead: input / 10, cacheWrite: input });
+    const DEAR = "acme/dear-1";
+    const CHEAP = "acme/cheap-1";
+    const FREE = "vendor/m-0:free";
+    const models = [
+      { ...base!, id: DEAR, cost: rates(3, 6) }, { ...base!, id: CHEAP, cost: rates(0.5, 1) },
+      ...["openrouter/auto", "openrouter/free", "openrouter/pareto-code", FREE].map((id) =>
+        ({ ...base!, id, cost: rates(0, 0) }))];
+    const walk = async (scored: string) => {
+      const r = await gated();
+      await r.gateway.arm("credit", { answer: { pays: true } });
+      await r.gateway.arm("models", { answer: { models } });
+      await r.gateway.arm("listing", { answer: { models: models.map(({ id }) =>
+        ({ id, score: id === scored ? 50 : null })) } });
+      await r.connect("sk-good", OPENAI, "OpenRouter", models, "openrouter");
+      await drainDue(r.stub);
+      await meteredFallback(r.stub, r.bind());
+      return (await ownerRun(r.stub, r.bind(), AUTO_AGENT, "helper")).start;
+    };
+    // The auto router joins the walk; the routers after it do not, the free model does.
+    expect(await walk(DEAR))
+      .toMatchObject({ model: DEAR, fallbacks: [CHEAP, "openrouter/auto", FREE] });
+    // Chosen itself, held at the dearest it may route to, it is the router in the request.
+    expect(await walk("openrouter/auto"))
+      .toMatchObject({ model: "openrouter/auto", fallbacks: [DEAR, CHEAP, FREE] });
+  });
+
   it("places an auto run held on a key that pays for nothing at the credit read that says it " +
      "pays, with no other door's call", async () => {
     // Its one model priced: auto finds none it may run, and the run is held for a place.

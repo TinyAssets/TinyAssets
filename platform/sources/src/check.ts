@@ -2002,7 +2002,10 @@ function sealedGet(check: ReturnType<typeof checker>, sealed: Source, url: strin
   }
 }
 
-/** A gateway source's `routers`, each a router's model patterns, where it routes, and its page. */
+/**
+ * A gateway source's `routers`, each a router's model patterns, where it routes, whether it
+ * stands alone, and its page.
+ */
 function routersSpec(check: ReturnType<typeof checker>, value: unknown): readonly Router[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > 8) {
     return check.fail("routers lists routers, at least one");
@@ -2015,9 +2018,14 @@ function routersSpec(check: ReturnType<typeof checker>, value: unknown): readonl
     return Object.freeze(listed);
   };
   return Object.freeze(value.map((entry, index) => {
-    const fields = check.keys(entry, `routers[${index}]`, ["models", "to", "cite"]);
+    const fields = check.keys(entry, `routers[${index}]`, ["models", "to", "alone", "cite"]);
+    const alone = fields["alone"];
+    if (typeof alone !== "boolean") {
+      check.fail(`routers[${index}].alone is true or false`);
+    }
     return Object.freeze({ models: patterns(fields["models"], `routers[${index}].models`),
                            to: patterns(fields["to"], `routers[${index}].to`),
+                           alone: alone as boolean,
                            cite: check.https(fields["cite"], `routers[${index}].cite`) });
   }));
 }

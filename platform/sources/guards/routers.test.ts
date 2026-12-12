@@ -1,7 +1,7 @@
 /**
  * A source's routers (`src/routers.ts`): each one its catalog lists at a price of zero and
  * routes to models it lists; what a call of each model of a source that names routers is
- * priced by; and a record's routers checked whole.
+ * priced by; which may share a request; and a record's routers checked whole.
  */
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { describe, expect, it } from "vitest";
@@ -11,7 +11,7 @@ import type { ModelRecord } from "../../contract/src/model-record";
 import { bundledRecords } from "../src/catalog";
 import { sourceRecord } from "../src/check";
 import { matcher } from "../src/ranking";
-import { pricedBy } from "../src/routers";
+import { joins, pricedBy } from "../src/routers";
 import { SourceRecordError } from "../src/schema";
 
 const records = bundledRecords().map(sourceRecord);
@@ -71,15 +71,34 @@ describe("a source's routers", () => {
     expect(pricedBy(plain, models, of("openrouter/fusion"))).toMatchObject({ routed: false });
   });
 
-  it("are checked whole: model patterns, where each routes, and the vendor's page", () => {
+  it("say which stand alone, and a request naming one names no other router", () => {
+    const record = routing.find((entry) => entry.id === "openrouter")!;
+    // Its auto router page: "Don't combine `openrouter/auto` with another router model in the
+    // same request". Its free and Pareto routers' pages say no such thing.
+    expect(record.routers!.map(({ models, alone }) => [models[0], alone]))
+      .toEqual([["openrouter/free", false], ["auto", true], ["openrouter/pareto-code", false]]);
+    const may = (named: readonly string[], id: string) => joins(record, named, id);
+    expect(may(["openrouter/free"], "openrouter/auto")).toBe(false);
+    expect(may(["openrouter/auto"], "openrouter/pareto-code")).toBe(false);
+    expect(may(["openrouter/auto"], "openrouter/auto-code")).toBe(false);
+    expect(may(["acme/a", "vendor/m:free"], "openrouter/auto")).toBe(true);
+    expect(may(["openrouter/auto"], "vendor/m:free")).toBe(true);
+    expect(may(["openrouter/free"], "openrouter/pareto-code")).toBe(true);
+  });
+
+  it("are checked whole: model patterns, where each routes, alone or not, and the vendor's " +
+     "page", () => {
     const openrouter = bundledRecords().find((record) =>
       (record as { id: string }).id === "openrouter") as Record<string, unknown>;
-    const router = { models: ["x/auto"], to: ["*"], cite: "https://openrouter.ai/docs" };
+    const router = { models: ["x/auto"], to: ["*"], alone: true,
+                     cite: "https://openrouter.ai/docs" };
     const at = (routers: unknown) => sourceRecord({ ...openrouter, routers });
     expect(at([router]).routers).toEqual([router]);
     for (const bad of [[], "x", [{ ...router, models: [] }], [{ ...router, to: ["*", "*"] }],
                        [{ ...router, models: ["a b"] }], [{ ...router, cite: "http://x.test" }],
-                       [{ ...router, extra: 1 }], Array.from({ length: 9 }, () => router)]) {
+                       [{ ...router, extra: 1 }], [{ ...router, alone: "true" }],
+                       [{ models: ["x/auto"], to: ["*"], cite: "https://openrouter.ai/docs" }],
+                       Array.from({ length: 9 }, () => router)]) {
       expect(() => at(bad), JSON.stringify(bad)).toThrow(SourceRecordError);
     }
   });

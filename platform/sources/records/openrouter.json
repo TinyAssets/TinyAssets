@@ -102,6 +102,7 @@
       "to": [
         "*:free"
       ],
+      "alone": false,
       "cite": "https://openrouter.ai/openrouter/free"
     },
     {
@@ -114,6 +115,7 @@
       "to": [
         "*"
       ],
+      "alone": true,
       "cite": "https://openrouter.ai/docs/guides/routing/routers/auto-router"
     },
     {
@@ -123,6 +125,7 @@
       "to": [
         "*"
       ],
+      "alone": false,
       "cite": "https://openrouter.ai/docs/guides/routing/routers/pareto-router"
     }
   ],
