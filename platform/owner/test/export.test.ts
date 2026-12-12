@@ -5,7 +5,7 @@
  * cursor, the owner's alone; written each night by the owner's own schedule, and gone with
  * the owner's key at erasure.
  */
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -143,6 +143,29 @@ describe("the owner export", () => {
     expect(await sqlIn(o.stub, "SELECT held FROM runs WHERE id = ?", run.run_id))
       .toEqual([{ held: null }]);
     expect(selected[0]!["gen"]).not.toBe(before.gen);
+  });
+
+  it("exports the sign-in cleanup and its notice after an ordinary restart", async () => {
+    const o = await owner();
+    // This engine no longer offers sign-in. A previous version could keep its receipt.
+    await sqlIn(o.stub, "INSERT INTO engine_signins (engine, place, signed_in, checked_at, " +
+                "changed_at) VALUES ('pi', 'sandbox', 1, 1, 1)");
+    const before = await generate(o.stub);
+    const prior = await exportFrom(o, null);
+    expect(prior.lines[0]).toMatchObject({ gen: before.gen });
+    expect(Object.values(replay(prior.lines).engine_signins!)).toHaveLength(1);
+
+    await evictDurableObject(o.stub);
+    expect(await sqlIn(o.stub, "SELECT engine FROM engine_signins")).toEqual([]);
+    const notices = await sqlIn(o.stub, "SELECT detail FROM owner_notices WHERE type = " +
+                                "'signin_unchecked'");
+    expect(notices).toHaveLength(1);
+    const current = replay((await exportFrom(o, null)).lines);
+    expect({
+      signins: Object.values(current.engine_signins!),
+      notices: Object.values(current.owner_notices!).map(line => JSON.parse(line))
+        .filter(row => row.type === "signin_unchecked").map(row => ({ detail: row.detail })),
+    }).toEqual({ signins: [], notices });
   });
 
   it("lists every exported table's rows and every chunk, whose bytes round-trip", async () => {
