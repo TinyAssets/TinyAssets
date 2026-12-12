@@ -518,7 +518,7 @@ describe("a provider revoke and a refresh in flight", () => {
     await until(async () => {
       await lanes(r);
       return (await secrets(r, connection)).length === 0;
-    }, "the old tokens' revoke", 50);
+    }, "the old tokens' revoke");
     expect((await r.sql("SELECT revoke_due FROM connections"))[0]!["revoke_due"]).toBeNull();
     await release();
     expect(await call).toMatchObject({ ok: false, code: "egress_connection_refused" });
@@ -527,7 +527,7 @@ describe("a provider revoke and a refresh in flight", () => {
     await until(async () => {
       await lanes(r);
       return (await secrets(r, connection)).length === 0;
-    }, "the rotated tokens' revoke", 50);
+    }, "the rotated tokens' revoke");
     const sent = (await r.gateway.calls())
       .filter((made) => made.method === "revokeAtProvider").map((made) => made.args as unknown[]);
     expect(sent.map((args) => args.slice(0, 3))).toEqual([[r.name, connection, 1],
@@ -547,7 +547,7 @@ describe("a provider revoke and a refresh in flight", () => {
     await until(async () => {
       await lanes(r);
       return (await secrets(r, connection)).length === 0;
-    }, "every owed revoke to be sent", 50);
+    }, "every owed revoke to be sent");
     const sent = (await r.gateway.calls())
       .filter((made) => made.method === "revokeAtProvider").map((made) => made.args as unknown[]);
     expect(sent.at(-1)?.slice(0, 3)).toEqual([r.name, connection, 2]);
@@ -576,7 +576,7 @@ describe("a provider revoke and a refresh in flight", () => {
     await until(async () => {
       await lanes(r);
       return (await secrets(r, connection)).length === 0;
-    }, "the newer tokens' revoke", 50);
+    }, "the newer tokens' revoke");
     const sent = await revokes();
     expect(sent[0]).toEqual([r.name, connection, 1, old!["blob"]]);
     expect(sent.at(-1)?.slice(0, 3)).toEqual([r.name, connection, 2]);
@@ -1079,7 +1079,7 @@ describe("the platform's reseal sweep", () => {
     await until(async () => {
       await lanes(r);
       return (await secrets(r, connection)).length === 0;
-    }, "the resealed blob's revoke", 50);
+    }, "the resealed blob's revoke");
     expect((await revokes()).map((sent) => sent.slice(0, 3)))
       .toEqual([[r.name, connection, 1], [r.name, connection, 2]]);
   });
@@ -1139,7 +1139,7 @@ describe("the platform's reseal sweep", () => {
     await until(async () => {
       await lanes(r);
       return (await secrets(r, connection)).length === 0;
-    }, "the provider revoke", 50);
+    }, "the provider revoke");
     await r.gateway.release("reseal");
     expect(await sweep).toEqual({ resealed: 0, left: 1, kid: "k2" });
     expect(await secrets(r, connection)).toEqual([]);

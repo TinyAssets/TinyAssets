@@ -5,6 +5,8 @@ import { egressDoor } from "../contract/src/egress";
 import { type Migration, migrate, type MigrationLock } from "../contract/src/migrate";
 import type { SandboxStart } from "../contract/src/sandbox";
 
+import { deadline } from "./deadline";
+
 export type Row = Record<string, SqlStorageValue>;
 
 /**
@@ -74,27 +76,49 @@ export function sqlIn(stub: DurableObjectStub, statement: string,
     state.storage.sql.exec<Row>(statement, ...params).toArray());
 }
 
+/** How often a wait reads again. */
+const POLL_MS = 10;
+
 /**
  * What `read` answers once `done` holds of it (an event the test caused, or a record it
- * reads), polled every 10 ms; past `tries` polls, a liveness bound only, what it answered
- * last. It polls on workerd's own timer, which the fake clock leaves alone, so a test on the
- * fake clock polls the same (`vi.waitFor` would move it).
+ * reads), polled every `POLL_MS`; at the test's deadline less a poll (`deadline.ts`), a
+ * liveness bound only, what it answered last, so the caller's own assertion says what came
+ * while the test still runs. A read still pending then is left. It polls and waits on
+ * workerd's own timer, which the fake clock leaves alone, so a test on the fake clock polls
+ * the same (`vi.waitFor` would move it).
  */
-export async function polled<T>(read: () => Promise<T> | T, done: (value: T) => boolean,
-                                tries = 500): Promise<T> {
-  for (let i = 1; ; i++) {
-    const value = await read();
-    if (done(value) || i >= tries) {
-      return value;
+export async function polled<T>(read: () => Promise<T> | T,
+                                done: (value: T) => boolean): Promise<T> {
+  let last: { value: T } | null = null;
+  let over = false;
+  const loop = async (): Promise<T> => {
+    for (;;) {
+      last = { value: await read() };
+      if (done(last.value) || over) {
+        return last.value;
+      }
+      await scheduler.wait(POLL_MS);
     }
-    await scheduler.wait(10);
+  };
+  const left = deadline() - performance.now() - POLL_MS;
+  const ends = scheduler.wait(Math.max(0, left)).then(() => {
+    over = true;
+    if (last === null) {
+      throw new Error("no read answered before the test's deadline");
+    }
+    return last.value;
+  });
+  try {
+    return await Promise.race([loop(), ends]);
+  } finally {
+    over = true;
   }
 }
 
 /** Wait until `check` holds (`polled`), or fail naming `what` it waited for. */
-export async function until(check: () => Promise<boolean> | boolean, what: string,
-                            tries = 500): Promise<void> {
-  if (!await polled(check, (held) => held, tries)) {
+export async function until(check: () => Promise<boolean> | boolean, what: string):
+    Promise<void> {
+  if (!await polled(check, (held) => held)) {
     throw new Error(`timed out waiting for ${what}`);
   }
 }

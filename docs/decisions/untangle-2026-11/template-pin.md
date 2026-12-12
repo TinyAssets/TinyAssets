@@ -136,3 +136,17 @@ due. `sandbox-template.yml mode=pair` on main 743c4f4f3 at #6020's merge (run 48
 `egress` sandbox's `edge`, `hold` and `held` among them (`held_ms` 672): the pair
 `tinyassets-sandbox:s17d0baa06d4a3de1-r990e216b0d6db929-p7c7f8a4a7abaa8bd`. `passed.json` is
 that run's `passed-json` artifact byte for byte. The pin and `forward.changes` do not move.
+
+## The pin to s8de6e430d45a5232 (2026-12-12)
+
+Every engine is installed by the core (#6032, `engine-install-one.md`), so the image's tag
+moved. `sandbox-template.yml mode=build` on main 8ebbf09de (run 49019052933) built
+`tinyassets-sandbox:s8de6e430d45a5232`, each engine installed and run as `ta-run-0`, and passed
+every standing check: `door-probe` (706 ms, its forwarded leg 392 ms), three logins, the
+`egress` sandbox's `edge`, `hold` and `held`, and all twelve route probes, each answered and
+resumed. The pair is `tinyassets-sandbox:s8de6e430d45a5232-r3b00fde5f6d5ade7-pd22a01a503fcbdd4`.
+`passed.json` is that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins
+the tag; `platform.json` `forward.changes` gains the fifth entry, naming the sandbox (`-f4`).
+
+- [ ] live: the next stage deploy runs its pair check on s8de6e430d45a5232 and deploys the
+  sandbox at 100% at once, marked `-f4`; the canary's full run then ends `completed`.

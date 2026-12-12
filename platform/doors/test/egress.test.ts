@@ -207,7 +207,7 @@ function stoppedGateway(box: Pick<Sandbox, "model">, answer: (() => Answer) | nu
 
 /** The call's reserve committed at the owner's object: its charge held. */
 async function heldOf(owner: string): Promise<void> {
-  await until(async () => (await spends(owner))[0]?.state === "held", "the reserve", 400);
+  await until(async () => (await spends(owner))[0]?.state === "held", "the reserve");
 }
 
 /** One egress call its client can leave (`leave`), sent through `environment`. */
@@ -274,8 +274,7 @@ async function drained(reader: ReadableStreamDefaultReader<Uint8Array>): Promise
 }
 
 async function settledOf(owner: string): Promise<void> {
-  await until(async () => (await reservations(owner))[0]!["state"] === "settled", "the settle",
-              400);
+  await until(async () => (await reservations(owner))[0]!["state"] === "settled", "the settle");
 }
 
 /** The settle the door sent the owner's object, as it crossed the gate, once it settled. */
@@ -384,7 +383,7 @@ describe("the egress door", () => {
     expect(await upstreamCancelled("stream")).toBe(false);
     await reader.cancel();
     await settledOf(box.owner);
-    await until(() => upstreamCancelled("stream"), "the upstream cancel", 400);
+    await until(() => upstreamCancelled("stream"), "the upstream cancel");
   });
 
   it("forwards a read of a sealed endpoint free: no charge, no metering", async () => {
@@ -408,7 +407,7 @@ describe("the egress door", () => {
       expect(response.status).toBe(200);
       expect(await response.text()).toContain("one ");
       await until(async () => (await reservations(box.owner))
-        .filter((row) => row["state"] === "settled").length === i + 1, "the settle", 400);
+        .filter((row) => row["state"] === "settled").length === i + 1, "the settle");
     }
     const charged = await spends(box.owner);
     expect(charged).toHaveLength(3);
@@ -919,7 +918,7 @@ describe("a policy write mid-stream", () => {
       state: "settled", ended: "policy", outcome: "ended", status: 200, bytes: first }]);
     // A cut stream's usage cannot be read: its whole reservation is kept.
     expect(await spends(box.owner)).toMatchObject([{ state: "unknown", cost: null }]);
-    await until(() => upstreamCancelled("policy"), "the upstream cancel", 400);
+    await until(() => upstreamCancelled("policy"), "the upstream cancel");
     const old = await send(egressRequest(box));
     expect([old.status, await codeOf(old)]).toEqual([409, "egress_policy_stale"]);
     // The `runs` lane the write woke re-applied the lease's network under generation 2 (the
@@ -946,7 +945,7 @@ describe("settlement", () => {
     expect(await reservations(box.owner)).toMatchObject([{ outcome: "aborted", ended: null,
                                                            status: 200 }]);
     expect(await spends(box.owner)).toMatchObject([{ state: "unknown" }]);
-    await until(() => upstreamCancelled("abort"), "the upstream cancel", 400);
+    await until(() => upstreamCancelled("abort"), "the upstream cancel");
   });
 
   it("trusts the meter only for an answer that completed: a cut one keeps its whole charge",
@@ -1027,7 +1026,7 @@ describe("settlement", () => {
                                   "probeState", { run_id: box.run }, new AbortController().signal);
     expect((probed as ProbeStateAnswer).run)
       .toEqual({ refused: [{ status: 429, count: 1 }], reset: REFUSAL.reset, limit: "unknown" });
-    await until(() => upstreamCancelled("refusal"), "the upstream cancel", 400);
+    await until(() => upstreamCancelled("refusal"), "the upstream cancel");
   });
 
   it("keeps the whole charge of the gateway's own refusal its client left: it may have " +
@@ -1060,7 +1059,7 @@ describe("settlement", () => {
                   passThroughOnException: () => undefined, props: {} } as unknown as
       ExecutionContext;
     const pending = serveEgress(egressRequest(box), slow, ctx);
-    await until(async () => (await reservations(box.owner)).length === 1, "the open", 400);
+    await until(async () => (await reservations(box.owner)).length === 1, "the open");
     expect(waits.length).toBe(1);
     expect((await reservations(box.owner))[0]!["state"]).toBe("open");
     release({ response: new Response("ok"),
@@ -1100,12 +1099,12 @@ describe("settlement", () => {
         return unsent();
       } } };
     const pending = send(egressRequest(box), holding);
-    await until(async () => (await reservations(box.owner)).length === 1, "the open", 400);
+    await until(async () => (await reservations(box.owner)).length === 1, "the open");
     expect(stopped).toBe(false);
     await over(box);
     const response = await pending;
     expect([response.status, await codeOf(response)]).toEqual([503, "egress_ended"]);
-    await until(async () => stopped, "the stop", 400);
+    await until(async () => stopped, "the stop");
     await settledOf(box.owner);
     // The gateway never asked for the reserve: nothing was held, so nothing is charged.
     expect(await spends(box.owner)).toMatchObject([{ state: "settled", est_cost: null }]);
@@ -1123,11 +1122,11 @@ describe("settlement", () => {
         return unsent();
       } } };
     const pending = send(egressRequest(box), holding);
-    await until(async () => (await reservations(box.owner)).length === 1, "the open", 400);
+    await until(async () => (await reservations(box.owner)).length === 1, "the open");
     await over(box);
     const response = await pending;
     expect([response.status, await codeOf(response)]).toEqual([503, "egress_ended"]);
-    await until(async () => late !== null, "the late reserve", 400);
+    await until(async () => late !== null, "the late reserve");
     expect(late).toEqual({ refused: "egress_ended" });
     await settledOf(box.owner);
     expect(await spends(box.owner)).toMatchObject([{ state: "settled", est_cost: null }]);
@@ -1144,7 +1143,7 @@ describe("settlement", () => {
         return unsent();
       } } };
     const { pending, leave } = leavable(box, holding);
-    await until(async () => (await reservations(box.owner)).length === 1, "the open", 400);
+    await until(async () => (await reservations(box.owner)).length === 1, "the open");
     leave();
     const response = await pending;
     expect([response.status, await codeOf(response)]).toEqual([503, "egress_aborted"]);
@@ -1203,7 +1202,7 @@ describe("settlement", () => {
     const { pending, leave } = leavable(box, watched);
     const [reserve] = await env.OWNER_GATE.held(HELD_WAIT_MS);
     leave();
-    await until(async () => answered !== null, "the gateway's answer", 400);
+    await until(async () => answered !== null, "the gateway's answer");
     expect(answered).toBe(499);
     // The reserve commits after the gateway's answer: the charge it holds is settled.
     await env.OWNER_GATE.release(reserve!.id);
@@ -1279,7 +1278,7 @@ describe("settlement", () => {
     expect(await drained(reader)).toBe("egress_deadline");
     await settledOf(box.owner);
     expect(await reservations(box.owner)).toMatchObject([{ outcome: "deadline", status: 200 }]);
-    await until(() => upstreamCancelled("deadline"), "the upstream cancel", 400);
+    await until(() => upstreamCancelled("deadline"), "the upstream cancel");
   });
 
   it("ends a stream when its run ends, or its connection is revoked", async () => {

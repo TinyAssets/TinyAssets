@@ -37,7 +37,7 @@ export async function asked(stub: DurableObjectStub<OwnerDO>, door: string, bind
   let value = await call(request);
   if (pending(value)) {
     const again = { cursor: value.next, export_id: value.export_id };
-    await until(async () => !pending(value = await call(again)), `${door}'s object`, 3000);
+    await until(async () => !pending(value = await call(again)), `${door}'s object`);
   }
   return value;
 }
