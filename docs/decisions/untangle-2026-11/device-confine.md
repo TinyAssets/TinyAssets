@@ -77,8 +77,10 @@ real move (Direction 5). Below are the facts, the design, and the proposed split
     only where Landlock is in the kernel's enabled LSM list, and its rights grow by ABI version
     (1 from Linux 5.13; cross-directory rename and link, `refer`, at 2; truncate at 3; TCP
     bind and connect at 4, Linux 6.7). So "can be confined" probes the ABI, not the kernel
-    version, and the loopback forwarder is a confined path only as a Unix socket, or over TCP
-    at ABI 4.
+    version. Landlock holds TCP connects only from ABI 4; whether, and how, it holds a
+    connect to a pathname Unix socket (its filesystem rights cover making one,
+    `LANDLOCK_ACCESS_FS_MAKE_SOCK`) is for the `untangle/device-confine` research to settle,
+    so that the loopback forwarder is the only socket a run reaches.
   - bubblewrap needs unprivileged user namespaces. Ubuntu 24.04 restricts those by AppArmor by
     default, and a profile in `/etc/apparmor.d` (root) lifts the restriction [U1].
 - **Keychains.** Claude Code keeps its sign-in in the macOS Keychain keyed to its config folder
