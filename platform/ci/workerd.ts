@@ -2,9 +2,61 @@
 import { runInDurableObject } from "cloudflare:test";
 
 import { egressDoor } from "../contract/src/egress";
+import { type Migration, migrate, type MigrationLock } from "../contract/src/migrate";
 import type { SandboxStart } from "../contract/src/sandbox";
 
 export type Row = Record<string, SqlStorageValue>;
+
+/**
+ * The tables an object's migrations made: every table but SQLite's own (`sqlite_*`) and the
+ * runtime's (`_cf_*`, and Lifecycle's `cf_*`).
+ */
+export const MADE_TABLES = "SELECT name FROM sqlite_master WHERE type = 'table' " +
+  "AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' AND name NOT GLOB 'cf_*'";
+
+/**
+ * `storage` made again as a new object's migrations make it: every table they made dropped
+ * (`MADE_TABLES`), then `migrations` applied from none, born at `lock` (`migrate`).
+ */
+export function migratedAfresh(storage: DurableObjectStorage, migrations: readonly Migration[],
+                               lock: MigrationLock): void {
+  for (const { name } of storage.sql.exec<{ name: string }>(MADE_TABLES).toArray()) {
+    storage.sql.exec(`DROP TABLE "${name}"`);
+  }
+  migrate(storage, migrations, lock);
+}
+
+/** What an object's schema holds (`madeOf`). */
+export interface Made {
+  /** Every `sqlite_schema` entry but the runtime's (`_cf_*`), in rowid order. */
+  readonly schema: Row[];
+  /** Every row of every table, by table, each with its rowid where it has one. */
+  readonly rows: Record<string, Row[]>;
+  /** `sqlite_sequence`, by name. */
+  readonly sequence: Row[];
+}
+
+/**
+ * What `sql`'s object holds, to hold two ways of making it equal (a birth and a replay,
+ * `migrate`). Rowid order is behaviour: SQLite fires a table's triggers for one event newest
+ * first. `sqlite_sequence` is read by name: its own rowids are where each row was first set.
+ */
+export function madeOf(sql: SqlStorage): Made {
+  const schema = sql.exec<Row>("SELECT type, name, tbl_name, sql FROM sqlite_schema " +
+    "WHERE name NOT GLOB '_cf_*' ORDER BY rowid").toArray();
+  const withoutRowid = new Set(sql.exec<{ name: string; wr: number }>("PRAGMA table_list")
+    .toArray().filter((table) => table.wr === 1).map((table) => table.name));
+  const tables = schema.filter((entry) => entry.type === "table")
+    .map((entry) => String(entry.name));
+  return {
+    schema,
+    rows: Object.fromEntries(tables.filter((table) => table !== "sqlite_sequence")
+      .map((table) => [table, sql.exec<Row>(withoutRowid.has(table) ? `SELECT * FROM "${table}"`
+        : `SELECT rowid AS "(rowid)", * FROM "${table}" ORDER BY rowid`).toArray()])),
+    sequence: tables.includes("sqlite_sequence")
+      ? sql.exec<Row>("SELECT name, seq FROM sqlite_sequence ORDER BY name").toArray() : [],
+  };
+}
 
 /** A run's own secret, as its start's MCP URL carries it (`/r/<run>/<secret>/mcp`). */
 export function secretOf(start: SandboxStart): string {

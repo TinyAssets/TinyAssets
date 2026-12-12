@@ -27,6 +27,7 @@ import { addNames, emptyFilter, FILTER_BYTES } from "../src/names-filter";
 import type { OwnerDO } from "../src/owner-do";
 import { loadOrder, RESTORING, SEEDED } from "../src/restore";
 import { FORWARD, MIGRATIONS } from "../src/schema";
+import LOCK from "../migrations.json" with { type: "json" };
 
 const LOAD = loadOrder();
 import { erasedWhole, finished } from "./erasure-support";
@@ -36,7 +37,7 @@ import {
 } from "./generation-support";
 import { MUSE, registerOn, signedIn, dm } from "./ledger-support";
 import {
-  drainDue, failure, gateFor, laneAt, laneJobs, OPEN_RECORD, ownerObject, storesOn,
+  drainDue, failure, gateFor, laneAt, laneJobs, olderObject, OPEN_RECORD, ownerObject, storesOn,
 } from "./support";
 
 type Stub = DurableObjectStub<OwnerDO>;
@@ -551,12 +552,7 @@ describe("a restore", () => {
       const { stub } = await ownerObject();
       const marks = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
         const sql = state.storage.sql;
-        for (const { name } of sql.exec<{ name: string }>("SELECT name FROM sqlite_master " +
-            "WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' " +
-            "AND name NOT GLOB 'cf_*'").toArray()) {
-          sql.exec(`DROP TABLE "${name}"`);
-        }
-        migrate(state.storage, MIGRATIONS.slice(0, 11));
+        olderObject(state, 11);
         for (const at of [100, 200]) {
           sql.exec("INSERT INTO owner_backups (gen, day, state, cursor, parts, part_list, " +
                      "bytes, s, schema, started_at, finished_at, seq) VALUES (?, '20261101', " +
@@ -564,7 +560,7 @@ describe("a restore", () => {
                    at, at, at);
         }
         sql.exec("UPDATE owner_backup_state SET changed = 0, told = ?", told);
-        migrate(state.storage, MIGRATIONS);
+        migrate(state.storage, MIGRATIONS, LOCK);
         return sql.exec("SELECT changed_at FROM owner_backups ORDER BY seq").toArray()
           .map((row) => row["changed_at"]);
       });
@@ -1425,12 +1421,17 @@ describe("a restore into a live owner", () => {
      "were", async () => {
     const { o, gen } = await source();
     const hold = await pinnedTo(o.stub, o.name, gen.gen);
-    // A table in the way of a migration, as a schema the export's lists missed would leave.
-    await sqlIn(o.stub, "CREATE TABLE owner_restore_next (x)");
+    // A table the export's lists missed, holding an index in the way of the schema the object
+    // is born at (`LOCK.born`), as a schema they missed would leave it.
+    const index = LOCK.born.map((sql) => /^CREATE INDEX (\w+)/.exec(sql)?.[1])
+      .find((name) => name !== undefined)!;
+    await sqlIn(o.stub, `DROP INDEX ${index}`);
+    await sqlIn(o.stub, "CREATE TABLE probe_missed (x)");
+    await sqlIn(o.stub, `CREATE INDEX ${index} ON probe_missed (x)`);
     const before = await schemaOf(o.stub);
     expect((await failure(() => o.stub.restoreWipe(platform(o.name),
                                                    { confirm: hold.confirm! }))).message)
-      .toMatch(/owner_restore_next already exists/);
+      .toMatch(`index ${index} already exists`);
     expect(await schemaOf(o.stub)).toEqual(before);
     expect(await sqlIn(o.stub, "SELECT step, gen, fresh FROM owner_restore")).toEqual([
       { step: "pinned", gen: gen.gen, fresh: hold.fresh }]);
@@ -1760,17 +1761,12 @@ describe("a restore's sweep of the chunks no row names", () => {
     const { stub } = await ownerObject();
     const mapped = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
       const sql = state.storage.sql;
-      for (const { name } of sql.exec<{ name: string }>("SELECT name FROM sqlite_master " +
-          "WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' " +
-          "AND name NOT GLOB 'cf_*'").toArray()) {
-        sql.exec(`DROP TABLE "${name}"`);
-      }
-      migrate(state.storage, MIGRATIONS.slice(0, 13));
+      olderObject(state, 13);
       sql.exec("INSERT INTO owner_restore (only, ns, gen, step, at, after, held, spans, fresh, " +
                  "since) VALUES (1, ?, ?, 'clear', 7, NULL, '{}', '[]', ?, 5)", "a".repeat(32),
                "b".repeat(16), "c".repeat(16));
       const before = sql.exec("SELECT * FROM owner_restore").toArray();
-      migrate(state.storage, MIGRATIONS.slice(0, 14));
+      migrate(state.storage, MIGRATIONS.slice(0, 14), { deployed: [], born: [] });
       return { before, after: sql.exec("SELECT * FROM owner_restore").toArray(),
                filters: sql.exec("SELECT count(*) AS n FROM restore_filter").one().n };
     });
@@ -1784,19 +1780,14 @@ describe("a restore's sweep of the chunks no row names", () => {
       const { stub } = await ownerObject();
       const mapped = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
         const sql = state.storage.sql;
-        for (const { name } of sql.exec<{ name: string }>("SELECT name FROM sqlite_master " +
-            "WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' " +
-            "AND name NOT GLOB 'cf_*'").toArray()) {
-          sql.exec(`DROP TABLE "${name}"`);
-        }
-        migrate(state.storage, MIGRATIONS.slice(0, 14));
+        olderObject(state, 14);
         sql.exec("INSERT INTO owner_backups (gen, day, state, cursor, parts, part_list, bytes, " +
                    "s, schema, started_at, finished_at, log_bytes, seq) VALUES (?, '20261101', " +
                    "'done', 'ended', 0, '', 0, 1, 14, 1, 1, ?, 1)", "d".repeat(16), LOG_BYTES + 1);
         sql.exec("INSERT INTO owner_restore (only, ns, gen, step, at, since) VALUES (1, ?, ?, ?, " +
                    "3, 5)", "a".repeat(32), "b".repeat(16), step);
         sql.exec("INSERT INTO restore_rows (tbl, k, row) VALUES ('owner_notices', '[1]', '{}')");
-        migrate(state.storage, MIGRATIONS.slice(0, 15));
+        migrate(state.storage, MIGRATIONS.slice(0, 15), { deployed: [], born: [] });
         return { staged: sql.exec("SELECT staged FROM owner_backups").one().staged,
                  record: sql.exec("SELECT step, at, failed, staged, peak FROM owner_restore")
                    .one() };
@@ -1818,15 +1809,10 @@ describe("a restore's sweep of the chunks no row names", () => {
       const { stub, name } = await ownerObject();
       const mapped = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
         const sql = state.storage.sql;
-        for (const { name: table } of sql.exec<{ name: string }>("SELECT name FROM " +
-            "sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB " +
-            "'_cf_*' AND name NOT GLOB 'cf_*'").toArray()) {
-          sql.exec(`DROP TABLE "${table}"`);
-        }
-        migrate(state.storage, MIGRATIONS.slice(0, 15));
+        olderObject(state, 15);
         sql.exec("INSERT INTO owner_restore (only, ns, gen, step, at, since) VALUES (1, ?, ?, " +
                    "?, 3, 5)", "a".repeat(32), "b".repeat(16), step);
-        migrate(state.storage, MIGRATIONS.slice(0, 16));
+        migrate(state.storage, MIGRATIONS.slice(0, 16), { deployed: [], born: [] });
         return sql.exec("SELECT schema, source FROM owner_restore").one();
       });
       const under = step !== "pinned" && step !== "done";

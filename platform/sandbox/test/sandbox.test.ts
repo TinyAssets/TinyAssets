@@ -23,6 +23,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OPEN_GATES, writeControl } from "../../ci/fixtures";
+import { madeOf, migratedAfresh } from "../../ci/workerd";
 import {
   closedNetwork, EGRESS_HOST, egressTokenOf, GENERATION_HEADER, generationOf, runUrls,
   signinUrls, withEgressToken, withGeneration,
@@ -30,7 +31,9 @@ import {
 import { agentHooks } from "../../contract/src/agent-definition";
 import { sha256Hex } from "../../contract/src/digest";
 import { LEASE_TTL_S, RUN_FALLBACKS } from "../../contract/src/limits";
-import { MIGRATION_CHANGED, migrate, migrationDigest } from "../../contract/src/migrate";
+import {
+  type Migration, MIGRATION_CHANGED, migrate, migrationDigest, type MigrationLock,
+} from "../../contract/src/migrate";
 import { refusalOf } from "../../contract/src/refusal";
 import { CARRY_FILE, inboxCode, inboxDoc, INBOX, INCOMING, LEASE_FILE, PROTOCOL,
          SPEAKS } from "../runner/protocol";
@@ -38,6 +41,8 @@ import { shapeProblems, spokenShape } from "../runner/test/state-shape";
 import Sandbox from "../src/index";
 import { runnerBytes, runnerDigest } from "../src/runner-bytes";
 import { CONTROL_MIGRATIONS, SLOTS_MIGRATIONS } from "../src/schema";
+import CONTROL_LOCK from "../migrations/SandboxControl.json" with { type: "json" };
+import SLOTS_LOCK from "../migrations/SandboxSlots.json" with { type: "json" };
 import { SLOTS } from "../src/slots";
 import type { SandboxStart } from "../../contract/src/sandbox";
 
@@ -2339,7 +2344,7 @@ describe("the schema", () => {
       expect(kept(state)).toEqual(digests(CONTROL_MIGRATIONS));
       const edited = [[...CONTROL_MIGRATIONS[0]!, "CREATE TABLE probe (n INTEGER)"],
                       ...CONTROL_MIGRATIONS.slice(1)];
-      expect(() => migrate(state.storage, edited)).toThrow(MIGRATION_CHANGED);
+      expect(() => migrate(state.storage, edited, CONTROL_LOCK)).toThrow(MIGRATION_CHANGED);
     });
     const line = env.LINE.getByName(SLOTS);
     await line.turn("nobody");
@@ -2351,6 +2356,24 @@ describe("the schema", () => {
     await runInDurableObject(stub(who), (_instance, state) => {
       expect(kept(state)).toEqual(digests(CONTROL_MIGRATIONS));
     });
+  });
+
+  it("is each object's born at its lock as one of migration 1 is migrated: the same schema in " +
+     "rowid order, rows, sequence, version and digests", async () => {
+    // Both in one object, so nothing its start writes tells them apart (`madeOf`).
+    const same = (state: DurableObjectState, migrations: readonly Migration[],
+                  lock: MigrationLock) => {
+      migratedAfresh(state.storage, migrations, lock);
+      const born = madeOf(state.storage.sql);
+      expect(born.rows["schema_digests"]).toHaveLength(migrations.length);
+      migratedAfresh(state.storage, migrations.slice(0, 1), { deployed: [], born: [] });
+      expect(migrate(state.storage, migrations, lock)).toBe(migrations.length);
+      expect(madeOf(state.storage.sql)).toEqual(born);
+    };
+    await runInDurableObject(stub(owner()), (_instance, state) =>
+      same(state, CONTROL_MIGRATIONS, CONTROL_LOCK));
+    await runInDurableObject(env.LINE.getByName(`line-${crypto.randomUUID()}`),
+                             (_instance, state) => same(state, SLOTS_MIGRATIONS, SLOTS_LOCK));
   });
 });
 
