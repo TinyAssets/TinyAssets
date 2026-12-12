@@ -118,8 +118,13 @@ once and restored:
 
 ## Left
 
-- [ ] The recordings' weight: W rose from about 1,150 s a side (2026-11-23,
+- [x] ~~The recordings' weight: W rose from about 1,150 s a side (2026-11-23,
   `recorder-shards.md`) to about 1,960 s while the tests rose from 561 to 625, so at nine
   the slowest shard passes 7 minutes again in about five days. Research where an rv test's
   time goes (`gated()` and `callers()` per door against the calls), then cut it or change the
-  count by measure: `untangle/recorder-weight`.
+  count by measure: `untangle/recorder-weight`.~~ Researched (`recorder-weight.md`): no
+  quadratic in the owner; per call, the recorder's `asked()` read the whole door table
+  (about 1.7 ms of each of about 97,000 calls a side), now read once, every line the same
+  (about 8 % of a side); per test, each of the 1,092 fresh owners a side replays every
+  migration, about 1 s and 45 % of a side, owed there as `untangle/fresh-schema`. The count
+  stays nine.

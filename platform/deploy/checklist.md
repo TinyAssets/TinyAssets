@@ -97,13 +97,14 @@ More on two of them:
 - **The migration locks.** The kit refuses to run unless each lock
   (`platform/owner/migrations.json`, and the sandbox Worker's
   `platform/sandbox/migrations/<class>.json`) marks the first deploy and pins every migration
-  the code ships, in order. Every lock marks its first deploy, so **the pull request that adds
-  a migration pins it** (`node ci/kit/locks.ts pin owner HEAD` in `platform/`, naming the
-  Worker); its Worker's migrations guard fails the PR until it does, so `main` is always
-  pinned and a deploy pins nothing. From its merge a migration is frozen: a change to it is
-  a new migration, even if no deploy has run it. A new Worker's lock marks its first deploy
-  by the same command, on a branch from `main` with the commit it deploys, merged before
-  that deploy: the workflow runs only from `main`, and the kit reads the lock there.
+  the code ships, in order, and its `born` is the schema they end at. Every lock marks its
+  first deploy, so **the pull request that adds a migration pins it** (`node ci/kit/locks.ts
+  pin owner HEAD` in `platform/`, naming the Worker, which also writes `born`, the schema a
+  new object is born from); its Worker's migrations guard fails the PR until it does, so
+  `main` is always pinned and a deploy pins nothing. From its merge a migration is frozen: a
+  change to it is a new migration, even if no deploy has run it. A new Worker's lock marks its
+  first deploy by the same command, on a branch from `main` with the commit it deploys, merged
+  before that deploy: the workflow runs only from `main`, and the kit reads the lock there.
 - **The sandbox's template is built** (`E2B_TEMPLATE` in `platform/sandbox/wrangler.jsonc`).
   The kit checks E2B has a ready build, and the `pair` job checks the pair.
 

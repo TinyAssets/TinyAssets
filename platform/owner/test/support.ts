@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { vi } from "vitest";
 
 import { HELD_WAIT_MS, OPEN, OPEN_RECORD, openRecord, TIERS } from "../../ci/fixtures";
-import { sqlIn } from "../../ci/workerd";
+import { migratedAfresh, sqlIn } from "../../ci/workerd";
 import { bundledSources } from "../../sources/src/catalog";
 import { type Collections, LIMITS } from "../src/collections";
 import type { Files } from "../src/files";
@@ -13,6 +13,7 @@ import {
   HISTORY_BYTES, SCOPE_REF_BYTES, SHARE_BYTES,
 } from "../src/manifest";
 import { type OwnerDO, ownerStores } from "../src/owner-do";
+import { MIGRATIONS } from "../src/schema";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { contentIdOf } from "../../contract/src/content";
 import { sha256Hex } from "../../contract/src/digest";
@@ -573,6 +574,14 @@ export async function unseededObject(): Promise<Owner> {
     stub: await admitted(name),
     as: (caller, owner = name) => ({ owner, caller, origin: null, control: OPEN_RECORD }),
   };
+}
+
+/**
+ * `state`'s object as the code of the first `applied` migrations left it: the tables they made
+ * dropped, then those migrations replayed, which is what that code's own lock was born at.
+ */
+export function olderObject(state: DurableObjectState, applied: number): void {
+  migratedAfresh(state.storage, MIGRATIONS.slice(0, applied), { deployed: [], born: [] });
 }
 
 /** An error as a call fails with it: a refusal's own fields (its `code`) cross RPC with it. */

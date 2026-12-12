@@ -154,9 +154,11 @@ export const LAYERS: readonly Layer[] = Object.freeze([
                packages: ["@earendil-works/pi-ai", "@earendil-works/pi-codemode", "agents",
                           "cloudflare:workers", "node:buffer", "node:crypto"] },
       // The Worker↔runner wire: the Worker writes the documents the runner reads. E2B's
-      // transport and a bundle's install, never the tools' calls (`admin.ts`).
+      // transport and a bundle's install, never the tools' calls (`admin.ts`). Its objects'
+      // migration locks, which a new object is born from (`migrate`).
       sandbox: { may: ["platform/sandbox/runner/protocol.ts",
-                       "platform/sandbox/e2b/{transport,install}.ts"],
+                       "platform/sandbox/e2b/{transport,install}.ts",
+                       "platform/sandbox/migrations/*.json"],
                  packages: ["cloudflare:workers"] },
     },
   },
@@ -373,9 +375,9 @@ export const LAYERS: readonly Layer[] = Object.freeze([
   },
   {
     // The starter's package, to count what it seeds, as the owner reads it; and the owner's
-    // files plane, bodies and collections, its schema and its index's ceiling, which the census
-    // writes each owner's rows and tree through, so what they take of the index is the object's
-    // own measure and never a copy of its charge (`shapes-census.md`).
+    // files plane, bodies and collections, its schema and lock, and its index's ceiling, which
+    // the census writes each owner's rows and tree through, so what they take of the index is
+    // the object's own measure and never a copy of its charge (`shapes-census.md`).
     name: "the importer",
     files: ["platform/import/**", "!platform/import/guards/**",
             "!platform/import/vitest.config.ts", ...NOT_TESTS],
@@ -383,7 +385,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
           "platform/deploy/cloudflare.ts",
           "platform/owner/src/starter-package.ts",
           "platform/owner/src/{authority,bodies,collections,files,gate,manifest}.ts",
-          "platform/owner/src/{schema,storage-full}.ts",
+          "platform/owner/src/{schema,storage-full}.ts", "platform/owner/migrations.json",
           ...NOT_TESTS],
     // Node's file system and SQLite: no process, no socket, no package.
     packages: ["node:crypto", "node:fs", "node:os", "node:path", "node:sqlite"],

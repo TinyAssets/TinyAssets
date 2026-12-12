@@ -15,8 +15,12 @@
  * connection closed before it attaches tried again the same way, the start waiting, up to its
  * bound, past which it fails by name, the store trying no more; a runs at
  * once set while a connection attaches handed on it; and the system's wake relayed to the
- * helper's link. The links' backoff (`runner/link.ts` `retryIn`), which that store waits by,
- * is bounded.
+ * helper's link. That store is the window's engines too where the helper runs the runner
+ * (`app/engines.ts`): each sign-in ask relayed to the helper of its own fields alone, and no
+ * install; the runner's engines and last sign-in report read from its status, each change told,
+ * none once the helper stops that runner, and a waiting sign-in's page opened only as its record
+ * pins it. The links' backoff (`runner/link.ts` `retryIn`), which that store waits by, is
+ * bounded.
  */
 import { EventEmitter } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -74,6 +78,7 @@ const { FORGOTTEN, helperRefused, REFUSED, RunsAtOnce } = await import("../app/c
 const { HelperGone, HelperSilent, HelperStore, START_MS } = await import("../app/store.ts");
 const { KeepAwake } = await import("../app/awake.ts");
 const { retryIn } = await import("./link.ts");
+const { served } = await import("../../sources/src/served.ts");
 
 let userData = "";
 let file = "";
@@ -153,13 +158,13 @@ describe("the owner's runs at once", () => {
   });
 });
 
-describe("the owner's runs at once at the protected install's helper", () => {
+describe("the protected install's helper, as the app's store reads it", () => {
   /**
    * The helper's answer to its `capacity` op of `value`, a test's; null holds it back until the
    * next op is asked, and answered just before that op's.
    */
   let answer: (value: unknown) => Record<string, unknown> | null;
-  /** Each op the helper was asked, in order, a `capacity` op with its value. */
+  /** Each op the helper was asked, in order, with its fields' values. */
   let asked: unknown[][];
   /** The helper's status, a test's: an older helper's, with no count of runs, unless set. */
   let status: Record<string, unknown>;
@@ -195,7 +200,8 @@ describe("the owner's runs at once at the protected install's helper", () => {
           const ask = JSON.parse(buffered.slice(0, at)) as { id: number; op: string;
                                                              capacity?: unknown };
           buffered = buffered.slice(at + 1);
-          asked.push(ask.op === "capacity" ? [ask.op, ask.capacity] : [ask.op]);
+          const { id: _, op, ...fields } = ask;
+          asked.push([op, ...Object.values(fields)]);
           if (next?.op === ask.op) {
             const { then } = next;
             next = null;
@@ -382,6 +388,70 @@ describe("the owner's runs at once at the protected install's helper", () => {
                               ["start", "prevent-app-suspension"], ["stop", 2]]);
        awake.stop();
        said.mockRestore();
+     });
+
+  it("relays the owner's asks to the helper, each of its own fields alone, and says one that " +
+     "does not reach it", async () => {
+       answer = () => ({ ok: true });
+       const store = (await connect(await restart()))!;
+       const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+       store.askRunner({ type: "login", engine: "claude-code" });
+       store.askRunner({ type: "code", engine: "claude-code", code: "a-test-code" });
+       store.askRunner({ type: "cancel-login" });
+       store.askRunner({ type: "install", engine: "pi" });
+       store.askRunner({ type: "logout", engine: "codex" });
+       expect(await heard(8)).toEqual([["status"], ["capacity", null], ["run"],
+                                       ["login", "claude-code"],
+                                       ["code", "claude-code", "a-test-code"], ["cancel-login"],
+                                       ["install", "pi"], ["logout", "codex"]]);
+       expect(said).not.toHaveBeenCalled();
+       store.close();
+       store.askRunner({ type: "logout", engine: "codex" });
+       await new Promise((resolve) => setTimeout(resolve, 0));
+       expect(said.mock.calls.map(([line]) => String(line))).toEqual([
+         "the logout did not reach the protected copy's helper: the protected copy of " +
+         "TinyAssets on this computer is not answering the app just now; it connects again on " +
+         "its own"]);
+       said.mockRestore();
+     });
+
+  it("shows the helper's runner's engines and sign-in as its status says them, each change " +
+     "told, none once the helper stops that runner, and opens only a waiting sign-in's page " +
+     "held to its record", async () => {
+       answer = () => ({ ok: true });
+       const store = (await connect(await restart()))!;
+       // An older helper's status says neither: none shown, and nothing installs here.
+       expect([store.engines, store.signin, store.installs]).toEqual([null, null, false]);
+       let told = 0;
+       store.on("changed", () => told++);
+       const rows = [{ engine: "claude-code", name: "Claude Code", version: "2.1.309",
+                       signed_in: false, state: "installed" }];
+       const login = served().get("claude-code")!.cli.login!.url;
+       const page = `https://${login.hosts[0]}${login.path}?${new URLSearchParams({
+         ...login.params as Record<string, string>, code_challenge: "c".repeat(43),
+         state: "s".repeat(43) }).toString()}`;
+       const report = { engine: "claude-code", state: "open", url: page, code: null,
+                        accepts_code: true, reason: null };
+       expect(() => store.signinPage()).toThrow(/no sign-in here shows/);
+       status = { paired: null, runs: 0, engines: rows, signin: report };
+       await store.open();
+       expect([store.engines, store.signin, told]).toEqual([rows, report, 1]);
+       expect(store.signinPage()).toBe(page);
+       // The same status again: no change told.
+       await store.open();
+       expect(told).toBe(1);
+       // Off its record's page, or no longer waiting: never opened.
+       for (const shown of [{ url: page.replace("claude.com/cai", "claude.ai") },
+                            { state: "signed_in" }, { engine: "pi" }]) {
+         status = { paired: null, runs: 0, engines: rows, signin: { ...report, ...shown } };
+         await store.open();
+         expect(() => store.signinPage()).toThrow(/no sign-in here shows/);
+       }
+       expect(told).toBe(4);
+       // The helper stops its runner at a forget: no engine or sign-in is shown.
+       await store.forget();
+       expect([store.engines, store.signin, told]).toEqual([null, null, 5]);
+       store.close();
      });
 
   it("refuses an ask waiting at its socket's close, and every new one at once, by name, its " +

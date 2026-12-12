@@ -6,7 +6,10 @@
  * constructor applies the rest in order inside `blockConcurrencyWhile`, each in its own
  * transaction with its version bump, so a crash mid-way leaves a whole number of migrations
  * applied. A stored version past this code's list stops the object loudly: code older than
- * its data never runs against it.
+ * its data never runs against it. A new object is born at the schema the pinned migrations
+ * end at (`migrations.json` `born`, `migrate`), then applies any past them. So a migration's
+ * seed is a constant, never a time or a random value: a new object's rows are the ones its
+ * lock was pinned with, and time is set by code at start.
  *
  * The text is frozen, so this module imports nothing. The bounds it spells are the bounds
  * their TypeScript owners enforce too, each read from the contract's frozen bounds
