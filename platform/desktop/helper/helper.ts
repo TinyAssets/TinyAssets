@@ -392,7 +392,7 @@ export class Helper {
     const body = JSON.stringify({ device_code: code, proof: this.#sign(claimMessage(hash)) });
     let answer: Record<string, unknown>;
     try {
-      answer = await devicePoll(ask, async () => {
+      answer = await devicePoll(`user ${user.account.uid}'s`, ask, async () => {
         const polled = await (this.#o.fetch ?? fetch)(`${ORIGIN}${DEVICE_TOKEN_PATH}`, {
           method: "POST", body, redirect: "manual",
           headers: { "Content-Type": "application/json" } });

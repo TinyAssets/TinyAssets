@@ -31,12 +31,15 @@ is to slow it down, by exponential backoff (doubling). Past `expires_in`, the co
 `SLOW_DOWN_S`, `PAIR_S` and `PAIR_STATES`, which the doors' side of the same rule
 (`owner/src/devices.ts` `claim`) reads: the rule's two halves live together. It takes the
 asked `interval` and `expires_in`, the poll as a function (one POST, answered with its body,
-throwing when no answer comes), and an `AbortSignal`. It holds one interval rule: a whole number
+throwing when no answer comes), an `AbortSignal`, and whose pairing it is: `this computer's` in
+the app, `user <uid>'s` in the helper, which claims for every user on the computer into one log
+(review 6314718280). It holds one interval rule: a whole number
 of seconds, 1 or more, else `PAIR_INTERVAL_S`; so a 0 waits 5 s in both. It says each wait as it
-chooses it (`this computer's pairing polls the doors in N s`), the device's record of its
+chooses it (`<whose> pairing polls the doors in N s`), the device's record of its
 cadence for the app's output and the helper's log alike. It answers `expired_token` itself when
 `expires_in` passes, so both callers map one set of answers: a wait that would end at or past
-the lapse ends at it instead (`this computer's pairing code lapses in N s`), because the
+the lapse ends at it instead (`<whose> pairing code lapses in N s`, 0 for a poll answered
+past it), because the
 doubling after a failed poll has no cap of its own. Checked only after a whole wait, an
 offline device's 900 s code read lapsed at 1275 s, after a 640 s doubled wait (review
 6314643567). It waits on the global

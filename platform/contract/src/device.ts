@@ -75,10 +75,13 @@ export const PAIR_STATES = Object.freeze({
  * `PAIR_S`) has passed: a wait that would end at or past the lapse ends at it instead, so a
  * device whose polls all fail still hears its code lapse when it does, not a doubled wait
  * later. Resolves with the first other answer: the device's key, or why not. Each wait is
- * said in the device's output, its record of the cadence it chose. `signal` ends it at its
- * next wait, rejecting with its reason; a poll already sent is answered as it comes.
+ * said in the device's output, its record of the cadence it chose, as `whose` pairing it is:
+ * `this computer's` in the app, `user <uid>'s` in the helper, which claims for every user on
+ * the computer into one log. `signal` ends it at its next wait, rejecting with its reason; a
+ * poll already sent is answered as it comes.
  */
-export async function devicePoll(asked: { readonly interval?: unknown;
+export async function devicePoll(whose: string,
+                                 asked: { readonly interval?: unknown;
                                           readonly expires_in?: unknown },
                                  poll: () => Promise<Record<string, unknown>>,
                                  signal: AbortSignal): Promise<Record<string, unknown>> {
@@ -88,11 +91,11 @@ export async function devicePoll(asked: { readonly interval?: unknown;
     // A poll that comes back past the lapse leaves none: nothing to wait, and none to say.
     const left = Math.max(lapses - Date.now(), 0);
     if (left <= interval * 1000) {
-      console.log(`this computer's pairing code lapses in ${Math.ceil(left / 1000)} s`);
+      console.log(`${whose} pairing code lapses in ${Math.ceil(left / 1000)} s`);
       await waited(left, signal);
       return { error: PAIR_STATES.expired };
     }
-    console.log(`this computer's pairing polls the doors in ${interval} s`);
+    console.log(`${whose} pairing polls the doors in ${interval} s`);
     await waited(interval * 1000, signal);
     let answer: Record<string, unknown>;
     try {

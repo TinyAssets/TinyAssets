@@ -450,10 +450,13 @@ const KILLED = new RegExp(`user ${USER.uid}'s runner stopped \\d+ ms after it wa
 const STOPPED = new RegExp(`user ${USER.uid}'s runner stopped \\d+ ms after it was asked ` +
                            "\\(exit 0\\)");
 
+/** The helper's record of a wait its claim of `USER`'s pairing chose (`devicePoll`). */
+const POLL_WAIT = new RegExp(`^user ${USER.uid}'s pairing polls the doors in (\\d+) s$`);
+
 /** The waits a pairing's poll said (`devicePoll`), in seconds, from `lines` in order. */
 function pollWaits(lines: readonly string[]): number[] {
   return lines.flatMap((line) => {
-    const wait = /^this computer's pairing polls the doors in (\d+) s$/.exec(line);
+    const wait = POLL_WAIT.exec(line);
     return wait === null ? [] : [Number(wait[1])];
   });
 }

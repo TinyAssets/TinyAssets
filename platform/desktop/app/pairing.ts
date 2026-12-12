@@ -356,7 +356,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   async #poll(asked: Asked, signal: AbortSignal): Promise<Device> {
     let ok = false;
     let status = 0;
-    const body = await devicePoll(asked, async () => {
+    const body = await devicePoll("this computer's", asked, async () => {
       const answer = await net.fetch(TOKEN_URL, {
         method: "POST", body: JSON.stringify({ device_code: asked.device_code }),
         headers: { "Content-Type": "application/json" },

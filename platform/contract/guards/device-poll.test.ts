@@ -46,8 +46,8 @@ describe("a device's poll of its pairing", () => {
     const key = { device_key: "ta_key_x", device_id: "dev_x", name: "x" };
     const { polled, poll } = doors({ error: PAIR_STATES.slow }, new Error("no answer"),
                                    { error: PAIR_STATES.pending }, key);
-    const answered = devicePoll({ interval: 2, expires_in: 900 }, poll, new AbortController()
-      .signal);
+    const answered = devicePoll("this computer's", { interval: 2, expires_in: 900 }, poll,
+                                new AbortController().signal);
     // Each poll only once its wait has passed, and not a millisecond before.
     for (const [wait, count] of [[2, 1], [7, 2], [14, 3], [14, 4]] as const) {
       await vi.advanceTimersByTimeAsync(wait * 1000 - 1);
@@ -62,7 +62,7 @@ describe("a device's poll of its pairing", () => {
   it.each([0, -1, 2.5, "5", null, undefined])(
     "waits PAIR_INTERVAL_S first for an interval of %s", async (interval) => {
       const { poll } = doors({ error: PAIR_STATES.denied });
-      const answered = devicePoll({ interval, expires_in: 900 }, poll,
+      const answered = devicePoll("this computer's", { interval, expires_in: 900 }, poll,
                                   new AbortController().signal);
       await vi.advanceTimersByTimeAsync(PAIR_INTERVAL_S * 1000);
       expect(await answered).toEqual({ error: PAIR_STATES.denied });
@@ -71,7 +71,7 @@ describe("a device's poll of its pairing", () => {
 
   it("is answered expired_token once its code lapses, polling no more", async () => {
     const { polled, poll } = doors({ error: PAIR_STATES.pending });
-    const answered = devicePoll({ interval: 3, expires_in: 5 }, poll,
+    const answered = devicePoll("this computer's", { interval: 3, expires_in: 5 }, poll,
                                 new AbortController().signal);
     await vi.advanceTimersByTimeAsync(6_000);
     expect(await answered).toEqual({ error: PAIR_STATES.expired });
@@ -84,7 +84,8 @@ describe("a device's poll of its pairing", () => {
        // doubled wait, 640 s, would end at 1275 s, past the 900 s code's lapse.
        const { polled, poll } = doors(...Array.from({ length: 7 }, () => new Error("no answer")));
        let ended: unknown;
-       void devicePoll({ interval: 5, expires_in: 900 }, poll, new AbortController().signal)
+       void devicePoll("this computer's", { interval: 5, expires_in: 900 }, poll,
+                       new AbortController().signal)
          .then((answer) => { ended = answer; });
        await vi.advanceTimersByTimeAsync(900_000 - 1);
        expect(ended).toBeUndefined();
@@ -96,7 +97,7 @@ describe("a device's poll of its pairing", () => {
      });
 
   it("is answered expired_token at once by a poll that comes back past the lapse, saying " +
-     "it lapses in 0 s", async () => {
+     "whose code lapses in 0 s", async () => {
     // Sent 3 s in with 2 s left, it comes back 30 s later (the app's `POLL_TIMEOUT_S`).
     let polled = 0;
     const poll = () => {
@@ -106,7 +107,9 @@ describe("a device's poll of its pairing", () => {
       });
     };
     let ended: unknown;
-    void devicePoll({ interval: 3, expires_in: 5 }, poll, new AbortController().signal)
+    // As the helper says it, whose pairing it is.
+    void devicePoll("user 501's", { interval: 3, expires_in: 5 }, poll,
+                    new AbortController().signal)
       .then((answer) => { ended = answer; });
     await vi.advanceTimersByTimeAsync(33_000 - 1);
     expect(ended).toBeUndefined();
@@ -115,13 +118,15 @@ describe("a device's poll of its pairing", () => {
     await vi.runOnlyPendingTimersAsync();
     expect(ended).toEqual({ error: PAIR_STATES.expired });
     expect(polled).toBe(1);
-    expect(said.at(-1)).toBe("this computer's pairing code lapses in 0 s");
+    expect(said).toEqual(["user 501's pairing polls the doors in 3 s",
+                          "user 501's pairing code lapses in 0 s"]);
   });
 
   it("ends at its next wait once its signal aborts, and polls no more", async () => {
     const { polled, poll } = doors({ error: PAIR_STATES.pending });
     const cancel = new AbortController();
-    const answered = devicePoll({ interval: 1, expires_in: 900 }, poll, cancel.signal);
+    const answered = devicePoll("this computer's", { interval: 1, expires_in: 900 }, poll,
+                                cancel.signal);
     const ended = expect(answered).rejects.toThrow("cancelled");
     await vi.advanceTimersByTimeAsync(1_500);
     cancel.abort(new Error("cancelled"));
