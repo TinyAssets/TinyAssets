@@ -7,9 +7,9 @@
  *   on its first-party token), naming this computer and its system; shows the user code and
  *   where to approve it, and opens the owner's browser on the owner app's page with the code
  *   (`verification_uri_complete`), where the owner approves it in their own session. It
- *   polls the doors' `DEVICE_TOKEN_PATH` at `interval`, slower by `SLOW_DOWN_S` at each
- *   `slow_down` and twice as slow at each poll that gets no answer in `POLL_TIMEOUT_S`
- *   (§3.5), until it is handed the device's key, or the owner refuses, or the code lapses.
+ *   polls the doors' `DEVICE_TOKEN_PATH` as the contract's `devicePoll` does (§3.5), a poll
+ *   with no answer in `POLL_TIMEOUT_S` one that failed, until it is handed the device's key,
+ *   or the owner refuses, or the code lapses.
  * - **The key** is kept where its store keeps it (`store.ts`): by the protected install's
  *   helper, root's alone, where one runs; else only in the operating system's keychain
  *   (`keychain.ts`), as the sign-in is: a computer with neither cannot be paired, since a key
@@ -33,11 +33,10 @@
  */
 import { EventEmitter } from "node:events";
 import { hostname } from "node:os";
-import { setTimeout as wait } from "node:timers/promises";
 
 import { net, shell } from "electron";
 
-import { DEVICE_TOKEN_PATH, PAIR_STATES, SLOW_DOWN_S } from "../../contract/src/device.ts";
+import { DEVICE_TOKEN_PATH, devicePoll, PAIR_STATES } from "../../contract/src/device.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
 import { KEY_NAME_MAX } from "../../contract/src/limits.ts";
 import { DEVICE_OS } from "../install/system.ts";
@@ -353,50 +352,28 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     return false;
   }
 
-  /** The device's poll, per RFC 8628 §3.5, until it is answered its key or why not. */
+  /** The device's poll (`devicePoll`), on Chromium's network, until it is answered. */
   async #poll(asked: Asked, signal: AbortSignal): Promise<Device> {
-    let interval = asked.interval;
-    const lapses = Date.now() + asked.expires_in * 1000;
-    for (;;) {
-      // Its output keeps the cadence it chose, which `test/app.e2e.mjs` holds to §3.5.
-      console.log(`this computer's pairing polls the doors in ${interval} s`);
-      await wait(interval * 1000, undefined, { signal });
-      if (Date.now() >= lapses) {
-        throw new PairingFailed(LAPSED);
-      }
-      let answer: Response;
-      let body: Record<string, unknown> | null;
-      try {
-        answer = await net.fetch(TOKEN_URL, {
-          method: "POST", body: JSON.stringify({ device_code: asked.device_code }),
-          headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.any([signal, AbortSignal.timeout(POLL_TIMEOUT_S * 1000)]) });
-        body = await json(answer);
-      } catch (error) {
-        if (signal.aborted) {
-          throw error;
-        }
-        interval *= 2;
-        continue;
-      }
-      if (answer.ok && isDevice(body)) {
-        return { device_key: body.device_key, device_id: body.device_id, name: body.name,
-                 claimed_at: Date.now() };
-      }
-      const error = body?.["error"];
-      if (error === PAIR_STATES.pending) {
-        continue;
-      }
-      if (error === PAIR_STATES.slow) {
-        interval += SLOW_DOWN_S;
-        continue;
-      }
-      throw new PairingFailed(error === PAIR_STATES.denied
-        ? "The pairing was refused in TinyAssets."
-        : error === PAIR_STATES.expired ? LAPSED
-          : `TinyAssets refused the pairing: ${typeof error === "string" ? error
-            : `status ${answer.status}`}.`);
+    let ok = false;
+    let status = 0;
+    const body = await devicePoll(asked, async () => {
+      const answer = await net.fetch(TOKEN_URL, {
+        method: "POST", body: JSON.stringify({ device_code: asked.device_code }),
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(POLL_TIMEOUT_S * 1000)]) });
+      ({ ok, status } = answer);
+      return await json(answer) ?? {};
+    }, signal);
+    if (ok && isDevice(body)) {
+      return { device_key: body.device_key, device_id: body.device_id, name: body.name,
+               claimed_at: Date.now() };
     }
+    const error = body["error"];
+    throw new PairingFailed(error === PAIR_STATES.denied
+      ? "The pairing was refused in TinyAssets."
+      : error === PAIR_STATES.expired ? LAPSED
+        : `TinyAssets refused the pairing: ${typeof error === "string" ? error
+          : `status ${status}`}.`);
   }
 
   /**

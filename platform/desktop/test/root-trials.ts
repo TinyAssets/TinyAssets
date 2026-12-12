@@ -303,19 +303,24 @@ function copied(from: string, to: string): void {
 function doors(): { readonly fetch: typeof fetch; readonly sent: Map<string, RequestInit>;
                     readonly polls: Record<string, unknown>[];
                     readonly approved: Map<string, string>;
-                    readonly keys: Map<string, string> } {
+                    readonly keys: Map<string, string>; readonly slowed: Set<string> } {
   const sent = new Map<string, RequestInit>();
   const polls: Record<string, unknown>[] = [];
   // Each device code the owner approved, with the device id its claim is answered; any other
-  // poll is pending. Its key is `DEVICE`'s, unless `keys` names another for that code.
+  // poll is pending. Its key is `DEVICE`'s, unless `keys` names another for that code. A code
+  // in `slowed` has its next poll answered `slow_down`, as the doors answer one too soon.
   const approved = new Map([[CODE, DEVICE.device_id]]);
   const keys = new Map<string, string>();
+  const slowed = new Set<string>();
   return {
-    sent, polls, approved, keys,
+    sent, polls, approved, keys, slowed,
     fetch: (url, init) => {
       if (String(url).endsWith(DEVICE_TOKEN_PATH)) {
         const poll = JSON.parse(String(init?.body)) as Record<string, unknown>;
         polls.push(poll);
+        if (slowed.delete(String(poll["device_code"]))) {
+          return Promise.resolve(Response.json({ error: "slow_down" }, { status: 400 }));
+        }
         const id = approved.get(String(poll["device_code"]));
         return Promise.resolve(id === undefined
           ? Response.json({ error: "authorization_pending" }, { status: 400 })
@@ -434,11 +439,24 @@ async function session(done: () => boolean): Promise<void> {
 }
 
 /**
- * The helper's record of a runner it killed past its bound (`helper.ts` `#start`): only its
- * `#stop`'s timer at `END_MS` sends SIGKILL, so the signal is the record, never the ms it says.
+ * The helper's record of a runner it killed past its bound (`helper.ts` `#start`): the signal
+ * is the record, never the ms it says, a clock's; that its `#stop` sends SIGKILL only once
+ * `END_MS` has passed is `runner/helper-stop.test.ts`'s, on the fake clock.
  */
 const KILLED = new RegExp(`user ${USER.uid}'s runner stopped \\d+ ms after it was asked ` +
                           "\\(SIGKILL\\)");
+
+/** The helper's record of a runner that exited by itself once it was asked to stop. */
+const STOPPED = new RegExp(`user ${USER.uid}'s runner stopped \\d+ ms after it was asked ` +
+                           "\\(exit 0\\)");
+
+/** The waits a pairing's poll said (`devicePoll`), in seconds, from `lines` in order. */
+function pollWaits(lines: readonly string[]): number[] {
+  return lines.flatMap((line) => {
+    const wait = /^this computer's pairing polls the doors in (\d+) s$/.exec(line);
+    return wait === null ? [] : [Number(wait[1])];
+  });
+}
 
 /** The `n`th runner start's record (`FAKE_RUNNER`): `alone` or `beside`; null before it. */
 function startOf(n: number): string | null {
@@ -480,12 +498,30 @@ function sentBody(init: RequestInit | undefined): Record<string, unknown> | null
       Record<string, unknown>;
 }
 
-/** What every trial holds: the key in no answer, another user refused. */
-async function served_(): Promise<{ keyShown: boolean; otherRefused: boolean }> {
+/**
+ * `helper` closed, each runner it holds stopped: true once it is; false past `END_MS` and a
+ * margin, a liveness bound, so a helper that lost track of a runner ends its trial, its record
+ * shown, rather than hanging the run.
+ */
+async function closed(helper: Helper): Promise<boolean> {
+  let bound: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<false>((resolve) => {
+    bound = setTimeout(resolve, END_MS + 10_000, false);
+  });
+  try {
+    return await Promise.race([helper.close().then(() => true as const), late]);
+  } finally {
+    clearTimeout(bound);
+  }
+}
+
+/** What every trial holds: the key in no answer, another user refused, and `helper` closed. */
+async function served_(helper: Helper):
+    Promise<{ keyShown: boolean; otherRefused: boolean; closed: boolean }> {
   const status = await ask(USER, "status");
   const other = await ask(OTHER, "status");
   return { keyShown: JSON.stringify(status).includes(DEVICE.device_key),
-           otherRefused: other["error"] === "EACCES" };
+           otherRefused: other["error"] === "EACCES", closed: await closed(helper) };
 }
 
 let held = true;
@@ -504,14 +540,18 @@ function said(trial: string, ok: boolean, ran: unknown): void {
                        { v: LINK_VERSION, type: "signin-check", epoch: 7 }]);
   const helper = helperOn(reached, linked);
   await helper.listen();
+  // Its claim's first poll answered `slow_down`: its next waits 5 s more (RFC 8628 §3.5), as
+  // the helper's own record of each wait says.
+  reached.slowed.add(CODE);
+  const claiming = recorded();
   const identity = await claimed(reached);
+  const claimWaits = pollWaits(claiming.stop());
   const shownStatus = (await ask(USER, "status"))["status"] as { fingerprint: string };
   // The owner's runs at once, held to its range by the helper, handed to the runner it opens.
   const runsAtOnce = [await ask(USER, "capacity", { capacity: 0 }),
                       await ask(USER, "capacity", { capacity: 3 })];
   await session(() => reached.sent.has(REPORT) && existsSync(PROBE));
-  const checks = await served_();
-  await helper.close();
+  const checks = await served_(helper);
   const report = sentBody(reached.sent.get(REPORT));
   const ran = {
     // The pairing claimed by the helper's proof, and its report signed by the same key, whose
@@ -537,16 +577,18 @@ function said(trial: string, ok: boolean, ran: unknown): void {
       ?.["authorization"] === BEARER,
     keyedLink: linked.bearers.length > 0 && linked.bearers.every((each) => each === BEARER),
     shell: existsSync(PROBE) ? readFileSync(PROBE, "utf8").trim().split("\n") : null,
+    claimWaits, claimPolls: reached.polls.length,
     ...checks,
   };
   said("the built runner, as installed", report?.["epoch"] === 7
+    && JSON.stringify(claimWaits) === "[1,6]" && ran.claimPolls === 2
     && report["install"] === "proven"
     && JSON.stringify(report["installed"]) === JSON.stringify([ENGINE.id])
     && report["capacity"] === 3 && runsAtOnce[0]!["ok"] === false && runsAtOnce[1]!["ok"] === true
     && ran.keyedReport && ran.keyedLink && ran.proved && ran.signedReport && ran.identityPrivate
     && ran.fingerprint
     && JSON.stringify(ran.shell) === JSON.stringify(["gone", "refused", "unread"])
-    && !ran.keyShown && ran.otherRefused, ran);
+    && !ran.keyShown && ran.otherRefused && ran.closed, ran);
 }
 
 // A stand-in runner on the proven install: only the device's own report goes on.
@@ -560,6 +602,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   rmSync(RECORD, { force: true });
   // The runs it holds as the helper says them, read once it has said all it says.
   let held: number | null = null;
+  const heard = recorded();
   await session(() => {
     if (readJson(RECORD) === null) {
       return false;
@@ -567,16 +610,15 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     held = helper.status(USER.uid).runs;
     return true;
   });
-  const closedAt = Date.now();
   // Its session closed, the helper stops it, and holds no count of its.
   for (let waited = 0; waited < 10_000 && helper.status(USER.uid).runner; waited += 100) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  const stoppedBy = Date.now();
+  // Its own exit at its stop, never a SIGKILL, as the helper records it.
+  const stopped = heard.stop().find((line) => STOPPED.test(line) || KILLED.test(line)) ?? null;
   const runsAfter = helper.status(USER.uid).runs;
   const saw = readJson<Saw>(RECORD);
-  const checks = await served_();
-  await helper.close();
+  const checks = await served_(helper);
   const report = sentBody(reached.sent.get(REPORT));
   const ran = {
     runner: saw, sent: [...reached.sent.keys()],
@@ -589,8 +631,8 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     // Signed by the helper over the vouched bytes it sent, not the runner's claim.
     signedReport: await reportSignedBy(identity.key, reached.sent.get(REPORT), 1),
     runs: { held, after: runsAfter },
-    // Its call at its `stop` sent on, keyed, before its exit, and well inside the bound.
-    stopCall: saw?.stopCall, stoppedWithin: stoppedBy - closedAt,
+    // Its call at its `stop` sent on, keyed, before its exit, which was its own.
+    stopCall: saw?.stopCall, stopped,
     keyedLast: (reached.sent.get(REPORT)?.headers as Record<string, string> | undefined)
       ?.["authorization"] === BEARER,
     ...checks,
@@ -604,8 +646,8 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     && JSON.stringify(report["parent_tier"]) === JSON.stringify(["claude-code"])
     && ran.redirect === "manual" && ran.signedReport && identity.proved
     && held === RUNS_HELD && runsAfter === 0
-    && ran.stopCall === "sent" && ran.keyedLast && ran.stoppedWithin < END_MS
-    && !ran.keyShown && ran.otherRefused, ran);
+    && ran.stopCall === "sent" && ran.keyedLast && STOPPED.test(ran.stopped ?? "")
+    && !ran.keyShown && ran.otherRefused && ran.closed, ran);
 }
 
 // A stand-in runner that does not stop at its `stop`: killed past `END_MS`, its link closed;
@@ -640,14 +682,13 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   for (let waited = 0; waited < 10_000 && helper.status(USER.uid).runner; waited += 100) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  const checks = await served_();
-  await helper.close();
+  const checks = await served_(helper);
   const killed = heard.stop().find((line) => KILLED.test(line));
   // The deaf runner ends only at its SIGKILL, so the next one found it gone: started after it.
   const ran = { starts, runner, killed: killed ?? null, second, ...checks };
   said("a runner that does not stop, killed past its bound, and a session opened meanwhile",
        starts === 2 && runner && killed !== undefined && second === "alone"
-       && !ran.keyShown && ran.otherRefused, ran);
+       && !ran.keyShown && ran.otherRefused && ran.closed, ran);
 }
 
 // A revoked key ends its runner, runs held and all, within its bound, whatever the runner does
@@ -685,13 +726,12 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   const starts = existsSync(STARTS) ? readFileSync(STARTS, "utf8").split("\n").length - 1 : 0;
   rmSync(DEAF, { force: true });
   socket.destroy();
-  const checks = await served_();
-  await helper.close();
+  const checks = await served_(helper);
   const killed = heard.stop().find((line) => KILLED.test(line)) ?? null;
   const ran = { held, link: link_, runner, starts, killed, ...checks };
   said("a revoked key ends its runner, its runs held, within its bound, and starts none again",
        held === RUNS_HELD && link_ === "revoked" && !runner && starts === 1
-       && killed !== null && !ran.keyShown && ran.otherRefused, ran);
+       && killed !== null && !ran.keyShown && ran.otherRefused && ran.closed, ran);
 }
 
 // A pairing claimed again while a revoked key's runner stops: the claim is answered paired at
@@ -741,15 +781,14 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   for (let waited = 0; waited < 10_000 && status().runner; waited += 100) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  const checks = await served_();
-  await helper.close();
+  const checks = await served_(helper);
   const killed = after.stop().find((line) => KILLED.test(line));
   const ran = { claim: claim["ok"], stoppingAtClaim, starts, runner, killed: killed ?? null,
                 second, newLink: linked.bearers.at(-1) === `Bearer ${newKey}`, ...checks };
   said("a pairing claimed again while a revoked key's runner stops starts the new key's at its " +
        "exit", claim["ok"] === true && stoppingAtClaim && starts === 2 && runner
        && killed !== undefined && second === "alone" && ran.newLink
-       && !ran.keyShown && ran.otherRefused, ran);
+       && !ran.keyShown && ran.otherRefused && ran.closed, ran);
 }
 
 // The fresh-download installer, from releases made as the release workflow makes them, attested
@@ -1088,18 +1127,18 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
   const thirdAnswer = await within(third);
   const paired = ((await ask(USER, "status"))["status"] as { paired: { device_id: string } })
     .paired;
-  await helper.close();
+  const shut = await closed(helper);
   const ran = { first: firstAnswer, second: secondAnswer, latestPolledPending, third: thirdAnswer,
                 cancelledPolledAfter: pollsOf(cancelled, cancelledAt),
                 supersededPolledAfter: pollsOf(superseded, supersededAt),
-                paired: paired?.device_id };
+                paired: paired?.device_id, closed: shut };
   const ended = (answer: unknown) => answer !== "pending"
     && (answer as Record<string, unknown>)["ok"] === false;
   said("a move cancelled, then asked again: only the latest pairing is claimed",
        ended(firstAnswer) && ended(secondAnswer) && latestPolledPending >= 2
        && thirdAnswer !== "pending" && thirdAnswer["ok"] === true
        && ran.cancelledPolledAfter === 0 && ran.supersededPolledAfter === 0
-       && ran.paired === "dev_latest", ran);
+       && ran.paired === "dev_latest" && ran.closed, ran);
 }
 
 type Trial = [string, () => void, string];
@@ -1141,14 +1180,13 @@ for (const [name, change, expected] of TRIALS) {
   await claimed(reached);
   const started = await ask(USER, "run");
   const after = (await ask(USER, "status"))["status"] as { runner: boolean } | undefined;
-  const checks = await served_();
-  await helper.close();
+  const checks = await served_(helper);
   const ran = {
     install: status?.install.state, started, runner: after?.runner,
     sent: [...reached.sent.keys()], linked: linked.bearers.length, ...checks,
   };
   said(name, ran.install === expected && started["ok"] === false && after?.runner === false
-    && ran.sent.length === 0 && ran.linked === 0 && !ran.keyShown && ran.otherRefused,
+    && ran.sent.length === 0 && ran.linked === 0 && !ran.keyShown && ran.otherRefused && ran.closed,
   { ...ran, expected });
 }
 rmSync(BASE, { recursive: true, force: true });

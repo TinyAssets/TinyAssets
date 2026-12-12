@@ -588,10 +588,14 @@ describe("on a computer with a keychain", () => {
     assert.doesNotMatch(main, /Here your rules hold/);
     // RFC 8628 §3.5, read from the app's record of each wait it chose, never from a clock:
     // the first poll waits the interval the doors asked, and a `slow_down` adds 5 s to it. The
-    // doors' own rule, `slow_down` to a poll sooner than its interval, found none early.
+    // app's lines are the only witness of those first two waits: the doors judge a poll only
+    // against one before it (`owner/src/devices.ts` `claim`), and the first is answered here.
+    // From the third on, their rule, `slow_down` to a poll sooner than its interval, holds too.
     const answers = await poll.answers();
     const WAIT = /this computer's pairing polls the doors in (\d+) s/g;
-    await hear(new RegExp(`(${WAIT.source}[\\s\\S]*){${answers.length}}`), 5_000);
+    // Each of this pairing's waits said: counted only past what was said before it.
+    await hear(new RegExp(`^[\\s\\S]{${before}}([\\s\\S]*?${WAIT.source}){${answers.length}}`),
+               5_000);
     const waits = [...said.slice(before).matchAll(WAIT)].map(([, seconds]) => Number(seconds));
     assert.deepEqual({ answers, waits }, {
       answers: ["slow_down", ...answers.slice(1, -1).map(() => "authorization_pending"), null],

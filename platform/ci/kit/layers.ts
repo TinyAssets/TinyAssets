@@ -208,7 +208,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
              "platform/sources/src/signin.ts": ["SIGNIN_REFUSALS", "signinShape"],
              "platform/sources/src/served.ts": ["servedRecord"] },
     packages: ["electron", "node:crypto", "node:events", "node:fs", "node:http", "node:net",
-               "node:os", "node:path", "node:timers", "node:url"],
+               "node:os", "node:path", "node:url"],
   },
   {
     // The device's protected install and its helper, run as root from the install

@@ -65,6 +65,67 @@ export const PAIR_STATES = Object.freeze({
 } as const);
 
 /**
+ * A device's poll of its pairing (RFC 8628 §3.5), as both of the desktop's pollers run it: the
+ * app's (`desktop/app/pairing.ts`) and its protected install's helper's
+ * (`desktop/helper/helper.ts`), each with its own `poll`, one POST to `DEVICE_TOKEN_PATH`
+ * answered with its body, which throws when no answer comes. It waits `asked.interval` (a
+ * whole number of seconds, 1 or more, else `PAIR_INTERVAL_S`) before each poll, `SLOW_DOWN_S`
+ * more at each `slow_down`, twice as long after a poll that throws; it polls again at
+ * `authorization_pending`, and is answered `expired_token` once `asked.expires_in` (else
+ * `PAIR_S`) has passed. Resolves with the first other answer: the device's key, or why not.
+ * Each wait is said in the device's output, its record of the cadence it chose. `signal` ends
+ * it at its next wait, rejecting with its reason; a poll already sent is answered as it comes.
+ */
+export async function devicePoll(asked: { readonly interval?: unknown;
+                                          readonly expires_in?: unknown },
+                                 poll: () => Promise<Record<string, unknown>>,
+                                 signal: AbortSignal): Promise<Record<string, unknown>> {
+  let interval = whole(asked.interval, 1) ? asked.interval : PAIR_INTERVAL_S;
+  const lapses = Date.now() + (whole(asked.expires_in, 1) ? asked.expires_in : PAIR_S) * 1000;
+  for (;;) {
+    console.log(`this computer's pairing polls the doors in ${interval} s`);
+    await waited(interval * 1000, signal);
+    if (Date.now() >= lapses) {
+      return { error: PAIR_STATES.expired };
+    }
+    let answer: Record<string, unknown>;
+    try {
+      answer = await poll();
+    } catch (error) {
+      if (signal.aborted) {
+        throw error;
+      }
+      interval *= 2;
+      continue;
+    }
+    if (answer["error"] === PAIR_STATES.slow) {
+      interval += SLOW_DOWN_S;
+    } else if (answer["error"] !== PAIR_STATES.pending) {
+      return answer;
+    }
+  }
+}
+
+/** Resolves after `ms`; rejects with `signal`'s reason once it aborts. */
+function waited(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason as Error);
+      return;
+    }
+    const stop = () => {
+      clearTimeout(timer);
+      reject(signal.reason as Error);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", stop);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", stop, { once: true });
+  });
+}
+
+/**
  * How long after its claim a device's key may still be missing from the doors' directory at
  * some location: twice KV's propagation of up to 60 s (`doors/src/directory.ts`). Past it, an
  * `unknown` close means the key's entry was deleted (a revoke, an erasure).
