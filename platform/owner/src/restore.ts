@@ -143,6 +143,7 @@ import type { DeviceLink, Devices } from "./devices";
 import type { Relay } from "./relay";
 import { addNames, emptyFilter, filterOf, mayHold } from "./names-filter";
 import { MIGRATIONS, unforwardable } from "./schema";
+import LOCK from "../migrations.json" with { type: "json" };
 
 /**
  * What a restore reaches in the bucket (`FILES`): a generation's manifest reads, and its
@@ -1288,7 +1289,7 @@ export const restoreDoors = Object.freeze({
       // A transaction of its own: a unit that throws keeps what it wrote (`gate.ts`), so a
       // wipe that throws part way would leave the object half made and its pin gone.
       o.storage.transactionSync(() => {
-        remigrate(o.storage, MIGRATIONS, schemaTables());
+        remigrate(o.storage, MIGRATIONS, LOCK, schemaTables());
         o.storage.sql.exec("INSERT INTO owner_restore (only, ns, gen, step, at, fresh, since) " +
                              "VALUES (1, ?, ?, 'wiped', 0, ?, ?)", held!.ns, held!.gen,
                            held!.fresh, held!.since);

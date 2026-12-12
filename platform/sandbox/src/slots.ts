@@ -48,6 +48,7 @@ import { LEASE_TTL_S } from "../../contract/src/limits";
 import { migrate } from "../../contract/src/migrate";
 
 import { SLOTS_MIGRATIONS } from "./schema";
+import LOCK from "../migrations/SandboxSlots.json" with { type: "json" };
 import type { SandboxEnv } from "./env";
 
 export const SLOTS = "slots";
@@ -134,7 +135,7 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
   constructor(ctx: DurableObjectState, env: SandboxEnv) {
     super(ctx, env);
     this.#sql = ctx.storage.sql;
-    migrate(ctx.storage, SLOTS_MIGRATIONS);
+    migrate(ctx.storage, SLOTS_MIGRATIONS, LOCK);
   }
 
   #head(): { owner: string; misses: number } | null {

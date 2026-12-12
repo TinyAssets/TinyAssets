@@ -72,7 +72,7 @@ A full local run of the owner's two recorder files, 625 tests, 2,165 s of tests:
 
 ## Left
 
-- [ ] A fresh owner object made from the schema its migrations end at, not by replaying each
+- [x] ~~A fresh owner object made from the schema its migrations end at, not by replaying each
   one: about 45 % of a recorder side, growing about 15 ms a fresh owner with each migration,
   and the same cost in every owner test and in production's first wake of every new owner.
   It changes how every object is born and the migration contract the sandbox Worker's
@@ -81,4 +81,9 @@ A full local run of the owner's two recorder files, 625 tests, 2,165 s of tests:
   workerd's SQLite stores the same schema text after an `ALTER` as where the schema is
   generated, the seeded rows and `sqlite_sequence`, trigger order: `untangle/fresh-schema`.
   Process first (every PR pays it): it takes the next free slot ahead of product work; its
-  research started on 2026-12-12.
+  research started on 2026-12-12.~~ Built (`fresh-schema.md`): every new object, of the
+  owner's and the sandbox's three classes, is born from its lock's `born`, the schema its
+  pinned migrations end at, which `pin` writes; the workerd guard holds a born object equal
+  to one replayed from migration 1 (schema in rowid order, rows, `sqlite_sequence`,
+  digests), and workerd stores the snapshot as node made it. The recorders' fresh owners are
+  born too; their shards' time is read again from this change's own CI run.
