@@ -91,12 +91,11 @@ interface Leased {
  */
 const SIGNED_IN = Object.freeze({ engine: "claude-code" });
 
-/** Caps roomy enough that a test's every call fits, each charging up to the most it costs. */
-const ROOMY = Object.freeze({ run_requests: 10_000, run_tokens: 1_000_000_000,
-                              run_cost: 1_000_000_000_000 });
-
-/** The owner's caps with no token cap, the default: only a call's charge binds its fallbacks. */
-const NO_CAP = Object.freeze({ run_tokens: null });
+/**
+ * Caps roomy enough that a test's every call fits, each charging up to the most it costs, and
+ * no token cap (the default), under which a call is held for every fallback it lists.
+ */
+const ROOMY = Object.freeze({ run_requests: 10_000, run_cost: 1_000_000_000_000 });
 
 /** A token's secret's hash, once its MAC is the routing keyring's own for `kind`. */
 function hashOf(kind: "egress" | "sync", token: string): string {
@@ -965,7 +964,7 @@ describe("a call's reservation", () => {
     const chat = chatModels(await pricedModels(r, connection));
     // A priced chosen model and a priced fallback `auto` may hand beside it (`#pick`).
     const [chosen, fallback] = chat.flatMap((than) => chat.filter((other) =>
-      other !== than && heldAtMost(record, models, other.model, than.model, ROOMY))
+      other !== than && heldAtMost(record, models, other.model, than.model))
       .map((other) => [than, other] as const))[0]!;
     const lease = await leased(r);
     const call = { path, model: chosen.model.id, fallbacks: [fallback.model.id] };
@@ -981,34 +980,59 @@ describe("a call's reservation", () => {
     expect((await charges(r)).map((row) => row["est_cost"])).toEqual([chosen.holds, raised]);
   });
 
-  it("reserves, under the owner's token cap, an auto run's call on a free key whose wider " +
-     "free mates the cap would refuse, handed only the narrower ones", async () => {
-    const path = "/api/v1/chat/completions";
+  /**
+   * An `auto` run on a free key under the owner's `models` policy: the chosen model (262k)
+   * first by id, then a wider free mate (1M) and a narrower one (200k), unscored.
+   */
+  const freeKey = async (models: Record<string, unknown>) => {
     const base = (await catalog(OPENROUTER)).find((model) => model.api === "openai-completions"
       && !model.id.startsWith("openrouter/"))!;
     const free = (id: string, contextWindow: number, maxTokens: number) => ({
       ...base, id, contextWindow, maxTokens,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } });
-    // Unscored, so in id order: the chosen, then a wider mate and a narrower one.
-    const models = [free("vendor/a:free", 262_144, 32_768), free("vendor/b:free", 1_048_576,
-                                                                262_144),
+    const listed = [free("vendor/a:free", 262_144, 32_768),
+                    free("vendor/b:free", 1_048_576, 262_144),
                     free("vendor/c:free", 200_000, 4_096)];
     const r = await gated();
     await r.gateway.arm("credit", { answer: { pays: false } });
-    await r.gateway.arm("models", { answer: { models } });
-    await r.gateway.arm("listing", { answer: { models: models.map(({ id }) =>
+    await r.gateway.arm("models", { answer: { models: listed } });
+    await r.gateway.arm("listing", { answer: { models: listed.map(({ id }) =>
       ({ id, score: null })) } });
-    const connection = await r.connect("sk-good", OPENROUTER, "Key", models, "openrouter");
+    const connection = await r.connect("sk-good", OPENROUTER, "Key", listed, "openrouter");
     await drainDue(r.stub);
     await meteredFallback(r.stub, r.bind());
-    // The chosen's window and the output a call is worth fit the cap; the wider mate's not.
-    await capped(r, { ...ROOMY, run_tokens: 500_000 });
+    await capped(r, models);
     const lease = await leased(r, false, { engine: "auto" });
-    expect(lease.start).toMatchObject({ model: "vendor/a:free", fallbacks: ["vendor/c:free"] });
+    // The pick reads no cap: the run is handed every free mate, whatever its window.
+    expect(lease.start).toMatchObject({ model: "vendor/a:free",
+                                        fallbacks: ["vendor/b:free", "vendor/c:free"] });
     const { model, fallbacks } = lease.start;
-    expect((await admitted(r, lease, connection, { path, model, fallbacks })).metering)
-      .toMatchObject({ model });
-    expect((await charges(r))[0]).toMatchObject({ charge: "held", est_cost: 0 });
+    return { r, connection, lease, call: { path: "/api/v1/chat/completions", model, fallbacks } };
+  };
+
+  it("holds an auto run's call on a free key under the owner's token cap set at its start, " +
+     "its wider free mate neither held nor handed back", async () => {
+    const { r, connection, lease, call } = await freeKey({ ...ROOMY, run_tokens: 500_000 });
+    expect((await admitted(r, lease, connection, call)).metering)
+      .toMatchObject({ model: call.model, fallbacks: ["vendor/c:free"] });
+    // Its input held at the chosen's window, which the narrower mate does not pass.
+    expect((await charges(r))[0]).toMatchObject({ charge: "held", est_cost: 0,
+                                                  est_tokens: 262_144 + 32_768 });
+  });
+
+  it("holds an auto run's call on a free key whole with no token cap, and its next call " +
+     "under the cap the owner sets while it runs (review 6278793690)", async () => {
+    const { r, connection, lease, call } = await freeKey(ROOMY);
+    const first = await admitted(r, lease, connection, call);
+    expect(first.metering).toMatchObject({ fallbacks: ["vendor/b:free", "vendor/c:free"] });
+    expect(await r.stub.egressSettle(lease.as(), settle(first.reservation, {
+      spend: { state: "failed" } }))).toMatchObject({ settled: true });
+    // The cap is set mid-run, between the two windows: the next call is still reserved.
+    await capped(r, { ...ROOMY, run_tokens: 500_000 });
+    expect((await admitted(r, lease, connection, call)).metering)
+      .toMatchObject({ fallbacks: ["vendor/c:free"] });
+    expect((await charges(r)).map((row) => row["est_tokens"]))
+      .toEqual([1_048_576 + 32_768, 262_144 + 32_768]);
   });
 
   it("refuses a model its vendor's listing no longer serves the key", async () => {
@@ -1229,7 +1253,7 @@ describe("the spend caps", () => {
       ({ id, contextWindow, maxTokens, cost: { ...rates, ...cost } }) as ModelRecord;
     const CHOSEN = model("acme/chosen");
     const at = (fallback: ModelRecord, chosen = CHOSEN, more: ModelRecord[] = []) =>
-      heldAtMost(record, [chosen, fallback, ...more], fallback, chosen, NO_CAP);
+      heldAtMost(record, [chosen, fallback, ...more], fallback, chosen);
     // Priced alike, or below, on the same window or a shorter one: admitted.
     expect(at(model("acme/same"))).toBe(true);
     expect(at(model("acme/cheap", { input: 0.5, output: 1 }, 50_000))).toBe(true);
@@ -1251,12 +1275,6 @@ describe("the spend caps", () => {
     const FREE = model("acme/chosen:free", ZERO, 262_144, 32_768);
     expect(at(model("acme/wide:free", ZERO, 1_048_576, 262_144), FREE)).toBe(true);
     expect(at(model("acme/wide-priced", {}, 1_048_576, 262_144), FREE)).toBe(false);
-    // Under the owner's own token cap the input held, the longest window listed, binds too: a
-    // wider free mate would raise it, one no wider would not.
-    const underCap = (fallback: ModelRecord) =>
-      heldAtMost(record, [FREE, fallback], fallback, FREE, { run_tokens: 500_000 });
-    expect(underCap(model("acme/wide:free", ZERO, 1_048_576, 262_144))).toBe(false);
-    expect(underCap(model("acme/narrow:free", ZERO, 200_000, 262_144))).toBe(true);
     // A router is what it may route to: refused while that holds a dearer model.
     const router = model("openrouter/auto", ZERO);
     expect(at(router, CHOSEN, [model("acme/cheap", { input: 0.5 })])).toBe(true);
@@ -1273,7 +1291,7 @@ describe("the spend caps", () => {
                     model("acme/b", { output: 4 }, 100_000, 4_000)];
     const fallback = (maxTokens: number) => model("acme/f", { output: 4 }, 100_000, maxTokens);
     const over = (maxTokens: number) => heldAtMost(routes, [...routed, fallback(maxTokens)],
-                                                   fallback(maxTokens), routed[0]!, NO_CAP);
+                                                   fallback(maxTokens), routed[0]!);
     expect(over(100_000)).toBe(false);
     expect(over(4_000)).toBe(true);
   });
