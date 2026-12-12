@@ -16,3 +16,18 @@ The constructor now checks the same restore hold before applying startup changes
 ## Compatibility still open
 
 The startup change prevents new mutations during a held restore. A destination an older reader has already altered may fail verification, or may have passed the affected row's last check already. The tests establish neither a repair of that older state in place nor which historical waiting runs have executed. The startup fix supplies no durable launch evidence and makes no decision about generation forwarding.
+
+## Two Worker processes opening the same restore
+
+A Workerd process running main `d65c2413` generated four synthetic backups from ordinary waiting submissions and interrupted their restores. Each pair stopped during apply or during chunk verification. For one Owner in each pair the old process reopened the object before exit. The other Owner stayed untouched until a separate process running the staged Owner opened it. The test pool used a shared temporary persistence directory and consistent synthetic test keyrings. The second process read the first process's Owner databases and backup objects. Neither the Owner rows nor the restore cursors were reconstructed by the fixture.
+
+| Cursor when the old process stopped | Did the old process reopen the Owner? | Result after the staged Worker took over |
+| --- | --- | --- |
+| Apply | No | Completed with the placement hold intact |
+| Chunk verification | No | Completed with the placement hold intact |
+| Apply | Yes | Row verification failed on the changed run |
+| Chunk verification | Yes | Completed with the hold already cleared |
+
+All four producer and four reader assertions passed. The reader's sandbox recorder saw no start for these fixtures. This comparison concerns an Owner with no eligible place. A separate same-version control confirmed that on main the changed receipt can survive through done, while on the staged revision the hold remains present through done.
+
+The on-disk comparison makes the compatibility gap specific. A deployment of the startup guard alone can preserve the state it receives, including a mismatch that an older reader has already carried past the last row check. A completed cursor cannot certify those historical rows. Whether to recheck existing interrupted or completed restores, and what to do when their original generation is no longer available, remains open.
