@@ -38,14 +38,16 @@ Untangle the code a change touches, or a whole area, and finish the job.
 - **Every reviewer**, whatever engine built the PR, follows `REVIEW.md`,
   which includes this skill: it reviews every head and never fixes.
 - After each batch of merges, a step-5 search across everything merged and
-  open looks for drift between PRs; unopened branches wait for it.
+  open looks for drift between PRs.
 - CI is the one full run; a coordinator's prompt adds or drops no check this
   section names. Push a draft once it compiles, having run once only what the
   diff can break (the done-check: `docs/reference/executable-gates.md`), one
   mutation per declared change. Read only what applies.
 - **Parallel by default:** every PR sharing no file with open work starts now,
   from `main`, never stacked; one blocked on some files starts now without
-  them, naming its part 2.
+  them, naming its part 2. Each coordinating session owns a lane, never pushes
+  to another's branch, and leaves no branch without a PR: opened, folded
+  in, or owed.
 - An agent runs git only in worktrees it made; a reviewer reads the PR as git
   objects from its own worktree of `origin/main` and never runs its code (the
   peer-agents skill). On a shared host, heavy runs (`test:root`,
@@ -169,6 +171,4 @@ The list of problems, each under the fix that removes it:
   - `shortcuts/keymap.ts:18` has a switch with one case per action, separate from the menu's list.
   - `ui/CommandPalette.tsx:55` keeps its own list of actions, and it's missing the newer ones.
   - `history/undo.ts:30` has a special case for every action that can be undone.
-  - Every action handler has to call `track()` by hand, and some don't.
-  - `ui/Toolbar.test.tsx` and `ui/Menu.test.tsx` test the same actions separately.
 ```

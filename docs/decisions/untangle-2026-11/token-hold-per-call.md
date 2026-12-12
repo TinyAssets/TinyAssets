@@ -37,13 +37,16 @@ call held input 1048576 and was refused `run_tokens`, where before #6026 it rese
   now fills the slots with the mates no wider than the chosen first, then the wider ones, and
   lists them in `auto`'s order. It reads no cap: the mates the door holds under any cap are
   never crowded out by ones it may drop, and with no cap the walk keeps its whole length.
-  With no cap the list differs from `auto`'s first seven only where more mates are offered
-  than slots: a wider one later in the order gives way to a narrow one after it. Rejected:
+  With no cap the list differs from `auto`'s first ones only where more mates are offered
+  than slots: a wider one earlier in the order gives way to a narrow one after it. Rejected:
   accepting the loss for an owner-set cap (the owner's cap would then cost them every
   fallback, Fact 15), and reading the cap at the pick again (the hidden link this PR removes).
-- **#6030** (`fix/free-walk-400`) cuts the same loop to the vendor's `fallbacks.most` and still
-  passes the caps to `heldAtMost`. Whichever of the two merges second merges `main` and drops
-  that argument (no cap is read at the pick), keeping the narrow-first fill within `most`.
+- **The slots are the vendor's `most`** (#6030, `fix/free-walk-400`, `free-walk-400.md`, which
+  merged first): `fallbacksOf` stops at the source record's `fallbacks.most` (OpenRouter's 3),
+  not `RUN_FALLBACKS`. #6030 still passed the owner's caps to `heldAtMost`; this PR, merging
+  `main` second, dropped that argument, so no cap is read at the pick, and the narrow-first fill
+  is within `most`. With 3 slots it matters more: one wider mate ahead in `auto`'s order would
+  otherwise take a third of the walk a capped call can hold.
 
 Rejected (the research's section 2): the review's own shape, the gateway dropping a fallback
 wider than the chosen, puts the rule's *whether* at the owner and its *which* at the gateway,
@@ -86,12 +89,13 @@ candidate, as holding the whole list (`Metering.fallbacks` null).
   list goes as written. `gateway/test/meter.test.ts`: `listingHeld` on both Messages paths.
   `contract/guards/checkers.test.ts`: `metering` takes `fallbacks`, reads none as null.
 - `owner/test/egress.test.ts` "hands an auto run the mates no wider than its model first, so a
-  token cap set at its start leaves its call those, ... (review 6314494457)": seven 1M mates
-  offered before three 200k ones, `run_tokens` 500000: the run is handed four 1M and the three
-  200k, in `auto`'s order, and its call holds the three. On the first head it was handed the
-  seven 1M ones and held none. `owner/test/runs.test.ts` "gives an auto run on a key that pays
-  for nothing ...": the mate left out of eight for seven slots is the last wider one, and the
-  paying key's seven are those no wider than its model.
+  token cap set at its start leaves its call those, ... (review 6314494457)": `most` (3) 1M
+  mates offered before two 200k ones, `run_tokens` 500000: the run is handed the first 1M and
+  the two 200k, in `auto`'s order, and its call holds the two. Filling in `auto`'s order, it
+  was handed the three 1M ones and held none. `owner/test/runs.test.ts` "gives an auto run on
+  a key that pays for nothing ...": a free key's 3 slots go to the mates no wider than its
+  262k model (the 256k, 200k and 262k ones), past the 1M ones ahead of them, and the paying
+  key's to those no wider than its model.
 - The memory leg's reserve stand-in (`gateway/memory/leg-workers.ts`) throws on a reserve with
   no fallbacks list, where it read one as none (thread 4899809465, Fact 8).
 

@@ -116,7 +116,7 @@ import type { RunCapability } from "../../contract/src/capabilities";
 import { AUTHORITY_CHANGED, may, OWNER, type StandingGrant, type Stamped } from "./authority";
 import {
   CONVERSATIONS_KEPT, ERROR_BYTES, INPUT_BYTES, LEASE_TTL_S, MAX_LIST, PLACE_BYTES, QUEUE_BYTES,
-  QUEUE_ROWS, RESULT_BYTES, RUN_FALLBACKS, RUN_WAIT_MS,
+  QUEUE_ROWS, RESULT_BYTES, RUN_WAIT_MS,
 } from "../../contract/src/limits";
 import { type Candidate, type Plan, ranked, type Usable } from "./auto";
 import { pickable, type Ranking } from "../../sources/src/ranking";
@@ -2076,7 +2076,8 @@ export class Runs {
     // The models a key's model `auto` chose may be served on instead when its own is refused
     // (`model-fallbacks.md`): the rest of that connection's that it may pick there (`offered`,
     // `auto`'s order), each a call on which is charged no more than one reserved for the
-    // chosen; none on a plan, or for a model the agent names, its own choice. The door holds
+    // chosen, as many as its source's vendor takes in a request (`most`; none where it names
+    // no list); none on a plan, or for a model the agent names, its own choice. The door holds
     // a mate wider than the chosen only while the owner sets no `run_tokens` (`#reserve`, at
     // each call), so the slots go first to the mates no wider, then to the wider, and are
     // listed in `auto`'s order: a cap never leaves a call fewer mates than the narrow ones.
@@ -2086,12 +2087,13 @@ export class Runs {
       }
       const key = keys.find((one) => one.connection === chosen.connection)!;
       const record = sources.get(key.source);
+      const most = record?.fallbacks?.most ?? 0;
       const modelOf = (id: string) => key.models.find((model) => model.id === id)!;
       const window = modelOf(chosen.model).contextWindow;
       const narrow: Offered[] = [];
       const wide: Offered[] = [];
       for (const other of offered) {
-        if (narrow.length === RUN_FALLBACKS) {
+        if (narrow.length === most) {
           break;
         }
         if (other !== chosen && other.connection === chosen.connection
@@ -2099,7 +2101,7 @@ export class Runs {
           (modelOf(other.model).contextWindow <= window ? narrow : wide).push(other);
         }
       }
-      const kept = new Set([...narrow, ...wide].slice(0, RUN_FALLBACKS));
+      const kept = new Set([...narrow, ...wide].slice(0, most));
       return offered.filter((other) => kept.has(other)).map((other) => other.model);
     };
     // The first place that can run an acceptable source; one that would, but has no room for

@@ -679,11 +679,14 @@ export interface LimitClass {
  * (`cite`): `path`, the body field it takes an ordered list of model ids in, tried in order
  * when the request's own model is refused, one of the fields every API the source speaks
  * lists fallbacks in (`contract/src/api-rules.ts` `fallbacks`, which the gateway meters by
- * the model that served). A run's engine record writes a run's fallbacks there
- * (`{fallbacks}`); a source naming none is sent none.
+ * the model that served); and `most`, the most ids that list may hold, past which the vendor
+ * refuses the whole request, at most `RUN_FALLBACKS`. The owner hands a run at most `most`
+ * (`owner/src/runs.ts` `#pick`), and a run's engine record writes them there
+ * (`{fallbacks}`); a source naming none is handed and sent none.
  */
 export interface Fallbacks {
   readonly path: readonly string[];
+  readonly most: number;
   readonly cite: string;
 }
 

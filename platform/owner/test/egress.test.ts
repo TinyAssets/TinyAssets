@@ -1043,15 +1043,17 @@ describe("a call's reservation", () => {
   it("hands an auto run the mates no wider than its model first, so a token cap set at its " +
      "start leaves its call those, wider ones ahead in auto's order (review 6314494457)",
      async () => {
-    // A full walk of wider mates (1M), offered before three no wider (200k).
-    const wide = Array.from({ length: RUN_FALLBACKS }, (_, at) => `vendor/b${at}:free`);
-    const narrow = ["vendor/c0:free", "vendor/c1:free", "vendor/c2:free"];
+    // A full walk of wider mates (1M), as many as the vendor takes (its record's `most`),
+    // offered before one fewer no wider (200k).
+    const most = bundledSources().get("openrouter")!.fallbacks!.most;
+    const wide = Array.from({ length: most }, (_, at) => `vendor/b${at}:free`);
+    const narrow = Array.from({ length: most - 1 }, (_, at) => `vendor/c${at}:free`);
     const { r, connection, lease, call } = await freeKey(
       { ...ROOMY, run_tokens: 500_000 },
       [...wide.map((id) => [id, 1_048_576, 262_144] as const),
        ...narrow.map((id) => [id, 200_000, 4_096] as const)]);
-    // The narrow three take their slots, the rest go to the wider, listed in auto's order.
-    expect(call.fallbacks).toEqual([...wide.slice(0, RUN_FALLBACKS - narrow.length), ...narrow]);
+    // The narrow ones take their slots, the one left goes to the first wider, in auto's order.
+    expect(call.fallbacks).toEqual([wide[0], ...narrow]);
     expect((await admitted(r, lease, connection, call)).metering)
       .toMatchObject({ fallbacks: narrow });
   });
