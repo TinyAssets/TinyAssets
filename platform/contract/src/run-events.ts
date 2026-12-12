@@ -274,6 +274,14 @@ export const RUN_REFUSALS = Object.freeze(["instructions_shadowed", "engine_sett
 export type RunRefusalCode = (typeof RUN_REFUSALS)[number];
 
 /**
+ * A device's runner's word that TinyAssets quit there (`desktop/runner/device.ts` `stop`), put
+ * in each live run's frames before it is stopped: the object keeps it on a device's run alone
+ * (`DEVICE_QUIT`), since a VM's runner never quits so. No CLI can send it: a CLI's line typed
+ * `ta.…` is refused as `ta.cli_refused` (`sandbox/runner/core/frames.ts`).
+ */
+export const QUIT_FRAME = "ta.quit";
+
+/**
  * The directories whose files a run's definition refusal reads: its cwd, then each ancestor
  * up to `workspace`, the nearest first.
  */

@@ -1,7 +1,9 @@
 /**
  * The app's host of the device runner (`app/runner-host.ts`), its Electron utility process a
  * fake: a runner is forked only once the last one's exit is seen, so one runner runs at a
- * time; a stopped runner that does not exit by `END_MS` is sent SIGKILL, and its exit awaited;
+ * time; a runner is stopped by its `stop` message, never a signal, and the stop resolves at its
+ * exit, at the app's quit and at an unpair alike (`desktop-quit-settles.md`); a stopped runner
+ * that does not exit by `END_MS` is sent SIGKILL, and its exit awaited;
  * and a bundle whose bytes are not the ones it was built with (`app/runner-bundle.ts`) is never
  * started, the app told; and a runner runs on the pinned Node's folder first on its PATH, that
  * Node handed it at its open (`device-node.md`); the owner's asks go to the runner, and a
@@ -47,7 +49,8 @@ vi.mock("electron", () => ({
   } },
 }));
 
-const { END_MS, RunnerHost } = await import("../app/runner-host.ts");
+const { RunnerHost } = await import("../app/runner-host.ts");
+const { END_MS } = await import("./stop.ts");
 const { digestOf } = await import("../app/runner-bundle.ts");
 const { runnerPath } = await import("../install/env.ts");
 const { served } = await import("../../sources/src/served.ts");
@@ -102,7 +105,7 @@ describe("the runner's host", () => {
     pairing.link = new Link();
     pairing.emit("changed");
     // The old runner is told to stop, and nothing is forked while it runs on.
-    expect(forked[0]!.kills).toBe(1);
+    expect(forked[0]!.messages.at(-1)).toEqual({ type: "stop" });
     expect(forked).toHaveLength(1);
     pairing.emit("changed");
     expect(forked).toHaveLength(1);
@@ -140,6 +143,41 @@ describe("the runner's host", () => {
     expect(forked).toHaveLength(0);
     expect(refused).toHaveLength(0);
     expect(said).toHaveBeenCalledWith(expect.stringContaining("which no PATH can name"));
+  });
+
+  it("stops a runner by its stop message, never a signal, the stop resolving only at its exit, " +
+     "at the quit and at an unpair alike", async () => {
+    const said = vi.spyOn(console, "log").mockImplementation(() => {});
+    const settled = (promise: Promise<void>) => {
+      let done = false;
+      void promise.then(() => { done = true; });
+      return async () => {
+        await new Promise((resolve) => setImmediate(resolve));
+        return done;
+      };
+    };
+    const pairing = new Pairing();
+    const host = new RunnerHost(pairing as never, bundle, capacity as never, refuse);
+    // Unpaired: told to stop, not killed.
+    pairing.key = null;
+    pairing.link = null;
+    pairing.emit("changed");
+    expect(forked[0]!.messages.at(-1)).toEqual({ type: "stop" });
+    // The quit meanwhile awaits that same runner's exit.
+    const quit = settled(host.stop());
+    expect(await quit()).toBe(false);
+    forked[0]!.emit("exit", 0);
+    expect(await quit()).toBe(true);
+    expect(said).toHaveBeenCalledWith(expect.stringMatching(
+      /^this computer's runner stopped \d+ ms after it was asked \(exit 0\)$/));
+    // A runner running at the quit: told to stop, and the quit waits for its exit.
+    const again = new RunnerHost(new Pairing() as never, bundle, capacity as never, refuse);
+    const stopped = settled(again.stop());
+    expect(forked[1]!.messages.at(-1)).toEqual({ type: "stop" });
+    expect(await stopped()).toBe(false);
+    forked[1]!.emit("exit", 0);
+    expect(await stopped()).toBe(true);
+    expect(forked.map((child) => child.kills)).toEqual([0, 0]);
   });
 
   it("sends a stopped runner that has not exited by its bound SIGKILL, and still awaits its " +

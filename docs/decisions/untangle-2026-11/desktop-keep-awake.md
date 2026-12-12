@@ -181,12 +181,13 @@ so; `capacity.test.ts`'s tests run unchanged against the move.
   away, then, the lid opened, the link online within a minute and the run going on to its end;
   a run with the window closed and keep-awake off, the screen left idle past its sleep time;
   Quit with a run going asking first (`live:` the founder's step 7b).
-- [ ] A quit settles its runs honestly: the host asks the runner to stop (a `stop` message, not
-  SIGTERM), the runner cancels each run and lets each post its end with a reason of its own
+- [x] ~~A quit settles its runs honestly: the host asks the runner to stop (a `stop` message,
+  not SIGTERM), the runner cancels each run and lets each post its end with a reason of its own
   ("TinyAssets was quit on this computer"), bounded by `END_MS`, then exits, so the object
   settles it at once instead of showing it "asleep … goes on" until the next start; the
   helper's path relays the same; the quit's question then says so
-  (`untangle/desktop-quit-settles`).
+  (`untangle/desktop-quit-settles`).~~ Built in `desktop-quit-settles.md`, its reason's words
+  "TinyAssets quit on your computer, so the run ended there before it finished".
 - [x] The helper's link wakes by its ping alone (`NODE_NET` has no `woke`), so it comes back
   about 30 to 60 s after a wake, inside "online again within a minute" but only just: the app's
   `powerMonitor` `resume` relayed to the helper as a `reattach`

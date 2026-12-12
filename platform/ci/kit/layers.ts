@@ -21,6 +21,10 @@
  * nothing on its own, any package (`Unlisted`, with its reason), and nothing that names a place
  * another way (an absolute path, a URL, a `#` name). In a layer whose files are named by
  * `<worker>`, each Worker's files may import, too, what its entry in `also` names.
+ * The lists are exact: each package a layer lists, its files import (the name or a subpath);
+ * each path of its own `may` but each whole shared list it spreads (`SHARED`), they land on;
+ * and each key of `also` is a Worker, whose files import each package and path it names that
+ * their layer does not already allow.
  * A module a workflow's step names inline (`node -e "import … from './…'"`) is checked as its
  * own layer, `INLINE`.
  *
@@ -103,6 +107,13 @@ const NOT_TESTS = Object.freeze(["!**/test/**", "!**/*.test.*"]);
 const TESTS_MAY = Object.freeze(["platform/<ws>/**", "platform/contract/**", "platform/sources/**",
                                  "platform/ci/**", "!platform/ci/guards/**"]);
 
+/**
+ * The lists above, which many layers share: each names more than any one layer imports, by
+ * design, so a layer's own `may` is held exact but for each whole one of these it holds.
+ */
+export const SHARED: readonly (readonly string[])[] =
+  Object.freeze([CONTRACT, SOURCES, NOT_TESTS, TESTS_MAY]);
+
 export const LAYERS: readonly Layer[] = Object.freeze([
   {
     name: "the contract",
@@ -114,7 +125,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     name: "the source records",
     files: ["platform/sources/src/**", ...NOT_TESTS],
     may: [...SOURCES, ...CONTRACT, ...NOT_TESTS],
-    packages: ["node:crypto"],
+    packages: [],
   },
   {
     // A Worker's own data beside its config (`doors/shared-apps.json`) and its build's
@@ -163,7 +174,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // the doors' routes (`src/app.ts` `AppAnswer`, in JSDoc, which no browser loads).
     name: "the owner app's pages",
     files: ["platform/doors/app/**", ...NOT_TESTS],
-    may: ["platform/doors/app/**", "platform/doors/src/app.ts", ...NOT_TESTS],
+    may: ["platform/doors/src/app.ts"],
     packages: ["/app/static"],
   },
   {
@@ -174,7 +185,8 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // §13), and which system's install this is (where its helper's socket and key's file are):
     // it never installs from its own files. Of the runner's layout, only its data folder, which
     // holds the app's own data too (`userData`), so one name decides both
-    // (`desktop-release.md`); of the runner itself, only the owner's asks it takes (`Ask`).
+    // (`desktop-release.md`); of the runner itself, only the owner's asks it takes (`Ask`), and
+    // how long its stop may take before it is killed (`END_MS`, `desktop-quit-settles.md`).
     // Of the install's environments, only the PATH its runner runs on,
     // which the helper sets alike (`device-node.md`). Of the source records, only an engine's
     // sign-in page as its record pins it, which it checks again before the owner's browser
@@ -183,12 +195,13 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     files: ["platform/desktop/app/**", ...NOT_TESTS],
     may: ["platform/desktop/app/**", "platform/desktop/runner/link.ts",
           "platform/desktop/runner/layout.ts", "platform/desktop/runner/device.ts",
-          "platform/desktop/helper/paths.ts",
+          "platform/desktop/runner/stop.ts", "platform/desktop/helper/paths.ts",
           "platform/desktop/install/release.ts", "platform/desktop/install/system.ts",
           "platform/desktop/install/env.ts", "platform/sources/src/signin.ts",
           "platform/sources/src/served.ts", ...CONTRACT, ...NOT_TESTS],
     names: { "platform/desktop/runner/layout.ts": ["dataFolder", "deviceSystem"],
              "platform/desktop/runner/device.ts": ["Ask"],
+             "platform/desktop/runner/stop.ts": ["END_MS"],
              "platform/desktop/install/release.ts": ["RELEASES_PAGE"],
              "platform/desktop/install/system.ts": ["DEVICE_OS", "InstallSystem", "systemOf"],
              "platform/desktop/install/env.ts": ["runnerPath"],
@@ -201,7 +214,8 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // The device's protected install and its helper, run as root from the install
     // (`device-root-install.md`): the install's proof, its installer, and the helper that keeps
     // the device key, starts the runner as its user, and holds its link and its pipe (the
-    // runner's `link.ts` and `relay.ts`). Of the runner's core, only where an engine's entry
+    // runner's `link.ts` and `relay.ts`), stopping it within the bound the app's host keeps
+    // (`stop.ts` `END_MS`). Of the runner's core, only where an engine's entry
     // sits in a layout, the mark that says it is its record's install, and the kinds of
     // `script` its system table names for a sign-in's terminal (`device-signin.md`). Its
     // release's builder builds the bundles a release carries, by the desktop's build (§13); its
@@ -210,9 +224,11 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     files: ["platform/desktop/install/**", "platform/desktop/helper/**", ...NOT_TESTS],
     may: ["platform/desktop/install/**", "platform/desktop/helper/**",
           "platform/desktop/runner/link.ts", "platform/desktop/runner/relay.ts",
-          "platform/sandbox/runner/core/layout.ts", "platform/sandbox/runner/core/login.ts",
+          "platform/desktop/runner/stop.ts", "platform/sandbox/runner/core/layout.ts",
+          "platform/sandbox/runner/core/login.ts",
           "platform/desktop/build/runner.mjs", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
-    names: { "platform/sandbox/runner/core/layout.ts": ["engineBin", "markInstalled"],
+    names: { "platform/desktop/runner/stop.ts": ["END_MS"],
+             "platform/sandbox/runner/core/layout.ts": ["engineBin", "markInstalled"],
              "platform/sandbox/runner/core/login.ts": ["Terminal"],
              "platform/desktop/build/runner.mjs": ["build"] },
     packages: ["@sigstore/bundle", "@sigstore/protobuf-specs", "@sigstore/verify",
@@ -327,22 +343,22 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // the probes, by the workspace's esbuild, from entries it names by path, not by import.
     name: "the sandbox's build",
     files: ["platform/sandbox/build/**", ...NOT_TESTS],
-    may: ["platform/sandbox/build/**", ...NOT_TESTS],
+    may: [],
     packages: ["esbuild", "node:crypto", "node:fs", "node:module", "node:path", "node:url"],
   },
   {
-    // A Worker's own data beside its config is the deploy kit's to read: it deploys them; and
-    // the runner protocols the sandbox speaks, whose records it holds the owner to. The
-    // migration locks' kit names the Workers whose locks it runs, from the contract and the
-    // wrangler module alone, which the deploy kit may already import. A file at an earlier
-    // commit (`ci/history.ts`) is what its plan reads of the versions the stage serves.
+    // The runner protocols the sandbox speaks are the deploy kit's to read: it holds the
+    // owner to their records. The migration locks' kit names the Workers whose locks it runs,
+    // from the contract and the wrangler module alone, which the deploy kit may already
+    // import. A file at an earlier commit (`ci/history.ts`) is what its plan reads of the
+    // versions the stage serves.
     name: "the deploy kit",
     files: ["platform/deploy/**", "!platform/deploy/guards/**",
             "!platform/deploy/vitest.config.ts", ...NOT_TESTS],
     may: ["platform/deploy/**", "!platform/deploy/guards/**", ...CONTRACT, ...SOURCES,
           "platform/sandbox/e2b/**", "platform/sandbox/template/pair.ts",
           "platform/ci/{paths,wrangler,history}.ts", "platform/ci/kit/locks.ts",
-          "platform/<worker>/*.json", "platform/sandbox/runner/{protocol,speaks,runner-speaks}.json",
+          "platform/sandbox/runner/{protocol,speaks,runner-speaks}.json",
           ...NOT_TESTS],
     packages: { unlisted: "it runs in CI's deploy jobs and on a host, never shipped" },
   },
@@ -355,7 +371,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     files: ["platform/import/**", "!platform/import/guards/**",
             "!platform/import/vitest.config.ts", ...NOT_TESTS],
     may: ["platform/import/**", "!platform/import/guards/**", ...CONTRACT,
-          "platform/deploy/{facts,cloudflare}.ts", "platform/ci/paths.ts",
+          "platform/deploy/cloudflare.ts",
           "platform/owner/src/starter-package.ts",
           "platform/owner/src/{authority,bodies,collections,files,gate,manifest}.ts",
           "platform/owner/src/{schema,storage-full}.ts",
@@ -377,7 +393,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // alone, so the deploy kit never loads TypeScript or miniflare.
     name: "the wrangler module",
     files: ["platform/ci/{paths,wrangler}.ts"],
-    may: ["platform/ci/{paths,wrangler}.ts", "platform/contract/src/{checks,refusal}.ts"],
+    may: ["platform/ci/paths.ts", "platform/contract/src/checks.ts"],
     packages: ["node:fs", "node:module", "node:path", "node:url"],
   },
   {
@@ -437,9 +453,19 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     packages: { unlisted: "they are tests, never shipped" },
   },
   {
+    // The importer's guards hold its stage and window to the names the deploy kit writes to
+    // the window's facts (`deploy/facts.ts --import`), which the importer itself only reads.
+    name: "the importer's guards",
+    files: ["platform/import/guards/**"],
+    may: [...TESTS_MAY, "platform/deploy/facts.ts"],
+    computed: true,
+    inherits: true,
+    packages: { unlisted: "they are tests, never shipped" },
+  },
+  {
     // A guard loads what it reads (a page's module, a built bundle) by a computed path.
     name: "a workspace's guards",
-    files: ["platform/<ws>/guards/**", "!platform/ci/**"],
+    files: ["platform/<ws>/guards/**", "!platform/ci/**", "!platform/import/guards/**"],
     may: TESTS_MAY,
     computed: true,
     inherits: true,
@@ -448,7 +474,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
   {
     name: "the repository's scripts",
     files: ["scripts/**"],
-    may: ["scripts/**"],
+    may: [],
     computed: true,
     packages: { unlisted: "the repository's own tooling, run by hand or in CI" },
   },

@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { appList } from "../../contract/src/apps";
 import { APPS_PAGE, HOST, MCP_RESOURCE } from "../../contract/src/identity";
+import { DEVICE_ENDS } from "../../contract/src/device";
 import { START_CODES } from "../../contract/src/sandbox";
 
 import { APPS_PAGE_PATH } from "../src/config";
@@ -72,6 +73,13 @@ describe("the owner app's pages", () => {
     const words = /const NOT_STARTED = Object\.freeze\(\{([^}]*)\}\)/.exec(app)![1]!;
     expect([...words.matchAll(/^\s*(\w+):/gm)].map((match) => match[1]))
       .toEqual([...START_CODES]);
+  });
+
+  it("tell every device's run's end for its computer in plain words", async () => {
+    const app = await (await get("/app/static/app.js")).text();
+    const words = /const DEVICE_ENDED = Object\.freeze\(\{([^}]*)\}\)/.exec(app)![1]!;
+    expect([...words.matchAll(/^\s*(\w+):/gm)].map((match) => match[1]))
+      .toEqual([...DEVICE_ENDS]);
   });
 
   it("allow this origin's own scripts, style and socket, and nothing inline or framed", () => {

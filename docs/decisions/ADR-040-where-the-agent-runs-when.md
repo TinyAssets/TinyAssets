@@ -371,7 +371,9 @@ those ADRs' bodies are not edited: only their Status lines point here.
    - The run becomes `unknown`, and is never replayed, only when one of these happens:
      - the device comes back without it;
      - the device is revoked;
-     - the owner presses Stop.
+     - the owner presses Stop;
+     - or its device's own word that TinyAssets quit there (`device_quit`) came, and its
+       heartbeat then lapsed: it is never `away`, and a run whose end then came is `failed`.
    - An owner's bound on `away` is their own setting, off by default (Fact 15).
    - The rest of 2.14 stands. A device runs only its owner's work, connects outbound only,
      and keeps vendor sign-ins on itself. Every hosted surface works with no device online.

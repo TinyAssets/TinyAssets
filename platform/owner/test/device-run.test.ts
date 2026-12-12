@@ -14,16 +14,18 @@ import { served } from "../../sources/src/served";
 import { RUNS_CEILING } from "../../contract/src/control";
 import type { SandboxStart } from "../../contract/src/sandbox";
 import {
-  claimMessage, DEVICE_CLOSE, helperFingerprint, helperFingerprintFile, reportMessage,
+  AWAY_BOUND, claimMessage, DEVICE_CLOSE, DEVICE_LOST, DEVICE_QUIT, DEVICE_REVOKED,
+  helperFingerprint, helperFingerprintFile, reportMessage,
 } from "../../contract/src/device";
 import { sha256Hex } from "../../contract/src/digest";
 import { randomHex } from "../../contract/src/ids";
 import { verifyToken } from "../../contract/src/routing-mac";
 import {
-  DEVICE_REVOKED, NOT_DEVICE, NOT_HELPERS_CLAIM, NOT_HELPERS_REPORT, NOT_PROTECTED, notHelpedOn,
+  NOT_DEVICE, NOT_HELPERS_CLAIM, NOT_HELPERS_REPORT, NOT_PROTECTED, notHelpedOn,
   REPORT_STALE,
 } from "../src/devices";
-import { AWAY_BOUND, DEVICE_BUSY, DEVICE_LOST } from "../src/runs";
+import { DEVICE_BUSY } from "../src/runs";
+import { QUIT_FRAME } from "../../contract/src/run-events";
 import {
   asRun, attach, cancelled, CLAUDE, deviceToken, helper, keyed, lanePass, launched, paired,
   placedAt, report, signedReport, status, submit,
@@ -292,6 +294,74 @@ describe("a device's run away", () => {
       .toEqual({ device_id: device, revoked: true, runs: 1 });
     expect(await status(r, run)).toMatchObject({ state: "unknown", code: DEVICE_REVOKED });
     expect(await sqlIn(r.stub, "SELECT COUNT(*) AS n FROM engine_signins")).toEqual([{ n: 0 }]);
+  });
+});
+
+describe("a device's run whose TinyAssets quit", () => {
+  /** `start`'s frames posted as its device's runner posts them, from `seq`, and its `end`. */
+  const posted = (r: Gated, device: string, start: SandboxStart, seq: number,
+                  events: unknown[], end: { exit_code: number } | null = null) =>
+    r.stub.runEvents(asRun(r, deviceToken("device", device, secretOf(start)), start.run),
+                     { frames: framed(seq, ...events), ...end === null ? {} : { end } });
+
+  it("is settled failed for the quit at its end, whatever its CLI's exit; an end with no " +
+     "quit is today's exit", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const { run, start } = await placedAt(r, device, link);
+    await posted(r, device, start, 1, [{ type: QUIT_FRAME }]);
+    await posted(r, device, start, 2, [{ type: "ta.sync_report" }], { exit_code: 143 });
+    expect(await status(r, run)).toMatchObject({ state: "failed", code: DEVICE_QUIT });
+    // The quit and its end in one post, as a runner offline until its end posts them.
+    const both = await placedAt(r, device, link);
+    await posted(r, device, both.start, 1, [{ type: QUIT_FRAME }], { exit_code: 1 });
+    expect(await status(r, both.run)).toMatchObject({ state: "failed", code: DEVICE_QUIT });
+    const plain = await placedAt(r, device, link);
+    await posted(r, device, plain.start, 1, [], { exit_code: 143 });
+    expect(await status(r, plain.run)).toMatchObject({ state: "failed", code: "exit" });
+  });
+
+  it("is settled unknown for the quit once its heartbeat lapses with no end, never away",
+     async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const { run, start } = await placedAt(r, device, link);
+    await posted(r, device, start, 1, [{ type: QUIT_FRAME }]);
+    expect(await status(r, run)).toMatchObject({ state: "running", settled_at: null });
+    later();
+    await lanePass(r);
+    expect(await status(r, run)).toMatchObject({ state: "unknown", code: DEVICE_QUIT });
+  });
+
+  it("stopped by its owner is cancelled, quit or not", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const { run, start } = await placedAt(r, device, link);
+    await posted(r, device, start, 1, [{ type: QUIT_FRAME }]);
+    await r.stub.agentCancel(r.bind(), { run_id: run.run_id });
+    later();
+    await lanePass(r);
+    expect(await status(r, run)).toMatchObject({ state: "unknown", code: "cancelled" });
+  });
+
+  it("from a sandbox's runner is no quit: the frame changes nothing", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const start = await startOf(r.stub, (await submit(r, "main")).run_id);
+    await r.stub.runEvents(runnerBinding(r, start), { frames: framed(1, { type: QUIT_FRAME }) });
+    expect(await sqlIn(r.stub, "SELECT code FROM runs")).toEqual([{ code: null }]);
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 143 } });
+    expect(await sqlIn(r.stub, "SELECT state, code FROM runs"))
+      .toEqual([{ state: "failed", code: "exit" }]);
   });
 });
 

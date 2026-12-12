@@ -2,8 +2,9 @@
  * The TinyAssets desktop app's main process (ADR-040 decision 8): one instance per computer,
  * its owner's sign-in (`account.ts`), this computer's pairing and its link (`pairing.ts`), and
  * its window (`window.ts`), and while paired its device runner (`runner-host.ts`), kept running
- * past its window, with its tray and a quit that asks while a run is going (`lifecycle.ts`), and
- * this computer kept awake for its runs by the owner's setting (`awake.ts`). What grants it
+ * past its window, with its tray, a quit that asks while a run is going and waits for the
+ * runner's stop (`lifecycle.ts`), and this computer kept awake for its runs by the owner's
+ * setting (`awake.ts`). What grants it
  * folders comes in a later PR (`docs/decisions/untangle-2026-11/desktop-app.md`).
  *
  * Its start is a continuation of `whenReady`, not a top-level `await`: Electron's ready waits
@@ -93,13 +94,14 @@ if (!app.requestSingleInstanceLock()) {
       // The runs going here, from whichever runs the runner: the helper, else the app's host.
       const runs = helper ?? host;
       const awake = await KeepAwake.open(join(userData, "awake.bin"), runs);
-      app.on("will-quit", () => {
-        awake.stop();
-        host.stop();
-        // The helper's session ends by the app's word, not by its process's exit (`store.ts`).
-        helper?.close();
-      });
-      runOn(await openWindow(owner, pairing, host, capacity, awake), pairing, runs, awake);
+      // At the quit, once, beside the runner's stop: the helper's session ends by the app's
+      // word, not by its process's exit (`store.ts`), which stops its runner as the host's own
+      // is stopped (`helper.ts` `#stop`), the helper relaying its runs' ends past this app's exit.
+      runOn(await openWindow(owner, pairing, host, capacity, awake), pairing, runs, awake,
+            () => {
+              helper?.close();
+              return host.stop();
+            });
     })
     .catch((error: unknown) => stopped("TinyAssets could not start", error));
 }

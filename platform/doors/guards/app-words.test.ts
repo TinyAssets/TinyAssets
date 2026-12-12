@@ -125,6 +125,9 @@ describe("the runner's events, in the app's words", () => {
                  words: "Not sent this sync, by the code beside each path: gone, gone before " +
                    "it was sent; held_back, held back by a sync-ignore line: your files keep " +
                    "the version they have." });
+    expect(eventShown({ type: "ta.quit" })).toEqual({
+      words: "TinyAssets quit on this computer: this run stops here.",
+      facts: { type: "ta.quit" } });
     expect(eventShown({ type: "ta.cli_refused", text: "{}", code: "runner_type" }))
       .toEqual({ facts: { type: "ta.cli_refused", text: "{}" },
                  words: "A CLI's line may not carry the runner's own event type (ta.…)." });

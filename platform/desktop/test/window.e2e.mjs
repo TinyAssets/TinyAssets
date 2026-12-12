@@ -239,8 +239,8 @@ const RUNNER = mkdtempSync(join(tmpdir(), "ta-window-runner-"));
 const SAW = join(RUNNER, "saw.jsonl");
 /**
  * The stand-in runner, its SHA-256 beside it, as the app's host checks a bundle: it writes down
- * each message it gets, and says it holds the runs a `runs` message down names, as a runner
- * says it at each launch and each end.
+ * each message it gets, says it holds the runs a `runs` message down names, as a runner says it
+ * at each launch and each end, and exits at its `stop`, as a runner does once its runs end.
  */
 const STAND_IN = join(RUNNER, "stand-in.mjs");
 writeFileSync(STAND_IN, `import { appendFileSync } from "node:fs";
@@ -248,6 +248,8 @@ process.parentPort.on("message", (event) => {
   appendFileSync(${JSON.stringify(SAW)}, JSON.stringify(event.data) + "\\n");
   if (event.data.type === "runs") {
     process.parentPort.postMessage({ type: "runs", live: event.data.live });
+  } else if (event.data.type === "stop") {
+    process.exit(0);
   }
 });
 `);

@@ -12,6 +12,9 @@
  *   that check is the latest; any refusal is the end of that check (a newer one answers).
  * - **`launch`**: the start run here (`DeviceRun`), once; the same start sent again is the
  *   same run. **`cancel`**: the run stopped, its end posted.
+ * - **Stop** (`stop`), its host's at a quit, or the system's SIGTERM: each live run told
+ *   TinyAssets quit here, then ended through its own end, no launch taken meanwhile, then the
+ *   runner's exit (`stop.ts`), bounded by its host (`END_MS`).
  * - **Reattach** (a fresh link, so a fresh check, since each check is answered once): when the
  *   runner starts (its host opens the link afresh for it), when its capacity is set, and when
  *   an engine's sign-in or install here changes, which it reads again at each run's end, at
@@ -39,6 +42,7 @@ import {
   DEVICE_REPORT_PATH, type DeviceReport, type InstallState, LINK_VERSION, type ReportedRun,
 } from "../../contract/src/device.ts";
 import { DEVICE_HEADER, RUN_HEADER } from "../../contract/src/egress.ts";
+import { QUIT_FRAME } from "../../contract/src/run-events.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
 import { HEARTBEAT_MS } from "../../sandbox/runner/core/frames.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
@@ -115,6 +119,10 @@ export class DeviceRunner {
   readonly #o: DeviceOptions;
   readonly #forwarder: Forwarder;
   readonly #runs = new Map<string, DeviceRun>();
+  /** Each live run's end, by id, which a stop awaits. */
+  readonly #ends = new Map<string, Promise<unknown>>();
+  /** The stop under way, once asked: no launch is taken from then on. */
+  #stopping: Promise<void> | null = null;
   readonly #serial = new Serial();
   readonly #writing = new Writing();
   #capacity: number;
@@ -331,11 +339,12 @@ export class DeviceRunner {
   }
 
   /**
-   * Every live run's CLI stopped at once (its group sent SIGTERM, `cancel`), as the runner's
-   * process exits: a CLI that outlives it anyway stays named, and the next runner ends it
-   * before its home is kept back (`reclaimHomes`). The sign-in or sign-out going is stopped
-   * alike, by its group's SIGTERM alone, since `spawnBounded`'s SIGKILL after it dies with
-   * this process: `script` ends at it, and the CLI with the terminal `script` held.
+   * Every live run's CLI stopped at once (its group sent SIGTERM, `cancel`), each run's end then
+   * its own (`stop`), or none where the process exits at once (its helper gone, `helped.ts`): a
+   * CLI that outlives it anyway stays named, and the next runner ends it before its home is kept
+   * back (`reclaimHomes`). The sign-in or sign-out going is stopped alike, by its group's SIGTERM
+   * alone, since `spawnBounded`'s SIGKILL after it dies with this process: `script` ends at it,
+   * and the CLI with the terminal `script` held.
    */
   halt(): void {
     for (const run of this.#runs.values()) {
@@ -344,13 +353,28 @@ export class DeviceRunner {
     this.#signing?.cancel();
   }
 
-  async close(): Promise<void> {
-    this.halt();
-    await this.#forwarder.close();
+  /**
+   * The runner stopped, its runs ended honestly (`desktop-quit-settles.md`): no launch is taken
+   * from here on (the object settles one sent meanwhile by its usual paths); each live run is
+   * told that TinyAssets quit (`QUIT_FRAME`, in its next post, which settles it for the quit if
+   * its end never comes), then stopped (`halt`), each going on through its own end (its sessions
+   * staged, its sync out and its end posted); once every run has ended, the forwarder closed.
+   * No clock of its own: its host bounds it (`stop.ts` `END_MS`). Asked again, the same stop.
+   */
+  stop(): Promise<void> {
+    this.#stopping ??= (async () => {
+      for (const run of this.#runs.values()) {
+        run.outbox.push({ type: QUIT_FRAME });
+      }
+      this.halt();
+      await Promise.all(this.#ends.values());
+      await this.#forwarder.close();
+    })();
+    return this.#stopping;
   }
 
   #launch(start: StartDoc): void {
-    if (this.#runs.has(start.run)) {
+    if (this.#runs.has(start.run) || this.#stopping !== null) {
       return;
     }
     const secret = runSecret(start);
@@ -365,12 +389,14 @@ export class DeviceRunner {
     run.away = !this.#up;
     this.#runs.set(start.run, run);
     this.#o.live(this.#runs.size);
-    void run.run().catch((error: unknown) => console.error("a run here failed", error))
+    this.#ends.set(start.run, run.run()
+      .catch((error: unknown) => console.error("a run here failed", error))
       .finally(() => {
         this.#runs.delete(start.run);
+        this.#ends.delete(start.run);
         this.#o.live(this.#runs.size);
         void this.signinsChanged();
-      });
+      }));
   }
 
   /** A check's report, sent until taken or refused, while it is the latest check. */

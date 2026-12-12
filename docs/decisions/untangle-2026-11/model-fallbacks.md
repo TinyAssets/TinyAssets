@@ -43,7 +43,7 @@ part is the expand step, and part 2 lands once its Worker serves the stage.
 - **The owner computes the list** (`owner/src/runs.ts` `#pick`, `fallbacksOf`): the chosen
   key model's connection-mates among the place's offered sources (`keysAt`, `auto`'s order,
   `pickable` already applied), each one on which a call costs no more than one reserved for the
-  chosen (`sources/src/routers.ts` `pricedAtMost`), at most `RUN_FALLBACKS`. None on a plan,
+  chosen (`owner/src/egress.ts` `heldAtMost`), at most `RUN_FALLBACKS`. None on a plan,
   and none when the agent names a model. On a key that pays for nothing, `pickable` admits only
   its record's `credit.free` models, so only free models are listed and the call stays free.
   - "Priced no higher" keeps the list from raising a call's hold. The egress door reserves a
@@ -52,13 +52,14 @@ part is the expand step, and part 2 lands once its Worker serves the stage.
     each such model's, its output at each one's cap (`#reserve`, `egressPrice`;
     `fallback-reserve.md`, which corrected this line: it said the door reserved the named
     model alone). So each model a fallback is priced by (a router's routes, else itself) must
-    take no longer an input than the shortest window of those the chosen is priced by (a
-    longer one would be served a body the chosen refuses for its length), give no more output
-    than the smallest cap of theirs, and, at its dearest rate of any tier, cost at most one
-    the chosen is priced by at its cheapest. A router that may route to a dearer model is
-    never one; a model whose price is not known is never one.
-    (The review of #5956, thread 4836894564, added the window; `fallback-reserve.md` the
-    output cap.)
+    cost, by the door's own `egressPrice`, at most one the chosen is priced by, at every
+    output the door may hold; and, under the owner's own `run_tokens` cap, which the input
+    held at the longest window listed counts against, it is no wider than the chosen. A router
+    that may route to a dearer model is never one; a model whose price is not known is never
+    one. (The review of #5956, thread 4836894564, added a window bound and
+    `fallback-reserve.md` a cap bound; `free-walk.md` replaced both with the holds that may
+    bind: at price zero, with no token cap, they cut a free key's walk to the mates no longer in
+    window or cap, about 2 of the 8 it was served.)
   - It is handed whatever the source's vendor takes: the owner reads no record field for it.
     Part 2's records say where each engine and vendor carries it, and a run on an engine or
     vendor that names no place sends none.
@@ -96,7 +97,8 @@ together:
 - The fallbacks are read from the same offered list `#pick` chose from, in its order, so the
   list and the pick can never disagree on what `auto` may run; `first` now sorts a copy.
 - What a call is priced by is one rule (`pricedBy`), which the egress door reserves by;
-  `pricedAtMost` reads it beside it, so the fallbacks' bound moves with the reservation's.
+  `pricedAtMost` reads it beside it, and, since `free-walk.md` (`heldAtMost`), prices by the
+  door's own `egressPrice`, so the fallbacks' bound moves with the reservation's.
 
 ## Left
 
@@ -117,9 +119,10 @@ together:
   "runs an API-key run ...": a start's fallbacks are written in order. "refuses a run ...":
   fallbacks that are not model ids within the ceiling are refused. On main none of the three.
 - `sources/guards/routers.test.ts` "admit a fallback only where its call costs no more than the
-  one reserved for the chosen": a dearer long-context tier, a dearer cache write and cache
-  read, a longer context window, a router whose routes hold a dearer model, equal prices, and
-  a model with no known price (thread 4836894574). On main `pricedAtMost` does not exist.
+  one reserved for the chosen" (now `owner/test/egress.test.ts`, beside `heldAtMost`): a
+  dearer long-context tier, a dearer cache write and cache read, a longer context window, a
+  router whose routes hold a dearer model, equal prices, and a model with no known price
+  (thread 4836894574). On main `pricedAtMost` does not exist.
 
 ## Owed
 
