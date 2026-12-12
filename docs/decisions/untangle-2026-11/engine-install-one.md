@@ -97,12 +97,16 @@ template. No place runs npm or an install script, so the build account is gone.
 
 ## Owed
 
-- [ ] The pin: `sandbox-template.yml mode=build` on this PR's merge commit, then
+- [x] The pin: `sandbox-template.yml mode=build` on this PR's merge commit, then
   `land/engine-install-one-pin`: the image tag, the runner and probes digests, `passed.json`
   byte for byte, `wrangler.jsonc` `E2B_TEMPLATE`, `platform.json` `forward.changes` naming the
   sandbox (`-f4`), and a section in `template-pin.md`.
-- [ ] `live:` the next stage deploy's pair check on the new tag, the sandbox at 100% marked
-  `-f4`, and the canary's full run `completed`.
+  - Done 2026-12-12: run 49019052933 on 8ebbf09de built `tinyassets-sandbox:s8de6e430d45a5232`
+    and passed every standing check, `door-probe` among them; the pin PR carries the tag, the
+    pair (runner `3b00fde5f6d5ade7`, probes `d22a01a503fcbdd4`) and the fifth forward change.
+- [x] ~~`live:` the next stage deploy's pair check on the new tag, the sandbox at 100% marked
+  `-f4`, and the canary's full run `completed`.~~ Moved: `template-pin.md`'s section for
+  s8de6e430d45a5232 owes it, as it owes each pin's live wait.
 - [ ] `live:` the next `desktop-v<N>` release installs by the core on a real Mac, with no
   build account made (the macOS root trial in CI shows it until then).
 - [ ] `live:` the one machine that ran `desktop-v1`'s installer may hold the old account; it is
