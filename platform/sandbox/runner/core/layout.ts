@@ -12,7 +12,9 @@ import type { EnginePlace } from "../../../contract/src/sandbox";
 import type { CliSpec } from "../../../sources/src/schema";
 import type { Served } from "../../../sources/src/served";
 
-import { safeWrite } from "./fsafe";
+// Spelled with its `.ts`: the desktop's scripts load this module in Node as it is
+// (`desktop/guards/node.test.ts`).
+import { safeWrite } from "./fsafe.ts";
 
 /** What of a record says where its CLI is installed, and which install it is. */
 export interface Installs {
