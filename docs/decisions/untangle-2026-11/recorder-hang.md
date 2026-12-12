@@ -42,6 +42,9 @@ file's tests only when the file ends. So the job showed nothing after the doors.
      were cut, to the job's log, between `::stop-commands::<token>` and `::<token>::` so a
      line that reads as a workflow command shows as text; its outcome (`failed`, `timed
      out`, `interrupted`) is in the `::error::` line.
+   - The job's token reads the PR's body in its own step (`tests.yml`), and the checkout
+     keeps no credential, so no run of the check, whose logs it prints, holds one; `ran()`
+     no longer removes `CLOUDSDK_AUTH_ACCESS_TOKEN`, a host's variable, by name.
    - Both trees' installs run to their end (`installs`, `Promise.allSettled`) before the
      check goes on or removes the base tree, and each that failed is its own `::error::`.
    - The recording runs with vitest's `verbose` reporter, one line per test as it ends, with
@@ -69,6 +72,9 @@ once and restored:
 | the log's tail not wrapped in `::stop-commands::` | the workflow-command test |
 | the log's trailing newline counted as a line | the failed-log test |
 | the installs `Promise.all`, not `allSettled` | the installs test |
+| the token back in the comparison's environment | the guard (`legs.test.ts` `platform-recorders`) |
+| the checkout keeping its credentials | the guard |
+| the guard taking any comparison environment | its token and secret mutations |
 
 ## Left
 

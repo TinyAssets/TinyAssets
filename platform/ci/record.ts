@@ -159,8 +159,15 @@ function ended(child: ChildProcess): void {
 function stopOf(ms: number): AbortSignal {
   const stop = new AbortController();
   setTimeout(() => stop.abort("timed out" satisfies Stopped), ms).unref();
-  for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.once(signal, () => stop.abort("interrupted" satisfies Stopped));
+  const signals = ["SIGINT", "SIGTERM"] as const;
+  const interrupted = () => {
+    for (const signal of signals) {
+      process.off(signal, interrupted);
+    }
+    stop.abort("interrupted" satisfies Stopped);
+  };
+  for (const signal of signals) {
+    process.on(signal, interrupted);
   }
   return stop.signal;
 }
@@ -176,11 +183,9 @@ function stopOf(ms: number): AbortSignal {
 export async function ran(what: string, command: readonly string[], cwd: string, log: string,
                           stop: AbortSignal, line: (text: string) => boolean = () => false):
     Promise<Outcome> {
-  const env = { ...process.env };
-  delete env["CLOUDSDK_AUTH_ACCESS_TOKEN"];
   const out = createWriteStream(log, { flags: "a" });
   const child = spawn(command[0]!, command.slice(1),
-                      { cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+                      { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
   const closed = once(child, "close");
   let stopped: Stopped | null = null;
   const halt = () => {

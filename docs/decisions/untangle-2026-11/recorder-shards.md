@@ -71,4 +71,6 @@ Mean shard = F + W/n. Slowest shard, evened by count, about 1.03 x the mean (the
 ## Left
 
 - `ran()` removes `CLOUDSDK_AUTH_ACCESS_TOKEN` from each child's environment: a special case for one variable, outside this change's scope.
+  Corrected by `recorder-hang.md` (#6029): the job's token reads the PR's body in its own
+  step, so no run of the check holds a credential, and the special case is gone.
 - This PR's own run records at six (its diff touches `platform/ci`): its shards are the first measurement of the new count.

@@ -878,6 +878,8 @@ describe("platform guards", () => {
 describe("platform-recorders", () => {
   const CHECK = "npm --prefix platform run record:check -- " +
     '"$BASE" "$SHARD" "$RUNNER_TEMP/body.md"';
+  /** The platform's checkout, keeping no credential in the tree's git config. */
+  const CHECKOUT = { ...SETUP[0], with: { ...SETUP[0]!.with, "persist-credentials": false } };
 
   /** Each way the job could compare less than every recorder, base against head, whole. */
   function recordersProblems(job: Data): string[] {
@@ -906,14 +908,18 @@ describe("platform-recorders", () => {
       found.push(`platform-recorders runs every shard of one count once: ${shards.join(", ")}`);
     }
     const steps: Data[] = job?.steps ?? [];
-    const compare = steps[2] ?? {};
-    if (steps.length !== 3 ||
-        JSON.stringify(steps.slice(0, 2)) !== JSON.stringify(SETUP.slice(0, 2)) ||
-        compare.env?.SHARD !== "${{ matrix.shard }}" ||
+    const [checkout, node, body, compare] = [0, 1, 2, 3].map((at) => steps[at] ?? {});
+    if (steps.length !== 4 || !isDeepStrictEqual(checkout, CHECKOUT) ||
+        !isDeepStrictEqual(node, SETUP[1]) ||
+        body.id !== "body" || !keyed(body, ["name", "id", "env", "run"]) ||
+        !isDeepStrictEqual(compare.env, { BASE: "${{ steps.body.outputs.base }}",
+                                          SHARD: "${{ matrix.shard }}" }) ||
         String(compare.run).trimEnd().split("\n").at(-1) !== CHECK ||
         !keyed(compare, ["name", "env", "run"])) {
-      found.push("platform-recorders' steps are checkout, setup-node and the comparison, " +
-                 `which ends in the check, whole: ${CHECK}`);
+      found.push("platform-recorders' steps are a checkout that keeps no credential, " +
+                 "setup-node, the body's read, the one step the token reaches, and the " +
+                 "comparison, whose environment holds no credential, since the check prints " +
+                 `its runs' logs; it ends in the check, whole: ${CHECK}`);
     }
     if (json("package.json").scripts["record:check"] !== "node ci/record.ts check") {
       found.push("record:check is not ci/record.ts's check");
@@ -933,16 +939,26 @@ describe("platform-recorders", () => {
     "a shard excluded": (job) => {
       job.strategy.matrix.exclude = [{ shard: job.strategy.matrix.shard[0] }];
     },
-    "the check swallowed": (job) => { job.steps[2].run += " || true"; },
-    "the check's step skipped": (job) => { job.steps[2].if = "false"; },
-    "the check's step allowed to fail": (job) => { job.steps[2]["continue-on-error"] = true; },
-    "a shell that runs nothing": (job) => { job.steps[2].shell = "true {0}"; },
+    "the check swallowed": (job) => { job.steps[3].run += " || true"; },
+    "the check's step skipped": (job) => { job.steps[3].if = "false"; },
+    "the check's step allowed to fail": (job) => { job.steps[3]["continue-on-error"] = true; },
+    "a shell that runs nothing": (job) => { job.steps[3].shell = "true {0}"; },
     "a default shell that runs nothing": (job) => { job.defaults = { run: { shell: "true {0}" } }; },
     "another shard's check": (job) => {
-      job.steps[2].env.SHARD = job.strategy.matrix.shard[0];
+      job.steps[3].env.SHARD = job.strategy.matrix.shard[0];
     },
     "a step after the check": (job) => { job.steps.push({ run: "true" }); },
     "a write permission": (job) => { job.permissions.contents = "write"; },
+    "the token in the check's environment": (job) => {
+      job.steps[3].env.GH_TOKEN = "${{ github.token }}";
+    },
+    "a secret in the check's environment": (job) => {
+      job.steps[3].env.NPM_TOKEN = "${{ secrets.NPM_TOKEN }}";
+    },
+    "the checkout keeping its credentials": (job) => {
+      delete job.steps[0].with["persist-credentials"];
+    },
+    "the body read in the check's step": (job) => { job.steps.splice(2, 1); },
     "a watchdog the check's deadline is not under": (job) => {
       job["timeout-minutes"] = DEADLINE_MINUTES;
     },
