@@ -20,7 +20,7 @@
 //   engines.mjs --packaged <dir>
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { runnerAt } from "../app/runner-bundle.ts";
@@ -88,44 +88,77 @@ if (confined.state !== "held") {
 
 /**
  * Where the profile failed, the evidence: the app's Node started under it, and under it with
- * each rule a hypothesis adds, each run's exit or signal and what it said; then what Seatbelt
- * logged it denied (`log show`), so the next change is made from the denial, not a guess.
+ * each rule the last denials name, each run's exit or signal and what it said; what Seatbelt
+ * logged it denied the Node (`log show`); and the crash report of its abort, which names the
+ * code that aborted. So the next change is made from the evidence, not a guess.
  */
 function diagnose(): void {
-  const syscalls = '(allow system-mac-syscall (mac-policy-name "vnguard"))\n' +
-    '(allow system-mac-syscall (require-all (mac-policy-name "Sandbox") ' +
-    "(mac-syscall-number 67)))";
-  const jit = "(allow dynamic-code-generation)";
+  const started = Date.now();
   const built = seatbeltProfile(1, 0);
-  const variants: Array<[string, string, string[]]> = [
-    ["as built", built, []],
-    ["as built, Node --jitless", built, ["--jitless"]],
-    ["and the sandbox's own syscalls (libsecinit, vnguard)", `${built}\n${syscalls}`, []],
-    ["and dynamic code (MAP_JIT)", `${built}\n${jit}`, []],
-    ["and both", `${built}\n${syscalls}\n${jit}`, []],
-    ["allow default", "(version 1)\n(allow default)", []],
+  // Each denial the first diagnosis logged (#6045, darwin-arm64).
+  const sysctls = '(allow sysctl-read (sysctl-name "security.mac.lockdown_mode_state") ' +
+    '(sysctl-name "kern.bootargs"))';
+  const root = '(allow file-read-data (literal "/"))';
+  const variants: Array<[string, string]> = [
+    ["as built", built],
+    ["and the lockdown and boot-args sysctls", `${built}\n${sysctls}`],
+    ["and reading / as data", `${built}\n${root}`],
+    ["and both", `${built}\n${sysctls}\n${root}`],
+    ["allow default", "(version 1)\n(allow default)"],
   ];
-  for (const [name, profile, flags] of variants) {
+  for (const [name, profile] of variants) {
     const ran = spawnSync(SANDBOX_EXEC, ["-p", profile, `-DREAD_0=${dirname(node)}`, "--", node,
-                                         ...flags, "-e", "process.stdout.write('started')"],
+                                         "-e", "process.stdout.write('started')"],
                           { encoding: "utf8", timeout: 30_000, env: { PATH: "/usr/bin:/bin" } });
     console.error(`the app's Node under the profile ${name}: exit ${String(ran.status)}, ` +
                   `signal ${String(ran.signal)}, said ${JSON.stringify(ran.stdout)} ` +
                   `${JSON.stringify((ran.stderr ?? "").slice(-1000))}`);
   }
-  // Seatbelt's denials, and a kill by code signing, as the system logged them.
+  // Seatbelt's denials of the Node and its launcher alone, every one.
   const log = spawnSync("/usr/bin/log", [
     "show", "--style", "compact", "--last", "3m", "--predicate",
-    'sender == "Sandbox" OR sender == "AppleMobileFileIntegrity" OR ' +
-    'eventMessage CONTAINS "CODE SIGNING" OR eventMessage CONTAINS "deny("'],
+    'eventMessage CONTAINS "Sandbox: node(" OR eventMessage CONTAINS "Sandbox: sandbox-exec("'],
                         { encoding: "utf8", timeout: 120_000 });
-  const lines = (log.stdout ?? "").split("\n").filter((line) =>
-    ["deny", "node", "sandbox-exec", "CODE SIGNING"].some((word) => line.includes(word)));
-  console.error(`what the system logged in the last 3 minutes (log show exit ` +
+  const lines = (log.stdout ?? "").split("\n").filter((line) => line.includes("Sandbox: "));
+  console.error(`Seatbelt's denials of the Node in the last 3 minutes (log show exit ` +
                 `${String(log.status)}, ${lines.length} lines; ` +
                 `${(log.stderr ?? "").slice(-300)}):`);
-  for (const line of lines.slice(-200)) {
+  for (const line of lines.slice(-1000)) {
     console.error(line);
+  }
+  // The newest crash report of a Node that aborted since this began, when the system wrote
+  // one: its reason and the aborting thread's frames.
+  const reports = join(process.env["HOME"] ?? "", "Library", "Logs", "DiagnosticReports");
+  let newest: string | null = null;
+  for (let tries = 0; tries < 10 && newest === null; tries++) {
+    const found = existsSync(reports) ? readdirSync(reports)
+      .filter((name) => name.startsWith("node") && name.endsWith(".ips"))
+      .map((name) => join(reports, name))
+      .filter((path) => statSync(path).mtimeMs >= started - 60_000)
+      .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs) : [];
+    newest = found[0] ?? null;
+    if (newest === null) {
+      spawnSync("/bin/sleep", ["1"]);
+    }
+  }
+  if (newest === null) {
+    console.error(`no crash report of a Node in ${reports}`);
+    return;
+  }
+  const text = readFileSync(newest, "utf8");
+  const body = JSON.parse(text.slice(text.indexOf("\n") + 1)) as {
+    exception?: unknown; termination?: unknown; asi?: unknown; faultingThread?: number;
+    threads?: Array<{ frames?: Array<{ imageIndex?: number; symbol?: string;
+                                       symbolLocation?: number; imageOffset?: number }> }>;
+    usedImages?: Array<{ name?: string; path?: string }>;
+  };
+  console.error(`the crash report ${newest}: ${JSON.stringify({
+    exception: body.exception, termination: body.termination, asi: body.asi })}`);
+  const frames = body.threads?.[body.faultingThread ?? 0]?.frames ?? [];
+  for (const frame of frames.slice(0, 40)) {
+    const image = body.usedImages?.[frame.imageIndex ?? -1];
+    console.error(`  ${image?.name ?? image?.path ?? "?"} ${frame.symbol ?? "?"}` +
+                  `+${String(frame.symbolLocation ?? frame.imageOffset ?? "?")}`);
   }
 }
 console.log("the run profile held at its self-test: a write inside, no read or socket outside");
