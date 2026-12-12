@@ -84,13 +84,13 @@ real move (Direction 5). Below are the facts, the design, and the proposed split
   - bubblewrap needs unprivileged user namespaces. Ubuntu 24.04 restricts those by AppArmor by
     default, and a profile in `/etc/apparmor.d` (root) lifts the restriction [U1].
 - **Keychains.** On a device Claude Code keeps its sign-in in the engine home's
-  `.credentials.json`, never the macOS Keychain: every engine home's own keychain preferences
-  name the System keychain its default and search list (`device-runner.md` §2,
+  `.credentials.json`, never the macOS Keychain: every engine home's own keychain preferences name
+  the System keychain its default and search list (`device-runner.md` §2,
   `device-signin-macos-store.md`), so a confinement needs no keychain exception for a sign-in.
   What `security` and Claude Code do with that view under a profile denying securityd is each
-  `keychain-probe` context's `confined` record, kept for that research (on 5ff6c9edf it was
-  taken under a profile whose self-test did not yet hold, so it is not yet a reading). The
-  confinement runs the CLI as the same user, under an OS profile.
+  `keychain-probe` context's `confined` record, kept for that research; its first reading with
+  every context's confinement held, and the package check's under this profile, are in section 8,
+  "The Keychain". The confinement runs the CLI as the same user, under an OS profile.
 
 ## 4. The design chosen
 
@@ -172,14 +172,22 @@ The full notes, with their probes, were the builder's; what decides the build is
   the runner proves the profile at each start, and CI on each macOS image.
 - **The Keychain.** Allowing securityd lets a run ask for any login-keychain item that trusts
   `/usr/bin/security`, which is how CLIs keep tokens. So runs get no securityd. Claude Code's
-  documented fallback when the Keychain refuses a write is `.credentials.json` (0600) under
-  its config folder [A3], but it writes the file only when the refusal is fast: a `security`
-  call past 2000 ms, or a read that exits other than 44 or 36, skips the write. #6040's probe
-  measured it unconfined, `HOME` the engine home (`device-install-helper-signin.md`): the
-  helper's runner keeps its sign-in in `.credentials.json`; a keychain Mac's own runner keeps
-  none, as `security`'s add hangs there (owed `untangle/device-signin-macos-store`). What
-  `security` answers under the profile is not yet measured, so the macOS package check
-  records it (section 9, CI).
+  documented fallback when the Keychain refuses a write is `.credentials.json` (0600) under its
+  config folder [A3], but it writes the file only when the refusal is fast: a `security` call past
+  2000 ms, or a read that exits other than 44 or 36, skips the write. #6040's probe measured it
+  unconfined, `HOME` the engine home (`device-install-helper-signin.md`): the helper's runner
+  keeps its sign-in in `.credentials.json`; a keychain Mac's own runner kept none, as `security`'s
+  add hung there, until every engine home named the System keychain its own (#6044,
+  `device-signin-macos-store.md`). Under this profile, in such a home, the macOS package check
+  (section 9, CI) measured it at 5cea28cf8: a find exits 44 and an add 152, each within 70 ms, and
+  Claude Code's write lands in `.credentials.json` (0600) within 500 ms (jobs 150845034910 arm64,
+  150845034699 Intel). Under a profile that allows everything but securityd's lookup (each
+  `keychain-probe` context's `confined` record, every context's confinement held, job
+  150845034795) the same write does not land: the raw add hangs to its 10 s bound, and Claude
+  Code's write exits 0 after about 2.2 s with no file, the write it skips past 2000 ms. So the
+  deny-default profile's refusal is fast where denying securityd alone is not. That is the job's
+  own session; the probe's four contexts are not yet measured under this profile
+  (`device-signin-macos-store.md` Owed).
 - **Linux: Landlock plus seccomp, by a small launcher.** Below Landlock ABI 9 a connect to a
   pathname Unix socket is not held at all, and below ABI 6 nor an abstract one; a seccomp
   filter on socket families closes both at every ABI (probed on kernel 6.18, ABI 7). Node has
