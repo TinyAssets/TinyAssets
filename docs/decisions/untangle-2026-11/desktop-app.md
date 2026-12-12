@@ -268,13 +268,21 @@ Left, with reasons:
 - [x] Pairing this computer: the device code approved in the owner's app, the device key kept in
   the app's keychain, presence on the hibernating socket (`untangle/device-door`, PL4).
   The doors' and the object's half; the app's own is owed in `device-door.md`.
-- [ ] The runner hosted by the app: the device shell over PL3's core in an Electron utility
+- [x] The runner hosted by the app: the device shell over PL3's core in an Electron utility
   process, launching the user's own signed-in CLIs; the words that the owner's rule files are
   editable on this computer; basic steps needing neither code mode nor "always allow"
-  (`untangle/device-runner`, PL5).
+  (`untangle/device-runner`, PL5). Done in `device-runner.md` (#5881, #5885), whose open
+  lines are the live cross-place resume and Windows.
 - [x] Keep awake by the owner's setting (`powerSaveBlocker`), and the tray, so closing the
   window leaves a run going (`untangle/desktop-keep-awake`). Done in `desktop-keep-awake.md`.
-- [ ] Folder grants one at a time, through the system's folder picker, never synced or counted
+- [ ] A device run confined by the operating system to its own paths (its agent's folder,
+  rule files included, its home, the engines read only, its temp folder, the loopback
+  forwarder), so "other local folders are off until granted" (ADR-040 decision 8) holds: today
+  a device run's CLI reaches all the user's files. Seatbelt on macOS, Landlock on Linux; a
+  computer that cannot be confined takes no device runs and says so (Fact 8). Why, and the
+  research so far: `device-confine.md` (`untangle/device-confine`).
+- [ ] Folder grants one at a time, through the system's folder picker, never synced or counted,
+  each joining the run's confinement, after `untangle/device-confine`
   (`untangle/desktop-folders`).
 - [x] The release: packaging (Electron Forge or electron-builder, researched there), Electron's
   fuses (checklist item 19), signing and notarization once the founder's asks above are
