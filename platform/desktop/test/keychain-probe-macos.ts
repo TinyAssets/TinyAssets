@@ -9,48 +9,42 @@
  *
  * Claude Code is installed from its record's lock into a root-owned folder (`installEngine`),
  * as the protected install holds it. Its home is the user's own engine home, made as either
- * kind of runner makes it (`engineHome`), with the system's keychain view (`homeKeychain`,
- * `device-signin-macos-store.md`): its default keychain the System keychain. Then the probe's
- * child, this same bundle run with `--child <context>`, runs as the user in each context:
+ * kind of runner makes it (`engineHome`), from no keychain preferences of an earlier context's.
+ * Then the probe's child, this same bundle run with `--child <context>`, runs as the user in
+ * each context:
  *
  * - **D, the helper's way** (asserted): a launch daemon of the helper's own shape
  *   (`helperDaemon`: no `UserName`, no `SessionCreate`), whose root program starts the child as
  *   `Helper.#start` starts a runner (the user's ids, `runnerEnv`, a pipe at fd 3);
- * - **J, the job's own session** (asserted): the child started by root here with the user's
+ * - **J, the job's own session** (recorded): the child started by root here with the user's
  *   ids, which `sudo` leaves in the job's security session, as the app's own runner's;
- * - **A, `launchctl asuser`** (asserted): the child run in the user's bootstrap, dropping
+ * - **A, `launchctl asuser`** (recorded): the child run in the user's bootstrap, dropping
  *   root's ids itself; whether fd 3 survives `launchctl`;
- * - **G, a `gui/<uid>` launch agent** (asserted), only where that domain exists;
- * - **C, J confined** (recorded, for `untangle/device-confine`): J's keychain item and Claude
- *   Code's writes and status check, each run under `sandbox-exec` with securityd denied
- *   (`DENY_SECURITYD`); its view set as J's, unconfined, as the device sets it.
+ * - **G, a `gui/<uid>` launch agent** (recorded), only where that domain exists.
  *
- * In each, the child records: its launchd manager and the console's user; the user's real
- * search list and default keychain, first and last; the keychain view's step, from a home whose
- * preferences an earlier context's step wrote are removed (its time, its error, the
- * preferences' file names); the search list and default keychain with `HOME` the engine home
- * (as Claude Code's `security` calls see it) and the user's real home; a throwaway item added,
- * found (never its value) and deleted with each `HOME`, each call's exit and time; Claude
- * Code's own store written twice with random, non-credential MCP client secrets (`claude mcp
- * add --client-secret`, two servers), from no `.credentials.json` (an earlier context's
- * removed, so a write it skips leaves none), after each where it landed (`.credentials.json`
- * under `CLAUDE_CONFIG_DIR`, its mode, its top-level key names and each one's count of
- * entries, or a `Claude Code-credentials-<hash>` keychain item, by exit code alone), then both
- * removed; how many `SecurityAgent` processes ran around those steps; `claude auth status`'s
- * answer and time; and the real `claude auth login` by `signIn`, its page shown of the
- * record's device shape, then cancelled, every process of it gone (not in C).
+ * Each records its launchd manager and the console's user, the user's real search list and
+ * default keychain first and last, and the home's making (`engineHome`, its time and any
+ * error). D then records, with `HOME` the engine home and the user's real home: the search
+ * list and default keychain; a throwaway item added, found (never its value) and deleted, each
+ * call's exit and time; Claude Code's own store written twice with random, non-credential MCP
+ * client secrets (`claude mcp add --client-secret`, two servers), from no `.credentials.json`
+ * and no item, after each where it landed (`.credentials.json` under `CLAUDE_CONFIG_DIR`, its
+ * mode, its top-level key names and their count of entries, or a `Claude Code-credentials-
+ * <hash>` keychain item, by exit code alone), then both removed; how many `SecurityAgent`
+ * processes ran; `claude auth status`'s answer and time; and the real `claude auth login` by
+ * `signIn`, its page shown of the record's device shape, then cancelled, every process of it
+ * gone. J, A and G record, for each candidate view of the engine home (`CANDIDATES`), the same
+ * of a raw item and one write of Claude Code's, each `security` call bounded by
+ * `CANDIDATE_MS`, and J a raw item with the real `HOME`.
  *
- * D, J, A and G (where its domain is) each fail the job unless: the view's step ended within
- * `SECURITY_MS` and the engine home's default keychain is then the System keychain; the user's
- * real search list and default keychain are as they were; every `security` call returned
- * within `SECURITY_MS`; a raw add with `HOME` the engine home was refused (195) and its find
- * found none (44); both of Claude Code's writes landed in `.credentials.json` (0600), the
- * second adding to the first, and no keychain item of its is there with either `HOME`; `auth
- * status` answered, signed out, within `COMMAND_MS`; and the login page showed and the sign-in
- * ended at its cancel, nothing of it left. D also fails it unless the user's login keychain,
- * searched in the job's session before the cleanup, holds no Claude Code item. The job fails
- * unless nothing of the probe is left (no item, plist, loaded service or process). It prints
- * one JSON line a context and exits 0 only then.
+ * The job fails unless: in every context, the user's real search list and default keychain
+ * are as they were; in D, every `security` call returned within `SECURITY_MS`, a raw add with
+ * `HOME` the engine home was refused (195) and its find found none (44), both of Claude Code's
+ * writes landed in `.credentials.json` (0600) with no keychain item of its with either `HOME`,
+ * `auth status` answered, signed out, within `COMMAND_MS`, and the login page showed and the
+ * sign-in ended at its cancel, nothing of it left; the user's login keychain, searched in the
+ * job's session before the cleanup, holds no Claude Code item; and nothing of the probe is
+ * left (no item, plist, loaded service or process). It prints one JSON line a context.
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -87,13 +81,31 @@ const ENGINE = served().get("claude-code") as SignsIn;
 const LABEL = "io.tinyassets.keychain-probe";
 const WORK = "/private/tmp/ta-keychain-probe";
 const SECURITY = "/usr/bin/security";
-/** The view every engine home is given (`homeKeychain`). */
-const VIEW = SYSTEMS.darwin.homeKeychain!;
-/** C's profile: everything allowed but securityd's lookup, as a confinement may deny it. */
+/** A home's default keychain in its own preference domain, as `security` reads it. */
+const DEFAULT_READ = [SECURITY, "default-keychain", "-d", "user"] as const;
+/** A profile allowing everything but securityd's lookup, as a confinement may deny it. */
 const DENY_SECURITYD = '(version 1)(allow default)(deny mach-lookup (global-name ' +
   '"com.apple.SecurityServer"))';
 /** Each context the child runs in, in its order. */
-const CONTEXTS = ["D", "J", "A", "G", "C"] as const;
+const CONTEXTS = ["D", "J", "A", "G"] as const;
+/**
+ * The System keychain as a keychain entry of `security`'s preferences (`DLDBListCFPref.cpp`:
+ * `DbName`, the Apple CSP/DL's `GUID`, `SubserviceType` CSP and DL); `e2s` records the entry
+ * `security` itself writes, to compare.
+ */
+const SYSTEM_ENTRY = { DbName: "/Library/Keychains/System.keychain",
+                       GUID: "{87191ca2-0fc9-11d4-849a-000502b52122}", SubserviceType: 6 };
+/**
+ * Each view of an engine home the user's own session tries, recorded alone
+ * (`device-signin-macos-store.md`): `e2` the home's preferences written to name the System
+ * keychain its default; `e2s` the same with `security`'s own entry; `e3` a default that does
+ * not exist; `e4` an empty search list set by `security`; `g` none, its calls under a profile
+ * denying securityd; `e2g` `e2`'s view under that profile.
+ */
+const CANDIDATES = ["e2", "e2s", "g", "e2g", "e3", "e4"] as const;
+type Candidate = typeof CANDIDATES[number];
+/** A candidate's `security` call, bounded short: a hang is recorded, not waited out. */
+const CANDIDATE_MS = 10_000;
 
 /** One `security` or CLI call's exit and time; its output only where a step reads it. */
 interface Ran {
@@ -101,9 +113,11 @@ interface Ran {
   readonly ms: number;
 }
 
-function timed(argv: readonly string[], env: Record<string, string>): Ran & { out: string } {
+function timed(argv: readonly string[], env: Record<string, string>,
+               ms = COMMAND_MS): Ran & { out: string } {
   const started = Date.now();
-  const done = spawnSync(argv[0]!, argv.slice(1), { env, encoding: "utf8", timeout: COMMAND_MS,
+  const done = spawnSync(argv[0]!, argv.slice(1), { env, encoding: "utf8", timeout: ms,
+                                                    killSignal: "SIGKILL",
                                                     stdio: ["ignore", "pipe", "pipe"] });
   return { exit: done.status, ms: Date.now() - started, out: done.stdout ?? "" };
 }
@@ -118,9 +132,9 @@ function claudeService(home: string): string {
     .slice(0, 8)}`;
 }
 
-/** The probe's throwaway item's service in `context`, with `HOME` the `home` it names. */
-const itemService = (context: string, home: "engine" | "real", run: string) =>
-  `${LABEL}.${context}.${home}.${run}`;
+/** The probe's throwaway item's service in `context`, `which` its `HOME` or candidate. */
+const itemService = (context: string, which: string, run: string) =>
+  `${LABEL}.${context}.${which}.${run}`;
 
 /** The keychain paths `security` printed, one a line, quoted. */
 const paths = (out: string): string[] => out.split("\n").map((line) => line.trim()
@@ -128,15 +142,40 @@ const paths = (out: string): string[] => out.split("\n").map((line) => line.trim
 
 // -- the child, as the user, in one context ------------------------------------------------
 
+/** A property list of `security`'s preferences: each key an array of keychain entries. */
+function securityPlist(keys: Record<string, readonly Record<string, string | number>[]>): string {
+  const value = (each: string | number) => typeof each === "number"
+    ? `<integer>${each}</integer>` : `<string>${each}</string>`;
+  return ['<?xml version="1.0" encoding="UTF-8"?>',
+          '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" ' +
+            '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+          '<plist version="1.0">', "<dict>",
+          ...Object.entries(keys).flatMap(([key, entries]) => [
+            `<key>${key}</key>`, "<array>",
+            ...entries.flatMap((entry) => ["<dict>", ...Object.entries(entry)
+              .flatMap(([name, each]) => [`<key>${name}</key>`, value(each)]), "</dict>"]),
+            "</array>"]),
+          "</dict>", "</plist>", ""].join("\n");
+}
+
+/** A property list file as JSON (`plutil`), or null where it is not one. */
+function readPlist(path: string): Record<string, unknown> | null {
+  const done = timed(["/usr/bin/plutil", "-convert", "json", "-o", "-", path],
+                     { PATH: SYSTEM_PATH }, CANDIDATE_MS);
+  try {
+    return done.exit === 0 ? JSON.parse(done.out) as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
 /** What the child records in `context`, `engines` the root-owned install, `run` this run's id. */
 async function child(context: string, engines: string, run: string): Promise<unknown> {
   const layout = deviceLayout(dataFolder("darwin", process.env), process.execPath, engines);
   const real = process.env["HOME"] ?? "";
   const shell = (argv: readonly string[]) => timed(argv, { PATH: SYSTEM_PATH, HOME: real })
     .out.trim();
-  // C runs the calls whose keychain reach it records under the profile; every other context,
-  // and every look at where a write landed, runs as the device runs its CLIs.
-  const jailed = (argv: readonly string[]) => context === "C"
+  const jailed = (jail: boolean, argv: readonly string[]) => jail
     ? ["/usr/bin/sandbox-exec", "-p", DENY_SECURITYD, ...argv] : [...argv];
 
   const where = {
@@ -146,61 +185,47 @@ async function child(context: string, engines: string, run: string): Promise<unk
     fd3: existsSync("/dev/fd/3"),
   };
 
-  // The user's own search list and default keychain, first: the view must leave them be.
+  // The user's own search list and default keychain, first: no candidate may change them.
   const realView = () => ({
     list: paths(shell([SECURITY, "list-keychains", "-d", "user"])),
-    default: paths(shell(VIEW.read)),
+    default: paths(shell(DEFAULT_READ)),
   });
   const realBefore = realView();
 
-  // The view's step, from no preferences of an earlier context's, so each sets its own.
-  const preferences = join(homeOf(layout, engineHomeName(ENGINE)), "Library", "Preferences");
+  // The built step, from no preferences of an earlier context's: recorded as it ran.
+  const home = homeOf(layout, engineHomeName(ENGINE));
+  const preferences = join(home, "Library", "Preferences");
   rmSync(preferences, { recursive: true, force: true });
   const stepStarted = Date.now();
-  let home: string | null = null;
   let stepError: string | null = null;
   try {
-    home = engineHome(layout, ENGINE);
+    engineHome(layout, ENGINE);
   } catch (error) {
     stepError = error instanceof Error ? error.message : String(error);
   }
-  const step = { ms: Date.now() - stepStarted, error: stepError,
-                 preferences: existsSync(preferences) ? readdirSync(preferences).sort() : null };
-  if (home === null) {
-    // A home whose view failed takes no run: nothing past it would be the device's.
+  const step = { ms: Date.now() - stepStarted, error: stepError };
+  if (!existsSync(home)) {
     return { context, where, realBefore, step, realAfter: realView() };
   }
+
   const env = engineEnv(ENGINE, home);
   const homes = { engine: home, real } as const;
   const securityEnv = (at: string) => ({ ...env, PATH: SYSTEM_PATH, HOME: at });
   const agents = () => shell(["/usr/bin/pgrep", "-x", "SecurityAgent"]).split("\n")
     .filter(Boolean).length;
-
-  // The search list and the default keychain, with each `HOME`.
-  const keychains = Object.fromEntries(Object.entries(homes).map(([name, at]) => {
-    const list = timed([SECURITY, "list-keychains", "-d", "user"], securityEnv(at));
-    const preferred = timed(VIEW.read, securityEnv(at));
-    return [name, { list: { ...code(list), paths: paths(list.out) },
-                    default: { ...code(preferred), paths: paths(preferred.out) } }];
-  }));
-
-  // A throwaway item, its value random and never printed, added, found and deleted.
-  const securityAgent: Record<string, number> = { before: agents() };
-  const item = Object.fromEntries(Object.entries(homes).map(([name, at]) => {
-    const service = itemService(context, name as "engine" | "real", run);
+  /** A throwaway item, its value random and never printed, added, found and deleted. */
+  const rawItem = (at: string, which: string, jail: boolean, ms: number) => {
+    const service = itemService(context, which, run);
     const secret = randomBytes(16).toString("hex");
-    return [name, {
-      add: code(timed(jailed([SECURITY, "add-generic-password", "-a", "ta-probe", "-s", service,
-                              "-w", secret]), securityEnv(at))),
-      find: code(timed(jailed([SECURITY, "find-generic-password", "-a", "ta-probe", "-s",
-                               service]), securityEnv(at))),
-      delete: code(timed(jailed([SECURITY, "delete-generic-password", "-a", "ta-probe", "-s",
-                                 service]), securityEnv(at))),
-    }];
-  }));
-  securityAgent["item"] = agents();
-
-  // Claude Code's own store, written twice with random MCP client secrets: where each landed.
+    return {
+      add: code(timed(jailed(jail, [SECURITY, "add-generic-password", "-a", "ta-probe", "-s",
+                                    service, "-w", secret]), securityEnv(at), ms)),
+      find: code(timed(jailed(jail, [SECURITY, "find-generic-password", "-a", "ta-probe", "-s",
+                                     service]), securityEnv(at), ms)),
+      delete: code(timed(jailed(jail, [SECURITY, "delete-generic-password", "-a", "ta-probe",
+                                       "-s", service]), securityEnv(at), ms)),
+    };
+  };
   const bin = layout.bin(ENGINE);
   const credentials = join(env["CLAUDE_CONFIG_DIR"] ?? "", ".credentials.json");
   const service = claudeService(home);
@@ -218,70 +243,139 @@ async function child(context: string, engines: string, run: string): Promise<unk
                sum + (typeof each === "object" && each !== null ? Object.keys(each).length : 0),
              0) };
   };
-  const found = () => Object.fromEntries(Object.entries(homes).map(([name, at]) =>
-    [name, code(timed([SECURITY, "find-generic-password", "-s", service], securityEnv(at)))]));
-  // Each context from no file and no item of the service, with either `HOME`, so what it
-  // finds after is its own write, never an earlier context's: a write Claude Code skips (a
-  // keychain call past its 2000 ms) leaves none. Each delete is bounded as every call is.
-  const cleared = Object.fromEntries(Object.entries(homes).map(([name, at]) =>
-    [name, code(timed([SECURITY, "delete-generic-password", "-s", service], securityEnv(at)))]));
-  rmSync(credentials, { force: true });
-  const before = { cleared, file: file(), keychain: found() };
+  const found = (ms = COMMAND_MS) => Object.fromEntries(Object.entries(homes).map(([name, at]) =>
+    [name, code(timed([SECURITY, "find-generic-password", "-s", service], securityEnv(at), ms))]));
+  // From no file and no item of the service, with either `HOME`, so what is found after is
+  // this write's own: a write Claude Code skips leaves none.
+  const cleared = (ms = COMMAND_MS) => {
+    const deleted = Object.fromEntries(Object.entries(homes).map(([name, at]) =>
+      [name, code(timed([SECURITY, "delete-generic-password", "-s", service], securityEnv(at),
+                        ms))]));
+    rmSync(credentials, { force: true });
+    return { cleared: deleted, file: file(), keychain: found(ms) };
+  };
+  const mcpAdd = (jail: boolean, name: string) => code(timed(jailed(jail, [
+    bin, "mcp", "add", "--scope", "user", "--transport", "http", name,
+    `https://${name}.invalid/mcp`, "--client-id", name, "--client-secret"]),
+    { ...env, MCP_CLIENT_SECRET: randomBytes(16).toString("hex") }));
+  const authStatus = (jail: boolean) => {
+    const checked = timed(jailed(jail, [bin, "auth", "status"]), env);
+    let loggedIn: unknown = null;
+    try {
+      loggedIn = (JSON.parse(checked.out) as { loggedIn?: unknown }).loggedIn ?? null;
+    } catch {
+      loggedIn = null;
+    }
+    return { ...code(checked), loggedIn };
+  };
+
+  if (context !== "D") {
+    // The user's own session: each candidate view of the engine home, recorded alone.
+    const realItem = rawItem(real, "real", false, COMMAND_MS);
+    const plist = join(preferences, "com.apple.security.plist");
+    const tried = (candidate: Candidate) => {
+      rmSync(preferences, { recursive: true, force: true });
+      mkdirSync(preferences, { recursive: true, mode: 0o700 });
+      const engineOnly = { PATH: SYSTEM_PATH, HOME: home };
+      let prepared: unknown = null;
+      if (candidate === "e2" || candidate === "e2g") {
+        writeFileSync(plist, securityPlist({ DefaultKeychain: [SYSTEM_ENTRY] }), { mode: 0o644 });
+      } else if (candidate === "e2s") {
+        // The System keychain's entry as `security` itself writes it (a search list's set
+        // checks no owner), then named the default too.
+        const listed = timed([SECURITY, "list-keychains", "-d", "user", "-s",
+                              SYSTEM_ENTRY.DbName], engineOnly, CANDIDATE_MS);
+        const entry = (readPlist(plist)?.["DLDBSearchList"] as Record<string, string | number>[]
+          | undefined)?.[0];
+        prepared = { set: code(listed), entry: entry ?? null };
+        if (entry !== undefined) {
+          writeFileSync(plist, securityPlist({ DLDBSearchList: [entry], DefaultKeychain: [entry] }),
+                        { mode: 0o644 });
+        }
+      } else if (candidate === "e3") {
+        writeFileSync(plist, securityPlist({ DefaultKeychain: [{
+          ...SYSTEM_ENTRY, DbName: join(home, "Library", "Keychains", "none.keychain-db") }] }),
+                      { mode: 0o644 });
+      } else if (candidate === "e4") {
+        prepared = code(timed([SECURITY, "list-keychains", "-d", "user", "-s"], engineOnly,
+                              CANDIDATE_MS));
+      }
+      const jail = candidate === "g" || candidate === "e2g";
+      const listed = timed([SECURITY, "list-keychains", "-d", "user"], engineOnly, CANDIDATE_MS);
+      const preferred = timed(DEFAULT_READ, engineOnly, CANDIDATE_MS);
+      const view = { list: { ...code(listed), paths: paths(listed.out) },
+                     default: { ...code(preferred), paths: paths(preferred.out) } };
+      const securityAgent: Record<string, number> = { before: agents() };
+      const item = rawItem(home, candidate, jail, CANDIDATE_MS);
+      securityAgent["item"] = agents();
+      const before = cleared(CANDIDATE_MS);
+      const add = mcpAdd(jail, "ta-probe");
+      const wrote = { add, file: file(), keychain: found(CANDIDATE_MS) };
+      securityAgent["write"] = agents();
+      const remove = code(timed(jailed(jail, [bin, "mcp", "remove", "ta-probe", "--scope",
+                                              "user"]), env));
+      return { prepared, files: readdirSync(preferences).sort(), view, item, securityAgent,
+               store: { before, ...wrote }, remove, status: authStatus(jail) };
+    };
+    const candidates = Object.fromEntries(CANDIDATES.map((candidate) =>
+      [candidate, tried(candidate)]));
+    cleared();
+    return { context, where, realBefore, step, home, realItem, candidates,
+             realAfter: realView() };
+  }
+
+  // D, the helper's way: the search list and the default keychain, with each `HOME`.
+  const keychains = Object.fromEntries(Object.entries(homes).map(([name, at]) => {
+    const list = timed([SECURITY, "list-keychains", "-d", "user"], securityEnv(at));
+    const preferred = timed(DEFAULT_READ, securityEnv(at));
+    return [name, { list: { ...code(list), paths: paths(list.out) },
+                    default: { ...code(preferred), paths: paths(preferred.out) } }];
+  }));
+  const securityAgent: Record<string, number> = { before: agents() };
+  const item = Object.fromEntries(Object.entries(homes).map(([name, at]) =>
+    [name, rawItem(at, name, false, COMMAND_MS)]));
+  securityAgent["item"] = agents();
+
+  // Claude Code's own store, written twice with random MCP client secrets: where each landed.
+  const before = cleared();
   const servers = ["ta-probe", "ta-probe-2"] as const;
   const writes = servers.map((name) => {
-    const added = timed(jailed([bin, "mcp", "add", "--scope", "user", "--transport", "http",
-                                name, `https://${name}.invalid/mcp`, "--client-id", name,
-                                "--client-secret"]),
-                        { ...env, MCP_CLIENT_SECRET: randomBytes(16).toString("hex") });
-    const wrote = { add: code(added), file: file(), keychain: found() };
+    const wrote = { add: mcpAdd(false, name), file: file(), keychain: found() };
     securityAgent[name] = agents();
     return wrote;
   });
   const removed = servers.map((name) =>
-    code(timed(jailed([bin, "mcp", "remove", name, "--scope", "user"]), env)));
+    code(timed([bin, "mcp", "remove", name, "--scope", "user"], env)));
   const store = { before, writes };
   const gone = { remove: removed, file: file(), keychain: found() };
+  const status = authStatus(false);
 
-  // The record's status check, as a run reads the sign-in.
-  const checked = timed(jailed([bin, "auth", "status"]), env);
-  const status = { ...code(checked), loggedIn: (() => {
-    try {
-      return (JSON.parse(checked.out) as { loggedIn?: unknown }).loggedIn ?? null;
-    } catch {
-      return null;
+  // The real login, as the runner starts it: its page shown, then cancelled.
+  const started = Date.now();
+  let shownMs: number | null = null;
+  const signing = signIn(layout, ENGINE, (report: SigninReport) => {
+    if (report.state === "open" && shownMs === null) {
+      shownMs = Date.now() - started;
+      signing.cancel();
     }
-  })() };
-
-  // The real login, as the runner starts it: its page shown, then cancelled. C's runner
-  // starts it unconfined, as J's.
-  let login: { shownMs: number | null; ended: string | null; left: number } | null = null;
-  if (context !== "C") {
-    const started = Date.now();
-    let shownMs: number | null = null;
-    const signing = signIn(layout, ENGINE, (report: SigninReport) => {
-      if (report.state === "open" && shownMs === null) {
-        shownMs = Date.now() - started;
-        signing.cancel();
-      }
-    });
-    const bound = setTimeout(() => signing.cancel(), SHOWN_MS);
-    const end = await Promise.race([signing.end, new Promise<null>((done) =>
-      setTimeout(() => done(null), SHOWN_MS + ENDED_MS).unref())]);
-    clearTimeout(bound);
-    // Each process of the sign-in: one whose command names the engine's folder (the CLI,
-    // `script`, the shell before it), or that shell's `cat`, by its parent (`engines.ts`).
-    const left = () => {
-      const rows = timed(["/bin/ps", "-axo", "pid=,ppid=,command="], { PATH: SYSTEM_PATH }).out
-        .split("\n").map((line) => line.trim().split(/\s+/)).filter((row) => row.length > 2);
-      const ours = new Set(rows.filter((row) => row.slice(2).join(" ")
-        .includes(join(engines, ENGINE.id))).map((row) => row[0]));
-      return rows.filter((row) => ours.has(row[0]) || ours.has(row[1])).length;
-    };
-    for (const deadline = Date.now() + ENDED_MS; left() > 0 && Date.now() < deadline;) {
-      await new Promise((done) => setTimeout(done, 200));
-    }
-    login = { shownMs, ended: end?.state ?? null, left: left() };
+  });
+  const bound = setTimeout(() => signing.cancel(), SHOWN_MS);
+  const end = await Promise.race([signing.end, new Promise<null>((done) =>
+    setTimeout(() => done(null), SHOWN_MS + ENDED_MS).unref())]);
+  clearTimeout(bound);
+  // Each process of the sign-in: one whose command names the engine's folder (the CLI,
+  // `script`, the shell before it), or that shell's `cat`, by its parent (`engines.ts`).
+  const left = () => {
+    const rows = timed(["/bin/ps", "-axo", "pid=,ppid=,command="], { PATH: SYSTEM_PATH }).out
+      .split("\n").map((line) => line.trim().split(/\s+/)).filter((row) => row.length > 2);
+    const ours = new Set(rows.filter((row) => row.slice(2).join(" ")
+      .includes(join(engines, ENGINE.id))).map((row) => row[0]));
+    return rows.filter((row) => ours.has(row[0]) || ours.has(row[1])).length;
+  };
+  for (const deadline = Date.now() + ENDED_MS; left() > 0 && Date.now() < deadline;) {
+    await new Promise((done) => setTimeout(done, 200));
   }
+  const login = { shownMs, ended: end?.state ?? null, left: left() };
 
   return { context, where, realBefore, step, homes, keychains, item, securityAgent, service,
            store, gone, status, login, realAfter: realView() };
@@ -364,8 +458,8 @@ async function main(): Promise<void> {
   // Each keychain service the probe may have written, and a `security` call as the user, in
   // the job's own session, with their real home.
   const services = [claudeService(join(data, "homes", engineHomeName(ENGINE))),
-                    ...CONTEXTS.flatMap((context) => (["engine", "real"] as const)
-                      .map((home) => itemService(context, home, run)))];
+                    ...CONTEXTS.flatMap((context) => ["engine", "real", ...CANDIDATES]
+                      .map((which) => itemService(context, which, run)))];
   const asUser = (argv: readonly string[]) => spawnSync(argv[0]!, argv.slice(1), {
     uid: account.uid, gid: account.gid, env: { PATH: SYSTEM_PATH, HOME: account.home },
     stdio: "ignore", timeout: COMMAND_MS }).status;
@@ -402,14 +496,12 @@ async function main(): Promise<void> {
       itemAfterD = asUser([SECURITY, "find-generic-password", "-s", services[0]!]);
     }
 
-    // J: the job's own session, which sudo kept, the child started by root with the user's ids.
-    const inJob = (context: string) => spawn(process.execPath,
-                                             [process.argv[1]!, "--child", context, engines, run], {
-      uid: account.uid, gid: account.gid, cwd: account.home,
-      env: runnerEnv(account, process.execPath), stdio: ["ignore", "inherit", "inherit"] });
+    // J: the job's own session, which sudo kept.
     {
       const job = session(process.ppid);
-      const started = inJob("J");
+      const started = spawn(process.execPath, [process.argv[1]!, "--child", "J", engines, run], {
+        uid: account.uid, gid: account.gid, cwd: account.home,
+        env: runnerEnv(account, process.execPath), stdio: ["ignore", "inherit", "inherit"] });
       const asid = session(started.pid);
       records["J"] = { exit: await exited(started), job, asid, child: result(outOf("J")) };
     }
@@ -442,12 +534,6 @@ async function main(): Promise<void> {
       }
       records["G"] = { domain: domain.exit, child };
     }
-
-    // C: J, its keychain reach under a profile denying securityd (`DENY_SECURITYD`).
-    {
-      const started = inJob("C");
-      records["C"] = { exit: await exited(started), child: result(outOf("C")) };
-    }
   } finally {
     // Whatever happened: no service, plist or item of the probe's left.
     timed(["launchctl", "bootout", `system/${LABEL}`], { PATH: SYSTEM_PATH });
@@ -462,95 +548,88 @@ async function main(): Promise<void> {
     console.log(JSON.stringify({ context, record }));
   }
 
-  // What D, J, A and G assert: the device's view, the same in each.
+  // What the probe asserts while the engine home's view is researched again: D, the helper's
+  // way, as before; in every context, that nothing touched the user's own keychain view; and
+  // J, A and G ran, each candidate recorded alone (their records, above).
   type Stored = { mode: string; keys: string[]; entries: number };
   type Child = {
     realBefore: unknown;
     realAfter: unknown;
-    step: { ms: number; error: string | null; preferences: string[] | null };
-    // Only once the view's step held: a home whose step failed takes no run.
-    keychains?: Record<string, { list: Ran; default: Ran & { paths: string[] } }>;
+    realItem?: Record<string, Ran>;
+    keychains?: Record<string, { list: Ran; default: Ran }>;
     item?: Record<string, Record<string, Ran>>;
     store?: { before: { cleared: Record<string, Ran>; file: Stored | null;
                         keychain: Record<string, Ran> };
               writes: { add: Ran; file: Stored | null; keychain: Record<string, Ran> }[] };
     gone?: { remove: Ran[]; keychain: Record<string, Ran> };
     status?: Ran & { loggedIn: unknown };
-    login?: { shownMs: number | null; ended: string | null; left: number } | null;
+    login?: { shownMs: number | null; ended: string | null; left: number };
   };
   const childOf = (context: string): Child | null => {
     const ran = (records[context] as { child?: Partial<Child> | null } | undefined)?.child;
-    return ran?.step === undefined ? null : ran as Child;
+    return ran?.realBefore === undefined ? null : ran as Child;
   };
   /** Each find of Claude Code's item found none: looked for, and not there. */
   const none = (finds: Record<string, Ran>) => Object.values(finds)
     .every((find) => find.exit === 44);
-  const asserted = (context: string, how: string, c: Child | null) => {
+  const ran = (context: string, how: string): Child | null => {
+    const c = childOf(context);
     said(`${context}: the child ran ${how}`, c !== null, { record: c !== null });
-    if (c === null) {
-      return;
+    if (c !== null) {
+      said(`${context}: the user's real search list and default keychain are as they were`,
+           JSON.stringify(c.realBefore) === JSON.stringify(c.realAfter),
+           { before: c.realBefore, after: c.realAfter });
     }
-    const engineDefault = c.keychains?.["engine"]?.default;
-    said(`${context}: the keychain view's step ended within ${SECURITY_MS} ms, the engine ${""
-         }home's default then the System keychain`,
-         c.step.error === null && c.step.ms < SECURITY_MS && engineDefault?.exit === 0
-         && JSON.stringify(engineDefault.paths) === JSON.stringify([VIEW.keychain]),
-         { step: c.step, default: engineDefault ?? null });
-    said(`${context}: the user's real search list and default keychain are as they were`,
-         JSON.stringify(c.realBefore) === JSON.stringify(c.realAfter),
-         { before: c.realBefore, after: c.realAfter });
-    const { keychains, item, store, gone, status, login } = c;
-    if (keychains === undefined || item === undefined || store === undefined
-        || gone === undefined || status === undefined || login === undefined) {
-      return;
-    }
+    return c;
+  };
+
+  const d = ran("D", "under the helper's launch daemon");
+  const { keychains, item, store, gone, status, login } = d ?? {};
+  if (keychains !== undefined && item !== undefined && store !== undefined
+      && gone !== undefined && status !== undefined && login !== undefined) {
     const calls = [...Object.values(keychains).flatMap((each) => [each.list, each.default]),
                    ...Object.values(item).flatMap((each) => Object.values(each)),
                    ...Object.values(store.before.cleared),
                    ...Object.values(store.before.keychain),
                    ...store.writes.flatMap((write) => Object.values(write.keychain)),
                    ...Object.values(gone.keychain)];
-    said(`${context}: every security call returned within ${SECURITY_MS} ms`,
+    said(`D: every security call returned within ${SECURITY_MS} ms`,
          calls.every((call) => call.exit !== null && call.ms < SECURITY_MS),
          { ms: calls.map((call) => call.ms) });
     const raw = item["engine"];
-    said(`${context}: a raw add with HOME the engine home is refused (195), its find finds none`,
+    said("D: a raw add with HOME the engine home is refused (195), its find finds none",
          raw?.["add"]?.exit === 195 && raw["find"]?.exit === 44,
          { add: raw?.["add"] ?? null, find: raw?.["find"] ?? null });
     const [first, second] = store.writes;
-    said(`${context}: both of Claude Code's writes landed in .credentials.json (0600), no ${""
-         }keychain item of its with either HOME`,
+    said("D: both of Claude Code's writes landed in .credentials.json (0600), no keychain " +
+         "item of its with either HOME",
          store.before.file === null && none(store.before.keychain)
          && first?.add.exit === 0 && first.file?.mode === "600" && first.file.keys.length > 0
          && none(first.keychain)
          && second?.add.exit === 0 && second.file?.mode === "600"
          && second.file.entries > first.file.entries && none(second.keychain),
          { before: store.before.file, writes: store.writes });
-    said(`${context}: claude auth status answered, signed out, within ${COMMAND_MS} ms`,
+    said(`D: claude auth status answered, signed out, within ${COMMAND_MS} ms`,
          status.exit !== null && status.ms < COMMAND_MS && status.loggedIn === false, status);
-    said(`${context}: the login showed its page and ended at its cancel, nothing of it left`,
-         login !== null && login.shownMs !== null && login.ended === "cancelled"
-         && login.left === 0, login);
-  };
-
-  asserted("D", "under the helper's launch daemon", childOf("D"));
+    said("D: the login showed its page and ended at its cancel, nothing of it left",
+         login.shownMs !== null && login.ended === "cancelled" && login.left === 0, login);
+  } else if (d !== null) {
+    said("D: the child took its steps", false, { record: d });
+  }
   // A 44 means looked for and not found only where the user's login keychain is searched
   // there: J, in the same session with the real HOME, adds and finds a raw item of its own.
-  const j = childOf("J");
-  const loginSearched = j?.item?.["real"]?.["add"]?.exit === 0
-    && j.item["real"]?.["find"]?.exit === 0;
+  const j = ran("J", "in the job's own session");
+  const loginSearched = j?.realItem?.["add"]?.exit === 0 && j.realItem["find"]?.exit === 0;
   said("D: no Claude Code item in the user's login keychain, looked for in the job's session",
        itemAfterD === 44 && loginSearched, { find: itemAfterD, loginSearched });
-  asserted("J", "in the job's own session", j);
-  asserted("A", "by launchctl asuser", childOf("A"));
+  ran("A", "by launchctl asuser");
   const gui = (records["G"] as { domain?: number | null } | undefined)?.domain ?? null;
   if (gui === 0) {
-    asserted("G", "as a gui/<uid> launch agent", childOf("G"));
+    ran("G", "as a gui/<uid> launch agent");
   } else {
     console.log(JSON.stringify({ check: "G: no gui/<uid> domain here, so none asserted",
                                  domain: gui }));
   }
-  // C is recorded alone, above: `untangle/device-confine`'s measured answer.
   const leftRunning = timed(["/bin/ps", "-axo", "command="], { PATH: SYSTEM_PATH }).out
     .split("\n").filter((line) => line.includes(WORK)).length;
   rmSync(WORK, { recursive: true, force: true });
