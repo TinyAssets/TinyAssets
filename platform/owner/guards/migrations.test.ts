@@ -10,7 +10,7 @@ import { exported, NOT_EXPORTED } from "../src/export";
 import { RENAMED_CAPABILITIES } from "../../contract/src/capabilities";
 import type { Migration } from "../../contract/src/migrate";
 import { FORWARD, MIGRATIONS, unforwardable } from "../src/schema";
-import { holdLocks } from "../../ci/kit/born";
+import { holdLocks } from "../../ci/kit/locks";
 import { workerSources } from "../../ci/kit/sources";
 import { LOCKS } from "./locks";
 

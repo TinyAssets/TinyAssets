@@ -19,9 +19,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { type Migration, migrationDigest as digest } from "../../contract/src/migrate";
-import { bornOf, bornProblems, holdLocks, pin } from "../kit/born";
-import { deployAnswer, deployProblems, digests, type Lock, lockOf, lockProblems, locksOf,
-         migrated, readLock } from "../kit/locks";
+import { bornOf, bornProblems, deployAnswer, deployProblems, digests, holdLocks, type Lock,
+         lockOf, lockProblems, locksOf, migrated, pin, readLock } from "../kit/locks";
 import { baseOf, fileAt } from "../history";
 import { PLATFORM, REPO } from "../paths";
 
@@ -165,7 +164,8 @@ describe("the migration locks' kit", () => {
     }
   });
 
-  it("lets a Worker deploy only when each lock is marked and pins exactly its code", () => {
+  it("lets a Worker deploy only when each lock is marked, pins exactly its code and is born " +
+     "at its pins' end", () => {
     const held = (each: Lock) => ({ "w/a.json": each });
     const locks = { "w/a.json": shipped };
     expect(deployProblems("w", locks, held(lock))).toEqual([]);
@@ -179,6 +179,11 @@ describe("the migration locks' kit", () => {
       expect(deployProblems("w", locks, held({ ...lock, deployed })))
         .toEqual([expect.stringContaining(`the migration lock w/a.json: ${problem}`)]);
     }
+    // A lock pinning the code's digests but born elsewhere (a merge keeping one side's pins
+    // and the other's schema): each new object would be stamped with pins it did not run.
+    expect(deployProblems("w", locks, held({ ...lock, born: lock.born.slice(1) })))
+      .toEqual(["the migration lock w/a.json: the born schema is not of the 2 pinned " +
+                "migrations: pin again (node ci/kit/locks.ts pin <worker> HEAD, in platform/)"]);
     expect(deployProblems("w", {}, held(lock)))
       .toEqual(["w states no migration lock: each Worker the deploy holds to locks has one"]);
     // The command line's answer: the digests when pinned, else a refusal.
@@ -197,14 +202,16 @@ describe("the migration locks' kit", () => {
       const refused = deployProblems(worker, locks, Object.fromEntries(Object.keys(locks)
         .map((path) => [path, readLock(path)])));
       const printed = run("digests", worker);
-      expect([printed.status, printed.stderr.trim()], worker)
-        .toEqual(refused.length === 0 ? [0, ""] : [1, refused.join("\n")]);
+      // Its stdout is the answer; stderr may carry Node's own warnings (node:sqlite's).
+      expect(printed.status, worker).toBe(refused.length === 0 ? 0 : 1);
       if (refused.length === 0) {
         expect(JSON.parse(printed.stdout)).toEqual(digests(locks));
+      } else {
+        expect(printed.stderr).toContain(refused.join("\n"));
       }
     }
     expect(run("digests", "doors").status).toBe(1);
-    expect(run("pin", "owner").stderr).toMatch(/^usage: /);
+    expect(run("pin", "owner").stderr).toMatch(/^usage: /m);
     // A first-deploy marker records the commit git names, never the argument's spelling.
     expect(run("pin", "owner", "not-a-commit").status).toBe(1);
   });

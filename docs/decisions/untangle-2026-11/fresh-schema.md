@@ -45,12 +45,17 @@ of every new owner, toward `blockConcurrencyWhile`'s 30 s reset. Research came f
    `schema_digests` rows from `deployed`; then the loop applies any migration past the pins.
    Nothing pinned (`deployed` empty, before a lock's first deploy) replays, as before.
    `remigrate` (the restore wipe) takes the lock and is born the same way.
-2. **The lock gains `born`** (`ci/kit/locks.ts`): `lockOf` requires it. `pin` writes it with
-   node's SQLite in `ci/kit/born.ts` (`bornOf`), a module of its own: the deploy kit's
-   `digests` path loads no SQLite (`locks.ts` imports `born.ts` only in its `pin` verb).
-   `holdLocks`, the migrations guard, moved there beside `bornProblems`: a `born` that is not
-   the pinned migrations' end fails it, "pin again". The three locks were pinned again: only
-   `born` added (owner 448 statements, 271,318 chars; SandboxControl 7; SandboxSlots 4).
+2. **The lock gains `born`** (`ci/kit/locks.ts`, one module): `lockOf` requires it, `pin`
+   writes it with node's SQLite (`bornOf`), and `bornProblems` fails a `born` that is not the
+   pinned migrations' end, "pin again". It is held wherever the pins are: the migrations
+   guard (`holdLocks`) and the deploy kit's `digests` verb (`deployProblems`) both take
+   `heldProblems`, the pins first, then, when they hold, `born`. A first cut held `born` in
+   the guard only and kept the kit free of SQLite in a module of its own; review 6315604157
+   found a lock with the right pins and a stale `born` would deploy, and no reason held the
+   rule (node's SQLite only prints an experimental warning on stderr, which `lockCounts`
+   reads only to explain a refusal), so the rule and the second module went. The three locks
+   were pinned again: only `born` added (owner 448 statements, 271,318 chars; SandboxControl
+   7; SandboxSlots 4).
 3. **Callers pass their lock**, imported as JSON: `owner-do.ts`, `restore.ts`,
    `import/sqlite.ts`, `sandbox/src/control.ts` (both calls), `slots.ts`. The layer table
    lets the sandbox's source import `sandbox/migrations/*.json` and the importer
@@ -107,6 +112,7 @@ reads it; existing objects (version > 0) take the loop as before. No `platform.j
 | a migration appended to `SLOTS_MIGRATIONS` without `pin` | the lock check (`holdLocks`): "the code holds 3 migrations and 2 are pinned" |
 | `deployed[3]` edited in `owner/migrations.json` | a fresh owner's start: `MIGRATION_CHANGED (migration 4)`, its input gate broken |
 | `born` removed from `SandboxSlots.json` | `lockOf`: "is out of shape", in the guard and in `node ci/kit/locks.ts digests sandbox` |
+| the born check dropped from `deployProblems` (`lockProblems` for `heldProblems`) | `ci/guards/locks.test.ts` "lets a Worker deploy only when each lock ... is born at its pins' end": a lock whose `born` is `born.slice(1)` deploys |
 
 ## Left
 
