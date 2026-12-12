@@ -26,6 +26,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { deadline } from "../../ci/deadline.ts";
 import { RUNS_CEILING } from "../../contract/src/control.ts";
 
 /** The stand-in keychain's seal: plain text after a mark, which alone opens. */
@@ -232,17 +233,47 @@ describe("the owner's runs at once at the protected install's helper", () => {
     await new Promise((resolve) => server.close(resolve));
   });
 
-  /** Once `check` holds, read again every 10 ms; 5 s is its liveness bound alone. */
-  async function until(check: () => boolean | Promise<boolean>): Promise<void> {
-    for (const deadline = Date.now() + 5000; !await check();) {
-      expect(Date.now()).toBeLessThan(deadline);
-      await new Promise((resolve) => setTimeout(resolve, 10));
+  /** How often a wait reads again. */
+  const POLL_MS = 10;
+  /** The real clock's timers, taken before any test fakes its own: a wait's, on either clock. */
+  const real = { setTimeout, clearTimeout };
+
+  /**
+   * Once `check` holds, read every `POLL_MS` of the real clock. The wait is the test's own
+   * budget (`deadline()`): it ends a poll before the test's timeout, naming `what` it never
+   * saw, so a test that runs out of time says what never came rather than only that it timed
+   * out.
+   */
+  async function until(what: string, check: () => boolean | Promise<boolean>): Promise<void> {
+    const ends = deadline();
+    const began = performance.now();
+    let over = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ended = new Promise<never>((_resolve, reject) => {
+      timer = real.setTimeout(() => reject(new Error(
+        `never saw ${what}, in ${Math.round(performance.now() - began)} ms, to a poll before ` +
+        "the test's own timeout")), ends - POLL_MS - began);
+    });
+    const poll = async (): Promise<void> => {
+      while (!over) {
+        if (await check()) {
+          return;
+        }
+        await new Promise((resolve) => real.setTimeout(resolve, POLL_MS));
+      }
+      return ended;
+    };
+    try {
+      return await Promise.race([poll(), ended]);
+    } finally {
+      over = true;
+      real.clearTimeout(timer);
     }
   }
 
   /** The ops the helper was asked once `count` were. */
   async function heard(count: number): Promise<unknown[][]> {
-    await until(() => asked.length >= count);
+    await until(`the helper's ask number ${count}`, () => asked.length >= count);
     return asked;
   }
 
@@ -295,7 +326,7 @@ describe("the owner's runs at once at the protected install's helper", () => {
        expect(await heard(5)).toEqual([["status"], ["capacity", null], ["run"],
                                        ["capacity", 7], ["capacity", 3]]);
        // The refusal of 7 read, and said in the log alone.
-       await until(() => said.mock.calls.length > 0);
+       await until("the refusal of 7 in the log", () => said.mock.calls.length > 0);
        expect(runs.view()).toEqual({ value: 3, most: RUNS_CEILING, kept: true, said: null });
        expect(asked).toHaveLength(5);
        store!.close();
@@ -345,7 +376,7 @@ describe("the owner's runs at once at the protected install's helper", () => {
        for (const socket of sockets) {
          socket.destroy();
        }
-       await until(() => store.live === 0);
+       await until("no run counted once the socket closed", () => store.live === 0);
        expect(awake.view().held).toBe(false);
        expect(holds).toEqual([["start", "prevent-app-suspension"], ["stop", 1],
                               ["start", "prevent-app-suspension"], ["stop", 2]]);
@@ -391,11 +422,13 @@ describe("the owner's runs at once at the protected install's helper", () => {
        // A later limit is refused the same way, and said in the log, not left waiting.
        await runs.set(2);
        const lines = () => said.mock.calls.map(([line]) => String(line));
-       await until(() => lines().includes("the runs at once was not handed to the protected " +
-                                          `copy's helper: ${new HelperGone().message}`));
+       await until("the later limit's refusal in the log", () => lines().includes(
+         "the runs at once was not handed to the protected copy's helper: " +
+         new HelperGone().message));
        // Tried again while no helper takes it, and said so.
        const tried = "the protected copy's helper did not take the app's connection";
-       await until(() => lines().some((line) => line.startsWith(tried)));
+       await until("a try that found no helper in the log",
+                   () => lines().some((line) => line.startsWith(tried)));
        // The helper started again, its runner holding a run: the store connects to it.
        answer = () => ({ ok: true });
        status = { paired: null, runs: 1 };
@@ -404,7 +437,8 @@ describe("the owner's runs at once at the protected install's helper", () => {
          server.listen(socketPath(), resolve);
        });
        expect((await heard(7)).slice(4, 7)).toEqual([["status"], ["capacity", 2], ["run"]]);
-       await until(() => store.ask("status").then(() => true, () => false));
+       await until("a status the helper answered",
+                   () => store.ask("status").then(() => true, () => false));
        expect(await reopened).toBeNull();
        // Its count read anew: 0 at the close, then the new runner's.
        expect([store.live, told]).toEqual([1, 2]);
@@ -442,10 +476,8 @@ describe("the owner's runs at once at the protected install's helper", () => {
        const starting = HelperStore.connect(await restart());
        starting.then(() => { settled = true; }, () => { settled = true; });
        // The helper asked, and the start's bound set: read from the clock's own record.
-       for (const deadline = Date.now() + 5000; vi.getTimerCount() === 0 || asked.length === 0;) {
-         expect(Date.now()).toBeLessThan(deadline);
-         await new Promise((resolve) => setImmediate(resolve));
-       }
+       await until("the helper asked and the start's bound set",
+                   () => vi.getTimerCount() > 0 && asked.length > 0);
        expect(asked).toEqual([["status"]]);
        await vi.advanceTimersByTimeAsync(START_MS - 1);
        expect(settled).toBe(false);
@@ -471,23 +503,17 @@ describe("the owner's runs at once at the protected install's helper", () => {
          socket.destroy();
        }
        await stopped;
-       /** Once `check` holds, the real event loop turned between reads; 5 s its liveness. */
-       const settled = async (check: () => boolean) => {
-         for (const deadline = Date.now() + 5000; !check();) {
-           expect(Date.now()).toBeLessThan(deadline);
-           await new Promise((resolve) => setImmediate(resolve));
-         }
-       };
        // The loss seen: a try again set.
-       await settled(() => vi.getTimerCount() === 1);
+       await until("the loss's try again set", () => vi.getTimerCount() === 1);
        // The start's read waits, its bound set beside that try.
        const reading = store.open();
        reading.catch(() => undefined);
        await vi.advanceTimersByTimeAsync(START_MS - 1);
        // The tries that fell before the bound found no helper, said so, and set the next.
-       await settled(() => lines().some((line) => line.startsWith(
-         "the protected copy's helper did not take the app's connection")) &&
-         vi.getTimerCount() === 2);
+       await until("the tries before the bound said, and the next set",
+                   () => lines().some((line) => line.startsWith(
+                     "the protected copy's helper did not take the app's connection")) &&
+                     vi.getTimerCount() === 2);
        await vi.advanceTimersByTimeAsync(1);
        await expect(reading).rejects.toThrow(HelperSilent);
        // Closed at the bound: the next try is gone with it.
