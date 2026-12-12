@@ -40,7 +40,7 @@ import { defineAgent, OPEN_RECORD, ownerWaits } from "./runs-support";
 import { erasedWhole } from "./erasure-support";
 import { clock } from "../src/clock";
 import { markErasing } from "../src/erasure";
-import { drainDue, failure, laneAt, starterSeed, storesOn, through } from "./support";
+import { drainDue, failure, gateFor, laneAt, starterSeed, storesOn, through } from "./support";
 import { carried } from "../src/starter-package";
 
 afterEach(() => {
@@ -125,6 +125,42 @@ const busy = (count: number) => async ({ files, gate, n }: { files: Files; gate:
 };
 
 describe("the owner export", () => {
+  it("keeps readers on the writing generation across its cutoff and root acknowledgement", async () => {
+    const o = await owner();
+    const writeFile = (name: string) => o.stub.fileWrite(o.bind(), {
+      path: `${W}/${name}`, expected_etag: null, content: name,
+    });
+    await writeFile("before.txt");
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const files = gateFor(env.FILES_GATE, space!["ns"] as string);
+    await files.arm("putManifestRoot", { hold: "after" });
+    const open = () => o.stub.ownerExport(o.session(), { cursor: null });
+    const first = await open();
+    let second: typeof first;
+    try {
+      await files.held("putManifestRoot");
+      const [writing] = await sqlIn(o.stub, "SELECT gen, e FROM owner_backups WHERE state = 'writing'");
+      expect(writing?.["e"]).toEqual(expect.any(Number));
+      await writeFile("after.txt");
+      second = await open();
+      const readers = await sqlIn(o.stub, "SELECT gen FROM owner_exports WHERE export_id IN (?, ?)",
+                                  first.export_id, second.export_id);
+      expect(readers).toEqual([{ gen: writing!["gen"] }, { gen: writing!["gen"] }]);
+    } finally {
+      await files.release("putManifestRoot");
+    }
+    const names = (lines: Line[]) => Object.values(replay(lines).file_entries!)
+      .map(row => (JSON.parse(row) as { name: string }).name);
+    for (const page of [first, second]) {
+      expect(page.next).toEqual(expect.any(String));
+      const rest = await exportFrom(o, page.next!, page.export_id);
+      const seen = names([...page.lines.map(line => JSON.parse(line) as Line), ...rest.lines]);
+      expect(seen).toContain("before.txt");
+      expect(seen).not.toContain("after.txt");
+    }
+    expect(names((await exportFrom(o, null)).lines)).toContain("after.txt");
+  });
+
   it("opens on the waiting receipt after a fresh control record rings it", async () => {
     const o = await owner();
     await defineAgent(o.stub, o.session(), "helper", { engine: "auto", scopes: [] });
