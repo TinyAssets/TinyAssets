@@ -132,6 +132,19 @@ describe("the start's self-test", () => {
     expect(failed).not.toBeNull();
   });
 
+  it("names the signal that ended the confined Node, never SIGTERM's exit for every one",
+     async () => {
+    const failed = await selfTest(() => ["/bin/sh", "-c", "kill -ABRT $$"], process.execPath);
+    expect(failed).toMatch(/exited by SIGABRT and said nothing/);
+  });
+
+  // A Mac's own proof: the profile holds this Node.
+  // runs-in=platform-desktop-macos.yml:confine
+  it.runIf(process.platform === "darwin")("holds on this Mac: its Node writes inside its " +
+     "reach and is refused a file and a Unix socket outside it", async () => {
+    expect(await selfTest(seatbelt, process.execPath)).toBeNull();
+  });
+
   it("takes no run on Linux until its launcher lands", async () => {
     expect(await confinement("linux", layout)).toEqual({ state: "launcher_missing" });
   });

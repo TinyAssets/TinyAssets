@@ -36,7 +36,8 @@
  * D fails the job unless: every `security` call returned within `SECURITY_MS`; Claude Code's
  * write landed in `.credentials.json` (0600), and no keychain item of its was made, there or
  * in the user's login keychain (looked for in the job's session, before the cleanup); `auth
- * status` answered, signed out, within `COMMAND_MS`; the login page showed and the sign-in
+ * status` answered, signed out, within `COMMAND_MS`; its confinement held (`confinement`), so
+ * the login ran kept as the helper's runner keeps it; the login page showed and the sign-in
  * ended at its cancel, nothing of it left; and nothing of the probe is left (no item, plist,
  * loaded service or process). It prints one JSON line a context and exits 0 only then.
  */
@@ -396,6 +397,7 @@ async function main(): Promise<void> {
              keychain: Record<string, Ran> };
     gone: { remove: Ran; keychain: Record<string, Ran> };
     status: Ran & { loggedIn: unknown };
+    confined: string;
     login: { shownMs: number | null; ended: string | null; left: number };
   };
   const d = (records["D"] as { child: Child | null } | undefined)?.child ?? null;
@@ -426,6 +428,9 @@ async function main(): Promise<void> {
     said(`D: claude auth status answered, signed out, within ${COMMAND_MS} ms`,
          d.status.exit !== null && d.status.ms < COMMAND_MS && d.status.loggedIn === false,
          d.status);
+    // The helper's runner signs in kept to the engine's home, so its login below ran so too.
+    said("D: this computer's confinement held, as the helper's runner proves it at its start",
+         d.confined === "held", { confined: d.confined });
     said("D: the login showed its page and ended at its cancel, nothing of it left",
          d.login.shownMs !== null && d.login.ended === "cancelled" && d.login.left === 0,
          d.login);

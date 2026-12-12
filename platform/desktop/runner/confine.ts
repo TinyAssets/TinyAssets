@@ -243,11 +243,15 @@ export async function selfTest(wrap: (reach: Reach, argv: readonly string[]) => 
         stdio: ["ignore", "pipe", "pipe"] }, SELF_TEST_MS);
     let out = "";
     let err = "";
+    // `spawnBounded` says any signal as SIGTERM's exit: which one ended it is the evidence.
+    let signal: NodeJS.Signals | null = null;
+    check.child.on("exit", (_, by) => { signal = by; });
     check.child.stdout!.on("data", (data: Buffer) => { out += data.toString("utf8"); });
     check.child.stderr!.on("data", (data: Buffer) => {
       err = (err + data.toString("utf8")).slice(-2000);
     });
-    const code = await check.exit;
+    const exit = await check.exit;
+    const code = signal === null ? String(exit) : `by ${String(signal)}`;
     let said: Record<string, unknown> = {};
     try {
       said = JSON.parse(out) as Record<string, unknown>;
@@ -255,7 +259,7 @@ export async function selfTest(wrap: (reach: Reach, argv: readonly string[]) => 
       return `the confined Node exited ${code} and said nothing it could read: ${err}`;
     }
     const refused = (how: unknown) => how === "EPERM" || how === "EACCES";
-    return code === 0 && said["write"] === "ok" && refused(said["read"])
+    return signal === null && exit === 0 && said["write"] === "ok" && refused(said["read"])
       && refused(said["socket"]) ? null
       : `the confined Node exited ${code}: ${JSON.stringify(said)} ${err}`;
   } catch (error) {

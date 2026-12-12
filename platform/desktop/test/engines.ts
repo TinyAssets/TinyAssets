@@ -21,14 +21,16 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { runnerAt } from "../app/runner-bundle.ts";
 // @ts-expect-error: the build's module is plain JavaScript, typed by its use here
 import { PRODUCT } from "../build/mac.mjs";
 import { runnerPath } from "../install/env.ts";
 import { SYSTEMS } from "../install/system.ts";
-import { confinement, engineCommand, homeReach } from "../runner/confine.ts";
+import {
+  confinement, engineCommand, homeReach, SANDBOX_EXEC, seatbeltProfile,
+} from "../runner/confine.ts";
 import { deviceLayout, deviceSystem } from "../runner/layout.ts";
 import { signIn, type SigninReport, signsInHere } from "../runner/signin.ts";
 import { engineHome } from "../runner/signins.ts";
@@ -80,7 +82,51 @@ for (const record of [...served().values()].filter(npmInstalled)) {
 const confined = await confinement(deviceSystem(), layout);
 if (confined.state !== "held") {
   console.error(`this computer's runs can't be confined: ${confined.state}`);
+  diagnose();
   process.exit(1);
+}
+
+/**
+ * Where the profile failed, the evidence: the app's Node started under it, and under it with
+ * each rule a hypothesis adds, each run's exit or signal and what it said; then what Seatbelt
+ * logged it denied (`log show`), so the next change is made from the denial, not a guess.
+ */
+function diagnose(): void {
+  const syscalls = '(allow system-mac-syscall (mac-policy-name "vnguard"))\n' +
+    '(allow system-mac-syscall (require-all (mac-policy-name "Sandbox") ' +
+    "(mac-syscall-number 67)))";
+  const jit = "(allow dynamic-code-generation)";
+  const built = seatbeltProfile(1, 0);
+  const variants: Array<[string, string, string[]]> = [
+    ["as built", built, []],
+    ["as built, Node --jitless", built, ["--jitless"]],
+    ["and the sandbox's own syscalls (libsecinit, vnguard)", `${built}\n${syscalls}`, []],
+    ["and dynamic code (MAP_JIT)", `${built}\n${jit}`, []],
+    ["and both", `${built}\n${syscalls}\n${jit}`, []],
+    ["allow default", "(version 1)\n(allow default)", []],
+  ];
+  for (const [name, profile, flags] of variants) {
+    const ran = spawnSync(SANDBOX_EXEC, ["-p", profile, `-DREAD_0=${dirname(node)}`, "--", node,
+                                         ...flags, "-e", "process.stdout.write('started')"],
+                          { encoding: "utf8", timeout: 30_000, env: { PATH: "/usr/bin:/bin" } });
+    console.error(`the app's Node under the profile ${name}: exit ${String(ran.status)}, ` +
+                  `signal ${String(ran.signal)}, said ${JSON.stringify(ran.stdout)} ` +
+                  `${JSON.stringify((ran.stderr ?? "").slice(-1000))}`);
+  }
+  // Seatbelt's denials, and a kill by code signing, as the system logged them.
+  const log = spawnSync("/usr/bin/log", [
+    "show", "--style", "compact", "--last", "3m", "--predicate",
+    'sender == "Sandbox" OR sender == "AppleMobileFileIntegrity" OR ' +
+    'eventMessage CONTAINS "CODE SIGNING" OR eventMessage CONTAINS "deny("'],
+                        { encoding: "utf8", timeout: 120_000 });
+  const lines = (log.stdout ?? "").split("\n").filter((line) =>
+    ["deny", "node", "sandbox-exec", "CODE SIGNING"].some((word) => line.includes(word)));
+  console.error(`what the system logged in the last 3 minutes (log show exit ` +
+                `${String(log.status)}, ${lines.length} lines; ` +
+                `${(log.stderr ?? "").slice(-300)}):`);
+  for (const line of lines.slice(-200)) {
+    console.error(line);
+  }
 }
 console.log("the run profile held at its self-test: a write inside, no read or socket outside");
 for (const record of [...served().values()].filter(npmInstalled)) {

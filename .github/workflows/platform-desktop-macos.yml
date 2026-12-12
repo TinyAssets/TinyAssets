@@ -1,6 +1,6 @@
 name: Desktop protected install (macOS)
 
-# Three jobs, each proving what only a Mac can.
+# Four jobs, each proving what only a Mac can.
 #
 # fold-disk: the device's sync on disks that hold two names as one entry (letter case, and
 # accents written as one code point or two), on APFS images it makes with hdiutil, one
@@ -21,6 +21,11 @@ name: Desktop protected install (macOS)
 # docs/decisions/untangle-2026-11/device-install-helper-signin.md), on each macOS the app
 # ships for. It signs in to nothing, its only values random ones made for it, never printed;
 # it writes the machine's own paths, so it runs only on this throwaway runner (root.mjs).
+#
+# confine: a device run's Seatbelt profile holds this Mac's Node, the runner's start proof
+# (platform/desktop/runner/confine.test.ts; docs/decisions/untangle-2026-11/device-confine.md).
+# Linux has no sandbox-exec. The packaged app's Node, and each engine under the profile, are
+# the package check's (platform-desktop-package.yml).
 #
 # Only a pull request that changes what any of them proves runs them (no platform build on every
 # PR, ADR-020's lean pipeline), and they publish nothing.
@@ -55,6 +60,8 @@ on:
       - "platform/contract/src/sync-ignore.ts"
       - "platform/sandbox/runner/test/sync-door.ts"
       - "platform/desktop/runner/fold.test.ts"
+      - "platform/desktop/runner/confine.ts"
+      - "platform/desktop/runner/confine.test.ts"
       - ".github/workflows/platform-desktop-macos.yml"
   workflow_dispatch:
 
@@ -109,6 +116,25 @@ jobs:
       # The desktop's tests are plain Node projects: no install script is theirs.
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run test:guards -w desktop -- runner/fold.test.ts
+
+  confine:
+    name: macOS run confinement
+    runs-on: macos-15
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: platform/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run test:guards -w desktop -- runner/confine.test.ts
 
   keychain-probe:
     name: macOS keychain probe (${{ matrix.runner }})

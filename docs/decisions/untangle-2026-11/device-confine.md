@@ -238,10 +238,14 @@ The full notes, with their probes, were the builder's; what decides the build is
   unconfined, and each sign-in confined to its page. It records, not asserts, Claude Code's
   home's `security` read and write under the profile (exit and ms, bounded at 10 s; it calls
   none unconfined, which hangs), and where Claude Code's own store write lands (`claude mcp
-  add --client-secret`, a random value): the file, its mode and keys, or nowhere. The
-  `keychain-probe` job's sign-in runs as each context's runner keeps it, its confinement
-  recorded. The unit tests hold the profile's rules
-  (`confine.test.ts`) and the runner's wrapping and refusals (`device.test.ts`).
+  add --client-secret`, a random value): the file, its mode and keys, or nowhere. Where the
+  self-test fails it prints the evidence: the Node's exit or signal under the profile and
+  under each rule a cause would need, and what Seatbelt logged it denied (`log show`). The
+  `confine` job of `platform-desktop-macos.yml` runs the self-test on the job's own Node
+  (`confine.test.ts`). The `keychain-probe` job's sign-in runs as each context's runner keeps
+  it, and D, the helper's way, fails unless its confinement held. The unit tests hold the
+  profile's rules (`confine.test.ts`) and the runner's wrapping and refusals
+  (`device.test.ts`).
 
 ## Owed
 
