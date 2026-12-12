@@ -7,14 +7,18 @@
  *
  * - **the built runner** (`out/helped-runner.mjs`), as installed: it answers the link's check
  *   with its real report, which the doors get vouched for and keyed, and a shell it re-execs
- *   can neither read nor write its pipe to the helper;
+ *   can neither read nor write its pipe to the helper; the owner's Sign out of Claude Code,
+ *   asked at their socket, is the runner's own, in its own context, its report and its engines'
+ *   rows the helper's status;
  * - **a stand-in runner** on the same proven install: of the calls it tries with the key's
  *   stand-in, only the device's own report is sent on, and the key never reaches it; the runs
  *   it says it holds are the helper's status's, and none once the helper stops it; at its
  *   session's close the helper asks it to `stop`, and still relays the call it makes then (its
  *   runs' last posts), keyed, until it exits; one that does not stop is killed past `END_MS`, and
  *   a session opened while it stops gets a runner once it has exited
- *   (`docs/decisions/untangle-2026-11/desktop-quit-settles.md`);
+ *   (`docs/decisions/untangle-2026-11/desktop-quit-settles.md`); each sign-in ask reaches the
+ *   asking user's own runner alone, rebuilt of its own fields, and another user's, at their own
+ *   socket, reaches none (`device-install-helper-signin.md`);
  * - **each change a process of the user's might make**, in turn: the helper says so, starts no
  *   runner, and makes no call with the key, so nothing speaks for the device.
  *
@@ -45,6 +49,7 @@ import { EGRESS_ORIGIN } from "../../contract/src/egress.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
 import { engineBin, installedAt } from "../../sandbox/runner/core/layout.ts";
 import { npmInstalled, served } from "../../sources/src/served.ts";
+import { loginAt } from "../../sources/src/signin.ts";
 import { Helper, runnerEnv } from "../helper/helper.ts";
 import { helperSocket } from "../helper/paths.ts";
 import { install } from "../install/install.ts";
@@ -78,6 +83,8 @@ const STARTS = `${BASE}/home/runner-starts`;
 /** While this file is there, the stand-in runner does not stop at its `stop`. */
 const DEAF = `${BASE}/home/runner-deaf`;
 const PROBE = `${BASE}/home/shell-saw.txt`;
+/** Each sign-in ask the stand-in runner got, a line each, as it came down its pipe. */
+const ASKED = `${BASE}/home/runner-asked`;
 const REPORT = `${ORIGIN}${DEVICE_REPORT_PATH}`;
 const USER: Account = { uid: 50_002, gid: 50_102, home: `${BASE}/home`, name: "trial" };
 const OTHER: Account = { uid: 50_003, gid: 50_103, home: `${BASE}/other`, name: "other" };
@@ -163,7 +170,9 @@ interface Saw {
  * claiming a tampered install and Claude Code's tier, and records what reached it; at its
  * `stop` it sends one more report, as a run's last posts go out at a quit, and exits once that
  * is answered, unless `DEAF` is there. Each start is a line of `STARTS`: its pid, and `alone`
- * when every runner started before it had exited by then, else `beside`.
+ * when every runner started before it had exited by then, else `beside`. It says its engines
+ * (none) once open, and writes each sign-in ask down in `ASKED`, as it came, answering each
+ * with a report naming its type.
  */
 const FAKE_RUNNER = `import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -200,6 +209,7 @@ pipe.on("data", (chunk) => {
       saw.pipeShared = spawnSync("sh", ["-c", "test -e /proc/$$/fd/3"]).status === 0;
       up({ type: "ready" });
       up({ type: "runs", live: ${RUNS_HELD} });
+      up({ type: "engines", engines: [] });
       for (const [id, method, url] of tried) {
         up({ type: "fetch", id, url, method,
              headers: { authorization: "Bearer " + ${JSON.stringify(KEY_STAND_IN)} },
@@ -207,6 +217,10 @@ pipe.on("data", (chunk) => {
                : Buffer.from(JSON.stringify(claim)).toString("base64"),
              redirect: "follow" });
       }
+    } else if (["login", "code", "cancel-login", "logout"].includes(m.type)) {
+      appendFileSync(${JSON.stringify(ASKED)}, line + "\\n");
+      up({ type: "signin", engine: m.engine ?? null, state: m.type, url: null, code: null,
+           accepts_code: false, reason: null });
     } else if (m.type === "stop" && !existsSync(${JSON.stringify(DEAF)})) {
       up({ type: "fetch", id: 0, url: tried[0][2], method: "POST",
            headers: { authorization: "Bearer " + ${JSON.stringify(KEY_STAND_IN)} },
@@ -412,13 +426,13 @@ function helperOn(reached: ReturnType<typeof doors>, linked: ReturnType<typeof l
 }
 
 /**
- * One request to the helper by a process of `as`'s own, answered; or the error connecting.
- * Asynchronous, since the helper answers in this process.
+ * One request to the helper by a process of `as`'s own, at `at`'s socket, answered; or the error
+ * connecting. Asynchronous, since the helper answers in this process.
  */
-async function ask(as: Account, op: string, extra: Record<string, unknown> = {}):
-    Promise<Record<string, unknown>> {
+async function ask(as: Account, op: string, extra: Record<string, unknown> = {},
+                   at: Account = USER): Promise<Record<string, unknown>> {
   const script = `const s = require("node:net").createConnection(${JSON.stringify(
-    helperSocket(RUN, USER.uid))}, () => s.write(JSON.stringify(${JSON.stringify(
+    helperSocket(RUN, at.uid))}, () => s.write(JSON.stringify(${JSON.stringify(
     { id: 1, op, ...extra })}) + "\\n"));
 s.on("data", (d) => { process.stdout.write(String(d)); s.destroy(); });
 s.on("error", (e) => { process.stdout.write(JSON.stringify({ error: e.code })); });`;
@@ -435,15 +449,16 @@ s.on("error", (e) => { process.stdout.write(JSON.stringify({ error: e.code })); 
   return JSON.parse(line) as Record<string, unknown>;
 }
 
-/** The user's session held open until `done` holds, or ten seconds pass. */
+/**
+ * The user's session held open until `done` holds, or 90 s pass: a liveness bound, past the
+ * built runner's sign-out of a real CLI.
+ */
 async function session(done: () => boolean): Promise<void> {
   const socket = await new Promise<ReturnType<typeof createConnection>>((resolve) => {
     const s = createConnection(helperSocket(RUN, USER.uid), () => resolve(s));
   });
   socket.write(`${JSON.stringify({ id: 1, op: "run" })}\n`);
-  for (let waited = 0; waited < 10_000 && !done(); waited += 100) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  await until(done, 90_000);
   socket.destroy();
 }
 
@@ -492,6 +507,14 @@ function recorded(): { stop: () => string[] } {
     console.log = log;
     return lines;
   } };
+}
+
+/** `check`'s answer once it holds, or at `bound` ms, a liveness bound, read every 100 ms. */
+async function until<T>(check: () => T, bound: number): Promise<T> {
+  for (let waited = 0; waited < bound && !check(); waited += 100) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return check();
 }
 
 /** `path` read as JSON once it is whole; null before. */
@@ -585,7 +608,21 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   // The owner's runs at once, held to its range by the helper, handed to the runner it opens.
   const runsAtOnce = [await ask(USER, "capacity", { capacity: 0 }),
                       await ask(USER, "capacity", { capacity: 3 })];
-  await session(() => reached.sent.has(REPORT) && existsSync(PROBE));
+  // The owner's Sign out of Claude Code, asked at their socket once their runner says its
+  // engines: the runner's own sign-out (`claude auth logout`, then its status check), in its own
+  // context, which signs in to nothing; its end and its rows as the helper's status says them.
+  const signins = () => helper.status(USER.uid);
+  type SignedOut = { answer: Record<string, unknown>; signin: unknown; engines: unknown };
+  let signedOut: SignedOut | null = null;
+  void (async () => {
+    await until(() => signins().engines !== null, 20_000);
+    const answer = await ask(USER, "logout", { engine: ENGINE.id });
+    const ended = await until(() => ["signed_out", "failed"].includes(
+      String(signins().signin?.state)), 60_000);
+    signedOut = { answer, signin: ended ? signins().signin : null,
+                  engines: signins().engines };
+  })();
+  await session(() => reached.sent.has(REPORT) && existsSync(PROBE) && signedOut !== null);
   const checks = await served_(helper);
   const report = sentBody(reached.sent.get(REPORT));
   const ran = {
@@ -613,9 +650,19 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     keyedLink: linked.bearers.length > 0 && linked.bearers.every((each) => each === BEARER),
     shell: existsSync(PROBE) ? readFileSync(PROBE, "utf8").trim().split("\n") : null,
     claimWaits, claimPolls: reached.polls.length,
+    signedOut: signedOut as SignedOut | null,
     ...checks,
   };
+  const claudeRow = ((ran.signedOut?.engines ?? []) as { engine: string }[])
+    .find((row) => row.engine === ENGINE.id);
   said("the built runner, as installed", report?.["epoch"] === 7
+    && ran.signedOut?.answer["ok"] === true
+    && JSON.stringify(ran.signedOut.signin) === JSON.stringify({
+      engine: ENGINE.id, state: "signed_out", url: null, code: null,
+      accepts_code: loginAt(ENGINE.cli.login!, "device").accepts_code === true, reason: null })
+    && JSON.stringify(claudeRow) === JSON.stringify({
+      engine: ENGINE.id, name: ENGINE.display_name, version: ENGINE.cli.install.version,
+      signed_in: false, state: "installed" })
     && JSON.stringify(claimWaits) === "[1,6]" && ran.claimPolls === 2
     && report["install"] === "proven"
     && JSON.stringify(report["installed"]) === JSON.stringify([ENGINE.id])
@@ -646,9 +693,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     return true;
   });
   // Its session closed, the helper stops it, and holds no count of its.
-  for (let waited = 0; waited < 10_000 && helper.status(USER.uid).runner; waited += 100) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  await until(() => !helper.status(USER.uid).runner, 10_000);
   // Its own exit at its stop, never a SIGKILL, as the helper records it.
   const stopped = heard.stop().find((line) => STOPPED.test(line) || KILLED.test(line)) ?? null;
   const runsAfter = helper.status(USER.uid).runs;
@@ -685,6 +730,69 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     && !ran.keyShown && ran.otherRefused && ran.closed, ran);
 }
 
+// The owner's sign-in asks, at their socket: each reaches their own runner alone, rebuilt of
+// its own fields, its report the helper's status; one naming no engine this computer knows is
+// refused there; another user's, at their own socket, reaches no runner; and once the runner
+// stops, the status says no engine and no sign-in.
+{
+  setUp();
+  mkdirSync(`${STATE}/users/${OTHER.uid}`, { mode: 0o700 });
+  rmSync(ASKED, { force: true });
+  const reached = doors();
+  const linked = link([]);
+  const helper = new Helper({ root: ROOT, state: STATE, run: RUN,
+                              account: (uid) => [USER, OTHER].find((each) => each.uid === uid)
+                                ?? null,
+                              proof: { ptraceScope: SCOPE }, net: linked.net,
+                              fetch: reached.fetch });
+  await helper.listen();
+  await claimed(reached);
+  const status = () => helper.status(USER.uid);
+  let answers: Record<string, unknown>[] | null = null;
+  void (async () => {
+    await until(() => status().engines !== null, 10_000);
+    const mine = [
+      await ask(USER, "login", { engine: ENGINE.id, uid: OTHER.uid, argv: ["sh"] }),
+      await ask(USER, "code", { engine: ENGINE.id, code: "a-test-code" }),
+      await ask(USER, "cancel-login"),
+      await ask(USER, "logout", { engine: "codex" }),
+      await ask(USER, "login", { engine: "no-such-engine" }),
+    ];
+    const others = await ask(OTHER, "login", { engine: ENGINE.id }, OTHER);
+    await until(() => String(status().signin?.state) === "logout", 10_000);
+    answers = [...mine, others];
+  })();
+  let shown: unknown = null;
+  await session(() => {
+    shown = status().signin;
+    return answers !== null;
+  });
+  const stopped = await until(() => !status().runner, 10_000);
+  const after = { engines: status().engines, signin: status().signin };
+  const asked = existsSync(ASKED)
+    ? readFileSync(ASKED, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line))
+    : null;
+  const checks = await served_(helper);
+  const ran = { answers: (answers as Record<string, unknown>[] | null)
+    ?.map(({ ok, said: why }) => ({ ok, said: why })), asked, shown, stopped, after, ...checks };
+  const refused = (why: string) => JSON.stringify({ ok: false, said: why });
+  said("each sign-in ask reaches the asking user's own runner alone", JSON.stringify(ran.answers)
+    === JSON.stringify([...Array(4).fill({ ok: true }),
+                        JSON.parse(refused("a sign-in's ask names an engine this computer " +
+                                           "knows, and a code is text")),
+                        JSON.parse(refused("no runner of yours runs here now"))])
+    && JSON.stringify(asked) === JSON.stringify([
+      { type: "login", engine: ENGINE.id },
+      { type: "code", engine: ENGINE.id, code: "a-test-code" },
+      { type: "cancel-login" },
+      { type: "logout", engine: "codex" }])
+    && JSON.stringify(shown) === JSON.stringify({ engine: "codex", state: "logout", url: null,
+                                                  code: null, accepts_code: false,
+                                                  reason: null })
+    && stopped && after.engines === null && after.signin === null
+    && !ran.keyShown && ran.otherRefused && ran.closed, ran);
+}
+
 // A stand-in runner that does not stop at its `stop`: killed past `END_MS`, its link closed;
 // a session opened while it stops gets a runner once it has exited.
 {
@@ -706,17 +814,13 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   again.write(`${JSON.stringify({ id: 1, op: "run" })}\n`);
   const lines = () => existsSync(STARTS) ? readFileSync(STARTS, "utf8").split("\n").length - 1
     : 0;
-  for (let waited = 0; waited < END_MS + 10_000 && lines() < 2; waited += 100) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  await until(() => lines() >= 2, END_MS + 10_000);
   const second = startOf(1);
   const starts = lines();
   const runner = helper.status(USER.uid).runner;
   rmSync(DEAF, { force: true });
   again.destroy();
-  for (let waited = 0; waited < 10_000 && helper.status(USER.uid).runner; waited += 100) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  await until(() => !helper.status(USER.uid).runner, 10_000);
   const checks = await served_(helper);
   const killed = heard.stop().find((line) => KILLED.test(line));
   // The deaf runner ends only at its SIGKILL, so the next one found it gone: started after it.
@@ -752,9 +856,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   const link_ = linkKind();
-  for (let waited = 0; waited < END_MS + 5_000 && status().runner; waited += 100) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  await until(() => !status().runner, END_MS + 5_000);
   // The helper starts a runner again in the same turn as the exit it sees (`#start` at the
   // `exit`), so a runner gone at this poll, the session still open, was started by nothing.
   const runner = status().runner;
@@ -793,29 +895,21 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   socket.write(`${JSON.stringify({ id: 1, op: "run" })}\n`);
   const status = () => helper.status(USER.uid);
   const linkKind = () => (status().link as { kind?: string } | null)?.kind ?? null;
-  for (let waited = 0; waited < 10_000 && linkKind() !== "revoked"; waited += 100) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  await until(() => linkKind() === "revoked", 10_000);
   const claim = await ask(USER, "claim", { device_code: again, interval: 1, expires_in: 60 });
   // The old runner, deaf to its stop, still stopping as the claim is answered.
   const stoppingAtClaim = status().runner && !heard.stop().some((line) => KILLED.test(line));
   const after = recorded();
   const lines = () => existsSync(STARTS) ? readFileSync(STARTS, "utf8").split("\n").length - 1
     : 0;
-  for (let waited = 0; waited < END_MS + 10_000 && lines() < 2; waited += 100) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  await until(() => lines() >= 2, END_MS + 10_000);
   const second = startOf(1);
   const starts = lines();
   const runner = status().runner;
-  for (let waited = 0; waited < 5_000 && linked.bearers.length < 2; waited += 100) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  await until(() => linked.bearers.length >= 2, 5_000);
   rmSync(DEAF, { force: true });
   socket.destroy();
-  for (let waited = 0; waited < 10_000 && status().runner; waited += 100) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  await until(() => !status().runner, 10_000);
   const checks = await served_(helper);
   const killed = after.stop().find((line) => KILLED.test(line));
   const ran = { claim: claim["ok"], stoppingAtClaim, starts, runner, killed: killed ?? null,
@@ -1141,33 +1235,27 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
     reached.polls.slice(from).filter((poll) => poll["device_code"] === device).length;
   const claim = (device: string) => ask(USER, "claim", { device_code: device, interval: 1,
                                                          expires_in: 30 });
-  /** Waits while `busy` holds, or ten seconds pass. */
-  const until = async (busy: () => boolean) => {
-    for (let waited = 0; waited < 10_000 && busy(); waited += 100) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-  };
   /** `answer` if it comes within three of the claim's one-second turns, a liveness bound. */
   const within = (answer: Promise<Record<string, unknown>>) =>
     Promise.race([answer, new Promise<"pending">((resolve) =>
       setTimeout(() => resolve("pending"), 3_000))]);
   // Claimed, polled, cancelled, then approved: it is not polled again, and ends.
   const first = claim(cancelled);
-  await until(() => !polled(cancelled));
+  await until(() => polled(cancelled), 10_000);
   await ask(USER, "cancel");
   const cancelledAt = reached.polls.length;
   reached.approved.set(cancelled, "dev_cancelled");
   const firstAnswer = await within(first);
   // Claimed, polled, then a newer claim takes its place, then approved: the same.
   const second = claim(superseded);
-  await until(() => !polled(superseded));
+  await until(() => polled(superseded), 10_000);
   const third = claim(latest);
   const supersededAt = reached.polls.length;
   reached.approved.set(superseded, "dev_superseded");
   const secondAnswer = await within(second);
   // The latest polls on, pending, until the owner approves it: polled again after a pending
   // answer, as the doors' record shows, so that answer did not end its claim.
-  await until(() => pollsOf(latest, supersededAt) < 2);
+  await until(() => pollsOf(latest, supersededAt) >= 2, 10_000);
   const latestPolledPending = pollsOf(latest, supersededAt);
   reached.approved.set(latest, "dev_latest");
   const thirdAnswer = await within(third);

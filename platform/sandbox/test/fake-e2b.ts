@@ -115,9 +115,12 @@ const fake = {
    * old id: it finds none, and forgets it.
    */
   next: 0,
+  /** `next` at the last reset: an id at or below it is a sandbox of a test before this one. */
+  born: 0,
 };
 
 function reset(): void {
+  fake.born = fake.next;
   fake.sandboxes.clear();
   fake.calls = [];
   fake.files.clear();
@@ -232,10 +235,16 @@ async function api(request: Request, url: URL): Promise<Response> {
   if (request.headers.get("X-API-Key") !== "e2b_test_key_0000") {
     return Response.json({ code: 401, message: "bad key" }, { status: 401 });
   }
+  const [, first, second, third, fourth] = url.pathname.split("/");
+  const named = first === "v2" ? third : second;
+  if (named !== undefined && Number(/^sbx(\d+)$/.exec(named)?.[1] ?? Infinity) <= fake.born) {
+    // A look still running from a test before this one's reset: its sandbox is gone, as E2B
+    // answers one it holds no more, and the call is that test's, never in this one's record.
+    return Response.json({ code: 404, message: "no sandbox" }, { status: 404 });
+  }
   const text = request.method === "GET" ? "" : await request.text();
   const body: unknown = text === "" ? null : JSON.parse(text);
   fake.calls.push({ method: request.method, path: url.pathname, body, query: url.search });
-  const [, first, second, third, fourth] = url.pathname.split("/");
   if (request.method === "POST" && first === "v2" && second === "sandboxes" && !third) {
     if (fake.script.full) {
       return Response.json({ code: 429, message: "concurrency" }, { status: 429 });
@@ -270,7 +279,7 @@ async function api(request: Request, url: URL): Promise<Response> {
     return Response.json(listed, { headers: fake.script.noCount ? {}
       : { "X-Total-Running": String(running()) } });
   }
-  const id = first === "v2" ? third! : second!;
+  const id = named!;
   const action = first === "v2" ? fourth : third;
   const box = fake.sandboxes.get(id);
   if (box === undefined) {

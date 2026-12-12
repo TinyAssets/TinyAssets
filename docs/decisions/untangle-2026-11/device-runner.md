@@ -57,7 +57,14 @@ macOS and Windows has none.
   .credentials.json`". With `CLAUDE_CONFIG_DIR` set, "Claude Code keeps the `.credentials.json`
   file under that directory instead, … and keys the macOS Keychain entry to that directory
   too, so a session with a different `CLAUDE_CONFIG_DIR` reads a different entry".
-  Sessions are under the same folder (above).
+  Sessions are under the same folder (above). On a device its `HOME` is the engine home
+  (`engineEnv`), which holds no keychain, so it keeps **no Keychain entry** there, as the
+  `keychain-probe` job ran it on macOS 15 and 26 (`device-install-helper-signin.md`): in the
+  root session (the helper's runner) `security` sees the System keychain alone, its add is
+  refused at once, and the write lands in `.credentials.json` (0600); in the user's own
+  session (the keychain device's runner) `security` there has no default keychain and its add
+  hangs (60 s, then killed), so Claude Code gives up past its 2000 ms and the write lands
+  nowhere. Nothing of TinyAssets may call `security` with `HOME` an engine home.
 - **Codex** [C3][C4]: everything is under `CODEX_HOME` ("configuration, credentials, logs, and
   sessions"), default `~/.codex`. `cli_auth_credentials_store` is `file` (`auth.json` under
   `CODEX_HOME`), `keyring` (the OS store) or `auto`. In 0.166.0's source the keyring entry is
@@ -70,7 +77,7 @@ macOS and Windows has none.
 
 What follows: on a device, **an engine signed in by its vendor keeps one home, the engine's
 own**, and every run of it uses that home. A per-run config folder, as the sandbox makes,
-would be a per-run Keychain entry for Claude Code on macOS and a per-run keyring key for Codex:
+would be a per-run `.credentials.json` for Claude Code and a per-run `auth.json` for Codex:
 no sign-in could follow a run into it, and the runner never copies a credential. The sandbox
 copies the store's sign-in into each run's home only because each run there is another user.
 

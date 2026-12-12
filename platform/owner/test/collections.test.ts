@@ -10,9 +10,10 @@ import { describe, expect, it } from "vitest";
 import { Collections, LIMITS, type Row, ROW_CONFLICT } from "../src/collections";
 
 import { MIGRATIONS } from "../src/schema";
+import LOCK from "../migrations.json" with { type: "json" };
 import {
-  etags, failure, fillHistory, fillRows, history, inFilled, inObject, type Owner, ownerObject,
-  rows, setFiles, storesOn,
+  etags, failure, fillHistory, fillRows, history, inFilled, inObject, olderObject, type Owner,
+  ownerObject, rows, setFiles, storesOn,
 } from "./support";
 import { PLACE_BYTES } from "../../contract/src/limits";
 import { Refusal } from "../../contract/src/refusal";
@@ -739,13 +740,7 @@ describe("the history keys' migration", () => {
     const placed = "c".repeat(64);
     const migrated = await runInDurableObject(stub, async (_instance: OwnerDO, state) => {
       const sql = state.storage.sql;
-      // Back to an object of the migrations before it, the owner's tables gone first.
-      for (const { name } of sql.exec<{ name: string }>("SELECT name FROM sqlite_master " +
-          "WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' " +
-          "AND name NOT GLOB 'cf_*'").toArray()) {
-        sql.exec(`DROP TABLE "${name}"`);
-      }
-      migrate(state.storage, MIGRATIONS.slice(0, 6));  // through migration 6
+      olderObject(state, 6);  // through migration 6
       // As the code before it left them: `a` written three times; `b` deleted (its entries
       // with it) and made again private; `c` deleted while private; `d`'s body placed.
       sql.exec("INSERT INTO file_contents (content_id, size, inline, refs) VALUES (?, 5000, " +
@@ -785,7 +780,7 @@ describe("the history keys' migration", () => {
         "AS refs, (SELECT body_bytes FROM file_space) AS inline, (SELECT change FROM " +
         "collection_clock) AS clock", placed).one();
       const before = kept();
-      migrate(state.storage, MIGRATIONS);
+      migrate(state.storage, MIGRATIONS, LOCK);
       const space = sql.exec<{ charge: number }>("SELECT charge FROM collection_space").one();
       const stores = storesOn(state);
       return {
@@ -824,15 +819,6 @@ describe("the history keys' migration", () => {
 });
 
 describe("the private key spaces' migration", () => {
-  /** An object of the migrations through 30, its owner's tables gone first. */
-  function at30(sql: SqlStorage, storage: DurableObjectStorage): void {
-    for (const { name } of sql.exec<{ name: string }>("SELECT name FROM sqlite_master " +
-        "WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' " +
-        "AND name NOT GLOB 'cf_*'").toArray()) {
-      sql.exec(`DROP TABLE "${name}"`);
-    }
-    migrate(storage, MIGRATIONS.slice(0, 30));
-  }
   /** A row and its one entry as the code before it wrote them, at `change`. */
   function made(sql: SqlStorage, collection: string, rowId: string, writer: string,
                 change: number, { hidden = false, filer = "owner", content = null }:
@@ -857,7 +843,7 @@ describe("the private key spaces' migration", () => {
     const client = `client:${"b".repeat(64)}`;
     const out = await runInDurableObject(stub, async (_instance: OwnerDO, state) => {
       const sql = state.storage.sql;
-      at30(sql, state.storage);
+      olderObject(state, 30);
       sql.exec("INSERT INTO file_contents (content_id, size, inline, refs) VALUES (?, 5000, " +
                  "NULL, 0)", placed);
       made(sql, "board", "t", owner, 1);
@@ -868,7 +854,7 @@ describe("the private key spaces' migration", () => {
       const kept = () => sql.exec("SELECT (SELECT refs FROM file_contents WHERE content_id = ?) " +
         "AS refs, (SELECT body_bytes FROM file_space) AS inline", placed).one();
       const before = kept();
-      migrate(state.storage, MIGRATIONS);
+      migrate(state.storage, MIGRATIONS, LOCK);
       const stores = storesOn(state);
       return {
         before, after: kept(), counters: counters(sql), recount: recount(sql),
@@ -897,10 +883,10 @@ describe("the private key spaces' migration", () => {
     const { stub, name: owner } = await ownerObject();
     await runInDurableObject(stub, (_instance: OwnerDO, state) => {
       const sql = state.storage.sql;
-      at30(sql, state.storage);
+      olderObject(state, 30);
       made(sql, "board", "t", owner, 1);
       sql.exec("DELETE FROM collection_rows");
-      expect(() => migrate(state.storage, MIGRATIONS)).toThrow(/NOT NULL/);
+      expect(() => migrate(state.storage, MIGRATIONS, LOCK)).toThrow(/NOT NULL/);
       expect(sql.exec<{ version: number }>("SELECT version FROM schema_version").one().version)
         .toBe(30);
     });

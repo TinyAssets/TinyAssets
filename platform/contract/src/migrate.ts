@@ -11,6 +11,13 @@
  *
  * A migration is append-only from its Worker's first deploy: a new shape is a new entry at
  * the end, held by the Worker's migration lock and its migrations guard.
+ *
+ * A new object (version 0) is born from the schema its lock's pinned migrations end at
+ * (`MigrationLock`), not by replaying each: the same tables, rows, triggers in the same order
+ * and digest record as a replay (the owner's and the sandbox's schema tests hold it in
+ * workerd), at the cost of the final schema rather than its history. Only the migrations past
+ * the pins are then applied. So every migration's seed is a constant: a fresh object's rows
+ * are the ones its lock was pinned with, and time is set by code at start, never by a seed.
  */
 import { sha256Hex } from "./digest.ts";
 
@@ -33,14 +40,27 @@ export const MIGRATION_CHANGED = "an applied migration's text changed since it r
 export const MIGRATION_UNPINNED = "an applied migration has no digest; refusing to run";
 
 /**
+ * What `migrate` reads of its object's migration lock (`ci/kit/locks.ts`): `deployed`, each
+ * pinned migration's digest in order, and `born`, the schema they end at as statements, which
+ * the lock's `pin` makes. Both empty, before a lock's first deploy, a new object replays.
+ */
+export interface MigrationLock {
+  readonly deployed: readonly string[];
+  readonly born: readonly string[];
+}
+
+/**
  * Apply every migration past the stored version; return the version now stored. Each
  * applied migration's digest is kept beside the version (`schema_digests`), and every start
  * checks the migrations it already applied against them first, as Flyway's `validate`
  * does: one whose text changed since it ran (a hotfix branch, a revert, a squash after the
  * first deploy) stops the object loudly before anything runs, whatever the repo's guard
  * missed; so does one whose digest row is gone (Fact 8: the check never passes by default).
+ * A new object is first born at `lock`'s pins (`born`), held to the code's digests the same
+ * way before anything is written.
  */
-export function migrate(store: MigrationStorage, migrations: readonly Migration[]): number {
+export function migrate(store: MigrationStorage, migrations: readonly Migration[],
+                        lock: MigrationLock): number {
   const sql = store.sql;
   sql.exec(
     "CREATE TABLE IF NOT EXISTS schema_version " +
@@ -67,7 +87,8 @@ export function migrate(store: MigrationStorage, migrations: readonly Migration[
       throw new Error(`${MIGRATION_CHANGED} (migration ${version})`);
     }
   }
-  for (let version = current + 1; version <= migrations.length; version++) {
+  const from = current === 0 ? birth(store, migrations, lock) : current;
+  for (let version = from + 1; version <= migrations.length; version++) {
     const statements = migrations[version - 1] ?? [];
     store.transactionSync(() => {
       for (const statement of statements) {
@@ -86,16 +107,50 @@ export function migrate(store: MigrationStorage, migrations: readonly Migration[
 }
 
 /**
+ * A new object's schema, in one transaction: `lock`'s `born` statements, each in an `exec` of
+ * its own (Cloudflare caps a statement at 100 KB), then the version its pins end at and their
+ * digests. The pins are held to the code's first: a lock past the code, or a pin the code
+ * reads differently, refuses before anything is written. The version now stored.
+ */
+function birth(store: MigrationStorage, migrations: readonly Migration[],
+               lock: MigrationLock): number {
+  const pinned = lock.deployed.length;
+  if (pinned > migrations.length) {
+    throw new Error(`the migration lock pins ${pinned} migrations and this code holds ` +
+                    `${migrations.length}; refusing to run`);
+  }
+  for (const [index, digest] of lock.deployed.entries()) {
+    if (digest !== migrationDigest(migrations[index]!)) {
+      throw new Error(`${MIGRATION_CHANGED} (migration ${index + 1})`);
+    }
+  }
+  if (pinned === 0) {
+    return 0;
+  }
+  store.transactionSync(() => {
+    for (const statement of lock.born) {
+      store.sql.exec(statement);
+    }
+    store.sql.exec("INSERT INTO schema_version (only, version) VALUES (1, ?)", pinned);
+    for (const [index, digest] of lock.deployed.entries()) {
+      store.sql.exec("INSERT INTO schema_digests (version, sha256) VALUES (?, ?)", index + 1,
+                     digest);
+    }
+  });
+  return pinned;
+}
+
+/**
  * In the caller's transaction: the object's schema made afresh, as a new object's start makes
  * it. Every table of `tables` (each one its migrations made, as the object names them) is
- * dropped with its indexes and triggers, and this module's own two with them, then every
- * migration is applied again from the first. The runtime's own tables, which no migration
- * made, stay. The version now stored.
+ * dropped with its indexes and triggers, and this module's own two with them, then the object
+ * is born again at `lock` (`migrate`). The runtime's own tables, which no migration made,
+ * stay. The version now stored.
  */
 export function remigrate(store: MigrationStorage, migrations: readonly Migration[],
-                          tables: readonly string[]): number {
+                          lock: MigrationLock, tables: readonly string[]): number {
   for (const table of [...tables, "schema_version", "schema_digests"]) {
     store.sql.exec(`DROP TABLE IF EXISTS ${table}`);
   }
-  return migrate(store, migrations);
+  return migrate(store, migrations, lock);
 }

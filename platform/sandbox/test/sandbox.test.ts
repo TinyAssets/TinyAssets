@@ -23,6 +23,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OPEN_GATES, writeControl } from "../../ci/fixtures";
+import { madeOf, migratedAfresh, polled, until } from "../../ci/workerd";
 import {
   closedNetwork, EGRESS_HOST, egressTokenOf, GENERATION_HEADER, generationOf, runUrls,
   signinUrls, withEgressToken, withGeneration,
@@ -30,7 +31,9 @@ import {
 import { agentHooks } from "../../contract/src/agent-definition";
 import { sha256Hex } from "../../contract/src/digest";
 import { LEASE_TTL_S, RUN_FALLBACKS } from "../../contract/src/limits";
-import { MIGRATION_CHANGED, migrate, migrationDigest } from "../../contract/src/migrate";
+import {
+  type Migration, MIGRATION_CHANGED, migrate, migrationDigest, type MigrationLock,
+} from "../../contract/src/migrate";
 import { refusalOf } from "../../contract/src/refusal";
 import { CARRY_FILE, inboxCode, inboxDoc, INBOX, INCOMING, LEASE_FILE, PROTOCOL,
          SPEAKS } from "../runner/protocol";
@@ -38,6 +41,8 @@ import { shapeProblems, spokenShape } from "../runner/test/state-shape";
 import Sandbox from "../src/index";
 import { runnerBytes, runnerDigest } from "../src/runner-bytes";
 import { CONTROL_MIGRATIONS, SLOTS_MIGRATIONS } from "../src/schema";
+import CONTROL_LOCK from "../migrations/SandboxControl.json" with { type: "json" };
+import SLOTS_LOCK from "../migrations/SandboxSlots.json" with { type: "json" };
 import { SLOTS } from "../src/slots";
 import type { SandboxStart } from "../../contract/src/sandbox";
 
@@ -88,17 +93,12 @@ const seen = async (): Promise<Seen> => await e2b("/state") as unknown as Seen;
 
 /** What the fake saw, once `found` holds of it: a call another request makes, awaited. */
 async function seenOnce(found: (state: Seen) => boolean, what: string): Promise<Seen> {
-  const until = Date.now() + 5_000;
-  for (;;) {
-    const state = await seen();
-    if (found(state)) {
-      return state;
-    }
-    if (Date.now() > until) {
-      throw new Error(`the fake never saw ${what}`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 20));
+  const last = await polled(seen, found);
+  if (!found(last)) {
+    throw new Error(`the fake never saw ${what} (it saw ${last.pages.length} pages, ` +
+                    `${last.rings.length} rings and ${last.commands.length} commands)`);
   }
+  return last;
 }
 
 /**
@@ -229,6 +229,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  // A look of this test's owners that runs on into the next test meets the fake's next reset
+  // (`fake-e2b.ts` `born`), so nothing of it lands in that test's record.
   for (const who of made.splice(0)) {
     await slots().leave(who);
   }
@@ -504,6 +506,16 @@ describe("a start", () => {
     expect(state.sandboxes[0]!.network.allowOut).toEqual(
       expect.arrayContaining(["accounts.google.com", "claude.ai"]));
     expect(state.commands.at(-1)!.argv.slice(1)).toEqual(["launch", second]);
+  });
+
+  it("leaves no call in the next test's record from a look still running after it", async () => {
+    await e2b("/script", { signin: { "claude-code": 0 } });
+    const who = owner();
+    expect(await stub(who).start(start())).toEqual({ started: true });
+    // The next test begins (its reset), and this owner's look runs as the runtime would.
+    await e2b("/reset", {});
+    await runDurableObjectAlarm(stub(who));
+    expect((await seen()).calls).toEqual([]);
   });
 
   it("answers sandbox_lost when a joining run finds no sandbox to run in", async () => {
@@ -1260,11 +1272,7 @@ describe("the look before the runtime ceiling", () => {
     // The release finds the sandbox gone: forgotten, its slot owed, and no row left to look at.
     expect(await stub(who).release({ lease_id: LEASE.lease_id })).toEqual({ paused: false });
     // The look armed at once takes it to the line, with no one running the alarm by hand.
-    const until = Date.now() + 5_000;
-    while (await reserved() > 0) {
-      expect(Date.now()).toBeLessThan(until);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    await until(async () => await reserved() === 0, "the line to take the owed slot back");
   });
 
   it("gives back every slot owed before an erasure deletes the object's storage", async () => {
@@ -1540,11 +1548,7 @@ describe("the runner, by digest", () => {
         expect((await seen()).sandboxes[0]!.state).toBe("running");
         expect(await runInDurableObject(stub(who), (_instance, state) =>
           state.storage.sql.exec("SELECT paused FROM sandboxes").one().paused)).toBe(0);
-        const until = Date.now() + 5_000;
-        while (await alarmOf(who) === null) {
-          expect(Date.now()).toBeLessThan(until);
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
+        await until(async () => await alarmOf(who) !== null, "the look armed");
       }
     });
   }
@@ -2339,7 +2343,7 @@ describe("the schema", () => {
       expect(kept(state)).toEqual(digests(CONTROL_MIGRATIONS));
       const edited = [[...CONTROL_MIGRATIONS[0]!, "CREATE TABLE probe (n INTEGER)"],
                       ...CONTROL_MIGRATIONS.slice(1)];
-      expect(() => migrate(state.storage, edited)).toThrow(MIGRATION_CHANGED);
+      expect(() => migrate(state.storage, edited, CONTROL_LOCK)).toThrow(MIGRATION_CHANGED);
     });
     const line = env.LINE.getByName(SLOTS);
     await line.turn("nobody");
@@ -2351,6 +2355,24 @@ describe("the schema", () => {
     await runInDurableObject(stub(who), (_instance, state) => {
       expect(kept(state)).toEqual(digests(CONTROL_MIGRATIONS));
     });
+  });
+
+  it("is each object's born at its lock as one of migration 1 is migrated: the same schema in " +
+     "rowid order, rows, sequence, version and digests", async () => {
+    // Both in one object, so nothing its start writes tells them apart (`madeOf`).
+    const same = (state: DurableObjectState, migrations: readonly Migration[],
+                  lock: MigrationLock) => {
+      migratedAfresh(state.storage, migrations, lock);
+      const born = madeOf(state.storage.sql);
+      expect(born.rows["schema_digests"]).toHaveLength(migrations.length);
+      migratedAfresh(state.storage, migrations.slice(0, 1), { deployed: [], born: [] });
+      expect(migrate(state.storage, migrations, lock)).toBe(migrations.length);
+      expect(madeOf(state.storage.sql)).toEqual(born);
+    };
+    await runInDurableObject(stub(owner()), (_instance, state) =>
+      same(state, CONTROL_MIGRATIONS, CONTROL_LOCK));
+    await runInDurableObject(env.LINE.getByName(`line-${crypto.randomUUID()}`),
+                             (_instance, state) => same(state, SLOTS_MIGRATIONS, SLOTS_LOCK));
   });
 });
 

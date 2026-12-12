@@ -12,5 +12,14 @@
     "fc7df804360c731603b5a815ab1236517a266dd25e3a99dd8b61a6a210e37103",
     "8ccc91b3b31e7489458dfcc2a4a8312fbc4415a04d2b16e9d94c3a8504e8a19e",
     "14fc0b977a4f0302d4b7c4db164d7153c00aa59cfd51712eb8196f5048390e61"
+  ],
+  "born": [
+    "CREATE TABLE sandboxes (authority TEXT PRIMARY KEY, sandbox_id TEXT NOT NULL, lease_id TEXT, end_at REAL NOT NULL, renewing INTEGER NOT NULL DEFAULT 0, releasing INTEGER NOT NULL DEFAULT 0, paused INTEGER NOT NULL DEFAULT 0, idle_since REAL, retry_at REAL, tries INTEGER NOT NULL DEFAULT 0, runner TEXT NOT NULL, network_due TEXT, kill_at REAL, heard INTEGER NOT NULL DEFAULT 0, prepared INTEGER NOT NULL DEFAULT 0, template TEXT, move_to TEXT, move_tag TEXT, move_tag_until REAL, move_tries INTEGER NOT NULL DEFAULT 0, move_after REAL)",
+    "CREATE TABLE launched (run TEXT PRIMARY KEY, authority TEXT NOT NULL, lease_id TEXT NOT NULL, hosts TEXT NOT NULL DEFAULT '[]')",
+    "CREATE TABLE meter_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, authority TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('start', 'resume', 'pause', 'kill')), at INTEGER NOT NULL)",
+    "CREATE TABLE known (only INTEGER PRIMARY KEY CHECK (only = 1), runtime_s INTEGER NOT NULL, concurrency INTEGER NOT NULL, window_s INTEGER NOT NULL, failures INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE owed (sandbox_id TEXT PRIMARY KEY)",
+    "CREATE TABLE control_kept (only INTEGER PRIMARY KEY CHECK (only = 1), text TEXT NOT NULL, read_at INTEGER NOT NULL)",
+    "CREATE TABLE retiring (sandbox_id TEXT PRIMARY KEY)"
   ]
 }
