@@ -1,6 +1,6 @@
 # device-confine: why folder grants wait for confinement (research, 2026-12-12, code at origin/main 8ebbf09de)
 
-The owed line (`docs/decisions/untangle-2026-11/desktop-app.md:277`): "Folder grants one at a
+The owed line in `docs/decisions/untangle-2026-11/desktop-app.md` § Owed: "Folder grants one at a
 time, through the system's folder picker, never synced or counted (`untangle/desktop-folders`)."
 
 ## Verdict
@@ -73,8 +73,12 @@ real move (Direction 5). Below are the facts, the design, and the proposed split
   - macOS `sandbox-exec(1)` is marked DEPRECATED in its man page but still works. It is what
     Codex and Claude Code use, and Apple offers no supported replacement for a CLI [M1].
   - Linux Landlock [L1] lets "any process, including unprivileged ones" restrict itself and its
-    children, with allow-listed reads and writes per hierarchy, from Linux 5.13 (with
-    `no_new_privs`).
+    children, with allow-listed reads and writes per hierarchy, with `no_new_privs`. It works
+    only where Landlock is in the kernel's enabled LSM list, and its rights grow by ABI version
+    (1 from Linux 5.13; cross-directory rename and link, `refer`, at 2; truncate at 3; TCP
+    bind and connect at 4, Linux 6.7). So "can be confined" probes the ABI, not the kernel
+    version, and the loopback forwarder is a confined path only as a Unix socket, or over TCP
+    at ABI 4.
   - bubblewrap needs unprivileged user namespaces. Ubuntu 24.04 restricts those by AppArmor by
     default, and a profile in `/etc/apparmor.d` (root) lifts the restriction [U1].
 - **Keychains.** Claude Code keeps its sign-in in the macOS Keychain keyed to its config folder
@@ -98,9 +102,9 @@ real move (Direction 5). Below are the facts, the design, and the proposed split
    It is chosen over sandbox-runtime: reads must be allow-listed, and that runtime's are
    deny-listed and in beta; the research decides finally. Per-engine probes (sign-in, keychain,
    session paths) must pass live. A computer where the profile cannot apply refuses device runs
-   loudly (Fact 8), and the report says so, so `choose` places elsewhere. This also takes the
-   rule files out of the agent's reach, which changes the app's words "On your computer, your
-   rule files are editable".
+   loudly (Fact 8), and the report says so, so `choose` places elsewhere. The agent's folder,
+   its rule files among them, stays writable inside the confinement, so ADR-040's "on your
+   computer, your rule files are editable there" holds (section 7).
 2. **Then the grant** (`untangle/desktop-folders`):
    - One folder per pick: `showOpenDialog(window, {properties: ["openDirectory"]})`, its path's
      real path taken once.
@@ -131,9 +135,8 @@ real move (Direction 5). Below are the facts, the design, and the proposed split
 - That a device which cannot be confined takes no runs. This follows from ADR-040's "off until
   granted" and Fact 8, but it removes device runs from Linux computers without Landlock and
   from Windows until it is built.
-- That the rule files become unwritable by the agent on the device, so the founder's words
-  "rules are editable there" (ADR-040 decision 8) change. This is stronger, not looser, but it
-  is the founder's text.
+- Whether the rule files stay writable by the agent on the device, as ADR-040 decision 8 says
+  ("your rule files are editable there").
 
 ## 7. The coordinator's answers (2026-12-12)
 
@@ -143,7 +146,7 @@ Both are engineering calls inside ADR-040, so neither goes to the founder:
   that could reach them would make that untrue (Fact 8).
 - The rule files stay writable. The confinement includes the agent's folder, its rule files
   among them, so ADR-040's "on your computer, your rule files are editable there" still
-  holds. Section 4's note that confining takes them out of reach does not stand.
+  holds.
 
 ## Sources (read 2026-12-12)
 
