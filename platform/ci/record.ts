@@ -130,13 +130,18 @@ export interface Failed {
   readonly outcome: Exclude<Outcome, "passed">;
 }
 
-/** Each way a comparison fails: a run that did not pass, or a difference the body does not name. */
+/**
+ * Why the check fails: each run that did not pass, each recorder that differs and the body
+ * does not name (`wanted`), and, when `stopped`, that it compared none (`differing` is then
+ * empty: a run it stopped recorded part of its lines, and one it did not start none).
+ */
 export function problems(differing: readonly string[], failed: readonly Failed[],
-                         wanted: ReadonlySet<string>): string[] {
+                         wanted: ReadonlySet<string>, stopped?: Stopped): string[] {
   return [
     ...failed.map(({ run, outcome }) => `the ${run} recorders' run ${outcome} (its log is above)`),
     ...differing.filter((name) => !wanted.has(name))
       .map((name) => `${name} differs, and the body's Recorders-Differ: line does not name it`),
+    ...stopped === undefined ? [] : [`the check ${stopped}, so it compared no recorder`],
   ];
 }
 
@@ -180,14 +185,18 @@ export async function stopping<T>(ms: number,
 /**
  * `command` run in `cwd` as `what` names it, each line it prints offered to `line`, and each
  * line `line` does not keep, and all it prints to stderr, appended to the log at `log`: how it
- * ended. It runs in a process group of its own, which is killed when it exits or when `stop`
- * aborts, so nothing it started (`npx`'s vitest, its workerd) outlives it or holds its output
- * open. A run that does not pass has its log's last `TAIL_LINES` printed to this process's
- * output, the job's.
+ * ended, or null when `stop` had already stopped the check, which then starts nothing, so its
+ * errors name only the runs it cut off. It runs in a process group of its own, which is
+ * killed when it exits or when `stop` aborts, so nothing it started (`npx`'s vitest, its
+ * workerd) outlives it or holds its output open. A run that does not pass has its log's last
+ * `TAIL_LINES` printed to this process's output, the job's.
  */
 export async function ran(what: string, command: readonly string[], cwd: string, log: string,
                           stop: AbortSignal, line: (text: string) => boolean = () => false):
-    Promise<Outcome> {
+    Promise<Outcome | null> {
+  if (stop.aborted) {
+    return null;
+  }
   const out = createWriteStream(log, { flags: "a" });
   const child = spawn(command[0]!, command.slice(1),
                       { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -197,11 +206,7 @@ export async function ran(what: string, command: readonly string[], cwd: string,
     stopped = stop.reason as Stopped;
     ended(child);
   };
-  if (stop.aborted) {
-    halt();
-  } else {
-    stop.addEventListener("abort", halt, { once: true });
-  }
+  stop.addEventListener("abort", halt, { once: true });
   child.on("exit", () => {
     stop.removeEventListener("abort", halt);
     ended(child);
@@ -273,10 +278,13 @@ async function recordWorkspace(sides: readonly Side[], workspace: string, shard:
       lines?.push(text.replace(/"next":"[^"]*"/g, '"next":"<b64>"'));
       return lines !== undefined;
     };
-    const outcome = lists[at] !== "passed" ? lists[at]!
+    const outcome = lists[at] !== "passed" ? lists[at] ?? null
       : await ran(`the ${run} recorders' run`, ["npx", "vitest", "run", ...CONFIG,
                                                 "--disableConsoleIntercept", "--reporter=verbose",
                                                 ...filter, ...files], cwd, log, stop, keep);
+    if (outcome === null) {
+      return null;
+    }
     for (const { name, prefix } of recorders) {
       const lines = kept.get(`${prefix}\t`)!.sort();
       writeFileSync(join(side.out, `${name}.txt`), lines.map((text) => `${text}\n`).join(""));
@@ -287,12 +295,15 @@ async function recordWorkspace(sides: readonly Side[], workspace: string, shard:
   }));
   return runs.flatMap(({ run }, at) => {
     const outcome = outcomes[at]!;
-    return outcome === "passed" ? [] : [{ run, outcome }];
+    return outcome === "passed" || outcome === null ? [] : [{ run, outcome }];
   });
 }
 
-/** Shard `shard` of every recorder, on every side, until `stop`: the runs that did not pass. */
-async function record(sides: readonly Side[], shard: Shard, stop: AbortSignal):
+/**
+ * Shard `shard` of every recorder, on every side, until `stop`, after which no run starts:
+ * the runs that did not pass.
+ */
+export async function record(sides: readonly Side[], shard: Shard, stop: AbortSignal):
     Promise<Failed[]> {
   const failed: Failed[] = [];
   for (const workspace of new Set(TABLE.map((recorder) => recorder.workspace))) {
@@ -336,7 +347,7 @@ async function installed(side: Side, stop: AbortSignal): Promise<void> {
   const outcome = await ran(what, ["npm", "ci"], side.platform, join(side.out, "install.log"),
                             stop);
   if (outcome !== "passed") {
-    throw new Error(`${what} ${outcome}`);
+    throw new Error(`${what} ${outcome ?? `did not start: the check ${String(stop.reason)}`}`);
   }
 }
 
@@ -369,7 +380,8 @@ async function check(base: string, shard: Shard, body: string,
     const found = await installs([from, to], stop);
     if (found.length === 0) {
       const failed = await record([from, to], shard, stop);
-      found.push(...problems(differences(from.out, to.out), failed, wanted));
+      found.push(...stop.aborted ? problems([], failed, wanted, stop.reason as Stopped)
+        : problems(differences(from.out, to.out), failed, wanted));
     }
     for (const problem of found) {
       console.error(`::error::recorders ${shard.index}/${shard.count}: ${problem}`);

@@ -43,6 +43,8 @@ The repository is public: standard runners bill no minutes, so the cost is runne
 ### The count, by the model
 
 Mean shard = F + W/n. Slowest shard, evened by count, about 1.03 x the mean (the residual is weight within a block, and a block's tests are dealt evenly). The max, from the measured shards' max/p50 of 1.38 to 1.50, about 1.43 x the mean.
+Corrected by `recorder-hang.md` (#6029): dealt shards' max is about 1.30 x their mean
+(482 shards at six, 37 at nine); 1.43 was the hash split's.
 
 | n | Mean | Slowest of a run | Max | Runner-s a run |
 |---|---|---|---|---|

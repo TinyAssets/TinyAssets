@@ -32,7 +32,7 @@
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
-  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, matchesGlob } from "node:path";
@@ -45,7 +45,8 @@ import { ELSEWHERE, REPORTING } from "../coverage";
 import { packagesOf } from "../kit/imports";
 import {
   DEADLINE_MINUTES, dealt, declared, installs, type Outcome, problems as recordProblems,
-  ran as recordRan, RECORDED, shardOf, type Stopped, TAIL_LINES, WATCHDOG_MINUTES,
+  ran as recordRan, record as recordAll, RECORDED, shardOf, type Stopped, TAIL_LINES,
+  WATCHDOG_MINUTES,
 } from "../record";
 import { type PlatformGuard, platformGuards } from "../timeouts";
 import { PLATFORM, REPO } from "../paths";
@@ -1116,6 +1117,8 @@ describe("platform-recorders", () => {
     expect(recordProblems([], [{ run: "head owner", outcome: "timed out" }],
                           declared("Recorders-Differ: rv"))).toHaveLength(1);
     expect(recordProblems(["tools"], [], declared("> Recorders-Differ: tools"))).toHaveLength(1);
+    expect(recordProblems([], [], new Set(), "interrupted"))
+      .toEqual(["the check interrupted, so it compared no recorder"]);
     for (const body of ["Recorders-Differ: rcp", "Recorders-Differ:",
                         "Recorders-Differ: rpc\nRecorders-Differ: rv"]) {
       expect(() => declared(body), body).toThrow();
@@ -1128,7 +1131,7 @@ describe("platform-recorders", () => {
    * names.
    */
   async function runOf(script: string, stopAt?: string):
-      Promise<{ outcome: Outcome; printed: string[]; shown: string }> {
+      Promise<{ outcome: Outcome | null; printed: string[]; shown: string }> {
     const dir = mkdtempSync(join(tmpdir(), "ran-"));
     const stop = new AbortController();
     const shown: string[] = [];
@@ -1295,6 +1298,61 @@ describe("platform-recorders", () => {
     child.stdin.end("removed\n");
     expect(await ended).toEqual([0, null]);
     expect(printed).toContain("removed, interrupted");
+  });
+
+  it("starts no run once the check is stopped, so its errors name only the runs it cut off",
+     async () => {
+    const dir = mkdtempSync(join(tmpdir(), "record-"));
+    const shown: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((text) => { shown.push(text); });
+    try {
+      const stopped = new AbortController();
+      stopped.abort("timed out" satisfies Stopped);
+      expect(await recordRan("a run", [process.execPath, "-e", ""], dir, join(dir, "run.log"),
+                             stopped.signal)).toBeNull();
+      expect(existsSync(join(dir, "run.log"))).toBe(false);
+      // Each side's vitest lists one test and runs it, but its doors run never ends.
+      const sides = ["base", "head"].map((label) => {
+        const platform = join(dir, label);
+        for (const folder of ["doors", "owner", "node_modules/.bin", "out"]) {
+          mkdirSync(join(platform, folder), { recursive: true });
+        }
+        writeFileSync(join(platform, "package.json"), JSON.stringify({ name: label }));
+        writeFileSync(join(platform, "node_modules/.bin/vitest"), [
+          "#!/usr/bin/env node",
+          "const fs = require('node:fs'); const path = require('node:path');",
+          "const step = `${path.basename(process.cwd())} ${process.argv[2]}`;",
+          "fs.appendFileSync(path.join(process.cwd(), '..', 'started'), step + '\\n');",
+          "if (step === 'doors run') { setInterval(() => {}, 1000); }",
+          "else if (process.argv[2] === 'list') {",
+          "  const json = process.argv.find((arg) => arg.startsWith('--json='));",
+          "  fs.writeFileSync(json.slice('--json='.length), JSON.stringify([{ name: 'a door' }]));",
+          "}",
+        ].join("\n"));
+        chmodSync(join(platform, "node_modules/.bin/vitest"), 0o755);
+        return { platform, out: join(platform, "out"), label };
+      });
+      const started = (side: { platform: string }) => existsSync(join(side.platform, "started"))
+        ? readFileSync(join(side.platform, "started"), "utf8") : "";
+      const stop = new AbortController();
+      const watchers = sides.map((side) => watch(side.platform, () => {
+        if (sides.every((each) => started(each).includes("doors run"))) {
+          stop.abort("timed out" satisfies Stopped);
+        }
+      }));
+      try {
+        expect(await recordAll(sides, shardOf("1/1"), stop.signal)).toEqual([
+          { run: "base doors", outcome: "timed out" }, { run: "head doors", outcome: "timed out" },
+        ]);
+      } finally {
+        watchers.forEach((watcher) => watcher.close());
+      }
+      expect(sides.map(started)).toEqual(["doors list\ndoors run\n", "doors list\ndoors run\n"]);
+      expect(shown.filter((text) => /\b(?:owner|rpc|rv)\b/.test(text))).toEqual([]);
+    } finally {
+      log.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("loads on the bare checkout its job runs it on: its check imports no package", () => {

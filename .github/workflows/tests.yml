@@ -448,7 +448,8 @@ jobs:
   # The count: past 7 minutes a shard, it rises before the watchdog moves
   # (docs/decisions/untangle-2026-11/recorder-shards.md). At six, 223 of 482 shards took
   # over 7 minutes, from 2026-12-08 to 2026-12-10; nine is the least count whose slowest
-  # shard, about 390 s by that measure, is under it, for about 240 runner-seconds a run more
+  # shard, about 386 s by that model with dealt shards' max over mean of 1.30, is under it
+  # (measured at nine: a max of 388 s), for about 240 runner-seconds a run more
   # (docs/decisions/untangle-2026-11/recorder-hang.md).
   #
   # timeout-minutes is a watchdog: the queue's ceiling (`required-tests`' watchdog), since

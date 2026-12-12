@@ -54,14 +54,24 @@ file's tests only when the file ends. So the job showed nothing after the doors.
    - That step writes `compare=false` for a run that is not a PR's, and otherwise a base that
      is a 40-hex SHA or it fails; the comparison skips only on `compare=false`, so a base
      never set reaches the check, which fails on it.
+   - A stopped check starts no run: `ran()` returns null for one asked after the stop, so the
+     `::error::` lines name only the runs it cut off, and one more says that it compared no
+     recorder (`problems`' `stopped`).
    - Both trees' installs run to their end (`installs`, `Promise.allSettled`) before the
      check goes on or removes the base tree, and each that failed is its own `::error::`.
    - The recording runs with vitest's `verbose` reporter, one line per test as it ends, with
      its time: a cut-off run's log shows whether every test was slow or one never ended.
 2. **The count: 6 to 9.** `recorder-shards.md` item 9 raises it past 7 minutes a shard; 223
-   of the 482 shards were past it (p50 406 s, max 528). By its model (F about 79 s, W about
-   1,960 s a side, slowest about 1.3 x the mean), 8 gives about 421 s and 9 about 386 s. It
-   costs about 240 runner-seconds a run. A median shard on a 5x runner then ends inside the
+   of the 482 shards were past it (mean 408 s, p50 406, max 528). By its model, mean shard
+   = F + W/n (F about 79 s, W about 1,960 s a side), times the factor from the mean to the
+   max shard. That factor is this data's own max over mean, 528 / 408 = 1.30 (its max/p50,
+   528 / 406, is the same), not the model's 1.43: the model measured max/p50 on shards split
+   by hash, whose counts ran from 125 to 156 of 561, and dealt shards are even by count. By
+   1.30, 8 gives about 421 s and 9 about 386 s. Checked at nine: the 37 shards this PR's own
+   runs recorded took a mean of 300 s (the model: 297) and a max of 388 (the model: 386), a
+   max over mean of 1.29. So nine holds, and ten would add one more F, about 79
+   runner-seconds a run, for a max already 30 s under 7 minutes. Nine costs about 240
+   runner-seconds a run more than six. A median shard on a 5x runner then ends inside the
    deadline; the slowest still does not, and fails as `timed out` with its log.
 
 ## Proof
@@ -99,6 +109,10 @@ once and restored:
 | `_GH_READ_RETRIED` changed alone | the guard |
 | `_GH_READ_SECONDS` changed alone | the guard |
 | the guard taking any copy | its mutations of the ref pattern and the read's time in the copy |
+| a run started after the check stopped (`ran()`'s early return gone) | the stopped-check test |
+| a run not started still writes and prints its lines | the stopped-check test |
+| a run not started named as failed | the stopped-check test |
+| a stopped check's problem dropped | the problems test |
 
 ## Left
 
