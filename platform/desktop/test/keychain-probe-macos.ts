@@ -33,7 +33,8 @@
  * page shown of the record's device shape, then cancelled, every process of it gone.
  *
  * D fails the job unless: every `security` call returned within `SECURITY_MS`; Claude Code's
- * write landed in `.credentials.json` (0600), and no keychain item of its was made; `auth
+ * write landed in `.credentials.json` (0600), and no keychain item of its was made, there or
+ * in the user's login keychain (looked for in the job's session, before the cleanup); `auth
  * status` answered, signed out, within `COMMAND_MS`; the login page showed and the sign-in
  * ended at its cancel, nothing of it left; and nothing of the probe is left (no item, plist,
  * loaded service or process). It prints one JSON line a context and exits 0 only then.
@@ -160,10 +161,13 @@ async function child(context: string, engines: string, run: string): Promise<unk
   };
   const found = () => Object.fromEntries(Object.entries(homes).map(([name, at]) =>
     [name, code(timed([SECURITY, "find-generic-password", "-s", service], securityEnv(at)))]));
-  // Each context from no file, so what it finds after is its own write, never an earlier
-  // context's: a write Claude Code skips (a keychain call past its 2000 ms) leaves none.
+  // Each context from no file and no item of the service, with either `HOME`, so what it
+  // finds after is its own write, never an earlier context's: a write Claude Code skips (a
+  // keychain call past its 2000 ms) leaves none. Each delete is bounded as every call is.
+  const cleared = Object.fromEntries(Object.entries(homes).map(([name, at]) =>
+    [name, code(timed([SECURITY, "delete-generic-password", "-s", service], securityEnv(at)))]));
   rmSync(credentials, { force: true });
-  const before = file();
+  const before = { cleared, file: file(), keychain: found() };
   const added = timed([bin, "mcp", "add", "--scope", "user", "--transport", "http", "ta-probe",
                        "https://probe.invalid/mcp", "--client-id", "ta-probe", "--client-secret"],
                       { ...env, MCP_CLIENT_SECRET: randomBytes(16).toString("hex") });
@@ -294,6 +298,7 @@ async function main(): Promise<void> {
     uid: account.uid, gid: account.gid, env: { PATH: SYSTEM_PATH, HOME: account.home },
     stdio: "ignore", timeout: COMMAND_MS }).status;
   const records: Record<string, unknown> = {};
+  let itemAfterD: number | null = null;
   let held = true;
   const said = (check: string, ok: boolean, ran: unknown) => {
     held &&= ok;
@@ -320,6 +325,9 @@ async function main(): Promise<void> {
       rmSync(daemonPlist, { force: true });
       records["D"] = { loaded: code(loaded), ...came ? result(daemon) as object : {},
                        child: result(outOf("D")) };
+      // Claude Code's item, looked for as the user in the job's own session with the real
+      // `HOME`, its login keychain's: before the cleanup below deletes any.
+      itemAfterD = asUser([SECURITY, "find-generic-password", "-s", services[0]!]);
     }
 
     // J: the job's own session, which sudo kept.
@@ -378,7 +386,9 @@ async function main(): Promise<void> {
   type Child = {
     keychains: Record<string, { list: Ran; default: Ran }>;
     item: Record<string, Record<string, Ran>>;
-    store: { before: unknown; add: Ran; file: { mode: string; keys: string[] } | null;
+    store: { before: { cleared: Record<string, Ran>; file: unknown;
+                       keychain: Record<string, Ran> };
+             add: Ran; file: { mode: string; keys: string[] } | null;
              keychain: Record<string, Ran> };
     gone: { remove: Ran; keychain: Record<string, Ran> };
     status: Ran & { loggedIn: unknown };
@@ -389,15 +399,21 @@ async function main(): Promise<void> {
   if (d !== null) {
     const calls = [...Object.values(d.keychains).flatMap((each) => [each.list, each.default]),
                    ...Object.values(d.item).flatMap((each) => Object.values(each)),
+                   ...Object.values(d.store.before.cleared),
+                   ...Object.values(d.store.before.keychain),
                    ...Object.values(d.store.keychain), ...Object.values(d.gone.keychain)];
     said(`D: every security call returned within ${SECURITY_MS} ms`,
          calls.every((call) => call.exit !== null && call.ms < SECURITY_MS),
          { ms: calls.map((call) => call.ms) });
     said("D: Claude Code's store landed in .credentials.json (0600), no keychain item of its",
-         d.store.before === null && d.store.add.exit === 0 && d.store.file?.mode === "600"
+         d.store.before.file === null
+         && Object.values(d.store.before.keychain).every((find) => find.exit !== 0)
+         && d.store.add.exit === 0 && d.store.file?.mode === "600"
          && d.store.file.keys.length > 0
          && Object.values(d.store.keychain).every((find) => find.exit !== 0),
          { add: d.store.add.exit, file: d.store.file, keychain: d.store.keychain });
+    said("D: no Claude Code item in the user's login keychain, looked for in the job's session",
+         itemAfterD === 44, { find: itemAfterD });
     said(`D: claude auth status answered, signed out, within ${COMMAND_MS} ms`,
          d.status.exit !== null && d.status.ms < COMMAND_MS && d.status.loggedIn === false,
          d.status);
