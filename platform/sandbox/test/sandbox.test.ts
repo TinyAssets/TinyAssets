@@ -668,6 +668,26 @@ describe("the platform's line", () => {
     await rung(waiter);
   });
 
+  it("keeps the head's wake deadline when another owner joins or retries", async () => {
+    const line = env.LINE.getByName(crypto.randomUUID());
+    const first = owner();
+    const next = owner();
+    const alarm = () => runInDurableObject(line, (_i, state) => state.storage.getAlarm());
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await line.wait(first, CEILING);
+      const due = await alarm();
+      expect(due).not.toBeNull();
+      vi.setSystemTime(Date.now() + LEASE_TTL_S * 500);
+      await line.wait(next, CEILING);
+      expect(await alarm()).toBe(due);
+      await line.wait(first, CEILING);
+      expect(await alarm()).toBe(due);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("rings the first in line again, backing off, while no free is seen", async () => {
     const line = env.LINE.getByName(crypto.randomUUID());
     const waiter = owner();
