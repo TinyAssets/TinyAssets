@@ -25,8 +25,9 @@
  * list and default keychain with `HOME` the engine home (as Claude Code's `security` calls see
  * it) and the user's real home; a throwaway item added, found (never its value) and deleted
  * with each `HOME`, each call's exit and time; Claude Code's own store written with a random,
- * non-credential MCP client secret (`claude mcp add --client-secret`), then where it landed
- * (`.credentials.json` under `CLAUDE_CONFIG_DIR`, its mode and its top-level key names, or a
+ * non-credential MCP client secret (`claude mcp add --client-secret`), from no
+ * `.credentials.json` (an earlier context's removed, so a write it skips leaves none), then
+ * where it landed (`.credentials.json` under `CLAUDE_CONFIG_DIR`, its mode and its top-level key names, or a
  * `Claude Code-credentials-<hash>` keychain item, by exit code alone), then removed;
  * `claude auth status`'s answer and time; and the real `claude auth login` by `signIn`, its
  * page shown of the record's device shape, then cancelled, every process of it gone.
@@ -159,6 +160,9 @@ async function child(context: string, engines: string, run: string): Promise<unk
   };
   const found = () => Object.fromEntries(Object.entries(homes).map(([name, at]) =>
     [name, code(timed([SECURITY, "find-generic-password", "-s", service], securityEnv(at)))]));
+  // Each context from no file, so what it finds after is its own write, never an earlier
+  // context's: a write Claude Code skips (a keychain call past its 2000 ms) leaves none.
+  rmSync(credentials, { force: true });
   const before = file();
   const added = timed([bin, "mcp", "add", "--scope", "user", "--transport", "http", "ta-probe",
                        "https://probe.invalid/mcp", "--client-id", "ta-probe", "--client-secret"],
