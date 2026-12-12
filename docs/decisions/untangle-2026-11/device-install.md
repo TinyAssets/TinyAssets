@@ -37,8 +37,10 @@ branch.
   login keychain, and needs none: Claude Code's keychain write is refused there and lands in
   `.credentials.json` under its `CLAUDE_CONFIG_DIR`, as its docs say, on macOS 15 and 26
   (the `keychain-probe` job, `device-install-helper-signin.md`). In the user's own session
-  with `HOME` the engine home (the keychain device's runner), `security` has no default
-  keychain and its add hangs, and Claude Code's write lands nowhere: owed there.
+  with `HOME` the engine home (the keychain device's runner), `security` had no default
+  keychain and its add hung, and Claude Code's write landed nowhere, until every engine home
+  was given keychain preferences naming the System keychain its default and search list, so
+  the write lands in the same file there too (`device-signin-macos-store.md`).
 
 ## The design, as built
 

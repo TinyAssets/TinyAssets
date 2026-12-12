@@ -15,11 +15,14 @@ name: Desktop protected install (macOS)
 # trial writes the machine's own paths: it runs only on this throwaway runner (root.mjs refuses
 # elsewhere). The Linux trials are the desktop app leg's, in tests.yml.
 #
-# keychain-probe: where a runner started by a root launch daemon, as the protected install's
-# helper starts it, keeps Claude Code's sign-in, and what each other context reaches of the
-# user's login keychain (platform/desktop/test/keychain-probe-macos.ts;
-# docs/decisions/untangle-2026-11/device-install-helper-signin.md), on each macOS the app
-# ships for. It signs in to nothing, its only values random ones made for it, never printed;
+# keychain-probe: that every engine home a device makes, its keychain preferences naming the
+# System keychain its default and search list (homeKeychain), keeps Claude Code's sign-in in
+# its own .credentials.json, in each context a runner runs in (the helper's launch daemon, the
+# user's own session), and leaves the user's own keychains be; and what a profile denying
+# securityd does to it
+# (platform/desktop/test/keychain-probe-macos.ts;
+# docs/decisions/untangle-2026-11/device-signin-macos-store.md), on each macOS the app ships
+# for. It signs in to nothing, its only values random ones made for it, never printed;
 # it writes the machine's own paths, so it runs only on this throwaway runner (root.mjs).
 #
 # confine: a device run's Seatbelt profile holds this Mac's Node, the runner's start proof
@@ -37,6 +40,7 @@ on:
       - "platform/desktop/helper/**"
       - "platform/desktop/runner/helped.ts"
       - "platform/desktop/runner/layout.ts"
+      - "platform/desktop/runner/run.ts"
       - "platform/desktop/runner/signin.ts"
       - "platform/desktop/runner/signins.ts"
       - "platform/desktop/test/keychain-probe-macos.ts"
@@ -144,7 +148,9 @@ jobs:
         # arm64 and Intel on macOS 15, and arm64 on macOS 26: standard runners alone.
         runner: [macos-15, macos-15-intel, macos-26]
     runs-on: ${{ matrix.runner }}
-    # A watchdog: Claude Code's install, then four contexts, each up to two minutes of its login.
+    # A watchdog: Claude Code's install, then four contexts, each up to two minutes of its
+    # login and a few 10 s bounds of its confined record (5ff6c9edf's runs, which waited out
+    # six candidates' hangs in each, took under 15 minutes).
     timeout-minutes: 15
     defaults:
       run:

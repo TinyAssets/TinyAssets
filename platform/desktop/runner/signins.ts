@@ -14,15 +14,16 @@ import { join } from "node:path";
 import type { DevicePlacement } from "../../sources/src/schema.ts";
 import { type Served, served, signsIn } from "../../sources/src/served.ts";
 import { COMMAND_MS } from "../../sandbox/runner/protocol.ts";
-import { safeDirs, safeRead } from "../../sandbox/runner/core/fsafe.ts";
+import { safeDirs, safeRead, safeWrite } from "../../sandbox/runner/core/fsafe.ts";
 import { installedAt } from "../../sandbox/runner/core/layout.ts";
 import { statesHold } from "../../sandbox/runner/core/login.ts";
 import { engineEnv, homeDirs } from "../../sandbox/runner/core/engine-env.ts";
 import { homeOf } from "../../sandbox/runner/core/session.ts";
 import { spawnBounded } from "../../sandbox/runner/core/spawn.ts";
 
+import { keychainPlist, SYSTEMS } from "../install/system.ts";
 import { type Confinement, engineCommand, homeReach } from "./confine.ts";
-import { type DeviceLayout, type DeviceSystem, engineHomeName } from "./layout.ts";
+import { type DeviceLayout, type DeviceSystem, deviceSystem, engineHomeName } from "./layout.ts";
 
 /** One engine's sign-in here, as the report names it. */
 export interface Signin {
@@ -30,11 +31,15 @@ export interface Signin {
   readonly signed_in: boolean;
 }
 
-/** The engine's one home here, made with the folders its record's home variables name. */
+/**
+ * The engine's one home here, made with the folders its record's home variables name and the
+ * system's keychain view (`homeKeychain`).
+ */
 export function engineHome(layout: DeviceLayout, rec: Served): string {
   const home = homeOf(layout, engineHomeName(rec));
   safeDirs("/", home, 0o700);
   homeDirs(home, rec);
+  homeKeychain(home);
   return home;
 }
 
@@ -53,6 +58,25 @@ export function homeTmp(home: string): string {
  */
 export function engineHomeEnv(rec: Served, home: string): Record<string, string> {
   return { ...engineEnv(rec, home), TMPDIR: homeTmp(home) };
+}
+
+/**
+ * `home` given the system's keychain view (`InstallSystem.homeKeychain`; macOS's alone,
+ * `device-signin-macos-store.md`): its own keychain preferences, written whole where they say
+ * anything else, so they name the System keychain its default and search list. Nothing here
+ * runs `security` or touches a keychain item. A write that fails throws (a link on its path is
+ * refused), so the home takes no run and its caller says why.
+ */
+export function homeKeychain(home: string): void {
+  const view = SYSTEMS[deviceSystem()].homeKeychain;
+  if (view === null) {
+    return;
+  }
+  const path = join(home, view.path);
+  const plist = new TextEncoder().encode(keychainPlist(view.entry));
+  if (safeRead(home, path)?.equals(plist) !== true) {
+    safeWrite(home, path, plist, 0o600);
+  }
 }
 
 /** Each engine's login status here, by its record's own check (`loginStatus`). */

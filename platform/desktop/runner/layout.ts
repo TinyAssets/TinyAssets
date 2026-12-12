@@ -106,10 +106,12 @@ export function systemsOf(program: string): string {
 /**
  * The home an engine's run uses here (`device-runner.md` §2): an engine signed in by its
  * vendor keeps one home, the engine's own, so its sign-in (Claude Code's `.credentials.json`
- * under its config folder, never a Keychain entry with `HOME` here; Codex's file under
- * `CODEX_HOME`) is there for every run; a run on a key alone is its own, made fresh, so a key
- * run reads no vendor sign-in. On a keychain-mode Mac, Claude Code keeps no sign-in here yet
- * (`untangle/device-signin-macos-store`, `device-install-helper-signin.md`).
+ * under its config folder; Codex's file under `CODEX_HOME`) is there for every run; a run on a
+ * key alone is its own, made fresh, so a key run reads no vendor sign-in. On macOS each home's
+ * own keychain preferences name the System keychain its default and search list
+ * (`homeKeychain`), so every CLI there keeps its sign-in in its own file, never a Keychain
+ * item: nothing of TinyAssets touches a keychain item with `HOME` a home here, and writes only
+ * that home's keychain preferences (`device-signin-macos-store.md`).
  */
 export function engineHomeName(record: Served): string {
   return `engine-${record.id}`;
