@@ -73,7 +73,8 @@ export function granting(asked: unknown[] = [], fields: Partial<Metering> = {}):
   return async (call) => {
     asked.push(call);
     return { metering: { max_output_tokens: 100, input_bytes: EGRESS_BODY_MAX, model: call.model,
-                         tier: call.tier, routed: false, ...fields } };
+                         tier: call.tier, routed: false, fallbacks: call.fallbacks,
+                         ...fields } };
   };
 }
 

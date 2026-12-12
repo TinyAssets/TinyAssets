@@ -421,8 +421,7 @@ export function fallbackModels(rules: ApiRules, body: unknown): readonly string[
       return null;
     }
     for (const entry of listed) {
-      const id = typeof entry === "object" && entry !== null && !Array.isArray(entry)
-          && Object.keys(entry).length === 1 ? (entry as { model?: unknown }).model : entry;
+      const id = entryModel(entry);
       if (typeof id !== "string") {
         return null;
       }
@@ -430,6 +429,35 @@ export function fallbackModels(rules: ApiRules, body: unknown): readonly string[
     }
   }
   return models;
+}
+
+/** A fallback entry's model id: the entry itself, or an object's only key, `model`. */
+function entryModel(entry: unknown): unknown {
+  return typeof entry === "object" && entry !== null && !Array.isArray(entry)
+    && Object.keys(entry).length === 1 ? (entry as { model?: unknown }).model : entry;
+}
+
+/**
+ * `body`, whose fallbacks `fallbackModels` read, listing only those `held` names, in place:
+ * each fallback path's entries the others dropped, and a path left with none removed, so the
+ * body is then one that lists none there.
+ */
+export function listingHeld(rules: ApiRules, body: Record<string, unknown>,
+                            held: readonly string[]): Record<string, unknown> {
+  for (const path of rules.fallbacks) {
+    const listed = valueAtPath(body, path);
+    if (!Array.isArray(listed)) {
+      continue;
+    }
+    const kept = listed.filter((entry) => held.includes(entryModel(entry) as string));
+    const at = valueAtPath(body, path.slice(0, -1)) as Record<string, unknown>;
+    if (kept.length === 0) {
+      delete at[path.at(-1)!];
+    } else {
+      at[path.at(-1)!] = kept;
+    }
+  }
+  return body;
 }
 
 /**
