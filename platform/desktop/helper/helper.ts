@@ -48,10 +48,8 @@ import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 
 import {
-  claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, helperFingerprint, type InstallState,
-  PAIR_INTERVAL_S,
-  PAIR_S, PAIR_STATES, REPORT_SIGNATURE_HEADER, reportMessage, runCount, runsAtOnce,
-  SLOW_DOWN_S,
+  claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, devicePoll, helperFingerprint,
+  type InstallState, PAIR_STATES, REPORT_SIGNATURE_HEADER, reportMessage, runCount, runsAtOnce,
 } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, egressDoor } from "../../contract/src/egress.ts";
@@ -129,11 +127,8 @@ interface User {
   /** The runner's link, which the helper holds, and where it stands for the app. */
   deviceLink: Link | null;
   link: unknown;
-  /**
-   * Their claims' count: each claim polls while it is the latest, so a new claim or a cancel
-   * ends the one under way (`#claim`).
-   */
-  claims: number;
+  /** The claim under way, which a new claim or a cancel ends (`#claim`); else null. */
+  claim: AbortController | null;
   /** The owner's runs at once, as their app last handed it (`capacity`); null for off. */
   capacity: number | null;
   /** The way down their runner's pipe, while one runs. */
@@ -156,11 +151,6 @@ interface Ask {
   readonly interval?: unknown;
   readonly expires_in?: unknown;
   readonly capacity?: unknown;
-}
-
-/** Whether `value` is a whole number of seconds, 1 or more. */
-function whole(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 }
 
 /** Whether `value` is a device as pairing hands one. */
@@ -304,7 +294,7 @@ export class Helper {
     chownSync(path, account.uid, account.gid);
     chmodSync(path, 0o600);
     this.#users.set(account.uid, { account, server, runner: null, session: null,
-                                   deviceLink: null, link: null, claims: 0, capacity: null,
+                                   deviceLink: null, link: null, claim: null, capacity: null,
                                    down: null, runs: 0, exited: Promise.resolve(),
                                    stopping: null });
   }
@@ -352,7 +342,7 @@ export class Helper {
         return this.#claim(user, ask);
       case "cancel":
         // The claim under way polls no more: a late approval of its pairing claims nothing.
-        user.claims++;
+        user.claim?.abort();
         return { ok: true };
       case "forget":
         void this.#stop(user);
@@ -381,9 +371,9 @@ export class Helper {
 
   /**
    * The pairing of `ask.device_code`, which the app asked with this helper's key, claimed by
-   * the helper itself: polled at its interval (RFC 8628 §3.5, slower at each `slow_down`, twice
-   * as slow at a poll that fails), each poll with its proof over the pairing's code hash, until
-   * it is answered. Its key is kept here alone; the client is told the device, or why not.
+   * the helper itself: polled at the app's `interval` and `expires_in` (`devicePoll`), each poll
+   * with its proof over the pairing's code hash, until it is answered. Its key is kept here
+   * alone; the client is told the device, or why not.
    *
    * One at a time: a new claim, or a `cancel`, ends the one under way before its next poll, so
    * the pairing it was polling is polled no more, and an approval of it that comes later
@@ -396,48 +386,38 @@ export class Helper {
     if (hash === null) {
       return { ok: false, said: "a claim names its pairing's device code" };
     }
-    const mine = ++user.claims;
-    const ended = { ok: false, said: "the claim was cancelled, or another took its place" };
+    user.claim?.abort();
+    const claim = new AbortController();
+    user.claim = claim;
     const body = JSON.stringify({ device_code: code, proof: this.#sign(claimMessage(hash)) });
-    let interval = whole(ask.interval) ? Math.max(1, ask.interval) : PAIR_INTERVAL_S;
-    const lapses = Date.now() + (whole(ask.expires_in) ? ask.expires_in : PAIR_S) * 1000;
-    for (;;) {
-      await new Promise((resolve) => setTimeout(resolve, interval * 1000));
-      if (user.claims !== mine) {
-        return ended;
-      }
-      if (Date.now() >= lapses) {
-        return { ok: false, said: "the code lapsed before it was approved" };
-      }
-      let answer: Record<string, unknown> | null;
-      try {
+    let answer: Record<string, unknown>;
+    try {
+      answer = await devicePoll(`user ${user.account.uid}'s`, ask, async () => {
         const polled = await (this.#o.fetch ?? fetch)(`${ORIGIN}${DEVICE_TOKEN_PATH}`, {
           method: "POST", body, redirect: "manual",
           headers: { "Content-Type": "application/json" } });
-        answer = await polled.json() as Record<string, unknown>;
-      } catch {
-        interval *= 2;
-        continue;
+        return (await polled.json() as Record<string, unknown> | null) ?? {};
+      }, claim.signal);
+    } catch {
+      return { ok: false, said: "the claim was cancelled, or another took its place" };
+    } finally {
+      if (user.claim === claim) {
+        user.claim = null;
       }
-      const { device_key: key, device_id: id, name, error } = answer ?? {};
-      if (typeof key === "string" && typeof id === "string" && typeof name === "string") {
-        const device = { device_key: key, device_id: id, name, claimed_at: Date.now() };
-        this.#keep(user.account, device);
-        if (user.session !== null) {
-          void this.#stop(user);
-          this.#start(user);
-        }
-        return { ok: true, paired: { device_id: id, name, claimed_at: device.claimed_at } };
-      }
-      if (error === PAIR_STATES.pending) {
-        continue;
-      }
-      if (error === PAIR_STATES.slow) {
-        interval += SLOW_DOWN_S;
-        continue;
-      }
-      return { ok: false, said: typeof error === "string" ? error : "the claim was refused" };
     }
+    const { device_key: key, device_id: id, name, error } = answer;
+    if (typeof key === "string" && typeof id === "string" && typeof name === "string") {
+      const device = { device_key: key, device_id: id, name, claimed_at: Date.now() };
+      this.#keep(user.account, device);
+      if (user.session !== null) {
+        void this.#stop(user);
+        this.#start(user);
+      }
+      return { ok: true, paired: { device_id: id, name, claimed_at: device.claimed_at } };
+    }
+    return { ok: false, said: error === PAIR_STATES.expired
+      ? "the code lapsed before it was approved"
+      : typeof error === "string" ? error : "the claim was refused" };
   }
 
   /** What `uid`'s client is told: the install, the pairing without its key, the runner. */

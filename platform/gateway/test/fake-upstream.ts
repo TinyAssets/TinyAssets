@@ -9,7 +9,8 @@
  * body (the test's user message):
  *
  * - `cmd:echo`, and a body with no `cmd:` word: the reply's text is JSON of what it received
- *   (path, the credential headers, the output-token cap, the service tier), so a test reads
+ *   (path, the credential headers, the output-token cap, the service tier, the `models`
+ *   fallback list), so a test reads
  *   back what the gateway sent; the word `tier` (`steer`) names the tier an Anthropic answer
  *   says it served, the word `served` the model an answer says served it (a router's), and
  *   the word `bill` what an OpenRouter answer says it billed.
@@ -198,6 +199,7 @@ async function model(request: Request, format: Format): Promise<Response> {
             "x-goog-api-key": request.headers.get("x-goog-api-key") },
     max: outputCap(body),
     tier: body["service_tier"] ?? null,
+    models: body["models"] ?? null,
   });
   const half = Math.floor(reply.length / 2);
   const tier = typeof body["service_tier"] === "string" ? body["service_tier"] : null;

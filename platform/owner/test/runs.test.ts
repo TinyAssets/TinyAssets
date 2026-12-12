@@ -1910,16 +1910,22 @@ describe("auto and the owner's sign-ins", () => {
       return r;
     };
     const free = await keyed(false);
+    // Its vendor's `most` slots go to the mates no wider than the chosen first (262k: the
+    // 256k, the 200k and the 262k), before the 1M ones offered ahead of them.
+    const narrow = (at: number) => at % SHAPES.length !== 1 && at % SHAPES.length !== 4;
     expect((await ownerRun(free.stub, free.bind(), AUTO_AGENT, "helper")).start)
-      .toMatchObject({ model: FREE[0], fallbacks: FREE.slice(1, MOST + 1) });
+      .toMatchObject({ model: FREE[0],
+                       fallbacks: FREE.filter((_, at) => at > 0 && narrow(at)).slice(0, MOST) });
     // A model the agent names is its own choice: nothing else is tried in its place.
     expect((await ownerRun(free.stub, free.bind(), { ...AUTO_AGENT, model: FREE[2] }, "pinned"))
       .start).toMatchObject({ model: FREE[2], fallbacks: [] });
     // Paying: the scored one, then the cheaper ones, never the dearer one or the router that
-    // may route to it, which would cost past what its call was reserved at.
+    // may route to it, which would cost past what its call was reserved at; those no wider
+    // than the chosen fill the slots, so no 1M one (`FREE[1]`) is handed.
     const paid = await keyed(true);
     expect((await ownerRun(paid.stub, paid.bind(), AUTO_AGENT, "helper")).start)
-      .toMatchObject({ model: MID, fallbacks: [CHEAP, ...FREE.slice(0, MOST - 1)] });
+      .toMatchObject({ model: MID, fallbacks: [CHEAP, ...FREE.filter((_, at) => narrow(at))
+        .slice(0, MOST - 1)] });
     // A source whose vendor reads no list is handed none, as its runs send none.
     const listless = await keyed(true, "openai");
     expect((await ownerRun(listless.stub, listless.bind(), AUTO_AGENT, "helper")).start)

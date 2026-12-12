@@ -24,7 +24,7 @@ import {
   sealed,
 } from "./support";
 import { steer } from "./fake-upstream";
-import type { Reserve } from "../../contract/src/gateway";
+import type { Metering, Reserve } from "../../contract/src/gateway";
 import { serviceSource, type Source, type Upstream } from "../../contract/src/egress-scope";
 import { builtinCatalog } from "../src/catalog";
 import { bundledSources } from "../../sources/src/catalog";
@@ -368,7 +368,7 @@ describe("the gateway Worker", () => {
     // An object that reserved another call than it was asked is the platform's bug: loud.
     const other: Reserve = async (asking) => ({ metering: {
       max_output_tokens: 10, input_bytes: EGRESS_BODY_MAX, model: "another-model",
-      tier: asking.tier, routed: false } });
+      tier: asking.tier, routed: false, fallbacks: [] } });
     const wrong = await call(text, other);
     expect([wrong.response.status, await wrong.response.json()])
       .toEqual([500, { error: { code: "internal", message: "internal" } }]);
@@ -405,6 +405,48 @@ describe("the gateway Worker", () => {
       expect(await call(fields), JSON.stringify(fields)).toMatchObject({ error: { code } });
     }
     expect(asked).toEqual([]);
+  });
+
+  it("sends only the fallbacks its reservation held, and an owner's version before every one",
+     async () => {
+    const egress = new EgressGateway(createExecutionContext(), env);
+    const blob = (await connect.seal("alice", C1, 1, "sk-or", OPENROUTER)).blob;
+    const paid = builtinCatalog().provider("openrouter")!.getModels()
+      .find((model) => model.api === "openai-completions" && model.cost.output > 0)!;
+    const listed = ["a/wide", { model: "c/narrow" }, "a/wide"];
+    // The fallback list the provider received, read back from its echo (`cmd:echo`).
+    const sent = async (reserve: Reserve) => {
+      const answer = await egress.forward("alice", C1, 1, blob, posted(
+        "/api/v1/chat/completions", JSON.stringify({
+          model: paid.id, stream: true, models: listed,
+          messages: [{ role: "user", content: "cmd:echo" }] })), reserve, new ReadableStream());
+      const text = (await answer.response.text()).split("\n")
+        .filter((line) => line.startsWith("data: ") && line !== "data: [DONE]")
+        .map((line) => (JSON.parse(line.slice(6)) as {
+          choices: { delta: { content?: string } }[] }).choices[0]?.delta.content ?? "")
+        .join("");
+      await outcome(answer);
+      return (JSON.parse(text) as { models: unknown }).models;
+    };
+    const holding = (fallbacks: string[]) => granting([], { fallbacks });
+    expect(await sent(holding(["c/narrow"]))).toEqual([{ model: "c/narrow" }]);
+    expect(await sent(holding(["a/wide", "c/narrow"]))).toEqual(listed);
+    // None held: the body lists none, as one that named no fallback.
+    expect(await sent(holding([]))).toBeNull();
+    // An owner's version before hands none, and held every one listed.
+    const before: Reserve = async (call) => {
+      const { fallbacks: _held, ...metering } = { ...call, max_output_tokens: 100,
+                                                  input_bytes: EGRESS_BODY_MAX, routed: false };
+      return { metering: metering as unknown as Metering };
+    };
+    expect(await sent(before)).toEqual(listed);
+    // A fallback the call did not list is another call than it asked for: loud.
+    const other = await egress.forward("alice", C1, 1, blob, posted("/api/v1/chat/completions",
+      JSON.stringify({ model: paid.id, stream: true, models: listed,
+                       messages: [{ role: "user", content: "hi" }] })),
+      granting([], { fallbacks: ["e/unlisted"] }), new ReadableStream());
+    expect([other.response.status, await other.response.json()])
+      .toEqual([500, { error: { code: "internal", message: "internal" } }]);
   });
 
   it("settles a router's call at the model its answer says served it, as its reservation says",

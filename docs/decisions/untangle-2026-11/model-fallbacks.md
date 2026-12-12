@@ -54,13 +54,17 @@ part is the expand step, and part 2 lands once its Worker serves the stage.
     `fallback-reserve.md`, which corrected this line: it said the door reserved the named
     model alone). So each model a fallback is priced by (a router's routes, else itself) must
     cost, by the door's own `egressPrice`, at most one the chosen is priced by, at every
-    output the door may hold; and, under the owner's own `run_tokens` cap, which the input
-    held at the longest window listed counts against, it is no wider than the chosen. A router
-    that may route to a dearer model is never one; a model whose price is not known is never
-    one. (The review of #5956, thread 4836894564, added a window bound and
-    `fallback-reserve.md` a cap bound; `free-walk.md` replaced both with the holds that may
-    bind: at price zero, with no token cap, they cut a free key's walk to the mates no longer in
-    window or cap, about 2 of the 8 it was served.)
+    output the door may hold. A router that may route to a dearer model is never one; a model
+    whose price is not known is never one. The owner's own `run_tokens` cap, which counts the
+    input held at the longest window held, is the door's at each call: under it the reserve
+    holds no fallback wider than the named model, and the gateway sends only those held
+    (`token-hold-per-call.md`, review 6278793690 of #6026, which moved it from the pick: a cap
+    set while a run lived refused its next call). So the pick fills its `most` slots with the mates
+    no wider than the chosen first, then the wider, listed in `auto`'s order (review
+    6314494457), and a cap never leaves a call fewer than those. (The review of #5956, thread
+    4836894564, added a window bound and `fallback-reserve.md` a cap bound; `free-walk.md`
+    replaced both with the holds that may bind: at price zero, with no token cap, they cut a
+    free key's walk to the mates no longer in window or cap, about 2 of the 8 it was served.)
   - It is handed whatever the source's vendor takes: the owner reads no record field for it.
     Part 2's records say where each engine and vendor carries it, and a run on an engine or
     vendor that names no place sends none. (Corrected by `free-walk-400.md`: the owner reads
