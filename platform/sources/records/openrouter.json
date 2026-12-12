@@ -130,6 +130,7 @@
     "path": [
       "models"
     ],
+    "most": 3,
     "cite": "https://openrouter.ai/docs/guides/routing/model-fallbacks"
   },
   "limit_reset": {

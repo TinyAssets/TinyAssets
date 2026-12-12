@@ -1870,15 +1870,17 @@ describe("auto and the owner's sign-ins", () => {
   });
 
   it("gives an auto run on a key that pays for nothing the rest of the free models its vendor " +
-     "serves the key as fallbacks, in auto's order; none to a model its agent names; on a " +
-     "paying key only those priced at most the chosen", async () => {
+     "serves the key as fallbacks, in auto's order, as many as its vendor takes; none to a " +
+     "model its agent names; on a paying key only those priced at most the chosen", async () => {
     // Stage, 2026-12-08: an auto run on a free key's first free model by id, busy in its
     // vendor's shared pool, ended vendor_limit with no other model tried.
     const [base] = await catalog(OPENAI);
     const rates = (input: number, output: number) =>
       ({ input, output, cacheRead: input / 10, cacheWrite: input });
-    // Unscored and unranked, so in id order, after the router's; one more than a run's
-    // fallbacks and its model.
+    // Unscored and unranked, so in id order, after the router's; more than a run's ceiling of
+    // fallbacks and its model. OpenRouter refuses a request whose `models` lists more than its
+    // record's `most` (3) with a 400, before any model is tried (stage, 2026-12-10).
+    const MOST = bundledSources().get("openrouter")!.fallbacks!.most;
     const FREE = Array.from({ length: RUN_FALLBACKS + 2 }, (_, at) => `vendor/m-${at}:free`);
     // Each free model's window and cap, as the live ones differ (pi-ai 1.6.0's catalog): the
     // chosen's the shortest window and cap of all but one, which a free call never outgrows.
@@ -1895,21 +1897,21 @@ describe("auto and the owner's sign-ins", () => {
       ...FREE.map((id, at) => ({ ...base!, id, cost: rates(0, 0),
                                  contextWindow: SHAPES[at % SHAPES.length]![0],
                                  maxTokens: SHAPES[at % SHAPES.length]![1] }))];
-    const keyed = async (pays: boolean) => {
+    const keyed = async (pays: boolean, source = "openrouter") => {
       const r = await gated();
       await r.gateway.arm("credit", { answer: { pays } });
       await r.gateway.arm("models", { answer: { models } });
       // The vendor scores only the middle one.
       await r.gateway.arm("listing", { answer: { models: models.map(({ id }) =>
         ({ id, score: id === MID ? 50 : null })) } });
-      await r.connect("sk-good", OPENAI, "OpenRouter", models, "openrouter");
+      await r.connect("sk-good", OPENAI, "OpenRouter", models, source);
       await drainDue(r.stub);
       await meteredFallback(r.stub, r.bind());
       return r;
     };
     const free = await keyed(false);
     expect((await ownerRun(free.stub, free.bind(), AUTO_AGENT, "helper")).start)
-      .toMatchObject({ model: FREE[0], fallbacks: FREE.slice(1, RUN_FALLBACKS + 1) });
+      .toMatchObject({ model: FREE[0], fallbacks: FREE.slice(1, MOST + 1) });
     // A model the agent names is its own choice: nothing else is tried in its place.
     expect((await ownerRun(free.stub, free.bind(), { ...AUTO_AGENT, model: FREE[2] }, "pinned"))
       .start).toMatchObject({ model: FREE[2], fallbacks: [] });
@@ -1917,7 +1919,11 @@ describe("auto and the owner's sign-ins", () => {
     // may route to it, which would cost past what its call was reserved at.
     const paid = await keyed(true);
     expect((await ownerRun(paid.stub, paid.bind(), AUTO_AGENT, "helper")).start)
-      .toMatchObject({ model: MID, fallbacks: [CHEAP, ...FREE.slice(0, RUN_FALLBACKS - 1)] });
+      .toMatchObject({ model: MID, fallbacks: [CHEAP, ...FREE.slice(0, MOST - 1)] });
+    // A source whose vendor reads no list is handed none, as its runs send none.
+    const listless = await keyed(true, "openai");
+    expect((await ownerRun(listless.stub, listless.bind(), AUTO_AGENT, "helper")).start)
+      .toMatchObject({ fallbacks: [] });
   });
 
   it("places an auto run held on a key that pays for nothing at the credit read that says it " +
