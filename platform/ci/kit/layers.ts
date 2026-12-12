@@ -258,7 +258,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
           "platform/desktop/install/env.ts", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
     names: { "platform/sandbox/runner/protocol.ts": ["COMMAND", "COMMAND_MS", "EXIT",
                                                      "HookCommand", "StartDoc"],
-             "platform/desktop/install/system.ts": ["SYSTEMS"],
+             "platform/desktop/install/system.ts": ["SYSTEMS", "keychainPlist"],
              "platform/desktop/install/env.ts": ["runnerPath"] },
     packages: ["electron", "node:child_process", "node:crypto", "node:events", "node:fs",
                "node:net", "node:os", "node:path", "node:readline", "node:stream"],

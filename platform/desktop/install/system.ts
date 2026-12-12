@@ -92,6 +92,26 @@ export interface InstallSystem {
    * macOS (its own synopsis, `script [-q] [file [command ...]]`).
    */
   readonly terminal: Terminal;
+  /**
+   * The keychain view every engine home a device makes gets (`homeKeychain`;
+   * `device-signin-macos-store.md`), or null where a home needs none: the home's own keychain
+   * preferences (`path`, under the home: the file the Security framework reads for the user's
+   * domain, by `HOME`), naming `entry`, a keychain the user cannot write, its default and its
+   * whole search list (`keychainPlist`, the file's one maker). So a CLI run with `HOME` that home
+   * finds no item and has its write refused at once, and keeps its sign-in in its own file
+   * store, as under the helper's daemon.
+   */
+  readonly homeKeychain: { readonly path: string; readonly entry: KeychainEntry } | null;
+}
+
+/**
+ * A keychain as an entry of the Security framework's preferences (`DLDBListCFPref.cpp`): its
+ * path, its storage module's GUID and that module's subservice type.
+ */
+export interface KeychainEntry {
+  readonly DbName: string;
+  readonly GUID: string;
+  readonly SubserviceType: number;
 }
 
 /** The helper's launch daemon's label (macOS). */
@@ -253,7 +273,33 @@ const LINUX: InstallSystem = {
       "the user's could read or change the runner's memory";
   },
   terminal: "util-linux",
+  homeKeychain: null,
 };
+
+/**
+ * macOS's System keychain, which every user reads and none but root writes, as the entry
+ * `security list-keychains -s` writes for it: the Apple file CSP/DL module's GUID, a CSP and DL
+ * (6). Set as a default by `security default-keychain -s`, it is refused, since the user does
+ * not own it (`StorageManager.cpp` `keychainOwnerPermissionsValidForDomain`); read from the
+ * file, it is honoured. The keychain probe holds this entry to the one `security` writes.
+ */
+const SYSTEM_KEYCHAIN: KeychainEntry = Object.freeze({
+  DbName: "/Library/Keychains/System.keychain", GUID: "{87191ca3-0fc9-11d4-849a-000502b52122}",
+  SubserviceType: 6 });
+
+/**
+ * Keychain preferences naming `entry` the default keychain and the whole search list: the file
+ * a device writes in each home (`homeKeychain`), made from the entry alone, so the entry the
+ * probe holds to `security`'s is the one written.
+ */
+export function keychainPlist(entry: KeychainEntry): string {
+  const dict = ["\t\t<dict>", "\t\t\t<key>DbName</key>", `\t\t\t<string>${entry.DbName}</string>`,
+                "\t\t\t<key>GUID</key>", `\t\t\t<string>${entry.GUID}</string>`,
+                "\t\t\t<key>SubserviceType</key>",
+                `\t\t\t<integer>${entry.SubserviceType}</integer>`, "\t\t</dict>"];
+  return plist(["DLDBSearchList", "DefaultKeychain"].flatMap((key) =>
+    [`\t<key>${key}</key>`, "\t<array>", ...dict, "\t</array>"]));
+}
 
 const MACOS: InstallSystem = {
   os: DEVICE_OS["darwin"]!,
@@ -291,6 +337,7 @@ const MACOS: InstallSystem = {
                        ran(["codesign", "--display", "--entitlements", "-", "--xml", runtime]).out);
   },
   terminal: "bsd",
+  homeKeychain: { path: "Library/Preferences/com.apple.security.plist", entry: SYSTEM_KEYCHAIN },
 };
 
 /** Every system the protected install installs on, by Node's name for it. */

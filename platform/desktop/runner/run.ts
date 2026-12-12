@@ -78,7 +78,7 @@ import {
 
 import { Fence } from "./fence.ts";
 import { type DeviceLayout, type DeviceSystem, deviceSystem, engineHomeName } from "./layout.ts";
-import { engineHome, policyTier } from "./signins.ts";
+import { engineHome, homeKeychain, policyTier } from "./signins.ts";
 
 /** Whether a start carries the agent's own hooks. */
 function ownHooks(start: Pick<StartDoc, "hooks">): boolean {
@@ -673,13 +673,17 @@ export class DeviceRun {
     safeWrite(layout.sync, projected, new TextEncoder().encode(JSON.stringify(made)), 0o600);
   }
 
-  /** A key run's own home, made fresh from the engine's store and kept back into it. */
+  /**
+   * A key run's own home, made fresh from the engine's store, given the system's keychain view
+   * as the engine's home is (`homeKeychain`), and kept back into the store.
+   */
   async #keyRun(rec: Served, hook: { tools: string[]; digest: string } | undefined):
       Promise<number> {
     const { layout } = this.#place;
     const home = await makeHome(layout, keyHomeName(rec, this.start.run), rec, false,
                                 this.start.session_id);
     try {
+      homeKeychain(home);
       return await this.#runCli(rec, home, hook);
     } finally {
       await keepHome(layout, home, rec);

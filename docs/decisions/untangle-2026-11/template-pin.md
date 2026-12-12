@@ -148,5 +148,7 @@ resumed. The pair is `tinyassets-sandbox:s8de6e430d45a5232-r3b00fde5f6d5ade7-pd2
 `passed.json` is that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins
 the tag; `platform.json` `forward.changes` gains the fifth entry, naming the sandbox (`-f4`).
 
-- [ ] live: the next stage deploy runs its pair check on s8de6e430d45a5232 and deploys the
-  sandbox at 100% at once, marked `-f4`; the canary's full run then ends `completed`.
+- [x] live: the next stage deploy runs its pair check on s8de6e430d45a5232 and deploys the
+  sandbox at 100% at once, marked `-f4`; the canary's full run then ends `completed`. Done
+  (run 49035968664: the pair passed its standing checks, the sandbox served at 100% at once as
+  `-f4`, and the canary's full run passed on pi).
