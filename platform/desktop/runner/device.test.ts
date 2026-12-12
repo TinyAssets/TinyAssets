@@ -34,6 +34,7 @@ import { alive, processLine } from "../../sandbox/runner/core/pid-lock.ts";
 import { KILL_GRACE_MS } from "../../sandbox/runner/core/spawn.ts";
 import { markInstalled } from "../../sandbox/runner/core/layout.ts";
 
+import { until } from "../../ci/wait.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { RUN_FALLBACKS, SIGNIN_PASTE_MAX } from "../../contract/src/limits.ts";
 import { QUIT_FRAME } from "../../contract/src/run-events.ts";
@@ -254,24 +255,15 @@ function posted(run = RUN): { frames: { event: Record<string, unknown> }[]; end:
   return { frames: posts.flatMap((post) => post.frames), end: posts.at(-1)?.end };
 }
 
-async function until(done: () => boolean, ms = 10_000): Promise<void> {
-  for (const deadline = Date.now() + ms; !done();) {
-    if (Date.now() > deadline) {
-      throw new Error("timed out");
-    }
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-}
-
 const launch = (start: StartDoc) => ({ v: LINK_VERSION, type: "launch", start });
 
 /**
  * `start` launched by a runner in a process of its own (this file's `DeviceRunner`, bundled by
- * the workspace's esbuild, as the app's is), and that process killed (SIGKILL) once `ready`, as
- * an app quit or a crash leaves it: its run never reaches its end, and its CLI, in a process
- * group of its own, lives on.
+ * the workspace's esbuild, as the app's is), and that process killed (SIGKILL) once `ready`
+ * (`what`), as an app quit or a crash leaves it: its run never reaches its end, and its CLI, in
+ * a process group of its own, lives on.
  */
-async function quitAfter(start: StartDoc, ready: () => boolean): Promise<void> {
+async function quitAfter(start: StartDoc, what: string, ready: () => boolean): Promise<void> {
   const options = join(root, "quit-runner.json");
   writeFileSync(options, JSON.stringify({ data: join(root, "data"), origin, key: KEY,
                                           program: PROGRAM, start }));
@@ -279,7 +271,7 @@ async function quitAfter(start: StartDoc, ready: () => boolean): Promise<void> {
                       { stdio: ["ignore", "ignore", "inherit"] });
   const exited = new Promise((resolve) => child.once("exit", resolve));
   try {
-    await until(ready, 20_000);
+    await until(what, ready);
   } finally {
     child.kill("SIGKILL");
     await exited;
@@ -452,13 +444,14 @@ describe("this computer's runner", () => {
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
-    await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"));
+    await until("the CLI's first line posted",
+                () => posted().frames.some((frame) => frame.event["type"] === "seen"));
     await device.install("pi", () => undefined);
     expect(device.engines().find((row) => row.engine === "pi")).toMatchObject(
       { state: "failed", said: expect.stringMatching(/is going here now/) });
     expect(readFileSync(layout.bin(served().get("pi")!), "utf8")).toContain("seen");
     await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
-    await until(() => posted().end !== undefined);
+    await until("the run's end posted", () => posted().end !== undefined);
     await closed(device);
   });
 
@@ -500,7 +493,7 @@ describe("this computer's runner", () => {
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
-    await until(() => posted().end !== undefined);
+    await until("the run's end posted", () => posted().end !== undefined);
     const { frames, end } = posted();
     expect(end).toEqual({ exit_code: 0 });
     const seen = frames.find((frame) => frame.event["type"] === "seen")!.event;
@@ -527,7 +520,7 @@ describe("this computer's runner", () => {
     // The ended run is let go. The fake takes the end post as it arrives, and the runner lets
     // the run go only once that post is answered, so the run's going is awaited, never assumed
     // at the end's arrival (a slow answer, as on a loaded host, held it here).
-    await until(() => device.runs.size === 0);
+    await until("no run left live", () => device.runs.size === 0);
     expect(device.runs.size).toBe(0);
     await closed(device);
   });
@@ -561,10 +554,11 @@ console.log(JSON.stringify({ type: "view", text }));`);
     device.link(false);
     await device.frame(launch(piStart()));
     // Its CLI ran and wrote while away; nothing was posted.
-    await until(() => (device.runs.get(RUN)?.outbox.seq ?? 0) >= 1);
+    await until("a post held in the run's outbox",
+                () => (device.runs.get(RUN)?.outbox.seq ?? 0) >= 1);
     expect(took.filter((call) => call.path === `/r/${RUN}/events`)).toEqual([]);
     await device.frame({ v: LINK_VERSION, type: "attached" });
-    await until(() => posted().end !== undefined);
+    await until("the run's end posted", () => posted().end !== undefined);
     expect(posted().end).toEqual({ exit_code: 0 });
     await closed(device);
   });
@@ -574,9 +568,10 @@ console.log(JSON.stringify({ type: "view", text }));`);
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
-    await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"));
+    await until("the CLI's first line posted",
+                () => posted().frames.some((frame) => frame.event["type"] === "seen"));
     device.halt();
-    await until(() => posted().end !== undefined);
+    await until("the run's end posted", () => posted().end !== undefined);
     expect(posted().end).toEqual({ exit_code: 128 + 15 });
     await closed(device);
   });
@@ -587,7 +582,8 @@ console.log(JSON.stringify({ type: "view", text }));`);
     const { device, told } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
-    await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"));
+    await until("the CLI's first line posted",
+                () => posted().frames.some((frame) => frame.event["type"] === "seen"));
     const stopping = device.stop();
     expect(device.stop()).toBe(stopping);
     await device.frame(launch(piStart({ run: `run_${"9".repeat(32)}` })));
@@ -605,7 +601,8 @@ console.log(JSON.stringify({ type: "view", text }));`);
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
-    await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"));
+    await until("the CLI's first line posted",
+                () => posted().frames.some((frame) => frame.event["type"] === "seen"));
     await device.stop();
     const stopped = posted();
     took = [];
@@ -616,8 +613,8 @@ console.log(JSON.stringify({ type: "view", text }));`);
                         { stdio: ["ignore", "ignore", "inherit"] });
     const exited = new Promise((resolve) => child.once("exit", resolve));
     try {
-      await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"),
-                  20_000);
+      await until("the CLI's first line posted",
+                  () => posted().frames.some((frame) => frame.event["type"] === "seen"));
     } finally {
       child.kill("SIGTERM");
     }
@@ -662,22 +659,22 @@ console.log(JSON.stringify({ type: "view", text }));`);
     try {
       down({ type: "open", claimed_at: Date.now(), install: "proven", engines: layout.engines,
              capacity: null });
-      await until(() => heard.some((up) => up.type === "ready"), 20_000);
+      await until("the helped runner's ready", () => heard.some((up) => up.type === "ready"));
       down({ type: "link",
              state: { kind: "online", attached: { v: LINK_VERSION, type: "attached" } } });
       down({ type: "frame", frame: launch(piStart()) });
-      await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"),
-                  20_000);
+      await until("the CLI's first line posted",
+                  () => posted().frames.some((frame) => frame.event["type"] === "seen"));
       const cli = Number(readFileSync(`${data}/state/clis/${RUN}`, "utf8").split(" ")[0]);
       const said = heard.length;
       down({ type: "link", state: { kind: "revoked" } });
-      await until(() => code !== null);
+      await until("the helped runner's exit", () => code !== null);
       // Halted, not stopped: no `ta.quit`, no sync out and no end went up the pipe after the
       // revoke, as a stop's would, only to be held for ever.
       expect(code).toBe(0);
       expect(heard.slice(said).filter((up) => up.type === "fetch")).toEqual([]);
       expect(posted().frames.map((frame) => frame.event["type"])).not.toContain(QUIT_FRAME);
-      await until(() => !alive(cli));
+      await until("the CLI's process gone", () => !alive(cli));
     } finally {
       child.kill("SIGKILL");
     }
@@ -688,7 +685,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
      async () => {
     const other = spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"],
                         { detached: true, stdio: "ignore" });
-    await until(() => alive(other.pid!));
+    await until("the other process alive", () => alive(other.pid!));
     const [pid, boot, start] = processLine(other.pid!).split(" ");
     const clis = `${layout.state}/clis`;
     mkdirSync(clis, { recursive: true });
@@ -718,7 +715,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
     writeFileSync(`${layout.state}/clis`, "");
     device.link(true);
     await device.frame(launch(piStart()));
-    await until(() => posted().end !== undefined);
+    await until("the run's end posted", () => posted().end !== undefined);
     expect(posted().frames.map((frame) => frame.event["type"])).toContain("ta.runner_error");
     const bin = layout.bin(served().get("pi")!);
     expect(execFileSync("ps", ["-ww", "-e", "-o", "args="], { encoding: "utf8" }).split("\n")
@@ -731,9 +728,10 @@ console.log(JSON.stringify({ type: "view", text }));`);
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
-    await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"));
+    await until("the CLI's first line posted",
+                () => posted().frames.some((frame) => frame.event["type"] === "seen"));
     await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
-    await until(() => posted().end !== undefined);
+    await until("the run's end posted", () => posted().end !== undefined);
     expect(posted().end).toEqual({ exit_code: 128 + 15 });
     await closed(device);
   });
@@ -744,9 +742,10 @@ console.log(JSON.stringify({ type: "view", text }));`);
     device.link(true);
     await device.frame(launch(piStart()));
     expect(told).toEqual([1]);
-    await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"));
+    await until("the CLI's first line posted",
+                () => posted().frames.some((frame) => frame.event["type"] === "seen"));
     await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
-    await until(() => told.length === 2);
+    await until("two counts of live runs told", () => told.length === 2);
     expect(told).toEqual([1, 0]);
     await closed(device);
   });
@@ -755,7 +754,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
-    await until(() => posted().end !== undefined);
+    await until("the run's end posted", () => posted().end !== undefined);
     expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
       { type: "ta.refused", code: "engine_not_installed" }));
     expect(posted().end).toEqual({ exit_code: 1 });
@@ -772,7 +771,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart({ hooks: { pre_tool: [{ run: ["true"] }] } })));
-    await until(() => posted().end !== undefined);
+    await until("the run's end posted", () => posted().end !== undefined);
     // The dispatcher's start check passed by the program, as the CLI starts it.
     expect(posted().end).toEqual({ exit_code: 0 });
     expect(readFileSync(program, "utf8")).toBe(PROGRAM.text);
@@ -787,7 +786,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(loginStart("claude-code")));
-    await until(() => posted().end !== undefined);
+    await until("the run's end posted", () => posted().end !== undefined);
     expect(posted().end).toEqual({ exit_code: 0 });
     const argv = posted().frames.find((frame) => frame.event["type"] === "seen")!
       .event["argv"] as string[];
@@ -842,7 +841,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(loginStart("claude-code")));
-    await until(() => posted().end !== undefined);
+    await until("the run's end posted", () => posted().end !== undefined);
     expect(posted().end).toEqual({ exit_code: 0 });
     const plugin = posted().frames.find((frame) => frame.event["type"] === "plugin")!.event;
     expect(plugin["dir"]).toBe(`${layout.systems}/${RUN}/skills-plugin`);
@@ -871,7 +870,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(loginStart("claude-code")));
-    await until(() => posted().end !== undefined);
+    await until("the run's end posted", () => posted().end !== undefined);
     expect(posted().frames.map((frame) => frame.event)).toContainEqual(
       { type: "ta.refused", code: "skill_refused", path });
     expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
@@ -894,7 +893,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
        const { device } = await runner();
        device.link(true);
        await device.frame(launch(loginStart("claude-code")));
-       await until(() => posted().end !== undefined);
+       await until("the run's end posted", () => posted().end !== undefined);
        expect(posted().frames.map((frame) => frame.event)).toContainEqual(
          expect.objectContaining({ type: "ta.refused",
                                    code: expect.stringMatching(/^(?:device_hooks_owed|rules_altered)$/) }));
@@ -915,7 +914,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
        const { device } = await runner();
        device.link(true);
        await device.frame(launch(loginStart("claude-code")));
-       await until(() => posted().end !== undefined);
+       await until("the run's end posted", () => posted().end !== undefined);
        expect(posted().frames.map((frame) => frame.event)).toContainEqual(
          expect.objectContaining({ type: "ta.refused", code: "rules_altered" }));
        expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
@@ -930,7 +929,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
        const { device } = await runner();
        device.link(true);
        await device.frame(launch(keyStart("claude-code", "anthropic")));
-       await until(() => posted().end !== undefined);
+       await until("the run's end posted", () => posted().end !== undefined);
        expect(posted().frames.map((frame) => frame.event)).toContainEqual(
          expect.objectContaining({ type: "ta.refused", code: "device_hooks_owed" }));
        expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
@@ -945,7 +944,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
        const { device } = await runner();
        device.link(true);
        await device.frame(launch(loginStart("claude-code")));
-       await until(() => posted().end !== undefined);
+       await until("the run's end posted", () => posted().end !== undefined);
        expect(posted().frames.map((frame) => frame.event)).toContainEqual(
          expect.objectContaining({ type: "ta.refused", code: "device_hooks_owed" }));
        expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
@@ -963,7 +962,7 @@ setInterval(() => undefined, 1000);`);
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(loginStart("claude-code")));
-    await until(() => posted().end !== undefined);
+    await until("the run's end posted", () => posted().end !== undefined);
     expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
       { type: "ta.refused", code: "rules_altered" }));
     await closed(device);
@@ -981,7 +980,7 @@ setInterval(() => undefined, 1000);`);
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(loginStart("claude-code")));
-    await until(() => posted().end !== undefined);
+    await until("the run's end posted", () => posted().end !== undefined);
     expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
       { type: "ta.refused", code: "rules_altered" }));
     await closed(device);
@@ -996,7 +995,7 @@ setInterval(() => undefined, 1000);`);
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart({ hooks: { pre_tool: [{ run: ["true"] }] } })));
-    await until(() => posted().end !== undefined);
+    await until("the run's end posted", () => posted().end !== undefined);
     expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
       { type: "ta.refused", code: "rules_altered" }));
     expect(posted().end).toEqual({ exit_code: 1 });
@@ -1097,7 +1096,8 @@ process.stdin.on("data", (data) => {
     expect(row(device).signed_in).toBe(false);
     const { told, tell } = reports();
     const going = device.login(CLAUDE.id, tell);
-    await until(() => told.some((report) => report.state === "open"));
+    await until("the sign-in's report of its page open",
+                () => told.some((report) => report.state === "open"));
     expect(told.find((report) => report.state === "open")).toEqual(
       { engine: CLAUDE.id, state: "open", url: page(), code: null, accepts_code: true,
         reason: null });
@@ -1144,7 +1144,8 @@ process.stdin.on("data", (data) => {
     const { device } = await runner();
     const { told, tell } = reports();
     const going = device.login(CLAUDE.id, tell);
-    await until(() => told.some((report) => report.state === "open"));
+    await until("the sign-in's report of its page open",
+                () => told.some((report) => report.state === "open"));
     device.code(CLAUDE.id, `wrong\n${CODE}`);
     device.code(CLAUDE.id, "x".repeat(SIGNIN_PASTE_MAX + 1));
     device.code(CLAUDE.id, "");
@@ -1161,7 +1162,8 @@ process.stdin.on("data", (data) => {
     const { device } = await runner();
     const { told, tell } = reports();
     const going = device.login(CLAUDE.id, tell);
-    await until(() => told.some((report) => report.state === "open"));
+    await until("the sign-in's report of its page open",
+                () => told.some((report) => report.state === "open"));
     // One sign-in at a time.
     const other = reports();
     await device.login(CLAUDE.id, other.tell);
@@ -1173,7 +1175,8 @@ process.stdin.on("data", (data) => {
     await going;
     expect(told.at(-1)!.state).toBe("cancelled");
     // Its CLI and what ran it on its terminal.
-    await until(() => !pids.some(alive), 2000);
+    expect(await until("every process of the sign-in gone", () => !pids.some(alive)))
+      .toBeLessThanOrEqual(2000);
     expect(row(device).signed_in).toBe(false);
     await closed(device);
   });
@@ -1197,8 +1200,8 @@ process.stdin.on("data", (data) => {
     let pids: number[] = [];
     let ended: unknown;
     try {
-      await until(() => existsSync(written) && readFileSync(written, "utf8").includes(" "),
-                  20_000);
+      await until("the sign-in's processes written",
+                  () => existsSync(written) && readFileSync(written, "utf8").includes(" "));
       // The CLI and what ran it on its terminal, and the group the runner started: `script`,
       // and on macOS the `sh` and `cat` around it.
       const table = execFileSync("ps", ["-A", "-o", "pid=,ppid=,pgid="], { encoding: "utf8" })
@@ -1214,7 +1217,8 @@ process.stdin.on("data", (data) => {
     }
     expect(ended).toBe(0);
     // Long before the group's SIGKILL would have come (`KILL_GRACE_MS`), had the runner lived.
-    await until(() => !pids.some(running), 2000);
+    expect(await until("every process of the sign-in's group gone",
+                       () => !pids.some(running))).toBeLessThanOrEqual(2000);
   });
 
   it("holds a sign-out in the one sign-in's slot, shown waiting: a second sign-out, or a " +
@@ -1227,7 +1231,7 @@ process.stdin.on("data", (data) => {
     writeFileSync(join(config, "hold-logout"), "");
     const { told, tell } = reports();
     const going = device.logout(CLAUDE.id, tell);
-    await until(() => existsSync(join(config, "logouts")));
+    await until("the CLI's sign-out begun", () => existsSync(join(config, "logouts")));
     expect(told).toEqual([expect.objectContaining(
       { engine: CLAUDE.id, state: "signing_out", url: null, code: null, reason: null })]);
     const other = reports();
@@ -1287,7 +1291,8 @@ process.stdin.on("data", (data) => {
          before(empty, config);
          const going = device.login(CLAUDE.id, tell);
          if (paste) {
-           await until(() => told.some((report) => report.state === "open"));
+           await until("the sign-in's report of its page open",
+                       () => told.some((report) => report.state === "open"));
            device.code(CLAUDE.id, CODE);
          }
          await going;
@@ -1365,8 +1370,8 @@ fs.appendFileSync(file, input + String.fromCharCode(10));`;
   async function ran(device: DeviceRunner, start: StartDoc):
       Promise<{ events: Record<string, unknown>[]; end: unknown }> {
     await device.frame(launch(start));
-    await until(() => posted(start.run).end !== undefined);
-    await until(() => !device.runs.has(start.run));
+    await until("the run's end posted", () => posted(start.run).end !== undefined);
+    await until("the run let go", () => !device.runs.has(start.run));
     return { events: posted(start.run).frames.map((frame) => frame.event),
              end: posted(start.run).end };
   }
@@ -1432,7 +1437,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     existsSync(inHome(home, sid))
       && posted(run).frames.some((frame) => frame.event["session_id"] === sid);
   const named = (run: string, sid: string, home = vendorHome()) =>
-    until(() => isNamed(run, sid, home));
+    until(`session ${sid} named by ${run}'s CLI`, () => isNamed(run, sid, home));
 
   it("sends a session whose run was cut short after its CLI named it, at the device's next " +
      "run of another conversation", async () => {
@@ -1440,7 +1445,8 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     writeFileSync(hanging, "");
     newSession("c-1");
     // The runner the app quits under: its run never reaches its end, nor its staging.
-    await quitAfter(vendor(RUN, { prompt: "first" }), () => isNamed(RUN, "c-1"));
+    await quitAfter(vendor(RUN, { prompt: "first" }), "session c-1 named",
+                    () => isNamed(RUN, "c-1"));
     rmSync(hanging);
     const { device } = await runner();
     device.link(true);
@@ -1467,7 +1473,8 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     writeFileSync(join(layout.homes, earlier, "turn"), "its own\n");
     const homes = () => readdirSync(layout.homes).sort();
     // The run's own home, whatever its name: the one beside these that holds its session.
-    await quitAfter(keyed(RUN, { prompt: "first" }), () => homes().some((name) =>
+    await quitAfter(keyed(RUN, { prompt: "first" }), "session c-1 named in the run's home",
+                    () => homes().some((name) =>
       name !== "engine-claude-code" && name !== earlier
         && isNamed(RUN, "c-1", join(layout.homes, name))));
     rmSync(hanging);
@@ -1498,7 +1505,8 @@ setInterval(() => undefined, 60_000);`);
     // The runner that stops: its CLI outlives it, writing.
     const held = () => (existsSync(layout.homes) ? readdirSync(layout.homes) : [])
       .filter((name) => isNamed(RUN, "c-1", join(layout.homes, name)));
-    await quitAfter(keyed(RUN, { prompt: "first" }), () => held().length === 1);
+    await quitAfter(keyed(RUN, { prompt: "first" }), "session c-1 named in one home",
+                    () => held().length === 1);
     const { device } = await runner();
     // As the next runner opens: the CLI ended first, so the store holds its last write.
     expect(readFileSync(inHome(storeOf("claude-code"), "c-1"), "utf8")).toBe("first\nlast\n");
@@ -1513,13 +1521,13 @@ setInterval(() => undefined, 60_000);`);
     newSession("c-1");
     const keys = () => (existsSync(layout.homes) ? readdirSync(layout.homes) : [])
       .filter((name) => name.startsWith("key-"));
-    await quitAfter(keyed(RUN, { prompt: "first" }), () =>
-      keys().some((name) => isNamed(RUN, "c-1", join(layout.homes, name))));
+    await quitAfter(keyed(RUN, { prompt: "first" }), "session c-1 named in a key run's home",
+                    () => keys().some((name) => isNamed(RUN, "c-1", join(layout.homes, name))));
     rmSync(hanging);
     const record = `${layout.state}/clis/${RUN}`;
     const cli = Number(readFileSync(record, "utf8").split(" ")[0]);
     process.kill(-cli, "SIGKILL");
-    await until(() => !alive(cli));
+    await until("the CLI's process gone", () => !alive(cli));
     // Its id then another process's group with no leader, as far as its record says: a
     // daemon's `setsid`, fork and exit.
     const daemon = spawn(process.execPath, ["-e", [
@@ -1541,7 +1549,7 @@ setInterval(() => undefined, 60_000);`);
       expect(existsSync(record)).toBe(true);
       await closed(device);
       process.kill(-daemon.pid!, "SIGKILL");
-      await until(() => !alive(kid));
+      await until("the CLI's child process gone", () => !alive(kid));
       const again = await runner();
       expect(keys()).toEqual([]);
       expect(existsSync(record)).toBe(false);
@@ -1576,7 +1584,8 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     const keys = () => (existsSync(layout.homes) ? readdirSync(layout.homes) : [])
       .filter((name) => name.startsWith("key-"));
     const owesIt = () => owedSet().some((each: { sid: string }) => each.sid === "c-1");
-    await quitAfter(keyed(RUN, { prompt: "first" }), () => existsSync(kidAt)
+    await quitAfter(keyed(RUN, { prompt: "first" }),
+                    "the CLI's child started and session c-1 named", () => existsSync(kidAt)
       && keys().some((name) => isNamed(RUN, "c-1", join(layout.homes, name))));
     rmSync(hanging);
     const group = Number(readFileSync(`${layout.state}/clis/${RUN}`, "utf8").split(" ")[0]);
@@ -1599,7 +1608,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
       expect(sessions()).toEqual([owners("c-2")]);
       expect(owesIt()).toBe(true);
       process.kill(-group, "SIGKILL");
-      await until(() => !alive(kid));
+      await until("the CLI's child process gone", () => !alive(kid));
       // Nothing of the group left: the device's next run, with no new open, keeps the home
       // back before its staging, which sends the session's last turn.
       newSession("c-3");
@@ -1627,7 +1636,8 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(keyed(RUN, { prompt: "first" })));
-    await until(() => keys().some((name) => isNamed(RUN, "c-1", join(layout.homes, name))));
+    await until("session c-1 named in a key run's home",
+                () => keys().some((name) => isNamed(RUN, "c-1", join(layout.homes, name))));
     rmSync(hanging);
     const cli = Number(readFileSync(`${layout.state}/clis/${RUN}`, "utf8").split(" ")[0]);
     newSession("c-2");
@@ -1639,7 +1649,8 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     expect(keys()).toHaveLength(1);
     expect(posted(RUN).end).toBeUndefined();
     await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
-    await until(() => posted(RUN).end !== undefined && !device.runs.has(RUN));
+    await until("the run's end posted and the run let go",
+                () => posted(RUN).end !== undefined && !device.runs.has(RUN));
     expect(keys()).toEqual([]);
     expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
     await closed(device);
@@ -1661,7 +1672,8 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     expect(sessions()).toEqual([owners("c-2")]);
     expect(owedSet()).toContainEqual({ engine: "claude-code", sid: "c-1" });
     await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
-    await until(() => posted(RUN).end !== undefined && !device.runs.has(RUN));
+    await until("the run's end posted and the run let go",
+                () => posted(RUN).end !== undefined && !device.runs.has(RUN));
     expect(sessions().sort()).toEqual([owners("c-1"), owners("c-2")]);
     expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
     newSession("c-3");
@@ -2052,7 +2064,7 @@ describe("the fence", () => {
     // Its folders made is no change of the source itself.
     expect(await fence.held()).toBe(true);
     writeFileSync(join(root, "etc", "claude-code", "managed-settings.json"), "{}");
-    await until(() => told.now);
+    await until("the fence's word of a change", () => told.now);
     fence.close();
   });
 
@@ -2080,7 +2092,7 @@ describe("the fence", () => {
       await seen;
       expect(await fence.held()).toBe(true);
       writeFileSync(join(folder, "managed-settings.json"), "{}");
-      await until(() => told.now);
+      await until("the fence's word of a change", () => told.now);
       fence.close();
     });
   }
@@ -2098,7 +2110,7 @@ describe("the fence", () => {
     writeFileSync(config, as("pro").replace("1", "2"));
     expect(await fence.held()).toBe(true);
     writeFileSync(config, as("team"));
-    await until(() => told.now);
+    await until("the fence's word of a change", () => told.now);
     writeFileSync(config, as("pro"));
     expect(await fence.held()).toBe(false);
     fence.close();
@@ -2145,11 +2157,11 @@ describe("the fence", () => {
         return Promise.resolve(now !== "team");
       } });
     writeFileSync(signin, "pro, refreshed");
-    await until(() => judged.includes("pro, refreshed"));
+    await until("the refreshed sign-in judged", () => judged.includes("pro, refreshed"));
     expect(told.now).toBe(false);
     expect(await fence.held()).toBe(true);
     writeFileSync(signin, "team");
-    await until(() => told.now);
+    await until("the fence's word of a change", () => told.now);
     fence.close();
   });
 
@@ -2188,7 +2200,7 @@ describe("the fence", () => {
     expect(await fence.held()).toBe(true);
     writeFileSync(join(root, "other"), "another program");
     renameSync(join(root, "other"), file);
-    await until(() => told.now);
+    await until("the fence's word of a change", () => told.now);
     fence.close();
   });
 
@@ -2197,12 +2209,12 @@ describe("the fence", () => {
     mkdirSync(skills);
     const made = fenced([skills]);
     mkdirSync(join(skills, "x"));
-    await until(() => made.told.now);
+    await until("the fence's word of the folder made", () => made.told.now);
     made.fence.close();
     // Held with the folder there, a file written into it is a change too.
     const written = fenced([skills]);
     writeFileSync(join(skills, "x", "SKILL.md"), "!id");
-    await until(() => written.told.now);
+    await until("the fence's word of the file written", () => written.told.now);
     written.fence.close();
   });
 
@@ -2224,7 +2236,7 @@ describe("the fence", () => {
     };
     expect(() => new Fence([skills], () => undefined, watchOf)).toThrow(/ENOSPC/);
     // The watch added before the refusal is let go with it.
-    await until(() => closed.length === 1);
+    await until("the watch added before the refusal closed", () => closed.length === 1);
   });
 
   it("tells of a change when a watch fails later, its error", async () => {
@@ -2246,7 +2258,7 @@ describe("the fence", () => {
   it("sees a fenced path that was not there made, a folder or a file", async () => {
     const { fence, told } = fenced([join(root, "agents")]);
     mkdirSync(join(root, "agents"));
-    await until(() => told.now);
+    await until("the fence's word of a change", () => told.now);
     fence.close();
   });
 });
