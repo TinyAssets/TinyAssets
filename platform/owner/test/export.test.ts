@@ -17,7 +17,7 @@ import { PLATFORM_ONLY } from "../src/admission";
 import { Refusal } from "../../contract/src/refusal";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import {
-  GENERATION_SIZES, MANIFEST_BUSY_RETRY_S, MANIFEST_CEILING, MANIFEST_CONTINUE_S, spread,
+  GENERATION_SIZES, MANIFEST_BUSY_RETRY_S, MANIFEST_CEILING, MANIFEST_CONTINUE_S, RESTORABLE_LIFE_S, spread,
 } from "../src/backup";
 import {
   BURST_UNITS, OWNER_POOL_UNITS, OWNER_RESERVE_UNITS, ownerSlots, SHIP_UNITS,
@@ -710,6 +710,27 @@ describe("an open export", () => {
 });
 
 describe("the nightly manifest", () => {
+  it("expires a generation from the startup cleanup it missed even after a later edit", async () => {
+    const o = await owner();
+    await sqlIn(o.stub, "INSERT INTO engine_signins (engine, place, signed_in, checked_at, " +
+                "changed_at) VALUES ('pi', 'sandbox', 1, 1, 1)");
+    const original = await generate(o.stub);
+    await evictDurableObject(o.stub);
+    expect(await sqlIn(o.stub, "SELECT engine FROM engine_signins")).toEqual([]);
+    expect(await sqlIn(o.stub, "SELECT seq FROM owner_notices WHERE type = 'signin_unchecked'"))
+      .toHaveLength(1);
+    const cleaned = clock();
+    const platform = { owner: o.name, caller: PLATFORM_CALLER, origin: null };
+    const eligible = async () => (await o.stub.restoreSource(platform)).generations
+      .some(row => row.gen === original.gen && row.restorable);
+
+    vi.useFakeTimers({ toFake: ["Date"], now: (cleaned + 7 * 86_400) * 1000 });
+    await o.stub.policyPropose(o.bind(), { change: asking() });
+    expect(await eligible()).toBe(true);
+    vi.setSystemTime((cleaned + RESTORABLE_LIFE_S + 1) * 1000);
+    expect(await eligible()).toBe(false);
+  });
+
   it("schedules the next nightly after a policy proposal on an idle owner", async () => {
     const o = await owner();
     await write(o, `${W}/kept.txt`, new Uint8Array([1]));
