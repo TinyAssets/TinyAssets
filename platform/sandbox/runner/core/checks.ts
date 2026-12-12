@@ -16,7 +16,8 @@ import { safeRead } from "./fsafe";
 import { ancestorEnvFile, envScanReach, homeEnvFile, projectEnvFile } from "./guards";
 import type { Layout } from "./layout";
 import type { Send } from "./send";
-import { sortedWalk, spawnBounded } from "./session";
+import { sortedWalk } from "./session";
+import { spawnBounded } from "./spawn";
 
 /** Where a check runs: the place's layout, its hook program's digest, and as whom. */
 export interface CheckAt {

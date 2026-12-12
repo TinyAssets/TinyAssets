@@ -16,9 +16,9 @@ import { COMMAND_MS } from "../../sandbox/runner/protocol.ts";
 import { safeDirs, safeRead } from "../../sandbox/runner/core/fsafe.ts";
 import { installedAt } from "../../sandbox/runner/core/layout.ts";
 import { statesHold } from "../../sandbox/runner/core/login.ts";
-import {
-  engineEnv, homeDirs, homeOf, spawnBounded,
-} from "../../sandbox/runner/core/session.ts";
+import { engineEnv, homeDirs } from "../../sandbox/runner/core/engine-env.ts";
+import { homeOf } from "../../sandbox/runner/core/session.ts";
+import { spawnBounded } from "../../sandbox/runner/core/spawn.ts";
 
 import { type DeviceLayout, type DeviceSystem, engineHomeName } from "./layout.ts";
 

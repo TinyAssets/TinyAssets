@@ -2,7 +2,7 @@
 // `sudo` where this isn't root: GitHub's runners have it passwordless), by system:
 //
 // - **Linux** (`root-trials.ts`), in CI's own sandbox or any host: in a mount namespace of
-//   their own, its `/mnt` a fresh tmpfs, so the install they write and change, and the engine
+//   their own, its `/mnt` a fresh tmpfs, so the install they write and change, and the engines
 //   they fetch for it, are gone when they end and nothing is the machine's. Nothing is skipped:
 //   a host that can't give root a namespace fails loudly.
 // - **macOS** (`root-macos.ts`), on CI's throwaway macOS runner alone: macOS has no mount
@@ -38,19 +38,18 @@ const built = await esbuild.build({
                 "const require = __ta(import.meta.url);" },
   write: false, outfile: bundle });
 writeFileSync(bundle, built.outputFiles[0].contents);
-// npm's cache, temporary files and root's home in the tmpfs too, and this Node's npm first
-// (`sudo` resets PATH), for the engine the trials install from its lock.
-// `/opt`, `/var/lib` and `/etc` too, each an overlay whose writes land in the tmpfs: the
-// installer's real entry writes its real paths (`/opt/tinyassets`, `/var/lib/tinyassets`, the
-// build account in `/etc/passwd`) there, never the machine's, which it still reads beneath
-// (this Node may live under `/opt`).
+// Temporary files and root's home in the tmpfs too, and this Node first (`sudo` resets PATH),
+// for the release tools the trials run. `/opt`, `/var/lib` and `/etc` too, each an overlay
+// whose writes land in the tmpfs: the installer's real entry writes its real paths
+// (`/opt/tinyassets`, `/var/lib/tinyassets`) there, and the trials their users' accounts
+// (`/etc/passwd`), never the machine's, which it still reads beneath (this Node
+// may live under `/opt`).
 const overlay = (path, name) => `mkdir -p /mnt/${name}/up /mnt/${name}/work && ` +
   `mount -t overlay overlay -o lowerdir=${path},upperdir=/mnt/${name}/up,` +
   `workdir=/mnt/${name}/work ${path} && `;
 const inner = 'mount -t tmpfs -o size=6g,mode=0755 tmpfs /mnt && ' +
   overlay("/opt", "opt") + overlay("/var/lib", "varlib") + overlay("/etc", "etc") +
-  'mkdir -m 0700 /mnt/npm /mnt/tmp /mnt/root && ' +
-  'HOME=/mnt/root TMPDIR=/mnt/tmp npm_config_cache=/mnt/npm ' +
+  'mkdir -m 0700 /mnt/tmp /mnt/root && HOME=/mnt/root TMPDIR=/mnt/tmp ' +
   `PATH="${dirname(process.execPath)}:$PATH" TA_PLATFORM="${platform}" ` +
   `exec "${process.execPath}" "${bundle}"`;
 const asRoot = process.getuid() === 0 ? [] : ["sudo", "-E"];
