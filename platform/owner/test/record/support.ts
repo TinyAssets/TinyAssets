@@ -13,6 +13,13 @@ function pending(value: unknown): value is { pending: true; next: string; export
 }
 
 /**
+ * The doors that take their caller's stop, read once: `ownerRows()` checks the whole table at
+ * each read, a cost that grows with the table, and the recorders make a call for each of their
+ * lines (`docs/decisions/untangle-2026-11/recorder-weight.md`).
+ */
+const STOPS = new Set(ownerRows().filter(takesStop).map((row) => row.door));
+
+/**
  * `door` called over RPC as `binding` with `request` (and a waiting caller's stop where it takes
  * one), answered once it is written: a page
  * answered `pending` (its object not yet written, `ownerExport`) is asked again by its cursor,
@@ -23,8 +30,7 @@ export async function asked(stub: DurableObjectStub<OwnerDO>, door: string, bind
                             request: unknown): Promise<unknown> {
   // A door that takes its caller's stop is handed one the caller never closes, as the doors
   // hand it a waiting caller's (`callDoor`).
-  const stop = ownerRows().some((row) => row.door === door && takesStop(row))
-    ? [new IdentityTransformStream().readable] : [];
+  const stop = STOPS.has(door) ? [new IdentityTransformStream().readable] : [];
   const call = (body: unknown) =>
     (stub as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)[door]!(
       binding, body, ...stop);
