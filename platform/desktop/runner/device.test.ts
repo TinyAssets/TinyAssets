@@ -34,7 +34,7 @@ import { alive, processLine } from "../../sandbox/runner/core/pid-lock.ts";
 import { KILL_GRACE_MS } from "../../sandbox/runner/core/spawn.ts";
 import { markInstalled } from "../../sandbox/runner/core/layout.ts";
 
-import { deadline } from "../../ci/deadline.ts";
+import { until } from "../../ci/wait.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { RUN_FALLBACKS, SIGNIN_PASTE_MAX } from "../../contract/src/limits.ts";
 import { QUIT_FRAME } from "../../contract/src/run-events.ts";
@@ -242,44 +242,6 @@ function posted(run = RUN): { frames: { event: Record<string, unknown> }[]; end:
     .map((call) => JSON.parse(call.body) as { frames: { event: Record<string, unknown> }[];
                                               end?: unknown });
   return { frames: posts.flatMap((post) => post.frames), end: posts.at(-1)?.end };
-}
-
-/** How often a wait reads again. */
-const POLL_MS = 20;
-
-/**
- * Once `done` holds, read every `POLL_MS`; its answer is when a read last found it unmet, after
- * the wait began (0 if the first read found it held). The wait is the test's own budget
- * (`deadline()`): it ends a poll before the test's timeout, naming `what` it never saw, so a
- * test that runs out of time says what never came rather than only that it timed out.
- */
-async function until(what: string, done: () => boolean): Promise<number> {
-  const ends = deadline();
-  const began = performance.now();
-  let over = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const ended = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(
-      `never saw ${what}, in ${Math.round(performance.now() - began)} ms, to a poll before ` +
-      "the test's own timeout")), ends - POLL_MS - began);
-  });
-  let unmet = 0;
-  const poll = async (): Promise<number> => {
-    while (!over) {
-      if (done()) {
-        return unmet;
-      }
-      unmet = performance.now() - began;
-      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-    }
-    return ended;
-  };
-  try {
-    return await Promise.race([poll(), ended]);
-  } finally {
-    over = true;
-    clearTimeout(timer);
-  }
 }
 
 const launch = (start: StartDoc) => ({ v: LINK_VERSION, type: "launch", start });

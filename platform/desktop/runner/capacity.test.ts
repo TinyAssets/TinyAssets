@@ -30,7 +30,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { deadline } from "../../ci/deadline.ts";
+import { until } from "../../ci/wait.ts";
 import { RUNS_CEILING } from "../../contract/src/control.ts";
 
 /** The stand-in keychain's seal: plain text after a mark, which alone opens. */
@@ -238,44 +238,6 @@ describe("the protected install's helper, as the app's store reads it", () => {
     }
     await new Promise((resolve) => server.close(resolve));
   });
-
-  /** How often a wait reads again. */
-  const POLL_MS = 10;
-  /** The real clock's timers, taken before any test fakes its own: a wait's, on either clock. */
-  const real = { setTimeout, clearTimeout };
-
-  /**
-   * Once `check` holds, read every `POLL_MS` of the real clock. The wait is the test's own
-   * budget (`deadline()`): it ends a poll before the test's timeout, naming `what` it never
-   * saw, so a test that runs out of time says what never came rather than only that it timed
-   * out.
-   */
-  async function until(what: string, check: () => boolean | Promise<boolean>): Promise<void> {
-    const ends = deadline();
-    const began = performance.now();
-    let over = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const ended = new Promise<never>((_resolve, reject) => {
-      timer = real.setTimeout(() => reject(new Error(
-        `never saw ${what}, in ${Math.round(performance.now() - began)} ms, to a poll before ` +
-        "the test's own timeout")), ends - POLL_MS - began);
-    });
-    const poll = async (): Promise<void> => {
-      while (!over) {
-        if (await check()) {
-          return;
-        }
-        await new Promise((resolve) => real.setTimeout(resolve, POLL_MS));
-      }
-      return ended;
-    };
-    try {
-      return await Promise.race([poll(), ended]);
-    } finally {
-      over = true;
-      real.clearTimeout(timer);
-    }
-  }
 
   /** The ops the helper was asked once `count` were. */
   async function heard(count: number): Promise<unknown[][]> {
