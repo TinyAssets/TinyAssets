@@ -18,6 +18,21 @@ its "How this project uses it" says.
 - Keep logs and scratch files in your own directory (your worktree, or a
   folder named for your lane), never a shared scratch root.
 
+## More than one session
+
+When two coordinating sessions (for example a Claude Code one and a Codex one)
+build at once, neither waits on the other:
+
+- Each owns a lane, a set of files, and lands its own PRs: one review, then
+  ready and auto-merge on its first clean APPROVE.
+- Before starting a PR, list the open PRs; one that touches your files means
+  other work now, or merge `origin/main` after it lands. Never build on or push
+  to another session's branch, and no stacked PRs.
+- A found fix is a draft PR at its first push and merged within hours (Fact 17):
+  one finding, one small PR from fresh `origin/main`. Evidence goes in that PR's
+  body and record, never a branch of its own; a branch with no PR is landed,
+  folded into the PR it supports, or deleted once proven on `main` (Fact 13).
+
 ## Never
 
 - Rebase, amend or force-push: merge `origin/main` in. No empty commit,
