@@ -31,7 +31,7 @@
  * in `tests.yml`. No figure is pinned here: a time limit is never a design input.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, matchesGlob } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -42,8 +42,8 @@ import { keyed } from "../../contract/src/checks";
 import { ELSEWHERE, REPORTING } from "../coverage";
 import { packagesOf } from "../kit/imports";
 import {
-  DEADLINE_MINUTES, dealt, declared, type Outcome, problems as recordProblems, ran as recordRan,
-  RECORDED, shardOf, type Stopped, TAIL_LINES, WATCHDOG_MINUTES,
+  DEADLINE_MINUTES, dealt, declared, installs, type Outcome, problems as recordProblems,
+  ran as recordRan, RECORDED, shardOf, type Stopped, TAIL_LINES, WATCHDOG_MINUTES,
 } from "../record";
 import { type PlatformGuard, platformGuards } from "../timeouts";
 import { PLATFORM, REPO } from "../paths";
@@ -1026,11 +1026,63 @@ describe("platform-recorders", () => {
       "for (let i = 0; i < 1000; i++) console.error('line ' + i); process.exitCode = 3");
     expect(outcome).toBe("failed");
     expect(shown).toContain("::group::a script's run failed");
-    expect(shown).toContain(`its last ${TAIL_LINES} lines, ${1001 - TAIL_LINES} cut`);
+    expect(shown).toContain(`its last ${TAIL_LINES} lines, ${1000 - TAIL_LINES} cut`);
     expect(shown).toContain("line 999");
-    expect(shown).toContain(`line ${1001 - TAIL_LINES}\n`);
-    expect(shown).not.toContain(`line ${1000 - TAIL_LINES}\n`);
+    expect(shown).toContain(`line ${1000 - TAIL_LINES}\n`);
+    expect(shown).not.toContain(`line ${999 - TAIL_LINES}\n`);
     expect((await runOf("console.error('quiet')")).shown).toBe("");
+  });
+
+  it("shows a failed run's log line that reads as a workflow command as text", async () => {
+    const { shown } = await runOf("console.error('::error::planted'); process.exitCode = 1");
+    const lines = shown.split("\n");
+    const token = /^::stop-commands::(.+)$/.exec(lines.find((text) =>
+      text.startsWith("::stop-commands::")) ?? "")?.[1];
+    expect(token).toMatch(/^[0-9a-f-]{36}$/);
+    const at = (text: string) => lines.indexOf(text);
+    expect(at(`::stop-commands::${token}`)).toBeGreaterThan(-1);
+    expect(at("::error::planted")).toBeGreaterThan(at(`::stop-commands::${token}`));
+    expect(at(`::${token}::`)).toBeGreaterThan(at("::error::planted"));
+  });
+
+  it("installs every side to its end, and names each install that failed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "installs-"));
+    try {
+      const side = (label: string) => {
+        const platform = join(dir, label);
+        const out = join(dir, `${label}-rec`);
+        mkdirSync(platform);
+        mkdirSync(out);
+        writeFileSync(join(platform, ".npmrc"), "audit=false\nfund=false\nupdate-notifier=false\n");
+        return { platform, out, label };
+      };
+      // `a` has no lockfile, so its `npm ci` fails at once; `b`'s ends only once `a`'s log
+      // holds its failure.
+      const [a, b] = [side("a"), side("b")];
+      writeFileSync(join(a.platform, "package.json"),
+                    JSON.stringify({ name: "a", version: "1.0.0" }));
+      writeFileSync(join(b.platform, "wait.js"),
+                    "const fs = require('node:fs'); const timer = setInterval(() => { " +
+                    "if (fs.existsSync(process.argv[2]) && " +
+                    "fs.readFileSync(process.argv[2], 'utf8').includes('npm error')) { " +
+                    "clearInterval(timer); fs.writeFileSync('finished', ''); } }, 50);");
+      writeFileSync(join(b.platform, "package.json"), JSON.stringify({
+        name: "b", version: "1.0.0",
+        scripts: { preinstall: `node wait.js ${JSON.stringify(join(a.out, "install.log"))}` } }));
+      writeFileSync(join(b.platform, "package-lock.json"), JSON.stringify({
+        name: "b", version: "1.0.0", lockfileVersion: 3, requires: true,
+        packages: { "": { name: "b", version: "1.0.0" } } }));
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      try {
+        expect(await installs([a, b], new AbortController().signal))
+          .toEqual(["the a tree's npm ci failed"]);
+      } finally {
+        log.mockRestore();
+      }
+      expect(existsSync(join(b.platform, "finished"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("kills a run at its deadline with all it started, and prints its log as timed out",

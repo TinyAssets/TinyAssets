@@ -22,6 +22,7 @@
  * names ids minted at random.
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
   createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
@@ -45,12 +46,13 @@ export const RECORDS = "test/record";
  * The job's watchdog (`tests.yml` `platform-recorders` `timeout-minutes`, held equal by
  * `guards/legs.test.ts`), and the minutes from the check's start by which every process it
  * starts has ended: the watchdog less what the job does around the check. In the 482 shards
- * that recorded from 2026-12-08 17:15 to 2026-12-10 11:32 (84 Tests runs), the steps before
- * the check took at most 27 s, and the job after its last recording (its lines written and
- * diffed, the base tree removed, the job's cleanup) at most 32 s. The one slow runner among
- * them was about 5 times slower (merge group 48531091420, 2/6: `npm ci` 47 s against a median
- * of 12, the doors 251 s against 47), so its job around the check is about 30 s before and up
- * to 175 s after: 4 minutes cover both (`docs/decisions/untangle-2026-11/recorder-hang.md`).
+ * that recorded (of the 587 recorder jobs in the 98 Tests runs from 2026-12-08 17:15 to
+ * 2026-12-10 11:32), the steps before the check took at most 27 s, and the job after its
+ * last recording (its lines written and diffed, the base tree removed, the job's cleanup) at
+ * most 32 s. The one slow runner among them was about 5 times slower (merge group
+ * 48531091420, 2/6: `npm ci` 47 s against a median of 12, the doors 251 s against 47), so its
+ * job around the check is about 30 s before and up to 175 s after: 4 minutes cover both
+ * (`docs/decisions/untangle-2026-11/recorder-hang.md`).
  */
 export const WATCHDOG_MINUTES = 30;
 export const DEADLINE_MINUTES = WATCHDOG_MINUTES - 4;
@@ -205,11 +207,16 @@ export async function ran(what: string, command: readonly string[], cwd: string,
   await finished(out);
   const outcome: Outcome = stopped ?? (code === 0 ? "passed" : "failed");
   if (outcome !== "passed") {
-    const lines = readFileSync(log, "utf8").split("\n");
+    const lines = readFileSync(log, "utf8").replace(/\n$/, "").split("\n");
     const cut = Math.max(0, lines.length - TAIL_LINES);
+    // A log line that starts with `::` would run as a workflow command; between these two
+    // lines the job's log shows every line as it is.
+    const token = randomUUID();
     console.log(`::group::${what} ${outcome} (its log` +
                 `${cut > 0 ? `, its last ${TAIL_LINES} lines, ${cut} cut` : ""})`);
+    console.log(`::stop-commands::${token}`);
     console.log(lines.slice(cut).join("\n"));
+    console.log(`::${token}::`);
     console.log("::endgroup::");
   }
   return outcome;
@@ -218,7 +225,7 @@ export async function ran(what: string, command: readonly string[], cwd: string,
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** A tree the check records, base or head: its platform, its lines' folder, and its name. */
-interface Side {
+export interface Side {
   readonly platform: string;
   readonly out: string;
   readonly label: string;
@@ -315,11 +322,22 @@ async function installed(side: Side, stop: AbortSignal): Promise<void> {
   if (existsSync(join(side.platform, "node_modules"))) {
     return;
   }
-  const outcome = await ran(`the ${side.label} tree's npm ci`, ["npm", "ci"], side.platform,
-                            join(side.out, "install.log"), stop);
+  const what = `the ${side.label} tree's npm ci`;
+  const outcome = await ran(what, ["npm", "ci"], side.platform, join(side.out, "install.log"),
+                            stop);
   if (outcome !== "passed") {
-    throw new Error(`npm ci ${outcome} in ${side.platform}`);
+    throw new Error(`${what} ${outcome}`);
   }
+}
+
+/**
+ * Every side installed (`installed`), each install to its end, so none still runs when the
+ * check removes its tree: why each that did not.
+ */
+export async function installs(sides: readonly Side[], stop: AbortSignal): Promise<string[]> {
+  const done = await Promise.allSettled(sides.map((side) => installed(side, stop)));
+  return done.flatMap((each) => each.status === "fulfilled" ? []
+    : [each.reason instanceof Error ? each.reason.message : String(each.reason)]);
 }
 
 async function check(base: string, shard: Shard, body: string): Promise<number> {
@@ -338,9 +356,11 @@ async function check(base: string, shard: Shard, body: string): Promise<number> 
     for (const { out } of [from, to]) {
       mkdirSync(out, { recursive: true });
     }
-    await Promise.all([installed(from, stop), installed(to, stop)]);
-    const failed = await record([from, to], shard, stop);
-    const found = problems(differences(from.out, to.out), failed, wanted);
+    const found = await installs([from, to], stop);
+    if (found.length === 0) {
+      const failed = await record([from, to], shard, stop);
+      found.push(...problems(differences(from.out, to.out), failed, wanted));
+    }
     for (const problem of found) {
       console.error(`::error::recorders ${shard.index}/${shard.count}: ${problem}`);
     }

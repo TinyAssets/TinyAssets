@@ -9,8 +9,8 @@ Actions REST API (runs, jobs, job logs) and local runs.
 
 - The job's runner was about 5 times slower than usual from its first step: `npm ci` 46 and
   47 s against a median of 12 (p95 18, max 31), the doors 251 s against a median of 47 (p95
-  58, max 64), in the 482 shards that recorded from 2026-12-08 17:15 to 2026-12-10 11:32 (98
-  Tests runs, 587 recorder jobs). It is `budgets-variance.md`'s slow runner.
+  58, max 64), in the 482 shards that recorded, of the 587 recorder jobs in the 98 Tests runs
+  from 2026-12-08 17:15 to 2026-12-10 11:32. It is `budgets-variance.md`'s slow runner.
 - The owner phase takes 6.4 to 8.1 times the doors phase on the same runner (p50 6.95, n =
   482), so this one needed about 1,615 to 2,030 s. It had 1,482 s before the cancel. Base and
   head both ran on the slow CPU; they share no port (workerd binds 127.0.0.1:0 and a random
@@ -39,8 +39,11 @@ file's tests only when the file ends. So the job showed nothing after the doors.
    - `ran()` starts each run in a process group of its own and kills the group when its
      command exits and when the check stops it, so nothing it started holds its output open.
    - A run that does not pass prints its log's last 400 lines (`TAIL_LINES`), and how many
-     were cut, to the job's log; its outcome (`failed`, `timed out`, `interrupted`) is in the
-     `::error::` line.
+     were cut, to the job's log, between `::stop-commands::<token>` and `::<token>::` so a
+     line that reads as a workflow command shows as text; its outcome (`failed`, `timed
+     out`, `interrupted`) is in the `::error::` line.
+   - Both trees' installs run to their end (`installs`, `Promise.allSettled`) before the
+     check goes on or removes the base tree, and each that failed is its own `::error::`.
    - The recording runs with vitest's `verbose` reporter, one line per test as it ends, with
      its time: a cut-off run's log shows whether every test was slow or one never ended.
 2. **The count: 6 to 9.** `recorder-shards.md` item 9 raises it past 7 minutes a shard; 223
@@ -63,6 +66,9 @@ once and restored:
 | runs share the check's process group | the deadline test, the exit test |
 | a stopped run reported by its exit code | the deadline test |
 | the guard takes any watchdog | its mutation "a watchdog the check's deadline is not under" |
+| the log's tail not wrapped in `::stop-commands::` | the workflow-command test |
+| the log's trailing newline counted as a line | the failed-log test |
+| the installs `Promise.all`, not `allSettled` | the installs test |
 
 ## Left
 
