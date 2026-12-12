@@ -25,7 +25,8 @@ first (Fact 14), read from `main` at `8d10fc362` (#6027); its sources are below.
   the records' own terms.
 - **One open question, the probe's:** what Claude Code 2.1.309 does in the root session
   follows from its code but was not run; and since every engine runs with `HOME` the engine home
-  (`engineEnv`), it may write the file in the keychain mode too.
+  (`engineEnv`), it may write the file in the keychain mode too. The probe settled both, the
+  second the other way (below).
 
 ## The design, as built
 
@@ -76,7 +77,28 @@ exists (G). D fails the job unless every `security` call returns within 2000 ms 
 --client-secret`, a random secret) lands in `.credentials.json` (0600) with no keychain item of
 its; `claude auth status` answers, signed out, within `COMMAND_MS`; the real `claude auth
 login` shows its page and ends at its cancel, nothing of it left; and nothing of the probe is
-left. J, A and G are recorded.
+left. J, A and G are recorded. Each context starts from no `.credentials.json`: the first run
+left D's file for the others, so their records could not tell their own write from none.
+
+### What it found (#6040, head `058674160`; the same on all three Macs)
+
+- **D, the helper's runner** (launchd manager `System`, fd 3 held): the search list and the
+  default keychain are the System keychain alone, with either `HOME`; a raw `security add`
+  exits 195 within about 70 ms, `find` 44. Claude Code's write lands in `.credentials.json`
+  (0600) and finds no keychain item of its; `auth status` answers signed out within a second;
+  the login shows its page and ends at its cancel, nothing left. Every check held.
+- **J, A and G, the user's own session** (manager `Aqua`; the keychain device's runner is
+  here): with `HOME` the user's real home, the login keychain is the default and a raw item's
+  add, find and delete exit 0. With `HOME` the engine home, as every engine runs (`engineEnv`),
+  there is **no default keychain** (`default-keychain` exits 1), and a raw `security add`
+  **hangs** until killed at 60 s. Claude Code's own write then lands **nowhere**: `claude mcp
+  add` exits 0 after 2.3 to 4.4 s (past its 2000 ms `security` bound, which it counts as
+  transient and skips), with no `.credentials.json` and no keychain item, in the engine's or
+  the real login keychain. `auth status` and the login page behave as in D.
+- So the helped runner's Claude Code keeps its sign-in in its engine home, as designed; and
+  the keychain device's runner, on macOS, keeps none: a sign-in there would read not signed
+  in at its status check (Fact 8), never a false success. Nothing of TinyAssets calls
+  `security` with `HOME` an engine home, and nothing may.
 
 ## How it was proved
 
@@ -100,6 +122,11 @@ left. J, A and G are recorded.
 
 ## Owed
 
+- [ ] On a keychain Mac, the app's own runner keeps no Claude Code sign-in: in the user's
+  session with `HOME` the engine home, `security` hangs and Claude Code skips its write (the
+  probe, above). Research, then fix, where Claude Code's store goes there (an engine home
+  `security` can use, or the CLI's file store reached another way), with this job asserting
+  J as it asserts D: `untangle/device-signin-macos-store`.
 - [ ] The founder signs Claude Code, then Codex, in from the window of a protected install, the
   same rows and buttons as the keychain mode's: `live:` the founder's first protected-install
   sign-in.
