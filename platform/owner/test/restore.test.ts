@@ -363,6 +363,52 @@ describe("a restore", () => {
       .toEqual([{ refusal_receipts: sequences.length }]);
   });
 
+  it.each(["empty", "matching", "different"] as const)(
+    "retries an interrupted run page after eviction with a %s prefix",
+    async (prefix) => {
+      const o = await owner();
+      const first = "run_" + "1".repeat(32);
+      const second = "run_" + "2".repeat(32);
+      const insert = "INSERT INTO runs (id, agent, conversation, source, credential, state, " +
+        "initiator, unattended, created_at) VALUES (?, ?, ?, 'test', 'api_key', 'waiting', " +
+        "'owner', 0, 1)";
+      const conversation = "cv_" + "0".repeat(32);
+      for (const id of [first, second]) {
+        await sqlIn(o.stub, insert, id, "alpha", conversation);
+      }
+      const gen = await generate(o.stub);
+      const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+      const stub = await lose(o);
+      await stub.restoreBegin(platform(o.name), { namespace: String(space!["ns"]), gen: gen.gen });
+      await sqlIn(stub, "CREATE TRIGGER interrupt_run BEFORE INSERT ON runs " +
+        `WHEN NEW.id = '${second}' BEGIN SELECT RAISE(ABORT, 'second run interrupted'); END`);
+      await expect(stepped(stub, o.name)).rejects.toThrow(/second run interrupted/);
+
+      const cursor = "SELECT step, at, after FROM owner_restore";
+      const before = await sqlIn(stub, cursor);
+      expect(before[0]!["step"]).toBe("apply");
+      await reset(stub);
+      const again = env.OWNER.getByName(o.name);
+      expect(await sqlIn(again, cursor)).toEqual(before);
+      const rows = "SELECT id, agent FROM runs ORDER BY id";
+      expect(await sqlIn(again, rows)).toEqual([]);
+      await sqlIn(again, "DROP TRIGGER interrupt_run");
+      if (prefix !== "empty") {
+        await sqlIn(again, insert, first, prefix === "matching" ? "alpha" : "other", conversation);
+      }
+      if (prefix === "different") {
+        await expect(stepped(again, o.name)).rejects.toThrow(/admitted as/);
+        expect(await sqlIn(again, cursor)).toEqual(before);
+        expect(await sqlIn(again, rows)).toEqual([{ id: first, agent: "other" }]);
+      } else {
+        expect((await stepped(again, o.name)).at(-1)?.step).toBe("done");
+        expect(await sqlIn(again, rows)).toEqual([
+          { id: first, agent: "alpha" }, { id: second, agent: "alpha" },
+        ]);
+      }
+    },
+  );
+
   it("rolls back a failed load page and resumes an identical receipt kept by an older loader",
      async () => {
     const o = await owner();
