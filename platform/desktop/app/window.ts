@@ -25,7 +25,7 @@ import type { KeepAwake, KeepAwakeView } from "./awake.ts";
 import type { RunsAtOnce, RunsAtOnceView } from "./capacity.ts";
 import { type Pairing, PairingFailed, type PairingView } from "./pairing.ts";
 import { installable, installProtected } from "./install.ts";
-import type { RunnerHost } from "./runner-host.ts";
+import type { EngineHost } from "./engines.ts";
 import { SignInFailed } from "./signin.ts";
 
 const HERE = import.meta.dirname;
@@ -52,12 +52,13 @@ function servePage(): void {
 
 /**
  * What the window shows, as its page reads it (`page/window.js`): this computer's pairing too,
- * each engine its runner installs here (`RunnerHost.engines`; null while none runs), the
- * last report of an engine's sign-in or sign-out here (`RunnerHost.signin`), a refusal's
- * reason in words (`said`), the owner's runs at once (`capacity.ts`), and their keep awake
- * with how many runs are going here (`awake.ts`).
+ * each engine its runner installs here (`EngineHost.engines`; null while none runs), whether
+ * the owner installs them from here (`installs`), the last report of an engine's sign-in or
+ * sign-out here (`EngineHost.signin`), a refusal's reason in words (`said`), the owner's runs
+ * at once (`capacity.ts`), and their keep awake with how many runs are going here (`awake.ts`).
  */
 export type View = { readonly device: PairingView; readonly engines: unknown;
+                     readonly installs: boolean;
                      readonly signin: unknown; readonly capacity: RunsAtOnceView;
                      readonly awake: KeepAwakeView } & (
   | { readonly kind: "signed-out"; readonly kept: boolean; readonly said: string | null }
@@ -107,7 +108,11 @@ function lockDown(): void {
   session.defaultSession.setPermissionCheckHandler(() => false);
 }
 
-export async function openWindow(owner: Owner, pairing: Pairing, host: RunnerHost,
+/**
+ * The window, its engines and their asks `host`'s: the app's own runner's host, or the
+ * protected install's helper, whichever runs this computer's runner (`engines.ts`).
+ */
+export async function openWindow(owner: Owner, pairing: Pairing, host: EngineHost,
                                  capacity: RunsAtOnce, awake: KeepAwake):
     Promise<BrowserWindow> {
   servePage();
@@ -130,7 +135,8 @@ export async function openWindow(owner: Owner, pairing: Pairing, host: RunnerHos
     const device = paired.state === "paired" ? { ...paired, installable: installable() }
       : paired;
     const report = host.signin as { readonly reason?: unknown } | null;
-    const here = { device, engines: host.engines, capacity: capacity.view(),
+    const here = { device, engines: host.engines, installs: host.installs,
+                   capacity: capacity.view(),
                    awake: awake.view(),
                    signin: report === null ? null : { ...report,
                      said: typeof report.reason === "string"
@@ -236,7 +242,7 @@ export async function openWindow(owner: Owner, pairing: Pairing, host: RunnerHos
     ipcMain.handle(`desktop:engine-${type}`, (event, engine: unknown) => {
       ours(event);
       if (engineId(engine)) {
-        host.ask({ type, engine });
+        host.askRunner({ type, engine });
       }
     });
   }
@@ -244,12 +250,12 @@ export async function openWindow(owner: Owner, pairing: Pairing, host: RunnerHos
   ipcMain.handle("desktop:engine-code", (event, engine: unknown, code: unknown) => {
     ours(event);
     if (engineId(engine) && typeof code === "string") {
-      host.ask({ type: "code", engine, code });
+      host.askRunner({ type: "code", engine, code });
     }
   });
   ipcMain.handle("desktop:engine-cancel", (event) => {
     ours(event);
-    host.ask({ type: "cancel-login" });
+    host.askRunner({ type: "cancel-login" });
   });
   // The owner's runs at once, held to its range here again (`RunsAtOnce.set`), whatever the
   // page sent: one off it changes nothing, and says why.

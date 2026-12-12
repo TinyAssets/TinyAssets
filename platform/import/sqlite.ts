@@ -2,18 +2,19 @@
  * A new owner object's storage in the job's memory, which the census's object writes through
  * (`object.ts`): a database in Node's SQLite behind `OwnerStorage` (rows by column, a blob as
  * an `ArrayBuffer` as the runtime answers it, `transactionSync` nested by savepoints), with the
- * owner's own schema (`MIGRATIONS`, applied by the contract's `migrate`).
+ * owner's own schema (`MIGRATIONS`, born at its lock by the contract's `migrate`).
  *
- * Migrated once a process (its migrations rebuild tables, about a second in all), which every
- * object starts from in a transaction of its own and leaves as it found it. One object at a
- * time, so the job holds one owner's object at once: up to about `INDEX_BYTES` of index and the
- * rows' bounded charge, with SQLite's pages and the transaction's journal, given back after.
+ * Made once a process, which every object starts from in a transaction of its own and leaves
+ * as it found it. One object at a time, so the job holds one owner's object at once: up to
+ * about `INDEX_BYTES` of index and the rows' bounded charge, with SQLite's pages and the
+ * transaction's journal, given back after.
  */
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 
 import { migrate } from "../contract/src/migrate";
 import type { OwnerStorage } from "../owner/src/gate";
 import { MIGRATIONS } from "../owner/src/schema";
+import LOCK from "../owner/migrations.json" with { type: "json" };
 
 type Value = null | number | bigint | string | Uint8Array;
 
@@ -130,7 +131,7 @@ export function inMemory<T>(use: (storage: OwnerStorage) => T): T {
   if (schema === null) {
     const db = new DatabaseSync(":memory:");
     const storage = storageOf(db);
-    migrate(storage, MIGRATIONS);
+    migrate(storage, MIGRATIONS, LOCK);
     schema = { db, storage, open: false };
   }
   if (schema.open) {

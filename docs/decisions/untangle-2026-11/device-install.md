@@ -32,9 +32,13 @@ branch.
   everything else by construction, smaller than the dependency.
 - **Two defects found**, each owed to the PR it lands in: the engines' `node` was whatever
   `node` the PATH finds (none from Finder; fixed by `untangle/device-node`, #6006), and Codex's
-  device-code sign-in needs a ChatGPT setting (`untangle/device-signin`). One open risk: a
-  helped runner started by a root daemon may not reach the user's login keychain, where Claude
-  Code keeps its macOS sign-in (`untangle/device-install-helper-signin`).
+  device-code sign-in needs a ChatGPT setting (`untangle/device-signin`). A helped runner,
+  started by a root daemon, runs in the root security session, so it cannot use the user's
+  login keychain, and needs none: Claude Code's keychain write is refused there and lands in
+  `.credentials.json` under its `CLAUDE_CONFIG_DIR`, as its docs say, on macOS 15 and 26
+  (the `keychain-probe` job, `device-install-helper-signin.md`). In the user's own session
+  with `HOME` the engine home (the keychain device's runner), `security` has no default
+  keychain and its add hangs, and Claude Code's write lands nowhere: owed there.
 
 ## The design, as built
 
@@ -222,8 +226,11 @@ No Terminal step for engines or sign-in remains.
   `untangle/device-capacity` (D). Done in `untangle/device-capacity` (`device-capacity.md`):
   "Runs at once", off by default, held to one range (`runsAtOnce`) at the window, the app and
   the helper's `capacity` op, kept in `capacity.bin`, sent at each `open` and each change.
-- [ ] A helped runner's vendor sign-in, after a probe that a root daemon's child reaches the
-  user's login keychain: `untangle/device-install-helper-signin`.
+- [x] A helped runner's vendor sign-in, after a probe that a root daemon's child reaches the
+  user's login keychain: `untangle/device-install-helper-signin`. Done there
+  (`device-install-helper-signin.md`): the helper relays the four asks to the asking user's
+  own runner, and the `keychain-probe` job shows that child's Claude Code keeps its sign-in in
+  `.credentials.json` under its engine home, never a keychain.
 - [x] One script-free install for every place: the protected install and the sandbox's
   template on `installEngine`, deleting the build account, `asBuildAccount`,
   `sweepBuildAccount`, `certificatesOf` and the macOS `dscl` account:

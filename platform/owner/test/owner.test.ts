@@ -7,8 +7,10 @@ import { PLACE_BYTES } from "../../contract/src/limits";
 import { doorTable, rpcReserved } from "../../contract/src/doors";
 import { OwnerDO } from "../src/owner-do";
 import { MIGRATION_CHANGED, MIGRATION_UNPINNED, migrate, migrationDigest } from "../../contract/src/migrate";
+import { MADE_TABLES, madeOf, migratedAfresh } from "../../ci/workerd";
 import { MIGRATIONS } from "../src/schema";
-import { failure, ownerObject, unseededObject } from "./support";
+import LOCK from "../migrations.json" with { type: "json" };
+import { failure, olderObject, ownerObject, unseededObject } from "./support";
 
 function version(state: DurableObjectState): number {
   return state.storage.sql.exec<{ version: number }>("SELECT version FROM schema_version").one()
@@ -52,53 +54,83 @@ describe("schema migration on wake", () => {
     await runInDurableObject(stub, (_instance: OwnerDO, state) => {
       const extra = [...MIGRATIONS, ["CREATE TABLE probe_a (n INTEGER)"],
                      ["INSERT INTO probe_a VALUES (2)"]];
-      expect(migrate(state.storage, extra)).toBe(MIGRATIONS.length + 2);
+      expect(migrate(state.storage, extra, LOCK)).toBe(MIGRATIONS.length + 2);
       expect(version(state)).toBe(MIGRATIONS.length + 2);
       // Re-running applies nothing: the insert would add a second row.
-      migrate(state.storage, extra);
+      migrate(state.storage, extra, LOCK);
       expect(state.storage.sql.exec("SELECT n FROM probe_a").toArray()).toEqual([{ n: 2 }]);
     });
   });
 
-  it("ends an object migrated from each earlier version with a fresh object's schema",
-     { tags: ["large"] }, async () => {
-    // Every table, index, trigger and view of the owner's, as `sqlite_master` holds it; not
-    // the runtime's own (`_cf_*`), which workerd makes as it needs them (one appears after
-    // migration 8's column rebuild from version 6, holding nothing of the owner's).
-    const schema = (state: DurableObjectState) => state.storage.sql.exec(
-      "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT GLOB '_cf_*' " +
-        "ORDER BY type, name").toArray();
-    const fresh = await runInDurableObject((await ownerObject()).stub,
-                                           (_instance: OwnerDO, state) => schema(state));
-    expect(fresh.length).toBeGreaterThan(100);
-    for (let applied = 1; applied < MIGRATIONS.length; applied++) {
-      const { stub } = await ownerObject();
-      await runInDurableObject(stub, (_instance: OwnerDO, state) => {
-        // Back to an object a deploy of `applied` migrations made: the owner's tables gone
-        // (the runtime's and Lifecycle's kept), then those migrations alone.
-        const sql = state.storage.sql;
-        for (const { name } of sql.exec<{ name: string }>("SELECT name FROM sqlite_master " +
-            "WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' " +
-            "AND name NOT GLOB 'cf_*'").toArray()) {
-          sql.exec(`DROP TABLE "${name}"`);
-        }
-        expect(migrate(state.storage, MIGRATIONS.slice(0, applied))).toBe(applied);
-      });
-      // Its next wake migrates the rest, as a later deploy's would.
-      await evictDurableObject(stub);
-      const migrated = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
-        expect(version(state)).toBe(MIGRATIONS.length);
-        return schema(state);
-      });
-      expect(migrated, `from version ${applied}`).toEqual(fresh);
+  // A new object is born at the lock (`migrate`); one a deploy of the first k migrations made
+  // replays the rest. Both, in one object, hold the same: every schema entry in rowid order
+  // (the order SQLite fires a table's triggers in), every row with its rowid, the version and
+  // the digests (`schema_version`, `schema_digests`), and `sqlite_sequence` (`madeOf`).
+  const born = (state: DurableObjectState) => {
+    migratedAfresh(state.storage, MIGRATIONS, LOCK);
+    return madeOf(state.storage.sql);
+  };
+  const from = (state: DurableObjectState, applied: number) => {
+    olderObject(state, applied);
+    expect(migrate(state.storage, MIGRATIONS, LOCK)).toBe(MIGRATIONS.length);
+    return madeOf(state.storage.sql);
+  };
+
+  it("is born at its lock as an object of migration 1 is migrated: the same schema in rowid " +
+     "order, rows, sequence, version and digests", async () => {
+    const stub = env.OWNER.getByName(`owner-${crypto.randomUUID()}`);
+    await runInDurableObject(stub, (_instance: OwnerDO, state) => {
+      const made = born(state);
+      expect(made.schema.length).toBeGreaterThan(100);
+      expect(made.rows["schema_digests"]).toHaveLength(MIGRATIONS.length);
+      expect(made.sequence).not.toEqual([]);
+      expect(from(state, 1)).toEqual(made);
+    });
+  });
+
+  it("ends an object migrated from each version from 2 on (1 is the leg above) as one born " +
+     "at its lock", { tags: ["large"] }, async () => {
+    const stub = env.OWNER.getByName(`owner-${crypto.randomUUID()}`);
+    const made = await runInDurableObject(stub, (_instance: OwnerDO, state) => born(state));
+    for (let applied = 2; applied < MIGRATIONS.length; applied++) {
+      expect(await runInDurableObject(stub, (_instance: OwnerDO, state) => from(state, applied)),
+             `from version ${applied}`).toEqual(made);
     }
+  });
+
+  it("is born at its pins, then applies the migrations past them", async () => {
+    await runInDurableObject(env.OWNER.getByName(`owner-${crypto.randomUUID()}`),
+                             (_instance: OwnerDO, state) => {
+      migratedAfresh(state.storage, [...MIGRATIONS, ["CREATE TABLE probe_after (n INTEGER)"]],
+                     LOCK);
+      expect(version(state)).toBe(MIGRATIONS.length + 1);
+      expect(state.storage.sql.exec("SELECT n FROM probe_after").toArray()).toEqual([]);
+    });
+  });
+
+  it("refuses to be born at pins the code reads differently, or past the code, before it " +
+     "writes anything", async () => {
+    await runInDurableObject(env.OWNER.getByName(`owner-${crypto.randomUUID()}`),
+                             (_instance: OwnerDO, state) => {
+      const edited = { ...LOCK, deployed: LOCK.deployed.map((digest, at) =>
+        at === 3 ? "0".repeat(64) : digest) };
+      expect(() => migratedAfresh(state.storage, MIGRATIONS, edited))
+        .toThrow(`${MIGRATION_CHANGED} (migration 4)`);
+      expect(() => migratedAfresh(state.storage, MIGRATIONS.slice(0, -1), LOCK))
+        .toThrow(`the migration lock pins ${MIGRATIONS.length} migrations and this code holds ` +
+                 `${MIGRATIONS.length - 1}; refusing to run`);
+      expect(state.storage.sql.exec(MADE_TABLES).toArray()).toEqual(
+        [{ name: "schema_version" }, { name: "schema_digests" }]);
+      expect(state.storage.sql.exec("SELECT * FROM schema_version").toArray()).toEqual([]);
+      migratedAfresh(state.storage, MIGRATIONS, LOCK);  // whole again for its own lanes
+    });
   });
 
   it("rolls a failing migration back whole and leaves the version where it was", async () => {
     const { stub } = await ownerObject();
     await runInDurableObject(stub, (_instance: OwnerDO, state) => {
       const broken = [...MIGRATIONS, ["CREATE TABLE probe_b (n INTEGER)", "NOT SQL"]];
-      expect(() => migrate(state.storage, broken)).toThrow();
+      expect(() => migrate(state.storage, broken, LOCK)).toThrow();
       expect(version(state)).toBe(MIGRATIONS.length);
       expect(state.storage.sql.exec(
         "SELECT name FROM sqlite_master WHERE name = 'probe_b'").toArray()).toEqual([]);
@@ -114,9 +146,10 @@ describe("schema migration on wake", () => {
         .toEqual(MIGRATIONS.map((each, i) => ({ version: i + 1, sha256: migrationDigest(each) })));
       const edited = [[...MIGRATIONS[0]!, "CREATE TABLE probe_edit (n INTEGER)"],
                       ...MIGRATIONS.slice(1)];
-      expect(() => migrate(state.storage, edited)).toThrow(MIGRATION_CHANGED);
+      expect(() => migrate(state.storage, edited, LOCK)).toThrow(MIGRATION_CHANGED);
       // The code as applied still starts, and a new migration after it applies.
-      expect(migrate(state.storage, [...MIGRATIONS, ["CREATE TABLE probe_next (n INTEGER)"]]))
+      expect(migrate(state.storage, [...MIGRATIONS, ["CREATE TABLE probe_next (n INTEGER)"]],
+                     LOCK))
         .toBe(MIGRATIONS.length + 1);
     });
   });
@@ -130,8 +163,8 @@ describe("schema migration on wake", () => {
       state.storage.sql.exec("DELETE FROM schema_digests");
       const edited = [[...MIGRATIONS[0]!, "CREATE TABLE probe_unpinned (n INTEGER)"],
                       ...MIGRATIONS.slice(1)];
-      expect(() => migrate(state.storage, edited)).toThrow(MIGRATION_UNPINNED);
-      expect(() => migrate(state.storage, MIGRATIONS)).toThrow(MIGRATION_UNPINNED);
+      expect(() => migrate(state.storage, edited, LOCK)).toThrow(MIGRATION_UNPINNED);
+      expect(() => migrate(state.storage, MIGRATIONS, LOCK)).toThrow(MIGRATION_UNPINNED);
       expect(state.storage.sql.exec(
         "SELECT name FROM sqlite_master WHERE name = 'probe_unpinned'").toArray()).toEqual([]);
     });
@@ -141,7 +174,7 @@ describe("schema migration on wake", () => {
     const { stub, as, name } = await ownerObject();
     await runInDurableObject(stub, (_instance: OwnerDO, state) => {
       state.storage.sql.exec("UPDATE schema_version SET version = ?", MIGRATIONS.length + 1);
-      expect(() => migrate(state.storage, MIGRATIONS)).toThrow(/newer than this code/);
+      expect(() => migrate(state.storage, MIGRATIONS, LOCK)).toThrow(/newer than this code/);
     });
     await evictDurableObject(stub);
     expect((await failure(() => stub.collectionPull(as(name), PULL))).message)

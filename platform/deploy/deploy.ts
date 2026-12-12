@@ -132,7 +132,8 @@
  *   (`PLACEHOLDER`) stops `routes` before any change;
  * - nothing is deployed unless every migration lock (`owner/migrations.json`, and the sandbox
  *   Worker's `sandbox/migrations/<class>.json`) marks the first deploy and pins every
- *   migration the code ships, in order (`lockCounts`, by `ci/kit/locks.ts`);
+ *   migration the code ships, in order, and is born at their end (`lockCounts`, by
+ *   `ci/kit/locks.ts`);
  * - a Worker's first deploy is `wrangler deploy`; later ones upload a version, then deploy it
  *   through the stages (`platform.json` `stages`: at 0% beside the version before, then at
  *   100%), which never touches a route, each deployment read back, and the doors smoked at 0%
@@ -575,8 +576,8 @@ function report({ summarize: add }: Reporter, plan: readonly string[], run: Run)
 /**
  * How many migrations each of `worker`'s locks pins, by its path, or a throw naming why it
  * may not deploy: the locks' command line (`ci/kit/locks.ts digests`) refuses unless each
- * lock marks the first deploy and pins exactly the migrations the code ships, in order, and
- * unless the Worker states a lock.
+ * lock marks the first deploy, pins exactly the migrations the code ships, in order, and is
+ * born at their end, and unless the Worker states a lock.
  */
 export function lockCounts(worker: string, run: Run): Record<string, number> {
   const result = run.io.spawn(process.execPath,

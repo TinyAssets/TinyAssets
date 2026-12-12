@@ -18,6 +18,7 @@ import { migrate } from "../../contract/src/migrate";
 import { clock } from "../src/clock";
 import type { OwnerDO } from "../src/owner-do";
 import { MIGRATIONS } from "../src/schema";
+import LOCK from "../migrations.json" with { type: "json" };
 import { canonical } from "../../contract/src/canonical";
 import {
   DEFAULT_POLICY_DIGEST, DEFAULT_POLICY_JSON, edited, EGRESS_IP_LITERAL, POLICY_LIMITS,
@@ -27,7 +28,7 @@ import { waitingPage } from "../../contract/src/identity";
 import { codePoints } from "../../contract/src/text";
 import { modelSettings } from "../src/policy";
 import { asking, MUSE, rig, type Rig } from "./ledger-support";
-import { atClock, failure, inStores, ownerObject } from "./support";
+import { atClock, failure, inStores, olderObject, ownerObject } from "./support";
 
 type Doc = {
   egress: { mode: string; destinations: unknown[] };
@@ -638,16 +639,11 @@ describe("the policy document's new shape, migration 6 (d3 §N)", () => {
       Promise<{ row: Record<string, unknown> | null; refused: string | null; version: number }> {
     return runInDurableObject((await ownerObject()).stub, (_instance: OwnerDO, state) => {
       const sql = state.storage.sql;
-      for (const { name } of sql.exec<{ name: string }>("SELECT name FROM sqlite_master " +
-          "WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' " +
-          "AND name NOT GLOB 'cf_*'").toArray()) {
-        sql.exec(`DROP TABLE "${name}"`);
-      }
-      migrate(state.storage, MIGRATIONS.slice(0, 5));
+      olderObject(state, 5);
       before(sql);
       let refused: string | null = null;
       try {
-        migrate(state.storage, MIGRATIONS);
+        migrate(state.storage, MIGRATIONS, LOCK);
       } catch (error) {
         refused = (error as Error).message;
       }
@@ -657,7 +653,7 @@ describe("the policy document's new shape, migration 6 (d3 §N)", () => {
       // Left whole for the object's own lanes, which read the policy after the test.
       sql.exec("UPDATE owner_policy SET digest = ?, document = ?",
                policyDigest(JSON.parse(OLD_DEFAULT)), OLD_DEFAULT);
-      migrate(state.storage, MIGRATIONS);
+      migrate(state.storage, MIGRATIONS, LOCK);
       return { row: row ?? null, refused, version };
     });
   }
@@ -701,19 +697,14 @@ describe("the old names named anew, migration 45 (old-names)", () => {
   async function renamed(before: (sql: SqlStorage) => void) {
     return runInDurableObject((await ownerObject()).stub, (_instance: OwnerDO, state) => {
       const sql = state.storage.sql;
-      for (const { name } of sql.exec<{ name: string }>("SELECT name FROM sqlite_master " +
-          "WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' " +
-          "AND name NOT GLOB 'cf_*'").toArray()) {
-        sql.exec(`DROP TABLE "${name}"`);
-      }
-      migrate(state.storage, MIGRATIONS.slice(0, 44));
+      olderObject(state, 44);
       const keptQuery = "SELECT name, sql FROM sqlite_master WHERE name IN " +
         "('runs_source_kept', 'egress_reservations_charge_kept') ORDER BY name";
       const keptBefore = sql.exec(keptQuery).toArray();
       before(sql);
       let refused: string | null = null;
       try {
-        migrate(state.storage, MIGRATIONS);
+        migrate(state.storage, MIGRATIONS, LOCK);
       } catch (error) {
         refused = (error as Error).message;
       }
@@ -739,7 +730,7 @@ describe("the old names named anew, migration 45 (old-names)", () => {
       // Left whole for the object's own lanes, which read the policy after the test.
       sql.exec("UPDATE owner_policy SET digest = ?, document = ?", DEFAULT_POLICY_DIGEST,
                DEFAULT_POLICY_JSON);
-      migrate(state.storage, MIGRATIONS);
+      migrate(state.storage, MIGRATIONS, LOCK);
       return after;
     });
   }
