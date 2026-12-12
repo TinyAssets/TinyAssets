@@ -19,6 +19,19 @@ import type { ModelRecord } from "../../contract/src/model-record";
 import { matcher } from "./ranking";
 import type { SourceRecord } from "./schema";
 
+/**
+ * Whether `id` may join a request to a source of `record` that already names the models
+ * `named`: unless both are routers it names (`routers`) and either stands alone (`alone`).
+ */
+export function joins(record: SourceRecord | undefined, named: readonly string[],
+                      id: string): boolean {
+  const own = routerOf(record, id);
+  return own === undefined || named.every((model) => {
+    const theirs = routerOf(record, model);
+    return theirs === undefined || (!own.alone && !theirs.alone);
+  });
+}
+
 /** What a call is reserved by: the models whose prices bound it, and whether it is routed. */
 export interface PricedBy {
   readonly routed: boolean;
@@ -27,6 +40,10 @@ export interface PricedBy {
 
 const matches = (patterns: readonly string[], id: string) =>
   patterns.some((pattern) => matcher(pattern)(id));
+
+/** The router `record` names `id` as, if any. */
+const routerOf = (record: SourceRecord | undefined, id: string) =>
+  record?.routers?.find((entry) => matches(entry.models, id));
 
 /** Whether the catalog prices `model` at nothing, every rate and tier. */
 function zero({ cost }: ModelRecord): boolean {
@@ -44,7 +61,7 @@ function zero({ cost }: ModelRecord): boolean {
 export function pricedBy(record: SourceRecord | undefined, models: readonly ModelRecord[],
                          model: ModelRecord): PricedBy | null {
   const { id } = model;
-  const router = record?.routers?.find((entry) => matches(entry.models, id));
+  const router = routerOf(record, id);
   if (router !== undefined) {
     const to = models.filter((entry) => matches(router.to, entry.id));
     return to.length === 0 ? null

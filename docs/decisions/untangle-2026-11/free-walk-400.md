@@ -80,9 +80,14 @@ Each mutation was run once against its test and restored.
 
 ## Owed
 
-- [ ] live: the next stage deploy's full run passes, or its refusals name a walk of 3 and no
-  400 (`fix/free-walk-400`)
-- [ ] OpenRouter's auto router page: "Don't combine `openrouter/auto` with another router
+- [x] live: the next stage deploy's full run passes, or its refusals name a walk of 3 and no
+  400 (`fix/free-walk-400`). Passed: the stage routes deploy at main d622b4713, Actions run
+  49011546908 (job 150753747341), logged "ok the full run: the full run passed" from its
+  canary, 2026-12-12 18:51Z.
+- [x] OpenRouter's auto router page: "Don't combine `openrouter/auto` with another router
   model in the same request". The walk could hand both only beside the dearest model on a
   listing of at most 2 other priced models, so no live listing reaches it; the record would
-  say which routers stand alone and the walk follow it (`fix/router-alone`)
+  say which routers stand alone and the walk follow it (`fix/router-alone`). Done
+  (`router-alone.md`): a router entry's `alone`, true for OpenRouter's Auto and Auto Beta, and
+  `routers.ts` `joins`, which `fallbacksOf` asks of each fallback against the run's model and
+  those handed.
