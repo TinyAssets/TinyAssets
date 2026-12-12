@@ -708,6 +708,8 @@ def review_check(
     return CheckState("success", f"APPROVE: {why}", verdict.url)
 
 
+#: tests.yml's `platform-recorders` body read repeats this pattern in bash, which runs no
+#: checkout code with the token; platform/ci/guards/legs.test.ts holds the two equal.
 _QUEUE_REF_RE = re.compile(
     r"^(?:refs/heads/)?gh-readonly-queue/[^/]+/pr-([1-9][0-9]*)-[0-9a-f]{40}$"
 )
@@ -836,19 +838,27 @@ def _signal_pr(argv: list[str]) -> int:
     return 0
 
 
+#: `_gh_read`'s waits before each ask again, the answers it asks again after, and
+#: `--gh-read`'s time for each ask. tests.yml's `platform-recorders` body read repeats them
+#: in bash, which runs no checkout code with the token; legs.test.ts holds the two equal.
+_GH_READ_WAITS = (5, 10)
+_GH_READ_RETRIED = r"HTTP 5\d\d"
+_GH_READ_SECONDS = 120
+
+
 def _gh_read(args: list[str], timeout: int) -> str:
     """`gh api` with `args`, a read, and its whole answer. GitHub's 5xx answers pass (a
-    502 stopped #5689's decision), so one is asked again, 5 s then 10 s later; any
-    other failure raises at once. review.yml's reads come here through `--gh-read`."""
-    for attempt in (1, 2):
+    502 stopped #5689's decision), so one is asked again after each of `_GH_READ_WAITS`;
+    any other failure raises at once. review.yml's reads come here through `--gh-read`."""
+    for wait in _GH_READ_WAITS:
         try:
             return subprocess.run(["gh", "api", *args], capture_output=True, text=True,
                                   check=True, timeout=timeout).stdout
         except subprocess.CalledProcessError as exc:
-            if not re.search(r"HTTP 5\d\d", exc.stderr or ""):
+            if not re.search(_GH_READ_RETRIED, exc.stderr or ""):
                 raise
             sys.stderr.write(exc.stderr)
-            time.sleep(5 * attempt)
+            time.sleep(wait)
     return subprocess.run(["gh", "api", *args], capture_output=True, text=True,
                           check=True, timeout=timeout).stdout
 
@@ -899,7 +909,7 @@ def _owed(argv: list[str]) -> int:
 def _gh_read_command(argv: list[str]) -> int:
     """`--gh-read`: `gh api` with `argv`, through `_gh_read`, its answer on stdout."""
     try:
-        sys.stdout.write(_gh_read(argv, 120))
+        sys.stdout.write(_gh_read(argv, _GH_READ_SECONDS))
     except subprocess.CalledProcessError as exc:
         sys.stderr.write(exc.stderr or "")
         return 1

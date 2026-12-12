@@ -8,7 +8,8 @@ import { describe, expect, it, vi } from "vitest";
 import { calculateCost } from "@earendil-works/pi-ai/models";
 
 import {
-  apiRules, declaredApi, fallbackModels, freeCall, manyChoices, paidTool, tierMultiplier,
+  apiRules, declaredApi, fallbackModels, freeCall, listingHeld, manyChoices, paidTool,
+  tierMultiplier,
 } from "../../contract/src/api-rules";
 import { builtinCatalog } from "../src/catalog";
 import {
@@ -561,6 +562,13 @@ describe("what a metered call could escape its reservation by", () => {
                              [{ model: "a", max_tokens: 1_000_000 }]]) {
       expect(fallbackModels(messages, { fallbacks }), JSON.stringify(fallbacks)).toBeNull();
     }
+    // The body written to list only the fallbacks held, on every path, in place; a path left
+    // with none goes.
+    const both = { model: "m", models: ["a", "b"], fallbacks: [{ model: "b" }, { model: "c" }] };
+    expect(listingHeld(messages, both, ["b"])).toBe(both);
+    expect(both).toEqual({ model: "m", models: ["b"], fallbacks: [{ model: "b" }] });
+    expect(listingHeld(messages, both, ["a"])).toEqual({ model: "m" });
+    expect(listingHeld(completions, { models: null }, [])).toEqual({ models: null });
     expect(manyChoices(completions, { n: 8 })).toBe(true);
     expect(manyChoices(completions, { n: 1 })).toBe(false);
     expect(manyChoices(completions, {})).toBe(false);

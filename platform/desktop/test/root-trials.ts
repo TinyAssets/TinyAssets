@@ -23,14 +23,15 @@
  *   runner, and makes no call with the key, so nothing speaks for the device.
  *
  * Each install's Node is the pinned release (`install/runtime.ts`), fetched and checked as a
- * desktop with no Node of its own gets it, whose npm installs the engine. The install with the
- * stand-in is written once and copied to each trial. It prints one JSON
+ * desktop with no Node of its own gets it, and each engine is the core's install, its CLI checked
+ * as the trial's user on that Node (`docs/decisions/untangle-2026-11/engine-install-one.md`). The
+ * install with the stand-in is written once and copied to each trial. It prints one JSON
  * line a trial and exits 0 only when every trial holds.
  */
 import { spawn, spawnSync } from "node:child_process";
 import {
-  appendFileSync, chmodSync, chownSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
-  realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync,
+  appendFileSync, chmodSync, chownSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync,
+  readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { createServer } from "node:https";
 import { createConnection } from "node:net";
@@ -46,12 +47,12 @@ import { sha256Hex } from "../../contract/src/digest.ts";
 import { heldTokenHash } from "../../contract/src/routing-mac.ts";
 import { EGRESS_ORIGIN } from "../../contract/src/egress.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
-import { engineBin } from "../../sandbox/runner/core/layout.ts";
-import { served } from "../../sources/src/served.ts";
+import { engineBin, installedAt } from "../../sandbox/runner/core/layout.ts";
+import { npmInstalled, served } from "../../sources/src/served.ts";
 import { loginAt } from "../../sources/src/signin.ts";
-import { Helper } from "../helper/helper.ts";
+import { Helper, runnerEnv } from "../helper/helper.ts";
 import { helperSocket } from "../helper/paths.ts";
-import { asBuildAccount, BUILD_USER, buildAccount, install } from "../install/install.ts";
+import { install } from "../install/install.ts";
 import { SYSTEM_PATH } from "../install/env.ts";
 import { PROVEN, proveInstall } from "../install/proof.ts";
 import {
@@ -65,6 +66,7 @@ import type { ReleaseSigner } from "../install/verify.ts";
 import { END_MS } from "../runner/stop.ts";
 import type { LinkNet, LinkSocket } from "../runner/link.ts";
 import { KEY_STAND_IN } from "../runner/relay.ts";
+import { connectProxy } from "./connect-proxy.ts";
 import { attestedBy, madeRelease, verifyRefused } from "./made-release.ts";
 
 const PLATFORM = process.env["TA_PLATFORM"] ?? "";
@@ -86,13 +88,16 @@ const ASKED = `${BASE}/home/runner-asked`;
 const REPORT = `${ORIGIN}${DEVICE_REPORT_PATH}`;
 const USER: Account = { uid: 50_002, gid: 50_102, home: `${BASE}/home`, name: "trial" };
 const OTHER: Account = { uid: 50_003, gid: 50_103, home: `${BASE}/other`, name: "other" };
+// Their accounts, in the namespace's own `/etc` (`root.mjs`): the installer checks each engine's
+// CLI as the user it serves, by the account the system gives that user's uid.
+appendFileSync("/etc/passwd", [USER, OTHER].map((account) =>
+  `${account.name}:x:${account.uid}:${account.gid}::${account.home}:/bin/sh\n`).join(""));
 const DEVICE = { device_key: "ta_key_trial_secret", device_id: "dev_trial", name: "trial",
                  claimed_at: 1 };
 const BEARER = `Bearer ${DEVICE.device_key}`;
 /** A pairing's device code as the doors mint one (`routing-mac.ts`): its shape, no real MAC. */
 const CODE = `owner_trial.1700000000.${"s".repeat(43)}.k1.${"m".repeat(43)}`;
 const ENGINE = served().get("claude-code")!;
-const LOCKS = join(PLATFORM, "sources", "locks", ENGINE.id);
 /** The trials' stand-in Sigstore's keys (`sigstore.ts`), and what the release's tools run on. */
 const SIGSTORE = "/mnt/ta-sigstore";
 const TOOL_ENV = { PATH: process.env["PATH"] ?? SYSTEM_PATH, HOME: "/mnt/root" };
@@ -101,8 +106,8 @@ const NO_THROW = { throwIfNoEntry: false } as const;
 
 /**
  * The pinned Node release, as a desktop with none of its own gets it, fetched and checked: its
- * tarball, which the trials' releases name and serve, and its folder unpacked, the runtime
- * and npm. Root's, in the trials' tmpfs, gone with it.
+ * tarball, which the trials' releases name and serve, and its folder unpacked, the runtime.
+ * Root's, in the trials' tmpfs, gone with it.
  */
 const NODE_TARBALL = `/mnt/ta-node/${nodeTarball(nodeSystem())}`;
 const NODE = await (async () => {
@@ -128,9 +133,6 @@ function standInRelease(): { json: Uint8Array; bundle: Uint8Array } {
   return { json: readFileSync(join(dir, RELEASE_JSON)),
            bundle: readFileSync(join(dir, RELEASE_BUNDLE)) };
 }
-// A caller's npm setting, as `sudo -E` keeps the user's: a registry nothing answers. Root's npm
-// runs on an environment of its own (`install.ts`), so every install here still installs.
-process.env["npm_config_registry"] = "http://127.0.0.1:9/";
 
 /**
  * The calls the stand-in runner tries, by id, with the key's stand-in: only the first is one of
@@ -273,26 +275,33 @@ function fresh(): void {
 }
 
 /** The install as written, with `runner` as its runner bundle's text. */
-function installed(runner: string): void {
+async function installed(runner: string): Promise<void> {
   const bundles = `${BASE}/bundles`;
   mkdirSync(bundles);
   writeFileSync(`${bundles}/helper.mjs`, "// the helper, as the trials run it in-process\n");
   // A source others may write, setuid and setgid: the installer takes none of that.
   chmodSync(`${bundles}/helper.mjs`, 0o6775);
   writeFileSync(`${bundles}/helped-runner.mjs`, runner);
-  install({ root: ROOT, state: STATE, uid: USER.uid, node: NODE, release: standInRelease(),
-            bundles: { helper: `${bundles}/helper.mjs`, runner: `${bundles}/helped-runner.mjs` },
-            engines: [{ record: ENGINE, locks: LOCKS }], service: false });
+  // Under a caller's umask of 077, as `sudo` keeps it: the install sets its own.
+  const was = process.umask(0o077);
+  try {
+    await install({ root: ROOT, state: STATE, user: USER, node: NODE, release: standInRelease(),
+                    bundles: { helper: `${bundles}/helper.mjs`,
+                               runner: `${bundles}/helped-runner.mjs` },
+                    engines: [ENGINE], service: false });
+  } finally {
+    process.umask(was);
+  }
   // A link that stays inside, as the engine's `node_modules/.bin` holds: no change.
   symlinkSync("helped-runner.mjs", join(ROOT, "lib", "inside.mjs"));
   rmSync(bundles, { recursive: true });
 }
 
 /** A fresh trial folder with the stand-in's install: installed once, then copied. */
-function setUp(): void {
+async function setUp(): Promise<void> {
   fresh();
   if (!existsSync(PRISTINE)) {
-    installed(FAKE_RUNNER);
+    await installed(FAKE_RUNNER);
     mkdirSync(PRISTINE, { mode: 0o700 });
     copied(ROOT, `${PRISTINE}/root`);
     copied(STATE, `${PRISTINE}/state`);
@@ -556,11 +565,34 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   console.log(JSON.stringify({ trial, ok, ran }));
 }
 
+// The install written under a caller's umask of 077 (`installed`): every folder 0755 and every
+// file 0644 or 0755, so the user's runner can run what root wrote.
+{
+  await setUp();
+  const odd: string[] = [];
+  (function walk(dir: string) {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      const st = lstatSync(path, NO_THROW);
+      const mode = st === undefined ? "gone" : (st.mode & 0o7777).toString(8);
+      if (st?.isDirectory()) {
+        walk(path);
+      }
+      if (st !== undefined && !st.isSymbolicLink()
+          && !(st.isDirectory() ? ["755"] : ["755", "644"]).includes(mode)) {
+        odd.push(`${path.slice(ROOT.length + 1)} ${mode}`);
+      }
+    }
+  })(ROOT);
+  said("the install, written under a caller's umask of 077, is every folder 0755 and every " +
+       "file 0644 or 0755", odd.length === 0, { odd: odd.slice(0, 10) });
+}
+
 // The built runner, as installed: its real report, and its pipe out of a shell's reach.
 {
   fresh();
-  installed(readFileSync(join(PLATFORM, "desktop", "out", "helped-runner.mjs"), "utf8") +
-            SHELL_PROBE);
+  await installed(readFileSync(join(PLATFORM, "desktop", "out", "helped-runner.mjs"), "utf8") +
+                  SHELL_PROBE);
   const reached = doors();
   const linked = link([{ v: LINK_VERSION, type: "attached", ping: "ping", ping_s: 30 },
                        { v: LINK_VERSION, type: "signin-check", epoch: 7 }]);
@@ -643,7 +675,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
 
 // A stand-in runner on the proven install: only the device's own report goes on.
 {
-  setUp();
+  await setUp();
   const reached = doors();
   const linked = link([]);
   const helper = helperOn(reached, linked);
@@ -764,7 +796,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
 // A stand-in runner that does not stop at its `stop`: killed past `END_MS`, its link closed;
 // a session opened while it stops gets a runner once it has exited.
 {
-  setUp();
+  await setUp();
   writeFileSync(DEAF, "");
   rmSync(STARTS, { force: true });
   const reached = doors();
@@ -802,7 +834,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
 // (this stand-in holds two runs and does not stop at its `stop`, as a runner whose posts wait
 // on a link that never comes back would not), and starts none again while the session is open.
 {
-  setUp();
+  await setUp();
   writeFileSync(DEAF, "");
   rmSync(STARTS, { force: true });
   const reached = doors();
@@ -843,7 +875,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
 // once, and the new key's runner starts at that runner's exit (killed past its bound), its link
 // the new key's, as a session opened meanwhile gets one.
 {
-  setUp();
+  await setUp();
   writeFileSync(DEAF, "");
   rmSync(STARTS, { force: true });
   const reached = doors();
@@ -891,9 +923,10 @@ function said(trial: string, ok: boolean, ran: unknown): void {
 // The fresh-download installer, from releases made as the release workflow makes them, attested
 // by the stand-in Sigstore (`made-release.ts`), served here, as a desktop fetches one, and run
 // under sudo as `sudo -E` hands it a caller's environment: a `NODE_OPTIONS` import, a
-// `TAR_OPTIONS` checkpoint command, an `XZ_DEFAULTS` that would fail the unpack, npm's registry
-// and the user's own `TMPDIR`. Every command it runs runs clean, so none of that runs, and it
-// fetches only under root's own state.
+// `TAR_OPTIONS` checkpoint command, an `XZ_DEFAULTS` that would fail the unpack and the user's
+// own `TMPDIR`. Every command it runs runs clean, so none of that runs, and it fetches only
+// under root's own state. It runs under the caller's umask of 077, as sudo keeps it, and its
+// fetches of the engines go out by the network's proxy (`HTTPS_PROXY`), as a desktop's must.
 // - A release one of whose files was changed after it was attested installs nothing.
 // - An installer sent longer than its size, in chunks and saying no length, installs nothing:
 //   the file size limit alone, as with a curl older than 8.4.0, stops it within a block past
@@ -903,8 +936,9 @@ function said(trial: string, ok: boolean, ran: unknown): void {
 //   another, or building another ref than its SAN's, installs nothing; nor does it with its `release.json` changed
 //   after it was attested, or its attestation past its most. The release workflow's own
 //   verifying step refuses the first as the installer does, and passes the release as made.
-// - Release 1, attested by the release workflow, installs; release 2 installs over it; then
-//   release 1's installer, older, is refused.
+// - Release 1, attested by the release workflow, installs, every engine by the core's install,
+//   each fetched by the proxy, root's after and run by the user as their runner runs it;
+//   release 2 installs over it; then release 1's installer, older, is refused.
 {
   fresh();
   const releases = "/mnt/ta-release";
@@ -958,19 +992,24 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   writeFileSync("/mnt/ta-evil.mjs", `import { writeFileSync } from "node:fs";
 writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
 `);
+  // The network's way out, by a proxy that keeps each tunnel's target (`connect-proxy.ts`).
+  const proxy = await connectProxy();
+  const { tunnels } = proxy;
   const carriedEnv = { ...process.env, NODE_OPTIONS: "--import=/mnt/ta-evil.mjs",
+                       HTTPS_PROXY: proxy.url, https_proxy: proxy.url,
                        TAR_OPTIONS: `--checkpoint=1 --checkpoint-action=exec=touch ${ran.tar}`,
                        XZ_DEFAULTS: "--memlimit=1", TMPDIR: theirs, SUDO_UID: String(USER.uid),
                        NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1",
                        NODE_EXTRA_CA_CERTS: `${tls}/bundle.pem`,
                        SSL_CERT_FILE: `${tls}/bundle.pem` };
   /**
-   * `name`'s fresh-download installer, run as root as `sudo -E` would: by `spawn`, so this
-   * process's release server answers it meanwhile.
+   * `name`'s fresh-download installer, run as root as `sudo -E` would, under a caller's umask
+   * of 077: by `spawn`, so this process's release server and proxy answer it meanwhile.
    */
   const installed = (name: string) => new Promise<{ status: number | null; said: string | null;
                                                     out: string }>((resolve) => {
-    const child = spawn("/bin/sh", [`${releases}/${name}/tinyassets-install`, "--no-unit"],
+    const child = spawn("/bin/sh", ["-c", 'umask 077 && exec /bin/sh "$@"', "sh",
+                                    `${releases}/${name}/tinyassets-install`, "--no-unit"],
                         { env: carriedEnv, stdio: ["ignore", "pipe", "pipe"] });
     let [stdout, stderr] = ["", ""];
     child.stdout.on("data", (chunk: Buffer) => {
@@ -1097,25 +1136,54 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
          && new RegExp(`${RELEASE_BUNDLE} sent more than the ${RELEASE_BUNDLE_MAX} bytes`)
            .test(oversized.said ?? ""), { tampered, oversized });
 
+    // A cut-short install's check home, its user's, holding a folder only root may empty, as
+    // a swap mid-walk could hand root: the next install removes it with that user's rights
+    // alone, so it stays, and nothing is installed.
+    const home = join(`${root}.next`, "engines", `.${ENGINE.id}.home`);
+    mkdirSync(join(home, "roots"), { recursive: true });
+    writeFileSync(join(home, "roots", "file"), "");
+    chownSync(home, USER.uid, USER.gid);
+    const leftOver = { ...await installed("r1"), installed: existsSync(root),
+                       kept: existsSync(join(home, "roots", "file")) };
+    said("a check home a cut-short install left its user is removed with that user's rights " +
+         "alone: what only root may remove stays, and nothing is installed",
+         leftOver.status !== 0 && /still holds what it wrote/.test(leftOver.said ?? "")
+         && !leftOver.installed && leftOver.kept, leftOver);
+    rmSync(`${root}.next`, { recursive: true, force: true });
+
     const gated = verifyRefused({ platform: PLATFORM, keys: SIGSTORE, version: 1, out: r1,
                                   env: TOOL_ENV });
     const first = await installed("r1");
     const proof = proveInstall(root, { ptraceScope: SCOPE });
-    const engine = statSync(join(root, "engines", ENGINE.id, "node_modules"), NO_THROW);
+    // Each engine: installed, fetched by the proxy, root's, and run by the user on their
+    // runner's environment, naming its version.
+    const engines = Object.fromEntries([...served().values()].filter(npmInstalled)
+      .map((record) => {
+        const ran = spawnSync(engineBin(join(root, "engines"), record), ["--version"],
+                              { uid: USER.uid, gid: USER.gid, cwd: USER.home, encoding: "utf8",
+                                env: runnerEnv(USER, join(root, PROVEN.runtime)) });
+        const held = installedAt(join(root, "engines"), record)
+          && statSync(join(root, "engines", record.id), NO_THROW)?.uid === 0
+          && record.cli.hosts.registry.every((host) => tunnels.includes(`${host}:443`))
+          && ran.status === 0 && ran.stdout.includes(record.cli.install.version);
+        return [record.id, held || { status: ran.status, said: `${ran.stdout}${ran.stderr}`
+          .trim().slice(0, 300), tunnels: [...new Set(tunnels)] }];
+      }));
     const result = {
       ...first, gated, install: proof.state, why: proof.why, version: version(),
       attestation: existsSync(join(root, RELEASE_BUNDLE))
         && readFileSync(join(root, RELEASE_BUNDLE)).equals(attestation),
       ranNode: existsSync(ran.node), ranTar: existsSync(ran.tar), inTheirs: readdirSync(theirs),
       fetchLeft: readdirSync("/var/lib/tinyassets").filter((name) => /^(fetch|release)/.test(name)),
-      builder: spawnSync("id", ["-u", BUILD_USER]).status === 0, engineRoots: engine?.uid === 0,
+      engines,
     };
     said("release 1, attested by the release workflow, passes its verifying step and installs, " +
-         "handed a caller's environment",
+         "handed a caller's environment and umask, each engine fetched by the proxy, root's, " +
+         "and run by the user",
          result.status === 0 && result.gated === null && result.install === "proven"
          && result.attestation && result.version === 1 && !result.ranNode && !result.ranTar
-         && result.inTheirs.length === 0 && result.fetchLeft.length === 0 && result.builder
-         && result.engineRoots, result);
+         && result.inTheirs.length === 0 && result.fetchLeft.length === 0
+         && Object.values(engines).every((held) => held === true), result);
 
     release("r2", 2);
     const second = { ...await installed("r2"),
@@ -1128,36 +1196,11 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
          && version() === 2, { ...second, older: older.said });
   } finally {
     server.close();
+    proxy.close();
     // Its room back for the trials after (the namespace's own `/opt`, `/var/lib`).
     rmSync(root, { recursive: true, force: true });
     rmSync("/var/lib/tinyassets", { recursive: true, force: true });
   }
-}
-
-// A lock's scripts, as the build account, in a PID namespace of their own: they run as that
-// account, never root, and a process one leaves behind ends with them.
-{
-  const account = buildAccount();
-  const dir = "/mnt/ta-build";
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { mode: 0o755 });
-  writeFileSync(`${dir}/package.json`, JSON.stringify({ name: "trial", version: "1.0.0",
-    scripts: { postinstall: "id -u > who; (setsid sleep 300 < /dev/null > /dev/null 2>&1 &)" } }));
-  chownSync(dir, account.uid, account.gid);
-  chownSync(`${dir}/package.json`, account.uid, account.gid);
-  const done = asBuildAccount(account, [
-    join(NODE, "bin", "node"), join(NODE, "lib", "node_modules", "npm", "bin", "npm-cli.js"),
-    "install", "--no-audit", "--no-fund", "--foreground-scripts"],
-  { cwd: dir, env: { PATH: `${join(NODE, "bin")}:${SYSTEM_PATH}`, HOME: dir,
-                     npm_config_cache: `${dir}/.cache` } });
-  const left = String(spawnSync("ps", ["-eo", "uid="], { encoding: "utf8" }).stdout)
-    .split("\n").filter((uid) => Number(uid.trim()) === account.uid).length;
-  const result = { status: done.status, uid: account.uid,
-                   who: existsSync(`${dir}/who`) ? readFileSync(`${dir}/who`, "utf8").trim() : null,
-                   left };
-  said("a lock's scripts run as the build account, and nothing they start outlives them",
-       result.status === 0 && result.uid > 0 && result.who === String(account.uid)
-       && result.left === 0, result);
 }
 
 // The installer run other than by its entry, handed a variable the entry never sets: it
@@ -1180,7 +1223,7 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
 // sends `cancel`, or once a newer claim takes its place, so a pairing approved after it was
 // abandoned is never claimed (only this helper's proof claims it), while the latest one is.
 {
-  setUp();
+  await setUp();
   const reached = doors();
   const helper = helperOn(reached, link([]));
   await helper.listen();
@@ -1260,7 +1303,7 @@ const TRIALS: Trial[] = [
 
 // Each change: the helper says so, starts no runner and makes no call with the key.
 for (const [name, change, expected] of TRIALS) {
-  setUp();
+  await setUp();
   change();
   const reached = doors();
   const linked = link([]);

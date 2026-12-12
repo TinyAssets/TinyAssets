@@ -53,14 +53,15 @@ def template(stage, spec):
                   f"&& chmod {octal(sync['mode'])} {sync['dir']} && "
                   f"chown root:{group} {workspace['dir']} && "
                   f"chmod {octal(workspace['mode'])} {workspace['dir']}"))
+    # The engines, by the core's install (`engines.ts`): no npm and no install script, each
+    # CLI checked as the first run user; what it was handed gone after.
+    install = spec["install_dir"]
+    t = (t.copy("install-engines.mjs", f"{install}/install-engines.mjs")
+         .copy("engines.json", f"{install}/engines.json"))
     for e in spec["engines"]:
-        home = f"{engines}/{e['id']}"
-        t = t.copy(f"locks/{e['id']}/package.json", f"{home}/package.json")
-        t = t.copy(f"locks/{e['id']}/package-lock.json", f"{home}/package-lock.json")
-        scripts = "" if e["scripts"] else " --ignore-scripts"
-        t = t.run_cmd(f"cd {home} && ({usr}/bin/npm ci --omit=dev "
-                      f"--no-audit --no-fund{scripts} || (cat /root/.npm/_logs/*.log | tail -n 60; "
-                      f"exit 1)) && test -x node_modules/.bin/{e['bin']}")
+        lock = f"locks/{e['id']}/package-lock.json"
+        t = t.copy(lock, f"{install}/{lock}")
+    t = t.run_cmd(f"{usr}/bin/node {install}/install-engines.mjs {install} && rm -rf {install}")
     path = loader["path"]
     t = (t.copy("ta-runner", path, user="root", mode=loader["mode"])
          # Root's alone to write, everything the runner or a CLI runs from; checked, never

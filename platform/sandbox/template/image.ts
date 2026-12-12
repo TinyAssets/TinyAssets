@@ -2,8 +2,10 @@
  * The sandbox's E2B image, as data (`spec`), and its one version (`tag`). `image.py` turns
  * the spec into E2B's template steps and builds it; nothing else of the image is anywhere
  * else. The image is E2B's own base image with: Node from nodejs.org, pinned by its published
- * SHA-256; every served npm engine record's CLI, installed from the lock committed beside it
- * (`platform/sources/locks/<id>/`, its digest checked against the record's `lock_sha256`);
+ * SHA-256; every served npm engine record's CLI, installed by the core's install from the lock
+ * committed beside it (`platform/sources/locks/<id>/`, its digest the record's
+ * `lock_sha256`), with no package manager and no install script (`engines.ts`), each CLI's
+ * check run as the first run user;
  * the pool of run users (`ta-run-<n>`, as many as the most live runs an owner may hold,
  * `RUNS_CEILING`, each its own group, in group `ta`, no home: the runner makes each run's)
  * and the sync agent's user (`ta-sync`, its directory 0700), none able to `sudo` (checked);
@@ -15,10 +17,12 @@
  *
  * The image holds no runner: the sandbox Worker ships it and names it by its digest. The
  * tag is the digest of everything the image's build reads, and of nothing else: `image.py`,
- * the hashed lock of the E2B SDK that runs it (`requirements.txt`), the spec, and every file
- * staged for it (the loader, the engines' locks), each by its path and mode. So a change to
- * the runner, the probes, the checks or this file's own code moves no tag, and any change to
- * the image's inputs does (`guards/template.test.ts`).
+ * the hashed lock of the E2B SDK that runs it (`requirements.txt`), the spec (each engine by
+ * its `InstallRecord` alone), and every file staged for it (the loader, the engines' install
+ * as its own bundle, `install-engines.mjs`, and the engines' locks), each by its path and
+ * mode. So a change to the runner, the probes, the checks, a record beyond its install or
+ * this file's own code moves no tag, and any change to the image's inputs does
+ * (`guards/template.test.ts`).
  *
  *   node <pair.ts tsTool("image.ts")> [--stage <dir> --spec <file>]
  *
@@ -26,19 +30,24 @@
  * the spec to `<file>`, what `image.py build` reads.
  */
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync }
-  from "node:fs";
+import {
+  chmodSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { RUNS_CEILING } from "../../contract/src/control";
-import { sha256Hex } from "../../contract/src/digest";
 import { canonical } from "../../contract/src/canonical";
 import { npmInstalled, served } from "../../sources/src/served";
 import { WORKSPACE } from "../../contract/src/paths";
+import { type InstallRecord, installRecord } from "../runner/core/install";
 import { INBOX, INCOMING, LOADER, RUNNERS, STATE_DIR } from "../runner/protocol";
-import { binPath, ENGINE_ROOT, SYNC_HOME } from "../runner/sandbox";
+import { ENGINE_ROOT, SYNC_HOME } from "../runner/sandbox";
 import { E2B_USER, POOL_PREFIX, SHARED_GROUP, SYNC_USER } from "../runner/users";
+
+// @ts-expect-error: the bundler is plain JavaScript, typed by its use here.
+import { engines } from "../build/bundle.mjs";
+import type { EnginesFile } from "./engines";
 
 const TEMPLATE = dirname(fileURLToPath(import.meta.url));
 const PLATFORM = join(TEMPLATE, "..", "..");
@@ -46,13 +55,6 @@ const SOURCES = join(PLATFORM, "sources");
 
 /** The template's name at E2B; each build of it is a tag. */
 export const NAME = "tinyassets-sandbox";
-
-/** One engine the image installs: its record's id, its binary, and its lifecycle scripts. */
-export interface ImageEngine {
-  readonly id: string;
-  readonly bin: string;
-  readonly scripts: boolean;
-}
 
 /** Everything the image is made of but its files (`stage`); `image.py` reads nothing else. */
 export interface ImageSpec {
@@ -76,8 +78,16 @@ export interface ImageSpec {
   readonly opt: string;
   readonly runners: { readonly dir: string; readonly mode: number };
   readonly engines_dir: string;
+  /**
+   * How the engines' install checks each CLI: as the first run user, on the PATH a run's CLI
+   * finds the image's Node on.
+   */
+  readonly engine_check: { readonly user: string; readonly path: string };
+  /** Where the engines' install and what it reads are staged in the image, gone after. */
+  readonly install_dir: string;
   readonly workspace: { readonly dir: string; readonly mode: number };
-  readonly engines: readonly ImageEngine[];
+  /** Each engine the image installs, by what its install reads of its record. */
+  readonly engines: readonly InstallRecord[];
 }
 
 /**
@@ -89,12 +99,13 @@ export function spec(): ImageSpec {
   if (dirname(ENGINE_ROOT) !== opt) {
     throw new Error(`the engines (${ENGINE_ROOT}) and the runners (${RUNNERS}) share a parent`);
   }
+  const node = { version: "v22.22.0", prefix: "/usr/local",
+                 sha256: "c33c39ed9c80deddde77c960d00119918b9e352426fd604ba41638d6526a4744" };
   return {
     name: NAME,
     cpu: 2,
     memory_mb: 1024,
-    node: { version: "v22.22.0", prefix: "/usr/local",
-            sha256: "c33c39ed9c80deddde77c960d00119918b9e352426fd604ba41638d6526a4744" },
+    node,
     loader: { path: LOADER, mode: 0o700 },
     no_home: "/nonexistent",
     e2b_user: E2B_USER,
@@ -106,54 +117,46 @@ export function spec(): ImageSpec {
     opt,
     runners: { dir: RUNNERS, mode: 0o755 },
     engines_dir: ENGINE_ROOT,
+    engine_check: { user: `${POOL_PREFIX}0`, path: `${node.prefix}/bin:/usr/bin:/bin` },
+    install_dir: "/tmp/ta-install",
     workspace: { dir: WORKSPACE, mode: 0o2775 },
-    engines: engines(),
+    engines: [...served().values()].filter(npmInstalled).map(installRecord),
   };
 }
 
-/**
- * Every served CLI record installed by npm, by id: its binary at the runner's own path for
- * it (`binPath`), its lock the record's (`lock_sha256`) or this throws.
- */
-function engines(): ImageEngine[] {
-  const out: ImageEngine[] = [];
-  for (const record of [...served().values()].filter(npmInstalled)) {
-    const { id, cli: { install } } = record;
-    const digest = sha256Hex(readFileSync(lock(id)));
-    if (digest !== install.lock_sha256) {
-      throw new Error(`${id}: its lock is not the record's (${digest})`);
-    }
-    if (binPath(record) !== `${ENGINE_ROOT}/${id}/node_modules/.bin/${install.bin}`) {
-      throw new Error(`${id}: the runner runs it from ${binPath(record)}, not its npm bin`);
-    }
-    out.push({ id, bin: install.bin, scripts: install.lifecycle_scripts === true });
-  }
-  return out;
-}
-
-function lock(id: string): string {
-  return join(SOURCES, "locks", id, "package-lock.json");
-}
-
-/** A file the image's build copies in: where it is staged (`rel`), from where, its mode. */
+/** A file the image's build copies in: where it is staged (`rel`), its bytes, its mode. */
 interface Staged {
   readonly rel: string;
-  readonly from: string;
+  readonly bytes: Uint8Array;
   readonly mode: number;
 }
 
+/** The engines' install, as its own bundle (`build/bundle.mjs` `engines`), built once here. */
+let installBytes: Uint8Array | undefined;
+function installBundle(): Uint8Array {
+  installBytes ??= (engines() as { bytes: Uint8Array }).bytes;
+  return installBytes;
+}
+
 /**
- * The files the image's build copies from its staging directory: the loader, and each
- * engine's lock. A file's mode is git's (0755 if executable, else 0644), whatever umask the
- * checkout had, so the recipe E2B's SDK hashes is the same everywhere.
+ * The files the image's build copies from its staging directory: the loader; the engines'
+ * install (`install-engines.mjs`), what it reads of the spec (`engines.json`), and each
+ * engine's lock. A committed file's mode is git's (0755 if executable, else 0644), whatever
+ * umask the checkout had, and a made one's 0644, so the recipe E2B's SDK hashes is the same
+ * everywhere.
  */
 function staged(image: ImageSpec): Staged[] {
-  const files = [{ rel: "ta-runner", from: join(TEMPLATE, "ta-runner") },
-                 ...image.engines.flatMap((engine) => ["package.json", "package-lock.json"]
-                   .map((name) => ({ rel: `locks/${engine.id}/${name}`,
-                                     from: join(SOURCES, "locks", engine.id, name) })))];
-  return files.map((file) => ({ ...file,
-                                mode: (statSync(file.from).mode & 0o111) === 0 ? 0o644 : 0o755 }));
+  const committed = (rel: string, from: string): Staged => ({
+    rel, bytes: readFileSync(from), mode: (statSync(from).mode & 0o111) === 0 ? 0o644 : 0o755 });
+  const file: EnginesFile = { engines_dir: image.engines_dir, engine_check: image.engine_check,
+                              engines: image.engines };
+  return [committed("ta-runner", join(TEMPLATE, "ta-runner")),
+          { rel: "install-engines.mjs", bytes: installBundle(), mode: 0o644 },
+          { rel: "engines.json", bytes: new TextEncoder().encode(`${JSON.stringify(file)}\n`),
+            mode: 0o644 },
+          ...image.engines.map((engine) => committed(
+            `locks/${engine.id}/package-lock.json`,
+            join(SOURCES, "locks", engine.id, "package-lock.json")))];
 }
 
 /** The image's version: `s` and the first 16 hex of the digest of its build's inputs. */
@@ -168,7 +171,7 @@ export function tag(image: ImageSpec = spec()): string {
   part("requirements.txt", readFileSync(join(TEMPLATE, "requirements.txt")));
   part("spec", canonical(image));
   for (const file of staged(image)) {
-    part(`${file.rel}\0${file.mode.toString(8)}`, readFileSync(file.from));
+    part(`${file.rel}\0${file.mode.toString(8)}`, file.bytes);
   }
   return `s${digest.digest("hex").slice(0, 16)}`;
 }
@@ -178,7 +181,7 @@ export function stage(dir: string, image: ImageSpec = spec()): void {
   for (const file of staged(image)) {
     const to = join(dir, file.rel);
     mkdirSync(dirname(to), { recursive: true });
-    writeFileSync(to, readFileSync(file.from));
+    writeFileSync(to, file.bytes);
     chmodSync(to, file.mode);
   }
 }

@@ -6,8 +6,7 @@
  */
 import { spawnSync } from "node:child_process";
 import {
-  closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync,
-  symlinkSync, writeFileSync,
+  mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,20 +15,19 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { HELPER_STATES } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
-import { certificatesOf } from "../install/install.ts";
 import {
   APP_SYSTEMS, appFile, type Release, RELEASE_BUNDLE, RELEASE_BUNDLE_MAX, RELEASE_JSON,
   RELEASE_JSON_MAX, releaseOf,
 } from "../install/release.ts";
 import { nodeTarballs } from "../install/runtime.ts";
-import { installSystem, SYSTEMS } from "../install/system.ts";
+import { SYSTEMS } from "../install/system.ts";
 import {
   fetchRelease, RELEASE_SIGNER, RELEASE_WORKFLOW, type ReleaseSigner, verifiedRelease,
 } from "../install/verify.ts";
 import { standIn, type StandIn } from "../test/sigstore.ts";
 
 const FILES: Readonly<Record<string, string>> = { "helper.mjs": "// the helper\n",
-                                                   "lock-pi.package-lock.json": "{}\n" };
+                                                   "notes.txt": "{}\n" };
 const BASE = "https://releases.example/desktop-v1";
 
 let sigstore: StandIn;
@@ -151,8 +149,8 @@ describe("a release fetched", () => {
                                         installed: null, staging: dir, get: at(one) });
     expect([staged.release.version, staged.json, staged.bundle])
       .toEqual([1, one.json, one.bundle]);
-    expect(readFileSync(join(dir, "lock-pi.package-lock.json"), "utf8")).toBe("{}\n");
-    expect(readdirSync(dir).sort()).toEqual(["helper.mjs", "lock-pi.package-lock.json"]);
+    expect(readFileSync(join(dir, "notes.txt"), "utf8")).toBe("{}\n");
+    expect(readdirSync(dir).sort()).toEqual(["helper.mjs", "notes.txt"]);
   });
 
   it("is refused when a file differs, its attestation is missing, it is older than the one " +
@@ -257,58 +255,6 @@ describe("the builder and the checker (`build-release.mjs`, `check-release.mjs`)
     expect(readFileSync(join(dir, "SHA256SUMS"), "utf8").split("\n").map((line) =>
       line.split("  ")[1]).filter(Boolean))
       .toEqual(["tinyassets-install", RELEASE_JSON, ...Object.keys(FILES), ...apps]);
-  });
-});
-
-describe("the network's certificates, as the build account is given them", () => {
-  const cert = (body: string) => `-----BEGIN CERTIFICATE-----\n${body}\n-----END CERTIFICATE-----`;
-
-  it("are the file's certificate blocks alone, never the rest of it", () => {
-    const file = join(dir, "bundle.pem");
-    writeFileSync(file, `junk before\n${cert("QUJD")}\n-----BEGIN PRIVATE KEY-----\nU0VD\n${
-      ""}-----END PRIVATE KEY-----\n${cert("REVG")}\ntrailing\n`);
-    expect(certificatesOf(file, join(dir, "state"))).toBe(`${cert("QUJD")}\n${cert("REVG")}\n`);
-  });
-
-  it("are refused from the helper's state, from what is not a regular file, and when none is " +
-     "there", () => {
-    const state = join(dir, "state");
-    mkdirSync(state);
-    writeFileSync(join(state, "identity.pem"), cert("QUJD"));
-    writeFileSync(join(dir, "none.pem"), "no certificate here\n");
-    // A link outside the state into it, and a pipe nothing writes to (refused at once).
-    symlinkSync(join(state, "identity.pem"), join(dir, "looks-outside.pem"));
-    spawnSync("mkfifo", [join(dir, "pipe.pem")]);
-    for (const [path, why] of [[join(state, "identity.pem"), /is in the helper's state/],
-                               [join(dir, "looks-outside.pem"), /is in the helper's state/],
-                               [dir, /is not a regular file/],
-                               [join(dir, "pipe.pem"), /is not a regular file/],
-                               [join(dir, "missing.pem"), /is not there/],
-                               [join(dir, "none.pem"), /holds no certificate/]] as const) {
-      expect(() => certificatesOf(path, state), path).toThrow(why);
-    }
-  });
-
-  it("are where the file they were read from was opened, whatever its path names after", () => {
-    // A descriptor's path is where its open led: a folder above it swapped for a link into the
-    // state, after the open, changes neither that path nor what is read.
-    const state = join(dir, "state");
-    const folder = join(dir, "certs");
-    mkdirSync(state);
-    mkdirSync(folder);
-    writeFileSync(join(folder, "bundle.pem"), cert("QUJD"));
-    writeFileSync(join(state, "bundle.pem"), "-----BEGIN PRIVATE KEY-----\n");
-    const fd = openSync(join(folder, "bundle.pem"), "r");
-    try {
-      renameSync(folder, join(dir, "moved"));
-      symlinkSync(state, folder);
-      expect(installSystem().openedPath(fd)).toBe(join(dir, "moved", "bundle.pem"));
-    } finally {
-      closeSync(fd);
-    }
-    // Opened now, through the link: it leads into the state, and is refused.
-    expect(() => certificatesOf(join(folder, "bundle.pem"), state))
-      .toThrow(/is in the helper's state/);
   });
 });
 

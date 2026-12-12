@@ -45,11 +45,12 @@ import {
 import { join } from "node:path";
 
 import { installEngine } from "../../sandbox/runner/core/install.ts";
-import { engineEnv } from "../../sandbox/runner/core/session.ts";
+import { engineEnv } from "../../sandbox/runner/core/engine-env.ts";
 import { COMMAND_MS } from "../../sandbox/runner/protocol.ts";
 import { LOCKS } from "../../sources/src/locks.ts";
 import { served, type SignsIn } from "../../sources/src/served.ts";
 import { runnerEnv } from "../helper/helper.ts";
+import { runnerPath } from "../install/env.ts";
 import { DAEMON_LABEL, accountOf, helperDaemon, SYSTEMS } from "../install/system.ts";
 import { dataFolder, deviceLayout, engineHomeName } from "../runner/layout.ts";
 import { signIn, type SigninReport } from "../runner/signin.ts";
@@ -296,6 +297,8 @@ async function main(): Promise<void> {
   };
   try {
     await installEngine({ engines, record: ENGINE, lock: LOCKS[ENGINE.id], fetch,
+                          runs: { uid: account.uid, gid: account.gid,
+                                  path: runnerPath(process.execPath) },
                           progress: () => undefined });
 
     // D first, on a fresh engine home: a launch daemon of the helper's shape, its program

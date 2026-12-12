@@ -44,12 +44,13 @@ import {
 import { DEVICE_HEADER, RUN_HEADER } from "../../contract/src/egress.ts";
 import { QUIT_FRAME } from "../../contract/src/run-events.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
-import { HEARTBEAT_MS } from "../../sandbox/runner/core/frames.ts";
+import { HEARTBEAT_MS } from "../../contract/src/limits.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 import { Forwarder } from "../../sandbox/runner/core/forwarder.ts";
 import { installEngine, type Progress, putBack } from "../../sandbox/runner/core/install.ts";
 import { installedAt } from "../../sandbox/runner/core/layout.ts";
 import type { Fetch, Send } from "../../sandbox/runner/core/send.ts";
+import { runnerPath } from "../install/env.ts";
 
 import { type DeviceLayout, deviceSystem } from "./layout.ts";
 import {
@@ -293,6 +294,9 @@ export class DeviceRunner {
     try {
       await installEngine({
         engines: this.#o.layout.engines, record: rec, lock: LOCKS[engine], fetch: this.#o.fetch,
+        // As this runner runs it: as the user, on the PATH its starter gives it.
+        runs: { uid: process.getuid!(), gid: process.getgid!(),
+                path: runnerPath(this.#o.layout.node[0]!) },
         progress: (progress) => {
           this.#installing.set(engine, progress);
           changed();

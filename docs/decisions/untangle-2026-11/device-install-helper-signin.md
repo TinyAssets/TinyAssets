@@ -55,8 +55,8 @@ first (Fact 14), read from `main` at `8d10fc362` (#6027); its sources are below.
   state reaches the window within the poll's 2 s.
 - **No Install where the helper runs the runner** (`EngineHost.installs`): its engines are the
   protected install's, root's, installed by that install (one install for both is
-  `untangle/engine-install-one`). One asked anyway is relayed like any ask, and the helper's
-  refusal of an op it does not know is logged: no case of its own in the store.
+  `untangle/engine-install-one`, #6032). One asked anyway is relayed like any ask, and the
+  helper's refusal of an op it does not know is logged: no case of its own in the store.
 - `RunnerHost.ask` is `askRunner`, since `HelperStore.ask` is the socket's request.
 
 ## The probe

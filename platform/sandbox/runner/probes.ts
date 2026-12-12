@@ -57,8 +57,9 @@ import { remove, safeDirs, safeWrite } from "./core/fsafe";
 import { loginArgv, onTerminal, plain, type Prompt, prompted } from "./core/login";
 import type { Layout } from "./core/layout";
 import { agentFolder, skillsOf } from "./core/project";
-import { engineEnv, homeOf, record, sortedWalk, spawnBounded, storeDir,
-         systemOf } from "./core/session";
+import { engineEnv } from "./core/engine-env";
+import { homeOf, record, sortedWalk, storeDir, systemOf } from "./core/session";
+import { spawnBounded } from "./core/spawn";
 import { COMMAND_MS, EXIT, RUNNERS, type StartDoc, STATE_DIR } from "./protocol";
 import { type Captured, mcpListed, mcpReply, outsideConnects, reply, routeVerdict }
   from "./route";

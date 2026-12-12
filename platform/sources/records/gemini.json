@@ -16,7 +16,6 @@
         "{bin}",
         "--version"
       ],
-      "lifecycle_scripts": true,
       "inert_scripts": [
         {
           "package": "node_modules/@github/keytar",

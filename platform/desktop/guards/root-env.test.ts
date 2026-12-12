@@ -85,7 +85,7 @@ export function codeOf(text: string, keepStrings = false): string {
  * alias) is refused, as is `node:process` itself.
  */
 const PROCESS_USES = Object.freeze(["arch", "argv", "exit", "exitCode", "getuid", "on", "once",
-                                    "pid", "platform"]);
+                                    "pid", "platform", "umask"]);
 const PROCESS_USE = new RegExp(`^\\s*\\.\\s*(?:${PROCESS_USES.join("|")})\\b`);
 
 /**

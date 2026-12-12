@@ -10,9 +10,8 @@
  *   SHA-256; and each system's Node tarball, its URL and SHA-256;
  * - `release.json.sigstore.json`, the release workflow's GitHub artifact attestation over
  *   `release.json` (a Sigstore bundle: keyless, so nobody holds a key);
- * - the files it names (`helper.mjs`, `helped-runner.mjs`, `installer.mjs`, and each engine's
- *   lock, `lock-<id>.package.json` and `lock-<id>.package-lock.json`: a GitHub Release holds
- *   files by name alone, no folders);
+ * - the files it names (`helper.mjs`, `helped-runner.mjs` and `installer.mjs`, which carries
+ *   each engine's lock: a GitHub Release holds files by name alone, no folders);
  * - `tinyassets-install`, the fresh-download installer, which carries the digests of the Node
  *   tarballs and of `installer.mjs`; `installer.mjs` carries the Sigstore trusted root and the
  *   release workflow's identity it verifies by (`verify.ts`);
@@ -30,11 +29,6 @@ import { unfitChain } from "./proof.ts";
 export const RELEASE_JSON = "release.json";
 export const RELEASE_BUNDLE = "release.json.sigstore.json";
 export const INSTALLER_SCRIPT = "tinyassets-install";
-
-/** An engine's lock files, by its id, as a release names them. */
-export function lockFiles(id: string): { readonly manifest: string; readonly lock: string } {
-  return { manifest: `lock-${id}.package.json`, lock: `lock-${id}.package-lock.json` };
-}
 
 /**
  * The systems the desktop app is built for, by Node's name for each (`runtime.ts` `nodeSystem`),

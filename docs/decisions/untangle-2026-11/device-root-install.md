@@ -304,10 +304,10 @@ device holds.
   - its Node (`runtime/node`): the official release pinned by SHA-256 in `install/runtime.ts`,
     fetched from nodejs.org and checked, so a desktop with no Node of its own installs too.
     It is fetched under root's own folder (the helper's state, never `TMPDIR`) and unpacked
-    from memory. Its npm installs the engines on an environment of its own, never the
-    caller's. `--runtime` names another;
+    from memory. `--runtime` names another;
   - the helper and the helped runner (`lib/`);
-  - each engine from its lock (`engines/`, `npm ci` after `lock_sha256`).
+  - each engine from its lock (`engines/`, after `lock_sha256`; since
+    `engine-install-one.md` by the core's install, with no npm and no script).
 
   Every path is root's, with no group or other write and no setuid or setgid bit, and
   `manifest.json` pins each file. The app offers it by `pkexec`, then restarts. Electron's own
@@ -546,10 +546,10 @@ macOS dev path, and needs no repo hosting.
 - **Fetched and checked.** The installer fetches `release.json` and its attestation over
   TLS, verifies the attestation, then fetches each file into a root-owned staging folder and
   checks its digest. It installs only what verified, and keeps the attestation in the install
-  (under the manifest like the rest). Each engine's `npm ci` runs from its
-  verified lock: npm checks every package's integrity hash in the lock. The lock's lifecycle
-  scripts run as an unprivileged system user in staging, not as root, and the tree is then
-  made root's.
+  (under the manifest like the rest). Each engine installs from its lock, bundled in the
+  installer: every package's tarball checked by the lock's integrity hash. Since
+  `engine-install-one.md` that is the core's install, with no npm and no install script, its
+  CLI's check run as the registered user; the tree is then made root's.
 - **Later installs and updates** are the helper's: it fetches and checks the same way, by
   the identity and trusted root built into the installed helper, which only root writes. An agent that tampered with the user's app copy changes nothing
   the helper reads: the app can only ask the helper to update, never hand it a file or a
@@ -567,9 +567,12 @@ macOS dev path, and needs no repo hosting.
   `release-assets.githubusercontent.com`, and `releases/latest/download/<file>` answers 302 to
   the tagged URL (probed on a public repository's release). No trust rests on those hosts:
   every file is checked by its digest, and the manifest by its signature. A GitHub Release holds
-  files by name alone, with no folders, so a release names each engine's lock
-  `lock-<id>.package.json` and `lock-<id>.package-lock.json`.
-- **A lock's scripts, never as root:** `unshare --pid --fork --kill-child --mount-proc` then
+  files by name alone, with no folders, so a release named each engine's lock
+  `lock-<id>.package.json` and `lock-<id>.package-lock.json` (none since
+  `engine-install-one.md`: the installer bundles the locks).
+- **A lock's scripts, never as root** (retired by `engine-install-one.md`: no place runs a
+  lock's script, and the build account is gone):
+  `unshare --pid --fork --kill-child --mount-proc` then
   `setpriv --reuid --regid --clear-groups --no-new-privs` ran `npm install` with a postinstall
   as an unprivileged uid, and a `setsid sleep` the script left behind ended with the
   namespace; without the namespace it survived. Both tools are util-linux's (Debian bookworm's
@@ -675,13 +678,10 @@ verified updates are the next PR), keyless since 2026-12-06 ("§13, keyless"):**
   is about 11 KB) before either is parsed, each file by the size the attested manifest gives
   it, cut off as soon as the body passes it, and each by a deadline (`RELEASE_FETCH_MS`), all
   failing loudly.
-- **The network's certificates for the build account:** only the PEM `CERTIFICATE` blocks of
-  the file `NODE_EXTRA_CA_CERTS` or `SSL_CERT_FILE` names, which under `sudo -E` the user
-  names: never a file in the helper's state, never anything but a regular file, and none at
-  all fails loudly (`certificatesOf`). The file is opened once, and its kind (`fstat`), where
-  its open led (`/proc/self/fd`) and its bytes are all of that descriptor, so a path swapped
-  between a check and the read (a folder above it made a link into the state) changes
-  nothing.
+- **The network's certificates** are the installer's Node's own reading of
+  `NODE_EXTRA_CA_CERTS`, which the entry passes; the copy for the build account
+  (`certificatesOf`) went with the account (`engine-install-one.md`). The installer's fetches
+  go by the network's proxy (`--use-env-proxy`).
 - **Trials, with a stand-in Sigstore** (`test/sigstore.ts`: `@sigstore/mock`'s Fulcio, CT log
   and Rekor, under keys of the trial's own, its trusted root built into the trial's installer;
   `test/made-release.ts` runs the workflow's own scripts): a release one of whose files changed
@@ -693,8 +693,10 @@ verified updates are the next PR), keyless since 2026-12-06 ("§13, keyless"):**
   its `release.json` changed after its attestation, or its attestation past 64 KiB; release 1
   as attested passes the verifying step and installs under a `sudo -E` environment
   (`NODE_OPTIONS`, `TAR_OPTIONS`, `XZ_DEFAULTS`, the user's `TMPDIR`) with none of it running;
-  release 2 installs over it, and release 1's installer, older, is then refused; a lock's
-  scripts run as the build account, and what they start ends with them. The unit tests
+  release 2 installs over it, and release 1's installer, older, is then refused. Since
+  `engine-install-one.md`, release 1 runs under a caller's umask of 077 and through a proxy,
+  and each engine is checked installed, fetched by the proxy, root's and run by the user; the
+  build account's trial went with it. The unit tests
   (`runner/release.test.ts`) hold each field of the policy, an attestation over other bytes or
   under another trusted root, and the fetch bounds. The macOS trial makes its release the same
   way.
@@ -905,9 +907,7 @@ installer, the helper and the proof run the same code, and read there:
 | sockets | `/run/tinyassets` | `/var/run/tinyassets` |
 | service | systemd unit | `/Library/LaunchDaemons/io.tinyassets.helper.plist`, root 0644, `launchctl bootout` then `bootstrap system` |
 | a user's account | `getent passwd` | `id -P` (a Mac's users are not in `/etc/passwd`) |
-| the build account | `useradd --system` | `dscl`, a hidden system account with a free id from 400 to 499 |
-| its scripts run | `unshare` and `setpriv` | Node's own `uid`/`gid` (no `setpriv`) |
-| an open file's path | `/proc/self/fd` | `lsof -Fn` |
+| an engine's CLI checked | as the user, Node's `uid`/`gid` (`engine-install-one.md`) | the same |
 | the runtime | as released | re-signed ad hoc, hardened runtime, only V8's three entitlements |
 | ACLs | shown in the group bits (their mask) | cleared by the installer (`chmod -R -N`); any `allow` of a write on the tree or above it is `tampered` (`ls -le`) |
 | who could reach into the runner (`unprotected`) | Yama's ptrace scope below 1 | SIP not wholly on, or the runtime not hardened or granting more than V8's three |
@@ -927,7 +927,9 @@ Its checks are POSIX's (`ls -ln`, `find -perm`, `wc -c`), which both systems' to
   too, so the installer's clean-environment check took it for the caller's (the macOS
   trial's first run). It is macOS's entry's own variable (`own`), so a Linux entry still
   refuses it (review 6142179049).
-- **A build account a first making cut short** (an id, but no group, shell or password) was
+- (This bullet and the PID namespace one below are the build account's, gone since
+  `engine-install-one.md`.) **A build account a first making cut short** (an id, but no
+  group, shell or password) was
   never finished on macOS, since `dscl` ran only while `id -u` failed. Every `dscl -create`
   sets what it names, so all of them run each time, on the id the account or its group
   already has (review 6142179049). Linux's `useradd` writes the account whole or not at all.
@@ -974,11 +976,11 @@ anywhere but CI. A release attested by a stand-in Sigstore installs by its own
 `tinyassets-install`, launch daemon included. Then it checks:
 - the proof (`unprotected` for SIP alone where the runner runs with SIP off), every path
   `root:wheel`;
-- the hardened runtime, which runs, and the engine from its lock, run on it as the user;
+- the hardened runtime, which runs, and each engine the core installed from its lock, run on
+  it as the user (every engine since `engine-install-one.md`);
 - the helper under launchd: its key in its root file and at the user's socket, the same key
   the installer printed;
 - fd 3 closed at exec;
-- nothing of the build account's left running;
 - an ACL's write and a group's write each `tampered`.
 
 Its first passing run (job 143081816955, on `macos-15`) answered §14's unprobed points:
