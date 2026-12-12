@@ -136,13 +136,16 @@ describe("the owner export", () => {
       && line["table"] === "runs" && (line["row"] as { id: string }).id === run.run_id);
     expect(waiting(prior.lines)).toMatchObject({ row: { held: "place", state: "waiting" } });
 
+    // The run may be reconsidered after the RPC returns. Capture it when the reader opens.
+    await sqlIn(o.stub, "CREATE TABLE observed_open (export_id TEXT, gen TEXT, run TEXT, held TEXT)");
+    await sqlIn(o.stub, "CREATE TRIGGER observe_reader AFTER INSERT ON owner_exports BEGIN " +
+                "INSERT INTO observed_open SELECT NEW.export_id, NEW.gen, id, held FROM runs; END");
     const control = JSON.stringify({ ...JSON.parse(OPEN_RECORD), inbound: true });
     const first = await o.stub.ownerExport({ ...o.session(), control }, { cursor: null });
-    const selected = await sqlIn(o.stub, "SELECT gen FROM owner_exports WHERE export_id = ?",
-                                 first.export_id);
-    expect(await sqlIn(o.stub, "SELECT held FROM runs WHERE id = ?", run.run_id))
-      .toEqual([{ held: null }]);
-    expect(selected[0]!["gen"]).not.toBe(before.gen);
+    const observed = await sqlIn(o.stub, "SELECT gen, held FROM observed_open WHERE export_id = ? " +
+                                 "AND run = ?", first.export_id, run.run_id);
+    expect(observed).toEqual([{ gen: expect.any(String), held: null }]);
+    expect(observed[0]!["gen"]).not.toBe(before.gen);
   });
 
   it("exports the sign-in cleanup and its notice after an ordinary restart", async () => {
