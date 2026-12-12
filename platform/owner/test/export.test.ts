@@ -35,7 +35,7 @@ import {
   type At, BURST, digest, exportFrom, generate, type Line, objectsOf, type Owner, owner, PAGE,
   replay, standing,
 } from "./generation-support";
-import { MUSE } from "./ledger-support";
+import { asking, MUSE } from "./ledger-support";
 import { defineAgent, OPEN_RECORD, ownerWaits } from "./runs-support";
 import { erasedWhole } from "./erasure-support";
 import { clock } from "../src/clock";
@@ -710,6 +710,26 @@ describe("an open export", () => {
 });
 
 describe("the nightly manifest", () => {
+  it("schedules the next nightly after a policy proposal on an idle owner", async () => {
+    const o = await owner();
+    await write(o, `${W}/kept.txt`, new Uint8Array([1]));
+    await sqlIn(o.stub, LAST_YEARS);
+    await o.stub.fileMkdir(o.bind(), { path: `${W}/dir`, expected_etag: null });
+    await drainDue(o.stub);
+    expect(await sqlIn(o.stub, "SELECT state, changed_at FROM owner_backups"))
+      .toEqual([{ state: "done", changed_at: null }]);
+    expect(await laneAt(o.stub, "manifest")).toBeNull();
+
+    // Filing a proposal uses the ordinary write gate. This door does not sync the schedule.
+    const proposal = await o.stub.policyPropose(o.bind(), { change: asking() });
+    expect(proposal.card_id).toMatch(/^pol_/);
+    const [backup] = await sqlIn(o.stub, "SELECT changed_at FROM owner_backups");
+    expect(backup?.["changed_at"]).toEqual(expect.any(Number));
+    await vi.waitFor(async () => {
+      expect(await laneAt(o.stub, "manifest")).toEqual(expect.any(Number));
+    });
+  });
+
   it("is written by the owner's own schedule, under its key, and the older one let go",
      async () => {
     const o = await owner();
