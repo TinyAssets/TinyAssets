@@ -12,18 +12,22 @@
  *   place.
  * - `deployed`: each pinned migration's SHA-256, in order (version n at index n - 1), over
  *   its statements as the code evaluates them (`migrationDigest`).
+ * - `born`: the schema the pinned migrations end at, as the statements a new object is born
+ *   from (`born.ts`, `migrate`); empty while nothing is pinned.
  *
- * The migrations guard (`holdLocks`) fails when a pinned migration's text differs from its
- * pin, when a pinned one is gone, when anything is pinned without the first-deploy marker,
- * and, once it is marked, when a migration is not pinned: the change that adds one fails
- * until it pins it, so `main` is always pinned. Each lock only growing against `main` is
- * `ci/guards/locks.test.ts`'s. The command line:
+ * The migrations guard (`born.ts` `holdLocks`) fails when a pinned migration's text differs
+ * from its pin, when a pinned one is gone, when anything is pinned without the first-deploy
+ * marker, when `born` is not the pinned migrations' end, and, once it is marked, when a
+ * migration is not pinned: the change that adds one fails until it pins it, so `main` is
+ * always pinned. Each lock only growing against `main` is `ci/guards/locks.test.ts`'s. The
+ * command line:
  * - `node ci/kit/locks.ts digests <worker>` prints the code's digests by lock, as JSON, when
  *   every lock of the Worker marks its first deploy and pins exactly them, in order; else it
  *   fails, naming each lock that does not. The deploy kit refuses to deploy on its failure.
  * - `node ci/kit/locks.ts pin <worker> <commit>` marks each lock's first deploy once, at
  *   `<commit>` as git resolves it to its full sha (`HEAD` included), and pins every migration
- *   the code holds. The pins already there are checked first: a changed one refuses the pin.
+ *   the code holds, and writes the schema they end at as `born`. The pins already there are
+ *   checked first: a changed one refuses the pin.
  *   A lock's first deploy lands on `main` by pull request before that deploy
  *   (`deploy/checklist.md`).
  *
@@ -36,21 +40,21 @@ import { fileURLToPath } from "node:url";
 
 import { keyed } from "../../contract/src/checks.ts";
 import { HEX64 } from "../../contract/src/ids.ts";
-import { type Migration, migrationDigest } from "../../contract/src/migrate.ts";
+import { type Migration, migrationDigest, type MigrationLock }
+  from "../../contract/src/migrate.ts";
 import { PLATFORM } from "../paths.ts";
 import { workerFolders } from "../wrangler.ts";
 
-/** A lock, as its file holds it. */
-export interface Lock {
+/** A lock, as its file holds it: what an object's start reads of it, and its first deploy. */
+export interface Lock extends MigrationLock {
   readonly first_deploy: { readonly at: string; readonly commit: string } | null;
-  readonly deployed: readonly string[];
 }
 
 /** A Worker's locks: each lock's path from `platform/`, to the migrations the code holds. */
 export type Locks = Readonly<Record<string, readonly Migration[]>>;
 
 /** How a Worker is pinned: this file's own command line, from `platform/`. */
-const PIN = "node ci/kit/locks.ts pin";
+export const PIN = "node ci/kit/locks.ts pin";
 
 /**
  * Each way `migrations` break `lock`: a pin with no first deploy marked, a pinned migration
@@ -79,24 +83,15 @@ export function lockProblems(migrations: readonly Migration[], lock: Lock): stri
   return problems;
 }
 
-/** The lock after a pin of `migrations` at `commit`: marked once, every migration pinned. */
-export function pin(migrations: readonly Migration[], lock: Lock, commit: string,
-                    at: string): Lock {
-  const problems = lockProblems(migrations.slice(0, lock.deployed.length), lock);
-  if (problems.length > 0) {
-    throw new Error(`refusing to pin: ${problems.join("; ")}`);
-  }
-  return { first_deploy: lock.first_deploy ?? { at, commit },
-           deployed: migrations.map(migrationDigest) };
-}
-
 /** `text`, a lock's file at `path`, held to its shape. */
 export function lockOf(text: string, path: string): Lock {
   const lock: unknown = JSON.parse(text);
-  if (!keyed(lock, ["deployed", "first_deploy"])
+  if (!keyed(lock, ["born", "deployed", "first_deploy"])
       || (lock["first_deploy"] !== null && !keyed(lock["first_deploy"], ["at", "commit"]))
       || !Array.isArray(lock["deployed"])
-      || lock["deployed"].some((each) => typeof each !== "string" || !HEX64.test(each))) {
+      || lock["deployed"].some((each) => typeof each !== "string" || !HEX64.test(each))
+      || !Array.isArray(lock["born"])
+      || lock["born"].some((each) => typeof each !== "string")) {
     throw new Error(`${path} is out of shape`);
   }
   return lock as unknown as Lock;
@@ -111,12 +106,6 @@ export function readLock(path: string): Lock {
 export function digests(locks: Locks): Record<string, string[]> {
   return Object.fromEntries(Object.entries(locks)
     .map(([path, migrations]) => [path, migrations.map(migrationDigest)]));
-}
-
-/** Each problem of each of `locks` (`lockProblems`), by its lock: the migrations guard. */
-export function holdLocks(locks: Locks): string[] {
-  return Object.entries(locks).flatMap(([path, migrations]) =>
-    lockProblems(migrations, readLock(path)).map((problem) => `${path}: ${problem}`));
 }
 
 /**
@@ -176,6 +165,8 @@ export async function command(argv: readonly string[]): Promise<string> {
     const sha = execFileSync("git", ["rev-parse", "--verify", `${commit}^{commit}`],
                              { cwd: PLATFORM, encoding: "utf8" }).trim();
     const locks = await locksOf(worker);
+    // Loaded here alone: `digests`, the deploy kit's, loads no SQLite.
+    const { pin } = await import("./born.ts");
     for (const [path, migrations] of Object.entries(locks)) {
       writeFileSync(join(PLATFORM, path),
                     `${JSON.stringify(pin(migrations, readLock(path), sha, at), null, 2)}\n`);

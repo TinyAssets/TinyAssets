@@ -21,12 +21,13 @@ import {
 } from "../../contract/src/policy-document";
 import type { OwnerDO } from "../src/owner-do";
 import { MIGRATIONS } from "../src/schema";
+import LOCK from "../migrations.json" with { type: "json" };
 import { migrate } from "../../contract/src/migrate";
 import { rig, type Rig } from "./ledger-support";
 import { TIER_UNREAD } from "../src/files";
 import {
-  crowd, drainDue, failure, fileCounters, inFiles, laneAt, namedCode, openRecord, passEnd,
-  setFiles, starterSeed, text, TIERS, tiersAt,
+  crowd, drainDue, failure, fileCounters, inFiles, laneAt, namedCode, olderObject, openRecord,
+  passEnd, setFiles, starterSeed, text, TIERS, tiersAt,
 } from "./support";
 
 const W = "/workspace";
@@ -481,14 +482,9 @@ describe("file history", () => {
 function migratedFrom(r: Rig, through: number, act: (sql: SqlStorage) => void): Promise<void> {
   return runInDurableObject(r.stub, (_instance: OwnerDO, state) => {
     const sql = state.storage.sql;
-    for (const { name } of sql.exec<{ name: string }>("SELECT name FROM sqlite_master " +
-        "WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' " +
-        "AND name NOT GLOB 'cf_*'").toArray()) {
-      sql.exec(`DROP TABLE "${name}"`);
-    }
-    migrate(state.storage, MIGRATIONS.slice(0, through));
+    olderObject(state, through);
     act(sql);
-    migrate(state.storage, MIGRATIONS);
+    migrate(state.storage, MIGRATIONS, LOCK);
   });
 }
 

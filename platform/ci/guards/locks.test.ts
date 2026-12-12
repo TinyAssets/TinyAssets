@@ -19,8 +19,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { type Migration, migrationDigest as digest } from "../../contract/src/migrate";
-import { deployAnswer, deployProblems, digests, holdLocks, type Lock, lockOf, lockProblems,
-         locksOf, migrated, pin, readLock } from "../kit/locks";
+import { bornOf, bornProblems, holdLocks, pin } from "../kit/born";
+import { deployAnswer, deployProblems, digests, type Lock, lockOf, lockProblems, locksOf,
+         migrated, readLock } from "../kit/locks";
 import { baseOf, fileAt } from "../history";
 import { PLATFORM, REPO } from "../paths";
 
@@ -29,8 +30,11 @@ const MIGRATED = migrated();
 const LOCKS = (await Promise.all(MIGRATED.map(locksOf)))
   .flatMap((locks) => Object.keys(locks).map((path) => `platform/${path}`));
 
+/** What a lock's growth is read from: its marker and pins (a base's lock may predate `born`). */
+type Pins = Pick<Lock, "first_deploy" | "deployed">;
+
 /** Each way `head` is not `base` with pins appended. */
-export function lockGrowthProblems(base: Lock, head: Lock): string[] {
+export function lockGrowthProblems(base: Pins, head: Pins): string[] {
   const found: string[] = [];
   if (base.first_deploy !== null
       && JSON.stringify(head.first_deploy) !== JSON.stringify(base.first_deploy)) {
@@ -45,15 +49,16 @@ export function lockGrowthProblems(base: Lock, head: Lock): string[] {
 
 /** The lock at `path` on `base` (`fileAt`); null only when the base's tree has none. */
 function baseLock(base: string, path: string,
-                  run?: (...args: string[]) => string): Lock | null {
+                  run?: (...args: string[]) => string): Pins | null {
   const text = fileAt(base, path, run);
-  return text === null ? null : JSON.parse(text) as Lock;
+  return text === null ? null : JSON.parse(text) as Pins;
 }
 
 describe("the migration locks' kit", () => {
   const first = { at: "2026-11-04T00:00:00.000Z", commit: "abc123" };
   const shipped: Migration[] = [["CREATE TABLE a (x)"], ["CREATE TABLE b (y)"]];
-  const lock: Lock = { first_deploy: first, deployed: shipped.map(digest) };
+  const lock: Lock = { first_deploy: first, deployed: shipped.map(digest), born: bornOf(shipped) };
+  const none: Lock = { first_deploy: null, deployed: [], born: [] };
 
   it("finds the owner's and the sandbox Worker's locks", () => {
     expect(MIGRATED).toEqual(["owner", "sandbox"]);
@@ -89,20 +94,57 @@ describe("the migration locks' kit", () => {
   });
 
   it("lets migrations change in place until the first deploy marks the lock", () => {
-    const none: Lock = { first_deploy: null, deployed: [] };
     expect(lockProblems([["CREATE TABLE a (changed)"]], none)).toEqual([]);
-    expect(lockProblems(shipped, { first_deploy: null, deployed: lock.deployed }))
+    expect(lockProblems(shipped, { ...lock, first_deploy: null }))
       .toEqual(["migrations are pinned with no first deploy marked"]);
   });
 
-  it("pins: marked once, each new migration added, a changed one refused", () => {
-    const at = pin(shipped, { first_deploy: null, deployed: [] }, "abc123", first.at);
+  it("pins: marked once, each new migration added and born at their end, a changed one " +
+     "refused", () => {
+    const at = pin(shipped, none, "abc123", first.at);
     expect(at).toEqual(lock);
-    const later = pin([...shipped, ["CREATE TABLE c (z)"]], at, "def456", "2026-12-01");
+    const more: Migration[] = [...shipped, ["CREATE TABLE c (z)"]];
+    const later = pin(more, at, "def456", "2026-12-01");
     expect(later.first_deploy).toEqual(first);
     expect(later.deployed).toHaveLength(3);
+    expect(later.born).toEqual(bornOf(more));
     expect(() => pin([["CREATE TABLE a (edited)"], shipped[1]!], at, "x", "y"))
       .toThrow("refusing to pin: migration 1 is pinned and its text changed");
+  });
+
+  it("bears the schema a replay ends at: each table's rows, rowid kept, before its triggers " +
+     "fire, and the sequence after", () => {
+    expect(bornOf([
+      ["CREATE TABLE t (n INTEGER, s TEXT)", "CREATE TABLE gone (n)",
+       "CREATE TABLE log (seq INTEGER PRIMARY KEY AUTOINCREMENT, n)",
+       "CREATE TRIGGER t_logged AFTER INSERT ON t BEGIN INSERT INTO log (n) VALUES (new.n); END",
+       "INSERT INTO t VALUES (1, 'a'), (2, 'b')", "DELETE FROM t WHERE n = 1"],
+      ["CREATE TABLE w (k TEXT PRIMARY KEY, v) WITHOUT ROWID", "INSERT INTO w VALUES ('k', 0.5)",
+       "DROP TABLE gone", "CREATE INDEX t_n ON t (n)"],
+    ])).toEqual([
+      "CREATE TABLE t (n INTEGER, s TEXT)",
+      "INSERT INTO \"t\" (rowid, \"n\", \"s\") VALUES (2, 2, 'b')",
+      "CREATE TABLE log (seq INTEGER PRIMARY KEY AUTOINCREMENT, n)",
+      "INSERT INTO \"log\" (rowid, \"seq\", \"n\") VALUES (1, 1, 1)",
+      "INSERT INTO \"log\" (rowid, \"seq\", \"n\") VALUES (2, 2, 2)",
+      "CREATE TRIGGER t_logged AFTER INSERT ON t BEGIN INSERT INTO log (n) VALUES (new.n); END",
+      "CREATE TABLE w (k TEXT PRIMARY KEY, v) WITHOUT ROWID",
+      "INSERT INTO \"w\" (\"k\", \"v\") VALUES ('k', 0.5)",
+      "CREATE INDEX t_n ON t (n)",
+      "DELETE FROM sqlite_sequence WHERE name = 'log'",
+      "INSERT INTO sqlite_sequence (name, seq) VALUES ('log', 2)",
+    ]);
+    expect(bornOf([])).toEqual([]);
+  });
+
+  it("fails a lock not born at its pinned migrations' end, and not one past its pins", () => {
+    expect(bornProblems(shipped, lock)).toEqual([]);
+    expect(bornProblems([...shipped, ["CREATE TABLE c (z)"]], lock)).toEqual([]);
+    expect(bornProblems(shipped, { ...lock, born: lock.born.slice(1) })).toEqual([
+      "the born schema is not of the 2 pinned migrations: pin again (node ci/kit/locks.ts pin " +
+      "<worker> HEAD, in platform/)"]);
+    expect(bornProblems(shipped, { ...lock, born: [] })).toHaveLength(1);
+    expect(bornProblems(shipped, none)).toEqual([]);
   });
 
   it("digests a migration as the code evaluates it", () => {
@@ -113,9 +155,11 @@ describe("the migration locks' kit", () => {
   it("reads a lock held to its shape", () => {
     const text = JSON.stringify(lock);
     expect(lockOf(text, "w/a.json")).toEqual(lock);
+    const { born: _born, ...unborn } = lock;
     for (const bad of [null, [], { deployed: [] }, { ...lock, extra: 1 },
                        { ...lock, first_deploy: { at: "x" } }, { ...lock, deployed: ["a"] },
-                       { ...lock, deployed: "a".repeat(64) }]) {
+                       { ...lock, deployed: "a".repeat(64) }, unborn, { ...lock, born: [1] },
+                       { ...lock, born: "CREATE TABLE a (x)" }]) {
       expect(() => lockOf(JSON.stringify(bad), "w/a.json"), JSON.stringify(bad))
         .toThrow("w/a.json is out of shape");
     }
@@ -125,14 +169,14 @@ describe("the migration locks' kit", () => {
     const held = (each: Lock) => ({ "w/a.json": each });
     const locks = { "w/a.json": shipped };
     expect(deployProblems("w", locks, held(lock))).toEqual([]);
-    expect(deployProblems("w", locks, held({ first_deploy: null, deployed: [] })))
+    expect(deployProblems("w", locks, held(none)))
       .toEqual([expect.stringMatching(/^the migration lock w\/a\.json marks no first deploy: .*node ci\/kit\/locks\.ts pin w <commit>/)]);
     for (const [deployed, problem] of [
       [lock.deployed.slice(0, 1), "the code holds 2 migrations and 1 are pinned"],
       [[...lock.deployed, "c".repeat(64)], "migration 3 is pinned and gone"],
       [["e".repeat(64), lock.deployed[1]!], "migration 1 is pinned and its text changed"],
     ] as const) {
-      expect(deployProblems("w", locks, held({ first_deploy: first, deployed })))
+      expect(deployProblems("w", locks, held({ ...lock, deployed })))
         .toEqual([expect.stringContaining(`the migration lock w/a.json: ${problem}`)]);
     }
     expect(deployProblems("w", {}, held(lock)))
@@ -175,7 +219,7 @@ describe("the migration lock against the base branch", () => {
 
   it("refuses an edited pin, a dropped pin and a moved marker", () => {
     const first = { at: "2026-11-04T00:00:00.000Z", commit: "abc123" };
-    const base: Lock = { first_deploy: first, deployed: ["a".repeat(64), "b".repeat(64)] };
+    const base: Pins = { first_deploy: first, deployed: ["a".repeat(64), "b".repeat(64)] };
     expect(lockGrowthProblems(base, { first_deploy: first,
       deployed: ["a".repeat(64), "b".repeat(64), "c".repeat(64)] })).toEqual([]);
     // A deployed migration and its pin edited together, which the head's own guard passes.

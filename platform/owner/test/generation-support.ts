@@ -11,20 +11,18 @@ import { createHash } from "node:crypto";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
-import { sqlIn } from "../../ci/workerd";
+import { MADE_TABLES, sqlIn } from "../../ci/workerd";
 import { GENERATION_SIZES } from "../src/backup";
 import { ChangeLog } from "../src/changelog";
 import { chunkLine, type Cursor, decodeCursor, exported, readPage } from "../src/export";
 import type { Files } from "../src/files";
 import type { WriteGate } from "../src/gate";
 import { type OwnerDO, ownerStores, type Stores } from "../src/owner-do";
-import { MIGRATIONS } from "../src/schema";
 import type { Binding } from "../../contract/src/binding";
 import { objectPrefix } from "../../contract/src/files";
 import { randomHex } from "../../contract/src/ids";
-import { migrate } from "../../contract/src/migrate";
 import { MCP, MUSE, signedIn } from "./ledger-support";
-import { admittedOwner, drainDue, OPEN_RECORD, storesOn, through } from "./support";
+import { admittedOwner, drainDue, olderObject, OPEN_RECORD, storesOn, through } from "./support";
 
 export type Line = Record<string, unknown> & { t: string };
 
@@ -266,10 +264,6 @@ export function generate(stub: DurableObjectStub<OwnerDO>, harness: Harness = {}
   });
 }
 
-/** The tables of an object's schema, every one its migrations made. */
-const TABLES = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' " +
-  "AND name NOT GLOB '_cf_*' AND name NOT GLOB 'cf_*'";
-
 /**
  * A generation of `stub`'s owner (`name`) as an object at schema `schema` writes it, sealed in
  * the owner's namespace under its key: the object made again at that schema (every table
@@ -296,11 +290,9 @@ export function writtenAt(stub: DurableObjectStub<OwnerDO>, name: string, schema
     const made = new Map(sql.exec<{ name: string; sql: string }>(
       "SELECT name, sql FROM sqlite_master WHERE type = 'table'").toArray()
       .map((table) => [table.name, table.sql]));
-    for (const { name: table } of sql.exec<{ name: string }>(TABLES).toArray()) {
-      sql.exec(`DROP TABLE "${table}"`);
-    }
-    migrate(state.storage, MIGRATIONS.slice(0, schema));
-    const there = new Set(sql.exec<{ name: string }>(TABLES).toArray().map((table) => table.name));
+    olderObject(state, schema);
+    const there = new Set(sql.exec<{ name: string }>(MADE_TABLES).toArray()
+      .map((table) => table.name));
     for (const table of tables.filter((each) => !there.has(each))) {
       sql.exec(made.get(table)!);
     }

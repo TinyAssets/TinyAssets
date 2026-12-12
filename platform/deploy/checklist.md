@@ -99,7 +99,8 @@ More on two of them:
   `platform/sandbox/migrations/<class>.json`) marks the first deploy and pins every migration
   the code ships, in order. Every lock marks its first deploy, so **the pull request that adds
   a migration pins it** (`node ci/kit/locks.ts pin owner HEAD` in `platform/`, naming the
-  Worker); its Worker's migrations guard fails the PR until it does, so `main` is always
+  Worker, which also writes the schema the pins end at, `born`, that a new object is born
+  from); its Worker's migrations guard fails the PR until it does, so `main` is always
   pinned and a deploy pins nothing. From its merge a migration is frozen: a change to it is
   a new migration, even if no deploy has run it. A new Worker's lock marks its first deploy
   by the same command, on a branch from `main` with the commit it deploys, merged before
