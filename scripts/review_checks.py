@@ -435,7 +435,7 @@ _OWING_LABEL_RE = re.compile(r"^\W*(?P<word>left|owed|later)\b", re.IGNORECASE)
 _OWED_WORD_RE = re.compile(r"\b(?:owed|later)\b", re.IGNORECASE)
 _NOT_OWED_RE = re.compile(r"\bowed\s+(?:no|nothing)\b|\b(?:nothing|none)\s+(?:is\s+)?owed\b",
                           re.IGNORECASE)
-_NAMES_FIX_RE = re.compile(r"#\d+|\b(?:untangle|fix|process|land|codex)/[\w./-]+|\blive:",
+_NAMES_FIX_RE = re.compile(r"#\d+|\b(?:untangle|fix|process|land)/[\w./-]+|\blive:",
                            re.IGNORECASE)
 _NOTHING_RE = re.compile(r"^\W*(?:nothing|none)\b", re.IGNORECASE)
 
@@ -581,7 +581,7 @@ def owed_problems(base: str, head: str, *, cwd: Path | None = None) -> list[str]
             f"was done>, with a space after the strike: {text[:200]}" for path, text in before
             if text not in kept and not any(tick.startswith(text) for tick in done)] + [
         f"{path}:{line}: an owed item names no PR (#123), branch (untangle/, fix/, process/, "
-        f"land/, codex/) or live: wait: {text[:200]}"
+        f"land/) or live: wait: {text[:200]}"
         for path, line, ticked, text in after if not ticked and not _NAMES_FIX_RE.search(text)]
 
 

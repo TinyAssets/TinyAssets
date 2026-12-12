@@ -45,9 +45,9 @@ Untangle the code a change touches, or a whole area, and finish the job.
   mutation per declared change. Read only what applies.
 - **Parallel by default:** every PR sharing no file with open work starts now,
   from `main`, never stacked; one blocked on some files starts now without
-  them, naming its part 2. Each coordinating session owns a lane, never builds
-  on or pushes to another's branch, and leaves no branch without a PR: opened,
-  folded in, or owed.
+  them, naming its part 2. Each coordinating session owns a lane, never pushes
+  to another's branch, and leaves no branch without a PR: opened, folded
+  in, or owed.
 - An agent runs git only in worktrees it made; a reviewer reads the PR as git
   objects from its own worktree of `origin/main` and never runs its code (the
   peer-agents skill). On a shared host, heavy runs (`test:root`,
