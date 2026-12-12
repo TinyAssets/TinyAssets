@@ -157,7 +157,9 @@ mach-lookup (global-name "com.apple.SecurityServer"))'` with the view as built, 
   where none is (0600) and leaving it untouched once it is (the same inode), rewriting it
   where it differs, failing where a link stands in the home's `Library`; and on Linux
   writing nothing.
-- The probe, above, on CI's three Macs.
+- The probe, above, on CI's three Macs, green at 1888fa8d7: jobs 150831638839 (`macos-15`),
+  150831638831 (`macos-26`) and 150831638945 (`macos-15-intel`); the Mac app built on both
+  arches (150831639220, 150831638784).
 - Each mutation was run once against its test and failed it (the PR's body holds the table).
 
 ## Owed
