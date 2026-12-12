@@ -1908,16 +1908,20 @@ describe("auto and the owner's sign-ins", () => {
       return r;
     };
     const free = await keyed(false);
+    // Eight mates for seven slots: the five no wider than the chosen take theirs first, so
+    // the one left out is the last wider one by id (`FREE[6]`, 1M), not the last by id.
     expect((await ownerRun(free.stub, free.bind(), AUTO_AGENT, "helper")).start)
-      .toMatchObject({ model: FREE[0], fallbacks: FREE.slice(1, RUN_FALLBACKS + 1) });
+      .toMatchObject({ model: FREE[0], fallbacks: FREE.filter((_, at) => at !== 0 && at !== 6) });
     // A model the agent names is its own choice: nothing else is tried in its place.
     expect((await ownerRun(free.stub, free.bind(), { ...AUTO_AGENT, model: FREE[2] }, "pinned"))
       .start).toMatchObject({ model: FREE[2], fallbacks: [] });
     // Paying: the scored one, then the cheaper ones, never the dearer one or the router that
-    // may route to it, which would cost past what its call was reserved at.
+    // may route to it, which would cost past what its call was reserved at; seven no wider
+    // than the chosen fill the slots, so no 1M one (`FREE[1]`, `FREE[4]`) is handed.
     const paid = await keyed(true);
     expect((await ownerRun(paid.stub, paid.bind(), AUTO_AGENT, "helper")).start)
-      .toMatchObject({ model: MID, fallbacks: [CHEAP, ...FREE.slice(0, RUN_FALLBACKS - 1)] });
+      .toMatchObject({ model: MID, fallbacks: [CHEAP, ...FREE.filter((_, at) =>
+        at % SHAPES.length !== 1 && at % SHAPES.length !== 4)] });
   });
 
   it("places an auto run held on a key that pays for nothing at the credit read that says it " +

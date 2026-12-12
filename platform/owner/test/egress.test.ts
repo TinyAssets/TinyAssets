@@ -980,19 +980,23 @@ describe("a call's reservation", () => {
     expect((await charges(r)).map((row) => row["est_cost"])).toEqual([chosen.holds, raised]);
   });
 
+  /** A wider free mate (1M) and a narrower one (200k) of `freeKey`'s chosen model. */
+  const TWO_MATES = [["vendor/b:free", 1_048_576, 262_144],
+                     ["vendor/c:free", 200_000, 4_096]] as const;
+
   /**
    * An `auto` run on a free key under the owner's `models` policy: the chosen model (262k)
-   * first by id, then a wider free mate (1M) and a narrower one (200k), unscored.
+   * first by id, then its `mates` (id, window, cap), unscored, so in id order.
    */
-  const freeKey = async (models: Record<string, unknown>) => {
+  const freeKey = async (models: Record<string, unknown>,
+                         mates: readonly (readonly [string, number, number])[] = TWO_MATES) => {
     const base = (await catalog(OPENROUTER)).find((model) => model.api === "openai-completions"
       && !model.id.startsWith("openrouter/"))!;
     const free = (id: string, contextWindow: number, maxTokens: number) => ({
       ...base, id, contextWindow, maxTokens,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } });
     const listed = [free("vendor/a:free", 262_144, 32_768),
-                    free("vendor/b:free", 1_048_576, 262_144),
-                    free("vendor/c:free", 200_000, 4_096)];
+                    ...mates.map(([id, window, cap]) => free(id, window, cap))];
     const r = await gated();
     await r.gateway.arm("credit", { answer: { pays: false } });
     await r.gateway.arm("models", { answer: { models: listed } });
@@ -1003,9 +1007,7 @@ describe("a call's reservation", () => {
     await meteredFallback(r.stub, r.bind());
     await capped(r, models);
     const lease = await leased(r, false, { engine: "auto" });
-    // The pick reads no cap: the run is handed every free mate, whatever its window.
-    expect(lease.start).toMatchObject({ model: "vendor/a:free",
-                                        fallbacks: ["vendor/b:free", "vendor/c:free"] });
+    expect(lease.start.model).toBe("vendor/a:free");
     const { model, fallbacks } = lease.start;
     return { r, connection, lease, call: { path: "/api/v1/chat/completions", model, fallbacks } };
   };
@@ -1013,6 +1015,8 @@ describe("a call's reservation", () => {
   it("holds an auto run's call on a free key under the owner's token cap set at its start, " +
      "its wider free mate neither held nor handed back", async () => {
     const { r, connection, lease, call } = await freeKey({ ...ROOMY, run_tokens: 500_000 });
+    // The pick reads no cap: the run is handed every free mate, whatever its window.
+    expect(call.fallbacks).toEqual(["vendor/b:free", "vendor/c:free"]);
     expect((await admitted(r, lease, connection, call)).metering)
       .toMatchObject({ model: call.model, fallbacks: ["vendor/c:free"] });
     // Its input held at the chosen's window, which the narrower mate does not pass.
@@ -1023,6 +1027,7 @@ describe("a call's reservation", () => {
   it("holds an auto run's call on a free key whole with no token cap, and its next call " +
      "under the cap the owner sets while it runs (review 6278793690)", async () => {
     const { r, connection, lease, call } = await freeKey(ROOMY);
+    expect(call.fallbacks).toEqual(["vendor/b:free", "vendor/c:free"]);
     const first = await admitted(r, lease, connection, call);
     expect(first.metering).toMatchObject({ fallbacks: ["vendor/b:free", "vendor/c:free"] });
     expect(await r.stub.egressSettle(lease.as(), settle(first.reservation, {
@@ -1033,6 +1038,22 @@ describe("a call's reservation", () => {
       .toMatchObject({ fallbacks: ["vendor/c:free"] });
     expect((await charges(r)).map((row) => row["est_tokens"]))
       .toEqual([1_048_576 + 32_768, 262_144 + 32_768]);
+  });
+
+  it("hands an auto run the mates no wider than its model first, so a token cap set at its " +
+     "start leaves its call those, wider ones ahead in auto's order (review 6314494457)",
+     async () => {
+    // A full walk of wider mates (1M), offered before three no wider (200k).
+    const wide = Array.from({ length: RUN_FALLBACKS }, (_, at) => `vendor/b${at}:free`);
+    const narrow = ["vendor/c0:free", "vendor/c1:free", "vendor/c2:free"];
+    const { r, connection, lease, call } = await freeKey(
+      { ...ROOMY, run_tokens: 500_000 },
+      [...wide.map((id) => [id, 1_048_576, 262_144] as const),
+       ...narrow.map((id) => [id, 200_000, 4_096] as const)]);
+    // The narrow three take their slots, the rest go to the wider, listed in auto's order.
+    expect(call.fallbacks).toEqual([...wide.slice(0, RUN_FALLBACKS - narrow.length), ...narrow]);
+    expect((await admitted(r, lease, connection, call)).metering)
+      .toMatchObject({ fallbacks: narrow });
   });
 
   it("refuses a model its vendor's listing no longer serves the key", async () => {

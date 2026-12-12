@@ -2076,8 +2076,10 @@ export class Runs {
     // The models a key's model `auto` chose may be served on instead when its own is refused
     // (`model-fallbacks.md`): the rest of that connection's that it may pick there (`offered`,
     // `auto`'s order), each a call on which is charged no more than one reserved for the
-    // chosen (the token hold is the door's, at each call); none on a plan, or for a model the
-    // agent names, its own choice.
+    // chosen; none on a plan, or for a model the agent names, its own choice. The door holds
+    // a mate wider than the chosen only while the owner sets no `run_tokens` (`#reserve`, at
+    // each call), so the slots go first to the mates no wider, then to the wider, and are
+    // listed in `auto`'s order: a cap never leaves a call fewer mates than the narrow ones.
     const fallbacksOf = (chosen: Offered, offered: readonly Offered[]): string[] => {
       if (chosen.connection === null || file.model !== null) {
         return [];
@@ -2085,17 +2087,20 @@ export class Runs {
       const key = keys.find((one) => one.connection === chosen.connection)!;
       const record = sources.get(key.source);
       const modelOf = (id: string) => key.models.find((model) => model.id === id)!;
-      const fallbacks: string[] = [];
+      const window = modelOf(chosen.model).contextWindow;
+      const narrow: Offered[] = [];
+      const wide: Offered[] = [];
       for (const other of offered) {
-        if (fallbacks.length === RUN_FALLBACKS) {
+        if (narrow.length === RUN_FALLBACKS) {
           break;
         }
         if (other !== chosen && other.connection === chosen.connection
             && heldAtMost(record, key.models, modelOf(other.model), modelOf(chosen.model))) {
-          fallbacks.push(other.model);
+          (modelOf(other.model).contextWindow <= window ? narrow : wide).push(other);
         }
       }
-      return fallbacks;
+      const kept = new Set([...narrow, ...wide].slice(0, RUN_FALLBACKS));
+      return offered.filter((other) => kept.has(other)).map((other) => other.model);
     };
     // The first place that can run an acceptable source; one that would, but has no room for
     // it now, makes the run wait for a sandbox.

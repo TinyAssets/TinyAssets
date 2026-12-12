@@ -44,7 +44,9 @@ pattern (`*:free`), so `auto` never offered it to a free key.
     the run lived refused its next call. The token half moved to `#reserve`, which under a set
     `run_tokens` holds no fallback wider than the named model and hands back those it held,
     the only ones the gateway sends. `heldAtMost` is the charge bound alone, reading no cap,
-    and `RunHost.caps` lost `run_tokens`.)
+    and `RunHost.caps` lost `run_tokens`. The pick fills its slots with the mates no wider than
+    the chosen first, then the wider, listed in `auto`'s order, so a cap set at the start
+    leaves a call its narrow mates, review 6314494457.)
   - One whose price is not known is never handed.
 - **It moved to the door.** The bound must price as the door prices, and the door prices by
   pi-ai's `calculateCost` (`money.ts` `priced`), which the source records' layer may not import
