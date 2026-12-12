@@ -662,6 +662,28 @@ describe("a recover after the account's loss", () => {
     expect(asked.begin).toEqual([]);
   });
 
+  it("never begins a generation the dated copy held only a part of", async () => {
+    const copied = "2".repeat(16);
+    const prefix = `o/${AA}/m/`;
+    // The locate fixture reports GEN, complete at the destination. Only copied had a root
+    // in the dated copy. A restore may begin from that source or report the mismatch.
+    const fake = world({ back: {
+      copy: [prefix + copied, prefix + copied + "/0", prefix + GEN + "/0"],
+      r2: [prefix + GEN, prefix + GEN + "/0"],
+    } });
+    const { asked, asking } = doors();
+    try {
+      await recover(BACK, SOURCE, AT, asking, control(fake).held, fake.io);
+    } catch (error) {
+      // A refusal must identify the discrepancy, so a transport or unreadable-root error fails.
+      expect(String(error)).toContain(GEN);
+      expect(String(error)).toMatch(/copy/i);
+      expect(asked.begin).toEqual([]);
+      return;
+    }
+    expect(asked.begin).toEqual([{ owner: "user_aa", namespace: AA, gen: copied }]);
+  });
+
   it("begins none when a namespace written back holds no root R2 can open", async () => {
     const fake = world(LOST);
     const { asked, asking } = doors({ [BB]: null });
