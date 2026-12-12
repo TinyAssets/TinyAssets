@@ -22,7 +22,7 @@ import {
 } from "../../contract/src/egress";
 import {
   EGRESS_LIMITS, egressPrice,
-  LOST_AFTER_S,
+  heldAtMost, LOST_AFTER_S,
 } from "../src/egress";
 import {
   EGRESS_DEADLINE_S, METERED_COST_MAX, RESET_LATEST_S, RUN_FALLBACKS, SPEND_KEPT,
@@ -46,15 +46,14 @@ import {
 } from "../src/launch";
 import { LANE_CALL_MS } from "../src/schedule";
 import {
-  defineAgent, hashed, keyPin, later, ownerFile, ownerRun, recorder, released, runnerBinding,
-  runnerSandbox, sandboxOf, scripted, whileOut,
+  defineAgent, hashed, keyPin, later, meteredFallback, ownerFile, ownerRun, recorder, released,
+  runnerBinding, runnerSandbox, sandboxOf, scripted, whileOut,
 } from "./runs-support";
 import { secretOf } from "../../ci/workerd";
 import {
   type NetworkPlan, SANDBOX_WAITING, type SandboxSignin, type SandboxStart,
 } from "../../contract/src/sandbox";
 import { bundledSources } from "../../sources/src/catalog";
-import { pricedAtMost } from "../../sources/src/routers";
 import { RUN_BASICS, runEnv } from "../../sources/src/run-env";
 import { erasedWhole } from "./erasure-support";
 
@@ -95,6 +94,9 @@ const SIGNED_IN = Object.freeze({ engine: "claude-code" });
 /** Caps roomy enough that a test's every call fits, each charging up to the most it costs. */
 const ROOMY = Object.freeze({ run_requests: 10_000, run_tokens: 1_000_000_000,
                               run_cost: 1_000_000_000_000 });
+
+/** The owner's caps with no token cap, the default: only a call's charge binds its fallbacks. */
+const NO_CAP = Object.freeze({ run_tokens: null });
 
 /** A token's secret's hash, once its MAC is the routing keyring's own for `kind`. */
 function hashOf(kind: "egress" | "sync", token: string): string {
@@ -963,7 +965,7 @@ describe("a call's reservation", () => {
     const chat = chatModels(await pricedModels(r, connection));
     // A priced chosen model and a priced fallback `auto` may hand beside it (`#pick`).
     const [chosen, fallback] = chat.flatMap((than) => chat.filter((other) =>
-      other !== than && pricedAtMost(record, models, other.model, than.model))
+      other !== than && heldAtMost(record, models, other.model, than.model, ROOMY))
       .map((other) => [than, other] as const))[0]!;
     const lease = await leased(r);
     const call = { path, model: chosen.model.id, fallbacks: [fallback.model.id] };
@@ -977,6 +979,36 @@ describe("a call's reservation", () => {
     const raised = egressPrice([dearer], dearer.contextWindow, chosen.model.maxTokens);
     expect(raised).toBeGreaterThan(chosen.holds);
     expect((await charges(r)).map((row) => row["est_cost"])).toEqual([chosen.holds, raised]);
+  });
+
+  it("reserves, under the owner's token cap, an auto run's call on a free key whose wider " +
+     "free mates the cap would refuse, handed only the narrower ones", async () => {
+    const path = "/api/v1/chat/completions";
+    const base = (await catalog(OPENROUTER)).find((model) => model.api === "openai-completions"
+      && !model.id.startsWith("openrouter/"))!;
+    const free = (id: string, contextWindow: number, maxTokens: number) => ({
+      ...base, id, contextWindow, maxTokens,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } });
+    // Unscored, so in id order: the chosen, then a wider mate and a narrower one.
+    const models = [free("vendor/a:free", 262_144, 32_768), free("vendor/b:free", 1_048_576,
+                                                                262_144),
+                    free("vendor/c:free", 200_000, 4_096)];
+    const r = await gated();
+    await r.gateway.arm("credit", { answer: { pays: false } });
+    await r.gateway.arm("models", { answer: { models } });
+    await r.gateway.arm("listing", { answer: { models: models.map(({ id }) =>
+      ({ id, score: null })) } });
+    const connection = await r.connect("sk-good", OPENROUTER, "Key", models, "openrouter");
+    await drainDue(r.stub);
+    await meteredFallback(r.stub, r.bind());
+    // The chosen's window and the output a call is worth fit the cap; the wider mate's not.
+    await capped(r, { ...ROOMY, run_tokens: 500_000 });
+    const lease = await leased(r, false, { engine: "auto" });
+    expect(lease.start).toMatchObject({ model: "vendor/a:free", fallbacks: ["vendor/c:free"] });
+    const { model, fallbacks } = lease.start;
+    expect((await admitted(r, lease, connection, { path, model, fallbacks })).metering)
+      .toMatchObject({ model });
+    expect((await charges(r))[0]).toMatchObject({ charge: "held", est_cost: 0 });
   });
 
   it("refuses a model its vendor's listing no longer serves the key", async () => {
@@ -1185,6 +1217,65 @@ describe("the spend caps", () => {
     // 1.5 µ$ of input.
     expect(priced({ cost: { input: 0.5, output: 0.25, cacheRead: 0, cacheWrite: 0 } }, 3, 0))
       .toBe(2);
+  });
+
+  it("admit a fallback only where its call holds no more than the one reserved for the chosen",
+     () => {
+    const record = bundledSources().get("openrouter")!;
+    const rates = { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 1 };
+    const ZERO = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    const model = (id: string, cost: Partial<ModelRecord["cost"]> = {}, contextWindow = 100_000,
+                   maxTokens = 10_000) =>
+      ({ id, contextWindow, maxTokens, cost: { ...rates, ...cost } }) as ModelRecord;
+    const CHOSEN = model("acme/chosen");
+    const at = (fallback: ModelRecord, chosen = CHOSEN, more: ModelRecord[] = []) =>
+      heldAtMost(record, [chosen, fallback, ...more], fallback, chosen, NO_CAP);
+    // Priced alike, or below, on the same window or a shorter one: admitted.
+    expect(at(model("acme/same"))).toBe(true);
+    expect(at(model("acme/cheap", { input: 0.5, output: 1 }, 50_000))).toBe(true);
+    // Dearer on any rate a call is reserved at: refused.
+    expect(at(model("acme/output", { output: 2.5 }))).toBe(false);
+    expect(at(model("acme/write", { cacheWrite: 1.25 }))).toBe(false);
+    expect(at(model("acme/read", { cacheRead: 1.5 }))).toBe(false);
+    // Alike at its base rates but dearer past a long context: refused.
+    const tier = { inputTokensAbove: 50_000, ...rates, input: 2, cacheWrite: 2 };
+    expect(at(model("acme/long", { tiers: [tier] }))).toBe(false);
+    // A longer window at the same rates holds its longer input: refused.
+    expect(at(model("acme/wide", {}, 200_000))).toBe(false);
+    // Bounded by the hold, not by the window or the cap: a longer window at a cheaper input,
+    // and a larger cap, whose output the call is clamped to the chosen's, hold no more.
+    expect(at(model("acme/wide-cheap", { input: 0.4, cacheWrite: 0.4 }, 200_000))).toBe(true);
+    expect(at(model("acme/long-output", {}, 100_000, 20_000))).toBe(true);
+    // A free model holds nothing whatever its window: every free mate is admitted, and a
+    // priced one whose longer window raises the hold is not.
+    const FREE = model("acme/chosen:free", ZERO, 262_144, 32_768);
+    expect(at(model("acme/wide:free", ZERO, 1_048_576, 262_144), FREE)).toBe(true);
+    expect(at(model("acme/wide-priced", {}, 1_048_576, 262_144), FREE)).toBe(false);
+    // Under the owner's own token cap the input held, the longest window listed, binds too: a
+    // wider free mate would raise it, one no wider would not.
+    const underCap = (fallback: ModelRecord) =>
+      heldAtMost(record, [FREE, fallback], fallback, FREE, { run_tokens: 500_000 });
+    expect(underCap(model("acme/wide:free", ZERO, 1_048_576, 262_144))).toBe(false);
+    expect(underCap(model("acme/narrow:free", ZERO, 200_000, 262_144))).toBe(true);
+    // A router is what it may route to: refused while that holds a dearer model.
+    const router = model("openrouter/auto", ZERO);
+    expect(at(router, CHOSEN, [model("acme/cheap", { input: 0.5 })])).toBe(true);
+    expect(at(router, CHOSEN, [model("acme/dear", { output: 3 })])).toBe(false);
+    // A model whose price is not known (listed at zero, no router and not free): never.
+    expect(at(model("acme/unpriced", ZERO))).toBe(false);
+    // A router to a cheap model of a long output and a dear one of a short output is held at
+    // each one's rates for its own output: a fallback at the dear one's rates with the cheap
+    // one's output would bill past what was held, unless its output is the shortest.
+    const routes = { ...record, routers: [{ models: ["acme/router"], to: ["acme/a", "acme/b"],
+                                            cite: record.routers![0]!.cite }] };
+    const routed = [model("acme/router", ZERO, 100_000, 100_000),
+                    model("acme/a", { input: 0.5, output: 1 }, 100_000, 100_000),
+                    model("acme/b", { output: 4 }, 100_000, 4_000)];
+    const fallback = (maxTokens: number) => model("acme/f", { output: 4 }, 100_000, maxTokens);
+    const over = (maxTokens: number) => heldAtMost(routes, [...routed, fallback(maxTokens)],
+                                                   fallback(maxTokens), routed[0]!, NO_CAP);
+    expect(over(100_000)).toBe(false);
+    expect(over(4_000)).toBe(true);
   });
 
   it("find the most output a cost room takes by bisection, about log2 of the bound in prices",
