@@ -536,12 +536,12 @@ console.log(JSON.stringify({ type: "view", text }));`);
       const { device } = await runner();
       device.link(true);
       await device.frame(launch(piStart()));
-      await until(() => posted().end !== undefined);
+      await until("the run's end posted", () => posted().end !== undefined);
       const { frames, end } = posted();
       expect(end).toEqual({ exit_code: 0 });
       expect(frames.find((frame) => frame.event["type"] === "view")?.event["text"])
         .toBe(keychainPlist(view.entry));
-      await until(() => device.runs.size === 0);
+      await until("no run left live", () => device.runs.size === 0);
       await closed(device);
     } finally {
       keychain.mac = false;
