@@ -1149,6 +1149,42 @@ describe("a restore cut short", () => {
     expect(await stub.restoreStep(platform(o.name))).toMatchObject({ step: "done" });
   });
 
+  it("resumes the same generation after its second part is repaired across eviction", async () => {
+    const o = await owner();
+    const { gen } = await generate(o.stub);
+    const { namespace } = await o.stub.restoreSource(platform(o.name));
+    const ns = namespace!;
+    const root = (await env.FILES.getManifestRoot(ns, gen))!;
+    expect(root.parts).toHaveLength(1);
+    const bytes = await env.FILES.getManifestPart(ns, root.key, gen, 0, root.parts[0]!.sha256);
+    const split = bytes.indexOf(10) + 1;
+    expect(split).toBeGreaterThan(0);
+    expect(split).toBeLessThan(bytes.length);
+    const header = bytes.slice(0, split);
+    const rows = bytes.slice(split);
+    const first = await env.FILES.putManifestPart(ns, root.key, gen, 0, header);
+    const second = await env.FILES.putManifestPart(ns, root.key, gen, 1, rows);
+    await env.FILES.putManifestRoot(ns, root.key, gen, [first, second], root.segments,
+                                    { s: root.s, e: root.e });
+
+    let stub = await lose(o);
+    await stub.restoreBegin(platform(o.name), { namespace: ns, gen });
+    // A retained write opens under the correct key but disagrees with the selected root.
+    await env.FILES.putManifestPart(ns, root.key, gen, 1, header);
+    const stopsAtSecond = async () => {
+      await expect(stepped(stub, o.name)).rejects.toThrow(/bytes no longer match its hash/);
+      expect(await sqlIn(stub, "SELECT step, at FROM owner_restore")).toEqual([
+        { step: "index", at: 1 },
+      ]);
+    };
+    await stopsAtSecond();
+    await reset(stub);
+    stub = env.OWNER.getByName(o.name);
+    await stopsAtSecond();
+    await env.FILES.putManifestPart(ns, root.key, gen, 1, rows);
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done", gen });
+  });
+
   it("fails at its chunks step when a chunk is not stored as its hash, named, never done " +
      "or admitted, and is wiped again by its words", async () => {
     const { o, gen, ns } = await source();
