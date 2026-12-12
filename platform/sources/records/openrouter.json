@@ -109,14 +109,23 @@
       "models": [
         "auto",
         "openrouter/auto",
-        "openrouter/auto-beta",
-        "openrouter/auto-code"
+        "openrouter/auto-beta"
       ],
       "to": [
         "*"
       ],
       "alone": true,
       "cite": "https://openrouter.ai/docs/guides/routing/routers/auto-router"
+    },
+    {
+      "models": [
+        "openrouter/auto-code"
+      ],
+      "to": [
+        "*"
+      ],
+      "alone": false,
+      "cite": "https://openrouter.ai/docs/guides/routing/routers/auto-code"
     },
     {
       "models": [

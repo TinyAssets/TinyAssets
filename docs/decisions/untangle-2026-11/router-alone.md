@@ -9,11 +9,14 @@ OpenRouter's public docs pages were read on 2026-12-12.
 
 - The auto router's page, Limitations: "Don't combine `openrouter/auto` with another router
   model in the same request" (`openrouter.ai/docs/guides/routing/routers/auto-router`). The
-  page covers the Auto family (`openrouter/auto`, `openrouter/auto-code`,
-  `openrouter/auto-beta`), one record entry.
+  line names `openrouter/auto` alone. The same page says of Auto Beta, `openrouter/auto-beta`:
+  "Everything on this page applies to it too". It says no such thing of Auto Code,
+  `openrouter/auto-code`, which it names only as a family member on the same engine.
 - The other routers' pages state no such limit: the free router's
   (`/docs/guides/routing/routers/free-router`), the Pareto router's (`.../pareto-router`),
-  Auto Code's (`.../auto-code`) and Fusion's (`.../fusion-router`). The free router is
+  Auto Code's (`.../auto-code`, which says it "runs on the same routing engine as the Auto
+  Router" and shares its model lists, not its limits) and Fusion's (`.../fusion-router`).
+  The free router is
   documented inside `models` beside `:free` models (the playground cookbook, read for
   `free-walk-400.md`). The model-fallbacks guide restricts no id
   (`/docs/guides/routing/model-fallbacks`); the routers index
@@ -33,9 +36,10 @@ OpenRouter's public docs pages were read on 2026-12-12.
 
 - **`Router.alone`** (`sources/src/schema.ts`), required, true or false (`check.ts`
   `routersSpec`): whether a request naming one of its models names no other router model, of
-  any entry. OpenRouter's Auto entry is `true`; free and Pareto are `false`. The Auto entry
-  keeps `auto-code` and `auto-beta`: one family on one page, and standing alone only ever drops
-  a fallback.
+  any entry. The record says only what each router's page says: OpenRouter's Auto entry
+  (`auto`, `openrouter/auto`, `openrouter/auto-beta`) is `true`, citing the auto router page;
+  Auto Code is its own entry, `false`, citing its own page; free and Pareto are `false`. Auto
+  Code still never shares a request with `openrouter/auto`, which stands alone.
 - **One rule** (`sources/src/routers.ts` `joins`): a model may join a request unless it and a
   model there are both routers the record names and either stands alone. `owner/src/runs.ts`
   `fallbacksOf` asks it of each fallback against the run's model and those already handed, and
@@ -53,10 +57,11 @@ OpenRouter's public docs pages were read on 2026-12-12.
 Each mutation was run once against its test and restored.
 
 - `sources/guards/routers.test.ts` "say which stand alone ...": OpenRouter's Auto entry alone,
-  free and Pareto not; `joins` refuses Auto beside free, Pareto or Auto Code, and allows
-  free beside Pareto. "are checked whole ..." refuses `alone` missing or `"true"`. On main
+  Auto Code, free and Pareto not; `joins` refuses Auto beside free, Pareto or Auto Code, and
+  Auto Beta beside free, and allows free beside Pareto or Auto Code. "are checked whole ..." refuses `alone` missing or `"true"`. On main
   they fail (no `alone`, no `joins`). Mutations, each failing: `joins` reading only the
-  joining router's `alone`; the record's `true` made `false`; the check's boolean test removed.
+  joining router's `alone`; the record's `true` made `false`; Auto Code's `false` made `true`;
+  the check's boolean test removed.
 - `owner/test/runs.test.ts` "never hands a run a router ... stands alone ...": the dearest
   model's run is handed `[cheap, openrouter/auto, a :free]`, and `openrouter/auto`'s own run
   `[dear, cheap, a :free]`. On main it fails (`openrouter/free` handed). Mutations, each

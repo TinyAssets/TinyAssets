@@ -88,6 +88,6 @@ Each mutation was run once against its test and restored.
   model in the same request". The walk could hand both only beside the dearest model on a
   listing of at most 2 other priced models, so no live listing reaches it; the record would
   say which routers stand alone and the walk follow it (`fix/router-alone`). Done
-  (`router-alone.md`): a router entry's `alone`, true for OpenRouter's Auto family, and
+  (`router-alone.md`): a router entry's `alone`, true for OpenRouter's Auto and Auto Beta, and
   `routers.ts` `joins`, which `fallbacksOf` asks of each fallback against the run's model and
   those handed.

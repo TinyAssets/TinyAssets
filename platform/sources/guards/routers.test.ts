@@ -74,9 +74,12 @@ describe("a source's routers", () => {
   it("say which stand alone, and a request naming one names no other router", () => {
     const record = routing.find((entry) => entry.id === "openrouter")!;
     // Its auto router page: "Don't combine `openrouter/auto` with another router model in the
-    // same request". Its free and Pareto routers' pages say no such thing.
-    expect(record.routers!.map(({ models, alone }) => [models[0], alone]))
-      .toEqual([["openrouter/free", false], ["auto", true], ["openrouter/pareto-code", false]]);
+    // same request", and of Auto Beta: "Everything on this page applies to it too". The free,
+    // Auto Code and Pareto routers' pages say no such thing.
+    expect(record.routers!.map(({ models, alone }) => [models, alone])).toEqual([
+      [["openrouter/free"], false],
+      [["auto", "openrouter/auto", "openrouter/auto-beta"], true],
+      [["openrouter/auto-code"], false], [["openrouter/pareto-code"], false]]);
     const may = (named: readonly string[], id: string) => joins(record, named, id);
     expect(may(["openrouter/free"], "openrouter/auto")).toBe(false);
     expect(may(["openrouter/auto"], "openrouter/pareto-code")).toBe(false);
@@ -84,6 +87,8 @@ describe("a source's routers", () => {
     expect(may(["acme/a", "vendor/m:free"], "openrouter/auto")).toBe(true);
     expect(may(["openrouter/auto"], "vendor/m:free")).toBe(true);
     expect(may(["openrouter/free"], "openrouter/pareto-code")).toBe(true);
+    expect(may(["openrouter/free"], "openrouter/auto-code")).toBe(true);
+    expect(may(["openrouter/auto-beta"], "openrouter/free")).toBe(false);
   });
 
   it("are checked whole: model patterns, where each routes, alone or not, and the vendor's " +
