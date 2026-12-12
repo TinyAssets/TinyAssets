@@ -33,7 +33,9 @@ where each engine and vendor carries it. The research is the coordinator's
 - **No cap per API, and no clamp in the runner.** The list's one bound is `RUN_FALLBACKS`, held
   by `startFallbacks` at both places a run starts. OpenRouter's documented cap of 3 is its
   Messages API's own `fallbacks` parameter (`{model}` objects), not `models`
-  (`model-fallbacks.md`, its ticked line).
+  (`model-fallbacks.md`, its ticked line). (Corrected by `free-walk-400.md`: `models` takes 3
+  too, and the record says so, `fallbacks.most`, which the owner hands; still no clamp in the
+  runner.)
 - **The template build and pin follow, not here.** The sandbox runs the runner its pinned
   template carries, so this runner reaches a sandbox only through a template build
   (`sandbox-template.yml mode=build`) and then a pin PR (`template-pin.md`). Neither is
