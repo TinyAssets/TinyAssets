@@ -34,6 +34,7 @@ import {
   BURST, digest, type Generated, generate, type Line, objectsOf, type Owner, owner, PAGE, replay,
   standing, writtenAt,
 } from "./generation-support";
+import { defineAgent, ownerWaits } from "./runs-support";
 import { MUSE, registerOn, signedIn, dm } from "./ledger-support";
 import {
   drainDue, failure, gateFor, laneAt, laneJobs, OPEN_RECORD, ownerObject, storesOn,
@@ -249,6 +250,34 @@ async function source(): Promise<{ o: Owner; gen: Generated; ns: string; rows: s
 }
 
 describe("a restore", () => {
+  it.each(["apply", "chunks"] as const)(
+    "keeps a waiting run held when its Owner restarts during %s", async (phase) => {
+      const o = await owner();
+      await defineAgent(o.stub, o.session(), "helper", { engine: "auto", scopes: [] });
+      const run = await ownerWaits(o.stub, o.bind(), "helper");
+      const receipt = "SELECT state, held FROM runs WHERE id = ?";
+      const waiting = [{ state: "waiting", held: "place" }];
+      expect(await sqlIn(o.stub, receipt, run.run_id)).toEqual(waiting);
+      const gen = await generate(o.stub);
+      const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+      const stub = await lose(o);
+      await stub.restoreBegin(platform(o.name), { namespace: String(space!["ns"]), gen: gen.gen });
+
+      // Stop with this receipt loaded, on either side of the generation's row check.
+      const interrupt = phase === "apply" ? "BEFORE INSERT ON run_inputs"
+        : "BEFORE UPDATE OF step ON owner_restore WHEN OLD.step = 'chunks'";
+      await sqlIn(stub, "CREATE TRIGGER interrupt_restore " + interrupt +
+        " BEGIN SELECT RAISE(ABORT, 'restore interrupted'); END");
+      await expect(stepped(stub, o.name)).rejects.toThrow(/restore interrupted/);
+      expect(await sqlIn(stub, receipt, run.run_id)).toEqual(waiting);
+      await reset(stub);
+      const again = env.OWNER.getByName(o.name);
+      expect(await sqlIn(again, receipt, run.run_id)).toEqual(waiting);
+      await sqlIn(again, "DROP TRIGGER interrupt_restore");
+      expect((await stepped(again, o.name)).at(-1)).toMatchObject({ step: "done", gen: gen.gen });
+    },
+  );
+
   it("reads a production-shaped owner back into its own object, every table and counter as " +
      "at E, every chunk read back, nothing put to R2 and no row in an answer", async () => {
     const { o, gen, ns, rows, counters, usage } = await source();

@@ -767,8 +767,11 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       // models read's code and source records, which a connection's blob is brought forward
       // to (`readCodeMoved`).
       await write(() => {
-        objectStarted(storage.sql, this.#notices, clock());
-        this.#connections.readCodeMoved(clock());
+        // An eviction can restart this instance between loading a generation and checking it.
+        if (!restoring(storage)) {
+          objectStarted(storage.sql, this.#notices, clock());
+          this.#connections.readCodeMoved(clock());
+        }
       });
       // From here on, a unit that writes (not a quiet one) marks the owner changed for the
       // nightly manifest.
