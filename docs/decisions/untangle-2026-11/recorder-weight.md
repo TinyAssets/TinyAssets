@@ -60,7 +60,9 @@ A full local run of the owner's two recorder files, 625 tests, 2,165 s of tests:
   object, and a test-only way to make one would record an owner production never makes.
 - **A test-only path past the migrations.** The same: the recorders record the owner as it is
   born.
-- **Raising the count.** Under 7 minutes today; it is the lever only once the cuts are made.
+- **Raising the count.** The count stays nine while the slowest shard is under 7 minutes;
+  `ci-recorders.md` item 9 (raise it once a shard passes 7 minutes) still applies until
+  `untangle/fresh-schema` lands.
 
 ## Proof
 
@@ -78,3 +80,5 @@ A full local run of the owner's two recorder files, 625 tests, 2,165 s of tests:
   every-earlier-version test (`budgets-ci-3.md`), so it is researched first: whether
   workerd's SQLite stores the same schema text after an `ALTER` as where the schema is
   generated, the seeded rows and `sqlite_sequence`, trigger order: `untangle/fresh-schema`.
+  Process first (every PR pays it): it takes the next free slot ahead of product work; its
+  research started on 2026-12-12.
