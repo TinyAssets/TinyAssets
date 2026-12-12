@@ -86,19 +86,58 @@ interface Seen {
 
 const seen = async (): Promise<Seen> => await e2b("/state") as unknown as Seen;
 
+/** How often a wait reads again. */
+const POLL_MS = 20;
+
+/**
+ * When the running test's own timeout ends it, on `performance`'s clock (a test that fakes
+ * `Date` leaves it be): set as each test begins (`beforeEach`).
+ */
+let testEnds = Number.NaN;
+
+/**
+ * `read`'s answer once `holds` of it, read every `POLL_MS`: what another request makes,
+ * awaited. The wait is the test's own budget: it ends a poll before the test's timeout,
+ * throwing what `missed` makes of the last answer, so a test that runs out of time names what
+ * never came rather than only that it timed out.
+ */
+async function polled<T>(read: () => Promise<T>, holds: (value: T) => boolean,
+                         missed: (last: T | undefined) => string): Promise<T> {
+  if (Number.isNaN(testEnds)) {
+    throw new Error("a wait runs only inside a test, whose timeout bounds it");
+  }
+  const began = performance.now();
+  let last: T | undefined;
+  let done = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const ended = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(
+      `${missed(last)}, in ${Math.round(performance.now() - began)} ms, to a poll before ` +
+      "the test's own timeout")), testEnds - POLL_MS - began);
+  });
+  const poll = async (): Promise<T> => {
+    while (!done) {
+      last = await read();
+      if (holds(last)) {
+        return last;
+      }
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    }
+    return ended;
+  };
+  try {
+    return await Promise.race([poll(), ended]);
+  } finally {
+    done = true;
+    clearTimeout(timer);
+  }
+}
+
 /** What the fake saw, once `found` holds of it: a call another request makes, awaited. */
 async function seenOnce(found: (state: Seen) => boolean, what: string): Promise<Seen> {
-  const until = Date.now() + 5_000;
-  for (;;) {
-    const state = await seen();
-    if (found(state)) {
-      return state;
-    }
-    if (Date.now() > until) {
-      throw new Error(`the fake never saw ${what}`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
+  return polled(seen, found, (last) => `the fake never saw ${what} (it saw ${last === undefined
+    ? "nothing yet" : `${last.pages.length} pages, ${last.rings.length} rings and ` +
+      `${last.commands.length} commands`})`);
 }
 
 /**
@@ -223,13 +262,19 @@ async function armedAfter(act: () => Promise<unknown>, read: () => Promise<numbe
   expect(at!).toBeLessThanOrEqual(after + delay);
 }
 
-beforeEach(async () => {
+beforeEach(async (context) => {
   await e2b("/reset", {});
   await control({ ...OPEN, ...NUMBERS });
+  // Last, so the test's own clock, which starts after every hook, never ends before this one.
+  testEnds = performance.now() + context.task.timeout;
 });
 
 afterEach(async () => {
+  testEnds = Number.NaN;
+  // Each owner's object ends its look with the test: no alarm of it fires in the next one. A
+  // look already running there meets the fake's next reset (`fake-e2b.ts` `born`).
   for (const who of made.splice(0)) {
+    await runInDurableObject(stub(who), (_instance, state) => state.storage.deleteAlarm());
     await slots().leave(who);
   }
   await env.SLOTS_GATE.disarm();
@@ -504,6 +549,16 @@ describe("a start", () => {
     expect(state.sandboxes[0]!.network.allowOut).toEqual(
       expect.arrayContaining(["accounts.google.com", "claude.ai"]));
     expect(state.commands.at(-1)!.argv.slice(1)).toEqual(["launch", second]);
+  });
+
+  it("leaves no call in the next test's record from a look still running after it", async () => {
+    await e2b("/script", { signin: { "claude-code": 0 } });
+    const who = owner();
+    expect(await stub(who).start(start())).toEqual({ started: true });
+    // The next test begins (its reset), and this owner's look runs as the runtime would.
+    await e2b("/reset", {});
+    await runDurableObjectAlarm(stub(who));
+    expect((await seen()).calls).toEqual([]);
   });
 
   it("answers sandbox_lost when a joining run finds no sandbox to run in", async () => {
@@ -1260,11 +1315,8 @@ describe("the look before the runtime ceiling", () => {
     // The release finds the sandbox gone: forgotten, its slot owed, and no row left to look at.
     expect(await stub(who).release({ lease_id: LEASE.lease_id })).toEqual({ paused: false });
     // The look armed at once takes it to the line, with no one running the alarm by hand.
-    const until = Date.now() + 5_000;
-    while (await reserved() > 0) {
-      expect(Date.now()).toBeLessThan(until);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    await polled(reserved, (held) => held === 0,
+                 (held) => `the line never took the owed slot back (${held} held)`);
   });
 
   it("gives back every slot owed before an erasure deletes the object's storage", async () => {
@@ -1540,11 +1592,8 @@ describe("the runner, by digest", () => {
         expect((await seen()).sandboxes[0]!.state).toBe("running");
         expect(await runInDurableObject(stub(who), (_instance, state) =>
           state.storage.sql.exec("SELECT paused FROM sandboxes").one().paused)).toBe(0);
-        const until = Date.now() + 5_000;
-        while (await alarmOf(who) === null) {
-          expect(Date.now()).toBeLessThan(until);
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
+        await polled(() => alarmOf(who), (at) => at !== null,
+                     () => "the look was never armed");
       }
     });
   }
