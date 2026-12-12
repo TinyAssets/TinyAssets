@@ -35,7 +35,13 @@
  * `forget`; `run` (this connection is the user's session: their runner runs while it stays
  * open, and is stopped once it closes, its runs ended as at a quit, `#stop`); `reattach`;
  * `capacity` (the owner's runs at once, which their app keeps: null for off, else held to
- * `runsAtOnce`, and handed to their runner at each start and at once while one runs).
+ * `runsAtOnce`, and handed to their runner at each start and at once while one runs); and the
+ * owner's asks of an engine's sign-in, `login`, `code`, `cancel-login` and `logout`, each sent
+ * down the pipe of the asking socket's own user's runner alone, rebuilt of its typed fields
+ * (`signinAsk`), and refused while none runs. That runner's reports of a sign-in (`signin`) and
+ * its engines' rows (`engines`) come up its pipe, and `status` says the last of each, none
+ * while none runs. The helper never touches a vendor's credential: the runner signs in as the
+ * user, in its own context (`docs/decisions/untangle-2026-11/device-install-helper-signin.md`).
  */
 import { Buffer } from "node:buffer";
 import { type ChildProcess, spawn } from "node:child_process";
@@ -55,7 +61,7 @@ import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, egressDoor } from "../../contract/src/egress.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
 import { heldTokenHash } from "../../contract/src/routing-mac.ts";
-import { type Served, served } from "../../sources/src/served.ts";
+import { type Served, served, servedRecord } from "../../sources/src/served.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
 
 import { runnerPath } from "../install/env.ts";
@@ -78,6 +84,12 @@ export function runnerEnv(account: Account, runtime: string): Record<string, str
   return { HOME: account.home, USER: account.name, LOGNAME: account.name,
            PATH: runnerPath(runtime), LANG: "C.UTF-8" };
 }
+
+/** The owner's asks of a sign-in, as the pipe takes them down (`relay.ts`). */
+type SigninAsk = Extract<Down, { type: "login" | "code" | "cancel-login" | "logout" }>;
+/** Each engine's row, and a sign-in's report, as the runner says them up the pipe. */
+type EngineRows = Extract<Up, { type: "engines" }>["engines"];
+type SigninReport = Omit<Extract<Up, { type: "signin" }>, "type">;
 
 /** A device as the app was handed it at pairing (`app/pairing.ts` `Device`). */
 export interface HeldDevice {
@@ -116,6 +128,10 @@ export interface HelperStatus {
   readonly link: unknown;
   /** How many runs their runner holds now, as it last said (`runs`); 0 while none runs. */
   readonly runs: number;
+  /** Each engine as their runner last said it (`engines`); null while none runs. */
+  readonly engines: EngineRows | null;
+  /** The last report of a sign-in or sign-out their runner said (`signin`); null before one. */
+  readonly signin: SigninReport | null;
 }
 
 /** One user's served state. */
@@ -135,6 +151,10 @@ interface User {
   down: ((message: Down) => void) | null;
   /** How many runs their runner holds now, as it last said; 0 while none runs. */
   runs: number;
+  /** Each engine as their runner last said it; null while none runs. */
+  engines: EngineRows | null;
+  /** The last report of a sign-in or sign-out their runner said; null before one. */
+  signin: SigninReport | null;
   /** Their runner's exit, resolved once it exits; resolved while none runs. */
   exited: Promise<void>;
   /** When their runner was asked to stop (`#stop`), until it exits; else null. */
@@ -151,6 +171,8 @@ interface Ask {
   readonly interval?: unknown;
   readonly expires_in?: unknown;
   readonly capacity?: unknown;
+  readonly engine?: unknown;
+  readonly code?: unknown;
 }
 
 /** Whether `value` is a device as pairing hands one. */
@@ -159,6 +181,28 @@ function heldDevice(value: unknown): value is HeldDevice {
   return typeof d === "object" && d !== null && typeof d.device_key === "string"
     && d.device_key !== "" && typeof d.device_id === "string" && typeof d.name === "string"
     && typeof d.claimed_at === "number";
+}
+
+/**
+ * A client's ask of a sign-in as the helper sends it down: rebuilt of its own fields alone, the
+ * engine a record's id and a code text (the runner holds each to its record, `DeviceRunner`);
+ * null for any other.
+ */
+function signinAsk(ask: Ask): SigninAsk | null {
+  const engine = typeof ask.engine === "string" && servedRecord(ask.engine) !== undefined
+    ? ask.engine : null;
+  switch (ask.op) {
+    case "cancel-login":
+      return { type: "cancel-login" };
+    case "login":
+    case "logout":
+      return engine === null ? null : { type: ask.op, engine };
+    case "code":
+      return engine === null || typeof ask.code !== "string" ? null
+        : { type: "code", engine, code: ask.code };
+    default:
+      return null;
+  }
 }
 
 /**
@@ -295,8 +339,8 @@ export class Helper {
     chmodSync(path, 0o600);
     this.#users.set(account.uid, { account, server, runner: null, session: null,
                                    deviceLink: null, link: null, claim: null, capacity: null,
-                                   down: null, runs: 0, exited: Promise.resolve(),
-                                   stopping: null });
+                                   down: null, runs: 0, engines: null, signin: null,
+                                   exited: Promise.resolve(), stopping: null });
   }
 
   #client(uid: number, socket: Socket): void {
@@ -364,6 +408,22 @@ export class Helper {
         }
         user.down?.({ type: "capacity", capacity: user.capacity });
         return { ok: true };
+      case "login":
+      case "code":
+      case "cancel-login":
+      case "logout": {
+        // This socket's own user's runner alone: no ask names whose runner it is.
+        const down = signinAsk(ask);
+        if (down === null) {
+          return { ok: false, said: "a sign-in's ask names an engine this computer knows, " +
+                                    "and a code is text" };
+        }
+        if (user.down === null) {
+          return { ok: false, said: "no runner of yours runs here now" };
+        }
+        user.down(down);
+        return { ok: true };
+      }
       default:
         return { ok: false, said: "the helper does not know that request" };
     }
@@ -429,7 +489,8 @@ export class Helper {
              paired: held === null ? null : { device_id: held.device_id, name: held.name,
                                               claimed_at: held.claimed_at },
              runner: user?.runner !== null && user?.runner !== undefined,
-             link: user?.link ?? null, runs: user?.runs ?? 0 };
+             link: user?.link ?? null, runs: user?.runs ?? 0, engines: user?.engines ?? null,
+             signin: user?.signin ?? null };
   }
 
   #keep(account: Account, device: HeldDevice): void {
@@ -494,6 +555,11 @@ export class Helper {
         user.deviceLink?.reattach();
       } else if (message.type === "runs" && user.runner === runner && runCount(message.live)) {
         user.runs = message.live;
+      } else if (message.type === "engines" && user.runner === runner) {
+        user.engines = message.engines;
+      } else if (message.type === "signin" && user.runner === runner) {
+        const { type: _, ...report } = message;
+        user.signin = report;
       } else if (message.type === "fetch") {
         void this.#send(message, held, install, down);
       }
@@ -516,6 +582,8 @@ export class Helper {
       user.down = null;
       user.link = null;
       user.runs = 0;
+      user.engines = null;
+      user.signin = null;
       resolve();
       if (asked !== null && user.session !== null && !this.#closing && !revoked) {
         this.#start(user);

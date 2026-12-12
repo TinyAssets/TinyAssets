@@ -7,8 +7,10 @@
 //   a host that can't give root a namespace fails loudly.
 // - **macOS** (`root-macos.ts`), on CI's throwaway macOS runner alone: macOS has no mount
 //   namespace, so the trial writes the machine's own paths, and refuses to run anywhere else.
+// - **Another entry** of this folder's, named as the one argument (`keychain-probe-macos.ts`,
+//   macOS alone), built and run as root the same way.
 //
-//   node desktop/test/root.mjs
+//   node desktop/test/root.mjs [entry]
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -26,12 +28,17 @@ if (mac && process.env.GITHUB_ACTIONS !== "true") {
                 "CI's throwaway runner");
   process.exit(1);
 }
+const entry = process.argv[2] ?? (mac ? "root-macos.ts" : "root-trials.ts");
+if (!/^[\w-]+\.ts$/.test(entry)) {
+  console.error(`usage: root.mjs [entry], an entry in ${here}`);
+  process.exit(2);
+}
 const esbuild = createRequire(join(platform, "package.json"))("esbuild");
 // The trials' bundle, gone when this ends, however it ends.
 const dir = temporaryFolder("ta-root-trials-");
 const bundle = join(dir, "root-trials.mjs");
 const built = await esbuild.build({
-  entryPoints: [join(here, mac ? "root-macos.ts" : "root-trials.ts")], bundle: true,
+  entryPoints: [join(here, entry)], bundle: true,
   platform: "node", target: "node22", format: "esm", absWorkingDir: platform,
   logLevel: "warning",
   banner: { js: "import { createRequire as __ta } from 'node:module'; " +

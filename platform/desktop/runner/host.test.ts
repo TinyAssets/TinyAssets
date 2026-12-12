@@ -292,7 +292,7 @@ describe("the runner's host", () => {
      "its record", () => {
     const host = new RunnerHost(new Pairing() as never, bundle, capacity as never, refuse);
     const [child] = forked;
-    host.ask({ type: "login", engine: "claude-code" });
+    host.askRunner({ type: "login", engine: "claude-code" });
     expect(child!.messages.at(-1)).toEqual({ type: "login", engine: "claude-code" });
     const login = served().get("claude-code")!.cli.login!.url;
     const page = `https://${login.hosts[0]}${login.path}?${new URLSearchParams({
