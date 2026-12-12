@@ -144,8 +144,12 @@ the research's §3, and its tests §8 B (`device-install.research.md`, read from
   macOS showed, and `auth status` in the engine home (status only): `live:` the founder's
   first device sign-in.
 
-A helped runner's sign-in stays owed in `device-install.md`
-(`untangle/device-install-helper-signin`).
+A helped runner's sign-in is `untangle/device-install-helper-signin`. Its probe found that
+this PR's macOS keychain device cannot keep Claude Code's sign-in: in the user's session with
+`HOME` the engine home, `security` hangs and Claude Code's write lands nowhere, so its sign-in
+reads not signed in at the status check (`device-runner.md` §2). Until the fix owed in
+`device-install-helper-signin.md`, the live step above is expected to fail for Claude Code on
+a keychain Mac; whether a Mac with a person at it shows a dialog where CI's hangs is unprobed.
 
 ## Sources (read 2026-12-09)
 
