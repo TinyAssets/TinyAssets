@@ -5,8 +5,8 @@
  * written. A sibling imported without its `.ts` is found by a bundler, by vitest and by tsc,
  * never by Node: the Mac app job's `packaged.mjs` met `core/layout.ts`'s `./fsafe` so
  * (`docs/decisions/untangle-2026-11/engine-install-one.md`). So each script's graph is walked,
- * by every import Node runs (`from`, `export … from`, `import()`; never a type-only one), and
- * each relative specifier must name a file. It is read, not run: the window's modules import
+ * by every import Node runs (`from`, `export … from`, `import()`, `require()`; never a
+ * type-only one), and each relative specifier must name a file. It is read, not run: the window's modules import
  * Electron, which only Electron loads.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -44,6 +44,10 @@ function loaded(path: string, source: string): string[] {
       found.push(node.moduleSpecifier.text);
     } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword
                && node.arguments[0] !== undefined && ts.isStringLiteral(node.arguments[0])) {
+      found.push(node.arguments[0].text);
+    } else if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)
+               && node.expression.text === "require" && node.arguments[0] !== undefined
+               && ts.isStringLiteral(node.arguments[0])) {
       found.push(node.arguments[0].text);
     }
     ts.forEachChild(node, visit);
@@ -89,5 +93,7 @@ describe("the desktop's scripts in Node", () => {
     expect(loaded("x.ts", source)).toEqual(["./a.ts", "./c.ts", "../e.ts", "./g"]);
     expect(loaded("x.cjs", 'module.exports = async () => (await import("./h"));'))
       .toEqual(["./h"]);
+    expect(loaded("x.cjs", 'const i = require("../i"); const j = require("node:fs");'))
+      .toEqual(["../i"]);
   });
 });
