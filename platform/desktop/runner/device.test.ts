@@ -40,8 +40,8 @@ import { QUIT_FRAME } from "../../contract/src/run-events.ts";
 // @ts-expect-error: the build's script is JavaScript, typed by its use here.
 import { build, buildHooks } from "../build/runner.mjs";
 
-import type { Confinement, Reach } from "./confine.ts";
-import { DeviceRunner } from "./device.ts";
+import { type Confinement, homeReach, type Reach } from "./confine.ts";
+import { DeviceRunner, type Told } from "./device.ts";
 import { signIn, type SigninReport } from "./signin.ts";
 import { Fence } from "./fence.ts";
 import { launchStart } from "./start.ts";
@@ -1134,6 +1134,22 @@ process.stdin.on("data", (data) => {
     expect(out.told.map((report) => report.state)).toEqual(["signing_out", "signed_out"]);
     expect(row(device).signed_in).toBe(false);
     expect(reattached()).toBe(2);
+    await closed(device);
+  });
+
+  it("keeps a sign-in the owner asks for through its host (the helper's relay) to the " +
+     "engine's home", async () => {
+    installSigning(page(), "fs.writeFileSync(process.env.CLAUDE_CONFIG_DIR + \"/reach\", " +
+                           "process.env.TA_REACH ?? \"none\");");
+    const { device } = await runner();
+    const told: Told[] = [];
+    device.ask({ type: "login", engine: CLAUDE.id }, (each) => { told.push(each); });
+    await until(() => told.some((each) => each.type === "signin" && each.state === "open"));
+    device.ask({ type: "code", engine: CLAUDE.id, code: CODE }, () => undefined);
+    await until(() => told.some((each) => each.type === "signin" && each.state === "signed_in"));
+    const home = engineHome(layout, CLAUDE);
+    expect(JSON.parse(readFileSync(join(home, ".claude", "reach"), "utf8")))
+      .toEqual(homeReach(layout, home));
     await closed(device);
   });
 

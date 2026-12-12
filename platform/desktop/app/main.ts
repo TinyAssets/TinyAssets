@@ -91,13 +91,14 @@ if (!app.requestSingleInstanceLock()) {
       const pairing = await Pairing.open(store, owner, replacing);
       const host = new RunnerHost(pairing, runner, capacity,
                                   (error) => stopped("TinyAssets stopped its runner", error));
-      // The runs going here, from whichever runs the runner: the helper, else the app's host.
+      // The runs going here, and the engines the window shows and signs in, from whichever
+      // runs the runner: the helper, else the app's host.
       const runs = helper ?? host;
       const awake = await KeepAwake.open(join(userData, "awake.bin"), runs);
       // At the quit, once, beside the runner's stop: the helper's session ends by the app's
       // word, not by its process's exit (`store.ts`), which stops its runner as the host's own
       // is stopped (`helper.ts` `#stop`), the helper relaying its runs' ends past this app's exit.
-      runOn(await openWindow(owner, pairing, host, capacity, awake), pairing, runs, awake,
+      runOn(await openWindow(owner, pairing, runs, capacity, awake), pairing, runs, awake,
             () => {
               helper?.close();
               return host.stop();

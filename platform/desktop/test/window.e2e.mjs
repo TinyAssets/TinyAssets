@@ -5,8 +5,9 @@
 // and each engine's install as it stands, with its Install button (`untangle/device-install`),
 // and its vendor sign-in, with Sign in, the sign-in page's button, the paste box and Sign out
 // (`untangle/device-signin`), which the app shows only for its real records: their installs
-// and sign-ins are the package check's (`engines.mjs`). The page and preload are the app's;
-// the view is the test's (`window-fixture.cjs`). Last, the owner's runs at once
+// and sign-ins are the package check's (`engines.mjs`); and the same sign-in on the protected
+// copy's runner, with no Install (`untangle/device-install-helper-signin`). The page and
+// preload are the app's; the view is the test's (`window-fixture.cjs`). Last, the owner's runs at once
 // (`untangle/device-capacity`), which the app's paired window alone shows: set in the window,
 // kept in the app's data across a restart, and shown and handed to the runner each time, by
 // the app's own setting (`app/capacity.ts`, on the test keychain, `keychain.cjs`) and runner
@@ -37,7 +38,8 @@ const USER_DATA = mkdtempSync(join(tmpdir(), "ta-window-"));
 const ENV = Object.fromEntries(Object.entries(process.env)
   .filter(([name]) => !/proxy|^NODE_OPTIONS$/i.test(name)));
 const KEY = { fingerprint: "ABCD-EFGH-IJKL-MNOP", file: helperFingerprintFile("linux") };
-const SIGNED_IN = { kind: "signed-in", kept: true, said: null, account: null, runs: null };
+const SIGNED_IN = { kind: "signed-in", kept: true, said: null, account: null, runs: null,
+                    installs: true };
 
 let app;
 let page;
@@ -139,8 +141,11 @@ async function asked(count) {
   return (await asks()).slice(0, count);
 }
 
-/** The Engines section once it shows `mark`, painted on `engines` and the `signin` report. */
-async function engineSection(engines, signin, mark) {
+/**
+ * The Engines section once it shows `mark`, painted on `engines` and the `signin` report, the
+ * app's own runner's unless `installs` is false (the protected copy's helper's).
+ */
+async function engineSection(engines, signin, mark, installs = true) {
   await app.evaluate(({ BrowserWindow }, view) => {
     globalThis.view = view;
     globalThis.asks = [];
@@ -148,7 +153,7 @@ async function engineSection(engines, signin, mark) {
   }, { ...SIGNED_IN, device: { state: "pairing", user_code: "WXYZ-7890",
                                verification_uri: "https://tinyassets.io/device",
                                protectedKey: null },
-       engines, signin });
+       engines, signin, installs });
   const section = page.locator("section", { hasText: mark });
   await section.waitFor();
   return section;
@@ -214,6 +219,18 @@ test("a sign-in that ended short says how, and offers Sign in again", async () =
                                                   "page."));
   assert.equal(await section.getByRole("button", { name: "Sign in to Claude Code" }).count(),
                1);
+});
+
+test("the protected copy's runner's engines offer the same sign-in, and no Install", async () => {
+  const section = await engineSection(
+    [{ ...CLAUDE, signed_in: false },
+     { engine: "codex", name: "Codex", version: "0.166.0", state: "outdated", signed_in: false },
+     { engine: "pi", name: "pi", version: "0.3.0", state: "missing", signed_in: null }],
+    null, "Not signed in to Claude Code here.", false);
+  assert.match(await section.innerText(), /pi Not installed here\./);
+  assert.equal(await section.getByRole("button", { name: /^(Install|Update) / }).count(), 0);
+  await section.getByRole("button", { name: "Sign in to Claude Code" }).dispatchEvent("click");
+  assert.deepEqual(await asked(1), [["engine-login", "claude-code"]]);
 });
 
 test("an engine installed as its record pins it shows its version, with no button", async () => {
@@ -368,7 +385,7 @@ async function blocked(launched, count) {
 
 /** The runner says it holds `live` runs, as it says it at a launch or an end. */
 const holding = (launched, live) => launched.evaluate((_electron, count) =>
-  globalThis.host.ask({ type: "runs", live: count }), live);
+  globalThis.host.askRunner({ type: "runs", live: count }), live);
 
 const OFF = "Keep this computer awake: Off. It may sleep on its own during a run, and the run " +
   "waits until it wakes.";

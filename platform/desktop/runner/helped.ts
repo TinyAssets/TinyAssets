@@ -6,6 +6,12 @@
  * with the key put in where it put `KEY_STAND_IN`. So no process of the user's, this one
  * included, reads the key.
  *
+ * The owner's asks of an engine's sign-in come down the same pipe, which the helper takes only
+ * at the user's own socket, and each report of one goes up, with each engine's row: it signs
+ * in exactly as the app's own runner does, in its own context, the CLI keeping its sign-in in
+ * its own store in the engine's home (`docs/decisions/untangle-2026-11/
+ * device-install-helper-signin.md`).
+ *
  * The helper's network is its own Node's (`fetch`, `WebSocket`): not the owner's system proxy,
  * which the app's Chromium would apply (owed with the macOS slice, where the helper meets it
  * first).
@@ -83,6 +89,7 @@ async function open(o: Extract<Down, { type: "open" }>): Promise<DeviceRunner> {
   });
   // The helper opens the link once this can take its frames.
   up({ type: "ready" });
+  up({ type: "engines", engines: opened.engines() });
   return opened;
 }
 
@@ -110,6 +117,9 @@ lines(pipe, (heard) => {
     });
   } else if (message.type === "stop") {
     exitStopped(opened);
+  } else if (message.type === "login" || message.type === "code"
+             || message.type === "cancel-login" || message.type === "logout") {
+    void runner?.then((opened) => opened.ask(message, up));
   } else {
     relay.down(message);
   }

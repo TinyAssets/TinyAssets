@@ -109,54 +109,51 @@ for (const record of [...served().values()].filter(npmInstalled)) {
   }
 }
 
-// Recorded, not asserted: what the keychain answers a run the profile keeps from securityd.
-// Claude Code writes its sign-in to `.credentials.json` only when its keychain refuses fast:
-// a `security` call past 2000 ms, or a read that exits other than 44 or 36, skips the write
-// (`device-confine.md`, As built). So each engine home's `security` read and
-// write, kept to it, with their exits and times, and where Claude Code's own store write lands,
-// from a random MCP client secret. No value is printed.
+// Recorded, not asserted: what the keychain answers Claude Code kept from securityd. It
+// writes its sign-in to `.credentials.json` only when its keychain refuses fast: a `security`
+// call past 2000 ms, or a read that exits other than 44 or 36, skips the write
+// (`device-confine.md` §8). Unconfined in the user's session with `HOME` its engine home,
+// `security`'s add hangs and the write lands nowhere (`device-install-helper-signin.md`), so
+// nothing here calls `security` unconfined. Kept to its home: its read and write, each exit
+// and time, bounded at `SECURITY_MS`, and where its own store write lands, from a random MCP
+// client secret. No value is printed.
 const SECURITY = "/usr/bin/security";
-const timed = (argv: readonly string[], env: Record<string, string>, cwd: string) => {
-  const started = Date.now();
-  const ran = spawnSync(argv[0]!, argv.slice(1), { cwd, env, encoding: "utf8",
-                                                   timeout: SHOWN_MS });
-  return { exit: ran.status ?? ran.signal, ms: Date.now() - started };
-};
-for (const record of [...served().values()].filter(npmInstalled)) {
-  if (failed.includes(record.id)) {
-    continue;
-  }
-  const home = engineHome(layout, record);
-  const env = engineEnv(record, home);
-  const kept = (argv: readonly string[]) =>
-    timed(engineCommand(confined, homeReach(layout, home), argv), env, home);
-  const service = `ta-confine-${randomBytes(8).toString("hex")}`;
-  const keychain = {
-    find: kept([SECURITY, "find-generic-password", "-a", "ta-probe", "-s", service]),
-    add: kept([SECURITY, "add-generic-password", "-a", "ta-probe", "-s", service,
-               "-w", randomBytes(16).toString("hex")]),
+/** Past Claude Code's own 2000 ms, a bound on a call that hangs: its answer is the time. */
+const SECURITY_MS = 10_000;
+const claude = served().get("claude-code");
+if (claude !== undefined && npmInstalled(claude) && !failed.includes(claude.id)) {
+  const home = engineHome(layout, claude);
+  const env = engineEnv(claude, home);
+  const kept = (argv: readonly string[], bound = SECURITY_MS,
+                extra: Record<string, string> = {}) => {
+    const [command, ...args] = engineCommand(confined, homeReach(layout, home), argv);
+    const started = Date.now();
+    const ran = spawnSync(command!, args, { cwd: home, env: { ...env, ...extra },
+                                            encoding: "utf8", timeout: bound });
+    return { exit: ran.status ?? ran.signal, ms: Date.now() - started };
   };
-  // Nothing left, wherever an add that held put it.
-  timed([SECURITY, "delete-generic-password", "-a", "ta-probe", "-s", service], env, home);
-  let store = {};
-  const config = env["CLAUDE_CONFIG_DIR"];
-  if (record.id === "claude-code" && config !== undefined) {
-    const credentials = join(config, ".credentials.json");
-    const file = () => existsSync(credentials)
-      ? { mode: (statSync(credentials).mode & 0o777).toString(8),
-          keys: Object.keys(JSON.parse(readFileSync(credentials, "utf8")) as object).sort() }
-      : null;
-    rmSync(credentials, { force: true });
-    const bin = layout.bin(record);
-    const added = timed(engineCommand(confined, homeReach(layout, home),
-      [bin, "mcp", "add", "--scope", "user", "--transport", "http", "ta-probe",
-       "https://probe.invalid/mcp", "--client-id", "ta-probe", "--client-secret"]),
-      { ...env, MCP_CLIENT_SECRET: randomBytes(16).toString("hex") }, home);
-    store = { add: added, file: file() };
-    kept([bin, "mcp", "remove", "ta-probe", "--scope", "user"]);
-    rmSync(credentials, { force: true });
+  const service = `ta-confine-${randomBytes(8).toString("hex")}`;
+  const find = kept([SECURITY, "find-generic-password", "-a", "ta-probe", "-s", service]);
+  const add = kept([SECURITY, "add-generic-password", "-a", "ta-probe", "-s", service,
+                    "-w", randomBytes(16).toString("hex")]);
+  if (add.exit === 0) {
+    kept([SECURITY, "delete-generic-password", "-a", "ta-probe", "-s", service]);
   }
-  console.log(`${record.id}, kept to its home, keychain: ${JSON.stringify({ keychain, store })}`);
+  const credentials = join(env["CLAUDE_CONFIG_DIR"]!, ".credentials.json");
+  const file = () => existsSync(credentials)
+    ? { mode: (statSync(credentials).mode & 0o777).toString(8),
+        keys: Object.keys(JSON.parse(readFileSync(credentials, "utf8")) as object).sort() }
+    : null;
+  rmSync(credentials, { force: true });
+  const bin = layout.bin(claude);
+  const store = kept([bin, "mcp", "add", "--scope", "user", "--transport", "http", "ta-probe",
+                      "https://probe.invalid/mcp", "--client-id", "ta-probe", "--client-secret"],
+                     SHOWN_MS, { MCP_CLIENT_SECRET: randomBytes(16).toString("hex") });
+  const landed = file();
+  kept([bin, "mcp", "remove", "ta-probe", "--scope", "user"], SHOWN_MS);
+  rmSync(credentials, { force: true });
+  console.log(`${claude.id} kept to its home, the keychain: ` +
+              JSON.stringify({ find, add, store, file: landed }));
 }
 
 const terminal = SYSTEMS[deviceSystem()].terminal;

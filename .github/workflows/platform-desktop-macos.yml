@@ -1,6 +1,6 @@
 name: Desktop protected install (macOS)
 
-# Two jobs, each proving what only a Mac can.
+# Three jobs, each proving what only a Mac can.
 #
 # fold-disk: the device's sync on disks that hold two names as one entry (letter case, and
 # accents written as one code point or two), on APFS images it makes with hdiutil, one
@@ -15,7 +15,14 @@ name: Desktop protected install (macOS)
 # trial writes the machine's own paths: it runs only on this throwaway runner (root.mjs refuses
 # elsewhere). The Linux trials are the desktop app leg's, in tests.yml.
 #
-# Only a pull request that changes what either proves runs them (no platform build on every
+# keychain-probe: where a runner started by a root launch daemon, as the protected install's
+# helper starts it, keeps Claude Code's sign-in, and what each other context reaches of the
+# user's login keychain (platform/desktop/test/keychain-probe-macos.ts;
+# docs/decisions/untangle-2026-11/device-install-helper-signin.md), on each macOS the app
+# ships for. It signs in to nothing, its only values random ones made for it, never printed;
+# it writes the machine's own paths, so it runs only on this throwaway runner (root.mjs).
+#
+# Only a pull request that changes what any of them proves runs them (no platform build on every
 # PR, ADR-020's lean pipeline), and they publish nothing.
 
 on:
@@ -24,6 +31,11 @@ on:
       - "platform/desktop/install/**"
       - "platform/desktop/helper/**"
       - "platform/desktop/runner/helped.ts"
+      - "platform/desktop/runner/layout.ts"
+      - "platform/desktop/runner/signin.ts"
+      - "platform/desktop/runner/signins.ts"
+      - "platform/desktop/test/keychain-probe-macos.ts"
+      - "platform/sources/records/claude-code.json"
       - "platform/desktop/test/root.mjs"
       - "platform/desktop/test/root-macos.ts"
       - "platform/desktop/test/made-release.ts"
@@ -97,3 +109,29 @@ jobs:
       # The desktop's tests are plain Node projects: no install script is theirs.
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run test:guards -w desktop -- runner/fold.test.ts
+
+  keychain-probe:
+    name: macOS keychain probe (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # arm64 and Intel on macOS 15, and arm64 on macOS 26: standard runners alone.
+        runner: [macos-15, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
+    # A watchdog: Claude Code's install, then four contexts, each up to two minutes of its login.
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: platform/package-lock.json
+      # No install scripts: esbuild needs none, and Electron's download is not the probe's.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node desktop/test/root.mjs keychain-probe-macos.ts

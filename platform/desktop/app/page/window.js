@@ -267,8 +267,8 @@ function computer({ device, capacity, awake }, signedIn) {
 
 /**
  * Each engine this computer's runner installs (`EngineRow`), by its state, and the owner's
- * Install where there is one to make: none while no runner runs here (unpaired, or the
- * protected copy's helper runs it, which installs its own).
+ * Install where there is one to make: none while no runner runs here (unpaired), nor where the
+ * protected copy's helper runs it, which installs its own (`installs` false).
  */
 const ENGINE = Object.freeze({
   installed: (row) => [`Installed (version ${row.version}).`, null],
@@ -346,7 +346,7 @@ function signin(row, report) {
       : act(`Sign in to ${row.name}`, () => window.tinyassets.signInEngine(row.engine)));
 }
 
-function engines({ engines: rows, signin: report }) {
+function engines({ engines: rows, installs, signin: report }) {
   if (rows === null || rows === undefined) {
     return null;
   }
@@ -359,8 +359,8 @@ function engines({ engines: rows, signin: report }) {
       const [said, label] = (ENGINE[row.state] ?? ENGINE.missing)(row);
       return h("div", { class: "engine" },
         h("p", {}, h("strong", {}, row.name), ` ${said}`),
-        label === null ? null : act(`${label} ${row.name}`,
-                                    () => window.tinyassets.installEngine(row.engine)),
+        label === null || !installs ? null
+          : act(`${label} ${row.name}`, () => window.tinyassets.installEngine(row.engine)),
         signin(row, report ?? null));
     }));
 }

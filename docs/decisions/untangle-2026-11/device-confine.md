@@ -167,14 +167,15 @@ The full notes, with their probes, were the builder's; what decides the build is
   threads report Node aborting at start under a deny-default profile on a new build [S7]: so
   the runner proves the profile at each start, and CI on each macOS image.
 - **The Keychain.** Allowing securityd lets a run ask for any login-keychain item that trusts
-  `/usr/bin/security`, which is how CLIs keep tokens. So runs get no securityd, and Claude Code
-  keeps its sign-in in `.credentials.json` (0600) under its config folder, its documented
-  fallback when the Keychain refuses a write [A3]. #6040's research found the same from the
-  other side: the engine's `HOME` is its engine home, so its `security` calls find no login
-  keychain in either device mode. Claude Code writes the file only when its keychain refuses
-  fast: a `security` call past 2000 ms, or a read that exits other than 44 or 36, skips the
-  write, and a refreshed token is lost. What `security` answers under the profile is not yet
-  measured, so the macOS package check records it (section 9, CI).
+  `/usr/bin/security`, which is how CLIs keep tokens. So runs get no securityd. Claude Code's
+  documented fallback when the Keychain refuses a write is `.credentials.json` (0600) under
+  its config folder [A3], but it writes the file only when the refusal is fast: a `security`
+  call past 2000 ms, or a read that exits other than 44 or 36, skips the write. #6040's probe
+  measured it unconfined, `HOME` the engine home (`device-install-helper-signin.md`): the
+  helper's runner keeps its sign-in in `.credentials.json`; a keychain Mac's own runner keeps
+  none, as `security`'s add hangs there (owed `untangle/device-signin-macos-store`). What
+  `security` answers under the profile is not yet measured, so the macOS package check
+  records it (section 9, CI).
 - **Linux: Landlock plus seccomp, by a small launcher.** Below Landlock ABI 9 a connect to a
   pathname Unix socket is not held at all, and below ABI 6 nor an abstract one; a seccomp
   filter on socket families closes both at every ABI (probed on kernel 6.18, ABI 7). Node has
@@ -191,9 +192,10 @@ The full notes, with their probes, were the builder's; what decides the build is
 ## 9. As built (PR 1: the plumbing and macOS)
 
 - **Where it wraps.** `desktop/runner/confine.ts`. A run's CLI (`run.ts` `#spawn`) and each
-  hook start check before it (`CheckAt.as`), an engine's sign-in and sign-out (`signin.ts`)
-  and its status check (`signins.ts`) each start through it, by system. Nothing else
-  spawns an engine's command on a device.
+  hook start check before it (`CheckAt.as`), an engine's sign-in and sign-out (`signin.ts`,
+  the window's and the helper's relayed alike, both through `DeviceRunner.ask`) and its
+  status check (`signins.ts`) each start through it, by system. Nothing else spawns an
+  engine's command on a device.
 - **What a run reaches** (`runReach`): `workspace/` and the run's home (its `tmp` is
   `TMPDIR`), read and written; `engines/`, the pinned Node's folder, the run's `{system}` and
   the hook program, read and run; the system's own folders (`/System`, `/usr` but
@@ -233,10 +235,12 @@ The full notes, with their probes, were the builder's; what decides the build is
   other folders; the rule files stay editable, being among the TinyAssets files.
 - **CI.** The macOS package check (`desktop/test/engines.ts`, step 8) runs the self-test,
   then each engine's `verify_argv` and `status_argv` confined, which must answer as they do
-  unconfined, and each sign-in confined to its page. It records, not asserts, each engine
-  home's `security` read and write under the profile (exit and ms), and where Claude Code's
-  own store write lands (`claude mcp add --client-secret`, a random value): the file, its
-  mode and keys, or nowhere. The unit tests hold the profile's rules
+  unconfined, and each sign-in confined to its page. It records, not asserts, Claude Code's
+  home's `security` read and write under the profile (exit and ms, bounded at 10 s; it calls
+  none unconfined, which hangs), and where Claude Code's own store write lands (`claude mcp
+  add --client-secret`, a random value): the file, its mode and keys, or nowhere. The
+  `keychain-probe` job's sign-in runs as each context's runner keeps it, its confinement
+  recorded. The unit tests hold the profile's rules
   (`confine.test.ts`) and the runner's wrapping and refusals (`device.test.ts`).
 
 ## Owed

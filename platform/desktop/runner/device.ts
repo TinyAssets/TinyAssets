@@ -84,14 +84,28 @@ export type EngineRow = { readonly engine: string; readonly name: string;
   | { readonly state: "failed"; readonly said: string });
 
 /**
- * What the owner asks of this runner from the app's window, by its host (`runner-host.ts`
- * `ask`, `main.ts`): an engine's install, sign-in or sign-out, a code pasted for its sign-in,
- * or the sign-in going cancelled.
+ * The owner's asks of an engine's sign-in here, from the app's window: a sign-in or sign-out,
+ * a code pasted for the sign-in going, or its cancel. The protected install's helper relays
+ * these alone, down the pipe to the asking user's own runner (`helper.ts`, `relay.ts`).
  */
-export type Ask =
-  | { readonly type: "install" | "login" | "logout"; readonly engine: string }
+export type SigninAsk =
+  | { readonly type: "login" | "logout"; readonly engine: string }
   | { readonly type: "code"; readonly engine: string; readonly code: string }
   | { readonly type: "cancel-login" };
+
+/**
+ * What the owner asks of this runner from the app's window, by its host (`runner-host.ts`
+ * `askRunner`, `main.ts`): an engine's install, or its sign-in's asks.
+ */
+export type Ask = { readonly type: "install"; readonly engine: string } | SigninAsk;
+
+/**
+ * What the runner tells its host of the owner's asks (`ask`): each engine as the window shows
+ * it, and each report of a sign-in or sign-out.
+ */
+export type Told =
+  | { readonly type: "engines"; readonly engines: EngineRow[] }
+  | ({ readonly type: "signin" } & SigninReport);
 
 /** What the runner is handed by its host. */
 export interface DeviceOptions {
@@ -244,6 +258,29 @@ export class DeviceRunner {
           : { ...row, state: installedAt(root, rec) ? "installed"
                 : existsSync(join(root, rec.id)) ? "outdated" : "missing" };
     });
+  }
+
+  /**
+   * The owner's ask, `tell` told each engine's row at each step of an install and at a
+   * sign-in's or sign-out's end, and each report of a sign-in or sign-out as it goes. A throw
+   * in a sign-in or sign-out is said in the log, never left unhandled.
+   */
+  ask(ask: Ask, tell: (told: Told) => void): void {
+    const engines = () => tell({ type: "engines", engines: this.engines() });
+    const signin = (report: SigninReport) => tell({ type: "signin", ...report });
+    if (ask.type === "install") {
+      void this.install(ask.engine, engines);
+    } else if (ask.type === "login") {
+      void this.login(ask.engine, signin).catch((error: unknown) =>
+        console.error("a sign-in here failed", error)).then(engines);
+    } else if (ask.type === "code") {
+      this.code(ask.engine, ask.code);
+    } else if (ask.type === "cancel-login") {
+      this.cancelLogin();
+    } else {
+      void this.logout(ask.engine, signin).catch((error: unknown) =>
+        console.error("a sign-out here failed", error)).then(engines);
+    }
   }
 
   /**

@@ -26,9 +26,8 @@ import { net } from "electron";
 import { sha256Hex } from "../../contract/src/digest.ts";
 
 import { confinement } from "./confine.ts";
-import { type Ask, DeviceRunner, type Frame } from "./device.ts";
+import { type Ask, DeviceRunner, type Frame, type Told } from "./device.ts";
 import { dataFolder, deviceLayout, deviceSystem } from "./layout.ts";
-import type { SigninReport } from "./signin.ts";
 import { exitStopped } from "./stop.ts";
 
 /** The hook program built into this bundle (`build/runner.mjs`, from `hook-entry.ts`). */
@@ -46,9 +45,12 @@ type Down =
 const port = process.parentPort;
 let runner: DeviceRunner | null = null;
 /** What came before the runner was open, in order. */
-const waiting: Down[] = [];
+const waiting: Handled[] = [];
 
-function handle(message: Down): void {
+/** What the open runner takes: all but its open and its stop. */
+type Handled = Exclude<Down, { readonly type: "open" | "stop" }>;
+
+function handle(message: Handled): void {
   if (runner === null) {
     waiting.push(message);
     return;
@@ -60,29 +62,14 @@ function handle(message: Down): void {
     runner.link(message.up);
   } else if (message.type === "capacity") {
     runner.capacity = message.capacity;
-  } else if (message.type === "install") {
-    void runner.install(message.engine, engines);
-  } else if (message.type === "login") {
-    void runner.login(message.engine, signin).catch((error: unknown) =>
-      console.error("a sign-in here failed", error)).then(engines);
-  } else if (message.type === "code") {
-    runner.code(message.engine, message.code);
-  } else if (message.type === "cancel-login") {
-    runner.cancelLogin();
-  } else if (message.type === "logout") {
-    void runner.logout(message.engine, signin).catch((error: unknown) =>
-      console.error("a sign-out here failed", error)).then(engines);
+  } else {
+    runner.ask(message, tell);
   }
 }
 
-/** A sign-in's or sign-out's report, told to the host. */
-function signin(report: SigninReport): void {
-  port.postMessage({ type: "signin", ...report });
-}
-
-/** Each engine as the window shows it, told to the host. */
-function engines(): void {
-  port.postMessage({ type: "engines", engines: runner?.engines() ?? [] });
+/** What the runner tells of the owner's asks, told to the host. */
+function tell(told: Told): void {
+  port.postMessage(told);
 }
 
 // The system's own stop, at a logout or a shutdown, is its host's: the same end.
@@ -117,7 +104,7 @@ port.on("message", (event: { data: Down }) => {
     // A runner that starts holds no run, so its device's runs are asked of it afresh.
     port.postMessage({ type: "reattach" });
     port.postMessage({ type: "ready" });
-    engines();
+    tell({ type: "engines", engines: opened.engines() });
   }, (error: unknown) => {
     console.error("this computer's runner could not start", error);
     process.exit(1);

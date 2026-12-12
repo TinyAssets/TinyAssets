@@ -9,17 +9,20 @@
  *
  * - down: `open` first (with the owner's runs at once, null for off), then the link's
  *   `frame`s and `link` states, the owner's runs at once as they set it again (`capacity`),
- *   each call's answer (`head`, its body's `chunk`s, `end`; or `fail`), and at the end `stop`,
- *   its runs ended, then its exit (`stop.ts` `exitStopped`), each of its calls still answered
- *   until then;
+ *   the owner's asks of a sign-in here (`SigninAsk`: `login`, `code`, `cancel-login`,
+ *   `logout`), each call's answer (`head`, its body's `chunk`s, `end`; or `fail`), and at the
+ *   end `stop`, its runs ended, then its exit (`stop.ts` `exitStopped`), each of its calls
+ *   still answered until then;
  * - up: `ready` once the runner is open, `reattach`, how many runs it holds at each launch and
- *   each end (`runs`), and each `fetch`.
+ *   each end (`runs`), each engine as the window shows it (`engines`) once open and at each
+ *   sign-in's or sign-out's end, each report of one (`signin`), and each `fetch`.
  */
 import type { Readable } from "node:stream";
 
 import type { InstallState } from "../../contract/src/device.ts";
 import type { Fetch } from "../../sandbox/runner/core/send.ts";
 
+import type { SigninAsk, Told } from "./device.ts";
 import type { Frame, LinkState } from "./link.ts";
 
 /** What the runner puts where the device's key goes; the helper puts the key in its place. */
@@ -31,6 +34,7 @@ export type Down =
       readonly engines: string; readonly capacity: number | null }
   | { readonly type: "capacity"; readonly capacity: number | null }
   | { readonly type: "stop" }
+  | SigninAsk
   | { readonly type: "frame"; readonly frame: Frame }
   | { readonly type: "link"; readonly state: LinkState }
   | { readonly type: "head"; readonly id: number; readonly status: number;
@@ -55,6 +59,7 @@ export type Up =
   | { readonly type: "ready" }
   | { readonly type: "reattach" }
   | { readonly type: "runs"; readonly live: number }
+  | Told
   | Call;
 
 /** Each whole line of `stream`, parsed, to `heard`; a line that is not JSON ends it. */
