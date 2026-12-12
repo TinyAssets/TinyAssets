@@ -72,7 +72,8 @@ async function deviceRun() {
     method: "POST", headers: { Authorization: `Bearer ${claimed.device_key}`,
                                "Content-Type": "application/json" },
     body: JSON.stringify({ epoch: frames[1]!["epoch"], capacity: 2, signins: [], runs: [],
-                           installed: [...served().keys()], hooks: true }) }));
+                           installed: [...served().keys()], hooks: true,
+                           confined: "held" }) }));
   expect([reported.status, await reported.json()]).toEqual([200, { runs: 0, cancelled: 0 }]);
   const submitted = await (await appPost("agent/submit", app.access_token, null,
                                          { message: "go", client_send_id: "s-1" }))

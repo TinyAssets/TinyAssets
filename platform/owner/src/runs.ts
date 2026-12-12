@@ -434,6 +434,11 @@ export interface DevicePlace {
   readonly hooks: boolean;
   /** The engines whose policy tier holds there (`placesAt`'s `policyTier`). */
   readonly parent_tier: readonly string[];
+  /**
+   * Whether it keeps each run to its own paths (its report's `confined` is `held`): one that
+   * does not takes no run (`device-confine.md`).
+   */
+  readonly confined: boolean;
 }
 
 /** Whether `place` is a device's (`device:<id>`), where a run's lease is its own. */
@@ -602,9 +607,10 @@ interface Spot {
   /** Whether `engine`'s sign-in there is known, reported in or out. */
   known(engine: string): boolean;
   /**
-   * Whether the run asked can run on `engine` there: its CLI installed, and what the run
-   * carries (its hooks) carried there. Each place's own data: a device's report, and the
-   * sandbox, whose template installs every engine and carries every hook.
+   * Whether the run asked can run on `engine` there: its CLI installed, what the run carries
+   * (its hooks) carried there, and, at a device, each run kept to its own paths. Each place's
+   * own data: a device's report, and the sandbox, whose template installs every engine and
+   * carries every hook, and whose runs are their own users.
    */
   takes(engine: string, credential: CredentialKind): boolean;
 }
@@ -1985,12 +1991,13 @@ export class Runs {
       }
       if (kind === "device" && fits(abilities.device)) {
         // A device's report names every engine whose record signs in, so an engine it does
-        // not name is known not signed in there: each engine's sign-in there is known.
-        return devices.map(({ device, capacity, installed, hooks, parent_tier }) => {
+        // not name is known not signed in there: each engine's sign-in there is known. One
+        // that does not keep runs to their own paths takes none (`confined`).
+        return devices.map(({ device, capacity, installed, hooks, parent_tier, confined }) => {
           const place = devicePlace(device);
           return { place, kind: "device", main: null, room: this.#at(place) < capacity,
                    signedIn: signedInOf(this.signins(place)), known: () => true,
-                   takes: (engine, credential) => installed.includes(engine)
+                   takes: (engine, credential) => confined && installed.includes(engine)
                      && carriedAt(engine, credential, hooks, parent_tier) };
         });
       }

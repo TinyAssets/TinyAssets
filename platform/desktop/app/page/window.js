@@ -203,6 +203,10 @@ function computer({ device, capacity, awake }, signedIn) {
       h("p", {}, act("Quit TinyAssets", () => window.tinyassets.quit(), true)),
       runsAtOnce(capacity),
       keepAwake(awake),
+      h("p", { class: "muted" }, "A run here reaches your TinyAssets files, its engine's own " +
+        "folder and the network, and none of your other folders: this computer's system keeps " +
+        "it there. Where it can't, this computer takes no runs, and TinyAssets says why under " +
+        "Your computers."),
       device.install === "proven"
         ? h("p", { class: "muted" }, "Your agents run here as you: the rule and hook files " +
           "they use are files on this computer, which you, and an agent you let edit files or " +

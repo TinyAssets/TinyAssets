@@ -277,7 +277,8 @@ describe("a restore", () => {
     // paired and healthy.
     expect((await stub.deviceList(o.bind())).devices).toEqual([{
       device_id: DEVICE, name: "Desk", os: "linux", paired_at: 1, seen_at: 2,
-      revoked_at: expect.any(Number), present: false, install: null }]);
+      revoked_at: expect.any(Number), present: false, install: null,
+      confined: null }]);
     // The generation it read is this object's newest: none restorable is told from here on.
     expect(await sqlIn(stub, "SELECT lost FROM owner_backup_state")).toEqual([{ lost: 0 }]);
     expect(await rowsOf(stub, FENCED)).toBe(rows);

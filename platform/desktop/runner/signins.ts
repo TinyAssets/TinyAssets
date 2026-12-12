@@ -5,7 +5,8 @@
  * `state_checks` over its home), in the engine's one home here (`engineHomeName`). An engine
  * whose record's CLI is not installed here (`installedAt`) is not signed in here. Nothing of a
  * credential is read into the report: a status check's answer is read for its
- * `status_equals` fields alone.
+ * `status_equals` fields alone. Each status check runs kept to its home as a run is
+ * (`engineCommand`), so it reads the sign-in a run reads.
  */
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -20,6 +21,7 @@ import { engineEnv, homeDirs } from "../../sandbox/runner/core/engine-env.ts";
 import { homeOf } from "../../sandbox/runner/core/session.ts";
 import { spawnBounded } from "../../sandbox/runner/core/spawn.ts";
 
+import { type Confinement, engineCommand, homeReach } from "./confine.ts";
 import { type DeviceLayout, type DeviceSystem, engineHomeName } from "./layout.ts";
 
 /** One engine's sign-in here, as the report names it. */
@@ -39,13 +41,16 @@ export function engineHome(layout: DeviceLayout, rec: Served): string {
 /** Each engine's login status here, by its record's own check (`loginStatus`). */
 export type Statuses = (rec: Served) => Promise<Record<string, unknown> | null>;
 
-/** `layout`'s login statuses, each engine's check run once however often it is asked. */
-export function statusesOnce(layout: DeviceLayout): Statuses {
+/**
+ * `layout`'s login statuses, each engine's check run once however often it is asked, as this
+ * computer's `confinement` runs an engine's own command.
+ */
+export function statusesOnce(layout: DeviceLayout, confinement: Confinement): Statuses {
   const asked = new Map<string, Promise<Record<string, unknown> | null>>();
   return (rec) => {
     let status = asked.get(rec.id);
     if (status === undefined) {
-      status = loginStatus(layout, rec);
+      status = loginStatus(layout, rec, confinement);
       asked.set(rec.id, status);
     }
     return status;
@@ -60,7 +65,7 @@ function statusMatches(rec: Served, status: Record<string, unknown>): boolean {
 
 /** Whether `rec`'s CLI here says it is signed in, by its record's own check. */
 export async function signedIn(layout: DeviceLayout, rec: Served,
-                               status: Statuses = statusesOnce(layout)): Promise<boolean> {
+                               status: Statuses): Promise<boolean> {
   const login = rec.cli.login;
   if (login === undefined || !installedAt(layout.engines, rec)) {
     return false;
@@ -81,15 +86,15 @@ export async function signedIn(layout: DeviceLayout, rec: Served,
  * CLI isn't installed, it has no such check, the check fails, or its answer isn't an object.
  * Only the fields a record names are read from it (`status_equals`, `policy.signin`).
  */
-async function loginStatus(layout: DeviceLayout,
-                           rec: Served): Promise<Record<string, unknown> | null> {
+async function loginStatus(layout: DeviceLayout, rec: Served, confinement: Confinement):
+    Promise<Record<string, unknown> | null> {
   const argv = rec.cli.login?.status_argv;
   if (argv === undefined || !installedAt(layout.engines, rec)) {
     return null;
   }
   const home = engineHome(layout, rec);
-  const check = spawnBounded(argv.map((arg) =>
-    arg.replaceAll("{bin}", layout.bin(rec)).replaceAll("{home}", home)), {
+  const check = spawnBounded(engineCommand(confinement, homeReach(layout, home), argv.map((arg) =>
+    arg.replaceAll("{bin}", layout.bin(rec)).replaceAll("{home}", home))), {
     env: engineEnv(rec, home), cwd: home, stdio: ["ignore", "pipe", "ignore"] }, COMMAND_MS);
   const out: Buffer[] = [];
   check.child.stdout!.on("data", (chunk: Buffer) => { out.push(chunk); });
@@ -125,8 +130,8 @@ export function installed(layout: DeviceLayout): string[] {
  */
 export async function policyTier(
   system: DeviceSystem, layout: DeviceLayout,
-  there: (path: string) => string | "folder" | null = sourceAt,
-  status: Statuses = statusesOnce(layout)): Promise<string[]> {
+  status: Statuses,
+  there: (path: string) => string | "folder" | null = sourceAt): Promise<string[]> {
   const held: string[] = [];
   for (const rec of served().values()) {
     const decide = rec.cli.decide;
@@ -189,8 +194,7 @@ function sourceAt(path: string): string | "folder" | null {
 }
 
 /** Every signing engine's sign-in here, in the records' order; a check that fails is out. */
-export async function signins(layout: DeviceLayout,
-                              status: Statuses = statusesOnce(layout)): Promise<Signin[]> {
+export async function signins(layout: DeviceLayout, status: Statuses): Promise<Signin[]> {
   const found: Signin[] = [];
   for (const rec of [...served().values()].filter(signsIn)) {
     let signed = false;

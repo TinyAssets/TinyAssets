@@ -15,6 +15,7 @@ import { Socket } from "node:net";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
 
+import { confinement } from "./confine.ts";
 import { DeviceRunner } from "./device.ts";
 import { dataFolder, deviceLayout, deviceSystem } from "./layout.ts";
 import { type Down, KEY_STAND_IN, lines, relayedFetch, type Up } from "./relay.ts";
@@ -73,6 +74,7 @@ async function open(o: Extract<Down, { type: "open" }>): Promise<DeviceRunner> {
                               o.engines);
   opened = await DeviceRunner.open({
     layout, key: KEY_STAND_IN, fetch: relay.fetch,
+    confinement: await confinement(deviceSystem(), layout),
     reattach: () => up({ type: "reattach" }),
     live: (count) => up({ type: "runs", live: count }),
     capacity: o.capacity,

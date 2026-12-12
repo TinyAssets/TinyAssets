@@ -241,12 +241,13 @@ export const REPORT_ENGINE_BYTES = 2 + SOURCE_ID_CHARS + 1;
  * The longest report body the doors read: `RUNS_CEILING` runs, `ENGINE_SIGNINS` sign-ins and
  * as many engines installed and as many with their policy tier at their widest, and the
  * report's own fields around them (`{"epoch":,"capacity":,"signins":[],"runs":[],
- * "installed":[],"hooks":false,"parent_tier":[],"install":"unprotected"}`, 115 characters,
- * each number at its widest), so a report a device may send
- * (`deviceReportRequest`'s bounds) always fits, and raising any bound raises this.
+ * "installed":[],"hooks":false,"parent_tier":[],"install":"unprotected",
+ * "confined":"seatbelt_missing"}`, 145 characters, each number at its widest), so a report a
+ * device may send (`deviceReportRequest`'s bounds) always fits, and raising any bound raises
+ * this.
  */
 export const DEVICE_REPORT_MAX = RUNS_CEILING * REPORT_RUN_BYTES
-  + ENGINE_SIGNINS * (REPORT_SIGNIN_BYTES + 2 * REPORT_ENGINE_BYTES) + 115 + 2 * WHOLE_DIGITS;
+  + ENGINE_SIGNINS * (REPORT_SIGNIN_BYTES + 2 * REPORT_ENGINE_BYTES) + 145 + 2 * WHOLE_DIGITS;
 
 /**
  * Where the device's protected install stands (`device-root-install.md` §6): `proven`, the
@@ -258,6 +259,19 @@ export const DEVICE_REPORT_MAX = RUNS_CEILING * REPORT_RUN_BYTES
 export const INSTALL_STATES = Object.freeze(
   ["proven", "missing", "tampered", "unprotected"] as const);
 export type InstallState = (typeof INSTALL_STATES)[number];
+
+/**
+ * Whether the device's runner keeps each run to its own paths by the operating system
+ * (`docs/decisions/untangle-2026-11/device-confine.md`): `held`, its profile proved at the
+ * runner's start; else why not: `seatbelt_missing`, a Mac with no `/usr/bin/sandbox-exec`;
+ * `profile_failed`, the profile did not hold at the start's self-test; `launcher_missing`, a
+ * Linux computer, whose launcher is not built yet (`untangle/device-confine-linux`);
+ * `runner_outdated`, a runner from before confinement, which sends none (the object's own
+ * reading of a report without it). Only `held` takes runs (`owner/src/runs.ts` `takes`).
+ */
+export const CONFINED_STATES = Object.freeze(
+  ["held", "seatbelt_missing", "profile_failed", "launcher_missing", "runner_outdated"] as const);
+export type ConfinedState = (typeof CONFINED_STATES)[number];
 
 // -- The helper's identity (`docs/decisions/untangle-2026-11/device-root-install.md` §12) ----
 
@@ -453,6 +467,11 @@ export interface DeviceReport {
    * before it holds no rule kind there, whatever its `parent_tier` says.
    */
   readonly install?: InstallState;
+  /**
+   * Whether it keeps each run to its own paths (`ConfinedState`). Absent, `runner_outdated`:
+   * a runner from before confinement takes no run.
+   */
+  readonly confined?: ConfinedState;
 }
 
 /**

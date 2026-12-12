@@ -6,13 +6,21 @@
 // `#!/usr/bin/env node` runs on the app's own Node; its `verify_argv` names its pinned version,
 // or the install fails. Each lands in a temporary folder of its own, gone when this ends.
 //
+// Then this computer's confinement, proved as the runner proves it at its start
+// (`confinement`, `desktop/runner/confine.ts`): it must hold. Each engine's `verify_argv` and
+// login `status_argv` then run kept to the engine's home as the runner keeps them
+// (`engineCommand`), and must answer as each does unconfined: the same exit and output. What
+// the keychain answers there, and where Claude Code's store write lands, is recorded.
+//
 // Then each engine whose sign-in a device may make starts it as the runner does (`signIn`,
 // `desktop/runner/signin.ts`): its real login, on a terminal of the system's own `script`, in
-// a fresh engine home, shows a page of its record's device shape (`signinShape`) within
+// a fresh engine home, kept to it, shows a page of its record's device shape (`signinShape`) within
 // `SHOWN_MS`, and is cancelled. No sign-in is made: no account, and no code is sent.
 //
 //   engines.mjs --packaged <dir>
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { runnerAt } from "../app/runner-bundle.ts";
@@ -20,8 +28,11 @@ import { runnerAt } from "../app/runner-bundle.ts";
 import { PRODUCT } from "../build/mac.mjs";
 import { runnerPath } from "../install/env.ts";
 import { SYSTEMS } from "../install/system.ts";
+import { confinement, engineCommand, homeReach } from "../runner/confine.ts";
 import { deviceLayout, deviceSystem } from "../runner/layout.ts";
 import { signIn, type SigninReport, signsInHere } from "../runner/signin.ts";
+import { engineHome } from "../runner/signins.ts";
+import { engineEnv } from "../../sandbox/runner/core/engine-env.ts";
 import { installEngine } from "../../sandbox/runner/core/install.ts";
 import { onTerminal } from "../../sandbox/runner/core/login.ts";
 import { installedAt } from "../../sandbox/runner/core/layout.ts";
@@ -66,6 +77,88 @@ for (const record of [...served().values()].filter(npmInstalled)) {
   }
 }
 
+const confined = await confinement(deviceSystem(), layout);
+if (confined.state !== "held") {
+  console.error(`this computer's runs can't be confined: ${confined.state}`);
+  process.exit(1);
+}
+console.log("the run profile held at its self-test: a write inside, no read or socket outside");
+for (const record of [...served().values()].filter(npmInstalled)) {
+  if (failed.includes(record.id)) {
+    continue;
+  }
+  const home = engineHome(layout, record);
+  const bin = layout.bin(record);
+  for (const argv of [record.cli.install.verify_argv, record.cli.login?.status_argv ?? null]) {
+    if (argv === null) {
+      continue;
+    }
+    const filled = argv.map((arg) => arg.replaceAll("{bin}", bin).replaceAll("{home}", home));
+    const run = (each: readonly string[]) => spawnSync(each[0]!, each.slice(1), {
+      cwd: home, env: engineEnv(record, home), encoding: "utf8", timeout: SHOWN_MS });
+    const free = run(filled);
+    const kept = run(engineCommand(confined, homeReach(layout, home), filled));
+    if (kept.status !== free.status || kept.stdout !== free.stdout) {
+      failed.push(`${record.id}'s ${argv.slice(1).join(" ")}, confined`);
+      console.error(`${record.id}'s ${argv.slice(1).join(" ")} kept to its home exited ` +
+                    `${String(kept.status ?? kept.signal)}, unconfined ${String(free.status)}; ` +
+                    `it said: ${(kept.stderr ?? "").slice(-2000)}`);
+    } else {
+      console.log(`${record.id}'s ${argv.slice(1).join(" ")} ran kept to its home`);
+    }
+  }
+}
+
+// Recorded, not asserted: what the keychain answers a run the profile keeps from securityd.
+// Claude Code writes its sign-in to `.credentials.json` only when its keychain refuses fast:
+// a `security` call past 2000 ms, or a read that exits other than 44 or 36, skips the write
+// (`device-confine.md`, As built). So each engine home's `security` read and
+// write, kept to it, with their exits and times, and where Claude Code's own store write lands,
+// from a random MCP client secret. No value is printed.
+const SECURITY = "/usr/bin/security";
+const timed = (argv: readonly string[], env: Record<string, string>, cwd: string) => {
+  const started = Date.now();
+  const ran = spawnSync(argv[0]!, argv.slice(1), { cwd, env, encoding: "utf8",
+                                                   timeout: SHOWN_MS });
+  return { exit: ran.status ?? ran.signal, ms: Date.now() - started };
+};
+for (const record of [...served().values()].filter(npmInstalled)) {
+  if (failed.includes(record.id)) {
+    continue;
+  }
+  const home = engineHome(layout, record);
+  const env = engineEnv(record, home);
+  const kept = (argv: readonly string[]) =>
+    timed(engineCommand(confined, homeReach(layout, home), argv), env, home);
+  const service = `ta-confine-${randomBytes(8).toString("hex")}`;
+  const keychain = {
+    find: kept([SECURITY, "find-generic-password", "-a", "ta-probe", "-s", service]),
+    add: kept([SECURITY, "add-generic-password", "-a", "ta-probe", "-s", service,
+               "-w", randomBytes(16).toString("hex")]),
+  };
+  // Nothing left, wherever an add that held put it.
+  timed([SECURITY, "delete-generic-password", "-a", "ta-probe", "-s", service], env, home);
+  let store = {};
+  const config = env["CLAUDE_CONFIG_DIR"];
+  if (record.id === "claude-code" && config !== undefined) {
+    const credentials = join(config, ".credentials.json");
+    const file = () => existsSync(credentials)
+      ? { mode: (statSync(credentials).mode & 0o777).toString(8),
+          keys: Object.keys(JSON.parse(readFileSync(credentials, "utf8")) as object).sort() }
+      : null;
+    rmSync(credentials, { force: true });
+    const bin = layout.bin(record);
+    const added = timed(engineCommand(confined, homeReach(layout, home),
+      [bin, "mcp", "add", "--scope", "user", "--transport", "http", "ta-probe",
+       "https://probe.invalid/mcp", "--client-id", "ta-probe", "--client-secret"]),
+      { ...env, MCP_CLIENT_SECRET: randomBytes(16).toString("hex") }, home);
+    store = { add: added, file: file() };
+    kept([bin, "mcp", "remove", "ta-probe", "--scope", "user"]);
+    rmSync(credentials, { force: true });
+  }
+  console.log(`${record.id}, kept to its home, keychain: ${JSON.stringify({ keychain, store })}`);
+}
+
 const terminal = SYSTEMS[deviceSystem()].terminal;
 /**
  * Each process still running a sign-in here: one whose command names this probe's engines
@@ -85,7 +178,7 @@ for (const record of [...served().values()].filter(npmInstalled)) {
   }
   const started = Date.now();
   let shown: SigninReport | null = null;
-  const signing = signIn(layout, record, (report) => {
+  const signing = signIn(layout, confined, record, (report) => {
     if (report.state === "open" && shown === null) {
       shown = report;
       signing.cancel();

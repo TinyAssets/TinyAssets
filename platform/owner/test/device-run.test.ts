@@ -492,7 +492,7 @@ describe("what a device takes, as its report says", () => {
     await until(() => launched(link).includes(run.run_id), "the key run's launch");
   });
 
-  /** A computer's report as the doors before hand it: neither `installed` nor `hooks`. */
+  /** A computer's report as the doors before hand it: no `installed`, `hooks` or `confined`. */
   async function oldReport(r: Gated, planned: boolean) {
     // A runner of the doors before: the app's own, no helper holding it.
     const device = await paired(r, "Desk", true);
@@ -504,30 +504,54 @@ describe("what a device takes, as its report says", () => {
     return { device, link };
   }
 
-  it("reads a report of the doors before as carrying no hooks: a hooked run goes on to the " +
-     "sandbox, an unhooked one on its plan stays", async () => {
+  it("reads a report of the doors before as keeping no run to its own paths: every run goes " +
+     "on to the sandbox, hooked or not, on a plan or a key", async () => {
     const r = await gated();
+    await r.connect("sk-good");
+    await meteredFallback(r.stub, r.bind());
     await defineAgent(r.stub, r.bind(), "main", CLAUDE);
     await defineAgent(r.stub, r.bind(), "plain", CLAUDE);
+    await defineAgent(r.stub, r.bind(), "keyed", { engine: "pi", scopes: [] });
     await ownerFile(r.stub, r.bind(), `${AGENTS_DIR}/main/hooks.json`, JSON.stringify({
       hooks: { session_start: [{ run: ["./hooks/note.sh"] }] } }));
     const { device, link } = await oldReport(r, true);
     expect(await submit(r, "main")).toMatchObject({ place: "sandbox" });
-    // A CLI signed in there is surely installed there.
-    const plain = await submit(r, "plain");
-    expect(plain).toMatchObject({ place: `device:${device}`, credential: "vendor_login" });
-    expect(launched(link)).toEqual([plain.run_id]);
+    expect(await submit(r, "plain")).toMatchObject({ place: "sandbox" });
+    expect(await submit(r, "keyed")).toMatchObject({ place: "sandbox", credential: "api_key" });
+    expect(launched(link)).toEqual([]);
+    expect((await r.stub.deviceList(r.bind())).devices)
+      .toMatchObject([{ device_id: device, confined: "runner_outdated" }]);
   });
 
-  it("reads a report of the doors before as installing no key engine: a key run goes on to " +
-     "the sandbox", async () => {
+  it.each(["launcher_missing", "seatbelt_missing", "profile_failed"] as const)(
+    "sends every run to the sandbox from a computer that can't keep one to its own paths (%s), " +
+    "and lists it saying why", async (confined) => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+      const device = await paired(r);
+      const link = await attach(r, device);
+      await report(r, device, link, { confined });
+      expect(await submit(r, "main")).toMatchObject({ place: "sandbox" });
+      expect(launched(link)).toEqual([]);
+      expect((await r.stub.deviceList(r.bind())).devices)
+        .toMatchObject([{ device_id: device, confined }]);
+      // The same computer, its next start proving its confinement, takes the next run.
+      const again = await attach(r, device);
+      await report(r, device, again, { confined: "held" });
+      const run = await submit(r, "main");
+      expect(run).toMatchObject({ place: `device:${device}` });
+      await until(() => launched(again).includes(run.run_id), "the confined computer's launch");
+    });
+
+  it("refuses a report whose confinement is none it may say", async () => {
     const r = await gated();
-    await r.connect("sk-good");
-    await meteredFallback(r.stub, r.bind());
-    await defineAgent(r.stub, r.bind(), "main", { engine: "pi", scopes: [] });
-    const { link } = await oldReport(r, false);
-    expect(await submit(r, "main")).toMatchObject({ place: "sandbox", credential: "api_key" });
-    expect(launched(link)).toEqual([]);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    for (const confined of ["yes", true, "HELD", ""]) {
+      expect((await failure(() => report(r, device, link, { confined } as never))).message,
+             JSON.stringify(confined))
+        .toMatch(/keeps runs to their own paths|confined is a string/);
+    }
   });
 
   for (const [where, tier, held, install] of [

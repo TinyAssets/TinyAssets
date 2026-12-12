@@ -2083,10 +2083,14 @@ async function settlingPage() {
 const asking = (name, code) => ({ user_code: code, name, os: "linux", created_at: 1,
                                   expires_at: 2_000_000_000, fingerprint: null,
                                   fingerprint_file: null, replaces: null });
-/** A paired computer, `id`, as the list says it: seen when, on or not, and what it installed. */
-const computer = (id, name, seen, present, install) => ({
+/**
+ * A paired computer, `id`, as the list says it: seen when, on or not, what it installed, and
+ * whether it keeps runs to their own paths, said with its install.
+ */
+const computer = (id, name, seen, present, install,
+                  confined = install === null ? null : "held") => ({
   device_id: id, name, os: "linux", paired_at: 1, seen_at: seen, revoked_at: null, present,
-  install });
+  install, confined });
 const LAPTOP = asking("Laptop", "WDJB-MJHT");
 const DESK = asking("Desk", "KQRT-VXZB");
 

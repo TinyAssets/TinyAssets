@@ -40,6 +40,7 @@ import { QUIT_FRAME } from "../../contract/src/run-events.ts";
 // @ts-expect-error: the build's script is JavaScript, typed by its use here.
 import { build, buildHooks } from "../build/runner.mjs";
 
+import type { Confinement, Reach } from "./confine.ts";
 import { DeviceRunner } from "./device.ts";
 import { signIn, type SigninReport } from "./signin.ts";
 import { Fence } from "./fence.ts";
@@ -58,6 +59,13 @@ const HOOKS = await (buildHooks as () => Promise<string>)();
 const PROGRAM = Object.freeze({ text: HOOKS, digest: sha256Hex(HOOKS) });
 const RUN = `run_${"5".repeat(32)}`;
 const SECRET = "6".repeat(64);
+
+/**
+ * A confinement that holds, as a Mac's does, in a test on any system: each command it keeps is
+ * started by `env` naming the reach it is kept to (`TA_REACH`), which a fake CLI prints.
+ */
+const HELD: Confinement = { state: "held", wrap: (reach, argv) =>
+  ["/usr/bin/env", `TA_REACH=${JSON.stringify(reach)}`, ...argv] };
 
 /** One call the fake doors took. */
 interface Took {
@@ -225,13 +233,14 @@ ${then}
  * (`told`), started from an install its host proved (`install`, `proven` unless a test says
  * otherwise).
  */
-async function runner(install: InstallState = "proven"):
+async function runner(install: InstallState = "proven", confinement: Confinement = HELD):
     Promise<{ device: DeviceRunner; reattached: () => number; told: number[] }> {
   let reattached = 0;
   const told: number[] = [];
   const device = await DeviceRunner.open({ layout, key: KEY, fetch: fetchHere, program: PROGRAM,
                                            reattach: () => { reattached += 1; }, install,
-                                           capacity: null, live: (count) => told.push(count) });
+                                           capacity: null, live: (count) => told.push(count),
+                                           confinement });
   return { device, reattached: () => reattached, told };
 }
 
@@ -300,6 +309,8 @@ function quitRunner(): string {
       const device = await DeviceRunner.open({
         layout: deviceLayout(o.data, process.execPath), key: o.key, program: o.program,
         install: "proven", capacity: null,
+        confinement: { state: "held", wrap: (reach, argv) =>
+          ["/usr/bin/env", "TA_REACH=" + JSON.stringify(reach), ...argv] },
         reattach: () => undefined, live: () => undefined,
         fetch: (url, init) =>
           fetch(url.replace(EGRESS_ORIGIN, o.origin).replace(ORIGIN, o.origin), init) });
@@ -372,7 +383,7 @@ describe("this computer's runner", () => {
     const signing = [...served().values()].filter((rec) => rec.cli.login !== undefined);
     // Claude Code isn't installed here, so its sign-in can't be read: its tier isn't held.
     expect(report).toEqual({ epoch: 3, capacity: 1000, runs: [], installed: [], hooks: true,
-                             parent_tier: [], install: "proven",
+                             parent_tier: [], install: "proven", confined: "held",
                              signins: signing.map((rec) => ({ engine: rec.id,
                                                               signed_in: false })) });
     // An engine installed is reported installed, at the next check.
@@ -405,7 +416,7 @@ describe("this computer's runner", () => {
     const asked: string[] = [];
     const device = await DeviceRunner.open({
       layout, key: KEY, program: PROGRAM, reattach: () => undefined, install: "proven",
-      capacity: null, live: () => undefined, fetch: (url, init) => {
+      capacity: null, live: () => undefined, confinement: HELD, fetch: (url, init) => {
         if (!url.startsWith(ORIGIN) && !url.startsWith(EGRESS_ORIGIN)) {
           asked.push(new URL(url).host);
           return Promise.resolve(new Response("", { status: 404 }));
@@ -595,8 +606,8 @@ describe("this computer's runner", () => {
     expect(posted().end).toEqual(stopped.end);
   });
 
-  it("halts on the helper's pipe at its key revoked, its run's CLI stopped, and exits at once, " +
-     "sending nothing more up, since nothing it holds could be posted", async () => {
+  it("halts on the helper's pipe at its key revoked, and exits at once, sending nothing more " +
+     "up, since nothing it holds could be posted; on Linux it takes no run yet", async () => {
     installPi("setInterval(() => undefined, 1000);");
     // Started as the helper starts it (`helper.ts` `#start`), its data folder under this
     // test's root, each call up the pipe sent on to the fake doors as the helper sends it.
@@ -631,10 +642,13 @@ describe("this computer's runner", () => {
       await until(() => heard.some((up) => up.type === "ready"), 20_000);
       down({ type: "link",
              state: { kind: "online", attached: { v: LINK_VERSION, type: "attached" } } });
+      // Its own start proves its confinement: on Linux, not built yet, so it says so and
+      // refuses the run before anything of it starts (untangle/device-confine-linux).
       down({ type: "frame", frame: launch(piStart()) });
-      await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"),
-                  20_000);
-      const cli = Number(readFileSync(`${data}/state/clis/${RUN}`, "utf8").split(" ")[0]);
+      await until(() => posted().end !== undefined, 20_000);
+      expect(posted().frames.map((frame) => frame.event)).toContainEqual(
+        { type: "ta.refused", code: "device_unconfined" });
+      expect(existsSync(`${data}/state/clis/${RUN}`)).toBe(false);
       const said = heard.length;
       down({ type: "link", state: { kind: "revoked" } });
       await until(() => code !== null);
@@ -643,7 +657,6 @@ describe("this computer's runner", () => {
       expect(code).toBe(0);
       expect(heard.slice(said).filter((up) => up.type === "fetch")).toEqual([]);
       expect(posted().frames.map((frame) => frame.event["type"])).not.toContain(QUIT_FRAME);
-      await until(() => !alive(cli));
     } finally {
       child.kill("SIGKILL");
     }
@@ -726,6 +739,43 @@ describe("this computer's runner", () => {
       { type: "ta.refused", code: "engine_not_installed" }));
     expect(posted().end).toEqual({ exit_code: 1 });
     expect(took.some((call) => call.path.startsWith("/sync/"))).toBe(false);
+    await closed(device);
+  });
+
+  it.each(["launcher_missing", "seatbelt_missing", "profile_failed"] as const)(
+    "where it can't keep a run to its own paths (%s), says so in its report and refuses every " +
+    "run, loudly, before any sync, never running one unconfined", async (state) => {
+      installPi();
+      const { device } = await runner("proven", { state });
+      await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 1 });
+      expect(JSON.parse(took.filter((call) => call.path === "/device/report").at(-1)!.body))
+        .toMatchObject({ confined: state, installed: ["pi"] });
+      device.link(true);
+      await device.frame(launch(piStart()));
+      await until(() => posted().end !== undefined);
+      const events = posted().frames.map((frame) => frame.event);
+      expect(events).toContainEqual({ type: "ta.refused", code: "device_unconfined" });
+      expect(events.map((event) => event["type"])).not.toContain("seen");
+      expect(posted().end).toEqual({ exit_code: 1 });
+      expect(took.some((call) => call.path.startsWith("/sync/"))).toBe(false);
+      await closed(device);
+    });
+
+  it("starts its CLI and each hook check kept to the run's own paths: the owner's files and " +
+     "its home written, the engines, the pinned Node, its system folder and the hook program " +
+     "read", async () => {
+    installPi();
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart({ hooks: { pre_tool: [{ run: ["true"] }] } })));
+    await until(() => posted().end !== undefined);
+    expect(posted().end).toEqual({ exit_code: 0 });
+    const seen = posted().frames.find((frame) => frame.event["type"] === "seen")!.event;
+    const reach = JSON.parse((seen["env"] as Record<string, string>)["TA_REACH"]!) as Reach;
+    expect(reach).toEqual({
+      read: [layout.engines, dirname(process.execPath), `${layout.systems}/${RUN}`,
+             layout.hookProgram(PROGRAM.digest)],
+      write: [layout.workspace, `${layout.homes}/key-pi-${RUN}`] });
     await closed(device);
   });
 
@@ -1212,7 +1262,7 @@ process.stdin.on("data", (data) => {
     installSigning();
     const quick = { ...CLAUDE, cli: { ...CLAUDE.cli, login: {
       ...CLAUDE.cli.login, expires: { s: 0.5, citation: "a test's" } } } } as SignsIn;
-    expect((await signIn(layout, quick, () => undefined).end).state).toBe("expired");
+    expect((await signIn(layout, HELD, quick, () => undefined).end).state).toBe("expired");
   });
 
   /** The engine's config folder made a link to itself moved aside, as a hostile process might. */
@@ -1227,20 +1277,21 @@ process.stdin.on("data", (data) => {
   };
 
   it.each([
-    // Its terminal never starts: no `script` on the PATH it is handed.
-    { case: "its terminal never started", then: "", paste: false,
+    // Its terminal never starts: no `script` on the PATH it is handed. Its confinement's
+    // launcher starts, by its absolute path, and exits failing: no throw to say.
+    { case: "its terminal never started", then: "", paste: false, threw: false,
       before: (empty: string) => { vi.stubEnv("PATH", empty); }, after: () => undefined },
     // Its home's config folder is a link before the owner's click: refused as it starts.
-    { case: "its home was refused as it started", then: "", paste: false,
+    { case: "its home was refused as it started", then: "", paste: false, threw: true,
       before: (_empty: string, config: string) => { linked(config); }, after: unlinked },
     // Its CLI exits 0, but its home's config folder is a link at the status check.
     { case: "its home was refused at its check",
       then: `const dir = process.env.CLAUDE_CONFIG_DIR;
       fs.renameSync(dir, dir + "-moved");
-      fs.symlinkSync(dir + "-moved", dir);`, paste: true,
+      fs.symlinkSync(dir + "-moved", dir);`, paste: true, threw: true,
       before: () => undefined, after: unlinked },
   ])("ends a sign-in that threw failed, said, the runner left to sign in again ($case)",
-     async ({ then, paste, before, after }) => {
+     async ({ then, paste, threw, before, after }) => {
        installSigning(page(), then);
        const empty = join(root, "empty");
        mkdirSync(empty);
@@ -1263,7 +1314,9 @@ process.stdin.on("data", (data) => {
          said.mockRestore();
        }
        expect(told.at(-1)).toMatchObject({ state: "failed" });
-       expect(lines.join(" ")).toMatch(/the claude-code sign-in failed here: /);
+       if (threw) {
+         expect(lines.join(" ")).toMatch(/the claude-code sign-in failed here: /);
+       }
        expect(JSON.stringify([told, lines])).not.toContain(CODE);
        after(config);
        // No sign-in is left going.
@@ -2225,7 +2278,7 @@ describe("the policy tier's report", () => {
   const signedAs = (status: Record<string, unknown> | null) => () => Promise.resolve(status);
   const tier = (system: "linux" | "darwin", found: Record<string, string | "folder">,
                 status: Record<string, unknown> | null = PRO) =>
-    policyTier(system, {} as DeviceLayout, at(found), signedAs(status));
+    policyTier(system, {} as DeviceLayout, signedAs(status), at(found));
 
   it("holds where no policy source of the machine's own sets it aside", async () => {
     expect(await tier("linux", {})).toEqual(["claude-code"]);
@@ -2256,8 +2309,8 @@ describe("the policy tier's report", () => {
       expect(await tier("linux", {}, status), JSON.stringify(status)).toEqual([]);
     }
     // A status check that throws is not held, and fails no report.
-    expect(await policyTier("linux", {} as DeviceLayout, at({}),
-                            () => Promise.reject(new Error("no spawn")))).toEqual([]);
+    expect(await policyTier("linux", {} as DeviceLayout,
+                            () => Promise.reject(new Error("no spawn")), at({}))).toEqual([]);
   });
 });
 

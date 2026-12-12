@@ -289,6 +289,11 @@ function refusedShown({ type, code, path, paths, helper, sets, bytes, max_bytes 
     return { words: "engine_not_installed: the run's engine is not installed on your computer; " +
       "its next run goes to a place that has it", facts: { type, code } };
   }
+  if (code === "device_unconfined") {
+    return { words: "device_unconfined: your computer can no longer keep a run to its own " +
+      "folders, so it runs none; Your computers says why, and its next run goes elsewhere",
+             facts: { type, code } };
+  }
   if (code === "rules_altered") {
     return { words: "rules_altered: a file this run's rules or hooks are read from changed on " +
       "your computer while it ran, so it was stopped; the rules there are files you, and an " +

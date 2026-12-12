@@ -12,7 +12,9 @@ import { servedRecord, signsIn } from "../../sources/src/served";
 import { fields } from "../../contract/src/doors";
 import { RUNS_CEILING } from "../../contract/src/control";
 import { whole } from "../../contract/src/checks";
-import { type DeviceReport, INSTALL_STATES, type InstallState } from "../../contract/src/device";
+import {
+  CONFINED_STATES, type ConfinedState, type DeviceReport, INSTALL_STATES, type InstallState,
+} from "../../contract/src/device";
 import { RUN_ID } from "../../contract/src/ids";
 
 /**
@@ -84,10 +86,12 @@ export function signinRequest(r: Record<string, unknown>):
  * `RUNS_CEILING`, each a run id and the whole epoch it was launched under, each run once; the
  * engines installed there, each a served CLI record's, once (so at most the records, under
  * `ENGINE_SIGNINS`); and whether it carries a run's hooks. The doors' version before #5888
- * hands neither, so each is taken optional and read failing safe: no `installed` is the
- * engines it reports signed in alone (a signed-in CLI is surely installed; no key run's), no
- * `hooks` is none carried, so such a device takes only what it surely can
- * (`device-shell.md` §12, owed until the stage serves no older doors).
+ * hands neither, so each is taken optional, absent none (`device-shell.md` §12, owed until
+ * the stage serves no older doors).
+ *
+ * Whether it keeps each run to its own paths (`confined`) is one of `CONFINED_STATES`; absent,
+ * `runner_outdated`, a runner or doors from before confinement, which takes no run (`runs.ts`
+ * `takes`): so a report from before #5888, which hands no `confined` either, takes none.
  *
  * `helperSigned` says whether the report came signed by its device's protected-install helper
  * (`devices.ts` `deviceReport`): only then is its `install` taken as it says. Any other report
@@ -115,8 +119,7 @@ export function deviceReportRequest(r: Record<string, unknown>, helperSigned: bo
     return { run_id: f["run_id"], epoch: f["epoch"] };
   });
   const given = signins.length === 0 ? [] : signinRequest({ signins });
-  const installed = r["installed"] ?? given.filter((each) => each.signed_in)
-    .map((each) => each.engine);
+  const installed = r["installed"] ?? [];
   const hooks = r["hooks"] ?? false;
   const parentTier = r["parent_tier"] ?? [];  // absent: none, as the doors before hand it
   // Absent: none, as a runner from before the protected install sends it.
@@ -124,6 +127,12 @@ export function deviceReportRequest(r: Record<string, unknown>, helperSigned: bo
   if (typeof stated !== "string" || !(INSTALL_STATES as readonly string[]).includes(stated)) {
     throw new Refusal("invalid", "a device's report says where its protected install stands, " +
                       `one of ${INSTALL_STATES.join(", ")}`);
+  }
+  const confined = r["confined"] ?? "runner_outdated";
+  if (typeof confined !== "string"
+      || !(CONFINED_STATES as readonly string[]).includes(confined)) {
+    throw new Refusal("invalid", "a device's report says whether it keeps runs to their own " +
+                      `paths, one of ${CONFINED_STATES.join(", ")}`);
   }
   if (!Array.isArray(installed) || installed.length > ENGINE_SIGNINS
       || installed.some((engine, at) => typeof engine !== "string"
@@ -139,7 +148,7 @@ export function deviceReportRequest(r: Record<string, unknown>, helperSigned: bo
   return { epoch, capacity, signins: given, runs: held,
            installed: [...installed as string[]].sort(), hooks,
            parent_tier: install === "proven" ? [...parentTier as string[]].sort() : [],
-           install: install as InstallState };
+           install: install as InstallState, confined: confined as ConfinedState };
 }
 
 /** Whether `value` names engines, each a served CLI record's, once, at most `ENGINE_SIGNINS`. */

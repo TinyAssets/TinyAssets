@@ -301,7 +301,7 @@ describe("a device's report", () => {
       ({ run_id: `run_${n.toString(16).padStart(32, "0")}`, epoch: Number.MAX_SAFE_INTEGER }));
     const body = { epoch: check.epoch, capacity: RUNS_CEILING, runs,
                    signins: [{ engine: "claude-code", signed_in: true }],
-                   installed: [...served().keys()], hooks: true };
+                   installed: [...served().keys()], hooks: true, confined: "launcher_missing" };
     expect(new TextEncoder().encode(JSON.stringify(body)).byteLength)
       .toBeLessThanOrEqual(DEVICE_REPORT_MAX);
     const answered = await post(device.device_key, body);

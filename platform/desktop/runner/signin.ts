@@ -4,7 +4,9 @@
  * (`loginAt`), run in the engine's one home here (`engineHome`), so every run of it reads the
  * sign-in, on a terminal of its own by the system's `script` (`onTerminal`, the system's
  * `terminal`, `install/system.ts`), as the sandbox's runner drives one
- * (`sandbox/runner/runner.ts` `loginRun`, by the core's `login.ts`):
+ * (`sandbox/runner/runner.ts` `loginRun`, by the core's `login.ts`), kept to its home as a run
+ * is (`engineCommand`), so it keeps the sign-in where a run reads it (Claude Code's in its
+ * home's file, since the Keychain is refused):
  *
  * - **Its prompt**: the record's patterns' first groups in the CLI's output (`prompted`), each
  *   held to the record's device page (`signinShape`) before it is told; one off its shape ends
@@ -37,8 +39,9 @@ import { engineEnv } from "../../sandbox/runner/core/engine-env.ts";
 import { type Bounded, spawnBounded } from "../../sandbox/runner/core/spawn.ts";
 
 import { SYSTEMS } from "../install/system.ts";
+import { type Confinement, engineCommand, homeReach } from "./confine.ts";
 import { type DeviceLayout, deviceSystem } from "./layout.ts";
-import { engineHome, signedIn } from "./signins.ts";
+import { engineHome, signedIn, statusesOnce } from "./signins.ts";
 
 /** A sign-in's or sign-out's report, as the app's window shows it. */
 export interface SigninReport {
@@ -77,10 +80,10 @@ function reporter(rec: SignsIn): { login: LoginSpec;
 }
 
 /**
- * `rec`'s sign-in here, started now, `told` each prompt it shows and each code sent; its end
- * is `end`'s, which `told` is not told.
+ * `rec`'s sign-in here, started now as `confinement` runs an engine's own command, `told` each
+ * prompt it shows and each code sent; its end is `end`'s, which `told` is not told.
  */
-export function signIn(layout: DeviceLayout, rec: SignsIn,
+export function signIn(layout: DeviceLayout, confinement: Confinement, rec: SignsIn,
                        told: (report: SigninReport) => void): Signing {
   const { login, report } = reporter(rec);
   let shown: Prompt = { url: null, code: null };
@@ -95,8 +98,9 @@ export function signIn(layout: DeviceLayout, rec: SignsIn,
   const end = (async (): Promise<SigninReport> => {
     try {
       const home = engineHome(layout, rec);
-      const argv = onTerminal(loginArgv(login, layout.bin(rec)),
-                              SYSTEMS[deviceSystem()].terminal);
+      const argv = engineCommand(confinement, homeReach(layout, home),
+                                 onTerminal(loginArgv(login, layout.bin(rec)),
+                                            SYSTEMS[deviceSystem()].terminal));
       const started = spawnBounded(argv, { env: engineEnv(rec, home), cwd: home,
                                            stdio: ["pipe", "pipe", "pipe"] },
                                    Number.POSITIVE_INFINITY);
@@ -136,7 +140,8 @@ export function signIn(layout: DeviceLayout, rec: SignsIn,
       return reason !== null ? report("refused", shown, reason)
         : cancelled ? report("cancelled", shown)
           : expired ? report("expired", shown)
-            : exit === 0 && await signedIn(layout, rec) ? report("signed_in", shown)
+            : exit === 0 && await signedIn(layout, rec, statusesOnce(layout, confinement))
+              ? report("signed_in", shown)
               : report("failed", shown);
     } catch (error) {
       // Its home refused as it starts or at its check, or its terminal never started.
@@ -161,11 +166,12 @@ export function signIn(layout: DeviceLayout, rec: SignsIn,
 }
 
 /**
- * `rec`'s sign-out here, started now: its record's own sign-out (`logout_argv`) in its home,
- * `told` `signing_out` as it starts; its end `signed_out` once its status check says so, else
- * `failed`. It takes no code, and its cancel stops its process group.
+ * `rec`'s sign-out here, started now: its record's own sign-out (`logout_argv`) in its home, as
+ * `confinement` runs an engine's own command, `told` `signing_out` as it starts; its end
+ * `signed_out` once its status check says so, else `failed`. It takes no code, and its cancel
+ * stops its process group.
  */
-export function signOut(layout: DeviceLayout, rec: SignsIn,
+export function signOut(layout: DeviceLayout, confinement: Confinement, rec: SignsIn,
                         told: (report: SigninReport) => void): Signing {
   const { report } = reporter(rec);
   const none = { url: null, code: null };
@@ -176,12 +182,15 @@ export function signOut(layout: DeviceLayout, rec: SignsIn,
     try {
       if (logout !== undefined) {
         const home = engineHome(layout, rec);
-        cli = spawnBounded(logout.map((arg) => arg.replaceAll("{bin}", layout.bin(rec))
-          .replaceAll("{home}", home)), { env: engineEnv(rec, home), cwd: home,
-                                          stdio: "ignore" }, COMMAND_MS);
+        cli = spawnBounded(engineCommand(confinement, homeReach(layout, home),
+                                         logout.map((arg) => arg.replaceAll("{bin}",
+                                                                            layout.bin(rec))
+                                           .replaceAll("{home}", home))),
+                           { env: engineEnv(rec, home), cwd: home, stdio: "ignore" }, COMMAND_MS);
         await cli.exit;
       }
-      return report(await signedIn(layout, rec) ? "failed" : "signed_out", none);
+      return report(await signedIn(layout, rec, statusesOnce(layout, confinement))
+        ? "failed" : "signed_out", none);
     } catch (error) {
       return failedHere(rec, "sign-out", error, report("failed", none));
     }
