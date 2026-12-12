@@ -275,13 +275,18 @@ Left, with reasons:
   lines are the live cross-place resume and Windows.
 - [x] Keep awake by the owner's setting (`powerSaveBlocker`), and the tray, so closing the
   window leaves a run going (`untangle/desktop-keep-awake`). Done in `desktop-keep-awake.md`.
-- [ ] A device run confined by the operating system to its own paths (its agent's folder,
+- [x] ~~A device run confined by the operating system to its own paths (its agent's folder,
   rule files included, its home, the engines read only, its temp folder, the loopback
   forwarder), so "other local folders are off until granted" (ADR-040 decision 8) holds: today
   a device run's CLI reaches all the user's files. Seatbelt on macOS, Landlock on Linux; a
   computer that cannot be confined takes no device runs and says so (Fact 8). Why, and the
   research so far: `device-confine.md` (`untangle/device-confine`). It lands before the folder
-  grants below, each of which then joins the run's confinement.
+  grants below, each of which then joins the run's confinement.~~ Done on macOS
+  (`untangle/device-confine`, `device-confine.md` §9): the whole `workspace/` and the run's
+  home, IP kept and local IPC closed; a computer that cannot be confined takes no runs.
+  Owed there: Linux (`untangle/device-confine-linux`), the confined Claude Code trial with
+  the keychain's measured answer (`untangle/device-confine-trial`), and `live:` the founder's
+  first device run.
 - [ ] Folder grants one at a time, through the system's folder picker, never synced or counted
   (`untangle/desktop-folders`).
 - [x] The release: packaging (Electron Forge or electron-builder, researched there), Electron's

@@ -150,6 +150,109 @@ Both are engineering calls inside ADR-040, so neither goes to the founder:
   among them, so ADR-040's "on your computer, your rule files are editable there" still
   holds.
 
+## 8. The research for the build (2026-12-12, code at origin/main 8ebbf09de)
+
+The full notes, with their probes, were the builder's; what decides the build is here.
+
+- **Files alone are not enough.** A run that reaches the user's local IPC (D-Bus, the Docker
+  socket, the SSH agent, LaunchServices) can ask an unconfined process to read or run anything.
+  So a confined run also reaches no Unix socket, and on macOS no Mach service but a short list.
+- **macOS: Seatbelt.** `sandbox-exec` is deprecated but shipped and patched [S5]; Codex runs
+  every sandboxed command as `/usr/bin/sandbox-exec -p <policy> -D<KEY>=<path> -- <argv>`, by
+  absolute path, from a `(deny default)` base after Chrome's renderer, with allow-listed read
+  roots, `(deny mach-lookup (xpc-service-name-prefix ""))` and `(deny system-fcntl
+  (fcntl-command 80 110))` [C2]; children inherit the profile [C2]. With `appleevent-send`,
+  `lsopen` or the CoreServices lookups, "launched applications run outside the sandbox
+  entirely" [S1]. Apple does not document the profile language [S6], and two 2026 forum
+  threads report Node aborting at start under a deny-default profile on a new build [S7]: so
+  the runner proves the profile at each start, and CI on each macOS image.
+- **The Keychain.** Allowing securityd lets a run ask for any login-keychain item that trusts
+  `/usr/bin/security`, which is how CLIs keep tokens. So runs get no securityd, and Claude Code
+  keeps its sign-in in `.credentials.json` (0600) under its config folder, its documented
+  fallback when the Keychain refuses a write [A3]. #6040's research found the same from the
+  other side: the engine's `HOME` is its engine home, so its `security` calls find no login
+  keychain in either device mode. Claude Code writes the file only when its keychain refuses
+  fast: a `security` call past 2000 ms, or a read that exits other than 44 or 36, skips the
+  write, and a refreshed token is lost. What `security` answers under the profile is not yet
+  measured, so the macOS package check records it (section 9, CI).
+- **Linux: Landlock plus seccomp, by a small launcher.** Below Landlock ABI 9 a connect to a
+  pathname Unix socket is not held at all, and below ABI 6 nor an abstract one; a seccomp
+  filter on socket families closes both at every ABI (probed on kernel 6.18, ABI 7). Node has
+  no Landlock, seccomp or `prctl`, so a static C launcher applies them before `exec`; its
+  floor is ABI 3 (Debian 12's stock kernel is refused). That is `untangle/device-confine-linux`.
+- **The network (the coordinator's option A).** Making the forwarder a run's only socket means
+  routing all its IP through it, which changes ADR-040 decision 8's "a device run's other
+  network traffic is the user's own machine's". So IP stays the user's own, and local IPC is
+  closed.
+- **The whole `workspace/` read-write**, not the agent's folder alone: the starter's
+  `AGENTS.md` has the agent read `/workspace/USER.md`, `index.md` and `goals/`, as the sandbox
+  gives it all of `/workspace`.
+
+## 9. As built (PR 1: the plumbing and macOS)
+
+- **Where it wraps.** `desktop/runner/confine.ts`. A run's CLI (`run.ts` `#spawn`) and each
+  hook start check before it (`CheckAt.as`), an engine's sign-in and sign-out (`signin.ts`)
+  and its status check (`signins.ts`) each start through it, by system. Nothing else
+  spawns an engine's command on a device.
+- **What a run reaches** (`runReach`): `workspace/` and the run's home (its `tmp` is
+  `TMPDIR`), read and written; `engines/`, the pinned Node's folder, the run's `{system}` and
+  the hook program, read and run; the system's own folders (`/System`, `/usr` but
+  `/usr/local`, `/bin`, `/sbin`, `/Library/Apple`, `/Library/Developer/CommandLineTools`,
+  `/private/etc` and a few files), read and run; the folders above each, by name only. An
+  engine's own command (`homeReach`) writes its home alone. Each path is its real path, a
+  `-D` parameter.
+- **What it doesn't:** the user's real home and other folders, `/usr/local` and
+  `/opt/homebrew` (the user's own installs), `/private/var/folders`, `/Volumes`, the
+  runner's `state/` and `sync/`, other engines' homes; no Unix socket but
+  `/private/var/run/mDNSResponder` (DNS); no Mach service but
+  `opendirectoryd.libinfo`, `trustd.agent`, `SystemConfiguration.configd` and
+  `.DNSConfiguration`, so no Keychain, no `open`, no `osascript`.
+- **Ceilings (Fact 15), each with its reason:**
+  - IP, TCP and UDP, to any address, loopback and the local network among them: ADR-040
+    decision 8 makes a device run's network the user's own machine's. A local service on TCP
+    is reachable; one only on a Unix socket is not.
+  - The user's Homebrew and `/usr/local` tools are not reachable: they are the user's own
+    installs, which may hold their data (`/usr/local/var`). An engine that needs a path adds
+    it as record data (`cli.confine`), never as code; none needs one yet.
+  - Seatbelt is Apple's undocumented interface: a macOS update may break the profile, and then
+    that computer says `profile_failed` and takes no runs until a fix ships.
+- **Proved at each start** (`confinement`): `/usr/bin/sandbox-exec` there, else
+  `seatbelt_missing`; the pinned Node under the profile writes inside its one folder and is
+  refused a file planted beside it and a Unix socket listening beside it, else
+  `profile_failed`. Linux says `launcher_missing` until its launcher lands. Each is said in
+  the runner's log; none ever falls back to an unconfined run (Fact 8).
+- **The report and placement.** The report's `confined` is `held` or why not
+  (`CONFINED_STATES`), absent read as `runner_outdated`. A device takes a run only where it
+  is `held` (`runs.ts` `takes`), so `choose` places elsewhere. A run that reaches a runner
+  after its report is refused `device_unconfined`, which the owner's app says. The owner's
+  list of computers says why one takes no runs.
+- **Where it can't confine**, sign-ins and status checks still run as before: they run the
+  vendor's own fixed commands and no agent, and no run starts there.
+- **The app's words** now say what a run reaches, in the owner's app (Your computers) and the
+  desktop window: its TinyAssets files, its engine's own folder and the network, none of the
+  other folders; the rule files stay editable, being among the TinyAssets files.
+- **CI.** The macOS package check (`desktop/test/engines.ts`, step 8) runs the self-test,
+  then each engine's `verify_argv` and `status_argv` confined, which must answer as they do
+  unconfined, and each sign-in confined to its page. It records, not asserts, each engine
+  home's `security` read and write under the profile (exit and ms), and where Claude Code's
+  own store write lands (`claude mcp add --client-secret`, a random value): the file, its
+  mode and keys, or nowhere. The unit tests hold the profile's rules
+  (`confine.test.ts`) and the runner's wrapping and refusals (`device.test.ts`).
+
+## Owed
+
+- [ ] Linux: the `ta-confine` launcher (Landlock and seccomp, static, x64 and arm64), its
+  build and pin, its ABI floor and reasons (`untangle/device-confine-linux`).
+- [ ] The real Claude Code run confined on macOS CI, against the fake Messages API
+  (`sources/test/claude-fake.mjs`), its scripted tool calls trying a read outside, a rule-file
+  write, `open`, `osascript` and TLS (`untangle/device-confine-trial`). It first reads the
+  package check's keychain record: if the read exits 44 or 36 and both calls end within
+  2000 ms with the write in the file, the profile keeps denying securityd and the record
+  becomes an assertion; if not, confined runs lose Claude Code's token refreshes, and the
+  securityd choice is decided again from that measure.
+- [ ] The founder's first device run confirms the profile on his own macOS build: `live:` the
+  founder's first device run.
+
 ## Sources (read 2026-12-12)
 
 - [E1] https://www.electronjs.org/docs/latest/api/dialog
@@ -161,3 +264,10 @@ Both are engineering calls inside ADR-040, so neither goes to the founder:
 - [M1] https://leancrew.com/all-this/man/man1/sandbox-exec.html (the man page's DEPRECATED
   title), https://developer.apple.com/forums/thread/661939
 - [U1] https://discourse.ubuntu.com/t/understanding-apparmor-user-namespace-restriction/58007
+- [C2] https://github.com/openai/codex/tree/main/codex-rs/sandboxing/src
+  (`seatbelt_base_policy.sbpl`, `seatbelt_network_policy.sbpl`, `seatbelt.rs`)
+- [S5] https://github.com/bkircher/seatbelt
+- [S6] (search summary) https://developer.apple.com/forums/thread/845973
+- [S7] (search summary) https://developer.apple.com/forums/thread/854443,
+  https://developer.apple.com/forums/thread/859158
+- [A3] https://code.claude.com/docs/en/authentication ("Credential management")
