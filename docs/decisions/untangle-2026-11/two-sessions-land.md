@@ -20,64 +20,65 @@ fix lists two fewer of its problems.
 
 Every remote branch with no open PR on 2026-12-12. The founder sent the Codex session the
 same rule as a prompt: each of its branches is opened as a PR, folded into the PR it
-supports, or deleted once its content is proven on `main` (Fact 13).
+supports, or deleted once its content is proven on `main` (Fact 13). This session ticks each
+line on `process/codex-branch-triage` as its branch is settled.
 
 - [ ] `codex/archived-handoff-reply`: opened as a PR, folded into one, or deleted
-  (`codex/archived-handoff-reply`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/archived-handoff-withdrawal`: opened as a PR, folded into one, or deleted
-  (`codex/archived-handoff-withdrawal`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/backup-finished-schema`: opened as a PR, folded into one, or deleted
-  (`codex/backup-finished-schema`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/converse-retry-receipt`: opened as a PR, folded into one, or deleted
-  (`codex/converse-retry-receipt`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/desktop-run-report-evidence`: opened as a PR, folded into one, or deleted
-  (`codex/desktop-run-report-evidence`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/device-run-outcome-words`: opened as a PR, folded into one, or deleted
-  (`codex/device-run-outcome-words`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/export-control-change`: opened as a PR, folded into one, or deleted
-  (`codex/export-control-change`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/export-header-start-time`: opened as a PR, folded into one, or deleted
-  (`codex/export-header-start-time`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/export-page-cursor`: opened as a PR, folded into one, or deleted
-  (`codex/export-page-cursor`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/recover-copy-generation`: opened as a PR, folded into one, or deleted
-  (`codex/recover-copy-generation`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/restore-away-device-receipt`: opened as a PR, folded into one, or deleted
-  (`codex/restore-away-device-receipt`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/restore-collected-content`: opened as a PR, folded into one, or deleted
-  (`codex/restore-collected-content`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/restore-connection-wake-compatibility`: opened as a PR, folded into one, or deleted
-  (`codex/restore-connection-wake-compatibility`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/restore-export-cutoff-time`: opened as a PR, folded into one, or deleted
-  (`codex/restore-export-cutoff-time`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/restore-file-feed-cursor`: opened as a PR, folded into one, or deleted
-  (`codex/restore-file-feed-cursor`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/restore-file-version-floor`: opened as a PR, folded into one, or deleted
-  (`codex/restore-file-version-floor`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/restore-forward-trigger-check`: opened as a PR, folded into one, or deleted
-  (`codex/restore-forward-trigger-check`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/restore-generation-fallback`: opened as a PR, folded into one, or deleted
-  (`codex/restore-generation-fallback`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/restore-migration-retry-answer`: opened as a PR, folded into one, or deleted
-  (`codex/restore-migration-retry-answer`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/restore-owner-start-hold`: opened as a PR, folded into one, or deleted
-  (`codex/restore-owner-start-hold`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/restore-pin-choices`: opened as a PR, folded into one, or deleted
-  (`codex/restore-pin-choices`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/restore-schedule-due`: opened as a PR, folded into one, or deleted
-  (`codex/restore-schedule-due`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/restore-session-place-compatibility`: opened as a PR, folded into one, or deleted
-  (`codex/restore-session-place-compatibility`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/run-admission-handoff`: opened as a PR, folded into one, or deleted
-  (`codex/run-admission-handoff`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/run-limit-receipt-retention`: opened as a PR, folded into one, or deleted
-  (`codex/run-limit-receipt-retention`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/run-refusal-notice-timing`: opened as a PR, folded into one, or deleted
-  (`codex/run-refusal-notice-timing`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/sandbox-wait-answer`: opened as a PR, folded into one, or deleted
-  (`codex/sandbox-wait-answer`).
+  (`process/codex-branch-triage`).
 - [ ] `codex/untangle-restore-apply-atomic`: opened as a PR, folded into one, or deleted
-  (`codex/untangle-restore-apply-atomic`).
+  (`process/codex-branch-triage`).
 - [ ] `hotfix/native-sign-in` (2026-10-20, the old stack's phone apps, 6,198 files apart
   from `main`): nothing of it lands on `platform/`; it goes with the old stack after the
   cutover's hold (live: the 14-day hold ends).
