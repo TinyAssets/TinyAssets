@@ -1380,6 +1380,41 @@ describe("a restore into a live owner", () => {
             (await env.BLOBS.list({ prefix: objectPrefix(ns) })).objects]).toEqual([true, []]);
   });
 
+  it.each(["original", "undo"] as const)(
+    "resumes the %s pin choice when its missing base part returns after eviction",
+    async (choice) => {
+      const { o, gen, ns, rows } = await source();
+      await o.stub.fileWrite(o.bind(), { path: `${W}/after.txt`, expected_etag: null,
+                                         content: PLAIN });
+      const present = await rowsOf(o.stub, FENCED);
+      const p = platform(o.name);
+      const hold = await pinnedTo(o.stub, o.name, gen.gen);
+      const selected = choice === "undo" ? hold.fresh! : gen.gen;
+      let stub = await wipedWith(o.stub, o.name, hold.confirm!);
+      await stub.restoreBegin(p, { namespace: ns, gen: selected });
+
+      // Remove only the selected generation's first base part after begin. The other
+      // generation and its parts remain available throughout.
+      const listed = await env.BLOBS.list({ prefix: objectPrefix(ns) });
+      const part = listed.objects.find(({ key }) => key.endsWith(`/${selected}/0`));
+      if (!part) throw new Error("the selected generation has no first base part");
+      const saved = await env.BLOBS.get(part.key);
+      if (!saved) throw new Error("the selected base part disappeared before the check");
+      const bytes = await saved.arrayBuffer();
+      await env.BLOBS.delete(part.key);
+      await expect(stepped(stub, o.name)).rejects.toThrow(/missing/);
+      await reset(stub);
+      stub = env.OWNER.getByName(o.name);
+      expect(await stub.restoreSource(p)).toMatchObject({ namespace: ns,
+        restore: { step: "index", gen: selected } });
+      await expect(stepped(stub, o.name)).rejects.toThrow(/missing/);
+
+      await env.BLOBS.put(part.key, bytes);
+      expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done", gen: selected });
+      expect(await rowsOf(stub, FENCED)).toBe(choice === "undo" ? present : rows);
+    },
+  );
+
   it("undoes to the generation its pin wrote, and wipes a failed restore again", async () => {
     const { o, gen, ns } = await source();
     await o.stub.fileWrite(o.bind(), { path: `${W}/after.txt`, expected_etag: null,
