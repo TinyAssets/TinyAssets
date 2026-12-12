@@ -894,7 +894,7 @@ export class Backups {
     const page = await this.#write(() => {
       const read = readPage(this.#sql, decodeCursor(cursor),
                             { schema: MIGRATIONS.length, owner: this.#parts.owner(),
-                              at: clockMs(), gen: at.gen, s: at.s },
+                              at: Math.round(at.started_at * 1000), gen: at.gen, s: at.s },
                             Number.MAX_SAFE_INTEGER, GENERATION_SIZES.page);
       return { read, last: read.next === null ? log.state().last : null, at: clockMs() };
     });

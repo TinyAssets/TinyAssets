@@ -124,6 +124,21 @@ const busy = (count: number) => async ({ files, gate, n }: { files: Files; gate:
 };
 
 describe("the owner export", () => {
+  it("keeps the capture's start millisecond in a header written on a later pass", async () => {
+    const o = await owner();
+    await drainDue(o.stub);
+    // This millisecond does not survive a bare seconds-to-milliseconds multiplication.
+    const started = 2_147_483_648_002;
+    const gen = await runInDurableObject(o.stub, (_, state) => {
+      const { gate, backups } = storesOn(state);
+      return gate.quiet(() => backups.begin(started / 1000));
+    });
+    vi.useFakeTimers({ toFake: ["Date"], now: started + 15_000 });
+    const resumed = await generate(o.stub);
+    expect(resumed.gen).toBe(gen);
+    expect(resumed.lines[0]).toMatchObject({ t: "header", gen, at: started });
+  });
+
   it("lists every exported table's rows and every chunk, whose bytes round-trip", async () => {
     const o = await owner();
     // A policy written in the owner's session first: its receipt names that session.
