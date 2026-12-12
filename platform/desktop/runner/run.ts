@@ -749,11 +749,14 @@ export class DeviceRun {
     const system = systemOf(layout, this.start.run);
     safeDirs("/", system, 0o700);
     const program = hook === undefined ? null : this.#program();
-    const call = this.#invoked(() => invocation(rec, relocated(this.start, this.#place.doors),
+    const made = this.#invoked(() => invocation(rec, relocated(this.start, this.#place.doors),
                                                 process.env, {
       layout, home, sessions: sessionHomes(layout, rec)[this.#kind()].dir, system,
       skills: [...skillsOf(layout.workspace, this.start.agent).values()],
       ...(hook === undefined ? {} : { hook }) }));
+    // The home's own temporary folder, which the confinement writes, for the CLI and each of
+    // its hook checks alike, as for its sign-in (`engineHomeEnv`).
+    const call: Invocation = { ...made, env: { ...made.env, TMPDIR: homeTmp(home) } };
     if (!existsSync(join(call.cwd, "agent.json"))) {
       this.#refuse("agent_missing");
     }
@@ -795,7 +798,7 @@ export class DeviceRun {
       if (altered || !fence.now()) {
         this.#refuse("rules_altered");
       }
-      const code = await this.#spawn(call, home, rec, reach);
+      const code = await this.#spawn(call, rec, reach);
       if (altered || !await fence.held()) {
         this.#refuse("rules_altered");
       }
@@ -809,9 +812,9 @@ export class DeviceRun {
    * The CLI spawned by `call`, kept to `reach`, its lines its frames and its session ids, to
    * its exit.
    */
-  async #spawn(call: Invocation, home: string, rec: Served, reach: Reach): Promise<number> {
+  async #spawn(call: Invocation, rec: Served, reach: Reach): Promise<number> {
     const cli = spawnBounded(this.#confined(reach, call.argv), {
-      cwd: call.cwd, env: { ...call.env, TMPDIR: homeTmp(home) },
+      cwd: call.cwd, env: call.env,
       stdio: [call.stdin === null ? "ignore" : "pipe", "pipe", "pipe"] },
     Number.POSITIVE_INFINITY);
     // Named at once, with no await before it, so a runner stopped from here on leaves it named

@@ -59,6 +59,10 @@
       {
         "workers": ["sandbox"],
         "why": "the image moves to tinyassets-sandbox:s8de6e430d45a5232 (every engine installed by the core, no build account, untangle-2026-11/engine-install-one.md): a sandbox created from it holds those engines, and a sandbox Worker from before would resume it with its older runner and engine records"
+      },
+      {
+        "workers": ["owner"],
+        "why": "a device's report says whether it keeps runs to their own paths, confined (untangle-2026-11/device-confine.md): every desktop runner from this change sends it, and the app ships outside the binding graph, so an owner Worker from before, which holds a report to the fields it lists, would refuse each such report as invalid, and that computer would take no runs"
       }
     ]
   },

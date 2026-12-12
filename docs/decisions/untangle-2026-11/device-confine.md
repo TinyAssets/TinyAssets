@@ -196,13 +196,13 @@ The full notes, with their probes, were the builder's; what decides the build is
   the window's and the helper's relayed alike, both through `DeviceRunner.ask`) and its
   status check (`signins.ts`) each start through it, by system. Nothing else spawns an
   engine's command on a device.
-- **What a run reaches** (`runReach`): `workspace/` and the run's home (its `tmp` is
-  `TMPDIR`), read and written; `engines/`, the pinned Node's folder, the run's `{system}` and
-  the hook program, read and run; the system's own folders (`/System`, `/usr` but
-  `/usr/local`, `/bin`, `/sbin`, `/Library/Apple`, `/Library/Developer/CommandLineTools`,
-  `/private/etc` and a few files), read and run; the folders above each, by name only. An
-  engine's own command (`homeReach`) writes its home alone, its `TMPDIR` the home's `tmp` as
-  a run's is (`engineHomeEnv`). Each path is its real path, a `-D` parameter.
+- **What a run reaches** (`runReach`): `workspace/` and the run's home (its `tmp` is `TMPDIR`, for
+  its CLI and its hook checks alike), read and written; `engines/`, the pinned Node's folder, the
+  run's `{system}` and the hook program, read and run; the system's own folders (`/System`, `/usr`
+  but `/usr/local`, `/bin`, `/sbin`, `/Library/Apple`, `/Library/Developer/CommandLineTools`,
+  `/private/etc` and a few files), read and run; the folders above each, by name only. An engine's
+  own command (`homeReach`) writes its home alone, its `TMPDIR` the home's `tmp` as a run's is
+  (`engineHomeEnv`). Each path is its real path, a `-D` parameter.
 - **What it doesn't:** the user's real home and other folders, `/usr/local` and
   `/opt/homebrew` (the user's own installs), `/private/var/folders`, `/Volumes`, the
   runner's `state/` and `sync/`, other engines' homes; no Unix socket but

@@ -47,7 +47,7 @@ import { signIn, type SigninReport } from "./signin.ts";
 import { Fence } from "./fence.ts";
 import { launchStart } from "./start.ts";
 import { fencedPaths, whoIn } from "./run.ts";
-import { engineHome, policyTier } from "./signins.ts";
+import { engineHome, homeTmp, policyTier } from "./signins.ts";
 import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
 import { type Call, type Down, KEY_STAND_IN, lines, relayedFetch, type Up } from "./relay.ts";
 import { deviceCall } from "../helper/helper.ts";
@@ -775,6 +775,25 @@ describe("this computer's runner", () => {
       read: [layout.engines, dirname(process.execPath), `${layout.systems}/${RUN}`,
              layout.hookProgram(PROGRAM.digest)],
       write: [layout.workspace, `${layout.homes}/key-pi-${RUN}`] });
+    await closed(device);
+  });
+
+  it("gives its CLI and each hook check the home's own temporary folder, which the " +
+     "confinement writes", async () => {
+    installPi();
+    // A confinement that holds and notes, for each command it keeps, the temporary folder
+    // it was started with.
+    const marks = join(root, "tmpdirs");
+    const noting: Confinement = { state: "held", wrap: (_reach, argv) =>
+      ["/bin/sh", "-c", 'echo "$TMPDIR" >> "$0"; exec "$@"', marks, ...argv] };
+    const { device } = await runner("proven", noting);
+    device.link(true);
+    await device.frame(launch(piStart({ hooks: { pre_tool: [{ run: ["true"] }] } })));
+    await until("the run's end posted", () => posted().end !== undefined);
+    expect(posted().end).toEqual({ exit_code: 0 });
+    // The agent's hooks' start check, then the CLI (an unset folder notes an empty line).
+    const tmp = homeTmp(`${layout.homes}/key-pi-${RUN}`);
+    expect(readFileSync(marks, "utf8")).toBe(`${tmp}\n${tmp}\n`);
     await closed(device);
   });
 
