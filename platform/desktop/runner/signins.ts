@@ -38,6 +38,23 @@ export function engineHome(layout: DeviceLayout, rec: Served): string {
   return home;
 }
 
+/**
+ * An engine home's own temporary folder, which the core's `homeDirs` makes: each of its
+ * commands' `TMPDIR` here, a run's and an engine's own command's alike.
+ */
+export function homeTmp(home: string): string {
+  return join(home, "tmp");
+}
+
+/**
+ * What an engine's own command here starts on (its sign-in, sign-out, status check): its
+ * record's environment in `home`, its temporary folder the home's own, as a run's is, so one
+ * kept to its home writes its temporary files where it may.
+ */
+export function engineHomeEnv(rec: Served, home: string): Record<string, string> {
+  return { ...engineEnv(rec, home), TMPDIR: homeTmp(home) };
+}
+
 /** Each engine's login status here, by its record's own check (`loginStatus`). */
 export type Statuses = (rec: Served) => Promise<Record<string, unknown> | null>;
 
@@ -95,7 +112,7 @@ async function loginStatus(layout: DeviceLayout, rec: Served, confinement: Confi
   const home = engineHome(layout, rec);
   const check = spawnBounded(engineCommand(confinement, homeReach(layout, home), argv.map((arg) =>
     arg.replaceAll("{bin}", layout.bin(rec)).replaceAll("{home}", home))), {
-    env: engineEnv(rec, home), cwd: home, stdio: ["ignore", "pipe", "ignore"] }, COMMAND_MS);
+    env: engineHomeEnv(rec, home), cwd: home, stdio: ["ignore", "pipe", "ignore"] }, COMMAND_MS);
   const out: Buffer[] = [];
   check.child.stdout!.on("data", (chunk: Buffer) => { out.push(chunk); });
   if (await check.exit !== 0) {

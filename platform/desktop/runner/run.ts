@@ -81,7 +81,7 @@ import {
 import { type Confinement, type Reach, runReach } from "./confine.ts";
 import { Fence } from "./fence.ts";
 import { type DeviceLayout, type DeviceSystem, deviceSystem, engineHomeName } from "./layout.ts";
-import { engineHome, policyTier, statusesOnce } from "./signins.ts";
+import { engineHome, homeTmp, policyTier, statusesOnce } from "./signins.ts";
 
 /** Whether a start carries the agent's own hooks. */
 function ownHooks(start: Pick<StartDoc, "hooks">): boolean {
@@ -811,7 +811,7 @@ export class DeviceRun {
    */
   async #spawn(call: Invocation, home: string, rec: Served, reach: Reach): Promise<number> {
     const cli = spawnBounded(this.#confined(reach, call.argv), {
-      cwd: call.cwd, env: { ...call.env, TMPDIR: join(home, "tmp") },
+      cwd: call.cwd, env: { ...call.env, TMPDIR: homeTmp(home) },
       stdio: [call.stdin === null ? "ignore" : "pipe", "pipe", "pipe"] },
     Number.POSITIVE_INFINITY);
     // Named at once, with no await before it, so a runner stopped from here on leaves it named

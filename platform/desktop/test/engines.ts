@@ -31,8 +31,7 @@ import { SYSTEMS } from "../install/system.ts";
 import { confinement, engineCommand, homeReach } from "../runner/confine.ts";
 import { deviceLayout, deviceSystem } from "../runner/layout.ts";
 import { signIn, type SigninReport, signsInHere } from "../runner/signin.ts";
-import { engineHome } from "../runner/signins.ts";
-import { engineEnv } from "../../sandbox/runner/core/engine-env.ts";
+import { engineHome, engineHomeEnv } from "../runner/signins.ts";
 import { installEngine } from "../../sandbox/runner/core/install.ts";
 import { onTerminal } from "../../sandbox/runner/core/login.ts";
 import { installedAt } from "../../sandbox/runner/core/layout.ts";
@@ -152,7 +151,7 @@ for (const record of [...served().values()].filter(npmInstalled)) {
     }
     const filled = argv.map((arg) => arg.replaceAll("{bin}", bin).replaceAll("{home}", home));
     const run = (each: readonly string[]) => spawnSync(each[0]!, each.slice(1), {
-      cwd: home, env: engineEnv(record, home), encoding: "utf8", timeout: SHOWN_MS });
+      cwd: home, env: engineHomeEnv(record, home), encoding: "utf8", timeout: SHOWN_MS });
     const free = run(filled);
     const kept = run(engineCommand(confined, homeReach(layout, home), filled));
     if (kept.status !== free.status || kept.stdout !== free.stdout) {
@@ -171,7 +170,8 @@ for (const record of [...served().values()].filter(npmInstalled)) {
 // call past 2000 ms, or a read that exits other than 44 or 36, skips the write
 // (`device-confine.md` §8). Unconfined in the user's session with `HOME` its engine home,
 // `security`'s add hangs and the write lands nowhere (`device-install-helper-signin.md`), so
-// nothing here calls `security` unconfined. Kept to its home: its read and write, each exit
+// nothing here writes with `security` unconfined; the unconfined `auth status` above reads,
+// a find that answers within a second there. Kept to its home: its read and write, each exit
 // and time, bounded at `SECURITY_MS`, and where its own store write lands, from a random MCP
 // client secret. No value is printed.
 const SECURITY = "/usr/bin/security";
@@ -180,7 +180,7 @@ const SECURITY_MS = 10_000;
 const claude = served().get("claude-code");
 if (claude !== undefined && npmInstalled(claude) && !failed.includes(claude.id)) {
   const home = engineHome(layout, claude);
-  const env = engineEnv(claude, home);
+  const env = engineHomeEnv(claude, home);
   const kept = (argv: readonly string[], bound = SECURITY_MS,
                 extra: Record<string, string> = {}) => {
     const [command, ...args] = engineCommand(confined, homeReach(layout, home), argv);

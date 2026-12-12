@@ -1054,6 +1054,9 @@ describe("a vendor sign-in from the window", () => {
     writeFileSync(bin, `#!${process.execPath}
 const fs = require("node:fs");
 const signed = process.env.CLAUDE_CONFIG_DIR + "/signed-in";
+// Each start's command and the temporary folder it was given, a line each.
+fs.appendFileSync(process.env.CLAUDE_CONFIG_DIR + "/tmpdirs",
+                  process.argv.slice(2).join(" ") + "=" + process.env.TMPDIR + "\\n");
 const [verb, sub] = process.argv.slice(2);
 if (verb === "auth" && sub === "status") {
   console.log(JSON.stringify({ loggedIn: fs.existsSync(signed), authMethod: "claude.ai",
@@ -1152,6 +1155,27 @@ process.stdin.on("data", (data) => {
     const home = engineHome(layout, CLAUDE);
     expect(JSON.parse(readFileSync(join(home, ".claude", "reach"), "utf8")))
       .toEqual(homeReach(layout, home));
+    await closed(device);
+  });
+
+  it("gives its sign-in, status check and sign-out the home's own temporary folder, as a run",
+     async () => {
+    installSigning();
+    const { device } = await runner();
+    const { told, tell } = reports();
+    const going = device.login(CLAUDE.id, tell);
+    await until("the sign-in's page open", () => told.some((report) => report.state === "open"));
+    device.code(CLAUDE.id, CODE);
+    await going;
+    await device.logout(CLAUDE.id, reports().tell);
+    const home = engineHome(layout, CLAUDE);
+    const started = readFileSync(join(home, ".claude", "tmpdirs"), "utf8").trim().split("\n")
+      .map((line) => line.split("="));
+    expect(new Set(started.map(([command]) => command))).toEqual(
+      new Set([CLAUDE.cli.login.argv.slice(1).join(" "), "auth status", "auth logout"]));
+    for (const [command, tmp] of started) {
+      expect(tmp, command).toBe(join(home, "tmp"));
+    }
     await closed(device);
   });
 

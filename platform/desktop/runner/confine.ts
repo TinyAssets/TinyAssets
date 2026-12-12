@@ -55,7 +55,11 @@ export type Confinement =
 
 /**
  * The sysctls a process reads (Codex's list, after Chrome's renderer): the hardware, the
- * kernel's version and limits, its own process, never another's arguments.
+ * kernel's version and limits, and the process table's entries (`kern.proc.pid.`,
+ * `kern.proc.pgrp.`), which a runtime reads for its own (whether it is being debugged, when it
+ * started) and a tool for its children's. Seatbelt can't narrow a prefix to the process itself,
+ * so a run can read any process's entry: its name, user, parent and state, never its arguments
+ * or environment (`kern.procargs2`, not allowed). A stated ceiling (`device-confine.md` §9).
  */
 const SYSCTLS = [
   "hw.activecpu", "hw.busfrequency_compat", "hw.byteorder", "hw.cacheconfig",
@@ -115,7 +119,11 @@ export function seatbeltProfile(reads: number, writes: number): string {
     `(allow sysctl-read ${[...SYSCTLS.map((name) => `(sysctl-name ${quoted(name)})`),
                            ...SYSCTL_PREFIXES.map((name) => `(sysctl-name-prefix ${quoted(name)})`)]
       .join(" ")})`,
+    "; IOKit's power manager alone (Chrome's and Codex's base): the sleep state, and the",
+    "; assertion a tool takes to keep the computer awake through a long task (`caffeinate`).",
     "(allow iokit-open (iokit-registry-entry-class \"RootDomainUserClient\"))",
+    "; Named POSIX semaphores, which Python's multiprocessing locks use in a tool a run starts",
+    "; (Codex's reason): a count, with no data and no reach to another's files.",
     "(allow ipc-posix-sem)",
     "; A terminal of its own (openpty; a sign-in's `script`).",
     "(allow pseudo-tty)",

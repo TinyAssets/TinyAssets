@@ -201,8 +201,8 @@ The full notes, with their probes, were the builder's; what decides the build is
   the hook program, read and run; the system's own folders (`/System`, `/usr` but
   `/usr/local`, `/bin`, `/sbin`, `/Library/Apple`, `/Library/Developer/CommandLineTools`,
   `/private/etc` and a few files), read and run; the folders above each, by name only. An
-  engine's own command (`homeReach`) writes its home alone. Each path is its real path, a
-  `-D` parameter.
+  engine's own command (`homeReach`) writes its home alone, its `TMPDIR` the home's `tmp` as
+  a run's is (`engineHomeEnv`). Each path is its real path, a `-D` parameter.
 - **What it doesn't:** the user's real home and other folders, `/usr/local` and
   `/opt/homebrew` (the user's own installs), `/private/var/folders`, `/Volumes`, the
   runner's `state/` and `sync/`, other engines' homes; no Unix socket but
@@ -218,8 +218,12 @@ The full notes, with their probes, were the builder's; what decides the build is
     decision 8 makes a device run's network the user's own machine's. A local service on TCP
     is reachable; one only on a Unix socket is not.
   - The user's Homebrew and `/usr/local` tools are not reachable: they are the user's own
-    installs, which may hold their data (`/usr/local/var`). An engine that needs a path adds
-    it as record data (`cli.confine`), never as code; none needs one yet.
+    installs, which may hold their data (`/usr/local/var`). An engine that needs a path would
+    add it as record data (a `cli.confine` field, not built), never as code; none needs one.
+  - A run can read any process's entry in the process table (its name, user, parent and
+    state; never its arguments or environment): a runtime reads its own and a tool its
+    children's by the `kern.proc.pid.` sysctls, and Seatbelt can't narrow a prefix to the
+    process itself.
   - Seatbelt is Apple's undocumented interface: a macOS update may break the profile, and then
     that computer says `profile_failed` and takes no runs until a fix ships.
 - **Proved at each start** (`confinement`): `/usr/bin/sandbox-exec` there, else
@@ -250,9 +254,10 @@ The full notes, with their probes, were the builder's; what decides the build is
 - **CI.** The macOS package check (`desktop/test/engines.ts`, step 8) runs the self-test,
   then each engine's `verify_argv` and `status_argv` confined, which must answer as they do
   unconfined, and each sign-in confined to its page. It records, not asserts, Claude Code's
-  home's `security` read and write under the profile (exit and ms, bounded at 10 s; it calls
-  none unconfined, which hangs), and where Claude Code's own store write lands (`claude mcp
-  add --client-secret`, a random value): the file, its mode and keys, or nowhere. Where the
+  home's `security` read and write under the profile (exit and ms, bounded at 10 s; no
+  `security` write unconfined, which hangs), and where Claude Code's own store write lands
+  (`claude mcp add --client-secret`, a random value): the file, its mode and keys, or
+  nowhere. Where the
   self-test fails it prints the evidence: every Seatbelt denial of the Node (`log show`) and
   the newest Node crash report's reason and aborting frames, which is how the dyld halt was
   found. The
