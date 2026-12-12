@@ -101,8 +101,9 @@ from none.
   the real login keychain. `auth status` and the login page behave as in D.
 - So the helped runner's Claude Code keeps its sign-in in its engine home, as designed; and
   the keychain device's runner, on macOS, keeps none: a sign-in there would read not signed
-  in at its status check (Fact 8), never a false success. Nothing of TinyAssets calls
-  `security` with `HOME` an engine home, and nothing may.
+  in at its status check (Fact 8), never a false success. Nothing of TinyAssets touches a
+  keychain item with `HOME` an engine home; since `untangle/device-signin-macos-store` the
+  device sets only that home's default keychain (`device-signin-macos-store.md`).
 
 ## How it was proved
 
@@ -126,11 +127,18 @@ from none.
 
 ## Owed
 
-- [ ] On a keychain Mac, the app's own runner keeps no Claude Code sign-in: in the user's
+- [x] ~~On a keychain Mac, the app's own runner keeps no Claude Code sign-in: in the user's
   session with `HOME` the engine home, `security` hangs and Claude Code skips its write (the
   probe, above). Research, then fix, where Claude Code's store goes there (an engine home
   `security` can use, or the CLI's file store reached another way), with this job asserting
-  J as it asserts D: `untangle/device-signin-macos-store`.
+  J as it asserts D: `untangle/device-signin-macos-store`.~~ Built in
+  `untangle/device-signin-macos-store` (`device-signin-macos-store.md`): no documented switch
+  forces Claude Code's file store, so every engine home a device makes, and each key run's,
+  is given the view D has, its default keychain the System keychain (`homeKeychain`, one
+  macOS step in the system table, the same for every engine). Claude Code's write there is
+  refused at once and lands in the engine home's `.credentials.json`, in the user's session
+  as in the helper's, so the two modes now share one store. This job asserts J, A and G as it
+  asserts D, and records C, J under a profile denying securityd.
 - [ ] The founder signs Claude Code, then Codex, in from the window of a protected install, the
   same rows and buttons as the keychain mode's: `live:` the founder's first protected-install
   sign-in.

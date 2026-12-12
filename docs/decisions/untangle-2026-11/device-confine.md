@@ -83,10 +83,12 @@ real move (Direction 5). Below are the facts, the design, and the proposed split
     so that the loopback forwarder is the only socket a run reaches.
   - bubblewrap needs unprivileged user namespaces. Ubuntu 24.04 restricts those by AppArmor by
     default, and a profile in `/etc/apparmor.d` (root) lifts the restriction [U1].
-- **Keychains.** Claude Code keeps its sign-in in the macOS Keychain keyed to its config folder
-  (`device-runner.md` §2). A confinement that runs the CLI as another user (the sandbox's
-  pool-user model, which the device's root helper could make) loses the owner's login keychain.
-  So the confinement runs the CLI as the same user, under an OS profile.
+- **Keychains.** On a device Claude Code keeps its sign-in in the engine home's
+  `.credentials.json`, never the macOS Keychain: every engine home's default keychain is the
+  System keychain (`device-runner.md` §2, `device-signin-macos-store.md`), so a confinement
+  needs no keychain exception for a sign-in. What `security` answers under a profile denying
+  securityd is the `keychain-probe` job's context C, recorded for that research. The
+  confinement runs the CLI as the same user, under an OS profile.
 
 ## 4. The design chosen
 

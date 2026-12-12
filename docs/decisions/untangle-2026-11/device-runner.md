@@ -58,13 +58,16 @@ macOS and Windows has none.
   file under that directory instead, … and keys the macOS Keychain entry to that directory
   too, so a session with a different `CLAUDE_CONFIG_DIR` reads a different entry".
   Sessions are under the same folder (above). On a device its `HOME` is the engine home
-  (`engineEnv`), which holds no keychain, so it keeps **no Keychain entry** there, as the
-  `keychain-probe` job ran it on macOS 15 and 26 (`device-install-helper-signin.md`): in the
-  root session (the helper's runner) `security` sees the System keychain alone, its add is
-  refused at once, and the write lands in `.credentials.json` (0600); in the user's own
-  session (the keychain device's runner) `security` there has no default keychain and its add
-  hangs (60 s, then killed), so Claude Code gives up past its 2000 ms and the write lands
-  nowhere. Nothing of TinyAssets may call `security` with `HOME` an engine home.
+  (`engineEnv`), and on macOS every home a device makes has the System keychain as its
+  default keychain (`homeKeychain`, `device-signin-macos-store.md`), the view the helper's
+  runner has anyway. With that `HOME`, `security` finds no item (44) and its add is refused
+  at once (195), so Claude Code keeps **no Keychain entry** there and its write lands in
+  `.credentials.json` (0600), in the root session (the helper's runner) and the user's own
+  (the keychain device's runner) alike, as the `keychain-probe` job runs it on macOS 15 and 26.
+  Without the view, the user's own session had no default keychain there, its add hung (60 s,
+  then killed), and Claude Code's write landed nowhere (`device-install-helper-signin.md`).
+  Nothing of TinyAssets touches a keychain item with `HOME` an engine home; the device sets
+  only that home's default keychain.
 - **Codex** [C3][C4]: everything is under `CODEX_HOME` ("configuration, credentials, logs, and
   sessions"), default `~/.codex`. `cli_auth_credentials_store` is `file` (`auth.json` under
   `CODEX_HOME`), `keyring` (the OS store) or `auto`. In 0.166.0's source the keyring entry is

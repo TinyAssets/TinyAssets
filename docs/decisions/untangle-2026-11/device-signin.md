@@ -145,11 +145,13 @@ the research's §3, and its tests §8 B (`device-install.research.md`, read from
   first device sign-in.
 
 A helped runner's sign-in is `untangle/device-install-helper-signin`. Its probe found that
-this PR's macOS keychain device cannot keep Claude Code's sign-in: in the user's session with
-`HOME` the engine home, `security` hangs and Claude Code's write lands nowhere, so its sign-in
-reads not signed in at the status check (`device-runner.md` §2). Until the fix owed in
-`device-install-helper-signin.md`, the live step above is expected to fail for Claude Code on
-a keychain Mac; whether a Mac with a person at it shows a dialog where CI's hangs is unprobed.
+this PR's macOS keychain device could not keep Claude Code's sign-in: in the user's session
+with `HOME` the engine home, `security` hung and Claude Code's write landed nowhere, so its
+sign-in read not signed in at the status check. `untangle/device-signin-macos-store` gives
+every engine home the System keychain as its default, so Claude Code keeps its sign-in in the
+engine home's `.credentials.json` there too (`device-runner.md` §2,
+`device-signin-macos-store.md`): the live step above is expected to pass for Claude Code on a
+keychain Mac, and records any dialog macOS shows a person there.
 
 ## Sources (read 2026-12-09)
 

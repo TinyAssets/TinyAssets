@@ -92,6 +92,16 @@ export interface InstallSystem {
    * macOS (its own synopsis, `script [-q] [file [command ...]]`).
    */
   readonly terminal: Terminal;
+  /**
+   * The keychain view every engine home a device makes gets (`homeKeychain`;
+   * `device-signin-macos-store.md`), or null where a home needs none: `keychain`, the default
+   * keychain the home's own preferences name, one the user cannot write, so a CLI run with
+   * `HOME` that home finds no item and has its write refused at once, and keeps its sign-in in
+   * its own file store, as under the helper's daemon; `read`, the command printing the home's
+   * default; `set`, the one naming `keychain` its default. Each runs with `HOME` the home.
+   */
+  readonly homeKeychain: { readonly keychain: string; readonly read: readonly string[];
+                           readonly set: readonly string[] } | null;
 }
 
 /** The helper's launch daemon's label (macOS). */
@@ -253,7 +263,13 @@ const LINUX: InstallSystem = {
       "the user's could read or change the runner's memory";
   },
   terminal: "util-linux",
+  homeKeychain: null,
 };
+
+/** macOS's System keychain, which every user reads and none but root writes. */
+const SYSTEM_KEYCHAIN = "/Library/Keychains/System.keychain";
+/** `security(1)`'s default keychain in the user's preference domain, the one `HOME` names. */
+const DEFAULT_KEYCHAIN = ["/usr/bin/security", "default-keychain", "-d", "user"] as const;
 
 const MACOS: InstallSystem = {
   os: DEVICE_OS["darwin"]!,
@@ -291,6 +307,8 @@ const MACOS: InstallSystem = {
                        ran(["codesign", "--display", "--entitlements", "-", "--xml", runtime]).out);
   },
   terminal: "bsd",
+  homeKeychain: { keychain: SYSTEM_KEYCHAIN, read: DEFAULT_KEYCHAIN,
+                  set: [...DEFAULT_KEYCHAIN, "-s", SYSTEM_KEYCHAIN] },
 };
 
 /** Every system the protected install installs on, by Node's name for it. */

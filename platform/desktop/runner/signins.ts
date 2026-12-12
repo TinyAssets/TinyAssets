@@ -7,6 +7,7 @@
  * credential is read into the report: a status check's answer is read for its
  * `status_equals` fields alone.
  */
+import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -20,7 +21,8 @@ import { engineEnv, homeDirs } from "../../sandbox/runner/core/engine-env.ts";
 import { homeOf } from "../../sandbox/runner/core/session.ts";
 import { spawnBounded } from "../../sandbox/runner/core/spawn.ts";
 
-import { type DeviceLayout, type DeviceSystem, engineHomeName } from "./layout.ts";
+import { SYSTEMS } from "../install/system.ts";
+import { type DeviceLayout, type DeviceSystem, deviceSystem, engineHomeName } from "./layout.ts";
 
 /** One engine's sign-in here, as the report names it. */
 export interface Signin {
@@ -28,12 +30,50 @@ export interface Signin {
   readonly signed_in: boolean;
 }
 
-/** The engine's one home here, made with the folders its record's home variables name. */
+/**
+ * The engine's one home here, made with the folders its record's home variables name and the
+ * system's keychain view (`homeKeychain`).
+ */
 export function engineHome(layout: DeviceLayout, rec: Served): string {
   const home = homeOf(layout, engineHomeName(rec));
   safeDirs("/", home, 0o700);
   homeDirs(home, rec);
+  homeKeychain(home);
   return home;
+}
+
+/**
+ * `home` given the system's keychain view (`InstallSystem.homeKeychain`; macOS's alone,
+ * `device-signin-macos-store.md`): its default keychain read with `HOME` the home its whole
+ * environment (each command names its program by its path), and set only when it names
+ * another or none. Nothing here touches a keychain item. Each call is bounded
+ * (`COMMAND_MS`) and runs before this returns, so no caller starts a CLI in a home without it;
+ * one that fails or outlasts its bound throws, so the home takes no run and its caller says why.
+ */
+export function homeKeychain(home: string): void {
+  const view = SYSTEMS[deviceSystem()].homeKeychain;
+  if (view === null) {
+    return;
+  }
+  const call = (argv: readonly string[]) => {
+    const done = spawnSync(argv[0]!, argv.slice(1), {
+      env: { HOME: home }, encoding: "utf8", timeout: COMMAND_MS,
+      killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] });
+    if (done.error !== undefined) {
+      throw new Error(`the keychain view of ${home} failed: ${argv.join(" ")}: ${
+        done.error.message}`);
+    }
+    return done;
+  };
+  const read = call(view.read);
+  if (read.status === 0 && read.stdout.trim().replace(/^"|"$/g, "") === view.keychain) {
+    return;
+  }
+  const set = call(view.set);
+  if (set.status !== 0) {
+    throw new Error(`the keychain view of ${home} failed: ${view.set.join(" ")} exited ${
+      set.status ?? set.signal}: ${set.stderr.trim()}`);
+  }
 }
 
 /** Each engine's login status here, by its record's own check (`loginStatus`). */
