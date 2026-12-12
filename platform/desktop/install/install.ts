@@ -30,7 +30,9 @@ import {
 import { dirname, join } from "node:path";
 
 import { LOCKS } from "../../sources/src/locks.ts";
-import { installEngine, type InstallRecord } from "../../sandbox/runner/core/install.ts";
+import {
+  installEngine, type InstallRecord, removedTree,
+} from "../../sandbox/runner/core/install.ts";
 
 import { helperIdentity, stateFolder } from "../helper/identity.ts";
 import { runnerPath } from "./env.ts";
@@ -97,12 +99,24 @@ function owned(dir: string): void {
 
 /**
  * The install written whole beside the root and swapped in by rename, so a start never finds
- * half of one; the user registered; the helper's unit written and (re)started.
+ * half of one; the user registered; the helper's unit written and (re)started. Written on a
+ * umask of its own (022), whatever its caller's: `sudo` keeps a caller's 077, which would make
+ * the tree root's alone, so the user's runner could run none of it.
  */
 export async function install(o: InstallOptions): Promise<void> {
+  const was = process.umask(0o022);
+  try {
+    await written(o);
+  } finally {
+    process.umask(was);
+  }
+}
+
+async function written(o: InstallOptions): Promise<void> {
   const system = installSystem();
   const next = `${o.root}.next`;
-  rmSync(next, { recursive: true, force: true });
+  // A cut-short install's, whose engines' check homes may be their user's (`removedTree`).
+  await removedTree(next);
   mkdirSync(join(next, "runtime"), { recursive: true, mode: 0o755 });
   mkdirSync(join(next, "lib"), { recursive: true, mode: 0o755 });
   mkdirSync(join(next, "engines"), { recursive: true, mode: 0o755 });

@@ -47,7 +47,7 @@ const SDK_RELEASE = "2.62.0";
  * copies' hashes take each staged file's mode: git's, 0644 (`image.ts` stages so). A new
  * recipe is a new image: a paid build, then the pin PR.
  */
-const RECIPE = "54968df516ecd9c1f0d6afda79294f6107919ec243f4f6cb5b542a8fed7e33a1";
+const RECIPE = "a8d1ccf5585cef7016b05b094f7f6cf7a8b60ea00d21cb3bc745611510b7cb3b";
 
 /**
  * E2B's SDK as far as the image's steps reach it (`Template`, `Template.to_json`), written
@@ -237,9 +237,9 @@ function outsideSession(path: string, source: string): string[] {
  * the hook program the runner carries.
  */
 type Build = (root?: string) => Promise<{ hooks: Built; runner: Built; probes: Built }>;
-async function bundler(): Promise<{ build: Build; engines: (root?: string) => Promise<Built> }> {
+async function bundler(): Promise<{ build: Build; engines: (root?: string) => Built }> {
   return await import(pathToFileURL(BUILD).href) as
-    { build: Build; engines: (root?: string) => Promise<Built> };
+    { build: Build; engines: (root?: string) => Built };
 }
 
 /** A pair's record in `passed.json`, as far as the pin's guard reads it. */
@@ -368,7 +368,7 @@ describe("the image", () => {
 
 describe("the image's install of its engines", () => {
   it("is the core's, carrying no record, catalog or protocol of the runner's", async () => {
-    const { inputs } = await (await bundler()).engines();
+    const { inputs } = (await bundler()).engines();
     expect(inputs).toEqual(expect.arrayContaining(["sandbox/runner/core/install.ts",
                                                    "sandbox/template/engines.ts"]));
     expect(inputs.filter((path) => path.startsWith("sources/records/")
@@ -429,7 +429,7 @@ describe("the pair", () => {
     const bundling = await bundler();
     const built = await bundling.build();
     const reached = [...new Set([...built.hooks.inputs, ...built.runner.inputs,
-                                 ...built.probes.inputs, ...(await bundling.engines()).inputs])]
+                                 ...built.probes.inputs, ...bundling.engines().inputs])]
       .filter((path) => path.endsWith(".ts"));
     expect(reached).toEqual(expect.arrayContaining([STARTER, SESSION]));
     expect(reached.flatMap((path) => outsideSession(path, readFileSync(join(PLATFORM, path),

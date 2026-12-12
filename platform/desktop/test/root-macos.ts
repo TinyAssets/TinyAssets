@@ -7,13 +7,14 @@
  *
  * A release made as the release workflow makes one, attested by a stand-in Sigstore
  * (`made-release.ts`), served here over HTTPS, is installed by its fresh-download installer as
- * `sudo` runs it for the runner's user, its launch daemon too. Then:
+ * `sudo` runs it for the runner's user, its launch daemon too, under a caller's umask of 077
+ * and with the network's way out a proxy (`HTTPS_PROXY`, `connect-proxy.ts`). Then:
  *
  * - the install proves, or is `unprotected` for SIP alone where this runner runs with it off,
  *   and every path in it is root's;
  * - its Node is re-signed with the hardened runtime and no `get-task-allow`, and runs, as does
- *   each engine the core installed from its lock, as the user, on the helped runner's
- *   environment;
+ *   each engine the core installed from its lock, fetched by the proxy, as the user, on the
+ *   helped runner's environment;
  * - an engine started by `#!/usr/bin/env node` (Codex) runs on the install's Node on that
  *   environment, never on a `node` planted in `/usr/local/bin`, which Homebrew gives an Intel
  *   Mac's user to write (`device-node.md`);
@@ -43,6 +44,7 @@ import { helperSocket } from "../helper/paths.ts";
 import { PROVEN, proveInstall } from "../install/proof.ts";
 import { nodeSystem, nodeTarball, pinnedNodeTarball } from "../install/runtime.ts";
 import { accountOf, DAEMON_LABEL, runtimeOpen, sipHeld, SYSTEMS } from "../install/system.ts";
+import { connectProxy } from "./connect-proxy.ts";
 import { madeRelease } from "./made-release.ts";
 
 const PLATFORM = process.env["TA_PLATFORM"] ?? "";
@@ -111,12 +113,16 @@ madeRelease({ platform: PLATFORM, keys: `${WORK}/sigstore`, version: 1, out: `${
               env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: WORK } });
 
 // Its fresh-download installer, as `sudo sh tinyassets-install` runs it for this runner's user,
-// trusting the trial's certificate as the network's.
+// trusting the trial's certificate as the network's, under a caller's umask of 077, its way
+// out the proxy.
+const proxy = await connectProxy();
 const installed = await new Promise<{ status: number | null; out: string; err: string }>(
   (resolve) => {
-    const child = spawn("/bin/sh", [`${releases}/r1/tinyassets-install`], {
+    const child = spawn("/bin/sh", ["-c", 'umask 077 && exec /bin/sh "$@"', "sh",
+                                    `${releases}/r1/tinyassets-install`], {
       env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", SUDO_UID: String(UID),
              SSL_CERT_FILE: `${WORK}/cert.pem`, NODE_EXTRA_CA_CERTS: `${WORK}/cert.pem`,
+             HTTPS_PROXY: proxy.url, https_proxy: proxy.url,
              NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" },
       stdio: ["ignore", "pipe", "pipe"] });
     let [out, err] = ["", ""];
@@ -129,6 +135,7 @@ const installed = await new Promise<{ status: number | null; out: string; err: s
     child.once("close", (status) => resolve({ status, out, err }));
   });
 server.close();
+proxy.close();
 said("the fresh-download installer installs release 1 on macOS", installed.status === 0,
      { status: installed.status, out: installed.out.slice(-600), err: installed.err.slice(-1500) });
 if (installed.status !== 0) {
@@ -168,11 +175,14 @@ const sip = run(["csrutil", "status"]).out.trim();
     const ran = run([engineBin(join(ROOT, "engines"), record), "--version"], USER,
                     runnerEnv(ACCOUNT!, RUNTIME));
     return [record.id, ran.status === 0 && ran.out.includes(record.cli.install.version)
-      || (ran.out || ran.err).trim().slice(0, 300)];
+      && record.cli.hosts.registry.every((host) => proxy.tunnels.includes(`${host}:443`))
+      || { said: (ran.out || ran.err).trim().slice(0, 300),
+           tunnels: [...new Set(proxy.tunnels)] }];
   }));
   const open = runtimeOpen(display.err, entitlements.out);
-  said("the runtime is hardened and runs, and each engine runs on it", open === null && HOME !== ""
-    && runs.out.trim() === "42" && Object.values(engines).every((ok) => ok === true),
+  said("the runtime is hardened and runs, and each engine, fetched by the proxy, runs on it",
+       open === null && HOME !== "" && runs.out.trim() === "42"
+       && Object.values(engines).every((ok) => ok === true),
   { open, flags: display.err.match(/flags=\S+/)?.[0], runs: runs.out.trim() || runs.err,
     engines });
 }

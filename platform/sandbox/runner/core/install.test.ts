@@ -21,8 +21,8 @@
  */
 import { createHash } from "node:crypto";
 import {
-  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
-  readlinkSync, renameSync, rmSync, writeFileSync,
+  chmodSync, chownSync, existsSync, lchownSync, lstatSync, mkdirSync, mkdtempSync, readdirSync,
+  readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -457,6 +457,48 @@ describe("an install's check of its CLI", () => {
                   { uid: OTHER, gid: OTHER, path: `${bin}:/usr/bin:/bin` });
     expect(installedAt(engines, record)).toBe(true);
     // Its home went with its check.
+    expect(readdirSync(engines)).toEqual(["standin"]);
+  });
+
+  it("removes a home its user left with that user's rights alone, never walking it as root",
+     async () => {
+    chmodSync(join(engines, ".."), 0o755);
+    mkdirSync(engines, { mode: 0o755 });
+    // A cut-short check's home, its user's: folders and files of theirs, one they made
+    // unwritable, a link out of it, and a folder only root may empty, as a swap mid-walk
+    // could hand root.
+    const home = join(engines, ".standin.home");
+    const outside = join(engines, "..", "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "kept"), "");
+    mkdirSync(join(home, "theirs", "deep"), { recursive: true });
+    writeFileSync(join(home, "theirs", "deep", "file"), "");
+    mkdirSync(join(home, "unwritable"));
+    writeFileSync(join(home, "unwritable", "file"), "");
+    symlinkSync(outside, join(home, "out"));
+    for (const path of [home, join(home, "theirs"), join(home, "theirs", "deep"),
+                        join(home, "theirs", "deep", "file"), join(home, "unwritable"),
+                        join(home, "unwritable", "file")]) {
+      chownSync(path, OTHER, OTHER);
+    }
+    lchownSync(join(home, "out"), OTHER, OTHER);
+    chmodSync(join(home, "unwritable"), 0o500);
+    mkdirSync(join(home, "roots"));
+    writeFileSync(join(home, "roots", "file"), "");
+    const lock = plainLock();
+    const record = standIn(lock);
+    const runs = { uid: OTHER, gid: OTHER, path: "/usr/bin:/bin" };
+    // What its user may not remove stays, and so does the home: nothing is installed.
+    await expect(install(record, lock, loopback, runs))
+      .rejects.toThrow(/uid 4242's and still holds what it wrote/);
+    expect(existsSync(join(home, "roots", "file"))).toBe(true);
+    expect(readdirSync(home)).toEqual(["roots"]);
+    expect(readdirSync(outside)).toEqual(["kept"]);
+    expect(existsSync(join(engines, "standin"))).toBe(false);
+    // Once root's own folder is gone, the next install removes the home and installs.
+    rmSync(join(home, "roots"), { recursive: true });
+    await install(record, lock, loopback, runs);
+    expect(installedAt(engines, record)).toBe(true);
     expect(readdirSync(engines)).toEqual(["standin"]);
   });
 

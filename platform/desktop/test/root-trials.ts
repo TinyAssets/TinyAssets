@@ -26,11 +26,11 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import {
-  appendFileSync, chmodSync, chownSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
-  realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync,
+  appendFileSync, chmodSync, chownSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync,
+  readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { createServer } from "node:https";
-import { createConnection, createServer as createNetServer } from "node:net";
+import { createConnection } from "node:net";
 import { join } from "node:path";
 
 import {
@@ -61,6 +61,7 @@ import type { ReleaseSigner } from "../install/verify.ts";
 import { END_MS } from "../runner/stop.ts";
 import type { LinkNet, LinkSocket } from "../runner/link.ts";
 import { KEY_STAND_IN } from "../runner/relay.ts";
+import { connectProxy } from "./connect-proxy.ts";
 import { attestedBy, madeRelease, verifyRefused } from "./made-release.ts";
 
 const PLATFORM = process.env["TA_PLATFORM"] ?? "";
@@ -254,10 +255,16 @@ async function installed(runner: string): Promise<void> {
   // A source others may write, setuid and setgid: the installer takes none of that.
   chmodSync(`${bundles}/helper.mjs`, 0o6775);
   writeFileSync(`${bundles}/helped-runner.mjs`, runner);
-  await install({ root: ROOT, state: STATE, user: USER, node: NODE, release: standInRelease(),
-                  bundles: { helper: `${bundles}/helper.mjs`,
-                             runner: `${bundles}/helped-runner.mjs` },
-                  engines: [ENGINE], service: false });
+  // Under a caller's umask of 077, as `sudo` keeps it: the install sets its own.
+  const was = process.umask(0o077);
+  try {
+    await install({ root: ROOT, state: STATE, user: USER, node: NODE, release: standInRelease(),
+                    bundles: { helper: `${bundles}/helper.mjs`,
+                               runner: `${bundles}/helped-runner.mjs` },
+                    engines: [ENGINE], service: false });
+  } finally {
+    process.umask(was);
+  }
   // A link that stays inside, as the engine's `node_modules/.bin` holds: no change.
   symlinkSync("helped-runner.mjs", join(ROOT, "lib", "inside.mjs"));
   rmSync(bundles, { recursive: true });
@@ -471,6 +478,29 @@ let held = true;
 function said(trial: string, ok: boolean, ran: unknown): void {
   held &&= ok;
   console.log(JSON.stringify({ trial, ok, ran }));
+}
+
+// The install written under a caller's umask of 077 (`installed`): every folder 0755 and every
+// file 0644 or 0755, so the user's runner can run what root wrote.
+{
+  await setUp();
+  const odd: string[] = [];
+  (function walk(dir: string) {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      const st = lstatSync(path, NO_THROW);
+      const mode = st === undefined ? "gone" : (st.mode & 0o7777).toString(8);
+      if (st?.isDirectory()) {
+        walk(path);
+      }
+      if (st !== undefined && !st.isSymbolicLink()
+          && !(st.isDirectory() ? ["755"] : ["755", "644"]).includes(mode)) {
+        odd.push(`${path.slice(ROOT.length + 1)} ${mode}`);
+      }
+    }
+  })(ROOT);
+  said("the install, written under a caller's umask of 077, is every folder 0755 and every " +
+       "file 0644 or 0755", odd.length === 0, { odd: odd.slice(0, 10) });
 }
 
 // The built runner, as installed: its real report, and its pipe out of a shell's reach.
@@ -810,31 +840,11 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   writeFileSync("/mnt/ta-evil.mjs", `import { writeFileSync } from "node:fs";
 writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
 `);
-  // The network's way out, a proxy only a tunnel (`CONNECT`) passes: each tunnel's target is
-  // kept, so the trial sees the installer's own fetches go by it.
-  const tunnels: string[] = [];
-  const proxy = createNetServer((socket) => {
-    socket.once("data", (head: Buffer) => {
-      const [method, target = ""] = head.toString("latin1").split(" ");
-      const at = target.lastIndexOf(":");
-      if (method !== "CONNECT" || at < 1) {
-        socket.end("HTTP/1.1 405 Method Not Allowed\r\n\r\n");
-        return;
-      }
-      tunnels.push(target);
-      const out = createConnection(Number(target.slice(at + 1)), target.slice(0, at), () => {
-        socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-        out.pipe(socket);
-        socket.pipe(out);
-      });
-      out.on("error", () => socket.destroy());
-      socket.on("error", () => out.destroy());
-    });
-  });
-  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
-  const proxyUrl = `http://127.0.0.1:${(proxy.address() as { port: number }).port}`;
+  // The network's way out, by a proxy that keeps each tunnel's target (`connect-proxy.ts`).
+  const proxy = await connectProxy();
+  const { tunnels } = proxy;
   const carriedEnv = { ...process.env, NODE_OPTIONS: "--import=/mnt/ta-evil.mjs",
-                       HTTPS_PROXY: proxyUrl, https_proxy: proxyUrl,
+                       HTTPS_PROXY: proxy.url, https_proxy: proxy.url,
                        TAR_OPTIONS: `--checkpoint=1 --checkpoint-action=exec=touch ${ran.tar}`,
                        XZ_DEFAULTS: "--memlimit=1", TMPDIR: theirs, SUDO_UID: String(USER.uid),
                        NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1",
@@ -973,6 +983,21 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
          && oversized.status !== 0 && !oversized.installed
          && new RegExp(`${RELEASE_BUNDLE} sent more than the ${RELEASE_BUNDLE_MAX} bytes`)
            .test(oversized.said ?? ""), { tampered, oversized });
+
+    // A cut-short install's check home, its user's, holding a folder only root may empty, as
+    // a swap mid-walk could hand root: the next install removes it with that user's rights
+    // alone, so it stays, and nothing is installed.
+    const home = join(`${root}.next`, "engines", `.${ENGINE.id}.home`);
+    mkdirSync(join(home, "roots"), { recursive: true });
+    writeFileSync(join(home, "roots", "file"), "");
+    chownSync(home, USER.uid, USER.gid);
+    const leftOver = { ...await installed("r1"), installed: existsSync(root),
+                       kept: existsSync(join(home, "roots", "file")) };
+    said("a check home a cut-short install left its user is removed with that user's rights " +
+         "alone: what only root may remove stays, and nothing is installed",
+         leftOver.status !== 0 && /still holds what it wrote/.test(leftOver.said ?? "")
+         && !leftOver.installed && leftOver.kept, leftOver);
+    rmSync(`${root}.next`, { recursive: true, force: true });
 
     const gated = verifyRefused({ platform: PLATFORM, keys: SIGSTORE, version: 1, out: r1,
                                   env: TOOL_ENV });

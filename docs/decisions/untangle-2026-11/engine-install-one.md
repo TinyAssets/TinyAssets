@@ -16,6 +16,13 @@ template. No place runs npm or an install script, so the build account is gone.
   run user (`ta-run-0`) and the image's Node.
 - **Umask-proof:** every folder the install makes is made by `safeDirs` (its mode set on an
   open descriptor), and the marker by `safeWrite`, so a root umask of 077 makes the same tree.
+  The protected install writes its whole tree on a umask of its own (022), the entry's too.
+- **Root never walks a tree another user may write** (`fsafe.ts`): the check's home is given
+  to its user, whose processes could swap a folder in it for a link mid-walk. So it is removed
+  by `removedTree`: a folder this process owns entry by entry, one another user owns emptied by
+  that user in a bounded child started in it (`find -delete`), then removed by `rmdir`. What
+  that user may not remove stays, and the install is refused. The protected install removes a
+  cut-short `<root>.next` the same way (found in review 6314447519).
 - **`InstallRecord`**, the record's fields the install reads (id, `install`, `home_env`, `env`,
   `no_update`, the registry hosts), with `installRecord()` to pick them. `spawnBounded` moved
   to `core/spawn.ts`, `engineEnv`/`homeDirs` to `core/engine-env.ts`, and `HEARTBEAT_MS` to
@@ -25,10 +32,12 @@ template. No place runs npm or an install script, so the build account is gone.
   npm record, each lock bundled in the installer (`LOCKS`), so a release carries no lock file.
   The tree is made root's after. The entry (`tinyassets-install.sh`) sets its own umask (022),
   makes its work folder 0700, and runs the installer's Node with `--use-env-proxy`.
-- **The template** (`template/engines.ts`, bundled on its own by `build/bundle.mjs --engines`)
-  is staged as `install-engines.mjs` with `engines.json` (the spec's `InstallRecord`s) and
-  the locks; `image.py` runs it as root, then removes what it was handed. The image's tag
-  follows the install's code and those fields alone, never a model's change or the runner.
+- **The template** (`template/engines.ts`, bundled on its own by `build/bundle.mjs`
+  `engines`, which `image.ts` imports and builds once a process, in-process) is staged as
+  `install-engines.mjs` with `engines.json` (the spec's `InstallRecord`s) and the locks;
+  `image.py` runs it as root, then removes what it was handed. The check runs on
+  `<node prefix>/bin` first. The image's tag follows the install's code and those fields
+  alone, never a model's change or the runner.
 - **Deleted:** the build account (`BUILD_USER`, `buildAccount`, `asBuildAccount`,
   `sweepBuildAccount`), `CERTIFICATE` and `certificatesOf`, the desktop's own npm
   `installEngine`, the system table's `makeAccount`, `asAccount`, `endSession`, `openedPath`,
@@ -49,6 +58,14 @@ template. No place runs npm or an install script, so the build account is gone.
 - **`desktop/test/engines.ts` keeps its PATH write:** the install no longer needs it, but its
   sign-in leg runs the CLI by `engineEnv`, which takes the process's PATH, as the app's host
   sets it for its runner.
+- **`core/layout.ts` imports `./fsafe.ts` with its extension:** the desktop's scripts
+  (`packaged.mjs`, the e2e tests, the release tools) load it in Node as it is, which resolves a
+  specifier only as written; CI's Mac app jobs and desktop app leg found it.
+  `desktop/guards/node.test.ts` now loads every `.ts` module those scripts import under Node's
+  type stripping, as `contract/guards/node.test.ts` does for the contract.
+- **The image's install bundle was a second Node and esbuild each call** of `tag()` and
+  `stage()` (review 6314447519): one in-process `buildSync`, kept for the process. The deploy
+  guard "names the pair it deploys…" went from about 1.55 s to about 1.1-1.3 s alone.
 - **The installer's Node said "EnvHttpProxyAgent is experimental"** on each run;
   `--disable-warning=UNDICI-EHPA` keeps that off the user's terminal.
 - `image.ts`'s own lock-digest and bin-path checks went: the sources guard and
@@ -61,9 +78,15 @@ template. No place runs npm or an install script, so the build account is gone.
 - `template.test.ts`: the new recipe; a core install change and a record's install field move
   the image's tag, a model's change does not; the engines' bundle carries no record, catalog,
   `served.ts`, protocol, frames or session.
+- `core/install.test.ts` also: a home its user left, holding a folder only root may empty
+  and a link out, is removed with that user's rights alone, and refused until it can be.
 - The Linux root trials: release 1 installs under a caller's umask 077 through a `CONNECT`
-  proxy given by `HTTPS_PROXY`, every engine marked, root's, fetched by the proxy and run by
-  the user naming its version. The macOS root trial runs every engine as the user.
+  proxy given by `HTTPS_PROXY` (`connect-proxy.ts`), every engine marked, root's, fetched by
+  the proxy and run by the user naming its version; the stand-in install written under a umask
+  of 077 is every folder 0755 and every file 0644 or 0755; a cut-short check home its user
+  holds, with a folder only root may empty, stops the next install, root removing none of it.
+  The macOS root trial runs its installer the same way (umask 077, the proxy) and every engine
+  as the user.
 - Each mutation was run once against its test and failed it (the PR body holds the table).
 
 ## Owed

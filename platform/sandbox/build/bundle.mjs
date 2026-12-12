@@ -7,11 +7,11 @@
 // runner carries its hook program (`TA_HOOK_PROGRAM`), a CommonJS file built first from its
 // own entry (`runner/hook-entry.ts`), which the runner writes beside itself. The template's
 // install of its engines (`template/engines.ts`) is a bundle of its own too, which the image
-// stages (`template/image.ts`), so the image's tag follows its bytes and nothing else.
+// stages (`template/image.ts` imports `engines`, built in its own process), so the image's tag
+// follows its bytes and nothing else.
 //
 //   node sandbox/build/bundle.mjs <runner> <probes>   writes the runner to <runner> and the
 //                                                      probes to <probes>
-//   node sandbox/build/bundle.mjs --engines <file>    writes the template's install to <file>
 import { createHash } from "node:crypto";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -35,7 +35,12 @@ const ENTRIES = Object.freeze({ hooks: "sandbox/runner/hook-entry.ts",
  * one without its ES module loader, about 7 ms sooner on each event and call that runs it.
  */
 async function one(root, entry, define, format = "esm") {
-  const built = await esbuild.build({
+  return built(await esbuild.build(options(root, entry, define, format)));
+}
+
+/** A bundle's options: one for every build (`one`, `engines`). */
+function options(root, entry, define, format = "esm") {
+  return {
     entryPoints: [join(root, entry)],
     bundle: true,
     platform: "node",
@@ -53,10 +58,14 @@ async function one(root, entry, define, format = "esm") {
     write: false,
     outfile: join(root, "bundle.mjs"),
     metafile: true,
-  });
-  const bytes = Buffer.from(built.outputFiles[0].contents);
+  };
+}
+
+/** A build's one output: its bytes, their SHA-256 and the source files it was built from. */
+function built(result) {
+  const bytes = Buffer.from(result.outputFiles[0].contents);
   return { bytes, sha: createHash("sha256").update(bytes).digest("hex"),
-           inputs: Object.keys(built.metafile.inputs).sort() };
+           inputs: Object.keys(result.metafile.inputs).sort() };
 }
 
 /**
@@ -72,22 +81,22 @@ export async function build(root = platform) {
   return { hooks, runner, probes };
 }
 
-/** The template's install of its engines, of the platform tree at `root`, in memory. */
-export async function engines(root = platform) {
-  return await one(root, ENTRIES.engines, {});
+/**
+ * The template's install of its engines, of the platform tree at `root`, in memory: built at
+ * once (esbuild's `buildSync`), so the image's tag, which is no promise, takes it in-process.
+ */
+export function engines(root = platform) {
+  return built(esbuild.buildSync(options(root, ENTRIES.engines, {})));
 }
 
 if (process.argv[1] !== undefined
     && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const [first, second, ...rest] = process.argv.slice(2);
-  if (first === undefined || second === undefined || rest.length > 0
-      || second === "--engines") {
-    throw new Error("bundle.mjs <runner> <probes> | bundle.mjs --engines <file>");
+  if (first === undefined || second === undefined || rest.length > 0) {
+    throw new Error("bundle.mjs <runner> <probes>");
   }
-  const built = first === "--engines" ? [[resolve(second), await engines()]]
-    : await build().then(({ runner, probes }) => [[resolve(first), runner],
-                                                  [resolve(second), probes]]);
-  for (const [file, bundle] of built) {
+  const { runner, probes } = await build();
+  for (const [file, bundle] of [[resolve(first), runner], [resolve(second), probes]]) {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, bundle.bytes);
   }

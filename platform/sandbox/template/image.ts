@@ -29,12 +29,10 @@
  * prints `name:tag`; with `--stage`, it first stages the image's files in `<dir>` and writes
  * the spec to `<file>`, what `image.py build` reads.
  */
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync,
+  chmodSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -47,11 +45,11 @@ import { INBOX, INCOMING, LOADER, RUNNERS, STATE_DIR } from "../runner/protocol"
 import { ENGINE_ROOT, SYNC_HOME } from "../runner/sandbox";
 import { E2B_USER, POOL_PREFIX, SHARED_GROUP, SYNC_USER } from "../runner/users";
 
+// @ts-expect-error: the bundler is plain JavaScript, typed by its use here.
+import { engines } from "../build/bundle.mjs";
 import type { EnginesFile } from "./engines";
 
 const TEMPLATE = dirname(fileURLToPath(import.meta.url));
-/** The sandbox's bundler (`build/bundle.mjs`), whose `--engines` builds the image's install. */
-const BUILD = join(TEMPLATE, "..", "build", "bundle.mjs");
 const PLATFORM = join(TEMPLATE, "..", "..");
 const SOURCES = join(PLATFORM, "sources");
 
@@ -101,12 +99,13 @@ export function spec(): ImageSpec {
   if (dirname(ENGINE_ROOT) !== opt) {
     throw new Error(`the engines (${ENGINE_ROOT}) and the runners (${RUNNERS}) share a parent`);
   }
+  const node = { version: "v22.22.0", prefix: "/usr/local",
+                 sha256: "c33c39ed9c80deddde77c960d00119918b9e352426fd604ba41638d6526a4744" };
   return {
     name: NAME,
     cpu: 2,
     memory_mb: 1024,
-    node: { version: "v22.22.0", prefix: "/usr/local",
-            sha256: "c33c39ed9c80deddde77c960d00119918b9e352426fd604ba41638d6526a4744" },
+    node,
     loader: { path: LOADER, mode: 0o700 },
     no_home: "/nonexistent",
     e2b_user: E2B_USER,
@@ -118,7 +117,7 @@ export function spec(): ImageSpec {
     opt,
     runners: { dir: RUNNERS, mode: 0o755 },
     engines_dir: ENGINE_ROOT,
-    engine_check: { user: `${POOL_PREFIX}0`, path: "/usr/local/bin:/usr/bin:/bin" },
+    engine_check: { user: `${POOL_PREFIX}0`, path: `${node.prefix}/bin:/usr/bin:/bin` },
     install_dir: "/tmp/ta-install",
     workspace: { dir: WORKSPACE, mode: 0o2775 },
     engines: [...served().values()].filter(npmInstalled).map(installRecord),
@@ -132,16 +131,11 @@ interface Staged {
   readonly mode: number;
 }
 
-/** The engines' install, as its own bundle (`BUILD --engines`): what the image's build runs. */
+/** The engines' install, as its own bundle (`build/bundle.mjs` `engines`), built once here. */
+let installBytes: Uint8Array | undefined;
 function installBundle(): Uint8Array {
-  const dir = mkdtempSync(join(tmpdir(), "ta-install-engines-"));
-  try {
-    execFileSync(process.execPath, [BUILD, "--engines", join(dir, "install-engines.mjs")],
-                 { stdio: "ignore" });
-    return readFileSync(join(dir, "install-engines.mjs"));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  installBytes ??= (engines() as { bytes: Uint8Array }).bytes;
+  return installBytes;
 }
 
 /**

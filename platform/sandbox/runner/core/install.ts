@@ -40,7 +40,7 @@
 import { createHash } from "node:crypto";
 import {
   chmodSync, closeSync, copyFileSync, createReadStream, lchownSync, linkSync, lstatSync,
-  openSync, readdirSync, renameSync, rmSync, symlinkSync, writeSync,
+  openSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeSync,
 } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { pipeline } from "node:stream";
@@ -52,7 +52,7 @@ import {
 import type { CliSpec, Install } from "../../../sources/src/schema";
 
 import { engineEnv, homeDirs } from "./engine-env";
-import { safeDirs, safeStream } from "./fsafe";
+import { removeEmpty, safeDirs, safeStream } from "./fsafe";
 import { markInstalled } from "./layout";
 import type { Fetch } from "./send";
 import { spawnBounded } from "./spawn";
@@ -521,13 +521,59 @@ function givenTo(dir: string, runs: Runs): void {
 }
 
 /**
+ * A folder another user owns, emptied by that user (`find -delete`, which follows no link, its
+ * folders first made that user's to write), in a bounded child started in it (its folder, this
+ * process's, holds it in place, and the child needs no way through the folders above): what
+ * that user may not remove stays, so the caller's `rmdir` after refuses it.
+ */
+async function emptiedByOwner(dir: string, owner: { uid: number; gid: number }): Promise<void> {
+  const emptying = spawnBounded(
+    ["/bin/sh", "-c", "chmod u+rwx .; find . -mindepth 1 -type d -exec chmod u+rwx {} +; " +
+     "find . -mindepth 1 -delete"],
+    { env: { PATH: "/usr/bin:/bin" }, cwd: dir, uid: owner.uid, gid: owner.gid,
+      stdio: "ignore" }, VERIFY_MS);
+  await emptying.exit;
+}
+
+/**
+ * `path` removed without this process walking a folder another user may write: a check's home
+ * is given to the user the check runs as, whose processes could swap a folder in it for a link
+ * while root walks it (`fsafe.ts`). A link or file is unlinked where it is (its folder this
+ * process's); a folder this process owns is emptied entry by entry, then removed; one another
+ * user owns is emptied by that user (`emptiedByOwner`), then removed by `rmdir`, which follows
+ * nothing. A folder its user's processes still fill is refused, left for the next try.
+ */
+export async function removedTree(path: string): Promise<void> {
+  const found = lstatSync(path, { throwIfNoEntry: false });
+  if (found === undefined) {
+    return;
+  }
+  if (!found.isDirectory()) {
+    unlinkSync(path);
+    return;
+  }
+  const own = process.getuid?.() ?? found.uid;
+  if (found.uid === own) {
+    for (const name of readdirSync(path)) {
+      await removedTree(join(path, name));
+    }
+  } else if (own === 0) {
+    await emptiedByOwner(path, found);
+  }
+  if (!removeEmpty(path)) {
+    throw new InstallRefused(`${path} is uid ${found.uid}'s and still holds what it wrote, ` +
+                             "so it was left as it is: nothing was installed");
+  }
+}
+
+/**
  * The installed CLI's `verify_argv`, run as `runs` on its PATH, in a home of its own that
  * `runs` owns (given to it last, so nothing of its user's reaches the home while root makes
- * it), naming the record's version.
+ * it), naming the record's version. The home is removed by `removedTree`, before and after.
  */
 async function verified(record: InstallRecord, install: NpmInstall, bin: string, home: string,
                         runs: Runs): Promise<void> {
-  rmSync(home, { recursive: true, force: true });
+  await removedTree(home);
   safeDirs(dirname(home), home, 0o700);
   try {
     homeDirs(home, record);
@@ -545,9 +591,12 @@ async function verified(record: InstallRecord, install: NpmInstall, bin: string,
       throw new InstallRefused(`${record.id}'s ${install.verify_argv.join(" ")} exited ${code}, ` +
                                `not naming ${install.version}: ${text.slice(0, 300).trim()}`);
     }
-  } finally {
-    rmSync(home, { recursive: true, force: true });
+  } catch (error) {
+    // The check's refusal is the one told; a home its user still fills is the next try's.
+    await removedTree(home).catch(() => undefined);
+    throw error;
   }
+  await removedTree(home);
 }
 
 /**

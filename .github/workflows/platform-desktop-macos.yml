@@ -27,6 +27,7 @@ on:
       - "platform/desktop/test/root.mjs"
       - "platform/desktop/test/root-macos.ts"
       - "platform/desktop/test/made-release.ts"
+      - "platform/desktop/test/connect-proxy.ts"
       - "platform/desktop/test/sigstore.ts"
       - "platform/contract/src/device.ts"
       - "platform/sources/locks/**"
