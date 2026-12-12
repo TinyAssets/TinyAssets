@@ -92,7 +92,9 @@ so the core's `safeDirs("/", …)` finds no link on any path it makes (`device-r
   keeps its `.credentials.json` under its config folder, never a Keychain entry while `HOME`
   is the engine home, and Codex its file under `CODEX_HOME` (`device-runner.md` §2), so the
   user's sign-in is there for every run. In the user's own session `security` hangs with that
-  `HOME`, so nothing of TinyAssets calls it there.
+  `HOME`, so nothing of TinyAssets calls it there, and Claude Code's own write there lands
+  nowhere: a keychain-mode Mac keeps no Claude Code sign-in until
+  `untangle/device-signin-macos-store` (`device-install-helper-signin.md`).
 - **A key run has its own home**, made fresh from the engine's store and kept back into it at
   its end (the core's `makeHome` and `keepHome`), so a key run reads no vendor sign-in and its
   sessions stay for the next run of that conversation here.
