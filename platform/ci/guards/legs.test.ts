@@ -30,8 +30,10 @@
  * A leg's `timeout-minutes` is a watchdog derived from its measured time, recorded beside it
  * in `tests.yml`. No figure is pinned here: a time limit is never a design input.
  */
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, matchesGlob } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -880,6 +882,89 @@ describe("platform-recorders", () => {
     '"$BASE" "$SHARD" "$RUNNER_TEMP/body.md"';
   /** The platform's checkout, keeping no credential in the tree's git config. */
   const CHECKOUT = { ...SETUP[0], with: { ...SETUP[0]!.with, "persist-credentials": false } };
+  /** What in a step's script runs code from the checkout, which the body's read must not. */
+  const CHECKOUT_CODE = new RegExp("\\b(?:python3?|node|npm|npx|make|bash|sh|source)\\b|" +
+    "\\.{1,2}/|\\b(?:scripts|platform)/|GITHUB_WORKSPACE|(?:^|[;&|])\\s*\\.\\s", "m");
+  const SHA = "0123456789abcdef0123456789abcdef01234567";
+  const QUEUED = `gh-readonly-queue/main/pr-6029-${SHA}`;
+
+  /**
+   * `script`, a step's, run by bash as the runner runs it, in a directory that holds no
+   * checkout, with `gh` (giving `answers` in turn), `sleep` and `npm` stood in for: what it did.
+   */
+  function stepRun(script: string, env: Record<string, string>, answers: string[] = []) {
+    const dir = mkdtempSync(join(tmpdir(), "recorders-step-"));
+    try {
+      const stub = (name: string, text: string) => {
+        writeFileSync(join(dir, name), `#!/usr/bin/env bash\n${text}\n`);
+        chmodSync(join(dir, name), 0o755);
+      };
+      writeFileSync(join(dir, "gh.answers"), answers.join("\n") + "\n");
+      stub("gh", 'echo "$*" >> "$STUB/gh.calls"; n=$(wc -l < "$STUB/gh.calls"); ' +
+                 'answer=$(sed -n "${n}p" "$STUB/gh.answers"); ' +
+                 'if [ "$answer" = ok ]; then echo "the body"; ' +
+                 'else echo "gh: an error (HTTP $answer)" >&2; exit 1; fi');
+      stub("sleep", 'echo "$1" >> "$STUB/slept"');
+      stub("npm", 'echo "$*" >> "$STUB/npm.calls"');
+      writeFileSync(join(dir, "step.sh"), script);
+      const { status } = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail",
+                                            "step.sh"], {
+        cwd: dir, encoding: "utf8",
+        env: { PATH: `${dir}:${process.env["PATH"]}`, STUB: dir, RUNNER_TEMP: dir,
+               GITHUB_OUTPUT: join(dir, "output"), REPO: "o/r", ...env },
+      });
+      const of = (name: string) => existsSync(join(dir, name))
+        ? readFileSync(join(dir, name), "utf8") : "";
+      return { status, output: of("output"), body: of("body.md"), gh: of("gh.calls"),
+               slept: of("slept"), npm: of("npm.calls") };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  /** Each way the body's read or the comparison could pass a shard it did not compare. */
+  function stepsProblems(read: string, compare: string): string[] {
+    const found: string[] = [];
+    const outputs = (text: string) => Object.fromEntries(text.split("\n").filter(Boolean)
+      .map((line) => [line.slice(0, line.indexOf("=")).toUpperCase(),
+            line.slice(line.indexOf("=") + 1)]));
+    const compared = (env: Record<string, string>) =>
+      stepRun(compare, { COMPARE: "", BASE: "", SHARD: "2/9", ...env });
+    const group = (base: string, ref: string, answers: string[]) =>
+      stepRun(read, { EVENT: "merge_group", GROUP_BASE: base, GROUP_REF: ref }, answers);
+    const passed = group(SHA, `refs/heads/${QUEUED}`, ["ok"]);
+    const check = compared(outputs(passed.output)).npm;
+    if (passed.status !== 0 || passed.output !== `compare=true\nbase=${SHA}\n` ||
+        passed.body !== "the body\n" ||
+        passed.gh !== 'api repos/o/r/pulls/6029 --jq .body // ""\n' ||
+        !check.startsWith(`--prefix platform run record:check -- ${SHA} 2/9 `)) {
+      found.push("platform-recorders reads a merge group's PR's body and compares its base");
+    }
+    const retried = group(SHA, QUEUED, ["502", "503", "ok"]);
+    if (retried.status !== 0 || retried.slept !== "5\n10\n" ||
+        group(SHA, QUEUED, ["404", "ok"]).status === 0 ||
+        group(SHA, QUEUED, ["502", "502", "502", "ok"]).status === 0) {
+      found.push("platform-recorders asks for the body again after a 5xx answer, twice, " +
+                 "as review_checks.py's _gh_read does, and fails on any other");
+    }
+    for (const [base, ref] of [["", QUEUED], ["abc", QUEUED], [SHA, ""],
+                               [SHA, `gh-readonly-queue/main/pr-0-${SHA}`],
+                               [SHA, `x/${QUEUED}`]] as const) {
+      if (group(base, ref, ["ok"]).status === 0) {
+        found.push(`platform-recorders passes a merge group with base '${base}', ref '${ref}'`);
+      }
+    }
+    const other = stepRun(read, { EVENT: "push" });
+    if (other.status !== 0 || other.output !== "compare=false\n" || other.gh !== "" ||
+        compared(outputs(other.output)).npm !== "") {
+      found.push("platform-recorders compares no change on an event that is not a PR's");
+    }
+    if (compared({}).npm === "") {
+      found.push("platform-recorders passes a shard the body's read set no base for: the " +
+                 "check, given none, fails");
+    }
+    return found;
+  }
 
   /** Each way the job could compare less than every recorder, base against head, whole. */
   function recordersProblems(job: Data): string[] {
@@ -912,7 +997,8 @@ describe("platform-recorders", () => {
     if (steps.length !== 4 || !isDeepStrictEqual(checkout, CHECKOUT) ||
         !isDeepStrictEqual(node, SETUP[1]) ||
         body.id !== "body" || !keyed(body, ["name", "id", "env", "run"]) ||
-        !isDeepStrictEqual(compare.env, { BASE: "${{ steps.body.outputs.base }}",
+        !isDeepStrictEqual(compare.env, { COMPARE: "${{ steps.body.outputs.compare }}",
+                                          BASE: "${{ steps.body.outputs.base }}",
                                           SHARD: "${{ matrix.shard }}" }) ||
         String(compare.run).trimEnd().split("\n").at(-1) !== CHECK ||
         !keyed(compare, ["name", "env", "run"])) {
@@ -921,6 +1007,11 @@ describe("platform-recorders", () => {
                  "comparison, whose environment holds no credential, since the check prints " +
                  `its runs' logs; it ends in the check, whole: ${CHECK}`);
     }
+    if (CHECKOUT_CODE.test(String(body.run))) {
+      found.push("platform-recorders' body read runs no code from the checkout, which would " +
+                 "hold the token");
+    }
+    found.push(...stepsProblems(String(body.run), String(compare.run)));
     if (json("package.json").scripts["record:check"] !== "node ci/record.ts check") {
       found.push("record:check is not ci/record.ts's check");
     }
@@ -961,6 +1052,21 @@ describe("platform-recorders", () => {
     "the body read in the check's step": (job) => { job.steps.splice(2, 1); },
     "a watchdog the check's deadline is not under": (job) => {
       job["timeout-minutes"] = DEADLINE_MINUTES;
+    },
+    "a checkout script in the body's read, its failure ignored": (job) => {
+      job.steps[2].run = `python3 scripts/review_checks.py --owed || true\n${job.steps[2].run}`;
+    },
+    "an empty base that passes": (job) => {
+      job.steps[3].run = job.steps[3].run.replace('[ "$COMPARE" = false ]', '[ -z "$BASE" ]');
+    },
+    "the base not checked": (job) => {
+      job.steps[2].run = job.steps[2].run.replace("{40}$ ]]; then", "{40}$ ]] && false; then");
+    },
+    "a run not a PR's that leaves the comparison on": (job) => {
+      job.steps[2].run = job.steps[2].run.replace('echo "compare=false"', "true");
+    },
+    "a 5xx answer not asked again": (job) => {
+      job.steps[2].run = job.steps[2].run.replace("for wait in 5 10 0", "for wait in 0");
     },
   };
   for (const [name, mutate] of Object.entries(mutations)) {
@@ -1115,6 +1221,39 @@ describe("platform-recorders", () => {
     const { outcome, printed } = await runOf(parent("child.unref()"));
     expect(outcome).toBe("passed");
     expect(running(pidOf(printed))).toBe(false);
+  });
+
+  it("takes a second SIGINT, as npm sends one, until the check has removed what it made",
+     async () => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e",
+      `import { stopOf } from ${JSON.stringify(join(PLATFORM, "ci", "record.ts"))}; ` +
+      // A run holds the check open until it stops; then the check removes what it made.
+      "const stop = stopOf(60_000); const run = setInterval(() => {}, 1000); " +
+      "try { console.log('ready'); " +
+      "await new Promise((done) => stop.signal.addEventListener('abort', done)); " +
+      "clearInterval(run); console.log('stopping'); " +
+      "await new Promise((done) => setTimeout(done, 1000)); " +
+      "console.log('removed, ' + stop.signal.reason); } finally { stop.release(); }"],
+      { stdio: ["ignore", "pipe", "inherit"] });
+    let printed = "";
+    const ended = new Promise<[number | null, string | null]>((done) => {
+      child.on("close", (code, signal) => done([code, signal]));
+    });
+    let looks: (() => void)[] = [];
+    child.stdout.on("data", (chunk: Buffer) => {
+      printed += chunk.toString();
+      looks.forEach((look) => look());
+    });
+    const seen = (text: string) => new Promise<void>((done) => {
+      looks = [() => printed.includes(text) && done()];
+      looks[0]!();
+    });
+    await seen("ready");
+    child.kill("SIGINT");
+    await seen("stopping");
+    child.kill("SIGINT");
+    expect(await ended).toEqual([0, null]);
+    expect(printed).toContain("removed, interrupted");
   });
 
   it("loads on the bare checkout its job runs it on: its check imports no package", () => {

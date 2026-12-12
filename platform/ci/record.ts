@@ -152,24 +152,29 @@ function ended(child: ChildProcess): void {
 }
 
 /**
- * The signal that stops the check's runs, its reason why: `ms` from now, or the first SIGINT
- * or SIGTERM (a person's Ctrl-C, the job's cancel), so the check still removes what it made.
- * A second such signal ends the process as Node does.
+ * What stops the check's runs, its reason why: `ms` from now, or a SIGINT or SIGTERM (a
+ * person's Ctrl-C, which npm may send again, the job's cancel). Each such signal is taken
+ * until `release`, which the check calls once its `finally` has removed what it made, so no
+ * second one ends the process before then.
  */
-function stopOf(ms: number): AbortSignal {
+export function stopOf(ms: number): { signal: AbortSignal; release: () => void } {
   const stop = new AbortController();
-  setTimeout(() => stop.abort("timed out" satisfies Stopped), ms).unref();
+  const timer = setTimeout(() => stop.abort("timed out" satisfies Stopped), ms);
+  timer.unref();
   const signals = ["SIGINT", "SIGTERM"] as const;
-  const interrupted = () => {
-    for (const signal of signals) {
-      process.off(signal, interrupted);
-    }
-    stop.abort("interrupted" satisfies Stopped);
-  };
+  const interrupted = () => stop.abort("interrupted" satisfies Stopped);
   for (const signal of signals) {
     process.on(signal, interrupted);
   }
-  return stop.signal;
+  return {
+    signal: stop.signal,
+    release: () => {
+      clearTimeout(timer);
+      for (const signal of signals) {
+        process.off(signal, interrupted);
+      }
+    },
+  };
 }
 
 /**
@@ -347,6 +352,15 @@ export async function installs(sides: readonly Side[], stop: AbortSignal): Promi
 
 async function check(base: string, shard: Shard, body: string): Promise<number> {
   const stop = stopOf(DEADLINE_MINUTES * 60_000);
+  try {
+    return await checked(base, shard, body, stop.signal);
+  } finally {
+    stop.release();
+  }
+}
+
+async function checked(base: string, shard: Shard, body: string,
+                       stop: AbortSignal): Promise<number> {
   if (!git("diff", "--name-only", base).split("\n").some((path) => RECORDED.test(path))) {
     console.log(`The diff from ${base} touches no platform file but prose: the recorders see nothing.`);
     return 0;

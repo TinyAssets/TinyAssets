@@ -35,16 +35,24 @@ file's tests only when the file ends. So the job showed nothing after the doors.
      the watchdog (`WATCHDOG_MINUTES`, held equal to `tests.yml`'s by `legs.test.ts`) less 4
      minutes for the job around the check: at most 27 s before it and 32 s after its last
      recording in the 482 shards, about 30 s and 175 s on a 5x runner. A SIGINT or SIGTERM
-     stops the runs the same way, so the check still removes its base worktree.
+     stops the runs the same way, and each later one (npm forwards a Ctrl-C again) is taken
+     until the check's `finally` has removed its base worktree and printed its `::error::`
+     lines.
    - `ran()` starts each run in a process group of its own and kills the group when its
      command exits and when the check stops it, so nothing it started holds its output open.
    - A run that does not pass prints its log's last 400 lines (`TAIL_LINES`), and how many
      were cut, to the job's log, between `::stop-commands::<token>` and `::<token>::` so a
      line that reads as a workflow command shows as text; its outcome (`failed`, `timed
      out`, `interrupted`) is in the `::error::` line.
-   - The job's token reads the PR's body in its own step (`tests.yml`), and the checkout
-     keeps no credential, so no run of the check, whose logs it prints, holds one; `ran()`
-     no longer removes `CLOUDSDK_AUTH_ACCESS_TOKEN`, a host's variable, by name.
+   - The job's token reads the PR's body in its own step (`tests.yml`), by the runner's own
+     `gh`, so no code from the checkout runs with it (the merge group's PR comes from its ref
+     by `review_checks.py` `queued_pr`'s pattern, and a 5xx answer is asked again as its
+     `_gh_read` does). The checkout keeps no credential, so no run of the check, whose logs
+     it prints, holds one; `ran()` no longer removes `CLOUDSDK_AUTH_ACCESS_TOKEN`, a host's
+     variable, by name.
+   - That step writes `compare=false` for a run that is not a PR's, and otherwise a base that
+     is a 40-hex SHA or it fails; the comparison skips only on `compare=false`, so a base
+     never set reaches the check, which fails on it.
    - Both trees' installs run to their end (`installs`, `Promise.allSettled`) before the
      check goes on or removes the base tree, and each that failed is its own `::error::`.
    - The recording runs with vitest's `verbose` reporter, one line per test as it ends, with
@@ -75,6 +83,14 @@ once and restored:
 | the token back in the comparison's environment | the guard (`legs.test.ts` `platform-recorders`) |
 | the checkout keeping its credentials | the guard |
 | the guard taking any comparison environment | its token and secret mutations |
+| the body read through the checkout's `review_checks.py --gh-read` again | the guard |
+| the merge group's PR from the checkout's `queued_pr` again | the guard |
+| the guard taking checkout code in the body's read | its mutation, one whose failure is ignored |
+| an empty base that passes (the old `-z "$BASE"` skip) | the guard |
+| the base not checked before it is written | the guard |
+| a run not a PR's that writes no `compare=false` | the guard |
+| a 5xx answer not asked again | the guard |
+| the signal handlers removed on the first signal | the second-SIGINT test |
 
 ## Left
 
