@@ -15,13 +15,8 @@ its "How this project uses it" says.
 - Your own git worktree from `origin/<branch>`, or a new branch off
   `origin/main`; `npm ci` in its `platform/`. Never switch a dirty worktree
   to `main`.
-- Keep logs and scratch in your own directory, never a shared scratch root.
-
-## More than one session
-
-Coordinating sessions each own a lane and land its PRs; none waits. An open PR
-on your files means other work now. A fix is a draft PR at first push, landed
-in hours (Fact 17); a branch with no PR lands, folds into one, or is deleted.
+- Keep logs and scratch files in your own directory (your worktree, or a
+  folder named for your lane), never a shared scratch root.
 
 ## Never
 
@@ -58,8 +53,10 @@ Beyond `docs/reference/executable-gates.md`:
 
 ## Open, ready, watch
 
-Open the PR as a draft with your body file at your first push (REST
-`pulls`); mark it ready once the done-check passes. CI checks the
+Open the PR as a draft with your body file at your first push (`gh api
+repos/<o/r>/pulls -f title=... -f head=<branch> -f base=main -F
+body=@<file> -F draft=true`); mark it ready once the done-check passes (in a
+session, `POST repos/<o/r>/pulls/<n>/ccr/ready_for_review`). CI checks the
 body; the reviewer works from a worktree of `origin/main` as the
 peer-agents skill's reviewer procedure says, never runs your code (a test it
 asks for is yours to add) and posts its own review. Until the watch ends, act on what CI and reviews raise:
@@ -78,7 +75,7 @@ asks for is yours to add) and posts its own review. Until the watch ends, act on
   accounts `REVIEW.md`'s "Who counts" names, read as it says.
 - **The ceiling**: three pushes that leave the same check failing the same
   way stop you; hand the PR to the coordinator (`queue-handoff` stops a
-  queue loop after two).
+  queue loop after two). Your subscription's usage limit is the other one.
 
 Add the `steward-watching` label at your first push and remove it when the
 watch ends. The watch ends at merge, at close, after 7 days with no new

@@ -45,7 +45,9 @@ Untangle the code a change touches, or a whole area, and finish the job.
   mutation per declared change. Read only what applies.
 - **Parallel by default:** every PR sharing no file with open work starts now,
   from `main`, never stacked; one blocked on some files starts now without
-  them, naming its part 2.
+  them, naming its part 2. Each coordinating session owns a lane, never builds
+  on or pushes to another's branch, and leaves no branch without a PR: opened,
+  folded in, or owed.
 - An agent runs git only in worktrees it made; a reviewer reads the PR as git
   objects from its own worktree of `origin/main` and never runs its code (the
   peer-agents skill). On a shared host, heavy runs (`test:root`,
@@ -169,6 +171,4 @@ The list of problems, each under the fix that removes it:
   - `shortcuts/keymap.ts:18` has a switch with one case per action, separate from the menu's list.
   - `ui/CommandPalette.tsx:55` keeps its own list of actions, and it's missing the newer ones.
   - `history/undo.ts:30` has a special case for every action that can be undone.
-  - Every action handler has to call `track()` by hand, and some don't.
-  - `ui/Toolbar.test.tsx` and `ui/Menu.test.tsx` test the same actions separately.
 ```
