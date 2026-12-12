@@ -16,9 +16,10 @@ name: Desktop protected install (macOS)
 # elsewhere). The Linux trials are the desktop app leg's, in tests.yml.
 #
 # keychain-probe: that every engine home a device makes, its keychain preferences naming the
-# System keychain its default and search list (homeKeychain), keeps Claude Code's sign-in in its own .credentials.json, in each
-# context a runner runs in (the helper's launch daemon, the user's own session) and leaves the
-# user's own keychains be, and what a profile denying securityd does to it
+# System keychain its default and search list (homeKeychain), keeps Claude Code's sign-in in
+# its own .credentials.json, in each context a runner runs in (the helper's launch daemon, the
+# user's own session), and leaves the user's own keychains be; and what a profile denying
+# securityd does to it
 # (platform/desktop/test/keychain-probe-macos.ts;
 # docs/decisions/untangle-2026-11/device-signin-macos-store.md), on each macOS the app ships
 # for. It signs in to nothing, its only values random ones made for it, never printed;

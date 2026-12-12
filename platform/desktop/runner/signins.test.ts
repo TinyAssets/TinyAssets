@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { served } from "../../sources/src/served.ts";
-import { SYSTEMS } from "../install/system.ts";
+import { keychainPlist, SYSTEMS } from "../install/system.ts";
 
 /** The system the runner takes itself to be on. */
 const stand = vi.hoisted(() => ({ system: "darwin" as "darwin" | "linux" }));
@@ -28,6 +28,8 @@ const { engineHome } = await import("./signins.ts");
 
 const CLAUDE = served().get("claude-code")!;
 const VIEW = SYSTEMS.darwin.homeKeychain!;
+/** The file every home is given: made from the entry, its one source. */
+const FILE = keychainPlist(VIEW.entry);
 
 let dir = "";
 beforeEach(() => {
@@ -51,9 +53,9 @@ describe("an engine home's keychain view", () => {
                                  GUID: "{87191ca3-0fc9-11d4-849a-000502b52122}",
                                  SubserviceType: 6 });
     const entry = ["DbName", "GUID", "SubserviceType"];
-    expect(keys(VIEW.plist)).toEqual(["DLDBSearchList", ...entry, "DefaultKeychain", ...entry]);
+    expect(keys(FILE)).toEqual(["DLDBSearchList", ...entry, "DefaultKeychain", ...entry]);
     const each = [VIEW.entry.DbName, VIEW.entry.GUID, String(VIEW.entry.SubserviceType)];
-    expect(values(VIEW.plist)).toEqual([...each, ...each]);
+    expect(values(FILE)).toEqual([...each, ...each]);
     expect(SYSTEMS.linux.homeKeychain).toBeNull();
   });
 
@@ -61,7 +63,7 @@ describe("an engine home's keychain view", () => {
     const layout = deviceLayout(join(dir, "data"), process.execPath);
     const home = engineHome(layout, CLAUDE);
     const file = join(home, VIEW.path);
-    expect(readFileSync(file, "utf8")).toBe(VIEW.plist);
+    expect(readFileSync(file, "utf8")).toBe(FILE);
     expect(statSync(file).mode & 0o777).toBe(0o600);
     const written = statSync(file).ino;
     expect(engineHome(layout, CLAUDE)).toBe(home);
@@ -71,9 +73,9 @@ describe("an engine home's keychain view", () => {
   it("is written again where the home's preferences say anything else", () => {
     const layout = deviceLayout(join(dir, "data"), process.execPath);
     const file = join(engineHome(layout, CLAUDE), VIEW.path);
-    writeFileSync(file, VIEW.plist.replace(VIEW.entry.DbName, "/Users/a/login.keychain-db"));
+    writeFileSync(file, FILE.replace(VIEW.entry.DbName, "/Users/a/login.keychain-db"));
     engineHome(layout, CLAUDE);
-    expect(readFileSync(file, "utf8")).toBe(VIEW.plist);
+    expect(readFileSync(file, "utf8")).toBe(FILE);
   });
 
   it("fails the home loudly where a link stands on its path", () => {

@@ -41,9 +41,10 @@
  *
  * D, J, A and G (where its domain is) each fail the job unless: the user's real search list and
  * default keychain are as they were; the view was written within `SECURITY_MS` and the engine
- * home's default and search list are then the System keychain; the view's entry is the one
- * `security` writes; every `security` call returned within `SECURITY_MS`; a raw add with `HOME`
- * the engine home was refused (195) and its find found none (44); both of Claude Code's writes
+ * home's default and search list are then the System keychain; the file there names, as its
+ * search list and default, the entry `security` writes for the System keychain; every
+ * `security` call returned within `SECURITY_MS`; a raw add with `HOME` the engine home was
+ * refused (195) and its find found none (44); both of Claude Code's writes
  * landed in `.credentials.json` (0600), the second adding to the first, with no keychain item
  * of its with either `HOME`; `auth status` answered, signed out, within `COMMAND_MS`; and the
  * login page showed and the sign-in ended at its cancel, nothing of it left. The user's login
@@ -186,8 +187,9 @@ async function child(context: string, engines: string, run: string): Promise<unk
   }
 
   // The System keychain's entry as `security` itself writes it, in a home of its own (a
-  // search list's set checks no owner), against the view's. Its folder is made first:
-  // `security` makes none, and writes nothing, exiting 0, where it is not.
+  // search list's set checks no owner), against the file the device wrote in the engine home,
+  // read back as it lies there. Its folder is made first: `security` makes none, and writes
+  // nothing, exiting 0, where it is not.
   const scratch = mkdtempSync(join(tmpdir(), "ta-keychain-entry-"));
   mkdirSync(join(scratch, dirname(VIEW.path)), { recursive: true });
   const listed = timed([SECURITY, "list-keychains", "-d", "user", "-s", VIEW.entry.DbName],
@@ -195,7 +197,10 @@ async function child(context: string, engines: string, run: string): Promise<unk
   const written = (readPlist(join(scratch, VIEW.path))?.["DLDBSearchList"] as unknown[]
     | undefined)?.[0] ?? null;
   rmSync(scratch, { recursive: true, force: true });
-  const entry = { set: code(listed), written };
+  const homeFile = readPlist(join(home, VIEW.path));
+  const entry = { set: code(listed), written,
+                  home: { search: homeFile?.["DLDBSearchList"] ?? null,
+                          default: homeFile?.["DefaultKeychain"] ?? null } };
 
   const env = engineEnv(ENGINE, home);
   const homes = { engine: home, real } as const;
@@ -501,7 +506,7 @@ async function main(): Promise<void> {
     realAfter: unknown;
     step: { ms: number; error: string | null };
     // Only once the view held: a home whose view failed takes no run.
-    entry?: { set: Ran; written: unknown };
+    entry?: { set: Ran; written: unknown; home: { search: unknown; default: unknown } };
     keychains?: Record<string, { list: Ran & { paths: string[] };
                                  default: Ran & { paths: string[] } }>;
     item?: Record<string, Record<string, Ran>>;
@@ -516,6 +521,10 @@ async function main(): Promise<void> {
     const ran = (records[context] as { child?: Partial<Child> | null } | undefined)?.child;
     return ran?.step === undefined ? null : ran as Child;
   };
+  /** A value as JSON, each object's keys in order: the same entries compare equal. */
+  const canon = (value: unknown) => JSON.stringify(value, (_key, each: unknown) =>
+    typeof each === "object" && each !== null && !Array.isArray(each)
+      ? Object.fromEntries(Object.entries(each).sort(([a], [b]) => a.localeCompare(b))) : each);
   /** Each find of Claude Code's item found none: looked for, and not there. */
   const none = (finds: Record<string, Ran>) => Object.values(finds)
     .every((find) => find.exit === 44);
@@ -541,9 +550,11 @@ async function main(): Promise<void> {
         || login === undefined) {
       return;
     }
-    said(`${context}: the view's entry is the one security writes for the System keychain`,
-         entry.set.exit === 0 && JSON.stringify(entry.written, Object.keys(VIEW.entry).sort())
-           === JSON.stringify(VIEW.entry, Object.keys(VIEW.entry).sort()), entry);
+    said(`${context}: the home's file names, as search list and default, the entry security ${
+         ""}writes for the System keychain`,
+         entry.set.exit === 0 && entry.written !== null
+         && canon(entry.home.search) === canon([entry.written])
+         && canon(entry.home.default) === canon([entry.written]), entry);
     const calls = [...Object.values(keychains).flatMap((each) => [each.list, each.default]),
                    ...Object.values(item).flatMap((each) => Object.values(each)),
                    ...Object.values(store.before.cleared),

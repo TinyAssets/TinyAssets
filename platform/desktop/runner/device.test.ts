@@ -51,8 +51,19 @@ import { type Call, type Down, KEY_STAND_IN, lines, relayedFetch, type Up } from
 import { deviceCall } from "../helper/helper.ts";
 import { stagingFolder } from "../install/release.ts";
 import { NODE_RELEASE, nodeSystem, nodeTarball, nodeTarballs } from "../install/runtime.ts";
+import { keychainPlist, SYSTEMS } from "../install/system.ts";
 
-const KEY = `ta_key_${"a".repeat(16)}_${"k".repeat(43)}`;
+/** Whether this host's system table gives each home macOS's keychain view, as a Mac's does. */
+const keychain = vi.hoisted(() => ({ mac: false }));
+vi.mock("../install/system.ts", async (real) => {
+  const actual = await real<typeof import("../install/system.ts")>();
+  return { ...actual, SYSTEMS: Object.fromEntries(Object.entries(actual.SYSTEMS).map(
+    ([name, system]) => [name, { ...system, get homeKeychain() {
+      return keychain.mac ? actual.SYSTEMS.darwin.homeKeychain : system.homeKeychain;
+    } }])) as typeof actual.SYSTEMS };
+});
+
+const KEY =`ta_key_${"a".repeat(16)}_${"k".repeat(43)}`;
 /** The hook program the runner carries, built as its bundle builds it. */
 const HOOKS = await (buildHooks as () => Promise<string>)();
 const PROGRAM = Object.freeze({ text: HOOKS, digest: sha256Hex(HOOKS) });
@@ -519,6 +530,29 @@ describe("this computer's runner", () => {
     await until(() => device.runs.size === 0);
     expect(device.runs.size).toBe(0);
     await closed(device);
+  });
+
+  it("gives a key run's own home the system's keychain view before its CLI runs", async () => {
+    const view = SYSTEMS.darwin.homeKeychain!;
+    installPi(`const fs = require("node:fs");
+const file = require("node:path").join(process.env.HOME, ${JSON.stringify(view.path)});
+const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+console.log(JSON.stringify({ type: "view", text }));`);
+    keychain.mac = true;
+    try {
+      const { device } = await runner();
+      device.link(true);
+      await device.frame(launch(piStart()));
+      await until(() => posted().end !== undefined);
+      const { frames, end } = posted();
+      expect(end).toEqual({ exit_code: 0 });
+      expect(frames.find((frame) => frame.event["type"] === "view")?.event["text"])
+        .toBe(keychainPlist(view.entry));
+      await until(() => device.runs.size === 0);
+      await closed(device);
+    } finally {
+      keychain.mac = false;
+    }
   });
 
   it("holds its posts while the link is down, and sends them once it is up", async () => {

@@ -96,13 +96,12 @@ export interface InstallSystem {
    * The keychain view every engine home a device makes gets (`homeKeychain`;
    * `device-signin-macos-store.md`), or null where a home needs none: the home's own keychain
    * preferences (`path`, under the home: the file the Security framework reads for the user's
-   * domain, by `HOME`), whose text (`plist`) names `entry`, a keychain the user cannot write, its
-   * default and its whole search list. So a CLI run with `HOME` that home finds no item and has
-   * its write refused at once, and keeps its sign-in in its own file store, as under the
-   * helper's daemon.
+   * domain, by `HOME`), naming `entry`, a keychain the user cannot write, its default and its
+   * whole search list (`keychainPlist`, the file's one maker). So a CLI run with `HOME` that home
+   * finds no item and has its write refused at once, and keeps its sign-in in its own file
+   * store, as under the helper's daemon.
    */
-  readonly homeKeychain: { readonly path: string; readonly entry: KeychainEntry;
-                           readonly plist: string } | null;
+  readonly homeKeychain: { readonly path: string; readonly entry: KeychainEntry } | null;
 }
 
 /**
@@ -288,8 +287,12 @@ const SYSTEM_KEYCHAIN: KeychainEntry = Object.freeze({
   DbName: "/Library/Keychains/System.keychain", GUID: "{87191ca3-0fc9-11d4-849a-000502b52122}",
   SubserviceType: 6 });
 
-/** Keychain preferences naming `entry` the default keychain and the whole search list. */
-function keychainPlist(entry: KeychainEntry): string {
+/**
+ * Keychain preferences naming `entry` the default keychain and the whole search list: the file
+ * a device writes in each home (`homeKeychain`), made from the entry alone, so the entry the
+ * probe holds to `security`'s is the one written.
+ */
+export function keychainPlist(entry: KeychainEntry): string {
   const dict = ["\t\t<dict>", "\t\t\t<key>DbName</key>", `\t\t\t<string>${entry.DbName}</string>`,
                 "\t\t\t<key>GUID</key>", `\t\t\t<string>${entry.GUID}</string>`,
                 "\t\t\t<key>SubserviceType</key>",
@@ -334,8 +337,7 @@ const MACOS: InstallSystem = {
                        ran(["codesign", "--display", "--entitlements", "-", "--xml", runtime]).out);
   },
   terminal: "bsd",
-  homeKeychain: { path: "Library/Preferences/com.apple.security.plist", entry: SYSTEM_KEYCHAIN,
-                  plist: keychainPlist(SYSTEM_KEYCHAIN) },
+  homeKeychain: { path: "Library/Preferences/com.apple.security.plist", entry: SYSTEM_KEYCHAIN },
 };
 
 /** Every system the protected install installs on, by Node's name for it. */

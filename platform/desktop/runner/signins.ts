@@ -20,7 +20,7 @@ import { engineEnv, homeDirs } from "../../sandbox/runner/core/engine-env.ts";
 import { homeOf } from "../../sandbox/runner/core/session.ts";
 import { spawnBounded } from "../../sandbox/runner/core/spawn.ts";
 
-import { SYSTEMS } from "../install/system.ts";
+import { keychainPlist, SYSTEMS } from "../install/system.ts";
 import { type DeviceLayout, type DeviceSystem, deviceSystem, engineHomeName } from "./layout.ts";
 
 /** One engine's sign-in here, as the report names it. */
@@ -54,7 +54,7 @@ export function homeKeychain(home: string): void {
     return;
   }
   const path = join(home, view.path);
-  const plist = new TextEncoder().encode(view.plist);
+  const plist = new TextEncoder().encode(keychainPlist(view.entry));
   if (safeRead(home, path)?.equals(plist) !== true) {
     safeWrite(home, path, plist, 0o600);
   }

@@ -95,10 +95,11 @@ three Macs, before this one was built. The sources are below.
 
 - **The data** (`install/system.ts`): each system's entry names `homeKeychain`, the view a
   home gets, beside `terminal`: macOS's is the preferences' path in a home
-  (`Library/Preferences/com.apple.security.plist`), the System keychain's entry, and the
-  file's whole content, naming that entry the search list and the default; Linux's is null.
-- **The step** (`runner/signins.ts` `homeKeychain`): reads the home's file and writes it
-  whole (0600, atomically, by the core's `safeWrite`, which refuses a link on its way) only
+  (`Library/Preferences/com.apple.security.plist`) and the System keychain's entry, the
+  view's one source; Linux's is null. `keychainPlist` beside it makes the file from the entry,
+  naming it the search list and the default.
+- **The step** (`runner/signins.ts` `homeKeychain`): makes the file from the entry, reads the
+  home's file and writes it whole (0600, atomically, by the core's `safeWrite`, which refuses a link on its way) only
   where its content differs. A write that fails throws, so the home takes no run (Fact 8). It
   runs nothing and never adds, finds or deletes an item.
 - **Two places a device makes a home:** `engineHome`, after its folders, which every vendor
@@ -116,8 +117,9 @@ three Macs, before this one was built. The sources are below.
   or a code finds its CLI. Writing a file, it has no hang to bound.
 - **The entry is data, checked against `security`.** The probe has `security list-keychains
   -d user -s` write its own entry for the System keychain in a throwaway home (its folder made
-  first) and asserts the view's entry equal to it on every Mac, so a macOS that changes the
-  entry fails the job.
+  first) and asserts the file the device wrote in the engine home, read back as it lies,
+  names that entry as its search list and its default, on every Mac. So a macOS that changes
+  the entry, or a file that drifts from it, fails the job.
 - **Each probe context writes its own view.** The engine home is the same in every context,
   so each child first removes the home's `Library/Preferences` (the probe's own throwaway
   home).
@@ -134,7 +136,8 @@ change to `runner/run.ts`. D, J, A and G (where `gui/<uid>` exists) each fail th
 1. the user's real search list and default keychain are as they were before the child ran;
 2. the view is written within 2000 ms, and the engine home's default and search list are
    then the System keychain;
-3. the view's entry is the one `security` writes for the System keychain;
+3. the engine home's file names, as its search list and its default, the entry `security`
+   writes for the System keychain;
 4. every `security` call returns within 2000 ms; a raw add with `HOME` the engine home is
    refused (195) and its find gives 44;
 5. Claude Code's write, and a second, land in `.credentials.json` (0600), the second adding
@@ -157,6 +160,8 @@ mach-lookup (global-name "com.apple.SecurityServer"))'` with the view as built, 
   where none is (0600) and leaving it untouched once it is (the same inode), rewriting it
   where it differs, failing where a link stands in the home's `Library`; and on Linux
   writing nothing.
+- `runner/device.test.ts` (Linux): a key run's own home holds the view, made from the entry,
+  when its CLI starts, the system table given macOS's view by a module mock.
 - The probe, above, on CI's three Macs, green at 1888fa8d7: jobs 150831638839 (`macos-15`),
   150831638831 (`macos-26`) and 150831638945 (`macos-15-intel`); the Mac app built on both
   arches (150831639220, 150831638784).
