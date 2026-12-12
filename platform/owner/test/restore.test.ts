@@ -409,6 +409,43 @@ describe("a restore", () => {
     },
   );
 
+  it("preserves the apply cursor when a later run collides on its request key", async () => {
+    const o = await owner();
+    const insert = "INSERT INTO runs (seq, id, request, agent, conversation, source, credential, " +
+      "state, initiator, unattended, created_at) VALUES (?, ?, ?, 'alpha', ?, 'test', 'api_key', " +
+      "'waiting', 'owner', 0, 1)";
+    const run = (digit: string) => "run_" + digit.repeat(32);
+    const conversation = "cv_" + "0".repeat(32);
+    const rows = "SELECT seq, id, request, state FROM runs ORDER BY seq";
+    for (const seq of [1, 2]) {
+      await sqlIn(o.stub, insert, seq, run(String(seq)), String(seq).repeat(64), conversation);
+    }
+    const expected = await sqlIn(o.stub, rows);
+    const generation = await generate(o.stub);
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const stub = await lose(o);
+    await stub.restoreBegin(platform(o.name), { namespace: String(space!["ns"]), gen: generation.gen });
+
+    // A different destination run holds the request key of the second receipt.
+    await sqlIn(stub, insert, 7, run("7"), "2".repeat(64), conversation);
+    const original = await sqlIn(stub, rows);
+    await expect(stepped(stub, o.name)).rejects.toThrow(/admitted as/);
+    const cursor = "SELECT step, at, after FROM owner_restore";
+    const before = await sqlIn(stub, cursor);
+    expect(before[0]!["step"]).toBe("apply");
+    expect(await sqlIn(stub, rows)).toEqual(original);
+
+    await reset(stub);
+    const again = env.OWNER.getByName(o.name);
+    await expect(stepped(again, o.name)).rejects.toThrow(/admitted as/);
+    expect(await sqlIn(again, cursor)).toEqual(before);
+    expect(await sqlIn(again, rows)).toEqual(original);
+
+    await sqlIn(again, "DELETE FROM runs WHERE id = ?", run("7"));
+    expect((await stepped(again, o.name)).at(-1)?.step).toBe("done");
+    expect(await sqlIn(again, rows)).toEqual(expected);
+  });
+
   it("rolls back a failed load page and resumes an identical receipt kept by an older loader",
      async () => {
     const o = await owner();
