@@ -3,9 +3,10 @@
  * profile's rules (deny by default; IP open; no Unix socket but DNS's; four Mach services and
  * no other), the argv that starts a command under it, each run's reach, the start's self-test
  * refusing a wrapper that does not hold, and Linux's `launcher_missing`. That the profile holds
- * on a Mac is the macOS package check's (`test/engines.mjs`, CI's macOS runners).
+ * on a Mac is proved here on CI's macOS runner (`platform-desktop-macos.yml` `confine`), and
+ * for the packaged Node and each engine by the macOS package check (`test/engines.mjs`).
  */
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -91,9 +92,10 @@ describe("the run profile", () => {
 describe("a command kept to its reach", () => {
   it("starts by sandbox-exec's absolute path, each path a real-path parameter, then its argv",
      () => {
-    const real = join(dir, "real");
-    mkdirSync(real);
-    symlinkSync(real, join(dir, "link"));
+    mkdirSync(join(dir, "real"));
+    symlinkSync(join(dir, "real"), join(dir, "link"));
+    // macOS's temporary folder is itself under a link (`/var`): the real path is past both.
+    const real = realpathSync.native(join(dir, "real"));
     const argv = seatbelt({ read: [join(dir, "link"), "/not/there"], write: [real] },
                           ["/bin/echo", "hi"]);
     expect(argv[0]).toBe(SANDBOX_EXEC);
