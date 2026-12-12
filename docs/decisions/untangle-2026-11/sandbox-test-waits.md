@@ -48,10 +48,10 @@ in 5000ms"; in job 150789115023 "starts nothing when no sandbox numbers were eve
 
 ## Owed
 
-- [ ] fix/desktop-runner-waits: the desktop runner's node-side waits
+- [x] fix/desktop-runner-waits: the desktop runner's node-side waits
   (`desktop/runner/capacity.test.ts:236`'s `until` and its two inline 5 s loops,
   `device.test.ts:246`'s `until` at 10 s) use the shared deadline (`ci/deadline.ts`) instead of
-  their own `Date.now()` budgets.
+  their own `Date.now()` budgets. Done (#6046).
 - [ ] process/budgets-remeasure: re-measure the sandbox/workerd medium budget with
   `node ci/budgets.mjs` (`ci/budgets.json` records a slowest test of 192 ms; the carry-out test
   takes about 3 s on CI).
