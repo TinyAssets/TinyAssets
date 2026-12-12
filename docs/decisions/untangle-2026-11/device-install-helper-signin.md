@@ -77,10 +77,14 @@ exists (G). D fails the job unless every `security` call returns within 2000 ms 
 --client-secret`, a random secret) lands in `.credentials.json` (0600) with no keychain item of
 its; `claude auth status` answers, signed out, within `COMMAND_MS`; the real `claude auth
 login` shows its page and ends at its cancel, nothing of it left; and nothing of the probe is
-left. J, A and G are recorded. Each context starts from no `.credentials.json`: the first run
-left D's file for the others, so their records could not tell their own write from none.
+left; and, right after D and before the probe's own cleanup, the user's login keychain, searched
+in the job's session, holds no Claude Code item, where J's raw add and find there with the real
+`HOME` show that keychain is searched. J, A and G are recorded. Each context starts from no
+`.credentials.json` and no Claude Code item under either `HOME` (D also fails unless it does):
+the first run left D's file for the others, so their records could not tell their own write
+from none.
 
-### What it found (#6040, head `058674160`; the same on all three Macs)
+### What it found (#6040, head `491cd0cca`, runs 150803327287, 150803327383 and 150803327397; the same on all three Macs, and as on `058674160`)
 
 - **D, the helper's runner** (launchd manager `System`, fd 3 held): the search list and the
   default keychain are the System keychain alone, with either `HOME`; a raw `security add`

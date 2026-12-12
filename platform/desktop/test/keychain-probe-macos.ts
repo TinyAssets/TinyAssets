@@ -412,8 +412,13 @@ async function main(): Promise<void> {
          && d.store.file.keys.length > 0
          && Object.values(d.store.keychain).every((find) => find.exit !== 0),
          { add: d.store.add.exit, file: d.store.file, keychain: d.store.keychain });
+    // A 44 means looked for and not found only where the user's login keychain is searched
+    // there: J, in the same session with the real HOME, adds and finds a raw item of its own.
+    const j = (records["J"] as { child: Child | null } | undefined)?.child ?? null;
+    const loginSearched = j?.item["real"]?.["add"]?.exit === 0
+      && j.item["real"]?.["find"]?.exit === 0;
     said("D: no Claude Code item in the user's login keychain, looked for in the job's session",
-         itemAfterD === 44, { find: itemAfterD });
+         itemAfterD === 44 && loginSearched, { find: itemAfterD, loginSearched });
     said(`D: claude auth status answered, signed out, within ${COMMAND_MS} ms`,
          d.status.exit !== null && d.status.ms < COMMAND_MS && d.status.loggedIn === false,
          d.status);

@@ -31,6 +31,7 @@ on:
       - "platform/desktop/install/**"
       - "platform/desktop/helper/**"
       - "platform/desktop/runner/helped.ts"
+      - "platform/desktop/runner/layout.ts"
       - "platform/desktop/runner/signin.ts"
       - "platform/desktop/runner/signins.ts"
       - "platform/desktop/test/keychain-probe-macos.ts"
