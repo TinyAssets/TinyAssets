@@ -568,6 +568,31 @@ describe("a start", () => {
     expect(steps).toEqual(pauseMode === "filesystem" ? ["prepare", "recover", "launch"] : ["prepare", "launch"]);
   });
 
+  it("finishes an interrupted filesystem recovery before launching the next run", async () => {
+    await e2b("/script", { signin: { "claude-code": 0 }, state: { live: 0, quiet: true },
+                           pauseMode: "filesystem" });
+    const who = owner();
+    expect(await stub(who).start(start())).toEqual({ started: true });
+    expect(await stub(who).release({ lease_id: LEASE.lease_id })).toEqual({ paused: true });
+
+    const fresh = start({ run: `run_${hex(32, "3")}`,
+                          lease: { lease_id: hex(32, "f"), epoch: 2 } });
+    // The provider resumes the box, but the recovery command never executes.
+    await e2b("/script", { broken: "recover" });
+    expect((await faulted(() => stub(who).start(fresh))).got).toBe("sandbox_start_failed");
+    const before = (await seen()).commands;
+    expect(before.filter((command) => command.argv[1] === "launch")).toHaveLength(1);
+    expect(before.filter((command) => command.argv[1] === "recover")).toHaveLength(1);
+
+    await runInDurableObject(stub(who), (_instance, state) => state.abort("fixture eviction"))
+      .catch(() => undefined);
+    await e2b("/script", { broken: null });
+    expect(await stub(who).start(fresh)).toEqual({ started: true });
+    const steps = (await seen()).commands.slice(before.length).map((command) => command.argv[1]);
+    expect(steps.filter((step) => step === "recover" || step === "launch"))
+      .toEqual(["recover", "launch"]);
+  });
+
   it("restarts a rebooted sandbox's runs from disk when E2B kept its files only", async () => {
     await e2b("/script", { signin: { "claude-code": 0 }, state: { live: 0, quiet: true },
                            pauseMode: "filesystem" });
