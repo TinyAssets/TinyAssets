@@ -26,3 +26,11 @@ Two disposable Workerd tests installed change-marking SQLite triggers from the e
 Two independent busy-writer comparisons confirmed that the generated stream agreed with its recorded cutoff, and the live notice rows had changed again by completion. The ordinary new export reused the cutoff notices. The experimental new export contained the live notices. In two further ordinary-file controls, a reader opened before a later file edit kept exactly the same remaining lines and cursors. A new reader included the edit. Both the ordinary and experimental variants passed.
 
 The triggers were local diagnostics. The current gate also arranges a future manifest job on the first change, and schema acceptance and retention have their own rules. The checks do not establish a migration or a complete replacement for change tracking.
+
+## Restore and nightly consumers
+
+The standalone non-size export suite on the final regression source passed all 24 pre-existing cases and failed both new ones. The four size cases and full workspace types passed separately.
+
+Two synthetic Workerd tests on the startup-guard candidate reopened an Owner with an obsolete sign-in. Startup removed the sign-in and wrote its notice. The generation newly offered by export was pinned, which also made a distinct fresh undo generation. Wiping the synthetic Owner and restoring the offered generation recovered the obsolete stored row and omitted the notice. Repeating with fresh undo recovered the absence of the stored row and the exact notice. The comparison stopped at stored rows after restore completed.
+
+A third comparison started with a freshly finished clean generation and an empty nightly lane. The ordinary owner filed a policy proposal and scheduled the next nightly job. With the disposable export-table triggers installed the same proposal succeeded and the change timestamp was set, but the nightly job remained absent after 50 observations. The gate queues schedule reconciliation only when its own mark changes an unmarked generation. The row trigger had already made that change. Preserve both the export reader's snapshot and this first-change wake when choosing where to record exported changes.
