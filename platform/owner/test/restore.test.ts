@@ -16,7 +16,7 @@ import { sha256Hex } from "../../contract/src/digest";
 import { randomHex } from "../../contract/src/ids";
 import { GET_READS, objectPrefix } from "../../contract/src/files";
 import { HELD_WAIT_MS } from "../../ci/fixtures";
-import { DELETE_BATCH, INLINE_BYTES, LOG_BYTES, PLACE_BYTES } from "../../contract/src/limits";
+import { DELETE_BATCH, GC_GRACE_S, INLINE_BYTES, LOG_BYTES, PLACE_BYTES } from "../../contract/src/limits";
 import { eraseWords, type RestoreAnswer, type RestoreHold } from "../../contract/src/owner";
 import { MANIFEST_UNRESTORABLE, RESTORABLE_LIFE_S } from "../src/backup";
 import { exported, NOT_EXPORTED } from "../src/export";
@@ -36,7 +36,7 @@ import {
 } from "./generation-support";
 import { MUSE, registerOn, signedIn, dm } from "./ledger-support";
 import {
-  drainDue, failure, gateFor, laneAt, laneJobs, OPEN_RECORD, ownerObject, storesOn,
+  drainDue, failure, gateFor, laneAt, laneJobs, OPEN_RECORD, ownerObject, setFiles, storesOn,
 } from "./support";
 
 type Stub = DurableObjectStub<OwnerDO>;
@@ -1275,6 +1275,69 @@ const schemaOf = (stub: Stub) => sqlIn(stub, "SELECT type, name FROM sqlite_mast
                                              "substr(name, 1, 4) != '_cf_' ORDER BY 1, 2");
 
 describe("a restore into a live owner", () => {
+  it("keeps a chunk released during capture protected after restoring the generation", async () => {
+    const o = await owner();
+    const path = "/workspace/released.bin";
+    const bytes = new Uint8Array(INLINE_BYTES + 4096).fill(79);
+    const hash = await sha256Hex(bytes);
+    await o.stub.fileWrite(o.bind(), { path, content: bytes, expected_etag: null });
+    await setFiles(o, { max_bytes: 0 });
+    await drainDue(o.stub);
+    const started = Date.now() / 1000 - 60;
+    const gen = await runInDurableObject(o.stub, (_, state) => {
+      const { gate, backups } = storesOn(state);
+      return gate.quiet(() => backups.begin(started));
+    });
+    let removed = false;
+    const capture = await generate(o.stub, {
+      afterUnit: async ({ gate, files, stores }) => {
+        if (!removed && gate.storage.sql.exec("SELECT capturing FROM log_capture").one().capturing === 1) {
+          removed = true;
+          await gate.write(() => {
+            files.remove(path, { expected: null, writer: "owner" });
+            files.purge(path);
+            stores.backups.mark(gate.storage.sql);
+          });
+        }
+      },
+      // Keep the Files publication and the SQLite release in different milliseconds.
+      duringCall: async ({ kind }) => {
+        if (kind === "root") {
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+      },
+    });
+    expect(capture.gen).toBe(gen);
+    expect(capture.lines.some(line => line.t === "row" && line["table"] === "file_chunks"
+      && (line["row"] as { sha256: string }).sha256 === hash)).toBe(true);
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const ns = space!["ns"] as string;
+    const root = (await env.FILES.getManifestRoot(ns, gen))!;
+    const row = (stub: Stub) => sqlIn(stub,
+      "SELECT state, gc_after FROM file_chunks WHERE sha256 = ?", hash);
+    const collect = (stub: Stub) => runInDurableObject(stub, (_, state) => {
+      const now = Date.now() / 1000;
+      return storesOn(state).files.run(now, now + 60);
+    });
+    const garbage = await row(o.stub);
+    expect(garbage).toEqual([{ state: "garbage", gc_after: expect.any(Number) }]);
+    const released = (garbage[0]!["gc_after"] as number) - GC_GRACE_S;
+    expect(released).toBeGreaterThan(started);
+    expect(released).toBeLessThan(root.at / 1000);
+    await collect(o.stub);
+    expect(await row(o.stub)).toEqual(garbage);
+    expect(await env.FILES.checkChunks(ns, root.key, [hash])).toEqual(["stored"]);
+
+    const target = await lose(o);
+    await target.restoreBegin(platform(o.name), { namespace: ns, gen });
+    expect((await stepped(target, o.name)).at(-1)).toMatchObject({ step: "done", gen });
+    expect(await row(target)).toEqual(garbage);
+    await target.storageUsage(o.bind());
+    await collect(target);
+    expect({ row: await row(target), bytes: await env.FILES.checkChunks(ns, root.key, [hash]) })
+      .toEqual({ row: garbage, bytes: ["stored"] });
+  });
+
   it.each(["pinned", "lost"] as const)(
     "keeps the first-change deadline of a %s generation after restore", async (path) => {
       const o = await owner();
