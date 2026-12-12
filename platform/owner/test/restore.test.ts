@@ -264,7 +264,7 @@ describe("a restore", () => {
     expect(end).toMatchObject({ t: "end", seq: gen.e });
     const { namespace } = await o.stub.restoreSource(platform(o.name));
     const root = await env.FILES.getManifestRoot(namespace!, gen.gen);
-    expect(root!.at).toBeGreaterThan(Number(end["at"]));
+    expect(root?.e).toBe(gen.e);
     const stub = await lose(o);
     await stub.restoreBegin(platform(o.name), { namespace: namespace!, gen: gen.gen });
     expect((await stepped(stub, o.name)).at(-1)?.step).toBe("done");
