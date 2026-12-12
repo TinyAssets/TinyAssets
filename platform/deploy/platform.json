@@ -55,6 +55,10 @@
       {
         "workers": ["sandbox"],
         "why": "the image moves to tinyassets-sandbox:s17d0baa06d4a3de1 (the loader trusts the system CA bundle, untangle-2026-11/runner-trust.md): a sandbox created from it reaches the doors only with this runner's send path, and a sandbox Worker from before would resume it with its older runner"
+      },
+      {
+        "workers": ["sandbox"],
+        "why": "the image moves to tinyassets-sandbox:s8de6e430d45a5232 (every engine installed by the core, no build account, untangle-2026-11/engine-install-one.md): a sandbox created from it holds those engines, and a sandbox Worker from before would resume it with its older runner and engine records"
       }
     ]
   },
