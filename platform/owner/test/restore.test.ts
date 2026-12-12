@@ -34,9 +34,10 @@ import {
   BURST, digest, exportFrom, type Generated, generate, type Line, objectsOf, type Owner, owner,
   PAGE, replay, standing, writtenAt,
 } from "./generation-support";
+import { defineAgent, recorder, runnerBinding, scripted } from "./runs-support";
 import { MUSE, registerOn, signedIn, dm } from "./ledger-support";
 import {
-  drainDue, failure, gateFor, laneAt, laneJobs, OPEN_RECORD, ownerObject, storesOn,
+  drainDue, EVERY_SIGNIN_RECORD, failure, gateFor, laneAt, laneJobs, OPEN_RECORD, ownerObject, storesOn,
 } from "./support";
 
 type Stub = DurableObjectStub<OwnerDO>;
@@ -275,6 +276,49 @@ describe("a restore", () => {
     if (adopted?.kind === "end") {
       expect(JSON.parse(adopted.line)).toEqual(end);
     }
+  });
+
+  it("keeps a run finished during the root write outside the generation", async () => {
+    const o = await owner();
+    const binding = o.bind(null, { control: EVERY_SIGNIN_RECORD });
+    await defineAgent(o.stub, binding, "main", { engine: "claude-code", scopes: [] });
+    await scripted(o.stub, { answer: { started: true } });
+
+    const { namespace } = await o.stub.restoreSource(platform(o.name));
+    const files = gateFor(env.FILES_GATE, namespace!);
+    await files.arm("putManifestRoot", { hold: "before" });
+    const finishing = generate(o.stub);
+    let runId: string;
+    let settledAt: number;
+    try {
+      await files.held("putManifestRoot");
+      const run = await o.stub.agentSubmit(binding, {
+        message: "after the final page", client_send_id: "after-cutoff",
+      });
+      runId = run.run_id;
+      expect(run.state).toBe("running");
+      const [start] = (await recorder(o.stub)).starts;
+      expect(start?.run).toBe(runId);
+      const runner = runnerBinding({
+        bind: (extra) => ({ owner: o.name, caller: o.name, origin: null, ...extra }),
+      }, start!);
+      expect(await o.stub.runEvents(runner, { frames: [], end: { exit_code: 0 } }))
+        .toMatchObject({ settled: "succeeded" });
+      const [row] = await sqlIn(o.stub, "SELECT settled_at FROM runs WHERE id = ?", runId);
+      settledAt = Number(row!.settled_at) * 1000;
+    } finally {
+      await files.release("putManifestRoot");
+    }
+    const gen = await finishing;
+    const [writer] = await sqlIn(o.stub, "SELECT ended_at FROM owner_backups WHERE gen = ?", gen.gen);
+    expect(Number(writer!.ended_at) * 1000).toBeLessThanOrEqual(settledAt);
+    expect(Object.values(replay(gen.lines)["runs"]!)).toHaveLength(0);
+
+    const stub = await lose(o);
+    await stub.restoreBegin(platform(o.name), { namespace: namespace!, gen: gen.gen });
+    expect((await stepped(stub, o.name)).at(-1)?.step).toBe("done");
+    expect(await sqlIn(stub, "SELECT id FROM runs")).toEqual([]);
+    expect((await recorder(stub)).starts.map(start => start.run)).toEqual([runId]);
   });
 
   it("reads a production-shaped owner back into its own object, every table and counter as " +
