@@ -31,8 +31,8 @@ import { FORWARD, MIGRATIONS } from "../src/schema";
 const LOAD = loadOrder();
 import { erasedWhole, finished } from "./erasure-support";
 import {
-  BURST, digest, type Generated, generate, type Line, objectsOf, type Owner, owner, PAGE, replay,
-  standing, writtenAt,
+  BURST, digest, exportFrom, type Generated, generate, type Line, objectsOf, type Owner, owner,
+  PAGE, replay, standing, writtenAt,
 } from "./generation-support";
 import { MUSE, registerOn, signedIn, dm } from "./ledger-support";
 import {
@@ -249,6 +249,34 @@ async function source(): Promise<{ o: Owner; gen: Generated; ns: string; rows: s
 }
 
 describe("a restore", () => {
+  it("keeps the original export end for the generation a restore adopts", async () => {
+    const o = await owner();
+    await o.stub.fileWrite(o.bind(), { path: W + "/cutoff.txt", expected_etag: null,
+                                      content: "at E" });
+    const gen = await generate(o.stub, { duringCall: async ({ kind }) => {
+      if (kind === "root") {
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    } });
+    const before = (await exportFrom(o, null)).lines;
+    expect(before[0]).toMatchObject({ t: "header", gen: gen.gen });
+    const end = before.at(-1)!;
+    expect(end).toMatchObject({ t: "end", seq: gen.e });
+    const { namespace } = await o.stub.restoreSource(platform(o.name));
+    const root = await env.FILES.getManifestRoot(namespace!, gen.gen);
+    expect(root!.at).toBeGreaterThan(Number(end["at"]));
+    const stub = await lose(o);
+    await stub.restoreBegin(platform(o.name), { namespace: namespace!, gen: gen.gen });
+    expect((await stepped(stub, o.name)).at(-1)?.step).toBe("done");
+    const last = root!.parts.length + root!.segments.length;
+    const adopted = await runInDurableObject(stub, (_instance: OwnerDO, state) =>
+      storesOn(state).backups.object(gen.gen, last, root));
+    expect(adopted?.kind).toBe("end");
+    if (adopted?.kind === "end") {
+      expect(JSON.parse(adopted.line)).toEqual(end);
+    }
+  });
+
   it("reads a production-shaped owner back into its own object, every table and counter as " +
      "at E, every chunk read back, nothing put to R2 and no row in an answer", async () => {
     const { o, gen, ns, rows, counters, usage } = await source();
