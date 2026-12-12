@@ -33,7 +33,8 @@ import { COMMAND_MS } from "../../sandbox/runner/protocol.ts";
 import {
   loginArgv, onTerminal, pastedLine, plain, type Prompt, prompted,
 } from "../../sandbox/runner/core/login.ts";
-import { type Bounded, engineEnv, spawnBounded } from "../../sandbox/runner/core/session.ts";
+import { engineEnv } from "../../sandbox/runner/core/engine-env.ts";
+import { type Bounded, spawnBounded } from "../../sandbox/runner/core/spawn.ts";
 
 import { SYSTEMS } from "../install/system.ts";
 import { type DeviceLayout, deviceSystem } from "./layout.ts";

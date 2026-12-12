@@ -37,6 +37,7 @@ import {
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, decideDoor } from "../../contract/src/egress.ts";
 import { RUN_ID } from "../../contract/src/ids.ts";
+import { HEARTBEAT_MS } from "../../contract/src/limits.ts";
 import { CODE_LOADING_ENV } from "../../sources/src/run-env.ts";
 import type { Decide, DefinitionHooks } from "../../sources/src/schema.ts";
 import { placesAt, type Served, served, tierCovers } from "../../sources/src/served.ts";
@@ -51,9 +52,7 @@ import {
 import { SkillRefused } from "../../sandbox/runner/core/plugin.ts";
 import { WORKSPACE } from "../../contract/src/paths.ts";
 import { relocated } from "../../sandbox/runner/core/forwarder.ts";
-import {
-  FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster,
-} from "../../sandbox/runner/core/frames.ts";
+import { FLUSH_MS, lineEvent, Outbox, Poster } from "../../sandbox/runner/core/frames.ts";
 import { remove, safeDirs, safeRead, safeWrite } from "../../sandbox/runner/core/fsafe.ts";
 import { installedAt } from "../../sandbox/runner/core/layout.ts";
 import {
@@ -65,10 +64,12 @@ import {
 import { agentFolder, project, skillsOf } from "../../sandbox/runner/core/project.ts";
 import type { Send } from "../../sandbox/runner/core/send.ts";
 import {
-  type Bounded, dropHome, homeOf, keepHome, KILL_GRACE_MS, KILLED_BY_TERM, makeHome, readJson,
-  record,
-  type SessionHome, sortedWalk, spawnBounded, storeDir, storeHome, systemOf, withLocked,
+  dropHome, homeOf, keepHome, makeHome, readJson, record, type SessionHome, sortedWalk, storeDir,
+  storeHome, systemOf, withLocked,
 } from "../../sandbox/runner/core/session.ts";
+import {
+  type Bounded, KILL_GRACE_MS, KILLED_BY_TERM, spawnBounded,
+} from "../../sandbox/runner/core/spawn.ts";
 import {
   fetchSessions, heldOf, type Mirror, openMirror, type Place, reportSync, type SessionSource,
   sessionsIn, sessionsOut, stageSessions, storeResume, SyncClient, SyncFenced, syncIn, syncOut,

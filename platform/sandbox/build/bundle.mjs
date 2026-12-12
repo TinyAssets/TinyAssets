@@ -5,10 +5,13 @@
 // (`TA_RUNNER_SHA`), so they run only beside the runner they were built with. The pair the
 // deploy looks for names both digests (`template/pair.ts`, which names both files). The
 // runner carries its hook program (`TA_HOOK_PROGRAM`), a CommonJS file built first from its
-// own entry (`runner/hook-entry.ts`), which the runner writes beside itself.
+// own entry (`runner/hook-entry.ts`), which the runner writes beside itself. The template's
+// install of its engines (`template/engines.ts`) is a bundle of its own too, which the image
+// stages (`template/image.ts`), so the image's tag follows its bytes and nothing else.
 //
 //   node sandbox/build/bundle.mjs <runner> <probes>   writes the runner to <runner> and the
 //                                                      probes to <probes>
+//   node sandbox/build/bundle.mjs --engines <file>    writes the template's install to <file>
 import { createHash } from "node:crypto";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -23,7 +26,8 @@ const esbuild = require("esbuild");
 /** Each bundle's entry. */
 const ENTRIES = Object.freeze({ hooks: "sandbox/runner/hook-entry.ts",
                                 runner: "sandbox/runner/runner.ts",
-                                probes: "sandbox/runner/probes.ts" });
+                                probes: "sandbox/runner/probes.ts",
+                                engines: "sandbox/template/engines.ts" });
 
 /**
  * One bundle's build: the same options for each, `define` the runner's hook program or the
@@ -68,14 +72,22 @@ export async function build(root = platform) {
   return { hooks, runner, probes };
 }
 
+/** The template's install of its engines, of the platform tree at `root`, in memory. */
+export async function engines(root = platform) {
+  return await one(root, ENTRIES.engines, {});
+}
+
 if (process.argv[1] !== undefined
     && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
-  const files = process.argv.slice(2).map((file) => resolve(file));
-  if (files.length !== 2) {
-    throw new Error("bundle.mjs <runner> <probes>");
+  const [first, second, ...rest] = process.argv.slice(2);
+  if (first === undefined || second === undefined || rest.length > 0
+      || second === "--engines") {
+    throw new Error("bundle.mjs <runner> <probes> | bundle.mjs --engines <file>");
   }
-  const built = await build();
-  for (const [file, bundle] of [[files[0], built.runner], [files[1], built.probes]]) {
+  const built = first === "--engines" ? [[resolve(second), await engines()]]
+    : await build().then(({ runner, probes }) => [[resolve(first), runner],
+                                                  [resolve(second), probes]]);
+  for (const [file, bundle] of built) {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, bundle.bytes);
   }

@@ -46,6 +46,11 @@ export const INTENT_ID_BYTES = 16;
 /** A sandbox lease's life without a renewal; a run's heartbeat lapses as soon. */
 export const LEASE_TTL_S = 60;
 /**
+ * A runner's heartbeat: the lease's renewal cadence, a post at least every 20 s (the runner's
+ * `Poster`), well inside the lease's TTL.
+ */
+export const HEARTBEAT_MS = 20_000;
+/**
  * A sync door's body: two chunks' base64 (the files plane's most a call,
  * `BATCH_BYTES`), or the object's read of them, with room for the request's own fields.
  */

@@ -80,9 +80,10 @@ branch.
   app's host keeps the rows the runner sends and tells the window; the window's **Engines**
   section shows each with Install or Update, and the preload's `installEngine` asks for it by
   id.
-- **The protected install writes the same marker** after its `npm ci`
-  (`desktop/install/install.ts`), so `installed()` by marker counts its engines; its install
-  stays `npm ci` as the build account until `untangle/engine-install-one`.
+- **The protected install writes the same marker**, by the same core install
+  (`desktop/install/install.ts`), so `installed()` by marker counts its engines; since
+  `untangle/engine-install-one` it is the core's `installEngine`, its CLI checked as the
+  registered user (`engine-install-one.md`).
 
 ## The tarballs' shapes
 
@@ -223,10 +224,11 @@ No Terminal step for engines or sign-in remains.
   the helper's `capacity` op, kept in `capacity.bin`, sent at each `open` and each change.
 - [ ] A helped runner's vendor sign-in, after a probe that a root daemon's child reaches the
   user's login keychain: `untangle/device-install-helper-signin`.
-- [ ] One script-free install for every place: the protected install and the sandbox's
+- [x] One script-free install for every place: the protected install and the sandbox's
   template on `installEngine`, deleting the build account, `asBuildAccount`,
   `sweepBuildAccount`, `certificatesOf` and the macOS `dscl` account:
-  `untangle/engine-install-one`.
+  `untangle/engine-install-one`. Done there (`engine-install-one.md`); its template pin is
+  owed there.
 - [ ] The founder's first device run installs Claude Code from the window, on the
   `desktop-v<N>` app: `live:` the founder's first device run.
 

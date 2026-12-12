@@ -96,8 +96,8 @@ export type OAuthSpec = Rfc6749 | UserKey;
 export type Install =
   | { readonly manager: "npm"; readonly package: string; readonly version: string;
       readonly integrity: string; readonly lock_sha256: string; readonly bin: string;
-      readonly verify_argv: readonly string[]; readonly lifecycle_scripts?: true;
-      readonly placed?: Placed; readonly inert_scripts?: readonly InertScript[] }
+      readonly verify_argv: readonly string[]; readonly placed?: Placed;
+      readonly inert_scripts?: readonly InertScript[] }
   | { readonly manager: "pip"; readonly package: string; readonly version: string;
       readonly lock_sha256: string; readonly bin: string; readonly verify_argv: readonly string[] }
   | { readonly manager: "binary"; readonly url: string; readonly sha256: string;

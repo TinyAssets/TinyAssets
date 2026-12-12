@@ -936,11 +936,10 @@ function installSpec(check: ReturnType<typeof checker>, value: unknown, argv: Ar
   if (manager === "npm") {
     const fields = check.keys(value, "cli.install", ["manager", "package", "version",
       "integrity", "bin", "verify_argv", "lock_sha256"],
-      ["lifecycle_scripts", "placed", "inert_scripts"]);
+      ["placed", "inert_scripts"]);
     if (!/^(?:@[a-z0-9-]+\/)?[a-z0-9-]+$/.test(String(fields["package"]))
         || !/^sha512-[A-Za-z0-9+/]{86}==$/.test(String(fields["integrity"]))
-        || !HEX64.test(String(fields["lock_sha256"]))
-        || (fields["lifecycle_scripts"] !== undefined && fields["lifecycle_scripts"] !== true)) {
+        || !HEX64.test(String(fields["lock_sha256"]))) {
       check.fail("cli.install pins an npm package by exact version, integrity and lock digest");
     }
     pinned(fields, "pins an npm package");

@@ -216,8 +216,9 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // the device key, starts the runner as its user, and holds its link and its pipe (the
     // runner's `link.ts` and `relay.ts`), stopping it within the bound the app's host keeps
     // (`stop.ts` `END_MS`). Of the runner's core, only where an engine's entry
-    // sits in a layout, the mark that says it is its record's install, and the kinds of
-    // `script` its system table names for a sign-in's terminal (`device-signin.md`). Its
+    // sits in a layout, the install every place installs an engine by
+    // (`engine-install-one.md`), and the kinds of `script` its system table names for a
+    // sign-in's terminal (`device-signin.md`). Its
     // release's builder builds the bundles a release carries, by the desktop's build (§13); its
     // checker, which runs where the release is attested, never.
     name: "the device's install and helper",
@@ -225,10 +226,11 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     may: ["platform/desktop/install/**", "platform/desktop/helper/**",
           "platform/desktop/runner/link.ts", "platform/desktop/runner/relay.ts",
           "platform/desktop/runner/stop.ts", "platform/sandbox/runner/core/layout.ts",
-          "platform/sandbox/runner/core/login.ts",
+          "platform/sandbox/runner/core/install.ts", "platform/sandbox/runner/core/login.ts",
           "platform/desktop/build/runner.mjs", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
     names: { "platform/desktop/runner/stop.ts": ["END_MS"],
-             "platform/sandbox/runner/core/layout.ts": ["engineBin", "markInstalled"],
+             "platform/sandbox/runner/core/layout.ts": ["engineBin"],
+             "platform/sandbox/runner/core/install.ts": ["installEngine", "InstallRecord"],
              "platform/sandbox/runner/core/login.ts": ["Terminal"],
              "platform/desktop/build/runner.mjs": ["build"] },
     packages: ["@sigstore/bundle", "@sigstore/protobuf-specs", "@sigstore/verify",
@@ -241,17 +243,20 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // the sandbox's. It takes the app's frames by message, so never the app's own modules, and
     // never the sandbox's shell (its root, users and envd commands); of the wire, only what
     // the core may take. Of the install's system table, only each system's entries, whose
-    // `script` runs a sign-in's terminal (`device-signin.md`). Of packages, Electron (its
+    // `script` runs a sign-in's terminal (`device-signin.md`); of its environments, only the
+    // PATH a runner runs on, which an engine's install checks its CLI on (`device-node.md`).
+    // Of packages, Electron (its
     // `net.fetch`, the app's network it sends by) and Node's own modules, never the sandbox's
     // sender's undici.
     name: "the device's runner",
     files: ["platform/desktop/runner/**", ...NOT_TESTS],
     may: ["platform/desktop/runner/**", "platform/sandbox/runner/core/**",
           "platform/sandbox/runner/protocol.ts", "platform/desktop/install/system.ts",
-          ...CONTRACT, ...SOURCES, ...NOT_TESTS],
+          "platform/desktop/install/env.ts", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
     names: { "platform/sandbox/runner/protocol.ts": ["COMMAND", "COMMAND_MS", "EXIT",
                                                      "HookCommand", "StartDoc"],
-             "platform/desktop/install/system.ts": ["SYSTEMS"] },
+             "platform/desktop/install/system.ts": ["SYSTEMS"],
+             "platform/desktop/install/env.ts": ["runnerPath"] },
     packages: ["electron", "node:child_process", "node:crypto", "node:events", "node:fs",
                "node:net", "node:os", "node:path", "node:readline", "node:stream"],
   },
@@ -340,7 +345,8 @@ export const LAYERS: readonly Layer[] = Object.freeze([
   },
   {
     // The sandbox Worker's build (`wrangler.jsonc`'s `build.command`): the runner and
-    // the probes, by the workspace's esbuild, from entries it names by path, not by import.
+    // the probes, and the template's install of its engines (`image.ts`), by the workspace's
+    // esbuild, from entries it names by path, not by import.
     name: "the sandbox's build",
     files: ["platform/sandbox/build/**", ...NOT_TESTS],
     may: [],

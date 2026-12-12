@@ -397,10 +397,6 @@ describe("the engine records", () => {
       expect(Object.values(lock.packages).every((item) => item["resolved"] === undefined
         || String(item["resolved"]).startsWith("https://registry.npmjs.org/")), record.id)
         .toBe(true);
-      // The record runs install scripts exactly when its lock holds a package with one.
-      const scripted = Object.values(lock.packages).some((item) =>
-        item["hasInstallScript"] === true);
-      expect(install.lifecycle_scripts === true, record.id).toBe(scripted);
       // The lock the runner's install reads (`src/locks.ts`) is this one, by the digest it checks.
       expect(lockDigest(LOCK_JSON[record.id]), record.id).toBe(install.lock_sha256);
     }

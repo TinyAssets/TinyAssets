@@ -28,7 +28,7 @@ import { newerFirst, pickable, shippedRanking } from "../../sources/src/ranking"
 import { served } from "../../sources/src/served";
 import { runEnv } from "../../sources/src/run-env";
 import { EGRESS_ORIGIN, runUrls, sandboxEnv } from "../../contract/src/egress";
-import { LEASE_TTL_S } from "../../contract/src/limits";
+import { HEARTBEAT_MS, LEASE_TTL_S } from "../../contract/src/limits";
 import { readEvent } from "../../contract/src/run-events";
 import { AUTOMATON_STATES, LIST_BYTES } from "../../contract/src/sync-ignore";
 import { sha256Hex } from "../../contract/src/digest";
@@ -39,7 +39,7 @@ import { TRUST_ENV } from "./send";
 import { DOORS } from "./forward";
 import { asText, dispatcherArgv, dispatcherCommand, fill, invocation } from "./core/engine";
 import { dispatch } from "./core/hooks";
-import { HEARTBEAT_MS, lineEvent } from "./core/frames";
+import { lineEvent } from "./core/frames";
 import { fromSchema, mcpReply, outsideConnects, reply, routeVerdict, underPrefix } from "./route";
 import { SCRATCH_ENV } from "./scratch";
 import { CARRY_FILE, COMMAND, HOOK_COMMANDS, hookProgram, inboxCode, JOB_FILES, LOADER,

@@ -11,12 +11,18 @@
  *   refused, and nothing is installed;
  * - a fetch past its size or its deadline fails, and an install cut short leaves no engine
  *   installed;
- * - an install of another version of the record (its mark another's) is not this one's.
+ * - an install of another version of the record (its mark another's) is not this one's;
+ * - its CLI's check runs as the place runs an engine (`runs`: its user, its PATH), never as the
+ *   process that installs it, in a home that user owns; and the tree it writes is the same
+ *   under any umask, every folder 0755 and every file 0644 or 0755.
+ *
+ * Its record is an `InstallRecord` alone, never a served record: the install reads nothing
+ * else of one. It runs as root (`test:root`), as the protected install and the template do.
  */
 import { createHash } from "node:crypto";
 import {
-  existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync,
-  writeFileSync,
+  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
+  readlinkSync, renameSync, rmSync, writeFileSync,
 } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -28,10 +34,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { lockDigest } from "../../../sources/src/lock";
 import type { Install } from "../../../sources/src/schema";
-import { type Served, served } from "../../../sources/src/served";
 
 import {
-  FETCH_MAX_BYTES, FETCH_MS, hostSystem, installEngine, type Progress,
+  FETCH_MAX_BYTES, FETCH_MS, hostSystem, installEngine, type InstallRecord, type Progress,
+  type Runs,
 } from "./install";
 import { installedAt, markInstalled } from "./layout";
 import type { Fetch } from "./send";
@@ -126,16 +132,18 @@ function pkg(name: string, version: string, entries: readonly Entry[],
   return { version, resolved: `${REGISTRY}${path}`, integrity: sri(bytes), ...more };
 }
 
-/** A stand-in record, pi's but for its install: `standin`, its lock's digest its own. */
-function standIn(lock: unknown, install: Partial<NpmInstall> = {}): Served {
-  const pi = served().get("pi")!;
+/** A stand-in's install record, `standin`, its lock's digest its own, its home pi's shape. */
+function standIn(lock: unknown, install: Partial<NpmInstall> = {}): InstallRecord {
   const top = (lock as { packages: Record<string, { integrity: string }> })
     .packages["node_modules/standin"]!;
-  return { ...pi, id: "standin", display_name: "Stand-in",
-           cli: { ...pi.cli, install: {
-             manager: "npm", package: "standin", version: "1.2.3", integrity: top.integrity,
-             lock_sha256: lockDigest(lock), bin: "standin", verify_argv: ["{bin}", "--version"],
-             ...install } } } as Served;
+  return { id: "standin",
+           cli: { install: {
+                    manager: "npm", package: "standin", version: "1.2.3",
+                    integrity: top.integrity, lock_sha256: lockDigest(lock), bin: "standin",
+                    verify_argv: ["{bin}", "--version"], ...install },
+                  home_env: { STANDIN_DIR: "{home}/.standin" },
+                  no_update: { env: { STANDIN_NO_UPDATE: "1" } },
+                  hosts: { registry: ["registry.npmjs.org"] } } };
 }
 
 const lockOf = (packages: Record<string, unknown>) =>
@@ -203,11 +211,16 @@ afterEach(() => {
   rmSync(join(engines, ".."), { recursive: true, force: true });
 });
 
-const install = (record: Served, lock: unknown, fetch: Fetch = loopback) =>
-  installEngine({ engines, record, lock, fetch, progress: (step) => steps.push(step) });
+/** How this test's process runs an engine: as itself, on its own PATH. */
+const OWN: Runs = { uid: process.getuid!(), gid: process.getgid!(),
+                    path: process.env["PATH"] ?? "/usr/bin:/bin" };
+
+const install = (record: InstallRecord, lock: unknown, fetch: Fetch = loopback,
+                 runs: Runs = OWN) =>
+  installEngine({ engines, record, lock, fetch, runs, progress: (step) => steps.push(step) });
 
 /** What the installed CLI's bin says, run as `verify_argv` runs it. */
-function binOf(record: Served): string {
+function binOf(record: InstallRecord): string {
   return join(engines, record.id, "node_modules", ".bin", "standin");
 }
 
@@ -231,7 +244,7 @@ describe("an install by the lock", () => {
   it("puts the placed file over the stub its script would have, fetching no other native",
      async () => {
     const lock = placedLock();
-    const record = standIn(lock, { lifecycle_scripts: true, placed: PLACED });
+    const record = standIn(lock, { placed: PLACED });
     await install(record, lock);
     expect(installedAt(engines, record)).toBe(true);
     expect(asked).toEqual(["/standin/-/standin-1.2.3.tgz",
@@ -242,8 +255,7 @@ describe("an install by the lock", () => {
 
   it("refuses a system its record places no build for", async () => {
     const lock = placedLock();
-    const record = standIn(lock, { lifecycle_scripts: true,
-                                   placed: { ...PLACED, systems: ["plan9-mips"] } });
+    const record = standIn(lock, { placed: { ...PLACED, systems: ["plan9-mips"] } });
     await expect(install(record, lock)).rejects.toThrow(/places no build for/);
     expect(asked).toEqual([]);
   });
@@ -251,7 +263,7 @@ describe("an install by the lock", () => {
   it("refuses a lock whose script its record does not account for, before any fetch",
      async () => {
     const lock = placedLock();
-    await expect(install(standIn(lock, { lifecycle_scripts: true }), lock))
+    await expect(install(standIn(lock), lock))
       .rejects.toThrow(/install script the record does not account for/);
     expect(asked).toEqual([]);
   });
@@ -416,5 +428,74 @@ describe("a fetch", () => {
     writeFileSync(join(engines, ".standin.next", "left", "over"), "");
     await install(record, lock);
     expect(installedAt(engines, record)).toBe(true);
+  });
+});
+
+describe("an install's check of its CLI", () => {
+  /** A user and group no process of this host's runs as. */
+  const OTHER = 4242;
+
+  it("runs as the place runs an engine: its user, on its PATH, in a home that user owns",
+     async () => {
+    // The place's PATH holds a `node` of its own, the one an engine's `env node` must find.
+    const bin = join(engines, "..", "place-bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "node"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    chmodSync(join(engines, ".."), 0o755);
+    mkdirSync(engines, { mode: 0o755 });
+    const check = [
+      "#!/bin/sh",
+      `[ "$(id -u)" = ${OTHER} ] && [ "$(id -g)" = ${OTHER} ] || exit 11`,
+      `[ "$(command -v node)" = "${join(bin, "node")}" ] || exit 12`,
+      'touch "$HOME/tmp/written" || exit 13',
+      'echo "standin 1.2.3"', ""].join("\n");
+    const lock = lockOf({ "node_modules/standin": pkg("standin", "1.2.3", [
+      { name: "package/package.json", body: "{}" },
+      { name: "package/bin/cli.sh", body: check }], { bin: { standin: "bin/cli.sh" } }) });
+    const record = standIn(lock);
+    await install(record, lock, loopback,
+                  { uid: OTHER, gid: OTHER, path: `${bin}:/usr/bin:/bin` });
+    expect(installedAt(engines, record)).toBe(true);
+    // Its home went with its check.
+    expect(readdirSync(engines)).toEqual(["standin"]);
+  });
+
+  it("refuses a CLI whose check names another version, and installs nothing", async () => {
+    const lock = lockOf({ "node_modules/standin": top("standin 9.9.9") });
+    await expect(install(standIn(lock), lock)).rejects.toThrow(/not naming 1\.2\.3/);
+    expect(existsSync(join(engines, "standin"))).toBe(false);
+  });
+
+  it("writes the same tree under any umask: every folder 0755, every file 0644 or 0755",
+     async () => {
+    const lock = plainLock();
+    const record = standIn(lock);
+    const was = process.umask(0o077);
+    try {
+      await install(record, lock);
+    } finally {
+      process.umask(was);
+    }
+    const modes: Record<string, string> = {};
+    const folders: string[] = [];
+    (function walk(dir: string) {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        const st = lstatSync(path);
+        if (st.isDirectory()) {
+          folders.push(path);
+          walk(path);
+        }
+        if (!st.isSymbolicLink()) {
+          modes[path.slice(engines.length + 1)] = (st.mode & 0o7777).toString(8);
+        }
+      }
+    })(join(engines, "standin"));
+    expect(folders.length).toBeGreaterThan(3);
+    expect(folders.filter((path) => modes[path.slice(engines.length + 1)] !== "755"))
+      .toEqual([]);
+    expect(Object.entries(modes).filter(([, mode]) => mode !== "755" && mode !== "644"))
+      .toEqual([]);
+    expect(modes["standin/.installed"]).toBe("644");
   });
 });

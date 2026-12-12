@@ -1,23 +1,19 @@
 /**
- * The session store, the core's (`layout.ts`) at any place: each process the runner or the
- * template's probes start is started here (`spawnBounded`), so a probe judges the code a run
- * runs. With it, the platform's CLI records, the engines' stores under their locks and
- * generations, and a run's home made from its store and kept back into it, each in the
- * place's layout. Who a run runs as is the place's (the sandbox's: `../run-user.ts`).
- * Nothing here reads a job.
+ * The session store, the core's (`layout.ts`) at any place: the platform's CLI records, the
+ * engines' stores under their locks and generations, and a run's home made from its store and
+ * kept back into it, each in the place's layout. Who a run runs as is the place's (the
+ * sandbox's: `../run-user.ts`). Nothing here reads a job.
  */
 import { sha256Hex } from "../../../contract/src/digest";
-import { type ChildProcess, spawn, type SpawnOptions } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { RUN_BASICS } from "../../../sources/src/run-env";
 import { type Served, servedRecord } from "../../../sources/src/served";
 
 import { COMMAND_MS } from "../protocol";
 
 import { isKept, keptPaths, resumePaths } from "./engine";
-import { HEARTBEAT_MS } from "./frames";
+import { homeDirs } from "./engine-env";
 import { remove, safeDirs, safeRead, safeWrite, type Walk, walkFiles } from "./fsafe";
 import type { Layout } from "./layout";
 import { withLock } from "./pid-lock";
@@ -51,27 +47,6 @@ export function record(engine: string): Served {
 
 export function readJson<T>(path: string): T {
   return JSON.parse(readFileSync(path, "utf8")) as T;
-}
-
-/** The engine's record variables, filled for a home (its status check's environment). */
-export function engineEnv(rec: Served, home: string): Record<string, string> {
-  const cli = rec.cli;
-  const env: Record<string, string> = {};
-  for (const name of RUN_BASICS) {
-    const value = process.env[name];
-    if (value !== undefined) {
-      env[name] = value;
-    }
-  }
-  const fill = (text: string) => text.replaceAll("{home}", home).replaceAll("{agent}", "");
-  for (const [name, value] of Object.entries({
-    ...cli.home_env, ...cli.env, ...("env" in cli.no_update ? cli.no_update.env : {}) })) {
-    if (!value.includes("{system}")) {
-      env[name] = fill(value);
-    }
-  }
-  env["HOME"] = home;
-  return env;
 }
 
 /** A tree's files in a walk's sorted order, each directory read whole before it is offered. */
@@ -216,18 +191,6 @@ export async function makeHome(layout: Layout, name: string, rec: Served, signed
 }
 
 /**
- * Each directory `rec`'s home variables name under `home`, and its `tmp`, made the user's
- * alone: a CLI may refuse a configured home that is not there yet (a first sign-in has nothing
- * in its store).
- */
-export function homeDirs(home: string, rec: Served): void {
-  for (const value of Object.values(rec.cli.home_env)) {
-    safeDirs(home, value.replaceAll("{home}", home), 0o700);
-  }
-  safeDirs(home, join(home, "tmp"), 0o700);
-}
-
-/**
  * The run's kept paths back into its engine's store, once no process of its user is left
  * (so nothing changes the home while it is read), no link followed, under the store's lock.
  * A run's secret is written back by compare-and-swap: only one this run changed,
@@ -283,63 +246,4 @@ export async function keepHome(layout: Layout, home: string, rec: Served, signin
     }
   });
   remove(path);
-}
-
-/** The exit of a CLI killed (by `spawnBounded`'s stop or its bound): SIGTERM's. */
-export const KILLED_BY_TERM = 128 + 15;
-/**
- * A stopped CLI's grace between its SIGTERM and its group's SIGKILL: one heartbeat, so a
- * cancelled run's end reaches the object well inside the lease's TTL (`LEASE_TTL_MS`), its
- * runner's last post included.
- */
-export const KILL_GRACE_MS = HEARTBEAT_MS;
-
-/** A process `spawnBounded` started: its exit, and its stop. */
-export interface Bounded {
-  readonly child: ChildProcess;
-  /** Its exit code once it closed (`KILLED_BY_TERM` when a signal ended it). */
-  readonly exit: Promise<number>;
-  /** SIGTERM to its process group, then SIGKILL of the group after `KILL_GRACE_MS`. */
-  stop(): void;
-}
-
-/**
- * `argv` started in a process group of its own, stopped at `ms` (`Infinity`: never, as
- * `withLock`'s wait) as `stop` stops it. No kill outlives its close, so none reaches a
- * group that reused its id.
- */
-export function spawnBounded(argv: readonly string[], opts: SpawnOptions, ms: number): Bounded {
-  const child = spawn(argv[0]!, argv.slice(1), { ...opts, detached: true });
-  let kill: ReturnType<typeof setTimeout> | null = null;
-  // Its close, not its own exit: a child of it holding its output keeps the group live.
-  let closed = false;
-  const signal = (name: NodeJS.Signals) => {
-    try {
-      process.kill(-child.pid!, name);
-    } catch {
-      // gone already
-    }
-  };
-  const stop = () => {
-    if (child.pid === undefined || closed || kill !== null) {
-      return;
-    }
-    signal("SIGTERM");
-    kill = setTimeout(() => signal("SIGKILL"), KILL_GRACE_MS);
-  };
-  const bound = Number.isFinite(ms) ? setTimeout(stop, ms) : null;
-  const exit = new Promise<number>((resolve, reject) => {
-    child.on("error", reject);
-    child.on("close", (code) => {
-      closed = true;
-      if (bound !== null) {
-        clearTimeout(bound);
-      }
-      if (kill !== null) {
-        clearTimeout(kill);
-      }
-      resolve(code ?? KILLED_BY_TERM);
-    });
-  });
-  return { child, exit, stop };
 }

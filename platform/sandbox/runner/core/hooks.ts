@@ -37,7 +37,7 @@ import { HOOK_EVENTS, type HookEvent, isHookEvent } from "../../../contract/src/
 
 import { hooksFile, type RunHook, type RunHooks } from "./engine";
 import type { Layout } from "./layout";
-import { spawnBounded } from "./session";
+import { spawnBounded } from "./spawn";
 
 /**
  * The most bytes of one hook's stdout or stderr the dispatcher reads: it reads an answer whole

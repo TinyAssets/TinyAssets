@@ -31,7 +31,7 @@ import { served, type SignsIn } from "../../sources/src/served.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 import { feedOf, Files } from "../../sandbox/runner/test/sync-door.ts";
 import { alive, processLine } from "../../sandbox/runner/core/pid-lock.ts";
-import { KILL_GRACE_MS } from "../../sandbox/runner/core/session.ts";
+import { KILL_GRACE_MS } from "../../sandbox/runner/core/spawn.ts";
 import { markInstalled } from "../../sandbox/runner/core/layout.ts";
 
 import { sha256Hex } from "../../contract/src/digest.ts";

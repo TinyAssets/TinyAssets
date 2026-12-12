@@ -3,8 +3,11 @@
  * - the image (`image.py`, from `image.ts`'s spec and staged files) is the recipe the next
  *   build will produce, as E2B's SDK serializes it: a step changed is a new image;
  * - its tag moves with every input of the image's build (the lock of the SDK that runs it
- *   among them), and with nothing else (the runner, the probes, the checks, the tag's own
- *   code);
+ *   among them, and the core's install, which installs its engines), and with nothing else
+ *   (the runner, the probes, the checks, the tag's own code, a record's fields the install
+ *   does not read);
+ * - its install of the engines is the core's (`template/engines.ts`), carrying no record, no
+ *   catalog and none of the runner's protocol, so a model's change moves no image;
  * - the runner the Worker ships is the bundle as built, byte for byte, and carries none of
  *   the probes, which are a bundle of their own beside it; a change to the probes alone
  *   moves the pair's tag;
@@ -44,7 +47,7 @@ const SDK_RELEASE = "2.62.0";
  * copies' hashes take each staged file's mode: git's, 0644 (`image.ts` stages so). A new
  * recipe is a new image: a paid build, then the pin PR.
  */
-const RECIPE = "90c59a8b9dc140c2a7d2384219dbe5623053585b6180a6e77a3171a221a818f7";
+const RECIPE = "54968df516ecd9c1f0d6afda79294f6107919ec243f4f6cb5b542a8fed7e33a1";
 
 /**
  * E2B's SDK as far as the image's steps reach it (`Template`, `Template.to_json`), written
@@ -188,8 +191,8 @@ interface Built {
   readonly inputs: readonly string[];
 }
 
-/** The core's process starter (`spawnBounded`): every process either bundle starts. */
-const STARTER = "sandbox/runner/core/session.ts";
+/** The core's process starter (`spawnBounded`): every process a bundle starts. */
+const STARTER = "sandbox/runner/core/spawn.ts";
 /** The sandbox's run session (`withRunUser`): every CLI as a run runs it, as a pool user. */
 const SESSION = "sandbox/runner/run-user.ts";
 
@@ -234,8 +237,9 @@ function outsideSession(path: string, source: string): string[] {
  * the hook program the runner carries.
  */
 type Build = (root?: string) => Promise<{ hooks: Built; runner: Built; probes: Built }>;
-async function bundler(): Promise<{ build: Build }> {
-  return await import(pathToFileURL(BUILD).href) as { build: Build };
+async function bundler(): Promise<{ build: Build; engines: (root?: string) => Promise<Built> }> {
+  return await import(pathToFileURL(BUILD).href) as
+    { build: Build; engines: (root?: string) => Promise<Built> };
 }
 
 /** A pair's record in `passed.json`, as far as the pin's guard reads it. */
@@ -285,8 +289,8 @@ describe("the image", () => {
   it("is the recipe the next build will produce, as E2B's SDK serializes it", () => {
     const steps = JSON.parse(recipe()) as { steps: { type: string }[]; fromImage: string };
     expect(steps.fromImage).toBe("e2bdev/base");
-    expect(steps.steps).toHaveLength(18);
-    expect(steps.steps.filter((step) => step.type === "COPY")).toHaveLength(9);
+    expect(steps.steps).toHaveLength(13);
+    expect(steps.steps.filter((step) => step.type === "COPY")).toHaveLength(7);
     expect(sha(recipe())).toBe(RECIPE);
     expect(readFileSync(join(TEMPLATE, "requirements.txt"), "utf8"))
       .toContain(`\ne2b==${SDK_RELEASE} `);
@@ -307,7 +311,12 @@ describe("the image", () => {
       ["sandbox/template/requirements.txt", (text) => text.replace("--hash=sha256:",
                                                                   "--hash=sha256:0")],
       ["sandbox/template/ta-runner", (text) => `${text}# a new loader\n`],
-      ["sources/locks/codex/package.json", (text) => `${text}\n`],
+      ["sources/locks/codex/package-lock.json", (text) => `${text}\n`],
+      // A record's field the install reads: how its CLI is checked.
+      ["sources/records/claude-code.json", (text) => text.replace('"--version"', '"-v"')],
+      // The core's install, bundled into the image's install of its engines.
+      ["sandbox/runner/core/install.ts", (text) => text.replace("VERIFY_MS = 60_000",
+                                                               "VERIFY_MS = 59_000")],
       ["sandbox/runner/users.ts", (text) => text.replace('"ta-run-"', '"ta-job-"')],
       ["contract/src/control.ts", (text) => text.replace("RUNS_CEILING = 1000",
                                                         "RUNS_CEILING = 999")],
@@ -325,7 +334,7 @@ describe("the image", () => {
      () => {
     const copy = copied();
     const image = `${NAME}:${tag()}`;
-    const lock = join(copy, "sources", "locks", "codex", "package.json");
+    const lock = join(copy, "sources", "locks", "codex", "package-lock.json");
     try {
       chmodSync(lock, 0o664);  // an umask-002 checkout's
       expect(tagOf(copy)).toBe(image);
@@ -347,10 +356,25 @@ describe("the image", () => {
       ["sandbox/template/pair.ts", (text) => `${text}export const CHANGED = 1;\n`],
       ["sandbox/build/bundle.mjs", (text) => `${text}// changed\n`],
       ["sandbox/template/image.ts", (text) => `${text}// a comment is no new image\n`],
+      // A record's field the install does not read: a model's change is no new image.
+      ["sources/records/claude-code.json", (text) => text.replace('"id": "claude-opus-5-5"',
+                                                                  '"id": "claude-opus-5-6"')],
     ];
     for (const [file, change] of stays) {
       expect(await changed(copy, file, change, () => tagOf(copy)), file).toBe(image);
     }
+  });
+});
+
+describe("the image's install of its engines", () => {
+  it("is the core's, carrying no record, catalog or protocol of the runner's", async () => {
+    const { inputs } = await (await bundler()).engines();
+    expect(inputs).toEqual(expect.arrayContaining(["sandbox/runner/core/install.ts",
+                                                   "sandbox/template/engines.ts"]));
+    expect(inputs.filter((path) => path.startsWith("sources/records/")
+      || ["sources/src/catalog.ts", "sources/src/served.ts", "sandbox/runner/protocol.ts",
+          "sandbox/runner/core/frames.ts", "sandbox/runner/core/session.ts"].includes(path)))
+      .toEqual([]);
   });
 });
 
@@ -402,9 +426,11 @@ describe("the pair", () => {
 
   it("starts each process in the starter, and takes each run user in the run session alone",
      async () => {
-    const built = await (await bundler()).build();
+    const bundling = await bundler();
+    const built = await bundling.build();
     const reached = [...new Set([...built.hooks.inputs, ...built.runner.inputs,
-                                 ...built.probes.inputs])].filter((path) => path.endsWith(".ts"));
+                                 ...built.probes.inputs, ...(await bundling.engines()).inputs])]
+      .filter((path) => path.endsWith(".ts"));
     expect(reached).toEqual(expect.arrayContaining([STARTER, SESSION]));
     expect(reached.flatMap((path) => outsideSession(path, readFileSync(join(PLATFORM, path),
                                                                        "utf8")))).toEqual([]);
