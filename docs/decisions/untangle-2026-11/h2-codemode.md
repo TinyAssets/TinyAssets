@@ -41,8 +41,9 @@ step). Research only: nothing is built here.
   `admit`), as does the operator's `owner.admit`. The importer's line writes a policy, but only
   while an owner is `pending` (`owner/src/import.ts:8-10`), and is deleted at the cutover. The
   stage opened to both stage accounts on 2026-11-23 and the founder used it
-  (`stage-findings-1.md:3-4`), so both are admitted: anything done "at creation" no longer
-  reaches them, and an erasure bars a name for good (`operator.ts:146`).
+  (`stage-findings-1.md:3-4`). An owner is admitted at its first sign-in
+  (`doors/src/authorize.ts:225`), so at least one is admitted: anything done "at creation" no
+  longer reaches it, and an erasure bars a name for good (`operator.ts:146`).
 - **What a missed toggle does.** H2's first row says so: a probe owner's `code` call is refused
   `code_mode_off` with its reason through `/api` (`codemode-off.md` 2). Loud, not a silent pass.
 - **Who is involved.** The stage accounts are test accounts, never the founder's own: the
@@ -66,8 +67,8 @@ step). Research only: nothing is built here.
    founder's test than option 1, not shorter.
 3. **Canary owners get it at creation, as data.** An `if` on the control record's `canary` list
    inside the admit or the policy's default: a special case, and a hidden link from the gate's
-   list to a product setting. It cannot reach the stage accounts, both admitted already, short
-   of erasing them, which bars their names for good.
+   list to a product setting, whatever the timing. It cannot reach a stage account already
+   admitted short of erasing it, which bars its name for good.
 4. **H2 turns it on with the keys it mints.** A key only proposes; the yes is a session's. To let
    H2 apply its own proposal, either every key gains policy writes (every real owner's keys), or
    the probe key's name does (a special case on `PROBE_KEY_NAME`, and a widening of the probe
@@ -81,7 +82,8 @@ step). Research only: nothing is built here.
    owner meets it until the gates open; every migrated owner meets it at the cutover if nobody
    turned it back. Product default and a founder call: the founder's alone.
 6. **The importer's line.** Writes a policy only while an owner is `pending`, and only from the
-   old stack's backup; the stage accounts are admitted. Closed.
+   old stack's backup; a stage account is admitted at its first sign-in, and the backup's
+   policies are real owners', not a probe's setting. Closed.
 
 ## Decided
 
