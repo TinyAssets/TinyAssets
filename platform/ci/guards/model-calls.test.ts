@@ -1455,7 +1455,7 @@ describe("the no-model-call guard", () => {
         "  pool.on(\"connect\", (origin: URL, targets: any) => void [origin, targets]);",
         "  const u: unknown = pool; const e: EventEmitter = pool; void [u, e];",
         "}",
-        "export class Kept { readonly #pool = new Agent(); close() { return this.#pool.close(); } }",
+        "export class Kept { readonly #p = new Agent(); close() { return this.#p.close(); } }",
         "export const hide = (k: Kept): { close(): Promise<void> } => k;",
         "export const strip = (m: IncomingMessage): { url?: string } => m;",
         'import type { EventEmitter } from "node:events";',
