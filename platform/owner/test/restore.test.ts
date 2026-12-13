@@ -10,7 +10,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { sqlIn } from "../../ci/workerd";
-import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
+import { apiKeyOrigin, type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { migrate } from "../../contract/src/migrate";
 import { sha256Hex } from "../../contract/src/digest";
 import { randomHex } from "../../contract/src/ids";
@@ -364,15 +364,18 @@ describe("a restore", () => {
       .toEqual([gen.gen]);
   });
 
-  it("fences a scoped key with its agent, as the owner's revoke does, and keeps an app's",
+  it("fences a key with its agent, as the owner's revoke does, and keeps an app's",
      async () => {
     const o = await owner();
-    await o.stub.keyMint(o.session(), { key_id: "0123456789abcdef", name: "laptop",
-      scopes: [{ agent: "main", capability: "read_collections" }] });
+    const id = "0123456789abcdef";
+    await o.stub.keyMint(o.session(), { key_id: id, name: "laptop", scopes: [] });
     await runInDurableObject(o.stub, async (_instance: OwnerDO, state) => {
       const s = storesOn(state);
-      await s.gate.write(() => registerOn(s, MUSE, { display_name: "Muse",
-                                                     delivery_method: "pull" }));
+      await s.gate.write(() => {
+        s.ledger.register(apiKeyOrigin(id), { kind: "api_key", ref: id },
+                          { display_name: "laptop", delivery_method: "pull" });
+        registerOn(s, MUSE, { display_name: "Muse", delivery_method: "pull" });
+      });
     });
     const agents = (stub: Stub) => sqlIn(stub, "SELECT source FROM outside_agents ORDER BY 1");
     expect(await agents(o.stub)).toEqual([{ source: "api_key" }, { source: "mcp" }]);

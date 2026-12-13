@@ -39,7 +39,6 @@ import {
 } from "./support";
 import { NAVIGATE } from "../../contract/src/navigation";
 
-const SCOPES = [{ agent: "main", capability: "read_collections" }];
 const SIGNED_IN = Object.freeze({ engine: "claude-code",
                                   scopes: ["read_files", "read_collections"] });
 const SLACK = sharedApps().find((app) => app.id === "slack")!;
@@ -176,7 +175,7 @@ describe("the erasure", () => {
     const { who, app } = await owned();
     // A key, an inbound URL and an MCP client, each a way back to the owner.
     const minted = await json<{ key: string; key_id: string }>(
-      await appPost("keys", app.access_token, app.session, { name: "laptop", scopes: SCOPES }));
+      await appPost("keys", app.access_token, app.session, { name: "laptop" }));
     const hook = await json<{ url: string; route: string }>(
       await appPost("hooks/create", app.access_token, app.session, { agent: "main" }));
     const client = await registerClient();
@@ -401,7 +400,7 @@ describe("the key store", () => {
     const who = owner();
     const app = await signInApp({ owner: who });
     const minted = await json<{ key: string; key_id: string; created_at: number }>(
-      await appPost("keys", app.access_token, app.session, { name: "laptop", scopes: SCOPES }));
+      await appPost("keys", app.access_token, app.session, { name: "laptop" }));
     const list = async () => (await json<{ keys: Record<string, unknown>[] }>(
       await appPost("keys/list", app.access_token, null, {}))).keys;
     expect(await list()).toEqual([{ key_id: minted.key_id, name: "laptop",
@@ -423,7 +422,7 @@ describe("the key store", () => {
     const who = owner();
     const app = await signInApp({ owner: who });
     const minted = await json<{ key: string; key_id: string }>(
-      await appPost("keys", app.access_token, app.session, { name: "laptop", scopes: SCOPES }));
+      await appPost("keys", app.access_token, app.session, { name: "laptop" }));
     const [row] = await grantsOf(who);
     expect(row!.source).toBe("api_key");
     expect(await env.DIRECTORY.get(`k:${minted.key_id}`)).not.toBeNull();
@@ -731,7 +730,7 @@ describe("no caller is counted or capped by the doors", () => {
      async () => {
     const app = await signInApp({ owner: owner() });
     const minted = await json<{ key: string }>(
-      await appPost("keys", app.access_token, app.session, { name: "k", scopes: SCOPES }));
+      await appPost("keys", app.access_token, app.session, { name: "k" }));
     const backend = `198.51.100.250-${crypto.randomUUID()}`;
     for (let i = 0; i < MANY; i++) {
       const answer = await call(new Request(url("/mcp"), {

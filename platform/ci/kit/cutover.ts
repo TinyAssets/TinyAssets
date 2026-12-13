@@ -22,17 +22,24 @@ export const LIVE = Object.freeze(["worker", "route", "bucket", "queue", "secret
  * - `edit`: a file that stays, less each of the `names` it holds today (`edited`), and less
  *   its `imports`: each file the cutover deletes that it loads today, by an import or by a
  *   path it hands a tool (a test config's setup file);
- * - `move`: a file to `to`, or with `names`, those of it into the file `to`; inside a path
- *   the cutover deletes, it is a carry-out, made before the deletes;
+ * - `move`: a file to `to`, or with `names`, those of it into the file `to`, in before the line
+ *   `at` starts (the import of them that `to`'s edit cuts); inside a path the cutover deletes, it
+ *   is a carry-out, made before the deletes;
  * - `live`: an object of kind `live` by its `name`, which the file `in` names today;
  * - `keep`: a path that stays as it is although it names what goes, and why.
+ *
+ * An edit, or a move with `names`, marked `anchors` is not exact yet: its names anchor the text
+ * that goes, which the cutover would rewrite by hand, so the dry run leaves that entry's names
+ * unapplied (`dryRun`): its file takes its other entries' cuts, what its edit loads is kept, and a
+ * test it cuts is set aside whole. The mark goes when its names are made exact; none may be left
+ * when the window opens.
  */
 export type Entry =
   | { readonly delete: string; readonly what: string }
   | { readonly edit: string; readonly names: readonly string[];
-      readonly imports?: readonly string[]; readonly what: string }
+      readonly imports?: readonly string[]; readonly anchors?: true; readonly what: string }
   | { readonly move: string; readonly to: string; readonly names?: readonly string[];
-      readonly what: string }
+      readonly at?: string; readonly anchors?: true; readonly what: string }
   | { readonly live: (typeof LIVE)[number]; readonly name: string; readonly in: string;
       readonly what: string }
   | { readonly keep: string; readonly what: string };
@@ -55,7 +62,7 @@ export function edited(path: string, text: string, names: readonly string[]): st
 }
 
 /** What a move with `names` takes from `text`, the file at `path`, into its `to`. */
-export function taken(path: string, text: string, names: readonly string[]): string {
+function taken(path: string, text: string, names: readonly string[]): string {
   return reaches(path, text, names).map(([start, end]) => text.slice(start, end)).join("\n")
     .replace(/\n*$/, "\n");
 }
@@ -115,6 +122,71 @@ export interface Manifest {
 
 /** The manifest as checked in: its shape is the guard's to hold. */
 export const MANIFEST = manifest as unknown as Manifest;
+
+/** A file an edit cuts: its text before the edit, and the names the edit cuts it by. */
+export interface Cut {
+  readonly text: string;
+  readonly names: readonly string[];
+}
+
+/**
+ * The tree `of` leaves once `upTo`'s phase is done, from `files` (each file today, by path, with
+ * its text): each file that stays, at its path then (a carry-out at its new one), with each named
+ * move's text put in at its `at` and its edits of every phase so far applied (`edited`); what is
+ * deleted by then; and each file an edit cuts, by its path, with the text and the names its edits
+ * cut it by.
+ */
+export function applied(files: ReadonlyMap<string, string>, upTo: Phase = "hold",
+                        of: Manifest = MANIFEST): { left: Map<string, string>; gone: string[];
+                                                    cut: Map<string, Cut> } {
+  const done = PHASES.slice(0, PHASES.indexOf(upTo) + 1).flatMap((phase) =>
+    of.phases[phase].entries);
+  const gone = done.flatMap((entry) => "delete" in entry ? [entry.delete] : []);
+  const names = new Map<string, string[]>();
+  const carried = new Map<string, string>();
+  const into = new Map<string, (readonly [string | undefined, string])[]>();
+  for (const entry of done) {
+    if ("edit" in entry) {
+      names.set(entry.edit, [...names.get(entry.edit) ?? [], ...entry.names]);
+    } else if ("move" in entry && entry.names !== undefined) {
+      into.set(entry.to, [...into.get(entry.to) ?? [],
+        [entry.at, taken(entry.move, files.get(entry.move) ?? "", entry.names)]]);
+      names.set(entry.move, [...names.get(entry.move) ?? [], ...entry.names]);
+    } else if ("move" in entry && isGone(gone, entry.move)) {
+      carried.set(entry.move, entry.to);
+    }
+  }
+  const left = new Map<string, string>();
+  const cut = new Map<string, Cut>();
+  for (const [path, content] of files) {
+    if (carried.has(path) || !isGone(gone, path)) {
+      // Each move's line is found in the file as it is today, and the moves put in from the last
+      // line to the first (at one line, in manifest order), so no move reads another's block.
+      const text = (into.get(path) ?? []).map(([at, moved], order) => {
+        if (at === undefined || !content.includes(at)) {
+          throw new Error(`a move into ${path} puts its names in at ${at}, which it does not hold`);
+        }
+        return { line: content.lastIndexOf("\n", content.indexOf(at)) + 1, moved, order };
+      }).sort((a, b) => b.line - a.line || b.order - a.order)
+        .reduce((was, { line, moved }) => `${was.slice(0, line)}${moved}${was.slice(line)}`,
+                content);
+      const named = names.get(path) ?? [];
+      if (named.length > 0) {
+        cut.set(path, { text, names: named });
+      }
+      left.set(carried.get(path) ?? path, edited(path, text, named));
+    }
+  }
+  return { left, gone, cut };
+}
+
+/** `of` less each entry marked `anchors`: what the dry run applies. */
+export function applicable(of: Manifest = MANIFEST): Manifest {
+  const each = (phase: Phase) => ({ ...of.phases[phase],
+    entries: of.phases[phase].entries.filter((entry) => !("anchors" in entry)) });
+  return { ...of, phases: { routes: each("routes"), cutover: each("cutover"),
+                            hold: each("hold") } };
+}
 
 /**
  * The cutover layer: the paths the manifest deletes, whose files may import one another, and,
@@ -199,34 +271,44 @@ export function dryRunLegs(legs: readonly Leg[], of: Manifest = MANIFEST): Leg[]
 export const TEST_FILE = /\.test\.[cm]?[jt]s$|(?:^|\/)tests\/test_[^/]+\.py$/;
 
 /**
- * The tree the dry run makes of the checkout (`ci/dry-run.ts`, `tests.yml` `cutover-dry-run`):
- * all three phases' deletes and carry-outs, which need no hand, so whatever stays and is no edit
- * is shown to need nothing that goes. An edit is the cutover's to write, so what it still
- * loads stays (`kept`, with all that loads in turn), and a test it edits is set aside
- * (`setAside`). A move into a file that stays (`names`, or a move of a file nothing deletes)
- * re-points its importers, which is the cutover's too, and is not made.
+ * The tree the dry run makes of the checkout (`ci/dry-run.ts`, `tests.yml` `cutover-dry-run`): all
+ * three phases' entries applied (`applied` over `applicable`), so whatever stays is shown to hold
+ * without what goes, each edited test run as its edit leaves it. An entry marked `anchors` is the
+ * cutover's to rewrite: its names stay unapplied, so what its edit still loads, and the source of
+ * an anchored named move, which its `to` still loads, stay (`kept`, with all that loads in turn),
+ * and a test it cuts is set aside (`setAside`). A move of a file nothing deletes re-points its
+ * importers, which no entry can name, and is not made.
  */
 export interface DryRun {
   /** Each carry-out, from and to, made before the deletes. */
   readonly carried: readonly (readonly [string, string])[];
-  /** What an edit loads that the manifest deletes, and what that loads, kept. */
+  /**
+   * What an anchored edit loads, or an anchored named move takes from, that the manifest deletes,
+   * and what that loads, kept.
+   */
   readonly kept: readonly string[];
   /** Every other tracked file the manifest deletes. */
   readonly removed: readonly string[];
-  /** The test files the manifest edits. */
+  /** The test files an anchored entry cuts. */
   readonly setAside: readonly string[];
+  /** Each file that stays whose text the entries change, by its path then, with that text. */
+  readonly written: ReadonlyMap<string, string>;
 }
 
 /**
- * The dry run over `tracked`, the checkout's files from the repository root, each file's
- * loads by `loads` (`imports.ts` `relativeLoads`).
+ * The dry run over `tracked`, the checkout's files from the repository root, by `files`, the text
+ * of each one that is text, each file's loads by `loads` (`imports.ts` `relativeLoads`).
  */
-export function dryRun(tracked: readonly string[], loads: (path: string) => readonly string[],
+export function dryRun(tracked: readonly string[], files: ReadonlyMap<string, string>,
+                       loads: (path: string) => readonly string[],
                        of: Manifest = MANIFEST): DryRun {
-  const { gone, entries } = cutoverLayer(of);
-  const all = PHASES.flatMap((phase) => of.phases[phase].entries);
+  const exact = applicable(of);
+  const { gone } = cutoverLayer(of);
+  const anchored = PHASES.flatMap((phase) => of.phases[phase].entries)
+    .filter((entry) => "anchors" in entry);
   const kept = new Set<string>();
-  const queue = [...entries.values()].flat();
+  const queue = anchored.flatMap((entry) => "edit" in entry ? entry.imports ?? []
+    : "move" in entry && entry.names !== undefined ? [entry.move] : []);
   while (queue.length > 0) {
     const path = queue.pop()!;
     if (!kept.has(path) && isGone(gone, path)) {
@@ -234,13 +316,18 @@ export function dryRun(tracked: readonly string[], loads: (path: string) => read
       queue.push(...loads(path));
     }
   }
-  const carried = all.flatMap((entry) => "move" in entry && entry.names === undefined
-    && isGone(gone, entry.move) ? [[entry.move, entry.to] as const] : []);
-  const from = new Set(carried.map(([path]) => path));
-  const setAside = [...new Set(all.flatMap((entry) => "edit" in entry
-    && TEST_FILE.test(entry.edit) ? [entry.edit] : []))].sort();
+  const carried = PHASES.flatMap((phase) => exact.phases[phase].entries).flatMap((entry) =>
+    "move" in entry && entry.names === undefined && isGone(gone, entry.move)
+      ? [[entry.move, entry.to] as const] : []);
+  const source = new Map(carried.map(([path, to]) => [to, path]));
+  const setAside = [...new Set(anchored.flatMap((entry) =>
+    "edit" in entry ? [entry.edit] : "move" in entry ? [entry.move] : []))]
+    .filter((path) => TEST_FILE.test(path) && !isGone(gone, path)).sort();
+  const written = new Map([...applied(files, "hold", exact).left].filter(([path, text]) =>
+    !setAside.includes(path) && text !== files.get(source.get(path) ?? path)));
   return {
-    carried, kept: [...kept].sort(), setAside,
-    removed: tracked.filter((path) => isGone(gone, path) && !kept.has(path) && !from.has(path)),
+    carried, kept: [...kept].sort(), setAside, written,
+    removed: tracked.filter((path) => isGone(gone, path) && !kept.has(path)
+      && !carried.some(([from]) => from === path)),
   };
 }

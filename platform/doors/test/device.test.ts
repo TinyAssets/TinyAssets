@@ -230,7 +230,7 @@ describe("a device's socket", () => {
     const app = await signInApp({ owner: owner() });
     const device = await paired(app);
     const minted = await (await appPost("keys", app.access_token, app.session,
-                                        { name: "laptop", scopes: [] }))
+                                        { name: "laptop" }))
       .json<{ key: string; key_id: string }>();
     // A device's revoke of the API key's id, and the API key's routes of the device's id.
     expect((await appPost("devices/revoke", app.access_token, null,
