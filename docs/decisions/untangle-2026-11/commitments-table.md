@@ -91,8 +91,9 @@ owed rows join that branch, as the user asked: no gate system of our own here.
      `place-copilot`, `place-steer`, `place-app`, `place-desktop`, `place-limit`, and
      `no-model-call`, whose one test holds the gateway's door alone: the gateway and the
      owner's object both import pi-ai (`gateway/src/catalog.ts`, `owner/src/money.ts`), and
-     no test fails if either makes a model call itself (`untangle/no-model-call-guard`). Each names its branch. None is a new owed item: each is a `tasks.md` line
-     or an owed line of its own log.
+     no test fails if either makes a model call itself (`untangle/no-model-call-guard`). Each names its branch. Each but `no-model-call` was
+     already a `tasks.md` line or an owed line of its own log; `no-model-call`'s line is new,
+     opened by this PR after review 6318432475 (`tasks.md` Step 5 and this log's Owed).
    - Every cited file and test name was checked on main with `git grep`, and the guard checks
      them on every PR.
 4. **The rule.** `REVIEW.md` gains one Important line: "A commitment added or changed without
@@ -125,8 +126,10 @@ owed rows join that branch, as the user asked: no gate system of our own here.
 
 ## Found while building (Fact 17)
 
-- `tasks.md`'s question 6 and ADR-040's Consequences pointed the founder's ceiling page at a
-  Step 5 line that does not exist. #5867 built it; both now say so.
+- `tasks.md`'s question 6 and ADR-040's Consequences named the founder's ceiling page by a
+  branch, `untangle/sandbox-ceiling-alert`, that no `tasks.md` line uses (Step 5's ticked
+  "The E2B team's ceiling, told before it is reached" is the line). #5867 built it; both
+  now say so.
 - `tasks.md` Step 5's items 2 (`untangle/agent-hooks`) and 6 (`untangle/mcp-keys`) read open,
   though `agent-hooks.md` and `mcp-keys.md` are as built, with only live checks owed. Both are
   ticked, each naming its log.
