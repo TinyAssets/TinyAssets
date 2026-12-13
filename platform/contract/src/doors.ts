@@ -70,6 +70,7 @@ import { RUN_CAPABILITIES, type RunCapability } from "./capabilities.ts";
 import { among, frozen, keyed, object } from "./checks.ts";
 import * as LIMITS from "./limits.ts";
 import { cursorInvalid, Refusal } from "./refusal.ts";
+import { methodsSaid } from "./wake-records.ts";
 
 type JsonSchema = Readonly<Record<string, unknown>>;
 
@@ -433,9 +434,9 @@ export function doorProblems(rows: unknown): string[] {
         say(problem);
       }
     }
-    for (const name of limitsNamed(JSON.stringify(row))) {
-      if (limitNamed(name) === undefined) {
-        say(`a {${name}}, which names no limit of the contract's`);
+    for (const name of namesSpelled(JSON.stringify(row))) {
+      if (valueNamed(name) === undefined) {
+        say(`a {${name}}, which names no limit of the contract's nor a text the records make`);
       }
     }
     const tool = row["tool"];
@@ -471,29 +472,43 @@ export function doorTable(): readonly DoorRow[] {
   return frozen(raw.doors as unknown as readonly DoorRow[]);
 }
 
-/** The names of the contract limits `text` spells as `{NAME}` (`spelled`). */
-function limitsNamed(text: string): string[] {
+/** The names `text` spells as `{NAME}` (`spelled`). */
+function namesSpelled(text: string): string[] {
   return [...text.matchAll(/\{([A-Z][A-Z0-9_]*)\}/g)].map((match) => match[1]!);
 }
 
-/** A contract limit's value, by its name in `limits.ts`; none for a name no limit has. */
-function limitNamed(name: string): number | undefined {
+/**
+ * The texts a door spells by name that are no limit, each made from its one source:
+ * `DELIVERY_METHODS`, the methods an agent registers with, from the wake records.
+ */
+const TEXTS: Readonly<Record<string, () => string>> = Object.freeze({
+  DELIVERY_METHODS: () => methodsSaid(),
+});
+
+/**
+ * What `{name}` spells: the contract limit of that name (`limits.ts`), or the text `TEXTS`
+ * makes; none for a name neither has.
+ */
+function valueNamed(name: string): string | undefined {
   const value = (LIMITS as Readonly<Record<string, unknown>>)[name];
-  return typeof value === "number" ? value : undefined;
+  return typeof value === "number" ? String(value)
+    : Object.hasOwn(TEXTS, name) ? TEXTS[name]!() : undefined;
 }
 
 /**
- * `text` with each `{NAME}` in it the contract limit of that name (`limits.ts`): a tool's
- * description names a bound by its constant, so it tells callers the bound from its one
- * source. A name no limit has is a broken table (`doorProblems`).
+ * `text`, a row's JSON, with each `{NAME}` in it what that name spells (`valueNamed`): a
+ * tool's description names a bound by its constant, or a list the records make by its name,
+ * so it tells callers each from its one source. A name with neither is a broken table
+ * (`doorProblems`).
  */
 function spelled(text: string): string {
-  return limitsNamed(text).reduce((done, name) => {
-    const value = limitNamed(name);
+  return namesSpelled(text).reduce((done, name) => {
+    const value = valueNamed(name);
     if (value === undefined) {
-      throw new Error(`doors.json names ${name}, which is no limit of the contract's`);
+      throw new Error(`doors.json names ${name}, which is no limit of the contract's nor a ` +
+                      "text the records make");
     }
-    return done.replaceAll(`{${name}}`, String(value));
+    return done.replaceAll(`{${name}}`, JSON.stringify(value).slice(1, -1));
   }, text);
 }
 
