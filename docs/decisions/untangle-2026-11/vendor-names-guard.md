@@ -84,12 +84,13 @@ shape per engine would be data nothing reads.
   `@earendil-works/pi-ai/providers/anthropic` spells `anthropic`. Pinning each import in
   `KEPT` instead was weighed and not taken: 16 imports in 8 files today, and every new import
   of the library would need a new entry (review 6317860673).
-- **A model id is out of scope.** A model id or family (`gpt-`, `grok-`, `claude-opus-`) is
-  the catalog's (pi-ai's), not a record's id: the records name one default model per CLI
-  sign-in (`cli.login.model.id`) and no family. Taking those defaults as ids would find only
-  that exact string, never a branch on a family (`model.startsWith("gpt-")`), and a family
-  list would be a copy the guard is built not to hold. A branch on a model family is the
-  reviewer's to find (Direction 2).
+- **A model id is out of scope.** A model id or family is the catalog's (pi-ai's), not a
+  record's id: the records name one default model per CLI sign-in (`cli.login.model.id`) and no
+  family. Taking those defaults as ids would find only that exact string, and a family list
+  would be a copy the guard is built not to hold. So a family is found only where its name
+  spells a record's id: `model.startsWith("claude-opus-")` is found as `claude`, and `gemini-`
+  as `gemini`, while a branch on `gpt-`, `grok-` or `o3` passes. That branch is the reviewer's
+  to find (Direction 2).
 - **The sources** are every Worker project's `src/` (the kit's `workerSources`: codemode,
   contract, doors, files, gateway, owner, sandbox, sources) and both runners
   (`sandbox/runner/`, `desktop/runner/`). Their tests are left out.
