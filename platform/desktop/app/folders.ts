@@ -52,17 +52,18 @@ export function helperRefused(said: string): string {
 /**
  * The app's own files, which it runs unconfined. Packaged, its `.app`, whose
  * `Contents/Resources` Electron's resources are (`process.resourcesPath`): the app is packaged
- * for a Mac alone (`build/package.mjs`), and a packaged app elsewhere is refused loudly, since
- * no packaging there decides its own files yet. Unpackaged, the npm workspace
+ * for a Mac alone (`build/package.mjs`), and a packaged app on Linux is refused loudly, since
+ * no packaging there decides its own files yet (Windows runs no agents yet, `runner/layout.ts`
+ * `deviceSystem`). Unpackaged, the npm workspace
  * this file is in (the nearest folder above it whose `package.json` names `workspaces`, as npm
  * finds it): the app's sources, those of the workspaces it loads, and the hoisted
  * `node_modules`, the Electron it runs on among them.
  */
 function appFiles(): string {
   if (app.isPackaged) {
-    if (process.platform !== "darwin") {
-      throw new Error(`a packaged app on ${process.platform} has no own files decided: the app ` +
-                      "is packaged for a Mac alone (untangle/device-confine-linux)");
+    if (process.platform === "linux") {
+      throw new Error("a packaged app on Linux has no own files decided: the app is packaged " +
+                      "for a Mac alone (untangle/device-confine-linux)");
     }
     return dirname(dirname(process.resourcesPath));
   }

@@ -314,9 +314,8 @@ describe("the protected install's helper, as the app's store reads it", () => {
   it("says folders an older helper refuses at the app's connect, before its runner runs, and " +
      "stands off, the helper handed none and the grant listed", async () => {
        answer = () => ({ ok: true });
-       // A helper from before the op: it knows no such request.
-       answerFolders = (value) => value === null ? { ok: true }
-         : { ok: false, said: "the helper does not know that request" };
+       // A helper from before the op: it knows no such request, whatever its value.
+       answerFolders = () => ({ ok: false, said: "the helper does not know that request" });
        const granted = realpathSync.native(mkdtempSync(join(tmpdir(), "ta-granted-")));
        try {
          await (await grants()).grant(granted);
@@ -333,6 +332,24 @@ describe("the protected install's helper, as the app's store reads it", () => {
        } finally {
          rmSync(granted, { recursive: true, force: true });
        }
+     });
+
+  it("only logs an older helper's refusal of no folder granted, the setting unchanged",
+     async () => {
+       answer = () => ({ ok: true });
+       answerFolders = () => ({ ok: false, said: "the helper does not know that request" });
+       const folders = await grants();
+       const before = folders.view();
+       const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+       const store = await connect(await restart(), folders);
+       expect(await heard(4)).toEqual([["status"], ["capacity", null], ["folders", null],
+                                       ["run"]]);
+       expect(said.mock.calls.map(([line]) => String(line))).toEqual([
+         "the protected copy's helper refused the folders granted: the helper does not know " +
+         "that request"]);
+       expect(folders.view()).toEqual(before);
+       store!.close();
+       said.mockRestore();
      });
 
   it("keeps a later limit the helper took when an earlier one's refusal comes after it",
@@ -421,13 +438,20 @@ describe("the protected install's helper, as the app's store reads it", () => {
                                        ["code", "claude-code", "a-test-code"], ["cancel-login"],
                                        ["install", "pi"], ["logout", "codex"]]);
        expect(said).not.toHaveBeenCalled();
+       // Closed, the store refuses an ask at once, before its socket's close is heard.
        store.close();
+       const refused = store.ask("status").then(() => "answered", () => "refused");
+       const before = new Promise((resolve) => setImmediate(() => resolve("socket not closed")));
+       expect(await Promise.race([refused, before])).toBe("refused");
+       const told = new Promise<string>((resolve) => {
+         said.mockImplementation((line: unknown) => resolve(String(line)));
+       });
        store.askRunner({ type: "logout", engine: "codex" });
-       await new Promise((resolve) => setTimeout(resolve, 0));
-       expect(said.mock.calls.map(([line]) => String(line))).toEqual([
+       expect(await told).toBe(
          "the logout did not reach the protected copy's helper: the protected copy of " +
          "TinyAssets on this computer is not answering the app just now; it connects again on " +
-         "its own"]);
+         "its own");
+       expect(said).toHaveBeenCalledTimes(1);
        said.mockRestore();
      });
 

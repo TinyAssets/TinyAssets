@@ -117,10 +117,10 @@ describe("the window's own paths", () => {
     expect(grantRefused(join(data, "app"), own)).toBe(OWN);
   });
 
-  it.each(["linux", "win32"])("refuse loudly a packaged app on %s, whose own files no " +
-                             "packaging decides yet", (system) => {
-    expect(() => packaged(system, join(disk, "opt", "TinyAssets", "resources")))
-      .toThrow(`a packaged app on ${system} has no own files decided`);
+  // Windows runs no agents yet (`runner/layout.ts` `deviceSystem`, untangle/device-windows).
+  it("refuse loudly a packaged app on Linux, whose own files no packaging decides yet", () => {
+    expect(() => packaged("linux", join(disk, "opt", "TinyAssets", "resources")))
+      .toThrow("a packaged app on Linux has no own files decided");
   });
 
   it("hold, unpackaged, the npm workspace the app is in: every workspace's sources and the " +

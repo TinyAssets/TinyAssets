@@ -405,9 +405,10 @@ export class HelperStore extends EventEmitter<{ changed: [] }>
   }
 
   /**
-   * The connection's socket closed. One that never attached refuses its own attach, which is
-   * tried again (`#connect`); an attached one ends the helper's runner (`helper.ts` `#stop`),
-   * and is tried again here.
+   * The connection's socket closed, or the store closed it (`close`), so no ask goes to a
+   * socket being destroyed. One that never attached refuses its own attach, which is tried
+   * again (`#connect`); an attached one ends the helper's runner (`helper.ts` `#stop`), and is
+   * tried again here unless the store closed.
    */
   #lost(): void {
     const attached = this.#attached;
@@ -642,7 +643,9 @@ export class HelperStore extends EventEmitter<{ changed: [] }>
   close(): void {
     this.#closing = true;
     clearTimeout(this.#retry ?? undefined);
-    this.#connection?.close();
+    const connection = this.#connection;
+    this.#lost();
+    connection?.close();
   }
 }
 

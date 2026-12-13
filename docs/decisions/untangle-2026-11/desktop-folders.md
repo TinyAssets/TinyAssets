@@ -30,8 +30,9 @@ the owner's own could be given to their agents on their computer.
   So never `/`, `~/Library` or `/Applications`. The window judges against every runner's own
   paths and the app's own files (`app/folders.ts` `appOwnPaths`: the data folder, the app's
   Node, the protected install, and the files the app runs unconfined: packaged, its `.app`,
-  the app being packaged for a Mac alone (`build/package.mjs`), and a packaged app elsewhere
-  refused loudly, since no packaging there decides its files yet (owed below); unpackaged, the
+  the app being packaged for a Mac alone (`build/package.mjs`), and a packaged app on Linux
+  refused loudly, since no packaging there decides its files yet (owed below; Windows runs no
+  agents yet, `runner/layout.ts` `deviceSystem`, `untangle/device-windows`); unpackaged, the
   npm workspace the app is in, found as npm finds it, with every workspace's sources and the
   hoisted `node_modules`), so it refuses at least what a run, judging against its own, leaves
   out. Each refusal is said in the window's words.
@@ -114,6 +115,16 @@ the owner's own could be given to their agents on their computer.
   packaging nothing builds (an AppImage's `$APPIMAGE` is outside `resourcesPath`): it now
   throws, naming why (Fact 8). And each listed grant shows only its own refusal; the one
   alert says why none is in force.
+- The fourth approving review (6320037119) found the throw unreachable on Windows, where
+  `deviceSystem` refuses first at the app's load (`untangle/device-windows`), so the throw,
+  its test and the owed line are Linux's alone, as `device-confine.md` §5 leaves Windows. Its
+  stand-in older helper took `folders: null`, which a real one refuses: the stand-in now
+  refuses every `folders` op, and an owner with no grants gets one log line and an unchanged
+  setting. And `HelperStore.close()` left `#attached` set until the socket's `close` event,
+  so an ask after it wrote to a socket being destroyed and was refused only in libuv's close
+  phase, after the relay test's one `setTimeout(0)` on a loaded host (Fact 17: the root fix,
+  not a longer wait). `close()` now loses the connection at once (`#lost`), so an ask after
+  it is refused before any timer, and the test waits on the log line itself.
 - Gemini CLI 0.66.0 stops at its start on an `--include-directories` part that is no folder
   ("An unexpected critical error occurred: Error: Directory does not exist", probed here with
   `<folder>,missing`), so a granted path holding a comma would fail every Gemini run on that
@@ -135,7 +146,7 @@ the owner's own could be given to their agents on their computer.
   it refused; the data folder, the engines and the Node folder, inside each and holding each,
   refused; a grant inside a grant taken; the window's own paths holding the packaged Mac
   `.app` (its `Contents/Frameworks`, itself and the folder holding it refused, a sibling app
-  taken), a packaged Linux or Windows app refused loudly and, unpackaged, this tree's npm
+  taken), a packaged Linux app refused loudly and, unpackaged, this tree's npm
   workspace (its workspaces' sources and `node_modules`, and not the folder holding it);
   grants a helper's refusal stood off listed and withdrawable, the refusal said once, kept,
   and a grant after it joining them, across a restart too.
@@ -171,8 +182,8 @@ the owner's own could be given to their agents on their computer.
 
 ## Owed
 
-- [ ] A Linux/Windows packaging decides `appFiles` (`app/folders.ts`) for its format: its own
-  files, which the window refuses, where a packaged app there throws now
+- [ ] A Linux packaging decides `appFiles` (`app/folders.ts`) for its format: its own files,
+  which the window refuses, where a packaged app there throws now
   (`untangle/device-confine-linux`).
 - [ ] The agent told which folders it has, every engine alike: Claude Code and Gemini name them
   to the model by their flags, but Codex under full access and pi do not. The runner sets
