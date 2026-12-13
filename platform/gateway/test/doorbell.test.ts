@@ -87,7 +87,6 @@ describe("the doorbell's seal", () => {
                          { ...CHATGPT, secret: "whsec_" + btoa("too short") },
                          { ...CHATGPT, url: "https://localhost/hook" },
                          { ...CHATGPT, url: "https://mcp.tinyassets.io/hook" },
-                         { ...CHATGPT, url: "https://x.workers.dev/hook" },
                          { ...CHATGPT, url: "https://metadata.google.internal/hook" },
                          { ...CHATGPT, url: "https://10.0.0.1/hook" },
                          { record: "muse_recurring_task", url: HOOK, secret: TOKEN },
@@ -96,6 +95,12 @@ describe("the doorbell's seal", () => {
         .toBe("invalid_request");
     }
     expect(() => doorbellSecret({ kind: "doorbell" })).toThrow("credential_refused");
+  });
+
+  it("seals a callback on a Workers host, which no Worker of ours answers", async () => {
+    const sealed = await sealDoorbell(ring("k1"), OWNER, SUB, 1,
+                                      { ...CHATGPT, url: "https://hook.alice.workers.dev/x" });
+    expect(sealed.blob).toEqual(expect.any(String));
   });
 });
 
