@@ -1,0 +1,62 @@
+# untangle/workerd-node-wait as built (2026-12-13)
+
+`untangle/workerd-node-wait`: `sandbox-stall-1005.md`'s owed line, that a workerd test waits on
+Vitest's main Node process (its finding 5: a 15 s stop of that process held a test to its
+timeout, the timer on time). Research first (Fact 14):
+`/home/user/ta-work/untangle/workerd-node-wait.research.md` on the build host, its scripts, runs
+and the published packages read beside it in `untangle/workerd-node-wait/`.
+
+## Found
+
+1. **Every call into a test Worker's own Durable Object waits for Node.** The Workers pool
+   (`@cloudflare/vitest-plugin` 1.4.9) reaches a test Worker's objects through a wrapper that
+   imports the Worker's main module again at every call (`kEnsureInstance`, to see it change
+   under watch), and Vitest 5.0.5's module runner resolves every import over RPC to its main
+   process (`rpc().resolve`), an evaluated module too; only the fetch after it is answered in
+   the isolate. So a stub call, `runInDurableObject` and `runDurableObjectAlarm` each wait for
+   one answer from Node. The latest plugin (1.11.3) and Vitest (5.1.2) do the same.
+2. **Bisected by stopping Node in cycles** (1.5 s stopped, 0.7 s running, three runs): calls
+   into the test Worker's own object took 1,509 to 1,646 ms, the whole stop; a timer, the fake
+   E2B's fetch, KV, an auxiliary Worker's object through the gate and `console.error`, at most
+   56 ms. Counted per test, `sandbox.test.ts` makes one resolve per own-object call, 640 in a
+   run, none of them fetches.
+3. **Finding 5 reproduced**: one 15 s stop during "the runner, by digest" held three tests to
+   their timeout each (5,005 to 6,010 ms, the timer on time), and others failed on what they
+   left, in both runs. Finding 5's own probe of the look's steps was started by a console line,
+   which reaches the log only at the test's end (its finding 1), so its stop came after the
+   probe: it showed nothing about which await.
+4. **Whether a CI timeout was one is not known.** `:1005` and `:1023` are freezes by their
+   lateness, a wait on Node under either adding nothing. `:707` (63 ms late) makes four
+   own-object calls: a Node side that took about 5 s to answer them would hold it, as would a
+   freeze that ended before its timer; CI's log stamps nothing inside a test to tell them apart.
+
+## Decided
+
+1. **Each workerd project resolves a module once in its isolate.** `ci/resolve-once.ts`, a
+   setup file `project()` adds to every workerd project after the class check (`kitSetup`),
+   keeps the module runner's resolutions by id and importer, so after a Worker's first load an
+   own-object call asks Node nothing. A run never changes a module under a worker (Vitest makes
+   a new worker instead, its own words), so one answer holds for the isolate's life. It wraps
+   `vitestOptions.transport.resolveId`, the one call that leaves, not `import`; the mocker keeps
+   the unwrapped resolver. Another Vitest without that field fails every workerd project at
+   setup, naming what to find (Fact 8), never a quiet no-op that leaves the wait. With it, the
+   same cycles leave own-object calls at most 65 ms, and the 15 s stop, landing 1.2 s and
+   0.6 s into the file, left all 27 tests passing, the slowest 120 ms.
+   Weighed: naming the wait in a timeout's message instead, which needs the same internal field
+   and leaves the stall; running the Workers under test as auxiliary Workers, which loses
+   `runInDurableObject` and `runDurableObjectAlarm` in five workspaces; an upgrade, which does
+   not change it; reporting it upstream, an outward act outside this lane (Fact 4), left to the
+   founder.
+2. **Its test is the kit's own.** The kit's workerd project gains a test Worker
+   (`ci/test/own-worker.ts`, one object, OWN), and `ci/test/resolve-once.test.ts` reads from the
+   worker's RPC to Node what four own-object calls ask of it: nothing. A record, no timer; a
+   second case shows the record sees a module new to the isolate asked of Node, so the first
+   cannot pass with the record blind. `timeouts.test.ts` pins the setup files and shows
+   `configProblems` sees a workerd project without it.
+3. **Nothing in the sandbox's tests changes**, nor `budgets.json` or the watchdog timeouts.
+
+## Owed
+
+None. Whether `:707` was a wait on Node stays unknown (Found 4) and needs no branch: the wait
+is gone from these calls, so a repeat of that shape is a freeze, which the `live:` window in
+`sandbox-stall-1005.md` already reads by its lateness.

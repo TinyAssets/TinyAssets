@@ -81,8 +81,8 @@ more beside two fsync writers: no failure, slowest 1,074 ms); the CI log's pipe 
    mutation.
 3. **Nothing changes in the look.** No wait in it is shown to hang (findings 1 and 2), so none
    gets a deadline or a named failure here. `:1005` and `:1023` are freezes by their lateness
-   (findings 2 and 5); whether a wait on Node was under either, or under `:707`, is owed in
-   `untangle/workerd-node-wait`.
+   (findings 2 and 5); a wait on Node under either, or under `:707`, is not shown, and an own
+   object's call waits on Node no more (`workerd-node-wait.md`).
 
 ## Owed
 
@@ -123,8 +123,12 @@ more beside two fsync writers: no failure, slowest 1,074 ms); the CI log's pipe 
     run in their own leg corrected (`ci-timeouts.md`'s and `sandbox-look-clock.md`'s), and
     `tasks.md`'s item re-opened on the next step above. The cutover case reads its index, so
     it needs nothing.
-- [ ] A workerd test waits on Vitest's main Node process (finding 5: a 15 s stop of it held one
+- [x] ~~A workerd test waits on Vitest's main Node process (finding 5: a 15 s stop of it held one
   test to its timeout, the timer on time); find the await that reaches Node and end the
   dependence, or name it where a busy Node side stalls a test. Unknown: which await it is, and
   whether any CI timeout was one. `:707` (63 ms late) is the only one that fits; `:1005` (0.9 s)
-  and `:1023` (10.6 s) are freezes, either perhaps during one (`untangle/workerd-node-wait`).
+  and `:1023` (10.6 s) are freezes, either perhaps during one (`untangle/workerd-node-wait`).~~
+  Found and ended (`workerd-node-wait.md`): every call into a test Worker's own object resolved
+  the Worker's module over RPC to Node; each workerd project now resolves once in its isolate
+  (`ci/resolve-once.ts`), and a 15 s stop of Node holds no test. Whether `:707` was one stays
+  unknown: its four such calls fit a stalled Node side or a freeze, and CI's log cannot tell.
