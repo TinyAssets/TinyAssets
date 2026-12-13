@@ -92,9 +92,12 @@ so it cannot single out `meter.ts`.
 3. **The network is found by the compiler's types, one mechanism for every path** (review
    6318812816; research section 7 weighs it against the name-based count every path both
    reviews found, and the names needed a patch per path). A reach is an expression (a name, a
-   member or key read, a call, a shorthand property's value; not a type, not a store into a
-   field) whose value is either a fetch whose body is not read here, called or handed on, or
-   a listed opener (`OPENERS`). A fetch is any function that takes a URL's text first,
+   member or key read, a call, a shorthand property's value, an object or array literal, a
+   cast (`as`, `<T>`) or `satisfies`; not a type, not a store into a field) whose value is a
+   fetch whose body is not read here, called or handed on, a listed opener (`OPENERS`), or a
+   value that carries one converted to a type that loses it (below). A cast or `satisfies` is
+   read where it is taken, since its own type is what goes on (`viaAny(pool as Dispatcher)`;
+   `pool as any` counts once, at `pool`; review 6320109502). A fetch is any function that takes a URL's text first,
    answers a `Promise<Response>` (not `any`, nor a promise of `any`: Electron's
    `ipcRenderer.invoke`) and that the runtime's fetch could stand in for (TypeScript's
    `isTypeAssignableTo`): the runtime's (`fetch`, `globalThis.fetch`, `globalThis[("fetch")]`,
@@ -397,6 +400,15 @@ Review round 7's (`no-model-call-guard.mutations7.log`), a literal written with 
   is counted at `pool` again.
 - The guard reads no index signature's type: the probe misses `Record<string, unknown>`.
 - The guard counts a counted literal's members again: the probe counts line 24 twice.
+
+Review 6320109502's (`no-model-call-guard.mutations8.log`), a cast or `satisfies` read where
+it is taken:
+
+- `send.ts` hands `pool as Dispatcher`, or `{ pool } satisfies { pool: Agent }`, to a
+  function of ours whose parameter is `any` (the review's cases): 2 reaches, 1 allowed, each.
+- `send.ts` hands `pool as any` to it: 2 reaches, 1 allowed (`Agent handed on`), counted once.
+- The guard reads no cast or `satisfies` as a reach: the taint probe misses lines 30 to 32
+  (`as`, `satisfies`, `<T>`); line 33 (`as any`) is counted at `pool` either way.
 
 ## Retro-check (Fact 17)
 
