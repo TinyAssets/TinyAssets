@@ -61,9 +61,10 @@
  *      or a written function so handed (`calledBack`, a rest parameter taking each from its place
  *      on), one wrapped in casts taken as its outermost cast is (`castOuter`), so its own
  *      parameters are read. None where its own type flows on (`const p = pool`), a pattern with no
- *      type reads it, at `satisfies`, where it is awaited, or where it is taken as its own
- *      package's type (a `Dispatcher` parameter): its openers are counted where called. And an
- *      `any`, `unknown` or `never`, written or cast, taken as a type that hands a carrier (`hands`:
+ *      type reads it, at `satisfies`, where it is awaited, or where it is taken as a type of its
+ *      own package's that declares each of its openers (a `Dispatcher` parameter, not Electron's
+ *      `BaseWindow` for a `BrowserWindow`): its openers are counted where called. And an `any`,
+ *      `unknown` or `never`, written or cast, taken as a type that hands a carrier (`hands`:
  *      `pool.on("connect", h)` for an `h: any`, a `Dispatcher` parameter): opting out of typing
  *      where a package hands one is a reach.
  *   3. A network value the compiler never typed, allowed nowhere ("type it"): the runtime's
@@ -269,9 +270,11 @@ const NETWORK_SITES: readonly Site[] = Object.freeze([
     reason: "the authorize page, opened in the owner's browser, and the token exchange" },
   { file: "desktop/app/install.ts", count: 1,
     reason: "the releases page, opened in the owner's browser" },
-  { file: "desktop/app/window.ts", count: 4,
+  { file: "desktop/app/window.ts", count: 5,
     reason: "the page's own files by `net.fetch` of a file URL, its window's load of the app's " +
-            "scheme, and the sign-in page and the app's resource, opened in the owner's browser" },
+            "scheme, the sign-in page and the app's resource, opened in the owner's browser, " +
+            "and the asking window handed to the system's folder picker as its parent, which " +
+            "Electron types as a `BaseWindow` that loads nothing" },
   { file: "desktop/app/link.ts", count: 1,
     reason: "the app's link to its owner's object, Electron's WebSocket" },
   { file: "desktop/app/store.ts", count: 1, reason: "the helper's local socket" },
@@ -916,12 +919,13 @@ const hands = (type: ts.Type, at: Compiled): boolean => within(type, HANDERS, (e
  * Promise<unknown> }` for an undici `Agent`); where a type of ours lacks a member that carries it,
  * or an index signature takes one as a type that loses it; where a member that carries it, a type
  * argument or an answer is taken so; or where a function of ours is handed one (`calledBack`). Into
- * its own package's type (a `Dispatcher` parameter) a value keeps its openers, found where they are
- * called, and a package's type is read no deeper than its type arguments: what it holds, it holds
- * as its own types. An `any`, `unknown` or `never` leaves wherever it is taken as a type that hands
- * a carrier (`hands`): opting out of typing where a package hands one. Into a union it leaves where
- * any member it fits loses it (any member, where it fits none). A pair is asked once (`asked`), and
- * one nested past `DEEPEST` counts where it carries the network, the side that misses nothing.
+ * a type of its own package's that declares each of its openers (a `Dispatcher` parameter) a value
+ * keeps them, found where they are called, and a package's type is read no deeper than its type
+ * arguments: what it holds, it holds as its own types. An `any`, `unknown` or `never` leaves
+ * wherever it is taken as a type that hands a carrier (`hands`): opting out of typing where a
+ * package hands one. Into a union it leaves where any member it fits loses it (any member, where it
+ * fits none). A pair is asked once (`asked`), and one nested past `DEEPEST` counts where it carries
+ * the network, the side that misses nothing.
  */
 function escapes(source: ts.Type, target: ts.Type, at: Compiled,
                  asked = new Map<ts.Type, Set<ts.Type>>(), depth = 0): boolean {
