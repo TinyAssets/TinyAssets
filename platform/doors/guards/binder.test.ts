@@ -35,7 +35,9 @@
  *   only `file-bytes.ts` reaches the files Worker (`FILES`), the file door's bytes (an
  *   upload's, and the cutover import's); only `operator.ts` reaches its locate
  *   (`FILES_LOCATE`), the operator channel's `restore.locate`; and only `import/` reaches the
- *   import window's bucket and queue (`IMPORT_STAGING`, `IMPORTS`).
+ *   import window's bucket and queue (`IMPORT_STAGING`, `IMPORTS`). These names, with the routing
+ *   keyring's and the ring queue's, are one table (`OWNED_NAMES`), each read by any spelling
+ *   `nameOf` reads, so `env["EGRESS"]` is `env.EGRESS`.
  * - Consent is never remembered: no source names `remember` or `isConsentRemembered`.
  *
  * A tripwire for our own code, read from the syntax tree, not proof against deliberate
@@ -80,10 +82,10 @@ const IMPORT_WINDOW: ReadonlySet<string> = new Set(Object.values(WINDOW));
  */
 const QUEUE_NAMES = "QUEUES";
 const QUEUES_IMPORT = 'import { QUEUES } from "../../contract/src/queue-names";\n';
-const OBJECT_IDS = new Set(["idFromName", "idFromString", "newUniqueId"]);
-const REMEMBERING = new Set(["remember", "isConsentRemembered"]);
 /** The key routing tokens are MAC'd and routes sealed under: the binder's alone to read. */
 const ROUTING_KEY = "ROUTING_KEYRING";
+const OBJECT_IDS = new Set(["idFromName", "idFromString", "newUniqueId"]);
+const REMEMBERING = new Set(["remember", "isConsentRemembered"]);
 
 /**
  * Whether `file` names `QUEUES` only as the generated table it imports, so `QUEUES.<binding>`
@@ -121,6 +123,44 @@ function nameOf(node: ts.Node): string | null {
   return null;
 }
 
+/**
+ * The names only one place in the doors may hold, each with that place and what holding it
+ * elsewhere does: a binding, the routing keyring or the ring queue. Every one is read through
+ * `nameOf`, as an identifier, a string or a computed key, so `env["EGRESS"]` is
+ * `env.EGRESS`; the generated env (`ENV`) may declare each and read none.
+ */
+const OWNED_NAMES: readonly { readonly names: ReadonlySet<string>;
+                              readonly where: (fileName: string) => boolean;
+                              readonly what: string;
+                              /** Read from the generated queue names (`QUEUES.IMPORTS`,
+                               *  `QUEUES["IMPORTS"]`), the name is a queue's, reaching nothing. */
+                              readonly queueNamed?: true }[] = [
+  { names: new Set(["DIRECTORY"]), where: (f) => f === DIRECTORY,
+    what: "touches the directory outside directory.ts" },
+  { names: new Set(["GATEWAY"]), where: (f) => f === CONNECT,
+    what: "reaches the gateway outside connect.ts" },
+  { names: new Set(["FILES"]), where: (f) => f === FILE_BYTES,
+    what: "reaches the files Worker outside file-bytes.ts" },
+  { names: new Set(["FILES_LOCATE"]), where: (f) => f === OPERATOR,
+    what: "reaches the files Worker's locate outside operator.ts" },
+  { names: IMPORT_WINDOW, where: (f) => f.startsWith(IMPORT),
+    what: "reaches the import window outside import/", queueNamed: true },
+  { names: new Set(["EGRESS"]), where: (f) => f === EGRESS,
+    what: "forwards egress outside egress.ts" },
+  { names: new Set([ROUTING_KEY]), where: (f) => f === BINDER,
+    what: "names the routing keyring outside the binder" },
+  { names: new Set(["RING"]), where: (f) => f === INDEX || f === BINDER,
+    what: "names the ring queue outside the doors' queue entry and the binder" },
+];
+
+/** The object `node` is the member name of (`o.name`, `o["name"]`), as written; else null. */
+function memberOf(node: ts.Node, file: ts.SourceFile): string | null {
+  const at = node.parent;
+  return at !== undefined && ((ts.isPropertyAccessExpression(at) && at.name === node)
+    || (ts.isElementAccessExpression(at) && at.argumentExpression === node))
+    ? at.expression.getText(file) : null;
+}
+
 /** The binder's top-level function that `node` is in, by name; null outside any. */
 function enclosing(node: ts.Node): string | null {
   let at = node;
@@ -154,13 +194,13 @@ export function binderProblems(fileName: string, source: string): string[] {
     if (name !== null && OBJECT_IDS.has(name)) {
       report(node, `names ${name}, another way to an object`);
     }
-    if (doors && name === ROUTING_KEY && fileName !== BINDER
-        && !(fileName === ENV && ts.isPropertySignature(node.parent)
-             && node.parent.name === node)) {
-      report(node, "names the routing keyring outside the binder");
-    }
-    if (doors && name === "RING" && fileName !== INDEX && fileName !== BINDER) {
-      report(node, "names the ring queue outside the doors' queue entry and the binder");
+    const owned = doors && name !== null
+      ? OWNED_NAMES.find((rule) => rule.names.has(name)) : undefined;
+    // The generated env declares each binding.
+    if (owned !== undefined && !owned.where(fileName)
+        && !(fileName === ENV && ts.isPropertySignature(node.parent) && node.parent.name === node)
+        && !(owned.queueNamed && queueNames && memberOf(node, file) === QUEUE_NAMES)) {
+      report(node, `${owned.what} (${name})`);
     }
     if (doors && name !== null && REMEMBERING.has(name)) {
       report(node, `names ${name}: consent is never remembered`);
@@ -168,33 +208,6 @@ export function binderProblems(fileName: string, source: string): string[] {
     if (doors && ts.isStringLiteralLike(node) && /^cookie$/i.test(node.text)
         && fileName !== SESSION) {
       report(node, "reads the Cookie header outside session.ts");
-    }
-    if (doors && ts.isIdentifier(node) && node.text === "DIRECTORY" && fileName !== DIRECTORY
-        && fileName !== ENV) {
-      report(node, "touches the directory outside directory.ts");
-    }
-    if (doors && ts.isIdentifier(node) && node.text === "GATEWAY" && fileName !== CONNECT
-        && fileName !== ENV) {
-      report(node, "reaches the gateway outside connect.ts");
-    }
-    if (doors && ts.isIdentifier(node) && node.text === "FILES" && fileName !== FILE_BYTES
-        && fileName !== ENV) {
-      report(node, "reaches the files Worker outside file-bytes.ts");
-    }
-    if (doors && ts.isIdentifier(node) && node.text === "FILES_LOCATE" && fileName !== OPERATOR
-        && fileName !== ENV) {
-      report(node, "reaches the files Worker's locate outside operator.ts");
-    }
-    if (doors && ts.isIdentifier(node) && IMPORT_WINDOW.has(node.text)
-        && !fileName.startsWith(IMPORT) && fileName !== ENV
-        && !(queueNames && ts.isPropertyAccessExpression(node.parent)
-             && node.parent.name === node
-             && node.parent.expression.getText(file) === QUEUE_NAMES)) {
-      report(node, `reaches the import window's ${node.text} outside import/`);
-    }
-    if (doors && ts.isIdentifier(node) && node.text === "EGRESS" && fileName !== EGRESS
-        && fileName !== ENV) {
-      report(node, "forwards egress outside egress.ts");
     }
     if (fileName === BINDER && name === "getByName" && !NAMERS.has(enclosing(node) ?? "")) {
       report(node, "names an owner's object outside bound and the unbound doors' entries");
@@ -241,7 +254,7 @@ describe("binder guard", () => {
      " { return env.OWNER.getByName(host); }"],
     ["doors/src/binder.ts", "export function ownerObject(env: any, owner: string) {" +
      " return env.OWNER.getByName(owner); }"],
-    // A code or a route made in the doors, or a ring batch made outside the queue entry.
+    // The routing keyring named outside the binder, or the ring queue outside the queue entry.
     ["doors/src/e2b-hooks.ts",
      "export const f = (env: any, b: any) => sealBlob(parseRing(env.ROUTING_KEYRING), {}, b);"],
     ["doors/src/e2b-hooks.ts",
@@ -259,6 +272,13 @@ describe("binder guard", () => {
     ["doors/src/authorize.ts", "export const f = (o: any) => o.isConsentRemembered(r, a, x);"],
     ["doors/src/app.ts", "export const f = (env: any) => env.DIRECTORY.put('k:x', 'y');"],
     ["doors/src/directory.ts", "export const k = 's:session';"],
+    // Each binding by a string key, as by its name (review 6093b).
+    ["doors/src/app.ts", "export const f = (env: any) => env['DIRECTORY'].put('k:x', 'y');"],
+    ["doors/src/app.ts", "export const f = (env: any) => env['GATEWAY'].seal('a', 'c', 1, 'k');"],
+    ["doors/src/import/index.ts", "export const f = (env: any) => env['FILES'].putChunks('n');"],
+    ["doors/src/file-bytes.ts", "export const f = (env: any) => env['FILES_LOCATE'].locate('n');"],
+    ["doors/src/erase.ts", "export const f = (env: any) => env['IMPORTS'].send({});"],
+    ["doors/src/connect.ts", "export const f = (env: any) => env['EGRESS'].forward('a', r);"],
     ["doors/src/app.ts", "export const f = (env: any) => env.GATEWAY.seal('a', 'c', 1, 'k', {});"],
     ["doors/src/binder.ts", "export const f = ({ GATEWAY }: any) => GATEWAY;"],
     ["doors/src/connect.ts", "export const f = (env: any) => env.EGRESS.forward('a', 'c', 1, 'b', r);"],

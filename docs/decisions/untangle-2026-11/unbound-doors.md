@@ -109,9 +109,13 @@ deploys, for a door that grants nothing.
 
 **The guard (`doors/guards/binder.test.ts`):** `NAMERS` (`bound`, `ownerObject`) becomes the
 binder's functions that check what names an owner and name its object: `bound` and the three
-entries; a new namer, `ownerObject` back among them, fails it. Two rules join it, each reading
-a name as the guard's other rules do (`nameOf`: an identifier, a string or a computed key, an
-import's name among them):
+entries; a new namer, `ownerObject` back among them, fails it. Two rules join the guard's one
+table of names each held in one place (`OWNED_NAMES`), beside the bindings' rules
+(`DIRECTORY`, `GATEWAY`, `FILES`, `FILES_LOCATE`, the import window's, `EGRESS`). The table reads
+every name through `nameOf` (an identifier, a string or a computed key, an import's name among
+them), as the `getByName`, object-id and `REMEMBERING` rules do; so every rule that matches a
+name reads it there, and the cookie and session-key rules match string patterns, not names.
+The bindings' rules matched only identifiers until review 6093b found it.
 - **Only the binder names the routing keyring** (`ROUTING_KEYRING`); the generated `env.ts` may
   declare it (a property signature) and nothing else. The binder verifies with it and mints
   nothing: `egress.ts`'s two checks go through `sandboxTokenOf`. So no other doors source holds
@@ -153,9 +157,10 @@ needed.
    added to the contract's `UNBOUND` is reached by no source until the binder gives it an entry
    with what names its owner, and `doors/test/binder.test.ts`'s `Record<UnboundDoor, ...>`
    fails `tsc` until it has its case.
-3. **The guard** as above: `NAMERS` the four, `ROUTING_KEYRING` only in the binder (declared
-   in the generated `env.ts`), and `RING` only in `index.ts` and the binder, each name read as
-   an identifier, a string or a computed key. `egress.ts` verifies its egress and sync tokens
+3. **The guard** as above: `NAMERS` the four, and in its one table of names, read through
+   `nameOf` as an identifier, a string or a computed key, `ROUTING_KEYRING` only in the binder
+   and `RING` only in `index.ts` and the binder, beside the bindings' rules; the generated
+   `env.ts` may declare each name and read none. `egress.ts` verifies its egress and sync tokens
    through the binder's `sandboxTokenOf`.
 
 On the wire nothing changes; the three doors' handlers in the owner are untouched.
@@ -173,7 +178,7 @@ passing through the entries.
 ## Mutations
 
 Each run once on `bc1784382` or after, its tests shown failing, then restored with `git
-checkout`; the guard's rows were rerun at the fix for review 6093a, with the counts it gives.
+checkout`; the guard's rows were rerun at the fix for review 6093b, with the counts it gives.
 
 | Mutation | Fails |
 |---|---|
@@ -185,23 +190,26 @@ checkout`; the guard's rows were rerun at the fix for review 6093a, with the cou
 | `boundStub` passes the three doors through again | "carries on no bound stub a door that takes no binding, whatever its kind" |
 | `sandboxBilledBy` bills `owner`, not the route's authority | `e2b-hooks.test.ts` "bills the authority its sealed route names…" |
 | `pairCode`'s claim with another hash, or to another owner's object | `device.test.ts` "answers RFC 8628's shape…", "is approved only in the owner's session…", "is denied by the owner…" |
-| the routing-key rule off (rerun at the fix for review 6093a, as every row below) | 5 of 59 guard tests: its five "sees" cases (`env.ROUTING_KEYRING` and `env['ROUTING_KEYRING']` with `sealBlob` in `e2b-hooks.ts`, `verifyToken` under it in `egress.ts`, the constant's import in `device.ts`, a read in `env.ts`) |
+| the routing-key rule off (rerun at the fix for review 6093b, as every row below) | 5 of 65 guard tests: its five "sees" cases (`env.ROUTING_KEYRING` and `env['ROUTING_KEYRING']` with `sealBlob` in `e2b-hooks.ts`, `verifyToken` under it in `egress.ts`, the constant's import in `device.ts`, a read in `env.ts`) |
 | the routing-key rule exempting all of `env.ts`, reads too | 1: its `env.ts` read "sees" case |
 | `egress.ts` verifying under the keyring itself again | 1: "finds the binder alone binding, in every Worker's source" |
 | the `RING` rule off | 2: both `ring.ts` "sees" cases |
 | the `RING` rule reading identifiers only, as first built (review 6093) | 1: its `QUEUES["RING"]` "sees" case |
-| `ownerObject` added to `NAMERS` (rerun) | 1: its "sees" case in the binder |
-| `ownerObject` added to `NAMERS` | its "sees" case in the binder |
+| `ownerObject` added to `NAMERS` | 1: its "sees" case in the binder |
+| the six bindings' rules reading identifiers only, as before review 6093b | 6: their string-access "sees" cases (`env['DIRECTORY']` and `env['GATEWAY']` in `app.ts`, `env['FILES']` in `import/index.ts`, `env['FILES_LOCATE']` in `file-bytes.ts`, `env['IMPORTS']` in `erase.ts`, `env['EGRESS']` in `connect.ts`) |
+| every rule in the table reading identifiers only | 8: those six, `env['ROUTING_KEYRING']` in `e2b-hooks.ts` and `QUEUES["RING"]` in `ring.ts` |
+| the generated queue names exempting every name in the table, not only the import window's | 2: both `ring.ts` "sees" cases |
 | `collectionGet` added to the contract's `UNBOUND` | `npm run typecheck`: TS2741 at the test's `Record<UnboundDoor, ...>` |
 
 ## Reviews
 
 - **Review 6093** (APPROVE at `19f6195ad`, thread 4905891112): the `RING` rule matched only an
   identifier, so `{ queue: QUEUES["RING"], messages: [m] }` built a batch that passed
-  `sandboxRungBy` with the guard silent. The rule now reads `nameOf(node)`, like its
-  neighbours. The `mintToken`/`sealRoute` rule already did, and now has string-access "sees"
-  cases to hold it. The log names `deploy/guards/literals.test.ts` as what holds the queue's
-  literal name.
+  `sandboxRungBy` with the guard silent. The rule now reads `nameOf(node)`, as the
+  `getByName`, object-id and `REMEMBERING` rules did; the bindings' rules did not (review
+  6093b). The `mintToken`/`sealRoute` rule already read `nameOf`, and now has string-access
+  "sees" cases to hold it. The log names `deploy/guards/literals.test.ts` as what holds the
+  queue's literal name.
 - **Review 6093a** (APPROVE at `8e0845c27`):
   - Thread 4905924743: the `mintToken`/`sealRoute` rule missed `sealBlob`, which seals a
     route under the same key, and no name rule sees an HMAC made by hand. The rule is now on
@@ -210,6 +218,20 @@ checkout`; the guard's rows were rerun at the fix for review 6093a, with the cou
   - Thread 4905924749: the `RING` rule's `env.ts` exemption exempted nothing, so it is gone.
   - Thread 4905924756: the mutation rows said two "sees" cases where four and two failed.
     The guard's rows are rerun at this head with counts.
+- **Review 6093b** (APPROVE):
+  - Thread 4905978818: the `NAMERS` mutation row was listed twice; the stale one is gone.
+  - Thread 4905978820: the log said every new rule read a name "as the guard's other rules
+    do", "like its neighbours", when only the `getByName`, object-id and `REMEMBERING` rules
+    read `nameOf`. Found by it: the `DIRECTORY`, `GATEWAY`, `FILES`, `FILES_LOCATE`,
+    import-window and `EGRESS` rules matched only an identifier, so `env["EGRESS"]` outside
+    `egress.ts` passed. They, the keyring and the `RING` rule are now one table
+    (`OWNED_NAMES`) checked in one place through `nameOf`, so no rule can drift back to
+    identifiers. Each binding has a string-access "sees" case, and the generated `env.ts` may
+    declare a name and read none. The import window's `QUEUES` exception now also covers a
+    string key.
+  - Thread 4905978821: `postmaster.md`'s done-note and the guard's "sees" comment said the guard
+    refused a code or route minted in the doors; it refuses the routing keyring named outside
+    the binder, and one of those cases (`verifyToken` in `egress.ts`) mints nothing.
 
 ## Found while building (Fact 17)
 
