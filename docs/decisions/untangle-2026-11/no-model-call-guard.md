@@ -542,7 +542,16 @@ Review 6320894978's (`no-model-call-guard.mutations14.log`), one definition of o
 Review 6320990701's (`no-model-call-guard.mutations15.log`), a cast down counted whatever the
 value's type:
 
-MUTATIONS15
+- `send.ts` calls a catch's binding cast to `Function`, then to `typeof fetch` (the review's
+  case): 2 reaches, 1 allowed (`Function handed on`); cast to `Object`, the same
+  (`Object handed on`).
+- `escapes` counts no cast down (the rule removed): the taint probe misses lines 49 and 53 to
+  59.
+- `escapes` asks `narrows` at every depth, not the conversion's top: the probe counts line 23
+  (`(pool as Dispatcher & Opener).request(o)`) a second time.
+- `narrows` reads a type parameter as itself, not its bound: the probe misses lines 55 and 56.
+- The helper casts its runner's stdio pipe to net's `Socket` again: 6 reaches, 4 allowed
+  (`Readable | Writable handed on` at the cast, `Socket handed on` where it is read as lines).
 
 ## Retro-check (Fact 17)
 
