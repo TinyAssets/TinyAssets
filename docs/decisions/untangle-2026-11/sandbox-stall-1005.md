@@ -62,21 +62,35 @@ more beside two fsync writers: no failure, slowest 1,074 ms); the CI log's pipe 
    `tests.yml` gives `test:guards` its leg (`sandbox-guards`), as `coverageProblems` asks of
    each `npm run` part. The template builds then run on another runner, never beside the
    workerd tests. **Unproven**: chosen from finding 4's correlation, not from a reproduced
-   cause, and finding 6 says workerd freezes without the guards too; its proof is owed below. Weighed: ordering the projects in one run (Vitest's
-   `groupOrder`), which `project()` does not let one workspace add, for one workspace's need;
-   two commands in one leg, which a leg's exactly-its-command rule refuses; the template files
-   in a project of their own, a special case by file. The cost is one more matrix job's setup,
-   in parallel; no budget moves (`budgets.json` keys by project).
-2. **Nothing changes in the look.** No wait in it is shown to hang (findings 1 and 2), so none
+   cause, and finding 6 says workerd freezes without the guards too; its proof, and what undoes
+   it, are owed below. Weighed: ordering the projects in one run (Vitest's `groupOrder`), which
+   `project()` does not let one workspace add, for one workspace's need; two commands in one
+   leg, which a leg's exactly-its-command rule refuses; the template files in a project of their
+   own, a special case by file. The cost is one more matrix job's setup, in parallel; no budget
+   moves (`budgets.json` keys by project).
+2. **The cutover guard reads the import leg's place.** Its case for `tests.yml`'s edit named
+   the leg as `include[14]`, which the new leg moved to 15. The guard reports a list item by its
+   1-based place in the text it is given (`cutInside` maps each kept item back to it), so the
+   case now reads that place from the same text, and a leg added before `import` is its
+   mutation.
+3. **Nothing changes in the look.** No wait in it is shown to hang (findings 1 and 2), so none
    gets a deadline or a named failure here.
 
 ## Owed
 
 - [ ] live: no workerd stall (a test reported past its timeout, or neighbours 10 to 100 times
-  their usual time) in the `sandbox` leg of the next ten merge-group runs after this merges;
-  one more means the guards were not what froze workerd, and the next step is the runner's
-  memory and CPU steal recorded beside the sandbox and doors legs, whose freezes (finding 6)
-  that would cover too (`untangle/sandbox-stall-1005`).
+  their usual time) in the next 1,500 `sandbox` legs (`platform-tests` and `cutover-dry-run`,
+  any event) of runs that have the split, which a `sandbox-guards` job in the run marks. The
+  window is sized from finding 4: three stalls in about 1,479 finished `sandbox` legs (752
+  "Tests" runs of 811 from 2026-12-08 23:22 to 2026-12-13 16:00; 22 runs' jobs unread), one in
+  about 490. Without the split 1,500 legs would expect about 3.0 stalls, and see none about 5%
+  of the time (e^-3), where ten merge-group runs' 20 legs would show one only about 4% of the
+  time. At about 315 legs a day that is about five days. A stall in that window means the
+  guards were not what froze workerd: the split goes (`test:workerd` back to `--project workerd
+  --project guards`, `test:guards` and the `sandbox-guards` leg removed; the cutover case reads
+  its index, so it needs nothing), and the next step is the runner's memory and CPU steal
+  recorded beside the sandbox and doors legs, whose freezes (finding 6) that would cover too
+  (`untangle/sandbox-stall-1005`).
 - [ ] A workerd test waits on Vitest's main Node process (finding 5: a 15 s stop of it held one
   test to its timeout, the timer on time); find the await that reaches Node and end the
   dependence, or name it where a busy Node side stalls a test (`untangle/workerd-node-wait`).
