@@ -3267,32 +3267,34 @@ export class Runs {
   /**
    * In a unit: the owner told of the vendor's limit on `run` (`#letGo`), in the words of whose
    * limit its vendor refused its calls for (`RunHost.limitOf`): an upstream provider's, which
-   * holds nothing (`#atLimit`), or a limit of the source's own, the reset beside the notice
-   * once one is stated. Its schedules are decided at each fire (`held`).
+   * holds nothing (`#atLimit`), or a limit of the source's own, which holds, the reset beside
+   * the notice once one is stated. Its schedules are decided at each fire (`held`).
    */
   #limited(run: RunRow, reset: number | null, now: number): void {
     const limit = this.#host.limitOf(run.id);
     this.#letGo(run, now, {
       words: vendorNotice(run, servedRecord(run.source!)!.display_name, limit),
       said: limit === "upstream" || reset === null ? null
-        : new Date(reset * 1000).toISOString() });
+        : new Date(reset * 1000).toISOString(),
+      holds: limit !== "upstream" });
   }
 
   /**
    * In a unit: the one way the notice of `run`'s vendor's limit is kept or let go
    * (`RunHost.noticeVendorLimit`), one a `vendorSubject` (an agent, authority, engine and
    * credential): `told`, its words and what is beside them, kept as that notice, or, with
-   * none told (a run served on its source), the notice let go. A holding notice told
-   * (`VENDOR_HOLDS`) is always kept. Anything else, an upstream refusal's words or a
-   * let-go, is written only where `#atLimit` lists no limit of that engine and credential
+   * none told (a run served on its source), the notice let go. A holding notice told (`holds`,
+   * its limit the source's own, never read from its words) is always kept. Anything else, an
+   * upstream refusal's words or a let-go, is written only where `#atLimit` lists no limit of
+   * that engine and credential
    * at any place, read from the limit's own rows: a limit is a place's and the notice names
    * none. So neither a run served elsewhere nor an upstream refusal leaves a fire the limit
    * holds without its notice, and no upstream notice says nothing is kept off a source whose
    * fires are held (Fact 8).
    */
-  #letGo(run: RunRow, now: number,
-         told: { readonly words: string; readonly said: string | null } | null): void {
-    if ((told !== null && told.words.includes(VENDOR_HOLDS))
+  #letGo(run: RunRow, now: number, told: { readonly words: string; readonly said: string | null;
+                                           readonly holds: boolean } | null): void {
+    if (told?.holds === true
         || !this.#atLimit(run.agent, run.client, true, now).some((one) =>
           one.source === run.source && one.credential === run.credential)) {
       this.#host.noticeVendorLimit(vendorSubject(run, servedRecord(run.source!)!.display_name),
@@ -3327,7 +3329,8 @@ function vendorNotice(row: RunRow, engine: string, limit: RunLimit | null): stri
       "provider's, not of this key or its billing, so nothing needs clearing and none of its " +
       "runs is kept off it. A run may be refused again while the provider is busy.";
   }
-  return `${subject}${VENDOR_HOLDS} Until its reset, beside this notice where the vendor ` +
+  return `${subject} for the vendor's own rate limit, usage limit, quota or billing. ` +
+    "Until its reset, beside this notice where the vendor " +
     "stated one, or until a run is served on the refused one, its runs go to another plan of " +
     "yours that can take them, or to a key only where you let one run when no plan can. " +
     "Where none can when a schedule fires, the fire starts no run before the reset, a " +
@@ -3339,13 +3342,6 @@ function vendorNotice(row: RunRow, engine: string, limit: RunLimit | null): stri
     "stay off it. A run started before then, or a waiting one no other can take, may be " +
     "refused again.";
 }
-
-/**
- * What a `vendorNotice` of a limit of the source's own says after its subject, and no
- * other's: how `Runs.#letGo` tells a holding notice from an upstream one, and keeps it while
- * a limit of its engine and credential stands at any place.
- */
-const VENDOR_HOLDS = " for the vendor's own rate limit, usage limit, quota or billing.";
 
 /**
  * What `vendorNotice`'s words of `row` start with, whatever its limit: its agent and its

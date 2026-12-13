@@ -1402,7 +1402,9 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
     await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
     const vendorNotices = async () => (await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === "vendor_limit").map(({ detail }) => detail);
-    const holds = /^main: pi refused a run on its API key for the vendor's own /;
+    // A holding notice, told by words apart from its limit's kind, which `#letGo` reads as
+    // data: rewording either notice changes no notice kept.
+    const holds = /^main: pi refused a run on its API key .*Until its reset, beside this /;
     // A run of `main` on key A, one call its vendor refused as `spend` says, then pi's report.
     const refused = async (spend: Record<string, unknown>) => {
       const { start } = await ownerRun(r.stub, r.bind());

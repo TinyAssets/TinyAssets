@@ -12,22 +12,33 @@ import { describe, expect, it } from "vitest";
 
 import { parse, reporter, workerSources } from "../../ci/kit/sources";
 
-/** Where each name may be written: its definitions and its one caller. */
+/**
+ * Where each name may be written, as `within` names it: its definitions, the launcher's
+ * needs' `notices` property, and its one caller.
+ */
 const ALLOWED: Readonly<Record<string, readonly { file: string; in: string }[]>> = {
-  limitNotice: [{ file: "owner/src/notices.ts", in: "limitNotice" },
-                { file: "owner/src/launch.ts", in: "notices" },
-                { file: "owner/src/launch.ts", in: "noticeVendorLimit" }],
-  noticeVendorLimit: [{ file: "owner/src/runs.ts", in: "noticeVendorLimit" },
-                      { file: "owner/src/launch.ts", in: "noticeVendorLimit" },
-                      { file: "owner/src/runs.ts", in: "#letGo" }],
+  limitNotice: [{ file: "owner/src/notices.ts", in: "method Notices.limitNotice" },
+                { file: "owner/src/launch.ts", in: "property LauncherNeeds.notices" },
+                { file: "owner/src/launch.ts", in: "method Launcher.noticeVendorLimit" }],
+  noticeVendorLimit: [{ file: "owner/src/runs.ts", in: "method RunHost.noticeVendorLimit" },
+                      { file: "owner/src/launch.ts", in: "method Launcher.noticeVendorLimit" },
+                      { file: "owner/src/runs.ts", in: "method Runs.#letGo" }],
 };
 
-/** The nearest named declaration `node` is in: a method's, an interface's, a property's. */
+/**
+ * The nearest member `node` is in, as its kind, the class or interface it is of and its name
+ * (`method Runs.#letGo`, `property LauncherNeeds.notices`), so a method and a property of one
+ * name, or two classes' members, never pass for each other.
+ */
 function within(node: ts.Node): string | undefined {
   for (let at: ts.Node | undefined = node.parent; at !== undefined; at = at.parent) {
-    if ((ts.isMethodDeclaration(at) || ts.isMethodSignature(at) || ts.isInterfaceDeclaration(at)
-         || ts.isPropertySignature(at)) && at.name !== undefined) {
-      return at.name.getText();
+    const kind = ts.isMethodDeclaration(at) || ts.isMethodSignature(at) ? "method"
+      : ts.isPropertySignature(at) || ts.isPropertyDeclaration(at) ? "property" : undefined;
+    if (kind !== undefined) {
+      const of = at.parent;
+      const owner = (ts.isClassDeclaration(of) || ts.isInterfaceDeclaration(of))
+        && of.name !== undefined ? of.name.text : "";
+      return `${kind} ${owner}.${(at as ts.ClassElement).name!.getText()}`;
     }
   }
   return undefined;
@@ -72,5 +83,14 @@ describe("the one way to a vendor's limit's notice", () => {
       "}\n";
     expect(strays("owner/src/other.ts", other)).toEqual([
       "owner/src/other.ts:2: limitNotice written outside its one caller"]);
+  });
+
+  it("allows the launcher's needs' notices property, not a member of that name elsewhere", () => {
+    const launch = "export interface LauncherNeeds {\n" +
+      "  readonly notices: Pick<Notices, \"limitNotice\">;\n}\n" +
+      "export class Launcher {\n  notices() {\n" +
+      "    return this.#o.notices.limitNotice(s, null, null, 1);\n  }\n}\n";
+    expect(strays("owner/src/launch.ts", launch)).toEqual([
+      "owner/src/launch.ts:6: limitNotice written outside its one caller"]);
   });
 });

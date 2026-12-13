@@ -70,8 +70,9 @@ subscription at its own time, and is held only where nothing else can take it.
    reaches one by any spelling. `limitNotice` is reached through one run-host method,
    `noticeVendorLimit`, which only `Runs.#letGo` calls:
    - words told (a batch's or a refused call's settle's, `#limited`) are kept, replacing the
-     subject's notice, when they are the holding words, or when `#atLimit` lists no limit of
-     that engine and credential at any place;
+     subject's notice, when their limit is the source's own (`#limited` passes the kind,
+     `holds`, as data: no notice's words are read to decide it, review 6096c), or when
+     `#atLimit` lists no limit of that engine and credential at any place;
    - a run served on the source, once settled, lets the subject's notice go, holding or
      upstream, only where `#atLimit` then lists no limit of it at any place.
    So an upstream notice ("none of its runs is kept off it") is never told while a limit of
@@ -159,7 +160,7 @@ holding notice go, or told an upstream one that contradicted it, while its limit
 (one store method, `limitNotice`, one notice a subject, reached only from `#letGo`, which reads
 `#atLimit`'s rows, the one record of the limits); `#pick`'s match of a limit to a source, now
 one function (`limitsOn`) that the hold reads too. Gone: `#hold`, `#lift`, `heldSubject`,
-`VENDOR_BUSY` (each with one reader left, inlined), `Notices.saidGone` and the run host's
+`VENDOR_BUSY`, `VENDOR_HOLDS` (each with one reader left, inlined), `Notices.saidGone`, the host's
 `noticeOutdated` and `noticeSaidGone`; the call-site deny-list guard shrinks to holding the one
 method's one caller, the store's refusal closing its evasions. The store's refusal of
 `VENDOR_LIMIT` in its general methods is the one place that type's rule lives, so no caller
