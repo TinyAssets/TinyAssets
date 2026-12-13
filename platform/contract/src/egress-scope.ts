@@ -135,7 +135,12 @@ const PATHS_MAX = 64;
 const MODELS_MAX = 64;
 /** The most APIs one source may name: more than the gateway runs (`api-rules.ts`). */
 const APIS_MAX = 8;
-const URL_MAX = 2048;
+/**
+ * The longest URL a source record names, in characters: every URL the gateway checks
+ * (`httpsUrl`, `readUrl`) and every page a record cites (`sources/src/check.ts` `https`), so
+ * no field of a record, sealed or not, grows without bound.
+ */
+export const URL_MAX = 2048;
 
 /** Whether `host` (as the URL parser gives it) is an IP literal rather than a name. */
 function ipLiteral(host: string): boolean {
@@ -578,12 +583,12 @@ export function answerPath(value: unknown): readonly string[] {
 }
 
 /**
- * A read's URL: an `https:` URL written as the URL parser writes it, with no query or
- * fragment. The gateway sends it only where the sealed endpoints allow a `GET` (`allows`),
- * so it reaches nothing a sandbox's read could not.
+ * A read's URL: an `https:` URL of at most `URL_MAX` characters, written as the URL parser
+ * writes it, with no query or fragment. The gateway sends it only where the sealed
+ * endpoints allow a `GET` (`allows`), so it reaches nothing a sandbox's read could not.
  */
 function readUrl(value: unknown): string {
-  if (typeof value !== "string") {
+  if (typeof value !== "string" || value.length > URL_MAX) {
     throw new Refusal("invalid_request");
   }
   let url: URL;

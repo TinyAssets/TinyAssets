@@ -344,7 +344,10 @@ export interface DoorAnswers {
     readonly apps: readonly (string | number | boolean | object | null)[];
   };
   readonly fileStat: { readonly entry: object | null };
-  readonly fileList: { readonly entries: readonly (string | number | boolean | object | null)[] };
+  readonly fileList: {
+    readonly entries: readonly (string | number | boolean | object | null)[];
+    readonly next: string | null;
+  };
   readonly fileWrite: { readonly entry?: object } & object;
   readonly fileHistory: {
     readonly changes: readonly (string | number | boolean | object | null)[];
@@ -574,7 +577,6 @@ export interface DoorAnswers {
 
 /** The answer fields the owner still answers, the doors reading them no more (`unread`). */
 export interface UnreadAnswers {
-  readonly fileList: { readonly next: string | null };
   readonly agentSubmit: { readonly result: string | null };
   readonly agentCancel: { readonly result?: string | null } & object;
   readonly keyMint: { readonly scopes: readonly (string | number | boolean | object | null)[] };

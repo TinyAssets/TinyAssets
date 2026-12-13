@@ -401,6 +401,7 @@ describe("an owner's own record", () => {
 
   it.each([
     ["another id than its file's", {}, "your-llm", /holds no record of its id/],
+    ["an id no source has", { id: "x".repeat(65) }, "x".repeat(65), /holds no record of its id/],
     ["a platform record's id", { id: "groq" }, "groq", /another record's/],
     ["no curated mark", { curated: undefined }, "my-llm", /curated: false/],
     ["a vendor's provider", { provider: "openai", models: undefined }, "my-llm",
@@ -414,6 +415,18 @@ describe("an owner's own record", () => {
     ["no models", { models: undefined }, "my-llm", /refused by the gateway's own check/],
   ])("is refused, saying why, with %s", (_what, change, id, why) => {
     expect(refusedOwn(change as Json, id)).toMatch(why);
+  });
+
+  it("connects by a pasted key alone: an OAuth client the record check takes is refused", () => {
+    const oauth = { protocol: "rfc6749",
+                    authorization_endpoint: "https://llm.example.com/authorize",
+                    token_endpoint: "https://llm.example.com/token", client_id: "my-client",
+                    client_auth: { method: "none" } };
+    const client = { ...OWN, connect: ["api_key", "oauth"], oauth };
+    expect(sourceRecord(client).oauth).toMatchObject({ protocol: "rfc6749" });
+    expect(refusedOwn(client)).toMatch(/pasted key alone/);
+    expect(refusedOwn({ connect: ["oauth"], oauth })).toMatch(/pasted key alone/);
+    expect(refusedOwn({ oauth })).toMatch(/pasted key alone/);
   });
 
   it("holds any uncurated record to one origin, and leaves the platform's as they are", () => {
