@@ -101,8 +101,8 @@ is the second cut (Owed).
 
 ## What the recorders show
 
-One differs, by migration 51 alone: `rv`'s `ownerExport` header says schema 51. None drives a
-vendor's limit, and with none on the rows `#atLimit` is empty.
+`rpc` and `rv` differ, by migration 51 alone: their `ownerExport` header says schema 51. None
+drives a vendor's limit, and with none on the rows `#atLimit` is empty.
 
 ## Untangle
 
