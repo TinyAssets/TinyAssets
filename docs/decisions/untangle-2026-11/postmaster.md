@@ -63,20 +63,23 @@ summarised here.
      reserved and import kinds, its owner at every other, over whatever a carried binding held
      (`withAccount`). No binder function writes a caller any more, so the 17 copies go and no
      binding the doors hand names a second owner.
-   - **Every binding that reaches an owner's object went through `built`**, one rule in three
-     parts (review 6318918127, below):
-     - `binder.ts` writes a `caller` (a computed key read too) only in its top-level `built`
-       (`doors/guards/binder.test.ts`);
-     - every `binding` the binder hands with a `stub` is a `built(...)` call or a given `Bound`'s,
-       passed on unchanged (`rebound`, `withAccount`, `bindSignOut`), so a binding re-owned by a
-       spread (`{ ...binding, owner: host }`) fails it;
-     - the stub the binder hands with no binding (`ownerObject`, `pairCode`) is typed `Unbound`,
-       the doors that take no binding alone (`UNBOUND_DOORS`, now typed `UnboundDoor`), so no
-       other binding reaches an object through it.
-     Outside the binder, a binding changed by a spread still goes to its own owner's stub, which
-     refuses another owner's name (ADR-032 d2), and a `caller` written fails the guard. With the
-     guard's `getByName` rule (the binder alone reaches an owner's object), a new cross-owner path
-     can come only from a new source the guard names, which is the postmaster's.
+   - **Every binding a door is given is one `built` made, with the stub made beside it**, one
+     rule in two halves (reviews 6318918127 and 6319038362, below):
+     - in the binder, a `caller` (a computed key read too) is written only in its top-level
+       `built`; every `binding` it hands with a `stub` is a `built(...)` call, a given one built
+       again (`rebound`, `withAccount`, `bindSignOut`), so a binding re-owned by a spread names
+       its new owner as caller and goes to that owner's stub; and the stub it hands with no
+       binding (`ownerObject`, `pairCode`) is typed `Unbound`, the doors that take none
+       (`UNBOUND_DOORS`, typed `UnboundDoor`);
+     - outside it, a stub is never parted from its binding: each mention of `stub` in a doors
+       source calls a door with its own binding (`P.stub.door(P.binding)`, or both taken in one
+       pattern), calls a door that takes none, fetches a socket request built from its `Bound`,
+       or hands the `Bound` on whole; and no source but the binder writes a `binding` or `stub`
+       field, assigns one, or reads one by a string. `callDoor` now takes the `Bound`, not a
+       stub and a binding apart.
+     Both are `doors/guards/binder.test.ts`. With its `getByName` rule (only the binder reaches
+     an owner's object), a new cross-owner path can come only from a source the guard names,
+     the postmaster's.
    - **The visitor door stays, as the postmaster's delivery door:** a delivery is exactly "this
      owner's object, called as that other owner". Its comments, and the contract's, say only the
      postmaster names one (`contract/src/binding.ts`, `owner/src/door-steps.ts`,
@@ -107,6 +110,21 @@ Each run once, recorded, restored with `sed`:
 - `Unbound` widened to the whole stub: `npm run typecheck` fails on `doors/test/binder.test.ts`'s
   `expectTypeOf<Unbound>().not.toHaveProperty("collectionWrite")`.
 
+- (Round 3.) `rebound` handing its binding back unchanged with a fresh stub: the guard's tree
+  check fails (`binder.ts:437: hands a binding that is no built call`) and so does
+  `doors/test/binder.test.ts` "is never handed again: a binding re-owned and bound afresh is its
+  new owner's own".
+- The handed-binding rule off: the `bindVisit`, old `rebound` and `f({ binding, stub })` cases
+  fail.
+- The stub-parting rule off: its eight "sees" cases fail (another binding, another `Bound`'s,
+  another pattern's, a stub held apart, renamed, a defaulted binding, a bare `stub` parameter).
+- The binding-literal rule off: the `{ ...b, binding: { ...b.binding, owner: host } }` case
+  fails. The reassign and string-read rule off: its two cases fail.
+- `egress.ts:571` given a re-owned binding on `bound.stub`: the tree check fails. Failing first,
+  the tree as it stood failed the stub-parting rule at `callDoor`'s four callers and body and at
+  `egress.ts:571` (the pattern's binding on `bound.stub`, the same `Bound`), before `callDoor`
+  took a `Bound` and that call used the pattern's `stub`.
+
 ## Review 6318918127
 
 The review found the guard held only a literal `caller`: a binder function handing
@@ -120,6 +138,41 @@ that reaches an owner's object went through `built`" (decision 2), with the one 
 close, `Unbound`, a type. Found while fixing (Fact 17): `ownerObject`'s stub took every door, so
 any doors source could call a bound door on another owner's object with a binding of its own
 making; `Unbound` closes it.
+
+## Review 6319038362
+
+The review found `rebound(env, { binding })` handed its binding back unchanged with a fresh
+stub for whatever owner it named, so a doors source could re-own a `Bound` by a spread and have
+the binder bind it: the third round on one guarantee. Researched first (Fact 14) for the one rule
+that closes the class instead of a fourth special case. A door call on an owner's object needs a
+stub and a binding, and so the class has three ways in: a stub made for another owner (only the
+binder calls `getByName` on `OWNER`, so the binder's half covers it), a binding the binder hands
+naming a second owner (every handed binding is a `built` call, which derives the caller from the
+owner), and a binding made or changed outside the binder given to a stub (found while fixing:
+`bindPlatformFor(env, host).stub.collectionWrite({ ...b, owner: host })` reached host's visitor
+door with no `caller` written anywhere). The stub-parting half closes the third: whatever a
+source holds, a door is given only the binding its stub came with. Together they leave no path
+but a deliberate cast around the guard, which it does not claim to stop. The stronger form, a
+`Bound` that hides its stub and calls doors itself, would change every one of the doors' 95
+door calls for what the guard now holds; it stays open if the guard proves too loose.
+
+Every stub at `HEAD`:
+
+- `getByName`: `doors/src/binder.ts:182` (`bound`, for the built binding's owner), `:305`
+  (`ownerObject`, `Unbound`); the rest are each Worker's own classes, as its rules state:
+  `codemode/src/index.ts:35` (`CODEMODE`), `sandbox/src/control.ts:614` (`SLOTS`),
+  `sandbox/src/index.ts:38` (`SANDBOXES`).
+- The binder functions handing a stub, each through `bound` and so `built`: `bindMcp`,
+  `bindApiKey`, `bindDevice`, `bindSandbox`, `bindSync`, `bindDeviceCall`, `bindDeviceSync`,
+  `bindDeviceRun`, `bindRun`, `bindOwnerGrant`, `bindTicket` (its `bound`), `bindOwner`,
+  `bindPlatformFor`, `bindImport`, `bindInbound`, `bindSignIn`, and `rebound`, now `bound` again.
+- Handing a given stub with a binding built again: `withAccount` (`binder.ts:370`; called at
+  `app.ts:525`, `control.ts:94`, `inbound.ts:256`) and `bindSignOut` (`binder.ts:396`; called at
+  `app.ts:138`). `rebound` is called at `egress.ts:144`.
+- With no binding, `Unbound`: `ownerObject` (`binder.ts:304`; `e2b-hooks.ts:147`, `ring.ts:26`)
+  and `pairCode` (`binder.ts:251`; `device.ts:142`).
+- `callDoor` (`tools.ts`), now given a `Bound`: `api.ts:52`, `app.ts:225`, `app.ts:530`,
+  `mcp.ts:100`.
 
 ## Found while building (Fact 17)
 

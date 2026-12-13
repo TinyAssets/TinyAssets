@@ -222,7 +222,7 @@ const ownerTool: Route = async ({ owner: { binding, stub }, body, rest: name, re
   if (tool === undefined) {
     return failure(404, "no such tool");
   }
-  return answerJson(tool.name, await callDoor(stub, binding, tool.door, body, request.signal));
+  return answerJson(tool.name, await callDoor({ binding, stub }, tool.door, body, request.signal));
 };
 
 /**
@@ -527,7 +527,7 @@ async function surface(request: Request, env: DoorsEnv, sources: Sources):
     return failure(400, NO_FIELDS);
   }
   if ("door" in route) {
-    return answer(200, await callDoor(owner.stub, owner.binding, route.door, parsed,
+    return answer(200, await callDoor(owner, route.door, parsed,
                                       request.signal));
   }
   const served = await route.serve({ env, owner, body: parsed, presented: presented!, token,

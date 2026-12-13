@@ -14,8 +14,8 @@
  *
  * Each function below is one kind of verified credential, and each returns the owner's
  * object by `getByName(owner)` with the binding: no other source names `getByName` or
- * builds a binding, and every binding handed here is a `built` call or a given one passed on
- * unchanged (`guards/binder.test.ts`). Each binding is built as one of the
+ * builds a binding, and every binding handed here with a stub is a `built` call
+ * (`guards/binder.test.ts`). Each binding is built as one of the
  * contract's kinds, through that kind's parser (`BINDING_PARSERS`), the one the object
  * parses it with: a field the kind lacks is a type error, and a value out of its grammar
  * the parser's `invalid`. What it hands is then held to what its shapes list as handed
@@ -430,10 +430,11 @@ export function socketRequest({ binding }: Bound, conversation: string, hash: st
 
 /**
  * The same binding's object again, through a fresh stub: a settle after the object reset
- * (a deploy) reaches its new instance, never the broken stub.
+ * (a deploy) reaches its new instance, never the broken stub. It is built again, as every
+ * binding the binder hands is, so a binding changed since names its own owner as caller.
  */
 export function rebound<B extends Binding>(env: DoorsEnv, { binding }: Bound<B>): Bound<B> {
-  return { binding, stub: env.OWNER.getByName(binding.owner) };
+  return bound(env, bindingKind(binding) as Built, binding as Named<Built>) as Bound<B>;
 }
 
 /**

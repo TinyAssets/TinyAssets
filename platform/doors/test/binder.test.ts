@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, expectTypeOf, it } from "vitest";
 import { apiKeyOrigin, PLATFORM_CALLER } from "../../contract/src/binding";
 import {
   bindApiKey, bindInbound, bindMcp, bindOwner, bindPlatformFor, bindSandbox, bindSignIn,
-  installationOf, mcpClient, mcpOrigin, ownerOf, type Unbound, withAccount,
+  installationOf, mcpClient, mcpOrigin, ownerOf, rebound, type Unbound, withAccount,
 } from "../src/binder";
 import type { DoorsEnv } from "../src/env";
 import { APP_RESOURCE, MCP_RESOURCE, WEB_CLIENT } from "../../contract/src/identity";
@@ -202,6 +202,12 @@ describe("a second owner", () => {
     expect(own.map(({ binding }) => [binding.owner, binding.caller]))
       .toEqual(own.map(() => ["alice", "alice"]));
     expect(bindPlatformFor(doorsEnv, "alice").binding.caller).toBe(PLATFORM_CALLER);
+  });
+
+  it("is never handed again: a binding re-owned and bound afresh is its new owner's own", () => {
+    const alice = bindApiKey(doorsEnv, "0123456789abcdef", { o: "alice", h: "f".repeat(64), c: 1 });
+    const visit = rebound(doorsEnv, { ...alice, binding: { ...alice.binding, owner: "bob" } });
+    expect([visit.binding.owner, visit.binding.caller]).toEqual(["bob", "bob"]);
   });
 
   it("reaches no bound door through the stub of a call with no binding (a type)", () => {
