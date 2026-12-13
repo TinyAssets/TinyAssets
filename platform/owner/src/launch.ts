@@ -216,9 +216,9 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
     actsAs(client: string): string | null;
     vendor(client: string): Vendor | null;
   };
-  readonly ledger: Pick<Ledger, "agent" | "agents" | "answer" | "callbacks" | "hold" | "mailDue"
-    | "mailFor" | "misses" | "nextMail" | "post" | "postedAs" | "release" | "roomOf" | "settled"
-    | "taken" | "undeliverable" | "unread" | "withdraw">;
+  readonly ledger: Pick<Ledger, "agent" | "agents" | "answer" | "callbacks" | "handoffRead"
+    | "hold" | "mailDue" | "mailFor" | "misses" | "nextMail" | "post" | "postedAs" | "release"
+    | "roomOf" | "settled" | "taken" | "undeliverable" | "withdraw">;
   readonly notices: Pick<Notices, "add" | "once" | "outdated" | "refused" | "saidGone" | "state">;
   readonly policy: {
     egressGeneration(): number;
@@ -432,8 +432,8 @@ export class Launcher implements RunHost {
     return name === undefined ? null : { name, verified: vendor!.verified };
   }
 
-  read(mail: string, main: string): boolean {
-    return !this.#o.ledger.unread(mail, main);
+  read(mail: string, main: string): boolean | null {
+    return this.#o.ledger.handoffRead(mail, main);
   }
 
   /** From a unit: each run's cancel sent to the sandbox once the unit is over (`stopAfter`). */

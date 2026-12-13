@@ -891,7 +891,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     `untangle/place-app-overrides`, owed there, as `docs/commitments.md`'s `place-overrides`
     row holds it; naming the AI app a run is on and its hand-off's state in
     `untangle/place-app-names`, `place-app-names.md`; naming the AI app a move hands a run to
-    before the window, `untangle/place-app-moves`, owed there).
+    in `untangle/place-app-moves`, owed there).
 - [ ] The data shapes already known to be wrong, fixed before real data, as decided in d3 §P
   (list3 P48), each in its own lane PR:
   - rooms and room members with opaque ids, in lane O after T1c and before S4: built in

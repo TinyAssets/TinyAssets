@@ -2507,7 +2507,7 @@ export class Ledger {
    * now, or gone with its agent; one read stays the reader's.
    */
   withdraw(messageId: string, agentId: string, now: number = clock()): boolean {
-    const unread = this.unread(messageId, agentId);
+    const unread = this.handoffRead(messageId, agentId) === false;
     if (unread) {
       this.#restate("UPDATE ledger_recipients SET state = 'failed', unacked = 0, changed_at = " +
                       "?, failed_reason = ? WHERE message_id = ? AND agent_id = ?", now,
@@ -2517,15 +2517,16 @@ export class Ledger {
   }
 
   /**
-   * Whether the agent `agentId` has not read the mail `messageId`, by its recipient row: queued,
-   * rung (`woken`), or held back by the agent's own wake cap (`held_cap`); or gone with its
-   * agent. A read.
+   * Whether the agent `agentId` has read the mail `messageId`, by its recipient row: not while
+   * it is queued, rung (`woken`) or held back by the agent's own wake cap (`held_cap`), nor once
+   * gone with its agent; null once the agent replied to it, the mail answered. A read.
    */
-  unread(messageId: string, agentId: string): boolean {
+  handoffRead(messageId: string, agentId: string): boolean | null {
     const state = this.#sql.exec<{ state: string }>(
       "SELECT state FROM ledger_recipients WHERE message_id = ? AND agent_id = ?", messageId,
       agentId).toArray()[0]?.state;
-    return state === undefined || ["queued", "woken", "held_cap"].includes(state);
+    return state === "replied" ? null
+      : state !== undefined && !["queued", "woken", "held_cap"].includes(state);
   }
 
   /**

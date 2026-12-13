@@ -1267,14 +1267,15 @@ A run (ADR-034 decision 4) SHALL be admitted in one gate unit, each refusal a fi
 Every run answer (status, start, Stop, move and the list) SHALL carry `app`, the AI app of the
 vendor's own agent the run is at: its client's vendor from its sign-in, by `apps.json`'s name,
 never its delivery method or a name it chose; null elsewhere; and `app_verified`, whether its
-CIMD host verified it. It SHALL carry `handoff_read`, whether that agent read the run's handed
-input, by its recipient row, while live; else null. A placed preview carries `app` too.
+CIMD host verified it, null whenever `app` is. It SHALL carry `handoff_read`, whether that agent
+read the run's handed input, by its recipient row, while live and not yet replied to; else null.
+A placed preview (`agentModel`) SHALL carry both `app` and `app_verified` alike.
 
 #### Scenario: A run handed to the owner's Muse
 - **WHEN** a run is handed to the owner's Muse, a pull agent whose client's sign-in named Muse
   by its own name
 - **THEN** its answers say `app` "Meta Muse", `app_verified` false, and `handoff_read` false,
-  then true once Muse read its mailbox, and null once its reply settled it
+  then true once Muse read its mailbox, and null from its reply on, before the run settles
 
 #### Scenario: A delivery method names no app
 - **WHEN** a verified Claude sign-in registers ChatGPT's `mcp_event`, and a client whose sign-in

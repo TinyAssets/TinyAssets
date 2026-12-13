@@ -374,8 +374,11 @@ export interface RunHost {
    * registered, which it chose. Null when its sign-in named none, or the agent is gone. A read.
    */
   appOf(main: string): MainApp | null;
-  /** Whether `main` has read the hand-off `mail`, by the mailbox's own record. A read. */
-  read(mail: string, main: string): boolean;
+  /**
+   * Whether `main` has read the hand-off `mail`, by the mailbox's own record; null once it
+   * replied, the hand-off answered. A read.
+   */
+  read(mail: string, main: string): boolean | null;
 }
 
 /**
@@ -690,7 +693,8 @@ export interface RunReceipt {
   readonly app_verified: boolean | null;
   /**
    * While its input is handed to a vendor's own agent and it is not settled, whether that agent
-   * has read it (`RunHost.read`); null otherwise.
+   * has read it (`RunHost.read`); null otherwise, and once that agent replied, between its reply
+   * and the run's settle.
    */
   readonly handoff_read: boolean | null;
   readonly model: string | null;

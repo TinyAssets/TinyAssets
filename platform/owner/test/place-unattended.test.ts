@@ -193,9 +193,18 @@ describe("a run handed to the owner's own AI app's agent", () => {
     const [handed] = (await r.stub.mailboxRead(muse.client, { limit: 10 })).messages;
     expect(await status(r, run)).toMatchObject({ ...named, handoff_read: true });
     expect(await listed()).toMatchObject({ ...named, handoff_read: true });
-    // Answered: the run settles, still on Muse, with no hand-off standing.
-    await r.stub.roomPost(muse.client, { room_id: handed!.room_id, client_message_id: "done",
-                                         body: "Nothing due.", parent_id: handed!.message_id });
+    // Answered: no hand-off stands from its reply on, before the lane's pass settles the run.
+    // The reply's alarm is held in the same turn, so no pass settles it before it is read.
+    await r.in(async (instance, state) => {
+      await instance.roomPost(muse.client, { room_id: handed!.room_id, body: "Nothing due.",
+                                             client_message_id: "done",
+                                             parent_id: handed!.message_id });
+      await state.storage.deleteAlarm();
+    });
+    expect(await status(r, run)).toMatchObject({ ...named, state: "running", handoff_read: null });
+    expect(await listed()).toMatchObject({ ...named, state: "running", handoff_read: null });
+    // The run settles, still on Muse, once the lane's pass runs.
+    await r.in((_instance, state) => state.storage.setAlarm(Date.now()));
     await lanePass(r);
     expect(await status(r, run)).toMatchObject({ ...named, state: "succeeded",
                                                  handoff_read: null });

@@ -34,15 +34,17 @@ decisions 1, 3 and 5). ADR-040 holds the decisions; this file holds what the res
 1. **Every run answer carries `app`, `app_verified` and `handoff_read`** (`RunReceipt`: status,
    start, Stop, move and the list): the AI app of the run's main place by `apps.json`'s name,
    null at any other place or when its sign-in named none; whether its sign-in's host verified
-   it; and, while its input is handed and it is not settled, whether that agent has read it,
-   null otherwise. The preview's placed answer (`agentModel`) carries `app` and `app_verified`.
+   it, null whenever `app` is; and, while its input is handed and it is not settled, whether
+   that agent has read it, null otherwise and from its reply on (a replied hand-off is
+   answered, review 6319751673). The preview's placed answer (`agentModel`) carries `app` and
+   `app_verified`.
    The contract declares them on `agentStatus` and `runMove` (`contract/doors.json`), and the
    owner-object spec holds them ("A run's answer names the AI app it is on, and whether its
    hand-off was read").
 2. **One reading of a main place** (`RunHost.appOf`, `Launcher`): its client's vendor, as its
    sign-in knew it, never its delivery method or the name it registered. Whether it read the
-   hand-off is `RunHost.read`, the ledger's one unread rule (`Ledger.unread`), which `withdraw`
-   uses too.
+   hand-off is `RunHost.read`, the ledger's one read rule (`Ledger.handoffRead`), which
+   `withdraw` uses too.
 3. **The words**: `placeWords` takes the answer and names the app, with "(its own name, not
    verified)" for an unverified one, as Connected apps says; `runLine` and Past runs' "Where"
    add the hand-off's state; the owner's notices name the app the same way.
@@ -72,11 +74,12 @@ once an agent goes).
 | a main place, no app named | on your AI app's agent (the notices: in your own AI app's agent) |
 | `handoff_read` false | ; it has not read it yet |
 | `handoff_read` true | ; it has read it, and not answered yet |
+| `handoff_read` null (none handed, or its agent replied) | nothing |
 
 ## Untangle
 
 Fixed in scope: the notices' place words, which named a vendor's own agent by its raw id; the
-unread rule spelled inline in `withdraw`, now `Ledger.unread`, read by the receipt too;
+unread rule spelled inline in `withdraw`, now `Ledger.handoffRead`, read by the receipt too;
 `agent/doorbell/kinds` serving the record's `vendor`, which nothing read. The diff adds no shim,
 alias, copied value or special case: one host reading names a main place, and every run answer
 is the one receipt.
@@ -85,7 +88,7 @@ is the one receipt.
 
 - [ ] The app naming the AI app a move hands a run to ("Move to your <app> agent"): the run's
   `movable` carrying, for a vendor's own agent, the place `#pick` would choose, and its app
-  (`untangle/place-app-moves`, before the window).
+  (`untangle/place-app-moves`).
 - [ ] The line in `untangle/place-app-overrides`'s log naming this branch, and the lines it
   points here from `place-app.md` and `place-unattended.md`, ticked as done here but for the
   moves' naming, once #6076 lands (#6076, at its merge of main, or this PR's merge of it if it
