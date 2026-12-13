@@ -21,8 +21,8 @@
  * runner whose CPU is slower than those has every budget scaled by how much slower it reads as
  * the config loads (`RUNNER`; `docs/decisions/untangle-2026-11/budgets-variance.md`). Two things
  * are not scaled: a runner whose disk is slow, which the calibration (CPU alone) reads as
- * usual, so the tests' storage and temp files are kept off the disk instead (`project.ts`
- * `inMemory`); and a CPU slowdown that starts after the config loads, seen in no run read
+ * usual, so the tests' storage and temp files are kept off the disk instead (`temp.ts`
+ * `tempFolder`); and a CPU slowdown that starts after the config loads, seen in no run read
  * (`untangle-2026-11/ci-runner-drift.md`).
  */
 import { readFileSync } from "node:fs";

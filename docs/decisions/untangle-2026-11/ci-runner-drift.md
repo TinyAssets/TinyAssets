@@ -42,12 +42,35 @@ Read-only: the Actions API (every Tests run from 13:58Z to 14:31Z, 41 ci and doo
 ## Decided
 
 1. **Every platform Vitest process keeps its temp folder in memory, on Linux.** `project()`
-   (`platform/ci/project.ts` `inMemory`) sets `TMPDIR` to `/dev/shm`, the tmpfs every Linux
-   host mounts, as a config makes its projects, before any pool or test worker starts. Each
-   pool's storage, and the tests' own temp folders, are then in memory; what the tests do is
-   CPU and memory, which the calibration reads. macOS and Windows mount no memory folder by
-   default, and keep theirs (their runs are the desktop's and the sandbox runner's Node tests).
-   The largest a leg writes is the owner sizes shard 3/3's, 1,194 MiB at its peak, in memory.
+   calls `tempFolder()` (`platform/ci/temp.ts`), which sets `TMPDIR` to `/dev/shm`, the tmpfs
+   every Linux host mounts, as a config makes its projects, before any pool or test worker
+   starts. Each pool's storage, and the tests' own temp folders, are then in memory; what the
+   tests do is CPU and memory, which the calibration reads. macOS and Windows mount no memory
+   folder by default, and keep theirs (their runs are the desktop's and the sandbox runner's
+   Node tests). The largest a leg writes is the owner sizes shard 3/3's, 1,194 MiB at its peak.
+   - **A temp folder the run's caller named is kept** (`TMPDIR`, `TMP` or `TEMP`, the order
+     `os.tmpdir()` reads them): theirs, a memory folder or a disk they chose. GitHub's runners
+     name none (its default variables list `RUNNER_TEMP`, not `TMPDIR`: docs.github.com
+     `actions/reference/workflows-and-actions/variables`, read 2026-12-13), so CI is in memory.
+   - **A `/dev/shm` without room is refused at config load** (Fact 8): one that is not a tmpfs,
+     or has less free than the 1,194 MiB peak (`statfs`), throws, naming the folder, its free
+     MiB, the peak and the fix (set `TMPDIR`, or Docker's `--shm-size`). Docker's default is
+     64 MiB, and a full one fails miniflare's writes as SQLite's "database or disk is full".
+     One peak for every workspace, the largest measured, as the choice is made before the run
+     knows which files it will run.
+   - **The guard accepts a caller's folder**: `temp-folder.test.ts` holds a run on Linux to a
+     tmpfs or to a folder named; with none named by the caller, the one named is the config's,
+     which `tempFolder` found a tmpfs with room. Its other tests hold the choice itself: kept,
+     set, and refused at 64 and 1,193 MiB and off a tmpfs.
+   - **One choice for the runner's root tests too.** `sandbox/root-tests.mjs` runs in its own
+     process, which loads no config, so its preflight's box, its boxes' Node and its sweep were
+     in `/tmp` while the boxes (`runner/test/harness.ts`, in the vitest it starts) were in
+     `/dev/shm`. It now calls the same `tempFolder()` first; vitest inherits the folder and
+     keeps it, and the run under `sudo`, which resets the environment, is given it
+     (`env TMPDIR=`). The boxes' Node is run once where it was copied, so a temp folder mounted
+     noexec (Docker's `/dev/shm` can be) is refused before any box: the preflight's box mounts
+     a tmpfs of its own, whose flags are not the folder's, so a folder in common does not by
+     itself test exec there.
 2. **What is and is not scaled is said where it is decided**: `classes.ts`'s header and
    `calibrate`'s, `ci-timeouts.md` "What it does" 2 and `budgets-variance.md` item 1, each
    corrected. Not scaled: a disk (taken out of the tests' path instead), and a CPU slowdown
@@ -76,22 +99,33 @@ Weighed:
 
 | Mutation | Result |
 |---|---|
-| `project()` does not call `inMemory()` | `guards/temp-folder.test.ts` fails: "/tmp: expected false to be true" |
+| `project()` calls no `tempFolder()` (M1) | the guard fails: "/tmp: expected false to be true" |
+| `tempFolder` sets `TMPDIR` over a caller's (M2) | "keeps the temp folder ... named" fails |
+| `tempFolder` checks no room (M3) | "refuses a memory folder ..." fails: expected to throw |
+| `tempFolder` checks no tmpfs (M4) | "refuses a memory folder ..." fails: expected to throw |
+| `boxNode` does not run its copy (M5) | in a noexec folder, the box tests fail (exit 126) |
+
+M1 runs with no `TMPDIR`, `TMP` or `TEMP` given; with this host's own `TMPDIR=/tmp` the guard
+passes, as a caller's folder is theirs. M5 runs `box.test.ts` alone with `TMPDIR` a noexec
+tmpfs: the preflight passes and the boxes cannot run their Node. With this branch the suite
+exits 2 before any box: "does not run from the temp folder (... EACCES)".
 
 Its guard reads the run's temp folder from a file that makes no project, so what it reads is
 what the run's config set. On a disk slowed 6 s after the start, after the config calibrated
 (`slowdisk.so` in the run, workerd included: 3 ms a write and 30 ms an fsync to a regular file
 not on tmpfs, no CPU taken), no `TMPDIR` given, the same mutation and this branch:
 
-| Run on the slowed disk | Without `inMemory()` | This branch |
+| Run on the slowed disk | Without `tempFolder()` | This branch |
 |---|---|---|
 | `ci` `gate.test.ts` | 2 of 16 time out at 8000 ms (slowest 14,027) | 16 pass, slowest 227 ms |
-| `doors` `runs`, `api-keys`, `import`, `egress` | 7 of 125 time out at 20000 ms | 125 pass, slowest 3,501 ms |
-| A test that never ends (`ci`, removed after) | | fails at 5000 ms, its class bound |
+| `doors` `runs`/`api-keys`/`import`/`egress` | 7 of 125 time out at 20s | 125 pass, slowest 3.5s |
+| A test that never ends (`ci`, removed after), its own run | | fails at 5000 ms |
 
-The class timeouts read 8 and 20 s, not 5 and 14, since the shared build host's load (18 to
-25 on four cores) read as a slower CPU, which they scaled for. The doors' failures are CI's
-own files (`import`, `egress`), and the gate's the owner describe's.
+The gate's and doors' class timeouts read 8 and 20 s, not 5 and 14, since the shared build
+host's load (18 to 25 on four cores) read as a slower CPU, which they scaled for; the test that
+never ends was a run of its own, later, whose calibration read a speed of 1 (5000 ms, `ci`'s
+floor). The doors' failures are CI's own files (`import`, `egress`), and the gate's the owner
+describe's.
 
 ## Retro-check
 
