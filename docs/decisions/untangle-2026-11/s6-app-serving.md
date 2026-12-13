@@ -129,8 +129,8 @@ The research, with every cite, is the PR body's.
   origin of its own (the founder picks the domain), the doors' `/app/<slug>` a redirect there,
   its room on the owner's collections, which its visiting players (other owners) reach only
   through the postmaster's Worker and outbox (`postmaster.md`'s Owed line,
-  `untangle/postmaster-worker`), landing with this branch or before it; or, counting none, the
-  `app-serving` row moved to the window's own checks. It also stops holding each slug it serves
+  `untangle/postmaster-worker`), landing with `untangle/s6-app-serving-2` or before it; or,
+  counting none, the `app-serving` row moved to the window's own checks. It also stops holding each slug it serves
   (the census, the bundle and the close hold every binding in `apps.json` again in every run
   until then); and, if the founder wants it, an input that takes their word to let an app go,
   which the census then stops holding (`untangle/s6-app-serving-2`, the census's count first).
