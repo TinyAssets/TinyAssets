@@ -161,9 +161,10 @@ move is the lane's admission of a waiting run, its choice one argument of the ru
 - [x] ~~The app naming which AI app a run is on or moves to, and its hand-off's state
   (`untangle/place-app-2`, with `place-unattended.md`'s line).~~ Cut from `place-app-2`
   (`place-app-2.md`'s Owed); owed anew on the next line.
-- [ ] The app naming which AI app a run is on or moves to, and its hand-off's state, before
+- [x] ~~The app naming which AI app a run is on or moves to, and its hand-off's state, before
   the window (`untangle/place-app-overrides`, with `place-unattended.md`'s line; owed in
-  `place-app-2.md`).
+  `place-app-2.md`).~~ Cut from `untangle/place-app-overrides`; owed anew in
+  `place-app-overrides.md` (`untangle/place-app-names`).
 - [x] ~~After the cutover: the full overrides UI (an agent's `places`, `default_places`, the
   owner's orders), the vendors' own connects first and an API key second with the one
   question a key-only owner's connect asks, a pin shown apart ("Always use this key for this
@@ -180,6 +181,7 @@ move is the lane's admission of a waiting run, its choice one argument of the ru
   order, the key-only question, the pin shown apart, the fallback switch and the steer (the
   `place-app` and `place-steer` rows, proven by test). The overrides UI is owed anew on the
   next line.
-- [ ] Before the window: the full overrides UI (an agent's `places`, `default_places`, the
+- [x] Before the window: the full overrides UI (an agent's `places`, `default_places`, the
   owner's orders) (`tasks.md` PL9's line, `untangle/place-app-overrides`, owed in
   `place-app-2.md`; the commitments table's `place-overrides` row, which the window waits on).
+  Done in `place-app-overrides.md`, the row proven by test.
