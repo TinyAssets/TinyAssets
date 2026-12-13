@@ -26,9 +26,9 @@ import { profileInstructions, profileNames } from "../../contract/src/doors";
 import { APP_RESOURCE } from "../../contract/src/identity";
 import { DEFINITION_BYTES_MAX } from "../../contract/src/limits";
 import {
-  answerOf, appPost, call, connect, crossed, doorsEnv, grantsOf, legacyPost, OPEN, OPEN_RECORD,
-  ownDoor, registerClient, rpcBody, serveFirstPartyDocument, setControl, signInApp, type Tokens,
-  unseen, url,
+  answerOf, api, appPost, call, connect, crossed, doorsEnv, grantsOf, legacyPost, OPEN,
+  OPEN_RECORD, ownDoor, registerClient, rpcBody, serveFirstPartyDocument, setControl, signInApp,
+  type Tokens, unseen, url,
 } from "./support";
 import { narrowedKey } from "./keys";
 
@@ -330,26 +330,24 @@ describe("a key's tool profiles", () => {
   it("holds a key to its grant's profile", async () => {
     const o = await signedIn();
     const { key, key_id } = await narrowedKey(o.app, "laptop");
-    const api = (tool: string, body: unknown) => call(new Request(url(`/api/tools/${tool}`), {
-      method: "POST", body: JSON.stringify(body),
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" } }));
     // A key's grant names custom too: code is withheld while code mode is off, and its call
     // refused saying why; once the owner turns it on, served.
-    const off = await api("code", { script: "return 1;" });
+    const off = await api(key, "code", { script: "return 1;" });
     expect([off.status, await off.json()])
       .toEqual([403, { error: expect.stringMatching(/^code_mode_off: /) }]);
     await o.policy(true);
-    const ran = await api("code", { script: "return (await tools.agents_list({})).agents;" });
+    const ran = await api(key, "code",
+                          { script: "return (await tools.agents_list({})).agents;" });
     expect([ran.status, await ran.json()]).toEqual([200, expect.objectContaining({
       ok: true, value: [expect.objectContaining({ source_ref: key_id })] })]);
     expect(await listed({ access_token: key })).toEqual(profileNames("custom"));
     await o.profile(apiKeyOrigin(key_id).client, "directory");
-    expect((await api("code", { script: "return 1;" })).status).toBe(404);
-    expect((await api("agents_list", {})).status).toBe(200);
+    expect((await api(key, "code", { script: "return 1;" })).status).toBe(404);
+    expect((await api(key, "agents_list", {})).status).toBe(200);
     expect(await listed({ access_token: key })).toEqual(profileNames("directory"));
     await o.profile(apiKeyOrigin(key_id).client, "custom");
     await o.policy(true, ["code"]);
-    expect((await api("agents_list", {})).status).toBe(404);
+    expect((await api(key, "agents_list", {})).status).toBe(404);
     expect(await listed({ access_token: key })).toEqual(["code"]);
   });
 

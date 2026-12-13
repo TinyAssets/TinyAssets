@@ -17,21 +17,13 @@ import type { DoorsEnv } from "../src/env";
 import { DEFAULT_PROFILE, profileNames } from "../../contract/src/doors";
 import { APPS_PAGE, ORIGIN } from "../../contract/src/identity";
 import {
-  appPost, call, connect, doorsEnv, grantsOf, legacyPost, OPEN, ownDoor, reached, refuseOnce,
+  api, appPost, call, connect, doorsEnv, grantsOf, legacyPost, OPEN, ownDoor, reached, refuseOnce,
   registerClient, serveFirstPartyDocument, setControl, signInApp, TIERS, url,
 } from "./support";
 import { narrowedKey } from "./keys";
 
 function owner(): string {
   return `user_${crypto.randomUUID().replace(/-/g, "")}`;
-}
-
-function api(key: string, tool: string, body: unknown, environment?: DoorsEnv):
-    Promise<Response> {
-  return call(new Request(url(`/api/tools/${tool}`), {
-    method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  }), environment);
 }
 
 interface Owner {

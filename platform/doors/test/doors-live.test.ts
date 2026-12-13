@@ -31,7 +31,7 @@ import { slotBusy } from "../../contract/src/slots";
 import { until } from "../../ci/workerd";
 import {
  admissionOf, appCallback, appPost, call, connect, crossed, defineMain, deliver, doorsEnv,
- failNextForget, forgotten, held,
+ failNextForget, forgotten, held, hookEvent,
  OPEN,
  grantsOf, ownDoor, refresh, refuseOnce, registerClient, serveFirstPartyDocument, setControl,
  signInApp,
@@ -486,13 +486,6 @@ describe("/hooks/inbound, a capability URL", () => {
     return { who, app, ...made };
   }
 
-  /** An event to a capability URL: its id, its bytes, and its own time (by default, now). */
-  function event(hookUrl: string, id: string, body = "{\"x\":1}",
-                 headers: Record<string, string> = {}, at: number = now()): Request {
-    return new Request(hookUrl, { method: "POST", body, headers: {
-      "Idempotency-Key": id, "X-Event-Timestamp": String(at), ...headers } });
-  }
-
   it("is shown once, routed by its token's hash, and mails the binding's agent verbatim",
      async () => {
     const { who, url: hookUrl, route, binding_id } = await hooked();
@@ -500,7 +493,7 @@ describe("/hooks/inbound, a capability URL", () => {
     expect(route).toBe(`h:${createHash("sha256").update(token).digest("hex")}`);
     expect(await readRoute(doorsEnv, route)).toEqual({ o: who, b: binding_id, r: 1 });
     const bytes = "{\"raw\": \"é exact bytes\"}";
-    const accepted = await call(event(hookUrl, "evt-1", bytes));
+    const accepted = await call(hookEvent(hookUrl, "evt-1", bytes));
     expect(accepted.status).toBe(202);
     const answer = await json<{ receipt: string; deduped: boolean }>(accepted);
     expect(answer.deduped).toBe(false);
@@ -518,12 +511,12 @@ describe("/hooks/inbound, a capability URL", () => {
     // second's tick between the two calls made it another event under the same id, so
     // `event_conflict`, 409: the envelope the object dedupes on carries the event's time.)
     const at = now();
-    const first = await json<{ receipt: string }>(await call(event(hookUrl, "evt-r",
+    const first = await json<{ receipt: string }>(await call(hookEvent(hookUrl, "evt-r",
                                                                    undefined, {}, at)));
-    const replay = await call(event(hookUrl, "evt-r", undefined, {}, at));
+    const replay = await call(hookEvent(hookUrl, "evt-r", undefined, {}, at));
     expect(replay.status).toBe(202);
     expect(await replay.json()).toMatchObject({ receipt: first.receipt, deduped: true });
-    const conflict = await call(event(hookUrl, "evt-r", "{\"other\":true}", {}, at));
+    const conflict = await call(hookEvent(hookUrl, "evt-r", "{\"other\":true}", {}, at));
     expect(conflict.status).toBe(409);
     expect(await conflict.json()).toEqual({ error: "event_conflict" });
   });
@@ -532,7 +525,7 @@ describe("/hooks/inbound, a capability URL", () => {
      "status and wait, and {error}", async () => {
     const { who, url: hookUrl } = await hooked();
     await accepts(who, { state: "refused", error: "mailbox_full" });
-    const full = await call(event(hookUrl, "evt-f"));
+    const full = await call(hookEvent(hookUrl, "evt-f"));
     expect([full.status, full.headers.get("Retry-After"), await full.json()])
       .toEqual([429, "5", { error: "mailbox_full" }]);
   });
@@ -540,10 +533,10 @@ describe("/hooks/inbound, a capability URL", () => {
   it("refuses an event with no identity, an unknown token, and every method but POST", async () => {
     const { url: hookUrl } = await hooked();
     expect((await call(new Request(hookUrl, { method: "POST", body: "{}" }))).status).toBe(400);
-    expect((await call(event(`${url("/hooks/inbound/")}${"A".repeat(43)}`, "e"))).status)
+    expect((await call(hookEvent(`${url("/hooks/inbound/")}${"A".repeat(43)}`, "e"))).status)
       .toBe(404);
     expect((await call(new Request(hookUrl))).status).toBe(405);
-    expect((await call(event(`${hookUrl}/deeper`, "e"))).status).toBe(404);
+    expect((await call(hookEvent(`${hookUrl}/deeper`, "e"))).status).toBe(404);
   });
 
   it("checks an owner-held HMAC proof on the raw bytes", async () => {
@@ -555,12 +548,12 @@ describe("/hooks/inbound, a capability URL", () => {
         prefix: "sha256=" } }));
     const body = "{\"action\":\"opened\"}";
     const good = createHmac("sha256", secret).update(body).digest("hex");
-    expect((await call(event(made.url, "g1", body, { "X-Hub-Signature-256": `sha256=${good}` })))
-      .status).toBe(202);
-    const bad = await call(event(made.url, "g2", body, { "X-Hub-Signature-256": "sha256=00" }));
+    expect((await call(hookEvent(made.url, "g1", body,
+                                 { "X-Hub-Signature-256": `sha256=${good}` }))).status).toBe(202);
+    const bad = await call(hookEvent(made.url, "g2", body, { "X-Hub-Signature-256": "sha256=00" }));
     expect(bad.status).toBe(401);
     expect(await bad.json()).toEqual({ error: "inbound_proof_invalid" });
-    expect((await call(event(made.url, "g3", body))).status).toBe(401);
+    expect((await call(hookEvent(made.url, "g3", body))).status).toBe(401);
   });
 
   it("refuses an entry whose binding has since changed, and serves none once revoked", async () => {
@@ -572,38 +565,38 @@ describe("/hooks/inbound, a capability URL", () => {
     expect(await changed.json()).toMatchObject({ revision: 2 });
     // The change moved the directory's entry to its revision, which the object takes.
     expect(await readRoute(doorsEnv, route)).toMatchObject({ r: 2 });
-    expect((await call(event(hookUrl, "s0"))).status).toBe(202);
+    expect((await call(hookEvent(hookUrl, "s0"))).status).toBe(202);
     await env.DIRECTORY.put(route, JSON.stringify(stale));
-    const withdrawn = await call(event(hookUrl, "s1"));
+    const withdrawn = await call(hookEvent(hookUrl, "s1"));
     expect(withdrawn.status).toBe(404);
     expect(await withdrawn.json()).toEqual({ error: "binding_withdrawn" });
     await appPost("hooks/revoke", app.access_token, null, { binding_id });
     expect(await readRoute(doorsEnv, route)).toBeNull();
-    expect((await call(event(hookUrl, "s2"))).status).toBe(404);
+    expect((await call(hookEvent(hookUrl, "s2"))).status).toBe(404);
   });
 
   it("does not exist while the control record's inbound gate is off, and is 503 unread",
      async () => {
     const { url: hookUrl } = await hooked();
     await setControl({ ...OPEN, inbound: false });
-    expect((await call(event(hookUrl, "c1"))).status).toBe(404);
+    expect((await call(hookEvent(hookUrl, "c1"))).status).toBe(404);
     await setControl(null);
-    expect((await call(event(hookUrl, "c2"))).status).toBe(404);
+    expect((await call(hookEvent(hookUrl, "c2"))).status).toBe(404);
     // A gate that cannot be read, or the owner's maintenance gate: `unavailable`, a minute.
     const closed = async (response: Response) =>
       [response.status, response.headers.get("Retry-After"), await response.json()];
     await writeControl(env.CONTROL, JSON.stringify({ outside: "on" }));
-    expect(await closed(await call(event(hookUrl, "c3"))))
+    expect(await closed(await call(hookEvent(hookUrl, "c3"))))
       .toEqual([503, "60", { error: "unavailable" }]);
     await setControl({ ...OPEN, inbound: true, ordinary: "none" });
-    expect(await closed(await call(event(hookUrl, "c4"))))
+    expect(await closed(await call(hookEvent(hookUrl, "c4"))))
       .toEqual([503, "60", { error: "unavailable" }]);
   });
 
   it("takes a body up to the platform's one request ceiling, and refuses one past it",
      async () => {
     const { url: hookUrl } = await hooked();
-    const over = await call(event(hookUrl, "big", "x".repeat(EGRESS_BODY_MAX + 1)));
+    const over = await call(hookEvent(hookUrl, "big", "x".repeat(EGRESS_BODY_MAX + 1)));
     expect(over.status).toBe(413);
   });
 });
