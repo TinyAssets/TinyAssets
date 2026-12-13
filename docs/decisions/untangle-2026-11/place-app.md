@@ -136,7 +136,7 @@ stays the last place: a move to it is the owner's word for that run alone.
 |---|---|
 | `sandbox` | in your TinyAssets sandbox |
 | `device:<id>` | on your computer (never its name, which the computer chose) |
-| `main:<agent>` | on your AI app's agent |
+| `main:<agent>` | on your AI app's agent (corrected below) |
 | no place yet | not started yet (Past runs' "Where"; the run line says only its state) |
 | `waiting`, `queued`, `running`, `away` | Waiting, Starting, Running, Paused |
 | `key_offered` | waiting for a place that can run it: no plan you connected can, and your key could, if you let it |
@@ -145,6 +145,10 @@ stays the last place: a move to it is the owner's word for that run alone.
 | `succeeded`, `failed`, `unknown` | Done, Failed, Stopped, outcome unknown |
 | a computer not on | off now, last seen … |
 | a proven install | Protected: your rules hold on it. |
+
+Corrected (2026-12-13, `place-app-names.md`): a main place whose sign-in named an app reads "on
+your <app> agent", with "(its own name, not verified)" when unverified, else "on your AI app's
+agent" (`app.js` `agentWords`).
 
 Corrected (2026-12-13, `place-app-moves.md`): a move to a vendor's own agent reads "Move to your
 <app> agent", or "Move to your AI app's agent" when its sign-in named none, from the move as
