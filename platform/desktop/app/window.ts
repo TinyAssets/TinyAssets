@@ -15,7 +15,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
-  app, BrowserWindow, ipcMain, type IpcMainInvokeEvent, net, protocol, session, shell,
+  app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, net, type OpenDialogOptions,
+  protocol, session, shell,
 } from "electron";
 
 import { APP_RESOURCE } from "../../contract/src/identity.ts";
@@ -23,6 +24,7 @@ import { SIGNIN_REFUSALS } from "../../sources/src/signin.ts";
 import { type Owner, Refused } from "./account.ts";
 import type { KeepAwake, KeepAwakeView } from "./awake.ts";
 import type { RunsAtOnce, RunsAtOnceView } from "./capacity.ts";
+import { type Folders, type FoldersView, GrantRefused } from "./folders.ts";
 import { type Pairing, PairingFailed, type PairingView } from "./pairing.ts";
 import { installable, installProtected } from "./install.ts";
 import type { EngineHost } from "./engines.ts";
@@ -55,12 +57,13 @@ function servePage(): void {
  * each engine its runner installs here (`EngineHost.engines`; null while none runs), whether
  * the owner installs them from here (`installs`), the last report of an engine's sign-in or
  * sign-out here (`EngineHost.signin`), a refusal's reason in words (`said`), the owner's runs
- * at once (`capacity.ts`), and their keep awake with how many runs are going here (`awake.ts`).
+ * at once (`capacity.ts`), their keep awake with how many runs are going here (`awake.ts`),
+ * and the folders they granted this computer's runs (`folders.ts`).
  */
 export type View = { readonly device: PairingView; readonly engines: unknown;
                      readonly installs: boolean;
                      readonly signin: unknown; readonly capacity: RunsAtOnceView;
-                     readonly awake: KeepAwakeView } & (
+                     readonly awake: KeepAwakeView; readonly folders: FoldersView } & (
   | { readonly kind: "signed-out"; readonly kept: boolean; readonly said: string | null }
   | { readonly kind: "signing-in"; readonly kept: boolean }
   | { readonly kind: "signed-in"; readonly kept: boolean; readonly said: string | null;
@@ -94,6 +97,53 @@ export function answerQuit(ours: (event: IpcMainInvokeEvent) => void): void {
   });
 }
 
+/**
+ * The owner's grant of a folder, and withdrawal, answered to each call `ours` lets through,
+ * `told` each act's failure in words, or null. A folder is granted only as the owner picks it in
+ * the system's own folder picker, one at a time, over the asking window: the page sends no path,
+ * so nothing in it, nor an agent, can grant one. A withdrawal names the path the page shows, and
+ * only ever takes reach away. The window test's page is answered by it too
+ * (`test/window-fixture.cjs`).
+ */
+export function answerFolders(ours: (event: IpcMainInvokeEvent) => void, folders: Folders,
+                              told: (failure: string | null) => void): void {
+  ipcMain.handle("desktop:grant-folder", async (event) => {
+    ours(event);
+    told(null);
+    const asking = BrowserWindow.fromWebContents(event.sender);
+    const options: OpenDialogOptions = { title: "Grant a folder", buttonLabel: "Grant",
+                                         properties: ["openDirectory", "createDirectory"] };
+    const picked = await (asking === null ? dialog.showOpenDialog(options)
+      : dialog.showOpenDialog(asking, options));
+    if (picked.canceled || picked.filePaths.length !== 1) {
+      return;
+    }
+    const [folder] = picked.filePaths as [string];
+    try {
+      await folders.grant(folder);
+      told(null);
+    } catch (error) {
+      told(error instanceof GrantRefused ? `${folder} was not granted. ${error.message}`
+        : `${folder} was not granted: ${error instanceof Error ? error.message
+          : String(error)}.`);
+    }
+  });
+  ipcMain.handle("desktop:withdraw-folder", async (event, folder: unknown) => {
+    ours(event);
+    told(null);
+    if (typeof folder !== "string") {
+      return;
+    }
+    try {
+      await folders.withdraw(folder);
+      told(null);
+    } catch (error) {
+      told(`${folder} was not withdrawn: ${error instanceof Error ? error.message
+        : String(error)}.`);
+    }
+  });
+}
+
 /** Every navigation and new window of every web contents refused, and every permission. */
 function lockDown(): void {
   app.on("web-contents-created", (_event, contents) => {
@@ -113,7 +163,7 @@ function lockDown(): void {
  * protected install's helper, whichever runs this computer's runner (`engines.ts`).
  */
 export async function openWindow(owner: Owner, pairing: Pairing, host: EngineHost,
-                                 capacity: RunsAtOnce, awake: KeepAwake):
+                                 capacity: RunsAtOnce, awake: KeepAwake, folders: Folders):
     Promise<BrowserWindow> {
   servePage();
   lockDown();
@@ -137,7 +187,7 @@ export async function openWindow(owner: Owner, pairing: Pairing, host: EngineHos
     const report = host.signin as { readonly reason?: unknown } | null;
     const here = { device, engines: host.engines, installs: host.installs,
                    capacity: capacity.view(),
-                   awake: awake.view(),
+                   awake: awake.view(), folders: folders.view(),
                    signin: report === null ? null : { ...report,
                      said: typeof report.reason === "string"
                        && Object.hasOwn(SIGNIN_REFUSALS, report.reason)
@@ -169,6 +219,7 @@ export async function openWindow(owner: Owner, pairing: Pairing, host: EngineHos
   host.on("changed", changed);
   capacity.on("changed", changed);
   awake.on("changed", changed);
+  folders.on("changed", changed);
   /** A call from anything but this window's own page is refused. */
   const ours = (event: IpcMainInvokeEvent): void => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame
@@ -281,6 +332,10 @@ export async function openWindow(owner: Owner, pairing: Pairing, host: EngineHos
       failure = `Keep this computer awake was not set: ${error instanceof Error ? error.message
         : String(error)}.`;
     }
+    changed();
+  });
+  answerFolders(ours, folders, (shown) => {
+    failure = shown;
     changed();
   });
   ipcMain.handle("desktop:signin-page", async (event) => {

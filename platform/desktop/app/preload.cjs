@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld("tinyassets", {
   openSigninPage: () => ipcRenderer.invoke("desktop:signin-page"),
   setCapacity: (capacity) => ipcRenderer.invoke("desktop:capacity", capacity),
   setKeepAwake: (on) => ipcRenderer.invoke("desktop:keep-awake", on),
+  grantFolder: () => ipcRenderer.invoke("desktop:grant-folder"),
+  withdrawFolder: (folder) => ipcRenderer.invoke("desktop:withdraw-folder", folder),
   quit: () => ipcRenderer.invoke("desktop:quit"),
   onChanged: (callback) => {
     ipcRenderer.removeAllListeners("desktop:changed");

@@ -509,6 +509,14 @@
       "--permission-prompts",
       "none"
     ],
+    "folders": {
+      "argv_each": [
+        "--add-dir",
+        "{folder}"
+      ],
+      "cite": "https://code.claude.com/docs/en/permissions",
+      "read": "2026-12-13"
+    },
     "home_env": {
       "CLAUDE_CONFIG_DIR": "{home}/.claude",
       "CLAUDE_CODE_TMPDIR": "{home}/tmp"
