@@ -59,7 +59,9 @@ The research came first (Fact 14).
    number is read like any other. A version before with no invocations reads as 0 of 1
    (reviews 6319906466, 6320052290).
 3. **Before any Worker is deployed the plan proves the read** (`taken`; in the apply job
-   after storage, secrets and the rollout record are written): the doors' invocations of any
+   after its earlier changes: on routes the route and host records, then the WorkOS redirect
+   URI, the edge rules, storage and the rollout record; no secret is set before it, each
+   going up with its Worker's version): the doors' invocations of any
    version over the last hour. Not of the version they serve: before the cutover their only
    invocations are their cron's (every 10 minutes), so a version deployed minutes before had
    none, and a quick roll-forward would have stopped on a false message (review 6319165316).

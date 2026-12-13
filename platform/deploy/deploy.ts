@@ -2224,8 +2224,10 @@ const workers = step<"cloudflare" | "account" | "wrangler" | "stage" | "setting"
 /**
  * The shares below 100 a run takes each Worker the stages hold through (`STAGES`): every one once
  * Workers Logs read (`tallies`), else those at 0% alone, said once before any Worker is deployed
- * and why (in the apply job, after storage, secrets and the rollout record are written). The
- * read is the doors' invocations over the last hour, of any version (one deployed minutes ago may
+ * and why (in the apply job, after its earlier changes: on routes the route and host records,
+ * then the WorkOS redirect URI, the edge rules, storage and the rollout record; no secret is
+ * set before it, each going up with its Worker's version). The read is the doors' invocations
+ * over the last hour, of any version (one deployed minutes ago may
  * have none yet), which their cron (`doors/wrangler.jsonc` `triggers`) and the platform canary
  * make. It is the splits' own query (`tallies`), so none counted means that query reads nothing,
  * and it stops the run, before any Worker is deployed in either job, as a read that fails or
