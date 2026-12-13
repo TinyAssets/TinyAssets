@@ -134,5 +134,5 @@ one, and installing it copies it. The format and install by copy come before the
   calling `package_copy`; its UI-only `AGENT_NAME` goes (call 8, `untangle/template-picker`,
   `tasks.md` Step 5, before the window).
 - [ ] A package directory: one owner's published package found and installed by another,
-  through the postmaster, once it lands (`tasks.md` Step 5, call 16, `untangle/postmaster`),
-  on branch `untangle/package-directory`.
+  through the postmaster's Worker, which lands with its first sender (`postmaster.md`'s Owed
+  line, `untangle/postmaster-worker`), on branch `untangle/package-directory`.
