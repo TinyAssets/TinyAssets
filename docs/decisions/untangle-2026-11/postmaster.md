@@ -190,7 +190,7 @@ driver), and the doors' tests that call `doorsEnv.OWNER.getByName`.
 
 ## Found while building (Fact 17)
 
-- The visitor door's direct reach is what S6 (`untangle/s6-app-serving`), the package directory
+- The visitor door's direct reach is what S6's visitors (`untangle/s6-app-serving-2`), the package directory
   (`untangle/package-directory`) and S4's group rooms would have built on. Their `tasks.md` lines now say
   their cross-owner traffic goes through the postmaster.
 - `tasks.md`'s item 16 is ticked, the Worker owed by this log's Owed line alone; items 7 and 9
