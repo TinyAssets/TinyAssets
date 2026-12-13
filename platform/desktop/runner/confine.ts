@@ -119,11 +119,13 @@ export function seatbeltProfile(reads: number, writes: number): string {
     `(allow sysctl-read ${[...SYSCTLS.map((name) => `(sysctl-name ${quoted(name)})`),
                            ...SYSCTL_PREFIXES.map((name) => `(sysctl-name-prefix ${quoted(name)})`)]
       .join(" ")})`,
-    "; IOKit's power manager alone (Chrome's and Codex's base): the sleep state, and the",
-    "; assertion a tool takes to keep the computer awake through a long task (`caffeinate`).",
+    // Chrome's and Codex's base profiles allow the power manager alone, as this does.
+    "; IOKit's power manager alone: the sleep state, and the assertion a tool takes to keep",
+    "; the computer awake through a long task (`caffeinate`).",
     "(allow iokit-open (iokit-registry-entry-class \"RootDomainUserClient\"))",
-    "; Named POSIX semaphores, which Python's multiprocessing locks use in a tool a run starts",
-    "; (Codex's reason): a count, with no data and no reach to another's files.",
+    // Codex's profile allows them for the same reason.
+    "; Named POSIX semaphores, which Python's multiprocessing locks use in a tool a run starts:",
+    "; a count, with no data and no reach to another's files.",
     "(allow ipc-posix-sem)",
     "; A terminal of its own (openpty; a sign-in's `script`).",
     "(allow pseudo-tty)",

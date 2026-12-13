@@ -987,9 +987,11 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [x] The verifiers' smaller shape fixes, two of them: a malformed header from our own gateway
     fails the egress call loudly (`untangle/egress-reseal-loud`); the sync's `fullGrant` default
     deleted, so every caller passes one (`untangle/owner-test-seams`) (`verifier-shapes.md`).
-  - [ ] The verifiers' other smaller shape fixes: `Mcp.unsupported` deleted
-    (`untangle/no-unsupported-mcp`); a guard against a vendor or engine id in Worker or
-    runner source outside the records' data (`untangle/vendor-names-guard`).
+  - [x] The verifiers' other smaller shape fixes, two of them: `Mcp.unsupported` deleted
+    (`untangle/no-unsupported-mcp`: done by #5754, proved by
+    `sources/guards/sources-attacks.test.ts`'s "mcp, which is never unsupported"); a guard
+    against a vendor or engine id in Worker or runner source outside the records' data
+    (`untangle/vendor-names-guard`; `vendor-names-guard.md`).
   - [x] A workerd test with the sandbox binding failing, every door but the run doors answering,
     and runs still placed on a main agent or a device (`untangle/sandbox-down-test`;
     `untangle-2026-11/sandbox-down-test.md`).

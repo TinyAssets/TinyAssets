@@ -31,7 +31,8 @@ export interface Found {
 
 /** The guards a workspace may owe: each one's test holds `ratchet` over what it finds. */
 export const GUARDS: readonly string[] = Object.freeze(["cutover", "kernels", "layers",
-                                                         "literals", "refusals"]);
+                                                         "literals", "refusals",
+                                                         "vendor-names"]);
 
 /** Each entry owed to a guard no test holds, which would never be found stale. */
 export function unheld(owed: ReadonlyMap<string, readonly Owed[]>): string[] {
@@ -65,6 +66,14 @@ export function kernels(fix: string, kernel: string,
  */
 export const literalBreak = (from: string, count: number): string =>
   `${from}: live names ×${count}`;
+
+/**
+ * The vendor-name guard's finding (`ci/guards/vendor-names.test.ts`): the Worker or runner
+ * source `from`, by its path from the repository root, spells the vendor or engine id `id`
+ * `count` times outside the records' data.
+ */
+export const vendorBreak = (from: string, id: string, count: number): string =>
+  `${from}: "${id}" ×${count}`;
 
 /** The file that holds a workspace's `OWED`. */
 export const rulesOf = (workspace: string): string => `platform/${workspace}/guards/rules.ts`;
