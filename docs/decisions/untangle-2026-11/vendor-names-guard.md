@@ -82,10 +82,11 @@ shape per engine would be data nothing reads.
   and `api.x.ai` splits where the id `xai` has no cut, so a branch on
   `host.endsWith(".googleapis.com")` or `host === "api.x.ai"` passed. The hosts are read from
   the records alone, each as its record's vendor's: `apis[].base_url`, `endpoints[].origin`,
-  `verify_url`, `cli.hosts.login` and `cli.hosts.provider`, never `cli.hosts.registry`
+  `verify_url`, `help_url`, `cli.hosts.login` and `cli.hosts.provider`, never `cli.hosts.registry`
   (`registry.npmjs.org`, the package registry every CLI installs from). A spelling's dotted run
-  (`[A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+`) is found as the first record naming a host it is, or is
-  a suffix of at a dot, of two labels or more: `api.x.ai` is `xai`, `.googleapis.com` is
+  (`[A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+`) is found as the first record naming a host it is, is
+  under (a host's subdomain is its vendor's by DNS delegation), or is a suffix of at a dot, of
+  two labels or more: `api.x.ai` and `us-east-1.api.x.ai` are `xai`, `.googleapis.com` is
   `gemini`, and `platform.claude.com` is `claude-code`. A found host is taken out of the
   spelling, so it is one finding, under its record's id, and the rest is read for ids as before.
   - The shape, researched first (Fact 14): a registrable-domain match (any host under
@@ -147,8 +148,8 @@ shape per engine would be data nothing reads.
   string, a template, a regular expression, a property's name in an object, an access or a
   destructuring, an id with its own humps followed by another word, a vendor SDK's import,
   re-export and dynamic import, a provider's module under pi-ai, and a record's host as a
-  whole string, in a URL in any case and as a dotted suffix: `api.x.ai`, `https://API.X.AI/v1`,
-  `.googleapis.com`, `platform.claude.com`) and checks the guard finds each one with its file,
+  whole string, in a URL in any case, as a host under it and as a dotted suffix: `api.x.ai`,
+  `https://API.X.AI/v1`, `us-east-1.api.x.ai`, `.googleapis.com`, `platform.claude.com`) and checks the guard finds each one with its file,
   line and id. Another passes a comment, a binding's name, an API id (with `anthropic` among
   the probe's ids, so the strip is what passes it), both libraries' specifiers and pi-ai's
   bare name, a word that merely contains an id, an id split by a separator it has not, a host

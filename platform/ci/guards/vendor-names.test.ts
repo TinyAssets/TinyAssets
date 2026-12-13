@@ -5,8 +5,9 @@
  * - **The ids** are the source records' own (`sources/records/*.json`, read as files, as a
  *   ci guard reads what it guards): each record's id and display name, its provider, its
  *   CLI's binary and the providers its CLI takes a key of; and each host it names as its
- *   vendor's (`namesOf`), found where a spelling is that host or a dotted suffix of it of two
- *   labels or more (`api.x.ai`, `.googleapis.com`; `hostId`). The guard finds only what the
+ *   vendor's (`namesOf`), found where a spelling is that host, a host under it, or a dotted
+ *   suffix of it of two labels or more (`api.x.ai`, `us-east-1.api.x.ai`, `.googleapis.com`;
+ *   `hostId`). The guard finds only what the
  *   records name: a branch on a vendor, host or model family no record names passes, and is
  *   the reviewer's to find. A record's API id (`apis[].api`, `anthropic-messages`) names a
  *   wire protocol, and the code that speaks a protocol is keyed by its API id, so it is taken
@@ -93,6 +94,7 @@ interface RecordFile {
   readonly apis?: readonly { readonly api: string; readonly base_url: string }[];
   readonly endpoints?: readonly { readonly origin: string }[];
   readonly verify_url?: string;
+  readonly help_url?: string;
   readonly cli?: { readonly install: { readonly bin: string };
                    readonly api_key_env?: Readonly<Record<string, unknown>>;
                    readonly hosts?: { readonly login?: readonly string[];
@@ -117,8 +119,8 @@ interface Names {
 /**
  * The ids `records` name (each record's id, name, provider, binary and key providers), each
  * record's id first, so a finding names it where its display name shares its letters; and
- * the hosts each names as its vendor's (its APIs', endpoints' and key check's, and its CLI's
- * sign-in and provider hosts; not its CLI's registry, the package registry every CLI
+ * the hosts each names as its vendor's (its APIs', endpoints', key check's and key page's, and
+ * its CLI's sign-in and provider hosts; not its CLI's registry, the package registry every CLI
  * installs from).
  */
 function namesOf(records: readonly RecordFile[]): Names {
@@ -130,7 +132,8 @@ function namesOf(records: readonly RecordFile[]): Names {
   const hosts = records.flatMap((record) => [
     ...[...(record.apis ?? []).map((each) => each.base_url),
         ...(record.endpoints ?? []).map((each) => each.origin),
-        ...record.verify_url === undefined ? [] : [record.verify_url]]
+        ...record.verify_url === undefined ? [] : [record.verify_url],
+        ...record.help_url === undefined ? [] : [record.help_url]]
       .map((url) => new URL(url).hostname),
     ...record.cli?.hosts?.login ?? [], ...record.cli?.hosts?.provider ?? [],
   ].map((host) => [host, record.id] as const));
@@ -263,16 +266,18 @@ function spelled(node: ts.Node): string | null {
 const DOTTED = /[A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)+/g;
 
 /**
- * The id of the first record naming a host that `dotted` is, or is a suffix of at a dot, or
- * null: so `api.x.ai` and `.googleapis.com` are found, and `x.googleapis.com`, a host no
- * record names, is not. A suffix of one label (`.com`) is no vendor's.
+ * The id of the first record naming a host that `dotted` is, is a suffix of at a dot, or is
+ * under (a host's subdomain is its vendor's by delegation), or null: so `api.x.ai`,
+ * `.googleapis.com` and `us-east-1.api.x.ai` are found, and `x.googleapis.com`, a host no
+ * record names or holds, is not. A suffix of one label (`.com`) is no vendor's.
  */
 function hostId(dotted: string, hosts: ReadonlyMap<string, string>): string | null {
   const host = dotted.toLowerCase().replace(/^\./, "");
   if (!host.includes(".")) {
     return null;
   }
-  return [...hosts].find(([each]) => each === host || each.endsWith(`.${host}`))?.[1] ?? null;
+  return [...hosts].find(([each]) => each === host || each.endsWith(`.${host}`)
+    || host.endsWith(`.${each}`))?.[1] ?? null;
 }
 
 /**
@@ -379,8 +384,9 @@ describe("the vendor-name guard", () => {
     expect(NAMES.apis).toContain("anthropic-messages");
     expect(NAMES.ids).not.toContain("anthropic-messages");
     expect(["api.x.ai", "generativelanguage.googleapis.com", "oauth2.googleapis.com",
-            "auth.openai.com", "registry.npmjs.org"].map((host) => NAMES.hosts.get(host)))
-      .toEqual(["xai", "google_ai_studio", "gemini", "codex", undefined]);
+            "auth.openai.com", "console.x.ai", "registry.npmjs.org"]
+      .map((host) => NAMES.hosts.get(host)))
+      .toEqual(["xai", "google_ai_studio", "gemini", "codex", "xai", undefined]);
     const cli = { install: { bin: "v" },
                   hosts: { login: ["login.v.example"], provider: ["api.v.example"],
                            registry: ["registry.npmjs.org"] } };
@@ -424,6 +430,7 @@ describe("the vendor-name guard", () => {
         'if (new URL(base).host.endsWith(".googleapis.com")) { send(); }',
         'if (host === "api.x.ai") { open("https://API.X.AI/v1"); }',
         'const cite = "https://platform.claude.com/docs";',
+        'const regional = "https://us-east-1.api.x.ai/v1";',
       ].join("\n")],
     ]);
     expect(findings(files, names)).toEqual([
@@ -447,6 +454,7 @@ describe("the vendor-name guard", () => {
       { file: "platform/sandbox/runner/core/d.ts", line: 2, id: "xai" },
       { file: "platform/sandbox/runner/core/d.ts", line: 2, id: "xai" },
       { file: "platform/sandbox/runner/core/d.ts", line: 3, id: "claude-code" },
+      { file: "platform/sandbox/runner/core/d.ts", line: 4, id: "xai" },
     ]);
   });
 
