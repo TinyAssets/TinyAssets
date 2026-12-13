@@ -68,9 +68,10 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
        bundle: a path ending in `/`, or a string followed by a template's `${` (a bare `$` is
        part of the path), or by any closing parentheses and then a `+` or a `.concat(`
        (`"".concat(d, "/tree/main/x")+tail`, SWC's output for a template plus a tail), or by
-       one more argument of the `.concat(` it stands in, when it is that call's first argument (`d.concat("/tree/main/x", tail)`) or
-       the arguments before it hold no parenthesis and no template literal (quoted ones read
-       past their escapes), and the `.concat(` starts within 400 characters before it. So
+       one more argument of the `.concat(` it stands in, when it is that call's first
+       argument (`d.concat("/tree/main/x", tail)`) or the arguments before it hold no
+       parenthesis and no template literal (quoted ones read past their escapes), and the
+       `.concat(` starts within 400 characters before it. So
        `"/tree/main/openspec"` and then a computed tail fails, though main holds `openspec`.
        A route with nothing after its ref (`"".concat(d, "/tree/main")`) names the
        repository's root and passes;
