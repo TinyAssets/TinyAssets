@@ -6,7 +6,6 @@
  * record needs no hand-added import.
  */
 import { object } from "../../contract/src/checks.ts";
-import { SOURCE_RECORD_MAX } from "../../contract/src/limits.ts";
 import { sourceFile } from "../../contract/src/paths.ts";
 import { SOURCE_ID, utf8Decoder } from "../../contract/src/text.ts";
 
@@ -70,6 +69,18 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
   }
   return record;
 }
+
+/**
+ * An owner's own source record's file (`/workspace/sources/<id>.json`), in bytes: past it the
+ * file is refused before its bytes are read, by the key door and the app's list alike
+ * (`ownerRecordFits`). Twice what a record's models can take, the part that grows with a
+ * gateway: at most 64 (`contract/src/egress-scope.ts` `MODELS_MAX`), each kept within
+ * `MODEL_RECORD_MAX`, 128 KiB; its endpoints are within `EGRESS_JSON_MAX` and its APIs at most
+ * 8 URLs, so the rest and a pretty-printed file's whitespace fit. Far under a chunk, so one
+ * list of `MAX_LIST` records reads at most 250 MiB (`limits-audit.md`). Kept here, with the
+ * records, not in `contract/src/limits.ts`, which the sandbox image's install bundles.
+ */
+export const SOURCE_RECORD_MAX = 256 * 1024;
 
 /**
  * Whether the owner's record file of source `id`, `size` bytes, is read at all: past

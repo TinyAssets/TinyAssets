@@ -67,7 +67,6 @@
  */
 import { keyed } from "../../contract/src/checks";
 import { hand } from "../../contract/src/handed";
-import { SOURCE_RECORD_MAX } from "../../contract/src/limits";
 import {
   OUTSIDE_HOST_WORDS, secret, SECRET_MAX, SERVICE_PROVIDER, serviceSource,
 } from "../../contract/src/egress-scope";
@@ -89,7 +88,9 @@ import { ORIGIN } from "../../contract/src/identity";
 import type { DoorsEnv } from "./env";
 import { Headed, plain, redirect } from "./kit";
 import { clearedConnectCookie, connectBound, connectCookie } from "./session";
-import { ownerOrigin, ownerRecordBytes, ownerRecordFits } from "../../sources/src/catalog";
+import {
+  ownerOrigin, ownerRecordBytes, ownerRecordFits, SOURCE_RECORD_MAX,
+} from "../../sources/src/catalog";
 import { sealedSource } from "../../sources/src/check";
 import {
   type ConnectMethod, type OAuthSpec, type SourceRecord, SourceRecordError, type Sources,

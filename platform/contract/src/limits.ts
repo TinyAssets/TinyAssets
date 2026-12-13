@@ -220,16 +220,6 @@ export const RUN_FALLBACKS = 7;
  * of its own.
  */
 export const RESET_LATEST_S = 8.64e12;
-/**
- * An owner's own source record's file (`/workspace/sources/<id>.json`), in bytes: past it the
- * file is refused before its bytes are read, by the key door and the app's list alike
- * (`sources/src/catalog.ts` `ownerRecordFits`). Twice what a record's models can take, the part
- * that grows with a gateway: at most 64 (`egress-scope.ts` `MODELS_MAX`), each kept within
- * `MODEL_RECORD_MAX`, 128 KiB; its endpoints are within `EGRESS_JSON_MAX` and its APIs at most
- * 8 URLs, so the rest and a pretty-printed file's whitespace fit. Far under a chunk, so one
- * list of `MAX_LIST` records reads at most 250 MiB (`limits-audit.md`).
- */
-export const SOURCE_RECORD_MAX = 256 * 1024;
 
 // The owner's frozen bounds. Each number below is spelled in the owner's migrations, whose
 // SQL text is frozen from its first deploy (`owner/src/schema.ts`, pinned by

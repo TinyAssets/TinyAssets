@@ -46,7 +46,7 @@ key.
    `files/read` reads to one chunk (`CHUNK_BYTES`, the most the app writes as one file's
    text), so its "larger than one chunk" is now true. Refusing past `INLINE_BYTES` with true
    words was weighed and dropped: it would refuse a gateway's ordinary record.
-   **A record file is read to `SOURCE_RECORD_MAX`** (256 KiB, `contract/src/limits.ts`;
+   **A record file is read to `SOURCE_RECORD_MAX`** (256 KiB, `sources/src/catalog.ts`;
    review 6319762180): `ownerRecordFits` (`catalog.ts`), the one check of a record file's size,
    refuses past it, naming the limit, before the bytes are read: the key door after the
    entry's one read, the list from the listing's own `size` with no read at all. It is twice
@@ -114,7 +114,9 @@ hidden link to the listed records, now the connection's own provider, marked by 
 `fileList`'s `next`, answered by the owner and now read; the whole-file read, which the key
 door and `files/read` each wrote over `inline` alone, now `wholeFile`, read past inline; a
 record file's size, held in one check (`ownerRecordFits`) for both doors, so the list reads no
-more than the key door would. The
+more than the key door would. Its ceiling sits with the records (`catalog.ts`), not in
+`contract/src/limits.ts`: the sandbox image's engine install bundles that module's
+constants, so a record's ceiling there moved the template's recipe, which it has no part in. The
 diff adds no shim, alias, copied value or special case.
 
 ## Owed
