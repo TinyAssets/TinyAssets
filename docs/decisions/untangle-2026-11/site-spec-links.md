@@ -19,14 +19,24 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
   which then has no caller, and was marked `anchors`.
 - **The hidden link behind the rows.** `SITE` names paths of the repository, and nothing tied
   them to the tree: the cutover guard holds them only against the manifest, and goes with it.
-  The site's own tests run only in `deploy-site-react`, after a merge (`x4.md` decision 3's
-  departure, `site-deps.md` section 4). So a site check is a ci guard, as `x4.md` placed the
-  identity's.
-- **Market leaders** check links against the tree at build time: Docusaurus throws on a broken
-  link by default, "to ensure you never ship any broken link"
-  (https://docusaurus.io/docs/api/docusaurus-config, read 2026-12-13); lychee's `--offline`
-  checks only local links
-  (https://github.com/lycheeverse/lychee, read 2026-12-13).
+  The site's own tests ran only in `deploy-site-react`, after a merge (`x4.md` decision 3's
+  departure, `site-deps.md` section 4). The first build read the site's sources in a ci guard,
+  as `x4.md` placed the identity's.
+- **Again, at review (Fact 14):** four rounds each found one more spelling the source guard did
+  not read. The last three were the legal record's JSON imported in a page, a JSX prop, and an
+  object or spread. No reading of the source can be complete, since any import, prop or object
+  forwards the string. The static export (`output: "export"`) prerenders every page, so its HTML
+  and payloads hold every link a page renders, as a full URL. Its client bundles hold the parts
+  of a link a page builds in the browser, as routes standing apart from the host
+  (`"".concat(d,"/tree/main/desktop-app")`).
+- **Market leaders** check what the build writes, against the tree:
+  - Docusaurus: "The broken links detection is only available for a production build", and "By
+    default, it throws an error, to ensure you never ship any broken link"
+    (https://docusaurus.io/docs/api/docusaurus-config, read 2026-12-13).
+  - lychee checks built HTML offline (https://github.com/lycheeverse/lychee, read 2026-12-13).
+    Its `--remap` to local files was weighed and not taken: it reads the working tree, so
+    `out/` and `node_modules/` count as held, and it states no failure for a remote link it
+    does not fetch.
 
 ## Decisions
 
@@ -39,50 +49,78 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
    as `contact` is its `contact`. Every repository link in `SITE` is built from it, and the legal
    page's licence link and the fine print's repository from `SITE.repo`, as `layout.tsx`'s link
    is: the URL's twelve copies in the site's sources become the legal record's one. `llms.txt` is
-   static and keeps its two; the guard holds them to the record (decision 3).
-3. **The guard** (`platform/ci/guards/site-links.test.ts`) reads what the site publishes and
-   builds its pages from: its folders (`app`, `components`, `lib`, `public`) and the source of
-   each package it takes from this repository, a `file:` dependency of its `package.json`
-   (`WebSite/design-system/src`, which `build.mjs` bundles into the `dist` that `next.config.mjs`
-   transpiles); and every string of `SITE` and of the legal record, each loaded as the site
-   loads it. A link to a path of main names a path git lists in the checkout: written out, with
-   or without a scheme or `www.`, by any of GitHub's routes (`tree`, `blob`, `raw`, `edit`,
-   `commits`) or on its raw host (with or without `refs/heads`), or built in a template or a
-   concatenation on a `SITE` or `legal` string or on a name a file declares from one
-   (`const base = SITE.repo;`), which the guard follows through that file. Any other reference
-   to the repository fails the guard, as one it cannot read to a literal path (Fact 8): a link
-   that goes on with a computed part (`${SITE.repo}/blob/main/${path}`, `+ path`), a member of
-   one of those strings (`.replace`), one used anywhere but whole (a call's argument, a ternary,
-   an assignment), an exported declared name, and the records taken whole (`= SITE`, `SITE[`,
-   `SITE as`, `site.SITE`). Every GitHub repository those files and values name, with or without
-   its scheme, is `platform_repo`'s, so a rename that leaves a copy fails. A `platform_repo` that
-   is no GitHub repository's URL fails the guard. It runs on every PR, and in the dry run's ci
-   leg on the manifest's tree, so it holds the site past the cutover, where the cutover guard is
-   deleted. The fine print's repository is printed whole (`{SITE.repo}`), its scheme with it,
-   since the guard refuses the `.replace` that dropped it.
-4. **`rules.ts` owes nothing**, and the manifest's edit of it is exact: its docstring's last three
+   static and keeps its two; the check holds them to the record (decision 3). The fine print
+   prints its three canonical surfaces alike from `SITE`, each without its scheme.
+3. **The check reads what ships** (`WebSite/site-react/scripts/repo-links.mjs`, run as `npm run
+   check:links` after the build). It reads every file of the static export (`out/`): pages,
+   payloads, text and bundles.
+   - **What must hold:** each link into `platform_repo` (read from `lib/legal-info.json`) that
+     names a path of main (`tree`, `blob`, `raw`, `edit`, `commits`, `blame`, or the raw host
+     with or without `refs/heads`) names a path git's index holds (`git ls-files --cached`). A
+     link is read however it is written: with or without a scheme or `www.`, and with any
+     query, fragment or `%xx`.
+   - **Why it reads them all:** the export prerenders every page, so a page's links stand there
+     as full URLs whatever the source forwarded them through (an import of the record, a prop,
+     an object, a spread). In a bundle it also reads each route of a ref that stands apart
+     from the host.
+   - **What fails loudly (Fact 8):**
+     - a link that goes on with a part built in the browser (a route with no literal path
+       after it, or a path ending in `/`, in a bundle);
+     - a ref other than main;
+     - a route of the repository it does not read (only `pull/<n>` and
+       `releases/download/<tag>/<asset>` name no path);
+     - a GitHub repository other than `platform_repo` named in a page or text file (a bundle's
+       others are its packages', such as core-js's licence);
+     - a `platform_repo` that is no GitHub repository's URL;
+     - an export that links the repository nowhere.
+   - **What it cannot see:** a route that client code computes itself, which is not in the
+     export. No client component builds a repository link today.
+   - **Where it runs:**
+     - in the `site` job on every PR (decision 4), on today's tree;
+     - in the dry run's checks job after the manifest is applied (`git rm`/`git mv`, so the
+       index is the cutover's tree).
+     A link names main, which is today's tree until the cutover merges and the cutover's tree
+     after, while a published site keeps linking it until its next deploy, so a link must hold
+     in both.
+   - **The source-text guard, its refusal cases and its mutations are gone:** nothing it did is
+     left that the export cannot show. `site.ts` writes its `repo` field as the shorthand
+     again.
+4. **The site's tests and build run on every PR** (`untangle/site-leg`, brought forward because
+   the check needs the export):
+   - Job `site` in `tests.yml` builds as `deploy-site-react` does, on its Node 20: the design
+     system, then the site's `npm ci`, `npm test`, `npm run build` and `npm run check:links`.
+   - It is required through `required-tests`' needs and its lasting gate step, pinned by
+     `ci/guards/legs.test.ts` (every event, no condition, `SITE_RESULT` read) and
+     `required-checks.test.ts` (the gate needs it, and its watchdog fits).
+   - Watchdogs at about 6 x the slowest measured run: `site` 6 minutes, from the deploy's
+     build at 59 s at its slowest; the dry run's checks job 11 to 16 minutes, for its 109 s plus
+     the build.
+   - The manifest's `tests.yml` edit names neither, so `site` and its needs line stay at the
+     cutover, and the dry-run steps go with their job.
+5. **`rules.ts` owes nothing**, and the manifest's edit of it is exact: its docstring's last three
    lines, the manifest's guard and the window's gate, are whole lines the edit cuts. The `anchors`
    mark goes, so the gate counts one anchored entry fewer (92). The gate now refuses on
    `commitments-owed` and `manifest-anchored` alone.
-5. **Copy left for the cutover:** the developers page's seven-handle table and Python source path
+6. **Copy left for the cutover:** the developers page's seven-handle table and Python source path
    describe the old stack, true of what serves `/mcp` until `routes`. `tasks.md`'s site line,
    the site-at-the-cutover PR's, now names them.
-6. **The shared logs read as built:** `manifest-content.md`'s note on the site's links and its
+7. **The shared logs read as built:** `manifest-content.md`'s note on the site's links and its
    window line, and `window-owed-check.md`'s finding. `manifest-content.md`'s
    `untangle/manifest-apply-ci` line named `rules.ts`' anchored edit, made exact here, so it is
    closed as re-scoped and the rest owed anew to the same branch.
 
 ## Retro-check (Fact 17), open PRs read 2026-12-13
 
-#6077, #6076, #6075, #6074, #6073, #6072, #6069 and #6068 touch `tasks.md` (none at Step 5's site
-line) and `docs/commitments.md`; #6069 adds an anchored manifest entry of its own. None touches
-`WebSite/`, `ci/guards/rules.ts` or the manifest's `rules.ts` entry, so either order merges.
-#6034, #5692 and #5343 touch none of these files. No commitments row changes state.
+#6085, #6082, #6080, #6079, #6077, #6076, #6075, #6074, #6072, #6069 and #6068 touch `tasks.md`
+(none at Step 5's site line); #6085, #6072 and #6069 touch `cutover.json` (none at the
+`tests.yml` or `rules.ts` entry). None touches `WebSite/`, `tests.yml`, `ci/guards/rules.ts`,
+`legs.test.ts` or `required-checks.test.ts`, so either order merges. #6034, #5692 and #5343
+touch none of these files. No commitments row changes state.
 
 ## Owed
 
-- [ ] A pull-request job runs the site's tests and build (`npm test`, `npm run build` in
+- [x] A pull-request job runs the site's tests and build (`npm test`, `npm run build` in
   `WebSite/site-react`), required through `required-tests` with its pins
   (`ci/guards/legs.test.ts`, `required-checks.test.ts`) and the manifest's `tests.yml` edit:
   today they run only at the deploy, after a merge, so a site change merges untested
-  (`untangle/site-leg`).
+  (`untangle/site-leg`). Done here (decision 4).

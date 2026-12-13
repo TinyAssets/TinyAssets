@@ -783,10 +783,11 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   privacy and account-deletion pages corrected, in the founder's copy; its old public-read
   surface gone or rebuilt on a platform door (`founder-answers.md` call 18); the developers
   page's handle table and Python source path, the old stack's, rewritten. Its links to the
-  deleted specs went before the window, so the window's gate can open, and a ci guard holds the
-  links to main in what the site publishes, its design system's source with it, to the tree,
-  fails on a reference to the repository it cannot read to a path, and holds every repository
-  named to `platform_repo` (`untangle/site-spec-links`, done: `site-spec-links.md`).
+  deleted specs went before the window, so the window's gate can open. The site's tests, build
+  and link check now run on every pull request (job `site`) and in the dry run, on the cutover's
+  tree. The check holds every link the static export makes into the repository to a path of main
+  the tree holds, fails on a link it cannot read, and holds every repository a page names to
+  `platform_repo` (`untangle/site-spec-links`, done: `site-spec-links.md`).
 - [x] The mark's source is `WebSite/brand/mark.py`; the cutover manifest lists the old copy
   and the retired tray and onboarding exports and checks (d3 §C6 F4, `site-mark.md`).
 - [ ] The live stage's four PRs (d3 §H), in order, as cut in `untangle-2026-11/stage.md`: the
