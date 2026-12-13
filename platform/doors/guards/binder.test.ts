@@ -6,14 +6,20 @@
  *   (`OWN_OBJECTS`, its `guards/rules.ts`: a source and the namespaces it names), and no
  *   source names another way to an object id (`idFromName`, `idFromString`, `newUniqueId`).
  *   The owner's object names no object at all.
- * - In the binder, only `bound`, beside the binding `built` made, and `ownerObject`, an
- *   `Unbound` stub, name an owner's object.
- * - The binder holds the rest at run time (`binder.ts` `boundStub`): what `bound` and
- *   `ownerObject` hand is a frozen object of the doors, each bound door taking only the one
- *   binding `built` made for it (`test/binder.test.ts` "reaches no door with any binding but
- *   its stub's own, whatever its type"). So these two rules are what the binder's hold rests
- *   on: no other source reaches an owner's object, and cross-owner traffic is the postmaster's
- *   alone (ADR-032 d2; `postmaster.md`).
+ * - In the binder, only `bound`, beside the binding `built` made, and the entries to the
+ *   doors that take no binding, each beside the credential it verifies (`pairCode`, a device
+ *   code's MAC; `sandboxBilledBy`, E2B's sealed route; `sandboxRungBy`, a batch of the ring
+ *   queue), name an owner's object (`NAMERS`).
+ * - No doors source mints a routing token or seals a route (`mintToken`, `sealRoute`): only an
+ *   owner's own object makes the credentials those entries take, for itself. Only the doors'
+ *   queue entry (`index.ts`) and the binder name the ring queue (`RING`), so no doors source
+ *   makes a ring batch (`unbound-doors.md`).
+ * - The binder holds the rest at run time (`binder.ts` `boundStub`): what `bound` hands is a
+ *   frozen object of the doors that take a binding, each taking only the one binding `built`
+ *   made for it (`test/binder.test.ts` "reaches no door with any binding but its stub's own,
+ *   whatever its type"), and the entries hand no object. So these rules are what the binder's
+ *   hold rests on: no other source reaches an owner's object, none reaches one by a bare owner
+ *   name, and cross-owner traffic is the postmaster's alone (ADR-032 d2; `postmaster.md`).
  * - Only `session.ts` reads the `Cookie` header, and only `directory.ts` touches the
  *   directory, whose keys hold no cookie or session hash.
  * - Only `connect.ts` reaches the gateway (`GATEWAY`), so a pasted key or an OAuth code
@@ -37,6 +43,8 @@ import { envFile, parse, reporter, workerSources } from "../../ci/kit/sources";
 import { IMPORT_WINDOW as WINDOW } from "./rules";
 
 const BINDER = "doors/src/binder.ts";
+/** The doors' entry, whose queue dispatch names each queue it consumes. */
+const INDEX = "doors/src/index.ts";
 /** The doors' generated env, which declares every binding and reaches none. */
 const ENV = envFile("doors");
 /** The owner's object, which names no object. */
@@ -67,6 +75,8 @@ const QUEUE_NAMES = "QUEUES";
 const QUEUES_IMPORT = 'import { QUEUES } from "../../contract/src/queue-names";\n';
 const OBJECT_IDS = new Set(["idFromName", "idFromString", "newUniqueId"]);
 const REMEMBERING = new Set(["remember", "isConsentRemembered"]);
+/** What makes a credential an owner's own object alone makes: no doors source names either. */
+const MINTERS = new Set(["mintToken", "sealRoute"]);
 
 /**
  * Whether `file` names `QUEUES` only as the generated table it imports, so `QUEUES.<binding>`
@@ -113,8 +123,11 @@ function enclosing(node: ts.Node): string | null {
   return ts.isFunctionDeclaration(at) ? at.name?.text ?? null : null;
 }
 
-/** The binder's functions that name an owner's object. */
-const NAMERS = new Set(["bound", "ownerObject"]);
+/**
+ * The binder's functions that name an owner's object: `bound`, for the binding `built` made,
+ * and each door that takes no binding's entry, beside the credential it verifies.
+ */
+const NAMERS = new Set(["bound", "pairCode", "sandboxBilledBy", "sandboxRungBy"]);
 
 /** Each way `source` breaks the binder's rules, as `file:line: what`. */
 export function binderProblems(fileName: string, source: string): string[] {
@@ -133,6 +146,13 @@ export function binderProblems(fileName: string, source: string): string[] {
     }
     if (name !== null && OBJECT_IDS.has(name)) {
       report(node, `names ${name}, another way to an object`);
+    }
+    if (doors && name !== null && MINTERS.has(name)) {
+      report(node, `names ${name}: only an owner's own object makes its credentials`);
+    }
+    if (doors && ts.isIdentifier(node) && node.text === "RING" && fileName !== INDEX
+        && fileName !== BINDER && fileName !== ENV) {
+      report(node, "names the ring queue outside the doors' queue entry and the binder");
     }
     if (doors && name !== null && REMEMBERING.has(name)) {
       report(node, `names ${name}: consent is never remembered`);
@@ -169,7 +189,7 @@ export function binderProblems(fileName: string, source: string): string[] {
       report(node, "forwards egress outside egress.ts");
     }
     if (fileName === BINDER && name === "getByName" && !NAMERS.has(enclosing(node) ?? "")) {
-      report(node, "names an owner's object outside bound and ownerObject");
+      report(node, "names an owner's object outside bound and the unbound doors' entries");
     }
     if (doors && ts.isStringLiteralLike(node) && /session|cookie/i.test(node.text)
         && /^[a-z]:/.test(node.text)) {
@@ -207,9 +227,16 @@ describe("binder guard", () => {
     [OWNER_DO, "export const f = (env: any) => env.STORES.getByName('x');"],
     [OWNER_DO, "export const f = (env: any) => env.OWNER.getByName('bob');"],
     ["doors/src/binder.ts", "export const f = (ns: any) => ns.get(ns.idFromName('bob'));"],
-    // An owner's object named in the binder but beside a built binding (`bound`) or `Unbound`.
+    // An owner's object named in the binder but beside a built binding (`bound`) or a
+    // verified credential (an unbound door's entry): a bare owner name, as `ownerObject` was.
     ["doors/src/binder.ts", "export function bindVisit(env: any, host: string)" +
      " { return env.OWNER.getByName(host); }"],
+    ["doors/src/binder.ts", "export function ownerObject(env: any, owner: string) {" +
+     " return env.OWNER.getByName(owner); }"],
+    // A credential made in the doors, or a ring batch made outside the queue entry.
+    ["doors/src/device.ts", "export const f = (k: string) => mintToken(k, 'pair', 'bob', 1);"],
+    ["doors/src/e2b-hooks.ts", "export const f = (k: string) => sealRoute(k, { owner: 'bob' });"],
+    ["doors/src/ring.ts", `${QUEUES_IMPORT}export const b = { queue: QUEUES.RING };`],
     ["doors/src/binder.ts", "export const f = (ns: any) => ns.getByName('alice');"],
     ["doors/src/app.ts", "export const f = (r: Request) => r.headers.get('Cookie');"],
     ["doors/src/app.ts", "export const f = (r: Request) => r.headers.get('cookie');"],
@@ -244,11 +271,13 @@ describe("binder guard", () => {
   it.each([
     [CODEMODE_ENTRY,
      "class H { env: any; f(n: string) { return this.env.CODEMODE.getByName(n); } }"],
-    // The binder's two functions that name an owner's object.
+    // The binder's functions that name an owner's object.
     ["doors/src/binder.ts", "function bound(env: any, k: any, b: any) {" +
      " return { binding: built(k, b), stub: env.OWNER.getByName(b.owner) }; }"],
-    ["doors/src/binder.ts", "export function ownerObject(env: any, owner: string): Unbound {" +
-     " return env.OWNER.getByName(owner); }"],
+    ["doors/src/binder.ts", "export async function sandboxBilledBy(env: any, r: unknown) {" +
+     " const o = await openRoute(env.ROUTING_KEYRING, r); return env.OWNER.getByName(o); }"],
+    ["doors/src/binder.ts", `${QUEUES_IMPORT}export const ring = (b: any) => b.queue === QUEUES.RING;`],
+    [INDEX, `${QUEUES_IMPORT}export const f = (b: any) => b.queue === QUEUES.RING;`],
     ["doors/src/session.ts", "export const f = (r: Request) => r.headers.get('Cookie');"],
     ["doors/src/app.ts", "export const h = { 'Set-Cookie': 'x' };"],
     ["doors/src/directory.ts", "export const f = (env: any) => env.DIRECTORY.get('c:control');"],

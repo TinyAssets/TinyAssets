@@ -18,16 +18,19 @@
  * binding a given `Bound`'s stub was bound with, by the stub's own `Rebinder` and never from
  * the `Bound`'s `binding` field: `rebound` as it was, `withAccount` with the control record
  * alone changed, and `bindSignOut` as its owner's sign-out, from an account or session
- * binding alone. None changes an owner, a caller or a kind but that sign-out's. The rest bind
- * no credential: `ownerObject` and
- * `pairCode` hand an `Unbound` object, with no binding; `mcpOrigin`, `localOrigin`,
- * `installationOf`, `mcpClient`, `ownerOf` and `deviceToken` read a credential's parts; and
- * `socketRequest` and `deviceSocketRequest` build a socket request from a `Bound`. Only
- * `bound` and `ownerObject` name an owner's object, and no other source does
- * (`guards/binder.test.ts`). What they hand holds the rest at run time (`boundStub`): a bound
- * door refuses any binding but the one object `built` made for its stub, so a binding
- * written, spread, cloned, cast or re-owned, or another's, reaches none, and no re-binder
- * builds one again for another owner. Each
+ * binding alone. None changes an owner, a caller or a kind but that sign-out's. Each door that
+ * takes no binding (`UNBOUND_DOORS`) is reached only through its own credential, verified
+ * here, and by no bound stub: `pairCode` a device code's MAC (`devicePairClaim`, its hash
+ * fixed), `sandboxBilledBy` E2B's sealed route (`sandboxBilled`, its authority the route's)
+ * and `sandboxRungBy` a batch of the sandbox line's ring queue (`sandboxRung`); each calls
+ * its one door and hands no object, so no bare owner name reaches one (`unbound-doors.md`).
+ * `mcpOrigin`, `localOrigin`, `installationOf`, `mcpClient`, `ownerOf` and `deviceToken` read
+ * a credential's parts; and `socketRequest` and `deviceSocketRequest` build a socket request
+ * from a `Bound`. Only `bound` and those three entries name an owner's object, and no other
+ * source does (`guards/binder.test.ts`). What `bound` hands holds the rest at run time
+ * (`boundStub`): a bound door refuses any binding but the one object `built` made for its
+ * stub, so a binding written, spread, cloned, cast or re-owned, or another's, reaches none,
+ * and no re-binder builds one again for another owner. Each
  * binding is built as one of the contract's kinds, through that kind's parser
  * (`BINDING_PARSERS`), the one the object parses it with: a field the kind lacks is a type
  * error, and a value out of its grammar the parser's `invalid`. What it hands is then held to
@@ -45,7 +48,11 @@ import { FOREIGN_OWNER, reservedOwner } from "../../contract/src/ids";
 import type { ValidatedAccessToken } from "@cloudflare/workers-oauth-provider";
 
 import { doorTable, UNBOUND_DOORS, type UnboundDoor } from "../../contract/src/doors";
+import { hand } from "../../contract/src/handed";
+import type { BilledEvent, DoorAnswer } from "../../contract/src/owner";
 import type { OwnerDoors } from "../../contract/src/owner-doors";
+import { ownerMessage } from "../../contract/src/queues";
+import { QUEUES } from "../../contract/src/queue-names";
 import {
   BINDING_HEADER, CONVERSATION_HEADER, SOCKET_URL, TICKET_HEADER,
 } from "../../contract/src/socket-shape";
@@ -53,7 +60,7 @@ import { DEVICE_SOCKET_URL } from "../../contract/src/device";
 import { principal } from "../../contract/src/text";
 
 import type { Vendor } from "../../contract/src/apps";
-import { LEASE_LIVED, verifyToken } from "../../contract/src/routing-mac";
+import { LEASE_LIVED, openRoute, verifyToken } from "../../contract/src/routing-mac";
 
 import { firstPartyClient, foreignIssuers, ISSUER, ownerIssuer,
 } from "./config";
@@ -92,10 +99,11 @@ type Stub = DurableObjectStub<OwnerDoors>;
 type DoorKey = Exclude<keyof OwnerDoors, keyof Rpc.DurableObjectBranded>;
 
 /**
- * An owner's object as a `Bound` holds it: its doors, and `fetch` for a socket request built
- * from its binding (`socketRequest`, `deviceSocketRequest`), and nothing else (`boundStub`).
+ * An owner's object as a `Bound` holds it: its doors that take a binding, and `fetch` for a
+ * socket request built from its binding (`socketRequest`, `deviceSocketRequest`), and nothing
+ * else (`boundStub`).
  */
-export type BoundStub = Readonly<Pick<Stub, DoorKey | "fetch">>;
+export type BoundStub = Readonly<Pick<Stub, Exclude<DoorKey, UnboundDoor> | "fetch">>;
 
 export interface Bound<B extends Binding = Binding> {
   readonly binding: B;
@@ -104,9 +112,6 @@ export interface Bound<B extends Binding = Binding> {
 
 /** The kinds the binder builds: all but `none`, which the doors that take no binding take. */
 type Built = Exclude<BindingKind, "none">;
-
-/** An owner's object at the doors that take no binding (`UNBOUND_DOORS`), and no other. */
-export type Unbound = Pick<Stub, UnboundDoor>;
 
 /**
  * What a stub the binder bound builds again from its own binding, and nothing else
@@ -159,40 +164,32 @@ function refused(door: string, owner: string): Promise<never> {
     `the binder refuses ${door}: not the binding ${owner}'s object was bound with`));
 }
 
+/** An owner's object's doors by name, as `boundStub` alone calls them. */
+type Doors = Readonly<Record<string, (...args: unknown[]) => Promise<unknown>>>;
+
 /**
- * `stub`, `binding`'s owner's object, as the doors may hold it: a frozen object of its doors,
- * each bound door taking `binding` itself and no other object (a spread, a clone, a cast or
- * another owner's binding is another object), and its `fetch` only a request whose binding
- * (`BINDING_HEADER`, as `socketRequest` and `deviceSocketRequest` write it) is that binding's
- * text. The object itself stays in here, so nothing reaches it with another binding; its
- * `Rebinder` (`REBIND`) builds its binding again.
+ * `stub`, `binding`'s owner's object, as the doors may hold it: a frozen object of its doors
+ * that take a binding, each taking `binding` itself and no other object (a spread, a clone, a
+ * cast or another owner's binding is another object), and its `fetch` only a request whose
+ * binding (`BINDING_HEADER`, as `socketRequest` and `deviceSocketRequest` write it) is that
+ * binding's text. The doors that take no binding are not on it: each is reached through its
+ * own credential alone (`pairCode`, `sandboxBilledBy`, `sandboxRungBy`). The object itself
+ * stays in here, so nothing reaches it with another binding; its `Rebinder` (`REBIND`) builds
+ * its binding again.
  */
 function boundStub(stub: Stub, binding: Binding): BoundStub {
-  const call = doorsOf(stub);
+  const call = stub as unknown as Doors;
   // An RPC stub's method is called on the stub itself: `call` and `apply` would be RPC names.
   const doors = doorTable().filter(({ door }) => !UNBOUND_DOORS.includes(door))
     .map(({ door }) => [door, (given: unknown, ...rest: unknown[]) => given === binding
       ? call[door]!(given, ...rest) : refused(door, binding.owner)]);
   const text = JSON.stringify(binding);
   return Object.freeze({
-    ...unbound(call), ...Object.fromEntries(doors),
+    ...Object.fromEntries(doors),
     fetch: (request: Request) => request.headers.get(BINDING_HEADER) === text
       ? stub.fetch(request) : refused("fetch", binding.owner),
     [REBIND]: rebinders(binding),
   }) as unknown as BoundStub;
-}
-
-type Doors = Readonly<Record<string, (...args: unknown[]) => Promise<unknown>>>;
-
-/** `stub`'s doors by name, as the binder alone calls them. */
-function doorsOf(stub: Stub): Doors {
-  return stub as unknown as Doors;
-}
-
-/** The doors that take no binding (`UNBOUND_DOORS`) of `call`, each passed through. */
-function unbound(call: Doors): Doors {
-  return Object.fromEntries(UNBOUND_DOORS.map((door) =>
-    [door, (...args: unknown[]) => call[door]!(...args)]));
 }
 
 /**
@@ -358,20 +355,32 @@ export function deviceSocketRequest({ binding }: Bound): Request {
   return new Request(DEVICE_SOCKET_URL, { headers });
 }
 
+/** What a device's poll claims its pairing with, beside the code (`pairCode`). */
+export interface PairClaim {
+  readonly key_id: string;
+  /** A helper's proof over the pairing's code hash (`claimMessage`), as its poll sent it. */
+  readonly proof?: unknown;
+}
+
 /**
  * A device's pairing code, as its poll presents it (`device.ts`): a routing-MAC token of the
- * `pair` kind, verified here before any object is reached; the owner's object it names, and
- * its secret's hash, which only the object can check against its pairing's row. Null for
- * anything else, and for one past its time.
+ * `pair` kind, which only the owner's own object mints, verified here before any object is
+ * reached; the owner it names, and its claim: that owner's `devicePairClaim` with the code's
+ * secret's hash, which only the object can check against its pairing's row, fixed here. Null
+ * for anything else, and for one past its time.
  */
 export function pairCode(env: DoorsEnv, code: unknown):
-    { stub: Unbound; owner: string; hash: string } | "expired" | null {
+    { owner: string; claim: (claim: PairClaim) => Promise<DoorAnswer<"devicePairClaim">> } |
+    "expired" | null {
   const parsed = verifyToken(env.ROUTING_KEYRING, "pair", code);
   if (parsed === null || parsed.expires === LEASE_LIVED) {
     return null;
   }
-  return parsed.expires <= Date.now() / 1000 ? "expired"
-    : { stub: ownerObject(env, parsed.owner), owner: parsed.owner, hash: parsed.hash };
+  return parsed.expires <= Date.now() / 1000 ? "expired" : {
+    owner: parsed.owner,
+    claim: ({ key_id, proof }) => env.OWNER.getByName(parsed.owner).devicePairClaim({
+      code: parsed.hash, key_id, ...proof === undefined ? {} : { proof } }),
+  };
 }
 
 /**
@@ -411,16 +420,39 @@ export function bindSync(env: DoorsEnv, owner: string, tokenHash: string,
 }
 
 /**
- * The owner's object for a call that carries no binding, since it grants nothing: the
- * sandbox line's ring (`ring.ts`), whose `sandboxRung` starts its waiting runs again, and a
- * verified E2B lifecycle event (`e2b-hooks.ts`), whose `sandboxBilled` records the sandbox
- * time E2B billed. It serves the doors that take no binding alone, a frozen object of those
- * and nothing else, so no cast reaches another door and no binding reaches an owner's object
- * but a `Bound`'s, built here.
+ * An execution E2B billed (`e2b-hooks.ts`, its signature verified there), to the owner its
+ * sealed route names: a route only the owner's own object seals (`sealRoute`), opened here
+ * before any object is reached, its authority the event's. The owner's `sandboxBilled`
+ * answer, or null for a route of no sandbox of ours.
  */
-export function ownerObject(env: DoorsEnv, owner: string): Unbound {
-  return Object.freeze(unbound(doorsOf(env.OWNER.getByName(principal(owner))))) as
-    unknown as Unbound;
+export async function sandboxBilledBy(env: DoorsEnv, route: unknown,
+                                      event: Omit<BilledEvent, "authority">):
+    Promise<DoorAnswer<"sandboxBilled"> | null> {
+  const opened = await openRoute(env.ROUTING_KEYRING, route);
+  return opened === null ? null : env.OWNER.getByName(opened.owner)
+    .sandboxBilled(hand("billed_event", { ...event, authority: opened.authority }));
+}
+
+/**
+ * A ring of the sandbox line (`ring.ts`): `message`, one of `batch`'s, a batch the doors'
+ * queue entry took from the ring queue (`QUEUES.RING`), which only the sandbox Worker
+ * produces onto, its line naming the owner first in it. The owner's `sandboxRung` answer, or
+ * null for a message out of shape (`ownerMessage`), which reaches no object. A batch of any
+ * other queue, or a message not its own, is refused loudly: no ring is made in the doors.
+ */
+export async function sandboxRungBy(env: DoorsEnv, batch: MessageBatch<unknown>,
+                                    message: Message<unknown>):
+    Promise<DoorAnswer<"sandboxRung"> | null> {
+  if (batch.queue !== QUEUES.RING || !batch.messages.includes(message)) {
+    throw new Error("the binder rings an owner only from a message of the ring queue's batch");
+  }
+  let owner: string;
+  try {
+    ({ owner } = ownerMessage(message.body));
+  } catch {
+    return null;
+  }
+  return env.OWNER.getByName(owner).sandboxRung();
 }
 
 /**
