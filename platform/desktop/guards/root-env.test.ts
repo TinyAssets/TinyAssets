@@ -84,8 +84,8 @@ export function codeOf(text: string, keepStrings = false): string {
  * other use of `process` (its `env` by any spelling, `process["env"]`, a destructuring, an
  * alias) is refused, as is `node:process` itself.
  */
-const PROCESS_USES = Object.freeze(["arch", "argv", "exit", "exitCode", "getuid", "on", "once",
-                                    "pid", "platform", "umask"]);
+const PROCESS_USES = Object.freeze(["arch", "argv", "exit", "exitCode", "getuid", "kill", "on",
+                                    "once", "pid", "platform", "umask"]);
 const PROCESS_USE = new RegExp(`^\\s*\\.\\s*(?:${PROCESS_USES.join("|")})\\b`);
 
 /**
