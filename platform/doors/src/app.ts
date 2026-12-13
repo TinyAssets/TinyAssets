@@ -23,9 +23,12 @@
  */
 import { keyed } from "../../contract/src/checks";
 import { CHUNK_BYTES, EGRESS_BODY_MAX, MAX_LIST } from "../../contract/src/limits";
-import { SOURCES_DIR } from "../../contract/src/paths";
+import {
+  AGENT_FILES, folderPackage, PACKAGE_FILE_MAX, type PackageEntry, packageRead,
+} from "../../contract/src/agent-definition";
+import { AGENTS_DIR, SOURCES_DIR } from "../../contract/src/paths";
 import { refusalOf } from "../../contract/src/refusal";
-import { SOURCE_ID, utf8Decoder } from "../../contract/src/text";
+import { MAIN_AGENT, SOURCE_ID, utf8Decoder } from "../../contract/src/text";
 import { answerJson } from "./answers";
 import {
   type Bound, bindOwner, bindOwnerGrant, bindSignOut, bindTicket, socketRequest, withAccount,
@@ -56,7 +59,6 @@ import { toolTable } from "../../contract/src/doors";
 import { callDoor, type DoorName } from "./tools";
 import type { ValidatedAccessToken } from "@cloudflare/workers-oauth-provider";
 
-import { CAPABILITY_WORDS, RUN_CAPABILITIES } from "../../contract/src/capabilities";
 import { LAST_PLACE, ORDERS, PLACE_KINDS, platformOrders } from "../../contract/src/placement";
 import { SOCKET_FAILED, TICKET_REFUSED } from "../../contract/src/socket-shape";
 import { callbackSecret, callbackUrl, kindNamed, wakeKinds } from "../../contract/src/wake-records";
@@ -274,6 +276,59 @@ async function sourceList({ owner, sources, gate }: Served) {
   return { sources: listed, refused, owner_dir: SOURCES_DIR };
 }
 
+/**
+ * `packages`: the owner's packages, the New agent picker's choices (founder call 8), each a
+ * folder of `AGENTS_DIR` by its path and its description, `MAIN_AGENT`'s first: a package by
+ * the install's own rule (`folderPackage`), read from each folder's `agent.json` entry (no
+ * bytes) and its `manifest.json`, whose bytes are unread past `PACKAGE_FILE_MAX`. A folder
+ * whose manifest is no file is no package; one the rule refuses otherwise is `refused` in its
+ * words, by its folder; so are the folders past one listing, as `sources` tells its own (the two
+ * routes' `limits-audit.md` rows). With no agents' folder there is no package. Picking one is
+ * `tools/package_copy`, the one way an agent is made.
+ */
+async function packageList({ owner }: Served) {
+  const { binding, stub } = owner;
+  const packages: { package: string; description: string }[] = [];
+  const refused: { path: string; why: string }[] = [];
+  let page: Awaited<ReturnType<typeof stub.fileList>>;
+  try {
+    page = await stub.fileList(binding, { dir: AGENTS_DIR, limit: MAX_LIST });
+  } catch (error) {
+    if (refusalOf(error)?.code === "not_found") {
+      return { packages, refused };
+    }
+    throw error;
+  }
+  for (const { path: folder } of page.entries as { path: string }[]) {
+    const entry = async (name: string) =>
+      (await stub.fileStat(binding, { path: `${folder}/${name}` })).entry as PackageEntry | null;
+    try {
+      const manifest = await entry(AGENT_FILES.package);
+      const read = packageRead(manifest)
+        ? await wholeFile(owner, `${folder}/${AGENT_FILES.package}`, PACKAGE_FILE_MAX) : null;
+      const { description } = folderPackage(folder, {
+        agent: await entry(AGENT_FILES.agent),
+        manifest: read === null ? manifest : { kind: "file", size: read.size },
+        bytes: read?.bytes ?? null });
+      packages.push({ package: folder, description });
+    } catch (error) {
+      const refusal = refusalOf(error);
+      if (refusal?.code === "invalid" || refusal?.code === "agent_file_invalid") {
+        refused.push({ path: folder, why: refusal.message });
+      } else if (refusal?.code !== "not_found") {
+        throw error;
+      }
+    }
+  }
+  if (page.next !== null) {
+    refused.push({ path: AGENTS_DIR, why: `${AGENTS_DIR} holds more folders than one listing ` +
+                                          `reads: those after ${page.next} are not read` });
+  }
+  const main = `${AGENTS_DIR}/${MAIN_AGENT}`;
+  return { packages: [...packages.filter((p) => p.package === main),
+                      ...packages.filter((p) => p.package !== main)], refused };
+}
+
 /** `tools/<name>`: one tool of the table, called by the owner as itself. */
 const ownerTool: Route = async ({ owner: { binding, stub }, body, rest: name, request }) => {
   const tool = toolTable().find((row) => row.name === name);
@@ -454,8 +509,7 @@ function routes() {
     "registrations/decline": { door: "registerDecline" },
     "grants": { door: "grantList", body: "empty" },
     "grants/set": { serve: grantSet },
-    "capabilities": { body: "empty", serve: async () => ({
-      capabilities: RUN_CAPABILITIES.map((id) => ({ id, words: CAPABILITY_WORDS[id] })) }) },
+    "packages": { body: "empty", serve: packageList },
     "tools": { body: "empty", serve: async () => ({
       tools: toolTable().map(({ name, title }) => ({ name, title })) }) },
     "files/read": { serve: fileRead },

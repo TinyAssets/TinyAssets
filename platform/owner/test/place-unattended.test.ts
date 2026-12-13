@@ -353,12 +353,34 @@ describe("the owner's AI app as a waiting run's move (place-app.md)", () => {
                                                         place: "main_pull" }))).code)
       .toBe("run_not_movable");
     // Attended work, with no due, that no attended order hands to a pull-only agent: Muse is
-    // listed, and the move hands it over.
+    // listed, at the place the move would hand it to, and its sign-in named no app, so none is
+    // named; the move hands it over there.
     const attended = await ownerWaits(r.stub, r.bind(), "main");
-    expect(await status(r, attended)).toMatchObject({ state: "waiting",
-                                                      movable: ["main_pull"] });
+    expect(await status(r, attended)).toMatchObject({ state: "waiting", movable: [
+      { kind: "main_pull", place: `main:${muse.agent}`, app: null, app_verified: null }] });
     expect(await r.stub.runMove(owner, { run_id: attended.run_id, place: "main_pull" }))
       .toMatchObject({ state: "running", place: `main:${muse.agent}`, movable: [] });
+  });
+
+  it("names the AI app the move would hand the run to, by its client's vendor, in every answer " +
+     "the owner moves runs from", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    // A verified Claude sign-in that registered Grok's own delivery method is Claude.
+    const claude = await ownMuse(r, "webhook", { id: "claude", verified: true });
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, agents: { main: { places: ["device", "main_pull"] } } }));
+    const attended = await ownerWaits(r.stub, r.bind(), "main");
+    const moves = [{ kind: "main_pull", place: `main:${claude.agent}`, app: "Claude",
+                     app_verified: true }];
+    expect(await status(r, attended)).toMatchObject({ state: "waiting", movable: moves });
+    expect((await r.stub.runList(r.bind(), {})).runs.find((run) =>
+      run.run_id === attended.run_id)).toMatchObject({ movable: moves });
+    // The move hands it to that agent, as the button named it.
+    expect(await r.stub.runMove({ ...r.session(), control: OPEN_RECORD },
+                                { run_id: attended.run_id, place: "main_pull" }))
+      .toMatchObject({ state: "running", place: `main:${claude.agent}`, app: "Claude",
+                       movable: [] });
   });
 });
 

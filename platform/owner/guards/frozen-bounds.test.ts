@@ -37,7 +37,8 @@ import {
   CHUNK_ROW_BYTES, CLIENT_WRITER, CLIENTS, CONTENT_BYTES, ENTRY_BYTES, HISTORY_BYTES,
   SCOPE_REF_BYTES, SHARE_BYTES,
 } from "../src/manifest";
-import { MAIN_AGENT, OWNER } from "../src/authority";
+import { OWNER } from "../src/authority";
+import { MAIN_AGENT } from "../../contract/src/text";
 import type { Migration } from "../../contract/src/migrate";
 import { MIGRATIONS } from "../src/schema";
 import { SEGMENT_LEAST_BYTES } from "../src/segments";
