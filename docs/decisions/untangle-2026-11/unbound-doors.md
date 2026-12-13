@@ -1,94 +1,179 @@
 # unbound-doors as built (2026-12-13)
 
 `untangle/unbound-doors`, the `postmaster` row's open item: `postmaster.md` decision 3 and its
-Owed line (#6092): each door that takes no binding (`devicePairClaim`, `sandboxBilled`,
-`sandboxRung`) reached only through the credential its caller verified, never a bare owner
-name. The research came first (Fact 14), written and committed before any code, on main
-`fffef32f4`.
+Owed line (#6092, head `7d10dff20`): each door that takes no binding (`devicePairClaim`,
+`sandboxBilled`, `sandboxRung`) reached only through what names its owner for it (the ring
+queue's message, which only the sandbox Worker puts; E2B's signed event and its sealed route;
+the pairing code's routing MAC, which `pairCode` already checks), never a bare owner name. The
+research came first (Fact 14), committed before any code (`e95179fb6`, on main `fffef32f4`).
+It was corrected mid-build by #6092's sweep against the source: the ring is not a credential,
+and what each door does is said below as the sweep found it.
 
 ## Research
 
-**Every way into the three doors, and what each caller had verified there:**
+**Every way into the three doors, and what each caller had checked there:**
 
 - **`ownerObject(env, owner)`** (`doors/src/binder.ts`), exported, takes a bare owner name and
   hands a frozen object of the three. Its callers:
-  - `ring.ts` `ringQueue`: the owner from `ownerMessage(message.body)`, shape alone. What makes
-    the message the sandbox line's is its delivery: the doors' queue entry (`index.ts`)
-    dispatches the batch by its queue's name (`QUEUES.RING`), which only the sandbox Worker
-    produces onto (`contract/services.json`, `sandbox/src/env.ts` `RING`); the line
-    (`slots.ts` `#ring`) takes the owner from the owner's own sandbox handle (`control.ts`
-    `this.#owner`, its object's own name). Calls `sandboxRung()`.
-  - `e2b-hooks.ts` `e2bLifecycle`: E2B's signature verified (`signed`), then the owner and
-    authority from `openRoute(env.ROUTING_KEYRING, event.route)`, a route the owner's own
-    object sealed for itself (`owner/src/launch.ts`, `owner/src/signins.ts`). Calls
+  - `ring.ts` `ringQueue`: the owner from `ownerMessage(message.body)`, its shape alone
+    (`{ owner }`, a principal). What makes it the sandbox line's is where it came from: the
+    doors' queue entry (`index.ts`) dispatches the batch by its queue's name (`QUEUES.RING`),
+    and the line (`sandbox/src/slots.ts` `#ring`) puts the owner first in it, which the
+    owner's own sandbox handle gave it (`control.ts` `this.#owner`, its object's own name).
+    Calls `sandboxRung()`.
+  - `e2b-hooks.ts` `e2bLifecycle`: E2B's signature over the body verified (`signed`), then the
+    owner and authority from `openRoute(env.ROUTING_KEYRING, event.route)`, a route the owner's
+    own object sealed for itself (`owner/src/launch.ts`, `owner/src/signins.ts`). Calls
     `sandboxBilled(hand("billed_event", { ...billed, authority }))`.
-  - the binder's `pairCode`: the owner and the secret's hash from `verifyToken(..., "pair",
-    code)`, a token the owner's own object minted for itself (`owner/src/devices.ts`
-    `devicePair`). It hands `{ stub, owner, hash }`, and `device.ts` `poll` calls
-    `code.stub.devicePairClaim({ code: code.hash, key_id, proof })`.
+  - the binder's `pairCode`: the owner and the code's secret's hash from `verifyToken(...,
+    "pair", code)`, a routing MAC the owner's own object minted for itself
+    (`owner/src/devices.ts` `devicePair`). It hands `{ stub, owner, hash }`, and `device.ts`
+    `poll` calls `code.stub.devicePairClaim({ code: code.hash, key_id, proof })`.
 - **Every bound stub passes the three through too** (`boundStub`'s `...unbound(call)`), so an
-  MCP account's or an API key's `Bound` reaches its owner's three doors with nothing of theirs.
-  Nothing calls them there (`git grep`: no `stub.sandboxRung`, `stub.sandboxBilled` or
-  `stub.devicePairClaim` on a `Bound`).
-- **What the object checks:** `devicePairClaim` holds the code's hash to its own pairing row
-  (`devices.ts`), so a bare name claims nothing but is answered `expired`; `sandboxBilled`
-  counts any well-shaped event inside its window, once an execution (`sandbox-time.ts`);
-  `sandboxRung` starts the waiting runs, answers how many, and leaves the line at none
-  (`runs.ts`). None knows who called. So a doors source naming another owner could write to
-  its meter, move it in the line, and carry `counted` and `waiting` back.
-- **Who makes the credentials:** only an owner's own object, for itself (`mintToken` in
+  MCP account's or an API key's `Bound` reaches its owner's three doors with nothing that
+  names that owner for them. Nothing calls them there (`git grep`: no `stub.sandboxRung`,
+  `stub.sandboxBilled` or `stub.devicePairClaim` on a `Bound`).
+- **What the doors do** (`owner/src`): `devicePairClaim` takes the code's 64-hex hash and a
+  16-hex `key_id`, a helper's pairing its key's proof too, and claims the pairing whose row
+  holds that hash, so a bare name with no code claims nothing but is answered `expired`;
+  `sandboxBilled` adds a well-shaped event inside its window to the meter, once an execution,
+  and answers whether it counted; `sandboxRung` clears `held = 'line'` on the owner's runs, so
+  they go through their whole admission again, answers how many were held, and leaves the line
+  at none (`runs.ts`). None knows who called. So a doors source naming another owner could
+  write to its meter, move its runs and its place in the line, and carry `counted` and
+  `waiting` back.
+- **Who makes the codes and routes:** only an owner's own object, for itself (`mintToken` in
   `devices.ts`, `relay.ts` and `launch.ts`, `sealRoute` in `launch.ts` and `signins.ts`, each
-  with `o.owner()`). No doors source mints or seals (`git grep`), and nothing holds that.
+  with `o.owner()`). No doors source mints or seals (`git grep`), and nothing held that.
+
+**Does the ring queue's message name its owner well enough?** The coordinator's question,
+after #6092's sweep.
+
+- **The write is the sandbox Worker's alone, by binding.** The ring queue's one producer
+  binding is the sandbox Worker's `RING` (`sandbox/wrangler.jsonc`); each Worker's producers
+  are pinned by its rules and the config guard (`ci/kit/config.ts` `queueProblems`:
+  `sandbox/guards/rules.ts` `RING`, `PAGES`; `doors/guards/rules.ts` `IMPORTS`, `OPERATOR`;
+  `owner/guards/rules.ts` `ERASURES`, and `BOUND_QUEUES` for a bound Worker). The doors
+  consume it and bind no producer of it.
+- **No doors source writes it any other way.** The Queues HTTP API sends with an account
+  token (the deploy kit's, as it sends to `OPERATOR`), and the doors hold no Cloudflare token:
+  their secrets are the four `doors/guards/rules.ts` names.
+- **But a doors source needs no write.** It can call the consumer's code with a batch it
+  builds, as `ringQueue(batch, env)`, or name the owner to `ownerObject` directly. That is
+  the open path, not the queue.
+- **What the message reaches grants nothing and carries nothing back.** The owner's runs held
+  on the line try their own admission again; the answer goes to the consumer, which drops it.
+  A sandbox Worker that put the wrong owner would make that owner's runs try again, and no
+  more.
+
+So the message names its owner well enough once only the queue entry can hand one in: the
+binder takes the message with its batch, holds the batch to the ring queue's name and the
+message to that batch, and the guard holds that only the queue entry and the binder name
+`RING`. It stays a delivery, not a signed credential (below).
 
 **Shapes weighed:**
 
-1. **`ownerObject` taking a verified-credential type.** The three verified values (`verifyToken`'s
-   `{ owner, expires, hash }`, `SandboxRoute`, `OwnerMessage`) are each an object with an
-   `owner` string, so a bare `{ owner }` passes `tsc`, and any brand is one cast away. #6091's
-   seven rounds of review found a hole in every such type rule (reviews 6318918127 to
-   6319841463), and its hold moved to run time in the binder (`postmaster.md` decision 2).
-   Refused.
+1. **`ownerObject` taking a verified type.** The three checked values (`verifyToken`'s `{ owner,
+   expires, hash }`, `SandboxRoute`, `OwnerMessage`) are each an object with an `owner` string,
+   so a bare `{ owner }` passes `tsc`, and any brand is one cast away. #6091's seven rounds of
+   review found a hole in every such type rule (reviews 6318918127 to 6319841463), and its hold
+   moved to run time in the binder (`postmaster.md` decision 2). Refused.
 2. **Each door taking the proof and checking it again in the object.** The pairing already
    checks its hash there; `sandboxBilled` could take the sealed route (the owner holds the
-   keyring, `doors/guards/rules.ts` `SHARED_SECRETS`). But the ring carries no proof to take,
-   it changes three doors' wire (`doors.json` args, `requests.ts`, the handed shapes and the
-   owner's tests), and it repeats a check the binder makes, where ADR-032 d2 puts every
-   credential's turning into an owner's object. Refused.
-3. **No `ownerObject`: one entry in the binder per credential**, each taking the credential
-   as presented, verifying it there and calling its one door, handing no object; and no bound
-   stub carries a door that takes no binding. Chosen.
+   keyring, `doors/guards/rules.ts` `SHARED_SECRETS`). But the ring has no proof to take, it
+   changes three doors' wire (`doors.json` args, `requests.ts`, the handed shapes and the
+   owner's tests), and it repeats a check the binder makes, where ADR-032 d2 puts every turning
+   of a credential into an owner's object. Refused.
+3. **No `ownerObject`: one entry in the binder for each door**, taking what names its owner as
+   presented, checking it there and calling its one door, handing no object; and no bound stub
+   carries a door that takes no binding. Chosen.
 
-**The ring has no key.** Two ways to give it its credential:
-
-- **Seal it:** the start's sealed route rides into the line (`slots.wait(owner, ceiling,
-  route)`, a `SandboxSlots` migration for a `route` column) and the ring is `{ route }`.
-  Refused: the line rings only its head (`slots.ts` `#ring`, `#arm`), so a route the doors
-  cannot open (sealed under a kid a later rotation dropped, or a row from before the
-  migration) leaves the head unrung for good and every owner behind it waiting, against the
-  founder's rule that no run dies at the ceiling; and it moves a migration and a queue shape
-  across three Workers' deploys.
-- **Its delivery is its credential:** the binder takes the batch and the message, holds the
-  batch to the ring queue's name and the message to that batch, and reads the owner there;
-  the guard holds that only the doors' queue entry and the binder name `RING`, so no doors
-  source makes a ring batch. Chosen. What it leaves: a batch made with the queue's name
-  spelled as a string passes the binder, and the guard is a tripwire for our own code, not
-  proof against deliberate evasion (as its header says).
+**Sealing the ring instead** (the start's sealed route riding into the line, `slots.wait(owner,
+ceiling, route)`, a `SandboxSlots` migration for a `route` column, the ring `{ route }`) was
+refused: the line rings only its head (`slots.ts` `#ring`, `#arm`), so a route the doors cannot
+open (sealed under a kid a later rotation dropped, or a row from before the migration) leaves
+the head unrung for good and every owner behind it waiting, against the founder's rule that no
+run dies at the ceiling; and it moves a migration and a queue shape across three Workers'
+deploys, for a door that grants nothing.
 
 **The guard (`doors/guards/binder.test.ts`):** `NAMERS` (`bound`, `ownerObject`) becomes the
-binder's functions that verify a credential and name its owner's object: `bound` and the three
+binder's functions that check what names an owner and name its object: `bound` and the three
 entries; a new namer, `ownerObject` back among them, fails it. Two rules join it: no doors
-source names `mintToken` or `sealRoute`, so a pair code or a sealed route the doors take was
-made by its owner's own object; and only `index.ts` and the binder name `RING`. `OWN_OBJECTS`
-is unchanged: it names the sandbox and codemode Workers' own classes, no owner's.
+source names `mintToken` or `sealRoute`, so a code or route the doors take was made by its
+owner's own object; and only `index.ts` and the binder name `RING`, so no doors source makes a
+ring batch. `OWN_OBJECTS` is unchanged: it names the sandbox and codemode Workers' own classes,
+no owner's.
 
-**Failing closed:** a door added to the contract's `UNBOUND` is on no bound stub (`boundStub`
-filters by `UNBOUND_DOORS`) and on no entry, so no source reaches it until the binder gives it
-one with its credential; the test of each entry (`Record<UnboundDoor, ...>`) fails `tsc` until
-it has its case. A new bare-name caller has nothing to call: `ownerObject` is gone, and a new
-`getByName` fails the guard.
-
-**Checked against the intent:** ADR-032 d2 (the binder alone turns a credential into an owner's
+**Checked against the intent:** ADR-032 d2 (the binder alone turns what names an owner into its
 object, now at all three), founder call 16 and `postmaster.md` decision 3 (the third way
-between owners closes, so none is left but the postmaster's), Fact 8 (an unverified credential
-reaches nothing and is said so; a batch of another queue throws), Direction 6 (the binder holds
-it in one place; no wire change). No founder decision is needed.
+between owners closes, so none is left but the postmaster's), Fact 8 (anything else reaches
+nothing: a bad code or route is answered as none, a batch of another queue or a message not
+its own throws), Direction 6 (held in one place, no wire change). No founder decision is
+needed.
+
+## Decisions
+
+1. **`ownerObject` and `Unbound` are gone.** Three entries take their place in
+   `doors/src/binder.ts`, each checking what names its owner and calling its one door:
+   - `pairCode(env, code)`: the routing MAC verified as before; it hands the owner and a
+     `claim({ key_id, proof })` that calls that owner's `devicePairClaim` with the code's own
+     hash, so no caller passes a hash or an owner of its own (`device.ts` `poll`).
+   - `sandboxBilledBy(env, route, event)`: the sealed route opened here, its authority the
+     event's; null for a route of no sandbox of ours (`e2b-hooks.ts`, which still verifies
+     E2B's signature first and answers `unrouted`).
+   - `sandboxRungBy(env, batch, message)`: the batch held to `QUEUES.RING` and the message to
+     that batch, else a loud refusal; null for a message out of shape (`ring.ts` drops it, as
+     before).
+2. **No bound stub carries a door that takes no binding** (`boundStub`, `BoundStub`). So a door
+   added to the contract's `UNBOUND` is reached by no source until the binder gives it an entry
+   with what names its owner, and `doors/test/binder.test.ts`'s `Record<UnboundDoor, ...>`
+   fails `tsc` until it has its case.
+3. **The guard** as above: `NAMERS` the four, no `mintToken` or `sealRoute` in the doors, and
+   `RING` only in `index.ts` and the binder.
+
+On the wire nothing changes; the three doors' handlers in the owner are untouched.
+
+Tests: `doors/test/binder.test.ts` "carries on no bound stub a door that takes no binding,
+whatever its kind" and "reaches each door that takes no binding only through what names its
+owner for it, checked in the binder, so a new one fails until it has its own" (each door: a
+bare owner name and a code or route under a kid the doors do not hold reach nothing, as do a
+socket ticket at the pairing and a ring of another queue or not its batch's; what names the
+owner reaches its door); `doors/test/e2b-hooks.test.ts` "bills the authority its sealed route
+names, never one the event carries" (new: no test held the authority before); the guard's
+"sees" and "allows" cases for each rule; `ring.test.ts` and `device.test.ts` unchanged and
+passing through the entries.
+
+## Mutations
+
+Each run once on `bc1784382` or after, its tests shown failing, then restored with `git
+checkout`.
+
+| Mutation | Fails |
+|---|---|
+| `ownerObject(env, owner)` exported from the binder again | guard: "finds the binder alone binding, in every Worker's source" |
+| `pairCode` also takes a `socket` token | "reaches each door that takes no binding only through what names its owner for it…" |
+| `sandboxBilledBy` takes a bare owner name as its route | the same |
+| `sandboxRungBy` takes a batch of any queue | the same |
+| `sandboxRungBy` takes a message not its batch's | the same |
+| `boundStub` passes the three doors through again | "carries on no bound stub a door that takes no binding, whatever its kind" |
+| `sandboxBilledBy` bills `owner`, not the route's authority | `e2b-hooks.test.ts` "bills the authority its sealed route names…" |
+| `pairCode`'s claim with another hash, or to another owner's object | `device.test.ts` "answers RFC 8628's shape…", "is approved only in the owner's session…", "is denied by the owner…" |
+| the guard's `mintToken`/`sealRoute` rule off | its two "sees" cases |
+| the guard's `RING` rule off | its "sees" case in `ring.ts` |
+| `ownerObject` added to `NAMERS` | its "sees" case in the binder |
+| `collectionGet` added to the contract's `UNBOUND` | `npm run typecheck`: TS2741 at the test's `Record<UnboundDoor, ...>` |
+
+## Found while building (Fact 17)
+
+- The authority E2B's events are billed under came from the route, but no test held it; the
+  new `e2b-hooks.test.ts` case does.
+- #6092 adds its own test of the three, "reaches each door that takes no binding only as its
+  case here", through `ownerObject`; this branch's replaces it when main is merged after #6092
+  lands, and the `postmaster` row's proof cell then cites this one (Owed).
+
+## Owed
+
+- [ ] On #6092's merge, this branch merges main (no rebase) and closes the row there: ticks
+  `postmaster.md`'s unbound-doors line, moves the `postmaster` row in `docs/commitments.md` to
+  `proven-by-test-only` with this log's tests as its proof, recounts `commitments-table.md`
+  decision 3, and notes it in `tasks.md`'s item 16 (#6092, `untangle/unbound-doors`).

@@ -19,11 +19,12 @@
  * the `Bound`'s `binding` field: `rebound` as it was, `withAccount` with the control record
  * alone changed, and `bindSignOut` as its owner's sign-out, from an account or session
  * binding alone. None changes an owner, a caller or a kind but that sign-out's. Each door that
- * takes no binding (`UNBOUND_DOORS`) is reached only through its own credential, verified
- * here, and by no bound stub: `pairCode` a device code's MAC (`devicePairClaim`, its hash
- * fixed), `sandboxBilledBy` E2B's sealed route (`sandboxBilled`, its authority the route's)
- * and `sandboxRungBy` a batch of the sandbox line's ring queue (`sandboxRung`); each calls
- * its one door and hands no object, so no bare owner name reaches one (`unbound-doors.md`).
+ * takes no binding (`UNBOUND_DOORS`) is reached only through what names its owner for it,
+ * checked here, and by no bound stub: `pairCode` a pairing code's routing MAC
+ * (`devicePairClaim`, the code's hash fixed), `sandboxBilledBy` E2B's sealed route
+ * (`sandboxBilled`, its authority the route's) and `sandboxRungBy` a message of the ring
+ * queue's batch, which only the sandbox Worker puts (`sandboxRung`); each calls its one door
+ * and hands no object, so no bare owner name reaches one (`unbound-doors.md`).
  * `mcpOrigin`, `localOrigin`, `installationOf`, `mcpClient`, `ownerOf` and `deviceToken` read
  * a credential's parts; and `socketRequest` and `deviceSocketRequest` build a socket request
  * from a `Bound`. Only `bound` and those three entries name an owner's object, and no other
@@ -172,8 +173,8 @@ type Doors = Readonly<Record<string, (...args: unknown[]) => Promise<unknown>>>;
  * that take a binding, each taking `binding` itself and no other object (a spread, a clone, a
  * cast or another owner's binding is another object), and its `fetch` only a request whose
  * binding (`BINDING_HEADER`, as `socketRequest` and `deviceSocketRequest` write it) is that
- * binding's text. The doors that take no binding are not on it: each is reached through its
- * own credential alone (`pairCode`, `sandboxBilledBy`, `sandboxRungBy`). The object itself
+ * binding's text. The doors that take no binding are not on it: each is reached only through
+ * what names its owner for it (`pairCode`, `sandboxBilledBy`, `sandboxRungBy`). The object itself
  * stays in here, so nothing reaches it with another binding; its `Rebinder` (`REBIND`) builds
  * its binding again.
  */
