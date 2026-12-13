@@ -200,9 +200,10 @@ their check living in the policy document; the ranking's `place`; the starter's 
 - [x] "Move to…" one run, and the app's offer, pin and fallback switch written to the owner's
   policy (`untangle/place-app`). Done for one waiting run and the offer (`place-app.md`); the
   pin shown apart and the fallback switch are owed there (`untangle/place-app-2`).
-- [x] A subscription at its vendor's limit: the next run goes to another subscription or waits,
-  never a key by default (`untangle/vendor-limit-move`). Done in `vendor-limit-move.md`; a held
-  schedule decided at its fire is owed there (`untangle/vendor-limit-move-2`).
+- [x] ~~A subscription at its vendor's limit: the next run goes to another subscription or waits,
+  never a key by default (`untangle/vendor-limit-stop`).~~ Done by `untangle/vendor-limit-move`
+  (`vendor-limit-move.md`); a held schedule decided at its fire is owed there
+  (`untangle/vendor-limit-move-2`).
   - Its key-side analogue, the next model on the same key, is the vendor's own fallback list
     (ADR-040 decision 2, `model-fallbacks.md`, `untangle/model-fallbacks-2`).
 - [x] `warm_first` is read once a kind holds more than one place for a run
