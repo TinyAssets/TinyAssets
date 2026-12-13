@@ -58,13 +58,14 @@
  *      unknown>`); a member of ours, a package type's type argument, or an element, index or answer
  *      that loses one in turn, past four levels any that carries; a union with any member it fits
  *      that loses it (any member, where it fits none); or a callback of ours a package hands one,
- *      or a written function so handed (`calledBack`), one wrapped in casts taken as its outermost
- *      cast is (`castOuter`), so its own parameters are read. None where its own type flows on
- *      (`const p = pool`), a pattern with no type reads it, at `satisfies`, where it is awaited, or
- *      where it is taken as its own package's type (a `Dispatcher` parameter): its openers are
- *      counted where called. And an `any` or `unknown`, written or cast, taken as a type that hands
- *      a carrier (`hands`: `pool.on("connect", h)` for an `h: any`, a `Dispatcher` parameter):
- *      opting out of typing where a package hands one is a reach.
+ *      or a written function so handed (`calledBack`, a rest parameter taking each from its place
+ *      on), one wrapped in casts taken as its outermost cast is (`castOuter`), so its own
+ *      parameters are read. None where its own type flows on (`const p = pool`), a pattern with no
+ *      type reads it, at `satisfies`, where it is awaited, or where it is taken as its own
+ *      package's type (a `Dispatcher` parameter): its openers are counted where called. And an
+ *      `any`, `unknown` or `never`, written or cast, taken as a type that hands a carrier (`hands`:
+ *      `pool.on("connect", h)` for an `h: any`, a `Dispatcher` parameter): opting out of typing
+ *      where a package hands one is a reach.
  *   3. A network value the compiler never typed, allowed nowhere ("type it"): the runtime's
  *      opener on an `any` receiver (`(globalThis as any).fetch`, a page's undeclared
  *      `window.fetch`) or undeclared (a page's `XMLHttpRequest`); a module loaded untyped
@@ -82,9 +83,9 @@
  *   (`NOT_OURS`), at top level or in an environment.
  *
  * Each finding is allowed in its file with its reason (`PI_IMPORTS`, `CALL_SITES`,
- * `NETWORK_SITES`), exactly: one no table names fails with its lines, and so does an entry
- * that no longer holds. A provider's host is named nowhere here: a fetch to one read from the
- * source records is found by where the fetch is, and one spelled in code is the vendor-name guard's
+ * `NETWORK_SITES`), exactly: one no table names fails with its lines, and so does an entry that no
+ * longer holds. A provider's host is named nowhere here: a fetch to one read from the source
+ * records is found by where the fetch is, and one spelled in code is the vendor-name guard's
  * (`vendor-names.test.ts`). The guard holds the rule above; a finding outside it goes to this list,
  * not into a new rule, unless it is ordinary code a builder of ours would write that the rule
  * claims to cover. What it does not see, each a reviewer's: code in a string (`eval`, `new
@@ -92,11 +93,12 @@
  * script: the installer's `tinyassets-install.sh`); what a process the runner starts does (the
  * engine, the owner's own); each new caller of a function of ours whose body holds an allowed reach
  * (`trustedFetch`, which `forward.ts` hands on), counted once where its body is; what a package
- * does with a value its own type keeps; a value a package's own declaration types `any` but a
- * call's answer from a carrier; a type predicate or assertion function of ours that narrows a value
- * to a type it does not fit (a cast the compiler does not mark as one); a page's HTML and
- * navigation (a script or link it loads, a form); DNS (a lookup asks no model); and an allowed
- * reach retargeted while its count stands.
+ * does with a value its own type keeps; a value spread into a call's arguments, which the compiler
+ * takes as no type (`pool.on(...(args as [string, any]))`); a value a package's own declaration
+ * types `any` but a call's answer from a carrier; a type predicate or assertion function of ours
+ * that narrows a value to a type it does not fit (a cast the compiler does not mark as one); a
+ * page's HTML and navigation (a script or link it loads, a form); DNS (a lookup asks no model); and
+ * an allowed reach retargeted while its count stands.
  */
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generative-ai.lazy";
@@ -916,8 +918,8 @@ const hands = (type: ts.Type, at: Compiled): boolean => within(type, HANDERS, (e
  * argument or an answer is taken so; or where a function of ours is handed one (`calledBack`). Into
  * its own package's type (a `Dispatcher` parameter) a value keeps its openers, found where they are
  * called, and a package's type is read no deeper than its type arguments: what it holds, it holds
- * as its own types. An `any` or `unknown` leaves wherever it is taken as a type that hands a
- * carrier (`hands`): opting out of typing where a package hands one. Into a union it leaves where
+ * as its own types. An `any`, `unknown` or `never` leaves wherever it is taken as a type that hands
+ * a carrier (`hands`): opting out of typing where a package hands one. Into a union it leaves where
  * any member it fits loses it (any member, where it fits none). A pair is asked once (`asked`), and
  * one nested past `DEEPEST` counts where it carries the network, the side that misses nothing.
  */
@@ -937,7 +939,7 @@ function escapes(source: ts.Type, target: ts.Type, at: Compiled,
   if (!carrying && !hands(into, at)) {
     return false;
   }
-  if ((from.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) {
+  if ((from.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Never)) !== 0) {
     return true;
   }
   if (depth > DEEPEST) {
@@ -1020,19 +1022,38 @@ const typeArguments = (type: ts.Type, checker: ts.TypeChecker): readonly ts.Type
 /**
  * Whether a function of `from` taken as `into` is handed, by whoever calls it, a value its
  * parameter takes as a type the network leaves in (`escapes`): a callback of ours whose
- * parameter is `any` or ours, where its caller's carries the network.
+ * parameter is `any` or ours, where its caller's carries the network; a rest parameter takes
+ * each value from its place on (`(...a: any[]) => void` takes a `Dispatcher[]` as `any`).
  */
 function calledBack(from: ts.Type, into: ts.Type, at: Compiled,
                     asked = new Map<ts.Type, Set<ts.Type>>(), depth = 0): boolean {
   const { checker } = at;
   const given = into.getCallSignatures();
   return from.getCallSignatures().some((own) => given.some((caller) =>
-    own.getParameters().some((parameter, i) => {
-      const handed = caller.getParameters()[i];
-      return handed !== undefined && escapes(checker.getTypeOfSymbol(handed),
-                                             checker.getTypeOfSymbol(parameter), at, asked,
-                                             depth + 1);
+    caller.getParameters().some((handed, i) => {
+      const parameter = takes(own, i, checker);
+      return parameter !== undefined
+        && escapes(checker.getTypeOfSymbol(handed), parameter, at, asked, depth + 1);
     })));
+}
+
+/**
+ * The type the function `signature` takes its `i`th argument as: its parameter's, or its rest
+ * parameter's for that place (a tuple's element, else an array's), or undefined past its last.
+ */
+function takes(signature: ts.Signature, i: number, checker: ts.TypeChecker): ts.Type | undefined {
+  const parameters = signature.getParameters();
+  const last = parameters.at(-1);
+  const declared = last?.valueDeclaration;
+  if (last === undefined || declared === undefined || !ts.isParameter(declared)
+      || declared.dotDotDotToken === undefined || i < parameters.length - 1) {
+    const parameter = parameters[i];
+    return parameter && checker.getTypeOfSymbol(parameter);
+  }
+  const rest = checker.getTypeOfSymbol(last);
+  return checker.isTupleType(rest)
+    ? checker.getTypeArguments(rest as ts.TypeReference)[i - parameters.length + 1]
+    : checker.getIndexTypeOfType(rest, ts.IndexKind.Number);
 }
 
 /**
@@ -1209,10 +1230,10 @@ const handedOn = (type: ts.Type, checker: ts.TypeChecker): string =>
  * union or intersection it is read on (`declaredBy`), called or handed on; and every expression
  * whose value carries the network where the type it is taken as (`takenAs`) loses it (`escapes`),
  * or a function written in place, or a literal's method, that a caller hands such a value
- * (`calledBack`), taken as its outermost cast is; and every `any` or `unknown` taken as a type that
- * hands a carrier (`hands`). A literal carries where a member, element or spread of it does,
- * however deep; a literal or cast counted counts for what is written in it. A binding's fetch is
- * none.
+ * (`calledBack`), taken as its outermost cast is; and every `any`, `unknown` or `never` taken as a
+ * type that hands a carrier (`hands`). A literal carries where a member, element or spread of it
+ * does, however deep; a literal or cast counted counts for what is written in it. A binding's fetch
+ * is none.
  */
 function reaches(files: ReadonlyMap<string, string>, at: Compiled): Hit[] {
   const hits: Hit[] = [];
@@ -1679,6 +1700,8 @@ describe("the no-model-call guard", () => {
         "export const recastOn = () => pool.on(\"connect\",",
         "  ((o, t) => void [o, t]) as unknown as (o: URL, t: Dispatcher[]) => void);",
         "export const opaque = (h: any) => pool.on(\"connect\", h);",
+        "export const muted = (h: unknown) => pool.on(\"connect\", h as never);",
+        "export const rested = () => pool.on(\"connect\", (...a: any[]) => void a);",
       ].join("\n"),
       "gateway/src/probe-taint.ts": [
         take("createModels"),
@@ -1704,6 +1727,7 @@ describe("the no-model-call guard", () => {
       ...at(34, "Dispatcher handed on"), ...at(35, "{ p: Agent; } handed on"),
       ...at(36, "(o: any, t: any) => undefined handed on"),
       ...at(38, "(o: any, t: any) => undefined handed on"), ...at(39, "any handed on"),
+      ...at(40, "never handed on"), ...at(41, "(...a: any[]) => undefined handed on"),
       "gateway/src/probe-taint.ts:2: MutableModels handed on",
     ]);
   });
