@@ -1,16 +1,18 @@
 /**
  * One of the owner's settings on this computer, kept in the app's own data beside its sign-in
  * and its device, by the same store (`keychain.ts` `Kept`), and read back at each start: "Runs
- * at once" (`capacity.ts`) and "Keep this computer awake" (`awake.ts`). Each is the owner's own,
- * off by default (Fact 15), and off is kept as no file, as a computer that never set one. A
- * value is checked by the setting's own function, which throws for any value it does not take
- * and gives null for off, so a value is never clamped into one the owner did not choose.
+ * at once" (`capacity.ts`), "Keep this computer awake" (`awake.ts`) and the folders granted
+ * (`folders.ts`). Each is the owner's own, off by default (Fact 15), and off is kept as no
+ * file, as a computer that never set one. A value is checked by the setting's own function,
+ * which throws for any value it does not take and gives null for off, so a value is never
+ * clamped into one the owner did not choose.
  *
  * A kept value the keychain cannot open (forgotten, as that store forgets any) or one the check
  * refuses (written by anything but this app) is said in the window, in the setting's own words,
  * and stands off until the owner sets it again (Fact 8). Where the keychain keeps nothing, the
  * setting lasts until the app quits, and the window says so (`kept`). Each change is told
- * (`changed`), to the window and to whatever takes the setting.
+ * (`changed`), to the window and to whatever takes the setting. One refused where it is taken
+ * stands off there (`standOff`) and stays the owner's, kept, for the next start and change.
  */
 import { EventEmitter } from "node:events";
 
@@ -48,6 +50,7 @@ export class Setting<T> extends EventEmitter<{ changed: [] }> {
   readonly #file: Kept | null;
   readonly #check: Check<T>;
   #value: T | null;
+  #chosen: T | null;
   #kept: boolean;
   #said: string | null;
 
@@ -56,6 +59,7 @@ export class Setting<T> extends EventEmitter<{ changed: [] }> {
     this.#file = read.file;
     this.#check = read.check;
     this.#value = read.value;
+    this.#chosen = read.value;
     this.#kept = read.file !== null;
     this.#said = read.said;
   }
@@ -84,6 +88,14 @@ export class Setting<T> extends EventEmitter<{ changed: [] }> {
     return this.#value;
   }
 
+  /**
+   * The owner's value, as last set or read back: the value in force, unless it stands off here
+   * (`standOff`), when it stays the owner's, so a change builds on it.
+   */
+  protected get chosen(): T | null {
+    return this.#chosen;
+  }
+
   view(): SettingView<T> {
     return { value: this.#value, kept: this.#kept, said: this.#said };
   }
@@ -103,15 +115,16 @@ export class Setting<T> extends EventEmitter<{ changed: [] }> {
       this.#kept = await this.#file.keep(JSON.stringify(checked));
     }
     this.#value = checked;
+    this.#chosen = checked;
     this.#said = null;
     this.emit("changed");
   }
 
   /**
-   * The value in force set off here, `said` why in words (a setting refused where it is taken,
-   * `capacity.ts` `refused`): said in the window, so it shows none of it in force, and each
-   * taker is told off (`changed`). The kept value stays the owner's, read again at the next
-   * start.
+   * The value in force set off here, `said` why in words (a setting refused where it is taken:
+   * `capacity.ts` and `folders.ts` `refused`, by an older protected install's helper): said in
+   * the window, so it shows none of it in force, and each taker is told off (`changed`). The
+   * kept value stays the owner's (`chosen`), read again at the next start.
    */
   protected standOff(said: string): void {
     this.#said = said;

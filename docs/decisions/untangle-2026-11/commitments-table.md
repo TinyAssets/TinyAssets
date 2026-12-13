@@ -80,9 +80,10 @@ the runner refuse on the table, `rules.ts` and the manifest too (`window-owed-ch
 2. **What is not a row**, and why, is in the table's header: Direction 1's measure and
    Direction 7's listings, which the founder put after the cutover (shortfall 4, "the cutover's
    bar is that the shapes exist"), and the cutover itself.
-3. **46 rows: 1 `proven`, 35 `proven-by-test-only`, 10 `owed`** (`untangle/place-app-2`
-   proved `place-steer` and `place-app` by test and split the overrides into
-   `place-overrides`; `no-model-call` moved by #6068, `untangle/no-model-call-guard`).
+3. **46 rows: 1 `proven`, 36 `proven-by-test-only`, 9 `owed`** (as of
+   `untangle/place-app-overrides`, which proved `place-overrides` by test; `untangle/place-app-2`
+   proved `place-steer` and `place-app` and split the overrides into `place-overrides`;
+   `no-model-call` moved by #6068, `untangle/no-model-call-guard`).
    - `proven`: `canary`, by stage deploy run 49069307961 (2026-12-13), whose full run made both
      calls (`canary-full-run.md`). Every other live run so far shows only part of its row: stage
      deploy run 49055498074 (2026-12-13) ran the canary's full run on pi alone (`engines`) and shows
@@ -92,11 +93,10 @@ the runner refuse on the table, `rules.ts` and the manifest too (`window-owed-ch
      `passed.json`) shows every route probe's MCP answer, not a full run on each CLI
      (`engines`). Each names that run and the live check it still owes.
    - `owed`: `packages`, `custom-source`, `postmaster`, `limits`, `gradual`, `app-serving`,
-     `place-copilot`, `place-overrides`, `place-desktop`, `place-limit`. Each names its
-     branch, and each was already a `tasks.md` line or an owed line of its own log.
-     `no-model-call` was owed too, opened by this PR after review 6318432475 because its one
-     test held the gateway's door alone; #6068's guard (`ci/guards/model-calls.test.ts`)
-     proves it now.
+     `place-copilot`, `place-desktop`, `place-limit`. Each names its branch, and each was
+     already a `tasks.md` line or an owed line of its own log. `no-model-call` was owed too,
+     opened by this PR after review 6318432475 because its one test held the gateway's door
+     alone; #6068's guard (`ci/guards/model-calls.test.ts`) proves it now.
    - Every cited file and test name was checked on main with `git grep`, and the guard checks
      them on every PR.
 4. **The rule.** `REVIEW.md` gains one Important line: "A commitment added or changed without
