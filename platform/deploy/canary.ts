@@ -930,7 +930,8 @@ function callsLine(calls: Json | null): string {
   if (calls === null || "failed" in calls || "answered" in calls) {
     return `its calls unread${calls === null ? ""
       : "failed" in calls ? ` (their read failed with code ${count(calls["failed"])})`
-      : ` (collection_get answered ${count(calls["answered"])})`}`;
+      : ` (collection_get answered ${
+        calls["answered"] === 200 ? "no row" : count(calls["answered"])})`}`;
   }
   return `its calls: ${ROWS.get(calls["row"]) ?? "?"}${calls["removed"] === false
     ? `, its row unremoved (${answerLine("collection_delete", calls["removal"],

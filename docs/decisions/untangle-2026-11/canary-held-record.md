@@ -24,8 +24,9 @@ This PR closes 1 and 3. Case 2 stays as it is on main (below).
   run and a held one alike, every field through `code`, `count`, `since` or `instant`: `?` for
   anything that is not a code, a number or a time. Nothing from the file can carry a newline,
   `::` or free text into the line. One printer, so the held line is the fresh line.
-  - Changed by `canary-full-run.md`: the record also keeps what the run's calls left (`calls`)
-    and what its cancel answered (`cancel`), each as codes, statuses and counts.
+  - Changed by `canary-full-run.md`: the record also keeps the receipt's model `requests` and
+    `tokens`, what the run's calls left (`calls`) and what its cancel answered (`cancel`), each
+    as codes, statuses and counts.
 - **A record of the wrong shape fails as code 13 with a fixed line**: `heldOf` holds the text
   to JSON, `at` a time, `passed` a boolean, `run` an object, and `move`, `receipt` and `owner`
   each an object or null. Its line names the file's path and that `--full` writes a new one,

@@ -145,11 +145,12 @@ interface Platform {
   /**
    * The calls the engine of a run that succeeds makes on the full run's turn (`engineCalls`);
    * the rows of the collection they write in, by row id; the status `collection_get` answers
-   * them with; and how `collection_delete` answers: the row taken, none taken, or a status.
+   * them with, or a 200 with no `row` (`rowless`); and how `collection_delete` answers: the row
+   * taken, none taken, or a status.
    */
   calls: "both" | "none" | "guessed";
   rows: Map<string, string>;
-  rowsAnswer: number;
+  rowsAnswer: number | "rowless";
   removing: "takes" | "none" | number;
   /**
    * Whether a run its canary stopped waiting on makes its calls late, as the canary asks its
@@ -507,6 +508,9 @@ function world(p: Platform, env: Record<string, string> = KEYED,
       if (name === "collection_get") {
         // The run's private row is in the owner's space, which the canary's key reads as well.
         expect(body).toEqual({ collection: CALLS, row_id: body?.["row_id"], private: true });
+        if (p.rowsAnswer === "rowless") {
+          return json({});
+        }
         if (p.rowsAnswer !== 200) {
           return json({ error: "unavailable" }, p.rowsAnswer);
         }
@@ -692,6 +696,8 @@ describe("the platform canary", () => {
       [{ removing: "none" }, `${RECEIPT_LINE}; ${MATCHED}, its row unremoved ` +
                              "(collection_delete answered 200, removing none)"],
       [{ rowsAnswer: 500 }, `${RECEIPT_LINE}; its calls unread (collection_get answered 500)`],
+      [{ rowsAnswer: "rowless" }, `${RECEIPT_LINE}; its calls unread (collection_get answered ` +
+                                  "no row)"],
       // The doors' gate refuses the read (`tool`): the check's own failure, by its code.
       [{ rowsAnswer: 503 }, `${RECEIPT_LINE}; its calls unread (their read failed with code 6)`],
       [{ receipt: null }, `its receipt unread (run_status answered 404); ${MATCHED}`]];

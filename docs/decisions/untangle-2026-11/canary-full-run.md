@@ -161,7 +161,8 @@ any red.
   state read as before.
 - **The line** prints, after the run (and its move), the receipt's times and counts, then the
   calls: `its calls: its bash call's digest, written by its TinyAssets call`, or the row's code
-  in words, or why it went unread, with `, its row unremoved (collection_delete answered N)`,
+  in words, or why it went unread (`collection_get answered N`, `answered no row` for a 200
+  without one, or its code), with `, its row unremoved (collection_delete answered N)`,
   `(… answered 200, removing none)` or `(collection_delete failed with code N)` where the
   delete did not take it. A cancelled run's line prints `cancelled as its canary stopped
   waiting (run_cancel answered N)`, or `(run_cancel failed with code N)`, after its move. A
@@ -198,8 +199,8 @@ call of the run writes). Each of these fails on main:
 - "fails a run that answered when its calls left no digest, or its row or its receipt went
   unread or stays, each by its code alone": no row, a guess written without the shell, a row
   whose delete answered 500, was refused by the gate (code 6) or took none, each printed by
-  that status or code, the row's read answered 500 or refused by the gate (code 6), and the
-  receipt unread, each as code 13 with its line. Mutations dropping the digest check, the
+  that status or code, the row's read answered 500, a 200 with no row, or refused by the gate
+  (code 6), and the receipt unread, each as code 13 with its line. Mutations dropping the digest check, the
   removal check, the delete call, the cancel, the kept `removal` or the cancel kept in a thrown
   run's record, or moving the cancel after the read, each fail a test.
 - Runs that wait past their waits, or whose move failed, now print their cancel.
