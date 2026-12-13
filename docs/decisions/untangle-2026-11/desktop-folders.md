@@ -98,8 +98,9 @@ the owner's own could be given to their agents on their computer.
 - The approving review (6319574850) found four more, fixed here: the window did not refuse
   the app's own bundle (`Contents/Frameworks`, through Go to Folder), which the app runs
   unconfined; a grant after a helper's refusal started from none and overwrote the kept list;
-  `Reach.granted`'s promise was Seatbelt's alone, so the Linux launcher's owed line now says
-  how it keeps it (`device-confine.md`); and `app/setting.ts` named only two of its settings.
+  `Reach.granted`'s promise was Seatbelt's alone, so a new owed line on the Linux launcher's
+  branch says how it keeps it (`device-confine.md`); and `app/setting.ts` named only two of
+  its settings.
 - Gemini CLI 0.66.0 stops at its start on an `--include-directories` part that is no folder
   ("An unexpected critical error occurred: Error: Directory does not exist", probed here with
   `<folder>,missing`), so a granted path holding a comma would fail every Gemini run on that
