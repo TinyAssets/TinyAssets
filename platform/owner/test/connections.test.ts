@@ -996,6 +996,28 @@ describe("a blob resealed under the active kid", () => {
     expect((await secrets(r, connection)).map((row) => [row["version"], row["kid"]]))
       .toEqual([[1, "k1"]]);
   });
+
+  it("malformed, is the gateway's bug said aloud, never a lost swap; the call still settles",
+     async () => {
+    const r = await gated();
+    const connection = await oldKid(r);
+    const binding = await sandboxOf(r);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const good = { blob: "b", kid: "k2", version: 2 };
+    for (const resealed of [{ blob: 1 }, { ...good, kid: "../k2" }, { ...good, version: "2" },
+                            { ...good, extra: 1 }, { ...good, version: 3 }]) {
+      const answer = await r.stub.egressOpen(binding, listing(connection));
+      expect(answer.ok).toBe(true);
+      expect(await r.stub.egressSettle(binding, {
+        reservation: answer.ok ? answer.reservation : "", outcome: "complete", status: 200,
+        bytes: 1, spend: { state: "failed" }, resealed })).toEqual({ settled: true });
+    }
+    expect((await secrets(r, connection)).map((row) => [row["version"], row["kid"]]))
+      .toEqual([[1, "k1"]]);
+    // The four of the wrong shape are logged; a version past the next is a lost swap.
+    expect(logged.mock.calls.filter(([line]) =>
+      line === "a resealed blob the egress door handed back was malformed")).toHaveLength(4);
+  });
 });
 
 describe("the platform's reseal sweep", () => {

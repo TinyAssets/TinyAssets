@@ -586,21 +586,35 @@ describe("the egress door", () => {
     expect(await spends(box.owner)).toMatchObject([{ state: "failed", cost: 0 }]);
   });
 
-  it("keeps the gateway's own header from the sandbox, and settles despite a bad one",
+  it("keeps the gateway's own header from the sandbox, and settles despite a misshapen one",
      async () => {
     const box = await sandbox();
     const resealing = reservingGateway(box, () => ({
       response: new Response("ok", { headers: { "x-ta-resealed": "{\"blob\":1}",
                                                 "x-upstream": "fake" } }),
       outcome: new Response("{\"state\":\"unknown\"}\n").body! }));
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
     const response = await send(egressRequest(box), resealing);
     expect(response.headers.get("x-ta-resealed")).toBeNull();
     expect(response.headers.get("x-upstream")).toBe("fake");
     expect(await response.text()).toBe("ok");
+    // The owner, the shape's one parser, logs it (`connections.test.ts` "malformed").
     await settledOf(box.owner);
     expect(await reservations(box.owner)).toMatchObject([{ state: "settled",
                                                            outcome: "complete", bytes: 2 }]);
+    expect(await spends(box.owner)).toMatchObject([{ state: "unknown", cost: null }]);
+  });
+
+  it("fails the call on a gateway header that does not parse: the gateway's own bug",
+     async () => {
+    const box = await sandbox();
+    const resealing = reservingGateway(box, () => ({
+      response: new Response("ok", { headers: { "x-ta-resealed": "{\"blob\"" } }),
+      outcome: new Response("{\"state\":\"unknown\"}\n").body! }));
+    const response = await send(egressRequest(box), resealing);
+    expect([response.status, await codeOf(response)]).toEqual([502, "egress_gateway_failed"]);
+    await settledOf(box.owner);
+    expect(await reservations(box.owner)).toMatchObject([{ state: "settled", outcome: "failed",
+                                                           status: 200, bytes: 0 }]);
     expect(await spends(box.owner)).toMatchObject([{ state: "unknown", cost: null }]);
   });
 

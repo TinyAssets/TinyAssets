@@ -29,7 +29,7 @@
  *    credential (the placeholder with them) stripped and the sealed one injected. A refused
  *    reserve is answered with the object's own code and receipt. The provider's answer
  *    streams back as it comes, but for the gateway's own headers (`x-ta-resealed`, which goes
- *    to the settle).
+ *    to the settle; one that does not parse is the gateway's bug, and fails the call).
  * 4. **Settle** (`egressSettle`), once, on every end, after any reserve the door sent, with
  *    the bytes this door streamed and the gateway's metered outcome, from the gateway's
  *    answer whenever it comes (`spendOf`: `unknown` unless the answer completed or was a
@@ -660,7 +660,10 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
   try {
     resealed = reseal === null ? undefined : JSON.parse(reseal);
   } catch {
-    resealed = undefined;  // the gateway's own header, malformed: nothing to keep
+    // The gateway's own header, malformed: its bug, so the call fails as the gateway did.
+    response.body?.cancel().catch(() => undefined);
+    await finish("failed");
+    throw refused("egress_gateway_failed");
   }
   if (response.body === null) {
     await finish("complete");

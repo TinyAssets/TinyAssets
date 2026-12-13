@@ -1293,13 +1293,17 @@ export class Connections {
 
   /**
    * In a unit: `resealed` stored by the reseal's compare-and-swap, when it is the gateway's
-   * reseal of `version` and the row, at `version`, is not being refreshed and `holds`.
+   * reseal of `version` and the row, at `version`, is not being refreshed and `holds`. One
+   * the gateway wrote malformed is its bug, refused `invalid`, never taken for a lost swap.
    */
   #keepResealed(id: string, version: number, resealed: unknown, nowMs: number,
                 holds: (row: Row) => boolean): boolean {
     if (!keyed(resealed, ...taken("resealed"))
         || typeof resealed["kid"] !== "string" || !KID.test(resealed["kid"])
-        || resealed["version"] !== version + 1) {
+        || !Number.isSafeInteger(resealed["version"])) {
+      throw new Refusal("invalid", "invalid resealed credential");
+    }
+    if (resealed["version"] !== version + 1) {
       return false;
     }
     const row = this.#row(id);

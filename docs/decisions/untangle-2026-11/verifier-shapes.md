@@ -1,0 +1,42 @@
+# untangle/verifier-shapes as built (2026-12-13)
+
+Two of `tasks.md` Step 5's "verifiers' smaller shape fixes" (`founder-answers.md`: each before
+the cutover), `untangle/egress-reseal-loud` and `untangle/owner-test-seams`, researched first
+(Fact 14) from `main` at `144f95eba`.
+
+## A malformed resealed header fails loudly (`egress-reseal-loud`)
+
+What it was. The gateway writes a blob it resealed under its active kid in its own header on the
+answer (`RESEALED_HEADER`, `gateway/src/forward.ts` `refusal` and the forwarded answer), its value
+`hand("resealed", …)`-checked where the keyring makes it (`gateway/src/keyring.ts`). Its one
+reader is the egress door (`doors/src/egress.ts`), which strips it and hands the parsed value to
+the settle, where the owner parses the `resealed` shape (`handed.json`: gateway to owner) and
+stores it by compare-and-swap (`connections.ts` `#keepResealed`). Two silent drops:
+
+- The door's `JSON.parse` failure was swallowed (`resealed = undefined`), and the call streamed on.
+- The owner's `#keepResealed` answered a value of the wrong keys or kid `false`, as it answers a
+  lost swap, so nothing said a gateway bug was dropping every reseal. A bad blob in the same
+  function already threw `invalid`, which `egressSettle` logs and the settle survives.
+
+The shape chosen. Our own gateway wrote the header (a provider's header of that name is stripped
+before the answer is built, `forward.ts` `internal`), so a value that will not parse is a bug,
+not input: the door refuses the call as it refuses a gateway that failed (`egress_gateway_failed`,
+502), the provider's answer cancelled and the reservation settled `failed`. The door stays a
+relay of the shape, never a second parser (a field check there would tie the doors' deploy to the
+gateway's shape, which `handed.json` says only the owner parses). In the owner, a reseal of the
+wrong keys or kid throws `invalid`, as a bad blob does: the egress settle still settles and logs
+it, and the sweep and the models read fail loudly where they swallowed it. A version that is not
+the next one stays a lost swap: a models read whose row a refresh moved meanwhile meets it.
+
+## The sync names its grant (`owner-test-seams`)
+
+What it was. `Files.syncCommit` took `fullGrant` with a default of `() => false`, which only one
+test leaned on (`files-share.test.ts`, an owner's lease, whose commit never reads a grant). The
+one production caller (`fileSyncCommit`) passes `o.grants.full`. A forgotten grant would have
+silently narrowed a client's sandbox instead of failing to compile. No other parameter of the
+sync path (`syncBegin`, `syncWriter`, `#syncLease`, the lease doors) has a default; `begin`'s
+defaults serve its many production callers, so they are not this shape.
+
+The shape chosen. The default is deleted: every caller passes the grant, `tsc` refuses one that
+does not (a `@ts-expect-error` line in `files-share.test.ts` fails the day it compiles), and the
+owner's-lease test passes a grant that throws if read.

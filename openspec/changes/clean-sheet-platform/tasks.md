@@ -977,10 +977,11 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [ ] The commitments-to-proof table, one row per commitment with its test or live check,
     every row proven before the window opens, ADR-040's placement commitments among them
     (`untangle/commitments-table`).
-  - [ ] The verifiers' smaller shape fixes: a malformed header from our own gateway fails the
-    egress call loudly (`untangle/egress-reseal-loud`); `Mcp.unsupported` deleted
-    (`untangle/no-unsupported-mcp`); the sync's `fullGrant` default deleted, so every caller
-    passes one (`untangle/owner-test-seams`); a guard against a vendor or engine id in Worker or
+  - [x] The verifiers' smaller shape fixes, two of them: a malformed header from our own gateway
+    fails the egress call loudly (`untangle/egress-reseal-loud`); the sync's `fullGrant` default
+    deleted, so every caller passes one (`untangle/owner-test-seams`) (`verifier-shapes.md`).
+  - [ ] The verifiers' other smaller shape fixes: `Mcp.unsupported` deleted
+    (`untangle/no-unsupported-mcp`); a guard against a vendor or engine id in Worker or
     runner source outside the records' data (`untangle/vendor-names-guard`); a workerd test with
     the sandbox binding failing, every door but the run doors answering, and runs still placed
     on a main agent or a device (`untangle/sandbox-down-test`); a purged schedule lane coming
