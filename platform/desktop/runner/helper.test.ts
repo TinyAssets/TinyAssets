@@ -9,7 +9,7 @@
  * word, and that each ask reaches the asking user's own runner alone, are the root trials'
  * (`test/root-trials.ts`), since only root starts one from a proven install.
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -72,6 +72,21 @@ describe("the helper's status", () => {
     expect(said).toMatchObject({ id: 1, ok: true, status: { runner: false, runs: 0,
                                                             engines: null, signin: null } });
   });
+
+  it("says the install's last proof, taken afresh at a runner's start, not at a status",
+     async () => {
+       const install = async () =>
+         ((await ask({ op: "status" }))["status"] as { install: { state: string } }).install.state;
+       expect(await install()).toBe("missing");
+       // An install appears, in a folder not root's alone: proven now, it would be `tampered`.
+       mkdirSync(join(dir, "root"));
+       expect(await install()).toBe("missing");
+       writeFileSync(join(dir, "state", "users", String(UID), "device.json"), JSON.stringify(
+         { device_key: "a-test-key", device_id: "dev_test", name: "test", claimed_at: 1 }));
+       expect(await ask({ op: "run" })).toMatchObject({ ok: false,
+                                                        said: expect.stringMatching(/tampered/) });
+       expect(await install()).toBe("tampered");
+     });
 });
 
 describe("the helper's sign-in asks", () => {

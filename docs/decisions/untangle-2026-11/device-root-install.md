@@ -1028,11 +1028,15 @@ Its first passing run (job 143081816955, on `macos-15`) answered §14's unprobed
   - the app and runtime signed with Developer ID;
   - the manifest's signing kind for each macOS file, `developer-id` or `ad-hoc`, with only a
     dev build accepting `ad-hoc` (§14's plan 3).
-- [ ] Found here, from before: the app reads the helper's `status` every 2 seconds for the
+- [x] ~~Found here, from before: the app reads the helper's `status` every 2 seconds for the
   link's state (`app/store.ts` `HelperLink`), and each `status` runs the whole proof: the
   runtime's ~100 MB hashed, the tree walked, and on macOS five commands. The link's state and
   the install's want their own pace, a design of its own (Fact 14):
-  `untangle/device-helper-status`.
+  `untangle/device-helper-status`.~~ Done in `untangle/device-helper-status`
+  (`device-helper-status.md`): the helper keeps its last proof, taken afresh at each runner's
+  start (the gate, unchanged) or at the first `status` before any start, and `status` answers
+  that one, so the 2 s poll reads only the helper's memory. Its `live:` check (the helper's
+  CPU at rest on the founder's Mac) is owed there.
 
 ## Founder asks (each the founder's: spending, signing identities, outward acts; Fact 4)
 
