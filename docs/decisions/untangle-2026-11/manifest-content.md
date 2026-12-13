@@ -227,11 +227,11 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
 - [ ] Markdown and the other unparsed files made exact: the docs, skills and READMEs, the brand
   receipt (regenerated, not cut), `.gitattributes`, `.gitignore`, `pre-commit` and
   `canary_secret_keys.txt` (untangle/manifest-apply-docs).
-- [ ] The ci workspace's anchored edits, and the two guards that read the manifest (`owed.ts`,
-  `rules.ts`, `layers.ts`, `imports.ts`, `environment.test.ts`, `isolation.test.ts`, `legs.test.ts`,
-  `contract/guards/rules.ts`, `literals.test.ts`), last: `rules.ts`' edit takes the helper its owed
-  rows call. With them, once `untangle/stage-end` has taken out the routes phase's three `stage.`
-  edits (below), no entry is anchored, so `kept`, `setAside` and the mark go too
+- [ ] The ci workspace's anchored edits (`owed.ts`, `rules.ts`, `layers.ts`, `imports.ts`,
+  `environment.test.ts`, `isolation.test.ts`, `legs.test.ts`), and the two guards that read the
+  manifest (`contract/guards/rules.ts`, `literals.test.ts`), last: `rules.ts`' edit takes the helper
+  its owed rows call. With them, once `untangle/stage-end` has taken out the routes phase's three
+  `stage.` edits (below), no entry is anchored, so `kept`, `setAside` and the mark go too
   (untangle/manifest-apply-ci).
 - The routes phase's `stage.` edits are anchored until `untangle/stage-end` takes them out
   (`stage-host.md`, owed there), with mode `logs` (`stage-logs.md`): applied alone,

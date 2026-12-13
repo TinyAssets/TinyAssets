@@ -13,8 +13,9 @@
  *
  * It reaches nothing live: no secret, no deploy, no push.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { dryRun, dryRunLegs, type Leg, pythonLoads } from "./kit/cutover.ts";
@@ -59,14 +60,18 @@ function apply(): string[] {
   execFileSync("npm", ["install", "--package-lock-only", "--ignore-scripts", "--no-audit",
                        "--no-fund"], { cwd: PLATFORM, stdio: "inherit" });
   if (readFileSync(LOCK, "utf8") !== lock) {
+    // npm prints only a count, so the diff from the edited lock to npm's shows where they differ.
+    const edited = join(tmpdir(), "package-lock.edited.json");
+    writeFileSync(edited, lock);
+    spawnSync("git", ["diff", "--no-index", "--", edited, LOCK], { stdio: "inherit" });
     throw new Error("platform/package-lock.json as its edit leaves it is not npm's: its edit " +
                     "must cut exactly what `npm install --package-lock-only` drops, no more and " +
-                    "no less: compare it with npm's output above");
+                    "no less: the diff above runs from the edited lock to npm's");
   }
   return [`carried out: ${run.carried.map(([from, to]) => `${from} to ${to}`).join(", ")}`,
           `edited: ${[...run.written.keys()].join(", ")}`,
           `removed: ${run.removed.length} files`,
-          `kept for an anchored edit that loads them: ${run.kept.join(", ")}`,
+          `kept for an anchored entry that loads or moves them: ${run.kept.join(", ")}`,
           `set aside, the tests an anchored entry cuts: ${run.setAside.join(", ")}`,
           `workspaces: ${leaving.join(", ")} gone`];
 }
