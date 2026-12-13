@@ -217,7 +217,9 @@ call of the run writes). Each of these fails on main:
 
 ## Owed
 
-- [ ] live: the stage deploy's `--full` canary after merge passes with the line
+- [x] live: the stage deploy's `--full` canary after merge passes with the line
   `its calls: its bash call's digest, written by its TinyAssets call`, which proves the canary
   owner's engine (pi on its free-tier key) makes both calls in a real sandbox. If that model
   will not make them, the red stays and the model is named for the founder.
+  Proven by stage deploy run 49069307961 (main at 734b7a8fe): the full run answered on pi with
+  the canary owner's key, 3 model requests, settled at +165 s, and its line read exactly so.
