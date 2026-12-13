@@ -74,15 +74,21 @@ owed, while `ci/guards/rules.ts` owes the cutover guard a row, or while a manife
   window only once `rules.ts` owes nothing. The gate would never open. The links go before the
   window, in a PR of their own; `tasks.md`'s site line and `rules.ts`' comment say so.
 
-## Retro-check (Fact 17), open PRs at `1eb34e9d2`
+## Retro-check (Fact 17), open PRs at their heads of 2026-12-13
 
-- #6069 (`untangle/limits-guard`) moves `limits` to `proven-by-test-only` and adds two entries
-  marked `anchors`, which the gate counts until they are exact. Either order merges.
-- #6067 (`untangle/custom-source`) keeps its `tasks.md` item open, still naming its branch, so its
-  owed `custom-source` row holds; by `REVIEW.md`'s rule it should name the branch that owes the
-  rest now (`untangle/custom-source-run`). Its reviewer's.
-- #6068, #6034, #5692 and #5343 touch none of the table, the manifest, the parsers, `window.sh` or
-  the workflow.
+Every row these PRs leave owed names a branch an open line schedules, so each passes the new rule
+and either order merges.
+- #6067 (`untangle/custom-source`, 6d54c7762): its `custom-source` row is owed to
+  `untangle/custom-source-run` and `untangle/custom-source-app`, open lines of its
+  `custom-source.md`.
+- #6069 (`untangle/limits-guard`, c55888c95): `limits` stays owed, to
+  `untangle/limits-literals`, `untangle/inbound-agent-width`, `untangle/fallbacks-vendor-limit`
+  and `untangle/hook-timeout-setting`, open lines of its `limits-guard.md`; it adds one entry
+  marked `anchors`, which the gate counts until it is exact.
+- #6068 (`untangle/no-model-call-guard`, 8411c3d20) moves `no-model-call` to
+  `proven-by-test-only`, citing its guard.
+- #6034, #5692 and #5343 touch none of the table, the manifest, the parsers, `window.sh` or the
+  workflow.
 
 ## Owed
 
