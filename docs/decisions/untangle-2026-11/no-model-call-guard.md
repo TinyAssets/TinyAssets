@@ -128,9 +128,13 @@ so it cannot single out `meter.ts`.
    A value that carries one (reviews 6319297034, 6319695461 and 6319994863; research sections
    9, 9.1 and 10) counts where it is converted to a type that loses it. The rule, as the code
    holds it:
-   - **A carrier** (`carries`) is a type with a member that opens (an `OPENERS` member or a
-     fetch) or a pi-ai model call, or one that holds such a type as a member, an index, a
-     type argument or an answer, however deep, an ES private member aside (nothing outside
+   - **A carrier** is a type that can open the network (`canOpen`, the one predicate the
+     rule asks in `hands`, `escapes` and `calledBack`; review 6320492212): a function that
+     opens (an `OPENERS` member, a pi-ai model call, or a fetch that is no binding's: undici's
+     `Dispatcher['dispatch']`, which a `compose` interceptor is handed), a type with a member
+     that does, or one that holds such a type as a member, an index, a union's or
+     intersection's member, a type argument (an array's, a tuple's, a promise's) or a
+     function's answer, however deep, an ES private member aside (nothing outside
      its class reaches it): undici's dispatchers, Node's sockets and agents, Electron's
      session, the global object, pi-ai's models. An object or array literal written with one,
      as a member, element or spread however deep (`{ a: [{ pool }] }`), is one too, read as a
@@ -146,9 +150,12 @@ so it cannot single out `meter.ts`.
      initializer, an assignment, a literal's property or element, a method or shorthand
      property's by its name). None where its own type flows on (`const p = pool`), where a
      pattern with no type reads it, at `satisfies`, or where it is awaited.
-   - **A conversion that loses it** (`escapes`): the taken type is `any` or `unknown`, or
-     holds nothing that opens; or it lacks one of the value's openers, or holds it as no
-     opener (`{}`, an `EventEmitter`, a type parameter with no bound, a type of ours:
+   - **A conversion that loses it** (`escapes`): the taken type can open nothing
+     (`!canOpen`: `any`, `unknown`, `{}`, our `(o: object, h: object) => boolean` for
+     `dispatch`), where it is ours, or where the value itself opens (`opensItself`) if it is a
+     package's, since a package's type holds what it holds as its own (a `ServerResponse`
+     taken as a stream is none); or it lacks one of the value's openers, or holds it as no
+     opener (an `EventEmitter`, a type parameter with no bound, a type of ours:
      `{ request(o): Promise<unknown> }` for an undici `Agent`); or it is ours and lacks a
      member that carries one; or its index signature takes such a member as a type that
      loses it (`Record<string, unknown>` takes `pool` as `unknown`: `slotOf`); or a member of ours,
@@ -164,10 +171,10 @@ so it cannot single out `meter.ts`.
      arguments, since what it holds it holds as its own types. A pair is asked once, and past four
      levels a carrier counts, the side that misses nothing.
    - **An opt-out** (review 6320219535): an `any`, `unknown` or `never`, written or cast,
-     taken as a type that hands a carrier (`hands`: a `connect` listener, a `Dispatcher`
-     parameter) counts, carrying or not: `pool.on("connect", h)` for `h: any`, or
-     `h as never`, which fits every type as `any` does. Opting out of typing where a package
-     hands a carrier is a reach.
+     taken as a type that hands a carrier (`hands`: a `connect` listener, a `compose`
+     interceptor, a `Dispatcher` parameter) counts, carrying or not: `pool.on("connect", h)` for `h:
+     any`, or `h as never`, which fits every type as `any` does. Opting out of typing where a
+     package hands a carrier is a reach.
    - **Not a conversion**: taken as a type of its own package's that declares each of its
      openers (a `Dispatcher` parameter), it keeps them, each counted where called; a
      `BrowserWindow` taken as Electron's `BaseWindow`, which lacks `loadURL`, is a conversion; cast
@@ -207,7 +214,9 @@ so it cannot single out `meter.ts`.
    (a shell script: the installer's `tinyassets-install.sh`); what a process the runner starts
    does; each new caller of a function of ours whose body holds an allowed reach
    (`trustedFetch`, which `forward.ts` hands on), counted once where its body is; what a package
-   does with a value its own type keeps; a value spread into a call's arguments, which the
+   does with a value its own type keeps; a value thrown, which a `throw` takes as no type
+   (counted only where a catch of ours casts it back); a value spread into a call's arguments,
+   which the
    compiler takes as no type (`pool.on(...(args as [string, any]))`); a value a package's own
    declaration types `any`, but a
    call's answer from a carrier; a type predicate or assertion function of ours that narrows a value
@@ -452,6 +461,23 @@ handed where a package hands a carrier:
   probe misses lines 36 (`as any`) and 38 (`as unknown as`).
 - The guard reads a rest parameter as one parameter: the probe misses line 41.
 
+Review 6320492212's (`no-model-call-guard.mutations11.log`), a function that opens carries the
+network (`canOpen`):
+
+- A new `core/tap.ts` interceptor takes `dispatch` as `any` and sends `/v1/messages` through
+  it; `send.ts` composes it onto an `Agent` (the review's case): 2 reaches, 1 allowed
+  (`(dispatch: any) => ... handed on`).
+- `send.ts` composes `h as any` (the review's case), or an interceptor whose parameter is our
+  own `(o: object, h: object) => boolean` (the review's case): 2 reaches, 1 allowed, each.
+- `send.ts` throws its pool: passes, a `throw` takes it as no type, named as not seen.
+- `canOpen` drops its function branch: the taint probe misses lines 42 (the interceptor typed
+  `any`), 45 (our function type) and 47 (the tap pair). Line 43 (`h as any`) stays counted:
+  an interceptor hands its handler's upgrade socket too.
+- `escapes` asks `any` or `unknown` of the taken type, not `canOpen`: the probe misses line 45.
+- `escapes` counts a package's type that can open nothing whatever the value: the tree fails
+  on `forwarder.ts`'s `ServerResponse` piped as a stream, which a package's type holds as its
+  own.
+
 ## Retro-check (Fact 17)
 
 Open PRs at 59d510afc: #6065 (the commitments table: docs and scripts), #6034
@@ -497,6 +523,12 @@ and #6034 pass. #6082 and #5692 conflict with main: #6082's `Agent` is our type,
 kit, which is not read, and the guard passes on the merge. None binds those keys. Round 5's line
 read #6079's `dialog.showOpenDialog(asking, options)` as keeping its type; merged into main, it
 counts, and this PR names it (decision 6).
+
+Review 6320492212 (`canOpen`), open PRs at main 94a2d93f8 (#6082 merged): #6087, #6086, #6080,
+#6078, #6075, #6074, #6069 and #6034 merge cleanly, and the tree test passes on each
+(`no-model-call-guard.retro11.log`); #6072 and #5692 conflict with main, and neither diff
+composes a dispatcher or names `dispatch`. #6087 changes the gateway's `forward.ts` and E2B's
+transport, both read, with no count changed.
 
 ## Owed
 
