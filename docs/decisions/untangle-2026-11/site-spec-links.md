@@ -73,12 +73,18 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      names a path of main (`tree`, `blob`, `raw`, `edit`, `commits`, `blame`, or the raw host
      with or without `refs/heads`) names a path git's index holds (`git ls-files --cached`). A
      link is read however it is written: with or without a scheme or `www.`, and with any
-     query, fragment or `%xx`.
+     query, fragment or `%xx`. It ends only at whitespace, `"`, a backtick, `<`, `>`, `${`, or
+     a backslash that starts an escape (`\"`, `\\`, `\n`, `\u`), since the export's pages and
+     payloads hold their links in JS and JSON strings and a URL holds no raw backslash (the
+     browser reads one as `/`). Every other character, `docs/a(1).md`'s brackets or a `'`,
+     `,` or `;`, is part of the path held to the tree (review 6320687609).
    - **Why it reads them all:** the export prerenders every page, so a page's links stand there
      as full URLs whatever the source forwarded them through (an import of the record, a prop,
      an object, a spread). A bundle is parsed with the site's own TypeScript, and each of its
-     string literals and template texts is read: the repository written out, and a route of a
-     ref at the text's start, as a compiled template leaves it.
+     string literals and template texts is read: the repository written out, and a text that
+     starts with one of GitHub's repository routes (`ROUTES`: `TREE`'s, `pull`, `releases`,
+     `wiki`, `issues` and the rest), with or without a ref, as a compiled template leaves it.
+     So the site names none of its own pages as one of them in a bundle.
    - **What fails loudly (Fact 8):**
      - a bundle's link that runs to the end of its text when the bundle joins more after that
        text (`joinedAfter`):
@@ -97,19 +103,25 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
          root. A link that ends before its text does (at a space, say) is whole whatever
          follows the text;
      - a bundle that does not parse;
-     - a ref other than main;
-     - a route of the repository it does not read (only `pull/<n>` and
-       `releases/download/<tag>/<asset>` name no path);
+     - each link it reads, in a page or a bundle, that names no ref (`"".concat(d, "/tree")`),
+       a ref other than main, or a route other than `TREE`'s and the two that name no path
+       (`pull/<n>`, `releases/download/<tag>/<asset>`), such as `"".concat(d, "/wiki/Home")`;
+       a ref the bundle joins on (`"".concat(d, "/tree/").concat(r, "/x")`) fails as built in
+       the browser;
      - a GitHub repository other than `platform_repo` named in a page or text file (a bundle's
        others are its packages', such as core-js's licence);
      - a `platform_repo` that is no GitHub repository's URL;
      - an export that links the repository nowhere.
    - **Where the rule ends:** it reads literals and the joins the bundle's syntax writes. A
-     value handed to a function, put in an array or stored in a variable is taken as it is
-     (`u(d, "/tree/main/x")`, `[d, "/tree/main/x", tail].join("")` read as `x`), since what
-     the program later does with it happens when it runs. A route client code fetches or
-     computes from no literal is not in the export, and a bundle's comments are not read, as
-     no page shows them. No client component builds a repository link today.
+     value handed to a function, put in an array, stored in a variable or made an object's
+     property is taken as it is, since what the program later does with it happens when it
+     runs:
+     - `u(d, "/tree/main/x")` and `[d, "/tree/main/x", tail].join("")` read as `x`;
+     - all six of today's links are property values (`s={specs:"".concat(d, "/tree/main/…")}`),
+       so a client's `SITE.specs + "/" + slug` reads as the specs folder;
+     - a route whose kind is in no text (`d + "/" + kind + "/main/x"`) is not read.
+     A route client code fetches is not in the export, and a bundle's comments are not read,
+     as no page shows them. No client component builds a repository link today.
    - **Where it runs:**
      - in the `site` job on every PR (decision 4), on today's tree, after the site's tests;
      - in the dry run's checks job after the manifest is applied (`git rm`/`git mv`, so the

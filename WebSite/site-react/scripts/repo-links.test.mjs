@@ -25,6 +25,20 @@ test("reads a page's link to main in each form, by its path from the root", () =
   assert.deepEqual(paths(page), [...Array(11).fill("docs/x"), "a b.md", ""]);
 });
 
+test("reads every character a path holds, and ends a link at an escape in a page's strings", () => {
+  for (const [page, path] of [
+    [`${URL}/blob/main/docs/a(1).md`, "docs/a(1).md"],
+    [`${URL}/blob/main/docs/x,y;z[1]{2}'q`, "docs/x,y;z[1]{2}'q"],
+    [`${URL}/blob/main/docs/x\\y`, "docs/x\\y"],
+    [`\\"href\\":\\"${URL}/blob/main/docs/x\\"`, "docs/x"],
+    [`[\\\\\\"${URL}/blob/main/docs/x\\\\\\"]`, "docs/x"],
+    [`git clone ${URL}.git\\ncd TinyAssets`, ""],
+    [`<a href="${URL}/blob/main/docs/x">${URL}/blob/main/docs/x</a>`, "docs/x"],
+  ]) {
+    assert.equal(paths(page)[0], path, page);
+  }
+});
+
 test("leaves the routes that name no path, and reads no other repository's link", () => {
   const page = `${URL} ${URL}.git ${URL}/ ${URL}/pull/2728 ` +
                `${URL}/releases/download/android-latest/app-debug.apk ` +
@@ -91,6 +105,9 @@ test("fails a bundle's link that runs to its text's end when the bundle joins mo
     '`${"/tree/main/openspec"}`+tail',
     '"/tree/main/openspec".concat()+tail',
     '(x+="/tree/main/openspec")+tail',
+    '"".concat(d,"/tree/").concat(r,"/openspec/specs")',
+    "`${d}/tree/${r}/x`",
+    '"".concat(d,"/wiki/").concat(page)',
   ];
   for (const piece of joined) {
     assert.deepEqual(paths(piece, { bundle: true }),
@@ -120,6 +137,20 @@ test("reads a bundle's link as whole when nothing is joined after its text", () 
     assert.deepEqual(paths(piece, { bundle: true }), want, piece);
   }
   assert.deepEqual(paths('[d,"tree","main",tail].join("/")', { bundle: true }), []);
+});
+
+test("cannot read a bundle's route with no ref, or of a kind it does not read", () => {
+  const unknown = "it is a route of the repository the check does not read";
+  for (const [piece, why] of [
+    ['"".concat(d,"/wiki/Home")', unknown],
+    ['"".concat(d,"/issues/1")', unknown],
+    ['"".concat(d,"/tree")', "its tree route names no ref"],
+    ['x="/tree/"', "its tree route names no ref"],
+    ['x="/blob"', "its blob route names no ref"],
+  ]) {
+    assert.deepEqual(paths(piece, { bundle: true }), [why], piece);
+  }
+  assert.deepEqual(paths('x="/treehouse",y="/wikis",z="/developers"', { bundle: true }), []);
 });
 
 test("fails loudly on a bundle that does not parse", () => {

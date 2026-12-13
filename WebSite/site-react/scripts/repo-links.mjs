@@ -4,10 +4,11 @@
  * it: the export prerenders every page, so a page's links are in its HTML and its payload as full
  * URLs however the source built them. A client bundle holds the parts of a link a page builds in
  * the browser, so it is parsed (the site's own TypeScript), and each of its string literals and
- * template texts is read for a link: the repository written out, or a route of a ref at the
- * text's start, as a compiled template leaves it (`"".concat(d, "/tree/main/x")`). A link that
- * runs to the end of its text fails when the bundle joins more after that text (`joinedAfter`).
- * So do a route of the repository the check cannot read, a ref other than main, a GitHub
+ * template texts is read for a link: the repository written out, or a text that starts with one
+ * of GitHub's repository routes (`ROUTES`), with or without a ref, as a compiled template leaves
+ * it (`"".concat(d, "/tree/main/x")`). A link that runs to the end of its text fails when the
+ * bundle joins more after that text (`joinedAfter`). So does each link it reads that names no
+ * ref, a ref other than main, or a route other than `TREE`'s and `ELSEWHERE`'s, a GitHub
  * repository other than the legal record's `platform_repo` named in a page or text file, and a
  * bundle that does not parse.
  *
@@ -26,14 +27,29 @@ const siteRoot = resolve(here, "..");
 const TREE = ["blob", "tree", "raw", "edit", "commits", "blame"];
 /** Its routes that name no path of the tree, which the check leaves alone. */
 const ELSEWHERE = [/^\/pull\/\d+$/, /^\/releases\/download\/[^/]+\/[^/]+$/];
-/** What a URL goes on with, up to the space, quote, bracket or `${` that ends it. */
-const GOES_ON = String.raw`(?:[^\s"'\x60<>()[\]{}\\,;$]|\$(?!\{))*`;
+/**
+ * GitHub's routes of a repository, the segment after `owner/name`. A bundle's text that starts
+ * with one is read as a route of the repository, so the site names none of its own pages so.
+ */
+const ROUTES = [...TREE, "pull", "pulls", "releases", "wiki", "issues", "actions", "compare",
+                "commit", "discussions", "projects", "security", "pulse", "graphs", "network",
+                "settings", "tags", "branches", "archive", "labels", "milestones", "find",
+                "search", "forks", "stargazers", "watchers", "deployments", "packages",
+                "activity", "contributors"];
+/**
+ * What a URL goes on with: everything up to the whitespace, `"`, backtick, `<`, `>` or `${`
+ * that ends it, or a backslash that starts an escape (`\"`, `\\`, `\n`, `\u`). The export's
+ * pages and payloads hold their links inside JS and JSON strings, and a URL holds no raw
+ * backslash of its own (the browser reads one as `/`). Any other character is read as part of
+ * the path and held to the tree.
+ */
+const GOES_ON = String.raw`(?:[^\s"\x60<>$\\]|\$(?!\{)|\\(?!["'\x60\\nrtux]))*`;
 /** A GitHub repository written out, with or without a scheme or `www.`, and what follows it. */
 const WRITTEN = new RegExp(String.raw`(?<![\w.-])(?:https?:)?(?://)?(?:www\.)?` +
                            String.raw`(github\.com|raw\.githubusercontent\.com)` +
                            String.raw`/([\w.-]+)/([\w.-]+)(${GOES_ON})`, "g");
-/** A route of a ref at the start of a bundle's text, as a compiled template leaves it. */
-const PART = new RegExp(String.raw`^/(${TREE.join("|")})/([\w.-]+)(${GOES_ON})`);
+/** A route of the repository at the start of a bundle's text, as a compiled template leaves it. */
+const PART = new RegExp(String.raw`^/(${ROUTES.join("|")})(?![\w.-])(${GOES_ON})`);
 /** What the check makes of a bundle's link the browser goes on to complete. */
 const BUILT = { unread: "it goes on with a part built in the browser" };
 
@@ -169,9 +185,9 @@ function route(rest, { raw = false } = {}) {
   if (path === "" || path === "/" || path === ".git") {
     return {};
   }
-  const at = /^\/([a-z]+)(?:\/([^/]+)(?:\/(.*))?)?$/.exec(path);
+  const at = /^\/([a-z]+)(?:\/([^/]*)(?:\/(.*))?)?$/.exec(path);
   if (at !== null && TREE.includes(at[1])) {
-    return at[2] === undefined ? { unread: `its ${at[1]} route names no ref` }
+    return !at[2] ? { unread: `its ${at[1]} route names no ref` }
       : at[2] !== "main" ? { unread: `it names the ref ${at[2]}, not main` }
         : { path: (at[3] ?? "").replace(/\/+$/, "") };
   }
@@ -207,8 +223,8 @@ export function linksIn(text, repository, { bundle = false, file = "bundle.js" }
     }
     const part = literal === undefined ? null : PART.exec(piece);
     if (part !== null) {
-      const [link, kind, ref, after] = part;
-      links.push({ link, ...(built(part) ? BUILT : route(`/${kind}/${ref}${after}`)) });
+      const [link, kind, after] = part;
+      links.push({ link, ...(built(part) ? BUILT : route(`/${kind}${after}`)) });
     }
   };
   if (bundle) {
