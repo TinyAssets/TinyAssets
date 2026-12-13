@@ -59,7 +59,8 @@
  *   sandbox and offered again by the next sync; an upload given up is aborted at once. A
  *   client's sandbox never offers a path in the owner's own trees. A file holding a secret's
  *   bytes (`guards.ts`) is refused here and reported, never sent. The agents' scratch
- *   (`/scratch`, `../scratch.ts`) is outside `/workspace`, so never synced.
+ *   (`Layout.scratch`, `scratchOf`, `layout.ts`) is outside the place's `workspace`, the
+ *   one folder the sync walks, so never synced at any place.
  */
 import { sha256Hex } from "../../../contract/src/digest";
 import { createHash } from "node:crypto";

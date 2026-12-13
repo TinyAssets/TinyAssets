@@ -30,6 +30,7 @@ import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 import { alive, processLine } from "../../sandbox/runner/core/pid-lock.ts";
 import { KILL_GRACE_MS } from "../../sandbox/runner/core/spawn.ts";
 import { markInstalled, scratchOf } from "../../sandbox/runner/core/layout.ts";
+import { markUsed, readIndex } from "../../sandbox/runner/core/scratch.ts";
 import { homeTmp } from "../../sandbox/runner/core/engine-env.ts";
 
 import { until } from "../../ci/wait.ts";
@@ -855,6 +856,38 @@ fs.writeFileSync("note.md", "a note");`);
     expect(doors.took.filter((call) => call.path.startsWith("/sync/"))
       .some((call) => call.body.includes("README.md") || call.body.includes(scratch)))
       .toBe(false);
+    await closed(device);
+  });
+
+  it("runs the scratch's rule before each run at its layout: a live run's agent in use, its " +
+     "own marked used, scratch it never saw marked, a stamp of scratch gone forgotten",
+     async () => {
+    // The rule's let-go on a low disk is the core's (`core/scratch.test.ts`, on a real small
+    // disk, which this unprivileged suite cannot mount); here, that the device runs it.
+    installPi(`if (process.env.TA_SCRATCH.endsWith("/main")) setInterval(() => undefined, 1000);`);
+    const OLD = Date.now() - 86_400_000;
+    markUsed(readIndex(layout), "gone", OLD);
+    mkdirSync(scratchOf(layout, "idle"), { recursive: true });
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart()));
+    await until("the first run's CLI started",
+                () => doors.posted().frames.some((frame) => frame.event["type"] === "seen"));
+    markUsed(readIndex(layout), "main", OLD);
+    doors.files.set("/workspace/agents/other", { version: 4, text: null, kind: "dir" });
+    doors.files.set("/workspace/agents/other/agent.json", { version: 5, text: "{}" });
+    const other = `run_${"b".repeat(32)}`;
+    const before = Date.now();
+    await device.frame(launch(piStart({ run: other, agent: "other",
+                                        urls: runUrls(other, SECRET) })));
+    await until("the second run's end posted", () => doors.posted(other).end !== undefined);
+    expect(doors.posted(other).end).toEqual({ exit_code: 0 });
+    const { dir, used } = readIndex(layout);
+    expect(dir).toBe(`${layout.state}/scratch-used`);
+    expect(Object.keys(used).sort()).toEqual(["idle", "main", "other"]);
+    // The first run, live at the second's start, is using its agent's scratch.
+    expect([used["main"]! >= before, used["other"]! >= before, used["idle"]! > OLD])
+      .toEqual([true, true, true]);
     await closed(device);
   });
 

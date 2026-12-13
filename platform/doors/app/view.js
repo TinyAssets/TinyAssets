@@ -231,11 +231,16 @@ function unnamedWords(count, shown) {
     one ? "it" : "them"} to sync ${one ? "it" : "them"}.`;
 }
 
-function scratchWords({ evicted, freed_bytes, free_bytes, total_bytes }) {
-  if (!texts(evicted) || !whole(freed_bytes) || !whole(free_bytes) || !whole(total_bytes)) {
+/** The disk a run's scratch is on, by its place (`contract/src/sandbox.ts` `EnginePlace`). */
+const SCRATCH_DISK = Object.freeze({ sandbox: "The sandbox's working disk",
+                                     device: "This computer's disk" });
+
+function scratchWords({ place, evicted, freed_bytes, free_bytes, total_bytes }) {
+  if (!Object.hasOwn(SCRATCH_DISK, place) || !texts(evicted) || !whole(freed_bytes)
+      || !whole(free_bytes) || !whole(total_bytes)) {
     return null;
   }
-  return "The sandbox's working disk was running low, so old scratch was cleared (the " +
+  return `${SCRATCH_DISK[place]} was running low, so old scratch was cleared (the ` +
     `agents in evicted; ${diskBytes(freed_bytes)} freed; ${diskBytes(free_bytes)} of ${
     diskBytes(total_bytes)} free now). Scratch is a temporary cache: a cleared repository ` +
     "is cloned again when needed. Your storage is unaffected.";

@@ -27,7 +27,16 @@ Not listed, since none refuses or truncates what a user does:
 - internal timings and backoffs: leases, retries, garbage-collection grace, lane passes, wake retries, a placement upload's 10-minute expiry, how long one read of the control record serves a script's calls (`CONTROL_FRESH_MS`), an egress reservation's beat and its lost detection three beats on (`EGRESS_BEAT_S`, `LOST_AFTER_S`), the erasure's day under its mark before its R2 step and wipe (`PUT_GRACE_MS`), its job waking it, the deadlines on the gateway's own calls to a provider (the setup check, a token endpoint), and the sandbox's own (slice S): a renewal's window (`sandbox_renewal_window_s`, the control record's, 600 s in the dark record) and its measured edge, the sandbox look's and the line's back-offs, a runner command's deadline (a lease's TTL), and the idle reap a lease's TTL on;
 - pages a read returns, which the caller pages past: a pull, a mailbox or history read, a file list, a receipts list, a chunk read, a run door's wait;
 - a sync's slow-match report, `sandbox/runner/runner.ts` `SLOW_MATCH_MS`, 5 s: past it, the sync's report says how long matching the sync-ignore list took (`ta.sync_ignore_slow`), so the owner sees why a sync was slow. The matcher's own ceilings are `AUTOMATON_STATES` and `LIST_BYTES` (below); each folder and each repeated name is matched once a sync (`contract/src/sync-ignore.ts` `REMEMBERED_NAME_BYTES`): of folders the matcher keeps only the path's own, since the walk and the sorted removal pass each ask a folder's paths in one run, so that memory grows with a path's depth and never with the tree; names it keeps to 256 KiB, each counted at the heap it takes (`NAME_ENTRY_BYTES`), starting again past it;
-- the scratch cache's let-go under disk pressure, `sandbox/runner/scratch.ts` `LOW_WATER_SHARE`, a tenth of the sandbox disk (about 1.4 GB): below that much free before a run, the least recently used agent's scratch is let go first, room for a run's working files (a large clone and its build) before it starts. Scratch is a cache, so letting it go costs a rebuild, never a record. Each agent's use is its own stamp file, so two runs stamping at once never lose one. Still below it, the engines' stores' copies of sessions the owner's files hold as they are go, least recently changed first, never one a live run resumes: a resume fetches its own again, so that costs a download, never a record; still below it, the run says so (`ta.disk_low`, with the stores' size);
+- the scratch cache's let-go under disk pressure, `sandbox/runner/core/scratch.ts`
+  `LOW_WATER_SHARE`, a tenth of the disk the scratch is on, at the sandbox and on the user's
+  computer alike (on the sandbox disk about 1.4 GB): below that much free before a run, the least
+  recently used agent's scratch is let go first, never a live run's agent, room for a run's working
+  files (a large clone and its build) before it starts. Scratch is a cache, so letting it go costs a
+  rebuild, never a record. Each agent's use is its own stamp file, so two runs stamping at once
+  never lose one. Still below it, the engines' stores' copies of sessions the owner's files hold as
+  they are go, least recently changed first, never one a live run resumes: a resume fetches its own
+  again, so that costs a download, never a record; still below it, the run says so (`ta.disk_low`,
+  with the stores' size);
 - the SQLite layout constants (`manifest.ts`), hashes and key sizes, and the ids we mint;
 - the owner app's own protocol frames, and the HTTP status of each fixed code.
 
@@ -188,10 +197,10 @@ retention is off, in its record, on every run:
   older than 7 days in place (`codex-rs/rollout/src/compression.rs`) and deletes none; pi
   1.4.0 deletes a session only from its interactive picker.
 
-The sandbox's scratch has no retention by age: it is a cache on the sandbox's own disk, never
-counted in the owner's storage, and only the disk's own pressure lets it go (`LOW_WATER_SHARE`,
-under "Not listed"). The control record holds only the tier's sandboxes and storage, the sandbox's
-numbers, the gates and the sign-in switches.
+The agents' scratch has no retention by age: it is a cache on the disk of the place a run runs on
+(the sandbox's, or the user's computer's), never counted in the owner's storage, and only the disk's
+own pressure lets it go (`LOW_WATER_SHARE`, under "Not listed"). The control record holds only the
+tier's sandboxes and storage, the sandbox's numbers, the gates and the sign-in switches.
 
 The requests held for the owner (registration cards, held calls and their yeses, pending
 policy proposals) have no life of their own (`untangle-2026-11/fact15-caps.md`): each

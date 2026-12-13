@@ -2,7 +2,7 @@
 name: scratch
 description: Where to clone repositories, install packages and build - your scratch directory $TA_SCRATCH, in a sandbox or on your owner's computer, kept between runs but never synced or counted in your owner's storage. Use before any git clone, package install, build or large download.
 metadata:
-  ta-starter: "scratch@2"
+  ta-starter: "scratch@3"
 ---
 
 # Scratch
@@ -10,8 +10,8 @@ metadata:
 Your scratch is `$TA_SCRATCH`, your own folder on the disk your run is on: in a sandbox
 `/scratch/<your agent name>`; on your owner's computer, a folder in its cache.
 - It is never synced and never counts in your owner's storage. It is kept between runs as a
-  cache, but it can go at any time: unused for a while, or when the disk is short of room. In
-  a sandbox you are told when it was cleared.
+  cache, but it can go at any time: unused for a while, or when the disk is short of room.
+  When it was cleared to free the disk, you are told, in a sandbox or on their computer.
 - `/workspace` is your owner's durable files: everything there is kept, versioned and counted.
 
 ## Use it for

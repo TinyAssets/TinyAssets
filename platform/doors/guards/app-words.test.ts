@@ -50,16 +50,21 @@ describe("the runner's events, in the app's words", () => {
                    "one beside it is; your files keep both. Rename one to have both here." });
   });
 
-  it("names what scratch went and that the owner's storage is unaffected, never an upgrade",
-     () => {
-    const shown = eventShown({ type: "ta.scratch_cleared", evicted: ["builder"],
-                               freed_bytes: 3_100_000_000, free_bytes: 4_000_000_000,
-                               total_bytes: 15_000_000_000 });
-    expect(shown).toEqual({ facts: { type: "ta.scratch_cleared", evicted: ["builder"] },
-      words: "The sandbox's working disk was running low, so old scratch was cleared (the " +
-        "agents in evicted; 3.1 GB freed; 4.0 GB of 15.0 GB free now). Scratch is a temporary " +
-        "cache: a cleared repository is cloned again when needed. Your storage is unaffected." });
-    expect(shown.words!.toLowerCase()).not.toContain("upgrade");
+  it("names what scratch went, on which disk, and that the owner's storage is unaffected, " +
+     "never an upgrade", () => {
+    const cleared = (place: string) => eventShown({ type: "ta.scratch_cleared", place,
+                                                    evicted: ["builder"],
+                                                    freed_bytes: 3_100_000_000,
+                                                    free_bytes: 4_000_000_000,
+                                                    total_bytes: 15_000_000_000 });
+    const facts = { type: "ta.scratch_cleared", evicted: ["builder"] };
+    const after = " was running low, so old scratch was cleared (the agents in evicted; 3.1 GB " +
+      "freed; 4.0 GB of 15.0 GB free now). Scratch is a temporary cache: a cleared repository " +
+      "is cloned again when needed. Your storage is unaffected.";
+    expect([cleared("sandbox"), cleared("device")]).toEqual([
+      { facts, words: `The sandbox's working disk${after}` },
+      { facts, words: `This computer's disk${after}` }]);
+    expect(cleared("device").words!.toLowerCase()).not.toContain("upgrade");
   });
 
   it("names the disk still low and the sessions left on it, never an upgrade", () => {
@@ -140,6 +145,8 @@ describe("the runner's events, in the app's words", () => {
                          { type: "ta.sync_unnamed", count: 0, paths: ["/workspace/a"] },
                          { type: "ta.sync_unnamed", count: 3, paths: [] },
                          { type: "ta.scratch_cleared", evicted: "builder" },
+                         { type: "ta.scratch_cleared", place: "toString", evicted: ["builder"],
+                           freed_bytes: 1, free_bytes: 1, total_bytes: 1 },
                          { type: "ta.disk_low", store_bytes: "9" },
                          { type: "ta.sync_refused", code: "secret_bytes" },
                          { type: "ta.sync_refused", code: "secret_bytes", path: ["/a"] },
@@ -178,8 +185,8 @@ describe("the runner's events, in the app's words", () => {
         "not sync to your files; the paths name 5 of them. Rename them to sync them." });
     const words = [
       unnamed.words,
-      eventShown({ type: "ta.scratch_cleared", evicted: [forged], freed_bytes: 1,
-                   free_bytes: 1, total_bytes: 1 }).words,
+      eventShown({ type: "ta.scratch_cleared", place: "device", evicted: [forged],
+                   freed_bytes: 1, free_bytes: 1, total_bytes: 1 }).words,
       eventShown({ type: "ta.sync_skipped", files: 1, skipped: [{ path: forged, code: "gone" }] })
         .words,
       eventShown({ type: "ta.cli_refused", text: forged, code: "runner_type" }).words,
