@@ -35,13 +35,15 @@ scripts beside it in `untangle/sandbox-stall-1005/`.
    150784885011: reported 20:23:50.59, stall from 20:23:51.6. These are the only sandbox workerd
    stalls in the last 100 failed runs (31 of them "Tests"), and the only three of the 26 failed
    `sandbox` legs, every attempt counted, among the 1,569 that finished from 2026-12-08 23:22
-   to 2026-12-13 16:00 whose log says "Test timed out in".
+   to 2026-12-13 16:00 whose log says "Test timed out in"; none says "Hook timed out in".
 5. **A workerd test can also wait on Vitest's Node process.** Stopping the main Node process
    for 15 s mid-run left one test waiting to its timeout with the timer on time (14,018 ms
    against 14,000), and the test after it failed on what the first left running. A probe of the
    look's own steps (fake fetches, KV writes, both renewing looks, console lines) waited on
-   nothing of Node's, so which await reaches Node is not found. `:1005` in job 151041449215
-   (0.9 s late) and `:707` (63 ms late) fit this or a freeze.
+   nothing of Node's, so which await reaches Node is not found. A wait on Node leaves the timer
+   on time (18 ms late here), so `:1005` in job 151041449215, reported 0.9 s late, is a freeze,
+   perhaps during such a wait; `:707` (63 ms late) fits a wait on Node, or a freeze that ended
+   before its timer fired.
 
 6. **Against it: the doors leg freezes with no guards beside it.** The retro-check over the same
    failed runs: doors' workerd tests were reported far past their timeouts in jobs 151101364820
@@ -78,12 +80,13 @@ more beside two fsync writers: no failure, slowest 1,074 ms); the CI log's pipe 
    case now reads that place from the same text, and a leg added before `import` is its
    mutation.
 3. **Nothing changes in the look.** No wait in it is shown to hang (findings 1 and 2), so none
-   gets a deadline or a named failure here; `:1005` may be finding 5's wait on Node, owed in
+   gets a deadline or a named failure here. `:1005` and `:1023` are freezes by their lateness
+   (finding 5); whether a wait on Node was under either, or under `:707`, is owed in
    `untangle/workerd-node-wait`.
 
 ## Owed
 
-- [ ] live: no sandbox workerd test reported past its timeout in the next 1,500 `sandbox` legs
+- [ ] live: no sandbox workerd test or hook timed out in the next 1,500 `sandbox` legs
   (`platform-tests` and `cutover-dry-run`, any event, every attempt) of runs that have the
   split, which a `sandbox-guards` job in the run marks (`untangle/sandbox-stall-1005`).
   - **How it is counted**, as the base rate was: list the "Tests" runs since the merge
@@ -91,8 +94,11 @@ more beside two fsync writers: no failure, slowest 1,074 ms); the CI log's pipe 
     (`actions/runs/<id>/jobs?filter=all`, so a timeout re-run green still counts), keep the runs
     with a `sandbox-guards` job, count their finished (success or failure) jobs named
     `… (sandbox, …)` to 1,500, and read each failed one's log (`actions/jobs/<id>/logs`) for
-    Vitest's "Test timed out in".
-  - **The base rate** (finding 4): three such legs in 1,569 finished, one in about 523. The
+    Vitest's "Test timed out in" or "Hook timed out in" (a freeze in `sandbox.test.ts`'s async
+    `beforeEach` or `afterEach`, which await the objects, shows as the second, as the doors
+    freezes on #6089's own CI did).
+  - **The base rate** (finding 4): three such legs in 1,569 finished, one in about 523, all
+    three "Test timed out in"; no failed leg's log carries "Hook timed out in". The
     "Tests" runs created 2026-12-08 23:22 to 2026-12-13 16:00 are 811: 775 with a finished
     `sandbox` leg (797 `platform-tests` and 772 `cutover-dry-run`, 22 runs re-run once), 33
     whose `sandbox` legs were all cancelled, and 3 cancelled before any job. All 26 failed legs'
@@ -100,14 +106,16 @@ more beside two fsync writers: no failure, slowest 1,074 ms); the CI log's pipe 
     none about 6% of the time (e^-2.87), where ten merge-group runs' 20 legs would show one only
     about 4% of the time. At about 334 legs a day the window is about four and a half days.
   - **What one decides**: the split did not stop the sandbox's timeouts, of either shape. Both
-    shapes lined up with the guards finishing (finding 4: `:707` 63 ms late and `:1005` 0.9 s,
-    as `:1023` 10.6 s), and the guards ran in the same Vitest run as the workerd tests, whose
-    main Node process the workerd tests can wait on (finding 5). So the split was the fix
-    chosen for both, and any timeout in the window undoes it. Its lateness then says where the
-    next step goes: within 100 ms of its timeout fits a wait on Node (the probes: 9 to 18 ms),
-    and goes to `untangle/workerd-node-wait`; later is workerd's timer running late, a freeze
-    (perhaps a Node wait too), and goes to the runner's memory and CPU steal recorded beside
-    the sandbox and doors legs, which would cover finding 6's freezes too.
+    shapes lined up with the guards finishing (finding 4: `:707`, 63 ms late, fits the wait on
+    Node; `:1005`, 0.9 s, and `:1023`, 10.6 s, are freezes), and the guards ran in the same
+    Vitest run as the workerd tests, whose main Node process the workerd tests can wait on
+    (finding 5). So the split was the fix chosen for both, and any timeout in the window
+    undoes it. Its lateness then says where the next step goes: within 100 ms of its timeout
+    fits a wait on Node (the probes: 9 to 18 ms), or a freeze that ended before the timer
+    fired, and goes to `untangle/workerd-node-wait`; later is workerd's timer running late, a
+    freeze (perhaps during a wait on Node, as `:1005` may have been), and goes to the runner's
+    memory and CPU steal recorded beside the sandbox and doors legs, which would cover finding
+    6's freezes too. A hook timeout is read the same way.
   - **The undo**: `test:workerd` back to `--project workerd --project guards`; `test` back to
     `npm run test:workerd && npm run test:root`; `test:guards` and the `sandbox-guards` leg
     removed; `tests.yml`'s comment back to "split in two"; the struck lines that say the guards
@@ -116,4 +124,6 @@ more beside two fsync writers: no failure, slowest 1,074 ms); the CI log's pipe 
     it needs nothing.
 - [ ] A workerd test waits on Vitest's main Node process (finding 5: a 15 s stop of it held one
   test to its timeout, the timer on time); find the await that reaches Node and end the
-  dependence, or name it where a busy Node side stalls a test (`untangle/workerd-node-wait`).
+  dependence, or name it where a busy Node side stalls a test. Unknown: which await it is, and
+  whether any CI timeout was one. `:707` (63 ms late) is the only one that fits; `:1005` (0.9 s)
+  and `:1023` (10.6 s) are freezes, either perhaps during one (`untangle/workerd-node-wait`).

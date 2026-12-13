@@ -118,9 +118,10 @@ build host (4 cores, load average 10 to 38 from other sessions), its calibration
   runtime's retry came due. Find what the renewing look waits on (`quiet-wait`, `renew-wait`,
   the pause, the resume, the line's hold) and fix it before a repeat fails `sandbox/workerd`'s
   budget, now its 5 s floor (`untangle/sandbox-stall-1005`).~~ No wait in the look is shown to
-  hang (`:1005` may be a workerd test's wait on Node, owed in `untangle/workerd-node-wait`):
-  the stalls are workerd frozen beside the guards' template files, which now run in their own leg,
-  unproven, its proof owed in `untangle-2026-11/sandbox-stall-1005.md` (#6089).
+  hang: both stalls are workerd frozen (`:1005` reported 0.9 s past its timeout, `:1023` 10.6 s;
+  whether a wait on Node was under either is owed in `untangle/workerd-node-wait`), beside the
+  guards' template files, which now run in their own leg, unproven, its proof owed in
+  `untangle-2026-11/sandbox-stall-1005.md` (#6089).
 - [ ] `budgets-variance.md` item 7, whole: re-measure `budgets.json` over the next three
   merge-group runs after this merges (`live:` three merge-group runs after #6085), then set the
   factor from their usual runners' own variance (4 now; about 2.2 times measured would cover

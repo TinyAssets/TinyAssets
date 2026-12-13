@@ -356,9 +356,9 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
   - [x] ~~`sandbox.test.ts`'s look tests stall to their timeout on CI ("renews on the last numbers
     read when the record is malformed", "is armed again when a look fails, before the edge"), not
     shown to be that race: found and fixed before a repeat fails the 5 s floor its budget now
-    is (`untangle/sandbox-stall-1005`).~~ Workerd froze beside the guards' template files; no
-    wait in the look is shown to hang (`:1005` may be a workerd test's wait on Node, owed in
-    `untangle/workerd-node-wait`); the guards run in their own leg, unproven, its proof owed
+    is (`untangle/sandbox-stall-1005`).~~ Workerd froze beside the guards' template files, in
+    both (whether a wait on Node was under either is owed in `untangle/workerd-node-wait`); no
+    wait in the look is shown to hang; the guards run in their own leg, unproven, its proof owed
     (#6089; `untangle-2026-11/sandbox-stall-1005.md`).
   - [ ] `budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
     the factor set from their usual runners' variance; again right after the cutover, whose
