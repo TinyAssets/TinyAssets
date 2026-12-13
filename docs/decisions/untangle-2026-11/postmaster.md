@@ -161,7 +161,9 @@ Every stub at `HEAD`:
 - `getByName`: `doors/src/binder.ts` `bound` (for the built binding's owner) and
   `ownerObject` (`Unbound`); the rest are each Worker's own classes, as its rules state
   (`OWN_OBJECTS`): `codemode/src/index.ts` (`CODEMODE`), `sandbox/src/control.ts` (`SLOTS`)
-  and `sandbox/src/index.ts` (`SANDBOXES`).
+  and `sandbox/src/index.ts` (`SANDBOXES`). Outside every Worker's source, the test kit's gate
+  Worker (`ci/gate-worker.ts` `#real`) names the object of its own name behind it, in a test's
+  config alone.
 - The binder functions handing a stub, each through `bound` and so `built`: `bindMcp`,
   `bindApiKey`, `bindDevice`, `bindSandbox`, `bindSync`, `bindDeviceCall`, `bindDeviceSync`,
   `bindDeviceRun`, `bindRun`, `bindOwnerGrant`, `bindTicket` (its `bound`), `bindOwner`,
@@ -169,8 +171,9 @@ Every stub at `HEAD`:
   again, `rebound` (called in `egress.ts` `settleOnce`), `withAccount` (in `app.ts`
   `surface`, `control.ts` `outsideAccount` and `inbound.ts` `inbound`) and `bindSignOut` (in
   `app.ts` `signOut`).
-- With no binding, `Unbound`: `ownerObject` (called in `e2b-hooks.ts` `e2bLifecycle` and
-  `ring.ts` `ringQueue`) and `pairCode` (called in `device.ts` `poll`).
+- With no binding, `Unbound`: `ownerObject` (called in `e2b-hooks.ts` `e2bLifecycle`,
+  `ring.ts` `ringQueue` and the binder's `pairCode`) and `pairCode` (called in `device.ts`
+  `poll`).
 - `callDoor` (`tools.ts`), given a `Bound`: called in `api.ts` `serveApi`, `app.ts`
   `ownerTool` and `surface`, and `mcp.ts` `called`.
 
