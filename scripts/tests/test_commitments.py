@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -11,7 +13,7 @@ import pytest
 REPO_ROOT = next(at for at in Path(__file__).resolve().parents if (at / "AGENTS.md").is_file())
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-from commitments import TABLE, problems  # noqa: E402
+from commitments import PLAN, TABLE, problems  # noqa: E402
 
 
 def test_every_proof_the_table_cites_is_in_the_tree() -> None:
@@ -29,12 +31,17 @@ _HEAD = "| Id | Commitment (source) | Proof | State |\n|---|---|---|---|\n"
     ("| b | B. | none yet | proven-by-test-only |", "b: proven-by-test-only cites no file"),
     ('| b | B. | `t/a.test.ts` "works" | proven |', "b: proven names no live: run"),
     ('| b | B. | `t/a.test.ts` "works" | done |', "b: the state 'done' is not proven"),
-    ("| b | B. | none yet | owed: later |", "b: owed names no branch or tasks.md item"),
+    ("| b | B. | none yet | owed: later |", "b: owed names no branch an open line schedules"),
+    ("| b | B. | none yet | owed: the rehearsal (`tasks.md` §9 item 7) |",
+     "b: owed names no branch an open line schedules"),
+    ("| b | B. | none yet | owed: `untangle/unplanned` |",
+     "b: owed names no branch an open line schedules"),
     ('| a | A again. | `t/a.test.ts` "works" | proven-by-test-only |',
      "a: the id is another row's"),
     ("| b | B. | none yet |", "b: a row has four cells, not 3"),
 ])
 def test_a_row_that_does_not_hold_is_named(tmp_path: Path, row: str, problem: str) -> None:
+    _plan(tmp_path)
     (tmp_path / "t").mkdir()
     (tmp_path / "t" / "a.test.ts").write_text('it("works", () => {});\n', "utf-8")
     assert problems(_HEAD + _GOOD + "\n", tmp_path) == []
@@ -42,13 +49,77 @@ def test_a_row_that_does_not_hold_is_named(tmp_path: Path, row: str, problem: st
     assert len(found) == 1 and found[0].startswith(problem), found
 
 
-def test_an_owed_row_naming_its_branch_or_tasks_item_holds(tmp_path: Path) -> None:
-    owed = ("| b | B. | none yet | owed: `untangle/b` |\n"
-            "| c | C. | none yet | owed: the rehearsal (`tasks.md` §9 item 7) |\n")
-    assert problems(_HEAD + owed, tmp_path) == []
+def test_a_table_owing_nothing_reads_no_plan(tmp_path: Path) -> None:
+    (tmp_path / "t").mkdir()
+    (tmp_path / "t" / "a.test.ts").write_text('it("works", () => {});\n', "utf-8")
+    assert problems(_HEAD + _GOOD + "\n", tmp_path) == []
+    with pytest.raises(FileNotFoundError):
+        problems(_HEAD + _GOOD + "\n| b | B. | none yet | owed: `untangle/b` |\n", tmp_path)
+
+
+def _plan(root: Path) -> None:
+    """A tree whose plan and one decision log schedule `untangle/b` and `untangle/d` alone."""
+    (root / PLAN).parent.mkdir(parents=True)
+    (root / PLAN).write_text("- [ ] B (`untangle/b-2`), then B (`untangle/b`).\n"
+                             "- [x] C, done (`untangle/c`).\n", "utf-8")
+    (root / "docs" / "decisions" / "x").mkdir(parents=True)
+    (root / "docs" / "decisions" / "x" / "y.md").write_text(
+        "## Owed\n\n- [ ] D, its line wrapped\n  onto the next (untangle/d).\n", "utf-8")
+
+
+@pytest.mark.parametrize(("state", "scheduled"), [
+    ("owed: `untangle/b` (`tasks.md` Step 5)", True),
+    ("owed: `untangle/d`, a log's open line, wrapped", True),
+    ("owed: `untangle/e`, then `untangle/d`", True),
+    ("owed: `untangle/c`, whose line is ticked", False),
+    ("owed: `untangle/b-2x`, a longer name than the plan's", False),
+    ("owed: `untangle/b-`, a part of the plan's name", False),
+])
+def test_an_owed_row_holds_only_while_an_open_line_schedules_its_branch(
+        tmp_path: Path, state: str, scheduled: bool) -> None:
+    _plan(tmp_path)
+    found = problems(_HEAD + f"| b | B. | none yet | {state} |\n", tmp_path)
+    assert found == ([] if scheduled else ["b: owed names no branch an open line schedules "
+                                           "(an unticked line of tasks.md or a decision log)"])
+
+
+def _command(root: Path, table: str | None) -> subprocess.CompletedProcess[str]:
+    """`python3 scripts/commitments.py` run as it stands in a tree at `root` with `table`."""
+    (root / "scripts").mkdir()
+    for name in ("commitments.py", "review_checks.py"):
+        shutil.copy(REPO_ROOT / "scripts" / name, root / "scripts" / name)
+    if table is not None:
+        (root / TABLE).parent.mkdir(parents=True, exist_ok=True)
+        (root / TABLE).write_text(table, "utf-8")
+    return subprocess.run([sys.executable, str(root / "scripts" / "commitments.py")],
+                          capture_output=True, text=True, check=False)
+
+
+def test_the_command_names_each_owed_row_when_the_table_holds(tmp_path: Path) -> None:
+    _plan(tmp_path)
+    (tmp_path / "t").mkdir()
+    (tmp_path / "t" / "a.test.ts").write_text('it("works", () => {});\n', "utf-8")
+    ran = _command(tmp_path, _HEAD + _GOOD + "\n| b | B. | none yet | owed: `untangle/b` |\n"
+                   "| d | D. | none yet | owed: `untangle/d` |\n")
+    assert (ran.returncode, ran.stdout) == (0, "b\nd\n"), ran.stderr
+
+
+@pytest.mark.parametrize(("table", "says"), [
+    (None, "No such file"),
+    (_HEAD, "the table has no rows"),
+    (_HEAD + "| b | B. | none yet |\n", "b: a row has four cells, not 3"),
+    (_HEAD + "| b | B. | none yet | done |\n", "b: the state 'done' is not proven"),
+    (_HEAD + "| b | B. | none yet | owed: `untangle/c` |\n", "b: owed names no branch"),
+])
+def test_the_command_fails_naming_why_when_the_table_does_not_hold(
+        tmp_path: Path, table: str | None, says: str) -> None:
+    _plan(tmp_path)
+    ran = _command(tmp_path, table)
+    assert ran.returncode != 0 and ran.stdout == "" and says in ran.stderr, ran
 
 
 def test_a_file_an_anchored_edit_sets_aside_is_held_to_its_names(tmp_path: Path) -> None:
+    _plan(tmp_path)
     (tmp_path / "platform").mkdir()
     (tmp_path / "platform" / "cutover.json").write_text(json.dumps({"phases": {"hold": {
         "entries": [{"edit": "t/a.test.ts", "names": ["cut case"], "anchors": True},
