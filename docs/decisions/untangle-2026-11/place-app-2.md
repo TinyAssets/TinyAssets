@@ -134,10 +134,11 @@ record goes. A pin to a source no longer connected is the owner's own on purpose
 
 ## Owed
 
-- [ ] The overrides UI: an agent's `places`, `default_places` and the owner's orders as the
+- [x] The overrides UI: an agent's `places`, `default_places` and the owner's orders as the
   owner's policy keyed by the agent's name (decision 3), each a `policy/write`
-  (`untangle/place-app-overrides`, before the window).
-- [ ] The app naming which AI app a run is on or moves to, and its hand-off's state: the run's
+  (`untangle/place-app-overrides`, before the window). Done in `place-app-overrides.md`.
+- [x] ~~The app naming which AI app a run is on or moves to, and its hand-off's state: the run's
   answer carrying its main place's app and whether its hand-off was read
   (`untangle/place-app-overrides`, or `untangle/place-app-names` if it grows; before the
-  window).
+  window).~~ Cut from `untangle/place-app-overrides`, an owner change apart from its app-only
+  one; owed anew in `place-app-overrides.md` (`untangle/place-app-names`).
