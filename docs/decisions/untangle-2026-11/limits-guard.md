@@ -352,8 +352,9 @@ paths itself, and no move in the kit did that: a move re-pointed its importers o
   made real where a move is defined: the kit's `move` doc and the manifest's about say a move of
   a file that stays re-points every mention of its path, its importers' imports, its own and
   every other file's, the limits audit's Where cells among them, and `repointed` in
-  `ci/kit/cutover.ts` is that rule. `manifest-content.md`'s `untangle/manifest-apply-import`
-  owed line now holds the cutover to it.
+  `ci/kit/cutover.ts` is that rule. A new owed line in `manifest-content.md`, on
+  `untangle/manifest-apply-import` beside the moves, holds the cutover to it (appended to that
+  branch's open line, it read as a rewording to `review_checks.py`).
 - **The check re-points nothing itself**: it reads each file through the kit's `repointed`,
   the audit included. Taking the rule out of the kit fails it (below). A mention by an old path
   that a later change adds is re-pointed by the same rule and passes, rightly: the move would
