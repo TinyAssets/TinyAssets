@@ -24,7 +24,7 @@ const TREE = ["blob", "tree", "raw", "edit", "commits", "blame"];
 /** Its routes that name no path of the tree, which the check leaves alone. */
 const ELSEWHERE = [/^\/pull\/\d+$/, /^\/releases\/download\/[^/]+\/[^/]+$/];
 /** What a URL goes on with, up to the space, quote, bracket or `${` that ends it. */
-const GOES_ON = String.raw`[^\s"'\x60<>()[\]{}\\,;$]*`;
+const GOES_ON = String.raw`(?:[^\s"'\x60<>()[\]{}\\,;$]|\$(?!\{))*`;
 /** A GitHub repository written out, with or without a scheme or `www.`, and what follows it. */
 const WRITTEN = new RegExp(String.raw`(?<![\w.-])(?:https?:)?(?://)?(?:www\.)?` +
                            String.raw`(github\.com|raw\.githubusercontent\.com)` +
@@ -32,21 +32,32 @@ const WRITTEN = new RegExp(String.raw`(?<![\w.-])(?:https?:)?(?://)?(?:www\.)?` 
 /** In a bundle, a route of a ref standing apart from the host, as a compiled template leaves it. */
 const PART = new RegExp(String.raw`(?<=["'\x60}])/(${TREE.join("|")})/([\w.-]+)(${GOES_ON})`, "g");
 
-/** An open `.concat(` call's arguments, up to the one about to start. */
-const IN_CONCAT = /\.concat\((?:[^()"'\x60]|"[^"]*"|'[^']*')*,\s*$/;
+/** How far back the check looks for the `.concat(` a piece stands in, in characters. */
+const WINDOW = 400;
+/**
+ * An open `.concat(` call, up to the argument about to start: its first, or one after earlier
+ * arguments that hold no call and no template literal, each quoted one read past its escapes.
+ */
+const IN_CONCAT =
+  /\.concat\((?:(?:[^()"'\x60]|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')*,)?\s*$/;
 
 /**
  * Whether a bundle's string piece, at `start` to `end` in `text`, goes on with a part the
  * browser computes, in exactly these shapes: a template's `${`; after its closing quote a `+`,
- * a `.concat(` or a `).concat(`; or one more argument of the `.concat(` it stands in when the
- * arguments before it hold no call (`"".concat(d, "/tree/main/x", tail)`). Other joins pass
- * unread: a `.concat` whose earlier arguments hold a call (`"".concat(f(d), "/tree/main/x",
- * tail)`), a piece handed to a call or an array's `join` (`u(d, "/tree/main/x")`,
- * `[d, "/tree/main/x", tail].join("")`), and a slash-less piece in a `join`
- * (`[d, "tree", "main", tail].join("/")`). The bundles hold none of these today.
+ * a `.concat(` or a `).concat(`; or a further argument of the `.concat(` it stands in, when it
+ * is that call's first argument (`d.concat("/tree/main/x", tail)`) or follows arguments that
+ * hold no call and no template literal (`"".concat(d, "/tree/main/x", tail)`), and the
+ * `.concat(` starts within `WINDOW` characters before it. Other joins pass unread:
+ *   - a `.concat` whose earlier arguments hold a call (`"".concat(f(d), "/tree/main/x", tail)`)
+ *     or a template literal (a backquoted `${d}` as an earlier argument), or start further
+ *     back than `WINDOW` characters;
+ *   - a piece handed to a call or an array's `join` (`u(d, "/tree/main/x")`,
+ *     `[d, "/tree/main/x", tail].join("")`);
+ *   - a slash-less piece in a `join` (`[d, "tree", "main", tail].join("/")`).
+ * The bundles hold none of these today.
  */
 function continued(text, start, end) {
-  if (text[end] === "$") {
+  if (text.startsWith("${", end)) {
     return true;
   }
   if (!["\"", "'", "\x60"].includes(text[end])) {
@@ -54,7 +65,8 @@ function continued(text, start, end) {
   }
   const after = text.slice(end + 1, end + 40);
   return /^\s*(?:\+|\)?\s*\.concat\()/.test(after)
-    || (/^\s*,/.test(after) && IN_CONCAT.test(text.slice(Math.max(0, start - 400), start - 1)));
+    || (/^\s*,/.test(after)
+        && IN_CONCAT.test(text.slice(Math.max(0, start - WINDOW), start - 1)));
 }
 
 /** The owner and name of a GitHub repository's URL. */

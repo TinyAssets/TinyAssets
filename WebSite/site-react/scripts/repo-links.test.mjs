@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -70,6 +70,9 @@ test("cannot read a bundle's piece that stops at a folder and goes on with a com
     '"/tree/main/openspec" + tail',
     "`${d}/tree/main/openspec${tail}`",
     '"".concat(d,"/tree/main/openspec",tail)',
+    'd.concat("/tree/main/openspec", tail)',
+    '"".concat("a\\"b",d,"/tree/main/openspec",tail)',
+    "`${d}/tree/main/a${x}`",
     `"${URL}/tree/main/openspec"+tail`,
     `"${URL}".concat(tail)`,
   ];
@@ -78,10 +81,25 @@ test("cannot read a bundle's piece that stops at a folder and goes on with a com
                      ["it goes on with a part built in the browser"], piece);
   }
   for (const [piece, path] of [['"".concat(d,"/tree/main/openspec"),plan:x', "openspec"],
+                               ["`${d}/tree/main/a$`", "a$"],
+                               ['d.concat("/tree/main/openspec")', "openspec"],
                                ['s={a:"/tree/main/openspec",b:"/blob/main/LICENSE"}', "openspec"],
                                [`p=JSON.parse('{"repo":"${URL}"}'),q=1`, ""]]) {
     assert.equal(paths(piece, { bundle: true })[0], path, piece);
   }
+});
+
+test("reads as whole the joins decision 3 names as what it cannot see, and no more", () => {
+  for (const piece of [
+    '"".concat(f(d),"/tree/main/openspec",tail)',
+    '"".concat(`${d}`,"/tree/main/openspec",tail)',
+    `"".concat(d,"${"x".repeat(400)}","/tree/main/openspec",tail)`,
+    'u(d,"/tree/main/openspec")',
+    '[d,"/tree/main/openspec",tail].join("")',
+  ]) {
+    assert.deepEqual(paths(piece, { bundle: true }), ["openspec"], piece);
+  }
+  assert.deepEqual(paths('[d,"tree","main",tail].join("/")', { bundle: true }), []);
 });
 
 test("fails each link it cannot read, each path main does not hold, each other repository", () => {
@@ -106,12 +124,19 @@ test("fails each link it cannot read, each path main does not hold, each other r
 });
 
 test("holds a path git's index lists, a file or a folder, and nothing else", () => {
-  const held = indexHolds(resolve(here, "../../.."));
-  for (const path of ["", "LICENSE", "WebSite", "WebSite/site-react/package.json"]) {
-    assert.equal(held(path), true, path);
-  }
-  for (const path of ["WebSite/site-react/node_modules", "WebSite/site-react/out", "Web"]) {
-    assert.equal(held(path), false, path);
+  // An untracked file of the checkout, as `out/` and `node_modules/` are, is not held.
+  const probe = `.untracked-probe-${process.pid}`;
+  writeFileSync(resolve(here, probe), "");
+  try {
+    const held = indexHolds(resolve(here, "../../.."));
+    for (const path of ["", "LICENSE", "WebSite", "WebSite/site-react/package.json"]) {
+      assert.equal(held(path), true, path);
+    }
+    for (const path of [`WebSite/site-react/scripts/${probe}`, "WebSite/site-react/out", "Web"]) {
+      assert.equal(held(path), false, path);
+    }
+  } finally {
+    rmSync(resolve(here, probe));
   }
 });
 
