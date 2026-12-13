@@ -33,8 +33,8 @@ one, and installing it copies it. The format and install by copy come before the
      `file_rename` would have left stale: a copy of `main` as `writer` still said `main`. The
      vendors' manifests need a name because a plugin lives in a cache or a marketplace's list
      apart from its folder's name; Agent Skills, whose skill is a folder like ours, require
-     the name to equal the folder's. The template picker, once built, will list
-     `/workspace/agents/*/` holding a manifest by folder and description, and the package
+     the name to equal the folder's. The template picker, once built, will list the
+     packages of `/workspace/agents/*/` by folder and description, and the package
      directory (owed below) will name a published one by its owner and folder; the installer
      names the copy either way.
    - No `version` (a copy is never updated from its package), no list of files (the folder's

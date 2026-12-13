@@ -32,19 +32,20 @@ it." On call 9's format (`packages.md`; ADR-039 decision 3).
 2. **One name rule.** `AGENT_NAME` went. The name goes as typed; `agentId` and the files layer's
    `unportable` refuse a bad one, and the app shows the refusal through `report`.
 3. **The list is a doors route, `packages`** (`doors/src/app.ts` `packageList`), as `sources` is:
-   one `fileList` page of `/workspace/agents`; each folder's `manifest.json` read by the doors'
-   `wholeFile` and checked by `agentPackage`; an entry holding none, a file among them, is no
-   package (no kind test: a file's `manifest.json` is `not_found` as a bare folder's is); one that
-   does not read (or is a folder) is `refused` in its reader's words; the folders past one page
-   are told in `refused`; no agents' folder is no package. `MAIN_AGENT`'s first, then the
-   listing's order.
+   one `fileList` page of `/workspace/agents`; each folder a package by the install's own rule
+   (decision 7), from its `manifest.json` and `agent.json` entries (`fileStat`, no bytes) and
+   the manifest read by the doors' `wholeFile`; a folder whose manifest is no file (a file among
+   them, a folder holding none, one named `manifest.json`) is no package and not told; one the
+   rule refuses otherwise is `refused` by its folder in the install's words; the folders past
+   one page are told in `refused`; no agents' folder is no package. `MAIN_AGENT`'s first, then
+   the listing's order.
    Rejected: the page parsing each manifest (a second reader, showing what the copy may refuse),
    and an owner door with a `package_list` tool (a door, row, handler and release order, and a
    tool every engine carries, for what `file_list` and `file_read` already do).
 4. **A manifest is at most 8 KiB of text** (`PACKAGE_MANIFEST_MAX`), held by its one reader,
    `agentPackage`, so the copy refuses past it too: a 1,024-character description fits at its
    widest escaping (6,163 bytes), and a list draw reads at most `MAX_LIST` x 8 KiB. The list
-   tells a larger file from its size (`packageFits`), reading none of it past `PACKAGE_FILE_MAX`,
+   tells a larger file from its size (`folderPackage`), reading none of it past `PACKAGE_FILE_MAX`,
    the text's bound and a byte-order mark's three bytes, which `definitionText` drops, so the list
    and the copy refuse the same files in the same words (the words name the bound, not the size,
    which differ by the mark). Two `limits-audit.md` rows derive both, the route's with its
@@ -53,6 +54,20 @@ it." On call 9's format (`packages.md`; ADR-039 decision 3).
    `text.ts`), since the doors' list decodes and orders as the owner object does, and the doors
    never import `owner/src`.
 6. **Gone with the form:** the `capabilities` route and `CAPABILITY_WORDS`, each with one caller.
+7. **One package rule** (review 6100, thread 4906337721): `folderPackage`, beside
+   `agentPackage`, takes what a folder holds (its `agent.json` and `manifest.json` entries, and
+   the manifest's bytes where `packageRead` says) and gives the package or its refusal in one
+   set of words: a manifest that is no file is no package (`not_found`, "<folder> holds no
+   manifest.json: a package is an agent's folder holding its agent.json and a manifest.json");
+   one without an `agent.json` file is refused `invalid` in the same words; then the manifest's
+   bound and its reader. The list and the install both call it and keep no test or words of
+   their own. As first built, the list took any folder with a manifest that read, so it listed a
+   folder the install refuses. The list reads `agent.json`'s entry only: at most four reads of
+   the owner object a folder, 4 x `MAX_LIST` + 1 (4,001) a draw, inside Workers Paid's 10,000
+   subrequests (its `limits-audit.md` row). The install's own "is no folder" refusal went: a path
+   that is no folder holds no manifest. Its answer for a folder holding no manifest is now
+   `not_found`, not `invalid`; the app's texts and `package_copy`'s `package` field say the
+   rule's words.
 
 ## Untangle
 
@@ -62,6 +77,11 @@ it." On call 9's format (`packages.md`; ADR-039 decision 3).
 - Removed, dead code: `writeNew`, the `capabilities` route, `CAPABILITY_WORDS`.
 - Fixed, copies waiting to happen: `definitionText` and `MAIN_AGENT` were the owner object's
   alone; the list would have been their second copy.
+- Fixed, one rule in three places (review 6100, thread 4906337721): the list's test of a
+  package, the install's, which disagreed on a manifest without an `agent.json`, and the
+  install's "is no folder" check; now `folderPackage` alone.
+- Fixed, a stale list of readers (review 6100, thread 4906337724): `wholeFile`'s doc and its
+  `limits-audit.md` row named two of its three readers, not the manifest's.
 - Fixed, an unbounded read: `manifest.json` had no bound; one draw of a list could have read
   `MAX_LIST` files at a chunk each.
 - Fixed (Fact 17), a stale count: `limits-audit.md`'s summary said 183 technical ceilings of 212

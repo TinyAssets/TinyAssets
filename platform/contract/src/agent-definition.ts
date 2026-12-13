@@ -13,9 +13,9 @@
  * - `hooks.json`: its own hooks (`agentHooks`), each an argv run on an engine-neutral event. A
  *   hook can block a call or add context and nothing else: the format has no way to allow a
  *   call or rewrite its input, so R5's root-owned hook decides every call on every engine.
- * - `manifest.json`: what makes its folder a package (`agentPackage`, ADR-039 decision 3): what
- *   it is, its folder being its name. A package is an agent's folder that holds one, and
- *   installing it copies the folder as a new agent (`package_copy`); no engine reads it.
+ * - `manifest.json`: what a package is, its folder being its name (ADR-039 decision 3); which
+ *   folders are packages is `folderPackage`'s one rule. Installing one copies the folder as a
+ *   new agent (`package_copy`); no engine reads it.
  *
  * An absent `mcp.json` or `hooks.json` is an agent with no servers or no hooks; an absent
  * `agent.json` is no agent (`AGENT_UNDEFINED`). A file that does not fit is refused whole
@@ -561,12 +561,8 @@ export const PACKAGE_MANIFEST_MAX = 8 * 1024;
  */
 export const PACKAGE_FILE_MAX = PACKAGE_MANIFEST_MAX + 3;
 
-/** A `manifest.json` of `bytes`, or refused past `PACKAGE_MANIFEST_MAX`, told from its size. */
-export function packageFits(bytes: number): void {
-  if (bytes > PACKAGE_MANIFEST_MAX) {
-    refuse(AGENT_FILES.package, `is past ${PACKAGE_MANIFEST_MAX} bytes, the most a manifest holds`);
-  }
-}
+/** How a manifest past `PACKAGE_MANIFEST_MAX` is refused, its text read or its file unread. */
+const PACKAGE_PAST = `is past ${PACKAGE_MANIFEST_MAX} bytes, the most a manifest holds`;
 
 /**
  * `manifest.json`'s text, checked whole: `{"description": <text>}`, and nothing else, within
@@ -576,7 +572,9 @@ export function packageFits(bytes: number): void {
  */
 export function agentPackage(text: string): AgentPackage {
   const name = AGENT_FILES.package;
-  packageFits(utf8Bytes(text));
+  if (utf8Bytes(text) > PACKAGE_MANIFEST_MAX) {
+    refuse(name, PACKAGE_PAST);
+  }
   const file = parsed(text, name);
   if (!keyed(file, ["description"])) {
     refuse(name, "holds only a description");
@@ -586,6 +584,56 @@ export function agentPackage(text: string): AgentPackage {
     refuse(name, "its description is printable text, not empty");
   }
   return Object.freeze({ description: description as string });
+}
+
+/** What a package is, as every refusal of a folder that is none says it. */
+const PACKAGE_IS = `a package is an agent's folder holding its ${AGENT_FILES.agent} and a ` +
+  AGENT_FILES.package;
+
+/** A folder's entry for one of a package's two files, as `Files.stat` answers it. */
+export interface PackageEntry {
+  readonly kind: string;
+  readonly size: number;
+}
+
+/** What a folder holds of a package, as its reader found it (`folderPackage`). */
+export interface PackageHeld {
+  /** Its `agent.json` entry, or null where nothing is. */
+  readonly agent: PackageEntry | null;
+  /** Its `manifest.json` entry, or null where nothing is. */
+  readonly manifest: PackageEntry | null;
+  /** The manifest's bytes, read only where `packageRead` says, else null. */
+  readonly bytes: Uint8Array | null;
+}
+
+/** Whether a reader reads a manifest's bytes: a file within `PACKAGE_FILE_MAX`. */
+export function packageRead(manifest: PackageEntry | null): boolean {
+  return manifest?.kind === "file" && manifest.size <= PACKAGE_FILE_MAX;
+}
+
+/**
+ * The package `folder` is, the one rule both its readers keep: the owner app's list
+ * (`doors/src/app.ts` `packageList`) and the install (`owner/src/packages.ts`). A folder whose
+ * `manifest.json` is no file is no package (`not_found`); one with a manifest is one only
+ * holding an `agent.json` file (`invalid`) and a manifest within `PACKAGE_MANIFEST_MAX`, told
+ * from its size where its bytes are unread past `PACKAGE_FILE_MAX`, that its reader takes
+ * (`agentPackage`).
+ */
+export function folderPackage(folder: string, held: PackageHeld): AgentPackage {
+  const { agent, manifest, bytes } = held;
+  if (manifest?.kind !== "file") {
+    throw new Refusal("not_found", `${folder} holds no ${AGENT_FILES.package}: ${PACKAGE_IS}`);
+  }
+  if (agent?.kind !== "file") {
+    throw new Refusal("invalid", `${folder} holds no ${AGENT_FILES.agent}: ${PACKAGE_IS}`);
+  }
+  if (bytes === null) {
+    if (!packageRead(manifest)) {
+      refuse(AGENT_FILES.package, PACKAGE_PAST);
+    }
+    throw new Error(`${folder}'s ${AGENT_FILES.package} is within its bound and was not read`);
+  }
+  return agentPackage(definitionText(`${folder}/${AGENT_FILES.package}`, bytes));
 }
 
 // ---- the definition's files ----

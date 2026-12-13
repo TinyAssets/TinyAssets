@@ -840,9 +840,9 @@ async function agents(arg) {
        h("section", {},
          h("h2", {}, w`New agent`),
          h("p", { class: "muted" }, [w`An agent is a folder of files. A new one is a copy of `,
-           w`a package, an agent's folder that holds a manifest.json, such as your main: its `,
-           w`files whole, its engine and what its runs may do among them. You change the `,
-           w`copy later as files.`]),
+           w`a package, an agent's folder holding its agent.json and a manifest.json, such `,
+           w`as your main: its files whole, its engine and what its runs may do among them. `,
+           w`You change the copy later as files.`]),
          newAgent(listed)));
 }
 

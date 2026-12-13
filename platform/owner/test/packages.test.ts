@@ -123,12 +123,17 @@ describe("a package's install", () => {
       expect(await stat(r, `/workspace/agents/${agent}`)).toBeNull();
       return `${code}: ${message}`;
     };
-    expect(await refused("/workspace/notes/a.md")).toBe("invalid: /workspace/notes/a.md is no " +
-      "folder: a package is an agent's folder holding a manifest.json");
-    expect(await refused("/workspace/notes")).toBe("invalid: /workspace/notes holds no " +
-      "manifest.json: a package is an agent's folder holding its agent.json and a manifest.json");
-    expect(await refused("/workspace/pkg")).toBe("invalid: /workspace/pkg holds no agent.json: " +
-      "a package is an agent's folder holding its agent.json and a manifest.json");
+    const is = "a package is an agent's folder holding its agent.json and a manifest.json";
+    expect(await refused("/workspace/notes/a.md"))
+      .toBe(`not_found: /workspace/notes/a.md holds no manifest.json: ${is}`);
+    expect(await refused("/workspace/notes"))
+      .toBe(`not_found: /workspace/notes holds no manifest.json: ${is}`);
+    expect(await refused("/workspace/pkg"))
+      .toBe(`invalid: /workspace/pkg holds no agent.json: ${is}`);
+    await write(r, "/workspace/odd/manifest.json", JSON.stringify(MANIFEST));
+    await write(r, "/workspace/odd/agent.json/a.md", "A folder, not an agent.json.");
+    expect(await refused("/workspace/odd"))
+      .toBe(`invalid: /workspace/odd holds no agent.json: ${is}`);
     await write(r, "/workspace/pkg/agent.json", JSON.stringify(AGENT));
     expect(await refused("/workspace/pkg", "-x")).toMatch(/^invalid: an agent id is /);
     await write(r, "/workspace/pkg/hooks.json", "{}");

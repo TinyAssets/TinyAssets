@@ -1031,16 +1031,20 @@ test("a key runs only by the owner's choice, each made apart and written to thei
 
 test("New agent picks one of the owner's packages, main first, and copies it: the copy is its " +
      "one write, and each refusal is shown in its own words", { timeout: 60_000 }, async (t) => {
-  // A package of the owner's beside main, a manifest that does not read, and the copy made:
-  // each goes after it.
-  for (const folder of ["drafter", "broken", "Drafted.v2"]) {
+  // A package of the owner's beside main, a manifest that does not read, a manifest with no
+  // agent.json, which the install refuses, and the copy made: each goes after it.
+  for (const folder of ["drafter", "broken", "draft", "Drafted.v2"]) {
     cleanUp(t, () => removeFile(`/workspace/agents/${folder}`));
   }
   await putBack("/workspace/agents/drafter/agent.json",
                 JSON.stringify({ engine: "auto", scopes: ["read_files"] }));
   await putBack("/workspace/agents/drafter/manifest.json",
                 JSON.stringify({ description: "Drafts the owner's posts." }));
+  await putBack("/workspace/agents/broken/agent.json",
+                JSON.stringify({ engine: "auto", scopes: ["read_files"] }));
   await putBack("/workspace/agents/broken/manifest.json", "{");
+  await putBack("/workspace/agents/draft/manifest.json",
+                JSON.stringify({ description: "Not yet an agent." }));
   const { body: { text: mainManifest } } = await api("files/read",
     { path: "/workspace/agents/main/manifest.json" });
   await page.goto(`${ORIGIN}/app#agents`);
@@ -1057,7 +1061,9 @@ test("New agent picks one of the owner's packages, main first, and copies it: th
     .and(form.getByRole("radio", { name: JSON.parse(mainManifest).description })).waitFor();
   await form.getByRole("radio", { name: /^drafter/ })
     .and(form.getByRole("radio", { name: "Drafts the owner's posts." })).waitFor();
-  await form.getByText(/^Not read: \/workspace\/agents\/broken\/manifest\.json: manifest\.json: /)
+  await form.getByText(/^Not read: \/workspace\/agents\/broken: manifest\.json: /).waitFor();
+  await form.getByText("Not read: /workspace/agents/draft: /workspace/agents/draft holds no " +
+    "agent.json: a package is an agent's folder holding its agent.json and a manifest.json")
     .waitFor();
   assert.equal(await form.getByLabel(/^Engine/).count(), 0);
   assert.equal(await form.getByRole("checkbox").count(), 0);

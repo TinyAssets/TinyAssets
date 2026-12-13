@@ -24,7 +24,7 @@
 import { keyed } from "../../contract/src/checks";
 import { CHUNK_BYTES, EGRESS_BODY_MAX, MAX_LIST } from "../../contract/src/limits";
 import {
-  AGENT_FILES, agentPackage, definitionText, PACKAGE_FILE_MAX, packageFits,
+  AGENT_FILES, folderPackage, PACKAGE_FILE_MAX, type PackageEntry, packageRead,
 } from "../../contract/src/agent-definition";
 import { AGENTS_DIR, SOURCES_DIR } from "../../contract/src/paths";
 import { refusalOf } from "../../contract/src/refusal";
@@ -278,10 +278,11 @@ async function sourceList({ owner, sources, gate }: Served) {
 
 /**
  * `packages`: the owner's packages, the New agent picker's choices (founder call 8), each a
- * folder of `AGENTS_DIR` holding a `manifest.json`, by its path and its description, read by
- * the install's own reader (`agentPackage`), `MAIN_AGENT`'s first. A folder holding none is no
- * package; one that does not read is `refused` in its reader's words, its bytes unread past
- * `PACKAGE_FILE_MAX`; so are the folders past one listing, as `sources` tells its own (the two
+ * folder of `AGENTS_DIR` by its path and its description, `MAIN_AGENT`'s first: a package by
+ * the install's own rule (`folderPackage`), read from each folder's `agent.json` entry (no
+ * bytes) and its `manifest.json`, whose bytes are unread past `PACKAGE_FILE_MAX`. A folder
+ * whose manifest is no file is no package; one the rule refuses otherwise is `refused` in its
+ * words, by its folder; so are the folders past one listing, as `sources` tells its own (the two
  * routes' `limits-audit.md` rows). With no agents' folder there is no package. Picking one is
  * `tools/package_copy`, the one way an agent is made.
  */
@@ -298,19 +299,22 @@ async function packageList({ owner }: Served) {
     }
     throw error;
   }
-  for (const entry of page.entries as { path: string; kind: string }[]) {
-    const path = `${entry.path}/${AGENT_FILES.package}`;
+  for (const { path: folder } of page.entries as { path: string }[]) {
+    const entry = async (name: string) =>
+      (await stub.fileStat(binding, { path: `${folder}/${name}` })).entry as PackageEntry | null;
     try {
-      const { size, bytes } = await wholeFile(owner, path, PACKAGE_FILE_MAX);
-      if (bytes === null) {
-        packageFits(size);
-      }
-      packages.push({ package: entry.path,
-                      description: agentPackage(definitionText(path, bytes!)).description });
+      const manifest = await entry(AGENT_FILES.package);
+      const read = packageRead(manifest)
+        ? await wholeFile(owner, `${folder}/${AGENT_FILES.package}`, PACKAGE_FILE_MAX) : null;
+      const { description } = folderPackage(folder, {
+        agent: await entry(AGENT_FILES.agent),
+        manifest: read === null ? manifest : { kind: "file", size: read.size },
+        bytes: read?.bytes ?? null });
+      packages.push({ package: folder, description });
     } catch (error) {
       const refusal = refusalOf(error);
-      if (refusal?.code === "agent_file_invalid" || refusal?.code === "is_directory") {
-        refused.push({ path, why: refusal.message });
+      if (refusal?.code === "invalid" || refusal?.code === "agent_file_invalid") {
+        refused.push({ path: folder, why: refusal.message });
       } else if (refusal?.code !== "not_found") {
         throw error;
       }
