@@ -45,16 +45,21 @@ const ROUTES = [...TREE, "pull", "pulls", "releases", "wiki", "issues", "actions
                 "search", "forks", "stargazers", "watchers", "deployments", "packages",
                 "activity", "contributors"];
 /**
- * The marks that end a link besides whitespace and `${`: characters the browser percent-encodes
- * into a path, which a page or a value also uses to end a URL (an attribute's quote, a tag).
+ * The ends of a link in a decoded text, besides whitespace: marks, characters the browser
+ * percent-encodes into a path, which a page or a value also uses to end a URL (an attribute's
+ * quote, a tag); and a template's substitution, `${`. `GOES_ON` and `READS_ON` are built from
+ * these and from `DROPPED`.
  */
 const MARKS = String.raw`"\x60<>`;
+const SUBSTITUTION = String.raw`\$\{`;
+/** The whitespace the browser drops from a URL, reading on past it. */
+const DROPPED = String.raw`\t\r\n`;
 /**
  * What a URL goes on with in a decoded text: everything up to the whitespace, mark or `${` that
  * ends it. Any other character is read as part of the path and held to the tree. In a value, a
  * link to a path that stops at one of `READS_ON`'s ends is refused.
  */
-const GOES_ON = String.raw`(?:[^\s${MARKS}$]|\$(?!\{))*`;
+const GOES_ON = String.raw`(?:(?!${SUBSTITUTION})[^\s${MARKS}])*`;
 /** A GitHub repository written out, with or without a scheme or `www.`, and what follows it. */
 const WRITTEN = new RegExp(String.raw`(?<![\w.-])(?:https?:)?(?://)?(?:www\.)?` +
                            String.raw`(github\.com|raw\.githubusercontent\.com)` +
@@ -71,10 +76,11 @@ const PART = new RegExp(`^(?=/|${ROUTE_WORD}/)/?(${ROUTE_WORD})(${GOES_ON})`);
 /** What the check makes of a bundle's link the browser goes on to complete. */
 const BUILT = { unread: "it goes on with a part built in the browser" };
 /**
- * Where a value's link stops at an end of `GOES_ON`'s the browser reads on past: a tab, CR or
- * LF, which it drops, or a mark, with more after it; or a `${`, plain text in a value.
+ * Where a value's link stops at an end of `GOES_ON`'s the browser reads on past: past any run of
+ * `DROPPED` characters, a dropped character or a mark with more after it, or a `${`, plain text
+ * in a value.
  */
-const READS_ON = new RegExp(String.raw`^(?:[\t\r\n${MARKS}]\S|\$\{)`);
+const READS_ON = new RegExp(String.raw`^[${DROPPED}]*(?:[${DROPPED}${MARKS}]\S|${SUBSTITUTION})`);
 /** What the check makes of a link to a path whose end it cannot read. */
 const ENDLESS = { unread: "the check cannot read where it ends" };
 
@@ -356,7 +362,7 @@ export function linksIn(code, repository, { file = "index.html" } = {}) {
         return BUILT;
       }
       const asked = route(rest, { raw });
-      return !document && asked.path !== undefined && READS_ON.test(piece.slice(end, end + 2))
+      return !document && asked.path !== undefined && READS_ON.test(piece.slice(end))
         ? ENDLESS : asked;
     };
     for (const match of piece.matchAll(WRITTEN)) {

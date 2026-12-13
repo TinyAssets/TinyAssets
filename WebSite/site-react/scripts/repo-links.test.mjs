@@ -66,11 +66,13 @@ test("reads a page's payload as Next writes it, inline and in its index.txt", ()
 });
 
 test("refuses a value's link to a path where the browser reads on past its end", () => {
-  for (const end of ["\n", "\r", "\t", '"', "<", ">", "`", "${"]) {
+  for (const end of ["\n", "\r", "\t", '"', "<", ">", "`", "${", "\r\n", "\t\t", "\n${"]) {
     const value = `${URL}/tree/main/docs${end}/gone.md`;
     assert.deepEqual(paths(row(0, { href: value }), PAYLOAD), [ENDLESS], JSON.stringify(end));
   }
+  assert.deepEqual(paths('x="/tree/main/docs\\r\\n/gone.md"', BUNDLE), [ENDLESS]);
   for (const value of [`${URL}/tree/main/docs\n`, `${URL}/tree/main/docs\n next`,
+                       `${URL}/tree/main/docs\r\n`, `${URL}/tree/main/docs\r\n next`,
                        `${URL}/tree/main/docs other`, `git clone ${URL}.git\ncd TinyAssets`]) {
     assert.notDeepEqual(paths(row(0, { a: value }), PAYLOAD), [ENDLESS], JSON.stringify(value));
   }

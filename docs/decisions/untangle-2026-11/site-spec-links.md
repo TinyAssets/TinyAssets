@@ -104,16 +104,18 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      `{path: "tree\\main\\x"}` as the route `tree/main/x`. A clone command's `.git\ncd` in a
      payload is a newline once decoded, so the link ends at `.git`.
    - **Where the check cannot read a link's end, it refuses the link:** a value's link to a
-     path that stops at a tab, CR, LF, `"`, `<`, `>` or backtick with a non-whitespace character
-     right after it, or at a `${`, fails as "the check cannot read where it ends". The browser
-     drops a tab, CR or LF from a URL and reads on, and percent-encodes the others into the
-     path (a value's `${` is plain text), so it follows a longer link than the check would
-     read: `docs\n/gone.md` goes to `docs/gone.md`, and `docs${x}/gone.md` to
-     `docs$%7Bx%7D/gone.md`. The check refuses rather than model more of the browser. The ends
-     where a link stops (`GOES_ON`) and those the check refuses past (`READS_ON`) are built from
-     one list of marks, so they cannot drift apart (review 6321004753). A link that names no path
-     (the clone command's `.git`), and one followed by whitespace or its text's end, read as
-     they stop.
+     path fails as "the check cannot read where it ends" when, past any run of tabs, CRs and
+     LFs, it stops at a tab, CR, LF, `"`, `<`, `>` or backtick with a non-whitespace character
+     right after it, or at a `${`. The browser drops every tab, CR and LF from a URL and reads
+     on, and percent-encodes the others into the path (a value's `${` is plain text), so it
+     follows a longer link than the check would read: `docs\n/gone.md` and `docs\r\n/gone.md`
+     go to `docs/gone.md`, and `docs${x}/gone.md` to `docs$%7Bx%7D/gone.md`. The check refuses
+     rather than model more of the browser. Where a link stops (`GOES_ON`) and what the check
+     refuses past (`READS_ON`) are built from the same marks, `${` and dropped characters
+     (`MARKS`, `SUBSTITUTION`, `DROPPED`), so no end is written twice (reviews 6321004753 and
+     6078q); the whitespace differs by design, since a space ends a link as it ends prose. A
+     link that names no path (the clone command's `.git`), and one followed by whitespace or
+     its text's end, read as they stop.
      On today's export the check reads 294 links (284 in pages and payloads, 10 in bundles),
      as before; none is refused, and each holds.
    - **Why it reads them all:** the export prerenders every page, so a page's links stand there
