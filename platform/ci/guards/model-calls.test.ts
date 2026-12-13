@@ -1096,20 +1096,21 @@ function parameterOf(argument: ts.Node, checker: ts.TypeChecker):
 }
 
 /**
- * The object and array literals `node` is written in, innermost first, through their members,
- * elements and spreads, and the outermost node so reached.
+ * The object and array literals and the casts (`as`, `<T>`, `satisfies`) `node` is written in,
+ * innermost first, through their members, elements and spreads, and the outermost node so
+ * reached: a counted one counts for what it wraps.
  */
-function writtenIn(node: ts.Node): { literals: ts.Node[]; outer: ts.Node } {
-  const literals: ts.Node[] = [];
+function writtenIn(node: ts.Node): { around: ts.Node[]; outer: ts.Node } {
+  const around: ts.Node[] = [];
   let outer = node;
   for (let up = outer.parent; ; up = outer.parent) {
     if (ts.isShorthandPropertyAssignment(up) || ts.isSpreadAssignment(up)
         || (ts.isPropertyAssignment(up) && up.initializer === outer)) {
       outer = up.parent;
-      literals.push(outer);
-    } else if (ts.isArrayLiteralExpression(up)) {
+      around.push(outer);
+    } else if (ts.isArrayLiteralExpression(up) || retypes(up)) {
       outer = up;
-      literals.push(outer);
+      around.push(outer);
     } else if (ts.isSpreadElement(up) || ts.isParenthesizedExpression(up)
                || ts.isNonNullExpression(up)) {
       outer = up;
@@ -1117,15 +1118,21 @@ function writtenIn(node: ts.Node): { literals: ts.Node[]; outer: ts.Node } {
       break;
     }
   }
-  return { literals, outer };
+  return { around, outer };
 }
+
+/** Whether `node` is a cast (`as`, `<T>`) or a `satisfies`: its own type is what goes on. */
+const retypes = (node: ts.Node): boolean => ts.isAsExpression(node)
+  || ts.isTypeAssertionExpression(node) || ts.isSatisfiesExpression(node);
 
 /**
  * The type parameter of a package's call's own that takes `expression`, an argument after the
- * first or written in one's literal (an element, a property, a spread), or undefined.
+ * first or written in one's literal (an element, a property, a spread), or undefined: none
+ * through a cast, whose own type is what the value is taken as.
  */
 function loosed(expression: ts.Expression, checker: ts.TypeChecker): ts.Type | undefined {
-  const argument = parameterOf(writtenIn(expression).outer, checker);
+  const { around, outer } = writtenIn(expression);
+  const argument = around.some(retypes) ? undefined : parameterOf(outer, checker);
   return argument !== undefined && argument.index > 0 && keyOf(argument.declaration) !== null
     && (argument.type.flags & ts.TypeFlags.TypeParameter) !== 0
     && argument.type.getSymbol()?.declarations?.[0]?.parent === argument.declaration
@@ -1190,8 +1197,7 @@ function reaches(files: ReadonlyMap<string, string>, at: Compiled): Hit[] {
             || ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isAwaitExpression(node)
             || written(node) || node.kind === ts.SyntaxKind.ThisKeyword
             || ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node)
-            || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)
-            || ts.isTypeAssertionExpression(node)
+            || retypes(node)
           ? node as ts.Expression : null;
       if (expression !== null && !inType(expression) && !stored(expression)
           && !readFrom(expression, checker)) {
@@ -1214,7 +1220,7 @@ function reaches(files: ReadonlyMap<string, string>, at: Compiled): Hit[] {
           && !oursWithBody(expression, checker)
           && fetchLike(type, at);
         const taken = opener !== undefined || fetch || ts.isAwaitExpression(expression.parent)
-          || writtenIn(expression).literals.some((each) => counted.has(each))
+          || writtenIn(expression).around.some((each) => counted.has(each))
           ? undefined : takenAs(expression, checker);
         if (opener !== undefined || fetch) {
           hits.push({ file: path, line: lineOf(file, expression),
@@ -1633,6 +1639,8 @@ describe("the no-model-call guard", () => {
         "export const vouched = () => viaAny({ pool } satisfies { pool: Agent }, \"x\");",
         "export const asserted = () => viaAny(<Dispatcher>pool, \"x\");",
         "export const loose = () => viaAny(pool as any, \"x\");",
+        "export const twice = () => viaAny(pool as unknown as Dispatcher, \"x\");",
+        "export const inside = () => viaAny({ p: pool as unknown as Agent }, \"x\");",
       ].join("\n"),
       "gateway/src/probe-taint.ts": [
         take("createModels"),
@@ -1655,6 +1663,7 @@ describe("the no-model-call guard", () => {
       ...at(28, "{ a: { pool: Agent; }[]; } handed on"), ...at(29, "{ pool: Agent; } handed on"),
       ...at(30, "Dispatcher handed on"), ...at(31, "{ pool: Agent; } handed on"),
       ...at(32, "Dispatcher handed on"), ...at(33, "Agent handed on"),
+      ...at(34, "Dispatcher handed on"), ...at(35, "{ p: Agent; } handed on"),
       "gateway/src/probe-taint.ts:2: MutableModels handed on",
     ]);
   });
