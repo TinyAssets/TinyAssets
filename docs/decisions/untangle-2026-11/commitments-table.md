@@ -17,7 +17,7 @@ the table, rather than a second list beside it. Each candidate, read:
   or "a run past the tier waits". Rows cite them as proofs.
 - **`docs/reference/executable-gates.md`**: the gates a PR runs and their entry points, pinned at
   1,231 bytes ("Add a row only by deleting one"), with the `docs/reference/*.md` aggregate 24
-  bytes under its pin. It lists gates, not promises, and could not hold 44 rows.
+  bytes under its pin. It lists gates, not promises, and could not hold 45 rows.
 - **The decision logs' owed lines** (`review_checks.py --owed`, 243 open at this commit): each
   is one PR's debt, kept per log on purpose, so that no shared list grows with every PR (the
   owed record's comment in `review_checks.py`). None is a commitment. An owed row names the
@@ -73,17 +73,19 @@ owed rows join that branch, as the user asked: no gate system of our own here.
    or `owed:` naming the branch or `tasks.md` item that owes it). Its sources are `AGENTS.md`'s
    Direction, the Facts that are product promises (9, 11 and 15), ADR-032 to ADR-040, and
    ADR-040's placement commitments as the `place-` rows. Engineering rules (Facts 1, 2, 5, 6,
-   8, 10, 13, 14, 16, 17) are how we build, not promises, so they are not rows.
+   8, 10, 13, 14, 16, 17, and ADR-038's review check) are how we build, not promises, so they
+   are not rows.
 2. **What is not a row**, and why, is in the table's header: Direction 1's measure and
    Direction 7's listings, which the founder put after the cutover (shortfall 4, "the cutover's
    bar is that the shapes exist"), and the cutover itself.
-3. **44 rows: 3 `proven`, 29 `proven-by-test-only`, 12 `owed`.**
-   - `proven`: `engines` and `credentials` (stage deploy run 49055498074, 2026-12-13: the pair
-     check's route probes passed and the canary's full run passed on pi, on a key through the
-     egress door, `template-pin.md`), and `doors` (stage deploy run 48024760976, 2026-12-08:
-     the canary's keyed checks passed on a key it minted, `canary-key.md`).
-   - `owed`: `engines-data`, `packages`, `custom-source`, `no-host`, `postmaster`, `limits`,
-     `gradual`, `app-serving`, `place-copilot`, `place-steer`, `place-desktop`,
+3. **45 rows: none `proven`, 33 `proven-by-test-only`, 12 `owed`.**
+   - No row is `proven` yet. Each live run so far shows only part of its row: stage deploy
+     run 49055498074 (2026-12-13) ran the canary's full run on pi alone (`engines`) and shows
+     the egress door's injection, not a key's absence from the sandbox (`credentials`); stage
+     deploy run 48024760976 (2026-12-08) ran the keyed checks on the stage's host, not
+     `tinyassets.io` (`doors`). Each names that run and the live check it still owes.
+   - `owed`: `engines-data`, `packages`, `custom-source`, `postmaster`, `limits`, `gradual`,
+     `app-serving`, `place-copilot`, `place-steer`, `place-app`, `place-desktop`,
      `place-limit`. Each names its branch. None is a new owed item: each is a `tasks.md` line
      or an owed line of its own log.
    - Every cited file and test name was checked on main with `git grep`, and the guard checks
@@ -108,11 +110,20 @@ owed rows join that branch, as the user asked: no gate system of our own here.
 - `tasks.md` Step 5's items 2 (`untangle/agent-hooks`) and 6 (`untangle/mcp-keys`) read open,
   though `agent-hooks.md` and `mcp-keys.md` are as built, with only live checks owed. Both are
   ticked, each naming its log.
-- `place-app.md` put the app's steer before a sandbox opens after the cutover. That was our
-  own cut, not the founder's, and ADR-040 decision 5 is a placement commitment that the
-  founder's gate holds before the window. So the steer moves before the window, in
-  `place-app.md`'s owed lines and `tasks.md` PL9, and the `place-steer` row stays owed until
-  `untangle/place-app-2` builds it.
+- `place-app.md` put the app's half of placement after the cutover: the steer before a
+  sandbox opens (ADR-040 decision 5), the connects with a key second, the pin shown apart and
+  the fallback switch (decision 2), and the overrides UI (decision 3). That was our own cut,
+  not the founder's: ADR-040's Consequences put the placement lanes ahead of the cutover, and
+  the founder's gate holds every placement commitment before the window. So all of
+  `untangle/place-app-2` moves before the window, in `place-app.md`'s owed line,
+  `placement.md`'s and `tasks.md` PL9, and the `place-steer` and `place-app` rows stay owed
+  until it is built.
+- `placement.md` still owed the founder's page at the E2B ceiling, which #5867 built
+  (`sandbox-ceiling-alert.md`). The line is ticked, and the `place-ceiling` row holds it.
+- `tasks.md`'s item 15 owed gradual deploys to `untangle/gradual-deploy`, which the A2b series
+  split (`deploy-stages.md`): its 0% path is done in `untangle/deploy-zero`, and the split
+  stages are owed to `untangle/deploy-splits`. The item is split to say so, and the `gradual`
+  row names both.
 
 ## Retro-check (Fact 17)
 

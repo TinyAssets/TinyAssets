@@ -879,9 +879,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     fallback switch, each written to the owner's policy; `test:app` (`untangle/place-app`: its
     minimal cut before the founder's try is built, each run's place and state, the devices
     screen, "Move to…" a waiting run and the waiting run's offer, `place-app.md`; "Move to" a
-    vendor's own agent in `fix/place-app-nits`; the steer before a sandbox opens before the
-    window, as `docs/commitments.md`'s `place-steer` row holds it, and the rest after the
-    cutover, `untangle/place-app-2`, owed there).
+    vendor's own agent in `fix/place-app-nits`; the rest before the window, as
+    `docs/commitments.md`'s `place-app` and `place-steer` rows hold it (ADR-040's
+    Consequences), `untangle/place-app-2`, owed there).
 - [ ] The data shapes already known to be wrong, fixed before real data, as decided in d3 §P
   (list3 P48), each in its own lane PR:
   - rooms and room members with opaque ids, in lane O after T1c and before S4: built in
@@ -963,8 +963,12 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     need a fresh one refused (`untangle/control-last-good`, done: `control-last-good.md`).
   - [x] 14. A Cloudflare-side kill switch beside the GitHub one (`untangle/kill-switch-cloudflare`,
     done: `kill-switch-cloudflare.md`; its stage toggle is owed live there).
-  - [ ] 15. Gradual deploys: a percentage, the canary the promote gate, and a rollback mode but
-    across a Durable Object migration (`untangle/gradual-deploy`).
+  - [x] ~~15. Gradual deploys: a percentage, the canary the promote gate, and a rollback mode but
+    across a Durable Object migration (`untangle/gradual-deploy`).~~ Split by the A2b series
+    (`deploy-stages.md`): the 0% path is done in `untangle/deploy-zero`; the split stages are
+    owed on their own line below.
+  - [ ] 15b. The split stages: a percentage, the canary the promote gate, and a rollback mode but
+    across a Durable Object migration (`untangle/deploy-splits`, `deploy-stages.md`).
   - [ ] 16. The postmaster for cross-owner traffic, researched first (`untangle/postmaster`).
   - [x] 17. Kimi's record, lock, template install, probes and plan lines dropped, with the
     sign-in regions and the resume in a working directory only it used
