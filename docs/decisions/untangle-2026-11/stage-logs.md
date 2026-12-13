@@ -38,7 +38,8 @@ only dispatch the workflow.
   the newer `agents`, `issues` and `destinations` reads take. The deploy token holds Workers
   Scripts Write, Workers KV, R2, Queues, Routes, DNS, Zone WAF and Account Analytics Read, so
   it lacks it. Account Analytics Read reaches the GraphQL analytics (invocation counts and
-  status), not log lines.
+  status), not log lines. (Corrected by `untangle/deploy-splits`: the schema read 2026-12-13
+  lists five groups, Workers Observability Read the least, `deploy-splits.md`.)
 - **`wrangler tail` is no fallback.** Its `POST .../workers/scripts/{script}/tails` takes
   Workers Tail Read or Workers Scripts Write, which the token holds, but a tail streams only
   what is logged after it opens. The stage's failures are past, so a tail can't read them; it
@@ -71,7 +72,9 @@ only dispatch the workflow.
    many were left.
 4. **`Cloudflare.telemetry`** sends the query. A 401 or 403 throws naming
    `TELEMETRY_PERMISSION`, the one group the query takes; any other failure throws as every
-   call does.
+   call does. (Corrected by `untangle/deploy-splits`, `deploy-splits.md`: a refusal is returned
+   as data, which mode `logs` throws, naming Workers Observability Read, the least of the five
+   groups the schema now lists.)
 5. **The row:** `logs` reads the Cloudflare token alone, `applies: false` (it takes no `--yes`,
    as `plan`), its own options `--minutes` (1 to 7 days; none, `MINUTES`), `--worker` (one
    of `WORKERS`) and `--filter` (text, no control character). The workflow offers it and its
@@ -102,9 +105,13 @@ only dispatch the workflow.
 - [ ] untangle/stage-end: deletes mode `logs` with the stage (its test fails once `host` is
   the zone), the workflow's `minutes`, `worker` and `filter` inputs and the checklist's bullet.
 
-- [ ] live: the founder adds Workers Observability Write (Account, Workers Observability, Edit)
+- [x] ~~live: the founder adds Workers Observability Write (Account, Workers Observability, Edit)
   to the `CLOUDFLARE_API_TOKEN` token; then a dispatch of `logs` on `main` reads the stage's
-  two failures, and the redactor is checked against what the Workers really log.
+  two failures, and the redactor is checked against what the Workers really log.~~ The
+  founder's step is now `docs/host-actions.md`'s row "Workers Logs read on the deploy token"
+  (Read, the least group the query takes: `deploy-splits.md`); the rest is owed anew:
+- [ ] live: once that row is done, a dispatch of `logs` on `main` reads the stage's two
+  failures, and the redactor is checked against what the Workers really log.
 - The event's `source` shape for `console.error(message, error)` is not in the schema
   (`source` is "string or object"). The printer prints any `stack` it holds as lines and the
   rest as JSON, so it shows what is logged either way; the live dispatch above shows the shape.

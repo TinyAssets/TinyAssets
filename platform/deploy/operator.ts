@@ -218,7 +218,7 @@ export const POLL_MS = 2_000;
 export const WAIT_MS = 120_000;
 /**
  * How long a mode that asks the doors again and again runs before it stops by its own words,
- * inside the apply job's 30 minutes (`platform-deploy.yml`) with an ask's `WAIT_MS` to spare,
+ * inside the apply job's 50 minutes (`platform-deploy.yml`) with an ask's `WAIT_MS` to spare,
  * never by the job's timeout: mode `restore` asking a pin to write the owner's present state
  * (it stops loudly, the owner still held; a run again carries the same generation on, the
  * longest, the worst stream's, under 42 minutes: `owner/src/backup.ts`, and a release gives the

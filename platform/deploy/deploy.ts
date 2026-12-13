@@ -135,9 +135,11 @@
  *   migration the code ships, in order, and is born at their end (`lockCounts`, by
  *   `ci/kit/locks.ts`);
  * - a Worker's first deploy is `wrangler deploy`; later ones upload a version, then deploy it
- *   through the stages (`platform.json` `stages`: at 0% beside the version before, then at
- *   100%), which never touches a route, each deployment read back, and the doors smoked at 0%
- *   once they hold their routes (`workers`); one that cannot serve beside its version before
+ *   through the stages (`platform.json` `stages`: each share below 100 beside the version
+ *   before, then 100%), which never touches a route, each deployment read back, the doors
+ *   smoked at each share once they hold their routes, and each split held and its errors read
+ *   against the version before's once Workers Logs read (`workers`, `taken`, `healthy`): one
+ *   above it by more than the margin stops the run; one that cannot serve beside its version before
  *   goes to 100% at once (`atOnce`); `--migrate` names a Worker with a pending Durable Object
  *   migration to deploy whole; each version is tagged with the commit, its locks' counts and
  *   its forward count (`platform.json` `forward`);
@@ -207,7 +209,7 @@ import { type JobRun, maskLine, runOf, set, summarize, TOKEN } from "./actions.t
 import {
   BATCH, Cloudflare, type CustomRule, type CustomRules, describeBack, describeStep, type DnsRecord,
   drift, handback, handover, type HeldRule, type Kept, type LockRule, type Moved, narrower,
-  type Route, type RouteChange, type Serving, unlike,
+  type Route, type RouteChange, type Serving, TELEMETRY_PERMISSION, unlike,
 } from "./cloudflare.ts";
 import {
   AUTHORIZE, BUCKET_LOCKS, BUCKETS, CONFIGS, DOORS, E2B_HOOK_URL, EDGE_RULES, type EdgeRule,
@@ -216,6 +218,7 @@ import {
   STAGES, WORKER_FACTS, WORKERS,
 } from "./facts.ts";
 import { type Before, handedHold, sideAt, TREE } from "./handed.ts";
+import { above, errorRate, tallies, type Tally, tallyOf } from "./health.ts";
 import { FILTER_MAX, MINUTES, MINUTES_MAX, workerLogs } from "./logs.ts";
 import {
   BACK_INPUTS, backFrom, type Begin, copyBack, firstNightAfter, KEEP_DAYS, readableAt, recover,
@@ -2115,18 +2118,26 @@ async function uploaded(run: Run, { cloudflare, account }: Pick<Values, "cloudfl
                  `incident? check cloudflarestatus.com, then run again)${stop}`);
 }
 
+/** Whether `share` is a split: above 0, where real traffic meets the version, and below 100. */
+const split = (share: number) => share > 0 && share < 100;
+
 /**
- * What a deploy's plan says of `rolled` (`decided`, `setting` the plan's secrets on it): its
- * stages (`STAGES`), with `reach` saying whether its shares below 100 are smoked, or 100% at
- * once and why (`atOnce`).
+ * What a deploy's plan says of `rolled` (`decided`, `setting` the plan's secrets on it): the
+ * shares below 100 the run takes (`below`, `taken`), with `reach` saying whether they are
+ * smoked and each split held and its errors read, or 100% at once and why (`atOnce`).
  */
-function deployLine(rolled: Rolled, setting: readonly Setting[], reach: Reach): string {
+function deployLine(rolled: Rolled, setting: readonly Setting[], reach: Reach,
+                    below: readonly number[]): string {
   const whole = rolled.before === null || rolled.whole;
-  const below = STAGES.shares.slice(0, -1).map((share) => `${share}%`).join(", then ");
+  const read = below.some(split) ? `, each split held ${STAGES.holdMs / 1000} s after any ` +
+    `smoke, then its error rate over the hold read against its version before's (one above it ` +
+    `by more than ${
+      STAGES.marginPct} points stops the run, once the new version answers ${STAGES.floor} ` +
+    "invocations)" : "";
   return decided(rolled, setting, atOnce, {
-    otherwise: `upload a version of ${rolled.name} and deploy it at ${below}, listed first ` +
-      `beside its version before, ${REACH[reach]}, then at 100%, each read back, touching no ` +
-      "route",
+    otherwise: `upload a version of ${rolled.name} and deploy it at ${below.map((share) =>
+      `${share}%`).join(", then ")}, listed first beside its version before, ${REACH[reach]}${
+      read}, then at 100%, each read back, touching no route`,
     then: (reason) => `${whole ? `deploy ${rolled.name}` : `upload a version of ${
       rolled.name} and deploy it`} at 100% at once, read back, touching no route, since ${
       reason}`,
@@ -2144,28 +2155,31 @@ function deployLine(rolled: Rolled, setting: readonly Setting[], reach: Reach): 
  * routes as they are and syncs the settings its config gives that no version carries
  * (logpush, tail consumers, observability). At each share below 100 the doors, once they hold
  * their routes (`routed`), are held `soak_s`, then smoked (`smoke`); a failed
- * smoke stops the run there, every request but an override's still served by their version
- * before, which a rollback takes them back to. Worker by Worker, so each is uploaded only once
- * the Workers it binds serve their new versions. A Worker that cannot serve beside its version
- * before goes to 100% at once (`atOnce`), in its place in the order. Every run uploads every
- * Worker, so a caller's new version, and with it its Durable Objects' restart, comes after its
- * callees' new versions serve: the owner's object reads a connection's models again at a start
- * under a new version because that version stands for the gateway's too
- * (`owner/src/connections.ts` `readCodeMoved`), so a run that skipped the owner would leave a
- * gateway fix unread for an hour. Wrangler 4.154 refuses a versions upload with a pending
- * Durable Object migration: `--migrate <worker>` deploys it whole. The secrets the run sets on
- * a Worker go up with its version (`--secrets-file`; one the file omits is kept from the
- * version before), never by `wrangler secret put`, which deploys the code already there at
- * once; each version is tagged (`versionFlags`).
+ * smoke stops the run there, every request but its share's still served by their version before,
+ * which a rollback takes them back to. At each split (`split`), taken once the plan reads Workers
+ * Logs (`taken`), each Worker is held `hold_s`, after any smoke, and its errors on each version
+ * over the hold read (`healthy`), which stops the run there as a failed smoke does. Worker by
+ * Worker, so each is uploaded only once the Workers it binds serve their new versions. A Worker
+ * that cannot serve beside its version before goes to 100% at once (`atOnce`), in its place in the
+ * order. Every run uploads every Worker, so a caller's new version, and with it its Durable
+ * Objects' restart, comes after its callees' new versions serve: the owner's object reads a
+ * connection's models again at a start under a new version because that version stands for the
+ * gateway's too (`owner/src/connections.ts` `readCodeMoved`), so a run that skipped the owner
+ * would leave a gateway fix unread for an hour. Wrangler 4.154 refuses a versions upload with a
+ * pending Durable Object migration: `--migrate <worker>` deploys it whole. The secrets the run
+ * sets on a Worker go up with its version (`--secrets-file`; one the file omits is kept from the
+ * version before), never by `wrangler secret put`, which deploys the code already there at once;
+ * each version is tagged (`versionFlags`).
  */
 const workers = step<"cloudflare" | "account" | "wrangler" | "stage" | "setting" | "migrations"
                      | "rolled" | "routed">(async ({ run, say, did, scratch }, got) => {
   const commit = run.io.commit();
   const stop = `: the run stops here (--mode rollback --record ${run.job.id} takes it back)`;
+  const below = await taken(run, { say }, got);
   for (const [at, worker] of WORKERS.entries()) {
     const rolled = got.rolled[at]!;
     const reach: Reach = worker !== IDENTITY ? "bound" : got.routed ? "smoked" : "unrouted";
-    say(deployLine(rolled, got.setting.filter((each) => each.worker === worker), reach));
+    say(deployLine(rolled, got.setting.filter((each) => each.worker === worker), reach, below));
     if (!run.apply) {
       continue;
     }
@@ -2189,16 +2203,141 @@ const workers = step<"cloudflare" | "account" | "wrangler" | "stage" | "setting"
         `${each.version}@${each.percentage}`), "--yes", "--config", config]);
       await landed(want);
     };
-    for (const share of atOnce(rolled) === null ? STAGES.shares.slice(0, -1) : []) {
+    for (const share of atOnce(rolled) === null ? below : []) {
       await deploy([{ version: id, percentage: share },
                     { version: rolled.before.version, percentage: 100 - share }]);
       if (reach === "smoked") {
         await smoke(run, did, id, share, stop);
       }
+      if (split(share)) {
+        // The hold starts after the smoke, so the read counts no request of the smoke's own.
+        const from = run.io.now();
+        await run.io.sleep(STAGES.holdMs);
+        await healthy(run, did, got, { name: rolled.name, id, before: rolled.before.version,
+                                       share, from, reach }, stop);
+      }
     }
     await deploy([{ version: id, percentage: 100 }]);
   }
 });
+
+/**
+ * The shares below 100 a run takes each Worker the stages hold through (`STAGES`): every one once
+ * Workers Logs read (`tallies`), else those at 0% alone, said once before any Worker is deployed
+ * and why (in the apply job, after its earlier changes: on routes the route and host records,
+ * then the WorkOS redirect URI, the edge rules, storage and the rollout record; no secret is
+ * set before it, each going up with its Worker's version). The read is the doors' invocations
+ * over the last hour, of any version (one deployed minutes ago may
+ * have none yet), which their cron (`doors/wrangler.jsonc` `triggers`) and the platform canary
+ * make. It is the splits' own query (`tallies`), so none counted means that query reads nothing,
+ * and it stops the run, before any Worker is deployed in either job, as a read that fails or
+ * answers out of shape does. A refusal is the token's missing permission, the founder's to add
+ * (checklist.md), which blocks no deploy (AGENTS.md Fact 4): the plan says no Worker takes the
+ * splits. Nothing is read while no share is a split or no Worker serves a version to deploy
+ * beside.
+ */
+async function taken(run: Run, { say }: Pick<Reporter, "say">,
+                     got: Pick<Values, "cloudflare" | "account" | "rolled">):
+    Promise<readonly number[]> {
+  const below = STAGES.shares.slice(0, -1);
+  const splits = below.filter(split);
+  if (splits.length === 0 || got.rolled.every((each) => each.before === null)) {
+    return below;
+  }
+  const none = (why: string) => {
+    say(`no Worker takes the split stages (${splits.map((share) => `${share}%`).join(", ")}) ` +
+        `this run: ${why}`);
+    return below.filter((share) => !split(share));
+  };
+  const doors = got.rolled[WORKERS.indexOf(IDENTITY)]!;
+  if (doors.before === null) {
+    return none("the doors serve no version yet, whose invocations prove their health read");
+  }
+  const now = run.io.now();
+  let read: Awaited<ReturnType<typeof tallies>>;
+  try {
+    read = await tallies(got.cloudflare, got.account, doors.name,
+                         new Date(now.getTime() - HEALTH_PROOF_MS), now);
+  } catch (error) {
+    throw new Error(`the doors' Workers Logs read before any Worker is deployed failed (${
+      (error as Error).message}): no Worker is deployed`);
+  }
+  if ("refused" in read) {
+    return none(`the Cloudflare token lacks ${TELEMETRY_PERMISSION}, which their health read ` +
+                'takes (the founder adds it: checklist.md, "Before you run it")');
+  }
+  if (Object.values(read.tallies).every((tally) => tally.invocations === 0)) {
+    throw new Error(`Workers Logs hold no invocation of ${doors.name}, of any version, over the ` +
+                    "last hour, though its cron runs within every hour (doors/wrangler.jsonc): " +
+                    "the split stages' health read, the same query, would read none, so no " +
+                    "Worker is deployed (every Worker logs each invocation: ci/kit/config.ts)");
+  }
+  say(`Workers Logs hold invocations of ${doors.name} over the last hour: the split stages' ` +
+      "health read, the same query, reads them");
+  return below;
+}
+
+/** How far back `taken` reads the doors' invocations: an hour, holding their cron's runs. */
+const HEALTH_PROOF_MS = 60 * 60_000;
+
+/** A Worker at a split, as its health read names it. */
+interface AtSplit {
+  readonly name: string;
+  /** The run's version, and the one it serves beside. */
+  readonly id: string;
+  readonly before: string;
+  readonly share: number;
+  /** When its hold started, after its read-back and any smoke. */
+  readonly from: Date;
+  readonly reach: Reach;
+}
+
+/**
+ * `at`'s errors over its hold, each version's, read from Workers Logs (`tallies`): once its
+ * new version answered `floor` invocations, an error rate above its version before's by more
+ * than `margin_pct` points (`above`, in whole numbers) throws, `stop` after it; under the
+ * floor its errors decide nothing, and the line says what did. A read that fails, refused
+ * included, throws: never a pass. So does one counting any version but those two, the only
+ * ones a split serves: a version id Workers Logs name otherwise than the upload did would
+ * leave the new version's count empty, read as under the floor.
+ */
+async function healthy(run: Run, did: Reporter["did"],
+                       { cloudflare, account }: Pick<Values, "cloudflare" | "account">,
+                       at: AtSplit, stop: string): Promise<void> {
+  const where = `${at.name} at ${at.share}%`;
+  let read: Awaited<ReturnType<typeof tallies>>;
+  try {
+    read = await tallies(cloudflare, account, at.name, at.from, run.io.now());
+  } catch (error) {
+    throw new Error(`${at.name}'s health read at ${at.share}% failed (${
+      (error as Error).message})${stop}`);
+  }
+  if ("refused" in read) {
+    throw new Error(`${at.name}'s health read at ${at.share}% failed (${read.refused})${stop}`);
+  }
+  const others = Object.keys(read.tallies).filter((version) => version !== at.id
+    && version !== at.before && tallyOf(read.tallies, version).invocations > 0);
+  if (others.length > 0) {
+    throw new Error(`${at.name}'s health read at ${at.share}% answered out of shape: Workers ` +
+                    `Logs counted invocations of ${others.join(", ")}, though only ${at.id} ` +
+                    `and ${at.before} serve it${stop}`);
+  }
+  const [fresh, before] = [tallyOf(read.tallies, at.id), tallyOf(read.tallies, at.before)];
+  if (fresh.invocations < STAGES.floor) {
+    did(`${where}: ${fresh.invocations} invocations of ${at.id} over its hold, under the floor ` +
+        `of ${STAGES.floor}, so its errors decide nothing: ${at.reach === "smoked"
+          ? "its smoke did" : "nothing but its read-back did"}`);
+    return;
+  }
+  const rate = (tally: Tally) => `${(100 * errorRate(tally)).toFixed(1)}%`;
+  const said = `${where}: ${at.id} failed ${fresh.errors} of ${fresh.invocations} invocations ` +
+    `over its hold (${rate(fresh)}), its version before ${before.errors} of ${
+      before.invocations} (${rate(before)})`;
+  if (above(fresh, before, STAGES.marginPct)) {
+    throw new Error(`${said}: more than ${STAGES.marginPct} points above it${stop}`);
+  }
+  did(`${said}: within ${STAGES.marginPct} points`);
+}
 
 /**
  * The doors' version `id`, at `share`, held `soak_s`, then smoked whole (`canary.ts --smoke`);
