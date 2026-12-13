@@ -212,7 +212,8 @@ those ADRs' bodies are not edited: only their Status lines point here.
      "Move to…".
    - **Unattended** means schedules and mail.
      - Corrected (2026-12-13, `untangle/vendor-limit-move`): "a person waits in the app" and
-       "schedules and mail" are each narrower than the sets the code runs by.
+       "schedules and mail" differ from the sets the code runs by (mail the owner posted runs
+       attended; a run's own launches run unattended).
        `contract/placement.json`'s `about` lists them exactly: attended, a run a person waits
        on; unattended, schedules, a run's own launches, inbound events and mail the owner did
        not post.
