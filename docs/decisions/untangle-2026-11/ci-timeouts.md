@@ -44,6 +44,10 @@ merge-queue runners. Research first (Fact 14), read-only: the Actions REST API (
    so they follow too.
 2. **Every budget scales, the floor too**: `limit()` is `ceil(max(5 s, 4 x slowest) x speed)`.
    At speed 1 every budget is what it was.
+   Corrected by `ci-runner-drift.md`: the speed is the CPU's alone. The slow `npm ci` that
+   item 1 read is the disk, and two disk-slow runners after this merged read as usual (their
+   timeouts unscaled, their CPU work at its usual speed); their tests' storage is now kept in
+   memory instead.
 3. **The reference and every figure are measured**: `node ci/budgets.mjs` over this PR's
    first CI run (49109885491, at `943e2b10f`, all 25 legs passed), whose reports carry the
    median round. One PR run stands in for `budgets-variance.md` item 7's three merge-group
