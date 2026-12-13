@@ -10,7 +10,7 @@ import { SOURCE_ID } from "../../contract/src/text.ts";
 
 import { checkedTogether, sourceRecord } from "./check.ts";
 import { RECORDS } from "./records.ts";
-import { SourceRecordError, type Sources, type Vendor } from "./schema.ts";
+import { type SourceRecord, SourceRecordError, type Sources, type Vendor } from "./schema.ts";
 
 /** `records` as a catalog serves them: each checked whole when it is read. */
 export function catalogOf(records: readonly unknown[]): Sources {
@@ -41,6 +41,37 @@ export function catalogOf(records: readonly unknown[]): Sources {
 
 export function bundledSources(): Sources {
   return catalogOf(RECORDS);
+}
+
+/**
+ * The owner's own record of source `id` (founder call 5), as its file (`contract/src/paths.ts`
+ * `sourceFile`) holds it: held by the same record check and catalog rules as the platform's
+ * (`catalogOf` over theirs and it, so its id is none of theirs), and to what an owner's record
+ * is: marked uncurated, and a declared endpoint (provider `custom`, with its own models), which
+ * a pasted key connects (`doors/src/connect.ts`; no OAuth flow serves one, and the catalog
+ * refuses an uncurated one beside a key exchange). A `SourceRecordError` saying why otherwise,
+ * never a record half-read.
+ */
+export function ownerRecord(id: string, value: unknown): SourceRecord {
+  if (!object(value) || value["id"] !== id) {
+    throw new SourceRecordError(`source record ${JSON.stringify(id)}: its file holds no record ` +
+                                "of its id");
+  }
+  const record = catalogOf([...RECORDS, value]).get(id)!;
+  if (record.curated !== false) {
+    throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record is ` +
+                                "marked curated: false");
+  }
+  if (record.upstream?.provider !== "custom") {
+    throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record is a ` +
+                                "declared endpoint, its provider custom, with its own models");
+  }
+  return record;
+}
+
+/** The one origin an uncurated record sends its key to (`check.ts` holds it to one). */
+export function ownerOrigin(record: SourceRecord): string {
+  return record.endpoints![0]!.origin;
 }
 
 /** Every platform record as its file holds it, unchecked: the raw data a catalog reads. */

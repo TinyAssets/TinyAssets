@@ -2234,6 +2234,11 @@ export function sourceRecord(value: unknown): SourceRecord {
   }
   record["upstream"] = checked.upstream;
   record["endpoints"] = checked.endpoints;
+  // Written outside the platform, it says where a key goes: one place, which the owner can name.
+  if (record["curated"] === false
+      && new Set(checked.endpoints.map((entry) => entry.origin)).size !== 1) {
+    check.fail("a record the platform does not curate sends its key to one origin");
+  }
   const engines = check.strings(fields["engines"], "engines", SOURCE_ID, 16);
   if (new Set(engines).size !== engines.length) {
     check.fail("engines names each CLI record once");
