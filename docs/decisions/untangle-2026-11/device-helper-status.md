@@ -12,7 +12,11 @@ helper keeps its last proof and `status` answers that one. A proof is taken
 afresh only at a runner's start (the gate it already was, unchanged), or at the first `status`
 before any start. The 2 s poll stays, and reads only what the helper already holds in memory:
 the link, the runs, the engines and the last sign-in report. The window's install line now
-shows the proof the report vouches for, and no longer a newer one that started nothing.
+shows the last proof the helper took (at a runner's start, or the first `status`), and no
+longer a newer one that started nothing. That proof is the whole helper's: each runner
+vouches with the proof its own start took, so with two users on one Mac, B's refused start
+can show `tampered` in A's window while A's running runner still vouches `proven`, and
+before any start the kept proof vouches for nothing.
 
 ## What the repo decides
 
@@ -23,7 +27,7 @@ shows the proof the report vouches for, and no longer a newer one that started n
   proof finds needs root (a file root owns, an ACL, `kernel.yama.ptrace_scope`) or a reboot
   (SIP).
 - `install/install.ts:168-184`: the installer swaps the root, then stops and starts the
-  helper's service. Every install or update is a new helper process.
+  helper's service. Every install or update, bar `--no-unit`, is a new helper process.
 - Direction 8, Fact 8: fail loudly, and never show a state the system doesn't hold.
 
 ## What the code did (main at `6c9582304`)
