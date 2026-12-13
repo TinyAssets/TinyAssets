@@ -268,9 +268,16 @@ driver), and the doors' tests that call `doorsEnv.OWNER.getByName`.
   package installed from another owner (`packages.md`'s `untangle/package-directory` line,
   after the cutover) or S4's group rooms (`tasks.md` Step 20), whichever lands first
   (`untangle/postmaster-worker`).
-- [ ] Each door that takes no binding (`devicePairClaim`, `sandboxBilled`, `sandboxRung`)
+- [x] ~~Each door that takes no binding (`devicePairClaim`, `sandboxBilled`, `sandboxRung`)
   reached only through what names its owner for it (the ring queue's message, E2B's signed
   event and sealed route, the pairing code's routing MAC), never a bare owner name, so that no doors source
   reaches an owner's object but as the binder binds it. Researched first, before the
   cutover, with no sender needed; it moves the `postmaster` row to `proven-by-test-only`
-  (decision 3, `untangle/unbound-doors`).
+  (decision 3, `untangle/unbound-doors`).~~ Done by `untangle/unbound-doors` (#6093,
+  `unbound-doors.md`): `ownerObject` is gone, each door is reached only through its binder
+  entry (`pairCode`, `sandboxBilledBy`, `sandboxRungBy`), which checks what names its owner and
+  calls that one door, no bound stub carries one, and the guard refuses a new namer, the
+  routing keyring named outside the binder, and `RING` outside the queue entry and the binder.
+  The ring stays a queue delivery, not a signed credential (`unbound-doors.md`, research). The
+  `postmaster` row is `proven-by-test-only`; the Worker stays owed on its first sender's line
+  above.
