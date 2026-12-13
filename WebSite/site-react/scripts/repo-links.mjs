@@ -3,11 +3,13 @@
  * main the tree holds (`git ls-files --cached`). It reads what ships, not how the source spells
  * it: the export prerenders every page, so a page's links are in its HTML and its payload as full
  * URLs however the source built them. A client bundle holds the parts of a link a page builds in
- * the browser, so each route of a ref in one is read as well, and one the browser goes on to
- * complete fails: a path ending in `/`, or after its string a `${`, any closing parentheses and
- * then a `+` or a `.concat(`, or a further `.concat` argument. So do a route of the repository
- * the check cannot read, a ref other than main, and a GitHub repository other than the legal
- * record's `platform_repo` named in a page or text file.
+ * the browser, so it is parsed (the site's own TypeScript), and each of its string literals and
+ * template texts is read for a link: the repository written out, or a route of a ref at the
+ * text's start, as a compiled template leaves it (`"".concat(d, "/tree/main/x")`). A link that
+ * runs to the end of its text fails when the bundle joins more after that text (`joinedAfter`).
+ * So do a route of the repository the check cannot read, a ref other than main, a GitHub
+ * repository other than the legal record's `platform_repo` named in a page or text file, and a
+ * bundle that does not parse.
  *
  *   npm run check:links    (after `npm run build`)
  */
@@ -15,6 +17,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const siteRoot = resolve(here, "..");
@@ -29,43 +32,106 @@ const GOES_ON = String.raw`(?:[^\s"'\x60<>()[\]{}\\,;$]|\$(?!\{))*`;
 const WRITTEN = new RegExp(String.raw`(?<![\w.-])(?:https?:)?(?://)?(?:www\.)?` +
                            String.raw`(github\.com|raw\.githubusercontent\.com)` +
                            String.raw`/([\w.-]+)/([\w.-]+)(${GOES_ON})`, "g");
-/** In a bundle, a route of a ref standing apart from the host, as a compiled template leaves it. */
-const PART = new RegExp(String.raw`(?<=["'\x60}])/(${TREE.join("|")})/([\w.-]+)(${GOES_ON})`, "g");
+/** A route of a ref at the start of a bundle's text, as a compiled template leaves it. */
+const PART = new RegExp(String.raw`^/(${TREE.join("|")})/([\w.-]+)(${GOES_ON})`);
+/** What the check makes of a bundle's link the browser goes on to complete. */
+const BUILT = { unread: "it goes on with a part built in the browser" };
 
-/** How far back the check looks for the `.concat(` a piece stands in, in characters. */
-const WINDOW = 400;
-/**
- * An open `.concat(` call, up to the argument about to start: its first, or one after earlier
- * arguments that hold no parenthesis and no template literal, each quoted one read past its
- * escapes.
- */
-const IN_CONCAT =
-  /\.concat\((?:(?:[^()"'\x60]|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')*,)?\s*$/;
+const { SyntaxKind } = ts;
+/** The operators that join more onto their left operand. */
+const JOINS = new Set([SyntaxKind.PlusToken, SyntaxKind.PlusEqualsToken]);
+/** The operators whose value is one of their operands, which they pass on. */
+const PASSES = new Set([SyntaxKind.BarBarToken, SyntaxKind.AmpersandAmpersandToken,
+                        SyntaxKind.QuestionQuestionToken]);
+/** Whether `node` is the callee of a `.concat(` call: `x.concat` or `x?.concat`. */
+const isConcat = (node) => ts.isPropertyAccessExpression(node) && node.name.text === "concat";
 
 /**
- * Whether a bundle's string piece, at `start` to `end` in `text`, goes on with a part the
- * browser computes. It catches exactly these shapes: a template's `${`; after its closing quote,
- * any closing parentheses and then a `+` or a `.concat(` (`"".concat(d, "/tree/main/x")+tail`);
- * or a further argument of the `.concat(` it stands in, when it is that call's first argument
- * (`d.concat("/tree/main/x", tail)`) or follows arguments that hold no parenthesis and no
- * template literal (`"".concat(d, "/tree/main/x", tail)`), and the `.concat(` starts within
- * `WINDOW` characters before it. A regex over minified code cannot list every join, so any
- * other expression the piece is an operand of passes unread: for example an operand of `?:` or
- * `||`, a `.concat(` with a parenthesis (a call's or a group's, as in `(a||b)`) or a template
- * literal among its earlier arguments, one past the `WINDOW`, a call's argument, or an array's
- * `join`. The bundles hold no such join of a repository route today.
+ * Whether a bundle joins more after the text of `literal`: a string literal, a template with no
+ * substitution, or a template's head, middle or tail. A head or middle is followed by its `${`.
+ * Otherwise the literal's value (a tail's template's) is followed up through what passes it on:
+ * parentheses, a `?:` branch, an operand of `||`, `&&` or `??`, and the comma's last operand.
+ * More is joined after it when it is the left operand of `+` or `+=`, the object of a `.concat(`
+ * call with arguments, a `.concat(` argument other than the last, or a template's substitution
+ * with text or another substitution after it. As the right operand of `+` or `+=`, the last
+ * argument of `.concat(`, the object of a `.concat()` with none, or a template's last
+ * substitution, the join's own value is followed in turn. Any other parent takes the value as
+ * it is (a call's argument, an array's element, a property's value, a variable's), so the text
+ * is whole.
  */
-function continued(text, start, end) {
-  if (text.startsWith("${", end)) {
+export function joinedAfter(literal) {
+  if (ts.isTemplateHead(literal) || ts.isTemplateMiddle(literal)) {
     return true;
   }
-  if (!["\"", "'", "\x60"].includes(text[end])) {
+  let node = ts.isTemplateTail(literal) ? literal.parent.parent : literal;
+  for (let up = node.parent; up !== undefined; node = up, up = up.parent) {
+    if (ts.isParenthesizedExpression(up)
+        || (ts.isConditionalExpression(up) && up.condition !== node)) {
+      continue;
+    }
+    if (ts.isBinaryExpression(up)) {
+      const operator = up.operatorToken.kind;
+      if (JOINS.has(operator) && up.left === node) {
+        return true;
+      }
+      if (JOINS.has(operator) || PASSES.has(operator)
+          || (operator === SyntaxKind.CommaToken && up.right === node)) {
+        continue;
+      }
+      return false;
+    }
+    if (isConcat(up) && up.expression === node && ts.isCallExpression(up.parent)
+        && up.parent.expression === up) {
+      if (up.parent.arguments.length > 0) {
+        return true;
+      }
+      up = up.parent;
+      continue;
+    }
+    if (ts.isCallExpression(up) && isConcat(up.expression) && up.arguments.includes(node)) {
+      if (up.arguments.at(-1) !== node) {
+        return true;
+      }
+      continue;
+    }
+    if (ts.isTemplateSpan(up) && up.expression === node) {
+      if (up.literal.text !== "" || up.parent.templateSpans.at(-1) !== up) {
+        return true;
+      }
+      up = up.parent;
+      continue;
+    }
     return false;
   }
-  const after = text.slice(end + 1, end + 40);
-  return /^\s*\)*\s*(?:\+|\.concat\()/.test(after)
-    || (/^\s*,/.test(after)
-        && IN_CONCAT.test(text.slice(Math.max(0, start - WINDOW), start - 1)));
+  return false;
+}
+
+/**
+ * A bundle's string literals and template texts, parsed by the site's own TypeScript. It fails
+ * loudly on a bundle that does not parse, which the check could not read.
+ */
+function textsOf(code, file) {
+  const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const host = ts.createCompilerHost({});
+  host.getSourceFile = (name) => (name === file ? source : undefined);
+  const program = ts.createProgram({ rootNames: [file], host,
+                                     options: { allowJs: true, noLib: true, noResolve: true } });
+  const [error] = program.getSyntacticDiagnostics(source);
+  if (error !== undefined) {
+    const { line, character } = source.getLineAndCharacterOfPosition(error.start ?? 0);
+    throw new Error(`${file}:${line + 1}:${character + 1}: the bundle does not parse: ` +
+                    ts.flattenDiagnosticMessageText(error.messageText, " "));
+  }
+  const texts = [];
+  const visit = (node) => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)
+        || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
+      texts.push(node);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return texts;
 }
 
 /** The owner and name of a GitHub repository's URL. */
@@ -90,13 +156,10 @@ function bare(path) {
 /**
  * What a link into the repository asks of the tree: `{ path }` of main, `{}` for a route that
  * names none, or `{ unread }` with why the check cannot hold it to the tree. `rest` is what
- * follows `owner/name` on github.com, or a route and what follows it in a bundle (`raw` false).
+ * follows `owner/name` on github.com, or a route and what follows it in a bundle's text (`raw`
+ * false).
  */
-function route(rest, { raw = false, bundle = false, goesOn = false } = {}) {
-  if (bundle && (goesOn || rest.endsWith("/") || rest === "")) {
-    return rest === "" && !goesOn ? {}
-      : { unread: "it goes on with a part built in the browser" };
-  }
+function route(rest, { raw = false } = {}) {
   const path = bare(rest);
   if (raw) {
     const at = /^\/(?:refs\/heads\/)?([^/]+)\/(.+)$/.exec(path);
@@ -119,30 +182,41 @@ function route(rest, { raw = false, bundle = false, goesOn = false } = {}) {
 /**
  * Each link `text` makes into `repository` (owner/name), as `{ link, path }` or
  * `{ link, unread }`, and each other GitHub repository it names (`foreign`). A bundle's other
- * repositories are its packages' own (a licence's link), so only a page's are named.
+ * repositories are its packages' own (a licence's link), so only a page's are named. A bundle
+ * (`bundle`, named `file`) is read text by text, and a link running to the end of a text the
+ * bundle joins more after (`joinedAfter`) fails as built in the browser.
  */
-export function linksIn(text, repository, { bundle = false } = {}) {
+export function linksIn(text, repository, { bundle = false, file = "bundle.js" } = {}) {
   const links = [];
   const foreign = [];
   const wanted = repository.toLowerCase();
-  const rest = text.replace(WRITTEN, (link, host, owner, name, after, at) => {
-    const named = `${owner}/${name.replace(/\.git$/, "")}`;
-    if (named.toLowerCase() !== wanted) {
-      if (!bundle) {
-        foreign.push(named);
+  const read = (piece, literal) => {
+    const built = (match) => literal !== undefined
+      && match.index + match[0].length === piece.length && joinedAfter(literal);
+    for (const match of piece.matchAll(WRITTEN)) {
+      const [link, host, owner, name, after] = match;
+      const named = `${owner}/${name.replace(/\.git$/, "")}`;
+      if (named.toLowerCase() !== wanted) {
+        if (literal === undefined) {
+          foreign.push(named);
+        }
+      } else {
+        const raw = host !== "github.com";
+        links.push({ link, ...(built(match) ? BUILT : route(after, { raw })) });
       }
-      return " ";
     }
-    const goesOn = bundle && continued(text, at, at + link.length);
-    links.push({ link, ...route(after, { raw: host !== "github.com", bundle, goesOn }) });
-    return " ";
-  });
-  if (bundle) {
-    for (const part of rest.matchAll(PART)) {
+    const part = literal === undefined ? null : PART.exec(piece);
+    if (part !== null) {
       const [link, kind, ref, after] = part;
-      const goesOn = continued(rest, part.index, part.index + link.length);
-      links.push({ link, ...route(`/${kind}/${ref}${after}`, { bundle, goesOn }) });
+      links.push({ link, ...(built(part) ? BUILT : route(`/${kind}/${ref}${after}`)) });
     }
+  };
+  if (bundle) {
+    for (const literal of textsOf(text, file)) {
+      read(literal.text, literal);
+    }
+  } else {
+    read(text);
   }
   return { links, foreign };
 }
@@ -159,7 +233,7 @@ export function problems(files, repository, held) {
   const found = [];
   let read = 0;
   for (const [file, text] of files) {
-    const { links, foreign } = linksIn(text, repository, { bundle: isBundle(file) });
+    const { links, foreign } = linksIn(text, repository, { bundle: isBundle(file), file });
     read += links.length;
     for (const each of links) {
       if (each.unread !== undefined) {

@@ -29,6 +29,21 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
   and payloads hold every link a page renders, as a full URL. Its client bundles hold the parts
   of a link a page builds in the browser, as routes standing apart from the host
   (`"".concat(d,"/tree/main/desktop-app")`).
+- **The bundles parsed, not matched (Fact 14, review 6320597901):** three more rounds each found
+  a join the regex reader of bundles did not see (a template plus a tail, a parenthesis among
+  a `.concat(`'s earlier arguments, a piece's own `.concat(` cut at the match), so matching
+  minified JS was the wrong shape.
+  - The site already depends on a parser: `typescript` 5.9.3 is a direct devDependency
+    (`package.json`, `package-lock.json`), which `npm ci` installs in the `site` job and the dry
+    run. `@babel/parser`, acorn and esbuild are only in the design system's lockfile, and the
+    `@next/swc-*` packages are Next's native builds, with no public parsing API.
+  - TypeScript's `createSourceFile` (as JS) parses all 39 chunks of the export (782 KB) with no
+    syntactic error (`getSyntacticDiagnostics`), in 1.7 s, plus 0.3 s for the diagnostics. The
+    whole check takes 2.4 s.
+  - The six repository routes the bundles hold today are each the last argument of
+    `"".concat(d, "…")` (`layout-*.js`: `desktopSource`, `specs`, `connectorSpec`,
+    `designSystem`, `plan`, `agents`). A rule failing every `.concat(` argument would fail all
+    six, so a join's last operand is whole when the join's own value is.
 - **Market leaders** check what the build writes, against the tree:
   - Docusaurus: "The broken links detection is only available for a production build", and "By
     default, it throws an error, to ensure you never ship any broken link"
@@ -61,20 +76,27 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      query, fragment or `%xx`.
    - **Why it reads them all:** the export prerenders every page, so a page's links stand there
      as full URLs whatever the source forwarded them through (an import of the record, a prop,
-     an object, a spread). In a bundle it also reads each route of a ref that stands apart
-     from the host.
+     an object, a spread). A bundle is parsed with the site's own TypeScript, and each of its
+     string literals and template texts is read: the repository written out, and a route of a
+     ref at the text's start, as a compiled template leaves it.
    - **What fails loudly (Fact 8):**
-     - a link that goes on with a part built in the browser, in exactly these shapes in a
-       bundle: a path ending in `/`, or a string followed by a template's `${` (a bare `$` is
-       part of the path), or by any closing parentheses and then a `+` or a `.concat(`
-       (`"".concat(d, "/tree/main/x")+tail`, SWC's output for a template plus a tail), or by
-       one more argument of the `.concat(` it stands in, when it is that call's first
-       argument (`d.concat("/tree/main/x", tail)`) or the arguments before it hold no
-       parenthesis and no template literal (quoted ones read past their escapes), and the
-       `.concat(` starts within 400 characters before it. So
-       `"/tree/main/openspec"` and then a computed tail fails, though main holds `openspec`.
-       A route with nothing after its ref (`"".concat(d, "/tree/main")`) names the
-       repository's root and passes;
+     - a bundle's link that runs to the end of its text when the bundle joins more after that
+       text (`joinedAfter`):
+       - a template's head or middle is followed by its `${`;
+       - otherwise the text's value (a tail's template's) is followed up through parentheses,
+         a `?:` branch, an operand of `||`, `&&` or `??`, and the comma's last operand. More is
+         joined after it when it is the left operand of `+` or `+=`, the object of a
+         `.concat(` call with arguments, a `.concat(` argument other than the last, or a
+         template's substitution with text or another substitution after it. As the right
+         operand of `+` or `+=`, the last `.concat(` argument, the object of a `.concat()`
+         with none, or a template's last substitution, the join's own value is followed in
+         turn. Any other parent takes the value as it is, so the text is whole;
+       - so `"".concat(d, "/tree/main/openspec", tail)` and
+         `"".concat(d, "/tree/main/openspec")+tail` fail, though main holds `openspec`, while
+         `"".concat(d, "/tree/main/x")` reads as `x` and `"".concat(d, "/tree/main")` as the
+         root. A link that ends before its text does (at a space, say) is whole whatever
+         follows the text;
+     - a bundle that does not parse;
      - a ref other than main;
      - a route of the repository it does not read (only `pull/<n>` and
        `releases/download/<tag>/<asset>` name no path);
@@ -82,19 +104,12 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
        others are its packages', such as core-js's licence);
      - a `platform_repo` that is no GitHub repository's URL;
      - an export that links the repository nowhere.
-   - **What it cannot see:** a route that client code computes itself, which is not in the
-     export, and any other expression a bundle's piece is an operand of. A regex over minified
-     code cannot list every way to join strings, so such a piece is read as whole.
-     - Examples: an operand of `?:` or `||`, a `.concat(` with a parenthesis (a call's or a
-       group's) or a template literal among its earlier arguments
-       (`"".concat(f(d), "/tree/main/x", tail)`, `"".concat((a||b), "/tree/main/x", tail)`),
-       a `.concat(` past the 400-character window, a call's argument
-       (`u(d, "/tree/main/x")`), and an array's `join`, slash-less pieces included
-       (`[d, "tree", "main", tail].join("/")`).
-     - The check's tests read each of these examples as whole, which is what the tests pin;
-       only the caught shapes above are a complete list.
-     - No client component builds a repository link today, and the bundles hold no such join
-       of a repository route.
+   - **Where the rule ends:** it reads literals and the joins the bundle's syntax writes. A
+     value handed to a function, put in an array or stored in a variable is taken as it is
+     (`u(d, "/tree/main/x")`, `[d, "/tree/main/x", tail].join("")` read as `x`), since what
+     the program later does with it happens when it runs. A route client code fetches or
+     computes from no literal is not in the export, and a bundle's comments are not read, as
+     no page shows them. No client component builds a repository link today.
    - **Where it runs:**
      - in the `site` job on every PR (decision 4), on today's tree, after the site's tests;
      - in the dry run's checks job after the manifest is applied (`git rm`/`git mv`, so the

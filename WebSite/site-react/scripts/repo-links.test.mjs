@@ -59,12 +59,12 @@ test("reads a bundle's parts of a link, and cannot read one built in the browser
   ].join("");
   const built = "it goes on with a part built in the browser";
   assert.deepEqual(paths(bundle, { bundle: true }),
-                   ["", built, "desktop-app", "docs/architecture.md", built, built, built]);
+                   ["", "desktop-app", "docs/architecture.md", built, built, built, built]);
   assert.deepEqual(linksIn(bundle, REPO, { bundle: true }).foreign, []);
 });
 
-test("cannot read a bundle's piece that stops at a folder and goes on with a computed part", () => {
-  const goesOn = [
+test("fails a bundle's link that runs to its text's end when the bundle joins more after", () => {
+  const joined = [
     '"".concat(d,"/tree/main/openspec").concat(tail)',
     '"".concat(d,"/tree/main/openspec")+tail',
     '(("/tree/main/openspec")) + tail',
@@ -77,35 +77,54 @@ test("cannot read a bundle's piece that stops at a folder and goes on with a com
     "`${d}/tree/main/a${x}`",
     `"${URL}/tree/main/openspec"+tail`,
     `"${URL}".concat(tail)`,
-  ];
-  for (const piece of goesOn) {
-    assert.deepEqual(paths(piece, { bundle: true }),
-                     ["it goes on with a part built in the browser"], piece);
-  }
-  for (const [piece, path] of [['"".concat(d,"/tree/main/openspec"),plan:x', "openspec"],
-                               ["`${d}/tree/main/a$`", "a$"],
-                               ['d.concat("/tree/main/openspec")', "openspec"],
-                               ['x="".concat(d,"/tree/main")', ""],
-                               ['s={a:"/tree/main/openspec",b:"/blob/main/LICENSE"}', "openspec"],
-                               [`p=JSON.parse('{"repo":"${URL}"}'),q=1`, ""]]) {
-    assert.equal(paths(piece, { bundle: true })[0], path, piece);
-  }
-});
-
-test("reads as whole each example decision 3 gives of a join it cannot see", () => {
-  for (const piece of [
-    'a?"/tree/main/openspec":tail',
-    '"/tree/main/openspec"||tail',
+    "x.concat(`${d}/tree/main/openspec`, tail)",
+    `d.concat("see ${URL}/tree/main/openspec", tail)`,
     '"".concat(f(d),"/tree/main/openspec",tail)',
     '"".concat((a||b),"/tree/main/openspec",tail)',
     '"".concat(`${d}`,"/tree/main/openspec",tail)',
     `"".concat(d,"${"x".repeat(400)}","/tree/main/openspec",tail)`,
-    'u(d,"/tree/main/openspec")',
-    '[d,"/tree/main/openspec",tail].join("")',
+    '(a?"/tree/main/openspec":b)+tail',
+    '("/tree/main/openspec"||b).concat(tail)',
+    '(0,"/tree/main/openspec")+tail',
+    '`${"/tree/main/openspec"}${tail}`',
+    '`${"/tree/main/openspec"}/x`',
+    '`${"/tree/main/openspec"}`+tail',
+    '"/tree/main/openspec".concat()+tail',
+    '(x+="/tree/main/openspec")+tail',
+  ];
+  for (const piece of joined) {
+    assert.deepEqual(paths(piece, { bundle: true }),
+                     ["it goes on with a part built in the browser"], piece);
+  }
+});
+
+test("reads a bundle's link as whole when nothing is joined after its text", () => {
+  for (const [piece, ...want] of [
+    ['s={a:"".concat(d,"/tree/main/openspec"),plan:x}', "openspec"],
+    ["`${d}/tree/main/a$`", "a$"],
+    ['d.concat("/tree/main/openspec")', "openspec"],
+    ['"/tree/main/openspec".concat()', "openspec"],
+    ['x="".concat(d,"/tree/main")', ""],
+    ['s={a:"/tree/main/openspec",b:"/blob/main/LICENSE"}', "openspec", "LICENSE"],
+    [`p=JSON.parse('{"repo":"${URL}"}'),q=1`, ""],
+    [`"see ${URL}/tree/main/openspec now"+tail`, "openspec"],
+    ['x+="/tree/main/openspec"', "openspec"],
+    ['a?"/tree/main/openspec":tail', "openspec"],
+    ['"/tree/main/openspec"||tail', "openspec"],
+    ['u(d,"/tree/main/openspec")', "openspec"],
+    ['[d,"/tree/main/openspec",tail].join("")', "openspec"],
+    [`[].concat([a,"${URL}/blob/main/LICENSE",x])`, "LICENSE"],
+    [`a.concat(b=>[c,"${URL}/blob/main/LICENSE",d])`, "LICENSE"],
+    ['`${"/tree/main/openspec"}`', "openspec"],
   ]) {
-    assert.deepEqual(paths(piece, { bundle: true }), ["openspec"], piece);
+    assert.deepEqual(paths(piece, { bundle: true }), want, piece);
   }
   assert.deepEqual(paths('[d,"tree","main",tail].join("/")', { bundle: true }), []);
+});
+
+test("fails loudly on a bundle that does not parse", () => {
+  assert.throws(() => problems([["_next/static/chunks/a.js", `x=("${URL}"`]], REPO, () => true),
+                /_next\/static\/chunks\/a\.js:1:\d+: the bundle does not parse/);
 });
 
 test("fails each link it cannot read, each path main does not hold, each other repository", () => {
@@ -113,7 +132,7 @@ test("fails each link it cannot read, each path main does not hold, each other r
   const files = [
     ["index.html", `${URL}/blob/main/docs/x ${URL}/blob/main/docs/gone ${URL}/wiki/Home ` +
                    "github.com/TinyAssets/Old and github.com/someone/else.git"],
-    ["_next/static/chunks/a.js", `"".concat(d,"/tree/main/gone") ${URL}/blob/main/`],
+    ["_next/static/chunks/a.js", `x="".concat(d,"/tree/main/gone"),y="${URL}/blob/main/"+p`],
   ];
   assert.deepEqual(problems(files, REPO, held), [
     `index.html: ${URL}/blob/main/docs/gone: main holds no docs/gone`,
@@ -121,9 +140,9 @@ test("fails each link it cannot read, each path main does not hold, each other r
     "the check does not read",
     `index.html: names TinyAssets/Old, not platform_repo's ${REPO}`,
     `index.html: names someone/else, not platform_repo's ${REPO}`,
+    "_next/static/chunks/a.js: /tree/main/gone: main holds no gone",
     `_next/static/chunks/a.js: ${URL}/blob/main/: the check cannot read it: it goes on with a ` +
     "part built in the browser",
-    "_next/static/chunks/a.js: /tree/main/gone: main holds no gone",
   ]);
   assert.deepEqual(problems([["index.html", `${URL}/blob/main/docs/x`]], REPO, held), []);
   assert.throws(() => problems([["index.html", "no link"]], REPO, held), /no file links/);
