@@ -57,8 +57,9 @@
  *      past four levels any that carries; a union with any member it fits that loses it (any
  *      member, where it fits none); or a callback of ours a package hands one, or a written
  *      function so handed (`calledBack`). None where its own type flows on (`const p =
- *      pool`), a pattern with no type reads it, or it is taken as its own package's type (a
- *      `Dispatcher` parameter): its openers are counted where called.
+ *      pool`), a pattern with no type reads it, at `satisfies`, where it is awaited, or
+ *      where it is taken as its own package's type (a `Dispatcher` parameter): its openers
+ *      are counted where called.
  *   3. A network value the compiler never typed, allowed nowhere ("type it"): the runtime's
  *      opener on an `any` receiver (`(globalThis as any).fetch`, a page's undeclared
  *      `window.fetch`) or undeclared (a page's `XMLHttpRequest`); a module loaded untyped
@@ -81,8 +82,10 @@
  * (`eval`, `new Function`, a module named in code a process runs); what a process the runner
  * starts does (the engine, the owner's own); what a package does with a value its own type
  * keeps; a value a package's own declaration types `any` but a call's answer from a carrier;
- * a page's HTML and navigation (a script or link it loads, a form); DNS (a lookup asks no
- * model); and an allowed reach retargeted while its count stands.
+ * a type predicate or assertion function of ours that narrows a value to a type it does not
+ * fit (a cast the compiler does not mark as one); a page's HTML and navigation (a script or
+ * link it loads, a form); DNS (a lookup asks no model); and an allowed reach retargeted while
+ * its count stands.
  */
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generative-ai.lazy";

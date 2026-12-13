@@ -85,11 +85,10 @@ so it cannot single out `meter.ts`.
    spelled counts too. In a file that reaches pi-ai or MCP, such a name read on a receiver the
    compiler cannot resolve (`any`, an unresolved import, or an undeclared member that is
    itself `any`) fails, allowed nowhere: type the receiver. A pi-ai object handed to a type of
-   our own and called through it is not seen (no flow analysis), named in the guard's header.
-   `PI_CALLS` and `PI_NOT_CALLS` are held to the members a `Models`, every built-in `Provider`
-   and each adapter the gateway loads have at run time, so a pi-ai bump that adds a member
-   fails until it is classified; the adapters (`ADAPTERS`) are held to the catalog's
-   `PI_IMPORTS` names ending in `Api`.
+   our own is a carrier leaving its type (decision 3). `PI_CALLS` and `PI_NOT_CALLS` are held
+   to the members a `Models`, every built-in `Provider` and each adapter the gateway loads
+   have at run time, so a pi-ai bump that adds a member fails until it is classified; the
+   adapters (`ADAPTERS`) are held to the catalog's `PI_IMPORTS` names ending in `Api`.
 3. **The network is found by the compiler's types, one mechanism for every path** (review
    6318812816; research section 7 weighs it against the name-based count every path both
    reviews found, and the names needed a patch per path). A reach is an expression (a name, a
@@ -116,29 +115,48 @@ so it cannot single out `meter.ts`.
    class: undici's `Agent`, `ProxyAgent`, `Pool`, `Client` and the rest each redeclare
    `dispatch` or `connect` under their own class, so a dispatcher undici adds is held too. A
    dispatcher's construction is none, its methods are, each counted where a call resolves to
-   the package's own declaration. A value that carries one (review 6319297034; research
-   section 9 and 9.1) counts where it could go unseen: where it is taken as a type through
-   which one of its openers could be called only after a cast from a type that carries
-   nothing. A carrier (`carries`) is an object with a member that opens, or a model call
-   (undici's dispatchers, Node's sockets and agents, Electron's session, the global object,
-   pi-ai's models), or one that holds such a value however deep, an ES private member aside
-   (nothing outside its class reaches it). It leaves (`escapes`) where it is handed,
-   returned, stored, cast or written (`takenAs`: a parameter of ours as declared, else the
-   compiler's contextual type, and a cast) into a type that lacks one of its openers or holds
-   it as none: `any`, `unknown`, `{}`, an `EventEmitter`, a type parameter with no bound, a
-   type of ours (`{ request(o): Promise<unknown> }` for an undici `Agent`). It also leaves
-   where it is taken as a type of ours that lacks a member which carries one, and where a
-   package hands one to a callback or a literal's method of ours that loses it (`calledBack`).
+   the package's own declaration. An opener is found by the value's type, or by any member of the
+   union or intersection it is read on: `p.request` on `p: Dispatcher | Opener`, or on
+   `pool as Dispatcher & Opener`, is one property whose declarations are undici's and ours,
+   and the guard reads each (`declaredBy`; review 6319695461, research section 10.1).
+
+   A value that carries one (reviews 6319297034 and 6319695461; research sections 9, 9.1 and
+   10) counts where it is converted to a type that loses it. The rule, as the code holds it:
+   - **A carrier** (`carries`) is a type with a member that opens (an `OPENERS` member or a
+     fetch) or a pi-ai model call, or one that holds such a type as a member, an index, a
+     type argument or an answer, however deep, an ES private member aside (nothing outside
+     its class reaches it): undici's dispatchers, Node's sockets and agents, Electron's
+     session, the global object, pi-ai's models.
+   - **The type it is taken as** (`takenAs`), at each expression: a package call's own type
+     parameter, where the value is an argument after the first or written in a literal there
+     (`Object.assign(ctx, { pool })`'s source, inferred as the value's own type, which says
+     nothing of where it went: `loosed`); a cast's (not `as const`); a parameter of ours as
+     its declaration types it; else the compiler's contextual type (an argument, a return, an
+     initializer, an assignment, a literal's property or element, a method or shorthand
+     property's by its name). None where its own type flows on (`const p = pool`), where a
+     pattern with no type reads it, at `satisfies`, or where it is awaited.
+   - **A conversion that loses it** (`escapes`): the taken type is `any` or `unknown`, or
+     holds nothing that opens; or it lacks one of the value's openers, or holds it as no
+     opener (`{}`, an `EventEmitter`, a type parameter with no bound, a type of ours:
+     `{ request(o): Promise<unknown> }` for an undici `Agent`); or it is ours and lacks a
+     member that carries one; or a member of ours, a package type's type argument, or an
+     element, index or answer loses one in turn; or it is a union with any member the value
+     fits that loses one (every member, where it fits none: a callee may narrow to any it
+     fits); or it is a type parameter whose bound loses one; or a package hands a carrier to
+     a callback of ours, or to a function written in place, whose parameter loses it
+     (`calledBack`). A package's type is read no deeper than its type arguments, since what
+     it holds it holds as its own types. A pair is asked once, and past four levels a
+     carrier counts, the side that misses nothing.
+   - **Not a conversion**: taken as its own package's type (a `Dispatcher` parameter), it
+     keeps its openers, each counted where called; cast back from `unknown` to `Agent`, its
+     `request` is counted at the call.
    So `send.ts`'s `pool` handed to a function typed by our interface, or `any`, returned as
-   that type, or stored into such a field, is one reach. Handed as undici's own `Dispatcher`
-   it keeps its openers, each counted where called; cast back from `unknown` to `Agent`, its
-   `request` is counted at the call. A package's type is read no deeper than its type
-   arguments, since what it holds it holds as its own types. A generic type's use is walked
-   as its declaration and arguments, so the walks end. Past four levels a carrier counts,
-   the side that misses nothing. This one rule replaces round 3's partial ones. The handed
-   fetch stays, since a function handed on is the same value. The `any` file scope goes: an
-   `any` holding a carrier now comes from a counted conversion or an untyped `require`, so a
-   module opener's name on `any` is a record's field (`card.request`).
+   that type, stored into such a field, handed to `(p: Dispatcher | { close() })`, or
+   assigned into a context by `Object.assign`, is one reach. A generic type's use is walked
+   as its declaration and arguments, so the walks end. This one rule replaces round 3's
+   partial ones. The handed fetch stays, since a function handed on is the same value. The
+   `any` file scope goes: an `any` holding a carrier now comes from a counted conversion or
+   an untyped load, so a module opener's name on `any` is a record's field (`card.request`).
    Not a reach: a function of ours with a body (read where its body is: `trustedFetch`,
    `sendWith(...)`), a binding's fetch (`Fetcher.fetch`, a service or Durable Object stub: a
    Worker of ours) read off a value not cast to it, a request handler (it takes a `Request`,
@@ -149,7 +167,11 @@ so it cannot single out `meter.ts`.
      `XMLHttpRequest`, `sendBeacon`) read on an `any` receiver (`(globalThis as any).fetch`, a
      page's undeclared `window.fetch`), or named where nothing declares it (a page's
      `XMLHttpRequest`);
-   - a network module `require`d as `any`;
+   - a module loaded untyped (`untypedLoad`; review 6319695461, research section 10.3): a
+     static import or re-export, not a type's, of a module that resolves to nothing; a call
+     of a `require` (Node's, or what `createRequire` makes, known by its type
+     `NodeJS.Require` under any name) or an `import()`, whose name is no string literal or
+     whose answer is `any`, as every `require`'s is;
    - a carrier's member read by a key that could name an opener (`keyedOpener`:
      `globalThis[name]`, `models[name]`), or an `any` a call answers from one
      (`Reflect.get(globalThis, name)`);
@@ -157,9 +179,20 @@ so it cannot single out `meter.ts`.
      (`(globalThis as unknown as Fetcher).fetch`, the review's nit), which could be the
      runtime's.
 
+   Not seen, each a reviewer's, as the guard's header lists them: code in a string (`eval`,
+   `new Function`, a module named in code a process runs); what a process the runner starts
+   does; what a package does with a value its own type keeps; a value a package's own
+   declaration types `any`, but a call's answer from a carrier; a type predicate or
+   assertion function of ours that narrows a value to a type it does not fit (a cast the
+   compiler does not mark as one); a page's HTML and navigation; DNS; and an allowed reach
+   retargeted while its count stands.
+
    The name-based rule and its round-1 exceptions in the isolation kit are gone: the kit is
    main's but for three exports the guard uses (`wrapper`, `unwrapped`, and `walk`, which
-   gains a one-line doc comment). The Workers'
+   gains a one-line doc comment). The owner app's pages import one another by the path the
+   doors serve them at (`/app/static/`): the mapping the doors' reads guard compiled with
+   moves to the answer-reads kit (`SERVED`), held there to `doors/src/pages.ts`
+   `STATIC_PREFIX` by the doors' guard, and this guard compiles with it too. The Workers'
    counts stand but E2B's transport (6: its handed fetch stored, and each call) and
    `meter.ts` (1: its caller's fetch handed to pi-ai).
 4. **No Worker binds Workers AI**, read from every config, top level and environments, in the
@@ -182,23 +215,28 @@ so it cannot single out `meter.ts`.
    among them), through the kit's `walk`. Not read: operator tools, which run neither on a
    Worker nor on the owner's computer (a computer's build scripts, `desktop/build/`, at a
    release, on CI; the deploy kit, `deploy/`, from a manual workflow; the cutover's importer,
-   `import/`, run by an operator in the window), tests, and what a Worker imports as data
-   (decision 5). `NETWORK_SITES` names each of 39 files' reaches with its reason: the
-   Workers' 8, the sandbox runner's 11 (undici's pool under the loader's trust, the decide
-   hook, an install's handed fetch, the door and egress probes, the loopback forwarder, the
-   job channel, the hook's stdio), the computer's runner's 6 (`net.fetch` handed on, the
-   relay's fetch and its socket's lines, the device's handed fetch, the run's doors, the
-   link's socket, the hook's stdio), its helper's 1 (the token's poll, each relayed fetch,
-   and a runner's socket's lines) and installer's 3 (an engine's packages, the pinned runtime,
+   `import/`, run by an operator in the window) but one an `OUTSIDE` script reaches (the
+   installer's release builder reaches `desktop/build/runner.mjs`), tests, and what a Worker
+   imports as data (decision 5). `NETWORK_SITES` names each of 39 files' reaches with its
+   reason: the Workers' 8, the sandbox runner's 11 (undici's pool under the loader's trust,
+   the decide hook, an install's handed fetch, the door and egress probes, the loopback
+   forwarder, the job channel, the hook's stdio), the computer's runner's 6 (`net.fetch`
+   handed on, the relay's fetch and its socket's lines, the device's handed fetch, the run's
+   doors, the link's socket, the hook's stdio), its helper's 1 (the token's poll, each
+   relayed fetch, and a runner's socket's lines) and installer's 3 (an engine's packages, the pinned runtime,
    a release's files and attestation), the app's 7 (its API, sign-in and pairing, pages opened
    in the owner's browser, the window's loads, the link's socket, the helper's local socket)
    and the doors' 3 pages (calls to the doors' own origin; `api.js`'s 3 since round 3, its
    `WebSocket.CLOSED` and `WebSocket.CONNECTING` reads no longer counted). The sandbox
    runner's egress probe stayed at 5 in round 3: its datagram socket's `send` counts where
-   `createSocket` did. Round 5's taint rule (decision 3) adds 17 sites, each a value Node
+   `createSocket` did. Round 5's taint rule (decision 3) adds 15 sites, each a value Node
    types as a socket taken as a stream: the two hook entries' stdin, stdout and stderr handed
    to their commands (6 each, new rows), and a local socket read as lines by the egress
-   probe (now 6), the computer's runner's `helped.ts` (2) and the helper (5). Compiling and
+   probe (now 6), the computer's runner's `helped.ts` (2) and the helper (5): 12 and 3.
+   Round 6 adds none. Its untyped-load rule found 5 loads, each fixed at its source: the
+   owner app's 4 imports by served path, which now resolve (`SERVED`, decision 3), and
+   `desktop/build/runner.mjs`'s `createRequire(platform)("esbuild")`, now
+   `import * as esbuild from "esbuild"`, the same module from that folder. Compiling and
    typing all of it takes 18 to 31 s on a loaded four-core host,
    past the ci/guards medium budget (4 x 3,883 ms), so the tree test is tagged large
    (`ci/classes.ts`), as the doors' answer reads are, and runs in the sizes leg; the probes
@@ -307,6 +345,28 @@ Review round 5's (`no-model-call-guard.mutations5.log`), a carrier leaving its t
   probe's `SocketConn`, and the app's `HelperStore`, `HelperLink` and `RunnerHost` fail.
 - The guard trusts a binding's fetch off a cast: the blind probe misses both casts.
 
+Review round 6's (`no-model-call-guard.mutations6.log`), unions, a package's own type
+parameter and untyped loads:
+
+- `send.ts` hands its `Agent` to `(p: Dispatcher | { close(): Promise<void> })`, a union
+  member of ours it fits that lacks `request`: 2 reaches, 1 allowed (`Agent handed on`).
+- `send.ts` calls `request` on `p: Dispatcher | Opener`, `Opener` ours (the review's case):
+  2 reaches, 1 allowed (`undici:Dispatcher.request`).
+- `send.ts` calls `request` on `pool as Dispatcher & Opener` (the review's case): the same.
+- `send.ts` writes `Object.assign(ctx, { pool })` (the review's case), or hands `pool` inside
+  a literal's element (`[{ p: pool }]`): 2 reaches, 1 allowed (`Agent handed on`), each.
+- `send.ts` loads `require(n)`, `createRequire(import.meta.url)("undici")` or `import(n)`:
+  fails "type it", each.
+- The guard asks whether every fitting member of a union loses an opener: the taint probe
+  misses the union hand-off.
+- The guard reads an opener by the value's own type alone: the probe misses the union's and
+  the intersection's `request`.
+- The guard takes a package call's own type parameter as the value's own type: the probe
+  misses `Object.assign`.
+- The guard reads no module load: the blind probe misses all five loads.
+- The guard keys Node's `require` as `NodeJS.Require` (round 6's first cut): the blind
+  probe misses the three `require` calls.
+
 ## Retro-check (Fact 17)
 
 Open PRs at 59d510afc: #6065 (the commitments table: docs and scripts), #6034
@@ -332,6 +392,12 @@ round 3. Each one's non-test diff was read for a network package, `globalThis`, 
 as Electron's own parameter, which keeps its type. None hands a carrier into a type of ours or
 `any`. If one does on its next push, this guard fails until its table names the site,
 whichever lands second.
+
+Review round 6, open PRs at main e660ecb91: the same but the merged #6073 and #6081, and
+#6084 and #6085, opened since. Each one's non-test diff under `platform/` was read for
+`require(`, `createRequire`, `import(`, an import by an absolute path, `Object.assign`,
+`Dispatcher`, undici and Node's network modules: none has one. #6085 changes the test
+budgets (`ci/classes.ts`), which the tree test's `large` tag reads, not its rule.
 
 ## Owed
 
