@@ -100,8 +100,16 @@ owed rows join that branch, as the user asked: no gate system of our own here.
    file, every quoted name after it is in that file, an id is never repeated, a `proven` row
    names its `live:` run, a `proven-by-test-only` row cites a file, and an `owed:` row names a
    branch or a `tasks.md` item. Each refusal has its own case. A test name is cited by a
-   fragment from one source line, since names wrap across lines.
-6. **The gate.** `tasks.md` §9 step 10's "Before it opens" now also says that no row is owed.
+   fragment from one source line, since names wrap across lines. A test file an anchored
+   manifest edit cuts by hand (`isolation`'s `binder.test.ts`, `busy`'s `memory-counts.test.ts`,
+   `erasure`'s `erasure.test.ts`, `kill`'s and `gradual`'s `deploy.test.ts`) is set aside on the
+   dry run's tree, so the guard reads the manifest (from `HEAD` there, since the tree deletes
+   it) and holds a cited name to that edit's names instead: one it cuts fails on either tree.
+   The first CI run on the manifest's tree found these five. Every anchor is made exact before
+   the window (`ci/kit/cutover.ts`), and then the files are on that tree again.
+6. **The doc home.** `scripts/check_shapes.py`'s `DOC_HOMES` registers `docs/commitments.md`,
+   beside `docs/architecture.md`.
+7. **The gate.** `tasks.md` §9 step 10's "Before it opens" now also says that no row is owed.
    The runner's refusal is owed below. `tasks.md`'s line is split: the table, the review rule
    and the guard are done; the window's refusal is owed.
 
