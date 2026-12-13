@@ -242,8 +242,10 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
 - [ ] The window opens only once `ci/guards/rules.ts` owes the cutover guard nothing
   (tasks.md §9 step 10). Until then only the deletion PR's own checks fail on a row left
   (`rules.ts`' edit takes the helper; `owed.ts`' takes `"cutover"` from `GUARDS`), inside
-  the window. The window's runner refuses to open while a row is owed or an entry is marked
-  `anchors` (`untangle/window-owed-check`).
+  the window. The window's runner refuses to open while a row is owed
+  (`untangle/window-owed-check`).
+- [ ] The window's runner refuses to open while a manifest entry is marked `anchors` too
+  (section 7; untangle/window-owed-check).
 
 ## 6. As built: untangle/manifest-split-tests (2026-12-08)
 
