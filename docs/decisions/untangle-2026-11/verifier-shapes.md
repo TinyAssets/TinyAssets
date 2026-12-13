@@ -23,10 +23,24 @@ before the answer is built, `forward.ts` `internal`), so a value that will not p
 not input: the door refuses the call as it refuses a gateway that failed (`egress_gateway_failed`,
 502), the provider's answer cancelled and the reservation settled `failed`. The door stays a
 relay of the shape, never a second parser (a field check there would tie the doors' deploy to the
-gateway's shape, which `handed.json` says only the owner parses). In the owner, a reseal of the
-wrong keys or kid throws `invalid`, as a bad blob does: the egress settle still settles and logs
-it, and the sweep and the models read fail loudly where they swallowed it. A version that is not
-the next one stays a lost swap: a models read whose row a refresh moved meanwhile meets it.
+gateway's shape, which `handed.json` says only the owner parses).
+
+In the owner, the shape has one check, `resealedOf` (its keys, a kid, an integer version, a blob
+sealed under that kid), and each caller decides what a misshapen reseal does to it:
+
+- **The egress settle contains it.** `#keepResealed` throws `invalid`; `egressSettle`'s catch
+  logs it and the call still settles.
+- **The models read contains it.** `sealedAnswer` checks the gateway's answer and makes it the
+  read's own failure, `resealed_malformed`: kept in that connection's row (the probe reads it),
+  logged with its code by `#reads`, read again after `modelsRetryS`. The rest of the pass, the
+  other connections' models and credit reads, goes on. The first build let the throw escape
+  the lane's unit, so the whole `connections` pass failed at every try (the review of #6058).
+  Before this PR, the read took a misshapen reseal for a lost swap, and a bad blob threw the
+  same way.
+- **The sweep fails.** `gatewayReseal` throws, so no kid leaves the ring on a gateway bug.
+
+A version that is not the next one stays a lost swap: a models read whose row a refresh moved
+meanwhile meets it.
 
 ## The sync names its grant (`owner-test-seams`)
 
