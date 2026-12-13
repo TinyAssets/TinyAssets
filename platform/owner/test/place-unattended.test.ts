@@ -237,15 +237,16 @@ describe("a run handed to the owner's own AI app's agent", () => {
     const muse = await ownMuse(r);
     const run = await scheduled(r, "never mind");
     expect(run.place).toBe(`main:${muse.agent}`);
-    const [{ handed }] = await r.sql("SELECT handed FROM run_offers WHERE run = ?", run.run_id);
+    const handed = String((await r.sql("SELECT handed FROM run_offers WHERE run = ?",
+                                       run.run_id))[0]!["handed"]);
     await r.stub.agentCancel(r.bind(), { run_id: run.run_id });
     expect(await status(r, run)).toMatchObject({ state: "failed", code: "cancelled" });
     expect((await r.stub.mailboxRead(muse.client, { limit: 10 })).messages).toEqual([]);
     // Withdrawn unread, the hand-off reads as never read, and is withdrawn once only.
     expect(await r.in((_i, state) => {
       const { ledger, gate } = storesOn(state);
-      return gate.write(() => [ledger.handoffRead(String(handed), muse.agent),
-                               ledger.withdraw(String(handed), muse.agent)]);
+      return gate.write(() => [ledger.handoffRead(handed, muse.agent),
+                               ledger.withdraw(handed, muse.agent)]);
     })).toEqual([false, false]);
   });
 
