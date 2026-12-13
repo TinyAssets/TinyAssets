@@ -3,11 +3,11 @@
  * and never pushes (`tests.yml`'s `cutover-dry-run` jobs, which `required-tests` needs):
  *
  *   node --experimental-strip-types platform/ci/dry-run.ts apply
- *     the manifest's tree (`ci/kit/cutover.ts` `dryRun`): carry-outs moved, every edit and
- *     named move applied but those marked `anchors` (whose loads are kept and whose tests are set
- *     aside), deletes removed, and the installed deps of each workspace whose `package.json` goes
- *     removed with it. npm's lock must then be npm's own: `npm install --package-lock-only`
- *     leaves it as its edit did, or the run fails;
+ *     the manifest's tree (`ci/kit/cutover.ts` `dryRun`): carry-outs moved, every edit and named
+ *     move applied but those marked `anchors` (whose loads are kept and whose tests are set aside),
+ *     deletes removed, and the installed deps of each workspace the edited `platform/package.json`
+ *     no longer lists removed with it. npm's lock must then be npm's own:
+ *     `npm install --package-lock-only` leaves it as its edit did, or the run fails;
  *   node --experimental-strip-types platform/ci/dry-run.ts legs
  *     `platform-tests`' legs (`tests.yml`) as a matrix, less each leg of a workspace it deletes.
  *

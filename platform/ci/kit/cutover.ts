@@ -22,17 +22,17 @@ export const LIVE = Object.freeze(["worker", "route", "bucket", "queue", "secret
  * - `edit`: a file that stays, less each of the `names` it holds today (`edited`), and less
  *   its `imports`: each file the cutover deletes that it loads today, by an import or by a
  *   path it hands a tool (a test config's setup file);
- * - `move`: a file to `to`, or with `names`, those of it into the file `to`, in before the
- *   line `at` starts (the import of them that `to`'s edit cuts); inside a path the cutover
- *   deletes, it is a carry-out, made before the deletes;
+ * - `move`: a file to `to`, or with `names`, those of it into the file `to`, in before the line
+ *   `at` starts (the import of them that `to`'s edit cuts); inside a path the cutover deletes, it
+ *   is a carry-out, made before the deletes;
  * - `live`: an object of kind `live` by its `name`, which the file `in` names today;
  * - `keep`: a path that stays as it is although it names what goes, and why.
  *
  * An edit, or a move with `names`, marked `anchors` is not exact yet: its names anchor the text
  * that goes, which the cutover would rewrite by hand, so the dry run leaves that entry's names
- * unapplied (`dryRun`): its file takes its other entries' cuts, what its edit loads is kept, and
- * a test it cuts is set aside whole. The mark goes when its names are made exact; none may be
- * left when the window opens.
+ * unapplied (`dryRun`): its file takes its other entries' cuts, what its edit loads is kept, and a
+ * test it cuts is set aside whole. The mark goes when its names are made exact; none may be left
+ * when the window opens.
  */
 export type Entry =
   | { readonly delete: string; readonly what: string }
@@ -130,11 +130,11 @@ export interface Cut {
 }
 
 /**
- * The tree `of` leaves once `upTo`'s phase is done, from `files` (each file today, by path,
- * with its text): each file that stays, at its path then (a carry-out at its new one), with
- * each named move's text put in at its `at` and its edits of every phase so far applied
- * (`edited`); what is deleted by then; and each file an edit cuts, by its path, with the text
- * and the names its edits cut it by.
+ * The tree `of` leaves once `upTo`'s phase is done, from `files` (each file today, by path, with
+ * its text): each file that stays, at its path then (a carry-out at its new one), with each named
+ * move's text put in at its `at` and its edits of every phase so far applied (`edited`); what is
+ * deleted by then; and each file an edit cuts, by its path, with the text and the names its edits
+ * cut it by.
  */
 export function applied(files: ReadonlyMap<string, string>, upTo: Phase = "hold",
                         of: Manifest = MANIFEST): { left: Map<string, string>; gone: string[];
@@ -271,20 +271,20 @@ export function dryRunLegs(legs: readonly Leg[], of: Manifest = MANIFEST): Leg[]
 export const TEST_FILE = /\.test\.[cm]?[jt]s$|(?:^|\/)tests\/test_[^/]+\.py$/;
 
 /**
- * The tree the dry run makes of the checkout (`ci/dry-run.ts`, `tests.yml` `cutover-dry-run`):
- * all three phases' entries applied (`applied` over `applicable`), so whatever stays is shown
- * to hold without what goes, each edited test run as its edit leaves it. An entry marked
- * `anchors` is the cutover's to rewrite: its names stay unapplied, so what its edit still loads,
- * and the source of an anchored named move, which its `to` still loads, stay (`kept`, with all
- * that loads in turn), and a test it cuts is set aside (`setAside`). A move of a file nothing
- * deletes re-points its importers, which no entry can name, and is not made.
+ * The tree the dry run makes of the checkout (`ci/dry-run.ts`, `tests.yml` `cutover-dry-run`): all
+ * three phases' entries applied (`applied` over `applicable`), so whatever stays is shown to hold
+ * without what goes, each edited test run as its edit leaves it. An entry marked `anchors` is the
+ * cutover's to rewrite: its names stay unapplied, so what its edit still loads, and the source of
+ * an anchored named move, which its `to` still loads, stay (`kept`, with all that loads in turn),
+ * and a test it cuts is set aside (`setAside`). A move of a file nothing deletes re-points its
+ * importers, which no entry can name, and is not made.
  */
 export interface DryRun {
   /** Each carry-out, from and to, made before the deletes. */
   readonly carried: readonly (readonly [string, string])[];
   /**
-   * What an anchored edit loads, or an anchored named move takes from, that the manifest
-   * deletes, and what that loads, kept.
+   * What an anchored edit loads, or an anchored named move takes from, that the manifest deletes,
+   * and what that loads, kept.
    */
   readonly kept: readonly string[];
   /** Every other tracked file the manifest deletes. */
@@ -296,8 +296,8 @@ export interface DryRun {
 }
 
 /**
- * The dry run over `tracked`, the checkout's files from the repository root, by `files`, the
- * text of each one that is text, each file's loads by `loads` (`imports.ts` `relativeLoads`).
+ * The dry run over `tracked`, the checkout's files from the repository root, by `files`, the text
+ * of each one that is text, each file's loads by `loads` (`imports.ts` `relativeLoads`).
  */
 export function dryRun(tracked: readonly string[], files: ReadonlyMap<string, string>,
                        loads: (path: string) => readonly string[],

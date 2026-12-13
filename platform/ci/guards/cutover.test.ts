@@ -1,27 +1,26 @@
 /**
  * The cutover's manifest (`platform/cutover.json`, read by `ci/kit/cutover.ts`) held to the
  * tree, so the cutover's change is the manifest applied and nothing else:
- * - it is in its shape: three phases, each entry a delete, an edit, a move, a live object or
- *   a keep;
- * - every entry exists: each path, each name an edit or a move takes out of its file, the line
- *   of its `to` a named move puts them in before (`at`, which only such a move has: the start of
+ * - it is in its shape: three phases, each entry a delete, an edit, a move, a live object or a
+ *   keep;
+ * - every entry exists: each path, each name an edit or a move takes out of its file, the line of
+ *   its `to` a named move puts them in before (`at`, which only such a move has: the start of
  *   exactly one line of `to`, which, for a move not marked `anchors`, an applied edit of `to` in
  *   the move's phase cuts whole), each import an edit names, and each live object's name in the
  *   file that names it today; no delete or edit lies inside a path the manifest deletes, and no
- *   file is edited twice in a phase; a move may (a carry-out, made before the deletes), but
- *   never into one;
- * - the tree it leaves, every tracked file with its edits applied (`kit/cutover.ts` `edited`):
- *   no file names a path it deletes or imports a Python module it deletes, unless a keep says
- *   why; under `platform/` and `.github/`, none says what is "deleted at the cutover" unedited or
- *   speaks the cutover's vocabulary (`/workspace/imported`, "old TinyAssets", the `import` and
- *   `discard` callers, `IMPORT_*`); and in each phase, an edited YAML file parses, an edited
- *   workflow's jobs that stay are cut only by whole steps, list items and lines of a `run`,
- *   every line of a `run` stays whole of what goes, its jobs need only jobs that stay and read
- *   only the `needs` they have, and every heredoc its steps run is read and each Python one
- *   compiles; its Python compiles and binds every name it reads, and its TOML parses
- *   (`kit/python_names.py`); and a JSON file an edit the dry run applies (one not marked
- *   `anchors`) cuts parses. What is not yet so is owed by file (`ci/guards/rules.ts`), and
- *   only shrinks;
+ *   file is edited twice in a phase; a move may (a carry-out, made before the deletes), but never
+ *   into one;
+ * - the tree it leaves, every tracked file with its edits applied (`kit/cutover.ts` `edited`): no
+ *   file names a path it deletes or imports a Python module it deletes, unless a keep says why;
+ *   under `platform/` and `.github/`, none says what is "deleted at the cutover" unedited or speaks
+ *   the cutover's vocabulary (`/workspace/imported`, "old TinyAssets", the `import` and `discard`
+ *   callers, `IMPORT_*`); and in each phase, an edited YAML file parses, an edited workflow's jobs
+ *   that stay are cut only by whole steps, list items and lines of a `run`, every line of a `run`
+ *   stays whole of what goes, its jobs need only jobs that stay and read only the `needs` they
+ *   have, and every heredoc its steps run is read and each Python one compiles; its Python compiles
+ *   and binds every name it reads, and its TOML parses (`kit/python_names.py`); and a JSON file an
+ *   edit the dry run applies (one not marked `anchors`) cuts parses. What is not yet so is owed by
+ *   file (`ci/guards/rules.ts`), and only shrinks;
  * - the layer table's cutover layer (`ci/kit/imports.ts`): what it deletes may import itself,
  *   and nothing that stays imports it but an import an edit names (held over the tree by
  *   `isolation.test.ts`, its cases here); a Python file that stays the same, by its imports;
@@ -230,10 +229,10 @@ const pathOf = (entry: Entry): string | null =>
     : "move" in entry ? entry.move : "keep" in entry ? entry.keep : null;
 
 /**
- * Whether an edit the dry run applies (`applicable`) of `path`, in the move's own `phase`, cuts
- * the whole line of `text` that `at` starts, as the cut itself reaches (`reaches`): so the line
- * a named move goes in before is one its phase's edit takes out (the import of the moved names),
- * still there when the move is made, not a line an earlier phase's edit has already taken.
+ * Whether an edit the dry run applies (`applicable`) of `path`, in the move's own `phase`, cuts the
+ * whole line of `text` that `at` starts, as the cut itself reaches (`reaches`): so the line a named
+ * move goes in before is one its phase's edit takes out (the import of the moved names), still
+ * there when the move is made, not a line an earlier phase's edit has already taken.
  */
 const cutBy = (manifest: Manifest, path: string, text: string, at: number, phase: Phase) => {
   const newline = text.indexOf("\n", at);
@@ -280,7 +279,8 @@ function entryProblems(manifest: Manifest, tree: Tree): string[] {
     } else if ("move" in entry) {
       holds(entry.move, entry.names ?? [], `the move of ${entry.move}`);
       if ("anchors" in entry && entry.names === undefined) {
-        problems.push(`${phase}: ${entry.move} is marked anchors, but a carry-out names nothing`);
+        problems.push(`${phase}: ${entry.move} is marked anchors, but a move of a whole file ` +
+                      "names nothing");
       }
       if ((entry.names === undefined) !== (entry.at === undefined)) {
         problems.push(`${phase}: ${entry.move} moves names into ${entry.to} only at a line of it`);
@@ -949,8 +949,8 @@ function pythonProblems(manifest: Manifest, files: ReadonlyMap<string, string>):
 }
 
 /**
- * How a JSON file that an edit the dry run applies cuts (one not marked `anchors`) is no JSON
- * as each phase leaves it: what reads it may not run in the dry run.
+ * How a JSON file that an edit the dry run applies cuts (one not marked `anchors`) is no JSON as
+ * each phase leaves it: what reads it may not run in the dry run.
  */
 function jsonProblems(manifest: Manifest, files: ReadonlyMap<string, string>): string[] {
   return PHASES.flatMap((phase) => {
@@ -1052,7 +1052,7 @@ describe("the cutover's manifest", () => {
         "in that phase cuts",
       "cutover: platform/b.ts moves its names into platform/g.ts at const z, which no edit of it " +
         "in that phase cuts",
-      "cutover: platform/b.ts is marked anchors, but a carry-out names nothing",
+      "cutover: platform/b.ts is marked anchors, but a move of a whole file names nothing",
       "the queue tinyassets-probe names tinyassets-probe, which platform/b.ts does not hold",
     ]);
     // An earlier phase's edit has taken the line out before the move is made.
@@ -1638,11 +1638,11 @@ describe("the cutover's manifest", () => {
       kept: ["platform/old/b.ts", "platform/old/f.ts"],
       removed: ["platform/old/a.ts", "platform/old/c.ts", "platform/old/d.ts",
                 "tests/test_gone.py", "platform/old/e.ico"],
-      // A test an anchored entry cuts: an edit's file, a named move's source; never a move's
-      // `to`, which nothing cuts.
+      // A test an anchored entry cuts: an edit's file, a named move's source; never a move's `to`,
+      // which nothing cuts.
       setAside: ["platform/held.test.ts", "platform/src.test.ts"],
-      // A move's names land in its `to` before the line `at` starts, an import its edit then
-      // cuts; an anchored edit writes nothing.
+      // A move's names land in its `to` before the line `at` starts, an import its edit then cuts;
+      // an anchored edit writes nothing.
       written: { "platform/stays.ts": "export const D = 4;\nexport const B = 2;\n",
                  "platform/stays.test.ts": 'it("y");\n' },
     });
