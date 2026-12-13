@@ -1249,7 +1249,7 @@ describe("the cutover's manifest", () => {
     // main's name for the import leg: its command left `-- --shard=1/1`.
     expect(found((names) => names.map((name) => name === "          - leg: import"
       ? "npm run test -w import" : name)))
-      .toEqual(says("job platform-tests's strategy.matrix.include[14].command is cut inside it"));
+      .toEqual(says("job platform-tests's strategy.matrix.include[15].command is cut inside it"));
   });
 
   it("reads each step a cut can reach, by its shell: Python's program only as a `python3 - " +
