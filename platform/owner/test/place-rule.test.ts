@@ -18,6 +18,7 @@ import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { SANDBOX_WAITING, type SandboxStart } from "../../contract/src/sandbox";
 import {
   PLACE_WAITING, PREFERENCE_UNMET, type RunHost, type RunReceipt, Runs, SOURCE_MOVED,
+  VENDOR_WINDOW_S,
 } from "../src/runs";
 import { GRANT_LIMITS } from "../src/grants";
 import { served, signsIn } from "../../sources/src/served";
@@ -557,6 +558,25 @@ describe("a vendor's limit", () => {
       .toMatchObject({ engine: "claude-code", credential: "vendor_login" });
   });
 
+  it("holds the owner's own runs off a plan whose stated reset is past the longest window a " +
+     "vendor states only for that window, then tries the plan again", async () => {
+    const r = await gated();
+    const plan = await claudePlan(r);
+    await r.stub.signinReport(runnerSandbox(r, plan), { signins: [
+      { engine: "claude-code", signed_in: true }, { engine: "codex", signed_in: true }] });
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    // A reset ten years off, as a forged report might state one.
+    const limited = await refusedOnPlan(r, window(Math.floor(Date.now() / 1000) + 315_360_000));
+    const moved = await ownerRun(r.stub, r.bind());
+    expect(moved.run).toMatchObject({ engine: "codex", place: "sandbox" });
+    await r.stub.runEvents(runnerBinding(r, moved.start), { frames: [], end: { exit_code: 0 } });
+    // A week after the refusal, and the reset still ahead: the owner's own run tries the plan.
+    await r.sql("UPDATE runs SET settled_at = ? WHERE id = ?",
+                Date.now() / 1000 - VENDOR_WINDOW_S - 1, limited.run_id);
+    expect((await ownerRun(r.stub, r.bind())).run)
+      .toMatchObject({ engine: "claude-code", credential: "vendor_login" });
+  });
+
   it("moves an agent's unattended runs off a plan at its limit to a key only by the owner's " +
      "fallback, never by default, and back once a run of it is served on the plan", async () => {
     const r = await gated();
@@ -728,7 +748,7 @@ describe("the owner's Move to… of one waiting run (place-app.md)", () => {
                                                         key: true }))).code)
       .toBe("run_not_movable");
     await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
-    // Nothing of the move is kept: the agent's next run waits for the owner's word again.
+    // The move changed no rule: the agent's next run waits for the owner's word again.
     expect(await ownerWaits(r.stub, r.bind(), "mover")).toMatchObject({ code: KEY_OFFERED });
     expect((await recorder(r.stub)).starts.filter((one) => one.credential === "api_key")
       .map((one) => one.run)).toEqual([waiting.run_id]);
@@ -753,7 +773,7 @@ describe("the owner's Move to… of one waiting run (place-app.md)", () => {
     expect((await failure(() => move(platform))).code).toBe("owner_suspended");
     await r.stub.admissionSet(platform, { reason: "abuse", suspended: false });
     expect(await status(r, waiting)).toMatchObject({ state: "waiting", code: KEY_OFFERED });
-    // This run, on the owner's key: placed and started now; nothing of the move kept.
+    // This run, on the owner's key: placed and started now; no rule changed.
     expect(await move(platform)).toEqual({ run_id: waiting.run_id, state: "running",
                                            place: "sandbox" });
     expect(await startOf(r.stub, waiting.run_id)).toMatchObject({ credential: "api_key" });

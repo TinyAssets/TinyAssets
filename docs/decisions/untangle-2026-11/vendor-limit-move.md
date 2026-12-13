@@ -64,29 +64,44 @@ moved to this branch.
 3. **Which runs.** Every unattended run (a schedule's, a mail's). An attended run only while a
    stated reset stands: with none, the owner's own run is the try that tells whether the limit is
    cleared (`vendor-limit-stop.md` decision 4's "Why the owner runs it"), and its success ends it.
+   - **A stated reset holds the owner's own runs at most a week from the refusal**
+     (`VENDOR_WINDOW_S`, a `limits-audit.md` row): the reset is the untrusted VM's report, which
+     may state any `Date` (`run-events.ts` `resetAt`), so a forged one years off would keep the
+     owner's runs off their plan until they pinned it, where before this change their next run
+     went to the plan and ended the hold. A week is the longest window a vendor states for a
+     plan's limit (Claude's weekly limits "reset every seven days"; Codex's five-hour window,
+     with "weekly limits may also apply"; read 2026-12-13). Past it the owner's run tries the
+     source again, as with no reset stated (corrected after review 6319639304).
+     - Considered: capping the reset where it is read, for the schedules' hold too (`#hold`).
+       A forged reset years off holds the schedules no longer than a forged refusal with no
+       reset already does (until a served run of the agent lets them go, `#lift`), so a cap
+       there buys nothing and changes that hold's settled contract.
 4. **No run is re-run.** The run that met the limit settles `vendor_limit`; its agent's next
    input is placed again (ADR-040 decision 1: "Only the next input is placed again"). A run that
    met the limit after its tool calls would repeat them, and another engine cannot resume its
    session.
 5. **The owner is told of every move the rule makes** by `SOURCE_MOVED`, which compares the
-   source, the credential and the place of the last run the rule placed of the same kind, not
-   only the engine of a plan (corrected after review 6319073948): "its runs now run on your
-   codex plan, in your sandbox", "… on your claude-code plan, in your computer", "… on your
-   <key> key, in your sandbox". A settled run keeps no connection, so a move between two keys
-   of one engine is not told. The vendor's notice says where the agent's other runs go until
-   the reset, and that a run nothing else can take goes back to the refused source.
+   source, the credential and the place as the notice tells it (`placeWords`) of the last run
+   the rule placed of the same kind, not only the engine of a plan (corrected after review
+   6319073948). One comparison feeds the decision and the words, so a spill from one of the
+   owner's computers to another, both "your computer", is no move told (corrected after review
+   6319639304): "its runs now run on your codex plan, in your sandbox", "… on your claude-code
+   plan, in your computer", "… on your <key> key, in your sandbox". A settled run keeps no
+   connection, so a move between two keys of one engine is not told. The vendor's notice says
+   where the agent's other runs go until the reset or a run served on the refused source, and
+   that a run nothing else can take goes back to it.
    - **A run the owner moved is not the rule's** ("Move to…", `Launcher.move`, admitted with
      `turn.moved`): ADR-040 decision 2's "that run, once". It tells neither `SOURCE_MOVED` nor
      `MODEL_CHOSEN` (the same state, "told when its model, source or place moves", which it
      would set to the moved place and the next run back), and the next run is read against the
      last run the rule placed (corrected after review 6319318893).
    - **The run row keeps whether a move placed it** (`runs.moved`, migration 51, set at its
-     admit): nothing else records a move ("nothing of the move kept", `runMove`), and the next
-     run's notice needs it. Considered: keeping the rule's last placement apart (the notices'
-     store is the owner's messages, not a record; a table is a migration too, with its own
-     prune); telling only a move a limit makes (the move back still needs the last run the rule
-     placed). A run from before the migration reads as the rule's, which at most tells one move
-     once.
+     admit): nothing else records a move, and the next run's notice needs it. It is all a move
+     keeps: a run the move cannot place waits again as before (`Moved`, `runMove`). Considered:
+     keeping the rule's last placement apart (the notices' store is the owner's messages, not a
+     record; a table is a migration too, with its own prune); telling only a move a limit makes
+     (the move back still needs the last run the rule placed). A run from before the migration
+     reads as the rule's, which at most tells one move once.
 6. **Against the Direction.** Direction 4's strongest source still ranks within what is
    acceptable; Direction 2: the verdicts and matchers stay records; Fact 15: only the vendor's
    reset or a served run ends a limit, no guessed window; Fact 8: the notices say where runs went.

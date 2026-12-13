@@ -121,7 +121,7 @@ describe("a paired device as a place", () => {
   });
 
   it("prefers the computer holding the conversation's warm session, unless the owner's " +
-     "order says not to", async () => {
+     "order says not to, and tells no move between two of the owner's computers", async () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", CLAUDE);
     const a = await paired(r, "A");
@@ -145,6 +145,9 @@ describe("a paired device as a place", () => {
     await ownerPlaces(r.stub, r.bind(), (places) => ({ ...places,
                                                      order: { warm_first: false } }));
     expect((await submit(r, "main", run.conversation_id)).place).toBe(`device:${a}`);
+    // Each was "your computer" to the owner: no move of main's runs is told.
+    expect((await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === SOURCE_MOVED)).toEqual([]);
   });
 
   it("holds a run for room at a full computer, and starts it there once a run there ends",

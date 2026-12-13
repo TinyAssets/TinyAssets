@@ -207,8 +207,8 @@ export const LOST_WHY = Object.freeze({
  */
 export const PREFERENCE_UNMET = "preference_unmet";
 /**
- * The notice of an agent whose run the rule placed on a source or place the last run it placed
- * was not on (never a run the owner moved).
+ * The notice of an agent whose run the rule placed on a source, or a place as the owner is told
+ * it (`placeWords`), the last run it placed was not on (never a run the owner moved).
  */
 export const SOURCE_MOVED = "source_moved";
 /** The notice of a run given a model no entry of the ranking ranks. */
@@ -558,7 +558,9 @@ type Offered = Omit<Source, "fallbacks"> & { readonly unranked: Candidate | null
  * The owner's "Move to…" of one waiting run (ADR-040 decision 2: "that run, once"), taken at
  * its turn now (`Launcher.move`): its places only `place`, a place its name may use, when one
  * is named; and with `key`, a connected key acceptable for it once no plan can take it, as a
- * fallback is. Nothing of it is kept: a run it cannot place now waits again as before.
+ * fallback is. Only that a move placed the run is kept (`runs.moved`, so the notices of where
+ * the agent's runs go read the rule's placements alone): a run it cannot place now waits again
+ * as before.
  */
 export interface Moved {
   readonly place: PlaceKind | null;
@@ -787,6 +789,8 @@ type RunRow = {
   sandbox_ms: number | null; held: "line" | "place" | "room" | null;
   /** The latest reset its vendor stated, by its engine or at its egress door (`latest`). */
   vendor_reset: number | null;
+  /** 1 where the owner's "Move to…" placed it (`Turn.moved`), else 0. */
+  moved: number;
 };
 
 type GrantRow = {
@@ -999,6 +1003,16 @@ function refusedOf(event: unknown, cli: CliSpec, agent: string,
 const SYNC_AHEAD_MS = LEASE_TTL_S * 1000;
 
 /**
+ * The longest a reset its vendor stated holds the owner's own runs off a source at its limit,
+ * from the refusal (`#atLimit`): the longest window a vendor states for a plan's limit, a week
+ * (Claude's weekly limits "reset every seven days"; Codex's five-hour window, and "weekly
+ * limits may also apply"; read 2026-12-13, `limits-audit.md`). The reset is the untrusted VM's
+ * report (`run-events.ts` `resetAt`, any `Date`), so one past this is tried again, as a limit
+ * with no reset stated is.
+ */
+export const VENDOR_WINDOW_S = 7 * 86_400;
+
+/**
  * A sync's start (`at`, on its sender's clock) on the object's clock: shifted by how far the
  * sender's clock at its post (`sent`, the post's `sent_at`) is from the object's (`now`, in
  * seconds), so a place's clock, a sandbox's host's or the owner's own computer's, however far
@@ -1202,7 +1216,10 @@ export class Runs {
    * (the refused run is no served one): a waiting run takes its `seq` when written, so one served
    * after the refusal may hold a lower one, and `seq` breaks no tie. With no reset
    * stated, only for an unattended run: the owner's own run is the try that tells whether the
-   * limit is cleared (`vendor-limit-stop.md` decision 4), and its success ends it.
+   * limit is cleared (`vendor-limit-stop.md` decision 4), and its success ends it. A stated
+   * reset holds the owner's own run at most `VENDOR_WINDOW_S` past the refusal: the reset is the
+   * untrusted VM's report, so one past the longest window a vendor states is no hold of theirs
+   * but a try again.
    *
    * A key's limit is whose its egress door's receipts say (`RunHost.limitOf`): an upstream
    * provider's holds nothing (`#limited`), and one whose refused calls' receipts are gone
@@ -1216,11 +1233,13 @@ export class Runs {
                             place: string }>(
       "SELECT id, source, credential, place FROM runs AS r WHERE agent = ? AND client IS ? " +
         "AND state = 'failed' AND code = ? AND place IS NOT NULL AND (vendor_reset > ? OR " +
-        "(vendor_reset IS NULL AND ? = 1)) AND NOT EXISTS (SELECT 1 FROM runs AS s WHERE " +
+        "(vendor_reset IS NULL AND ? = 1)) AND (? = 1 OR settled_at > ?) AND NOT EXISTS " +
+        "(SELECT 1 FROM runs AS s WHERE " +
         "s.agent = r.agent AND s.client IS r.client AND s.source = r.source AND " +
         "s.credential = r.credential AND s.place = r.place AND s.state = 'succeeded' AND " +
         "s.settled_at >= r.settled_at)",
-      agent, client, VENDOR_LIMIT, now, unattended ? 1 : 0).toArray()
+      agent, client, VENDOR_LIMIT, now, unattended ? 1 : 0, unattended ? 1 : 0,
+      now - VENDOR_WINDOW_S).toArray()
       .filter((row) => {
         const limit = row.credential === "api_key" ? this.#host.limitOf(row.id) : "account";
         return limit !== null && limit !== "upstream";
@@ -1413,22 +1432,24 @@ export class Runs {
           this.#sourceLabel(chosen.engine, chosen.connection)}, in ${
           placeWords(chosen.place)}, ${CHOSEN_DETAIL}`);
     }
-    // The agent's runs of this kind moved off the source or place the last run the rule placed
-    // had (a newly connected plan takes every agent with no pin at its next input; a source at
-    // its vendor's limit sends it to another plan, place or a key, `#atLimit`): an event, read
-    // against the last such run of the same kind, as `#pick` decides each kind apart. A settled
-    // run keeps no connection, so a move between two keys of one engine is not read as one.
+    // The agent's runs of this kind moved off what the last run the rule placed was told on (a
+    // newly connected plan takes every agent with no pin at its next input; a source at its
+    // vendor's limit sends it to another plan, place or a key, `#atLimit`): an event, read
+    // against the last such run of the same kind, as `#pick` decides each kind apart, by the
+    // notice's own words for the place (`placeWords`), so a spill from one of the owner's
+    // computers to another is no move they are told of. A settled run keeps no connection, so
+    // a move between two keys of one engine is not read as one.
     const before = turn?.moved ? undefined : this.#sql.exec<{
       source: string; credential: CredentialKind; place: string }>(
       "SELECT source, credential, place FROM runs WHERE agent = ? AND unattended = ? AND " +
         "client IS ? AND place IS NOT NULL AND moved = 0 AND id != ? ORDER BY seq DESC LIMIT 1",
       ask.agent, ask.unattended ? 1 : 0, ask.origin?.client ?? null, runId).toArray()[0];
+    const where = placeWords(chosen.place);
     if (before !== undefined && (before.source !== chosen.engine
-        || before.credential !== chosen.credential || before.place !== chosen.place)) {
+        || before.credential !== chosen.credential || placeWords(before.place) !== where)) {
       this.#host.noticeOnce(SOURCE_MOVED, `${as} its runs now run on your ${
         chosen.credential === "vendor_login" ? `${chosen.engine} plan`
-          : `${this.#sourceLabel(chosen.engine, chosen.connection)} key`}, in ${
-        placeWords(chosen.place)}.`);
+          : `${this.#sourceLabel(chosen.engine, chosen.connection)} key`}, in ${where}.`);
     }
     this.#prune();
     if (config === null) {
@@ -3222,10 +3243,11 @@ function vendorNotice(row: RunRow, engine: string, limit: RunLimit | null): stri
     "notice: none of its scheduled runs starts before it, a repeating one next at its first " +
     "time after it. Where it stated none, its repeating schedules wait until one of its runs " +
     "is served again: once the limit or billing is cleared, run it yourself and they resume. " +
-    "Until then its other runs go to another plan of yours that can take them, or to a key " +
+    "Until its reset, or until a run is served on the refused one, its other runs go to " +
+    "another plan of yours that can take them, or to a key " +
     "only where you let one run when no plan can, else to the refused one; one you start " +
-    "yourself goes back to the refused one where it stated no reset. A run you start before " +
-    "then may be refused again.";
+    "yourself goes back to the refused one where it stated no reset, or a week after the " +
+    "refusal. A run you start before then may be refused again.";
 }
 
 /**
@@ -3561,7 +3583,8 @@ export const runsDoors = Object.freeze({
    * The owner's "Move to…" of one run that waits for a place (ADR-040 decision 2: "that run,
    * once"), in their session: its turn taken now, at the place named and, with `key`, on a
    * connected key once no plan can take it (`Moved`). Answers the run as it stands: placed
-   * and started, or waiting again as it waited, nothing of the move kept.
+   * and started, or waiting again as it waited; only that a move placed it is kept
+   * (`runs.moved`).
    */
   async runMove(o: RunsDoorNeeds, door: Door<MoveRequest, "session">): Promise<RunChosen> {
     const asked = await o.door(() => door.within(({ r }) => {
