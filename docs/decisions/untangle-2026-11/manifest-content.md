@@ -215,11 +215,11 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   parse; npm's lock is held to npm. The 92 entries whose names are not exact yet are marked,
   and owed anew below by area.
 - [ ] The import window's anchored entries made exact: the edits in `contract/`, `owner/`,
-  `doors/` and `deploy/` but their `guards/`, which the ci line below takes (the `IMPORT_*`,
-  `import` and `discard` names, the two `doors.json`
-  regenerated from their sources), the named move of `SUSPENSIONS`, and the contract's three
-  moves into `owner/`, which the dry run does not make: their importers' new paths are no
-  removal, so no entry can name them yet. Research first, per area
+  `doors/` and `deploy/`, their guards' import cases among them, but `contract/guards/rules.ts`
+  and `deploy/guards/literals.test.ts`, which the ci line below takes (the `IMPORT_*`, `import`
+  and `discard` names, the two `doors.json` regenerated from their sources), the named move of
+  `SUSPENSIONS`, and the contract's three moves into `owner/`, which the dry run does not make:
+  their importers' new paths are no removal, so no entry can name them yet. Research first, per area
   (untangle/manifest-apply-import).
 - [ ] The hold's anchored entries made exact: `deploy.ts`' routes, `h2` and handback code,
   `cloudflare.ts`, `canary.ts`, `alarm.ts`, `handed.ts`, `platform.json`, their tests and
