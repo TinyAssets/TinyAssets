@@ -836,9 +836,12 @@ test("a waiting run's moves are the ones its answer lists, and a move says Moved
       answering.delete(done);
     }
   };
-  // Its answer lists the owner's AI app too, as it does once one is connected as this agent.
+  // Its answer lists the owner's AI app too, as it does once one is connected as this agent: the
+  // place each move would hand it to, and that place's app, as its sign-in named it.
   const listing = once(async (route) => route.fulfill({ json: {
-    ...await listed(route), movable: ["main_pull", "sandbox"] } }));
+    ...await listed(route), movable: [
+      { kind: "main_pull", place: "main:agt_drifter", app: "Claude", app_verified: true },
+      { kind: "sandbox", place: "sandbox", app: null, app_verified: null }] } }));
   await page.route("**/app/api/agent/status", listing);
   // The move's start failed: the answer is the run settled `failed`, never placed.
   const asked = [];
@@ -852,7 +855,12 @@ test("a waiting run's moves are the ones its answer lists, and a move says Moved
   try {
     await page.getByPlaceholder(talkTo("drifter")).fill("hello");
     await page.getByRole("button", { name: "Send" }).click();
-    await page.getByRole("button", { name: "Move to your AI app" }).click();
+    // Each move named where it hands the run: the AI app by the name its answer carries.
+    const moves = page.getByRole("button", { name: /^Move to / });
+    await moves.first().waitFor();
+    assert.deepEqual(await moves.allInnerTexts(),
+                     ["Move to your Claude agent", "Move to your TinyAssets sandbox"]);
+    await page.getByRole("button", { name: "Move to your Claude agent", exact: true }).click();
     await page.locator(".message.bad",
                        { hasText: /^Failed: TinyAssets cannot start sandboxes yet: / }).waitFor();
     assert.deepEqual(asked.map(({ place }) => place), ["main_pull"]);
@@ -867,6 +875,93 @@ test("a waiting run's moves are the ones its answer lists, and a move says Moved
   // The run itself still waits.
   const { body: { runs: [run] } } = await api("runs");
   assert.deepEqual([run.agent, run.state], ["drifter", "waiting"]);
+});
+
+/** `button` clicked, once the move it asks is answered. */
+async function moving(button) {
+  await Promise.all([page.waitForResponse("**/app/api/agent/move"), button.click()]);
+}
+
+/**
+ * A waiting run of a new agent `name` whose answers list `movable`, and whose moves are each
+ * answered with it waiting still, as before: `act` given the page's move buttons, after the
+ * owner sends it, and each move's asked place, as the doors were asked them.
+ */
+async function waitingMoves(t, name, movable, act) {
+  cleanUp(t, () => removeFile(`/workspace/agents/${name}`));
+  await page.goto(`${ORIGIN}/app#agents`);
+  await page.getByRole("heading", { name: "New agent" }).waitFor();
+  const form = page.locator("section", { hasText: "New agent" });
+  await form.getByLabel(/^Name/).fill(name);
+  await form.getByRole("button", { name: "Make the agent" }).click();
+  await page.waitForURL(`${ORIGIN}/app#agents/${name}`);
+  const listed = async (route) => {
+    const { run_id: id } = route.request().postDataJSON();
+    const { body: { runs } } = await api("runs");
+    return { ...runs.find((run) => run.run_id === id), result: null, movable };
+  };
+  // Each request answered once, its answer awaited before its route goes (as the moves' case
+  // above does).
+  let ending = false;
+  const answering = new Set();
+  const once = (answer) => async (route) => {
+    if (ending) {
+      return route.fallback();
+    }
+    const done = answer(route);
+    answering.add(done);
+    try {
+      return await done;
+    } finally {
+      answering.delete(done);
+    }
+  };
+  const listing = once(async (route) => route.fulfill({ json: await listed(route) }));
+  const asked = [];
+  const moved = once(async (route) => {
+    asked.push(route.request().postDataJSON().place);
+    await route.fulfill({ json: await listed(route) });
+  });
+  await page.route("**/app/api/agent/status", listing);
+  await page.route("**/app/api/agent/move", moved);
+  try {
+    await page.getByPlaceholder(talkTo(name)).fill("hello");
+    await page.getByRole("button", { name: "Send" }).click();
+    const moves = page.getByRole("button", { name: /^Move to / });
+    await moves.first().waitFor();
+    await act(moves, asked);
+  } finally {
+    ending = true;
+    await Promise.allSettled([...answering]);
+    await page.unroute("**/app/api/agent/status", listing);
+    await page.unroute("**/app/api/agent/move", moved);
+  }
+}
+
+test("a waiting run's moves to two AI apps named apart are two buttons, each moving it to its " +
+     "own", { timeout: 120_000 }, async (t) => {
+  await waitingMoves(t, "twoapps", [
+    { kind: "main_push", place: "main:agt_claude", app: "Claude", app_verified: true },
+    { kind: "main_pull", place: "main:agt_muse", app: "Meta Muse", app_verified: false },
+  ], async (moves, asked) => {
+    assert.deepEqual(await moves.allInnerTexts(), [
+      "Move to your Claude agent", "Move to your Meta Muse agent (its own name, not verified)"]);
+    await moving(page.getByRole("button", { name: /^Move to your Meta Muse agent/ }));
+    await moving(page.getByRole("button", { name: "Move to your Claude agent", exact: true }));
+    assert.deepEqual(asked, ["main_pull", "main_push"]);
+  });
+});
+
+test("a waiting run's moves to two AI apps worded alike are one button, the one that starts at " +
+     "once", { timeout: 120_000 }, async (t) => {
+  await waitingMoves(t, "sameapps", [
+    { kind: "main_push", place: "main:agt_one", app: null, app_verified: null },
+    { kind: "main_pull", place: "main:agt_two", app: null, app_verified: null },
+  ], async (moves, asked) => {
+    assert.deepEqual(await moves.allInnerTexts(), ["Move to your AI app's agent"]);
+    await moving(moves.first());
+    assert.deepEqual(asked, ["main_push"]);
+  });
 });
 
 test("a run handed to the owner's AI app names that app, and whether its agent has read it",
