@@ -88,7 +88,7 @@ const answered = (argv) => {
       reason: failed ? "no model request" : null,
       turns: [{ exit: 0, answered: true, resumed: false },
               { exit: 0, answered: true, resumed: true }], compacted: null,
-      mcp: !failed }) + "\\n"];
+      mcp: failed ? null : "answered" }) + "\\n"];
   }
   return [2, ""];
 };
@@ -283,9 +283,9 @@ describe("the template's checks", () => {
     expect(routes.every((route) => route.model.length > 0)).toBe(true);
     expect(routes.filter((route) => route.provider === "openrouter").map((route) => route.api))
       .toEqual(["openai-completions", "anthropic-messages"]);
-    // Each route's MCP door listed; the door's post and its call through the forwarder
-    // recorded with their round trips.
-    expect(routes.every((route) => (route as { mcp?: unknown }).mcp === true)).toBe(true);
+    // Each route's MCP door's tool called and its answer given back; the door's post and its
+    // call through the forwarder recorded with their round trips.
+    expect(routes.every((route) => (route as { mcp?: unknown }).mcp === "answered")).toBe(true);
     expect(entry!["door"]).toEqual([{ ok: true, ms: 120, forwarded_ms: 40 }]);
     // Each egress step's checks (the forwarder's call among them), and the narrowing's
     // measurement (S1's among it).

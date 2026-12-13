@@ -4,12 +4,13 @@
  * and expiry binding and sign-out ending sockets.
  *
  * The transport is the object's sockets (`sockets.ts`), the Agents SDK's `WebSockets`
- * capability on the object's own `new Lifecycle(this)` beside the schedule, still without
- * Lifecycle's `installHandlers`: the object forwards `fetch` and the three `webSocket*`
- * reserved methods to Lifecycle's methods of the same names, and a Workers RPC cannot carry a
- * socket, so the upgrade is the stub's `fetch`, the object's one non-RPC entry. An app socket
- * is the sockets' `app` kind, which this class is. It is a Lifecycle capability of its own
- * too, for one job: closing sockets as their tokens expire.
+ * capability on the object's own Lifecycle (`new Lifecycle(this, LIFECYCLE)`, whose breaker
+ * never seals, so this class's expiry job is never sealed either) beside the schedule, still
+ * without Lifecycle's `installHandlers`: the object forwards `fetch` and the three
+ * `webSocket*` reserved methods to Lifecycle's methods of the same names, and a Workers RPC
+ * cannot carry a socket, so the upgrade is the stub's `fetch`, the object's one non-RPC entry.
+ * An app socket is the sockets' `app` kind, which this class is. It is a Lifecycle capability
+ * of its own too, for one job: closing sockets as their tokens expire.
  *
  * **The credential** is a socket ticket: `POST /app/api/agent/socket-ticket` behind every
  * first-party token check, which the object mints for one of the owner's conversations,

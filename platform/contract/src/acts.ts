@@ -136,6 +136,11 @@ function partPattern(glob: string): string {
     .join("");
 }
 
+/** The CLI's own name of an MCP `server`'s `tool` (`names`, its record's `decide.mcp`). */
+export function toolName(names: ToolNames["mcp"], server: string, tool: string): string {
+  return `${names.prefix}${server}${names.join}${tool}`;
+}
+
 /**
  * The patterns of a CLI's own tool names (`names`) that are one of `kinds` or match one of
  * `tools` (`TOOL_MATCHER`s): an owner's rule's, which its decide hook matches, and an agent's
@@ -147,6 +152,6 @@ export function toolPatterns(names: ToolNames, kinds: readonly HookKind[],
     .map((name) => name.replaceAll(".", "\\."))),
           ...tools.map((matcher) => {
     const [, server, tool] = matcher.split(":") as [string, string, string];
-    return `${names.mcp.prefix}${partPattern(server)}${names.mcp.join}${partPattern(tool)}`;
+    return toolName(names.mcp, partPattern(server), partPattern(tool));
   })];
 }
