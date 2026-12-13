@@ -123,6 +123,8 @@ owed rows join that branch, as the user asked: no gate system of our own here.
 
 ## Found while building (Fact 17)
 
+- `tasks.md`'s question 6 and ADR-040's Consequences pointed the founder's ceiling page at a
+  Step 5 line that does not exist. #5867 built it; both now say so.
 - `tasks.md` Step 5's items 2 (`untangle/agent-hooks`) and 6 (`untangle/mcp-keys`) read open,
   though `agent-hooks.md` and `mcp-keys.md` are as built, with only live checks owed. Both are
   ticked, each naming its log.

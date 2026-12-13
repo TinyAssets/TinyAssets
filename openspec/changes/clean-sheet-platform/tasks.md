@@ -1328,7 +1328,7 @@ Open questions, from the as-built record:
 6. Answered (founder, 2026-11-28): E2B stays on Hobby for now, "we will need a way of
    knowing when we hit this limit so we can upgrade then". The control record's ceiling is
    Hobby's 10 (`platform/deploy/control.json`, `untangle/placement-adr`), and the founder is
-   paged before and at it (Step 5, `untangle/sandbox-ceiling-alert`). Hobby's 10 serves 10
+   paged before and at it (built by #5867, `sandbox-ceiling-alert.md`). Hobby's 10 serves 10
    owners running at once in the usual case, and 2 free owners at their worst case (ADR-040
    decision 6).
 7. Answered (founder, 2026-11-28): Codex stays off in our sandbox on a ChatGPT plan, and
