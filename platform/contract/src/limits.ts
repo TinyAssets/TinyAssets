@@ -157,7 +157,7 @@ export const MAX_KEYS = 1_000;
 /**
  * How old a platform canary's key is when the next one's mint retires it
  * (`owner/src/grants.ts` `probeKeyMint`): past the longest job that holds one, the deploy's
- * apply job's 30 minutes (`platform-deploy.yml`) and the canary's 20 (`platform-canary.yml`),
+ * apply job's 50 minutes (`platform-deploy.yml`) and the canary's 20 (`platform-canary.yml`),
  * which a guard holds below it (`deploy/guards/canary.test.ts`).
  */
 export const PROBE_KEY_S = 3600;
