@@ -12,11 +12,12 @@
  * value joined on after a `/` (`"tree/main/x"`). A bare route word (`"search"`) is no link. A
  * link that runs to the end of a script's literal fails when the script joins more after it
  * (`joinedAfter`). So does a value's link to a path whose end the check cannot read: where it
- * stops at a character the browser reads on past (`READS_ON`), the check refuses it rather
- * than model more of the browser. So does each link it reads that names no ref, a ref other
- * than main, or a route other than `TREE`'s and `ELSEWHERE`'s, a GitHub repository other than
- * the legal record's `platform_repo` named outside a script's literal, and a file it cannot
- * decode.
+ * stops at a tab, CR, LF or mark with more after it, or at a `${` (`READS_ON`), the check
+ * refuses it rather than model more of the browser; one that stops at other whitespace or its
+ * text's end reads as it stops, as prose ends a URL there. A link also fails that names no
+ * ref, a ref other than main, or a route other than `TREE`'s and `ELSEWHERE`'s, or a GitHub
+ * repository other than the legal record's `platform_repo` named outside a script's literal;
+ * and so does a file it cannot decode.
  *
  *   npm run check:links    (after `npm run build`)
  */
@@ -51,7 +52,7 @@ const MARKS = String.raw`"\x60<>`;
 /**
  * What a URL goes on with in a decoded text: everything up to the whitespace, mark or `${` that
  * ends it. Any other character is read as part of the path and held to the tree. In a value, a
- * link to a path that stops where the browser reads on is refused (`READS_ON`).
+ * link to a path that stops at one of `READS_ON`'s ends is refused.
  */
 const GOES_ON = String.raw`(?:[^\s${MARKS}$]|\$(?!\{))*`;
 /** A GitHub repository written out, with or without a scheme or `www.`, and what follows it. */

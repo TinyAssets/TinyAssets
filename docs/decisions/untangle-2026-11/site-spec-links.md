@@ -90,7 +90,7 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
        whose strings are read;
      - a JSON file (`.json`, `.webmanifest`): its strings. A JSON value's strings are every
        string in it and every object's key, since a page may render a key (`Object.entries`),
-       so a link held only as a key is read too (review 6078o);
+       so a link held only as a key is read too (review 6321004753);
      - any other file (`llms.txt`, `robots.txt`, `sitemap.xml`, CSS) as it is, one text, as a
        page's markup is: these two are documents, and every other text is a value;
      - a value that is itself a JSON text (`{` or `[` first, after whitespace, and it parses)
@@ -111,7 +111,7 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      read: `docs\n/gone.md` goes to `docs/gone.md`, and `docs${x}/gone.md` to
      `docs$%7Bx%7D/gone.md`. The check refuses rather than model more of the browser. The ends
      where a link stops (`GOES_ON`) and those the check refuses past (`READS_ON`) are built from
-     one list of marks, so they cannot drift apart (review 6078o). A link that names no path
+     one list of marks, so they cannot drift apart (review 6321004753). A link that names no path
      (the clone command's `.git`), and one followed by whitespace or its text's end, read as
      they stop.
      On today's export the check reads 294 links (284 in pages and payloads, 10 in bundles),
@@ -176,6 +176,10 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
        literals; each row escape left in them reads as a `/` and more in the path (`\n` as
        `/n`), so a link there reads as the browser's or fails, and `index.txt` is still read
        as rows. Neither passes silently;
+     - in a value, a link that stops at a space or other whitespace, or at a mark with only
+       whitespace or the text's end after it, reads as it stops, though the browser would
+       read on: values are often prose, which ends a URL there, and refusing there would
+       fail them;
      - a value's JSON is guessed from its content, and a JSON-looking value that does not parse
        falls back to the strict rule, where a link to a path whose end the check cannot read
        fails;
