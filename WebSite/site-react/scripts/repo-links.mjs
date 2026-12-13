@@ -10,15 +10,18 @@
  * `/`, is one of GitHub's repository routes (`ROUTES`) with a `/` before or after it, with or
  * without a ref, as a compiled template leaves it (`"".concat(d, "/tree/main/x")`) or as a
  * value joined on after a `/` (`"tree/main/x"`). A bare route word (`"search"`) is no link. A
- * link that runs to the end of a script's literal fails when the script joins more after it
- * (`joinedAfter`). So does a value's link to a path whose end the check cannot read: where the
- * browser, which drops tabs, CRs and LFs and encodes marks, would add anything but marks to the
- * path before a space or its text's end (`READS_ON`), the check refuses it rather than model
- * more of the browser; one followed by only marks and those dropped characters before a space
- * or its text's end reads as it stops, as prose ends a URL there. A link also fails that names no
- * ref, a ref other than main, or a route other than `TREE`'s and `ELSEWHERE`'s, or a GitHub
- * repository other than the legal record's `platform_repo` named outside a script's literal;
- * and so does a file it cannot decode.
+ * link's path is where the URL standard's parser takes the browser (`bare`): no query or
+ * fragment, `.` and `..` resolved, `%xx` decoded; in a document, closing punctuation after a link
+ * ends the sentence, and in a value it is part of the path. A link that runs to the end of a
+ * script's literal fails when the script joins more after it (`joinedAfter`). So does a value's
+ * link to a path whose end the check cannot read: where the browser, which drops tabs, CRs and
+ * LFs and encodes marks, would add anything but marks to the path before other whitespace or
+ * its text's end (`READS_ON`), the check refuses it rather than model more of the browser; one
+ * followed by only marks and those dropped characters before other whitespace or its text's end
+ * reads as it stops, as prose ends a URL there. A link also fails that leaves the repository,
+ * names no ref, a ref other than main, or a route other than `TREE`'s and `ELSEWHERE`'s, or a
+ * GitHub repository other than the legal record's `platform_repo` named outside a script's
+ * literal; and so does a file it cannot decode.
  *
  *   npm run check:links    (after `npm run build`)
  */
@@ -46,15 +49,20 @@ const ROUTES = [...TREE, "pull", "pulls", "releases", "wiki", "issues", "actions
                 "search", "forks", "stargazers", "watchers", "deployments", "packages",
                 "activity", "contributors"];
 /**
- * The ends of a link in a decoded text, besides whitespace: marks, characters the browser
+ * The characters the check reads a link's text by, besides whitespace and what the URL
+ * standard's parser reads in a path (`bare`). The ends of a link: marks, characters the browser
  * percent-encodes into a path, which a page or a value also uses to end a URL (an attribute's
- * quote, a tag); and a template's substitution, `${`. `GOES_ON` is built from these, and
- * `READS_ON` from `MARKS` and `DROPPED`.
+ * quote, a tag); and a template's substitution, `${`. `DROPPED`: the whitespace the browser
+ * drops from a URL, reading on past it. `CLOSING`: the punctuation that ends a sentence after a
+ * URL in a document. The tests read the same sets.
  */
-const MARKS = String.raw`"\x60<>`;
-const SUBSTITUTION = String.raw`\$\{`;
-/** The whitespace the browser drops from a URL, reading on past it. */
-const DROPPED = String.raw`\t\r\n`;
+export const CHARACTERS = { MARKS: '"`<>', SUBSTITUTION: "${", DROPPED: "\t\r\n",
+                            CLOSING: ".,:;!" };
+/** `text` as a regular expression's source that matches it literally, in a class or out. */
+const literal = (text) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, String.raw`\$&`);
+const MARKS = literal(CHARACTERS.MARKS);
+const SUBSTITUTION = literal(CHARACTERS.SUBSTITUTION);
+const DROPPED = literal(CHARACTERS.DROPPED);
 /**
  * What a URL goes on with in a decoded text: everything up to the whitespace, mark or `${` that
  * ends it. Any other character is read as part of the path and held to the tree. In a value, a
@@ -80,7 +88,9 @@ const BUILT = { unread: "it goes on with a part built in the browser" };
  * Where the browser adds more than marks to a value's link past the end `GOES_ON` stops at: past
  * any run of `DROPPED` characters, which it drops, and marks, which it encodes, it reads on with
  * a character that is neither whitespace nor a mark (a value's `${` is such a `$`). A run that
- * reaches a space or the text's end adds only marks, and reads as it stops.
+ * reaches other whitespace or the text's end adds only marks, and reads as it stops: the check
+ * ends a value's link at other whitespace, as prose ends a URL there, where the browser would
+ * encode it.
  */
 const READS_ON = new RegExp(String.raw`^[${DROPPED}${MARKS}]*[^\s${MARKS}]`);
 /** What the check makes of a link to a path whose end it cannot read. */
@@ -311,13 +321,27 @@ export function repositoryOf(url) {
   return named;
 }
 
-/** A link's path as written: no query, fragment or closing punctuation, `%xx` decoded. */
-function bare(path) {
-  const cut = path.replace(/[?#].*$/s, "").replace(/[.,:;!]+$/, "");
+/** A repository's URL, which a link's rest after `owner/name` is read on from, and its path. */
+const AT = new URL("https://repository.invalid/owner/name");
+/** Closing punctuation that ends a document's sentence after a link. */
+const CLOSED = new RegExp(`[${literal(CHARACTERS.CLOSING)}]+$`);
+
+/**
+ * Where a link's `rest`, after `owner/name`, takes the browser in the repository, as the URL
+ * standard's parser reads it (no query or fragment, `.` and `..` resolved), `%xx` decoded; or
+ * `undefined` where it leaves the repository. In a `document`, closing punctuation after the link
+ * ends the sentence, not the path; in a value it is part of the path.
+ */
+function bare(rest, document) {
+  const { pathname } = new URL(AT.href + (document ? rest.replace(CLOSED, "") : rest));
+  if (pathname !== AT.pathname && !pathname.startsWith(`${AT.pathname}/`)) {
+    return undefined;
+  }
+  const path = pathname.slice(AT.pathname.length);
   try {
-    return decodeURIComponent(cut);
+    return decodeURIComponent(path);
   } catch {
-    return cut;
+    return path;
   }
 }
 
@@ -326,14 +350,17 @@ function bare(path) {
  * names none, or `{ unread }` with why the check cannot hold it to the tree. `rest` is what
  * follows `owner/name` on github.com, or a route and what follows it in a text (`raw` false).
  */
-function route(rest, { raw = false } = {}) {
-  const path = bare(rest);
+function route(rest, { raw = false, document = false } = {}) {
+  const path = bare(rest, document);
+  if (path === undefined) {
+    return { unread: "it leaves the repository" };
+  }
   if (raw) {
     const at = /^\/(?:refs\/heads\/)?([^/]+)\/(.+)$/.exec(path);
     return at === null ? { unread: "it names no ref and path on the raw host" }
       : at[1] !== "main" ? { unread: `it names the ref ${at[1]}, not main` } : { path: at[2] };
   }
-  if (path === "" || path === "/" || path === ".git") {
+  if (path === "" || path === "/") {
     return {};
   }
   const at = /^\/([a-z]+)(?:\/([^/]*)(?:\/(.*))?)?$/.exec(path);
@@ -363,7 +390,7 @@ export function linksIn(code, repository, { file = "index.html" } = {}) {
       if (literal !== undefined && end === piece.length && joinedAfter(literal)) {
         return BUILT;
       }
-      const asked = route(rest, { raw });
+      const asked = route(rest, { raw, document });
       return !document && asked.path !== undefined && READS_ON.test(piece.slice(end))
         ? ENDLESS : asked;
     };

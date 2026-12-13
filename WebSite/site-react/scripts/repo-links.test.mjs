@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { indexHolds, linksIn, problems, repositoryOf } from "./repo-links.mjs";
+import { CHARACTERS, indexHolds, linksIn, problems, repositoryOf } from "./repo-links.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO = "TinyAssets/TinyAssets";
@@ -66,18 +66,51 @@ test("reads a page's payload as Next writes it, inline and in its index.txt", ()
 });
 
 /**
- * What the check promises for a value's link to `docs` followed by `after`. The link stops at
- * whitespace, a mark or a `${`. Past that stop the browser drops tabs, CRs and LFs, encodes
- * marks, and reads on with any other character, up to a space-like whitespace or the end. The
- * link reads as it stops when the browser adds nothing to its path, or only marks (prose ends a
- * URL there); otherwise the check refuses it. A `${` the browser reaches adds its `$`.
+ * What the check promises for a link to `docs` followed by `after`, in a value or a `document`.
+ * Its own prose rules, written here by hand: a link stops at whitespace, a mark or a `${`. In a
+ * value, past the stop the browser drops tabs, CRs and LFs, encodes marks and reads on with any
+ * other character; the check ends a value's link at other whitespace, as prose ends a URL there
+ * (the browser would encode it), and refuses the link where the browser would add anything but
+ * marks before that. A `${` the browser reaches adds its `$`. In a document, closing punctuation
+ * at the link's end ends a sentence. Where the link reads as it stops, its path is where the
+ * URL standard's parser (Node's `URL`) takes the browser, `%xx` decoded, with no trailing `/`.
  */
-function promised(after) {
+function promised(after, document = false) {
   const stop = after.search(/[\s"`<>]|\$\{/);
-  const path = `docs${stop < 0 ? after : after.slice(0, stop)}`.replace(/\/+$/, "");
+  const written = `docs${stop < 0 ? after : after.slice(0, stop)}`;
   const added = stop < 0 ? "" : after.slice(stop).split(/[^\S\t\r\n]/)[0].replace(/[\t\r\n]/g, "");
-  return /[^"`<>]/.test(added) ? ENDLESS : path;
+  if (!document && /[^"`<>]/.test(added)) {
+    return ENDLESS;
+  }
+  const link = document ? written.replace(/[.,:;!]+$/, "") : written;
+  const { pathname } = new globalThis.URL(`${URL}/tree/main/${link}`);
+  const tree = `/${REPO}/tree/main`;
+  assert.ok(pathname.startsWith(tree), pathname);
+  const path = pathname.slice(tree.length + 1);
+  let decoded = path;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {}
+  return decoded.replace(/\/+$/, "");
 }
+
+/**
+ * The URL standard's own characters in a path (url.spec.whatwg.org): its separators and dot
+ * segments (`/`, `\`, `.`), what ends a path (`?`, `#`), its escape (`%`), its path
+ * percent-encode set (space, `"`, `#`, `<`, `>`, `?`, backtick, `{`, `}`), and the C0 controls,
+ * which it also strips from a URL's ends (here U+0001; tab, CR and LF are `DROPPED`).
+ */
+const PARSER = "/\\.?#% \"<>`{}\u0001";
+/**
+ * Every character the check (`CHARACTERS`) or the parser reads a link's path by, other
+ * whitespace (a no-break space) and one other character (`x`).
+ */
+const ALPHABET = [...new Set([...Object.values(CHARACTERS).join(""), ...PARSER, "\u00a0", "x"])];
+/** A character no candidate is, standing for "more" around a candidate. */
+const MORE = "\ue001";
+/** How the check reads a link to `docs` and `after`, in a value and in a document. */
+const read = (after) => [paths(row(0, { href: `${URL}/tree/main/docs${after}` }), PAYLOAD),
+                         paths(`see ${URL}/tree/main/docs${after}`, { file: "llms.txt" })];
 
 test("refuses a value's link to a path where the browser reads on past its end", () => {
   for (const end of ["\n", "\r", "\t", '"', "<", ">", "`", "${", "\r\n", "\t\t", "\n${",
@@ -101,15 +134,32 @@ test("refuses a value's link to a path where the browser reads on past its end",
                    ["docs", ENDLESS]);
 });
 
-test("reads or refuses a value's link as promised, for every end of up to four characters", () => {
-  const alphabet = ["\t", "\r", "\n", '"', "<", ">", "`", "$", "{", " ", "x", "/"];
+test("reads or refuses a link as promised, for every end of up to four characters", () => {
   const ends = [""];
   for (const after of ends) {
-    if (after.length < 4) ends.push(...alphabet.map((each) => after + each));
-    assert.deepEqual(paths(row(0, { href: `${URL}/tree/main/docs${after}` }), PAYLOAD),
-                     [promised(after)], JSON.stringify(after));
+    if (after.length < 4) ends.push(...ALPHABET.map((each) => after + each));
+    assert.deepEqual(read(after), [[promised(after)], [promised(after, true)]],
+                     JSON.stringify(after));
   }
-  assert.equal(ends.length, 1 + 12 + 12 ** 2 + 12 ** 3 + 12 ** 4);
+  assert.equal(ends.length, (ALPHABET.length ** 5 - 1) / (ALPHABET.length - 1));
+});
+
+test("reads every character as promised, and as one of the alphabet's reads", () => {
+  const places = (each) => [each, each + MORE, MORE + each, each + each, `/${each}`, `${each}/`];
+  const signature = (each) => JSON.stringify(places(each).map((after) =>
+    read(after).map((links) => links.map((link) =>
+      (link.startsWith("docs") ? `docs${link.slice(4).replaceAll(each, MORE)}` : link)))));
+  const known = new Set(ALPHABET.map(signature));
+  const candidates = [...Array(128).keys()].map((code) => String.fromCharCode(code))
+    .concat(["\u00a0", "\u2028", "\ufeff", "\u00e9"]);
+  for (const each of candidates) {
+    for (const after of places(each)) {
+      assert.deepEqual(read(after), [[promised(after)], [promised(after, true)]],
+                       JSON.stringify(after));
+    }
+    assert.ok(known.has(signature(each)),
+              `${JSON.stringify(each)} reads as no character of the alphabet`);
+  }
 });
 
 test("reads a value holding JSON as its strings, and refuses one that does not parse", () => {
@@ -288,6 +338,10 @@ test("fails each link it cannot read, each path main does not hold, each other r
     ["_next/static/chunks/a.js", `x="".concat(d,"/tree/main/gone"),y="${URL}/blob/main/"+p`],
     ["_next/static/chunks/b.js", 's=[{path:"tree/main/docs/gone-spec"},{a:"blob/main/gone.md"}]'],
     ["developers/index.html", `<a href="${URL}/tree/main/docs\\new.md">`],
+    // A sentence ends after a document's link; a value's closing punctuation is its path's.
+    ["llms.txt", `See ${URL}/blob/main/docs/x.`],
+    ["developers/index.txt", row(0, [`${URL}/blob/main/docs/x.`, `${URL}/tree/main/../../../x/y`,
+                                    `${URL}/blob/main/docs/gone/../x`])],
   ];
   assert.deepEqual(problems(files, REPO, held), [
     `index.html: ${URL}/blob/main/docs/gone: main holds no docs/gone`,
@@ -301,6 +355,9 @@ test("fails each link it cannot read, each path main does not hold, each other r
     "_next/static/chunks/b.js: tree/main/docs/gone-spec: main holds no docs/gone-spec",
     "_next/static/chunks/b.js: blob/main/gone.md: main holds no gone.md",
     `developers/index.html: ${URL}/tree/main/docs/new.md: main holds no docs/new.md`,
+    `developers/index.txt: ${URL}/blob/main/docs/x.: main holds no docs/x.`,
+    `developers/index.txt: ${URL}/tree/main/../../../x/y: the check cannot read it: it leaves ` +
+    "the repository",
   ]);
   assert.deepEqual(problems([["index.html", `${URL}/blob/main/docs/x`]], REPO, held), []);
   assert.throws(() => problems([["index.html", "no link"]], REPO, held), /no file links/);

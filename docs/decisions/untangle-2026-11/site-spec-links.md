@@ -75,7 +75,12 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      link is read however it is written: with or without a scheme or `www.`, and with any
      query, fragment or `%xx`. It ends only at whitespace, `"`, a backtick, `<`, `>` or `${`.
      Every other character, `docs/a(1).md`'s brackets or a `'`, `,` or `;`, is part of the path
-     held to the tree (review 6320687609).
+     held to the tree (review 6320687609), save closing punctuation (`.`, `,`, `:`, `;`, `!`)
+     at the end of a link in a document, where it ends a sentence; in a value it is the path's,
+     so `AGENTS.md.` in a payload fails as `main holds no AGENTS.md.` (review 6321190514). The
+     path is where the URL standard's parser (Node's `URL`) takes the browser: no query or
+     fragment, `.` and `..` resolved (`docs/gone/../x` reads as `docs/x`), `%xx` decoded; a
+     link whose `..` leaves the repository fails as "it leaves the repository".
    - **One decoding step, then a refusal where it cannot read an end (`textsOf`, reviews
      6320726985 and 6320797007, and the review of `5d1f11698`):** every file is first decoded by
      its syntax, so no escape is left in what is read and no rule holds an exception for one:
@@ -105,8 +110,9 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      payload is a newline once decoded, so the link ends at `.git`.
    - **Where the check cannot read a link's end, it refuses the link:** a value's link to a
      path fails as "the check cannot read where it ends" when, past where it stops, the browser
-     would add anything but marks (`"`, `<`, `>`, backtick) to the path before a space or the
-     text's end. The browser drops every tab, CR and LF from a URL and reads on,
+     would add anything but marks (`"`, `<`, `>`, backtick) to the path before other
+     whitespace (any but tab, CR and LF) or the text's end. The browser drops every tab, CR
+     and LF from a URL and reads on,
      percent-encodes the marks into the path, and reads on with every other character (a
      value's `${` is plain text, its `$` such a character), so it follows a longer link than
      the check would read: `docs\n/gone.md`, `docs\r\n/gone.md` and `docs"\n/gone.md` go to
@@ -115,12 +121,23 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      any run of tabs, CRs, LFs and marks, a character that is neither whitespace nor a mark.
      Where a link stops (`GOES_ON`, from `MARKS` and `SUBSTITUTION`) and what the check refuses
      past (`READS_ON`, from `MARKS` and `DROPPED`) share the marks, so no end is written twice
-     (reviews 6321004753 and 6321077499); the whitespace differs by design, since a space ends
-     a link as it ends prose. A link that names no path (the clone command's `.git`), and one
-     followed by only marks, tabs, CRs and LFs before a space or its text's end, read as they
-     stop. A test holds the check to a reference model of this rule for every end of up to
-     four characters over tabs, CRs, LFs, the marks, `$`, `{`, a space, a letter and `/`
-     (review 6321122691).
+     (reviews 6321004753 and 6321077499); the whitespace differs by design, since other
+     whitespace ends a link as it ends prose. A link that names no path (the clone command's
+     `.git`), and one followed by only marks, tabs, CRs and LFs before other whitespace or its
+     text's end, read as they stop.
+   - **A reference model holds the rules (reviews 6321122691 and 6321190514):** a test writes
+     the check's own prose rules by hand (where a link stops, what a value refuses past, a
+     document's closing punctuation) and takes the browser's path from the URL standard's
+     parser, Node's `URL`. Every end of up to four characters after a link to `docs`, in a
+     value and in a document, must read as the model does. Its alphabet is derived, not chosen:
+     every character of the check's exported sets (`CHARACTERS`: marks, `${`, tab, CR, LF and
+     closing punctuation), the parser's own path characters (`/`, `\`, `.`, `?`, `#`, `%`, its
+     path percent-encode set and a C0 control, which it strips from a URL's ends), a no-break
+     space for other whitespace, and `x` for every other character: 24 characters, over
+     346,201 ends, in 3.5 s. A second test guards the alphabet: every ASCII character, and a
+     no-break space, U+2028, U+FEFF and `é`, must read in six places as some character of the
+     alphabet does, so a character the check comes to read differently fails until the
+     alphabet holds it.
      On today's export the check reads 294 links (284 in pages and payloads, 10 in bundles),
      as before; none is refused, and each holds.
    - **Why it reads them all:** the export prerenders every page, so a page's links stand there
@@ -183,10 +200,14 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
        literals; each row escape left in them reads as a `/` and more in the path (`\n` as
        `/n`), so a link there reads as the browser's or fails, and `index.txt` is still read
        as rows. Neither passes silently;
-     - in a value, a link followed by only marks, tabs, CRs and LFs before a space or the
-       text's end (`docs" next`, `docs""`, `docs\n`) reads as it stops, though the browser
-       would read on: values are often prose, which ends a URL there, and refusing there would
+     - in a value, a link followed by other whitespace, or by only marks, tabs, CRs and LFs
+       before other whitespace or the text's end (`docs /gone.md`, `docs" next`, `docs""`,
+       `docs\n`), reads as it stops, though the browser would encode the whitespace or marks
+       and read on: values are often prose, which ends a URL there, and refusing there would
        fail them;
+     - in a document, closing punctuation at a link's end reads as the end of a sentence, not
+       the path, though the browser would follow it. No link on today's export ends in closing
+       punctuation, in a document or a value;
      - a value's JSON is guessed from its content, and a JSON-looking value that does not parse
        falls back to the strict rule, where a link to a path whose end the check cannot read
        fails;
