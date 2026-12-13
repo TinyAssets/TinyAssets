@@ -1634,12 +1634,17 @@ describe("the models it reaches now", () => {
       resealed: { blob: row!["blob"], kid: "k2", version: "2" } } });
     const modelsCalls = async () => (await r.gateway.calls())
       .filter((call) => call.method === "models").length;
+    const listingCalls = async () => (await r.gateway.calls())
+      .filter((call) => call.method === "listing").length;
     const before = await modelsCalls();
+    const listedBefore = await listingCalls();
     const logged = vi.spyOn(console, "error");
     await lanes(r);
     await readBoth();
-    // Both read in one pass: no retry of a pass that failed read either again.
+    // Both read in one pass: no retry of a pass that failed read either again. The misshapen
+    // reseal never reaches a listing read: only the other's goes out.
     expect(await modelsCalls() - before).toBe(2);
+    expect(await listingCalls() - listedBefore).toBe(1);
     expect(Object.fromEntries(Object.entries(await reads()).map(([id, [, failure]]) =>
       [id, failure]))).toEqual({ [malformed]: "resealed_malformed", [other]: null });
     expect(logged).toHaveBeenCalledWith(

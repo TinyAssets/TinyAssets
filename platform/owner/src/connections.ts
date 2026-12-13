@@ -295,7 +295,7 @@ const READ_TABLES: readonly ReadTable[] = Object.freeze(["connection_credit",
  * A lane read that ended with no answer, and how, as a code: the gateway's refusal's
  * (`refusedAs`), named by its gateway call where a read makes several (`refusedAt`), `late`
  * past `readMs`, `no_verdict` for an answer of another shape, or `resealed_malformed` for a
- * models answer whose reseal is (`sealedAnswer`).
+ * models answer whose reseal is of another shape (`resealedOf`).
  */
 interface Failed {
   readonly failed: string;
@@ -647,6 +647,11 @@ export class Connections {
       } catch (error) {
         return refusalOf(error)?.code === "source_reach_changed" ? { reach: read.sealed }
           : refusedAt("models", error);
+      }
+      // A reseal of another shape is the gateway's bug: the read's own failure, before a
+      // listing read could carry it (`resealedOf`).
+      if (sealed.resealed !== undefined && resealedOf(sealed.resealed) === null) {
+        return { failed: "resealed_malformed" };
       }
       // Its listing read with the blob it keeps, which is its record's: a record's listing is
       // a read its endpoints allow (`sources/src/check.ts`). With none, every model it reaches.
