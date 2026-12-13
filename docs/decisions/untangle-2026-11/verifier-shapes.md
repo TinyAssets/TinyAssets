@@ -28,16 +28,16 @@ gateway's shape, which `handed.json` says only the owner parses).
 In the owner, the shape has one check, `resealedOf` (its keys, a kid, an integer version, a blob
 sealed under that kid), and each caller decides what a misshapen reseal does to it:
 
-- **The egress settle contains it.** `#keepResealed` throws `invalid`; `egressSettle`'s catch
-  logs it and the call still settles.
-- **The models read contains it.** The read's gateway call checks the reseal first, so a listing
-  read never carries a misshapen one, and `sealedAnswer` checks the answer the same way; either
-  makes it the read's own failure, `resealed_malformed`: kept in that connection's row (the probe
-  reads it), logged with its code by `#reads`, read again after `modelsRetryS`. The rest of the
-  pass, the other connections' models and credit reads, goes on. The first build let the throw
-  escape the lane's unit, so the whole `connections` pass failed at every try (the review of #6058).
-  Before this PR, the read took a misshapen reseal for a lost swap, and a bad blob threw the same
-  way.
+- **The egress settle contains it.** `#keepResealed` throws `invalid`; `egressSettle`'s catch logs
+  it and the call still settles.
+- **The models read contains it.** The read's gateway call checks the reseal first, its one check
+  there, so a listing read never carries a misshapen one: it is the read's own failure,
+  `resealed_malformed`, and `sealedAnswer` takes the reseal as that check left it. It is kept in
+  that connection's row (the probe reads it), logged with its code by `#reads`, read again after
+  `modelsRetryS`. The rest of the pass, the other connections' models and credit reads, goes on. The
+  first build let the throw escape the lane's unit, so the whole `connections` pass failed at every
+  try (the review of #6058). Before this PR, the read took a misshapen reseal for a lost swap, and a
+  bad blob threw the same way.
 - **The sweep fails.** `gatewayReseal` throws, so no kid leaves the ring on a gateway bug.
 
 A version that is not the next one stays a lost swap: a models read whose row a refresh moved

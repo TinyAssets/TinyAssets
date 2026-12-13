@@ -402,7 +402,7 @@ function blobOf(value: unknown, kid: string): string {
 /**
  * A reseal as the gateway hands it (`resealed`): its keys, a kid, a version, and a blob sealed
  * under that kid; null for one of another shape, the gateway's bug. Its one check, for each
- * caller that takes one (`#keepResealed`, the models read's `sealedAnswer`).
+ * caller that takes one (`#keepResealed`, the models read's `call`).
  */
 function resealedOf(value: unknown): Resealed | null {
   return keyed(value, ...taken("resealed"))
@@ -550,9 +550,9 @@ function stateOf(row: Row): string {
 /**
  * The gateway's `models` answer, its models held to the commit's rule (`checkedModels`); a blob
  * brought forward comes with its scope, a model source's held to the commit's rule (`scopeJson`),
- * and a reseal of another shape (`resealedOf`) is the read's own failure, `resealed_malformed`.
+ * and its reseal, which the read's `call` held to its shape before this (`resealedOf`).
  */
-function sealedAnswer(value: unknown): SealedModels | Failed | null {
+function sealedAnswer(value: unknown): SealedModels | null {
   if (!object(value)) {
     return null;
   }
@@ -566,9 +566,7 @@ function sealedAnswer(value: unknown): SealedModels | Failed | null {
     if (resealed === undefined || "kind" in scope) {
       return null;
     }
-    const checked = resealedOf(resealed);
-    return checked === null ? { failed: "resealed_malformed" }
-      : { models, egress: scope, resealed: checked };
+    return { models, egress: scope, resealed: resealed as Resealed };
   } catch {
     return null;
   }
@@ -674,8 +672,8 @@ export class Connections {
       const { sealed, listing, failed } = value as
         { sealed: unknown; listing?: unknown; failed?: string };
       const models = sealedAnswer(sealed);
-      if (models === null || failedRead(models)) {
-        return models;
+      if (models === null) {
+        return null;
       }
       if (failed !== undefined) {
         return { failed, sealed: models };
