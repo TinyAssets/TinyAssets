@@ -3,7 +3,8 @@
 `untangle/limits-guard`, the founder's call 11 of 2026-11-21 (`founder-answers.md`): "every cap
 in code is tied to `limits-audit.md` by a guard". Owed by `tasks.md` Step 5 item 11,
 `fact15-defaults.md`, `fact15-caps.md`, `fact15-defaults-2.md`, `drop-temp-area.md` and the
-commitments table's `limits` row (#6065, merged while this was in review). Read at main 59d510afc (#6060).
+commitments table's `limits` row (#6065, merged while this was in review). Read at main
+59d510afc (#6060).
 
 ## Research (Fact 14), before the build
 
