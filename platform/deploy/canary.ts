@@ -55,8 +55,9 @@
  *   `--full` runs it now: the kit passes it after every mode (`deploy.ts` `canary`), so a
  *   deploy proves its own code's full run, never a held day's red. Its turn asks the engine for
  *   two calls (`turnOf`): its shell prints a digest of a fresh nonce, and a TinyAssets
- *   `collection_write` puts that digest in a private row the sandbox has no file of. The
- *   canary reads the row back, clears its collection, and reads the run's receipt
+ *   `collection_write` puts that digest in a private row the sandbox has no file of. A run it
+ *   stops waiting on, unsettled, it cancels (`run_cancel`), so no call of the run writes after;
+ *   then it reads the row back, removes that row alone by its etag, and reads the run's receipt
  *   (`run_status`), so it passes only
  *   when the engine reached both bash and the run's TinyAssets door (`canary-full-run.md`).
  *   Its line is its receipt's: its state, code and its error's size (never its text), the
@@ -256,6 +257,8 @@ export const FULL_RUN_WAITS = 10 * 60_000 / RUN_WAIT_MS;
  * the board nor a room, so the write rings no agent.
  */
 const CALLS = "canary";
+/** A run's states before it settles: one its canary stops waiting on in them it cancels. */
+const UNSETTLED: readonly string[] = ["waiting", "queued", "running"];
 
 /** The SHA-256 of `nonce`, in hex, as `sha256sum` prints it. */
 function digestOf(nonce: string): string {
@@ -736,15 +739,22 @@ interface FullRun {
    */
   readonly move: Json | null;
   /**
+   * What its cancel answered, for one its canary stopped waiting on, unsettled (`ran`): its
+   * `answered` status, or its call's `failed` code; null, never asked (it settled in its waits,
+   * or was recorded as it threw).
+   */
+  readonly cancel: Json | null;
+  /**
    * Its receipt: its `created`, `started` and `settled` times in seconds since the epoch, and
    * its model `requests` and `tokens`; or why it went unread: run_status's `answered` status,
    * or its read's `failed` code. Null for one recorded as it threw, before its receipt was read.
    */
   readonly receipt: Json | null;
   /**
-   * What its two calls left (`callsOf`): its row's code (`row`) and whether the clear took it
-   * (`removed`, null for an absent row); or why the row went unread: collection_get's
-   * `answered` status, or its read's `failed` code. Null for one recorded as it threw.
+   * What its two calls left (`callsOf`): its row's code (`row`), whether its removal took it
+   * (`removed`, null for an absent row) and, where it did not, what that removal answered
+   * (`removal`, as `cancel`); or why the row went unread: collection_get's `answered` status,
+   * or its read's `failed` code. Null for one recorded as it threw.
    */
   readonly calls: Json | null;
   /** A failed run's owner's state (`stateOf`), or null: unread, or a run that passed. */
@@ -902,6 +912,18 @@ const ROWS: ReadonlyMap<unknown, string> = new Map([
   ["mismatched", "a row its TinyAssets call wrote, holding no digest of its bash call"],
   ["absent", "no row: no TinyAssets call wrote one"]]);
 
+/**
+ * What one call of a full run's read-back answered (`answerOf`), as its line prints it: its
+ * status, or its failure's code; a 200 that did nothing says so, as `nothing` names it.
+ */
+function answerLine(tool: string, answer: unknown, nothing = ""): string {
+  const { answered, failed } = (typeof answer === "object" && answer !== null ? answer : {}) as
+    Json;
+  return answered === undefined ? `${tool} failed with code ${count(failed)}`
+    : `${tool} answered ${count(answered)}${answered === 200 && nothing !== "" ? `, ${nothing}`
+      : ""}`;
+}
+
 /** What a full run's two calls left (`FullRun.calls`), as its line prints it. */
 function callsLine(calls: Json | null): string {
   if (calls === null || "failed" in calls || "answered" in calls) {
@@ -909,8 +931,16 @@ function callsLine(calls: Json | null): string {
       : "failed" in calls ? ` (their read failed with code ${count(calls["failed"])})`
       : ` (collection_get answered ${count(calls["answered"])})`}`;
   }
-  return `its calls: ${ROWS.get(calls["row"]) ?? "?"}${
-    calls["removed"] === false ? ", its row unremoved" : ""}`;
+  return `its calls: ${ROWS.get(calls["row"]) ?? "?"}${calls["removed"] === false
+    ? `, its row unremoved (${answerLine("collection_delete", calls["removal"],
+                                          "removing none")})`
+    : ""}`;
+}
+
+/** What a full run's cancel answered (`FullRun.cancel`), as its line prints it, or nothing. */
+function cancelLine(cancel: Json | null): string {
+  return cancel === null ? ""
+    : `; cancelled as its canary stopped waiting (${answerLine("run_cancel", cancel)})`;
 }
 
 /**
@@ -918,9 +948,10 @@ function callsLine(calls: Json | null): string {
  * anything else), so no file content reaches the public log: the run as its receipt holds it,
  * a failed one's state, code and its error's size, never its text; what its move onto the key
  * answered; its receipt (`receiptLine`); what its calls left (`callsLine`); and a failed one's
- * owner's state (`stateLine`), which names why it was never placed or failed.
+ * owner's state (`stateLine`), which names why it was never placed or failed; and, for a run
+ * its canary stopped waiting on, what its cancel answered (`cancelLine`).
  */
-function lineOf({ passed, run, move, receipt, calls, owner }: FullRun): string {
+function lineOf({ passed, run, move, cancel, receipt, calls, owner }: FullRun): string {
   const moved = move === null ? null : "refused" in move ? `refused (${code(move["refused"])})`
     : "state" in move ? `${code(move["state"])} in ${
       move["place"] === null ? "no place" : code(move["place"])}`
@@ -928,14 +959,16 @@ function lineOf({ passed, run, move, receipt, calls, owner }: FullRun): string {
   const read = `${receiptLine(receipt)}; ${callsLine(calls)}`;
   if (passed) {
     return `run ${code(run?.["run_id"])} answered on ${engine(run?.["engine"])}${
-      moved === null ? "" : ", moved onto the canary owner's key"}; ${read}`;
+      moved === null ? "" : ", moved onto the canary owner's key"}${cancelLine(cancel)}; ${
+      read}`;
   }
   const error = run?.["error"];
   return `${run === null ? "no run id known: its first converse failed" : `run ${
     code(run["run_id"])} ended ${code(run["state"])}${
     run["code"] === null || run["code"] === undefined ? "" : ` (${code(run["code"])})`
   }, its error ${error === null || error === undefined ? "none" : `${count(error)} bytes`}`}${
-    moved === null ? "" : `; its move onto the canary owner's key: ${moved}`}; ${read}; its ` +
+    moved === null ? "" : `; its move onto the canary owner's key: ${moved}`}${
+    cancelLine(cancel)}; ${read}; its ` +
     `owner's state${owner === null ? " unread" : `: ${stateLine(owner)}`}`;
 }
 
@@ -971,33 +1004,41 @@ async function readWith(world: Keyed, name: string, args: Json):
   }
 }
 
+/** What one read-back call answered, as a record keeps it: its status, or its failure's code. */
+function answerOf(read: { status: number } | number): Json {
+  return typeof read === "number" ? { failed: read } : { answered: read.status };
+}
+
 /**
- * What the full run's two calls left, read back with this run's key (`turnOf`): the private
- * row its TinyAssets call wrote, in the owner's own space, which the run and the canary's key
- * share, both acting as the owner; `matched` when its body holds the digest of `nonce` its shell
- * printed, `mismatched` when it holds none, `absent` when no call wrote it. Then `CALLS` is
- * cleared whatever was found, so a row a run still live at an earlier canary's last wait wrote
- * later goes too, and `removed` says, for a row, whether the clear took it. Or why the row
- * went unread: collection_get's `answered` status, or its read's `failed` code. The nonce, the
- * digest and the body are never kept.
+ * What the full run's two calls left, read back with this run's key (`turnOf`), once the run
+ * settled or was cancelled, so no call of it writes after (`ran`): the private row its
+ * TinyAssets call wrote, in the owner's own space, which the run and the canary's key share,
+ * both acting as the owner; `matched` when its body holds the digest of `nonce` its shell
+ * printed, `mismatched` when it holds none, `absent` when no call wrote it. A row found is
+ * removed by its etag, that row alone, so a canary running beside this one keeps its own;
+ * `removed` says whether the removal took it, and `removal` what it answered where it did not.
+ * Or why the row went unread: collection_get's `answered` status, or its read's `failed` code.
+ * The nonce, the digest and the body are never kept.
  */
 async function callsOf(world: Keyed, nonce: string): Promise<Json> {
   const got = await readWith(world, "collection_get",
                              { collection: CALLS, row_id: nonce, private: true });
-  const cleared = await readWith(world, "collection_clear", { collection: CALLS, writer: null });
   const row = typeof got === "number" ? undefined : got.body?.["row"];
   if (typeof got === "number" || got.status !== 200 || typeof row !== "object") {
-    return typeof got === "number" ? { failed: got } : { answered: got.status };
+    return answerOf(got);
   }
   if (row === null) {
     return { row: "absent", removed: null };
   }
-  const body = (row as Json)["body"];
-  const deleted = typeof cleared === "number" || cleared.status !== 200 ? undefined
-    : cleared.body?.["deleted"];
+  const { body, etag } = row as Json;
+  const removal = await readWith(world, "collection_delete",
+                                 { collection: CALLS, row_id: nonce, expected_etag: etag ?? null,
+                                   private: true });
+  const removed = typeof removal !== "number" && removal.status === 200
+    && removal.body?.["deleted"] === 1;
   return { row: typeof body === "string" && body.toLowerCase().includes(digestOf(nonce))
              ? "matched" : "mismatched",
-           removed: typeof deleted === "number" && deleted >= 1 };
+           removed, ...removed ? {} : { removal: answerOf(removal) } };
 }
 
 /**
@@ -1052,7 +1093,8 @@ function heldOf(text: string): FullRun | null {
   const unproven = object(held) ? time(record["unproven_since"]) : NaN;
   if (Number.isNaN(at) || typeof record["passed"] !== "boolean"
       || !(object(record["run"]) || (record["run"] === null && record["passed"] === false))
-      || ![record["move"], record["receipt"], record["calls"], record["owner"]]
+      || ![record["move"], record["cancel"], record["receipt"], record["calls"],
+           record["owner"]]
         .every((value) => value === null || object(value))
       || (record["passed"] ? record["unproven_since"] !== null : !(unproven <= at))) {
     return null;
@@ -1219,12 +1261,17 @@ async function ran(world: Keyed, now: Date, unproven: string | null): Promise<En
         // The run is asked again after its move, on a wait not counted: what it answered
         // before the move is never the line, even when the offer came on the last wait.
         wait -= 1;
-      } else if (!["waiting", "queued", "running"].includes(String(run["state"]))) {
+      } else if (!UNSETTLED.includes(String(run["state"]))) {
         break;
       }
     }
+    // A run its canary stops waiting on, unsettled, is cancelled: its grant is revoked in the
+    // cancel's own unit, and every write of the run checks that grant in the unit it writes in,
+    // so no call of it writes once the cancel answers, and the row read below is its last.
+    const cancel = UNSETTLED.includes(String(run["state"]))
+      ? answerOf(await readWith(world, "run_cancel", { run_id: run["run_id"] })) : null;
     const read = await readBack(world, run, nonce);
-    record = { at: now.toISOString(), move,
+    record = { at: now.toISOString(), move, cancel,
                unproven_since: read.passed ? null : unproven ?? now.toISOString(), ...read };
   } catch (error) {
     // Any run that may have begun is recorded however it ended, so the next canary holds its
@@ -1236,7 +1283,7 @@ async function ran(world: Keyed, now: Date, unproven: string | null): Promise<En
     if (known || !(error instanceof Refusal && error.status >= 400 && error.status < 500)) {
       try {
         await kept({ at: now.toISOString(), passed: false, run: known ? fieldsOf(run) : null,
-                     move, receipt: null, calls: null, owner: null,
+                     move, cancel: null, receipt: null, calls: null, owner: null,
                      unproven_since: unproven ?? now.toISOString() });
       } catch (unwritten) {
         // The failure that ended the run stays the one thrown, never masked by the write's.

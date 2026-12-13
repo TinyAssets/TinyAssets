@@ -143,12 +143,20 @@ interface Platform {
   /**
    * The calls the engine of a run that succeeds makes on the full run's turn (`engineCalls`);
    * the rows of the collection they write in, by row id; the status `collection_get` answers
-   * them with; and whether `collection_clear` takes.
+   * them with; and how `collection_delete` answers: the row taken, none taken, or a status.
    */
   calls: "both" | "none" | "guessed";
   rows: Map<string, string>;
   rowsAnswer: number;
-  removing: boolean;
+  removing: "takes" | "none" | number;
+  /**
+   * Whether a run its canary stopped waiting on makes its calls late, as the canary asks its
+   * cancel, before the cancel's unit, which no call of it writes after (`owner/src/runs.ts`
+   * `cancel`); the status `run_cancel` answers; and each run it cancelled.
+   */
+  late: boolean;
+  cancelling: number;
+  cancelled: string[];
   /** Each turn the full run's `converse`s sent. */
   turns: string[];
 }
@@ -188,6 +196,8 @@ const RECEIPT_LINE = `${CREATED_LINE}, started +12 s, settled +61 s, 3 model req
 /** What a run's calls left, as its line prints it: the digest read back, and no row. */
 const MATCHED = "its calls: its bash call's digest, written by its TinyAssets call";
 const NO_ROW = "its calls: no row: no TinyAssets call wrote one";
+/** A run its canary stopped waiting on, unsettled, as its line prints its cancel, then `; `. */
+const CANCELLED = "cancelled as its canary stopped waiting (run_cancel answered 200); ";
 /** A passing run's line: its run, then its receipt and its calls. */
 const PASSED = (run = "r1 answered on pi") => `run ${run}; ${RECEIPT_LINE}; ${MATCHED}`;
 /** The collection the full run's TinyAssets call writes in. */
@@ -221,7 +231,8 @@ function platform(change: Partial<Platform> = {}): Platform {
            nights: [LAST_NIGHT], nightsStatus: 200, control: ADMITTING, answering: true,
            refusing: false, asked: [], minted: new Map(), waits: [], sends: new Set(),
            started: 0, starters: new Map(), refusingRecord: false, unreadable: false,
-           calls: "both", rows: new Map(), rowsAnswer: 200, removing: true, turns: [],
+           calls: "both", rows: new Map(), rowsAnswer: 200, removing: "takes", turns: [],
+           late: false, cancelling: 200, cancelled: [],
            ...change };
 }
 
@@ -501,15 +512,27 @@ function world(p: Platform, env: Record<string, string> = KEYED,
                                                          etag: "e-row", writer: OWNER,
                                                          private: true, body: held } });
       }
-      if (name === "collection_clear") {
-        // Every row of the collection, in every key space (`collections.ts` `clear`).
-        expect(body).toEqual({ collection: CALLS, writer: null });
-        if (!p.removing) {
-          return json({ error: "unavailable" }, 500);
+      if (name === "collection_delete") {
+        // That row alone, by the etag its read answered, in the owner's space.
+        expect(body).toEqual({ collection: CALLS, row_id: body?.["row_id"],
+                               expected_etag: "e-row", private: true });
+        if (typeof p.removing === "number") {
+          return json({ error: "unavailable" }, p.removing);
         }
-        const deleted = p.rows.size;
-        p.rows.clear();
+        const deleted = p.removing === "takes" && p.rows.delete(String(body?.["row_id"])) ? 1 : 0;
         return json({ deleted });
+      }
+      if (name === "run_cancel") {
+        expect(body).toEqual({ run_id: p.runId });
+        if (p.late && p.calls !== "none") {
+          engineCalls(p, p.turns.at(-1)!);
+        }
+        if (p.cancelling !== 200) {
+          return json({ error: "unavailable" }, p.cancelling);
+        }
+        p.cancelled.push(p.runId);
+        return json({ run_id: p.runId, engine: p.engine, state: p.runState, code: null,
+                      result: null, error: null });
       }
       if (name === "run_status") {
         expect(body).toEqual({ run_id: p.runId });
@@ -624,7 +647,9 @@ describe("the platform canary", () => {
 
   it("asks for a bash call and a TinyAssets call, and passes only on the digest read back from " +
      "the row the call wrote, the row removed and the receipt read", async () => {
-    const p = platform();
+    // A canary running beside it, its row under its own nonce (`canary-full-run.md`).
+    const beside = "0123456789abcdef".repeat(2);
+    const p = platform({ rows: new Map([[beside, "f".repeat(64)]]) });
     const w = world(p);
     expect(ran(await canary(w, AUTO))).toEqual([0, `the full run passed: ${PASSED()}`]);
     const [turn] = p.turns;
@@ -632,15 +657,18 @@ describe("the platform canary", () => {
     expect(turn).toContain("With your shell (bash) tool, run this command: printf %s ");
     expect(turn).toContain(`With the TinyAssets tool collection_write, write one row: ` +
                            `collection "${CALLS}", row_id "${nonce}"`);
-    expect(w.sent.filter((each) => /^POST .*(collection_|run_status)/.test(each))).toEqual([
+    // A run settled in its waits is never cancelled.
+    expect(w.sent.filter((each) => /^POST .*(collection_|run_)/.test(each))).toEqual([
       `POST ${ORIGIN}/api/tools/run_status`, `POST ${ORIGIN}/api/tools/collection_get`,
-      `POST ${ORIGIN}/api/tools/collection_clear`]);
-    expect(p.rows.size).toBe(0);
+      `POST ${ORIGIN}/api/tools/collection_delete`]);
+    expect([...p.rows.keys()]).toEqual([beside]);
     // Neither the nonce nor its digest is kept: a code and the receipt's counts alone.
     const digest = createHash("sha256").update(nonce).digest("hex");
     expect(JSON.stringify(p.record)).not.toMatch(new RegExp(`${nonce}|${digest}`));
-    expect(p.record).toMatchObject({ passed: true, calls: { row: "matched", removed: true },
+    expect(p.record).toMatchObject({ passed: true, cancel: null,
+                                     calls: { row: "matched", removed: true },
                                      receipt: { requests: 3, tokens: 900 } });
+    expect(p.record).not.toHaveProperty("calls.removal");
     // The next full run asks for a row of its own.
     p.record = { ...p.record as Json, at: "2026-11-13T08:59:00Z" };
     await canary(w, AUTO);
@@ -654,7 +682,12 @@ describe("the platform canary", () => {
       [{ calls: "none" }, `${RECEIPT_LINE}; ${NO_ROW}`],
       [{ calls: "guessed" }, `${RECEIPT_LINE}; its calls: a row its TinyAssets call wrote, ` +
                               "holding no digest of its bash call"],
-      [{ removing: false }, `${RECEIPT_LINE}; ${MATCHED}, its row unremoved`],
+      [{ removing: 500 }, `${RECEIPT_LINE}; ${MATCHED}, its row unremoved (collection_delete ` +
+                           "answered 500)"],
+      [{ removing: 503 }, `${RECEIPT_LINE}; ${MATCHED}, its row unremoved (collection_delete ` +
+                           "failed with code 6)"],
+      [{ removing: "none" }, `${RECEIPT_LINE}; ${MATCHED}, its row unremoved ` +
+                             "(collection_delete answered 200, removing none)"],
       [{ rowsAnswer: 500 }, `${RECEIPT_LINE}; its calls unread (collection_get answered 500)`],
       // The doors' gate refuses the read (`tool`): the check's own failure, by its code.
       [{ rowsAnswer: 503 }, `${RECEIPT_LINE}; its calls unread (their read failed with code 6)`],
@@ -664,23 +697,41 @@ describe("the platform canary", () => {
       expect(ran(await canary(world(p), AUTO))).toEqual([13, `${answered}${line}; its owner's ` +
         "state unread"]);
       expect(p.record).toMatchObject({ passed: false, run: { state: "succeeded" } });
-      // The clear is made whatever the read found, unless it is refused.
-      expect(p.rows.size).toBe(change.removing === false ? 1 : 0);
+      // A row read is removed unless its removal is refused or takes none.
+      expect(p.rows.size).toBe(change.calls === "none"
+        || (change.removing === undefined && change.rowsAnswer === undefined) ? 0 : 1);
     }
   });
 
-  it("clears a row a run wrote after its canary stopped waiting, on the next full run",
-     async () => {
-    // A run still live at an earlier canary's last wait wrote its row under that run's nonce.
-    const stale = "0123456789abcdef".repeat(2);
-    for (const calls of ["both", "none"] as const) {
-      const p = platform({ calls, rows: new Map([[stale, "f".repeat(64)]]) });
-      const result = await canary(world(p), AUTO);
-      expect(p.rows.size).toBe(0);
-      expect(p.record).toMatchObject(calls === "both"
-        ? { passed: true, calls: { row: "matched", removed: true } }
-        : { passed: false, calls: { row: "absent", removed: null } });
-      expect(exitOf(result)).toBe(calls === "both" ? 0 : 13);
+  it("cancels a run it stopped waiting on, then reads and removes the row it wrote before the " +
+     "cancel, that row alone", async () => {
+    const beside = "0123456789abcdef".repeat(2);
+    const cancelled = "; cancelled as its canary stopped waiting";
+    const running = (rest: string) => [13, "the full run failed: run r1 ended running, its " +
+      `error none${cancelled} (${rest}); ${RECEIPT_LINE}; `];
+    const cases: [Partial<Platform>, string, string][] = [
+      [{}, "run_cancel answered 200", `${MATCHED}`],
+      [{ calls: "none" }, "run_cancel answered 200", NO_ROW],
+      [{ cancelling: 404 }, "run_cancel answered 404", `${MATCHED}`],
+      [{ cancelling: 503 }, "run_cancel failed with code 6", `${MATCHED}`]];
+    for (const [change, answer, calls] of cases) {
+      const p = platform({ runState: "running", late: true,
+                           rows: new Map([[beside, "f".repeat(64)]]), ...change });
+      const w = world(p);
+      const result = await canary(w, AUTO);
+      const [code, line] = running(answer);
+      expect(ran(result)).toEqual([code, `${line}${calls}; its owner's state unread`]);
+      expect(p.waits).toHaveLength(FULL_RUN_WAITS);
+      // The cancel comes first, so the row read after it is the run's last.
+      expect(w.sent.filter((each) => /^POST .*(collection_|run_)/.test(each))).toEqual([
+        `POST ${ORIGIN}/api/tools/run_cancel`, `POST ${ORIGIN}/api/tools/run_status`,
+        `POST ${ORIGIN}/api/tools/collection_get`,
+        ...change.calls === "none" ? [] : [`POST ${ORIGIN}/api/tools/collection_delete`]]);
+      expect([...p.rows.keys()]).toEqual([beside]);
+      expect(p.cancelled).toEqual(change.cancelling === undefined ? ["r1"] : []);
+      expect(p.record).toMatchObject({ passed: false,
+        cancel: change.cancelling === 503 ? { failed: 6 }
+          : { answered: change.cancelling ?? 200 } });
     }
   });
 
@@ -753,14 +804,16 @@ describe("the platform canary", () => {
       "record; a full run (--full) writes one"]);
     p.record = { at: NOW.toISOString(), passed: false,
                  run: { run_id: forged, state: "failed", code: forged, error: forged },
-                 move: { state: forged, place: forged }, receipt: { created: forged },
+                 move: { state: forged, place: forged }, cancel: { answered: forged },
+                 receipt: { created: forged },
                  calls: { row: forged, removed: forged },
                  owner: { at: 0, notices: [forged], connections: [{ failure: forged }, forged] },
                  unproven_since: NOW.toISOString() };
     const result = await canary(w, AUTO);
     expect(ran(result)).toEqual([13, `the full run of ${NOW.toISOString()} failed, and runs ` +
       "again a day after it (or with --full): run ? ended failed (?), its error ? bytes; its " +
-      "move onto the canary owner's key: ? in ?; its receipt unread (run_status answered ?); " +
+      "move onto the canary owner's key: ? in ?; cancelled as its canary stopped waiting " +
+      "(run_cancel answered ?); its receipt unread (run_status answered ?); " +
       "its calls: ?; its owner's state: notices=?; connection 1: scope_matches=? runnable=? " +
       "scored=? pays=? due=? failed_since=? failure=? tried_now=?; connection 2: scope_matches=? runnable=? " +
       "scored=? pays=? due=? failed_since=? failure=? tried_now=?; run: refused=? reset=? " +
@@ -782,7 +835,7 @@ describe("the platform canary", () => {
     const at = new Date(NOW.getTime() - 3600_000).toISOString();
     const p = platform({ record: { at, passed: true,
                                    run: { run_id: "r0", engine: "pi", result: "Pi says ok" },
-                                   move: {}, receipt: { created: CREATED,
+                                   move: {}, cancel: null, receipt: { created: CREATED,
                                                         started: CREATED + 12.4,
                                                         settled: CREATED + 61.2, requests: 3,
                                                         tokens: 900 },
@@ -798,7 +851,8 @@ describe("the platform canary", () => {
      async () => {
     // JSON reads 1e999 as Infinity; 1e300 is finite, but no safe integer.
     const record = `{"at":"${NOW.toISOString()}","passed":false,"run":{"run_id":"r1",` +
-      `"state":"failed","code":null,"error":null},"move":null,"receipt":{"created":${CREATED},` +
+      `"state":"failed","code":null,"error":null},"move":null,"cancel":null,` +
+      `"receipt":{"created":${CREATED},` +
       `"started":1e999,"settled":1e300,"requests":1e300,"tokens":1e999},"calls":null,` +
       `"owner":{"at":0,"notices":[],"connections":[{"due":1e300,"failed_since":-1e999}]},` +
       `"unproven_since":"${NOW.toISOString()}"}`;
@@ -813,8 +867,8 @@ describe("the platform canary", () => {
   it("holds no record from the future: the full run runs and writes over it", async () => {
     const at = new Date(NOW.getTime() + 2 * 86_400_000).toISOString();
     const p = platform({ record: { at, passed: false, run: { run_id: "r0", state: "failed" },
-                                   move: null, receipt: { answered: 404 }, calls: null,
-                                   owner: null, unproven_since: at } });
+                                   move: null, cancel: null, receipt: { answered: 404 },
+                                   calls: null, owner: null, unproven_since: at } });
     const w = world(p);
     expect(ran(await canary(w, AUTO))).toEqual([0, `the full run passed: ${PASSED()}`]);
     expect(w.sent).toContain(`POST ${ORIGIN}/api/tools/converse`);
@@ -976,7 +1030,8 @@ describe("the platform canary", () => {
     expect(p.waits).toHaveLength(FULL_RUN_WAITS + 1);
     expect(ran(result)).toEqual([13, "the full run failed: run r1 ended waiting (key_offered), " +
       "its error none; its move onto the canary owner's key: running in sandbox; " +
-      `${CREATED_LINE}, not started, not settled, 3 model requests, 900 tokens; ${NO_ROW}; ` +
+      `${CANCELLED}${CREATED_LINE}, not started, not settled, 3 model requests, 900 tokens; ` +
+      `${NO_ROW}; ` +
       "its owner's state unread"]);
   });
 
@@ -998,8 +1053,9 @@ describe("the platform canary", () => {
     expect(p.asked.filter(({ op }) => op === "canary.state")
       .map(({ owner, args }) => [owner, args])).toEqual([[OWNER, { run_id: "r1" }]]);
     expect(ran(result)).toEqual([13, "the full run failed: run r1 ended waiting " +
-      `(place_waiting), its error none; ${CREATED_LINE}, not started, not settled, 3 model ` +
-      `requests, 900 tokens; ${NO_ROW}; its owner's state: notices=connection_models_failing,` +
+      `(place_waiting), its error none; ${CANCELLED}${CREATED_LINE}, not started, not ` +
+      `settled, 3 model requests, 900 tokens; ${NO_ROW}; its owner's state: notices=` +
+      "connection_models_failing," +
       "place_waiting; connection 1: " +
       "scope_matches=false runnable=0 scored=0 pays=null due=+1800s failed_since=-86400s " +
       "failure=listing_upstream_malformed tried_now=false; connection 2: scope_matches=null " +
@@ -1243,16 +1299,18 @@ describe("the platform canary", () => {
   it("holds no record whose unproven_since is missing, no instant, after its at, set on a " +
      "pass or none on a red: a fixed line, starting none", async () => {
     const at = new Date(NOW.getTime() - 3600_000).toISOString();
-    const red = { at, passed: false, move: null, receipt: { answered: 404 }, calls: null,
+    const red = { at, passed: false, move: null, cancel: null, receipt: { answered: 404 },
+                  calls: null,
                   owner: null, run: { run_id: "r0", state: "failed", code: "exit", error: null } };
     const pass = { at, passed: true, run: { run_id: "r0", engine: "pi" }, move: null,
-                   receipt: null, calls: null, owner: null };
+                   cancel: null, receipt: null, calls: null, owner: null };
     // The last is a record of the shape before its calls were kept (`canary-full-run.md`).
     for (const record of [red, { ...red, unproven_since: null },
                           { ...red, unproven_since: "yesterday" },
                           { ...red, unproven_since: NOW.toISOString() },
                           { ...pass, unproven_since: at }, pass,
-                          { ...red, calls: undefined, unproven_since: "2026-11-12T09:00:00Z" }]) {
+                          { ...red, cancel: undefined, calls: undefined,
+                            unproven_since: "2026-11-12T09:00:00Z" }]) {
       const p = platform({ record });
       expect(ran(await canary(world(p), AUTO))).toEqual([13, `${RECORD} holds no full run's ` +
         "record; a full run (--full) writes one"]);
@@ -1281,7 +1339,8 @@ describe("the platform canary", () => {
     expect(p.waits).toEqual([RUN_WAIT_MS]);
     expect(ran(result)).toEqual([13, "the full run failed: run r1 ended waiting (key_offered), " +
       "its error none; its move onto the canary owner's key: refused (refused); " +
-      `${CREATED_LINE}, not started, not settled, 3 model requests, 900 tokens; ${NO_ROW}; ` +
+      `${CANCELLED}${CREATED_LINE}, not started, not settled, 3 model requests, 900 tokens; ` +
+      `${NO_ROW}; ` +
       "its owner's state unread"]);
     expect(p.record).toMatchObject({ passed: false });
   });
@@ -1292,7 +1351,8 @@ describe("the platform canary", () => {
                          receipt: OFFERED });
     expect(ran(await canary(world(p), AUTO))).toEqual([13, "the full run failed: run r1 ended " +
       "waiting (key_offered), its error none; its move onto the canary owner's key: " +
-      `unanswered; ${CREATED_LINE}, not started, not settled, 3 model requests, 900 tokens; ${
+      `unanswered; ${CANCELLED}${CREATED_LINE}, not started, not settled, 3 model requests, ` +
+      `900 tokens; ${
         NO_ROW}; its owner's state unread`]);
     const broken = platform({ converses: [OFFER], moving: "failed" });
     const stopped = await canary(world(broken), AUTO).then(() => null, (error: Error) => error);

@@ -430,8 +430,9 @@ It never counts as "absent".
     of the owner's main agent on the model source connected to it, which asks its engine for
     a shell command printing the digest of a fresh nonce and a TinyAssets `collection_write`
     of that digest to a private row; it passes only once the canary reads the digest back
-    from that row (then clears the collection, every full run, so a row written late goes
-    too) and reads the run's receipt (`canary-full-run.md`). Once a day (its record is
+    from that row (a run it stopped waiting on it cancels first, so none writes later; then
+    it removes that row alone, by its etag, so two canaries never touch each other's) and
+    reads the run's receipt (`canary-full-run.md`). Once a day (its record is
     the key `deploy:canary:full-run` in the control namespace, which only the kit's token
     writes, and every full run that began is recorded; a failed day stays red until a full
     run passes; dispatch with `full` to run it now). The kit's canary after each mode runs it now

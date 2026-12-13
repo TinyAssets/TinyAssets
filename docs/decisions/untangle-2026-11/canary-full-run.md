@@ -61,9 +61,9 @@ room, so it rings no agent. A read-only call, such as a `file_read` of a file th
 first, proves nothing: the sync puts the owner's files in the sandbox, so `cat` reads the same
 text. A read of a collection row the canary wrote first would prove the TinyAssets call, but
 only through the model's prose answer. The write leaves a record the canary reads with its own
-key (`collection_get`, then `collection_clear`; both are in the `custom` profile its key is
-served). `collection_write` takes `expected_etag: ""` for a new row and `private` as a required
-boolean. A row named by the nonce is new on every run.
+key (`collection_get`, then `collection_delete` of that row; both are in the `custom` profile
+its key is served). `collection_write` takes `expected_etag: ""` for a new row and `private` as
+a required boolean. A row named by the nonce is new on every run.
 
 - **Private, never shared** (from review of #6055). A write with `private: false` is the
   `share` act (`contract/acts.json` `public_row`, the `collectionWrite` row's `when` in
@@ -76,14 +76,37 @@ boolean. A row named by the nonce is new on every run.
   not the owner, except a visitor's, which has no outside origin, and an API key is an outside
   origin. So both reach the same row, verified against `collections.ts` and `owner-do.ts`
   `#account` and `#runAccount` at `a68227b48`.
-- **Cleared on every run** (from review of #6055). A run still live when the canary stops
-  waiting (waiting for the key, or for room, past `FULL_RUN_WAITS`) can write its row later,
-  and a delete on the etag of the row just read never meets that row: one stale row a day
-  (Fact 15's storage). So after reading the row, every full run clears `canary`
-  (`collection_clear`, `writer: null`; the `custom` profile serves it, its answer is
-  `{deleted: n}`, and `collections.ts` `clear` erases the collection's rows in every key
-  space, private ones too). `collection_clear` is no act (`doors.json`: no `act` on its row),
-  so no rule holds it. A row an earlier day left goes on the next full run.
+- **A run given up on is cancelled, and only its own row removed** (from two reviews of
+  #6055). A run still live when the canary stops waiting (waiting for the key, or for room,
+  or running past `FULL_RUN_WAITS`) could write its row after the canary read it. A clear of
+  the whole `canary` collection on every full run was tried (e086f1e93) and is wrong: two full
+  runs on the same canary owner can be live at once, the deploy kit's `--full` in
+  `platform-deploy.yml`'s concurrency group and the clock's or a by-hand one in
+  `platform-canary.yml`'s, with no lock between them, so one canary's clear erases the other's
+  row and gives it a false code-13 red. The root is the abandoned run, and a cancel closes it,
+  researched at `e086f1e93`:
+  - `run_cancel` is in the `custom` profile the canary key is served (`contract/profiles.json`).
+    Its door is `agentCancel` (`doors.json`), args `run_id` or `schedule_id` (exactly one), and
+    its answer is the run as its receipt holds it (`runs.ts` `agentCancel`: "A settled run
+    cancels nothing", so a cancel of a run that settled meanwhile is a plain 200).
+  - A cancel answered means no later write. `Runs.cancel` runs in the door's unit (`synced`).
+    A waiting run is settled `failed` (`cancelled`) at once, and it never had a grant. A live
+    run is marked `cancel_requested`, and its row in `run_grants` is deleted in that same unit.
+    Every call from a run goes through `#runAccount` (`owner-do.ts`), which refuses with
+    `run_ended` when `grantFor` finds no grant. `collectionWrite` checks the call again
+    (`door.check()`: "every step of the row, in the unit it is called in") inside the unit
+    that writes the row (`collections.ts`, the second step of `bodies.placing`). So a write
+    that commits after the cancel's unit is refused, and once `run_cancel` answers, the row the
+    canary reads is the run's last. The canary's runs are pi in a sandbox, never a vendor's
+    hand-off or an away run, and those settle at once on a cancel too.
+  - So: when the waits end with the run still `waiting`, `queued` or `running` (including a
+    move onto the key that failed), the canary calls `run_cancel` and keeps what it answered.
+    Then, as for every run, it gets its own private row and, if the row is there, deletes that
+    row alone with `collection_delete` on the etag it just read, `private: true`. No canary
+    touches a row under another canary's nonce. A cancel that is refused or unanswered is named
+    in the line by its status or code (a run still unsettled at its read fails anyway). Only
+    then can a late row stay, as it can for a run whose `converse` threw and is recorded as it
+    threw: one private row of about 70 bytes under a nonce no canary reuses.
 
 **How the canary asks.** The turn names both calls plainly, in order, with the exact command
 and the exact arguments, then the one word: run `printf %s <nonce> | sha256sum` with the shell
@@ -105,7 +128,9 @@ Code mode is off for the canary owner unless they turn it on (`h2-codemode`, #60
 **What stays public-log-safe.** The nonce, the digest and the row's body never reach the line
 or the record. The record keeps the row's code (`matched`, `mismatched`, `absent`) and whether
 its removal took (`removed`), or why the row went unread (the read's status or its failure's
-code). The receipt adds its `requests` and `tokens` counts. All are printed through `code` and
+code), with what the removal answered where it did not take (`removal`: its status or
+its failure's code), and what a cancel answered (`cancel`). The receipt adds its `requests` and
+`tokens` counts. All are printed through `code` and
 `count`, as every other field is (`canary-held-record.md`).
 
 **What fails loudly** (Fact 8). A run whose row is absent, whose row holds no digest, whose row
@@ -121,20 +146,27 @@ any red.
 - **Every full run's receipt is read** (`readBack`, formerly `failedFields`): `run_status` with
   this run's key, for a run that succeeded too. The record's `run` is the receipt's when it was
   read, `converse`'s otherwise. Its `receipt` keeps the times, `requests` and `tokens`.
-- **The calls are read back and the collection cleared** (`callsOf`): `collection_get` of the
-  private row, its body held to the digest, then `collection_clear` of `canary`, made on every
-  full run whatever the read found, so a row an earlier day's run wrote after its canary
-  stopped waiting goes too. The record's `calls` is `{row, removed}`: `removed` is whether the
-  clear answered 200 with `deleted` of at least 1 for a row found, and null for an absent row
-  (the clear still made). Or it is `{answered}` / `{failed}` when the read gave no row.
+- **A run the canary stops waiting on, unsettled, is cancelled first** (`ran`): `run_cancel`
+  with its `run_id`, its answer kept as the record's `cancel`, `{answered: status}` or
+  `{failed: code}`; null for a run that settled in its waits, or one recorded as it threw.
+- **The calls are read back and this run's row removed** (`callsOf`): `collection_get` of the
+  private row, its body held to the digest, then, for a row found, `collection_delete` of that
+  row on its etag, `private: true`. The record's `calls` is `{row, removed}`: `removed` is
+  whether the delete answered 200 with `deleted: 1`, null for an absent row. Where it is false,
+  `removal` keeps what the delete answered, `{answered: status}` or `{failed: code}`. Or `calls`
+  is `{answered}` / `{failed}` when the read gave no row.
 - **A full run passes** only with its receipt read, the receipt's state `succeeded` and its
   result non-empty, its row `matched` and removed. Anything else is the run's red, its owner's
   state read as before.
 - **The line** prints, after the run (and its move), the receipt's times and counts, then the
   calls: `its calls: its bash call's digest, written by its TinyAssets call`, or the row's code
-  in words, or why it went unread, with `, its row unremoved` where the clear did not take it.
-  A passed run's line prints its receipt and calls too.
-- **The record's shape gains `calls`**, an object or null (`heldOf`). A record without it is of
+  in words, or why it went unread, with `, its row unremoved (collection_delete answered N)`,
+  `(… answered 200, removing none)` or `(collection_delete failed with code N)` where the
+  delete did not take it. A cancelled run's line prints `cancelled as its canary stopped
+  waiting (run_cancel answered N)`, or `(run_cancel failed with code N)`, after its move. A
+  passed run's line prints its receipt and calls too.
+- **The record's shape gains `calls` and `cancel`**, each an object or null (`heldOf`). A
+  record without them is of
   the wrong shape: code 13 with the fixed line until a `--full` writes a new one, which every
   deploy's canary does. No reader of the old shape is kept, as `canary-held-record.md` decided
   for its own shape change.
@@ -145,23 +177,32 @@ any red.
 `deploy/guards/canary.test.ts`. The fake engine reads the turn as an engine would: on a run that
 succeeds, it writes the digest of the turn's nonce to the row the turn names (`calls: "both"`),
 writes nothing (`"none"`), or writes a guess without the shell (`"guessed"`). The fake doors
-answer `collection_get`, held to `private: true`, and `collection_clear` of `canary` with
-`writer: null`, which erases every row of it. Each of these fails on main:
+answer `collection_get`, held to `private: true`; `collection_delete`, held to that row, its
+etag `e-row` and `private: true`, which takes the row, takes none, or answers a status; and
+`run_cancel`, held to the run's id, before which a run with `late` makes its calls (after it, no
+call of the run writes). Each of these fails on main:
 
 - "asks for a bash call and a TinyAssets call, and passes only on the digest read back from
   the row the call wrote, the row removed and the receipt read": the turn names both calls, the
   record holds no nonce or digest, `run_status` is read on a pass, the turn asks for a private
-  row, and the next run's nonce is new.
-- "clears a row a run wrote after its canary stopped waiting, on the next full run": a
-  leftover row under an earlier nonce goes with the next full run's clear.
+  row, a run settled in its waits is never cancelled, a row of a canary running beside it
+  stays, and the next run's nonce is new.
+- "cancels a run it stopped waiting on, then reads and removes the row it wrote before the
+  cancel, that row alone": a run still `running` after its waits is cancelled before its row
+  is read; the row it wrote late is removed, and the other canary's row stays; a cancel that
+  answers 404 or is refused by the gate (code 6) is printed by its status or code.
 - "fails a run that answered when its calls left no digest, or its row or its receipt went
   unread or stays, each by its code alone": no row, a guess written without the shell, a row
-  left unremoved, the row's read answered 500 or refused by the gate (code 6), and the receipt
-  unread, each as code 13 with its line. Mutations dropping the digest check or the removal
-  check each fail it.
+  whose delete answered 500, was refused by the gate (code 6) or took none, each printed by
+  that status or code, the row's read answered 500 or refused by the gate (code 6), and the
+  receipt unread, each as code 13 with its line. Mutations dropping the digest check, the
+  removal check, the delete call, the cancel, or the kept `removal`, or moving the cancel after
+  the read, each fail a test.
+- Runs that wait past their waits, or whose move failed, now print their cancel.
 - "prints a held record's fields as codes, counts and times alone, never its text" now forges
-  `calls` too (`its calls: ?`), and "holds no record whose unproven_since is missing …" holds a
-  record without `calls`, the shape before this change, to the fixed line.
+  `calls` and `cancel` too (`its calls: ?`, `run_cancel answered ?`), and "holds no record whose
+  unproven_since is missing …" holds a record without `calls` or `cancel`, the shape before
+  this change, to the fixed line.
 
 ## Owed
 
