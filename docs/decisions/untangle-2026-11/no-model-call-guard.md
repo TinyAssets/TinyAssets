@@ -171,10 +171,14 @@ so it cannot single out `meter.ts`.
      arguments, since what it holds it holds as its own types. A pair is asked once, and past four
      levels a carrier counts, the side that misses nothing.
    - **An opt-out** (review 6320219535): an `any`, `unknown` or `never`, written or cast,
-     taken as a type that hands a carrier (`hands`: a `connect` listener, a `compose`
-     interceptor, a `Dispatcher` parameter) counts, carrying or not: `pool.on("connect", h)` for `h:
+     taken as a type that can open or hands a carrier (`canOpen`, `hands`: a `connect`
+     listener, a `compose` interceptor, a `Dispatcher` parameter, or, review 6320750238, a
+     catch's `(e as typeof fetch)(url)`) counts, carrying or not: `pool.on("connect", h)` for `h:
      any`, or `h as never`, which fits every type as `any` does. Opting out of typing where a
-     package hands a carrier is a reach.
+     value opens or a package hands a carrier is a reach. A member opens only where it is a
+     function or class: a field a pi-ai `Context` holds, named like a model call, opens nothing, so
+     `meter.ts`'s `as unknown as Context` is none, and its options' needless `as never` is
+     gone, since pi-ai's own options type takes its `fetch`.
    - **Not a conversion**: taken as a type of its own package's that declares each of its
      openers (a `Dispatcher` parameter), it keeps them, each counted where called; a
      `BrowserWindow` taken as Electron's `BaseWindow`, which lacks `loadURL`, is a conversion; cast
@@ -215,12 +219,12 @@ so it cannot single out `meter.ts`.
    does; each new caller of a function of ours whose body holds an allowed reach
    (`trustedFetch`, which `forward.ts` hands on), counted once where its body is; what a package
    does with a value its own type keeps; a value thrown, which a `throw` takes as no type
-   (counted only where a catch casts it back to a type that opens or hands one: a cast to a type
-   of ours, as our `Opener`, or `viaAny(e)`, counts nothing); a value of ours that holds a
-   carrier in a member, taken as a package's type that can open nothing (`Object`,
-   `EventEmitter`: a `class Tap extends EventEmitter { readonly pool = new Agent() }` stored in a
-   field typed `EventEmitter`, its pool then read through `as any`; review 6320686598); a value
-   spread into a call's arguments, which the
+   (counted only where a catch casts it back to a type that can open or hands one, as
+   `e as typeof fetch`: a cast to a type of ours, as our `Opener`, or `viaAny(e)`, counts nothing);
+   a value of ours that holds a carrier in a member, taken as a package's type that can open nothing
+   (`Object`, `EventEmitter`: a `class Tap extends EventEmitter { readonly pool = new Agent() }`
+   stored in a field typed `EventEmitter`, its pool then read through `as any`; review 6320686598);
+   a value spread into a call's arguments, which the
    compiler takes as no type (`pool.on(...(args as [string, any]))`); a value a package's own
    declaration types `any`, but a
    call's answer from a carrier; a type predicate or assertion function of ours that narrows a value

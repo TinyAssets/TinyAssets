@@ -35,7 +35,7 @@ const PAGES: Readonly<Record<string, string>> = Object.freeze({
   [CONNECTED_PATH]: "connected.html",
 });
 
-/** The pages' own scripts and style, under `/app/static/` (`STATIC_PREFIX`), by name. */
+/** The pages' own scripts and style, under `STATIC_PREFIX`, by name. */
 export const STATIC: Readonly<Record<string, string>> = Object.freeze({
   "app.js": "text/javascript; charset=utf-8",
   "api.js": "text/javascript; charset=utf-8",
