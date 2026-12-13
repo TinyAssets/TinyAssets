@@ -299,7 +299,7 @@ async function doorbell({ env, owner: { binding, stub }, body: request }: Served
 /** `agent/doorbell/kinds`: the wake kinds the owner pastes a URL and token for. */
 function doorbellKinds() {
   return { kinds: wakeKinds().filter((kind) => kind.push?.callback === "owner")
-    .map(({ id, vendor, agents }) => ({ id, vendor, agents })) };
+    .map(({ id, agents }) => ({ id, agents })) };
 }
 
 /**

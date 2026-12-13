@@ -632,7 +632,9 @@
           "engine": { "type": "string" }, "model": { "type": ["string", "null"] },
           "result": { "type": ["string", "null"] }, "error": { "type": ["string", "null"] },
           "code": { "type": ["string", "null"] }, "movable": { "type": "array" },
-          "key_offer": { "type": "boolean" }
+          "key_offer": { "type": "boolean" }, "app": { "type": ["string", "null"] },
+          "app_verified": { "type": ["boolean", "null"] },
+          "handoff_read": { "type": ["boolean", "null"] }
         }
       }
     },
@@ -1411,7 +1413,9 @@
         "optional": {
           "state": { "type": "string" }, "place": { "type": ["string", "null"] },
           "code": { "type": ["string", "null"] }, "movable": { "type": "array" },
-          "key_offer": { "type": "boolean" }
+          "key_offer": { "type": "boolean" }, "app": { "type": ["string", "null"] },
+          "app_verified": { "type": ["boolean", "null"] },
+          "handoff_read": { "type": ["boolean", "null"] }
         }
       }
     },
