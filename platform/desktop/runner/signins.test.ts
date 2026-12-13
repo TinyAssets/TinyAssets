@@ -81,7 +81,7 @@ describe("an engine home's keychain view", () => {
   });
 
   it("is written in the home where none is, the user's alone, and kept as it is after", () => {
-    const layout = deviceLayout(join(dir, "data"), process.execPath);
+    const layout = deviceLayout(join(dir, "data"), join(dir, "cache"), process.execPath);
     const home = engineHome(layout, CLAUDE);
     const file = join(home, VIEW.path);
     expect(readFileSync(file, "utf8")).toBe(FILE);
@@ -92,7 +92,7 @@ describe("an engine home's keychain view", () => {
   });
 
   it("is written again where the home's preferences say anything else", () => {
-    const layout = deviceLayout(join(dir, "data"), process.execPath);
+    const layout = deviceLayout(join(dir, "data"), join(dir, "cache"), process.execPath);
     const file = join(engineHome(layout, CLAUDE), VIEW.path);
     writeFileSync(file, FILE.replace(VIEW.entry.DbName, "/Users/a/login.keychain-db"));
     engineHome(layout, CLAUDE);
@@ -100,7 +100,7 @@ describe("an engine home's keychain view", () => {
   });
 
   it("fails the home loudly where a link stands on its path", () => {
-    const layout = deviceLayout(join(dir, "data"), process.execPath);
+    const layout = deviceLayout(join(dir, "data"), join(dir, "cache"), process.execPath);
     const home = engineHome(layout, CLAUDE);
     rmSync(join(home, "Library"), { recursive: true });
     mkdirSync(join(dir, "elsewhere"));
@@ -110,7 +110,7 @@ describe("an engine home's keychain view", () => {
 
   it("is none on Linux: no preferences written", () => {
     stand.system = "linux";
-    const layout = deviceLayout(join(dir, "data"), process.execPath);
+    const layout = deviceLayout(join(dir, "data"), join(dir, "cache"), process.execPath);
     const home = engineHome(layout, CLAUDE);
     expect(statSync(join(home, "Library"), { throwIfNoEntry: false })).toBeUndefined();
   });

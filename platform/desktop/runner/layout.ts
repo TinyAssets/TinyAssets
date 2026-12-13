@@ -8,6 +8,13 @@
  *   `~/.local/share/tinyassets` (the XDG Base Directory spec's data home). A Windows device is
  *   `untangle/device-windows`'s (its hook shells and its owner check by security descriptor):
  *   refused here, loudly, so no run starts on a layout its hooks cannot hold.
+ * - **Its runs' scratch in the user's cache folder for TinyAssets** (`cacheFolder`): macOS
+ *   `~/Library/Caches/TinyAssets` (Apple's Caches, "cached data that can be regenerated as
+ *   needed"), Linux `$XDG_CACHE_HOME/tinyassets` or `~/.cache/tinyassets` (the spec's
+ *   "non-essential data"), under its `scratch` folder: one folder an agent (the core's
+ *   `scratchOf`), outside the owner's files, so never synced nor counted, kept between runs as
+ *   a cache, the user's to clear (`device-scratch.md`). The folder's name is the data
+ *   folder's, so both are TinyAssets' by one name.
  * - **Its real path, once, at start** (`realpathSync.native`): `/var` and `/tmp` are links on
  *   macOS and the user may link their own folders, so every folder is named under the real
  *   root, and the core's `safeDirs("/", …)` finds no link on a path it makes; its refusal of a
@@ -43,19 +50,33 @@ export function deviceSystem(platform: NodeJS.Platform = process.platform): Devi
   throw new Error(`a ${platform} computer runs no agents yet (untangle/device-windows)`);
 }
 
+type Env = Readonly<Record<string, string | undefined>>;
+
 /**
- * The user's data folder for TinyAssets on `system`, from the user's home and environment as
- * the system's own convention names it (not yet made, nor its links resolved).
+ * TinyAssets' folder in one of the user's base folders on `system`: macOS's under `~/Library`
+ * (`mac`), Linux's under the XDG variable `xdg`, or its default under the home (`linux`) where
+ * the spec says: "If $XDG_… is either not set or empty", or not absolute. Not yet made, nor its
+ * links resolved.
  */
-export function dataFolder(system: DeviceSystem, env: Readonly<Record<string, string | undefined>>,
-                           home: string = homedir()): string {
+function folderIn(system: DeviceSystem, env: Env, home: string,
+                  base: { mac: string; xdg: string; linux: string }): string {
   if (system === "darwin") {
-    return `${home}/Library/Application Support/${FOLDER.darwin}`;
+    return `${home}/Library/${base.mac}/${FOLDER.darwin}`;
   }
-  // The spec: "If $XDG_DATA_HOME is either not set or empty", or not absolute, the default.
-  const xdg = env["XDG_DATA_HOME"];
-  const base = xdg !== undefined && xdg.startsWith("/") ? xdg : `${home}/.local/share`;
-  return `${base}/${FOLDER.linux}`;
+  const xdg = env[base.xdg];
+  const under = xdg !== undefined && xdg.startsWith("/") ? xdg : `${home}/${base.linux}`;
+  return `${under}/${FOLDER.linux}`;
+}
+
+/** The user's data folder for TinyAssets on `system`, as the system's convention names it. */
+export function dataFolder(system: DeviceSystem, env: Env, home: string = homedir()): string {
+  return folderIn(system, env, home,
+                  { mac: "Application Support", xdg: "XDG_DATA_HOME", linux: ".local/share" });
+}
+
+/** The user's cache folder for TinyAssets on `system`, as the system's convention names it. */
+export function cacheFolder(system: DeviceSystem, env: Env, home: string = homedir()): string {
+  return folderIn(system, env, home, { mac: "Caches", xdg: "XDG_CACHE_HOME", linux: ".cache" });
 }
 
 /** The device's layout, and where it installs each engine (`engines`). */
@@ -66,20 +87,27 @@ export interface DeviceLayout extends Layout {
   readonly engines: string;
 }
 
-/**
- * The layout under `folder`, made (0700, the user's alone) and its real path taken once, so
- * every folder the core makes is under a path with no link; its hooks run on `node`, the Node
- * the runner's starter names. Its engines are under it, or, for the protected install's runner,
- * under the install (`engines`, root-owned).
- */
-export function deviceLayout(folder: string, node: string, engines_?: string): DeviceLayout {
+/** `folder` made (0700, the user's alone), by its real path, taken once. */
+function realFolder(folder: string): string {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const root = realpathSync.native(folder);
+  return realpathSync.native(folder);
+}
+
+/**
+ * The layout under the data folder `folder`, its runs' scratch under the cache folder `cache`,
+ * each made and its real path taken once, so every folder the core makes is under a path with
+ * no link; its hooks run on `node`, the Node the runner's starter names. Its engines are under
+ * the data folder, or, for the protected install's runner, under the install (`engines`,
+ * root-owned).
+ */
+export function deviceLayout(folder: string, cache: string, node: string,
+                             engines_?: string): DeviceLayout {
+  const root = realFolder(folder);
   const engines = engines_ ?? `${root}/engines`;
   return Object.freeze({
     root, engines,
     workspace: `${root}/workspace`, state: `${root}/state`, homes: `${root}/homes`,
-    systems: `${root}/runs`, sync: `${root}/sync`,
+    systems: `${root}/runs`, sync: `${root}/sync`, scratch: `${realFolder(cache)}/scratch`,
     ruleOwner: process.getuid!(),
     bin: (record: Served) => engineBin(engines, record),
     hookProgram: (digest: string) => hookProgramAt(root, digest),

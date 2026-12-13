@@ -38,6 +38,16 @@ export function engineEnv(rec: EngineHome, home: string): Record<string, string>
 }
 
 /**
+ * A home's own temporary folder, `TMPDIR` for every command started in it: a run's
+ * (`engine.ts` `invocation`) and each of its hook checks', and an engine's own command's.
+ * `homeDirs` still spells it out: it is in the image's install bundle, so routing it here is a
+ * new image (owed in `device-scratch.md` to `untangle/home-tmp-image`).
+ */
+export function homeTmp(home: string): string {
+  return join(home, "tmp");
+}
+
+/**
  * Each directory `rec`'s home variables name under `home`, and its `tmp`, made the user's
  * alone: a CLI may refuse a configured home that is not there yet (a first sign-in has nothing
  * in its store).
