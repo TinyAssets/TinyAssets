@@ -24,14 +24,17 @@ const pushed = (rows) => [rows.slice(0, 7), rows.slice(7)].map((part) =>
 test("reads a page's link to main in each form, by its path from the root", () => {
   const page = [
     `<a href="${URL}/tree/main/docs/x">`, `${URL}/blob/main/docs/x#part`,
-    `"${URL}/raw/main/docs/x?plain=1"`, `${URL}/edit/main/docs/x ${URL}/commits/main/docs/x`,
+    `"${URL}/raw/main/docs/x?plain=1"`, `${URL}/edit/main/docs/x`, `${URL}/commits/main/docs/x`,
     `${URL}/blame/main/docs/x/`, `http://www.github.com/${REPO}/blob/main/docs/x`,
-    `github.com/${REPO}/tree/main/docs/x.`, `href="//github.com/${REPO}/blob/main/docs/x"`,
+    `github.com/${REPO}/tree/main/docs/x`, `href="//github.com/${REPO}/blob/main/docs/x"`,
     `https://raw.githubusercontent.com/${REPO}/refs/heads/main/docs/x`,
     `raw.githubusercontent.com/${REPO}/main/docs/x`, `${URL}/blob/main/a%20b.md`,
     `${URL}/tree/main`,
-  ].join("\n");
+  ].map((each) => `<p>${each}</p>`).join("\n");
   assert.deepEqual(paths(page), [...Array(11).fill("docs/x"), "a b.md", ""]);
+  // A page's markup is no prose: closing punctuation is the path's, as in a client
+  // component's href.
+  assert.deepEqual(paths(`<a href="${URL}/blob/main/docs/x.">`), ["docs/x."]);
 });
 
 test("reads every character a path holds, a backslash as the browser's /", () => {
@@ -67,18 +70,19 @@ test("reads a page's payload as Next writes it, inline and in its index.txt", ()
 });
 
 /**
- * What the check promises for a link to `docs` followed by `after`, in a value or a `document`.
- * Its own prose rules, written here by hand: a link stops at whitespace, a mark or a `${`, and
- * its path is where the URL standard's parser (Node's `URL`) takes the browser, `%xx` decoded,
- * with no trailing `/`. The browser reads the link on to where it ends: in a document, a quote,
- * `<`, `>`, a space or a line feed; in a value, a space; or the text's end. Where that reading's
- * path is not the link's, the link is refused. In a document, closing punctuation at the end of
- * either ends a sentence.
+ * What the check promises for a link to `docs` followed by `after`, in a text of the kind `kind`
+ * (`value`, a page's `markup`, or a plain file's `text`). Its own prose rules, written here by
+ * hand: a link stops at whitespace, a mark or a `${`, and its path is where the URL standard's
+ * parser (Node's `URL`) takes the browser, `%xx` decoded, with no trailing `/`. The browser
+ * reads the link on to where it ends: in markup, a quote, `<` or `>`; in a plain file, a space or
+ * a line feed; in a value, a space; or the text's end. Where that reading's path is not the
+ * link's, the link is refused. In a plain file, closing punctuation at the end of either ends a
+ * sentence.
  */
-function promised(after, document = false) {
+function promised(after, kind) {
   const tree = `/${REPO}/tree/main`;
   const pathOf = (link) => {
-    const { pathname } = new globalThis.URL(`${URL}/tree/main/${document
+    const { pathname } = new globalThis.URL(`${URL}/tree/main/${kind === "text"
       ? link.replace(/[.,:;!]+$/, "") : link}`);
     assert.ok(pathname.startsWith(tree), pathname);
     const path = pathname.slice(tree.length + 1);
@@ -90,7 +94,7 @@ function promised(after, document = false) {
   };
   const stop = after.search(/[\s"`<>]|\$\{/);
   const written = `docs${stop < 0 ? after : after.slice(0, stop)}`;
-  const end = after.search(document ? /["<> \n]/ : / /);
+  const end = after.search({ markup: /["<>]/, text: /[ \n]/, value: / / }[kind]);
   const read = `docs${end < 0 ? after : after.slice(0, end)}`;
   return pathOf(read) === pathOf(written) ? pathOf(written) : ENDLESS;
 }
@@ -112,9 +116,12 @@ const ALPHABET = [...new Set([...Object.values(CHARACTERS).join(""), ...PARSER, 
                                 "x"])];
 /** A character no candidate is, standing for "more" around a candidate. */
 const MORE = "\ue001";
-/** How the check reads a link to `docs` and `after`, in a value and in a document. */
+/** How the check reads a link to `docs` and `after`: in a value, markup and a plain file. */
 const read = (after) => [paths(row(0, { href: `${URL}/tree/main/docs${after}` }), PAYLOAD),
+                         paths(`see ${URL}/tree/main/docs${after}`),
                          paths(`see ${URL}/tree/main/docs${after}`, { file: "llms.txt" })];
+/** What the model promises for `after`, in the same three kinds. */
+const promises = (after) => ["value", "markup", "text"].map((kind) => [promised(after, kind)]);
 
 test("refuses a value's link to a path where the browser reads on past its end", () => {
   for (const end of ["\n", "\r", "\t", '"', "<", ">", "`", "${", "\r\n", "\t\t", "\n${",
@@ -149,17 +156,24 @@ test("refuses a value's link to a path where the browser reads on past its end",
                                [`git clone ${URL}.git\ncd TinyAssets`, ""]]) {
     assert.deepEqual(paths(row(0, { a: value }), PAYLOAD), [read], JSON.stringify(value));
   }
-  // A server-rendered href stands in the markup, read as a document, and in the payload.
+  // A server-rendered href stands in the markup and in the payload. An HTML parser ends an
+  // attribute's value only at its quote, so the markup reads on past an LF or a space too, as
+  // it must where a client component's href stands in the markup alone (review 6322024572).
   const href = `${URL}/tree/main/docs\n/gone.md`;
   assert.deepEqual(paths(`<a href="${href}">x</a>` + pushed(row(0, ["$", "a", null, { href }]))),
-                   ["docs", ENDLESS]);
+                   [ENDLESS, ENDLESS]);
+  for (const end of ["\n", " ", "\t", "\r\n"]) {
+    assert.deepEqual(paths(`<a href="${URL}/tree/main/docs${end}/gone.md">x</a>`), [ENDLESS],
+                     JSON.stringify(end));
+  }
+  assert.deepEqual(paths(`<code>git clone ${URL}.git\ncd TinyAssets</code>`), [""]);
 });
 
 test("reads or refuses a link as promised, for every end of up to four characters", () => {
   const ends = [""];
   for (const after of ends) {
     if (after.length < 4) ends.push(...ALPHABET.map((each) => after + each));
-    assert.deepEqual(read(after), [[promised(after)], [promised(after, true)]],
+    assert.deepEqual(read(after), promises(after),
                      JSON.stringify(after));
   }
   assert.equal(ends.length, (ALPHABET.length ** 5 - 1) / (ALPHABET.length - 1));
@@ -175,7 +189,7 @@ test("reads every character as promised, and as one of the alphabet's reads", ()
     .concat(["\u00a0", "\u2028", "\ufeff", "\u00e9"]);
   for (const each of candidates) {
     for (const after of places(each)) {
-      assert.deepEqual(read(after), [[promised(after)], [promised(after, true)]],
+      assert.deepEqual(read(after), promises(after),
                        JSON.stringify(after));
     }
     assert.ok(known.has(signature(each)),
@@ -252,9 +266,9 @@ test("reads a page's JSON-LD, its other scripts and a JSON file as their strings
 });
 
 test("leaves the routes that name no path, and reads no other repository's link", () => {
-  const page = `${URL} ${URL}.git ${URL}/ ${URL}/pull/2728 ` +
-               `${URL}/releases/download/android-latest/app-debug.apk ` +
-               "https://api.github.com/repos/x/y";
+  const page = [URL, `${URL}.git`, `${URL}/`, `${URL}/pull/2728`,
+                `${URL}/releases/download/android-latest/app-debug.apk`,
+                "https://api.github.com/repos/x/y"].map((each) => `<p>${each}</p>`).join("");
   assert.deepEqual(linksIn(page, REPO).links.map((each) => Object.keys(each).join()),
                    Array(5).fill("link"));
 });
@@ -423,12 +437,13 @@ test("fails loudly on a bundle that does not parse", () => {
 test("fails each link it cannot read, each path main does not hold, each other repository", () => {
   const held = (path) => ["", "docs", "docs/x"].includes(path);
   const files = [
-    ["index.html", `${URL}/blob/main/docs/x ${URL}/blob/main/docs/gone ${URL}/wiki/Home ` +
-                   "github.com/TinyAssets/Old and github.com/someone/else.git"],
+    ["index.html", [`${URL}/blob/main/docs/x`, `${URL}/blob/main/docs/gone`, `${URL}/wiki/Home`,
+                    "github.com/TinyAssets/Old", "github.com/someone/else.git"]
+      .map((each) => `<p>${each}</p>`).join("")],
     ["_next/static/chunks/a.js", `x="".concat(d,"/tree/main/gone"),y="${URL}/blob/main/"+p`],
     ["_next/static/chunks/b.js", 's=[{path:"tree/main/docs/gone-spec"},{a:"blob/main/gone.md"}]'],
     ["developers/index.html", `<a href="${URL}/tree/main/docs\\new.md">`],
-    // A sentence ends after a document's link; a value's closing punctuation is its path's.
+    // A sentence ends after a plain file's link; a value's closing punctuation is its path's.
     ["llms.txt", `See ${URL}/blob/main/docs/x.`],
     ["developers/index.txt", row(0, [`${URL}/blob/main/docs/x.`, `${URL}/tree/main/../../../x/y`,
                                     `${URL}/blob/main/docs/gone/../x`,
@@ -437,7 +452,8 @@ test("fails each link it cannot read, each path main does not hold, each other r
     ["hosts/index.html", [`https://GitHub.com/${REPO}/blob/main/gone.md`,
                           `https://GITHUB.COM/${REPO}/blob/main/gone.md`,
                           `https://github.com:443/${REPO}/blob/main/gone.md`,
-                          `https://github%2Ecom/${REPO}/blob/main/gone.md`].join(" ")],
+                          `https://github%2Ecom/${REPO}/blob/main/gone.md`]
+      .map((each) => `<a href="${each}">`).join("")],
     // The repository a link names is the one the browser reaches.
     ["_next/static/chunks/c.js",
      'x="https://github.com/vercel/next.js/../../TinyAssets/TinyAssets/blob/main/gone.md"'],
