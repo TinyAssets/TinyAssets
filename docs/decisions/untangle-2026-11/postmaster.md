@@ -156,14 +156,12 @@ the PR's earlier bodies.
   a directory entry, an owner a routing token names), never a binding, and each binds that
   owner as itself.
 
-Every stub at `HEAD`:
+Every stub at `HEAD` in a Worker's `src`, the production code:
 
 - `getByName`: `doors/src/binder.ts` `bound` (for the built binding's owner) and
   `ownerObject` (`Unbound`); the rest are each Worker's own classes, as its rules state
   (`OWN_OBJECTS`): `codemode/src/index.ts` (`CODEMODE`), `sandbox/src/control.ts` (`SLOTS`)
-  and `sandbox/src/index.ts` (`SANDBOXES`). Outside every Worker's source, the test kit's gate
-  Worker (`ci/gate-worker.ts` `#real`) names the object of its own name behind it, in a test's
-  config alone.
+  and `sandbox/src/index.ts` (`SANDBOXES`).
 - The binder functions handing a stub, each through `bound` and so `built`: `bindMcp`,
   `bindApiKey`, `bindDevice`, `bindSandbox`, `bindSync`, `bindDeviceCall`, `bindDeviceSync`,
   `bindDeviceRun`, `bindRun`, `bindOwnerGrant`, `bindTicket` (its `bound`), `bindOwner`,
@@ -176,6 +174,11 @@ Every stub at `HEAD`:
   `poll`).
 - `callDoor` (`tools.ts`), given a `Bound`: called in `api.ts` `serveApi`, `app.ts`
   `ownerTool` and `surface`, and `mcp.ts` `called`.
+
+Harness Workers outside every `src` (`ci/gate-worker.ts` `#real`,
+`gateway/memory/leg-workers.ts` `Tools`, `owner/memory/probe.ts` `Store.signals` and its
+driver) make stubs of their own legs' objects in a test's config only, and nothing there
+reaches production.
 
 ## Found while building (Fact 17)
 
