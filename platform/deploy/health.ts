@@ -13,8 +13,9 @@
  * `telemetry.query`) names them, read 2026-12-13. It filters by Worker and log type alone, each
  * an `in` of one value (the schema's filter leaf: "in, not_in (comma-separated values)"), never
  * by version: every version the Worker ran is counted and read from the groups, so the plan's
- * read before any change (any version of the doors') and a split's (its two versions) send the
- * one query, and the first proves the second's shape reads invocations. `count` is "the sum of
+ * read before any Worker is deployed (any version of the doors') and a split's (its two
+ * versions) send the one query, and the first proves the second's shape reads invocations.
+ * `count` is "the sum of
  * the sample intervals of the stored events", so a sampled day still counts both versions
  * alike: a sampled count summing to a whole number is read like any other, and one that is not
  * a whole number (for example a fractional sample interval) is an answer out of shape

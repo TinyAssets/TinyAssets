@@ -187,10 +187,11 @@ It never counts as "absent".
    version before's by more than `margin_pct` points stops the run there, as a failed smoke
    does; under the floor its errors decide nothing, and the line says what did. A read that
    fails stops the run, never a pass. The splits need the token's Workers Observability Read
-   (above): before any change the plan counts the doors' invocations of any version over the
-   last hour, by the splits' own query, and a token without it makes the plan say no Worker
-   takes the splits this run, which then go from 0% to 100%; none counted (their cron runs
-   within every hour) stops the run, since the splits' read would read nothing. The splits
+   (above): before any Worker is deployed the plan counts the doors' invocations of any
+   version over the last hour, by the splits' own query, and a token without it makes the
+   plan say no Worker takes the splits this run, which then go from 0% to 100%; none counted
+   (their cron runs within every hour) stops the run, since the splits' read would read
+   nothing. The splits
    lengthen the apply job by about 15 minutes, 12 of them the holds, to about 20; its timeout
    is 50, set from that typical run, not from every bound, which passes it (`platform-deploy.yml`,
    the arithmetic beside it), and the first live run measures it.

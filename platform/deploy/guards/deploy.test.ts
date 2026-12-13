@@ -3499,7 +3499,7 @@ describe("the rollout record and mode rollback", () => {
       expect(serving(w)).toEqual(Object.fromEntries(WORKERS.map((worker, at) =>
         [NAMES[worker]!, `${MADE_ID(at + 1)}@100`])));
       // The token cannot read Workers Logs (none given): the doors' one read was refused, so
-      // no Worker takes the split stages, and the plan says so before any change.
+      // no Worker takes the split stages, and the plan says so before any Worker is deployed.
       expect(SPLITS.length).toBeGreaterThan(0);
       expect(work.plan).toContain(SPLITS_REFUSED);
       expect(new Set(w.events.filter((event) => event.startsWith("count "))))
@@ -3725,8 +3725,8 @@ describe("the rollout record and mode rollback", () => {
       }
     });
 
-    it("reads the doors' invocations of any version before any change: one deployed minutes " +
-       "ago may have logged none", async () => {
+    it("reads the doors' invocations of any version before any Worker is deployed: one " +
+       "deployed minutes ago may have logged none", async () => {
       // The plan, before any change: an older version's invocations in the last hour prove the
       // read, though the one the doors serve logged none (a split's window holds neither).
       const w = world({ held: true, kept: { "older-doors": DOORS },
@@ -3738,19 +3738,21 @@ describe("the rollout record and mode rollback", () => {
       expect(w.events.filter((event) => CHANGE.test(event))).toEqual([]);
     });
 
-    it("stops before any change when Workers Logs hold none of the doors' invocations or "
-       + "count them out of shape, and at a split whose read fails, never a pass", async () => {
+    it("stops before any Worker is deployed when Workers Logs hold none of the doors' "
+       + "invocations or count them out of shape, and at a split whose read fails, never a pass",
+       async () => {
       const silent = world({ held: true, logged: {} });
       await expect(runMode(silent, "dark", ["--yes"], RUN)).rejects.toThrow(
         `Workers Logs hold no invocation of ${DOORS}, of any version, over the last ` +
         "hour, though its cron runs within every hour (doors/wrangler.jsonc): the split " +
-        "stages' health read, the same query, would read none, so nothing is deployed");
+        "stages' health read, the same query, would read none, so no Worker is deployed");
       expect(silent.events.filter((event) => event.startsWith("wrangler "))).toEqual([]);
-      // A count not a whole number is never guessed: the read before any change names itself.
+      // A count not a whole number is never guessed: the doors' read names itself.
       const sampled = world({ held: true, logged: fine({ "before-doors": [92.5, 7.5] }) });
       await expect(runMode(sampled, "dark", ["--yes"], RUN)).rejects.toThrow(
-        "the doors' Workers Logs read before any change failed (the Workers Logs count answered " +
-        'out of shape (a count 92.5 of "before-doors", outcome "ok")): nothing is deployed');
+        "the doors' Workers Logs read before any Worker is deployed failed (the Workers Logs " +
+        'count answered out of shape (a count 92.5 of "before-doors", outcome "ok")): no Worker ' +
+        "is deployed");
       expect(sampled.events.filter((event) => CHANGE.test(event))).toEqual([]);
       const gateway = MADE_ID(WORKERS.indexOf("gateway") + 1);
       for (const status of [403, 500] as const) {

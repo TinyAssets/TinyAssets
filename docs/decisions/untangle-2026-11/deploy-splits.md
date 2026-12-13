@@ -55,10 +55,11 @@ The research came first (Fact 14).
    in floats 2 of 100 before and 7 of 100 new, exactly 5 points, read as more and stopped
    (review 6319755727). A count that is not a safe whole number (for example a fractional
    sample interval) is an answer out of shape and stops the read, with the rollback named
-   at a split and nothing deployed before any change; a sampled count summing to a whole
+   at a split, no Worker deployed at decision 3's read; a sampled count summing to a whole
    number is read like any other. A version before with no invocations reads as 0 of 1
    (reviews 6319906466, 6320052290).
-3. **Before any change the plan proves the read** (`taken`): the doors' invocations of any
+3. **Before any Worker is deployed the plan proves the read** (`taken`; in the apply job
+   after storage, secrets and the rollout record are written): the doors' invocations of any
    version over the last hour. Not of the version they serve: before the cutover their only
    invocations are their cron's (every 10 minutes), so a version deployed minutes before had
    none, and a quick roll-forward would have stopped on a false message (review 6319165316).
@@ -70,8 +71,8 @@ The research came first (Fact 14).
    before. This departs from `deploy-stages.md` item 3 ("stops the run"): AGENTS.md Fact 4 keeps
    a host-only act to a row that blocks nothing, and stopping every deploy until the founder
    edits a token would block on it. It is no silent pass: the plan says which shares the run
-   takes and why before any change, and the apply job holds that line. The same skip, saying
-   why, holds while the doors serve no version yet.
+   takes and why before any Worker is deployed, and the apply job holds that line. The same
+   skip, saying why, holds while the doors serve no version yet.
 4. **One query shape for both reads**: the count filters by Worker and log type alone, each
    an `in` of one value (the schema's filter leaf: "in, not_in (comma-separated values)",
    https://raw.githubusercontent.com/cloudflare/api-schemas/main/openapi.json, read

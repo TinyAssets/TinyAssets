@@ -2223,12 +2223,13 @@ const workers = step<"cloudflare" | "account" | "wrangler" | "stage" | "setting"
 
 /**
  * The shares below 100 a run takes each Worker the stages hold through (`STAGES`): every one once
- * Workers Logs read (`tallies`), else those at 0% alone, said once before any change and why. The
+ * Workers Logs read (`tallies`), else those at 0% alone, said once before any Worker is deployed
+ * and why (in the apply job, after storage, secrets and the rollout record are written). The
  * read is the doors' invocations over the last hour, of any version (one deployed minutes ago may
  * have none yet), which their cron (`doors/wrangler.jsonc` `triggers`) and the platform canary
  * make. It is the splits' own query (`tallies`), so none counted means that query reads nothing,
- * and it stops the run, before any change in either job, as a read that fails or answers out
- * of shape does. A refusal is the token's missing permission, the founder's to add
+ * and it stops the run, before any Worker is deployed in either job, as a read that fails or
+ * answers out of shape does. A refusal is the token's missing permission, the founder's to add
  * (checklist.md), which blocks no deploy (AGENTS.md Fact 4): the plan says no Worker takes the
  * splits. Nothing is read while no share is a split or no Worker serves a version to deploy
  * beside.
@@ -2256,8 +2257,8 @@ async function taken(run: Run, { say }: Pick<Reporter, "say">,
     read = await tallies(got.cloudflare, got.account, doors.name,
                          new Date(now.getTime() - HEALTH_PROOF_MS), now);
   } catch (error) {
-    throw new Error(`the doors' Workers Logs read before any change failed (${
-      (error as Error).message}): nothing is deployed`);
+    throw new Error(`the doors' Workers Logs read before any Worker is deployed failed (${
+      (error as Error).message}): no Worker is deployed`);
   }
   if ("refused" in read) {
     return none(`the Cloudflare token lacks ${TELEMETRY_PERMISSION}, which their health read ` +
@@ -2266,8 +2267,8 @@ async function taken(run: Run, { say }: Pick<Reporter, "say">,
   if (Object.values(read.tallies).every((tally) => tally.invocations === 0)) {
     throw new Error(`Workers Logs hold no invocation of ${doors.name}, of any version, over the ` +
                     "last hour, though its cron runs within every hour (doors/wrangler.jsonc): " +
-                    "the split stages' health read, the same query, would read none, so nothing " +
-                    "is deployed (every Worker logs each invocation: ci/kit/config.ts)");
+                    "the split stages' health read, the same query, would read none, so no " +
+                    "Worker is deployed (every Worker logs each invocation: ci/kit/config.ts)");
   }
   say(`Workers Logs hold invocations of ${doors.name} over the last hour: the split stages' ` +
       "health read, the same query, reads them");
