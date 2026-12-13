@@ -142,16 +142,20 @@ hook lets a failed call through.
   every kind (`Actions.ruledKinds`, `device-hooks.md`), is not taken there (`runs.ts` `takes`) and
   runs in the sandbox, where the managed hook holds. It is an `http` hook with `onFailure: "block"`,
   and the record says `fails: closed` with no `alterable`. So `ruleNotes` holds a rule at
-  `claude-code` with no `fails_open`. §2 measured that its PreToolUse deny wins over
-  `--allowedTools=mcp__<server>`. So allowing every server's tools there takes no rule away, and it
+  `claude-code` with no `fails_open`. §2 measured that a PreToolUse deny wins over
+  `--allowedTools=mcp__<server>`, from a `--settings` command hook; the managed `http` hook's deny
+  was not measured against it. Both answer with the same PreToolUse decision, which is why the deny
+  is taken to hold there too. So allowing every server's tools there takes no rule away, and it
   stays per server.
 
 ## 4. The next pair run, and the pin
 
-The image's tag reads only the records' install sections (`template/image.ts` `tag`), so it
-does not move. The runner bundle carries the records, and the probes bundle carries the
-probe, so both digests move. The next deploy needs a pair check of the merged pair, then the
-pin PR (`passed.json` and the runner's pin), as `template-pin.md` built it.
+The image's tag hashes `image.py`, the E2B SDK's lock, the spec and every staged file, the engines'
+install bundle and the locks among them (`template/image.ts` `tag`). None of them changes: the
+install bundle imports `sources/src/schema.ts` only for types (`runner/core/install.ts`), so its
+bytes stay, and the tag does not move. The runner bundle carries the records, and the probes bundle
+carries the probe, so both digests move. The next deploy needs a pair check of the merged pair, then
+the pin PR (`passed.json` and the runner's pin), as `template-pin.md` built it.
 
 ## Found while building
 
