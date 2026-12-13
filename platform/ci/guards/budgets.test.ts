@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { Budgets } from "../classes";
+import { BUDGETS, type Budgets } from "../classes";
 import { PLATFORM } from "../paths";
 
 interface Row { project: string; test: string; ms: number; large: boolean;
@@ -82,6 +82,15 @@ describe("budgets.mjs", () => {
       .toThrow(/measure no a\/guards: read a run's whole set/);
     expect(() => derive(budgets, [row("b", 20, 20), rest[0]!], "run 2"))
       .toThrow(/measure no large/);
+  });
+
+  // The runner is every figure's unit, so the file is one call's output: a figure read by
+  // hand from other reports (sandbox/workerd's, #6087) is read against a runner that never
+  // measured it, which derive refuses.
+  it("holds budgets.json to one measurement: every figure names its runner's reads", () => {
+    const figures = { ...BUDGETS.medium, large: BUDGETS.large };
+    expect(Object.entries(figures).filter(([, f]) => f.measured !== BUDGETS.runner.measured)
+      .map(([name]) => name)).toEqual([]);
   });
 
   // #5610's contract leg ran on a runner about five times slower than usual, and its

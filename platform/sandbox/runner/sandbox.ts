@@ -32,8 +32,8 @@ export function binPath(record: Served): string {
 
 export const SANDBOX: Layout = Object.freeze({
   workspace: WORKSPACE, state: STATE_DIR, homes: HOMES, systems: SYSTEM, sync: SYNC_HOME,
-  ruleOwner: 0, bin: binPath, hookProgram, place: "sandbox", node: [process.execPath],
-  doorsPort: 711,
+  scratch: "/scratch", ruleOwner: 0, bin: binPath, hookProgram, place: "sandbox",
+  node: [process.execPath], doorsPort: 711,
 });
 
 /** The VM's `script`, by which a sign-in runs on a terminal of its own (`onTerminal`). */
