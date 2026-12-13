@@ -1,4 +1,4 @@
-# #PR as built (2026-12-13)
+# #6089 as built (2026-12-13)
 
 `untangle/sandbox-stall-1005`: #6087's owed line, that `sandbox.test.ts`'s look tests stall to
 their timeout on CI after "one failed look logged, then nothing" (`:1005` "renews on the last

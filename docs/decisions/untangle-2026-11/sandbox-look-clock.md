@@ -114,4 +114,4 @@ each, and `:2144` failed once (the move made before the `/age`). Unloaded, `:204
   (`untangle/sandbox-stall-1005`).~~ No wait in the look hangs: the logged line is a batch
   flushed at the test's end, and `:1023`'s report 10.6 s past its timeout is workerd frozen,
   in windows that line up with the guards' template files finishing; the guards now run in
-  their own leg, unproven, its proof owed in `sandbox-stall-1005.md` (#PR).
+  their own leg, unproven, its proof owed in `sandbox-stall-1005.md` (#6089).
