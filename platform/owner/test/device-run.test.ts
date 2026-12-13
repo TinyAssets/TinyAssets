@@ -179,6 +179,43 @@ describe("a paired device as a place", () => {
   });
 });
 
+describe("a plan at its vendor's limit", () => {
+  it("moves the agent's unattended run to a plan on the owner's computer, waiting for room " +
+     "there before going back to the refused one", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
+    await ownerPlaces(r.stub, r.bind(), (places) => ({ ...places,
+                                                     agents: { desk: { places: ["device"] } } }));
+    // Claude's plan in the sandbox refuses main's run, no reset stated.
+    const { run, start } = await ownerRun(r.stub, r.bind());
+    expect(run).toMatchObject({ engine: "claude-code", place: "sandbox" });
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [
+      { seq: 1, at: 1, event: { type: "assistant", message: { content: [] },
+                                error: "billing_error" } }], end: { exit_code: 1 } });
+    // The computer, its own sign-in to the plan, room for one run, which desk's takes.
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link, { capacity: 1 });
+    const busy = await placedAt(r, device, link, "desk");
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "brief",
+                                      at: Date.now() / 1000 + 3600 });
+    await sqlIn(r.stub, "UPDATE run_schedules SET next_at = ?", Date.now() / 1000 - 1);
+    await lanePass(r);
+    const [scheduled] = (await r.stub.runList(r.bind(), { limit: 1 })).runs;
+    expect(await r.stub.agentStatus(r.bind(), { run_id: scheduled!.run_id }))
+      .toMatchObject({ agent: "main", initiator: "schedule", state: "waiting",
+                       code: DEVICE_BUSY });
+    // Desk's run ends: main's starts on the computer's sign-in.
+    await sqlIn(r.stub, "UPDATE runs SET state = 'unknown', settled_at = ? WHERE id = ?",
+                Date.now() / 1000, busy.run.run_id);
+    await lanePass(r);
+    await until(() => launched(link).includes(scheduled!.run_id), "the scheduled run's launch");
+    expect(await r.stub.agentStatus(r.bind(), { run_id: scheduled!.run_id }))
+      .toMatchObject({ engine: "claude-code", place: `device:${device}` });
+  });
+});
+
 describe("a device's run stopped", () => {
   it("is settled unknown once its heartbeat lapses, never away", async () => {
     const r = await gated();

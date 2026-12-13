@@ -1,0 +1,86 @@
+# vendor-limit-move as built (2026-12-13)
+
+`untangle/vendor-limit-move`: ADR-040 decision 2's "A subscription at its limit. The run waits,
+or it goes to another subscription source the owner has. It never goes to a metered source by
+default." The hold and the notice were built (`vendor-limit-stop.md`, `vendor-limit-reset.md`);
+the move was owed under `untangle/vendor-limit-stop`'s name, which had landed, so the owed lines
+moved to this branch.
+
+## Research (main 1eb34e9d2, 2026-12-13)
+
+- **The code.** `runs.ts` `#pick` is the one rule (`choose`, `preview`, the lane's waiting
+  runs, mail and schedule runs). It knew nothing of a vendor's limit: an agent whose plan had
+  just refused a run was placed on that plan again, the strongest. The limit's record is already
+  on the run row: `code = 'vendor_limit'`, the vendor's latest stated reset (`vendor_reset`), and
+  for a key whose limit (`limitOf`). A settled run's grant, and with it a key's connection, is
+  gone (`settle`).
+- **The vendors' verdicts.** Claude Code's sign-in may run unattended in the sandbox and at a
+  device; Codex's only at a device; Gemini's at neither (each record's `cli.unattended`). So an
+  unattended run in the sandbox has one plan today, and moves to a device's plan or a sign-in
+  elsewhere; an attended one can move to Codex or Gemini in the sandbox.
+- **Market leaders** (read 2026-12-13). LiteLLM's router cools a deployment down on a 429 and
+  serves from the others, then its fallbacks (docs.litellm.ai/docs/routing); Copilot moves the
+  next request to an included model once premium requests run out
+  (docs.github.com/en/copilot/concepts/billing/copilot-requests); Claude Code's
+  `--fallback-model` and OpenRouter's model fallbacks retry one call inside the loop. None re-runs
+  an agent's turn elsewhere: the limited source is skipped for the next request until its window
+  passes.
+
+## Decided
+
+1. **A source at its vendor's limit is read from the runs' rows** (`Runs.#atLimit`), never kept
+   apart: for an agent and authority, each engine, credential and place a run settled
+   `vendor_limit` on, with no later run of theirs served there, while its stated reset is ahead.
+   The reset passing or a served run ends it by what the rows say: no table, no migration, no
+   timer. Its scope is the hold's (`vendor-limit-stop.md` decision 3), so a sandbox's forged
+   event moves only its own authority's runs of that agent.
+   - A key's run refused for an upstream provider's limit holds nothing, as its hold does not.
+   - A settled run keeps no connection, so a key is told apart by its engine and place: two keys
+     on one engine at one place are one source here. The key side's own move is the vendor's
+     fallback list (`model-fallbacks.md`).
+2. **The rule tries such a source after every other acceptable one** (`#pick`): the other
+   subscriptions at any place, then a key the owner's policy makes acceptable (a limited plan
+   cannot take the run now, decision 2's test for a fallback), then the limited source, as
+   before. A place another source would take but that has no room makes the run wait for room
+   first. So nothing reaches a key without the owner's choice, and a run nothing else can take
+   goes where it went.
+3. **Which runs.** Every unattended run (a schedule's, a mail's). An attended run only while a
+   stated reset stands: with none, the owner's own run is the try that tells whether the limit is
+   cleared (`vendor-limit-stop.md` decision 4's "Why the owner runs it"), and its success ends it.
+4. **No run is re-run.** The run that met the limit settles `vendor_limit`; its agent's next
+   input is placed again (ADR-040 decision 1: "Only the next input is placed again"). A run that
+   met the limit after its tool calls would repeat them, and another engine cannot resume its
+   session.
+5. **The owner is told** by the move's own notice (`SOURCE_MOVED`, "its runs now run on your
+   codex plan"), and the vendor's notice says where the agent's other runs go until the reset.
+6. **Against the Direction.** Direction 4's strongest source still ranks within what is
+   acceptable; Direction 2: the verdicts and matchers stay records; Fact 15: only the vendor's
+   reset or a served run ends a limit, no guessed window; Fact 8: the notices say where runs went.
+
+## The cut
+
+A held schedule does not fire before its reset (`#hold`, at the settle that brings the limit), so
+the rule meets it only after a served run of its agent lets the hold go (`#lift`, on any source),
+which a moved mail or attended run now gives. Deciding a held schedule at its fire, with the
+agent's file the lane reads there, changes the hold's settle-time contract and its tests, so it
+is the second cut (Owed).
+
+## What the recorders show
+
+No recorder differs: none drives a vendor's limit, and with none on the rows `#atLimit` is empty.
+
+## Untangle
+
+Found and fixed: the rule's blindness to a limit the runs' rows already record (one read in the
+rule, so every caller gets it). Left, each with its reason: the schedules' settle-time hold
+(Owed); a key told apart by engine and place (decision 1). The diff adds no shim, alias, copied
+value, one-caller parameter, test-only hook, optional binding or special case.
+
+## Owed
+
+- [ ] A schedule the vendor's limit holds is decided at its fire by the place rule (`#pick` with
+  the agent's file the lane reads), held then only where nothing else can take it, so it moves to
+  another subscription without waiting for a served run (`untangle/vendor-limit-move-2`).
+- [ ] live: at the dark redeploy's first run that meets a vendor's limit with another plan
+  connected, the agent's next run lands on that plan (`SOURCE_MOVED`). No session here can provoke
+  a vendor's limit.

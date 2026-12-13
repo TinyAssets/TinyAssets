@@ -41,7 +41,9 @@
  *    at a place that would take it (`TIER_SANDBOXES`, `DEVICE_BUSY`, rung by migration 40's
  *    triggers and a device's arrival) or until what could place it changes (`PLACE_WAITING`,
  *    rung by `placeHeldRung`'s rings; `KEY_OFFERED` when a key could take
- *    it), and the owner is told why and which key could take it;
+ *    it), and the owner is told why and which key could take it. A source the agent's runs met
+ *    their vendor's limit on is tried after every other acceptable one, until its reset
+ *    (`#atLimit`, ADR-040 decision 2's "A subscription at its limit");
  * 7. every run is given its model (the agent's on its own engine's plan or a key that lists
  *    it, else its source's strongest by the same ranking), never its engine's own default;
  * 8. the owner's own limits hold (`OWNER_LIMIT`): an API-key run's source and the owner's
@@ -1188,6 +1190,29 @@ export class Runs {
       || (tiers !== null && this.#host.leases(now).length < tiers[this.#host.tier()].sandboxes);
   }
 
+  /**
+   * The sources `agent`'s runs under `client`'s authority met their vendor's limit on, as their
+   * rows say (ADR-034 decision 7): each engine, credential and place a run settled
+   * `vendor_limit` on, with no later run of theirs served there, while the reset its vendor
+   * stated is ahead. With none stated, only for an unattended run: the owner's own run is the
+   * try that tells whether the limit is cleared (`vendor-limit-stop.md` decision 4), and its
+   * success ends it. A key's run refused for an upstream provider's limit holds nothing
+   * (`#limited`). A settled run keeps no connection (its grant goes), so a key is told apart by
+   * its engine and place. A read.
+   */
+  #atLimit(agent: string, client: string | null, unattended: boolean, now: number):
+      readonly { source: string; credential: CredentialKind; place: string }[] {
+    return this.#sql.exec<{ id: string; source: string; credential: CredentialKind;
+                            place: string }>(
+      "SELECT id, source, credential, place FROM runs AS r WHERE agent = ? AND client IS ? " +
+        "AND state = 'failed' AND code = ? AND place IS NOT NULL AND (vendor_reset > ? OR " +
+        "(vendor_reset IS NULL AND ? = 1)) AND NOT EXISTS (SELECT 1 FROM runs AS s WHERE " +
+        "s.agent = r.agent AND s.client IS r.client AND s.source = r.source AND " +
+        "s.credential = r.credential AND s.place = r.place AND s.state = 'succeeded' AND " +
+        "s.seq > r.seq)", agent, client, VENDOR_LIMIT, now, unattended ? 1 : 0).toArray()
+      .filter((row) => row.credential !== "api_key" || this.#host.limitOf(row.id) !== "upstream");
+  }
+
   /** How many runs are live at `place` (a device's away ones among them). A read. */
   #at(place: string): number {
     return this.#sql.exec<{ n: number }>(
@@ -2133,7 +2158,18 @@ export class Runs {
       }
       return null;
     };
-    const placed = (keyPin === null ? first(plansAt) : null) ?? (metered ? first(keysAt) : null);
+    // A source this agent's runs met their vendor's limit on (`#atLimit`) is tried after every
+    // other acceptable one, and after waiting for room at a place another would take: the run
+    // goes to another subscription, or a key once no plan can take it, by the owner's policy,
+    // else to that source as before (ADR-040 decision 2, "A subscription at its limit").
+    const limits = this.#atLimit(agent, ask.origin?.client ?? null, unattended, now);
+    const at = (offers: (spot: Spot) => Offered[], limited: boolean) => (spot: Spot) =>
+      offers(spot).filter((offer) => limits.some((one) => one.source === offer.engine
+        && one.credential === offer.credential && one.place === offer.place) === limited);
+    const placed = (keyPin === null ? first(at(plansAt, false)) : null)
+      ?? (metered ? first(at(keysAt, false)) : null)
+      ?? (roomless === null && keyPin === null ? first(at(plansAt, true)) : null)
+      ?? (roomless === null && metered ? first(at(keysAt, true)) : null);
     if (placed !== null) {
       return placed;
     }
@@ -3144,7 +3180,8 @@ function latest(one: number | null, other: number | null): number | null {
  * which credential, and what `#limited` does. Where its vendor said an upstream provider's
  * limit refused it (`limit`), that the provider was busy and nothing waits; else what `#hold`
  * does: with a reset, no schedule fires before it, a repeating one at its first time after it;
- * with none, the repeating ones stop until a run is served. The reset, a time the platform
+ * with none, the repeating ones stop until a run is served; and where its other runs go
+ * meanwhile (`#atLimit`). The reset, a time the platform
  * parsed from the VM's report (`resetAt`), is data beside the notice once a batch states it,
  * never its words: one notice an agent, sandbox, engine and credential (`#hold` holds an
  * agent's schedules a sandbox), however many runs and batches meet the limit.
@@ -3160,7 +3197,10 @@ function vendorNotice(row: RunRow, engine: string, limit: RunLimit | null): stri
     "notice: none of its scheduled runs starts before it, a repeating one next at its first " +
     "time after it. Where it stated none, its repeating schedules wait until one of its runs " +
     "is served again: once the limit or billing is cleared, run it yourself and they resume. " +
-    "A run you start before then may be refused again.";
+    "Until then its other runs go to another plan of yours that can take them, or to a key " +
+    "only where you let one run when no plan can; one you start yourself goes " +
+    "back to the refused one where it stated no reset. A run you start before then may be " +
+    "refused again.";
 }
 
 /**

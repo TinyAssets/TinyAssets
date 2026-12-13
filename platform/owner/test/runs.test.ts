@@ -1210,6 +1210,45 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
     }
   });
 
+  it("places an agent's next unattended run on the key an upstream provider refused, no limit " +
+     "of the key's, and off one its vendor's own limit refused, onto the owner's other key",
+     async () => {
+    for (const limit of ["upstream", "account"] as const) {
+      const r = await gated();
+      const a = await r.connect("sk-good");
+      await r.connect("sk-good-2", OPENAI, "B");
+      await meteredFallback(r.stub, r.bind());
+      const { run, start } = await ownerRun(r.stub, r.bind(), { engine: "auto", scopes: [] });
+      expect(run, limit).toMatchObject({ engine: "claude-code", credential: "api_key" });
+      const egress = r.bind({ sandbox: {
+        kind: "egress", generation: 1, secret: hashed(secretOf(start)), token: verifyToken(
+          env.ROUTING_KEYRING, "egress", egressTokenOf(start.network!.network)!)!.hash } });
+      const { reservation } = await r.stub.egressOpen(egress, {
+        run: start.run, connection: a, method: "POST", path: "/v1/messages", bytes_hint: 120 }) as
+        { reservation: string };
+      expect(await r.stub.egressReserve(egress, { reservation, model: start.model, tier: null,
+                                                  fallbacks: [] })).toMatchObject({ ok: true });
+      expect(await r.stub.egressSettle(egress, {
+        reservation, outcome: "complete", status: 429, bytes: 0,
+        spend: { state: "failed", limit } })).toEqual({ settled: true });
+      await r.stub.runEvents(runnerBinding(r, start), { frames: [
+        { seq: 1, at: 1, event: { type: "assistant", message: { content: [] },
+                                  error: "rate_limit" } }], end: { exit_code: 1 } });
+      expect(await r.stub.agentStatus(r.bind(), { run_id: start.run }), limit)
+        .toMatchObject({ state: "failed", code: "vendor_limit", limit });
+      await r.stub.agentRun(r.bind(), { agent: "main", input: "brief",
+                                        at: Date.now() / 1000 + 3600 });
+      await r.sql("UPDATE run_schedules SET next_at = ?", Date.now() / 1000 - 1);
+      await r.stub.fileMkdir(r.bind(), { path: "/workspace/fire", expected_etag: null });
+      await drainDue(r.stub);
+      const next = await startOf(r.stub, (await recorder(r.stub)).starts.at(-1)!.run);
+      expect(next.run, limit).not.toBe(start.run);
+      const [granted] = await r.sql("SELECT connection FROM run_grants WHERE run = ?",
+                                    next.run) as { connection: string }[];
+      expect(granted!.connection !== a, limit).toBe(limit === "account");
+    }
+  });
+
   it("lets go the notice of a hold a later run lifts, on another engine or credential: " +
      "served, or refused by an upstream provider", async () => {
     const [gpt] = await catalog(OPENAI);
