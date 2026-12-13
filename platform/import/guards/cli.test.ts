@@ -4,7 +4,7 @@
  * counts alone on stdout, and the job, bundled as it ships, runs in plain Node.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync,
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync,
          writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TIERS } from "../../ci/fixtures";
 import { mountProblem } from "../backup";
+import { HELD } from "../bundle";
 import { main } from "../cli";
 import { ALICE, BOB, fixture, FOUNDER, keyOf, NEWBIE, UIDS } from "./fixture";
 
@@ -127,6 +128,25 @@ describe("the job's entry", () => {
     expect(readdirSync(priv)).toContain(keyOf(FOUNDER));
     expect(main(["bundle", f.work, "--tiers", control, "--exclude", list, "--dry-run"],
                 () => mounted, backing)).toBe(0);
+  });
+
+  it("exits 3 from the bundle while it holds an excluded owner's published app", () => {
+    // The founder is backed up, never refused, yet their app's link goes dark at `routes`:
+    // the bundle step is red, not green until the window's `close` refuses.
+    const { f, scratch, control, mounted, backing } = setup();
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const published = join(f.work, "data", "_data", ".published");
+    mkdirSync(published, { recursive: true });
+    writeFileSync(join(published, "apps.json"),
+                  JSON.stringify({ "founder-game": { owner: FOUNDER, name: "Founder game" } }));
+    const list = join(scratch, "exclude.txt");
+    writeFileSync(list, `${FOUNDER}\n`);
+    const priv = join(scratch, "private");
+    expect(main(["bundle", f.work, "--tiers", control, "--exclude", list, "--out",
+                 join(scratch, "out"), "--private", priv], () => mounted, backing)).toBe(3);
+    expect(readdirSync(priv)).toContain(HELD);
+    expect(main(["bundle", f.work, "--tiers", control, "--exclude", list, "--dry-run"],
+                () => mounted, backing)).toBe(3);
   });
 
   it("runs bundled as it ships, in plain Node, and refuses images it does not see mounted", () => {
