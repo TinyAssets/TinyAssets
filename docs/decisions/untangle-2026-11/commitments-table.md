@@ -55,8 +55,8 @@ The mechanical check, and where it lives:
 - `tests.yml`'s required `process` job runs `scripts/tests/` on every event, and the dry run
   runs it again on the manifest's tree. So a small pytest file there is checked twice with
   no new job, and a proof the cutover deletes fails before the window.
-- Not in `review_checks.py`: its commands serve the PR body and the queue, and the table needs
-  no command.
+- Not in `review_checks.py`: its commands serve the PR body and the queue. The table's own
+  command and owed rule came later (`window-owed-check.md`).
 
 The cutover's gate: `platform/deploy` has no window precheck. The window's runner is
 `import-window.yml`'s first step and `window.sh`, which refuse on their inputs, the host and the
