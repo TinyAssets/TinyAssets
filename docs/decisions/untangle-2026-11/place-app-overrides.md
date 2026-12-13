@@ -61,12 +61,19 @@ what is owed.
    file saves against its etag. One rule (`unchanged`) for every place write, not a check per
    control: `keyedSet` for the overrides, the pin and the every-agent fallback, and
    `fallbackSet` for an agent's, against whether the screen drew it in the list (review
-   6319306768). A waiting run's key offer saves against "off", what its offer stands on, and
-   the key-only question against what it read; on an agent's page the offer's save draws its
-   source and model sections again, as their own saves do (review 6319415632). Every place
-   write says its words and redraws through `writePlaces`.
+   6319306768). A waiting run's key offer saves against the screen's own read of the policy
+   and offers only what that read does not hold yet (review 6319555552): on an agent's page
+   that read is the page's one (`readPlaces`), renewed by each section's read, which draws the
+   moves again, so a save of the page's own never reads as another tab's; Past runs reads it
+   with the runs. The offer's save draws the source and model sections again, as their own
+   saves do (review 6319415632), and the key-only question saves against what it read. Every
+   place write redraws through `writePlaces`, then says its words, so its words mean the
+   screen shows what was saved.
 6. **Cut**: naming the AI app a run is on, and its hand-off's state, is its own PR,
-   `untangle/place-app-names` (Owed), as `place-app-2.md` named it if this one grew.
+   `untangle/place-app-names` (Owed), as `place-app-2.md` named it if this one grew. The
+   window does not wait for it (review 6319555552): no ADR decides it and no commitments row
+   holds it, and the window opens once no row is owed (`window-owed-check.md`); `tasks.md`'s
+   PL9 had it "before the window" as the `place-overrides` row's, a row that never named it.
 
 **Against the intent.** Direction 3: each override is the plain choice the policy holds (a set
 of places, an ordered list, a switch), drawn as it is stored. The sandbox stays last in every
@@ -120,9 +127,14 @@ the agent's fallback but left its source section as drawn, so setting the fallba
 was refused as another tab's change (decision 5); `writePlaces`' comment still said only an
 override's or a pin's save refuses a stale screen.
 
+Found in review 6319555552 and fixed here: a save in the agent page's source section left the
+waiting run's offer drawn from the run's last read, so the offer then refused as another tab's
+change (decision 5: the offer draws from the page's own policy read); the naming's owed line
+said "before the window", which nothing holds (decision 6).
+
 ## Owed
 
 - [ ] The app naming which AI app a run is on or moves to, and its hand-off's state: the run's
   answer (its receipt and the run list) carrying its main place's app, by its wake record or
   its client's vendor, never the name its app chose, and whether its hand-off was read, from
-  the mailbox's own record (`untangle/place-app-names`, before the window).
+  the mailbox's own record (`untangle/place-app-names`).

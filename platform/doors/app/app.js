@@ -175,9 +175,10 @@ function movedSaid(moved) {
  * or null once a fallback was saved.
  * @param {Run} run
  * @param {string} agent
+ * @param {object} places the owner's `places` table as the screen read it
  * @param {(moved: Run | null) => Promise<unknown>} after
  */
-function runMoves(run, agent, after) {
+function runMoves(run, agent, places, after) {
   const movable = run.movable ?? [];
   if (movable.length === 0 && run.key_offer !== true) {
     return null;
@@ -187,10 +188,12 @@ function runMoves(run, agent, after) {
     say(...movedSaid(moved));
     await after(moved);
   };
-  // The offer stands only while no key may run for it: neither for every agent nor for this one.
+  // The offer saves against the screen's own read, and offers only what that read does not
+  // hold yet: a save of this screen's never reads as another tab's.
+  const { fallback = null, fallback_agents: named = [] } = places.metered ?? {};
   const saved = (agent) => async () => {
-    await writePlaces((places) => agent === null ? everySet(places, true, null)
-                        : fallbackSet(places, agent, true, false),
+    await writePlaces((held) => agent === null ? everySet(held, true, fallback)
+                        : fallbackSet(held, agent, true, named.includes(agent)),
                       agent === null ? w`Saved: your agents use your key whenever no plan can.`
                         : w`Saved: ${agent} uses your key whenever no plan can.`,
                       () => after(null));
@@ -206,15 +209,17 @@ function runMoves(run, agent, after) {
         w`whenever no plan can?`]),
       h("div", { class: "row" },
         action(w`This run`, move({ key: true }), report),
-        action(w`Whenever no plan can, for ${agent}`, saved(agent), report,
-               { class: "quiet" }),
-        action(w`Whenever no plan can, for every agent`, saved(null), report,
-               { class: "quiet" }))] : null);
+        fallback === true || named.includes(agent) ? null
+          : action(w`Whenever no plan can, for ${agent}`, saved(agent), report,
+                   { class: "quiet" }),
+        fallback === true ? null
+          : action(w`Whenever no plan can, for every agent`, saved(null), report,
+                   { class: "quiet" }))] : null);
 }
 
 /**
  * The owner's `places` table as `change` makes it from the table held (`{}` when none), written
- * whole in their session, then `words` said and the screen drawn again (`after`): where their
+ * whole in their session, then the screen drawn again (`after`) and `words` said: where their
  * agents run and on what is their policy alone (ADR-040 decisions 2 and 3), and every choice the
  * app offers is one such write. `change` reads the table as it is now, and every place write
  * refuses what a stale screen drew (`unchanged`): then nothing is written, the owner is told, and
@@ -230,15 +235,15 @@ async function writePlaces(change, words, after) {
     if (!(error instanceof Changed)) {
       throw error;
     }
+    await after();
     say([w`Not saved: that changed since this page was drawn, in another tab or on another `,
       w`device. It is shown again as it stands now.`], "bad");
-    await after();
     return;
   }
   await call("policy/write", { expected_generation: held.generation,
                                policy: { ...rest, places: changed } });
-  say(words);
   await after();
+  say(words);
 }
 
 /**
@@ -992,6 +997,9 @@ async function agent(name) {
   const moves = h("div", {});
   // The run and state its moves were drawn for: a read that finds them so redraws nothing.
   let movesFor = null;
+  // The owner's `places` table as this page last read it (none until its first read), which
+  // its run's moves draw from: each section's read renews it and draws them again.
+  let places = null;
   const cancel = h("span", {});
   const message = h("textarea", { placeholder: w`Say something to ${name}` });
 
@@ -1007,16 +1015,17 @@ async function agent(name) {
       : JSON.stringify([run.run_id, run.state, run.code, run.movable, run.key_offer]);
     if (now !== movesFor) {
       movesFor = now;
-      fill(moves, run === null ? null : runMoves(run, name, async (moved) => {
-        if (moved !== null) {
-          talk.run = moved;
-        } else {
-          // The offer's yes is the owner's policy: the sections that draw it, as their own saves.
-          await showSource();
-          await showModel();
-        }
-        await settle();
-      }));
+      fill(moves, run === null || places === null ? null
+        : runMoves(run, name, places, async (moved) => {
+          if (moved !== null) {
+            talk.run = moved;
+          } else {
+            // The offer's yes is the owner's policy: the sections that draw it, as their saves.
+            await showSource();
+            await showModel();
+          }
+          await settle();
+        }));
     }
     const live = run !== null && LIVE_STATES.includes(run.state);
     fill(cancel, live ? action(w`Stop this run`, async () => {
@@ -1121,16 +1130,22 @@ async function agent(name) {
     fill(model, modelLine(w`A run you start now`, attended),
          modelLine(w`A run on your schedule, now`, unattended));
   };
+  const readPlaces = async () => {
+    places = (await call("policy")).policy.places ?? {};
+    movesFor = null;
+    showRun();
+    return places;
+  };
   const source = h("div", {});
   const showSource = async () => {
-    fill(source, await sourceChoices(name, async () => {
+    fill(source, await sourceChoices(name, await readPlaces(), async () => {
       await showSource();
       await showModel();
     }));
   };
   const where = h("div", {});
   const showWhere = async () => {
-    fill(where, await placeChoices(name, async () => {
+    fill(where, await placeChoices(name, await readPlaces(), async () => {
       await showWhere();
       await showModel();
     }));
@@ -1192,12 +1207,12 @@ function modelKeys(connections, records) {
  * ADR-040 decision 2 has them: a pin ("Always use this key for this agent", `places.sources`),
  * which holds whatever else is connected, and its own fallback ("Use my key whenever no plan
  * can, for <agent>", `places.metered.fallback_agents`), which lets a key run only when no plan
- * can. Each saved on its own; `after` draws what they change again.
+ * can. Each saved on its own, drawn from `places`, the owner's table as the page read it;
+ * `after` draws what they change again.
  */
-async function sourceChoices(agent, after) {
-  const [{ policy }, { connections }, { sources: records }] = await Promise.all([
-    call("policy"), call("connections/list"), call("sources")]);
-  const places = policy.places ?? {};
+async function sourceChoices(agent, places, after) {
+  const [{ connections }, { sources: records }] = await Promise.all([
+    call("connections/list"), call("sources")]);
   const pin = places.sources?.[agent] ?? null;
   const keys = modelKeys(connections.filter((c) => c.status === "active"), records);
   const plans = records.filter(isPlan);
@@ -1243,11 +1258,11 @@ async function sourceChoices(agent, after) {
 /**
  * Where `agent` may run, the owner's policy keyed by its name (ADR-040 decision 3): its own
  * places (`places.agents.<name>.places`), which stay with the name through a delete or a rename
- * until the owner changes them, else the owner's default places. `after` draws what they change.
+ * until the owner changes them, else the owner's default places, drawn from `places`, the
+ * owner's table as the page read it. `after` draws what they change.
  */
-async function placeChoices(agent, after) {
-  const [{ policy }, facts] = await Promise.all([call("policy"), call("places")]);
-  const places = policy.places ?? {};
+async function placeChoices(agent, places, after) {
+  const facts = await call("places");
   const drawn = places.agents?.[agent] ?? null;
   const own = drawn?.places ?? null;
   const checks = placeChecks(facts, own ?? places.default_places ?? null);
@@ -2078,7 +2093,8 @@ async function chain(box, messageId, after = 0) {
 async function history(arg) {
   const turn = turnOf("history", arg);
   const before = arg === null ? undefined : Number(arg);
-  const { runs, next } = await call("runs", before === undefined ? {} : { before });
+  const [{ runs, next }, { policy }] = await Promise.all([
+    call("runs", before === undefined ? {} : { before }), call("policy")]);
   const mail = h("div", {});
   paint(turn,
        h("h1", {}, w`Past runs`),
@@ -2093,7 +2109,8 @@ async function history(arg) {
                              run.agent)),
                h("td", {}, STATE_WORDS[run.state] ?? run.state,
                  run.code === null ? null : [w`: `, inWords(run.code)],
-                 runMoves(run, run.agent, () => redraw("history", arg))),
+                 runMoves(run, run.agent, policy.places ?? {},
+                          () => redraw("history", arg))),
                h("td", {}, placeWords(run.place)),
                h("td", {}, run.engine),
                h("td", {}, run.started_at === null ? w`—` : when(run.started_at)),

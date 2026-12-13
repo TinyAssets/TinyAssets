@@ -536,6 +536,21 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
   await page.locator(".message.good", {
     hasText: "Saved: waiter uses your key only when you choose." }).waitFor();
   assert.equal((await api("policy")).body.policy.places.metered?.fallback_agents, undefined);
+  // The fallback set from the source section while a run waits with the offer: the offer
+  // drops what the page's own save now holds, so it never reads as another tab's change.
+  await ask("once more");
+  const offered = page.getByRole("button", { name: "Whenever no plan can, for waiter" });
+  await offered.waitFor();
+  await mine.check();
+  await source.getByRole("button", { name: "Set the fallback" }).click();
+  await page.locator(".message.good", {
+    hasText: "Saved: waiter uses your key whenever no plan can." }).waitFor();
+  assert.equal(await offered.count(), 0);
+  const third = await startBeyond([...known, first.run, second.run]);
+  assert.equal(third.credential, "api_key");
+  await report(third, { frames: [], end: { exit_code: 0 } });
+  await page.locator("main p.muted", { hasText: /^Done in your TinyAssets sandbox, with / })
+    .waitFor();
   // Past runs says each run's state and place in words.
   await page.goto(`${ORIGIN}/app#history`);
   const row = page.locator("tr", { hasText: "waiter" }).first();
@@ -662,6 +677,7 @@ test("a key runs only by the owner's choice, each made apart and written to thei
   const { body: { connections } } = await api("connections/list");
   const key = connections.find((c) => c.status === "active" && c.source === "groq");
   const pin = page.locator("section", { hasText: "Which source it runs on" }).getByLabel(/^Pin/);
+  await pin.waitFor();
   const offered = await pin.locator("option").allInnerTexts();
   assert.ok(offered.some((words) => words.includes(key.display_name)), offered.join(" | "));
   assert.deepEqual(offered.filter((words) => words.includes(server)), []);
