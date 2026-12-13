@@ -13,9 +13,9 @@
  *   `rules`) is none: the sandbox Worker's is the runner's bundle, built from the runner's
  *   sources, which are read as themselves. Operator tools are none, run neither on a Worker
  *   nor on the owner's computer: a computer's build scripts (`desktop/build/`, at a release,
- *   on CI) but one an `OUTSIDE` script reaches (`runner.mjs`, which the installer's release
- *   builder imports), the deploy kit (`deploy/`, from a manual workflow) and the cutover's importer
- *   (`import/`, run by an operator in the window).
+ *   on CI) but one an `OUTSIDE` script reaches (`desktop/build/runner.mjs`, which the
+ *   installer's release builder imports), the deploy kit (`deploy/`, from a manual workflow)
+ *   and the cutover's importer (`import/`, run by an operator in the window).
  * - **pi-ai's imports**: each value a file takes of pi-ai, by name (a namespace, default or
  *   `export *` takes every name, `*`). A type import runs nothing.
  * - **Model calls**: each reference to a member that asks a model (`CALLS`: pi-ai's, held to
