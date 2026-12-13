@@ -554,6 +554,13 @@ def owed_items(text: str) -> list[tuple[int, bool, str]]:
     return [(number, ticked, " ".join(text.split())) for number, ticked, text in items]
 
 
+def open_items(root: Path) -> list[tuple[str, int, str]]:
+    """Every open owed item in the decision files under `root`: (path from it, line, text)."""
+    return [(path.relative_to(root).as_posix(), line, text)
+            for path in sorted((root / _DECISIONS).rglob("*.md"))
+            for line, ticked, text in owed_items(path.read_text(encoding="utf-8")) if not ticked]
+
+
 def owed_problems(base: str, head: str, *, cwd: Path | None = None) -> list[str]:
     """Why merge-base(base, head)..head drops an open owed item or opens one with no fix."""
     def items(blob: bytes) -> list[tuple[int, bool, str]]:
@@ -899,10 +906,8 @@ def _owed(argv: list[str]) -> int:
     if not Path(_DECISIONS).is_dir():
         print(f"no {_DECISIONS} here: run from the repository's root", file=sys.stderr)
         return 2
-    for path in sorted(Path(_DECISIONS).rglob("*.md")):
-        for line, ticked, text in owed_items(path.read_text(encoding="utf-8")):
-            if not ticked:
-                print(f"{path.as_posix()}:{line}: {text}")
+    for path, line, text in open_items(Path(".")):
+        print(f"{path}:{line}: {text}")
     return 0
 
 
