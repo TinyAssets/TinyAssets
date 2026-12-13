@@ -154,10 +154,13 @@ hook lets a failed call through.
 
 The image's tag hashes `image.py`, the E2B SDK's lock, the spec and every staged file, the engines'
 install bundle and the locks among them (`template/image.ts` `tag`). None of them changes: the
-install bundle imports `sources/src/schema.ts` only for types (`runner/core/install.ts`), so its
-bytes stay, and the tag does not move. The runner bundle carries the records, and the probes bundle
-carries the probe, so both digests move. The next deploy needs a pair check of the merged pair, then
-the pin PR (`passed.json` and the runner's pin), as `template-pin.md` built it.
+install bundle does take `sources/src/schema.ts` (through `core/engine-env.ts` and
+`sources/src/run-env.ts`), but what this PR changes there is an interface's two fields and their doc
+comment, which esbuild erases (it keeps no comment but its file-path markers, and `build/bundle.mjs`
+sets `legalComments: "none"`), so its bytes stay, and the tag does not move. The runner bundle
+carries the records, and the probes bundle carries the probe, so both digests move. The next deploy
+needs a pair check of the merged pair, then the pin PR (`passed.json` and the runner's pin), as
+`template-pin.md` built it.
 
 ## Found while building
 
