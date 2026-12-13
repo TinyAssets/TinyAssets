@@ -97,17 +97,22 @@ owed rows join that branch, as the user asked: no gate system of our own here.
    `POST_CUT_AGGREGATE_TOTAL`, the ratchet's displacement bound (58,299; the pins sum to
    49,919), so the bytes are displaced against the earlier prune that bound records. No rule
    in `REVIEW.md` was cut to make room.
-5. **The guard** (`scripts/tests/test_commitments.py`): every backticked path in a proof is a
-   file, every quoted name after it is in that file, an id is never repeated, a `proven` row
-   names its `live:` run, a `proven-by-test-only` row cites a file, and an `owed:` row names a
-   branch or a `tasks.md` item. Each refusal has its own case. A test name is cited by a
-   fragment from one source line, since names wrap across lines. A test file an anchored
+5. **The guard** (`scripts/commitments.py`, run by `scripts/tests/test_commitments.py`): every
+   backticked path in a proof is a file, every quoted name after it is in that file, an id is never
+   repeated, a `proven` row names its `live:` run, a `proven-by-test-only` row cites a file, and an
+   `owed:` row names a branch or a `tasks.md` item. Each refusal has its own case. A test name is
+   cited by a fragment from one source line, since names wrap across lines. A test file an anchored
    manifest edit cuts by hand (`isolation`'s `binder.test.ts`, `busy`'s `memory-counts.test.ts`,
-   `erasure`'s `erasure.test.ts`, `kill`'s and `gradual`'s `deploy.test.ts`) is set aside on the
-   dry run's tree, so the guard reads the manifest (from `HEAD` there, since the tree deletes
-   it) and holds a cited name to that edit's names instead: one it cuts fails on either tree.
-   The first CI run on the manifest's tree found these five. Every anchor is made exact before
-   the window (`ci/kit/cutover.ts`), and then the files are on that tree again.
+   `erasure`'s `erasure.test.ts`, `kill`'s and `gradual`'s `deploy.test.ts`) is set aside on the dry
+   run's tree, so the guard reads the manifest (from `HEAD` there, since the tree deletes it) and
+   holds a cited name to that edit's names instead: one it cuts fails on either tree. The first CI
+   run on the manifest's tree found these five. Every anchor is made exact before the window
+   (`ci/kit/cutover.ts`), and then the files are on that tree again. Since a staying file may not
+   read the manifest once it goes (the cutover's guard, which refused the first cut, a test file
+   reading it), the check is a module, and the manifest's anchored edit of it takes out that
+   reading; the test file's exact edit takes that reading's test. The module is why: an anchored
+   edit of the test file would set the whole test aside on the dry run's tree, so the table would go
+   unchecked there.
 6. **The doc home.** `scripts/check_shapes.py`'s `DOC_HOMES` registers `docs/commitments.md`,
    beside `docs/architecture.md`.
 7. **The gate.** `tasks.md` §9 step 10's "Before it opens" now also says that no row is owed.
@@ -156,13 +161,11 @@ owed rows join that branch, as the user asked: no gate system of our own here.
   dry run.
 - **Hidden link, avoided:** the table cites no untangle log by path, so the cutover's deletion
   of those logs needs no edit of it.
-- **Left, with reason:** the table's parser is the test's `rows`. `untangle/window-owed-check`
-  will need it too, and moves it into a module both import then. A module now would have one
-  caller.
+- **Hidden link, made visible:** the check's reading of the manifest leaves with the manifest,
+  by the manifest's own edit of `scripts/commitments.py`, not by a reader noticing it later.
 - The diff adds no shim, copy of a value, one-caller parameter, test-only hook or special case.
 
 ## Owed
 
 - [ ] The window's runner refuses to open while a row of `docs/commitments.md` is owed,
-  reading the rows by the guard's parser, moved into a module both import
-  (`untangle/window-owed-check`).
+  reading the rows by `scripts/commitments.py`'s `rows` (`untangle/window-owed-check`).

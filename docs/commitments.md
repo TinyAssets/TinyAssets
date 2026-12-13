@@ -4,10 +4,10 @@ What the platform promises its users and the founder, one row per commitment, ea
 proof. The commitments come from `AGENTS.md`'s Direction and product Facts and from ADR-032 to
 ADR-040; ADR-040's placement commitments are the `place-` rows.
 
-- **Proof:** a test file with a test's name in quotes, a canary check, or `live:` and the run
-  that proved it. `scripts/tests/test_commitments.py` holds every cited file and name to the
-  tree, and the cutover's dry run runs it on the manifest's tree, so every proof outlasts the
-  cutover.
+- **Proof:** a test file with a test's name in quotes, a canary check, or `live:` and the run that
+  proved it. `scripts/commitments.py` (run by `scripts/tests/test_commitments.py`) holds every cited
+  file and name to the tree, and the cutover's dry run runs it on the manifest's tree, so every
+  proof outlasts the cutover.
 - **State:** `proven` (a live check passed, its run named), `proven-by-test-only` (CI proves
   it; a live check it still owes is named `live:`), or `owed` (not yet built or proven, naming
   the branch or `tasks.md` item that owes it).
