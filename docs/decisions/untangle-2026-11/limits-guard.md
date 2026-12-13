@@ -484,6 +484,11 @@ rule replacing two branches, and none needed a patch.
   line, so a literal row whose file moved or was deleted passed while the line named it. Every
   row's files are now checked once, before its names, replacing the per-name "is no file" of
   scripts and JSON; every path a row names today resolves from `platform/`.
+- **Main's rows (#6080), merged.** Its three new rows named only a function or wrote a figure
+  with no marker, so the guard failed them on the merge: `sourceList` now ties `MAX_LIST`,
+  `wholeFile` ties `CHUNK_BYTES`, and `SOURCE_RECORD_MAX`' 256 KiB is named. `MAX_LIST` was
+  listed as a `page`, but `sourceList` reads one page and never pages past it (the rest told in
+  `refused`), so it is that row's technical ceiling and leaves the page entry.
 
 ### Mutation runs
 
