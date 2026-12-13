@@ -6,9 +6,11 @@
  * went is told with the place it went at.
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync,
+         writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -117,24 +119,36 @@ function owned(layout: Layout): void {
 
 /**
  * `pruneScratch` at `layout` run as `USER` in a Node of its own, with `live`: what it
- * returned, the index after, and what it logged.
+ * returned, the index after, and what it logged. The child runs `scratch.ts` bundled into a
+ * folder of its own that `USER` may read, and from there, so it reads nothing of a checkout
+ * it may not (a CI runner's home is its own alone).
  */
 function prunedAsUser(layout: Layout, live: readonly string[]) {
-  const core = pathToFileURL(join(import.meta.dirname, "scratch.ts")).href;
-  const script = `const { pruneScratch, readIndex } = await import(${JSON.stringify(core)});
-const layout = JSON.parse(process.argv[1]);
+  const out = mkdtempSync(join(tmpdir(), "ta-scratch-user-"));
+  try {
+    chmodSync(out, 0o755);
+    const { buildSync } = createRequire(import.meta.url)("esbuild") as typeof import("esbuild");
+    buildSync({ stdin: { contents: `import { pruneScratch, readIndex } from "./scratch.ts";
+const layout = JSON.parse(process.argv[2]);
 const index = readIndex(layout);
-const cleared = pruneScratch(layout, index, ${NOW}, new Set(JSON.parse(process.argv[2])));
-console.log(JSON.stringify({ cleared, used: index.used }));`;
-  const ran = spawnSync("setpriv", [`--reuid=${USER}`, `--regid=${USER}`, "--clear-groups",
-                                    process.execPath, "--input-type=module", "-e", script,
-                                    JSON.stringify({ scratch: layout.scratch,
-                                                     state: layout.state, place: layout.place }),
-                                    JSON.stringify(live)], { encoding: "utf8" });
-  expect(ran.status, ran.stderr).toBe(0);
-  return { ...JSON.parse(ran.stdout) as { cleared: { evicted: string[] } | null;
-                                          used: Record<string, number> },
-           logged: ran.stderr };
+const cleared = pruneScratch(layout, index, ${NOW}, new Set(JSON.parse(process.argv[3])));
+console.log(JSON.stringify({ cleared, used: index.used }));`, resolveDir: import.meta.dirname,
+                         loader: "ts" },
+                bundle: true, platform: "node", format: "esm", logLevel: "error",
+                outfile: join(out, "pruned.mjs") });
+    const ran = spawnSync("setpriv", [`--reuid=${USER}`, `--regid=${USER}`, "--clear-groups",
+                                      process.execPath, join(out, "pruned.mjs"),
+                                      JSON.stringify({ scratch: layout.scratch,
+                                                       state: layout.state,
+                                                       place: layout.place }),
+                                      JSON.stringify(live)], { cwd: out, encoding: "utf8" });
+    expect(ran.status, ran.stderr).toBe(0);
+    return { ...JSON.parse(ran.stdout) as { cleared: { evicted: string[] } | null;
+                                            used: Record<string, number> },
+             logged: ran.stderr };
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
 }
 
 describe("old scratch let go by its own user, not root", () => {

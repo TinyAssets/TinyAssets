@@ -103,9 +103,10 @@ home has no cleaner.
   run's agent kept while the disk stays low after every other went; an agent never seen and a
   live run's agent marked used now; a stamp of scratch gone forgotten, and no disk read with
   nothing to let go; the stamps one file an agent in the place's state. Run as an unprivileged
-  user (`setpriv --reuid=65534`, in a child process): a scratch whose folders are 0555 let go;
-  one holding root's folder kept, said on stderr, its agent marked used now, and the next
-  agent's let go.
+  user (`setpriv --reuid=65534`, in a child process running `scratch.ts` bundled into a folder
+  of its own it may read, so a checkout under a home only its owner may enter, as a CI
+  runner's, is never read): a scratch whose folders are 0555 let go; one holding root's folder
+  kept, said on stderr, its agent marked used now, and the next agent's let go.
 - `desktop/runner/device.test.ts`: the device runs the rule before each run at its layout: a
   run live at another's start has its agent marked in use, the starting run's agent marked,
   scratch it never saw marked, a stamp of scratch gone forgotten, the index in its state; a
