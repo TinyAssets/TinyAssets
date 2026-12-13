@@ -543,7 +543,7 @@ describe("the owner app's sources and tools routes", () => {
     // The list waits for the new owner's seed, so the starter's main is there.
     const listed = await answered(await appPost("tools/agents_list", app.access_token, null, {}));
     expect(listed).toEqual({ agents: [], owner_agents: expect.any(Array), apps: expect.any(Array),
-                             connect_page: APPS_PAGE });
+                             connect_page: APPS_PAGE, you: "main" });
     expect((listed["owner_agents"] as { agent: string }[]).map((a) => a.agent)).toEqual(["main"]);
     expect(await answered(await appPost("tools/inbox_digest", app.access_token, null,
                                         { limit: 10 })))

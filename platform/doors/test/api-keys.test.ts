@@ -200,7 +200,7 @@ describe("the key format", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       agents: [], owner_agents: [expect.objectContaining({ agent: "main" })],
-      apps: expect.any(Array), connect_page: APPS_PAGE });
+      apps: expect.any(Array), connect_page: APPS_PAGE, you: "main" });
   });
 });
 

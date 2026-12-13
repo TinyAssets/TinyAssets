@@ -349,8 +349,14 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
   scale. The calibration reads its median round, every budget scales with it, and the
   reference and the figures are measured from CI's reports (`untangle/ci-timeouts`;
   `untangle-2026-11/ci-timeouts.md`).
-  - [ ] `sandbox.test.ts`'s look before the runtime ceiling waits on the host's clock: one
-    test stalled 5.9 s on a usual runner, three fail under load (`untangle/sandbox-look-clock`).
+  - [x] ~~`sandbox.test.ts`'s look before the runtime ceiling waits on the host's clock: one
+    test stalled 5.9 s on a usual runner, three fail under load (`untangle/sandbox-look-clock`).~~
+    The three under load were the runtime's own looks, now out of the run on the tests' fake
+    clock, and `:2048`'s 3 s wait is gone (#6087; `untangle-2026-11/sandbox-look-clock.md`).
+  - [ ] `sandbox.test.ts`'s look tests stall to their timeout on CI ("renews on the last numbers
+    read when the record is malformed", "is armed again when a look fails, before the edge"), not
+    shown to be that race: found and fixed before a repeat fails the 5 s floor its budget now
+    is (`untangle/sandbox-stall-1005`).
   - [ ] `budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
     the factor set from their usual runners' variance; again right after the cutover, whose
     edit leaves `ci/guards` a deleted test's figure (`untangle/budgets-remeasure`).
@@ -854,7 +860,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     steer of ADR-040 decision 5. It merges `untangle/strongest-ranking` (call 4: the same
     function and ranking file), after `untangle/main-agent-definition` (`untangle/place-rule`,
     done: `place-rule.md`; the main places' hand-off, `due` and each wake record's `can` are
-    PL7's, "Move to…" PL9's, a limit reached `untangle/vendor-limit-stop`'s).
+    PL7's, "Move to…" PL9's, a limit reached `untangle/vendor-limit-move`'s).
   - [x] PL3, the runner split into its core (invocation, projection, sync, frames, the session
     store) and the sandbox shell (root, users, `lockDown`, envd), recorders equal, after #5857
     (`untangle/runner-core`, done: `runner-core.md`).
@@ -987,9 +993,13 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     (`untangle/s6-app-serving`).~~ Split by `untangle/s6-app-serving`: the import holds every
     owner with a published app and the window's close refuses past one, done; the serving,
     the commons' listings and the deletion status link are owed on `s6-app-serving.md`'s lines.
-  - [ ] 9. The package format: the starter's generalized, a folder of agent files plus a manifest,
+  - [x] ~~9. The package format: the starter's generalized, a folder of agent files plus a manifest,
     published by any owner, installed by copy (`untangle/packages`); then 8, the "New agent" form
-    a template picker that writes the agent's files (`untangle/template-picker`).
+    a template picker that writes the agent's files (`untangle/template-picker`).~~ Split by
+    `untangle/packages`: the format and install by copy, done (`packages.md`); 8, the template
+    picker, owed on `packages.md`'s template-picker line; "published by any owner", one owner's
+    package found and installed by another, owed on its package-directory line
+    (`untangle/package-directory`, after call 16).
   - [x] 10. Code mode off by default until H2 passes (§5; `untangle/codemode-off`): the owner's
     switch off by default, `code` withheld and refused saying why (`codemode-off.md`).
   - [ ] 11. Fact 15: each retention an owner setting, off keeping forever, or a ceiling with its
@@ -1022,10 +1032,17 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     import's `archive` items an export download for the hold, never in the workspace
     (`untangle/import-export-download`); the shells' old desktop sign-in return and copy, in the
     cutover (`untangle/shells-cutover`).
-  - [ ] ADR-034.7: a vendor's rate-limit or billing event, matched by each record as data, holds
+  - [x] ~~ADR-034.7: a vendor's rate-limit or billing event, matched by each record as data, holds
     the agent's schedules and leaves one notice with the vendor's own message; a run waits or
     moves to another subscription, never to a metered source by default (ADR-040 decision 2;
-    `untangle/vendor-limit-stop`).
+    `untangle/vendor-limit-stop`).~~ Split by `untangle/vendor-limit-move`: the hold and the
+    notice are done (`vendor-limit-stop.md`, `vendor-limit-reset.md`), and so is the move: the
+    place rule tries a source an agent's runs met their vendor's limit on after every other
+    acceptable one, a key only by the owner's policy (`vendor-limit-move.md`). A held schedule
+    moving too is owed on its own line below.
+  - [ ] A schedule the vendor's limit holds is decided at its fire by the place rule, so it
+    moves to another subscription where one can take it, not only after a run of its agent is
+    served (`untangle/vendor-limit-move-2`, `vendor-limit-move.md`).
   - [x] The canary's full run asks for a bash call and a TinyAssets tool call and reads the run's
     receipts (`untangle/canary-full-run`, done: `canary-full-run.md`, proven live by stage deploy
     run 49069307961).

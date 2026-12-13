@@ -512,6 +512,23 @@ function pathOf(e: StoredEntry): string {
   return `${e.parent}/${e.name}`;
 }
 
+/**
+ * `rest`, the end of a valid path ("" for none), under `to`, a valid path: a rename's or a
+ * copy's moved entry, a conflict copy's. Each part is valid, so only the joined length can
+ * fail: one past `MAX_PATH_BYTES` is a path no door could name, refused by `refuse`.
+ */
+function rebased(to: string, rest: string, refuse: () => Refusal): string {
+  const path = to + rest;
+  if (utf8Bytes(path) > MAX_PATH_BYTES) {
+    throw refuse();
+  }
+  return path;
+}
+
+/** A rename's or a copy's refusal for a path below it that would pass `MAX_PATH_BYTES`. */
+const pastPathBytes = () => new Refusal("invalid", `a path below would pass the ` +
+  `${MAX_PATH_BYTES} bytes a path may hold, which no door could name`);
+
 function shown(e: StoredEntry): Entry {
   return { path: pathOf(e), kind: e.kind, version: e.version, etag: etag(e), size: e.size,
            mode: e.mode, mtime_ms: e.mtime_ms, writer: e.writer };
@@ -2085,12 +2102,14 @@ export class Files {
       // go last: each content is held by its new entry before its old one lets go, so a
       // move never leaves content unreferenced.
       const tree = [moving, ...(moving.kind === "dir" ? this.#below(source) : [])];
+      const paths = tree.map((entry) =>
+        rebased(target, pathOf(entry).slice(source.length), pastPathBytes));
       for (const entry of tree) {
         this.#record(pathOf(entry), "rename_from", null, null, 0, 0, options.writer, now);
       }
       let moved: StoredEntry | undefined;
-      for (const entry of tree) {
-        const path = target + pathOf(entry).slice(source.length);
+      for (const [at, entry] of tree.entries()) {
+        const path = paths[at]!;
         const version = this.#record(path, "rename_to", entry.kind, entry.content_id,
                                      entry.size, entry.mode, options.writer, now);
         const made = this.#upsert(path, entry.kind, version, entry.content_id, entry.size,
@@ -2102,6 +2121,50 @@ export class Files {
                        entry.name);
       }
       return shown(moved!);
+    });
+  }
+
+  /**
+   * Copy the directory `from`, and everything below it, to `to`, where nothing is, in one
+   * transaction: each file the same stored content (no byte read or sent), written as
+   * `writer`'s and held to its quota as any write, so a copy lands whole or not at all, and
+   * never over anything (`exists`). A package's install (`packages.ts`). `expected` holds the
+   * files its caller read to the content id it read (null: none was there): one changed since
+   * is refused `conflict`, nothing copied. Every entry is copied, as it is stored.
+   */
+  copy(from: unknown, to: unknown, options: { writer: string;
+       expected: ReadonlyMap<string, string | null> }): Entry {
+    const source = storedPath(from);
+    const target = storedPath(to);
+    if (isRoot(target) || within(target, source)) {
+      throw new Refusal("invalid", "a directory is never copied into itself or over a root");
+    }
+    return this.#change(options.writer, (now) => {
+      if (this.#entry(source)?.kind !== "dir") {
+        throw new FileFault("not_directory", "only a directory is copied");
+      }
+      for (const [path, contentId] of options.expected) {
+        if ((this.#entry(path)?.content_id ?? null) !== contentId) {
+          throw new Refusal("conflict", `${path} changed as it was copied; copy it again`);
+        }
+      }
+      if (this.#entry(target) !== undefined) {
+        throw new FileFault("exists", `${target} is there already`);
+      }
+      const below = this.#below(source).sort((a, b) => pathOf(a) < pathOf(b) ? -1 : 1);
+      const paths = below.map((entry) =>
+        rebased(target, pathOf(entry).slice(source.length), pastPathBytes));
+      const made = this.#mkdir(target, "", false, options.writer, now);
+      for (const [at, entry] of below.entries()) {
+        const path = paths[at]!;
+        if (entry.kind === "dir") {
+          this.#mkdir(path, "", false, options.writer, now);
+        } else {
+          this.#commit(path, "", entry.content_id!, entry.size, entry.mode, options.writer,
+                       "write", false, now);
+        }
+      }
+      return made;
     });
   }
 
@@ -2529,11 +2592,8 @@ export class Files {
     for (let n = 1; n <= most; n++) {
       const copy = storedPath(`${parentOf(at)}/${conflictName(nameOf(at), epoch, n)}`);
       if (!taken.has(nameOf(copy))) {
-        if (utf8Bytes(copy + rest) > MAX_PATH_BYTES) {
-          throw new Refusal("refused", "the conflict copy's path would pass 4096 bytes; " +
-                            "the sandbox keeps this file and reports it each sync");
-        }
-        return copy + rest;
+        return rebased(copy, rest, () => new Refusal("refused", "the conflict copy's path " +
+          "would pass 4096 bytes; the sandbox keeps this file and reports it each sync"));
       }
     }
     throw new Refusal("refused", "too many conflict copies of this path in this epoch");
@@ -2914,7 +2974,7 @@ export class Files {
 
 
 /** Who a file change is by, in its history: the owner, or the outside client it came through. */
-function fileWriter(account: Account): string {
+export function fileWriter(account: Account): string {
   return scopeOf(account.origin?.client ?? null);
 }
 
@@ -3262,8 +3322,8 @@ function listed(o: FilesDoorNeeds, { r, readable }: Call):
  * changes nothing there: it is a widening, taken only in the owner's live session and
  * receipted when refused, against a leaked app token.
  */
-function ownersTree(o: FilesDoorNeeds, binding: Binding, account: Account, action: string,
-                    request: unknown, ...paths: unknown[]): void {
+export function ownersTree(o: FilesDoorNeeds, binding: Binding, account: Account, action: string,
+                           request: unknown, ...paths: unknown[]): void {
   if (!paths.some((path) => ownersOnly(storedPath(path)))) {
     return;
   }

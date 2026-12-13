@@ -101,12 +101,27 @@ build host (4 cores, load average 10 to 38 from other sessions), its calibration
 
 ## Owed
 
-- [ ] `sandbox.test.ts`'s look before the runtime ceiling hangs on real time: `:1005` ran
+- [x] ~~`sandbox.test.ts`'s look before the runtime ceiling hangs on real time: `:1005` ran
   5,893 ms on a usual runner (job 151041449215), `:1148`, `:1177` and `:1207` failed their
   assertions beside 8 CPU hogs, `:2144` once on the loaded host, and `:2048` takes 3,055 ms of
   every run. Research which wait is the host's clock (the fake's `/age` against `Date.now`,
   `#pause`'s 705 ms doubling) and move it to a fake clock or an awaited event
-  (`untangle/sandbox-look-clock`).
+  (`untangle/sandbox-look-clock`).~~ Done in part (#6087,
+  `untangle-2026-11/sandbox-look-clock.md`): the runtime fired the looks the code armed beside
+  the test's own (`:1148`, `:1177`, `:1207`, `:2144`); the tests' clock now runs a day ahead of
+  the host's, the fake E2B keeps it, and the Worker's deadlines run on `setTimeout`, so `:2048`
+  advances its share (3,055 ms to about 100). `:1005`'s stall is not shown to be that race,
+  and is owed anew below.
+- [ ] `sandbox.test.ts`'s look tests stall to their timeout on CI after a first look that
+  logged: `:1005` ("renews on the last numbers read when the record is malformed", job
+  151041449215, 5 s) and `:1023` ("is armed again when a look fails, before the edge", job
+  151126660159 on #6072's tree, 11 s), each in or after a look that renews (`:1005`'s first look renews too, so start from
+  after the logged line). Not shown to be
+  the runtime's race: `:1005` arms no look before a minute on, and neither stalled with
+  `AHEAD_MS` 0, beside 8 CPU hogs or with the test's second look run at the moment the
+  runtime's retry came due. Find what the renewing look waits on (`quiet-wait`, `renew-wait`,
+  the pause, the resume, the line's hold) and fix it before a repeat fails `sandbox/workerd`'s
+  budget, now its 5 s floor (`untangle/sandbox-stall-1005`).
 - [ ] `budgets-variance.md` item 7, whole: re-measure `budgets.json` over the next three
   merge-group runs after this merges (`live:` three merge-group runs after #6085), then set the
   factor from their usual runners' own variance (4 now; about 2.2 times measured would cover

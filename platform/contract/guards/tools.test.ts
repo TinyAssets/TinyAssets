@@ -47,21 +47,24 @@ const DISPATCH: readonly string[] = Object.freeze(["method", "operation", "tool"
                                                    "action", "command"]);
 /**
  * Writes that destroy or send nothing: an ack, a filed card, a proposal, a new directory,
- * text added after a file's bytes (never a byte already there changed). A post is no such
+ * text added after a file's bytes (never a byte already there changed), a package copied as a
+ * new agent where nothing was. A post is no such
  * write: it cannot be taken back, and mail to one of the owner's own agents starts its run,
  * as a converse does, whose shell may change any of the owner's files.
  */
 const ADDITIVE: readonly string[] = Object.freeze(["mailboxAck", "registerPropose",
-                                                   "policyPropose", "fileMkdir", "fileAppend"]);
+                                                   "policyPropose", "fileMkdir", "fileAppend",
+                                                   "packageCopy"]);
 /**
  * Writes that repeat to the same end: an ack through a sequence, a directory made once, a
  * run's cancel (a second ends nothing), a message resent with its client's id (the same
- * message, or the same run), a clear, and every change held to an etag (a second is a
- * conflict, which changes nothing).
+ * message, or the same run), a clear, every change held to an etag (a second is a
+ * conflict, which changes nothing), and a package's install (a second is refused `exists`).
  */
 const IDEMPOTENT_WRITES: readonly string[] = Object.freeze(["mailboxAck", "fileMkdir",
   "agentCancel", "roomPost", "agentSubmit", "collectionWrite", "collectionDelete",
-  "collectionClear", "fileWrite", "fileEdit", "fileRemove", "fileRename", "fileRestore"]);
+  "collectionClear", "fileWrite", "fileEdit", "fileRemove", "fileRename", "fileRestore",
+  "packageCopy"]);
 /**
  * The outside-callable reads with no scope of their own: an identity's own agents, and its
  * own runs' receipts.
