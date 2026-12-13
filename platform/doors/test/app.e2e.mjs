@@ -321,6 +321,7 @@ test("the connect page clears the fragment before any other script runs, sends n
 test("the owner's own endpoint is listed beside the platform's, its key sent only to the " +
      "origin the owner confirms, and kept a model key with its file gone", { timeout: 60_000 },
      async () => {
+  let passed = false;
   try {
     const OWN_ORIGIN = "https://llm.example.com";
     const record = {
@@ -390,9 +391,17 @@ test("the owner's own endpoint is listed beside the platform's, its key sent onl
     assert.equal((await api("tools/file_remove", { path: "/workspace/sources",
                                                    expected_etag: null, recursive: true }))
       .status, 200);
+    passed = true;
   } finally {
-    // Whether it passed or failed, the next test meets no key or file of it (#6086).
-    await cleanOwnRecord();
+    // Whether it passed or failed, the next test meets no key or file of it (#6086). A
+    // cleanup fault fails the test only when it passed: past a failed step it is logged, and
+    // the step's own error is the one told.
+    await cleanOwnRecord().catch((fault) => {
+      if (passed) {
+        throw fault;
+      }
+      console.error(`and the cleanup failed: ${fault.stack}`);
+    });
   }
 });
 
@@ -407,8 +416,12 @@ async function cleanOwnRecord() {
     const revoked = await api("connections/revoke", { connection: held.connection });
     assert.equal(revoked.status, 200, JSON.stringify(revoked.body));
   }
-  await api("tools/file_remove", { path: "/workspace/sources", expected_etag: null,
-                                   recursive: true });
+  const removed = await api("tools/file_remove", { path: "/workspace/sources",
+                                                   expected_etag: null, recursive: true });
+  // Removed, or gone already (the test's own last step removes it): `not_found`, nothing else.
+  assert.ok(removed.status === 200
+            || (removed.status === 404 && /^not_found:/.test(removed.body?.error)),
+            `the cleanup's removal answered ${removed.status}: ${JSON.stringify(removed.body)}`);
 }
 
 test("the owner makes an agent, starts a run and sees its live frames and its result",

@@ -338,7 +338,7 @@ describe("an owner's record's fields the seal does not carry", () => {
                                                               cite } });
   const fits = (record: Json) => {
     try {
-      ownerRecord("my-llm", record);
+      ownerRecord(String(record["id"]), record);
       return true;
     } catch (error) {
       if (!(error instanceof SourceRecordError)) {
@@ -360,13 +360,17 @@ describe("an owner's record's fields the seal does not carry", () => {
 
   it("holds the widest record under SOURCE_RECORD_MAX written compact: every field not sealed " +
      "at its widest, escaped, beside models that fill the seal's blob", () => {
-    // Every model pattern and limit value of `"`, which compact JSON writes as two characters.
+    // Every model pattern and limit value of `"`, which compact JSON writes as two characters
+    // (a backslash costs the same); the name of lone surrogates, which TEXT admits and
+    // JSON.stringify writes as six (`\ud800`); the id at SOURCE_ID's 64. A canonical URL is
+    // ASCII and percent-encodes `"`, so it never escapes.
     const quoted = (tag: string, count: number, chars: number) => Array.from(
       { length: count }, (_, at) => `${tag}${at}${'"'.repeat(chars - `${tag}${at}`.length)}`);
     const keys = Array.from({ length: 8 }, (_, at) => `${at}${"k".repeat(63)}`);
     const rate = { input: 123.4567, output: 234.5678, cacheRead: 12.34567, cacheWrite: 23.45678 };
     const widest = own({
-      display_name: "\u{1F600}".repeat(128), help_url: url(URL_MAX),
+      id: `my-llm${"x".repeat(64 - "my-llm".length)}`, display_name: "\uD800".repeat(128),
+      suggested: true, help_url: url(URL_MAX),
       not_interactive: quoted("n", 16, 200),
       credit: { url: url(URL_MAX), refused: [400, 401, 402, 403, 404, 429, 500, 503],
                 none_when: Array.from({ length: 8 }, (_, at) => ({
