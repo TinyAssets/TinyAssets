@@ -97,7 +97,7 @@ async function called(bound: Bound, tool: Tool, args: unknown, left: AbortSignal
   let result: unknown;
   try {
     const refused = await answered<CallToolResult | null>(asTool, async () => {
-      result = await callDoor(bound.stub, bound.binding, tool.door, args, left);
+      result = await callDoor(bound, tool.door, args, left);
       return null;
     });
     if (refused !== null) {
