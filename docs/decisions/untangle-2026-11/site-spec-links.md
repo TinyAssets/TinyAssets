@@ -65,14 +65,15 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      from the host.
    - **What fails loudly (Fact 8):**
      - a link that goes on with a part built in the browser, in exactly these shapes in a
-       bundle: a route with no literal path after it, a path ending in `/`, or a string
-       followed by a template's `${` (a bare `$` is part of the path), or by any closing
-       parentheses and then a `+` or a `.concat(` (`"".concat(d, "/tree/main/x")+tail`, SWC's
-       output for a template plus a tail), or by one more argument of the `.concat(` it
-       stands in, when it is that call's first argument (`d.concat("/tree/main/x", tail)`) or
-       the arguments before it hold no call and no template literal (quoted ones read past
-       their escapes), and the `.concat(` starts within 400 characters before it. So
-       `"/tree/main/openspec"` and then a computed tail fails, though main holds `openspec`;
+       bundle: a path ending in `/`, or a string followed by a template's `${` (a bare `$` is
+       part of the path), or by any closing parentheses and then a `+` or a `.concat(`
+       (`"".concat(d, "/tree/main/x")+tail`, SWC's output for a template plus a tail), or by
+       one more argument of the `.concat(` it stands in, when it is that call's first argument (`d.concat("/tree/main/x", tail)`) or
+       the arguments before it hold no parenthesis and no template literal (quoted ones read
+       past their escapes), and the `.concat(` starts within 400 characters before it. So
+       `"/tree/main/openspec"` and then a computed tail fails, though main holds `openspec`.
+       A route with nothing after its ref (`"".concat(d, "/tree/main")`) names the
+       repository's root and passes;
      - a ref other than main;
      - a route of the repository it does not read (only `pull/<n>` and
        `releases/download/<tag>/<asset>` name no path);
@@ -83,10 +84,12 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
    - **What it cannot see:** a route that client code computes itself, which is not in the
      export, and any other expression a bundle's piece is an operand of. A regex over minified
      code cannot list every way to join strings, so such a piece is read as whole.
-     - Examples: an operand of `?:` or `||`, a `.concat(` with a call or a template literal
-       among its earlier arguments (`"".concat(f(d), "/tree/main/x", tail)`), a `.concat(`
-       past the 400-character window, a call's argument (`u(d, "/tree/main/x")`), and an
-       array's `join`, slash-less pieces included (`[d, "tree", "main", tail].join("/")`).
+     - Examples: an operand of `?:` or `||`, a `.concat(` with a parenthesis (a call's or a
+       group's) or a template literal among its earlier arguments
+       (`"".concat(f(d), "/tree/main/x", tail)`, `"".concat((a||b), "/tree/main/x", tail)`),
+       a `.concat(` past the 400-character window, a call's argument
+       (`u(d, "/tree/main/x")`), and an array's `join`, slash-less pieces included
+       (`[d, "tree", "main", tail].join("/")`).
      - The check's tests read each of these examples as whole, which is what the tests pin;
        only the caught shapes above are a complete list.
      - No client component builds a repository link today, and the bundles hold no such join

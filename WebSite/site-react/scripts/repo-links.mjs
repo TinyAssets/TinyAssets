@@ -4,10 +4,10 @@
  * it: the export prerenders every page, so a page's links are in its HTML and its payload as full
  * URLs however the source built them. A client bundle holds the parts of a link a page builds in
  * the browser, so each route of a ref in one is read as well, and one the browser goes on to
- * complete fails: no literal path after it, or a `${`, `+`, `.concat(` or further `.concat`
- * argument after its string. So do a route of the repository the check cannot read, a ref other
- * than main, and a GitHub repository other than the legal record's `platform_repo` named in a
- * page or text file.
+ * complete fails: a path ending in `/`, or after its string a `${`, any closing parentheses and
+ * then a `+` or a `.concat(`, or a further `.concat` argument. So do a route of the repository
+ * the check cannot read, a ref other than main, and a GitHub repository other than the legal
+ * record's `platform_repo` named in a page or text file.
  *
  *   npm run check:links    (after `npm run build`)
  */
@@ -36,7 +36,8 @@ const PART = new RegExp(String.raw`(?<=["'\x60}])/(${TREE.join("|")})/([\w.-]+)(
 const WINDOW = 400;
 /**
  * An open `.concat(` call, up to the argument about to start: its first, or one after earlier
- * arguments that hold no call and no template literal, each quoted one read past its escapes.
+ * arguments that hold no parenthesis and no template literal, each quoted one read past its
+ * escapes.
  */
 const IN_CONCAT =
   /\.concat\((?:(?:[^()"'\x60]|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')*,)?\s*$/;
@@ -46,13 +47,13 @@ const IN_CONCAT =
  * browser computes. It catches exactly these shapes: a template's `${`; after its closing quote,
  * any closing parentheses and then a `+` or a `.concat(` (`"".concat(d, "/tree/main/x")+tail`);
  * or a further argument of the `.concat(` it stands in, when it is that call's first argument
- * (`d.concat("/tree/main/x", tail)`) or follows arguments that hold no call and no template
- * literal (`"".concat(d, "/tree/main/x", tail)`), and the `.concat(` starts within `WINDOW`
- * characters before it. A regex over minified code cannot list every join, so any other
- * expression the piece is an operand of passes unread: for example an operand of `?:` or `||`,
- * a `.concat(` with an earlier template-literal argument or a call among its earlier
- * arguments, one past the `WINDOW`, a call's argument, or an array's `join`. The bundles hold
- * no such join of a repository route today.
+ * (`d.concat("/tree/main/x", tail)`) or follows arguments that hold no parenthesis and no
+ * template literal (`"".concat(d, "/tree/main/x", tail)`), and the `.concat(` starts within
+ * `WINDOW` characters before it. A regex over minified code cannot list every join, so any
+ * other expression the piece is an operand of passes unread: for example an operand of `?:` or
+ * `||`, a `.concat(` with a parenthesis (a call's or a group's, as in `(a||b)`) or a template
+ * literal among its earlier arguments, one past the `WINDOW`, a call's argument, or an array's
+ * `join`. The bundles hold no such join of a repository route today.
  */
 function continued(text, start, end) {
   if (text.startsWith("${", end)) {

@@ -85,6 +85,7 @@ test("cannot read a bundle's piece that stops at a folder and goes on with a com
   for (const [piece, path] of [['"".concat(d,"/tree/main/openspec"),plan:x', "openspec"],
                                ["`${d}/tree/main/a$`", "a$"],
                                ['d.concat("/tree/main/openspec")', "openspec"],
+                               ['x="".concat(d,"/tree/main")', ""],
                                ['s={a:"/tree/main/openspec",b:"/blob/main/LICENSE"}', "openspec"],
                                [`p=JSON.parse('{"repo":"${URL}"}'),q=1`, ""]]) {
     assert.equal(paths(piece, { bundle: true })[0], path, piece);
@@ -96,6 +97,7 @@ test("reads as whole each example decision 3 gives of a join it cannot see", () 
     'a?"/tree/main/openspec":tail',
     '"/tree/main/openspec"||tail',
     '"".concat(f(d),"/tree/main/openspec",tail)',
+    '"".concat((a||b),"/tree/main/openspec",tail)',
     '"".concat(`${d}`,"/tree/main/openspec",tail)',
     `"".concat(d,"${"x".repeat(400)}","/tree/main/openspec",tail)`,
     'u(d,"/tree/main/openspec")',
