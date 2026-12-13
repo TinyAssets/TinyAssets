@@ -66,7 +66,7 @@
 import { keyed } from "../../contract/src/checks";
 import { hand } from "../../contract/src/handed";
 import {
-  secret, SECRET_MAX, SERVICE_PROVIDER, serviceSource,
+  OUTSIDE_HOST_WORDS, secret, SECRET_MAX, SERVICE_PROVIDER, serviceSource,
 } from "../../contract/src/egress-scope";
 import { navigation } from "../../contract/src/navigation";
 import { sourceFile } from "../../contract/src/paths";
@@ -287,11 +287,10 @@ async function connectConnector(context: ConnectContext) {
     const url = new URL(sealing.upstream.base_url);
     checkDestination({ host: url.hostname, port: Number(url.port || 443) });
   } catch {
-    throw new Refusal("invalid", "the url is an https URL with no query, at a public host " +
-                                  "name (no IP address, single label, localhost, or .local, " +
-                                  ".internal or .arpa name), written as a URL parser writes it; " +
-                                  "the header a lower-case header name; the scheme a word, or " +
-                                  "empty");
+    throw new Refusal("invalid", "the url is an https URL with no query, at " +
+                                  `${OUTSIDE_HOST_WORDS}, ` +
+                                  "written as a URL parser writes it; the header a lower-case " +
+                                  "header name; the scheme a word, or empty");
   }
   const host = new URL(sealing.upstream.base_url).hostname;
   if (!SOURCE_ID.test(host)) {

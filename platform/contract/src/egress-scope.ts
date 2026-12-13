@@ -155,6 +155,10 @@ const REFUSED_SUFFIXES: readonly string[] = Object.freeze([
   "localhost", "local", "internal", "arpa",
 ]);
 
+/** `outsideHost`'s rule in words, built from `REFUSED_SUFFIXES`, for a refusal to say why. */
+export const OUTSIDE_HOST_WORDS = "a public host name (no IP address, no single label, and " +
+  `none at or under ${REFUSED_SUFFIXES.slice(0, -1).join(", ")} or ${REFUSED_SUFFIXES.at(-1)})`;
+
 /**
  * Whether `host` is one an outside URL may name: no single label and none of
  * `REFUSED_SUFFIXES`, for every URL a credential is sealed to (`httpsUrl`) and a wake's
