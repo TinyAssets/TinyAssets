@@ -10,8 +10,8 @@
  * takes those a run may take as it starts (`runner/folders.ts` `heldFolders`), read and written,
  * kept to them and its own paths (`runner/confine.ts`). A withdrawal holds from the next run: a
  * run going keeps what it started with. One the helper refuses (an older helper that knows no
- * such op) is said in its own words and stands off here (`refused`): none is in force, and the
- * window lists the grants kept, each with that refusal and its Withdraw.
+ * such op) is said in its own words and stands off here (`refused`): none is in force, the
+ * window says why once, and it lists the grants kept, each with its Withdraw.
  */
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -50,17 +50,21 @@ export function helperRefused(said: string): string {
 }
 
 /**
- * The app's own files, which it runs unconfined. Packaged, the folder Electron's resources
- * are in (`process.resourcesPath`): on a Mac its `.app`, whose `Contents/Resources` they are;
- * elsewhere the app's own folder, whose `resources` they are. Unpackaged, the npm workspace
+ * The app's own files, which it runs unconfined. Packaged, its `.app`, whose
+ * `Contents/Resources` Electron's resources are (`process.resourcesPath`): the app is packaged
+ * for a Mac alone (`build/package.mjs`), and a packaged app elsewhere is refused loudly, since
+ * no packaging there decides its own files yet. Unpackaged, the npm workspace
  * this file is in (the nearest folder above it whose `package.json` names `workspaces`, as npm
  * finds it): the app's sources, those of the workspaces it loads, and the hoisted
  * `node_modules`, the Electron it runs on among them.
  */
 function appFiles(): string {
   if (app.isPackaged) {
-    return process.platform === "darwin" ? dirname(dirname(process.resourcesPath))
-      : dirname(process.resourcesPath);
+    if (process.platform !== "darwin") {
+      throw new Error(`a packaged app on ${process.platform} has no own files decided: the app ` +
+                      "is packaged for a Mac alone (untangle/device-confine-linux)");
+    }
+    return dirname(dirname(process.resourcesPath));
   }
   for (let folder = import.meta.dirname; ; folder = dirname(folder)) {
     const manifest = join(folder, "package.json");
@@ -107,16 +111,14 @@ export class Folders extends Setting<string[]> {
   }
 
   /**
-   * The owner's grants kept, each withdrawable, with why a run here would go without it now:
-   * its own refusal, else the setting's while it stands off (`refused`), when none is in force.
+   * The owner's grants kept, each withdrawable, with its own refusal where a run here would go
+   * without it; while the setting stands off (`refused`), its one `said` says why none is in
+   * force.
    */
   override view(): FoldersView {
-    const view = super.view();
-    return { ...view,
+    return { ...super.view(),
              folders: (this.chosen ?? []).map((folder) =>
-               ({ folder,
-                  said: grantRefused(folder, this.#own) ?? (this.value === null ? view.said
-                    : null) })) };
+               ({ folder, said: grantRefused(folder, this.#own) })) };
   }
 
   /**

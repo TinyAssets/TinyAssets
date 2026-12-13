@@ -29,11 +29,12 @@ the owner's own could be given to their agents on their computer.
   `engineReads`, which a run only reads and each hook check starts), and the protected install.
   So never `/`, `~/Library` or `/Applications`. The window judges against every runner's own
   paths and the app's own files (`app/folders.ts` `appOwnPaths`: the data folder, the app's
-  Node, the protected install, and the files the app runs unconfined: packaged, the folder
-  Electron's `process.resourcesPath` is in, the `.app` on a Mac and the app's own folder
-  elsewhere; unpackaged, the npm workspace the app is in, found as npm finds it, with every
-  workspace's sources and the hoisted `node_modules`), so it refuses at least what a run,
-  judging against its own, leaves out. Each refusal is said in the window's words.
+  Node, the protected install, and the files the app runs unconfined: packaged, its `.app`,
+  the app being packaged for a Mac alone (`build/package.mjs`), and a packaged app elsewhere
+  refused loudly, since no packaging there decides its files yet (owed below); unpackaged, the
+  npm workspace the app is in, found as npm finds it, with every workspace's sources and the
+  hoisted `node_modules`), so it refuses at least what a run, judging against its own, leaves
+  out. Each refusal is said in the window's words.
 - **Kept** as each of the owner's settings on this computer (`app/folders.ts`,
   `Setting<string[]>`, `folders.bin` in the app's data, sealed by the keychain): never under
   `workspace/`, so never synced or counted; none kept as no file. Its shape (none, or absolute
@@ -52,8 +53,8 @@ the owner's own could be given to their agents on their computer.
   (`app/store.ts`, generalised from the runs at once to both settings by one `#hand(op)`;
   `helper/helper.ts`, held per user, sent down its pipe, `runner/relay.ts`, taken by
   `runner/helped.ts`). An older helper that refuses the op is said in its words and stands off:
-  none is in force, and the window lists the grants kept, each with that refusal and its
-  Withdraw. The grants stay kept and come
+  none is in force, the window says why once, and it lists the grants kept, each with its own
+  refusal if any and its Withdraw. The grants stay kept and come
   back when the app next starts once the protected copy is updated (`app/setting.ts`), as the
   window now says (and the runs at once's refusal too, which said the same wrong thing). A
   grant meanwhile joins them: a setting keeps the owner's value beside the one in force
@@ -109,6 +110,10 @@ the owner's own could be given to their agents on their computer.
   `app.getAppPath()` missed the workspaces and `node_modules` the dev app loads; packaged
   elsewhere, two `dirname`s climbed past the app); and after a helper's refusal the window
   listed no grant while saying they were kept. The window now lists the kept grants.
+- The third approving review (6319829802) found the packaged non-Mac case a guess at a
+  packaging nothing builds (an AppImage's `$APPIMAGE` is outside `resourcesPath`): it now
+  throws, naming why (Fact 8). And each listed grant shows only its own refusal; the one
+  alert says why none is in force.
 - Gemini CLI 0.66.0 stops at its start on an `--include-directories` part that is no folder
   ("An unexpected critical error occurred: Error: Directory does not exist", probed here with
   `<folder>,missing`), so a granted path holding a comma would fail every Gemini run on that
@@ -130,10 +135,10 @@ the owner's own could be given to their agents on their computer.
   it refused; the data folder, the engines and the Node folder, inside each and holding each,
   refused; a grant inside a grant taken; the window's own paths holding the packaged Mac
   `.app` (its `Contents/Frameworks`, itself and the folder holding it refused, a sibling app
-  taken), a packaged Linux or Windows app's own folder (and not the folder it is in) and,
-  unpackaged, this tree's npm workspace (its workspaces' sources and `node_modules`, and not
-  the folder holding it); grants a helper's refusal stood off listed with it and withdrawable,
-  kept, and a grant after it joining them, across a restart too.
+  taken), a packaged Linux or Windows app refused loudly and, unpackaged, this tree's npm
+  workspace (its workspaces' sources and `node_modules`, and not the folder holding it);
+  grants a helper's refusal stood off listed and withdrawable, the refusal said once, kept,
+  and a grant after it joining them, across a restart too.
 - `runner/device.test.ts`: a Claude Code run takes the granted folder into `TA_REACH`'s
   `granted` and `--add-dir <folder>`, and leaves out a link, a gone folder, the workspace, a
   folder holding the data folder and the pinned Node's folder, each said; a withdrawal and a
@@ -166,6 +171,9 @@ the owner's own could be given to their agents on their computer.
 
 ## Owed
 
+- [ ] A Linux/Windows packaging decides `appFiles` (`app/folders.ts`) for its format: its own
+  files, which the window refuses, where a packaged app there throws now
+  (`untangle/device-confine-linux`).
 - [ ] The agent told which folders it has, every engine alike: Claude Code and Gemini name them
   to the model by their flags, but Codex under full access and pi do not. The runner sets
   `TA_FOLDERS` and the starter's `AGENTS.md` names it, after #6075's starter edit lands

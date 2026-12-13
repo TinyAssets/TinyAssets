@@ -10,7 +10,7 @@
  * kept as each of their settings here is (in a temporary `userData`, the keychain a stand-in for
  * Electron's `safeStorage`, as `capacity.test.ts`), none as no file, each once, a pick refused
  * changing nothing, a withdrawal kept, a kept list that is not one refused and said, and one the
- * protected install's helper refuses said in its words and standing off, listed with it and
+ * protected install's helper refuses said in its words and standing off, listed and
  * withdrawable, kept for the next start and for the next grant, which joins them.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync,
@@ -117,15 +117,10 @@ describe("the window's own paths", () => {
     expect(grantRefused(join(data, "app"), own)).toBe(OWN);
   });
 
-  it.each(["linux", "win32"])("hold a packaged app's own folder on %s, and not the folder " +
-                             "it is in", (system) => {
-    const folder = join(disk, "opt", "TinyAssets");
-    mkdirSync(join(folder, "resources"), { recursive: true });
-    mkdirSync(join(disk, "opt", "Other"));
-    const own = packaged(system, join(folder, "resources"));
-    expect(grantRefused(folder, own)).toBe(OWN);
-    expect(grantRefused(join(folder, "resources"), own)).toBe(OWN);
-    expect(grantRefused(join(disk, "opt", "Other"), own)).toBeNull();
+  it.each(["linux", "win32"])("refuse loudly a packaged app on %s, whose own files no " +
+                             "packaging decides yet", (system) => {
+    expect(() => packaged(system, join(disk, "opt", "TinyAssets", "resources")))
+      .toThrow(`a packaged app on ${system} has no own files decided`);
   });
 
   it("hold, unpackaged, the npm workspace the app is in: every workspace's sources and the " +
@@ -266,13 +261,13 @@ describe("the owner's granted folders", () => {
   });
 
   it("stands off at the protected install's helper's refusal, said in its words, its grants " +
-     "listed with it, each withdrawable", async () => {
+     "listed, each withdrawable", async () => {
     const folders = await restart();
     await folders.grant(project);
     folders.refused("the helper does not know that request");
     const said = helperRefused("the helper does not know that request");
     expect(folders.view()).toEqual({ value: null, kept: true, said,
-                                     folders: [{ folder: project, said }] });
+                                     folders: [{ folder: project, said: null }] });
     await folders.withdraw(project);
     expect(folders.view()).toEqual({ value: null, kept: true, said: null, folders: [] });
     expect((await restart()).value).toBeNull();
