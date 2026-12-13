@@ -29,6 +29,13 @@ and the published packages read beside it in `untangle/workerd-node-wait/`.
    lateness, a wait on Node under either adding nothing. `:707` (63 ms late) makes four
    own-object calls: a Node side that took about 5 s to answer them would hold it, as would a
    freeze that ended before its timer; CI's log stamps nothing inside a test to tell them apart.
+5. **The round trip hid a race in an owner test.** "the object's schedule > is a fixed set of
+   lane jobs, armed at the earliest" failed three runs of three with the change, passed three of
+   three without. Its post makes a wake due at once, so the wakes lane's job is due, and a
+   door's sync leaves a due job be (`owner/src/schedule.ts`, "its pass may be running"). It
+   passed only because the runtime's own alarm fired during the slow own-object calls and ran
+   the pass, which set the job to the claim's lease; with the calls fast the job stayed overdue
+   and Lifecycle armed the alarm at now plus 1 ms (agents 0.34.0, `nextAlarmTime`).
 
 ## Decided
 
@@ -53,7 +60,10 @@ and the published packages read beside it in `untangle/workerd-node-wait/`.
    second case shows the record sees a module new to the isolate asked of Node, so the first
    cannot pass with the record blind. `timeouts.test.ts` pins the setup files and shows
    `configProblems` sees a workerd project without it.
-3. **Nothing in the sandbox's tests changes**, nor `budgets.json` or the watchdog timeouts.
+3. **That owner test runs the due pass itself** (`drainDue`, the suite's helper) before its
+   door, so the job it reads is the pass's, whichever of it and the runtime's alarm runs it:
+   three of three with the change, two of two without.
+4. **Nothing in the sandbox's tests changes**, nor `budgets.json` or the watchdog timeouts.
 
 ## Owed
 

@@ -30,20 +30,14 @@ if (transport === undefined || typeof transport.resolveId !== "function") {
                   "find where this Vitest resolves an import, and resolve it once there");
 }
 
-/** The transports already resolving once: a setup file runs again for each test file. */
-const ONCE = Symbol.for("tinyassets.resolveOnce");
-const marked = transport as Transport & { [ONCE]?: true };
-if (marked[ONCE] !== true) {
-  const ask = transport.resolveId.bind(transport);
-  const resolved = new Map<string, Promise<unknown>>();
-  transport.resolveId = (id, importer) => {
-    const key = `${importer ?? ""}\n${id}`;
-    let answer = resolved.get(key);
-    if (answer === undefined) {
-      answer = ask(id, importer);
-      resolved.set(key, answer);
-    }
-    return answer;
-  };
-  marked[ONCE] = true;
-}
+const ask = transport.resolveId.bind(transport);
+const resolved = new Map<string, Promise<unknown>>();
+transport.resolveId = (id, importer) => {
+  const key = `${importer ?? ""}\n${id}`;
+  let answer = resolved.get(key);
+  if (answer === undefined) {
+    answer = ask(id, importer);
+    resolved.set(key, answer);
+  }
+  return answer;
+};

@@ -10,9 +10,3 @@ export class Own extends DurableObject {
     return "pong";
   }
 }
-
-export default {
-  fetch(): Response {
-    return new Response(null, { status: 404 });
-  },
-};
