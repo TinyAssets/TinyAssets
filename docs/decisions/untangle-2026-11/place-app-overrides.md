@@ -52,9 +52,9 @@ what is owed.
    "Nothing changed." and writes nothing (`sameKinds`, a list of places being a set), so an
    order or a choice never set follows the platform's, and an agent never set follows the
    default places. Every kind ticked in the default places is no list at all, as "Every
-   place" writes, so a kind of place added later is one an agent may use too. Each is a card of its own
-   (`cardShown`): a save draws its card alone again, from the policy as it stands then, as the
-   agent page's sections do, so another card's unsaved changes stay.
+   place" writes, so a kind of place added later is one an agent may use too. Each is a card
+   of its own (`cardShown`): a save draws its card alone again, from the policy as it stands
+   then, as the agent page's sections do, so another card's unsaved changes stay.
 4. **Every write is `writePlaces`**. Each override's change, the pin's and the every-agent
    fallback's (`metered.fallback`, `everySet`) is one `keyedSet` (a key set, or removed for
    null), so the pin's `pinSet` folds into it; an agent's fallback keeps its list merge
