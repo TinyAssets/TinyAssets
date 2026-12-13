@@ -4,7 +4,7 @@
 run's MCP door, so every pin proves its record's MCP leg") for founder answer 6, "Engines are
 proven only in pieces" (`founder-answers.md`). Research first (Fact 14), then the build.
 
-## 1. What the route probe proves today
+## 1. What the route probe proved before this lane (the research, as found)
 
 - **The capture server already answers the MCP door.** #5950 (`sandbox-door-forwarder.md`)
   made it so: `probeRoute` (`sandbox/runner/probes.ts:324`) binds the forwarder's fixed port
@@ -14,12 +14,12 @@ proven only in pieces" (`founder-answers.md`). Research first (Fact 14), then th
   notification (202) and refuses a standing `GET` (405). `routeVerdict` (:81) requires the
   CLI's `tools/list` (`mcpListed`, :118), on the run's door's two paths (`urls.mcp` and
   `urls.mcp_bare`, probes.ts:561).
-- **Every pin since shows it.** Run 47937474384 and the current pin `sf3784618f138a34a`
-  (`passed.json`) record all 12 routes with `mcp: true`.
-- **What no pin proves is a call.** The scripted model only ever answers text, so no CLI
-  ever calls the door's tool, and no pin shows a model's tool call reaching the door's
-  `tools/call`, or the tool's answer reaching the model. That is the MCP leg the founder
-  asked for.
+- **Every pin since shows it.** Run 47937474384 and the tag `sf3784618f138a34a`'s first pair
+  (run 49052680945) record all 12 routes with `mcp: true`.
+- **What no pin proved, before this lane, is a call.** The scripted model only ever answered
+  text, so no CLI ever called the door's tool, and no pin showed a model's tool call reaching
+  the door's `tools/call`, or the tool's answer reaching the model. That is the MCP leg the
+  founder asked for, and pair run 49073124450 now shows it on all 12 routes (Owed, below).
 
 How each record gives a run its door (`core/engine.ts:242`, `runServers`: the door as
 `RUN_DOOR_SERVER`, `tinyassets`, at `urls.mcp`, or `urls.mcp_bare` where the record's template
@@ -150,7 +150,7 @@ hook lets a failed call through.
   with the same PreToolUse decision, which is why the deny is taken to hold there too. So allowing
   every server's tools there takes no rule away, and it stays per server.
 
-## 4. The next pair run, and the pin
+## 4. The pair run after the merge, and the pin
 
 The image's tag hashes `image.py`, the E2B SDK's lock, the spec and every staged file, the engines'
 install bundle and the locks among them (`template/image.ts` `tag`). None of them changes: the
@@ -158,9 +158,9 @@ install bundle does take `sources/src/schema.ts` (through `core/engine-env.ts` a
 `sources/src/run-env.ts`), but what this PR changes there is an interface's two fields and their doc
 comment, which esbuild erases (it keeps no comment but its file-path markers, and `build/bundle.mjs`
 sets `legalComments: "none"`), so its bytes stay, and the tag does not move. The runner bundle
-carries the records, and the probes bundle carries the probe, so both digests move. The next deploy
-needs a pair check of the merged pair, then the pin PR (`passed.json` and the runner's pin), as
-`template-pin.md` built it.
+carries the records, and the probes bundle carries the probe, so both digests move. So the merged
+pair took a pair check, run 49073124450, and #6066 records it in `passed.json`; the pin stays, as
+the deploy's pair is `pairTag`'s from the tree (`template-pin.md`; Owed, below).
 
 ## Found while building
 
@@ -170,10 +170,13 @@ needs a pair check of the merged pair, then the pin PR (`passed.json` and the ru
 
 ## Owed
 
-- [ ] live: after merge, a `sandbox-template.yml` pair check on main (the coordinator
+- [x] ~~live: after merge, a `sandbox-template.yml` pair check on main (the coordinator
   dispatches it): the tag stays `sf3784618f138a34a`, every route probe passes (12/12) with
   `mcp: "answered"`, and each record's MCP leg is proven. Then the pin PR moves
-  `passed.json` and the runner's pin to that run.
+  `passed.json` and the runner's pin to that run.~~ Run 49073124450 on main d0697b72f passed
+  with the tag unchanged, 12 of 12 route probes `mcp: "answered"`, and `passed.json` is its
+  artifact (`template-pin.md`, "The pair for the MCP leg"). There is no runner's pin to move:
+  the deploy makes the pair from the tree (`pairTag`).
 - [ ] untangle/attended-permissions: an attended run of Claude Code (default mode) denies the
   approval-gated built-in tools a run needs, such as a writing Bash (measured above). Codex
   with no full access is expected to do the same, unmeasured; and an attended Codex run also

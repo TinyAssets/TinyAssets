@@ -980,7 +980,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [x] The pair check's capture server answers the run's MCP door, so every pin proves its
     record's MCP leg (`untangle/probe-mcp-leg`: each CLI calls the door's tool and gives its
     answer back; Claude Code's record now lets a run's MCP tools run, and Codex's lets its
-    door's; `untangle-2026-11/probe-mcp-leg.md` owes the live pair).
+    door's; proven live by `sandbox-template.yml` pair run 49073124450, 12 of 12 answered).
   - [ ] The commitments-to-proof table, one row per commitment with its test or live check,
     every row proven before the window opens, ADR-040's placement commitments among them
     (`untangle/commitments-table`).
