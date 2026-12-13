@@ -25,8 +25,8 @@ import { served, signsIn } from "../../sources/src/served";
 import { gated, type Gated } from "./gateway-support";
 import { dm, MCP, MUSE, signedIn } from "./ledger-support";
 import {
-  ALL_SCOPES, defineAgent, keyPin, meteredFallback, ownerFile, ownerPlaces, ownerRun, ownerWaits,
-  recorder, runBinding, runnerBinding, runnerSandbox, startOf,
+  ALL_SCOPES, defineAgent, inboundEvent, keyPin, meteredFallback, ownerFile, ownerPlaces,
+  ownerRun, ownerWaits, recorder, runBinding, runnerBinding, runnerSandbox, startOf,
 } from "./runs-support";
 import { drainDue, failure, gateFor, signinRecord, spaceOf } from "./support";
 import { OPEN_RECORD, scripted } from "./runs-support";
@@ -515,9 +515,9 @@ describe("a vendor's limit", () => {
     for (const detail of await told(r, "vendor_limit")) {
       expect(detail).toContain("A run someone is waiting on goes back to the refused one where " +
                                "it stated no reset, or a week after the refusal; scheduled " +
-                               "runs, runs started by a run, and mail from an agent or an " +
-                               "outside app stay off it. A run started before then may be " +
-                               "refused again.");
+                               "runs, runs started by a run, and mail or events from agents " +
+                               "and outside apps stay off it. A run started before then may " +
+                               "be refused again.");
       expect(detail).not.toMatch(/you start|run it yourself|directly/);
     }
   });
@@ -623,11 +623,11 @@ describe("a vendor's limit", () => {
     await refusedOnPlan(r, billing);
   }
 
-  it("sends a mail the owner sent back to a plan its vendor stated no reset for, as the try",
+  it("sends a mail the owner posted back to a plan its vendor stated no reset for, as the try",
      async () => {
     const r = await gated();
     await refusedNoReset(r);
-    // A mail the owner sent is attended (`ledger.ts`): a person waits on its run.
+    // A mail the owner posted is attended (`ledger.ts`): a person waits on its run.
     const main = (await r.stub.outsideAgents(r.bind())).owner_agents
       .find((agent) => agent.agent === "main")!;
     await r.stub.roomPost(r.bind({ control: OPEN_RECORD }), {
@@ -635,6 +635,17 @@ describe("a vendor's limit", () => {
     await drainDue(r.stub);
     expect((await recorder(r.stub)).starts.at(-1))
       .toMatchObject({ agent: "main", engine: "claude-code", credential: "vendor_login" });
+  });
+
+  it("keeps an inbound event's run off a plan its vendor stated no reset for, on the key the " +
+     "owner lets run", async () => {
+    const r = await gated();
+    await refusedNoReset(r);
+    // A bound app's webhook takes the owner's seat in the room, but no person sent it.
+    await inboundEvent(r, "main", "evt-1");
+    await drainDue(r.stub);
+    expect((await recorder(r.stub)).starts.at(-1))
+      .toMatchObject({ agent: "main", unattended: true, credential: "api_key" });
   });
 
   it("keeps a run's own launch off a plan its vendor stated no reset for, on the key the owner " +

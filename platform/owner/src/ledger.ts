@@ -76,7 +76,8 @@
  * that has to wait for the inputs' queue holds it at `held_cap` until the queue has room.
  * The mail's authority (an outside client's grant at its generation, from the post's
  * verified binding or the posting run's stamp) is kept with it, and bounds that run; so is
- * whether a person sent it (`attended`: the owner's own call), which the run inherits.
+ * whether a person sent it (`attended`: the owner's own call, not an inbound event's), which
+ * the run inherits.
  *
  * The wake rule: a post wakes only the members it addresses. A deliberate post addresses
  * the room's other member; a run's result addresses only the person or outside client whose
@@ -476,7 +477,10 @@ export interface Delivery {
   /** A placed body (ADR-035) this read was not handed: the door reads it and asks again. */
   readonly content_id: string | null;
   readonly authority: MailAuthority | null;
-  /** Whether a person sent it (the owner's own call): the run it starts is attended. */
+  /**
+   * Whether a person sent it (the owner's own call, not an inbound event's): the run it
+   * starts is attended.
+   */
   readonly attended: boolean;
   /** The mail it replies to, or null: a run's hand-off, when it is that run's reply. */
   readonly parent: string | null;
@@ -1720,12 +1724,14 @@ export class Ledger {
    * Post `body` in a pair's room. A body past `PLACE_BYTES` comes `placed` (ADR-035, the
    * door's `Bodies.begin`): its content is adopted in this unit, in its writer's files scope
    * (`filer`: the owner's, an outside client's, or a visiting owner's), and the body's row
-   * names it. A resend's original is answered without it.
+   * names it. A resend's original is answered without it. Whether a person sent it
+   * (`attended`) is whether the owner posts, unless the poster says no person did: an inbound
+   * event takes the owner's seat in the room, but a bound app sent it (`inbound.ts`).
    */
   post(origin: Actor, roomId: unknown, clientMessageId: unknown, body: unknown,
        parentId: unknown, now: number = clock(), authority: MailAuthority | null = null,
-       placed: Placed | null = null, filer = OWNER, archived: ArchivedMail | null = null):
-      Posted {
+       placed: Placed | null = null, filer = OWNER, archived: ArchivedMail | null = null,
+       attended = origin === null): Posted {
     checkMessage(body);
     const sql = this.#sql;
     return this.#storage.transactionSync(() => {
@@ -1757,7 +1763,7 @@ export class Ledger {
         sender_kind: kind, sender_id: sender, client_message_id: cmid, body_sha256: sha,
         parent_id: parentKey, chain_root: parent?.chain_root ?? messageId, chain_depth: depth,
         created_at: now, body_bytes: size, unacked: 0, authority: kept,
-        attended: origin === null ? 1 : 0, line_bytes: 0,
+        attended: attended ? 1 : 0, line_bytes: 0,
         reply_s: parent === undefined ? null : round3(now - parent.created_at) };
       const lineBytes = mailLineBytes(message, {
         message_id: messageId, room_id: room, body, created_at: now, body_bytes: size,

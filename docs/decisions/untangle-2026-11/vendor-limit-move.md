@@ -65,13 +65,26 @@ moved to this branch.
    goes where it went.
 3. **Which runs.** `#atLimit` reads only the run's `unattended`. Every unattended run: a
    schedule's, a run's own launch (`run_start` from inside a run,
-   `unattended: account.run !== null`) and mail the owner did not send, an agent's or an
-   outside client's (`launch.ts` `unattended: !mail.attended`; `ledger.ts` marks attended only
-   the owner's own post). A run a person waits on (admitted `unattended: false`: the app's,
-   `converse`'s, a `run_start` made outside a run, a mail the owner sent), whoever's authority
-   it runs under, only while a stated reset stands: with none, that run is the try that tells
-   whether the limit is cleared (`vendor-limit-stop.md` decision 4's "Why the owner runs it"),
-   and its success ends it.
+   `unattended: account.run !== null`), an inbound event's, and mail the owner did not post,
+   an agent's or an outside client's (`launch.ts` `unattended: !mail.attended`; `ledger.ts`
+   marks attended only the owner's own post). A run a person waits on (admitted
+   `unattended: false`: the app's, `converse`'s, a `run_start` made outside a run, a mail the
+   owner posted), whoever's authority it runs under, only while a stated reset stands: with
+   none, that run is the try that tells whether the limit is cleared (`vendor-limit-stop.md`
+   decision 4's "Why the owner runs it"), and its success ends it.
+   - **An inbound event's mail is unattended** (corrected after review 6320427322). A bound
+     app's event (`/hooks/inbound`) is posted in the owner's seat in the agent's room, so the
+     ledger, which marked a post attended whenever the owner's seat posted it, marked it a
+     person's: its run went back to a plan refused with no reset, to be refused again, and
+     took a sign-in whose vendor allows no unattended run (`place-terms`). The inbound door now
+     says no person sent it (`Ledger.post`'s `attended`, whose default stays the owner's own
+     post, and which `InboundDoorNeeds` types as `false`). What moves with it, for an inbound
+     event's run: the unattended order of places (`placement.json`, so the owner's AI app may
+     take it at its own pass), only a credential its record allows unattended at that place,
+     the hold of a source at its limit with no reset, and its notices' "(unattended)".
+     Considered: an inbound actor of its own in the ledger, beside the owner, an outside
+     client and an agent's run. Every check of the owner's seat (`#sender`, `#room`,
+     `#identity`) would then test it too, for one fact the door already knows.
    - **A stated reset holds a run a person waits on at most a week from the refusal**
      (`VENDOR_WINDOW_S`, a `limits-audit.md` row): the reset is the untrusted VM's report, which
      may state any `Date` (`run-events.ts` `resetAt`), so a forged one years off would keep the
@@ -101,8 +114,8 @@ moved to this branch.
    a run someone is waiting on, a week after the refusal (`VENDOR_WINDOW_S`), and that a run
    nothing else can take goes back to it; in words true for every reader, the owner and an
    outside client alike: "a run someone is waiting on goes back to the refused one", and
-   "scheduled runs, runs started by a run, and mail from an agent or an outside app stay off
-   it".
+   "scheduled runs, runs started by a run, and mail or events from agents and outside apps
+   stay off it".
    - **A run the owner moved is not the rule's** ("Move to…", `Launcher.move`, admitted with
      `turn.moved`): ADR-040 decision 2's "that run, once". It tells neither `SOURCE_MOVED` nor
      `MODEL_CHOSEN` (the same state, "told when its model, source or place moves", which it

@@ -134,8 +134,8 @@ const KIND_WORDS = Object.freeze({
 /** Each kind of work an order is for (`places`' `orders`), in the owner's words. */
 const ORDER_WORDS = Object.freeze({
   attended: w`A run you wait for`,
-  unattended: w`Schedules and mail`,
-  unattended_due: w`Schedules and mail with a due time`,
+  unattended: w`A run no one waits for`,
+  unattended_due: w`A run no one waits for, with a due time`,
 });
 
 const kindWords = (kind) => KIND_WORDS[kind] ?? kind;

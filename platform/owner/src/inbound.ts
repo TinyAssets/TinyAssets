@@ -20,9 +20,11 @@
  * **Dedupe.** An event is the owner's mail to the binding's agent, in their room, keyed by
  * the binding, its revision and the event's own id, so a sender's retry is the same mail
  * (the ledger's own client-message dedupe) and is answered `deduped` with its receipt; the
- * same id with other bytes is refused. The mail starts the agent's run as any mail does
- * Its body is the event's raw bytes, verbatim (Fact 9), base64 in a JSON
- * envelope; the ledger's own body bound refuses a larger one (`too_large`).
+ * same id with other bytes is refused. The mail starts the agent's run as any mail does,
+ * unattended: no person sent it, so only a source whose vendor allows an unattended run takes
+ * it, and a source at its vendor's limit is held from it as from a schedule's. Its body is
+ * the event's raw bytes, verbatim (Fact 9), base64 in a JSON envelope; the ledger's own body
+ * bound refuses a larger one (`too_large`).
  *
  * **The breaker**: a shared app's events refused because
  * the agent's mailbox is full count as failures; `BREAKER_FAILURES` within
@@ -334,8 +336,8 @@ export interface InboundDoorNeeds extends Pick<DoorUnits, "sync"> {
     prepare(origin: null, roomId: string, clientMessageId: string, body: string,
             parentId: null): { readonly message_id: string } | null;
     post(origin: null, roomId: string, clientMessageId: string, body: string, parentId: null,
-         now: number, authority: null, placed: Placed | null, filer: string):
-      { readonly message_id: string };
+         now: number, authority: null, placed: Placed | null, filer: string, archived: null,
+         attended: false): { readonly message_id: string };
   };
   readonly notices: Pick<Notices, "add">;
 }
@@ -444,10 +446,11 @@ export const inboundDoors = Object.freeze({
   /**
    * One inbound event, as the binder proved and routed it (`doors/src/inbound.ts`): the
    * binding its route names at that route's revision, enabled; an owner-held proof checked
-   * on the raw bytes; the event posted as the owner's mail to the binding's agent, keyed by
-   * the binding, its revision and the event's id, so a retry is the same mail. A shared
-   * app's event refused for a full mailbox counts toward its breaker; once tripped, its
-   * events are a no-op until the owner changes the binding.
+   * on the raw bytes; the event posted in the owner's seat to the binding's agent, keyed by
+   * the binding, its revision and the event's id, so a retry is the same mail, and unattended
+   * (no person sent it), so its run is too, as a schedule's is. A shared app's event refused
+   * for a full mailbox counts toward its breaker; once tripped, its events are a no-op until
+   * the owner changes the binding.
    */
   async inboundAccept(o: InboundDoorNeeds, door: Door<InboundEvent>): Promise<InboundAnswer> {
     try {
@@ -475,7 +478,7 @@ export const inboundDoors = Object.freeze({
         }
         try {
           const posted = o.ledger.post(null, event.room, event.cmid, event.envelope, null,
-                                       now, null, placed, OWNER);
+                                       now, null, placed, OWNER, null, false);
           o.inbound.succeeded(event.row);
           return { state: "admitted", receipt: posted.message_id, deduped: false };
         } catch (error) {
