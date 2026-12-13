@@ -363,8 +363,6 @@ test("the connect page clears the fragment before any other script runs, sends n
     .getByRole("button", { name: "Sign in to Test OAuth" }).click();
   await page.waitForURL(`${ORIGIN}/app/connected`);
   await page.locator("#status", { hasText: "Connected Test OAuth." }).waitFor();
-  // Later tests find this connection: it stays past this test.
-  await keep();
   const replaced = await page.evaluate(() => window.__replaced);
   assert.equal(replaced.length, 1);
   assert.deepEqual(replaced[0].scripts, [`${ORIGIN}/app/static/connected.js`]);
