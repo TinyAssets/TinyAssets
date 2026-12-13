@@ -225,8 +225,8 @@ so it cannot single out `meter.ts`.
    doors, the link's socket, the hook's stdio), its helper's 1 (the token's poll, each
    relayed fetch, and a runner's socket's lines) and installer's 3 (an engine's packages, the
    pinned runtime, a release's files and attestation), the app's 7 (its API, sign-in and
-   pairing, pages opened in the owner's browser, the window's loads, the link's socket, the helper's local socket)
-   and the doors' 3 pages (calls to the doors' own origin; `api.js`'s 3 since round 3, its
+   pairing, pages opened in the owner's browser, the window's loads, the link's socket, the
+   helper's local socket) and the doors' 3 pages (calls to the doors' own origin; `api.js`'s 3 since round 3, its
    `WebSocket.CLOSED` and `WebSocket.CONNECTING` reads no longer counted). The sandbox
    runner's egress probe stayed at 5 in round 3: its datagram socket's `send` counts where
    `createSocket` did. Round 5's taint rule (decision 3) adds 15 sites, each a value Node
