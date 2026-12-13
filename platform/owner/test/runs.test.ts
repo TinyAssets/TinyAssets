@@ -1390,6 +1390,59 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       expect.stringMatching(/^main: Claude refused a run on its API key for the vendor's own /),
       expect.stringMatching(/provider was busy/)]);
   });
+
+  it("keeps a key's notice of its limit when a later run on the key is refused by an upstream " +
+     "provider, its fires held still; once no limit of it stands, the upstream one replaces it",
+     async () => {
+    const [model] = await catalog(ANTHROPIC);
+    const r = await gated();
+    const a = await r.connect("sk-good");
+    await defineAgent(r.stub, r.bind(), "main", { engine: "pi", pin: keyPin(a), scopes: [] });
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
+    const vendorNotices = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === "vendor_limit").map(({ detail }) => detail);
+    const holds = /^main: pi refused a run on its API key for the vendor's own /;
+    // A run of `main` on key A, one call its vendor refused as `spend` says, then pi's report.
+    const refused = async (spend: Record<string, unknown>) => {
+      const { start } = await ownerRun(r.stub, r.bind());
+      const egress = r.bind({ sandbox: {
+        kind: "egress", generation: 1, secret: hashed(secretOf(start)), token: verifyToken(
+          env.ROUTING_KEYRING, "egress", egressTokenOf(start.network!.network)!)!.hash } });
+      const { reservation } = await r.stub.egressOpen(egress, {
+        run: start.run, connection: a, method: "POST", path: "/v1/messages",
+        bytes_hint: 120 }) as { reservation: string };
+      expect(await r.stub.egressReserve(egress, { reservation, model: model!.id, tier: null,
+                                                  fallbacks: [] })).toMatchObject({ ok: true });
+      expect(await r.stub.egressSettle(egress, {
+        reservation, outcome: "complete", status: 429, bytes: 0, spend }))
+        .toEqual({ settled: true });
+      await r.stub.runEvents(runnerBinding(r, start), { frames: [
+        { seq: 1, at: 1, event: { type: "auto_retry_end", success: false,
+                                  finalError: "429 Rate limit exceeded" } }],
+        end: { exit_code: 1 } });
+      return start.run;
+    };
+    // Key A's own account limit, to a reset three hours off: the notice that holds.
+    const reset = Math.floor(Date.now() / 1000) + 3 * 3_600;
+    await refused({ state: "failed", limit: "account", reset });
+    expect(await vendorNotices()).toEqual([expect.stringMatching(holds)]);
+    // The owner's own run, which the pin places on A, refused by an upstream provider: A's
+    // limit stands, so its notice does, the upstream one told beside it, and a fire is held.
+    await refused({ state: "failed", limit: "upstream" });
+    expect(await vendorNotices()).toEqual([expect.stringMatching(/provider was busy/),
+                                           expect.stringMatching(holds)]);
+    expect(await fired(r)).toEqual([]);
+    expect(await r.sql("SELECT last_error FROM run_schedules"))
+      .toEqual([{ last_error: VENDOR_HELD }]);
+    // A's own limit told again while it stands: its notice replaces the upstream one.
+    await refused({ state: "failed", limit: "account", reset });
+    expect(await vendorNotices()).toEqual([expect.stringMatching(holds)]);
+    // A's reset passed: no limit of it stands, and the next upstream refusal replaces it.
+    await r.sql("UPDATE runs SET vendor_reset = ? WHERE vendor_reset IS NOT NULL",
+                Date.now() / 1000 - 1);
+    await refused({ state: "failed", limit: "upstream" });
+    expect(await vendorNotices()).toEqual([expect.stringMatching(/provider was busy/)]);
+  });
 });
 
 describe("a client's run doors", () => {

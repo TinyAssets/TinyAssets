@@ -338,12 +338,13 @@ export interface RunHost {
   noticeBeside(type: string, detail: string, said: string): void;
   /**
    * In the unit: `type`'s notices whose words start with `subject` let go, but `current`'s
-   * (`Notices.outdated`).
+   * (`Notices.outdated`). For a vendor's limit, only `Runs.#letGo` calls it
+   * (`guards/vendor-notices.test.ts`).
    */
   noticeOutdated(type: string, subject: string, current: string): void;
   /**
    * In the unit: `type`'s notices whose words start with `subject` and say `words` after it
-   * let go (`Notices.saidGone`).
+   * let go (`Notices.saidGone`). For a vendor's limit, only `Runs.#letGo` calls it.
    */
   noticeSaidGone(type: string, subject: string, words: string): void;
   /** Whose limit `run`'s vendor refused its calls for (`egress.ts` `limitOf`). A read. */
@@ -2670,7 +2671,7 @@ export class Runs {
     // reset (a refused call's settle may have stated one first), and again where a later
     // batch states the vendor's reset, as a later settle does (`vendorRefused`).
     if (limit !== null && (row.code !== VENDOR_LIMIT || limit.reset !== null)) {
-      this.#limited(row, reset);
+      this.#limited(row, reset, now);
     }
     // A session is the place's that named it: a run elsewhere is told it moved.
     if (session !== null) {
@@ -2688,14 +2689,10 @@ export class Runs {
       this.settle(runId, settled, failed && limited ? VENDOR_LIMIT : failed && quit ? DEVICE_QUIT
         : end.exit_code !== 0 ? "exit" : error !== null ? "engine_error"
           : deferred ? TOOL_DEFERRED : null, end.exit_code, now);
-      // The vendor served it, settled so: its place's limit has passed (`#atLimit`). The notice,
-      // named by engine and credential, lets go once no place's limit of them stands, read
-      // from the same rows, so a fire the limit still holds is never without it.
-      if (!failed && !this.#atLimit(row.agent, row.client, true, now).some((one) =>
-            one.source === row.source && one.credential === row.credential)) {
-        this.#host.noticeSaidGone(VENDOR_LIMIT,
-                                  vendorSubject(row, servedRecord(row.source!)!.display_name),
-                                  VENDOR_HOLDS);
+      // The vendor served it, settled so: its place's limit has passed (`#atLimit`), and its
+      // notice goes where no other place's stands (`#letGo`).
+      if (!failed) {
+        this.#letGo(row, now, null);
       }
     }
     return { conversation: row.conversation, frames: relayed, settled };
@@ -3268,26 +3265,46 @@ export class Runs {
       this.#sql.exec("UPDATE runs SET vendor_reset = ? WHERE id = ?", reset, runId);
     }
     if (row.code === VENDOR_LIMIT) {
-      this.#limited(row, reset);
+      this.#limited(row, reset, now);
     }
   }
 
   /**
    * In a unit: the owner told of the vendor's limit on `run`, one notice an agent, engine and
    * credential, in the words of whose limit its vendor refused its calls for
-   * (`RunHost.limitOf`), the other words let go: an upstream provider's, which holds nothing
-   * (`#atLimit`), or a limit of the source's own, the reset beside the notice once one is
-   * stated. Its schedules are decided at each fire (`held`).
+   * (`RunHost.limitOf`): an upstream provider's, which holds nothing (`#atLimit`), or a limit
+   * of the source's own, the reset beside the notice once one is stated; the other words
+   * let go as `#letGo` lets them. Its schedules are decided at each fire (`held`).
    */
-  #limited(run: RunRow, reset: number | null): void {
+  #limited(run: RunRow, reset: number | null, now: number): void {
     const limit = this.#host.limitOf(run.id);
-    const engine = servedRecord(run.source!)!.display_name;
-    const words = vendorNotice(run, engine, limit);
-    this.#host.noticeOutdated(VENDOR_LIMIT, vendorSubject(run, engine), words);
+    const words = vendorNotice(run, servedRecord(run.source!)!.display_name, limit);
+    this.#letGo(run, now, words);
     if (limit === "upstream" || reset === null) {
       this.#host.noticeOnce(VENDOR_LIMIT, words);
     } else {
       this.#host.noticeBeside(VENDOR_LIMIT, words, new Date(reset * 1000).toISOString());
+    }
+  }
+
+  /**
+   * In a unit: the one way a notice of `run`'s vendor's limit goes (`vendorSubject`'s, an
+   * agent, authority, engine and credential), as `told`'s words replace the others, or, with
+   * none told (a run served on its source), as the limit's end lets its holding notice go.
+   * A holding notice (`VENDOR_HOLDS`) goes only where `#atLimit` lists no limit of that
+   * engine and credential at any place, read from the limit's own rows: a limit is a
+   * place's and the notice names none, so neither a run served elsewhere nor an upstream
+   * refusal leaves a fire the limit holds without its notice (Fact 8). An upstream notice
+   * goes as a holding one is told.
+   */
+  #letGo(run: RunRow, now: number, told: string | null): void {
+    const subject = vendorSubject(run, servedRecord(run.source!)!.display_name);
+    const stands = this.#atLimit(run.agent, run.client, true, now).some((one) =>
+      one.source === run.source && one.credential === run.credential);
+    if (told !== null && (!stands || told.includes(VENDOR_HOLDS))) {
+      this.#host.noticeOutdated(VENDOR_LIMIT, subject, told);
+    } else if (told === null && !stands) {
+      this.#host.noticeSaidGone(VENDOR_LIMIT, subject, VENDOR_HOLDS);
     }
   }
 }
@@ -3333,8 +3350,8 @@ function vendorNotice(row: RunRow, engine: string, limit: RunLimit | null): stri
 
 /**
  * What a `vendorNotice` of a limit of the source's own says after its subject, and no
- * other's: how a run served on that source knows the notice to let go, once no place's
- * limit of its engine and credential stands.
+ * other's: how `Runs.#letGo` tells a holding notice from an upstream one, and keeps it while
+ * a limit of its engine and credential stands at any place.
  */
 const VENDOR_HOLDS = " for the vendor's own rate limit, usage limit, quota or billing.";
 

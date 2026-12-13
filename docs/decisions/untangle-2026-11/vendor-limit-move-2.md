@@ -54,22 +54,35 @@ subscription at its own time, and is held only where nothing else can take it.
    - **Considered: deciding in a unit of its own before admission**, as `caughtUp` is. A source
      gone between the two units would start a scheduled run on the refused plan before its
      reset.
-2. **`#hold` and `#lift` go.** The settle writes no schedule. What `#lift` also did for the
-   notices is now this: a run served on a source, once settled, lets go the holding notice of
-   its agent, engine and credential (`vendorSubject`) only where `#atLimit` then lists no
-   limit of that engine and credential at any place, and no other notice. The notice names no
-   place, and a limit is a place's (one sign-in in the sandbox and on the owner's computer
-   may be two accounts, `vendor-limit-move.md` decision 1), so the let-go reads the limit's
-   own rows rather than a second key in the notice's words: a run served at the owner's
-   computer leaves the sandbox's notice while its limit holds that sandbox's fires (review
-   6096). Naming the place in the subject was the other way; it splits one notice an agent,
-   engine and credential into one a place, a second key to keep beside `#atLimit`'s. An
-   upstream refusal replaces only its own (`noticeOutdated`, as before). The agent-wide let-go
-   was true only while one served run released every schedule. Read per source, a run served
-   on Codex ends nothing of Claude's plan's limit, which still keeps back the scheduled runs
-   only that plan can take.
-   Letting its notice go then left a held schedule with no notice (Fact 8). For the same
-   reason, a holding limit no longer lets go another key's upstream notice.
+2. **`#hold` and `#lift` go, and a limit's notice goes one way.** The settle writes no
+   schedule. A notice of a vendor's limit, one an agent, authority, engine and credential
+   (`vendorSubject`), now goes only by `Runs.#letGo`: words told (a batch's or a refused
+   call's settle's, `#limited`) replace the subject's others, and a run served on the
+   source, once settled, lets its holding notice go; but a holding notice goes only where
+   `#atLimit` then lists no limit of that engine and credential at any place. The notice
+   names no place, and a limit is a place's (one sign-in in the sandbox and on the owner's
+   computer may be two accounts, `vendor-limit-move.md` decision 1), so the let-go reads the
+   limit's own rows rather than a second key in the notice's words.
+   - **Two paths had let it go while the limit held a fire** (Fact 8): a run served at
+     another place (review 6096), and an upstream refusal on the same key, whose words
+     replaced the holding notice (review 6096a). Each was its own call of the notices'
+     removers, so the fix is one function they all go through, not a third check, and
+     `guards/vendor-notices.test.ts` holds that no other call removes or replaces a
+     `vendor_limit` notice. An upstream refusal now replaces the holding notice only where
+     no limit of it stands, and is told beside it otherwise; a holding notice told replaces
+     an upstream one.
+   - **Considered: naming the place in the subject.** It splits one notice an agent, engine
+     and credential into one a place, a second key to keep beside `#atLimit`'s.
+   - **Left, each with its reason:** the notice store's own bound (`NOTICES_KEPT`, the
+     newest 1,000 notices of every type: a holding notice past it goes as any does, and the
+     held schedule's `VENDOR_HELD` still says why); and a revoked client's sandbox's notices
+     (`Notices.forgetSandbox`), every one of which goes with that sandbox
+     (`revoked-sandbox-notices.md`), its schedules' `VENDOR_HELD` saying why as well.
+     Neither reads a notice's type.
+   - The agent-wide let-go was true only while one served run released every schedule.
+     Read per source, a run served on Codex ends nothing of Claude's plan's limit, which
+     still keeps back the scheduled runs only that plan can take. Letting its notice go then
+     left a held schedule with no notice.
    - Behaviour changed with it: before, an upstream refusal or a served run on another source
      let the agent's schedules go back to a plan still at its limit. Now that plan stays last
      until its own reset or a run served on it, as for every other run (`vendor-limit-move.md`
@@ -108,14 +121,17 @@ drives a vendor's limit or a schedule's fire.
 
 Found and fixed: the schedules' second decider, which held them at the settle, agent-wide, so
 the place rule never met their fire (one decision, `#pick`'s, read at the fire); the notices'
-agent-wide let-go, tied to that hold (each limit's notice now ends with the last of its
-engine's and credential's limits, read from `#atLimit`'s rows, the one record of them);
-`#pick`'s match of a limit to a source, now one function (`limitsOn`) that the hold reads too.
-Gone: `#hold`, `#lift`, `heldSubject` and `VENDOR_BUSY` (each with one reader left, inlined).
-Left: a run a fire wrote waiting, placed at its turn as any waiting run (decision 1, owed
-below). The diff adds no shim, alias, copied value, one-caller parameter, test-only hook,
-optional binding or special case. The migration's literal is the old `VENDOR_HELD` text as it
-was written, frozen with the migration, not a copy that must follow the constant.
+agent-wide let-go, tied to that hold, and the notice removers' separate calls, two of which
+let a holding notice go while its limit held a fire (one let-go, `#letGo`, reading
+`#atLimit`'s rows, the one record of the limits, and a guard that no other call removes a
+`vendor_limit` notice); `#pick`'s match of a limit to a source, now one function
+(`limitsOn`) that the hold reads too. Gone: `#hold`, `#lift`, `heldSubject` and
+`VENDOR_BUSY` (each with one reader left, inlined). Left: a run a fire wrote waiting, placed
+at its turn as any waiting run (decision 1, owed below); the notice store's bound and a
+revoked sandbox's notices (decision 2). The diff adds no shim, alias, copied value,
+one-caller parameter, test-only hook, optional binding or special case. The migration's
+literal is the old `VENDOR_HELD` text as it was written, frozen with the migration, not a
+copy that must follow the constant.
 
 ## Owed
 
