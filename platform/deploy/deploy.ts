@@ -36,8 +36,9 @@
  *   their first Worker deploy (`RolloutRecord`): the run's Workers taken back to the versions
  *   they served before it, callers first, each read back, stopping at the first the run made
  *   forward-only (`forwardOnly`); the record held whole to Cloudflare before any change, and
- *   refused there for a version no later plan could read (`servedHold`). Its
- *   routes are `handback`'s.
+ *   refused there for a version no later plan could read (`servedHold`): `rollbackOf` and
+ *   `rollBack`, which a deploy's failed gate runs too (`takenBack`). Its routes are
+ *   `handback`'s.
  * - `edge`: the edge kill (`platform.json` `edge_kill`), two WAF custom rules on the zone that
  *   block the doors at Cloudflare's edge, before any Worker or KV read: `--kill`'s rule on and
  *   the other off, or both off, each made when absent and set to the tree's expression, then
@@ -138,11 +139,13 @@
  *   through the stages (`platform.json` `stages`: each share below 100 beside the version
  *   before, then 100%), which never touches a route, each deployment read back, the doors
  *   smoked at each share once they hold their routes, and each split held and its errors read
- *   against the version before's once Workers Logs read (`workers`, `taken`, `healthy`): one
- *   above it by more than the margin stops the run; one that cannot serve beside its version before
- *   goes to 100% at once (`atOnce`); `--migrate` names a Worker with a pending Durable Object
- *   migration to deploy whole; each version is tagged with the commit, its locks' counts and
- *   its forward count (`platform.json` `forward`);
+ *   against the version before's once Workers Logs read (`workers`, `taken`, `healthy`): a
+ *   failed smoke or read, one above it by more than the margin among them, takes the run back
+ *   by its rollout record, as `rollback` would (`takenBack`), and stops it; a Worker that
+ *   cannot serve beside its version before goes to 100% at once (`atOnce`); `--migrate`
+ *   names a Worker with a pending Durable Object migration to deploy whole; each version is
+ *   tagged with the commit, its locks' counts and its forward count (`platform.json`
+ *   `forward`);
  *   nothing is deployed, and no secret set by `retire`, on a Worker serving two versions (a
  *   split), and a deploy records the one each serves first (`rollout`);
  * - a retired Worker (`platform.json`) is deleted, with its Durable Objects, only after every
@@ -2124,7 +2127,9 @@ const split = (share: number) => share > 0 && share < 100;
 /**
  * What a deploy's plan says of `rolled` (`decided`, `setting` the plan's secrets on it): the
  * shares below 100 the run takes (`below`, `taken`), with `reach` saying whether they are
- * smoked and each split held and its errors read, or 100% at once and why (`atOnce`).
+ * smoked and each split held and its errors read, and that a failed gate takes the run back
+ * (`takenBack`) by the rollout lines said before it (`rolledLine`); or 100% at once and why
+ * (`atOnce`).
  */
 function deployLine(rolled: Rolled, setting: readonly Setting[], reach: Reach,
                     below: readonly number[]): string {
@@ -2132,12 +2137,15 @@ function deployLine(rolled: Rolled, setting: readonly Setting[], reach: Reach,
   const read = below.some(split) ? `, each split held ${STAGES.holdMs / 1000} s after any ` +
     `smoke, then its error rate over the hold read against its version before's (one above it ` +
     `by more than ${
-      STAGES.marginPct} points stops the run, once the new version answers ${STAGES.floor} ` +
+      STAGES.marginPct} points fails the read, once the new version answers ${STAGES.floor} ` +
     "invocations)" : "";
+  const gates = [...reach === "smoked" ? ["smoke"] : [], ...read === "" ? [] : ["health read"]];
   return decided(rolled, setting, atOnce, {
     otherwise: `upload a version of ${rolled.name} and deploy it at ${below.map((share) =>
       `${share}%`).join(", then ")}, listed first beside its version before, ${REACH[reach]}${
-      read}, then at 100%, each read back, touching no route`,
+      read}, then at 100%, each read back, touching no route${gates.length === 0 ? ""
+      : `; a failed ${gates.join(" or ")} takes the run back in this job, in the reverse of ` +
+        "the deploy order, as each Worker's rollout line says, then stops it"}`,
     then: (reason) => `${whole ? `deploy ${rolled.name}` : `upload a version of ${
       rolled.name} and deploy it`} at 100% at once, read back, touching no route, since ${
       reason}`,
@@ -2154,11 +2162,10 @@ function deployLine(rolled: Rolled, setting: readonly Setting[], reach: Reach,
  * at 100%. Each is `wrangler versions deploy`, which leaves the Worker's
  * routes as they are and syncs the settings its config gives that no version carries
  * (logpush, tail consumers, observability). At each share below 100 the doors, once they hold
- * their routes (`routed`), are held `soak_s`, then smoked (`smoke`); a failed
- * smoke stops the run there, every request but its share's still served by their version before,
- * which a rollback takes them back to. At each split (`split`), taken once the plan reads Workers
- * Logs (`taken`), each Worker is held `hold_s`, after any smoke, and its errors on each version
- * over the hold read (`healthy`), which stops the run there as a failed smoke does. Worker by
+ * their routes (`routed`), are held `soak_s`, then smoked (`smoke`). At each split (`split`),
+ * taken once the plan reads Workers Logs (`taken`), each Worker is held `hold_s`, after any smoke,
+ * and its errors on each version over the hold read (`healthy`). A failed smoke or health read
+ * takes the run back there (`takenBack`) and stops it. Worker by
  * Worker, so each is uploaded only once the Workers it binds serve their new versions. A Worker
  * that cannot serve beside its version before goes to 100% at once (`atOnce`), in its place in the
  * order. Every run uploads every Worker, so a caller's new version, and with it its Durable
@@ -2206,15 +2213,19 @@ const workers = step<"cloudflare" | "account" | "wrangler" | "stage" | "setting"
     for (const share of atOnce(rolled) === null ? below : []) {
       await deploy([{ version: id, percentage: share },
                     { version: rolled.before.version, percentage: 100 - share }]);
-      if (reach === "smoked") {
-        await smoke(run, did, id, share, stop);
-      }
-      if (split(share)) {
-        // The hold starts after the smoke, so the read counts no request of the smoke's own.
-        const from = run.io.now();
-        await run.io.sleep(STAGES.holdMs);
-        await healthy(run, did, got, { name: rolled.name, id, before: rolled.before.version,
-                                       share, from, reach }, stop);
+      try {
+        if (reach === "smoked") {
+          await smoke(run, did, id, share);
+        }
+        if (split(share)) {
+          // The hold starts after the smoke, so the read counts no request of the smoke's own.
+          const from = run.io.now();
+          await run.io.sleep(STAGES.holdMs);
+          await healthy(run, did, got, { name: rolled.name, id, before: rolled.before.version,
+                                         share, from, reach });
+        }
+      } catch (error) {
+        await takenBack(run, got, error as Error);
       }
     }
     await deploy([{ version: id, percentage: 100 }]);
@@ -2295,32 +2306,32 @@ interface AtSplit {
 /**
  * `at`'s errors over its hold, each version's, read from Workers Logs (`tallies`): once its
  * new version answered `floor` invocations, an error rate above its version before's by more
- * than `margin_pct` points (`above`, in whole numbers) throws, `stop` after it; under the
- * floor its errors decide nothing, and the line says what did. A read that fails, refused
- * included, throws: never a pass. So does one counting any version but those two, the only
- * ones a split serves: a version id Workers Logs name otherwise than the upload did would
- * leave the new version's count empty, read as under the floor.
+ * than `margin_pct` points (`above`, in whole numbers) throws; under the floor its errors
+ * decide nothing, and the line says what did. A read that fails, refused included, throws:
+ * never a pass. So does one counting any version but those two, the only ones a split serves:
+ * a version id Workers Logs name otherwise than the upload did would leave the new version's
+ * count empty, read as under the floor.
  */
 async function healthy(run: Run, did: Reporter["did"],
                        { cloudflare, account }: Pick<Values, "cloudflare" | "account">,
-                       at: AtSplit, stop: string): Promise<void> {
+                       at: AtSplit): Promise<void> {
   const where = `${at.name} at ${at.share}%`;
   let read: Awaited<ReturnType<typeof tallies>>;
   try {
     read = await tallies(cloudflare, account, at.name, at.from, run.io.now());
   } catch (error) {
     throw new Error(`${at.name}'s health read at ${at.share}% failed (${
-      (error as Error).message})${stop}`);
+      (error as Error).message})`);
   }
   if ("refused" in read) {
-    throw new Error(`${at.name}'s health read at ${at.share}% failed (${read.refused})${stop}`);
+    throw new Error(`${at.name}'s health read at ${at.share}% failed (${read.refused})`);
   }
   const others = Object.keys(read.tallies).filter((version) => version !== at.id
     && version !== at.before && tallyOf(read.tallies, version).invocations > 0);
   if (others.length > 0) {
     throw new Error(`${at.name}'s health read at ${at.share}% answered out of shape: Workers ` +
                     `Logs counted invocations of ${others.join(", ")}, though only ${at.id} ` +
-                    `and ${at.before} serve it${stop}`);
+                    `and ${at.before} serve it`);
   }
   const [fresh, before] = [tallyOf(read.tallies, at.id), tallyOf(read.tallies, at.before)];
   if (fresh.invocations < STAGES.floor) {
@@ -2334,7 +2345,7 @@ async function healthy(run: Run, did: Reporter["did"],
     `over its hold (${rate(fresh)}), its version before ${before.errors} of ${
       before.invocations} (${rate(before)})`;
   if (above(fresh, before, STAGES.marginPct)) {
-    throw new Error(`${said}: more than ${STAGES.marginPct} points above it${stop}`);
+    throw new Error(`${said}: more than ${STAGES.marginPct} points above it`);
   }
   did(`${said}: within ${STAGES.marginPct} points`);
 }
@@ -2343,10 +2354,9 @@ async function healthy(run: Run, did: Reporter["did"],
  * The doors' version `id`, at `share`, held `soak_s`, then smoked whole (`canary.ts --smoke`);
  * a smoke failed by an ignored override (`IGNORED_OVERRIDE`) is held and smoked whole again,
  * up to `smoke_retries` times (`platform.json` `stages` says why). Any other exit, or the
- * last retry's, throws, `stop` after it.
+ * last retry's, throws.
  */
-async function smoke(run: Run, did: Reporter["did"], id: string, share: number, stop: string):
-    Promise<void> {
+async function smoke(run: Run, did: Reporter["did"], id: string, share: number): Promise<void> {
   const what = `the doors' smoke of ${id} at ${share}%`;
   for (let left = STAGES.smokeRetries; ; left -= 1) {
     await run.io.sleep(STAGES.soakMs);
@@ -2356,7 +2366,7 @@ async function smoke(run: Run, did: Reporter["did"], id: string, share: number, 
       return;
     }
     if (exit !== IGNORED_OVERRIDE || left === 0) {
-      throw new Error(`${what} failed (exit ${exit})${stop}`);
+      throw new Error(`${what} failed (exit ${exit})`);
     }
     did(`${what} failed (exit ${exit}): Cloudflare ignored its override, so it is held ${
       STAGES.soakMs / 1000} s and smoked again`);
@@ -3767,30 +3777,41 @@ async function servedBefore({ cloudflare, account }: Pick<Values, "cloudflare" |
   return false;
 }
 
+/** A rollback of one run, as its rules decide it (`rollbackOf`), before any change. */
+interface Rollback {
+  readonly record: RolloutRecord;
+  /** What it says: the record, then each Worker's way back, or why it stays, callers first. */
+  readonly lines: readonly string[];
+  /** The Workers it takes back, callers first. */
+  readonly back: readonly Rolled[];
+}
+
 /**
- * Mode `rollback`: the rollout record `--record` names (`RolloutRecord`), its run's Workers
- * taken back to the versions they served before it, in the reverse of its deploy order, each
- * a deployment of that version alone (`Cloudflare.deploy`), read back. So, as in the middle of
- * every deploy, the Workers a caller binds are never older than it. It stops at the first
- * Worker the run made forward-only (`forwardOnly`): that one and every Worker before it stay
- * on the run's versions, each named, and with none to take back the run stops before any
- * change. A Worker the run left at 0% beside its version before, which already serves all its
+ * The rollback of the run `id`'s rollout record (`RolloutRecord`), its Workers taken back to the
+ * versions they served before it, in the reverse of its deploy order, each a deployment of that
+ * version alone. So, as in the middle of every deploy, the Workers a caller binds are never
+ * older than it. It stops at the first Worker the run made forward-only (`forwardOnly`): that one
+ * and every Worker before it stay on the run's versions, each named, and with none to take back
+ * it throws. A Worker the run left at 0% beside its version before, which already serves all its
  * traffic, is taken back whatever its version carries. Each is held to the record first:
  * every version it serves is the one before or one
  * tagged with the run's commit (a split of the two, which a run stopped mid-rollout leaves,
- * included), and anything else (a deploy since) stops it, named, with nothing changed; so
+ * included), and anything else (a deploy since) throws, named; so
  * does a record that is not Cloudflare's word: its Workers not this tree's, in its deploy
  * order; its tag before, counts or forward count not Cloudflare's tags; or, for a Worker it
  * takes back, its version before one Cloudflare's deployments listing never has it serving
  * just before a run of the commit (`servedBefore`). So does a version it takes a Worker back
  * to whose code is unknown (`codeOf`) or whose commit's side is (`sideAt`): every later plan
- * reads it (`servedHold`), and none could deploy forward from it. The record's namespace is bound,
+ * reads it (`servedHold`), and none could deploy forward from it. It reads only: mode
+ * `rollback` (`rollbackAsk`) and a deploy's failed gate (`takenBack`) each take it back
+ * (`rollBack`). The record's namespace is bound,
  * writable, by the doors, owner and sandbox; tags and deployments only the deploy's token
  * writes.
  */
-const rollbackAsk = step<"cloudflare" | "account">(async ({ run, say }, got) => {
+async function rollbackOf(run: Run, got: Pick<Values, "cloudflare" | "account">, id: string):
+    Promise<Rollback> {
   const title = NAMESPACES["CONTROL"]!;
-  const key = `${ROLLOUT_PREFIX}${run.record}`;
+  const key = `${ROLLOUT_PREFIX}${id}`;
   const namespace = await controlNamespace(got.cloudflare, got.account);
   const value = namespace === undefined ? undefined
     : await got.cloudflare.value(got.account, namespace, key);
@@ -3878,8 +3899,6 @@ const rollbackAsk = step<"cloudflare" | "account">(async ({ run, say }, got) => 
     throw new Error(`deployed since run ${record.run}, so nothing is rolled back: ${
       drifted.join("; ")}`);
   }
-  say(`the rollout record ${key}: the ${record.workers.length} Workers run ${record.run} ` +
-      `deployed at ${record.at}, taken back in the reverse of its deploy order`, ...lines);
   if (back.length === 0 && stop !== null) {
     throw new Error(`nothing can be rolled back: ${stop.name} stays on run ${record.run}'s ` +
                     `version (${stop.reason}). Roll forward with a fix, or close the control ` +
@@ -3905,18 +3924,74 @@ const rollbackAsk = step<"cloudflare" | "account">(async ({ run, say }, got) => 
         "Worker serves a version this kit tagged of a commit holding contract/handed.json");
     }
   }
+  return { record, back,
+           lines: [`the rollout record ${key}: the ${record.workers.length} Workers run ${
+             record.run} deployed at ${record.at}, taken back in the reverse of its deploy order`,
+                   ...lines] };
+}
+
+/**
+ * `rollback`'s Workers taken back in its order, each a deployment of its version before alone
+ * (`Cloudflare.deploy`), read back before the next; what it did, as a line. A deployment refused
+ * or read back otherwise throws, naming the Workers taken back before it and those left where
+ * they stand, which mode `rollback` of the run takes back.
+ */
+async function rollBack(run: Run, got: Pick<Values, "cloudflare" | "account">,
+                        { record, back }: Rollback): Promise<string> {
+  for (const [at, rolled] of back.entries()) {
+    try {
+      await got.cloudflare.deploy(got.account, rolled.name, rolled.before!.version);
+      await readBack(run, got, rolled.name, [{ version: rolled.before!.version, percentage: 100 }],
+                     "");
+    } catch (error) {
+      const named = (rolleds: readonly Rolled[]) => rolleds.map((each) => each.name).join(", ")
+        || "none";
+      throw new Error(`${(error as Error).message}: the rollback of run ${record.run} took back ${
+        named(back.slice(0, at))} and stopped at ${rolled.name}, leaving ${
+        named(back.slice(at + 1))} where they stand: --mode rollback --record ${
+        record.run} takes the rest back`);
+    }
+  }
+  return back.length === 0 ? "every Worker serves its version before the run already"
+    : `read each Worker's deployment back: ${back.map((each) => each.name).join(", ")} ` +
+      "serve their versions before the run";
+}
+
+/**
+ * Mode `rollback`: the rollout record `--record` names, rolled back by its rules
+ * (`rollbackOf`), each line said before any change, then taken back (`rollBack`).
+ */
+const rollbackAsk = step<"cloudflare" | "account">(async ({ run, say }, got) => {
+  const rollback = await rollbackOf(run, got, run.record!);
+  say(...rollback.lines);
   if (!run.apply) {
     return;
   }
-  for (const rolled of back) {
-    await got.cloudflare.deploy(got.account, rolled.name, rolled.before!.version);
-    await readBack(run, got, rolled.name, [{ version: rolled.before!.version, percentage: 100 }],
-                   ": the rollback stops here");
-  }
-  say(back.length === 0 ? "every Worker serves its version before the run already"
-    : `read each Worker's deployment back: ${back.map((each) => each.name).join(", ")} ` +
-      "serve their versions before the run");
+  say(await rollBack(run, got, rollback));
 });
+
+/**
+ * A deploy's gate failed (`failed`: a smoke or a health read, `workers`): the run taken back at
+ * once by its own rollout record, by mode `rollback`'s rules (`rollbackOf`, `rollBack`), as
+ * `--mode rollback --record <this run's id>` would, then stopped with one message naming the
+ * failure and each Worker's way back. Every change it makes, the plan said before the first
+ * deploy: each Worker's version before and where a rollback stops (`rolledLine`), and that a
+ * failed gate takes the run back (`deployLine`). A rollback that stops too throws both, its
+ * own naming what is left where: a stop that named the gate alone would hide a half-rolled
+ * deploy.
+ */
+async function takenBack(run: Run, got: Pick<Values, "cloudflare" | "account">, failed: Error):
+    Promise<never> {
+  let done: string;
+  try {
+    const rollback = await rollbackOf(run, got, run.job.id);
+    done = [...rollback.lines, await rollBack(run, got, rollback)].join("; ");
+  } catch (error) {
+    throw new Error(`${failed.message}; the run's rollback by its rollout record then stopped: ${
+      (error as Error).message}`);
+  }
+  throw new Error(`${failed.message}: the run took itself back by ${done}, and stops`);
+}
 
 // --- The Workers' logs (`logs.ts`) -------------------------------------------------------
 

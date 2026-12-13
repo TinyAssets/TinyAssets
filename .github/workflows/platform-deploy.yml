@@ -45,7 +45,8 @@ name: Platform deploy (manual, founder-approved)
 # their first deploy, under the run's id; `rollback` takes that id as
 # `record` and takes the run's Workers back to those versions, callers first,
 # stopping at a Worker the run made forward-only (its migrations, its secrets,
-# a whole deploy, its forward mark).
+# a whole deploy, its forward mark). A deploy's failed smoke or health read
+# runs that same rollback of its own record in its apply job, then stops.
 # `edge` sets the edge kill, two WAF custom rules on the zone that block the
 # doors at Cloudflare's edge (`kill`: outside, all or none on), which `dark`
 # and `routes` keep off and stop on while one is on.
@@ -276,7 +277,8 @@ jobs:
     # doors' 0%) = 31.5 min, about 80 min with the rest of the apply. So 50 is set from the
     # typical run, with room for a slow one, under the canary keys' hour
     # (contract/src/limits.ts PROBE_KEY_S); the first live run measures it (deploy-splits.md,
-    # Owed).
+    # Owed). A failed gate's rollback adds, for six Workers, a deployment and its read-back
+    # each, about 4 s typical and up to 65 s (READ_BACK): under half a minute, at most 6.5.
     timeout-minutes: 50
     # The platform canary after each mode reads the off-account copy's nights with the job's
     # own token (platform/deploy/canary.ts).
