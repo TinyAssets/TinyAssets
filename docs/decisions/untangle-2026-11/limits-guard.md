@@ -380,6 +380,37 @@ living docs whose paths a guard holds (the limits audit's Where cells); history 
 refuses a decision log. The guard's header says the check reads every source, config and the
 audit through that rule, and the manifest's exact edit quotes the header as it now stands.
 
+### Every relative specifier (review 6320352831)
+
+`repointed` re-pointed a relative specifier only in a `from` clause, and anywhere else only a
+mention that spelled the whole path with `.ts`. So a staying guard's constant,
+`owner/guards/owner-bound.test.ts`'s `POLICY_DOCUMENT = "../../contract/src/policy-document"`,
+kept a dead path, as a dynamic `import()` or a `vi.mock` would. It now re-points every string
+literal that starts `./` or `../` and resolves, from where its file was, to a moved file, with
+the extension or without, spelled as it was (no extension stays none, `.js` stays `.js`), and
+each of a moved file's own; any other specifier is left as it is. The cutover guard's test
+holds the constant, a dynamic import, a `vi.mock`, a staying file's specifier and the keep.
+
+Run over the real tree's files for the three moves (1,532 files, the `keep`s and what the
+cutover deletes left out), the new rule against the one before:
+- missed before: `owner/guards/owner-bound.test.ts:92` only. No dynamic import or `vi.mock`
+  names a moved file;
+- spelled differently: 35 extensionless imports of the three files (25 `policy-document`,
+  7 `content`, 3 `file-defaults`), which the rule before re-pointed with `.ts` added; `.js`
+  spells none of them;
+- no longer touched: 11 relative specifiers of files that stay, which the rule before
+  re-wrote whenever they sat in a `from` clause, normalising them
+  (`./../src/../../owner/src/inbound` to `../../owner/src/inbound`), in the test fixtures of
+  `ci/guards/isolation.test.ts`, `contract/guards/handed.test.ts`,
+  `contract/guards/services.test.ts`, `gateway/guards/isolation.test.ts` and
+  `owner/guards/admission-caller.test.ts`.
+
+The same review found `CLIENT_WAIT_MS` classed `derived`, though no bound the audit lists
+derives it: it is the shortest a client is known to wait for one tool call's answer (the MCP
+SDK's default request timeout, Claude Code's per-request timer, ChatGPT's connectors), as
+`contract/src/limits.ts` says. It is now `timing`, named in the audit's timing kind; the
+audit keeps no counts, so none moves.
+
 ### Mutation runs
 
 Each run once on this branch, then restored (with `sed`, file hashes compared before and after; from
@@ -431,6 +462,7 @@ numbers (failing first).
 | `FILE_DEFAULTS.client_share`'s "100%" written "100 %" | passes: `\s?%` is the unit |
 | `KEEP_CEILING`'s "1,000" written "1,000 %" | fails: `limits-audit.md:264: contract/src/file-defaults.ts KEEP_CEILING is no share, so its figure takes no %` |
 | the keep check taken out of `repointed`, a decision log fed to it (review 6320239564) | fails: `expected [Function] to throw an error`, the cutover check's assertion that `repointed` refuses `docs/decisions/untangle-2026-11/limits-guard.md` |
+| `repointed` held to `from` clauses again (review 6320352831) | fails: the cutover guard's test, `expected 'import { P } from "../src/p.ts";\ncon…' to be 'import { P } from "../src/p.ts";\ncon…'`: the constant, the dynamic import and the `vi.mock` left at their old paths |
 
 The guard's own tests hold the rest: a renamed constant's changed value, a number both tied and
 listed, an entry naming nothing, a row naming a constant through the file that imports it, a

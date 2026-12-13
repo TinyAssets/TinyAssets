@@ -243,9 +243,12 @@ export function moves(of: Manifest = MANIFEST): Map<string, string> {
 /**
  * `text`, the file at `path` (from the repository root) once `of`'s moves are made (`moves`; a
  * moved file at its new path), each mention of a moved path re-pointed as its move re-points
- * it: a relative import of a moved file, and each of a moved file's own, from where the file now
- * is; and every other mention of a moved path, from the repository root or from `platform/`.
- * It refuses a path under a `keep` (history, `docs/decisions` among them), left as written.
+ * it: each relative specifier (a string literal that starts `./` or `../`: an import's, a
+ * dynamic `import()`'s, a `vi.mock`'s or a constant's) that resolves, from where the file was,
+ * to a moved file, with its extension or without, and each of a moved file's own, from where the
+ * file now is, each spelled as it was (no extension, `.ts` or `.js`); and every other mention of
+ * a moved path, from the repository root or from `platform/`. It refuses a path under a `keep`
+ * (history, `docs/decisions` among them), left as written.
  */
 export function repointed(path: string, text: string, of: Manifest = MANIFEST): string {
   const keep = PHASES.flatMap((phase) => of.phases[phase].entries)
@@ -256,15 +259,22 @@ export function repointed(path: string, text: string, of: Manifest = MANIFEST): 
   }
   const moved = moves(of);
   const was = new Map([...moved].map(([from, to]) => [to, from]));
-  const imports = !/\.[cm]?[jt]sx?$/.test(path) ? text
-    : text.replace(/(\bfrom\s*)(["'])(\.\.?\/[^"']*)\2/g,
-                   (_, lead: string, quote: string, specifier: string) => {
-      const target = posix.join(posix.dirname(was.get(path) ?? path), specifier);
-      const hit = [target, `${target}.ts`, target.replace(/\.js$/, ".ts")]
-        .find((each) => moved.has(each));
-      const to = posix.relative(posix.dirname(path), hit === undefined ? target : moved.get(hit)!);
-      return `${lead}${quote}${to.startsWith(".") ? to : `./${to}`}${quote}`;
-    });
+  const own = was.has(path);
+  const imports = text.replace(/(["'`])(\.\.?\/[^"'`$\\\n]*)\1/g,
+                               (literal, quote: string, specifier: string) => {
+    const target = posix.join(posix.dirname(was.get(path) ?? path), specifier);
+    // Spelled as it was: the moved file's new path with the specifier's own extension, or none.
+    const spelled = [[target, (to: string) => to], [`${target}.ts`, (to: string) =>
+      to.replace(/\.ts$/, "")], [target.replace(/\.js$/, ".ts"), (to: string) =>
+      to.replace(/\.ts$/, ".js")]] as const;
+    const hit = spelled.find(([each]) => moved.has(each));
+    if (hit === undefined && !own) {
+      return literal;
+    }
+    const to = posix.relative(posix.dirname(path),
+                              hit === undefined ? target : hit[1](moved.get(hit[0])!));
+    return `${quote}${to.startsWith(".") ? to : `./${to}`}${quote}`;
+  });
   return [...moved].reduce((out, [from, to]) =>
     out.replaceAll(from.replace(/^platform\//, ""), to.replace(/^platform\//, "")), imports);
 }
