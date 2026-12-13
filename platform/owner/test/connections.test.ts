@@ -996,6 +996,31 @@ describe("a blob resealed under the active kid", () => {
     expect((await secrets(r, connection)).map((row) => [row["version"], row["kid"]]))
       .toEqual([[1, "k1"]]);
   });
+
+  it("malformed, is the gateway's bug said aloud, never a lost swap; the call still settles",
+     async () => {
+    const r = await gated();
+    const connection = await oldKid(r);
+    const binding = await sandboxOf(r);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // A reseal's shape: a blob sealed under its kid (the stored one's, under k1).
+    const [{ blob }] = await secrets(r, connection) as [{ blob: string }];
+    const good = { blob, kid: "k1", version: 2 };
+    for (const resealed of [{ blob: 1 }, { ...good, kid: "k2" }, { ...good, version: "2" },
+                            { ...good, extra: 1 }, { ...good, version: 3 }]) {
+      const answer = await r.stub.egressOpen(binding, listing(connection));
+      expect(answer.ok).toBe(true);
+      expect(await r.stub.egressSettle(binding, {
+        reservation: answer.ok ? answer.reservation : "", outcome: "complete", status: 200,
+        bytes: 1, spend: { state: "failed" }, resealed })).toEqual({ settled: true });
+    }
+    expect((await secrets(r, connection)).map((row) => [row["version"], row["kid"]]))
+      .toEqual([[1, "k1"]]);
+    // All five are of the wrong shape, a blob not under its kid and a version past the next
+    // among them, and each is logged.
+    expect(logged.mock.calls.filter(([line]) =>
+      line === "a resealed blob the egress door handed back was malformed")).toHaveLength(5);
+  });
 });
 
 describe("the platform's reseal sweep", () => {
@@ -1041,6 +1066,29 @@ describe("the platform's reseal sweep", () => {
                 "WHERE connection_id = ?) WHERE connection_id = ?", b!, a!);
     expect(await r.stub.gatewayReseal(platform(r))).toEqual({ resealed: 1, left: 1, kid: "k2" });
     expect(await kids(r)).toEqual([[a, 1, "k1"], [b, 2, "k2"]]);
+  });
+
+  it("fails on a reseal the gateway handed misshapen, so no kid leaves the ring on its bug",
+     async () => {
+    const r = await gated();
+    const connection = await keyUnder(r, "k1");
+    const [row] = await secrets(r, connection);
+    await r.gateway.arm("reseal", { answer: { blob: row!["blob"], kid: "k2", version: "2" } });
+    expect((await failure(() => r.stub.gatewayReseal(platform(r)))).message)
+      .toBe("invalid resealed credential");
+    expect(await kids(r)).toEqual([[connection, 1, "k1"]]);
+  });
+
+  it("fails on a misshapen reseal of a blob already under the active kid, its version too",
+     async () => {
+    const r = await gated();
+    const connection = await keyUnder(r, "k2");
+    const [row] = await secrets(r, connection);
+    // Under the active kid, with a version past the next: no kid comparison skips the check.
+    await r.gateway.arm("reseal", { answer: { blob: row!["blob"], kid: "k2", version: 3 } });
+    expect((await failure(() => r.stub.gatewayReseal(platform(r)))).message)
+      .toBe("invalid resealed credential");
+    expect(await kids(r)).toEqual([[connection, 1, "k2"]]);
   });
 
   it("leaves a blob a refresh holds, and counts it left for the next sweep", async () => {
@@ -1570,6 +1618,50 @@ describe("the models it reaches now", () => {
       { connection: refused, failure: "models_upstream_unauthorized" }]);
     expect(await r.sql("SELECT id, version FROM connections ORDER BY version")).toEqual([
       { id: refused, version: 1 }, { id: unlisted, version: 2 }]);
+  });
+
+  it("keeps a reseal the gateway handed misshapen to its own connection's read: the pass reads " +
+     "the next, and the row names it", async () => {
+    const r = await gated();
+    const malformed = await r.connect("sk-unscored", bundled(OPENROUTER), "Malformed",
+                                      undefined, OPENROUTER);
+    const other = await r.connect("sk-unscored", bundled(OPENROUTER), "Other", undefined,
+                                  OPENROUTER);
+    const reads = async () => Object.fromEntries((await r.sql(
+      "SELECT connection, due, failure FROM connection_model_reads"))
+      .map((row): [string, [number, unknown]] =>
+        [String(row["connection"]), [Number(row["due"]), row["failure"]]]));
+    const readBoth = () => until(async () => Object.values(await reads()).filter(([due]) =>
+      due > Date.now() / 1000).length === 2, "the models reads");
+    await lanes(r);
+    await readBoth();
+    expect(Object.values(await reads()).map(([, failure]) => failure)).toEqual([null, null]);
+    // The misshapen one is read first in the next pass, its gateway's answer a reseal whose
+    // version is no number.
+    await r.sql("UPDATE connection_model_reads SET due = CASE connection WHEN ? THEN 0 ELSE 1 " +
+                "END", malformed);
+    const [row] = await secrets(r, malformed);
+    await r.gateway.arm("models", { answer: {
+      models: await catalog(bundled(OPENROUTER)), egress: await scopeOf(bundled(OPENROUTER)),
+      resealed: { blob: row!["blob"], kid: "k2", version: "2" } } });
+    const modelsCalls = async () => (await r.gateway.calls())
+      .filter((call) => call.method === "models").length;
+    const listingCalls = async () => (await r.gateway.calls())
+      .filter((call) => call.method === "listing").length;
+    const before = await modelsCalls();
+    const listedBefore = await listingCalls();
+    const logged = vi.spyOn(console, "error");
+    await lanes(r);
+    await readBoth();
+    // Both read in one pass: no retry of a pass that failed read either again. The misshapen
+    // reseal never reaches a listing read: only the other's goes out.
+    expect(await modelsCalls() - before).toBe(2);
+    expect(await listingCalls() - listedBefore).toBe(1);
+    expect(Object.fromEntries(Object.entries(await reads()).map(([id, [, failure]]) =>
+      [id, failure]))).toEqual({ [malformed]: "resealed_malformed", [other]: null });
+    expect(logged).toHaveBeenCalledWith(
+      "a connection's models read failed (resealed_malformed); it is read again later");
+    expect((await secrets(r, malformed)).map((each) => each["version"])).toEqual([1]);
   });
 
   it("never brings a connection forward to a site it was not sealed for: it keeps what it " +

@@ -186,7 +186,8 @@ No `OWED` entry is added. #6057 (`untangle/probe-mcp-leg`) edits `probes.ts`,
 other hunks than these, and not `sandbox/runner/core/plugin.ts`; the `probes.ts` hunk here is
 the seeding's write and its comment alone, so either merges after the other.
 
-`tasks.md`: this PR's clause is struck in place in the shared "smaller shape fixes" line, and
-so is `untangle/no-unsupported-mcp`'s, which was already done on main: #5754 (d7fbb0519)
+`tasks.md`: this PR ticks the "other smaller shape fixes" line #6058 split out, for its own
+clause and `untangle/no-unsupported-mcp`'s, which was already done on main: #5754 (d7fbb0519)
 deleted `Mcp.unsupported`, and `sources/guards/sources-attacks.test.ts`'s "mcp, which is never
-unsupported" proves it.
+unsupported" proves it. `untangle/sandbox-down-test`, the line's third clause, stays open on a
+line of its own for #6059.

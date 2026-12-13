@@ -756,10 +756,14 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   neither the live record nor the refusal (`untangle-2026-11/sandbox-ceiling-alert.md`).
 - [ ] The canary's alerts for what is only log lines today (list3 P18):
   `sandbox_renewal_refused`, `sandbox_runner_mismatch`, `sandbox_move_stuck` (a template move
-  that failed three tries in a row, `untangle-2026-11/template-move.md`) and `exceededMemory`
-  (`sandbox_waiting` at the ceiling pages: the item above). The sandbox Worker's three can page
-  on its pager queue (`PAGES`), with no log reader; `exceededMemory` is Cloudflare's, and
-  reading the logs needs a
+  that failed three tries in a row, `untangle-2026-11/template-move.md`), `exceededMemory`
+  (`sandbox_waiting` at the ceiling pages: the item above) and the owner object's struck-lane
+  loop: Lifecycle's error line each memory-limit strike ("memory-limit reset (strike n/Infinity"),
+  a job retried every 300 s for good, since the object's breaker never seals
+  (`untangle-2026-11/lane-purge.md`, `untangle/log-line-alerts`; `exceededMemory` does not see
+  it). The sandbox Worker's
+  three can page on its pager queue (`PAGES`), with no log reader; `exceededMemory` and the
+  strike line are in Cloudflare's Workers logs, and reading them needs a
   read-only Cloudflare token (Workers Observability Read), not the deploy token. E2B's credit
   and spend have no API. (The off-account copy's alarm past two nights is built: `x7.md`.)
 - [x] The deletion-jobs step before `admit` (§9 step 11; d3 §C4).
@@ -970,23 +974,27 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     the agent's schedules and leaves one notice with the vendor's own message; a run waits or
     moves to another subscription, never to a metered source by default (ADR-040 decision 2;
     `untangle/vendor-limit-stop`).
-  - [ ] The canary's full run asks for a bash call and a TinyAssets tool call and reads the run's
-    receipts (`untangle/canary-full-run`).
+  - [x] The canary's full run asks for a bash call and a TinyAssets tool call and reads the run's
+    receipts (`untangle/canary-full-run`, done: `canary-full-run.md`; its live proof owed there).
   - [ ] The pair check's capture server answers the run's MCP door, so every pin proves its
     record's MCP leg (`untangle/probe-mcp-leg`).
   - [ ] The commitments-to-proof table, one row per commitment with its test or live check,
     every row proven before the window opens, ADR-040's placement commitments among them
     (`untangle/commitments-table`).
-  - [ ] The verifiers' smaller shape fixes: a malformed header from our own gateway fails the
-    egress call loudly (`untangle/egress-reseal-loud`); ~~`Mcp.unsupported` deleted
-    (`untangle/no-unsupported-mcp`)~~ (#5754, proved by `sources/guards/sources-attacks.test.ts`'s
-    "mcp, which is never unsupported"); the sync's `fullGrant` default deleted, so every caller
-    passes one (`untangle/owner-test-seams`); ~~a guard against a vendor or engine id in Worker
-    or runner source outside the records' data (`untangle/vendor-names-guard`)~~ (#6060,
-    `ci/guards/vendor-names.test.ts`); a workerd test with
-    the sandbox binding failing, every door but the run doors answering, and runs still placed
-    on a main agent or a device (`untangle/sandbox-down-test`); a purged schedule lane coming
-    back with no door or wake, researched first (`untangle/lane-purge`).
+  - [x] The verifiers' smaller shape fixes, two of them: a malformed header from our own gateway
+    fails the egress call loudly (`untangle/egress-reseal-loud`); the sync's `fullGrant` default
+    deleted, so every caller passes one (`untangle/owner-test-seams`) (`verifier-shapes.md`).
+  - [x] The verifiers' other smaller shape fixes, two of them: `Mcp.unsupported` deleted
+    (`untangle/no-unsupported-mcp`: done by #5754, proved by
+    `sources/guards/sources-attacks.test.ts`'s "mcp, which is never unsupported"); a guard
+    against a vendor or engine id in Worker or runner source outside the records' data
+    (`untangle/vendor-names-guard`; `vendor-names-guard.md`).
+  - [ ] A workerd test with the sandbox binding failing, every door but the run doors answering,
+    and runs still placed on a main agent or a device (`untangle/sandbox-down-test`).
+  - [x] The verifiers' smaller shape fix: a purged schedule lane coming back with no door or
+    wake, researched first (`untangle/lane-purge`; `untangle-2026-11/lane-purge.md`: the
+    object's Lifecycle never seals, so a memory-limit strike backs a lane's job off and never
+    deletes it).
 
 ### Step 6. The engines' locks, the one paid template build, the pin PR
 

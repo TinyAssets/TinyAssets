@@ -911,6 +911,46 @@ describe("a gateway key rotation's sweep of the doorbell", () => {
     await r.sql("UPDATE wake_callbacks SET previous_until = ?", clock() - 1);
     expect(await r.stub.gatewayReseal(platform(r))).toEqual({ resealed: 0, left: 0, kid: "k2" });
   });
+
+  it("fails on a reseal the gateway handed misshapen, so no kid leaves the ring on its bug",
+     async () => {
+    const r = await rung();
+    await r.register(MUSE, "Muse", "mcp_event");
+    await subscribed(r, MUSE, {}, "chat", null, true);
+    const [held] = await r.sql("SELECT blob, kid, version FROM wake_callbacks");
+    // Under the kid it was under, at the version it was handed: no kid comparison skips it.
+    await r.gateway.arm("resealDoorbell", { answer: {
+      blob: held!["blob"], kid: held!["kid"], version: held!["version"] } });
+    expect((await failure(() => r.stub.gatewayReseal(platform(r)))).message)
+      .toBe("invalid resealed credential");
+    expect(await r.sql("SELECT blob, kid, version FROM wake_callbacks")).toEqual([held]);
+  });
+
+  it("logs a reseal a ring handed back misshapen and stores none; the wake's answer counts",
+     async () => {
+    const r = await rung();
+    await control([r.owner]);
+    const muse = await r.register(MUSE, "Muse", "mcp_event");
+    await subscribed(r, MUSE, {}, "chat", null, true);
+    const [held] = await r.sql("SELECT blob, kid, version FROM wake_callbacks");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      // A version past the next: the gateway's bug, never a swap a refresh won.
+      await r.gateway.arm("ringDoorbell", { answer: {
+        state: "answered", status: 200, retry_after: null,
+        resealed: { blob: held!["blob"], kid: held!["kid"],
+                    version: (held!["version"] as number) + 2 } } });
+      await r.post(null, dm(muse), { body: "hello" });
+      await rings(r, 1);
+      expect(await r.sql("SELECT blob, kid, version FROM wake_callbacks")).toEqual([held]);
+      const [wake] = await r.sql("SELECT receipt_json FROM ledger_wakes");
+      expect(JSON.parse(wake!["receipt_json"] as string)).toMatchObject({ status: 200 });
+      expect(logged.mock.calls.filter(([line]) =>
+        line === "a resealed blob a doorbell ring handed back was malformed")).toHaveLength(1);
+    } finally {
+      logged.mockRestore();
+    }
+  });
 });
 
 it("answers closed from the pass itself when the switch is closed, fails or never answers",

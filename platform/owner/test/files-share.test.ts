@@ -48,6 +48,17 @@ const write = async (r: Rig, origin: typeof MUSE | null, path: string, body = "x
   return r.stub.fileWrite(r.bind(origin), { path, expected_etag: etag, content: body });
 };
 
+/** The grant an owner's sync commit is handed: only a client's commit reads one. */
+const ownersReadNoGrant = (): never => {
+  throw new Error("an owner's sync commit read a client's grant");
+};
+
+/** A sync commit names its grant, with no default: `tsc` refuses this (nothing runs it). */
+function grantless(files: Files): void {
+  // @ts-expect-error a client's sync reads its grant, never a default
+  files.syncCommit({ lease_id: "", epoch: 0, ops: [] }, null);
+}
+
 /** Everything the manifest holds, to show a refusal left nothing behind. */
 const snapshot = (r: Rig) => Promise.all(["file_space", "file_shares", "file_entries",
   "file_history", "file_contents", "file_chunks", "file_intents"].map((table) =>
@@ -352,7 +363,7 @@ describe("an outside client's share", () => {
         files.mkdir(`${W}/f`, { expected: null, writer: `client:${DOT.client}` });
         files.syncCommit({ lease_id: lease.lease_id, epoch: lease.epoch, ops: [
           { op: "write", path: `${W}/e/a.txt`, base: null, inline: text("sandbox") },
-        ] }, null);
+        ] }, null, ownersReadNoGrant);
         files.remove(`${W}/e/b.bin`, { expected: null, writer: CLIENT });
         files.purge(`${W}/e/b.bin`);
       });
