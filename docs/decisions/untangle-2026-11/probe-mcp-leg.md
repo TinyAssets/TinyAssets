@@ -105,9 +105,10 @@ and Codex only when unattended. Every pin passed them anyway, because the probe 
     run: the door, and the agent's own as its admission kept them, as Gemini and pi already
     run them. Its decide hook holds an owner's rule over each (§3a).
   - Codex's new `mcp.door` adds `default_tools_approval_mode = "approve"` to the run's own
-    door alone. `door` is fixed text under keys the `http` entry does not have, and
-    `entryOf` (`core/engine.ts`) adds it only to the server named `RUN_DOOR_SERVER`, the
-    one `runServers` adds itself. The agent's own servers keep Codex's default: asked, so
+    door alone. `door` is fixed text under keys that neither the `http` entry nor the
+    `template`'s door entry sets (a template's value would win the merge). `entryOf`
+    (`core/engine.ts`) adds it only to the server named `RUN_DOOR_SERVER`, the one
+    `runServers` adds itself. The agent's own servers keep Codex's default: asked, so
     denied under `never` in an attended run, as before.
   - Each `trust` says why.
   - `check.ts`'s `NAME_ARG` takes fixed text before `{name}`.

@@ -354,7 +354,8 @@ export interface Definition {
  *   server adds, `{name}` its name.
  * - `door`: fixed keys the run's own door's entry adds to `http`, and no other server's: what
  *   the engine is told of TinyAssets' door alone (Codex: its tools run unasked, where the
- *   agent's own servers keep the engine's default).
+ *   agent's own servers keep the engine's default). None is a key `http` or the `template`'s
+ *   door entry sets: the template is merged over the servers, and would win.
  * - `trust`: why the engine runs them with no prompt, and loads no other.
  * - `via`: where the engine takes no direct call of a server's tool by its name (`decide.mcp`),
  *   the engine's own tool a model calls instead, free-form, with `input` (`{tool}` the tool's

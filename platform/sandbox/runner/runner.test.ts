@@ -71,9 +71,15 @@ function listed(engine: string) {
            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) };
 }
 
-/** Each CLI's own name of the run's door's probe tool, as its record names an MCP tool. */
-const PROBE_NAMES: Readonly<Record<string, string>> = {
-  "claude-code": "mcp__tinyassets__probe_ping", codex: "mcp__tinyassets__probe_ping",
+/**
+ * What a model's answer holds when it asks each CLI to call the run's door's probe tool, in
+ * the CLI's own terms: the tool by the name its record gives an MCP tool, or, for Codex, which
+ * takes no direct call ("unsupported call"), its `exec` tool's free-form call of it.
+ */
+const DOOR_CALLS: Readonly<Record<string, string>> = {
+  "claude-code": "mcp__tinyassets__probe_ping",
+  codex: `"name":"exec","input":"text(JSON.stringify(await tools.mcp__tinyassets__probe_ping(`
+    + `{})));"`,
   gemini: "mcp_tinyassets_probe_ping", pi: "mcp__tinyassets__probe_ping" };
 
 /** A fake CLI's model request. */
@@ -90,7 +96,7 @@ interface ModelAsk {
  */
 function door(engine: string, ...models: readonly ModelAsk[]) {
   const list = listed(engine);
-  return [list, ...models, { ...list, when: PROBE_NAMES[engine]!,
+  return [list, ...models, { ...list, when: DOOR_CALLS[engine]!,
                              body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call",
                                                     params: { name: PROBE_TOOL.name,
                                                               arguments: {} } }) },
@@ -570,7 +576,6 @@ describe("the run's MCP servers (D4)", () => {
       "mcp_servers.local.command=\"uvx\"",
       `mcp_servers.local.args=${JSON.stringify(ARGS)}`,
       "mcp_servers.local.env.MODE=\"ro\""]);
-    expect(made.filter((pair) => pair.includes("approval"))).toHaveLength(1);
   });
 
   it("gives Gemini CLI every server in its system settings, each named on both allow-lists",

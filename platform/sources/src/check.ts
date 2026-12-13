@@ -1528,6 +1528,8 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
   const names = fields["names"] === undefined ? undefined
     : check.text(fields["names"], DOTTED, `${what}.names`);
   let text: string | undefined;
+  /** The keys the template already sets on the door's entry, which win over rendered ones. */
+  let doorTemplate: readonly string[] = [];
   if (fields["file"] !== undefined) {
     sandboxPath(fields["file"], `${what}.file`);
     if (!(fields["file"] as string).endsWith(".json")) {
@@ -1550,6 +1552,8 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
       check.fail(`${what}.template is a JSON object holding no server but the door's own ` +
                  `keys (${RUN_DOOR_SERVER}), and nothing at names: the servers are rendered`);
     }
+    const door = object(held) ? held[RUN_DOOR_SERVER] : undefined;
+    doorTemplate = object(door) ? Object.keys(door) : [];
   }
   const each = fields["argv_each"] === undefined ? undefined
     : argv(fields["argv_each"], `${what}.argv_each`, 8);
@@ -1563,8 +1567,10 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
     const entry = check.stringMap(fields["door"], `${what}.door`, NATIVE_KEY, 8);
     if (Object.keys(entry).length === 0
         || Object.values(entry).some((item) => item.includes("{") || !REASON.test(item))
-        || Object.keys(entry).some((key) => Object.hasOwn(entries.http, key))) {
-      check.fail(`${what}.door adds fixed text under keys of its own to the door's http entry`);
+        || Object.keys(entry).some((key) => Object.hasOwn(entries.http, key)
+                                            || doorTemplate.includes(key))) {
+      check.fail(`${what}.door adds fixed text under keys of its own to the door's http entry, ` +
+                 "none its template sets: the template's would win");
     }
     door = Object.freeze({ ...entry });
   }
