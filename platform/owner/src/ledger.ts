@@ -3422,7 +3422,7 @@ function agentsListed(o: LedgerDoorNeeds, { account, r }: Call):
   // app that is not connected yet.
   const after = (r["after"] ?? null) as string | null;
   // Each agent's `room_id`: the room the caller reaches it in (`room_post`), named before its
-  // first post. An outside identity that is not one enabled agent has no room to list.
+  // first post. An outside identity with no enabled agent has no room to list.
   const actor = actorOf(account);
   return agentsPage({ agents: o.ledger.withRooms(actor, o.ledger.agents(account.origin)),
                       owner_agents: o.ledger.withRooms(actor, natives),
