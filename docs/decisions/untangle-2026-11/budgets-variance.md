@@ -51,4 +51,7 @@ The runner-variance rule that #5640's review left (`budgets-ci-3.md` item 4): a 
    - **The runner is every figure's unit, so a set of reports measures every figure** (review). `derive` refuses reports that leave a project or the large figure unmeasured: a kept figure would be read against a runner that never measured it, as #5615's one-report call would now be. `budgets.test.ts`. Mutation: the refusal goes.
 7. **Left.**
    - **The reference and the factor.** The reference is an estimate until reports carry the calibration. `node ci/budgets.mjs` over the next three merge-group runs' reports replaces it with the measured median (`live:` three merge-group runs after this merges). With the runner measured, the factor of 4 only has to cover a usual runner's own variance (to about 2.2 times measured), so it can fall and catch more. That too waits for the same calibrated reports.
+     - Corrected by `ci-timeouts.md` and `budgets-remeasure.md`: the reference is measured
+       (21.37 ms, three merge-group runs) and the factor is 2.75, about 2.2 with a fifth to
+       spare.
    - **`owner/test/wakes.test.ts:602`.** Its `took < 1000` is a liveness bound around a 30 ms send timeout, 33 times over, not a budget, and stays.
