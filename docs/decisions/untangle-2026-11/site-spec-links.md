@@ -86,6 +86,34 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      `…/%2e%2e/name/…`) fails as "it leaves the repository", and another repository's link
      that the browser takes into this one (`github.com/vercel/next.js/../../TinyAssets/
      TinyAssets/blob/main/gone.md`, in a bundle too) is held to the tree (review 6321356073).
+   - **Links are found broadly, and their host is the parser's (review 6321448021):** a text
+     matcher missed `https://GitHub.com/…`, `https://github.com:443/…` and
+     `https://github%2Ecom/…`, each a link the browser follows. So the check finds every
+     authority after `//`, with or without `http:` or `https:` in any case, and every GitHub
+     host written with no scheme in any case, and reads each with the parser: its `host`
+     (lowercased, percent-decoded, IDNA-mapped, the scheme's default port dropped) must be
+     `github.com`, `www.github.com` or `raw.githubusercontent.com`, and host, repository and
+     path all come from that one parse. A link the parser refuses or takes to another host is
+     not GitHub's.
+   - **A backstop fails what names GitHub or the repository outside every link (`spelled`,
+     `UNSEEN`):** whatever is left of a text once the GitHub links read are set aside is
+     spelled as the browser and GitHub may read a host or a name in it, and fails where it
+     names a GitHub host (as a host, not `api.github.com`) or the repository. The spelling
+     follows what the parser accepts, from the URL standard and UTS 46: tabs, CRs and LFs
+     dropped (the parser drops them anywhere), `%xx` decoded, NFKC (full-width forms),
+     default-ignorable characters dropped (UTS 46 maps a soft hyphen or a zero-width space to
+     nothing), the ideographic full stops it maps to `.` made dots, and lowercased (a host's
+     case, and GitHub's for owner and name). So `github%2Ecom/…` with no scheme,
+     `git\nhub.com/…`, `github.com:8443/…`, `github.com./…`, a full-width or soft-hyphened host
+     written with no scheme, `codeload.github.com/TinyAssets/TinyAssets/…`, a redirect's
+     `?u=https://github.com/TinyAssets/TinyAssets` and `TinyAssets%2fTinyAssets` in prose each
+     fail as naming GitHub or the repository outside any link the check reads. Today's export
+     names neither outside its links: every mention is one of the 294 links or the core-js
+     licence's. Where it ends: a host the parser maps to GitHub's only through a form this
+     spelling does not undo, written with no `//` (an IP address, which GitHub does not serve
+     a repository at), and an owner or name GitHub might fold that NFKC and case do not, are
+     not read; a link with `//` gets the parser's own mapping, so only text the browser would
+     not follow as a link from a page is left to the spelling.
    - **One decoding step, then a refusal where it cannot read an end (`textsOf`, reviews
      6320726985 and 6320797007, and the review of `5d1f11698`):** every file is first decoded by
      its syntax, so no escape is left in what is read and no rule holds an exception for one:
@@ -146,7 +174,11 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      than four characters, so a third test reads 240 links that climb one to four levels
      (`..`, `%2e%2e`, `.%2e`, `%2E.`) from this repository's root, from `tree/main/docs` and
      from another repository, back into this one, another, `owner/name` or one segment: each
-     reads as its URL resolved by Node's `URL` does, or leaves the repository.
+     reads as its URL resolved by Node's `URL` does, or leaves the repository. A fourth test
+     writes a link's host 14 ways (cases, ports 443 and 8443, `%2E`, `%68`, a trailing dot,
+     full-width, a soft hyphen, an ideographic full stop, a newline) after five schemes
+     (`https://`, `HTTPS://`, `http://`, `//`, none), before a path that names the repository
+     only once resolved: each reads as the parser's host says, or fails at the backstop.
      On today's export the check reads 294 links (284 in pages and payloads, 10 in bundles),
      as before; none is refused, and each holds.
    - **Why it reads them all:** the export prerenders every page, so a page's links stand there
@@ -220,6 +252,9 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      - a value's JSON is guessed from its content, and a JSON-looking value that does not parse
        falls back to the strict rule, where a link to a path whose end the check cannot read
        fails;
+     - a link with no scheme is read only where it spells a GitHub host as such; any other
+       spelling with no `//` (`github%2Ecom/…`, a full-width host) is left to the backstop,
+       which fails it, rather than read as a link a page's browser would not follow;
      - a page's markup and a plain file are read as documents, where whitespace and a quote end
        a link as they end prose. A server-rendered href also stands in its page's payload,
        where the strict rule reads it (`` href={`${SITE.repo}/tree/main/docs\n/gone.md`} ``

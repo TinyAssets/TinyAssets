@@ -1,29 +1,31 @@
 /**
- * The links the site's static export (`out/`) makes into this repository each name a path of
- * main the tree holds (`git ls-files --cached`). It reads what ships, not how the source spells
- * it: the export prerenders every page, so a page's links are in its HTML and its payload as full
- * URLs however the source built them. A client bundle holds the parts of a link a page builds
- * in the browser. Each file is first decoded by its syntax (`textsOf`): a value holding a JSON
- * text (guessed from its content) is read as that text's strings, and every backslash as the
- * `/` the browser reads it as. Then every text is read alike, for the repository written out,
- * and for a route standing apart from the host: a text whose first segment, after an optional
- * `/`, is one of GitHub's repository routes (`ROUTES`) with a `/` before or after it, with or
- * without a ref, as a compiled template leaves it (`"".concat(d, "/tree/main/x")`) or as a
- * value joined on after a `/` (`"tree/main/x"`). A bare route word (`"search"`) is no link. A
- * link is read where the URL standard's parser takes the browser (`reached`), whole and in one
- * parse: no query or fragment, `.` and `..` resolved, `%xx` decoded, and the repository it names
- * is the first two segments of that path, so a `..` can neither leave this repository unseen
- * nor bring another's link into it; in a document, closing punctuation after a link ends the
- * sentence, and in a value it is part of the path. A link that runs to the end of a
- * script's literal fails when the script joins more after it (`joinedAfter`). So does a value's
- * link to a path whose end the check cannot read: where the browser, which drops tabs, CRs and
- * LFs and encodes marks, would add anything but marks to the path before other whitespace or
- * its text's end (`READS_ON`), the check refuses it rather than model more of the browser; one
- * followed by only marks and those dropped characters before other whitespace or its text's end
- * reads as it stops, as prose ends a URL there. A link also fails that leaves the repository,
- * names no ref, a ref other than main, or a route other than `TREE`'s and `ELSEWHERE`'s, or a
- * GitHub repository other than the legal record's `platform_repo` named outside a script's
- * literal; and so does a file it cannot decode.
+ * The links the site's static export (`out/`) makes into this repository each name a path of main
+ * the tree holds (`git ls-files --cached`). It reads what ships, not how the source spells it: the
+ * export prerenders every page, so a page's links are in its HTML and its payload as full URLs
+ * however the source built them. A client bundle holds the parts of a link a page builds in the
+ * browser. Each file is first decoded by its syntax (`textsOf`): a value holding a JSON text
+ * (guessed from its content) is read as that text's strings, and every backslash as the `/` the
+ * browser reads it as. Then every text is read alike, for every link written out (any authority
+ * after `//`, or a GitHub host with no scheme, in any case), whose host the parser reads, and for a
+ * route standing apart from the host: a text whose first segment, after an optional `/`, is one of
+ * GitHub's repository routes (`ROUTES`) with a `/` before or after it, with or without a ref, as a
+ * compiled template leaves it (`"".concat(d, "/tree/main/x")`) or as a value joined on after a `/`
+ * (`"tree/main/x"`). A bare route word (`"search"`) is no link. A link is read where the URL
+ * standard's parser takes the browser (`reached`), whole and in one parse: its host as the parser
+ * maps it (case, port, `%xx`), no query or fragment, `.` and `..` resolved, `%xx` decoded, and the
+ * repository it names is the first two segments of that path, so a `..` can neither leave this
+ * repository unseen nor bring another's link into it; in a document, closing punctuation after a
+ * link ends the sentence, and in a value it is part of the path. A backstop fails whatever names
+ * GitHub or the repository outside every GitHub link read, spelled as the browser and GitHub may
+ * read it (`spelled`). A link that runs to the end of a script's literal fails when the script
+ * joins more after it (`joinedAfter`). So does a value's link to a path whose end the check cannot
+ * read: where the browser, which drops tabs, CRs and LFs and encodes marks, would add anything but
+ * marks to the path before other whitespace or its text's end (`READS_ON`), the check refuses it
+ * rather than model more of the browser; one followed by only marks and those dropped characters
+ * before other whitespace or its text's end reads as it stops, as prose ends a URL there. A link
+ * also fails that leaves the repository, names no ref, a ref other than main, or a route other than
+ * `TREE`'s and `ELSEWHERE`'s, or a GitHub repository other than the legal record's `platform_repo`
+ * named outside a script's literal; and so does a file it cannot decode.
  *
  *   npm run check:links    (after `npm run build`)
  */
@@ -71,10 +73,17 @@ const DROPPED = literal(CHARACTERS.DROPPED);
  * link to a path the browser reads on past (`READS_ON`) is refused.
  */
 const GOES_ON = String.raw`(?:(?!${SUBSTITUTION})[^\s${MARKS}])*`;
-/** A GitHub repository written out, with or without a scheme or `www.`, and what follows it. */
-const WRITTEN = new RegExp(String.raw`(?<![\w.-])(?:https?:)?(?://)?(?:www\.)?` +
-                           String.raw`(github\.com|raw\.githubusercontent\.com)` +
-                           String.raw`/([\w.-]+)/([\w.-]+)(${GOES_ON})`, "g");
+/** GitHub's hosts of a repository and its tree, as the URL standard's parser writes them. */
+const HOSTS = ["github.com", "www.github.com", "raw.githubusercontent.com"];
+const RAW = "raw.githubusercontent.com";
+/** One of `HOSTS` standing as a host in a text: no letter, digit, `.` or `-` either side. */
+const HOST = String.raw`(?<![\w.-])(?:${HOSTS.map(literal).join("|")})(?![\w-])`;
+/**
+ * A link written out, found broadly and read by the parser (`reached`): any authority after
+ * `//`, with or without a scheme, in any case; and a GitHub host with no scheme, in any case.
+ * Whatever names GitHub or the repository outside the links read is the backstop's (`unseen`).
+ */
+const WRITTEN = new RegExp(String.raw`(?<![\w.+-])(?:(?:https?:)?//|(?=${HOST}))${GOES_ON}`, "gi");
 /**
  * A route of the repository standing apart from the host: a text's first segment, after an
  * optional `/`, is a route with a `/` before or after it (`"/tree/main/x"`, `"/tree"`,
@@ -336,19 +345,42 @@ function decoded(text) {
 }
 
 /**
- * Where the URL `url` takes the browser, as the URL standard's parser resolves it (no query or
- * fragment, `.` and `..` resolved), `%xx` decoded: the repository, the first two segments of its
- * path (`named`, `owner/name`, undefined where there are not two), and the rest of the path
- * after them (`path`). In a `document`, closing punctuation after the link ends the sentence,
- * not the path; in a value it is part of the path.
+ * Where the link `text` takes the browser, as the URL standard's parser reads it in one parse
+ * (`https:` where it names no scheme; its host lowercased, percent-decoded and mapped; no query
+ * or fragment; `.` and `..` resolved), `%xx` decoded: GitHub's `host` (undefined for any other,
+ * or where the parser refuses it), the repository, the first two segments of its path (`named`,
+ * `owner/name`, undefined where there are not two), and the rest of the path after them
+ * (`path`). In a `document`, closing punctuation after the link ends the sentence, not the path;
+ * in a value it is part of the path.
  */
-function reached(url, document) {
-  const { pathname } = new URL(document ? url.replace(CLOSED, "") : url);
-  const [, owner, name, ...rest] = pathname.split("/");
-  return { named: owner && name ? `${decoded(owner)}/${decoded(name).replace(/\.git$/, "")}`
+function reached(text, document) {
+  let url;
+  try {
+    url = new URL(document ? text.replace(CLOSED, "") : text, "https://site.invalid");
+  } catch {
+    return {};
+  }
+  if (!HOSTS.includes(url.host)) {
+    return {};
+  }
+  const [, owner, name, ...rest] = url.pathname.split("/");
+  return { host: url.host,
+           named: owner && name ? `${decoded(owner)}/${decoded(name).replace(/\.git$/, "")}`
              : undefined,
            path: decoded(rest.map((each) => `/${each}`).join("")) };
 }
+
+/**
+ * `text` as the browser and GitHub may read a name or host in it, for the backstop: tabs, CRs
+ * and LFs dropped (the URL standard drops them anywhere), `%xx` decoded, NFKC-normalized, the
+ * default-ignorable characters UTS 46 maps to nothing dropped, the ideographic full stops it maps
+ * to `.` made dots, and lowercased (a host's case, and GitHub's for owner and name).
+ */
+const spelled = (text) => text.replace(/[\t\r\n]/g, "").replace(/(?:%[\da-f]{2})+/gi, decoded)
+  .normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}/gu, "")
+  .replace(/[\u3002\uff61]/g, ".").toLowerCase();
+/** The backstop's reason, for a text that names GitHub or the repository outside every link. */
+const UNSEEN = "it names GitHub or the repository outside any link the check reads";
 
 /**
  * What a link into the repository asks of the tree: `{ path }` of main, `{}` for a route that
@@ -385,6 +417,7 @@ export function linksIn(code, repository, { file = "index.html" } = {}) {
   const links = [];
   const foreign = [];
   const wanted = repository.toLowerCase();
+  const names = new RegExp(`${HOST}|${literal(wanted)}`, "g");
   for (const { text: piece, literal, document } of textsOf(file, code)) {
     const asks = (match, path, raw) => {
       const end = match.index + match[0].length;
@@ -395,29 +428,41 @@ export function linksIn(code, repository, { file = "index.html" } = {}) {
       return !document && asked.path !== undefined && READS_ON.test(piece.slice(end))
         ? ENDLESS : asked;
     };
+    const read = [];
     /**
-     * Reads `match`, the URL `url` written as of the repository `written`: the repository it
-     * names is the one the browser reaches, resolved with its path in one parse.
+     * Reads `match`, the link `url`, `ours` where it is written as the repository's: the
+     * repository it names is the one the browser reaches, read with its host and path in one
+     * parse. A link to another host is left to the backstop.
      */
-    const reads = (match, url, written, raw) => {
-      const { named, path } = reached(url, document);
+    const reads = (match, url, ours) => {
+      const { host, named, path } = reached(url, document);
+      if (host === undefined) {
+        return;
+      }
+      read.push([match.index, match.index + match[0].length]);
       if (named?.toLowerCase() === wanted) {
-        links.push({ link: match[0], ...asks(match, path, raw) });
-      } else if (written.toLowerCase() === wanted) {
+        links.push({ link: match[0], ...asks(match, path, host === RAW) });
+      } else if (ours) {
         links.push({ link: match[0], unread: "it leaves the repository" });
       } else if (named !== undefined && literal === undefined) {
         foreign.push(named);
       }
     };
     for (const match of piece.matchAll(WRITTEN)) {
-      const [, host, owner, name, after] = match;
-      reads(match, `https://${host}/${owner}/${name}${after}`,
-            `${owner}/${name.replace(/\.git$/, "")}`, host !== "github.com");
+      const [link] = match;
+      reads(match, /^(?:https?:)?\/\//i.test(link) ? link : `//${link}`,
+            spelled(link).includes(wanted));
     }
     const part = PART.exec(piece);
     if (part !== null) {
       const [, kind, after] = part;
-      reads(part, `https://github.com/${repository}/${kind}${after}`, repository, false);
+      reads(part, `https://github.com/${repository}/${kind}${after}`, true);
+    }
+    // The backstop: what names GitHub or the repository outside the GitHub links read fails.
+    const unseen = spelled(read.reduceRight((text, [from, to]) =>
+      `${text.slice(0, from)} ${text.slice(to)}`, piece));
+    for (const [name] of unseen.matchAll(names)) {
+      links.push({ link: name, unread: UNSEEN });
     }
   }
   return { links, foreign };

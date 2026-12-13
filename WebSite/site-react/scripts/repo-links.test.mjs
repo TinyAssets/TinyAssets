@@ -12,6 +12,7 @@ const URL = `https://github.com/${REPO}`;
 const paths = (text, options) => linksIn(text, REPO, options).links.map((each) =>
   each.path ?? each.unread ?? "");
 const ENDLESS = "the check cannot read where it ends";
+const UNSEEN = "it names GitHub or the repository outside any link the check reads";
 const BUNDLE = { file: "_next/static/chunks/a.js" };
 const PAYLOAD = { file: "developers/index.txt" };
 /** A payload row of `value`, as Next writes one. */
@@ -164,7 +165,7 @@ test("reads every character as promised, and as one of the alphabet's reads", ()
 
 test("reads a link that climbs out and back in as the repository the browser reaches", () => {
   // Climbing out takes more than the enumeration's four characters. A link the browser takes
-  // into the repository reads as its resolved URL does; one written as of the repository that
+  // into the repository reads as its resolved URL does; one that names the repository and that
   // the browser takes elsewhere leaves it; another repository's link stays its own.
   for (const start of [URL, `${URL}/tree/main/docs`, "https://github.com/vercel/next.js"]) {
     for (const dots of ["..", "%2e%2e", ".%2e", "%2E."]) {
@@ -175,10 +176,34 @@ test("reads a link that climbs out and back in as the repository the browser rea
           const [, owner, name] = reached.pathname.split("/");
           const expected = `${owner}/${name}`.toLowerCase() === REPO.toLowerCase()
             ? paths(row(0, { href: reached.href }), PAYLOAD)
-            : start.startsWith(URL) ? ["it leaves the repository"] : [];
+            : link.toLowerCase().includes(REPO.toLowerCase()) ? ["it leaves the repository"]
+              : [];
           assert.deepEqual(paths(row(0, { href: link }), PAYLOAD), expected, link);
         }
       }
+    }
+  }
+});
+
+test("reads a link's host as the URL standard's parser does, or fails it", () => {
+  // The path names the repository only once resolved, so only the host can name GitHub.
+  const path = "/TinyAssets/x/../TinyAssets/blob/main/gone.md";
+  const hosts = ["github.com", "GitHub.com", "GITHUB.COM", "WWW.GitHub.com", "github.com:443",
+                 "github.com:8443", "github%2Ecom", "GitHub%2Ecom", "git%68ub.com", "github.com.",
+                 "\uff47\uff49\uff54\uff48\uff55\uff42\uff0e\uff43\uff4f\uff4d",
+                 "git\u00adhub.com", "github\u3002com", "git\nhub.com"];
+  for (const host of hosts) {
+    for (const scheme of ["https://", "HTTPS://", "http://", "//", ""]) {
+      const link = `${scheme}${host}${path}`;
+      const { host: reached } = new globalThis.URL(scheme === "" ? `//${link}` : link,
+                                                   "https://site.invalid");
+      // A link with no scheme is one only where it spells a host of GitHub's as such, and a
+      // link stops at a tab, CR or LF, so one whose host holds one is refused.
+      const written = (scheme !== "" || /^(?:www\.)?github\.com(?![\w-])/i.test(host)) &&
+                      !/[\t\r\n]/.test(host);
+      const expected = written && ["github.com", "www.github.com"].includes(reached)
+        ? ["gone.md"] : [UNSEEN];
+      assert.deepEqual(paths(row(0, { href: link }), PAYLOAD), expected, JSON.stringify(link));
     }
   }
 });
@@ -209,9 +234,21 @@ test("reads a page's JSON-LD, its other scripts and a JSON file as their strings
 test("leaves the routes that name no path, and reads no other repository's link", () => {
   const page = `${URL} ${URL}.git ${URL}/ ${URL}/pull/2728 ` +
                `${URL}/releases/download/android-latest/app-debug.apk ` +
-               "https://api.github.com/repos/x/y notgithub.com/TinyAssets/TinyAssets/blob/main/z";
+               "https://api.github.com/repos/x/y";
   assert.deepEqual(linksIn(page, REPO).links.map((each) => Object.keys(each).join()),
                    Array(5).fill("link"));
+});
+
+test("fails what names GitHub or the repository outside every link it reads", () => {
+  for (const text of ["notgithub.com/TinyAssets/TinyAssets/blob/main/z", "TinyAssets%2fTinyAssets",
+                      "repo: tinyassets/TINYASSETS", "\uff34inyAssets/TinyAssets",
+                      `https://codeload.github.com/${REPO}/zip/main`, "git\nhub.com/x",
+                      `https://tinyassets.io/?u=${URL}`]) {
+    for (const [code, options] of [[text, { file: "llms.txt" }], [row(0, { a: text }), PAYLOAD],
+                                   [`x=${JSON.stringify(text)}`, BUNDLE]]) {
+      assert.ok(paths(code, options).includes(UNSEEN), `${options.file}: ${JSON.stringify(text)}`);
+    }
+  }
 });
 
 test("cannot read a ref other than main, a route it does not know, or a route with no ref", () => {
@@ -365,6 +402,10 @@ test("fails each link it cannot read, each path main does not hold, each other r
                                     `${URL}/blob/main/docs/gone/../x`,
                                     `${URL}/../name/blob/main/docs/x`,
                                     `${URL}/%2e%2e/name/blob/main/docs/x`])],
+    ["hosts/index.html", [`https://GitHub.com/${REPO}/blob/main/gone.md`,
+                          `https://GITHUB.COM/${REPO}/blob/main/gone.md`,
+                          `https://github.com:443/${REPO}/blob/main/gone.md`,
+                          `https://github%2Ecom/${REPO}/blob/main/gone.md`].join(" ")],
     // The repository a link names is the one the browser reaches.
     ["_next/static/chunks/c.js",
      'x="https://github.com/vercel/next.js/../../TinyAssets/TinyAssets/blob/main/gone.md"'],
@@ -388,6 +429,10 @@ test("fails each link it cannot read, each path main does not hold, each other r
     "the repository",
     `developers/index.txt: ${URL}/%2e%2e/name/blob/main/docs/x: the check cannot read it: it ` +
     "leaves the repository",
+    `hosts/index.html: https://GitHub.com/${REPO}/blob/main/gone.md: main holds no gone.md`,
+    `hosts/index.html: https://GITHUB.COM/${REPO}/blob/main/gone.md: main holds no gone.md`,
+    `hosts/index.html: https://github.com:443/${REPO}/blob/main/gone.md: main holds no gone.md`,
+    `hosts/index.html: https://github%2Ecom/${REPO}/blob/main/gone.md: main holds no gone.md`,
     "_next/static/chunks/c.js: https://github.com/vercel/next.js/../../TinyAssets/TinyAssets/" +
     "blob/main/gone.md: main holds no gone.md",
   ]);
