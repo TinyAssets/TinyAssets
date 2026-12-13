@@ -589,6 +589,22 @@ Review 6321147021's (`no-model-call-guard.mutations16.log`), a generic type read
 
 The tree test passes on the head with every count as it was (the baseline of that log).
 
+Review 6321262833's nits (`no-model-call-guard.mutations16b.log`), round 16b. `narrows` counted
+an unbound generic whatever it was taken as, so inside `<T>(x: T)`, `const slot: T | Agent = x`
+counted `T handed on` though the compiler takes it with no cast. `narrows` now first asks that
+the value's type as written does not fit the type taken, which also stands for round 15's check
+that its bound does not (a generic fits wherever its bound does). The probe's line 73 still
+counted after that: `defined` dropped `null` and `undefined` from every union, and the compiler
+answers a generic member so as `T & {}`, which `T` does not fit, so `escapes`' union branch
+asked every member and `narrows(T, Agent)` counted. A union holding a generic member
+(`generic`) is now read as written; its `null` or `undefined` member opens nothing.
+
+- M137: `narrows` asks no assignability of the value's type as written: the taint probe counts
+  line 73 (`T handed on`).
+- M138: `defined` drops `null` and `undefined` from every union again: the probe counts line 73.
+
+The tree test passes on that head with every count as it was.
+
 ## Retro-check (Fact 17)
 
 Open PRs at 59d510afc: #6065 (the commitments table: docs and scripts), #6034
