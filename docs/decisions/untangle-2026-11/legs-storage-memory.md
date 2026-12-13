@@ -7,7 +7,7 @@ the runner's disk, which #6088's `tempFolder()` did not reach, as they are not V
 ## Research
 
 Read first, built after (Fact 14). Local runs on the build host (4 cores, shared with other
-sessions' runs: a load of 2.4 to 12.7 over the runs here), each run's load recorded.
+sessions' runs: a load of 1 to 12.7 over the runs here), each run's load recorded.
 
 1. **Where each picks its folder.** Each takes `os.tmpdir()`, which Node reads from `TMPDIR`
    (then `TMP`, `TEMP`) at every call, `/tmp` when none is set:
@@ -65,3 +65,82 @@ sessions' runs: a load of 2.4 to 12.7 over the runs here), each run's load recor
    wait) are liveness bounds; its slowest test took 12.5 s on disk.
 
 ## Measured
+
+Each leg run alternately on the disk (`TMPDIR=/tmp`, a folder the caller names, kept as it is,
+which is where `main` keeps it) and in memory (no temp folder named), so the host's load,
+which moved from 1 to 12.6 through them, fell on both; and before the change, on `main`.
+
+| Owner leg (`test:memory -w owner`) | On the disk (6 runs) | In memory (5 runs) |
+|---|---|---|
+| An edit's time a chunk, at 96 MiB | 15.6 to 24.2 ms | 19.2 to 23.1 ms |
+| `EDIT_BYTES_MAX`'s time, against 30 s times the speed | 7.8 to 12.1 s | 9.6 to 11.6 s |
+| A full queue's turnover, against 10 s | 28 to 44 ms | 35 to 42 ms |
+| A one-unit queue's turnover, against 10 s | 81 to 258 ms | 99 to 139 ms |
+| The egress ends, against a 60 s beat | 1.18 to 2.00 s | 1.15 to 1.65 s |
+| Its wall time | 180 to 261 s | 177 to 277 s |
+| Every memory figure (72 rows) | | their medians the same, within 0.01 MiB |
+
+The gateway leg, 5 runs on the disk and 4 in memory: every one of its 19 memory figures the
+same within 0.03 MiB, every check passed, 21 to 24 s each. The doors' browser test, 2 runs
+each: 50 tests pass (49 before this test), 57 to 70 s; its slowest test 11.1 to 12.5 s
+either way (the first test carries the setup's, 7.8 to 9.9 s), and its workerd's open files
+in a run in memory all under `/dev/shm/miniflare-<hash>/`.
+
+On this host's disk, which is not slow, the time figures are the same within the load's noise.
+On a slow disk they are not: with #6088's `slowdisk.so` in the leg and its workerd (3 ms a
+write and 30 ms an fsync to a regular file not on a tmpfs, no CPU taken), the leg on the disk
+stopped at its egress case, whose one request waits on its 16,000 opens' writes (`fetch
+failed`, 551 s in), and in memory it passed in 181 s with its usual figures (20.8 ms a chunk,
+the ends 1.24 s). A leg's folder at its peak in memory: the owner leg's 262 MiB, the doors'
+Miniflare folder 7 MiB, under the 1,433 MiB `tempFolder()` asks.
+
+## Decided
+
+1. **Each makes its storage's home where `tempFolder()` is chosen** (research 2): every leg's
+   folder through `legFolder(prefix)` in `ci/own-workerd.mjs` (the owner leg's, the gateway
+   leg's and `owner/memory/baselines.mjs`'s, the floors run by hand), and the doors in
+   `startDoors()`, first, before its bundles and its Miniflare, which serves the doors'
+   browser test and the desktop app's end to end alike. The desktop test's own folders, made
+   as its file loads, and its Electron, given the environment it read then, stay where the
+   caller's temp folder is: the app's own files on a disk, as a user's are; only its doors
+   move.
+2. **No bound or budget changes** (research 3, "Measured"): the memory figures do not move;
+   the owner leg's time figures hold its object's writes, which on a disk wait on it and which
+   its CPU-scaled bounds never covered, and in memory are CPU and memory work, which they do;
+   each is at most 40% of its bound here (`EDIT_BYTES_MAX`'s 12.1 s of 30 s, on the disk under
+   a load of 10, as on `main`). The browser test's liveness bounds hold, its slowest test a
+   tenth of its 120 s. `platform-checks`' and `platform-app`'s watchdogs (26 and 15 minutes)
+   are unchanged.
+3. **Each is held by a test**: the own-workerd guard runs a stand-in leg with no temp folder
+   named (its folder under `/dev/shm`, and the workerd it starts given `/dev/shm`) and with one
+   named (both the caller's), and holds every `memory/*.mjs` leg to `legFolder()`, none making
+   its own folder in the temp folder; the browser test holds the doors' storage in memory on
+   Linux unless the test's caller named a temp folder, read before `startDoors()` chooses one.
+4. `temp.ts`'s header names its new callers, and that a second call keeps the first's choice.
+
+## Proof
+
+| Mutation | Result |
+|---|---|
+| `legFolder` chooses no temp folder (M1) | own-workerd "makes a leg's folder ...": `[false, '/tmp']` |
+| `legFolder` makes its own `/dev/shm` folder, a copy of the rule (M2) | same test: `[true, '/tmp']`: the workerd is not given it |
+| `legFolder` chooses after it makes the folder (M3) | same test: `[false, '/dev/shm']` |
+| the owner leg makes its folder in `tmpdir()` itself (M4) | "has every leg make its folder with legFolder": `[..., false, true]` |
+| `startDoors` chooses no temp folder (M5) | the browser test's "keeps the doors' storage in memory ...": not ok |
+
+Each was run with no `TMPDIR`, `TMP` or `TEMP` given, as on CI; M5 with this host's own
+`TMPDIR=/tmp` passes, as a caller's folder is theirs.
+
+## Retro-check
+
+- Open PRs: #6086 (`untangle/app-e2e-restore`) edits `doors/test/app.e2e.mjs`'s imports and
+  adds hooks after each test; this adds two imports beside its line and a test before its first
+  sign-in, which its hooks pass over (no session yet). #6093, #6078 and #6069 touch `tasks.md`,
+  which this changes in its own item alone. None touches the legs, `own-workerd.mjs`,
+  `e2e-doors.mjs` or `temp.ts`.
+- `untangle/budgets-remeasure` measures Vitest reports, which no leg here writes.
+
+## Owed
+
+Nothing: the desktop app's own folders and its Electron stay on the caller's folder by the
+decision above, not as work left.
