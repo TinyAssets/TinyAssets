@@ -1,4 +1,4 @@
-# untangle/workerd-node-wait as built (2026-12-13)
+# #6103 as built (2026-12-13)
 
 `untangle/workerd-node-wait`: `sandbox-stall-1005.md`'s owed line, that a workerd test waits on
 Vitest's main Node process (its finding 5: a 15 s stop of that process held a test to its
