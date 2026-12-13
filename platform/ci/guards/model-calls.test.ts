@@ -845,6 +845,24 @@ function opening(member: ts.Symbol, at: Compiled): boolean {
 const defined = (type: ts.Type, checker: ts.TypeChecker): ts.Type =>
   type.isUnion() ? checker.getNonNullableType(type) : type;
 
+/**
+ * Whether `type` is generic: a type parameter (`P extends Dispatcher`), an indexed access
+ * (`P["pool"]`, `Deps[K]`), a conditional or a substitution type, which the compiler types a
+ * value by inside a generic function but which holds nothing of its own.
+ */
+const generic = (type: ts.Type): boolean =>
+  (type.flags & ts.TypeFlags.InstantiableNonPrimitive) !== 0;
+
+/**
+ * `type` read as its bound where it is generic (`generic`): the compiler's base constraint, the
+ * type every value of it fits (`Dispatcher` for a `P extends Dispatcher`, `Agent` for its
+ * `P["pool"]`), or undefined where it has none (an unbound `T`); else `type`. The one reading of
+ * a generic type: what can open (`canOpen`), hand (`hands`), narrow (`narrows`) or take
+ * (`escapes`) a value of it is what its bound can.
+ */
+const boundOf = (type: ts.Type, checker: ts.TypeChecker): ts.Type | undefined =>
+  generic(type) ? checker.getBaseConstraintOfType(type) : type;
+
 /** Each type `type` takes as an argument (`Promise<Agent>`) or answers (`() => Agent`). */
 function inner(type: ts.Type, checker: ts.TypeChecker): ts.Type[] {
   const references = (type.flags & ts.TypeFlags.Object) !== 0
@@ -878,7 +896,8 @@ const held = (type: ts.Type, checker: ts.TypeChecker): ts.Type[] => [
  * keeps its answer for `type`, and when it is no, for every type it walked (each holds only
  * what it walked, or a type already known to be no). A generic type's use is walked as its
  * declaration and its type arguments, so the walk ends: each use is a new type, the
- * declarations are finite.
+ * declarations are finite. A generic type (`generic`: a `P extends Dispatcher`, a `P["pool"]`)
+ * is walked as its bound (`boundOf`), as every test of a type reads it.
  */
 function within(type: ts.Type, known: WeakMap<ts.Type, boolean>,
                 local: (type: ts.Type) => boolean, checker: ts.TypeChecker): boolean {
@@ -886,7 +905,10 @@ function within(type: ts.Type, known: WeakMap<ts.Type, boolean>,
   const waiting = [type];
   let found = false;
   for (let each = waiting.pop(); each !== undefined && !found; each = waiting.pop()) {
-    if (each.isUnionOrIntersection()) {
+    const bound = boundOf(each, checker);
+    if (bound !== each) {
+      waiting.push(...(bound === undefined ? [] : [bound]));
+    } else if (each.isUnionOrIntersection()) {
       waiting.push(...each.types);
     } else if ((each.flags & ts.TypeFlags.Object) !== 0 && !walked.has(each)) {
       const answer = known.get(each);
@@ -930,13 +952,12 @@ const canOpen = (type: ts.Type, at: Compiled): boolean =>
 /**
  * Whether a value of `source` taken as `target` is narrowed unchecked, a cast down: `target` fits
  * `source` and `source` does not fit `target` (`unknown`, `object`, `{}`, `Object`, `Function` or
- * `{ name: string }` cast to `typeof fetch`), a type parameter read as its bound (one with none
- * as `unknown`). The compiler lets no value narrow so but through a cast, so this is where a
+ * `{ name: string }` cast to `typeof fetch`), a generic type read as its bound (`boundOf`; a type
+ * parameter with none as `unknown`). The compiler lets no value narrow so but through a cast, so this is where a
  * value the guard was not shown comes back as one that opens.
  */
 function narrows(source: ts.Type, target: ts.Type, checker: ts.TypeChecker): boolean {
-  const from = (source.flags & ts.TypeFlags.TypeParameter) !== 0
-    ? checker.getBaseConstraintOfType(source) : source;
+  const from = boundOf(source, checker);
   return from === undefined
     || (checker.isTypeAssignableTo(target, from) && !checker.isTypeAssignableTo(from, target));
 }
@@ -1043,10 +1064,9 @@ function escapes(source: ts.Type, target: ts.Type, at: Compiled,
     return (fits.length > 0 ? fits : into.types)
       .some((each) => escapes(from, each, at, asked, depth));
   }
-  if ((into.flags & ts.TypeFlags.TypeParameter) !== 0) {
-    const bound = checker.getBaseConstraintOfType(into);
-    return bound === undefined || bound === into ? carrying
-      : escapes(from, bound, at, asked, depth);
+  if (generic(into)) {
+    const bound = boundOf(into, checker);
+    return bound === undefined ? carrying : escapes(from, bound, at, asked, depth);
   }
   if ((into.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Object
                      | ts.TypeFlags.Intersection | ts.TypeFlags.NonPrimitive)) === 0) {
@@ -1819,6 +1839,17 @@ describe("the no-model-call guard", () => {
         "export const fn = (u: string, e: unknown) => ((e as Function) as typeof fetch)(u);",
         "export const obj = (u: string, e: unknown) => ((e as Object) as typeof fetch)(u);",
         "export const named = (u: string, e: { name: string }) => (e as typeof fetch)(u);",
+        "export const generic = <P extends Dispatcher>(p: P) => viaAny(p, \"x\");",
+        "export const genericCast = <P extends Dispatcher>(p: P) => (p as any).request(o);",
+        "export const genericTold = <P extends Dispatcher>(p: P) => console.log(\"x\", { p });",
+        "export const member = <P extends { pool: Agent }>(a: P[\"pool\"]) => viaAny(a, \"x\");",
+        "export const keyed = <K extends \"pool\">(deps: { pool: Agent }, k: K) =>",
+        "  viaAny(deps[k], \"x\");",
+        "export const chosen = <P extends Dispatcher>(a: P extends Agent ? P : Agent) =>",
+        "  viaAny(a, \"x\");",
+        "export const castInto = <P extends { f: unknown }>() => pool as P[\"f\"];",
+        "export const narrowed = <P extends { f: object }>(u: string, f: P[\"f\"]) =>",
+        "  (f as typeof fetch)(u);",
       ].join("\n"),
       "gateway/src/probe-taint.ts": [
         take("createModels"),
@@ -1852,7 +1883,11 @@ describe("the no-model-call guard", () => {
       ...at(49, "unknown handed on"), ...at(52, "never handed on"),
       ...at(53, "object handed on"), ...at(54, "{} handed on"), ...at(55, "T handed on"),
       ...at(56, "T handed on"), ...at(57, "Function handed on"), ...at(58, "Object handed on"),
-      ...at(59, "{ name: string; } handed on"),
+      ...at(59, "{ name: string; } handed on"), ...at(60, "P handed on"),
+      ...at(61, "P handed on"), ...at(62, "{ p: P; } handed on"),
+      ...at(63, "P[\"pool\"] handed on"), ...at(65, "{ pool: Agent; }[K] handed on"),
+      ...at(67, "Agent | (Agent & Dispatcher) handed on"), ...at(68, "Agent handed on"),
+      ...at(70, "P[\"f\"] handed on"),
       "gateway/src/probe-taint.ts:2: MutableModels handed on",
     ]);
   });
