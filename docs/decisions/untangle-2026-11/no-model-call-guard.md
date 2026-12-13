@@ -97,7 +97,9 @@ so it cannot single out `meter.ts`.
    fetch whose body is not read here, called or handed on, a listed opener (`OPENERS`), or a
    value that carries one converted to a type that loses it (below). A cast or `satisfies` is
    read where it is taken, since its own type is what goes on (`viaAny(pool as Dispatcher)`;
-   `pool as any` counts once, at `pool`; review 6320109502). A fetch is any function that
+   `pool as any` counts once, at `pool`; review 6320109502). A cast counted counts for what
+   it wraps, as a literal does, so `pool as unknown as Dispatcher` is one reach, at the outer
+   cast (review 6320160255). A fetch is any function that
    takes a URL's text first, answers a `Promise<Response>` (not `any`, nor a promise of `any`:
    Electron's `ipcRenderer.invoke`) and that the runtime's fetch could stand in for (TypeScript's
    `isTypeAssignableTo`): the runtime's (`fetch`, `globalThis.fetch`, `globalThis[("fetch")]`,
@@ -134,7 +136,8 @@ so it cannot single out `meter.ts`.
      as a member, element or spread however deep (`{ a: [{ pool }] }`), is one too, read as a
      reach expression in its own right (review 6319994863): so `{ pool }` handed to `any`,
      kept as `unknown` or `Record<string, unknown>`, or handed to `console.log`'s `...any[]`
-     is a carrier taken so. A literal counted counts for what is written in it, once.
+     is a carrier taken so. A literal or cast counted counts for what is written in it,
+     once (`writtenIn`): `{ p: pool as unknown as Agent }` handed to `any` is one reach.
    - **The type it is taken as** (`takenAs`), at each expression: a package call's own type
      parameter, where the value is an argument after the first or written in a literal there
      (`Object.assign(ctx, { pool })`'s source, inferred as the value's own type, which says
@@ -409,6 +412,11 @@ it is taken:
 - `send.ts` hands `pool as any` to it: 2 reaches, 1 allowed (`Agent handed on`), counted once.
 - The guard reads no cast or `satisfies` as a reach: the taint probe misses lines 30 to 32
   (`as`, `satisfies`, `<T>`); line 33 (`as any`) is counted at `pool` either way.
+
+Review 6320160255's (`no-model-call-guard.mutations9.log`), a counted cast covering what it
+wraps: the guard climbs no cast in `writtenIn`, and the taint probe counts lines 34
+(`pool as unknown as Dispatcher`) and 35 (`{ p: pool as unknown as Agent }`) a second time,
+at `pool` taken as `unknown`.
 
 ## Retro-check (Fact 17)
 
