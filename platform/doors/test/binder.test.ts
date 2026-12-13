@@ -313,9 +313,9 @@ describe("a second owner", () => {
 
   it("reaches each door that takes no binding only through what names its owner for it, " +
      "checked in the binder, so a new one fails until it has its own", async () => {
-    // A door added to `UNBOUND_DOORS` fails `tsc` here (`Record<UnboundDoor, ...>`) and the
-    // keys below, and no source reaches it until the binder gives it an entry that verifies
-    // what names its owner (`unbound-doors.md`). Each case: anything else, a bare owner name
+    // A door added to `UNBOUND` fails `tsc` here (`Record<UnboundDoor, ...>`), and one added
+    // to `UNBOUND_DOORS` alone fails the keys below; no source reaches either until the binder
+    // gives it an entry that checks what names its owner (`unbound-doors.md`). Each case: anything else, a bare owner name
     // among them, reaches no object; what names its owner reaches that owner's door, on
     // an owner with nothing pending (no pairing, an event older than its window, no run held).
     const who = owner();

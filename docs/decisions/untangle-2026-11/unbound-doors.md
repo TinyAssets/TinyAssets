@@ -183,13 +183,17 @@ checkout`.
     the postmaster's alone; it now says what they and the binder hold: no source but the binder
     reaches an owner's object, none by a bare name, and no binding names a second owner, so no
     path between owners is left in the doors and the postmaster's will be the only one.
-- #6092 adds its own test of the three, "reaches each door that takes no binding only as its
-  case here", through `ownerObject`; this branch's replaces it when main is merged after #6092
-  lands, and the `postmaster` row's proof cell then cites this one (Owed).
+- #6092 added its own test of the three, "reaches each door that takes no binding only as its
+  case here", through `ownerObject`. Merging main after #6092 landed, this branch's test, of the
+  same shape (`Record<UnboundDoor, ...>` and the keys check), replaced it, taking its comment's
+  point that a door added to `UNBOUND_DOORS` alone fails the keys; the `postmaster` row's proof
+  cell cites this branch's tests, and the row is `proven-by-test-only` (Owed).
 
 ## Owed
 
-- [ ] On #6092's merge, this branch merges main (no rebase) and closes the row there: ticks
+- [x] On #6092's merge, this branch merges main (no rebase) and closes the row there: ticks
   `postmaster.md`'s unbound-doors line, moves the `postmaster` row in `docs/commitments.md` to
   `proven-by-test-only` with this log's tests as its proof, recounts `commitments-table.md`
-  decision 3, and notes it in `tasks.md`'s item 16 (#6092, `untangle/unbound-doors`).
+  decision 3, and notes it in `tasks.md`'s item 16 (#6092, `untangle/unbound-doors`). Done
+  after #6092 merged (`469e0fd81`): its `ownerObject` test gave way to this branch's, of the
+  same shape; decision 3 is 1 `proven`, 38 `proven-by-test-only`, 7 `owed`.
