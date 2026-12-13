@@ -128,8 +128,9 @@ import { bundledSources } from "../../sources/src/catalog";
 import { sealedValues } from "../../sources/src/check";
 import type { SourceRecord } from "../../sources/src/schema";
 
-import type {
-  GatewayService, KeyCredit, ModelListing, Refreshed, Resealed, SealedModels,
+import {
+  type GatewayService, type KeyCredit, type ModelListing, type Refreshed, type Resealed,
+  resealedOf, type SealedModels,
 } from "../../contract/src/gateway";
 import type {
   ConnectionCommitRequest, ConnectionPrepareRequest, ConnectionRequest, FlowFinishRequest,
@@ -397,21 +398,6 @@ function blobOf(value: unknown, kid: string): string {
     throw new Refusal("invalid", "invalid sealed credential");
   }
   return value as string;
-}
-
-/**
- * A reseal as the gateway hands it (`resealed`) for the blob it was handed at `version`: its
- * keys, a kid, the next version (the gateway always reseals at the one after it was handed,
- * `keyring.ts` `resealWith`), and a blob sealed under that kid; null for one of another shape,
- * the gateway's bug. Its one check, for each caller that takes one (`#keepResealed`, the
- * models read's `call`, the sweep).
- */
-function resealedOf(value: unknown, version: number): Resealed | null {
-  return keyed(value, ...taken("resealed"))
-      && typeof value["kid"] === "string" && KID.test(value["kid"])
-      && value["version"] === version + 1
-      && parseBlob(value["blob"], CONNECTION_BLOB_MAX)?.kid === value["kid"]
-    ? value as unknown as Resealed : null;
 }
 
 /**

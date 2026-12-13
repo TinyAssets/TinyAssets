@@ -26,8 +26,9 @@ the provider's answer cancelled, the reservation settled `failed` and the header
 would tie the doors' deploy to the gateway's shape, which `handed.json` says only the owner parses).
 
 In the owner, the shape has one check, `resealedOf` (its keys, a kid, the next version after the one
-it was handed, a blob sealed under that kid), and each caller decides what a misshapen reseal does
-to it:
+it was handed, a blob sealed under that kid). It lives in `contract/src/gateway.ts` beside the
+`Resealed` type, because the shape has two readers in the owner, connections and the doorbell, and
+each caller decides what a misshapen reseal does to it:
 
 - **The egress settle contains it.** `#keepResealed` throws `invalid`; `egressSettle`'s catch logs
   it and the call still settles.
@@ -42,13 +43,21 @@ to it:
 - **The sweep fails.** It checks every answer before reading its kid, one under the kid the
   blob was already under too, and `gatewayReseal` throws, so no kid leaves the ring on a gateway
   bug.
+- **The doorbell's sweep fails the same way** (`wakes.ts` `Doorbell.reseal`).
+- **The doorbell's ring contains it.** A ring's misshapen reseal is logged and never stored, and
+  the wake's answer still counts, as the egress settle still settles. Before this PR, both stored
+  the reseal as handed (`ledger.resealed`), so one at a wrong version or under a kid its blob is
+  not under made the next ring's open fail `credential_refused`. The ring then answered `refused`,
+  which the loop passes over, and the subscription stopped ringing with nothing said (the third
+  review of #6058).
 
-The version is part of the shape. The gateway always reseals at the version it was handed plus
-one (`keyring.ts` `resealWith`), and each caller checks against the version it handed: the settle
-the reservation's, the sweep the secrets row's, the models read its credential's. A refresh that
-moved the row is caught by the swap's own check (`row.version !== version`), so a version that is
-not the next one is the gateway's bug, never a lost swap. The first fix kept it a lost swap (the
-second review of #6058).
+The version is part of the shape. The gateway always reseals at the version it was handed plus one
+(`keyring.ts` `resealWith`), and each caller checks against the version it handed: the settle the
+reservation's, the sweep the secrets row's, the models read its credential's, the doorbell's ring
+and sweep the subscription row's. A refresh that moved the row is caught by the swap's own check (a
+connection's `row.version !== version`, the doorbell's update only over the version and blob it was
+resealed from), so a version that is not the next one is the gateway's bug, never a lost swap. The
+first fix kept it a lost swap (the second review of #6058).
 
 ## The sync names its grant (`owner-test-seams`)
 
