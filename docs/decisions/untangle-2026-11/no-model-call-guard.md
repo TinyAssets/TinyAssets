@@ -242,10 +242,10 @@ so it cannot single out `meter.ts`.
    doors serve them at: the mapping the doors' reads guard compiled with moves to the
    answer-reads kit (`SERVED`), built from `STATIC_PREFIX`, which moves from
    `doors/src/pages.ts` into the contract (`contract/src/identity.ts`, from `identity.json`'s
-   `first_party.resource`) so the doors and the kit read its one copy (review 6320686598), and
-   this guard compiles with it too. The Workers'
-   counts stand but E2B's transport (6: its handed fetch stored, and each call) and
-   `meter.ts` (1: its caller's fetch handed to pi-ai).
+   `first_party.resource`) so the doors (`pages.ts`, and `guards/app-files.test.ts` since review
+   6320750238) and the kit read its one copy (review 6320686598), and this guard compiles with it
+   too. The Workers' counts stand but E2B's transport (6: its handed fetch stored, and each call)
+   and `meter.ts` (1: its caller's fetch handed to pi-ai).
 4. **No Worker binds Workers AI, nor a fetch that is no Worker of ours**, read from every
    config, top level and environments, in the same guard, so the doors', files' and
    sandbox's configs are held too. `NOT_OURS` names the keys: `ai`, and the bindings whose
@@ -487,6 +487,16 @@ network (`canOpen`):
 - `escapes` counts a package's type that can open nothing whatever the value: the tree fails
   on `forwarder.ts`'s `ServerResponse` piped as a stream, which a package's type holds as its
   own.
+
+Review 6320750238's (`no-model-call-guard.mutations13.log`), an opaque value taken as a type
+that can open:
+
+- `send.ts` calls a catch's binding cast `as typeof fetch` (the review's case): 2 reaches, 1
+  allowed (`unknown handed on`).
+- `escapes` counts an `any`, `unknown` or `never` only where taken as a type that hands: the
+  taint probe misses line 49 (the catch's cast) and line 42's `any` returned as a `Dispatch`.
+- `opening` reads a member named like a model call as one, whatever its type: the tree counts
+  `meter.ts`'s `as unknown as Context`.
 
 ## Retro-check (Fact 17)
 
