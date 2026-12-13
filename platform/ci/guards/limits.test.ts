@@ -49,10 +49,9 @@
  *   name there covers its fields, those added later too, but those that only rename a
  *   constant, which are its; so a record is listed by name only where every field it may hold
  *   is of its kind (a table of codes), and its fields by name otherwise.
- * - **The cutover**: the same check runs on the tree the cutover's manifest leaves
- *   (`afterCutover`), its deletes and edits made, the audit's anchored edit too, each file a
- *   move takes to a new home read there and each mention of its path in the audit re-pointed,
- *   as the move re-points what names it.
+ * - **The cutover**: the same check runs on the tree the cutover's manifest leaves, its deletes
+ *   and edits made, the audit's anchored edit too, each file a move takes to a new home read
+ *   there, and its importers, its imports and the audit's mentions of it re-pointed.
  *
  * A finding neither tied nor listed fails, naming its file, line and value; so does a row or an
  * entry that names nothing in source, a tied number no marker names, a named figure that does
@@ -123,21 +122,13 @@ const MATH: Readonly<Record<string, (...values: number[]) => number>> = Object.f
   max: Math.max,
 });
 
-/**
- * The modules `read` holds, parsed once each, and the values of their constants; each file
- * `moved` names (its path to its new one) is read at its new path, an import of it or in it
- * resolved as the move re-points it.
- */
+/** The modules `read` holds, parsed once each, and the values of their constants. */
 class Modules {
   readonly #read: Read;
-  readonly #moved: ReadonlyMap<string, string>;
-  readonly #was: ReadonlyMap<string, string>;
   readonly #parsed = new Map<string, Module | null>();
 
-  constructor(read: Read, moved: ReadonlyMap<string, string> = new Map()) {
+  constructor(read: Read) {
     this.#read = read;
-    this.#moved = moved;
-    this.#was = new Map([...moved].map(([from, to]) => [to, from]));
   }
 
   /** The text at `file`, by its path from `platform/`, or null where there is none. */
@@ -207,10 +198,8 @@ class Modules {
     if (!specifier.startsWith(".")) {
       return null;
     }
-    const base = posix.normalize(posix.join(posix.dirname(this.#was.get(file) ?? file),
-                                            specifier));
+    const base = posix.normalize(posix.join(posix.dirname(file), specifier));
     return [base, base.replace(/\.js$/, ".ts"), `${base}.ts`, `${base}/index.ts`]
-      .map((each) => this.#moved.get(each) ?? each)
       .find((each) => extname(each) in KINDS && this.#read(each) !== null) ?? null;
   }
 
@@ -870,12 +859,10 @@ function configs(): Map<string, string> {
 /**
  * Each JSON file the guard reads, by its path from `platform/`, with its text by `read`: the
  * sources' records, the contract's, and every one a file of `files` imports (a Worker's or
- * runner's; a file `moved` names, from its old path), but the engines' lock files and the
- * migrations' records.
+ * runner's), but the engines' lock files and the migrations' records.
  */
-function jsonFiles(files: ReadonlyMap<string, string>, read: Read = fromDisk,
-                   moved: ReadonlyMap<string, string> = new Map()): Map<string, string> {
-  const was = new Map([...moved].map(([from, to]) => [to, from]));
+function jsonFiles(files: ReadonlyMap<string, string>,
+                   read: Read = fromDisk): Map<string, string> {
   const records = [...treeFiles(["platform/sources/records", "platform/contract"])]
     .filter(([path]) => /^platform\/(?:sources\/records|contract)\/[^/]+\.json$/.test(path)
                         && !path.endsWith("/package.json"))
@@ -885,12 +872,13 @@ function jsonFiles(files: ReadonlyMap<string, string>, read: Read = fromDisk,
       || ts.isExportDeclaration(statement)) && statement.moduleSpecifier !== undefined
       && ts.isStringLiteral(statement.moduleSpecifier)
       && statement.moduleSpecifier.text.endsWith(".json")
-      ? [posix.normalize(posix.join(posix.dirname(was.get(file) ?? file),
-                                    statement.moduleSpecifier.text))]
+      ? [posix.normalize(posix.join(posix.dirname(file), statement.moduleSpecifier.text))]
       : []))
     .filter((path) => !/(?:^|\/)(?:locks|migrations)\/|(?:^|\/)migrations\.json$/.test(path));
-  return new Map([...new Set([...records, ...imported])].sort()
-    .flatMap((path) => { const text = read(path); return text === null ? [] : [[path, text]]; }));
+  return new Map([...new Set([...records, ...imported])].sort().flatMap((path) => {
+    const text = read(path);
+    return text === null ? [] : [[path, text] as const];
+  }));
 }
 
 /**
@@ -918,47 +906,16 @@ function owedBranches(decisions: Iterable<string>): Set<string> {
 
 /**
  * The guard over `files`, `configText`, the JSON `json` and the audit's `text`, reading
- * others by `read`, each owed class's branch held to `owed`, and each file `moved` names at
- * its new path (`Modules`).
+ * others by `read`, each owed class's branch held to `owed`.
  */
 function check(files: ReadonlyMap<string, string>, configText: ReadonlyMap<string, string>,
                text: string, read: Read = () => null,
                json: ReadonlyMap<string, string> = new Map(),
-               owed: ReadonlySet<string> = new Set(),
-               moved: ReadonlyMap<string, string> = new Map()): string[] {
-  const modules = new Modules((file) => files.get(file) ?? json.get(file) ?? read(file),
-                              moved);
+               owed: ReadonlySet<string> = new Set()): string[] {
+  const modules = new Modules((file) => files.get(file) ?? json.get(file) ?? read(file));
   const found = [...sourceFindings([...files.keys()], modules), ...configFindings(configText),
                  ...jsonFindings(json)];
   return problems(found, readAudit(text), modules, new Set(configText.keys()), owed);
-}
-
-/**
- * The guard's inputs as the cutover leaves them (`ci/kit/cutover.ts`): the audit with every edit
- * applied, anchored ones too (its edits cut whole table rows, exact as text), and each mention
- * of a file a move takes to a new home re-pointed there, as the move re-points what names it;
- * the code, configs and JSON as the dry run applies them (an anchored edit of code anchors text
- * the cutover rewrites by hand, so it stays unapplied), each moved file at its new path.
- */
-function afterCutover(): { files: Map<string, string>; configText: Map<string, string>;
-                           text: string; read: Read; moved: Map<string, string> } {
-  const tree = treeFiles(["platform", AUDIT_PATH]);
-  const code = applied(tree, "hold", applicable()).left;
-  const moved = new Map(PHASES.flatMap((phase) => MANIFEST.phases[phase].entries)
-    .flatMap((entry) => "move" in entry && entry.names === undefined && code.has(entry.move)
-      ? [[entry.move.replace(/^platform\//, ""), entry.to.replace(/^platform\//, "")] as const]
-      : []));
-  const was = new Map([...moved].map(([from, to]) => [to, from]));
-  const read: Read = (file) => moved.has(file) ? null
-    : code.get(`platform/${was.get(file) ?? file}`) ?? null;
-  const left = (paths: Iterable<string>) => new Map([...paths].flatMap((path) => {
-    const text = read(moved.get(path) ?? path);
-    return text === null ? [] : [[moved.get(path) ?? path, text] as const];
-  }));
-  const text = [...moved].reduce((audit, [from, to]) => audit.replaceAll(from, to),
-    applied(new Map([[AUDIT_PATH, tree.get(AUDIT_PATH)!]]), "hold").left.get(AUDIT_PATH)!);
-  return { files: left(sources().keys()), configText: left(configs().keys()), text, read,
-           moved };
 }
 
 const fromDisk: Read = (file) => {
@@ -983,16 +940,50 @@ describe("the limits guard", () => {
       .toEqual(["fix/three", "untangle/one", "untangle/two"]);
   });
 
-  it("ties them on the tree the cutover leaves: its edits and deletes made, the audit's " +
-     "anchored edit too, each moved file at its new path and the audit's mentions re-pointed",
-     () => {
-    const decisions = [...treeFiles(["docs/decisions"])]
-      .filter(([path]) => path.endsWith(".md")).map(([, text]) => text);
-    const { files, configText, text, read, moved } = afterCutover();
+  it("ties them on the tree the cutover leaves: its deletes and edits made, the audit's " +
+     "anchored edit too, each moved file at its new path and what names it re-pointed", () => {
+    // The audit takes every edit, anchored too (its edits cut whole table rows, exact as
+    // text); the code, configs and JSON what the dry run applies (an anchored edit of code
+    // anchors text the cutover rewrites by hand). A move of a file nothing deletes, which
+    // `applied` does not make, re-points what names its path: its importers, its own imports
+    // and the audit's mentions (`limits-guard.md`, review 6319759329).
+    const tree = treeFiles(["platform", AUDIT_PATH]);
+    const code = applied(tree, "hold", applicable()).left;
+    const moved = new Map(PHASES.flatMap((phase) => MANIFEST.phases[phase].entries)
+      .flatMap((entry) => "move" in entry && entry.names === undefined && code.has(entry.move)
+        ? [[entry.move.replace(/^platform\//, ""), entry.to.replace(/^platform\//, "")] as const]
+        : []));
     expect([...moved.values()]).toContain("owner/src/policy-document.ts");
-    expect(files.has("contract/src/import-message.ts")).toBe(false);
-    expect(check(files, configText, text, read, jsonFiles(files, read, moved),
-                 owedBranches(decisions), moved)).toEqual([]);
+    const was = new Map([...moved].map(([from, to]) => [to, from]));
+    const repointed = (file: string, text: string) => parse(file, text).statements
+      .flatMap((statement) => (ts.isImportDeclaration(statement)
+        || ts.isExportDeclaration(statement)) && statement.moduleSpecifier !== undefined
+        && ts.isStringLiteral(statement.moduleSpecifier)
+        && statement.moduleSpecifier.text.startsWith(".") ? [statement.moduleSpecifier] : [])
+      .reduceRight((out, specifier) => {
+        const target = posix.join(posix.dirname(was.get(file) ?? file), specifier.text);
+        const hit = [target, `${target}.ts`, target.replace(/\.js$/, ".ts")]
+          .find((each) => moved.has(each));
+        const to = posix.relative(posix.dirname(file),
+                                  hit === undefined ? target : moved.get(hit)!);
+        return `${out.slice(0, specifier.getStart() + 1)}${to.startsWith(".") ? to : `./${to}`}` +
+          out.slice(specifier.getEnd() - 1);
+      }, text);
+    const read: Read = (file) => {
+      const text = moved.has(file) ? undefined : code.get(`platform/${was.get(file) ?? file}`);
+      return text === undefined ? null : extname(file) in KINDS ? repointed(file, text) : text;
+    };
+    const left = (paths: Iterable<string>) => new Map([...paths].flatMap((path) => {
+      const text = read(moved.get(path) ?? path);
+      return text === null ? [] : [[moved.get(path) ?? path, text] as const];
+    }));
+    const text = [...moved].reduce((audit, [from, to]) => audit.replaceAll(from, to),
+      applied(new Map([[AUDIT_PATH, tree.get(AUDIT_PATH)!]]), "hold").left.get(AUDIT_PATH)!);
+    const files = left(sources().keys());
+    const decisions = [...treeFiles(["docs/decisions"])]
+      .filter(([path]) => path.endsWith(".md")).map(([, each]) => each);
+    expect(check(files, left(configs().keys()), text, read, jsonFiles(files, read),
+                 owedBranches(decisions))).toEqual([]);
   });
 
   it("reads the Workers' and both runners' sources, no test, the configs' limits, the JSON " +

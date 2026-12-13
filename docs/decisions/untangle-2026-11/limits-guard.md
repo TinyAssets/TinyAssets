@@ -322,12 +322,14 @@ Research (Fact 14) before the fix: `limits-guard.research.md` section 7.
   (`manifest-content.md`: "their importers' new paths are no removal, so no entry can name
   them yet"). So the move is the one copy: it re-points what names its path (as it re-points
   its importers, `b24-dry-run.md`), and the guard's cutover check derives that from it.
-- **The check** (`afterCutover`): the audit with every edit applied, the anchored one too (it
-  cuts whole table rows, exact as text), and each mention of a moved file's path re-pointed;
-  the code, configs and JSON as the dry run applies them (an anchored edit of code anchors text
-  the cutover rewrites by hand, so it stays unapplied there), each moved file read at its new
-  path, its imports resolved from where it was. The guard's `check` runs on that, beside
-  today's tree, so CI shows the post-cutover state.
+- **The check** ("ties them on the tree the cutover leaves"): the audit with every edit
+  applied, the anchored one too (it cuts whole table rows, exact as text), and each mention of
+  a moved file's path re-pointed; the code, configs and JSON as the dry run applies them (an
+  anchored edit of code anchors text the cutover rewrites by hand, so it stays unapplied
+  there), each moved file read at its new path, its imports and its importers' re-pointed. The
+  guard's `check` runs on that, beside today's tree, so CI shows the post-cutover state. The
+  check goes with the manifest: `cutover.json` cuts it, and its import of `ci/kit/cutover.ts`,
+  from the guard by an exact edit, and today's check holds the audit from then.
 - **The figures** (nit 4904011921): a figure ends at neither a digit nor a separator before one
   (`16,0000` and `1,2345` are no figure); a percentage is a share's alone (a name that says
   `share`, or the marker's `@%`, as `FILE_DEFAULTS.owner_reserve@%`); a `file:` name matches a
