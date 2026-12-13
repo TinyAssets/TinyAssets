@@ -33,12 +33,14 @@
  * main agent reads the change itself, through its own grant.
  *
  * This module is the records and the callback checks alone, importing nothing but the
- * errors, the zone, the vocabulary of what a place can do and the records' file, so the
- * gateway applies the same checks where it sends (`gateway/src/doorbell.ts`; its isolation
- * guard walks the closure). What builds a wake, and a subscription's id, is `wake-kinds.ts`.
+ * errors, the outside-host rule (`egress-scope.ts`), the zone, the vocabulary of what a place
+ * can do and the records' file, so the gateway applies the same checks where it sends
+ * (`gateway/src/doorbell.ts`; its isolation guard walks the closure). What builds a wake, and
+ * a subscription's id, is `wake-kinds.ts`.
  */
 import { type Can, canList } from "./can.ts";
 import { keyed, whole } from "./checks.ts";
+import { outsideHost } from "./egress-scope.ts";
 import { ZONE } from "./identity.ts";
 import { Refusal } from "./refusal.ts";
 import raw from "../wake-kinds.json" with { type: "json" };
@@ -117,15 +119,6 @@ export const CALLBACK_URL_CHARS = 2048;
 export const CALLBACK_SECRET_CHARS = 512;
 /** A Standard Webhooks key's decoded bytes (OpenAI's page: 24 to 64). */
 const WHSEC = Object.freeze({ low: 24, high: 64 });
-/**
- * Host names a callback never reaches, whatever DNS says: single-label names, local and
- * internal names (`localhost`, `.local`, `.internal`, `.arpa`) and our own hosts (our zone,
- * where `mcp.` is internal, and `workers.dev`, where our Workers answer). An address a
- * public name resolves to is the platform's to refuse (owed live probe, `tasks.md`).
- */
-const REFUSED_SUFFIXES: readonly string[] = Object.freeze([
-  "localhost", "local", "internal", "arpa", ZONE, "workers.dev",
-]);
 /** A header a record's or a wake's own may never be: the auth's, which the gateway sets. */
 export const AUTH_HEADER = /^authorization$|^webhook-/i;
 /** A DNS label, and a dotted IPv4 address as the URL parser writes every spelling of one. */
@@ -359,11 +352,13 @@ export function admittedMethods(kinds: readonly WakeKind[] = wakeKinds()): strin
   return ["pull", ...ringingMethods(kinds)];
 }
 
-/** Whether `host` is one a callback never reaches (`REFUSED_SUFFIXES`, a single label). */
-function refusedHost(host: string): boolean {
-  const name = host.toLowerCase().replace(/\.$/, "");
-  return !name.includes(".")
-    || REFUSED_SUFFIXES.some((suffix) => name === suffix || name.endsWith(`.${suffix}`));
+/**
+ * Whether `host` is our zone or in it, where `mcp.` is internal: a callback the platform rang
+ * there would call itself.
+ */
+function ownZone(host: string): boolean {
+  const name = host.toLowerCase().replace(/[.]$/, "");
+  return name === ZONE || name.endsWith(`.${ZONE}`);
 }
 
 /** A callback URL this record's push accepts, as given; refused (`invalid`) otherwise. */
@@ -388,7 +383,7 @@ export function callbackUrl(push: Push, value: unknown): string {
       || !host.split(".").every((label) => LABEL.test(label))) {
     throw new Refusal("invalid", "a callback is a DNS name, never an IP literal");
   }
-  if (refusedHost(url.hostname)) {
+  if (!outsideHost(url.hostname) || ownZone(url.hostname)) {
     throw new Refusal("invalid", "a callback is a public host, never a local, internal or our own");
   }
   if (push.url.hosts !== null && !push.url.hosts.includes(url.hostname)) {
