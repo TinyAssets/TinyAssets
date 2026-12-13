@@ -6,10 +6,10 @@
  * among them are the contract's `profiles.json`. Here, a door's call on the bound object,
  * which a tool and an owner-surface route make alike.
  */
-import type { Binding } from "../../contract/src/binding";
 import { doorRow, requestFor, takesRequest, takesStop } from "../../contract/src/doors";
 import type { DoorAnswer } from "../../contract/src/owner";
 import type { OwnerDoors } from "../../contract/src/owner-doors";
+import type { Bound } from "./binder";
 
 /**
  * A door the doors name in code (an owner-surface route's): one of the contract's owner doors
@@ -17,6 +17,9 @@ import type { OwnerDoors } from "../../contract/src/owner-doors";
  * that is no door fails to compile.
  */
 export type DoorName = keyof OwnerDoors & string;
+
+/** A stub's doors by name, each answering its door's contract answer. */
+type Doors<D extends string> = Record<DoorName, (...args: unknown[]) => Promise<DoorAnswer<D>>>;
 
 /**
  * Call the door named `door` on the bound object, its row read first (an unknown name is a
@@ -30,17 +33,13 @@ export type DoorName = keyof OwnerDoors & string;
  * its request, a stream closed when `left` aborts or the call ends; and, since it crosses the
  * RPC call, broken when this side of the call is gone, so the object sees those ends too.
  */
-export function callDoor<D extends string>(stub: DurableObjectStub<OwnerDoors>, binding: Binding,
-                                           door: D, request: unknown, left: AbortSignal):
-    Promise<DoorAnswer<D>> {
-  // An RPC stub's method is called as itself: `call` and `apply` would be RPC names.
+export function callDoor<D extends string>({ binding, stub }: Bound, door: D, request: unknown,
+                                           left: AbortSignal): Promise<DoorAnswer<D>> {
   const row = doorRow(door);
-  const method = (stub as unknown as Record<string, unknown>)[row.door] as
-    (...args: unknown[]) => Promise<DoorAnswer<D>>;
-  const asked = requestFor(row, request);
-  const args = takesRequest(row) ? [binding, asked] : [binding];
+  const checked = requestFor(row, request);
+  const asked = takesRequest(row) ? [checked] : [];
   if (!takesStop(row)) {
-    return Reflect.apply(method, stub, args);
+    return (stub as unknown as Doors<D>)[row.door as DoorName](binding, ...asked);
   }
   const { readable, writable } = new IdentityTransformStream();
   const writer = writable.getWriter();
@@ -51,7 +50,8 @@ export function callDoor<D extends string>(stub: DurableObjectStub<OwnerDoors>, 
   if (left.aborted) {
     stop();
   }
-  return Reflect.apply(method, stub, [...args, readable]).finally(() => {
+  const called = (stub as unknown as Doors<D>)[row.door as DoorName](binding, ...asked, readable);
+  return called.finally(() => {
     left.removeEventListener("abort", stop);
     stop();
   });

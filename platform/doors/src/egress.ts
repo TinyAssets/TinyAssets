@@ -568,7 +568,7 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
       // A call the door stopped is never reserved: nothing will be sent for it.
       return Promise.resolve({ refused: `egress_${stopped}` });
     }
-    const asked = bound.stub.egressReserve(binding, hand("egress_reserve", {
+    const asked = stub.egressReserve(binding, hand("egress_reserve", {
       reservation, model: call.model, tier: call.tier, fallbacks: call.fallbacks }))
       .then((reserved): Reservation => {
         if (reserved.ok) {

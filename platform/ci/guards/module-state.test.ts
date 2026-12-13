@@ -71,6 +71,7 @@ describe("module-state guard", () => {
     "const spread = Object.freeze([...other]);",
     "const spreadMade = Object.freeze({ ...build() });",
     "const made = build();",
+    "const key = Symbol(build());",
     "const sticky = /a/g;",
     "class Holder { static last = 0; }",
     "class Holder { static readonly all: string[] = []; }",
@@ -177,6 +178,7 @@ describe("module-state guard", () => {
     "export function f(o: { Math: number }) { return o.Math + typeof Math; }",
     "export function f(x: object) { return Object.freeze({ ...x }); }",
     "const DERIVED = Object.freeze({ ...BASE, usage: Object.freeze([]), served: null });",
+    "const KEY = Symbol(\"the binder's rebinder\");",
   ])("allows %s", (source) => {
     expect(moduleState("probe.ts", source)).toEqual([]);
   });

@@ -6,8 +6,14 @@
  *   (`OWN_OBJECTS`, its `guards/rules.ts`: a source and the namespaces it names), and no
  *   source names another way to an object id (`idFromName`, `idFromString`, `newUniqueId`).
  *   The owner's object names no object at all.
- * - A `Binding` is built only there: no other doors source writes an object literal with
- *   a `caller`.
+ * - In the binder, only `bound`, beside the binding `built` made, and `ownerObject`, an
+ *   `Unbound` stub, name an owner's object.
+ * - The binder holds the rest at run time (`binder.ts` `boundStub`): what `bound` and
+ *   `ownerObject` hand is a frozen object of the doors, each bound door taking only the one
+ *   binding `built` made for it (`test/binder.test.ts` "reaches no door with any binding but
+ *   its stub's own, whatever its type"). So these two rules are what the binder's hold rests
+ *   on: no other source reaches an owner's object, and cross-owner traffic is the postmaster's
+ *   alone (ADR-032 d2; `postmaster.md`).
  * - Only `session.ts` reads the `Cookie` header, and only `directory.ts` touches the
  *   directory, whose keys hold no cookie or session hash.
  * - Only `connect.ts` reaches the gateway (`GATEWAY`), so a pasted key or an OAuth code
@@ -20,7 +26,7 @@
  * - Consent is never remembered: no source names `remember` or `isConsentRemembered`.
  *
  * A tripwire for our own code, read from the syntax tree, not proof against deliberate
- * evasion.
+ * evasion: a name computed at run time (`env.OWNER[name]`) passes it.
  */
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -92,8 +98,23 @@ function nameOf(node: ts.Node): string | null {
   if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node) || ts.isStringLiteralLike(node)) {
     return node.text;
   }
+  if (ts.isComputedPropertyName(node) && ts.isStringLiteralLike(node.expression)) {
+    return node.expression.text;
+  }
   return null;
 }
+
+/** The binder's top-level function that `node` is in, by name; null outside any. */
+function enclosing(node: ts.Node): string | null {
+  let at = node;
+  while (at.parent !== undefined && !ts.isSourceFile(at.parent)) {
+    at = at.parent;
+  }
+  return ts.isFunctionDeclaration(at) ? at.name?.text ?? null : null;
+}
+
+/** The binder's functions that name an owner's object. */
+const NAMERS = new Set(["bound", "ownerObject"]);
 
 /** Each way `source` breaks the binder's rules, as `file:line: what`. */
 export function binderProblems(fileName: string, source: string): string[] {
@@ -147,9 +168,8 @@ export function binderProblems(fileName: string, source: string): string[] {
         && fileName !== ENV) {
       report(node, "forwards egress outside egress.ts");
     }
-    if (doors && fileName !== BINDER && ts.isObjectLiteralExpression(node)
-        && node.properties.some((p) => p.name !== undefined && nameOf(p.name) === "caller")) {
-      report(node, "builds a binding outside the binder");
+    if (fileName === BINDER && name === "getByName" && !NAMERS.has(enclosing(node) ?? "")) {
+      report(node, "names an owner's object outside bound and ownerObject");
     }
     if (doors && ts.isStringLiteralLike(node) && /session|cookie/i.test(node.text)
         && /^[a-z]:/.test(node.text)) {
@@ -182,11 +202,15 @@ describe("binder guard", () => {
   it.each([
     ["doors/src/mcp.ts", "export const f = (env: any) => env.OWNER.getByName('alice');"],
     ["doors/src/mcp.ts", "export const f = (env: any) => env.OWNER['getByName']('alice');"],
+    ["doors/src/mcp.ts", "export const f = ({ OWNER: { getByName } }: any) => getByName('a');"],
     ["owner/src/owner-do.ts", "export const f = (ns: any) => ns.getByName('bob');"],
     [OWNER_DO, "export const f = (env: any) => env.STORES.getByName('x');"],
     [OWNER_DO, "export const f = (env: any) => env.OWNER.getByName('bob');"],
     ["doors/src/binder.ts", "export const f = (ns: any) => ns.get(ns.idFromName('bob'));"],
-    ["doors/src/app.ts", "export const b = { owner: 'a', caller: 'a', origin: null };"],
+    // An owner's object named in the binder but beside a built binding (`bound`) or `Unbound`.
+    ["doors/src/binder.ts", "export function bindVisit(env: any, host: string)" +
+     " { return env.OWNER.getByName(host); }"],
+    ["doors/src/binder.ts", "export const f = (ns: any) => ns.getByName('alice');"],
     ["doors/src/app.ts", "export const f = (r: Request) => r.headers.get('Cookie');"],
     ["doors/src/app.ts", "export const f = (r: Request) => r.headers.get('cookie');"],
     ["doors/src/authorize.ts", "export const f = (o: any) => o.approveConsent(r, h, { remember });"],
@@ -218,10 +242,13 @@ describe("binder guard", () => {
   });
 
   it.each([
-    ["doors/src/binder.ts", "export const f = (ns: any) => ns.getByName('alice');"],
     [CODEMODE_ENTRY,
      "class H { env: any; f(n: string) { return this.env.CODEMODE.getByName(n); } }"],
-    ["doors/src/binder.ts", "export const b = { owner: 'a', caller: 'a', origin: null };"],
+    // The binder's two functions that name an owner's object.
+    ["doors/src/binder.ts", "function bound(env: any, k: any, b: any) {" +
+     " return { binding: built(k, b), stub: env.OWNER.getByName(b.owner) }; }"],
+    ["doors/src/binder.ts", "export function ownerObject(env: any, owner: string): Unbound {" +
+     " return env.OWNER.getByName(owner); }"],
     ["doors/src/session.ts", "export const f = (r: Request) => r.headers.get('Cookie');"],
     ["doors/src/app.ts", "export const h = { 'Set-Cookie': 'x' };"],
     ["doors/src/directory.ts", "export const f = (env: any) => env.DIRECTORY.get('c:control');"],
