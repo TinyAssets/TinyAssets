@@ -469,7 +469,7 @@ the window showed up here.
   - the dry run's case: an anchored entry beside applied ones, and the same manifest unmarked.
 - The manifest: names made exact for `package.json`, its lock, `budgets.json` and
   `brand-parity.test.mjs`; `at` on both named moves; 92 entries marked. The dry run now applies
-  27 files' edits: the Python, TOML and YAML ones, five Markdown edits and those four.
+  27 files' edits: the Python, TOML and YAML ones, six Markdown edits in four files and those four.
 - Proof, on a copy of this tree made the dry run's tree: the typecheck, `pytest scripts/tests`
   (454, the two edited tests among them), and the ci, contract, deploy and doors legs. CI runs
   every leg.

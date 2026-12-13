@@ -227,6 +227,18 @@ const pathOf = (entry: Entry): string | null =>
   "delete" in entry ? entry.delete : "edit" in entry ? entry.edit
     : "move" in entry ? entry.move : "keep" in entry ? entry.keep : null;
 
+/**
+ * Whether an edit of `path` in `phase` or before names text of `text` that holds across `at`,
+ * so the line a named move goes in before is one the edit cuts (the import of the moved names).
+ */
+const cutBy = (manifest: Manifest, path: string, text: string, at: number, phase: Phase) =>
+  entries(manifest).some((each) => "edit" in each.entry && each.entry.edit === path
+    && PHASES.indexOf(each.phase) <= PHASES.indexOf(phase)
+    && each.entry.names.some((name) => {
+      const from = text.indexOf(name);
+      return from > -1 && from <= at && at < from + name.length;
+    }));
+
 /** How an entry is not what the tree holds today. */
 function entryProblems(manifest: Manifest, tree: Tree): string[] {
   const problems: string[] = [];
@@ -267,6 +279,15 @@ function entryProblems(manifest: Manifest, tree: Tree): string[] {
         problems.push(`${phase}: ${entry.move} moves names into ${entry.to} only at a line of it`);
       } else if (entry.at !== undefined && tree.exists(entry.to)) {
         holds(entry.to, [entry.at], `the move of ${entry.move} into ${entry.to}`);
+        const text = tree.text(entry.to) ?? "";
+        const at = text.indexOf(entry.at);
+        if (at > -1 && (text.includes(entry.at, at + 1) || (at > 0 && text[at - 1] !== "\n"))) {
+          problems.push(`${phase}: ${entry.move} moves its names into ${entry.to} at ` +
+                        `${entry.at}, which starts no one line of it`);
+        } else if (at > -1 && !("anchors" in entry) && !cutBy(manifest, entry.to, text, at, phase)) {
+          problems.push(`${phase}: ${entry.move} moves its names into ${entry.to} at ` +
+                        `${entry.at}, which no edit of it by then cuts`);
+        }
       }
       if (isGone(gone, entry.to)) {
         problems.push(`${phase}: ${entry.move} moves into ${entry.to}, which the manifest deletes`);
@@ -981,7 +1002,8 @@ describe("the cutover's manifest", () => {
   it("names only what the tree holds today, and nothing inside what it deletes", () => {
     expect(entryProblems(MANIFEST, REPO_TREE)).toEqual([]);
     const tree = treeOf({ "platform/a/x.ts": "export const ALPHA = 1;",
-                          "platform/b.ts": "export const BETA = 2;", "platform/c.ts": "" });
+                          "platform/b.ts": "export const BETA = 2;", "platform/c.ts": "",
+                          "platform/f.ts": "// BETA here\nexport const BETA = 2;\nconst y = 1;\n" });
     const what = "a probe";
     expect(entryProblems(manifestOf(
       { delete: "platform/a", what }, { delete: "platform/gone.ts", what },
@@ -994,6 +1016,12 @@ describe("the cutover's manifest", () => {
       { move: "platform/b.ts", to: "platform/c.ts", names: ["BETA"], at: "GAMMA", what },
       { move: "platform/a/x.ts", to: "platform/a/y.ts", what },
       { move: "platform/a/x.ts", to: "platform/e.ts", what },
+      { edit: "platform/f.ts", names: ["export const"], what },
+      { move: "platform/b.ts", to: "platform/f.ts", names: ["BETA"], at: "export const BETA", what },
+      { move: "platform/b.ts", to: "platform/f.ts", names: ["BETA"], at: "BETA", what },
+      { move: "platform/b.ts", to: "platform/f.ts", names: ["BETA"], at: "const y", what },
+      { move: "platform/b.ts", to: "platform/f.ts", names: ["BETA"], at: "const y", anchors: true,
+        what },
       { live: "queue", name: "tinyassets-probe", in: "platform/b.ts", what }), tree)).toEqual([
       "cutover: platform/gone.ts is not there",
       "the edit of platform/b.ts names GAMMA, which platform/b.ts does not hold",
@@ -1005,6 +1033,10 @@ describe("the cutover's manifest", () => {
       "cutover: platform/b.ts moves names into platform/c.ts only at a line of it",
       "the move of platform/b.ts into platform/c.ts names GAMMA, which platform/c.ts does not hold",
       "cutover: platform/a/x.ts moves into platform/a/y.ts, which the manifest deletes",
+      "cutover: platform/b.ts moves its names into platform/f.ts at BETA, which starts no one " +
+        "line of it",
+      "cutover: platform/b.ts moves its names into platform/f.ts at const y, which no edit of it " +
+        "by then cuts",
       "the queue tinyassets-probe names tinyassets-probe, which platform/b.ts does not hold",
     ]);
   });

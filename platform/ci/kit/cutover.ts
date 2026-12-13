@@ -29,9 +29,10 @@ export const LIVE = Object.freeze(["worker", "route", "bucket", "queue", "secret
  * - `keep`: a path that stays as it is although it names what goes, and why.
  *
  * An edit, or a move with `names`, marked `anchors` is not exact yet: its names anchor the text
- * that goes, which the cutover would rewrite by hand, so the dry run leaves its files as they
- * are (`dryRun`). The mark goes when its names are made exact; none may be left when the window
- * opens.
+ * that goes, which the cutover would rewrite by hand, so the dry run leaves that entry's names
+ * unapplied (`dryRun`): its file takes its other entries' cuts, what its edit loads is kept, and
+ * a test it cuts is set aside whole. The mark goes when its names are made exact; none may be
+ * left when the window opens.
  */
 export type Entry =
   | { readonly delete: string; readonly what: string }
