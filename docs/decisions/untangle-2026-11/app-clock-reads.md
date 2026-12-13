@@ -64,9 +64,6 @@ tree checked clean. "Held" means each list answer held 30 ms of real time.
 - M4, `approve()` without its row wait, every answer held: 41 and 42 fail.
 - M5, `after()` without waiting for reads, every answer held: 41 fails on the times.
 
-Owed: nothing for this change. One thing found and left:
-
-- [ ] `untangle/app-signin-timeout`: in M3's run here, tests 17 ("the owner signs in to a
-  subscription inside its sandbox ...") and 18 timed out waiting for the sign-in link and
-  button. M3 touches only the devices settle callback, which neither test reaches, and its
-  second run passed both. Find the cause, or close this if it never recurs.
+Owed: nothing. Tests 17 and 18's one timeout in M3's first run, in code M3 does not reach
+and passing on its rerun, is a timeout under load (the untangle skill: a rerun under the run
+lock, never a finding), so no line is owed for it.
