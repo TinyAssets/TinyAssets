@@ -276,13 +276,16 @@ function agentKey(list: (typeof AGENT_LISTS)[number], item: Keyed): string {
  * key, so an agent added or removed between pages is neither skipped nor answered twice;
  * `next`, the last one answered's `<list>:<key>`, when some are left. Every page names the
  * connect page (`connect_page`, `APPS_PAGE`), where any app's connect steps are: for an app a
- * page lists without its own `connect_url`, or lists not at all.
+ * page lists without its own `connect_url`, or lists not at all; and `you`, the owner's agent
+ * the caller acts as (`actingAgent`), so an agent told its `AGENTS.md` with no path finds
+ * its folder.
  */
 export function agentsPage<A extends { readonly agent_id: string },
                            N extends { readonly agent_id: string },
                            P extends { readonly name: string }>(
-    all: { agents: A[]; owner_agents: N[]; apps: P[] }, after: string | null):
-    { agents: A[]; owner_agents: N[]; apps: P[]; connect_page: string; next?: string } {
+    all: { agents: A[]; owner_agents: N[]; apps: P[] }, after: string | null, you: string):
+    { agents: A[]; owner_agents: N[]; apps: P[]; connect_page: string; you: string;
+      next?: string } {
   const at = after === null ? null : { list: AGENT_LISTS.indexOf(
     after.slice(0, after.indexOf(":")) as (typeof AGENT_LISTS)[number]),
                                        key: after.slice(after.indexOf(":") + 1) };
@@ -294,14 +297,15 @@ export function agentsPage<A extends { readonly agent_id: string },
     .sort((x, y) => (x.key < y.key ? -1 : x.key > y.key ? 1 : 0))
     .filter((entry) => at === null || index > at.list
             || (index === at.list && entry.key > at.key)));
-  const empty = { agents: [], owner_agents: [], apps: [], connect_page: APPS_PAGE };
+  const empty = { agents: [], owner_agents: [], apps: [], connect_page: APPS_PAGE, you };
   if (items.length === 0) {
     return empty;
   }
   const kept = fitPage(jsonBytes({ ...empty, next: `owner_agents:${"\u0001".repeat(512)}` }),
                        items, (entry, room) => asIs(entry.item, room));
-  const page: { agents: A[]; owner_agents: N[]; apps: P[]; connect_page: string } =
-    { agents: [], owner_agents: [], apps: [], connect_page: APPS_PAGE };
+  const page: { agents: A[]; owner_agents: N[]; apps: P[]; connect_page: string;
+                you: string } = { agents: [], owner_agents: [], apps: [],
+                                  connect_page: APPS_PAGE, you };
   for (const [index, entry] of kept.entries()) {
     (page[items[index]!.list] as unknown[]).push(entry);
   }

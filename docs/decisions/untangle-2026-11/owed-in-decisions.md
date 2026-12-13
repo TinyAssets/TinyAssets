@@ -41,7 +41,8 @@ The candidates:
   deleted or reworded. Ticking a line of another PR's decision file is the one edit to it
   besides a correction.
 - A PR ticks its own `tasks.md` line and adds none. The passes list's remaining area
-  (`platform/owner/`, part 2) already has its line.
+  (`platform/owner/`, part 2) already has its line. Corrected 2026-12-13 (#6087): a PR may
+  add owed lines beside or under its own, as the untangle skill now says and PRs did.
 - `python scripts/review_checks.py --owed`, from the repository's root, lists every open item
   under `docs/decisions/` as `path:line: text`. The re-check loop's line in `tasks.md` points
   at it.
@@ -75,6 +76,7 @@ from the PR after this one merges.
 The open sub-lines under the re-check loop in `tasks.md` stay where they are, and are ticked
 there. Other PRs in flight tick them now; moving them would turn each of those ticks into a
 conflict, the hot spot this fix removes. The loop's line names both: each sub-line below it and
-each item `--owed` lists. No new owed sub-line is added there.
+each item `--owed` lists. No new owed sub-line is added there. Corrected 2026-12-13 (#6087):
+  save one a PR owes beside or under its own line there.
 
 Nothing is owed by this change.

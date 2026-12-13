@@ -14,15 +14,18 @@
  *
  * **Which routes need the session** is the object's to say: every change to the owner's
  * agent definitions (`OWNER_TREES`: `files/write`, and `file_mkdir`, `file_remove`,
- * `file_rename` and `file_restore` through `tools/<name>`), which the object takes only in
- * the owner's live session on every route alike, since an agent's files are its instructions
- * and authority. The rest (collections, other files, digests, runs, `code`, whose script
- * calls are held the same way) change no agent's authority, so the owner's token suffices,
+ * `file_rename`, `file_restore` and `package_copy` through `tools/<name>`), which the
+ * object takes only in the owner's live session on every route alike, since an agent's files
+ * are its instructions and authority. The rest (collections, other files, digests, runs,
+ * `code`, whose script calls are held the same way) change no agent's authority, so the
+ * owner's token suffices,
  * as it does for a full-mode API key.
  */
 import { keyed } from "../../contract/src/checks";
-import { EGRESS_BODY_MAX } from "../../contract/src/limits";
-import { utf8Decoder } from "../../contract/src/text";
+import { CHUNK_BYTES, EGRESS_BODY_MAX, MAX_LIST } from "../../contract/src/limits";
+import { SOURCES_DIR } from "../../contract/src/paths";
+import { refusalOf } from "../../contract/src/refusal";
+import { SOURCE_ID, utf8Decoder } from "../../contract/src/text";
 import { answerJson } from "./answers";
 import {
   type Bound, bindOwner, bindOwnerGrant, bindSignOut, bindTicket, socketRequest, withAccount,
@@ -37,15 +40,16 @@ import type { ToolDoors } from "../../contract/src/requests";
 import { ownerRead } from "./control";
 import { deleteOwnKey, mintKey, revokeKey } from "./api-keys";
 import { pairDevice, revokeDevice } from "./device";
-import { CONNECT_ROUTES, DOORBELL_VERSION, sealDoorbell } from "./connect";
+import { CONNECT_ROUTES, DOORBELL_VERSION, ownerSource, sealDoorbell } from "./connect";
 import { eraseOwner } from "./erase";
-import { streamUpload } from "./file-bytes";
+import { streamUpload, wholeFile } from "./file-bytes";
 import { HOOK_ROUTES } from "./inbound";
 import { revokeClient } from "./revoke";
 import { authorizationServer } from "./oauth";
 import { answer, bearer, failure, Headed, jsonObject, mediaType, NO_STORE } from "./kit";
 import { clearedCookie, OWNER_SURFACE, sessionCookie, sessionOf } from "./session";
-import type { Sources } from "../../sources/src/schema";
+import { ownerOrigin, ownerRecordFits } from "../../sources/src/catalog";
+import { type SourceRecord, SourceRecordError, type Sources } from "../../sources/src/schema";
 import { signinsOn } from "../../sources/src/signin";
 import { answered, asJson } from "./refused";
 import { toolTable } from "../../contract/src/doors";
@@ -163,17 +167,17 @@ async function grantSet({ owner: { binding, stub }, body: request }: Served) {
   return stub.grantSet(binding, request);
 }
 
-/** `files/read` `{path}`: one file as UTF-8 text, or why it is not shown as text. */
-async function fileRead({ owner: { binding, stub }, body: request }: Served) {
+/** `files/read` `{path}`: one file as UTF-8 text (`wholeFile`), or why it is not shown so. */
+async function fileRead({ owner, body: request }: Served) {
   if (!keyed(request, ["path"])) {
     return failure(400, "a read names the file's path");
   }
-  const { entry, inline } = await stub.fileRead(binding, { path: request["path"] as string });
-  if (inline === undefined) {
+  const { entry, bytes } = await wholeFile(owner, request["path"] as string, CHUNK_BYTES);
+  if (bytes === null) {
     return { entry, text: null, why: "larger than one chunk" };
   }
   try {
-    return { entry, text: utf8Decoder("strip").decode(inline) };
+    return { entry, text: utf8Decoder("strip").decode(bytes) };
   } catch {
     return { entry, text: null, why: "not UTF-8 text" };
   }
@@ -195,26 +199,79 @@ async function fileWrite({ owner: { binding, stub }, body: request }: Served) {
 
 /**
  * `sources`: what the app shows of each record, so its connect screen is the records' data;
- * nothing sealed, no endpoint, no argv. A sign-in shows as offered only on a record read fresh,
- * as the owner's object starts one (`FRESH_ONLY`; none on a missing record, `signinsOn`).
+ * nothing sealed, no argv. A sign-in shows as offered only on a record read fresh, as the
+ * owner's object starts one (`FRESH_ONLY`; none on a missing record, `signinsOn`). Beside the
+ * platform's records, the owner's own (founder call 5): each `*.json` file of `SOURCES_DIR`,
+ * read by the key door's own read (`ownerSource`), with the one origin it names, which
+ * the app shows for the owner to confirm (a platform record's `origin` is null: its key goes
+ * where the platform's record says). A file there that does not fit is `refused`, saying why,
+ * and so is the folder when it is a file, and the files past one listing of it, which are not
+ * read; `owner_dir` is where the owner writes them.
  */
-function sourceList(sources: Sources, gate: ControlRead) {
+async function sourceList({ owner, sources, gate }: Served) {
+  const { binding, stub } = owner;
   const switchedOn = signinsOn(sources, gate.kind === "read" ? gate.control : null);
-  return {
-    sources: sources.ids().map((id) => {
-      const record = sources.get(id)!;
-      return {
-        id, display_name: record.display_name, help_url: record.help_url ?? null,
-        suggested: record.suggested, connect: record.connect,
-        engines: record.engines ?? [], credentials: record.cli?.credential ?? [],
-        signin: record.cli?.login === undefined ? null : {
-          // Whether the platform offers it in the sandbox (the control record's switch, or the
-          // verdict), and the verdicts on the vendor's terms at each place, cited.
-          enabled: switchedOn.includes(id),
-          use: record.cli.login.use },
-      };
-    }),
-  };
+  const shown = (record: SourceRecord, origin: string | null) => ({
+    id: record.id, display_name: record.display_name, help_url: record.help_url ?? null,
+    suggested: record.suggested, connect: record.connect,
+    engines: record.engines ?? [], credentials: record.cli?.credential ?? [],
+    signin: record.cli?.login === undefined ? null : {
+      // Whether the platform offers it in the sandbox (the control record's switch, or the
+      // verdict), and the verdicts on the vendor's terms at each place, cited.
+      enabled: switchedOn.includes(record.id),
+      use: record.cli.login.use },
+    origin,
+  });
+  const listed = sources.ids().map((id) => shown(sources.get(id)!, null));
+  const refused: { path: string; why: string }[] = [];
+  let page: Awaited<ReturnType<typeof stub.fileList>> | null = null;
+  try {
+    // One page of the folder (`MAX_LIST` names, cut to one answer), each record one read, a
+    // subrequest of this invocation (limits-audit.md); the files past it are told, not read.
+    page = await stub.fileList(binding, { dir: SOURCES_DIR, limit: MAX_LIST });
+  } catch (error) {
+    // The folder's own shape is the owner's to fix, told as a file in it is; any other fault
+    // (the store, the request) is refused as it came.
+    const code = refusalOf(error)?.code;
+    if (code === "not_directory") {
+      refused.push({ path: SOURCES_DIR, why: `${SOURCES_DIR} is not a folder` });
+    } else if (code !== "not_found") {
+      throw error;
+    }
+  }
+  for (const entry of (page?.entries ?? []) as { path: string; kind: string; size: number }[]) {
+    if (entry.kind !== "file" || !entry.path.endsWith(".json")) {
+      continue;
+    }
+    const id = entry.path.slice(SOURCES_DIR.length + 1, -".json".length);
+    if (!SOURCE_ID.test(id)) {
+      refused.push({ path: entry.path, why: `${entry.path} is not named by a source id` });
+      continue;
+    }
+    try {
+      // Its size from the listing: a file past `SOURCE_RECORD_MAX` is told, never read.
+      ownerRecordFits(id, entry.size);
+      const record = await ownerSource(owner, id);
+      listed.push(shown(record, ownerOrigin(record)));
+    } catch (error) {
+      if (error instanceof SourceRecordError) {
+        refused.push({ path: entry.path, why: error.message });
+        continue;
+      }
+      const refusal = refusalOf(error);
+      if (refusal?.code === "invalid") {
+        refused.push({ path: entry.path, why: refusal.message });
+      } else if (refusal?.code !== "not_found") {
+        // Not found: removed since its folder was read.
+        throw error;
+      }
+    }
+  }
+  if (page !== null && page.next !== null) {
+    refused.push({ path: SOURCES_DIR, why: `${SOURCES_DIR} holds more files than one listing ` +
+                                           `reads: those after ${page.next} are not read` });
+  }
+  return { sources: listed, refused, owner_dir: SOURCES_DIR };
 }
 
 /** `tools/<name>`: one tool of the table, called by the owner as itself. */
@@ -369,7 +426,7 @@ function routes() {
     "files/upload/": { stage: "bytes" },
     "tools/": { serve: ownerTool },
     "agent/socket-ticket": { serve: socketTicket },
-    "sources": { body: "empty", serve: async ({ sources, gate }) => sourceList(sources, gate) },
+    "sources": { body: "empty", serve: sourceList },
     "export": { serve: exportStream },
     "export/chunks": { door: "exportChunks" },
     "export/end": { door: "exportEnd" },

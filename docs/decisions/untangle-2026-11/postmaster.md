@@ -29,7 +29,8 @@ summarised here.
   capacity, never data. An owner's run calling another owner's `/api` or inbound URL is an outside
   sender with a credential, bound as that credential's owner.
 - **Planned cross-owner traffic, none built:** S6's visiting players (`untangle/s6-app-serving`),
-  packages installed from another owner (`untangle/packages`), S4's group rooms.
+  packages installed from another owner (`untangle/package-directory`, owed by #6075's
+  `packages.md`), S4's group rooms.
 
 **Market leaders** (each read 2026-12-13):
 
@@ -189,8 +190,8 @@ driver), and the doors' tests that call `doorsEnv.OWNER.getByName`.
 
 ## Found while building (Fact 17)
 
-- The visitor door's direct reach is what S6 (`untangle/s6-app-serving`), packages
-  (`untangle/packages`) and S4's group rooms would have built on. Their `tasks.md` lines now say
+- The visitor door's direct reach is what S6 (`untangle/s6-app-serving`), the package directory
+  (`untangle/package-directory`) and S4's group rooms would have built on. Their `tasks.md` lines now say
   their cross-owner traffic goes through the postmaster.
 - `tasks.md`'s item 16 is ticked, the Worker owed by this log's Owed line alone; items 7 and 9
   and S4 point here.

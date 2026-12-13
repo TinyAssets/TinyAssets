@@ -153,7 +153,7 @@ describe.each([
     const listed = await client.callTool({ name: "agents_list", arguments: {} });
     expect(listed.isError).toBeFalsy();
     // No outside agent; of the owner's own, at most main, the starter's, as its seed lands.
-    expect(answerOf(listed)).toMatchObject({ agents: [] });
+    expect(answerOf(listed)).toMatchObject({ agents: [], you: "main" });
     expect((answerOf(listed) as unknown as { owner_agents: { agent: string }[] }).owner_agents
       .map((agent) => agent.agent).filter((agent) => agent !== "main")).toEqual([]);
     const filed = await client.callTool({ name: "agent_register", arguments: {

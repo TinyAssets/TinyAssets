@@ -16,7 +16,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONNECT_CALLBACK, CONNECTED_PAGE } from "../src/config";
 import { base64url } from "../../contract/src/envelope";
 import { ORIGIN } from "../../contract/src/identity";
-import { EGRESS_BODY_MAX } from "../../contract/src/limits";
+import {
+  CONNECTION_BLOB_MAX, EGRESS_BODY_MAX, INLINE_BYTES, MODEL_RECORD_MAX,
+} from "../../contract/src/limits";
+import { SOURCE_RECORD_MAX } from "../../sources/src/catalog";
 import type { DoorsEnv } from "../src/env";
 import { connectCookie } from "../src/session";
 import { mintKeyFor } from "./keys";
@@ -114,6 +117,13 @@ async function connectionRows(app: App):
     connections: { status: string; provider_revoke_pending: boolean }[] }>();
   return listed.connections.map(({ status, provider_revoke_pending }) =>
     ({ status, provider_revoke_pending }));
+}
+
+/** Whether the app lists each of the owner's connections as a model key, by its source. */
+async function modelKeysBySource(app: App): Promise<Record<string, boolean>> {
+  const listed = await (await post(app, "connections/list", {})).json<{
+    connections: { source: string; model_key: boolean }[] }>();
+  return Object.fromEntries(listed.connections.map((row) => [row.source, row.model_key]));
 }
 
 async function noticeTypes(owner: string): Promise<string[]> {
@@ -330,6 +340,8 @@ describe("a connector's key", () => {
                     methods: ["POST", "GET", "DELETE"] }] });
     expect(await received()).toEqual([]);
     await keptFromObject(app.owner, [key], calls, text);
+    // It serves no model: never listed as a model key.
+    expect(await modelKeysBySource(app)).toEqual({ "mcp.example.com": false });
   });
 
   it.each([
@@ -398,6 +410,79 @@ describe("an owner's own record", () => {
       .toEqual([`GET ${ORIGIN_OWN}/v1/models`]);
     expect(sent[0]!.headers["authorization"]).toBe(`Bearer ${key}`);
     await keptFromObject(app.owner, [key], calls, text);
+    expect(await modelKeysBySource(app)).toEqual({ "my-llm": true });
+  });
+
+  it("is read whole past what the object keeps inline: a gateway's 25 models, by its one chunk",
+     async () => {
+    const app = await signedIn();
+    const models = Array.from({ length: 25 }, (_, at) => ({ ...OWN.models[0]!, id: `m${at}`,
+                                                            name: `Model ${at}` }));
+    const text = JSON.stringify({ ...OWN, models });
+    expect(new TextEncoder().encode(text).byteLength).toBeGreaterThan(INLINE_BYTES);
+    await written(app, text);
+    const { environment, calls } = spied();
+    const answer = await post(app, "connections/key",
+                              { source: "my-llm", key: "own-good-wide", origin: ORIGIN_OWN },
+                              environment);
+    expect(answer.status, await answer.clone().text()).toBe(200);
+    expect(methods(calls))
+      .toEqual(["fileRead", "fileReadChunks", "connectionPrepare", "connectionCommit"]);
+    expect((JSON.parse(calls[3]!.args)[1] as { models: unknown[] }).models).toHaveLength(25);
+  });
+
+  it("connects the largest record the seal takes, written at indent 10: 24 models of 16 price " +
+     "tiers, its blob near CONNECTION_BLOB_MAX", async () => {
+    const app = await signedIn();
+    const rate = { input: 123.4567, output: 234.5678, cacheRead: 12.34567, cacheWrite: 23.45678 };
+    const models = Array.from({ length: 24 }, (_, at) => ({
+      ...OWN.models[0]!, id: `vendor-${at}/model-name-${at}-instruct`,
+      name: `Vendor Model ${at} Instruct`, reasoning: true, input: ["text", "image"],
+      contextWindow: 99999999, maxTokens: 99999999,
+      cost: { ...rate, tiers: Array.from({ length: 16 }, (_, tier) => ({
+        inputTokensAbove: 10000000 + tier, ...rate })) } }));
+    // At the most indent `JSON.stringify` writes: about 223 KB, within the ceiling.
+    const text = JSON.stringify({ ...OWN, models }, null, 10);
+    expect(new TextEncoder().encode(text).byteLength).toBeGreaterThan(200_000);
+    expect(new TextEncoder().encode(text).byteLength).toBeLessThanOrEqual(SOURCE_RECORD_MAX);
+    await written(app, text);
+    const { environment, calls } = spied();
+    const answer = await post(app, "connections/key",
+                              { source: "my-llm", key: "own-good-tiers", origin: ORIGIN_OWN },
+                              environment);
+    expect(answer.status, await answer.clone().text()).toBe(200);
+    // The seal is what bounds it: its blob within a model's room (`MODEL_RECORD_MAX`) of the
+    // ceiling, where a 25th model's sealed text (about 2,650 characters) does not fit; a
+    // credential that sealed less, so a larger record connecting, fails here.
+    const commit = calls.find((made) => made.method === "connectionCommit")!;
+    const { blob } = JSON.parse(commit.args)[1] as { blob: string };
+    expect(blob.length).toBeLessThanOrEqual(CONNECTION_BLOB_MAX);
+    expect(blob.length).toBeGreaterThan(CONNECTION_BLOB_MAX - MODEL_RECORD_MAX);
+  });
+
+  it("is refused past SOURCE_RECORD_MAX, never read: by the key door in its words, and told in " +
+     "the app's list from the listing's size", async () => {
+    const app = await signedIn();
+    const text = JSON.stringify({ ...OWN, help_url: "x".repeat(SOURCE_RECORD_MAX) });
+    const size = new TextEncoder().encode(text).byteLength;
+    await written(app, text);
+    const why = `/workspace/sources/my-llm.json is ${size} bytes, past ${SOURCE_RECORD_MAX}, ` +
+                "the most an owner's record file is read";
+    const door = spied();
+    const answer = await post(app, "connections/key",
+                              { source: "my-llm", key: "own-good-past", origin: ORIGIN_OWN },
+                              door.environment);
+    expect(answer.status).toBe(400);
+    expect(await answer.json()).toEqual({ error: why });
+    // The entry alone: its bytes, past inline, are never read.
+    expect(methods(door.calls)).toEqual(["fileRead"]);
+    const list = spied();
+    const listed = await post(app, "sources", {}, list.environment);
+    expect(listed.status).toBe(200);
+    expect(((await listed.json()) as { refused: unknown[] }).refused)
+      .toEqual([{ path: "/workspace/sources/my-llm.json", why }]);
+    expect(methods(list.calls).filter((method) => method.startsWith("file")))
+      .toEqual(["fileList"]);
   });
 
   it.each([

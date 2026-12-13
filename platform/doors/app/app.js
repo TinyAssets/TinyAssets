@@ -150,8 +150,8 @@ const KIND_WORDS = Object.freeze({
 /** Each kind of work an order is for (`places`' `orders`), in the owner's words. */
 const ORDER_WORDS = Object.freeze({
   attended: w`A run you wait for`,
-  unattended: w`Schedules and mail`,
-  unattended_due: w`Schedules and mail with a due time`,
+  unattended: w`A run no one waits for`,
+  unattended_due: w`A run no one waits for, with a due time`,
 });
 
 const kindWords = (kind) => KIND_WORDS[kind] ?? kind;
@@ -1224,12 +1224,12 @@ function isPlan(record) {
 }
 
 /**
- * The connections that are keys for a model source: those whose source is one of `records`.
- * An MCP server's key (`connections/connector`) is an `api_key` connection too, its source the
- * server's host, and serves no model, so it is never shown or offered as a key a run can use.
+ * The connections that are keys for a model source, as each says (`model_key`): an MCP server's
+ * key (`connections/connector`) serves no model, so it is never shown or offered as a key a run
+ * can use.
  */
-function modelKeys(connections, records) {
-  return connections.filter((c) => records.some((record) => record.id === c.source));
+function modelKeys(connections) {
+  return connections.filter((c) => c.model_key);
 }
 
 /**
@@ -1244,7 +1244,7 @@ async function sourceChoices(agent, places, after) {
   const [{ connections }, { sources: records }] = await Promise.all([
     call("connections/list"), call("sources")]);
   const pin = places.sources?.[agent] ?? null;
-  const keys = modelKeys(connections.filter((c) => c.status === "active"), records);
+  const keys = modelKeys(connections.filter((c) => c.status === "active"));
   const plans = records.filter(isPlan);
   const choices = [
     ...plans.map((record) => [{ source: record.id },
@@ -1671,13 +1671,13 @@ async function askKeyOnly(lead) {
  */
 async function sources(arg = null) {
   const turn = turnOf("sources", arg);
-  const [{ sources: records }, { connections }, { signins: live, engines }, { apps: known },
-         { policy }] = await Promise.all([
+  const [{ sources: records, refused, owner_dir: ownerDir }, { connections },
+         { signins: live, engines }, { apps: known }, { policy }] = await Promise.all([
     call("sources"), call("connections/list"), call("signin/list"), call("tools/agents_list"),
     call("policy")]);
   const presence = new Map(engines.map((engine) => [engine.engine, engine]));
   const shown = connections.filter((c) => c.status !== "revoked");
-  const keys = modelKeys(shown, records);
+  const keys = modelKeys(shown);
   const servers = shown.filter((c) => !keys.includes(c));
   const table = (listed) => listed.length === 0
     ? h("p", { class: "muted" }, w`Nothing connected yet.`)
@@ -1698,11 +1698,12 @@ async function sources(arg = null) {
         }, report, { class: "danger" })))))));
   const apps = known.filter((app) => app.id !== null);
   const plans = records.filter(isPlan);
-  const keyed = records.filter((record) => !isPlan(record)
+  const keyed = records.filter((record) => !isPlan(record) && record.origin === null
     && (["api_key", "oauth"].some((kind) => record.connect.includes(kind))
         || record.credentials.includes("api_key")))
     .sort((a, b) => Number(b.suggested) - Number(a.suggested)
                     || a.display_name.localeCompare(b.display_name));
+  const owned = records.filter((record) => record.origin !== null);
   const card = (record, ways) => h("div", { class: "card" }, h("b", {}, record.display_name),
     record.help_url ? [w` `, h("a", { href: record.help_url, rel: "noreferrer",
                                       target: "_blank" }, w`Where to get one`)] : null,
@@ -1711,8 +1712,17 @@ async function sources(arg = null) {
     const ways = [];
     if (record.connect.includes("api_key")) {
       const key = h("input", { type: "password", autocomplete: "off", placeholder: w`API key` });
+      // The owner's own record: its file names where the key goes, and the owner's agents can
+      // write it, so only the owner's tick sends that origin; unticked, the door refuses.
+      const confirm = record.origin === null ? null : h("input", { type: "checkbox" });
+      if (confirm !== null) {
+        ways.push(h("p", { class: "muted" }, w`Its file sends the key to ${record.origin}.`),
+                  h("label", {}, confirm, w` Send my key to ${record.origin}`));
+      }
       ways.push(h("div", { class: "row" }, key, action(w`Connect with a key`, async () => {
-        const view = await call("connections/key", { source: record.id, key: key.value.trim() });
+        const view = await call("connections/key", {
+          source: record.id, key: key.value.trim(),
+          ...(confirm?.checked === true ? { origin: record.origin } : {}) });
         key.value = "";
         await askKeyOnly(w`Connected ${view.display_name}.`);
         await redraw("sources");
@@ -1762,6 +1772,13 @@ async function sources(arg = null) {
          table(keys),
          h("h3", {}, w`Connect a key`),
          keyed.map((record) => card(record, keyWays(record))),
+         h("h3", {}, w`Your own endpoints`),
+         h("p", { class: "muted" }, [w`An endpoint you declare, one record a file named by its `,
+           w`id, in `, h("a", { href: `#data/${encodeURIComponent(ownerDir)}` }, ownerDir),
+           w`. Your agents can write those files too, so you confirm where each key goes.`]),
+         owned.map((record) => card(record, keyWays(record))),
+         refused.length === 0 ? null : h("ul", {}, refused.map(({ path, why }) =>
+           h("li", {}, w`Not read: `, path, w`: `, why))),
          h("h3", {}, w`When no plan can`),
          h("label", {}, every, w` Use your key whenever no plan can, for every agent`),
          h("p", { class: "muted" }, [w`Only when no plan you connected can take a run, at any `,

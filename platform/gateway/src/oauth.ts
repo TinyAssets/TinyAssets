@@ -23,7 +23,7 @@ import {
   keyExchangeSource, type OAuthClient, scope, secret, source, type Source,
 } from "../../contract/src/egress-scope";
 import { boundedJson } from "./answer";
-import { timeout } from "./deadline";
+import { timeout } from "../../contract/src/deadline";
 import { type GatewayCode, Refusal } from "../../contract/src/refusal";
 import type { Exchanged, Refreshed, Revoked } from "../../contract/src/gateway";
 import { type Binding, type KeyringEnv, open, reseal, seal } from "./keyring";

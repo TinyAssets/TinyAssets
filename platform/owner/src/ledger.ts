@@ -76,7 +76,8 @@
  * that has to wait for the inputs' queue holds it at `held_cap` until the queue has room.
  * The mail's authority (an outside client's grant at its generation, from the post's
  * verified binding or the posting run's stamp) is kept with it, and bounds that run; so is
- * whether a person sent it (`attended`: the owner's own call), which the run inherits.
+ * whether a person sent it (`attended`: the owner's own call, not an inbound event's), which
+ * the run inherits.
  *
  * The wake rule: a post wakes only the members it addresses. A deliberate post addresses
  * the room's other member; a run's result addresses only the person or outside client whose
@@ -103,7 +104,7 @@ import {
 } from "../../contract/src/ids";
 import { Buffer } from "node:buffer";
 
-import { filerOf, may, NOT_GRANTED, OWNER, scopeOf } from "./authority";
+import { actingAgent, filerOf, may, NOT_GRANTED, OWNER, scopeOf } from "./authority";
 import {
   type Adopt, adopted, bodyOffset, inlineWindow, PAGE_BYTES, type Placed,
   READ_TRIES, type Window,
@@ -482,7 +483,10 @@ export interface Delivery {
   /** A placed body (ADR-035) this read was not handed: the door reads it and asks again. */
   readonly content_id: string | null;
   readonly authority: MailAuthority | null;
-  /** Whether a person sent it (the owner's own call): the run it starts is attended. */
+  /**
+   * Whether a person sent it (the owner's own call, not an inbound event's): the run it
+   * starts is attended.
+   */
   readonly attended: boolean;
   /** The mail it replies to, or null: a run's hand-off, when it is that run's reply. */
   readonly parent: string | null;
@@ -1474,7 +1478,7 @@ export class Ledger {
     return this.#self(origin);
   }
 
-  /** The id an actor posts and reads as, or refused: an outside identity not one agent. */
+  /** The id an actor posts and reads as, or refused: an outside identity with no enabled agent. */
   #self(actor: Actor): string {
     const me = this.#identity(actor);
     if (me === null) {
@@ -1485,7 +1489,7 @@ export class Ledger {
 
   /**
    * The id an actor posts and reads as: the owner, its own agent's, or an outside identity's
-   * one enabled agent (null when it has none, or more). A read.
+   * agent while enabled (null when it has none: the registry holds one per identity). A read.
    */
   #identity(actor: Actor): string | null {
     if (actor === null) {
@@ -1494,11 +1498,10 @@ export class Ledger {
     if (isNative(actor)) {
       return nativeId(actor.native);
     }
-    const rows = this.#sql.exec<{ agent_id: string }>(
+    return this.#sql.exec<{ agent_id: string }>(
       "SELECT agent_id FROM outside_agents WHERE outside_client = ? AND outside_family = ? " +
         "AND disabled_reason IS NULL", actor.client, actor.family,
-    ).toArray();
-    return rows.length === 1 ? rows[0]!.agent_id : null;
+    ).toArray()[0]?.agent_id ?? null;
   }
 
   /**
@@ -1585,8 +1588,8 @@ export class Ledger {
 
   /**
    * Each agent with the room `actor` posts in to reach it, or, on the actor's own entry, its
-   * room with the owner; null for an outside identity that is not one enabled agent, which
-   * posts nowhere. A read.
+   * room with the owner; null for an outside identity with no enabled agent, which posts
+   * nowhere. A read.
    */
   withRooms<A extends { readonly agent_id: string }>(actor: Actor, agents: readonly A[]):
       Roomed<A>[] {
@@ -1726,12 +1729,14 @@ export class Ledger {
    * Post `body` in a pair's room. A body past `PLACE_BYTES` comes `placed` (ADR-035, the
    * door's `Bodies.begin`): its content is adopted in this unit, in its writer's files scope
    * (`filer`: the owner's, an outside client's, or a visiting owner's), and the body's row
-   * names it. A resend's original is answered without it.
+   * names it. A resend's original is answered without it. Whether a person sent it
+   * (`attended`) is whether the owner posts, unless the poster says no person did: an inbound
+   * event takes the owner's seat in the room, but a bound app sent it (`inbound.ts`).
    */
   post(origin: Actor, roomId: unknown, clientMessageId: unknown, body: unknown,
        parentId: unknown, now: number = clock(), authority: MailAuthority | null = null,
-       placed: Placed | null = null, filer = OWNER, archived: ArchivedMail | null = null):
-      Posted {
+       placed: Placed | null = null, filer = OWNER, archived: ArchivedMail | null = null,
+       attended = origin === null): Posted {
     checkMessage(body);
     const sql = this.#sql;
     return this.#storage.transactionSync(() => {
@@ -1763,7 +1768,7 @@ export class Ledger {
         sender_kind: kind, sender_id: sender, client_message_id: cmid, body_sha256: sha,
         parent_id: parentKey, chain_root: parent?.chain_root ?? messageId, chain_depth: depth,
         created_at: now, body_bytes: size, unacked: 0, authority: kept,
-        attended: origin === null ? 1 : 0, line_bytes: 0,
+        attended: attended ? 1 : 0, line_bytes: 0,
         reply_s: parent === undefined ? null : round3(now - parent.created_at) };
       const lineBytes = mailLineBytes(message, {
         message_id: messageId, room_id: room, body, created_at: now, body_bytes: size,
@@ -3410,7 +3415,7 @@ export interface LedgerDoorNeeds extends Pick<DoorUnits, "door" | "sync">,
 /** The agents a caller sees, a page of them (`outsideAgents`). */
 function agentsListed(o: LedgerDoorNeeds, { account, r }: Call):
     { agents: Roomed<Agent>[]; owner_agents: Roomed<NativeAgent>[]; apps: ConnectedApp[];
-      connect_page: string; next?: string } {
+      connect_page: string; you: string; next?: string } {
   const own = account.origin === null && account.run === null;
   let natives = o.ledger.natives(own);
   const grant = account.grant;
@@ -3423,11 +3428,11 @@ function agentsListed(o: LedgerDoorNeeds, { account, r }: Call):
   // app that is not connected yet.
   const after = (r["after"] ?? null) as string | null;
   // Each agent's `room_id`: the room the caller reaches it in (`room_post`), named before its
-  // first post. An outside identity that is not one enabled agent has no room to list.
+  // first post. An outside identity with no enabled agent has no room to list.
   const actor = actorOf(account);
   return agentsPage({ agents: o.ledger.withRooms(actor, o.ledger.agents(account.origin)),
                       owner_agents: o.ledger.withRooms(actor, natives),
-                      apps: o.grants.apps() }, after);
+                      apps: o.grants.apps() }, after, actingAgent(account));
 }
 
 /**
@@ -3626,7 +3631,8 @@ export const ledgerDoors = Object.freeze({
    */
   async outsideAgents(o: LedgerDoorNeeds, door: Door<AgentsRequest>):
       Promise<{ agents: Roomed<Agent>[]; owner_agents: Roomed<NativeAgent>[];
-                apps: ConnectedApp[]; connect_page: string; next?: string }> {
+                apps: ConnectedApp[]; connect_page: string; you: string;
+                next?: string }> {
     return o.door(() => agentsListed(o, door.check()));
   },
   /**

@@ -187,6 +187,7 @@ import type { UnreadAnswers } from "../../contract/src/requests";
 import { pinned, refuseRestoring, restoreDoors, restoreNamespace, restoring } from "./restore";
 import { Sessions, sessionsDoors } from "./sessions";
 import { Signins, signinsDoors } from "./signins";
+import { packagesDoors } from "./packages";
 import { Starter, starterDoors } from "./starter";
 import { carried } from "./starter-package";
 import { migrate } from "../../contract/src/migrate";
@@ -432,7 +433,8 @@ const HANDLERS = Object.freeze({
   egress: egressDoors, erasure: erasureDoors,
   export: exportDoors, files: filesDoors, grants: grantsDoors, import: importDoors,
   inbound: inboundDoors, keys: keysDoors, ledger: ledgerDoors, notices: noticesDoors,
-  policy: policyDoors, registrations: registrationsDoors, relay: relayDoors,
+  packages: packagesDoors, policy: policyDoors, registrations: registrationsDoors,
+  relay: relayDoors,
   restore: restoreDoors, runs: runsDoors, "sandbox-time": sandboxTimeDoors,
   sessions: sessionsDoors, signins: signinsDoors, starter: starterDoors,
 }) satisfies { readonly [M in Module]: DoorsOf<M, Parts> };

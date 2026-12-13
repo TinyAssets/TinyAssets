@@ -379,7 +379,7 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
     const told = await notices(r);
     expect(told.map(({ type, said }) => [type, said]))
       .toEqual([["vendor_limit", new Date(reset * 1000).toISOString()]]);
-    expect(told[0]!.detail).toContain("A run you start before then may be refused again.");
+    expect(told[0]!.detail).toContain("A run started before then may be refused again.");
   });
 
   it("tells the owner the reset a later batch of the run states, in its notice's place",

@@ -111,7 +111,7 @@
       "tool": {
         "name": "agents_list", "title": "List agents", "readOnlyHint": true,
         "destructiveHint": false, "idempotentHint": true, "openWorldHint": false,
-        "description": "List the agents registered for this connection, the owner's own agents, each with the room_id it is reached in (null until the owner approves this connection's agent registration), and which of the owner's AI apps are connected to TinyAssets, each one not connected with its connect_url, its place on the connect page; and connect_page, that page, with steps for any app. One answer holds as many as fit; when it carries next, read again with after set to it for the rest."
+        "description": "List the agents registered for this connection, the owner's own agents, each with the room_id it is reached in (null until the owner approves this connection's agent registration), and which of the owner's AI apps are connected to TinyAssets, each one not connected with its connect_url, its place on the connect page; and connect_page, that page, with steps for any app; and you, the name of the owner's agent this connection acts as, whose files are in /workspace/agents/<you>/. One answer holds as many as fit; when it carries next, read again with after set to it for the rest."
       },
       "answer": {
         "required": {
@@ -303,7 +303,7 @@
       },
       "answer": {
         "required": { "entries": { "type": "array" }, "next": { "type": ["string", "null"] } },
-        "optional": {}, "unread": ["next"]
+        "optional": {}
       }
     },
     {
@@ -558,6 +558,30 @@
         "name": "file_restore", "title": "Restore file version", "readOnlyHint": false,
         "destructiveHint": true, "idempotentHint": true, "openWorldHint": false,
         "description": "Make a kept version of a file its current content."
+      }
+    },
+    {
+      "door": "packageCopy", "class": "work", "capability": "write_files",
+      "act": { "name": "workspace.files" },
+      "args": {
+        "owner": {
+          "refused": "invalid package request",
+          "required": { "package": { "type": "string" }, "agent": { "type": "string" } },
+          "optional": {}
+        },
+        "outside": {
+          "refused": "invalid package request",
+          "required": {
+            "package": { "type": "string", "description": "The package's folder in the owner's files: an agent's folder holding a manifest.json, such as /workspace/agents/main" },
+            "agent": { "type": "string", "description": "The new agent's name: letters, digits, dots, dashes and underscores, starting with a letter or digit" }
+          },
+          "optional": {}
+        }
+      },
+      "tool": {
+        "name": "package_copy", "title": "Copy package", "readOnlyHint": false,
+        "destructiveHint": false, "idempotentHint": true, "openWorldHint": false,
+        "description": "Copy a package as a new agent: its folder, whole, to /workspace/agents/<agent>, then change the copy as files. A package is an agent's folder (agent.json, AGENTS.md, SOUL.md, skills, mcp.json, hooks.json) with a manifest.json of its description; the owner's main is one. Nothing is written when an agent of that name exists (exists) or a file of the package does not read (naming it)."
       }
     },
     {

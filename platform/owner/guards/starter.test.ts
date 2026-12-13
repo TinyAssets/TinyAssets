@@ -110,7 +110,7 @@ describe("the starter package", () => {
       ".agents/skills/shared-brain/SKILL.md", ".agents/skills/goals/SKILL.md",
       "agents/main/SOUL.md", "USER.md", "index.md", "goals/index.md",
       "agents/main/AGENTS.md", "agents/main/mcp.json", "agents/main/hooks.json",
-      "agents/main/agent.json"]);
+      "agents/main/manifest.json", "agents/main/agent.json"]);
     expect(bundled.files.filter((file) => file.class === "personal").map((file) => file.path))
       .toEqual(["/workspace/agents/main/SOUL.md", "/workspace/USER.md", "/workspace/index.md",
                 "/workspace/goals/index.md"]);
