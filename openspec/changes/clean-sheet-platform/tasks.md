@@ -1043,7 +1043,8 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [x] ~~15b. The split stages: a percentage, the canary the promote gate, and a rollback mode
     but across a Durable Object migration (`untangle/deploy-splits`, `deploy-stages.md`).~~
     Done in `untangle/deploy-splits` (`deploy-splits.md`); live once the token reads Workers
-    Logs; its rollback on a failed check is owed in `deploy-splits.md`.
+    Logs; its rollback on a failed check done in `untangle/deploy-splits-rollback`
+    (`deploy-splits-rollback.md`).
   - [x] ~~16. The postmaster for cross-owner traffic, researched first (`untangle/postmaster`).~~
     Split by `untangle/postmaster` (`postmaster.md`): researched, and the one direct path closed
     and guarded, every caller derived in the binder, its owner's, or the platform's at its two

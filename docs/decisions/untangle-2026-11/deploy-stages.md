@@ -226,7 +226,8 @@ fetched 2026-11-22), the kit at `475c51e5a`. `[I]` marks inference.
   error rate by version from Workers Logs (not the GraphQL field) with a floor and a
   margin, a failed read stopping the run; a token without Workers Observability Read skips
   the splits, its plan saying so (Fact 4). The rollback on a failed check is owed anew in
-  `deploy-splits.md`'s Owed, as `untangle/deploy-splits-rollback`.
+  `deploy-splits.md`'s Owed, as `untangle/deploy-splits-rollback`, done there
+  (`deploy-splits-rollback.md`).
 - [ ] live: the next `dark` run's versions are tagged as before (no `-f` while the list is
   empty) and its rollout record holds each Worker's `forward: 0`; a `rollback` dispatch of
   that run's id, its plan job alone, reads each Worker's deployments listing and names each
