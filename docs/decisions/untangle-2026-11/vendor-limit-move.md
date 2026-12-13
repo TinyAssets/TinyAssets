@@ -103,7 +103,7 @@ moved to this branch.
    met the limit after its tool calls would repeat them, and another engine cannot resume its
    session.
 5. **The owner is told of every move the rule makes** by `SOURCE_MOVED`, which compares the
-   source, the credential and the place as the notice tells it (`placeWords`) of the last run
+   source, the credential and the place as the notice tells it (`#placeWords`) of the last run
    the rule placed of the same kind, not only the engine of a plan (corrected after review
    6319073948). One comparison feeds the decision and the words, so a spill from one of the
    owner's computers to another, both "your computer", is no move told (corrected after review
