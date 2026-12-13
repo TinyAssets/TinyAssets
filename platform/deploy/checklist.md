@@ -465,7 +465,8 @@ It never counts as "absent".
     `ordinary: "canary"` with `canary: []`, or `ordinary: "none"`): no canary owner can sign
     in or pass the gate then. Otherwise a key it cannot mint fails (exit 7), since an
     unchecked check is not a pass. A closed gate (`503`) is named too. The handle set
-    assumes the canary owner keeps the default policy (every tool, and code mode on): a narrowed one reads as drift.
+    assumes the canary owner keeps the default tool profile (every tool): a narrowed one reads as drift.
+    Code mode's switch plays no part: `/api` answers a withheld `code` as a served one.
   - **Its clock and alarm.** The doors' Cron Trigger dispatches the workflow every ten
     minutes with `PLATFORM_CANARY_TOKEN`; without the token it dispatches nothing. A failed
     dispatch pages Pushover directly at `:00` and `:30`. The workflow's own hourly schedule

@@ -511,7 +511,7 @@ An MCP client's grant row SHALL keep the vendor its sign-in named (`vendor`, an 
 - **THEN** `agents_list.apps` shows Claude connected and verified, Muse and the others not connected, each with its connect_url
 
 ### Requirement: A grant names its tool profile
-Each outside client's grant SHALL name its tool profile (`contract/profiles.json`): `custom` until the owner names `directory` in its session; a free row SHALL name `custom`. The object SHALL answer a caller's tools (`toolProfile`): a run's, the `run` profile; a client's, its grant's, where `custom` is the owner's policy's `tools.custom` (distinct names of the MCP door's tools), or every tool when the policy names none; `code` only while the owner's policy has `codemode.on`, its default. Code mode SHALL be no capability: the profile and the switch are the owner's choice of it.
+Each outside client's grant SHALL name its tool profile (`contract/profiles.json`): `custom` until the owner names `directory` in its session; a free row SHALL name `custom`. The object SHALL answer a caller's tools (`toolProfile`): a run's, the `run` profile; a client's, its grant's, where `custom` is the owner's policy's `tools.custom` (distinct names of the MCP door's tools), or every tool when the policy names none; `code` only while the owner's policy has `codemode.on`, off by default until H2 passes. Code mode SHALL be no capability: the profile and the switch are the owner's choice of it.
 
 #### Scenario: A new client
 - **WHEN** an MCP client's first verified call records its grant
