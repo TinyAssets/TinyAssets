@@ -19,6 +19,7 @@
  */
 import { type ApiRules, apiRules, declaredApi, freeCall } from "./api-rules.ts";
 import { keyed, list, object, shape, text, valueAtPath } from "./checks.ts";
+import { ZONE } from "./identity.ts";
 import { Refusal } from "./refusal.ts";
 import { checkedRecord, type ModelRecord } from "./model-record.ts";
 
@@ -143,11 +144,33 @@ function ipLiteral(host: string): boolean {
 }
 
 /**
- * An `https:` URL with a hostname (not an IP literal, no trailing dot), no user info and
- * no fragment, written in its canonical form: exactly as the URL parser writes it back
- * (`href`), but for a bare origin, which may leave off the root's `/`. So an empty `?` or
- * `#`, an upper-case host or a dot segment never reaches a seal, and what is sealed is
- * what every later parse reads.
+ * Names an outside URL never reaches, whatever DNS says: local and internal names
+ * (`localhost`, `.local`, `.internal`, `.arpa`) and our own hosts (our zone, where `mcp.` is
+ * internal, and `workers.dev`, where our Workers answer).
+ */
+const REFUSED_SUFFIXES: readonly string[] = Object.freeze([
+  "localhost", "local", "internal", "arpa", ZONE, "workers.dev",
+]);
+
+/**
+ * Whether `host` is one an outside URL may name: no single label and none of
+ * `REFUSED_SUFFIXES`, for every URL a credential is sealed to (`httpsUrl`) and a wake's
+ * callback (`wake-records.ts`) alike. An address a public name resolves to is the platform's
+ * to refuse: the gateway fetches strictly publicly (`gateway/wrangler.jsonc`), and E2B filters
+ * the sandbox's CIDRs (`policy-document.ts` `EGRESS_IP_LITERAL`).
+ */
+export function outsideHost(host: string): boolean {
+  const name = host.toLowerCase().replace(/[.]$/, "");
+  return name.includes(".")
+    && !REFUSED_SUFFIXES.some((suffix) => name === suffix || name.endsWith(`.${suffix}`));
+}
+
+/**
+ * An `https:` URL with a hostname (not an IP literal, no trailing dot, an outside one by
+ * `outsideHost`), no user info and no fragment, written in its canonical form: exactly as the
+ * URL parser writes it back (`href`), but for a bare origin, which may leave off the root's
+ * `/`. So an empty `?` or `#`, an upper-case host or a dot segment never reaches a seal, and
+ * what is sealed is what every later parse reads.
  */
 function httpsUrl(value: unknown, query = false): URL {
   if (typeof value !== "string" || value.length > URL_MAX) {
@@ -162,7 +185,7 @@ function httpsUrl(value: unknown, query = false): URL {
   const canonical = url.href === value || (url.pathname === "/" && url.href === `${value}/`);
   if (!canonical || url.protocol !== "https:" || url.username !== "" || url.password !== ""
       || value.includes("#") || (value.includes("?") && (!query || url.search === ""))
-      || ipLiteral(url.hostname)
+      || ipLiteral(url.hostname) || !outsideHost(url.hostname)
       || url.hostname.endsWith(".") || ENCODED.test(url.pathname)) {
     throw new Refusal("invalid_source");
   }

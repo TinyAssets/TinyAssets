@@ -58,17 +58,29 @@ export const PROFILE = "/workspace/USER.md";
  */
 export const RANKING = "/workspace/model-ranking.json";
 /**
+ * The owner's own model source records (founder call 5), one a file, named by its id
+ * (`sourceFile`): an endpoint the owner declares, which a pasted key connects
+ * (`sources/src/catalog.ts` `ownerRecord`, `doors/src/connect.ts`).
+ */
+export const SOURCES_DIR = "/workspace/sources";
+
+/** Where the owner's record of source `id` is. */
+export function sourceFile(id: string): string {
+  return `${SOURCES_DIR}/${id}.json`;
+}
+/**
  * Where the cutover's importer puts an owner's tree from the old stack (`platform/import/`,
  * the owner's import doors, `owner/src/import.ts`): the only tree those doors write.
  */
 export const IMPORTED = "/workspace/imported";
 /**
  * Every tree only the owner's own authority changes: the agent definitions, the abilities'
- * trees, the goals, the profile and the model ranking. A grant the owner narrowed changes
- * nothing in them (`owner/src/paths.ts`'s `ownersOnly`).
+ * trees, the goals, the profile, the model ranking and the source records (which say where a
+ * pasted key is sent). A grant the owner narrowed changes nothing in them
+ * (`owner/src/paths.ts`'s `ownersOnly`).
  */
 export const OWNER_TREES: readonly string[] = Object.freeze([
-  AGENTS_DIR, ABILITIES_DIR, SKILLS_DIR, PROMPTS_DIR, GOALS_DIR, PROFILE, RANKING]);
+  AGENTS_DIR, ABILITIES_DIR, SKILLS_DIR, PROMPTS_DIR, GOALS_DIR, PROFILE, RANKING, SOURCES_DIR]);
 /**
  * What an outside client's sandbox holds read-only and never sends back: the agent
  * definitions and the abilities' trees, its always-read set (owner-object spec, a client's

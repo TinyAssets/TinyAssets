@@ -8,8 +8,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   allows, egressHeaders, egressScope, egressTarget, type Endpoint, keySource, type ModelScope,
-  modelApi, scopeApi, serviceSource, source, upstream,
+  modelApi, outsideHost, scopeApi, serviceSource, source, upstream,
 } from "../src/egress-scope";
+import { ZONE } from "../src/identity";
 
 const ENDPOINTS: readonly Endpoint[] = Object.freeze([
   { origin: "https://api.example.com", paths: ["/v1/messages", "/v1/models/*"], methods: ["POST"] },
@@ -87,6 +88,36 @@ describe("a service's key", () => {
       expect(() => keySource({ upstream: { kind: "service", base_url: base, auth: AUTH },
                                endpoints: sealed })).toThrow("invalid_source");
     }
+  });
+});
+
+describe("a sealed URL's host", () => {
+  const AUTH = { header: "authorization", scheme: "Bearer" };
+  const declared = (host: string) => ({
+    upstream: { provider: "router", auth: AUTH,
+                apis: [{ api: "openai-completions", base_url: `https://${host}/v1` }] },
+    endpoints: [{ origin: `https://${host}`, paths: ["/v1/chat/completions"],
+                  methods: ["POST"] }] });
+
+  it.each([
+    ["a single label", "intranet"],
+    ["localhost", "localhost"],
+    ["a local name", "printer.local"],
+    ["an internal name", "metadata.google.internal"],
+    ["a reverse-lookup name", "1.0.0.10.in-addr.arpa"],
+    ["our own zone", ZONE],
+    ["a host in our zone", `egress.${ZONE}`],
+    ["a Workers host", "doors.example.workers.dev"],
+  ])("refuses %s, a service's or a model source's alike", (_what, host) => {
+    expect(() => serviceSource(`https://${host}/mcp`, AUTH)).toThrow("invalid_source");
+    expect(() => source(declared(host), false)).toThrow("invalid_source");
+  });
+
+  it("takes an outside public name", () => {
+    expect(source(declared("llm.example.com"), false).endpoints[0]!.origin)
+      .toBe("https://llm.example.com");
+    expect(outsideHost("internal.example.com")).toBe(true);
+    expect(outsideHost(`not${ZONE}`)).toBe(true);
   });
 });
 

@@ -29,6 +29,8 @@
  * - A test OAuth server (`auth.test/token`): the code `good-code` gets `at-good`, any
  *   other `invalid_grant`. OpenAI's model list (`api.openai.com/v1/models`): `200` for
  *   the bearer `at-good`.
+ * - An owner's declared endpoint (`llm.example.com/v1/models`): `200` for a bearer key
+ *   starting `own-good`.
  * - Groq's chat completions (`api.groq.com/openai/v1/chat/completions`) and OpenRouter's
  *   (`openrouter.ai/api/v1/chat/completions`), for the egress door: `401` but for a bearer
  *   key starting `gsk-good` (Groq's) or `sk-or-` (OpenRouter's); else, by its `user-agent`
@@ -370,6 +372,8 @@ export default {
         return token(request);
       case "api.openai.com/v1/models":
         return listed(bearer(request) === "at-good", bearer(request));
+      case "llm.example.com/v1/models":
+        return listed(bearer(request).startsWith("own-good"), bearer(request));
       case "api.groq.com/openai/v1/chat/completions":
         return completions(request, KEY_PREFIXES.groq);
       case "openrouter.ai/api/v1/chat/completions":

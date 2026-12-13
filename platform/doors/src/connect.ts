@@ -18,9 +18,13 @@
  * object is reached: the owner comes from the token alone, and the connection and its
  * version from the object alone.
  *
- * - `connections/key` `{source, key, display_name?}`: the key held to the gateway's own
- *   secret grammar, then `connectionPrepare`, `GATEWAY.seal`, `GATEWAY.verify` (the setup
- *   check, which lists the models) and `connectionCommit`.
+ * - `connections/key` `{source, key, display_name?, origin?}`: the key held to the gateway's
+ *   own secret grammar, then `connectionPrepare`, `GATEWAY.seal`, `GATEWAY.verify` (the setup
+ *   check, which lists the models) and `connectionCommit`. A source no platform record has is
+ *   the owner's own, an endpoint it declares (founder call 5): its file
+ *   (`/workspace/sources/<source>.json`) read through the object, held by the record check
+ *   (`ownerRecord`), and its key sealed only to the one origin the owner names (`origin`),
+ *   since the file says where the key goes and the owner's own agents may write it.
  * - `connections/connector` `{url, key, header, scheme, display_name?}`: a key the owner gives
  *   for one of its agents' MCP servers, by the server's URL, and how the server takes it (its
  *   header and scheme, which differ by server: data, never a vendor's code). The same steps as
@@ -65,8 +69,9 @@ import {
   secret, SECRET_MAX, SERVICE_PROVIDER, serviceSource,
 } from "../../contract/src/egress-scope";
 import { navigation } from "../../contract/src/navigation";
+import { sourceFile } from "../../contract/src/paths";
 import { checkDestination } from "../../contract/src/policy-document";
-import { SOURCE_ID } from "../../contract/src/text";
+import { SOURCE_ID, utf8Decoder } from "../../contract/src/text";
 import type { Verified } from "../../contract/src/gateway";
 import {
   type GatewayCode, isGatewayCode, Refusal, REFUSALS, refusalOf,
@@ -80,8 +85,11 @@ import { ORIGIN } from "../../contract/src/identity";
 import type { DoorsEnv } from "./env";
 import { Headed, plain, redirect } from "./kit";
 import { clearedConnectCookie, connectBound, connectCookie } from "./session";
+import { ownerOrigin, ownerRecord } from "../../sources/src/catalog";
 import { sealedSource } from "../../sources/src/check";
-import type { ConnectMethod, OAuthSpec, SourceRecord, Sources } from "../../sources/src/schema";
+import {
+  type ConnectMethod, type OAuthSpec, type SourceRecord, SourceRecordError, type Sources,
+} from "../../sources/src/schema";
 
 /** What a connect route takes beside the owner's binding. */
 interface ConnectContext {
@@ -183,11 +191,57 @@ async function abandoned({ bound: { binding, stub } }: ConnectContext, connectio
   return passedOn(error);
 }
 
+/**
+ * The record a pasted key for `source` is sealed by: the platform's, or else the owner's own
+ * (`ownerRecord`, from its file), whose one origin the owner names as `origin`. A file that is
+ * not there is no such source; one that does not fit is refused, saying why.
+ */
+async function keyRecord({ bound: { binding, stub }, sources }: ConnectContext, source: unknown,
+                         origin: unknown): Promise<SourceRecord> {
+  if (typeof source !== "string" || !SOURCE_ID.test(source) || sources.get(source) !== undefined) {
+    if (origin !== undefined) {
+      throw new Refusal("invalid", "origin is named for an owner's own record alone");
+    }
+    return connectable(sources, source, "api_key");
+  }
+  const path = sourceFile(source);
+  let read: Awaited<ReturnType<typeof stub.fileRead>>;
+  try {
+    read = await stub.fileRead(binding, { path });
+  } catch (error) {
+    if (refusalOf(error)?.code === "not_found") {
+      throw new Refusal("not_found", "no such model source");
+    }
+    throw error;
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(utf8Decoder("strip").decode(read.inline));
+  } catch {
+    throw new Refusal("invalid", `${path} is not JSON text within one chunk`);
+  }
+  let record: SourceRecord;
+  try {
+    record = ownerRecord(source, value);
+  } catch (error) {
+    if (error instanceof SourceRecordError) {
+      throw new Refusal("invalid", error.message);
+    }
+    throw error;
+  }
+  const where = ownerOrigin(record);
+  if (origin !== where) {
+    throw new Refusal("invalid", `the key goes to ${where}, which the request names its ` +
+                                  "origin to connect it");
+  }
+  return record;
+}
+
 /** `connections/key`: a pasted key, sealed and checked by the gateway, its blob committed. */
 async function connectKey(context: ConnectContext) {
-  const { env, bound: { binding, stub }, sources } = context;
-  const body = fields(context.body, ["source", "key"], ["display_name"]);
-  const record = connectable(sources, body["source"], "api_key");
+  const { env, bound: { binding, stub } } = context;
+  const body = fields(context.body, ["source", "key"], ["display_name", "origin"]);
+  const record = await keyRecord(context, body["source"], body["origin"]);
   const key = pastedKey(body["key"]);
   const sealing = sealedSource(record, "api_key");
   const name = displayName(body["display_name"], record);

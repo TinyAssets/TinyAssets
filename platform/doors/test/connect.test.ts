@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CONNECT_CALLBACK, CONNECTED_PAGE } from "../src/config";
 import { base64url } from "../../contract/src/envelope";
-import { ORIGIN } from "../../contract/src/identity";
+import { ORIGIN, ZONE } from "../../contract/src/identity";
 import { EGRESS_BODY_MAX } from "../../contract/src/limits";
 import type { DoorsEnv } from "../src/env";
 import { connectCookie } from "../src/session";
@@ -257,10 +257,10 @@ describe("a pasted key", () => {
     ["a connection", { source: "groq", key: "gsk-good-1", connection: "c0123456789abcdef01234567" }, 400],
     ["a version", { source: "groq", key: "gsk-good-1", version: 2 }, 400],
     ["a display name that is not text", { source: "groq", key: "gsk-good-1", display_name: 1 }, 400],
-    ["an unknown source", { source: "nope", key: "gsk-good-1" }, 404],
     ["a source that is not text", { source: ["groq"], key: "gsk-good-1" }, 404],
     ["a prototype's name", { source: "__proto__", key: "gsk-good-1" }, 404],
-    ["another prototype name", { source: "constructor", key: "gsk-good-1" }, 404],
+    ["an origin for a platform record", { source: "groq", key: "gsk-good-1",
+                                          origin: "https://api.groq.com" }, 400],
     ["a source with no key", { source: "test_oauth", key: "gsk-good-1" }, 400],
     ["a vendor CLI", { source: "claude-code", key: "gsk-good-1" }, 400],
   ])("is refused, before any object call, with %s", async (_what, body, status) => {
@@ -339,6 +339,8 @@ describe("a connector's key", () => {
     ["a URL not as a parser writes it", { url: "https://MCP.example.com/mcp/" }],
     // A URL parser takes it; the egress table's own rule (`checkDestination`) does not.
     ["a host label ending in a hyphen", { url: "https://mcp-.example.com/mcp/" }],
+    ["an internal name", { url: "https://metadata.google.internal/mcp/" }],
+    ["our own zone", { url: `https://${ZONE}/mcp` }],
     ["a header no header name", { header: "X Api Key" }],
     ["a key with a space", { key: "sk with space" }],
   ])("is refused for %s, before any object call", async (_what, change) => {
@@ -349,6 +351,92 @@ describe("a connector's key", () => {
                                 scheme: "Bearer", ...change }, environment);
     expect(answer.status).toBe(400);
     expect(methods(calls)).toEqual([]);
+  });
+});
+
+describe("an owner's own record", () => {
+  const ORIGIN_OWN = "https://llm.example.com";
+  const OWN = Object.freeze({
+    id: "my-llm", display_name: "My LLM", connect: ["api_key"], curated: false,
+    provider: "custom", apis: [{ api: "openai-completions", base_url: `${ORIGIN_OWN}/v1` }],
+    auth: { header: "authorization", scheme: "Bearer" }, verify_url: `${ORIGIN_OWN}/v1/models`,
+    endpoints: [{ origin: ORIGIN_OWN, paths: ["/v1/chat/completions"], methods: ["POST"] },
+                { origin: ORIGIN_OWN, paths: ["/v1/models"], methods: ["GET"] }],
+    engines: [],
+    models: [{ id: "m1", name: "M1", reasoning: false, input: ["text"], contextWindow: 128000,
+               maxTokens: 8192, cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }] });
+  const INTERNAL = JSON.parse(JSON.stringify(OWN).replaceAll("llm.example.com",
+                                                             "metadata.google.internal"));
+
+  /** The owner's file of `record` (JSON, or text as it is), written in its app's session. */
+  async function written(app: App, record: unknown): Promise<void> {
+    const answer = await post(app, "files/write", {
+      path: "/workspace/sources/my-llm.json", expected_etag: null,
+      text: typeof record === "string" ? record : JSON.stringify(record) });
+    expect(answer.status, await answer.clone().text()).toBe(200);
+  }
+
+  it("is read from its file, held by the record check, and sealed to the one origin the " +
+     "owner names", async () => {
+    const app = await signedIn();
+    await written(app, OWN);
+    const key = `own-good-${crypto.randomUUID()}`;
+    const { environment, calls } = spied();
+    const answer = await post(app, "connections/key",
+                              { source: "my-llm", key, origin: ORIGIN_OWN }, environment);
+    const text = await answer.text();
+    expect(answer.status, text).toBe(200);
+    expect(JSON.parse(text)).toMatchObject({ source: "my-llm", kind: "api_key",
+                                             provider: "custom", status: "active",
+                                             display_name: "My LLM" });
+    expect(methods(calls)).toEqual(["fileRead", "connectionPrepare", "connectionCommit"]);
+    const { egress, models } = JSON.parse(calls[2]!.args)[1] as {
+      egress: { endpoints: { origin: string }[] }; models: { id: string }[] };
+    expect(egress.endpoints.map((entry) => entry.origin)).toEqual([ORIGIN_OWN, ORIGIN_OWN]);
+    expect(models.map((model) => model.id)).toEqual(["m1"]);
+    const sent = await received();
+    expect(sent.map((request) => `${request.method} ${request.url}`))
+      .toEqual([`GET ${ORIGIN_OWN}/v1/models`]);
+    expect(sent[0]!.headers["authorization"]).toBe(`Bearer ${key}`);
+    await keptFromObject(app.owner, [key], calls, text);
+  });
+
+  it.each([
+    ["no file", null, {}, 404, /no such model source/],
+    ["a file that is not JSON", "{", {}, 400, /not JSON/],
+    ["a record the check refuses", { ...OWN, models: [] }, {}, 400, /gateway's own check/],
+    ["no curated mark", { ...OWN, curated: undefined }, {}, 400, /curated: false/],
+    ["another id than its file's", { ...OWN, id: "your-llm" }, {}, 400, /its id/],
+    ["an internal host", INTERNAL, { origin: "https://metadata.google.internal" }, 400,
+     /gateway's own check/],
+    ["no origin", OWN, { origin: undefined }, 400, /names its origin/],
+    ["another origin", OWN, { origin: "https://evil.example.com" }, 400, /llm\.example\.com/],
+  ])("is refused, saying why, with %s, and its key reaches nothing", async (
+    _what, file, change, status, why) => {
+    const app = await signedIn();
+    if (file !== null) {
+      await written(app, file);
+    }
+    const { environment, calls } = spied();
+    const answer = await post(app, "connections/key",
+                              { source: "my-llm", key: "own-good-1", origin: ORIGIN_OWN,
+                                ...change }, environment);
+    const text = await answer.text();
+    expect(answer.status, text).toBe(status);
+    expect(text).toMatch(why);
+    expect(methods(calls)).toEqual(["fileRead"]);
+    expect(await received()).toEqual([]);
+    expect(await connectionRows(app)).toEqual([]);
+  });
+
+  it("is never read for a name no source id can be", async () => {
+    const app = await signedIn();
+    for (const source of ["__proto__", "Groq"]) {
+      const { environment, calls } = spied();
+      expect((await post(app, "connections/key", { source, key: "own-good-1" }, environment))
+        .status).toBe(404);
+      expect(calls).toEqual([]);
+    }
   });
 });
 
