@@ -43,8 +43,9 @@
  *    rung by `placeHeldRung`'s rings; `KEY_OFFERED` when a key could take
  *    it), and the owner is told why and which key could take it. A source the agent's runs met
  *    their vendor's limit on is tried after every other acceptable one, until its stated reset
- *    or a run served there, for an attended run only while a stated reset stands (`#atLimit`,
- *    ADR-040 decision 2's "A subscription at its limit");
+ *    or a run served there; for an attended run only while a stated reset stands, and at most a
+ *    week after the refusal (`VENDOR_WINDOW_S`) (`#atLimit`, ADR-040 decision 2's "A
+ *    subscription at its limit");
  * 7. every run is given its model (the agent's on its own engine's plan or a key that lists
  *    it, else its source's strongest by the same ranking), never its engine's own default;
  * 8. the owner's own limits hold (`OWNER_LIMIT`): an API-key run's source and the owner's

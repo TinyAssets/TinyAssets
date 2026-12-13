@@ -31,9 +31,10 @@ moved to this branch.
 1. **A source at its vendor's limit is read from the record the limit already has**
    (`Runs.#atLimit`), never kept apart: for an agent and authority, each engine, credential and
    place a run settled `vendor_limit` on, with no run of theirs served there since, while its
-   stated reset is ahead. The reset passing or a served run ends it by what the records say: no
-   table, migration or timer of its own. Its scope is the hold's (`vendor-limit-stop.md`
-   decision 3), so a sandbox's forged event moves only its own authority's runs of that agent.
+   stated reset is ahead. The reset passing, a served run or, for the owner's own run, a week
+   after the refusal (`VENDOR_WINDOW_S`, decision 3) ends it by what the records say: no table,
+   migration or timer of its own. Its scope is the hold's (`vendor-limit-stop.md` decision 3),
+   so a sandbox's forged event moves only its own authority's runs of that agent.
    - **"Since" is the order runs settle in** (`settled_at`), as `#lift` meets them (it runs at
      the served run's settle) and `#prune` keeps them, a run served in the refusal's own
      millisecond counted as after it (the refused run itself is no served one). A waiting run
@@ -88,8 +89,9 @@ moved to this branch.
    6319639304): "its runs now run on your codex plan, in your sandbox", "… on your claude-code
    plan, in your computer", "… on your <key> key, in your sandbox". A settled run keeps no
    connection, so a move between two keys of one engine is not told. The vendor's notice says
-   where the agent's other runs go until the reset or a run served on the refused source, and
-   that a run nothing else can take goes back to it.
+   where the agent's other runs go until the reset, a run served on the refused source or, for
+   the owner's own run, a week after the refusal (`VENDOR_WINDOW_S`), and that a run nothing
+   else can take goes back to it.
    - **A run the owner moved is not the rule's** ("Move to…", `Launcher.move`, admitted with
      `turn.moved`): ADR-040 decision 2's "that run, once". It tells neither `SOURCE_MOVED` nor
      `MODEL_CHOSEN` (the same state, "told when its model, source or place moves", which it
@@ -104,7 +106,9 @@ moved to this branch.
      reads as the rule's, which at most tells one move once.
 6. **Against the Direction.** Direction 4's strongest source still ranks within what is
    acceptable; Direction 2: the verdicts and matchers stay records; Fact 15: only the vendor's
-   reset or a served run ends a limit, no guessed window; Fact 8: the notices say where runs went.
+   reset, a served run or, for the owner's own run, a week after the refusal ends a limit
+   (`VENDOR_WINDOW_S`, the longest window a vendor states, a recorded vendor limit with its
+   `limits-audit.md` row), no guessed window; Fact 8: the notices say where runs went.
 
 ## The cut
 
