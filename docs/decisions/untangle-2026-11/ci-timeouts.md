@@ -111,7 +111,8 @@ build host (4 cores, load average 10 to 38 from other sessions), its calibration
 - [ ] `sandbox.test.ts`'s look tests stall to their timeout on CI after a first look that
   logged: `:1005` ("renews on the last numbers read when the record is malformed", job
   151041449215, 5 s) and `:1023` ("is armed again when a look fails, before the edge", job
-  151126660159 on #6072's tree, 11 s), each before a second look that renews. Not shown to be
+  151126660159 on #6072's tree, 11 s), each in or after a look that renews (`:1005`'s first look renews too, so start from
+  after the logged line). Not shown to be
   the runtime's race: `:1005` arms no look before a minute on, and neither stalled with
   `AHEAD_MS` 0, beside 8 CPU hogs or with the test's second look run at the moment the
   runtime's retry came due. Find what the renewing look waits on (`quiet-wait`, `renew-wait`,
