@@ -489,6 +489,26 @@ export function runsAtOnce(value: unknown): number | null {
 }
 
 /**
+ * The folders of their computer the owner granted its runs (ADR-040 decision 8: "Other local
+ * folders are off until granted"), as their app keeps them and hands them to the device's
+ * runner, each picked one at a time (`desktop/app/folders.ts`): null, none; else each an
+ * absolute path, once, as the picker's real path named it. Anything else throws. Whether a
+ * folder may be granted on that computer, and is there now, is its runner's to judge
+ * (`desktop/runner/folders.ts` `grantRefused`); the doors never learn them.
+ */
+export function grantedFolders(value: unknown): string[] | null {
+  if (value === null) {
+    return null;
+  }
+  if (!Array.isArray(value) || !value.every((folder) => typeof folder === "string"
+        && folder.startsWith("/") && !folder.includes("\0"))
+      || new Set(value).size !== value.length) {
+    throw new TypeError("the granted folders are none, or absolute paths, each once");
+  }
+  return value.length === 0 ? null : [...value as string[]];
+}
+
+/**
  * Whether `value` is a count of the runs a device's runner holds now, as it tells its app (its
  * `runs`, up the app's own runner's port or the helper's pipe, `desktop/runner/relay.ts`): a
  * whole number, 0 or more. The helper, its status's reader in the app and the app's host each

@@ -111,7 +111,9 @@ real move (Direction 5). Below are the facts, the design, and the proposed split
    loudly (Fact 8), and the report says so, so `choose` places elsewhere. The agent's folder,
    its rule files among them, stays writable inside the confinement, so ADR-040's "on your
    computer, your rule files are editable there" holds (section 7).
-2. **Then the grant** (`untangle/desktop-folders`):
+2. **Then the grant** (`untangle/desktop-folders`; built as `desktop-folders.md` says, which
+   decides that a withdrawal leaves a live run as it started, and owes the agent's being told
+   to `untangle/desktop-folders-told`):
    - One folder per pick: `showOpenDialog(window, {properties: ["openDirectory"]})`, its path's
      real path taken once.
    - Kept in the app's own data beside the owner's other settings on this computer (`setting.ts`,
@@ -134,7 +136,8 @@ real move (Direction 5). Below are the facts, the design, and the proposed split
    each engine reads at start on each system, CI on a macOS runner), then the profile for
    macOS and Linux with no grants. Windows stays with `untangle/device-windows`.
 2. `untangle/desktop-folders`, after 1: the grant store, picker, list and withdraw, the window,
-   the record field, and the start carrying the grants into the profile.
+   the record field, and the start carrying the grants into the profile. Done
+   (`desktop-folders.md`).
 
 ## 6. Decisions above a builder (for the coordinator; none spends money)
 
@@ -413,6 +416,11 @@ under the device's own profile (`device-signin-macos-store.md` Owed).
 
 - [ ] Linux: the `ta-confine` launcher (Landlock and seccomp, static, x64 and arm64), its
   build and pin, its ABI floor and reasons (`untangle/device-confine-linux`).
+- [ ] Linux: the launcher opens each granted folder (`confine.ts` `Reach.granted`, the
+  contract every wrapper keeps) with `O_PATH|O_NOFOLLOW` on every component (`openat2`'s
+  `RESOLVE_NO_SYMLINKS`) for its Landlock rule, and refuses a link anywhere in it, so the
+  rule is the folder its run checked, never where a link put in its place points
+  (`untangle/device-confine-linux`).
 - [x] ~~The real Claude Code run confined on macOS CI, against the fake Messages API
   (`sources/test/claude-fake.mjs`), its scripted tool calls trying a read outside, a rule-file
   write, `open`, `osascript` and TLS (`untangle/device-confine-trial`). It first reads the

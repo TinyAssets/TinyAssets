@@ -870,8 +870,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     session (Step 19's desktop shell twin, list3 P33, moves here; done with the shell and its
     read-only window in `untangle/desktop-app`, `desktop-app.md`); pairing (done in
     `untangle/desktop-pairing`, `desktop-pairing.md`); keep-awake by the owner's setting
-    (done in `untangle/desktop-keep-awake`, `desktop-keep-awake.md`), folder grants one at a
-    time and the release, each owed there with its branch.
+    (done in `untangle/desktop-keep-awake`, `desktop-keep-awake.md`); folder grants one at a
+    time (done in `untangle/desktop-folders`, `desktop-folders.md`, the agent's being told which
+    it has owed there to `untangle/desktop-folders-told`); and the signed release, owed in
+    `desktop-release.md` to `untangle/desktop-release-signed`.
   - [x] PL7, the vendors' own agents take runs: a run handed to a main agent (attended to a
     push one, schedules and mail to the owner's own agents by the unattended orders) as mail
     held until it acks, its reply the run's result, each wake record's `can`, `due`, an unread
@@ -901,9 +903,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     screen, "Move to…" a waiting run and the waiting run's offer, `place-app.md`; "Move to" a
     vendor's own agent in `fix/place-app-nits`; the steer, the connects in decision 2's order,
     the key-only question, the pin shown apart and the fallback switch in
-    `untangle/place-app-2`, `place-app-2.md`; the overrides and naming which AI app before
-    the window, `untangle/place-app-overrides`, owed there, as `docs/commitments.md`'s
-    `place-overrides` row holds it).
+    `untangle/place-app-2`, `place-app-2.md`; the overrides in `untangle/place-app-overrides`,
+    `place-app-overrides.md`, `docs/commitments.md`'s `place-overrides` row; naming which AI
+    app a run is on, and its hand-off's state, `untangle/place-app-names`, owed in
+    `place-app-overrides.md`, which no commitments row holds, so the window does not wait).
 - [ ] The data shapes already known to be wrong, fixed before real data, as decided in d3 §P
   (list3 P48), each in its own lane PR:
   - rooms and room members with opaque ids, in lane O after T1c and before S4: built in

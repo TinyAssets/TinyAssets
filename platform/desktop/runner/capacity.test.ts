@@ -11,19 +11,22 @@
  * none once the helper stops that runner, at a forget or once its socket closes, so keep awake
  * (`app/awake.ts`) lets go; once that socket closes, every ask refused by name, never left
  * waiting, until the store connects again on its own and hands the helper the owner's runs at
- * once and the session again, the start's read of the device waiting for it; a first
- * connection closed before it attaches tried again the same way, the start waiting, up to its
- * bound, past which it fails by name, the store trying no more; a runs at
- * once set while a connection attaches handed on it; and the system's wake relayed to the
- * helper's link. That store is the window's engines too where the helper runs the runner
- * (`app/engines.ts`): each sign-in ask relayed to the helper of its own fields alone, and no
- * install; the runner's engines and last sign-in report read from its status, each change told,
- * none once the helper stops that runner, and a waiting sign-in's page opened only as its record
- * pins it. The links' backoff (`runner/link.ts` `retryIn`), which that store waits by, is
+ * once, the folders they grant and the session again, the start's read of the device waiting
+ * for it; a first connection closed before it attaches tried again the same way, the start
+ * waiting, up to its bound, past which it fails by name, the store trying no more; a runs at
+ * once set while a connection attaches handed on it; the folders the owner grants handed at
+ * the connect and at each change, and an older helper's refusal of them said and standing off;
+ * and the system's wake relayed to the helper's link. That store is the window's engines too
+ * where the helper runs the runner (`app/engines.ts`): each sign-in ask relayed to the helper
+ * of its own fields alone, and no install; the runner's engines and last sign-in report read
+ * from its status, each change told, none once the helper stops that runner, and a waiting
+ * sign-in's page opened only as its record pins it. The links' backoff (`runner/link.ts` `retryIn`), which that store waits by, is
  * bounded.
  */
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync,
+} from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -77,6 +80,8 @@ vi.mock("../install/system.ts", async (real) => ({
 const { FORGOTTEN, helperRefused, REFUSED, RunsAtOnce } = await import("../app/capacity.ts");
 const { HelperGone, HelperSilent, HelperStore, START_MS } = await import("../app/store.ts");
 const { KeepAwake } = await import("../app/awake.ts");
+const { Folders, helperRefused: foldersRefused } = await import("../app/folders.ts");
+const { ownPaths } = await import("./folders.ts");
 const { retryIn } = await import("./link.ts");
 const { served } = await import("../../sources/src/served.ts");
 
@@ -93,6 +98,8 @@ afterEach(() => {
 
 /** The app started again on the same `userData`: its runs at once as it reads it back. */
 const restart = () => RunsAtOnce.open(file);
+/** The folders the owner grants, as the app reads them back on the same `userData`. */
+const grants = () => Folders.open(join(userData, "folders.bin"), ownPaths([userData]));
 
 describe("the owner's runs at once", () => {
   it("is off where none is kept, so each runner is handed no limit", async () => {
@@ -164,6 +171,8 @@ describe("the protected install's helper, as the app's store reads it", () => {
    * next op is asked, and answered just before that op's.
    */
   let answer: (value: unknown) => Record<string, unknown> | null;
+  /** The helper's answer to its `folders` op of `value`, a test's: taken, unless set. */
+  let answerFolders: (value: unknown) => Record<string, unknown>;
   /** Each op the helper was asked, in order, with its fields' values. */
   let asked: unknown[][];
   /** The helper's status, a test's: an older helper's, with no count of runs, unless set. */
@@ -180,13 +189,15 @@ describe("the protected install's helper, as the app's store reads it", () => {
   const stores: { close(): void }[] = [];
   /** Where the stand-in helper listens. */
   const socketPath = () => join(userData, `${process.getuid!()}.sock`);
-  async function connect(runs: Parameters<typeof HelperStore.connect>[0]) {
-    const store = await HelperStore.connect(runs);
+  async function connect(runs: Parameters<typeof HelperStore.connect>[0],
+                         folders?: Parameters<typeof HelperStore.connect>[1]) {
+    const store = await HelperStore.connect(runs, folders ?? await grants());
     stores.push(store!);
     return store;
   }
   beforeEach(async () => {
     asked = [];
+    answerFolders = () => ({ ok: true });
     status = { paired: null };
     next = null;
     helperRun.at = userData;
@@ -198,7 +209,8 @@ describe("the protected install's helper, as the app's store reads it", () => {
         buffered += chunk.toString("utf8");
         for (let at = buffered.indexOf("\n"); at >= 0; at = buffered.indexOf("\n")) {
           const ask = JSON.parse(buffered.slice(0, at)) as { id: number; op: string;
-                                                             capacity?: unknown };
+                                                             capacity?: unknown;
+                                                             folders?: unknown };
           buffered = buffered.slice(at + 1);
           const { id: _, op, ...fields } = ask;
           asked.push([op, ...Object.values(fields)]);
@@ -214,7 +226,7 @@ describe("the protected install's helper, as the app's store reads it", () => {
             continue;
           }
           const said = ask.op === "capacity" ? answer(ask.capacity)
-            : { ok: true, status };
+            : ask.op === "folders" ? answerFolders(ask.folders) : { ok: true, status };
           if (said === null) {
             held = `${JSON.stringify({ id: ask.id, ok: false, said: "past 5" })}\n`;
             continue;
@@ -255,7 +267,8 @@ describe("the protected install's helper, as the app's store reads it", () => {
     const store = await connect(runs);
     expect(runs.view()).toEqual({ value: null, most: RUNS_CEILING, kept: true,
                                   said: helperRefused("the helper does not know that request") });
-    expect(await heard(4)).toEqual([["status"], ["capacity", 3], ["capacity", null], ["run"]]);
+    expect(await heard(5)).toEqual([["status"], ["capacity", 3], ["capacity", null],
+                                    ["folders", null], ["run"]]);
     store!.close();
     said.mockRestore();
     // The owner's kept value stays theirs.
@@ -272,11 +285,69 @@ describe("the protected install's helper, as the app's store reads it", () => {
        const store = await connect(runs);
        const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
        await runs.set(7);
-       expect(await heard(5)).toEqual([["status"], ["capacity", null], ["run"],
-                                       ["capacity", 7], ["capacity", null]]);
+       expect(await heard(6)).toEqual([["status"], ["capacity", null], ["folders", null],
+                                       ["run"], ["capacity", 7], ["capacity", null]]);
        expect(runs.view()).toEqual({ value: null, most: RUNS_CEILING, kept: true,
                                      said: helperRefused("runs at once is off, or a whole " +
                                                          "number from 1 to 5") });
+       store!.close();
+       said.mockRestore();
+     });
+
+  it("hands the helper the folders the owner grants at the app's connect and at each change",
+     async () => {
+       answer = () => ({ ok: true });
+       const granted = realpathSync.native(mkdtempSync(join(tmpdir(), "ta-granted-")));
+       try {
+         const folders = await grants();
+         await folders.grant(granted);
+         const store = await connect(await restart(), folders);
+         await folders.withdraw(granted);
+         expect(await heard(5)).toEqual([["status"], ["capacity", null], ["folders", [granted]],
+                                         ["run"], ["folders", null]]);
+         store!.close();
+       } finally {
+         rmSync(granted, { recursive: true, force: true });
+       }
+     });
+
+  it("says folders an older helper refuses at the app's connect, before its runner runs, and " +
+     "stands off, the helper handed none and the grant listed", async () => {
+       answer = () => ({ ok: true });
+       // A helper from before the op: it knows no such request, whatever its value.
+       answerFolders = () => ({ ok: false, said: "the helper does not know that request" });
+       const granted = realpathSync.native(mkdtempSync(join(tmpdir(), "ta-granted-")));
+       try {
+         await (await grants()).grant(granted);
+         const folders = await grants();
+         const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+         const store = await connect(await restart(), folders);
+         const refused = foldersRefused("the helper does not know that request");
+         expect(folders.view()).toEqual({ value: null, kept: true, said: refused,
+                                          folders: [{ folder: granted, said: null }] });
+         expect(await heard(5)).toEqual([["status"], ["capacity", null], ["folders", [granted]],
+                                         ["folders", null], ["run"]]);
+         store!.close();
+         said.mockRestore();
+       } finally {
+         rmSync(granted, { recursive: true, force: true });
+       }
+     });
+
+  it("only logs an older helper's refusal of no folder granted, the setting unchanged",
+     async () => {
+       answer = () => ({ ok: true });
+       answerFolders = () => ({ ok: false, said: "the helper does not know that request" });
+       const folders = await grants();
+       const before = folders.view();
+       const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+       const store = await connect(await restart(), folders);
+       expect(await heard(4)).toEqual([["status"], ["capacity", null], ["folders", null],
+                                       ["run"]]);
+       expect(said.mock.calls.map(([line]) => String(line))).toEqual([
+         "the protected copy's helper refused the folders granted: the helper does not know " +
+         "that request"]);
+       expect(folders.view()).toEqual(before);
        store!.close();
        said.mockRestore();
      });
@@ -289,14 +360,14 @@ describe("the protected install's helper, as the app's store reads it", () => {
        const store = await connect(runs);
        const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
        await runs.set(7);
-       await heard(4);
+       await heard(5);
        await runs.set(3);
-       expect(await heard(5)).toEqual([["status"], ["capacity", null], ["run"],
-                                       ["capacity", 7], ["capacity", 3]]);
+       expect(await heard(6)).toEqual([["status"], ["capacity", null], ["folders", null],
+                                       ["run"], ["capacity", 7], ["capacity", 3]]);
        // The refusal of 7 read, and said in the log alone.
        await until("the refusal of 7 in the log", () => said.mock.calls.length > 0);
        expect(runs.view()).toEqual({ value: 3, most: RUNS_CEILING, kept: true, said: null });
-       expect(asked).toHaveLength(5);
+       expect(asked).toHaveLength(6);
        store!.close();
        said.mockRestore();
      });
@@ -362,18 +433,25 @@ describe("the protected install's helper, as the app's store reads it", () => {
        store.askRunner({ type: "cancel-login" });
        store.askRunner({ type: "install", engine: "pi" });
        store.askRunner({ type: "logout", engine: "codex" });
-       expect(await heard(8)).toEqual([["status"], ["capacity", null], ["run"],
-                                       ["login", "claude-code"],
+       expect(await heard(9)).toEqual([["status"], ["capacity", null], ["folders", null],
+                                       ["run"], ["login", "claude-code"],
                                        ["code", "claude-code", "a-test-code"], ["cancel-login"],
                                        ["install", "pi"], ["logout", "codex"]]);
        expect(said).not.toHaveBeenCalled();
+       // Closed, the store refuses an ask at once, before its socket's close is heard.
        store.close();
+       const refused = store.ask("status").then(() => "answered", () => "refused");
+       const before = new Promise((resolve) => setImmediate(() => resolve("socket not closed")));
+       expect(await Promise.race([refused, before])).toBe("refused");
+       const told = new Promise<string>((resolve) => {
+         said.mockImplementation((line: unknown) => resolve(String(line)));
+       });
        store.askRunner({ type: "logout", engine: "codex" });
-       await new Promise((resolve) => setTimeout(resolve, 0));
-       expect(said.mock.calls.map(([line]) => String(line))).toEqual([
+       expect(await told).toBe(
          "the logout did not reach the protected copy's helper: the protected copy of " +
          "TinyAssets on this computer is not answering the app just now; it connects again on " +
-         "its own"]);
+         "its own");
+       expect(said).toHaveBeenCalledTimes(1);
        said.mockRestore();
      });
 
@@ -428,7 +506,7 @@ describe("the protected install's helper, as the app's store reads it", () => {
        // until it is started again.
        answer = () => null;
        const waiting = store.ask("capacity", { capacity: 3 });
-       await heard(4);
+       await heard(5);
        // The link's poll of the status run by the test, on its fake clock.
        vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
        const link = store.link();
@@ -444,7 +522,7 @@ describe("the protected install's helper, as the app's store reads it", () => {
        await expect(store.ask("status")).rejects.toThrow(HelperGone);
        // The device as the app's start reads it waits for the next connection instead.
        const reopened = store.open();
-       expect(asked).toHaveLength(4);
+       expect(asked).toHaveLength(5);
        // Its link, read from its status, is offline in that refusal's words.
        const state = new Promise((resolve) => link.once("state", resolve));
        vi.runOnlyPendingTimers();
@@ -455,7 +533,7 @@ describe("the protected install's helper, as the app's store reads it", () => {
        await runs.set(2);
        const lines = () => said.mock.calls.map(([line]) => String(line));
        await until("the later limit's refusal in the log", () => lines().includes(
-         "the runs at once was not handed to the protected copy's helper: " +
+         "the protected copy's helper was not handed the runs at once: " +
          new HelperGone().message));
        // Tried again while no helper takes it, and said so.
        const tried = "the protected copy's helper did not take the app's connection";
@@ -468,7 +546,8 @@ describe("the protected install's helper, as the app's store reads it", () => {
        await new Promise<void>((resolve) => {
          server.listen(socketPath(), resolve);
        });
-       expect((await heard(7)).slice(4, 7)).toEqual([["status"], ["capacity", 2], ["run"]]);
+       expect((await heard(9)).slice(5, 9)).toEqual([["status"], ["capacity", 2],
+                                                    ["folders", null], ["run"]]);
        await until("a status the helper answered",
                    () => store.ask("status").then(() => true, () => false));
        expect(await reopened).toBeNull();
@@ -489,7 +568,8 @@ describe("the protected install's helper, as the app's store reads it", () => {
        const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
        const random = vi.spyOn(Math, "random").mockReturnValue(0);
        const store = (await connect(await restart()))!;
-       expect(asked).toEqual([["status"], ["status"], ["capacity", null], ["run"]]);
+       expect(asked).toEqual([["status"], ["status"], ["capacity", null], ["folders", null],
+                              ["run"]]);
        expect(await store.open()).toBeNull();
        expect(said.mock.calls.map(([line]) => String(line))).toEqual([
          "the protected copy's helper did not take the app's connection, so it is tried again " +
@@ -505,7 +585,7 @@ describe("the protected install's helper, as the app's store reads it", () => {
        next = { op: "status", then: "hold" };
        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
        let settled = false;
-       const starting = HelperStore.connect(await restart());
+       const starting = HelperStore.connect(await restart(), await grants());
        starting.then(() => { settled = true; }, () => { settled = true; });
        // The helper asked, and the start's bound set: read from the clock's own record.
        await until("the helper asked and the start's bound set",
@@ -559,9 +639,11 @@ describe("the protected install's helper, as the app's store reads it", () => {
        next = { op: "run", then: "hold" };
        const runs = await restart();
        const connecting = connect(runs);
-       expect(await heard(3)).toEqual([["status"], ["capacity", null], ["run"]]);
+       expect(await heard(4)).toEqual([["status"], ["capacity", null], ["folders", null],
+                                       ["run"]]);
        await runs.set(4);
-       expect(await heard(4)).toEqual([["status"], ["capacity", null], ["run"], ["capacity", 4]]);
+       expect(await heard(5)).toEqual([["status"], ["capacity", null], ["folders", null],
+                                       ["run"], ["capacity", 4]]);
        release();
        expect(await connecting).not.toBeNull();
      });
@@ -572,12 +654,13 @@ describe("the protected install's helper, as the app's store reads it", () => {
        const store = (await connect(await restart()))!;
        const link = store.link();
        power.emit("resume");
-       expect(await heard(4)).toEqual([["status"], ["capacity", null], ["run"], ["reattach"]]);
+       expect(await heard(5)).toEqual([["status"], ["capacity", null], ["folders", null],
+                                       ["run"], ["reattach"]]);
        link.close();
        power.emit("resume");
        await store.open();
-       expect(asked).toEqual([["status"], ["capacity", null], ["run"], ["reattach"],
-                              ["status"]]);
+       expect(asked).toEqual([["status"], ["capacity", null], ["folders", null], ["run"],
+                              ["reattach"], ["status"]]);
      });
 });
 
