@@ -457,6 +457,34 @@ No row is owed today; the guard's test holds the exit.
 `POLL_MAX` (`doors/src/device.ts`, 4 KiB) was listed as `derived` but derives from nothing: it
 has its own technical-ceiling row, as `AUTHORIZE_BODY_MAX` has.
 
+### The control record a source, a kind's class, each named file a file (review 6320829404)
+
+No research note: each fix is one more source named, one field on an existing table, or one
+rule replacing two branches, and none needed a patch.
+- **The control record is read.** It is where Fact 15 puts the tier's limits, but no Worker's or
+  runner's source imports it (the deploy kit writes it, the Workers read it at run time), so
+  `jsonFiles` never read it: only the keys rows named were held, and a third tier limit added
+  there (`runs_a_day` under `tiers.free`) failed nothing. `jsonFiles` now reads it
+  (`CONTROL_RECORD`, `deploy/control.json`, the dark record), so each of its numbers is a
+  finding like any other. That found one: `sandbox_renewal_window_s`, 600, how far before the
+  runtime ceiling the runner is told to wait for a renewal, which refuses nothing and is
+  already in the timing bullet. It is listed in Not caps as `timing`. The guard's test adds a
+  `runs_a_day` of 50 to the record on the real tree, which fails naming it.
+- **A declared kind fixes its class.** The OAuth provider's metadata fetch and a Durable
+  Object's soft limit declared a vendor's bound but were classed `technical ceiling`; both are
+  `vendor limit`. `NONE_IN_SOURCE` gives each kind the class it fixes, where it says whose
+  bound it is (`vendor`: `vendor limit`; `standard`: `technical ceiling`), and none where it
+  does not (`measured` says how a figure is known; a `behaviour` may be an owner's off default
+  or a queue's ceiling), and a row whose class is not its kind's fails. One table, one rule.
+  The table names a class as the audit does, so a kind whose class is none of the audit's
+  classes fails by name: an audit renaming a class shows the tie.
+- **A kind is the table's own.** The kind check used `in`, which a frozen object's prototype
+  keys (`constructor`) also pass; it is `Object.hasOwn`.
+- **Each file a row names is a file.** The owed exit held only that each file was on the owed
+  line, so a literal row whose file moved or was deleted passed while the line named it. Every
+  row's files are now checked once, before its names, replacing the per-name "is no file" of
+  scripts and JSON; every path a row names today resolves from `platform/`.
+
 ### Mutation runs
 
 Each run once on this branch, then restored (with `sed`, file hashes compared before and after; from
@@ -520,6 +548,13 @@ numbers (failing first).
 | the live-run queue's declaration taken out (the decision on 4904751489) | fails: `limits-audit.md:372: ties no number: ...` |
 | the decimal GB unit taken out (the decision on 4904751489) | fails: `deploy/control.json tiers.free.storage_bytes is 25000000000, so its figure reads 25,000,000,000, not 25` |
 | the free tier's storage written "2.5 GB" (the decision on 4904751489) | fails: `... so its figure reads 25 GB, not 2.5` |
+| the control record not read (`.concat(CONTROL_RECORD)` taken out; review 6320829404) | fails: the guard's test: `runs_a_day` passes (`[]`), and the listing test misses `deploy/control.json sandbox_renewal_window_s` |
+| the renewal window's Not caps entry dropped (review 6320829404) | fails, on today's tree and the cutover's: `platform/deploy/control.json:12: sandbox_renewal_window_s is 600, in no row of the limits audit and not listed as no cap` |
+| `Object.hasOwn` put back as `in` (review 6320829404) | fails: the guard's test: row 21's `constructor` is taken as a kind, `declares a constructor's bound none in source, so its class is "undefined"` |
+| the kind's class check taken out (review 6320829404) | fails: the guard's test: rows 22 (vendor, `technical ceiling`) and 23 (standard, `vendor limit`) pass |
+| the Durable Object row classed `technical ceiling` again (review 6320829404) | fails, on both trees: `limits-audit.md:425: declares a vendor's bound none in source, so its class is "vendor limit", not "technical ceiling"` |
+| the check that a kind's class is one of the audit's taken out (review 6320829404) | fails: the guard's test: an audit renaming `vendor limit` passes (`[]`) |
+| the file rule taken out (review 6320829404) | fails: the guard's tests: rows 13 and 22 of the failing case, 15 and 25 of the declarations (an owed literal's deleted file), no longer `is no file` |
 
 The guard's own tests hold the rest: a renamed constant's changed value, a number both tied and
 listed, an entry naming nothing, a row naming a constant through the file that imports it, a

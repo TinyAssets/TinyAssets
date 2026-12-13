@@ -1,9 +1,9 @@
 # Limits audit
 
 The founder, 2026-11-02: no tiny limits before the founder has used the platform. This lists every
-bound in `platform/*/src` and in the Workers' configs that refuses or truncates something a
-user does, with the value that ships (slice LIM), what it bounds, and one of the founder's
-four classes:
+bound in `platform/*/src`, in the Workers' configs and in the control record that refuses or
+truncates something a user does, with the value that ships (slice LIM), what it bounds, and
+one of the founder's four classes:
 
 - **tier**: simultaneous sandboxes or storage, from the platform control record (free 5
   sandboxes and 25 GB, paid 10 and 250 GB; ADR-034 decision 8, as ADR-040 decision 6 amends
@@ -236,7 +236,8 @@ and nothing else), rounded only where the marker says (`~2`). A figure no marker
 Every row ties a number; or is owed, opening its Where cell `a literal, owed its name: `, each
 file it names on the `untangle/limits-literals` owed line; or declares its bound no number in
 our source, opening its Where cell `none in source (<kind>, <what>): `, by a kind of the guard's
-`NONE_IN_SOURCE`, which says what each kind names.
+`NONE_IN_SOURCE`, which says what each kind names and the class a kind fixes (a vendor's bound
+is a `vendor limit`).
 
 | Where | Value | Bounds | A user hits | Class | Reason |
 |---|---|---|---|---|---|
@@ -420,8 +421,8 @@ our source, opening its Where cell `none in source (<kind>, <what>): `, by a kin
 | `contract/src/sync-ignore.ts` `LIST_BYTES` | <!--LIST_BYTES-->6 MiB | the sync-ignore list's bytes read and applied, in file order | the lines past it not applied (the sync agent reads no further; a line the cut falls in is past it), said in the run's report (`list_bytes_past`) and the owner's notice; the files they name go on syncing | technical ceiling | The matcher's memory, in the sync agent's heap: (H − P) / f, measured in sandboxes of the template (2026-11-03, by a one-off probe since deleted, three runs, 5.9 sandbox-minutes, each sandbox killed and proven gone). H, the heap the agent has (Node's own, spawned with no flag, in the 1 GiB VM): 460,587,008 bytes (`SANDBOX_HEAP`). P, its own peak over a sync-out of 500,000 entries, the highest of the three runs: 70,027,000 (`AGENT_PEAK`). f, the worst class's heap and typed arrays a list byte, the list's own lines in it: 48 (`HEAP_PER_LIST_BYTE`), over the highest measured with the lines' heads diverging (a trie's and Aho–Corasick's worst: a path's `L*` 45.0, a name's `*L` 43.4 here; Aho–Corasick's `**/L` 44.4 in round 7's review; 38.4 in the sandbox), against 13 for literal names and 9 for automaton lines. (H − P) / f = 7.8 MiB, so 6 MiB, a margin of 1.29; the sandbox compiled 6 MiB of every class, heads shared and diverging, beside P (its heap at most 278 MB of 460). Before it, a 20 MiB list crashed the agent. All 310 of GitHub's templates together are 172 KiB. |
 | `sandbox/runner/core/sync.ts` `EVENT_PATHS`, `LISTED` | <!--EVENT_PATHS LISTED-->100 paths | the files one sync's event names (refused, kept in the sandbox, held back by a sync-ignore line) | the rest counted, not named; each stays in the sandbox and the next sync reports it | technical ceiling | One run event is one frame (`FRAME_UNITS_MAX`, 32 Ki units): a hundred typical workspace paths fit it, and the count says the rest. |
 | `sandbox/runner/runner.ts` `FRAME_UNITS_MAX`: a failed CLI's stderr | <!--FRAME_UNITS_MAX-->32 Ki units | the stderr a failed run shows | its head cut | technical ceiling | As much as one frame shows; the frame's own cut marks the rest. |
-| none in source (vendor, Cloudflare's `@cloudflare/workers-oauth-provider` 1.2.4, pinned): the OAuth provider's metadata fetch | public https URLs only, 5 KiB, 10 s, at most one fetch a request | the Client ID Metadata Document a `client_id` URL names, fetched at `/authorize` or the token endpoint | the request fails; nothing of ours is counted | technical ceiling | The provider's own bounds (its source, read in slice L), with the doors' `global_fetch_strictly_public` flag: one bounded fetch out for one request in is no amplification, so no number of ours is added (slice L's review). |
-| none in source (vendor, Cloudflare): an owner's Durable Object overloaded | the runtime's soft limit, 1,000 requests a second an object | requests to one owner's object | the refusal `object_overloaded`, `429`, `Retry-After: 1`, answered by each door's surface and never retried by the doors | technical ceiling | Cloudflare's Durable Objects limits page: "An individual Object has a soft limit of 1,000 requests per second", past which it answers an overloaded error; its error-handling page says such an error "should not be retried". The doors surface it; they invent no cap of their own. |
+| none in source (vendor, Cloudflare's `@cloudflare/workers-oauth-provider` 1.2.4, pinned): the OAuth provider's metadata fetch | public https URLs only, 5 KiB, 10 s, at most one fetch a request | the Client ID Metadata Document a `client_id` URL names, fetched at `/authorize` or the token endpoint | the request fails; nothing of ours is counted | vendor limit | The provider's own bounds (its source, read in slice L), with the doors' `global_fetch_strictly_public` flag: one bounded fetch out for one request in is no amplification, so no number of ours is added (slice L's review). |
+| none in source (vendor, Cloudflare): an owner's Durable Object overloaded | the runtime's soft limit, 1,000 requests a second an object | requests to one owner's object | the refusal `object_overloaded`, `429`, `Retry-After: 1`, answered by each door's surface and never retried by the doors | vendor limit | Cloudflare's Durable Objects limits page: "An individual Object has a soft limit of 1,000 requests per second", past which it answers an overloaded error; its error-handling page says such an error "should not be retried". The doors surface it; they invent no cap of their own. |
 | `owner/src/inbound.ts` `MAX_BINDINGS` | <!--MAX_BINDINGS-->1,000 | the owner's inbound bindings | a 1,001st refused | technical ceiling | The 10 GB: guard term `inbound_bindings`. Share: what one owner holds at once, 23.0 MB: inbound bindings (an app's events, a webhook), far past one owner's. |
 | `contract/src/limits.ts` `INBOUND_AGENT_MAX` | <!--INBOUND_AGENT_MAX-->64 characters | the agent an inbound binding names | a binding to an agent whose id is longer refused | none (owed to `untangle/inbound-agent-width`) | Its column's CHECK in an exported table (`owner/src/schema.ts` `FORWARD`), which only a rebuild of that table widens; an agent id may be 128 (`text.ts` `AGENT_ID`). Widened to an agent id's 128 by a rebuild of that table (`limits-guard.md`, Owed). |
 | `contract/src/limits.ts` `INBOUND_SECRET_MAX` | <!--INBOUND_SECRET_MAX-->4,096 characters | an owner-held inbound proof secret | a longer secret refused | technical ceiling | Inside `inbound_bindings`; senders' signing secrets are tens of characters. |
@@ -582,9 +583,10 @@ a user does:
 
 ## Not caps
 
-Each number in Worker and runner source that bounds nothing a user does, by its file and its
-"Not listed" kind. The limits guard (`platform/ci/guards/limits.test.ts`) holds every number
-to a row of the list above or to this table; a record's name here covers its fields, those
+Each number in Worker and runner source, and in the JSON the guard reads (the control record
+among it), that bounds nothing a user does, by its file and its "Not listed" kind. The limits
+guard (`platform/ci/guards/limits.test.ts`) holds every number to a row of the list above or
+to this table; a record's name here covers its fields, those
 added later too, so a record is listed by name only where every field it may hold is of its kind
 (a table of codes, a layout's parts), and by its fields' names otherwise.
 
@@ -637,6 +639,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `contract/src/sync-ignore.ts` | `SLASH` | layout |
 | `contract/src/text.ts` | `COUNTED_UNITS`, `WINDOW_BYTES` | tuning |
 | `contract/wake-kinds.json` | `verify_error_code`, `token_dead` | protocol |
+| `deploy/control.json` | `sandbox_renewal_window_s` | timing |
 | `desktop/runner/confine.ts` | `SELF_TEST_MS` | timing |
 | `desktop/runner/helped.ts` | `pipe` | layout |
 | `desktop/runner/link.ts` | `FIRST_S`, `MOST_S` | timing |

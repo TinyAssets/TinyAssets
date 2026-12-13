@@ -1,7 +1,8 @@
 /**
  * The limits guard (Fact 15; the founder's call 11 of 2026-11-21: "every cap in code is tied
- * to `limits-audit.md` by a guard"): every number Worker and runner source names is a row of
- * the audit, its value named there, or listed in the audit as no cap, of one of its "Not
+ * to `limits-audit.md` by a guard"): every number Worker and runner source names, and every
+ * number the control record holds, is a row of the audit, its value named there, or listed in
+ * the audit as no cap, of one of its "Not
  * listed" kinds. The audit is the one list (`openspec/changes/clean-sheet-platform/
  * limits-audit.md`); this guard keeps none of its own.
  *
@@ -11,8 +12,9 @@
  *   each Worker project's `src/` and the two runners (`sandbox/runner/`, `desktop/runner/`),
  *   their tests aside, as the vendor-name guard reads; each key of a Worker config's
  *   `limits`; and every number in the JSON the guard reads (`jsonFiles`: the sources' records,
- *   `contract/*.json` and every JSON file one of those sources imports, lock files and
- *   migrations aside), by its key path (`jsonFindings`; `.` a number at a file's root). A
+ *   `contract/*.json`, the control record (`CONTROL_RECORD`, the tier's limits) and every JSON
+ *   file one of those sources imports, lock files and migrations aside), by its key path
+ *   (`jsonFindings`; `.` a number at a file's root). A
  *   value is worked out from the syntax tree: literals, arithmetic, `Math`'s rounding and
  *   bounds, and other constants, imports followed. One whose initializer spells a number
  *   literal the guard cannot work out (`cond ? 7 : 9`, `NAMES.length * 3`) is a finding too,
@@ -48,8 +50,10 @@
  *   owed, opening its Where cell `a literal, owed its name: ` (`LITERAL_HEAD`), each file the
  *   cell names named in backticks on an unticked owed line of `untangle/limits-literals`; or
  *   declares its bound no number in our source, opening its Where cell `none in source
- *   (<kind>, <what>): `, a kind of `NONE_IN_SOURCE` with what it names. A row that declares
- *   either but ties a number fails, and so does a declaration that does not read so.
+ *   (<kind>, <what>): `, a kind of `NONE_IN_SOURCE` with what it names, its Class cell the
+ *   class the kind fixes where it fixes one (a vendor's bound is a `vendor limit`). A row that
+ *   declares either but ties a number fails, and so does a declaration that does not read so.
+ *   Each file a row names is a file, a literal's moved or deleted file too.
  * - **No cap**: the audit's "Not caps" table lists, by file, each number that bounds nothing a
  *   user does, under one of the "Not listed" kinds (a bullet starting `**kind**:`). A record's
  *   name there covers its fields, those added later too, but those that only rename a
@@ -62,10 +66,11 @@
  * A finding neither tied nor listed fails, naming its file, line and value; so does a row or an
  * entry naming a constant, field or key its file does not hold, a tied number no marker names,
  * a named figure that does not read its number, a marker naming nothing tied or standing before
- * no figure, a class the audit does not define, an owed branch no owed line names, and a number
- * both tied and listed, and a row that ties no number and declares neither an owed literal
- * nor a bound none in source. The audit keeps no count of its rows or names: each would be a
- * copy of the table the guard reads.
+ * no figure, a class the audit does not define (a kind's of `NONE_IN_SOURCE` too), an owed
+ * branch no owed line names, a number both tied and listed, a row naming a file that is none,
+ * a declared kind's class not the row's, and a row that ties no number and declares neither an
+ * owed literal nor a bound none in source. The audit keeps no count of its rows or names: each
+ * would be a copy of the table the guard reads.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join, posix } from "node:path";
@@ -491,14 +496,17 @@ const BULLET = /^- \*\*([a-z][a-z ]*)\*\*/;
 const OWED_CLASS = /^none \(owed to `((?:untangle|fix|process)\/[\w./-]+)`\)$/;
 
 /**
- * The kinds of a bound that is no number in our source, each with what its row names: a row
- * opens its Where cell `none in source (<kind>, <what>): `. The audit points here.
+ * The kinds of a bound that is no number in our source, each with what its row names and the
+ * class the kind fixes, where it says whose bound it is (null where it does not: how a figure
+ * is known, a behaviour of any class): a row opens its Where cell `none in source (<kind>,
+ * <what>): `. The audit points here.
  */
-const NONE_IN_SOURCE: Readonly<Record<string, string>> = Object.freeze({
-  vendor: "a vendor's own bound, the vendor named",
-  measured: "a figure measured, what it was measured on",
-  standard: "a standard's bound, the standard named",
-  behaviour: "a behaviour that holds no number: a queue, an off default",
+const NONE_IN_SOURCE: Readonly<Record<string, { readonly names: string;
+                                                readonly cls: string | null }>> = Object.freeze({
+  vendor: { names: "a vendor's own bound, the vendor named", cls: "vendor limit" },
+  measured: { names: "a figure measured, what it was measured on", cls: null },
+  standard: { names: "a standard's bound, the standard named", cls: "technical ceiling" },
+  behaviour: { names: "a behaviour that holds no number: a queue, an off default", cls: null },
 });
 const NONE_HEAD = /^none in source\b/;
 const NONE_DECLARED = /^none in source \(([a-z]+), ([^()]*[^\s()][^()]*)\): \S/;
@@ -705,7 +713,10 @@ function problems(found: readonly Finding[], audit: Audit, modules: Modules,
     return read.get(file)!;
   };
   const tied = new Map<string, number>();
-  const out: string[] = [];
+  const out: string[] = Object.entries(NONE_IN_SOURCE)
+    .filter(([, kind]) => kind.cls !== null && !audit.classes.has(kind.cls))
+    .map(([name, kind]) => `NONE_IN_SOURCE's ${name} fixes the class "${kind.cls}", none of ` +
+         "the audit's classes: name it as the audit does");
   /** The constants `each` renames, in turn (`maxRequest: CARD_REQUEST_MAX`). */
   const renamed = (each: Finding, depth = 0): Finding[] => {
     const next = each.of === undefined || depth > 32 ? undefined : byKey.get(key(...each.of));
@@ -733,25 +744,22 @@ function problems(found: readonly Finding[], audit: Audit, modules: Modules,
     /** Each number the row ties, with the constants it only renames: one figure names them. */
     const groups: Finding[][] = [];
     out.push(...row.loose.map((name) => `${at(row.line)}: names ${name} before any file`));
+    const missing = [...new Set(row.files)].filter((file) => !configs.has(file)
+                                                   && modules.text(file) === null);
+    out.push(...missing.map((file) => `${at(row.line)}: ${file} is no file`));
     for (const [file, name] of row.names) {
       const script = extname(file) in KINDS;
+      if (missing.includes(file) || (!script && !configs.has(file)
+                                     && extname(file) !== ".json")) {
+        continue;
+      }
       if (extname(file) === ".json") {
-        const text = modules.text(file);
-        const numbers = text === null ? null : jsonNumbers(JSON.parse(text), name);
-        if (text === null) {
-          out.push(`${at(row.line)}: ${file} is no file`);
-        } else if (numbers === null) {
+        const numbers = jsonNumbers(JSON.parse(modules.text(file)!), name);
+        if (numbers === null) {
           out.push(`${at(row.line)}: ${file} names no ${name}: correct or delete the row`);
         }
         groups.push(...(numbers ?? []).map(([path, value]) => [{ file, name: path, value,
                                                                   line: 0 }]));
-        continue;
-      }
-      if (!script && !configs.has(file)) {
-        continue;
-      }
-      if (script && modules.module(file) === null) {
-        out.push(`${at(row.line)}: ${file} is no file`);
         continue;
       }
       const hits = resolveGroups(file, name);
@@ -843,9 +851,14 @@ function problems(found: readonly Finding[], audit: Audit, modules: Modules,
     const literal = LITERAL_HEAD.test(row.where);
     const unowed = row.files.filter((file) => !owed.get(LITERALS)?.has(file));
     const ties = unique.map((group) => `${group[0]!.file} ${group[0]!.name}`).join(", ");
-    if (NONE_HEAD.test(row.where) && (declared === null || !(declared[1]! in NONE_IN_SOURCE))) {
+    const kind = declared !== null && Object.hasOwn(NONE_IN_SOURCE, declared[1]!)
+      ? NONE_IN_SOURCE[declared[1]!]! : null;
+    if (NONE_HEAD.test(row.where) && kind === null) {
       out.push(`${at(row.line)}: its declaration reads no "none in source (<kind>, <what>): ", ` +
                `a kind of ${Object.keys(NONE_IN_SOURCE).join(", ")}`);
+    } else if (kind !== null && kind.cls !== null && kind.cls !== row.cls) {
+      out.push(`${at(row.line)}: declares a ${declared![1]}'s bound none in source, so its ` +
+               `class is "${kind.cls}", not "${row.cls}"`);
     } else if ((declared !== null || literal) && unique.length > 0) {
       out.push(`${at(row.line)}: declares ${literal ? "a literal owed its name" : "none in " +
                "source"}, but ties ${ties}`);
@@ -917,16 +930,25 @@ function configs(): Map<string, string> {
 }
 
 /**
+ * The platform control record, where Fact 15 puts the tier's limits: the deploy kit writes it
+ * (this, the dark record, where none is held) and the Workers read it at run time, so no
+ * Worker's or runner's source imports it.
+ */
+const CONTROL_RECORD = "deploy/control.json";
+
+/**
  * Each JSON file the guard reads, by its path from `platform/`, with its text by `read`: the
- * sources' records, the contract's, and every one a file of `files` imports (a Worker's or
- * runner's), but the engines' lock files and the migrations' records.
+ * sources' records, the contract's, the control record (`CONTROL_RECORD`), and every one a file
+ * of `files` imports (a Worker's or runner's), but the engines' lock files and the migrations'
+ * records.
  */
 function jsonFiles(files: ReadonlyMap<string, string>,
                    read: Read = fromDisk): Map<string, string> {
   const records = [...treeFiles(["platform/sources/records", "platform/contract"])]
     .filter(([path]) => /^platform\/(?:sources\/records|contract)\/[^/]+\.json$/.test(path)
                         && !path.endsWith("/package.json"))
-    .map(([path]) => path.replace(/^platform\//, ""));
+    .map(([path]) => path.replace(/^platform\//, ""))
+    .concat(CONTROL_RECORD);
   const imported = [...files].flatMap(([file, text]) => parse(file, text).statements
     .flatMap((statement) => (ts.isImportDeclaration(statement)
       || ts.isExportDeclaration(statement)) && statement.moduleSpecifier !== undefined
@@ -1049,8 +1071,25 @@ describe("the limits guard", () => {
                  owedBranches(decisions))).toEqual([]);
   });
 
+  it("fails a number added to the control record in no row: a third tier limit (Fact 15 " +
+     "allows two)", () => {
+    const control = JSON.parse(fromDisk(CONTROL_RECORD)!) as { tiers: { free: object } };
+    const text = JSON.stringify({ ...control, tiers: { ...control.tiers,
+      free: { ...control.tiers.free, runs_a_day: 50 } } }, null, 2);
+    const read: Read = (file) => file === CONTROL_RECORD ? text : fromDisk(file);
+    const decisions = [...treeFiles(["docs/decisions"])]
+      .filter(([path]) => path.endsWith(".md")).map(([, each]) => each);
+    const files = sources();
+    expect(check(files, configs(), readFileSync(join(REPO, AUDIT_PATH), "utf8"), read,
+                 jsonFiles(files, read), owedBranches(decisions))).toEqual([
+      "platform/deploy/control.json:10: tiers.free.runs_a_day is 50, in no row of the limits " +
+      "audit and not listed as no cap: give it its row, class and reason, or list it under " +
+      "its \"Not listed\" kind"]);
+  });
+
   it("reads the Workers' and both runners' sources, no test, the configs' limits, the JSON " +
-     "records and every JSON a source imports but lock files and migrations", () => {
+     "records, the control record and every JSON a source imports but lock files and " +
+     "migrations", () => {
     const files = [...sources().keys()];
     for (const each of ["owner/src/", "gateway/src/", "contract/src/", "doors/src/",
                         "sandbox/runner/", "desktop/runner/"]) {
@@ -1066,7 +1105,7 @@ describe("the limits guard", () => {
         "sources/records/codex.json cli.definition.instructions.max_bytes",
         "contract/wake-kinds.json kinds.0.push.max_body_bytes",
         "doors/shared-apps.json apps.0.profile.max_skew_seconds",
-        "sandbox/runner/runner-speaks.json ."]));
+        "sandbox/runner/runner-speaks.json .", "deploy/control.json sandbox_renewal_window_s"]));
     expect([...json.keys()].filter((file) => /package(?:-lock)?\.json$|migrations/.test(file)))
       .toEqual([]);
   });
@@ -1183,7 +1222,8 @@ describe("the limits guard", () => {
   ]);
   const config = new Map([["owner/wrangler.jsonc", "{ \"limits\": { \"subrequests\": 1000 } }"]]);
   const audit = (rows: readonly string[], notCaps: readonly string[]) => [
-    "- **tier**: a class, no kind.", "", "Not listed:", "- **timing**: internal timings.",
+    "- **tier**: a class, no kind.", "- **vendor limit**: a vendor's.",
+    "- **technical ceiling**: a fact's.", "", "Not listed:", "- **timing**: internal timings.",
     "- **protocol**: codes.", "",
     "| Where | Value | Bounds | A user hits | Class | Reason |", "|---|---|---|---|---|---|",
     ...rows, "", "## Not caps", "", "| File | Not caps | Kind |", "|---|---|---|", ...notCaps,
@@ -1265,35 +1305,35 @@ describe("the limits guard", () => {
       `platform/${where}: ${name} holds a number the guard cannot work out: write it so it ` +
       "can, or list it under its \"Not listed\" kind";
     expect(check(unread, config, text, readJson, json)).toEqual([
-      `${at(9)}: owner/src/a.ts TICKET_S is 30, so its figure reads 30 s, not 60`,
-      `${at(10)}: owner/src/a.ts names no FLOW_S: correct or delete the row`,
-      `${at(11)}: owner/src/z.ts is no file`,
-      `${at(12)}: owner/wrangler.jsonc names no limits.cpu_ms: correct or delete the row`,
-      `${at(13)}: names RUNS_CEILING before any file`,
-      `${at(14)}: owner/src/b.ts LIMIT.most is 9, so its figure reads 9, not 8`,
-      `${at(15)}: owner/src/c.ts PARSED: cannot work out its number`,
-      `${at(15)}: owner/src/c.ts K.ODD: cannot work out its number`,
-      `${at(16)}: owner/src/c.ts FLOWS.rows is 10, a figure the Value cell names nowhere: ` +
+      `${at(11)}: owner/src/a.ts TICKET_S is 30, so its figure reads 30 s, not 60`,
+      `${at(12)}: owner/src/a.ts names no FLOW_S: correct or delete the row`,
+      `${at(13)}: owner/src/z.ts is no file`,
+      `${at(14)}: owner/wrangler.jsonc names no limits.cpu_ms: correct or delete the row`,
+      `${at(15)}: names RUNS_CEILING before any file`,
+      `${at(16)}: owner/src/b.ts LIMIT.most is 9, so its figure reads 9, not 8`,
+      `${at(17)}: owner/src/c.ts PARSED: cannot work out its number`,
+      `${at(17)}: owner/src/c.ts K.ODD: cannot work out its number`,
+      `${at(18)}: owner/src/c.ts FLOWS.rows is 10, a figure the Value cell names nowhere: ` +
         "write it there as <!--FLOWS.rows-->10",
-      `${at(17)}: the class "x" is none of the audit's classes (tier), nor ` +
-        "\"none (owed to `<branch>`)\"",
-      `${at(18)}: owner/a.json kinds.1.push.max_s is 20, so its figure reads 20 s, not 10`,
-      `${at(19)}: owner/a.json names no gone: correct or delete the row`,
-      `${at(20)}: owner/c.json is no file`,
-      `${at(21)}: owner/src/c.ts SLOTS is 4, so its figure reads 4, not 16`,
-      `${at(22)}: untangle/nobody is owed by no unticked owed line: give it one, or class ` +
+      `${at(19)}: the class "x" is none of the audit's classes (tier, vendor limit, technical ` +
+        "ceiling), nor \"none (owed to `<branch>`)\"",
+      `${at(20)}: owner/a.json kinds.1.push.max_s is 20, so its figure reads 20 s, not 10`,
+      `${at(21)}: owner/a.json names no gone: correct or delete the row`,
+      `${at(22)}: owner/c.json is no file`,
+      `${at(23)}: owner/src/c.ts SLOTS is 4, so its figure reads 4, not 16`,
+      `${at(24)}: untangle/nobody is owed by no unticked owed line: give it one, or class ` +
         "the row",
-      `${at(23)}: <!--MORE_S--> stands before no figure`,
-      `${at(23)}: <!--NOPE--> names no number the row's Where cell ties`,
-      `${at(24)}: owner/src/c.ts PLAIN says no time unit, so its figure takes none, or its ` +
+      `${at(25)}: <!--MORE_S--> stands before no figure`,
+      `${at(25)}: <!--NOPE--> names no number the row's Where cell ties`,
+      `${at(26)}: owner/src/c.ts PLAIN says no time unit, so its figure takes none, or its ` +
         "marker declares one (`@minutes`)",
-      `${at(25)}: owner/src/b.ts names no ALSO.gone: correct or delete the row`,
-      `${at(26)}: <!--wner/b.json:push.max_s--> names no number the row's Where cell ties`,
-      `${at(26)}: owner/b.json push.max_s is 30, a figure the Value cell names nowhere: ` +
+      `${at(27)}: owner/src/b.ts names no ALSO.gone: correct or delete the row`,
+      `${at(28)}: <!--wner/b.json:push.max_s--> names no number the row's Where cell ties`,
+      `${at(28)}: owner/b.json push.max_s is 30, a figure the Value cell names nowhere: ` +
         "write it there as <!--push.max_s-->30 s",
-      `${at(32)}: owner/src/a.ts OPEN is a cap (line 9) and no cap: one or the other`,
-      `${at(32)}: owner/src/a.ts DROPPED_S is no number in source: delete it`,
-      `${at(33)}: "codes" is none of the "Not listed" kinds (timing, protocol)`,
+      `${at(34)}: owner/src/a.ts OPEN is a cap (line 11) and no cap: one or the other`,
+      `${at(34)}: owner/src/a.ts DROPPED_S is no number in source: delete it`,
+      `${at(35)}: "codes" is none of the "Not listed" kinds (timing, protocol)`,
       untied("owner/src/a.ts:2", "ADDED", 64),
       untied("owner/src/a.ts:3", "A.MOST", 5),
       untied("owner/src/b.ts:1", "GONE_LATER", 1),
@@ -1305,23 +1345,34 @@ describe("the limits guard", () => {
     ]);
   });
   it("holds every row to a number it ties, its files on the literals' owed line, or a bound " +
-     "it declares none in source, by a kind the guard defines", () => {
+     "it declares none in source, by a kind the guard defines (its own, never a prototype's) " +
+     "of the class the kind fixes; each file a row names is a file", () => {
     const owned = new Map([["owner/src/m.ts", [
       "export const OPEN = 7;", "export class M { fitted() { return 0; } }"].join("\n")],
                            ["owner/src/k.ts", "export class K { fitted() { return 0; } }"]]);
     const text = audit([
       row("`owner/src/m.ts` `OPEN`", "<!--OPEN-->7"),
       row("a literal, owed its name: `owner/src/m.ts` in `fitted`", "1,024"),
-      row("none in source (vendor, Cloudflare): an object overloaded", "1,000 a second"),
+      row("none in source (vendor, Cloudflare): an object overloaded", "1,000 a second",
+          "vendor limit"),
       row("none in source (behaviour, a queue): `owner/src/m.ts` `fitted`", "one"),
       row("a literal, owed its name: `owner/src/n.ts`", "64"),
       row("`owner/src/k.ts` `fitted`", "one"),
       row("`owner/src/m.ts` a literal in `fitted`", "1,024"),
       row("none in source (guess, a hunch): a bound", "1"),
       row("none in source: a bound", "1"),
-      row("none in source (vendor, Cloudflare): `owner/src/m.ts` `OPEN`", "<!--OPEN-->7"),
+      row("none in source (vendor, Cloudflare): `owner/src/m.ts` `OPEN`", "<!--OPEN-->7",
+          "vendor limit"),
+      row("none in source (constructor, anything): a bound", "1"),
+      row("none in source (vendor, Cloudflare): an object overloaded", "1,000 a second",
+          "technical ceiling"),
+      row("none in source (standard, NIST SP 800-38D): a key's seals", "2^32",
+          "vendor limit"),
+      row("none in source (measured, on a template): a disk", "14 GiB", "vendor limit"),
+      row("a literal, owed its name: `owner/src/gone.ts` in `fitted`", "64"),
     ], []);
-    const owed = new Map([["untangle/limits-literals", new Set(["owner/src/m.ts"])]]);
+    const owed = new Map([["untangle/limits-literals",
+                           new Set(["owner/src/m.ts", "owner/src/gone.ts"])]]);
     const at = (line: number) => `${AUDIT_PATH}:${line}`;
     const tiesNone = (line: number) => `${at(line)}: ties no number: name its constant or key ` +
       "path, or declare \"a literal, owed its name: \" (its file on the " +
@@ -1332,13 +1383,28 @@ describe("the limits guard", () => {
       `name, but the untangle/limits-literals owed line names no ${file}`;
     expect(check(owned, new Map(), text, () => null, new Map(), owed)
       .filter((each) => each.startsWith(AUDIT_PATH))).toEqual([
-      // A file the owed line does not name; a row naming only a method; a row in a file the
-      // owed line names that does not declare its literal owed.
-      unowed(13, "owner/src/n.ts"), tiesNone(14), tiesNone(15), misread(16), misread(17),
-      `${at(18)}: declares none in source, but ties owner/src/m.ts OPEN`,
+      // A file that is none, the owed line not naming it either; a row naming only a method; a
+      // row in a file the owed line names that does not declare its literal owed.
+      `${at(15)}: owner/src/n.ts is no file`, unowed(15, "owner/src/n.ts"), tiesNone(16),
+      tiesNone(17), misread(18), misread(19),
+      `${at(20)}: declares none in source, but ties owner/src/m.ts OPEN`,
+      // A prototype's key is no kind; a kind that says whose bound it is fixes the class, and
+      // one that does not (measured) fixes none.
+      misread(21),
+      `${at(22)}: declares a vendor's bound none in source, so its class is "vendor limit", ` +
+        "not \"technical ceiling\"",
+      `${at(23)}: declares a standard's bound none in source, so its class is "technical ` +
+        "ceiling\", not \"vendor limit\"",
+      // An owed literal's file moved or deleted, though the owed line still names it.
+      `${at(25)}: owner/src/gone.ts is no file`,
     ]);
+    // A kind's class is named as the audit names it: an audit that renames it fails by name.
+    expect(check(new Map(), new Map(), audit([], []).replace("- **vendor limit**: a vendor's.",
+                                                             "- **provider limit**: renamed.")))
+      .toEqual(["NONE_IN_SOURCE's vendor fixes the class \"vendor limit\", none of the " +
+                "audit's classes: name it as the audit does"]);
     // With no owed line, the literal's row is owed by none.
     expect(check(owned, new Map(), text, () => null, new Map())
-      .filter((each) => each.startsWith(AUDIT_PATH))[0]).toBe(unowed(10, "owner/src/m.ts"));
+      .filter((each) => each.startsWith(AUDIT_PATH))[0]).toBe(unowed(12, "owner/src/m.ts"));
   });
 });
