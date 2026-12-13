@@ -16,6 +16,7 @@ import { until } from "../../ci/workerd";
 import { RUN_CAPABILITIES } from "../../contract/src/capabilities";
 import { APP_RESOURCE, APPS_PAGE, DESKTOP_CLIENT, waitingPage } from "../../contract/src/identity";
 import { NAVIGATE } from "../../contract/src/navigation";
+import { INLINE_BYTES } from "../../contract/src/limits";
 import {
   checkPlaces, LAST_PLACE, ORDERS, PLACE_KINDS, platformOrders, SANDBOX_NOT_LAST,
 } from "../../contract/src/placement";
@@ -410,12 +411,131 @@ describe("the owner app's sources and tools routes", () => {
     expect(sources.map((s) => s["id"])).toEqual(expect.arrayContaining([...bundled.ids()]));
     for (const shown of sources) {
       expect(Object.keys(shown).sort()).toEqual(["connect", "credentials", "display_name",
-                                                 "engines", "help_url", "id", "signin",
-                                                 "suggested"]);
+                                                 "engines", "help_url", "id", "origin",
+                                                 "signin", "suggested"]);
+      expect(shown["origin"]).toBeNull();
     }
     const claude = sources.find((s) => s["id"] === "claude-code")!;
     expect(claude["credentials"]).toEqual(["vendor_login", "api_key"]);
     expect(JSON.stringify(sources)).not.toMatch(/authorization_endpoint|argv|client_id/);
+  });
+
+  /** An owner's record of `id` whose key goes to `origin`, of `count` models, as its text. */
+  const own = (id: string, origin: string, count = 1) => JSON.stringify({
+    id, display_name: `Mine ${id}`, connect: ["api_key"], curated: false, provider: "custom",
+    apis: [{ api: "openai-completions", base_url: `${origin}/v1` }],
+    auth: { header: "authorization", scheme: "Bearer" }, verify_url: `${origin}/v1/models`,
+    endpoints: [{ origin, paths: ["/v1/chat/completions", "/v1/models"],
+                  methods: ["POST", "GET"] }],
+    engines: [],
+    models: Array.from({ length: count }, (_, at) => ({
+      id: `m${at + 1}`, name: `M${at + 1}`, reasoning: false, input: ["text"],
+      contextWindow: 128000, maxTokens: 8192,
+      cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } })) });
+
+  /** The `sources` route's answer to `app`. */
+  async function sourcesOf(app: { access_token: string }) {
+    return await answered(await appPost("sources", app.access_token, null, {})) as {
+      sources: Record<string, unknown>[]; refused: { path: string; why: string }[];
+      owner_dir: string };
+  }
+
+  it("list the owner's own records beside the platform's, each with the origin it names, " +
+     "and say why a file there does not fit", async () => {
+    const app = await signInApp({ owner: owner() });
+    const listed = () => sourcesOf(app);
+    // No folder yet: no records of the owner's, and nothing refused.
+    expect((await listed())).toMatchObject({ refused: [], owner_dir: "/workspace/sources" });
+    const files: [string, string][] = [
+      ["my-llm.json", own("my-llm", "https://llm.example.com")],
+      ["groq.json", own("groq", "https://llm.example.com")],
+      ["broken.json", "{"],
+      ["notes.md", "not a record"]];
+    await answered(await appPost("tools/file_mkdir", app.access_token, app.session,
+                                 { path: "/workspace/sources", expected_etag: null }));
+    for (const [name, text] of files) {
+      await answered(await appPost("files/write", app.access_token, app.session,
+                                   { path: `/workspace/sources/${name}`, expected_etag: null,
+                                     text }));
+    }
+    const { sources, refused } = await listed();
+    expect(sources.filter((s) => s["origin"] !== null)).toEqual([{
+      id: "my-llm", display_name: "Mine my-llm", help_url: null, suggested: false,
+      connect: ["api_key"], engines: [], credentials: [], signin: null,
+      origin: "https://llm.example.com" }]);
+    // The platform's own record of that id is listed once, as the platform's.
+    expect(sources.filter((s) => s["id"] === "groq").map((s) => s["origin"])).toEqual([null]);
+    expect(refused).toEqual([
+      { path: "/workspace/sources/broken.json", why: expect.stringMatching(/not JSON/) },
+      { path: "/workspace/sources/groq.json", why: expect.stringMatching(/groq/) }]);
+  });
+
+  it("read a record by the key door's own read: one written with a byte-order mark is listed " +
+     "and connects", async () => {
+    const app = await signInApp({ owner: owner() });
+    await answered(await appPost("tools/file_mkdir", app.access_token, app.session,
+                                 { path: "/workspace/sources", expected_etag: null }));
+    await answered(await appPost("files/write", app.access_token, app.session, {
+      path: "/workspace/sources/my-llm.json", expected_etag: null,
+      text: `${String.fromCodePoint(0xfeff)}${own("my-llm", "https://llm.example.com")}` }));
+    const { sources, refused } = await sourcesOf(app);
+    expect(sources.filter((s) => s["origin"] !== null).map((s) => s["id"])).toEqual(["my-llm"]);
+    expect(refused).toEqual([]);
+    const connected = await appPost("connections/key", app.access_token, app.session,
+      { source: "my-llm", key: "own-good-bom", origin: "https://llm.example.com" });
+    expect(connected.status, await connected.clone().text()).toBe(200);
+  });
+
+  it("list a record past what the object keeps inline, a gateway's 25 models, read whole",
+     async () => {
+    const app = await signInApp({ owner: owner() });
+    const text = own("wide-llm", "https://llm.example.com", 25);
+    expect(new TextEncoder().encode(text).byteLength).toBeGreaterThan(INLINE_BYTES);
+    await answered(await appPost("tools/file_mkdir", app.access_token, app.session,
+                                 { path: "/workspace/sources", expected_etag: null }));
+    await answered(await appPost("files/write", app.access_token, app.session,
+      { path: "/workspace/sources/wide-llm.json", expected_etag: null, text }));
+    const { sources, refused } = await sourcesOf(app);
+    expect(sources.filter((s) => s["origin"] !== null).map((s) => s["id"])).toEqual(["wide-llm"]);
+    expect(refused).toEqual([]);
+    expect((await answered(await appPost("files/read", app.access_token, null,
+      { path: "/workspace/sources/wide-llm.json" })))["text"]).toBe(text);
+  });
+
+  it("read one listing of the records' folder, and tell the files past it, never thrown",
+     { tags: ["large"] }, async () => {
+    const app = await signInApp({ owner: owner() });
+    const write = async (name: string, text: string) => await answered(await appPost(
+      "files/write", app.access_token, app.session,
+      { path: `/workspace/sources/${name}`, expected_etag: null, text }));
+    await answered(await appPost("tools/file_mkdir", app.access_token, app.session,
+                                 { path: "/workspace/sources", expected_etag: null }));
+    // Names near the longest a name may be, so more files than one answer of the folder holds
+    // (`RESULT_CHARS`) are few to write; a record before them and one after.
+    await write("aa-llm.json", own("aa-llm", "https://llm.example.com"));
+    for (let at = 0; at < 160; at++) {
+      await write(`f${String(at).padStart(3, "0")}${"x".repeat(240)}.txt`, "x");
+    }
+    await write("zz-llm.json", own("zz-llm", "https://llm.example.com"));
+    const { sources, refused } = await sourcesOf(app);
+    expect(sources.filter((s) => s["origin"] !== null).map((s) => s["id"])).toEqual(["aa-llm"]);
+    expect(refused).toEqual([{ path: "/workspace/sources", why: expect.stringMatching(new RegExp(
+      "^/workspace/sources holds more files than one listing reads: those after " +
+      "f[0-9]{3}x+[.]txt are not read$")) }]);
+  });
+
+  it("tell a plain file at the records' folder as not a folder, the platform's records still " +
+     "listed", async () => {
+    const app = await signInApp({ owner: owner() });
+    await answered(await appPost("files/write", app.access_token, app.session,
+                                 { path: "/workspace/sources", expected_etag: null,
+                                   text: "not a folder" }));
+    const { sources, refused } = await sourcesOf(app);
+    expect(sources.map((s) => s["id"]))
+      .toEqual(expect.arrayContaining([...bundledSources().ids()]));
+    expect(sources.filter((s) => s["origin"] !== null)).toEqual([]);
+    expect(refused).toEqual([{ path: "/workspace/sources",
+                               why: "/workspace/sources is not a folder" }]);
   });
 
   it("call a table tool as the owner itself, and no name the table lacks", async () => {
