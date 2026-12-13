@@ -509,6 +509,14 @@ export function grantedFolders(value: unknown): string[] | null {
 }
 
 /**
+ * The variable that names to a run's agent the folders its run took of those granted, as a
+ * JSON array of their paths, `[]` where none (a sandbox's run, `sandbox/runner/core/engine.ts`
+ * `invocation`); the starter's `AGENTS.md` tells the agent to read it, so every engine's agent
+ * learns them alike, by its shell. Made on the computer, so the doors never learn them.
+ */
+export const FOLDERS_ENV = "TA_FOLDERS";
+
+/**
  * Whether `value` is a count of the runs a device's runner holds now, as it tells its app (its
  * `runs`, up the app's own runner's port or the helper's pipe, `desktop/runner/relay.ts`): a
  * whole number, 0 or more. The helper, its status's reader in the app and the app's host each

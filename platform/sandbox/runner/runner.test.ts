@@ -27,6 +27,7 @@ import { bundledSources } from "../../sources/src/catalog";
 import { newerFirst, pickable, shippedRanking } from "../../sources/src/ranking";
 import { served } from "../../sources/src/served";
 import { runEnv } from "../../sources/src/run-env";
+import { FOLDERS_ENV } from "../../contract/src/device";
 import { EGRESS_ORIGIN, runUrls, sandboxEnv } from "../../contract/src/egress";
 import { HEARTBEAT_MS, LEASE_TTL_S } from "../../contract/src/limits";
 import { readEvent } from "../../contract/src/run-events";
@@ -331,9 +332,12 @@ describe.each(Object.keys(SHAPES))("a run of %s", (engine) => {
     const hooked = !("unsupported" in sources.get(engine)!.cli!.decide);
     expect(Object.keys(seen.env).sort()).toEqual(
       [...new Set([...Object.keys(start.config.env), "PATH", "TMPDIR",
-                   ...Object.keys(SCRATCH_ENV), ...(hooked ? [DECIDE_ENV] : [])])].sort());
+                   ...Object.keys(SCRATCH_ENV), FOLDERS_ENV,
+                   ...(hooked ? [DECIDE_ENV] : [])])].sort());
     // Its working files and its tools' caches go to its agent's scratch, kept between runs.
     expect(seen.env["TA_SCRATCH"]).toBe(`/scratch/${start.agent}`);
+    // No folder of the owner's is granted a sandbox's run, and it is told so.
+    expect(seen.env[FOLDERS_ENV]).toBe("[]");
     const record = sources.get(engine)!.cli!;
     if (record.engine.stdin !== undefined) {
       expect(seen.stdin).toBe("do the thing");
@@ -386,12 +390,19 @@ describe("the invocation", () => {
   });
 
   it("hands each folder its owner granted a run as its record says, each once and in order, " +
-     "and none in a sandbox", () => {
-    const call = (engine: string, folders: string[]) => invocation(served().get(engine)!,
+     "and none in a sandbox; and names them all to the agent alike, on every engine", () => {
+    const made = (engine: string, folders: string[]) => invocation(served().get(engine)!,
       pureStart(engine), {}, { layout: SANDBOX, home: "/h", sessions: "/h", system: "/s",
-                               skills: [], folders }).argv;
+                               skills: [], folders });
+    const call = (engine: string, folders: string[]) => made(engine, folders).argv;
     const granted = ["/Users/me/project", "/Volumes/Disk/x"];
     for (const record of served().values()) {
+      // pi has no flag for them, yet its agent is told them as every other engine's is: a
+      // path holding a character a joined list would split at is still one path.
+      const odd = ["/Users/me/a:b c", "/Users/me/line\nbreak"];
+      expect(JSON.parse(made(record.id, [...granted, ...odd]).env[FOLDERS_ENV]!))
+        .toEqual([...granted, ...odd]);
+      expect(made(record.id, []).env[FOLDERS_ENV]).toBe("[]");
       const each = "argv_each" in record.cli.folders ? record.cli.folders.argv_each : [];
       const handed = granted.flatMap((folder) =>
         each.map((arg) => arg.replace("{folder}", folder)));

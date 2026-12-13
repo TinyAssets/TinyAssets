@@ -258,8 +258,9 @@ jobs:
   # runtime or in Node. Required through `required-tests`' needs; nothing here deploys.
   # One leg a workspace, in parallel. A matrix job's result is every leg's, so one red leg
   # fails `required-tests`. Every workspace in `platform/package.json` has its leg, the
-  # sandbox's `test` split in two (workerd and guards; the runner as root), the owner's
-  # and the gateway's (each suite here, each memory leg in `platform-checks`), and the
+  # sandbox's `test` split in three (workerd, guards and the runner as root: the guards'
+  # template builds never beside the workerd tests, untangle-2026-11/sandbox-stall-1005.md),
+  # the owner's and the gateway's (each suite here, each memory leg in `platform-checks`), and the
   # desktop app's (its guards here, its end-to-end test in `platform-checks`). Each test's
   # budget is its size class's, one a project (platform/ci/classes.ts); the legs leave the
   # large class out (`--tags-filter=!large`), which `platform-sizes` runs. Each leg names
@@ -301,6 +302,8 @@ jobs:
             command: npm run test:guards -w desktop -- --shard=1/1
           - leg: sandbox
             command: npm run test:workerd -w sandbox -- --shard=1/1
+          - leg: sandbox-guards
+            command: npm run test:guards -w sandbox -- --shard=1/1
           - leg: runner
             command: npm run test:root -w sandbox -- --shard=1/1
           - leg: ci

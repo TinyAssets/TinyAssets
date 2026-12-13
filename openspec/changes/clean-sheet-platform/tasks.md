@@ -353,13 +353,20 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
     test stalled 5.9 s on a usual runner, three fail under load (`untangle/sandbox-look-clock`).~~
     The three under load were the runtime's own looks, now out of the run on the tests' fake
     clock, and `:2048`'s 3 s wait is gone (#6087; `untangle-2026-11/sandbox-look-clock.md`).
-  - [ ] `sandbox.test.ts`'s look tests stall to their timeout on CI ("renews on the last numbers
+  - [x] ~~`sandbox.test.ts`'s look tests stall to their timeout on CI ("renews on the last numbers
     read when the record is malformed", "is armed again when a look fails, before the edge"), not
     shown to be that race: found and fixed before a repeat fails the 5 s floor its budget now
-    is (`untangle/sandbox-stall-1005`).
+    is (`untangle/sandbox-stall-1005`).~~ Workerd froze beside the guards' template files, in
+    both (whether a wait on Node was under either is owed in `untangle/workerd-node-wait`); no
+    wait in the look is shown to hang; the guards run in their own leg, unproven, its proof owed
+    (#6089; `untangle-2026-11/sandbox-stall-1005.md`).
   - [ ] `budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
     the factor set from their usual runners' variance; again right after the cutover, whose
     edit leaves `ci/guards` a deleted test's figure (`untangle/budgets-remeasure`).
+  - [ ] The memory legs and the doors' browser test keep workerd's storage on the runner's
+    disk, which their time bounds (the memory legs' scaled by CPU alone, the browser test's
+    fixed) do not cover, as the Vitest runs' did until `untangle/ci-runner-drift`
+    (`untangle-2026-11/ci-runner-drift.md`) put theirs in memory (`untangle/legs-storage-memory`).
 
 ### Step 1. Now: B25, T0b, E2
 
@@ -887,9 +894,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     read-only window in `untangle/desktop-app`, `desktop-app.md`); pairing (done in
     `untangle/desktop-pairing`, `desktop-pairing.md`); keep-awake by the owner's setting
     (done in `untangle/desktop-keep-awake`, `desktop-keep-awake.md`); folder grants one at a
-    time (done in `untangle/desktop-folders`, `desktop-folders.md`, the agent's being told which
-    it has owed there to `untangle/desktop-folders-told`); and the signed release, owed in
-    `desktop-release.md` to `untangle/desktop-release-signed`.
+    time (done in `untangle/desktop-folders`, `desktop-folders.md`, and the agent's being told
+    which it has in `untangle/desktop-folders-told`, `desktop-folders-told.md`); and the signed
+    release, owed in `desktop-release.md` to `untangle/desktop-release-signed`.
   - [x] PL7, the vendors' own agents take runs: a run handed to a main agent (attended to a
     push one, schedules and mail to the owner's own agents by the unattended orders) as mail
     held until it acks, its reply the run's result, each wake record's `can`, `due`, an unread
@@ -1065,9 +1072,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [x] Every row of `docs/commitments.md` proven before the window opens: the window's runner
     refuses to open while a row is owed (`untangle/window-owed-check`, done:
     `window-owed-check.md`; each owed row's own branch proves it).
-  - [ ] The platform makes no model call of its own, proven: a check that fails when the
+  - [x] The platform makes no model call of its own, proven: a check that fails when the
     gateway or the owner's object calls a model outside a run's metered call
-    (`untangle/no-model-call-guard`, research first; `commitments-table.md`).
+    (`untangle/no-model-call-guard`, done: `no-model-call-guard.md`).
   - [x] The verifiers' smaller shape fixes, two of them: a malformed header from our own gateway
     fails the egress call loudly (`untangle/egress-reseal-loud`); the sync's `fullGrant` default
     deleted, so every caller passes one (`untangle/owner-test-seams`) (`verifier-shapes.md`).

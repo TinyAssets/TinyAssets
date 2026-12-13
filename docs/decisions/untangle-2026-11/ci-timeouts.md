@@ -44,6 +44,10 @@ merge-queue runners. Research first (Fact 14), read-only: the Actions REST API (
    so they follow too.
 2. **Every budget scales, the floor too**: `limit()` is `ceil(max(5 s, 4 x slowest) x speed)`.
    At speed 1 every budget is what it was.
+   Corrected by `ci-runner-drift.md`: the speed is the CPU's alone. The slow `npm ci` that
+   item 1 read is the disk, and two disk-slow runners after this merged read as usual (their
+   timeouts unscaled, their CPU work at its usual speed); their tests' storage is now kept in
+   memory instead.
 3. **The reference and every figure are measured**: `node ci/budgets.mjs` over this PR's
    first CI run (49109885491, at `943e2b10f`, all 25 legs passed), whose reports carry the
    median round. One PR run stands in for `budgets-variance.md` item 7's three merge-group
@@ -108,7 +112,7 @@ build host (4 cores, load average 10 to 38 from other sessions), its calibration
   the host's, the fake E2B keeps it, and the Worker's deadlines run on `setTimeout`, so `:2048`
   advances its share (3,055 ms to about 100). `:1005`'s stall is not shown to be that race,
   and is owed anew below.
-- [ ] `sandbox.test.ts`'s look tests stall to their timeout on CI after a first look that
+- [x] ~~`sandbox.test.ts`'s look tests stall to their timeout on CI after a first look that
   logged: `:1005` ("renews on the last numbers read when the record is malformed", job
   151041449215, 5 s) and `:1023` ("is armed again when a look fails, before the edge", job
   151126660159 on #6072's tree, 11 s), each in or after a look that renews (`:1005`'s first look renews too, so start from
@@ -117,7 +121,11 @@ build host (4 cores, load average 10 to 38 from other sessions), its calibration
   `AHEAD_MS` 0, beside 8 CPU hogs or with the test's second look run at the moment the
   runtime's retry came due. Find what the renewing look waits on (`quiet-wait`, `renew-wait`,
   the pause, the resume, the line's hold) and fix it before a repeat fails `sandbox/workerd`'s
-  budget, now its 5 s floor (`untangle/sandbox-stall-1005`).
+  budget, now its 5 s floor (`untangle/sandbox-stall-1005`).~~ No wait in the look is shown to
+  hang: both stalls are workerd frozen (`:1005` reported 0.9 s past its timeout, `:1023` 10.6 s;
+  whether a wait on Node was under either is owed in `untangle/workerd-node-wait`), beside the
+  guards' template files, which now run in their own leg, unproven, its proof owed in
+  `untangle-2026-11/sandbox-stall-1005.md` (#6089).
 - [ ] `budgets-variance.md` item 7, whole: re-measure `budgets.json` over the next three
   merge-group runs after this merges (`live:` three merge-group runs after #6085), then set the
   factor from their usual runners' own variance (4 now; about 2.2 times measured would cover

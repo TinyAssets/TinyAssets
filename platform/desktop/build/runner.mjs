@@ -20,9 +20,10 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+import * as esbuild from "esbuild";
 
 import { digestOf, RUNNER_BUNDLE, TREE_NODE } from "../app/runner-bundle.ts";
 import { NODE_RELEASE, nodeSystem } from "../install/runtime.ts";
@@ -30,8 +31,6 @@ import { placeNode } from "./node.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const platform = join(here, "..", "..");
-const require = createRequire(join(platform, "package.json"));
-const esbuild = require("esbuild");
 
 /** Where the app's host looks for the bundle in a run from this tree (`app/main.ts`). */
 export const BUNDLE = join(here, "..", RUNNER_BUNDLE);

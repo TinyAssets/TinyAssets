@@ -24,7 +24,7 @@
  * script is the first to run (it clears the code from the address bar before anything else).
  */
 import { type App, appList } from "../../contract/src/apps";
-import { HOST, MCP_RESOURCE } from "../../contract/src/identity";
+import { HOST, MCP_RESOURCE, STATIC_PREFIX } from "../../contract/src/identity";
 import { APP_PATH, APPS_PAGE_PATH, CONNECTED_PATH, SIGNED_IN_PATH } from "./config";
 import type { DoorsEnv } from "./env";
 
@@ -35,7 +35,7 @@ const PAGES: Readonly<Record<string, string>> = Object.freeze({
   [CONNECTED_PATH]: "connected.html",
 });
 
-/** The pages' own scripts and style, under `/app/static/` (`STATIC_PREFIX`), by name. */
+/** The pages' own scripts and style, under `STATIC_PREFIX`, by name. */
 export const STATIC: Readonly<Record<string, string>> = Object.freeze({
   "app.js": "text/javascript; charset=utf-8",
   "api.js": "text/javascript; charset=utf-8",
@@ -44,8 +44,6 @@ export const STATIC: Readonly<Record<string, string>> = Object.freeze({
   "connected.js": "text/javascript; charset=utf-8",
   "app.css": "text/css; charset=utf-8",
 });
-
-export const STATIC_PREFIX = `${APP_PATH}/static/`;
 
 /**
  * The strict CSP: this origin's own scripts, style and socket, nothing inline, nothing

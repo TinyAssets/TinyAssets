@@ -10,6 +10,9 @@ The runner-variance rule that #5640's review left (`budgets-ci-3.md` item 4): a 
      - #5635's owner leg (pull request 43733505410, attempt 1), cancelled at its watchdog at 3.24 times, part-way.
    - **How often.** That is 2 legs of 4,323, about 1 run in 150. #5640's builder estimated 2 in 100.
    - **The slowness is there from the job's first step.** Both slow legs' `npm ci` took 30 and 31 s, 4.3 and 4.4 times its usual 7 s, and their checkouts 13 s against 4 to 5. Across all legs, a leg's `npm ci` ratio and its test ratio correlate at 0.66 (merge groups) and 0.60 (pull requests), in logs. So a measurement taken before the tests sees a slow runner.
+     - Corrected by `ci-runner-drift.md`: `npm ci` is disk-bound, and a runner whose disk is
+       slow and CPU is not reads as usual to the CPU calibration (item 4); that runner's tests
+       keep their storage in memory instead.
    - **The slowness is CPU.** `search-cpu.test.ts` measures its thread's own CPU, not the wall. Its distinct-words case read 5,354 ms on #5635's slow runner. On the usual runners of 12 recent merge groups it read 913 to 1,797 ms, in two clusters (about 950, and 1,500 to 1,800): ubuntu-latest runs on more than one CPU type. On the build host it reads 767 to 1,233 ms (median 940, ten runs). So a single-thread V8 workload scales with the runner, and the build host's single thread is about a usual runner's, though its whole test runs are about 2.7 times faster.
 2. **How the limits were applied.**
    - **Budgets.** `ci/classes.ts` `derived()` gave each project's `testTimeout` and `hookTimeout` at config load: the factor of 4 times the slowest test measured (`budgets.json`). `class-check.ts` holds each test to it, and the large tag has its own. Nothing knew the runner.
