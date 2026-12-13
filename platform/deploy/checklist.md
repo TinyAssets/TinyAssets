@@ -34,7 +34,8 @@ environment limited to `main` with no required reviewer, its secrets (made by
 `scripts/platform_setup.py`, every value set only where it is absent), the repository
 variables, and both migration locks pinned. Later runs need only what follows.
 
-**The Cloudflare token: one scope is owed, for mode `logs` (below).** Its
+**The Cloudflare token: one scope is owed, for the split stages' health read (step 4) and
+mode `logs` (below).** Its
 scopes are the one list in its entry below (`CLOUDFLARE_API_TOKEN`).
 - **What the token holds.** `emergency-dns.yml` writes DNS records with it. The stage's first
   `routes` (run 45059834265, 2026-11-22) read and wrote the zone's DNS records with it. You

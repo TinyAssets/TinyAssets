@@ -48,6 +48,9 @@ The research came first (Fact 14).
    `--mode rollback --record <run>`, as a failed smoke does. Under the floor its errors decide
    nothing and the line says so: the smoke decided for the doors, the read-back alone for a
    bound Worker. A read that fails, refused included, stops the run: never a pass (Fact 8).
+   So does a read counting invocations of any version but the two a split serves, an answer
+   out of shape: a version id Workers Logs name otherwise than `versions upload` did would
+   leave the new version's count empty, read as under the floor (review 6319573124).
 3. **Before any change the plan proves the read** (`taken`): the doors' invocations of any
    version over the last hour. Not of the version they serve: before the cutover their only
    invocations are their cron's (every 10 minutes), so a version deployed minutes before had

@@ -2286,7 +2286,10 @@ interface AtSplit {
  * `at`'s errors over its hold, each version's, read from Workers Logs (`tallies`): once its
  * new version answered `floor` invocations, an error rate above its version before's by more
  * than `margin_pct` points throws, `stop` after it; under the floor its errors decide nothing,
- * and the line says what did. A read that fails, refused included, throws: never a pass.
+ * and the line says what did. A read that fails, refused included, throws: never a pass. So
+ * does one counting any version but those two, the only ones a split serves: a version id
+ * Workers Logs name otherwise than the upload did would leave the new version's count empty,
+ * read as under the floor.
  */
 async function healthy(run: Run, did: Reporter["did"],
                        { cloudflare, account }: Pick<Values, "cloudflare" | "account">,
@@ -2301,6 +2304,13 @@ async function healthy(run: Run, did: Reporter["did"],
   }
   if ("refused" in read) {
     throw new Error(`${at.name}'s health read at ${at.share}% failed (${read.refused})${stop}`);
+  }
+  const others = Object.keys(read.tallies).filter((version) => version !== at.id
+    && version !== at.before && tallyOf(read.tallies, version).invocations > 0);
+  if (others.length > 0) {
+    throw new Error(`${at.name}'s health read at ${at.share}% answered out of shape: Workers ` +
+                    `Logs counted invocations of ${others.join(", ")}, though only ${at.id} ` +
+                    `and ${at.before} serve it${stop}`);
   }
   const [fresh, before] = [tallyOf(read.tallies, at.id), tallyOf(read.tallies, at.before)];
   if (fresh.invocations < STAGES.floor) {

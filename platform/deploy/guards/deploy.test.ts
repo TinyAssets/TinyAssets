@@ -3550,8 +3550,14 @@ describe("the rollout record and mode rollback", () => {
       const again = { ...RUN, GITHUB_RUN_ID: "7002" };
       const ours = MADE_ID(WORKERS.length + DOORS_AT + 1);
       const theirs = MADE_ID(DOORS_AT + 1);
-      const w = world({ held: true, logged: { ...fine(), [ours]: [150, 1], [theirs]: [900, 9] } });
+      const logged: Record<string, readonly [number, number] | 403 | 500> =
+        { ...fine(), [ours]: [150, 1], [theirs]: [900, 9] };
+      const w = world({ held: true, logged });
       await runMode(w, "routes", ["--yes"], RUN);
+      // The versions the first run replaced serve no more: the second run's windows hold none.
+      for (const worker of WORKERS) {
+        delete logged[`before-${worker}`];
+      }
       waited(w);
       w.events.splice(0);
       const work = await runMode(w, "dark", ["--yes"], again);
@@ -3628,6 +3634,21 @@ describe("the rollout record and mode rollback", () => {
         "its read-back did")));
     });
 
+    it("stops at a split whose read counts a version neither serving one, never reading the " +
+       "new version's count as empty", async () => {
+      const codemode = MADE_ID(WORKERS.indexOf("codemode") + 1);
+      const w = world({ held: true, kept: { "stray-codemode": NAMES["codemode"]! },
+                        logged: fine({ [codemode]: [0, 0], "stray-codemode": [150, 1] }) });
+      waited(w);
+      await expect(runMode(w, "dark", ["--yes"], RUN)).rejects.toThrow(
+        `${NAMES["codemode"]}'s health read at ${SPLITS[0]}% answered out of shape: Workers ` +
+        `Logs counted invocations of stray-codemode, though only ${codemode} and ` +
+        "before-codemode serve it: the run stops here (--mode rollback --record 7001 takes it " +
+        "back)");
+      expect(serving(w)[NAMES["codemode"]!]).toBe(
+        `${codemode}@${SPLITS[0]},before-codemode@${100 - SPLITS[0]!}`);
+    });
+
     it("counts each version's invocations and errors by Cloudflare's outcomes, stopping on an " +
        "outcome it does not know or an answer out of shape", () => {
       const counted = (version: string, outcome: string, count: unknown) => ({ count, groups: [
@@ -3651,13 +3672,15 @@ describe("the rollout record and mode rollback", () => {
 
     it("reads the doors' invocations of any version before any change: one deployed minutes " +
        "ago may have logged none", async () => {
+      // The plan, before any change: an older version's invocations in the last hour prove the
+      // read, though the one the doors serve logged none (a split's window holds neither).
       const w = world({ held: true, kept: { "older-doors": DOORS },
                         logged: fine({ "before-doors": [0, 0], "older-doors": [6, 0] }) });
-      waited(w);
-      const work = await runMode(w, "dark", ["--yes"], RUN);
+      const work = await runMode(w, "dark", [], RUN);
       expect(work.plan).toContain(PROBED);
       expect(work.plan).not.toContain(SPLITS_REFUSED);
-      expect(serving(w)[DOORS]).toBe(`${MADE_ID(DOORS_AT + 1)}@100`);
+      expect(work.plan).toContain(stagedLine("doors", UNSMOKED("doors"), true));
+      expect(w.events.filter((event) => CHANGE.test(event))).toEqual([]);
     });
 
     it("stops before any change when Workers Logs hold none of the doors' invocations, and " +
