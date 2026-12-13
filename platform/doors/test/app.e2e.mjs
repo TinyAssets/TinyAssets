@@ -211,18 +211,31 @@ async function keep() {
 
 beforeEach(async () => {
   kept = null;
-  // A test that failed on another site (a sign-in's page) left the page there: back on the
-  // app, so this test's changes are read and put back as any other's. Before the first test
-  // the page is blank, and stays so for the sign-in.
-  if (page.url() !== "about:blank" && !page.url().startsWith(`${ORIGIN}/`)) {
-    await page.goto(`${ORIGIN}/app`);
-  }
   if (await signedIn()) {
     await keep();
   }
 });
 
-afterEach(async () => {
+afterEach(async (t) => {
+  try {
+    await restore();
+  } catch (fault) {
+    // Past a failed test node:test drops an `afterEach` fault unseen: logged, as `cleanUp` does.
+    if (t.passed) {
+      throw fault;
+    }
+    console.error(`${t.name}: and putting the owner's state back failed: ${fault.stack}`);
+  }
+});
+
+/** What the test changed of the owner's saved state put back (`kept`), as the hook says. */
+async function restore() {
+  // A test that ended on another site (a sign-in's page) left the page there: back on the app,
+  // so its own changes are put back, and the next test's `beforeEach` keeps none of them. The
+  // page is blank only before the first test.
+  if (page.url() !== "about:blank" && !page.url().startsWith(`${ORIGIN}/`)) {
+    await page.goto(`${ORIGIN}/app`);
+  }
   if (kept === null || !await signedIn()) {
     return;
   }
@@ -246,7 +259,7 @@ afterEach(async () => {
       assert.equal(undone.status, 200, `${kind} ${id}: ${JSON.stringify(undone.body)}`);
     }
   }
-});
+}
 
 /** Each test's own cleanup steps, in the order given, by its context (`cleanUp`). */
 const CLEANUPS = new WeakMap();
@@ -406,7 +419,7 @@ test("the sources screen offers the owner's plans first and keys second, and a k
 });
 
 test("a connected key with no credit says it runs free models only", { timeout: 60_000 },
-     async () => {
+     async (t) => {
   await page.goto(`${ORIGIN}/app#sources`);
   const card = page.locator(".card", { hasText: "OpenRouter" });
   await card.locator("input[type=password]").fill(`sk-or-free-${randomBytes(8).toString("hex")}`);
@@ -415,12 +428,12 @@ test("a connected key with no credit says it runs free models only", { timeout: 
   // The owner's connections lane reads the key's credit after the connect has answered: the
   // test waits for the connection's record to say it (`pays`, which the screen draws), then
   // draws the screen once. A reload ends at the page's load, before the screen's reads draw
-  // the table, so the row's text is waited for.
+  // the table, so the row's text is waited for. It polls until its budget ends (`t.signal`),
+  // so a timed-out body reloads no page a later test is on.
   const pays = async () => (await api("connections/list")).body.connections
     .find((c) => c.source === "openrouter" && c.status === "active")?.pays;
-  const until = Date.now() + 50_000;
   while (await pays() !== false) {
-    assert.ok(Date.now() < until, "the key's connection says it pays for no model");
+    assert.ok(!t.signal.aborted, "the key's connection says it pays for no model");
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   await page.reload();
@@ -1670,7 +1683,7 @@ test("a run that mail started shows its mail, and a file's older versions are re
   // The runs lane starts it on the owner's own schedule; wait for Past runs to list it.
   const read = page.getByRole("button", { name: "Read the mail" }).first();
   for (const deadline = Date.now() + 60_000; await read.count() === 0;) {
-    assert.ok(Date.now() < deadline, "no run that mail started is listed");
+    assert.ok(Date.now() < deadline && !t.signal.aborted, "no run that mail started is listed");
     await page.goto(`${ORIGIN}/app#history`);
     await page.getByRole("heading", { name: "Past runs", exact: true }).waitFor();
     await page.locator("main p.muted", { hasText: "Loading" }).waitFor({ state: "detached" });
@@ -2331,7 +2344,7 @@ test("no payload runs through file names, file text, frames, results, posts or t
   page.off("dialog", onDialog);
 });
 
-test("a malformed hash opens home, with no page error", { timeout: 30_000 },
+test("a malformed hash opens home, with no page error", { timeout: 60_000 },
      async () => {
   await page.goto(`${ORIGIN}/app#data`);
   await page.getByRole("heading", { name: "Your data" }).waitFor();
@@ -2340,7 +2353,7 @@ test("a malformed hash opens home, with no page error", { timeout: 30_000 },
   assert.deepEqual(errors, []);
 });
 
-test("the app refuses to be framed", { timeout: 30_000 }, async () => {
+test("the app refuses to be framed", { timeout: 60_000 }, async () => {
   const evil = await context.newPage();
   await evil.route("https://evil.test/**", (route) => route.fulfill({ status: 200,
     contentType: "text/html", body: `<iframe src="${ORIGIN}/app"></iframe>` +

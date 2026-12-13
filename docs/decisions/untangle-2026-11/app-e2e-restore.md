@@ -19,7 +19,9 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
 - A probe logging the policy and unsettled runs after every test: the policy changes after only
   the sign-in, helper's pin and code mode, and no run waits at any test's end.
 - node:test runs a top-level `afterEach` after a failed or timed-out test, and a failing
-  `afterEach` fails the test it ran after (measured on Node 22.23.5; the docs do not say).
+  `afterEach` fails a test that passed; after a failed test its fault is dropped unseen (measured
+  on Node 22.23.5; the docs do not say). A test's `t.after` runs past the `afterEach`, and
+  `t.passed` there says whether it passed.
   Cypress's advice to clean before rather than after is for its own reloads, and cleaning before
   needs a baseline apart from the story, which this suite has not.
 - Other app e2e files: `follow.test.mjs` holds no owner state; the desktop e2e files write no
@@ -37,18 +39,19 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
    (a fallback, a place) could start one before the hook read the runs. A new test cannot forget
    it. Each such restore in a `finally`, or a `t.after` per test, was copies a new test could
    forget; only files, which the hook cannot tell apart, are each test's own (decision 8).
-2. **What later tests build on is kept by name** (`keep()`, the policy and the connections as
-   they stand). "the owner makes an agent ..." keeps helper's pin after its write; "the sources
-   screen offers ..." keeps the Groq key once its table shows it. Code mode, kept until now only
-   because nothing put it back, now goes back after "every screen opens ..."; nothing after
-   reads it but the CSRF test, which flips whatever it reads. The Test OAuth connection, which no
-   later test reads (M10), now goes after its own test.
+2. **What later tests build on is kept by name** (`keep()`: the policy and all `held()`
+   returns, the connections, API keys, computers and pairings, as they stand). "the owner makes
+   an agent ..." keeps helper's pin after its write; "the sources screen offers ..." keeps the
+   Groq key once its table shows it. Code mode, kept until now only because nothing put it back,
+   now goes back after "every screen opens ..."; nothing after reads it but the CSRF test, which
+   flips whatever it reads. The Test OAuth connection, which no later test reads (M10), now goes
+   after its own test.
 3. **The hooks act only while the page holds the owner's session** (`signedIn`), the one `api`
    calls with: none before the first test signs in, none after "a screen still loading never
-   paints over the signed-out view" signs out. A test that failed on another site (a sign-in's
-   page) leaves the page there, so the `beforeEach` first goes back to `${ORIGIN}/app` whenever
-   the page is off the doors' origin and not the blank page before the first test; the next
-   test's changes are then read and put back as any other's (M16).
+   paints over the signed-out view" signs out. A test that ended on another site (a sign-in's
+   page) leaves the page there, so the `afterEach` first goes back to `${ORIGIN}/app` whenever
+   the page is off the doors' origin and not the blank page before the first test: that test's
+   own changes are put back, and the next `beforeEach` keeps none of them (M16x).
 4. **The inline restores go**, with the `before` reads only they used. The moves test keeps its
    assertion that drifter's run still waits, and the handed-run test (#6082, merged in) its own
    that its run waits; the hook stops both. The no-credit test's unasserted Disconnect click
@@ -91,7 +94,18 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
    `cleanUp` keeps each test's steps in one list, run by one `t.after`: every step runs whichever
    fails, then the first fault is thrown when the test passed, the rest logged (M19); node:test
    stops a test's `after` hooks at the first that throws, which one `t.after` per step let skip
-   the later steps. The `beforeEach` goes back on the app after an off-site failure (decision 3).
+   the later steps. The `beforeEach` went back on the app after an off-site failure (now the
+   `afterEach`, decision 10).
+10. **Review 6086e.** Past a failed test node:test drops an `afterEach` fault unseen, so a
+   refused policy write-back left later tests failing with no word why. The `afterEach` now
+   takes its test and runs `restore()`: a fault fails a test that passed, and past a failed one
+   it is logged, as `cleanUp` does (M20). The off-site `goto` moved from the `beforeEach` to the
+   start of `restore()`, so a test that wrote state and ended on another site has its own
+   changes put back. The no-credit test's poll had its own 50 s deadline inside a 60 s budget,
+   after a wait of up to 30 s: it now polls until its budget ends (`t.signal`), as the mail
+   test's poll also stops on it, so a timed-out body reloads no page a later test is on. The
+   malformed-hash and framing tests (33, 34) had 30 s budgets, no more than one Playwright
+   wait; now 60 s, as the rest.
 
 ## Mutations
 
@@ -116,23 +130,26 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
 | M17 | M15's body failure, and `putBack` writes with etag `""` (the file there, so `conflict`) | dc9eb25e8, its write-back's assert made to fail: 1 fails: 39, telling the write-back's answer, not the body's | 2 fail: 39 telling `'fact' !== 'mutated'`, its cleanup's fault logged; 32 (body passed) telling its cleanup's |
 | M18 | a probe after the payload test: the tests' own files and agents gone (`drifter`, `handed`, `waiter` since decision 9), helper's AGENTS.md not the payload, no API key live | dc9eb25e8: 1 fails: 33, `beat.txt` still there | none fail |
 | M19 | the payload test's two file removals fault (their paths made wrong), so its third step, helper's AGENTS.md written back, must still run; a probe at test 33 reads it | 432b4f7e9: 2 fail: 32 (the first removal's fault), and 33 ("helper's AGENTS.md is still the payload") | 1 fails: 32, telling the first removal's fault, the second logged |
+| M20 | "the default places ..." fails with its places written (M1's mutation), and the hook's policy write-back sends a stale generation, so it is refused | 34a00f3b7: 8 fail (9, 12, 14, 15, 16, 20, 21, 32); 15 tells only its body, and its refused write-back is told nowhere | the same 8 fail; 15's refused write-back is logged under its name ("policy generation changed") |
 
 Test numbers are this head's, where #6080's test is 7, the moves test 10 and #6082's handed-run
 test 11. M1 to M5 and M8 to M10 ran before either merged in, with two tests fewer; M6+M7's "with
-it" and M11 to M13 ran with #6082 in; M14 and M15 at dc9eb25e8; M16 to M19 at this head. M6 to
-M8 read the active connections after each test with a probe copy of the suite (an extra
-`afterEach` logging `connections/list`, run after the hook's). No test reads a stray key, so M8
-and M14 fail none past their own; the probe is M8's proof, as M18 is for the files and the API
-key. No test removes a fallback while its run waits, so the runs-first order has no mutation of
-its own. Unmutated: `npm run test:app -w doors` 49 of 49 (`app.e2e.mjs`'s 46 and
+it" and M11 to M13 ran with #6082 in; M14 and M15 at dc9eb25e8; M16 at 8d5c6d99f; M16x and
+M17 to M19 at the fix 13ba96716 (their "without" at 432b4f7e9 or dc9eb25e8, as each says); M20
+at this head. M6 to M8 read the active connections after each test with a probe copy of the
+suite (an extra `afterEach` logging `connections/list`, run after the hook's). No test reads a
+stray key, so M8 and M14 fail none past their own; the probe is M8's proof, as M18 is for the
+files and the API key. No test removes a fallback while its run waits, so the runs-first order
+has no mutation of its own. Unmutated: `npm run test:app -w doors` 49 of 49 (`app.e2e.mjs`'s 46 and
 `follow.test.mjs`'s 3).
 
 ## Left, and why
 
 - A timed-out test's body is abandoned by node:test, not stopped, so it could still act after
-  the hook runs. None does today: the suite's Playwright waits (30 s) end before each test's
-  budget (60 s or more), so a failed step throws first. Nothing to fix until a test's own wait
-  outlasts its budget.
+  the hooks run. Each budget is 60 s or more, past any one Playwright wait (30 s), so a stuck
+  step throws first; tests 33 and 34 had 30 s and now have 60 s. The two polls that could
+  outlast a budget (the no-credit test's, the mail test's) stop on `t.signal`. A test whose
+  many steps together outrun its budget could still act late; none comes near it today.
 - Files are story state most tests keep (helper and its files), so the hook does not hold them;
   a test that writes files for itself alone removes them, or writes them back, in `cleanUp`.
   Policy, connections, API keys, computers, pairings and waiting runs are the hook's.
