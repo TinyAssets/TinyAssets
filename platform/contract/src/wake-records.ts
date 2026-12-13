@@ -352,6 +352,20 @@ export function admittedMethods(kinds: readonly WakeKind[] = wakeKinds()): strin
 }
 
 /**
+ * The admitted methods as a registering agent is told them: `pull`, then each push with its
+ * record's vendor. `agent_register`'s description spells it as `{DELIVERY_METHODS}`, filled
+ * where the tools are served (`doors.ts` `toolTable`), so a record added or removed changes it.
+ */
+export function methodsSaid(kinds: readonly WakeKind[] = wakeKinds()): string {
+  const [pull, ...pushes] = admittedMethods(kinds);
+  const named = pushes.map((method) =>
+    `${method} (${kinds.find((kind) => kind.delivery_method === method)!.vendor})`);
+  const said = `${pull} (it reads on its own schedule)`;
+  return named.length === 0 ? said : `${said}, or its app's push: ` +
+    (named.length === 1 ? named[0] : `${named.slice(0, -1).join(", ")} or ${named.at(-1)}`);
+}
+
+/**
  * Whether `host` is our zone or in it, where `mcp.` is internal: a callback the platform rang
  * there would call itself.
  */

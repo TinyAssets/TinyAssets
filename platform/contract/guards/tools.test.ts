@@ -16,10 +16,9 @@ import { describe, expect, it } from "vitest";
 
 import profiles from "../profiles.json" with { type: "json" };
 import {
-  argsSchema, CLIENT_PROFILES, DEFAULT_PROFILE, doorTable, profileNames, type Tool, toolNames,
-  toolTable,
+  CLIENT_PROFILES, DEFAULT_PROFILE, doorTable, profileNames, type Tool, toolNames, toolTable,
 } from "../src/doors";
-import { admittedMethods } from "../src/wake-records";
+import { admittedMethods, methodsSaid, wakeKinds } from "../src/wake-records";
 
 /**
  * The mailbox tools, which a run never holds: its mail is its input, and its
@@ -274,14 +273,20 @@ describe("tool table guard", () => {
       .toEqual(["board_digest in run names mailbox_ack"]);
   });
 
-  it("tells a registering agent every delivery method the wake records admit, and no other",
-     () => {
-    const row = doorTable().find((door) => door.door === "registerPropose")!;
-    const said = String((argsSchema(row.args)["properties"] as
-      Record<string, Record<string, unknown>>)["delivery_method"]!["description"]);
-    const named = said.match(/[a-z]+(?:_[a-z]+)*/g)!
-      .filter((word) => admittedMethods().includes(word) || word.includes("_"));
-    expect([...new Set(named)].sort()).toEqual([...admittedMethods()].sort());
+  it("serves a registering agent the delivery methods as the wake records make them", () => {
+    const served = toolTable().find((tool) => tool.name === "agent_register")!;
+    const field = (served.input["properties"] as
+      Record<string, Record<string, unknown>>)["delivery_method"]!;
+    expect(field["description"]).toBe(`How the agent is reached: ${methodsSaid()}`);
+    const said = methodsSaid();
+    for (const kind of wakeKinds().filter((each) => each.delivery_method !== null)) {
+      expect(said.split(`${kind.delivery_method} (${kind.vendor})`).length).toBe(2);
+    }
+    expect(said.startsWith(`${admittedMethods()[0]} (it reads on its own schedule)`)).toBe(true);
+    const copilot = wakeKinds().find((kind) => kind.id === "copilot_agent_task")!;
+    expect(methodsSaid(wakeKinds().filter((kind) => kind.id !== copilot.id)))
+      .not.toContain(copilot.delivery_method);
+    expect(methodsSaid([])).toBe("pull (it reads on its own schedule)");
   });
 
   it("serves the digests and code mode, each with its door", () => {

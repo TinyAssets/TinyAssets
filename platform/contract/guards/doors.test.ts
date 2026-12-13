@@ -18,6 +18,7 @@ import {
 } from "../src/doors";
 import * as LIMITS from "../src/limits";
 import { CLIENT_WAIT_MS, RUN_WAIT_MS, SLOT_WAIT_MS } from "../src/limits";
+import { methodsSaid } from "../src/wake-records";
 
 /** What `act` threw: a refusal, or a test failure when it threw nothing. */
 function refusalOf(act: () => unknown): Error & { code?: string } {
@@ -253,12 +254,14 @@ describe("the door table", () => {
       .toHaveProperty("expected_etag", null);
   });
 
-  it("serves each tool its door's tool, capability and arguments, each limit it names filled",
+  it("serves each tool its door's tool, capability and arguments, each name it spells filled",
      () => {
-    // The row as written, each `{NAME}` in it the contract limit of that name.
+    // The row as written, each `{NAME}` in it the contract limit of that name, or the delivery
+    // methods as the wake records say them.
+    const texts: Readonly<Record<string, unknown>> = { ...LIMITS,
+                                                       DELIVERY_METHODS: methodsSaid() };
     const filled = (value: unknown): unknown => JSON.parse(JSON.stringify(value).replace(
-      /\{([A-Z][A-Z0-9_]*)\}/g, (_, name: string) => String(
-        (LIMITS as Readonly<Record<string, unknown>>)[name])));
+      /\{([A-Z][A-Z0-9_]*)\}/g, (_, name: string) => String(texts[name])));
     for (const { door: name, capability, input, ...tool } of toolTable()) {
       const door = doorRow(name);
       expect(capability).toBe(door.capability);
@@ -284,7 +287,8 @@ describe("the door table", () => {
     const tool = { ...row("agentSubmit")["tool"] as Record<string, unknown>,
                    description: "Waits at most {NO_SUCH_LIMIT} ms" };
     expect(doorProblems(changed("agentSubmit", { tool })))
-      .toEqual(["agentSubmit: a {NO_SUCH_LIMIT}, which names no limit of the contract's"]);
+      .toEqual(["agentSubmit: a {NO_SUCH_LIMIT}, which names no limit of the contract's nor " +
+                "a text the records make"]);
   });
 
   it("classes each door as admission reads it", () => {

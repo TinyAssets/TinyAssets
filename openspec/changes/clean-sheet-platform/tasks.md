@@ -885,7 +885,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [ ] PL8b, the Copilot cloud agent's connect steps: the repository's MCP settings carrying
     an owner key in an Agents secret, filed as an app a key connects (which `apps.json`, made
     for apps that sign in, cannot say yet), then live, a Pro or Pro+ token starting a task
-    that reaches the door, reads its hand-off and replies (`untangle/wake-copilot-connect`).
+    that reaches the door, reads its hand-off and replies, and the status a token without
+    "Agent tasks" gets recorded, settling the record's `token_dead`
+    (`untangle/wake-copilot-connect`).
   - [ ] PL9, the app: each run's place and state, the devices screen, the overrides and "Move
     to…", the steer before a sandbox opens, the vendors' own connects first and an API key
     second, the one question a key-only owner's connect asks, the waiting run's "this run,
