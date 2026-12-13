@@ -114,6 +114,12 @@ one, and installing it copies it. The format and install by copy come before the
   folder on every engine. "Your own `agents_list` entry" in `AGENTS.md` and
   `rooms-and-board` named no entry; it now says which, and that a connection has no room
   until its registration is approved (Fact 17; review 6320500344).
+- Removed (review 6320721052), a special case: `Ledger.#identity` answered null for an
+  identity with "more" than one enabled agent, which the registry's unique key
+  (`outside_client`, `outside_family`, since migration 44) never allows, and that dead
+  branch read as a second null case the text did not name. It takes the identity's one
+  enabled agent now; the text was true and stays (`ledger.test.ts` "is one agent per outside
+  identity").
 - Found, left as decided: `main`'s `AGENTS.md` sits within 20% of two fixed bounds a guard
   holds, the 512 characters (510) and the starter's instructions budget (3,261 of 3,276
   bytes). Both are fixed copy that never grows with use.

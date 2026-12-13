@@ -1474,7 +1474,7 @@ export class Ledger {
     return this.#self(origin);
   }
 
-  /** The id an actor posts and reads as, or refused: an outside identity not one agent. */
+  /** The id an actor posts and reads as, or refused: an outside identity with no enabled agent. */
   #self(actor: Actor): string {
     const me = this.#identity(actor);
     if (me === null) {
@@ -1485,7 +1485,7 @@ export class Ledger {
 
   /**
    * The id an actor posts and reads as: the owner, its own agent's, or an outside identity's
-   * one enabled agent (null when it has none, or more). A read.
+   * agent while enabled (null when it has none: the registry holds one per identity). A read.
    */
   #identity(actor: Actor): string | null {
     if (actor === null) {
@@ -1494,11 +1494,10 @@ export class Ledger {
     if (isNative(actor)) {
       return nativeId(actor.native);
     }
-    const rows = this.#sql.exec<{ agent_id: string }>(
+    return this.#sql.exec<{ agent_id: string }>(
       "SELECT agent_id FROM outside_agents WHERE outside_client = ? AND outside_family = ? " +
         "AND disabled_reason IS NULL", actor.client, actor.family,
-    ).toArray();
-    return rows.length === 1 ? rows[0]!.agent_id : null;
+    ).toArray()[0]?.agent_id ?? null;
   }
 
   /**
@@ -1585,8 +1584,8 @@ export class Ledger {
 
   /**
    * Each agent with the room `actor` posts in to reach it, or, on the actor's own entry, its
-   * room with the owner; null for an outside identity that is not one enabled agent, which
-   * posts nowhere. A read.
+   * room with the owner; null for an outside identity with no enabled agent, which posts
+   * nowhere. A read.
    */
   withRooms<A extends { readonly agent_id: string }>(actor: Actor, agents: readonly A[]):
       Roomed<A>[] {

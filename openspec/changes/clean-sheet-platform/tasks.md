@@ -987,7 +987,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     published by any owner, installed by copy (`untangle/packages`); then 8, the "New agent" form
     a template picker that writes the agent's files (`untangle/template-picker`).~~ Split by
     `untangle/packages`: the format and install by copy, done (`packages.md`); 8, the template
-    picker, owed on `packages.md`'s template-picker line.
+    picker, owed on `packages.md`'s template-picker line; "published by any owner", one owner's
+    package found and installed by another, owed on its package-directory line
+    (`untangle/package-directory`, after call 16).
   - [x] 10. Code mode off by default until H2 passes (§5; `untangle/codemode-off`): the owner's
     switch off by default, `code` withheld and refused saying why (`codemode-off.md`).
   - [ ] 11. Fact 15: each retention an owner setting, off keeping forever, or a ceiling with its
