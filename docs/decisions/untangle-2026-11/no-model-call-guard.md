@@ -155,9 +155,9 @@ so it cannot single out `meter.ts`.
      `dispatch`), where it is ours, or where the value itself opens (`opensItself`) if it is a
      package's, since a package's type holds what it holds as its own (a `ServerResponse`
      taken as a stream is none); or it lacks one of the value's openers, or holds it as no
-     opener (an `EventEmitter`, a type parameter with no bound, a type of ours:
-     `{ request(o): Promise<unknown> }` for an undici `Agent`); or it is ours and lacks a
-     member that carries one; or its index signature takes such a member as a type that
+     opener (an `EventEmitter` or `Object`, for a value that itself opens; a type parameter with no
+     bound, a type of ours: `{ request(o): Promise<unknown> }` for an undici `Agent`); or it is ours
+     and lacks a member that carries one; or its index signature takes such a member as a type that
      loses it (`Record<string, unknown>` takes `pool` as `unknown`: `slotOf`); or a member of ours,
      a package type's type argument, or an element, index or answer loses one in turn; or it is a
      union with any member the value fits that loses one (every member, where it fits none: a callee
@@ -215,8 +215,12 @@ so it cannot single out `meter.ts`.
    does; each new caller of a function of ours whose body holds an allowed reach
    (`trustedFetch`, which `forward.ts` hands on), counted once where its body is; what a package
    does with a value its own type keeps; a value thrown, which a `throw` takes as no type
-   (counted only where a catch of ours casts it back); a value spread into a call's arguments,
-   which the
+   (counted only where a catch casts it back to a type that opens or hands one: a cast to a type
+   of ours, as our `Opener`, or `viaAny(e)`, counts nothing); a value of ours that holds a
+   carrier in a member, taken as a package's type that can open nothing (`Object`,
+   `EventEmitter`: a `class Tap extends EventEmitter { readonly pool = new Agent() }` stored in a
+   field typed `EventEmitter`, its pool read later through `as any`; review 6320686598); a value
+   spread into a call's arguments, which the
    compiler takes as no type (`pool.on(...(args as [string, any]))`); a value a package's own
    declaration types `any`, but a
    call's answer from a carrier; a type predicate or assertion function of ours that narrows a value
@@ -231,9 +235,11 @@ so it cannot single out `meter.ts`.
    The name-based rule and its round-1 exceptions in the isolation kit are gone: the kit is
    main's but for three exports the guard uses (`wrapper`, `unwrapped`, and `walk`, which
    gains a one-line doc comment). The owner app's pages import one another by the path the
-   doors serve them at (`/app/static/`): the mapping the doors' reads guard compiled with
-   moves to the answer-reads kit (`SERVED`), held there to `doors/src/pages.ts`
-   `STATIC_PREFIX` by the doors' guard, and this guard compiles with it too. The Workers'
+   doors serve them at: the mapping the doors' reads guard compiled with moves to the
+   answer-reads kit (`SERVED`), built from `STATIC_PREFIX`, which moves from
+   `doors/src/pages.ts` into the contract (`contract/src/identity.ts`, from `identity.json`'s
+   `first_party.resource`) so the doors and the kit read its one copy (review 6320686598), and
+   this guard compiles with it too. The Workers'
    counts stand but E2B's transport (6: its handed fetch stored, and each call) and
    `meter.ts` (1: its caller's fetch handed to pi-ai).
 4. **No Worker binds Workers AI, nor a fetch that is no Worker of ours**, read from every
@@ -270,11 +276,11 @@ so it cannot single out `meter.ts`.
    handed on, the relay's fetch and its socket's lines, the device's handed fetch, the run's
    doors, the link's socket, the hook's stdio), its helper's 1 (the token's poll, each
    relayed fetch, and a runner's socket's lines) and installer's 3 (an engine's packages, the
-   pinned runtime, a release's files and attestation), the app's 8 (its API, sign-in and
-   pairing, pages opened in the owner's browser, the window's loads, the folder picker's parent
-   window, the link's socket, the helper's local socket) and the doors' 3 pages (calls to the doors'
-   own origin; `api.js`'s 3 since round 3, its `WebSocket.CLOSED` and `WebSocket.CONNECTING` reads
-   no longer counted). The sandbox runner's egress probe stayed at 5 in round 3: its datagram
+   pinned runtime, a release's files and attestation), the app's 7 (its API, sign-in and
+   pairing, pages opened in the owner's browser, the window's loads and its folder picker's
+   parent window, the link's socket, the helper's local socket) and the doors' 3 pages (calls to the
+   doors' own origin; `api.js`'s 3 since round 3, its `WebSocket.CLOSED` and `WebSocket.CONNECTING`
+   reads no longer counted). The sandbox runner's egress probe stayed at 5 in round 3: its datagram
    socket's `send` counts where `createSocket` did. Round 5's taint rule (decision 3) adds 15 sites,
    each a value Node types as a socket taken as a stream: the two hook entries' stdin, stdout and
    stderr handed to their commands (6 each, new rows), and a local socket read as lines by the

@@ -28,6 +28,7 @@ import { join, relative } from "node:path";
 
 import ts from "typescript";
 
+import { STATIC_PREFIX } from "../../contract/src/identity.ts";
 import { PLATFORM } from "../paths.ts";
 
 /** One read of an answer's field: its door, the field, and where, `<path>:<line>`. */
@@ -48,11 +49,10 @@ export interface AnswerReads {
 
 /**
  * Where the owner app's scripts import one another from (`paths`): the path the doors serve
- * them at (`doors/src/pages.ts` `STATIC_PREFIX`, which the doors' guard holds this to), by the
- * folder they are in.
+ * them at (the contract's `STATIC_PREFIX`), by the folder they are in.
  */
 export const SERVED: Readonly<Record<string, readonly string[]>> =
-  Object.freeze({ "/app/static/*": ["doors/app/*"] });
+  Object.freeze({ [`${STATIC_PREFIX}*`]: ["doors/app/*"] });
 
 /** The modules the answers' types are declared in, from `platform/`. */
 const ANSWER_TYPES = Object.freeze(["contract/src/requests.ts", "contract/src/owner.ts"]);

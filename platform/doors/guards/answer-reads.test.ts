@@ -17,7 +17,7 @@ import {
 } from "../../ci/kit/answer-reads";
 import { PLATFORM } from "../../ci/paths";
 import { doorTable } from "../../contract/src/doors";
-import { STATIC, STATIC_PREFIX } from "../src/pages";
+import { STATIC } from "../src/pages";
 
 /** Every module of the doors' own source, from `platform/`. */
 function sources(dir: string): string[] {
@@ -112,10 +112,6 @@ describe("the owner's answers the doors read", { tags: ["large"] }, () => {
     expect(table.filter((each) => !read.includes(each)), "declared, not read").toEqual([]);
     expect(undeclared.map(({ door, field, at }) => `${at}: ${door}.${field}`)).toEqual([]);
     expect(unheld).toEqual([]);
-  });
-
-  it("are read from the app's scripts by the path the doors serve them at", () => {
-    expect(SERVED).toEqual({ [`${STATIC_PREFIX}*`]: ["doors/app/*"] });
   });
 
   it("past what the doors read, are typed by the doors' tests as the owner answers them", () => {
