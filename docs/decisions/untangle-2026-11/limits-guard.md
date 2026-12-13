@@ -61,24 +61,34 @@ lacked.
 
 ### The guard, `platform/ci/guards/limits.test.ts`
 
-- **Findings**: every module constant whose value is a number and every number field of a
-  module record, in Worker and runner source, and every key of a Worker config's `limits`. A
-  value is worked out from the syntax tree (literals, arithmetic, `Math`'s rounding and bounds,
-  `Number.MAX_SAFE_INTEGER`, other constants, imports and re-exports followed), so the ci
-  workspace reads every file without importing a Worker module.
+- **Findings**: every module constant whose value is a number, each class's `static readonly`
+  field, and every number field of a module record or element of a list, nested ones too, in
+  Worker and runner source, and every key of a Worker config's `limits`. A value is worked out
+  from the syntax tree (literals, arithmetic, `Math`'s rounding and bounds,
+  `Number.MAX_SAFE_INTEGER`, other constants, a class's statics, imports and re-exports
+  followed), so the ci workspace reads every file without importing a Worker module. A
+  constant whose initializer spells a number literal the guard cannot work out
+  (`cond ? 7 : 9`, `NAMES.length * 3`) is a finding of no value, which fails until it is listed
+  as no cap or written so the guard can (review 6318768337).
 - **A row** (six cells) ties what its Where cell names: a code span that is a path sets the file
   for the names after it, and each name resolves through that file's imports to where it is
   defined. A record's name ties each of its number fields. Each tied number must be stated in
-  the row's Value cell, as the audit writes numbers: grouped or plain; a whole or exact binary
-  unit (`4 MiB`, `256 Ki units`); a time (a name ending `_S`, `_MS`, `_DAYS`, `...S`, `...Ms`)
-  with its unit, in any unit it is exact in. A name that is no number (a method a row names)
-  must still be in its file.
+  the row's Value cell in the Where cell's order, each found from where the one before it was,
+  as the audit writes numbers: grouped or plain; a whole or exact binary unit (`4 MiB`,
+  `256 Ki units`, `1 PiB`); a time (a name ending `_S`, `_MS`, `_DAYS`, `...S`, `...Ms`) with
+  its unit, in any unit it is exact in. A row naming a constant or static whose number the
+  guard cannot work out (`Number("9")`) fails "cannot work out its number"; only a name that
+  is no constant (a method a row names) passes by being in its file. Its Class cell is one of
+  the audit's classes, the bullets of its first list (Fact 15's four kinds and no rate limit),
+  or `none (owed to` a branch `)` while a branch owes the cap's fix.
 - **No cap**: the new "Not caps" table at the audit's end lists, by file and kind, each number
   that bounds nothing a user does. A kind is a bullet of the "Not listed" list that starts
-  `**kind**:`, and only those.
-- **Fails**: a finding neither tied nor listed (file, line, value); a row or entry naming what
-  is not in source; a value its row does not state; a number both tied and listed; a kind the
-  list does not define; a name before any file.
+  `**kind**:`, and only those. A record's name there covers its fields, but those that only
+  rename a constant, which settle with it (`REFUSALS`' `retryAfterS: STORAGE_BUSY_RETRY_S`).
+- **Fails**: a finding neither tied nor listed (file, line, value, or that it cannot be
+  worked out); a row or entry naming what is not in source; a constant a row names that cannot
+  be worked out; a value its row does not state in order; a number both tied and listed; a
+  class or kind the audit does not define; a name before any file.
 
 ### Decisions
 
@@ -105,6 +115,17 @@ lacked.
   exact with those edits.
 - **Comments**: the three source comments that said "40 GiB" say 40,000 MiB
   (`contract/src/file-defaults.ts`, `limits.ts`, `policy-document.ts`).
+- **What reading nested records, lists and statics found** (review 6318768337): the owner's
+  settings' ranges (`FILE_SETTINGS`, `MODEL_SETTINGS`, `WAKE_SETTINGS`' fields) are tied to the
+  rows of the settings they range, each Value cell stating low then high; `READS` (1 and 2)
+  to its row, whose `SPEAKS` is data (`speaks.json`), so the row names that file. The rest is
+  no cap: the fixed codes' statuses and retry hints (`REFUSALS`), the close codes, cron's
+  fields, the named ports, `CURSOR_NONE`, the probes' networks (`protocol`); `CHUNK_RECORDS`,
+  `MoveTable`'s statics, a probe's run id, the helper's descriptor (`layout`); `CODE_VM_LIMIT`,
+  a message stating a cap (`shown`); and the Responses tiers' price multiples, under a new kind,
+  `price`, which an owner's spend caps bound.
+- **`READ_DEFAULT_BYTES`** is a `page` (a `file_read` window the caller pages past, or asks
+  more of), not a row of class `default`, which is no Fact 15 kind.
 
 ### The audit's gaps, fixed
 
@@ -120,29 +141,40 @@ lacked.
   `SOCKET_TICKET_S`, `OWNER_SOCKETS`, `TAIL_FRAME_UNITS`, the gateway's OAuth `ANSWER_MAX`, the
   egress scope's nine bounds, the inbound headers', the OIDC token's and JWKS's,
   `CONNECTION_LIMITS.maxFlowRows` and `pendingTtlS`, `EGRESS_LIMITS.refusalsKept`.
-- New rows, each with its class and reason: `HOOK_TIMEOUT_S` (default), `HOOK_ANSWER_BYTES`,
-  `PAIR_S`, `MAX_DEVICES` and `MAX_PAIRINGS`, `INBOUND_AGENT_MAX`, `CACHED_CENTER_MAX`,
-  `LISTING_ANSWER_MAX`, `RUN_FALLBACKS`, `CARRY_MAX_BYTES`, `CONTROL_TEXT_MAX` (technical
-  ceilings), `WHSEC`, `RING_MAX` (vendor limits).
-- The Summary recounted over every six-cell row: 227 (tier 2, owner setting 13, vendor limit
-  15, technical ceiling 195, default 2). Before this change the rows were 215, not the 212
+- New rows, each with its class and reason: `HOOK_ANSWER_BYTES`, `PAIR_S`, `MAX_DEVICES` and
+  `MAX_PAIRINGS`, `LISTING_ANSWER_MAX`, `CARRY_MAX_BYTES`, `CONTROL_TEXT_MAX` (technical
+  ceilings), `WHSEC`, `RING_MAX` (vendor limits); `HOOK_TIMEOUT_S`, `INBOUND_AGENT_MAX`,
+  `RUN_FALLBACKS` (`none (owed to` its branch `)`, below).
+- The Summary recounted over every six-cell row: 225 (tier 2, owner setting 13, vendor limit
+  15, technical ceiling 192, none owed 3). Before this change the rows were 215, not the 212
   stated (186 technical ceilings, not 183).
-- 273 names listed as no cap, by kind (a record's name covers its fields).
+- 292 names listed as no cap, by kind (a record's name covers its fields).
 
-### Reported for the founder's call
+### The five caps no platform fact stood behind (review 6318768337)
 
-Each kept with its row, which says it is reported:
-- `contract/src/agent-definition.ts` `HOOK_TIMEOUT_S`, 60 s: a hook's run when its definition
-  names none. On by default, so no owner setting; the agent's own files override it. Class
-  `default`, which is none of Fact 15's kinds (nor is `READ_DEFAULT_BYTES`').
-- `contract/src/device.ts` `PAIR_S`, 900 s: a pairing code's life, kept as a credential's
-  (RFC 8628's `expires_in`); no platform fact forces 900.
-- `contract/src/limits.ts` `RUN_FALLBACKS`, 7: a ceiling past every vendor's (OpenRouter's 3),
-  set at what a free key was served on 2026-12-08; no platform fact forces 7.
-- `contract/src/limits.ts` `INBOUND_AGENT_MAX`, 64: below an agent id's 128, so an agent with a
-  longer id gets no inbound binding; it lifts with a rebuild of that exported table.
-- `doors/src/events.ts` `CACHED_CENTER_MAX`, 512: the old schema's bound on a field that goes by
-  an owed `live:` line (`ledger-shape.md`).
+Each an engineering call under Fact 15 (an owner setting off by default, a recorded technical
+ceiling with its real reason, or nothing), fixed here or owed below:
+- `doors/src/events.ts` `CACHED_CENTER_MAX`, 512: nothing. The command center an old client
+  cached is stored nowhere, only kept in the subscription's id, and `MCP_BODY_MAX` holds the
+  request, so the bound and its row are gone; a center of any length is taken
+  (`doors/test/events.test.ts` takes 513 units).
+- `contract/src/device.ts` `PAIR_S`, 900 s: a technical ceiling, its reason corrected. A pairing
+  nobody answers holds its row, one of `MAX_PAIRINGS`, and its device code stays a bearer
+  credential until it lapses; only its life ends it. 900 s is RFC 8628's example and GitHub's.
+- `contract/src/limits.ts` `RUN_FALLBACKS`, 7: none of Fact 15's kinds. No platform fact forces
+  7: the vendor's own list limit (its record's `Fallbacks.most`, a vendor limit) is what binds,
+  and a call through the gateway naming more than 7 is refused `unmetered`. Owed to
+  `untangle/fallbacks-vendor-limit`.
+- `contract/src/limits.ts` `INBOUND_AGENT_MAX`, 64: none of Fact 15's kinds while an agent id may
+  be 128. Owed to `untangle/inbound-agent-width`, a rebuild of the exported `inbound_bindings`
+  table that widens its CHECK.
+- `contract/src/agent-definition.ts` `HOOK_TIMEOUT_S`, 60 s: on by default, so no owner setting,
+  and no fact forces 60. The call: off by default, a hook with no `timeout_s` running until its
+  engine's own hook timeout (600 s in Claude Code's and Gemini CLI's records) or the run's end.
+  Not made here: past an engine's timeout the engine ends the dispatcher, whose hook runs in a
+  process group of its own and would outlive it, so the dispatcher must first stop its hooks
+  when it is ended, and how each engine ends a hook is research first (Fact 14). Owed to
+  `untangle/hook-timeout-setting`.
 
 ### Mutation runs
 
@@ -157,6 +189,10 @@ numbers (failing first).
 | `CACHED_CENTER_MAX` renamed in `doors/src/events.ts`, its row left | fails: the row `names no CACHED_CENTER_MAX: correct or delete the row`, and the new name is in no row |
 | `const MUTANT_RETRY_S = 30;` in `owner/src/wakes.ts`, listed as `timing` | passes |
 | the same, listed as `retries` | fails: `"retries" is none of the "Not listed" kinds (timing, page, cache, disk, layout, protocol, derived, shown, operator, tuning)` |
+| `OWNER_SOCKETS` written `Number("1024")` (after review 6318768337) | fails: `limits-audit.md:368: owner/src/relay.ts OWNER_SOCKETS: cannot work out its number` |
+| `const MUTANT_PICK = Date.now() > 0 ? 7 : 9;` added to `owner/src/relay.ts` | fails: `platform/owner/src/relay.ts:480: MUTANT_PICK holds a number the guard cannot work out` |
+| row 276's Value cell `60 s; 30 s; 3` (its names `STORAGE_BUSY_RETRY_S`, `ARCHIVE_RETRY_S`, `ARCHIVE_FAILS_TOLD`) | fails: `ARCHIVE_RETRY_S is 60, which the row's Value cell does not state in the Where cell's order` |
+| row 276's class `default` | fails: `the class "default" is none of the audit's classes (tier, owner setting, vendor limit, technical ceiling, no rate limit), nor "none (owed to `<branch>`)"` |
 
 The guard's own tests hold the rest: a renamed constant's changed value, a number both tied and
 listed, an entry naming nothing, a row naming a constant through the file that imports it, a
@@ -174,6 +210,18 @@ method and a private method a row names.
   `.strings`), and the truncations `owner/src/ledger.ts` (a display name's 80),
   `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64),
   `sandbox/runner/core/frames.ts` (128). Until then a new literal cap is the reviewer's to find.
-- [x] The commitments table's `limits` row (#6065, merged during this PR's CI): set to
-  `proven-by-test-only` here, citing `platform/ci/guards/limits.test.ts` "ties
-  every number in Worker and runner source to limits-audit.md, as a cap or no cap".
+- [ ] `untangle/inbound-agent-width`: `INBOUND_AGENT_MAX` widened to an agent id's 128 by a
+  rebuild of the exported `inbound_bindings` table (`owner/guards/frozen-bounds.test.ts`,
+  `owner/test/admit.test.ts`), its row a technical ceiling of no number or gone.
+- [ ] `untangle/fallbacks-vendor-limit`: a call's and a start's fallbacks held to the vendor's own
+  list limit (its record's `Fallbacks.most`) at the gateway (`gateway/src/forward.ts`), the
+  owner's reserve (`owner/src/egress.ts`) and the sandbox (`contract/src/sandbox.ts`),
+  `RUN_FALLBACKS` and its row gone.
+- [ ] `untangle/hook-timeout-setting`: a hook's `timeout_s` off by default (`sandbox/runner/core/
+  engine.ts` `runHooks`, `core/hooks.ts`), the dispatcher stopping its hooks when its engine
+  ends it, after research on how each engine ends a hook past its own timeout;
+  `HOOK_TIMEOUT_S` and its row gone.
+- [x] The commitments table's `limits` row (#6065, merged during this PR's CI) cites
+  `platform/ci/guards/limits.test.ts` "ties every number in Worker and runner source to
+  limits-audit.md, as a cap or no cap" for what it holds, and stays `owed` on the four lines
+  above (review 6318768337); `tasks.md` Step 5 item 11 owes them as unticked lines.

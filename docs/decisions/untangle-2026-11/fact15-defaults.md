@@ -105,8 +105,11 @@ the deploy kit's copies and the Workers' configs.
   30 days and `approvalTtlS` a day, `POLICY_LIMITS.proposalTtlS` 90 days) each go into one of
   Fact 15's kinds (`untangle/fact15-caps`).
 - [x] Each ceiling's share of the 10 GB room gets its reason (`untangle/fact15-caps`), and a
-  guard holds every cap and retention in source to `limits-audit.md` (`untangle/limits-guard`).
-  Done: the shares in `fact15-caps.md`, the guard in `limits-guard.md`.
-- [x] `tasks.md` Step 5's call-11 line (#5730) is ticked by whichever of
-  `untangle/fact15-defaults-2`, `untangle/fact15-caps` and `untangle/limits-guard` lands last,
-  since it names all three. Ticked by `untangle/limits-guard`, the last (`limits-guard.md`).
+  guard holds every named number in source to `limits-audit.md`, as a cap or no cap, and each
+  row's class to Fact 15's kinds (`untangle/limits-guard`). Done: the shares in
+  `fact15-caps.md`, the guard in `limits-guard.md`.
+- [ ] The rest of the call-11 line, owed as `tasks.md` Step 5 item 11's unticked lines: each
+  literal cap named so the guard holds it (`untangle/limits-literals`), and the three caps of no
+  Fact 15 kind yet (`untangle/inbound-agent-width`, `untangle/fallbacks-vendor-limit`,
+  `untangle/hook-timeout-setting`). `tasks.md` Step 5's call-11 line (#5730) is ticked by the
+  last of them.

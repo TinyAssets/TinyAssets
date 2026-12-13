@@ -131,5 +131,5 @@ when either is gone) and on the engine's session, which this change keeps.
   naming the store's size and the disk's, and a store copy let go that the next sync-in
   fetches again. Done (`session-store-pressure.md`): `ta.disk_low`, the store's copies let go
   under pressure and fetched by a resume; Codex's second copy cannot arise in a sandbox.
-- [x] `tasks.md` Step 5's call-11 line stays for `untangle/limits-guard`, which lands after this.
-  Ticked there (`limits-guard.md`).
+- [ ] `tasks.md` Step 5's call-11 line stays for `untangle/limits-guard`, which lands after this.
+  It stays open past that for the guard's owed lines (`limits-guard.md`, Owed).
