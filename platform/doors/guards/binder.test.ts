@@ -266,11 +266,12 @@ function handedWhole(literal: ts.ObjectLiteralExpression): boolean {
  * Whether this mention of `stub` parts a stub from the binding it came with: it may only call
  * a door with that binding (`calledPaired`), be destructured beside it, or be handed on whole
  * (`handedWhole`); the binder alone makes one, beside a `built` binding (`handable`) or with
- * none (`Unbound`). A type's field holds nothing.
+ * none (`Unbound`). A type's field, or a type read from a stub (`typeof stub.fileRead`), holds
+ * nothing.
  */
 function parts(node: ts.Identifier, binder: boolean): boolean {
   const at = node.parent;
-  if (ts.isPropertySignature(at)) {
+  if (ts.isPropertySignature(at) || ts.isQualifiedName(at) || ts.isTypeQueryNode(at)) {
     return false;
   }
   if (ts.isPropertyAccessExpression(at) && at.name === node) {
@@ -524,6 +525,8 @@ describe("binder guard", () => {
      " callDoor({ binding, stub }, 'fileStat', {}, s);"],
     ["doors/src/tools.ts", "export const f = ({ binding, stub }: any) =>" +
      " (stub as any)[row.door as any](binding);"],
+    ["doors/src/connect.ts",
+     "export let read: Awaited<ReturnType<typeof stub.fileRead>> | null = null;"],
     ["doors/src/binder.ts", "export function rebound(env: any, { binding }: any) { return {" +
      " binding: built(bindingKind(binding), binding)," +
      " stub: env.OWNER.getByName(binding.owner) }; }"],

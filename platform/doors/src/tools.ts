@@ -37,7 +37,8 @@ export function callDoor<D extends string>({ binding, stub }: Bound, door: D, re
                                            left: AbortSignal): Promise<DoorAnswer<D>> {
   // An RPC stub's method is called on the stub itself: `call` and `apply` would be RPC names.
   const row = doorRow(door);
-  const asked = takesRequest(row) ? [requestFor(row, request)] : [];
+  const checked = requestFor(row, request);
+  const asked = takesRequest(row) ? [checked] : [];
   if (!takesStop(row)) {
     return (stub as unknown as Doors<D>)[row.door as DoorName](binding, ...asked);
   }
