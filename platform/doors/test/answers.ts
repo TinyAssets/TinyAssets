@@ -21,7 +21,8 @@ interface TestAnswers {
       readonly vendor: string | null; readonly vendor_verified: number }[] };
   readonly noticeList: {
     readonly notices: readonly { readonly type: string; readonly detail: string }[] };
-  readonly outsideAgents: { readonly owner_agents: readonly { readonly agent: string }[] };
+  readonly outsideAgents: {
+    readonly owner_agents: readonly { readonly agent: string }[]; readonly you: string };
   readonly registerProposals: {
     readonly cards: readonly {
       readonly card_id: string; readonly digest: string; readonly client: string;
