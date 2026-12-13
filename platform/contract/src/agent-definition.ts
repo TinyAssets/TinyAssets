@@ -588,7 +588,7 @@ export function agentPackage(text: string): AgentPackage {
 
 /** What a package is, as every refusal of a folder that is none says it. */
 const PACKAGE_IS = `a package is an agent's folder holding its ${AGENT_FILES.agent} and a ` +
-  AGENT_FILES.package;
+  `${AGENT_FILES.package}`;
 
 /** A folder's entry for one of a package's two files, as `Files.stat` answers it. */
 export interface PackageEntry {
