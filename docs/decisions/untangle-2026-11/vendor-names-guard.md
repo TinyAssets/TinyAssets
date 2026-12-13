@@ -75,9 +75,10 @@ shape per engine would be data nothing reads.
   its CLI's binary, or a provider its CLI takes a key of. The ids are read from the record files
   each run and never copied. The guard finds only what the records name or hold: a branch on
   a vendor or model family no record names, or on a host merely beside a recorded one
-  (`x.googleapis.com`), passes, and is the reviewer's to find (Direction 2). An API id (`anthropic-messages`, `openai-completions`) names a wire
-  protocol, and the code that speaks a protocol (the gateway's adapters, the runner's encoders)
-  is keyed by that API id, so it is taken out of a spelling before the guard looks for ids.
+  (`x.googleapis.com`), passes, and is the reviewer's to find (Direction 2). An API id
+  (`anthropic-messages`, `openai-completions`) names a wire protocol, and the code that speaks
+  a protocol (the gateway's adapters, the runner's encoders) is keyed by that API id, so it is
+  taken out of a spelling before the guard looks for ids.
 - **A vendor's host** is found too (review 6318075629): `googleapis` never spells `google`,
   and `api.x.ai` splits where the id `xai` has no cut, so a branch on
   `host.endsWith(".googleapis.com")` or `host === "api.x.ai"` passed. The hosts are read from
@@ -99,9 +100,8 @@ shape per engine would be data nothing reads.
     each suffix of it and each host under it (review 6318153366: a host's subdomain is its
     vendor's by delegation), so it catches both failing cases and nothing beside a recorded
     host; `x.googleapis.com` passes as a host no record names or holds, the reviewer's to
-    find. Run on
-    main, the registrable-domain rule found nothing the suffix rule does not, so the choice
-    changes no finding today.
+    find. Run on main, the registrable-domain rule found nothing the suffix rule does not, so
+    the choice changes no finding today.
   - On main it finds the two `platform.claude.com` citations in `contract/src/api-rules.ts`,
     which were `claude` ×2: they are now `claude-code` ×2 (the host, which the Claude Code
     record names) and `claude` ×1 (the token-counting page's path, `build-with-claude`), both in
@@ -146,20 +146,20 @@ shape per engine would be data nothing reads.
   `platform/owner/src/ledger.ts: "codex" ×1: owed by no one (...)` followed by
   `platform/owner/src/ledger.ts:3749: codex` (a planted id, run once and reverted). An entry
   in either list that no longer holds fails too.
-- **The probes** test the rule itself. One plants an id in each place the guard reads (a
-  string, a template, a regular expression, a property's name in an object, an access or a
-  destructuring, an id with its own humps followed by another word, a vendor SDK's import,
-  re-export and dynamic import, a provider's module under pi-ai, and a record's host as a
-  whole string, in a URL in any case, as a host under it and as a dotted suffix: `api.x.ai`,
-  `https://API.X.AI/v1`, `us-east-1.api.x.ai`, `.googleapis.com`, `platform.claude.com`) and checks the guard finds each one with its file,
-  line and id. Another passes a comment, a binding's name, an API id (with `anthropic` among
-  the probe's ids, so the strip is what passes it), both libraries' specifiers and pi-ai's
-  bare name, a word that merely contains an id, an id split by a separator it has not, a host
-  no record names (`x.googleapis.com`, `storage.googleapis.com`, `x.ai.example.com`, `.com`),
-  and every home. A third checks that a finding no one owes fails with its lines, and that a
-  kept or owed entry that no longer holds fails as well. The records' test checks the hosts
-  read from the live records (`api.x.ai` is `xai`, `registry.npmjs.org` is no vendor's) and,
-  on a made-up record, that its login and provider hosts are read and its registry is not.
+- **The probes** test the rule itself. One plants an id in each place the guard reads (a string, a
+  template, a regular expression, a property's name in an object, an access or a destructuring, an
+  id with its own humps followed by another word, a vendor SDK's import, re-export and dynamic
+  import, a provider's module under pi-ai, and a record's host as a whole string, in a URL in any
+  case, as a host under it and as a dotted suffix: `api.x.ai`, `https://API.X.AI/v1`,
+  `us-east-1.api.x.ai`, `.googleapis.com`, `platform.claude.com`) and checks the guard finds each
+  one with its file, line and id. Another passes a comment, a binding's name, an API id (with
+  `anthropic` among the probe's ids, so the strip is what passes it), both libraries' specifiers
+  and pi-ai's bare name, a word that merely contains an id, an id split by a separator it has not,
+  a host no record names (`x.googleapis.com`, `storage.googleapis.com`, `x.ai.example.com`,
+  `.com`), and every home. A third checks that a finding no one owes fails with its lines, and
+  that a kept or owed entry that no longer holds fails as well. The records' test checks the hosts
+  read from the live records (`api.x.ai` is `xai`, `registry.npmjs.org` is no vendor's) and, on a
+  made-up record, that its login and provider hosts are read and its registry is not.
 
 ## Every current hit, and its disposition
 
@@ -196,5 +196,5 @@ the seeding's write and its comment alone, so either merges after the other.
 `tasks.md`: this PR ticks the "other smaller shape fixes" line #6058 split out, for its own
 clause and `untangle/no-unsupported-mcp`'s, which was already done on main: #5754 (d7fbb0519)
 deleted `Mcp.unsupported`, and `sources/guards/sources-attacks.test.ts`'s "mcp, which is never
-unsupported" proves it. `untangle/sandbox-down-test`, the line's third clause, stays open on a
-line of its own for #6059.
+unsupported" proves it. `untangle/sandbox-down-test`, the line's third clause, went to a line
+of its own, which #6059 ticked when it landed.
