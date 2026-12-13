@@ -71,8 +71,28 @@ function options(workspace: string, name: ProjectName, own: Own): Test {
   };
 }
 
+/** Linux's memory-backed folder (tmpfs), which every Linux host mounts. */
+export const MEMORY = "/dev/shm";
+
+/**
+ * Puts this Vitest process's temp folder in memory, on Linux, as its config makes its
+ * projects, before any pool or test worker starts, so each inherits it. A Workers pool's
+ * miniflare keeps every Durable Object, KV namespace, R2 bucket and cache as SQLite files in a
+ * folder it makes under `os.tmpdir()`, and takes no other (the pool sets its persist options);
+ * the tests make their own temp folders there too. On a runner's disk they are as slow as its
+ * busiest neighbour, which the calibration (`classes.ts`, CPU alone) never reads
+ * (`untangle-2026-11/ci-runner-drift.md`). macOS and Windows mount no memory folder by default,
+ * and keep theirs.
+ */
+function inMemory(): void {
+  if (process.platform === "linux") {
+    process.env["TMPDIR"] = MEMORY;
+  }
+}
+
 export function project(workspace: string, name: ProjectName, extra: Extra = {}): Inline {
   installed();
+  inMemory();
   const problem = extraProblem(name, extra);
   if (problem !== null) {
     throw new Error(`${workspace}/${name}: ${problem}`);

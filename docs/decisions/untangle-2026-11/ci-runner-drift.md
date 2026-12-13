@@ -1,0 +1,114 @@
+# ci-runner-drift as built (2026-12-13)
+
+`untangle/ci-runner-drift`: merge group 49120780847 (#6077) failed `platform-tests (doors)`
+with four tests at the doors' 14 s class timeout, and run 49121489777 (#6074) failed
+`cutover-dry-run (ci)` with three `gate.test.ts` tests at the 5 s floor, both after #6085 made
+every budget scale with the runner's calibrated speed. No line named this branch; the brief was
+its one source, so nothing is ticked and no line is added for its own work.
+
+## What failed, and why
+
+Read-only: the Actions API (every Tests run from 13:58Z to 14:31Z, 41 ci and doors leg logs,
+738 legs' step times) and local runs.
+
+1. **The calibration read both runners as usual.** Both ran #6085's median-round calibration;
+   their timeouts stayed unscaled (14000 ms only at a speed of at most 1.035, 5000 at 1).
+2. **Their CPU was at its usual speed; their disk was not.** In the doors leg every guard file
+   ran 0.9 to 1.5 times its median over 19 usual doors legs, and so did the workerd files that
+   store nothing (`authkit.test.ts` 0.8, mid-slowdown); the files that make owners and write
+   their storage ran 6 to 25 times (`runs` 25.4, `operator` 20.0, `import` 12.2, `egress`
+   8.9). In the ci leg the guards ran at their usual times and `gate.test.ts` took 41 s
+   against 0.5 to 0.9. Each leg's disk-bound steps were slow before its tests: `npm ci` 43 s
+   and 33 to 41 s against 8 to 13, the dry run's tree edit 4.0 s against 1.2, Vite's
+   transform 56 s against 1. #6076's dry-run doors leg (`ci-timeouts.md` item 1) had the same
+   shape. So it is not a runner slowing mid-leg: the disk was slow from the start, and the
+   calibration, a V8 workload with no I/O, cannot see a disk.
+3. **Every workerd test's storage is on that disk.** Miniflare keeps each Durable Object, KV
+   namespace, R2 bucket and cache as SQLite files under `join(os.tmpdir(), "miniflare-...")`
+   (its constructor; the workerd's open files during `gate.test.ts` are
+   `/tmp/miniflare-<hash>/do/tinyassets-owner-OwnerDO/<id>.sqlite{,-wal,-shm}`). The pool sets
+   its persist options itself: `unsafeEphemeralDurableObjects`, `defaultPersistRoot` with each
+   `*Persist`, and `resourcePersistencePath` all left them there. `TMPDIR` moves them.
+4. **The ci gate failures are the same cause**, not a cost the measurement never saw: the
+   auxiliary owner Worker starts with the pool, and the owner describe's first test only makes
+   the first owner, as each test there does, a cost the ci/workerd slowest (205 ms, that
+   describe's fourth test) measures. Its tests eased from 12 s to 2.5 s as the disk did, and
+   the files gate's, which store chunks, were 2 to 10 times too.
+5. **Why the record said otherwise.** `budgets-variance.md` read "a measurement taken before
+   the tests sees a slow runner" from `npm ci`'s correlation with the test step; `npm ci` is
+   the disk. Its CPU evidence was one runner (#5635), so CPU-slow runners exist and the
+   calibration covers them. #6085 proved its fix beside CPU hogs.
+
+## Decided
+
+1. **Every platform Vitest process keeps its temp folder in memory, on Linux.** `project()`
+   (`platform/ci/project.ts` `inMemory`) sets `TMPDIR` to `/dev/shm`, the tmpfs every Linux
+   host mounts, as a config makes its projects, before any pool or test worker starts. Each
+   pool's storage, and the tests' own temp folders, are then in memory; what the tests do is
+   CPU and memory, which the calibration reads. macOS and Windows mount no memory folder by
+   default, and keep theirs (their runs are the desktop's and the sandbox runner's Node tests).
+   The largest storage a leg writes is the owner sizes shard 2/3's, 1,171 MiB at its peak.
+2. **What is and is not scaled is said where it is decided**: `classes.ts`'s header and
+   `calibrate`'s, `ci-timeouts.md` "What it does" 2 and `budgets-variance.md` item 1, each
+   corrected. Not scaled: a disk (taken out of the tests' path instead), and a CPU slowdown
+   that starts after the config loads, which no run read here showed: in both legs the CPU
+   work stayed at its usual speed while the tests failed.
+
+Weighed:
+- **Re-measuring the runner where a timeout fires** (a recalibration on the Node side, in a
+  reporter or `onTestFailed`, and a re-run on its timeout): a CPU recalibration reads these
+  runners as usual too, so it fixes none of them, and a re-run is Chromium's retry, which
+  `budgets-variance.md` item 3 refused (it reruns on the same runner; this disk stayed slow
+  about seven minutes).
+- **A disk round in the calibration**, the speed the larger of the two ratios: a second
+  reference to measure on CI, a Node SQLite round assumed to track workerd's (the doors' files
+  ranged 2 to 25 times beside `npm ci`'s 4), still read once at load, and the slow disk kept
+  in the tests' path with every budget scaled up for it rather than the cost taken away.
+- **The leg's own progress against the measurement**: `budgets.json` holds each project's
+  slowest test, not each test's, and a test's timeout is fixed before it runs.
+- **`TMPDIR` as the CI jobs' `env`**: three jobs' copies, which `legs.test.ts` refuses (an
+  `env` can make a leg a no-op), with #6078 open on both files, and no local run would get it.
+- Bazel's sizes, Chromium's launcher and pytest-timeout scale no timeout by a machine's disk;
+  PostgreSQL's advice for a database that needs no durability is a memory-backed data folder
+  (research: `ta-work/untangle/ci-runner-drift.research.md` §4, each source with its URL).
+
+## Proof
+
+| Mutation | Result |
+|---|---|
+| `project()` does not call `inMemory()` | `guards/temp-folder.test.ts` fails: "/tmp: expected false to be true" |
+
+Its guard reads the run's temp folder from a file that makes no project, so what it reads is
+what the run's config set. On a disk slowed 6 s after the start, after the config calibrated
+(`slowdisk.so` in the run, workerd included: 3 ms a write and 30 ms an fsync to a regular file
+not on tmpfs, no CPU taken), no `TMPDIR` given, the same mutation and this branch:
+
+| Run on the slowed disk | Without `inMemory()` | This branch |
+|---|---|---|
+| `ci` `gate.test.ts` | 2 of 16 time out at 8000 ms (slowest 14,027) | 16 pass, slowest 227 ms |
+| `doors` `runs`, `api-keys`, `import`, `egress` | 7 of 125 time out at 20000 ms | 125 pass, slowest 3,501 ms |
+| A test that never ends (`ci`, removed after) | | fails at 5000 ms, its class bound |
+
+The class timeouts read 8 and 20 s, not 5 and 14, since the shared build host's load (18 to
+25 on four cores) read as a slower CPU, which they scaled for. The doors' failures are CI's
+own files (`import`, `egress`), and the gate's the owner describe's.
+
+## Retro-check
+
+- Runs since #6085 that failed on class timeouts alone: 49120780847 (#6077's merge group,
+  doors) and 49121489777 (#6074, dry-run ci), both the disk-slow runner, both fixed by this.
+  The window's other failure, 49119787737 (#6075, `platform-sizes (doors)`), is an assertion
+  in #6075's own change (`answer-reads.test.ts:107`).
+- Open PRs: none touches `project.ts`, `classes.ts` or these logs. Eight touch `tasks.md`,
+  which this adds one line to, under #6085's block.
+- `untangle/budgets-remeasure` measures reports whose storage is in memory once this merges,
+  so its figures may fall; its `live:` wait already falls after this.
+  `untangle/sandbox-look-clock` (the sandbox's real-time waits) is independent of this.
+
+## Owed
+
+- [ ] The memory legs (`owner/memory/leg.mjs`, `gateway/memory/egress.mjs`) and the doors'
+  browser test run workerd with its storage in `mkdtemp(tmpdir())` on the runner's disk, and
+  are not Vitest runs, so this does not reach them; the memory legs' time bounds scale by the
+  CPU alone. Moving their storage changes what the memory legs measure, so it is its own PR
+  with its `test:memory` runs (`untangle/legs-storage-memory`).
