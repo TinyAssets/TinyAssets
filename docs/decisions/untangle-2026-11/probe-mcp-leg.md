@@ -137,16 +137,18 @@ hook lets a failed call through.
   cannot change it. Approve therefore goes to the run's own door alone. The owner's own doors
   already govern its tools, server-side, whatever the engine.
 - **Claude Code: its decide hook.** It is in `/etc/claude-code/managed-settings.json`, a root-owned
-  file of the sandbox image (`decide.file`), with `allowManagedHooksOnly`. On a device the hook
-  holds only `file_write` (`decide.device`), so a run whose owner's rules name tools, which count as
-  every kind (`Actions.ruledKinds`, `device-hooks.md`), is not taken there (`runs.ts` `takes`) and
-  runs in the sandbox, where the managed hook holds. It is an `http` hook with `onFailure: "block"`,
-  and the record says `fails: closed` with no `alterable`. So `ruleNotes` holds a rule at
-  `claude-code` with no `fails_open`. §2 measured that a PreToolUse deny wins over
-  `--allowedTools=mcp__<server>`, from a `--settings` command hook; the managed `http` hook's deny
-  was not measured against it. Both answer with the same PreToolUse decision, which is why the deny
-  is taken to hold there too. So allowing every server's tools there takes no rule away, and it
-  stays per server.
+  file of the sandbox image (`decide.file`), with `allowManagedHooksOnly`. On a device the
+  `--settings` decide hook holds `file_write`, and a reported `--managed-settings` policy tier adds
+  `shell` (`decide.device`). A run whose owner's rules name tools, which count as every kind
+  (`Actions.ruledKinds`, `device-hooks.md`), is taken at a device only where its reported tier
+  covers the sign-in (`runs.ts` `carriedAt`, `served.ts` `placesAt`); there the `--settings` decide
+  hook holds the deny, the tier closing the ways round it. Anywhere else it runs in the sandbox,
+  where the managed hook holds. That one is an `http` hook with `onFailure: "block"`, and the record
+  says `fails: closed` with no `alterable`. So `ruleNotes` holds a rule at `claude-code` with no
+  `fails_open`. §2 measured that a PreToolUse deny wins over `--allowedTools=mcp__<server>`, from a
+  `--settings` command hook; the managed `http` hook's deny was not measured against it. Both answer
+  with the same PreToolUse decision, which is why the deny is taken to hold there too. So allowing
+  every server's tools there takes no rule away, and it stays per server.
 
 ## 4. The next pair run, and the pin
 
