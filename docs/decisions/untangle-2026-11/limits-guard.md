@@ -290,8 +290,8 @@ Fact 14 the guard's shape was researched again before more patching
 - **`MAX_FORGET`**: its door, `grantForgetRevoked`, is dropped (`contract/doors.json`), and
   `uncalled-doors.md`'s Owed deletes it whole. Paging a door no one calls was surplus, so the
   forget change of review 6319086036 is undone. The bound is a row owed to
-  `untangle/uncalled-doors-drop`, going with its door; that owed line now names its branch in
-  backticks.
+  `untangle/uncalled-doors-drop`, going with its door. That owed line names its branch bare,
+  and an open owed line is never reworded, so the guard reads a branch in backticks or not.
 - **The counts**: the Summary's `no cap` count is the guard's too, so the log and the PR body
   cite the Summary in place of counts of their own.
 

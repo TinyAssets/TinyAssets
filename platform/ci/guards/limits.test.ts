@@ -42,7 +42,7 @@
  *   fails (`Number("9")`). Its Class cell is one of the audit's classes (the bullets of its
  *   first list, Fact 15's kinds and no rate limit), or `none (owed to ...)` naming, in
  *   backticks, the branch that owes its fix, which an unticked owed line in `docs/decisions/`
- *   names (`owedBranches`).
+ *   names, in backticks or not (`owedBranches`).
  * - **The Summary**: each `- **class**: N` bullet under the audit's "## Summary" counts the
  *   rows of its class (an owed class's as "none (owed)"), `total` every row, and `no cap` the
  *   names the Not caps table lists.
@@ -899,7 +899,7 @@ function owedBranches(decisions: Iterable<string>): Set<string> {
         : open !== null && line.trim() !== "" && indent > open
           && !/^\s*(?:[-*+]|\d+[.)])\s/.test(line) ? open : null;
       for (const each of open === null ? [] : line.matchAll(
-        /`((?:untangle|fix|process)\/[\w./-]+)`/g)) {
+        /(?<![\w/-])((?:untangle|fix|process)\/[\w./-]*\w)/g)) {
         branches.add(each[1]!);
       }
     }
@@ -934,6 +934,13 @@ describe("the limits guard", () => {
     const files = sources();
     expect(check(files, configs(), readFileSync(join(REPO, AUDIT_PATH), "utf8"), fromDisk,
                  jsonFiles(files), owedBranches(decisions))).toEqual([]);
+  });
+
+  it("takes the branches only unticked owed lines name, in backticks or not", () => {
+    const text = ["- [ ] a (`untangle/one`) and", "  untangle/two.", "- [x] (untangle/done)",
+                  "- [ ] see `.agents/skills/untangle/SKILL.md`, fix/three"].join("\n");
+    expect([...owedBranches([text])].sort())
+      .toEqual(["fix/three", "untangle/one", "untangle/two"]);
   });
 
   it("reads the Workers' and both runners' sources, no test, the configs' limits, the JSON " +
