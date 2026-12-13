@@ -344,6 +344,13 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
   fails a recorder that differs unless the body's `Recorders-Differ:` line names it. Builders
   and reviewers run typecheck, the touched tests, the guards the change can break and their
   mutations, and push a draft early (`process/ci-recorders`; `untangle-2026-11/ci-recorders.md`).
+- [x] Every slow runner failed tests at their budgets in suites the PR did not touch: its speed
+  was read from its best round, against a reference never measured, and the 5 s floor did not
+  scale. The calibration reads its median round, every budget scales with it, and the
+  reference and the figures are measured from CI's reports (`untangle/ci-timeouts`;
+  `untangle-2026-11/ci-timeouts.md`).
+  - [ ] `sandbox.test.ts`'s look before the runtime ceiling waits on the host's clock: one
+    test stalled 5.9 s on a usual runner, three fail under load (`untangle/sandbox-look-clock`).
 
 ### Step 1. Now: B25, T0b, E2
 
