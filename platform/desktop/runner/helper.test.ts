@@ -4,8 +4,9 @@
  * holds it, off or a whole number from 1 to `RUNS_CEILING`, and refuses any other, saying
  * why; its status says how many runs its runner holds, and that runner's engines and last
  * sign-in report, none while none runs; and an owner's sign-in ask names an engine this
- * computer knows (a code, text), or is refused, and is refused while no runner of theirs runs.
- * That its runner is opened with it, that the count, the rows and the report are its runner's
+ * computer knows (a code, text), or is refused, and is refused while no runner of theirs runs;
+ * and its status says the install's last proof, taken afresh at a runner's start, not at a
+ * status. That its runner is opened with it, that the count, the rows and the report are its runner's
  * word, and that each ask reaches the asking user's own runner alone, are the root trials'
  * (`test/root-trials.ts`), since only root starts one from a proven install.
  */

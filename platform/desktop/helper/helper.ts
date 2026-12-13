@@ -123,8 +123,8 @@ export interface HelperStatus {
   /** Its fingerprint, which the owner matches on the approval page (`helperFingerprint`). */
   readonly fingerprint: string;
   /**
-   * The install's last proof (`Helper#proof`), never one taken for this status: the app reads
-   * status at its own pace for the link's state (`app/store.ts` `HelperLink`).
+   * The install's last proof (`Helper#proof`), taken for a status only before any is kept: the
+   * app reads status at its own pace for the link's state (`app/store.ts` `HelperLink`).
    */
   readonly install: Proof;
   readonly paired: Omit<HeldDevice, "device_key"> | null;

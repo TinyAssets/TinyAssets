@@ -26,7 +26,7 @@ before any start the kept proof vouches for nothing.
 - The threat model (§6, §7) is a process of the user's, never root. Every way to change what the
   proof finds needs root (a file root owns, an ACL, `kernel.yama.ptrace_scope`) or a reboot
   (SIP).
-- `install/install.ts:168-184`: the installer swaps the root, then stops and starts the
+- `install/install.ts:157-185`: the installer swaps the root, then stops and starts the
   helper's service. Every install or update, bar `--no-unit`, is a new helper process.
 - Direction 8, Fact 8: fail loudly, and never show a state the system doesn't hold.
 
