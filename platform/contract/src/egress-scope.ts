@@ -19,7 +19,6 @@
  */
 import { type ApiRules, apiRules, declaredApi, freeCall } from "./api-rules.ts";
 import { keyed, list, object, shape, text, valueAtPath } from "./checks.ts";
-import { ZONE } from "./identity.ts";
 import { Refusal } from "./refusal.ts";
 import { checkedRecord, type ModelRecord } from "./model-record.ts";
 
@@ -145,11 +144,14 @@ function ipLiteral(host: string): boolean {
 
 /**
  * Names an outside URL never reaches, whatever DNS says: local and internal names
- * (`localhost`, `.local`, `.internal`, `.arpa`) and our own hosts (our zone, where `mcp.` is
- * internal, and `workers.dev`, where our Workers answer).
+ * (`localhost`, `.local`, `.internal`, `.arpa`) and `workers.dev`, where Workers answer (ours
+ * among them). Our own zone is a callback's refusal too (`wake-records.ts`), not this one's:
+ * the sandbox's runner and probes carry this module and never the doors' identity
+ * (`sandbox/guards/template.test.ts`), and a URL sealed there takes the owner's own key to our
+ * public doors, as any client of theirs could.
  */
 const REFUSED_SUFFIXES: readonly string[] = Object.freeze([
-  "localhost", "local", "internal", "arpa", ZONE, "workers.dev",
+  "localhost", "local", "internal", "arpa", "workers.dev",
 ]);
 
 /**

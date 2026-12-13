@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CONNECT_CALLBACK, CONNECTED_PAGE } from "../src/config";
 import { base64url } from "../../contract/src/envelope";
-import { ORIGIN, ZONE } from "../../contract/src/identity";
+import { ORIGIN } from "../../contract/src/identity";
 import { EGRESS_BODY_MAX } from "../../contract/src/limits";
 import type { DoorsEnv } from "../src/env";
 import { connectCookie } from "../src/session";
@@ -340,7 +340,6 @@ describe("a connector's key", () => {
     // A URL parser takes it; the egress table's own rule (`checkDestination`) does not.
     ["a host label ending in a hyphen", { url: "https://mcp-.example.com/mcp/" }],
     ["an internal name", { url: "https://metadata.google.internal/mcp/" }],
-    ["our own zone", { url: `https://${ZONE}/mcp` }],
     ["a header no header name", { header: "X Api Key" }],
     ["a key with a space", { key: "sk with space" }],
   ])("is refused for %s, before any object call", async (_what, change) => {

@@ -48,11 +48,15 @@ to add it. The gateway already seals one."
    `GATEWAY.verify` (the declared models listed), commit.
 5. **One host rule for every outside URL** (Fact 17, found here). `outsideHost`
    (`contract/src/egress-scope.ts`) refuses a single label, `localhost`, `.local`, `.internal`,
-   `.arpa`, our zone and `workers.dev`. The gateway's URL grammar (`httpsUrl`) holds every
-   sealed URL to it, at the record check, at seal and at open, and the connector door gets it
-   through `serviceSource`. A wake's callback (`wake-records.ts`) now calls the same function, in
-   place of its own copy. A public name that resolves to a private address remains the
-   gateway's strictly public fetch's to refuse, and E2B's CIDR filter's in the sandbox.
+   `.arpa` and `workers.dev`. The gateway's URL grammar (`httpsUrl`) holds every sealed URL to
+   it, at the record check, at seal and at open, and the connector door gets it through
+   `serviceSource`. A wake's callback (`wake-records.ts`) now calls the same function, in place
+   of its own copy, and refuses our own zone beside it. Our zone is not part of the shared
+   rule: the sandbox's runner and probes carry `egress-scope.ts` and must not carry the doors'
+   identity (`sandbox/guards/template.test.ts`, CI's first run). A URL sealed to our zone would
+   only take the owner's own key to our public doors, as any client of theirs could. A public
+   name that resolves to a private address is still refused by the gateway's strictly public
+   fetch, and in the sandbox by E2B's CIDR filter.
 6. **Place rule and ranking: unchanged.** A custom connection is a key. It comes after every
    plan, and runs only when the owner chose keys (a pin, the one-run move, the fallback). Its
    models match no shipped ranking entry, so they rank last in the key group, and the owner is

@@ -33,14 +33,15 @@
  * main agent reads the change itself, through its own grant.
  *
  * This module is the records and the callback checks alone, importing nothing but the
- * errors, the outside-host rule (`egress-scope.ts`), the vocabulary of what a place can do and
- * the records' file, so the gateway applies the same checks where it sends
+ * errors, the outside-host rule (`egress-scope.ts`), the zone, the vocabulary of what a place
+ * can do and the records' file, so the gateway applies the same checks where it sends
  * (`gateway/src/doorbell.ts`; its isolation guard walks the closure). What builds a wake, and
  * a subscription's id, is `wake-kinds.ts`.
  */
 import { type Can, canList } from "./can.ts";
 import { keyed, whole } from "./checks.ts";
 import { outsideHost } from "./egress-scope.ts";
+import { ZONE } from "./identity.ts";
 import { Refusal } from "./refusal.ts";
 import raw from "../wake-kinds.json" with { type: "json" };
 
@@ -351,6 +352,15 @@ export function admittedMethods(kinds: readonly WakeKind[] = wakeKinds()): strin
   return ["pull", ...ringingMethods(kinds)];
 }
 
+/**
+ * Whether `host` is our zone or in it, where `mcp.` is internal: a callback the platform rang
+ * there would call itself.
+ */
+function ownZone(host: string): boolean {
+  const name = host.toLowerCase().replace(/[.]$/, "");
+  return name === ZONE || name.endsWith(`.${ZONE}`);
+}
+
 /** A callback URL this record's push accepts, as given; refused (`invalid`) otherwise. */
 export function callbackUrl(push: Push, value: unknown): string {
   if (typeof value !== "string" || value.length > CALLBACK_URL_CHARS
@@ -373,7 +383,7 @@ export function callbackUrl(push: Push, value: unknown): string {
       || !host.split(".").every((label) => LABEL.test(label))) {
     throw new Refusal("invalid", "a callback is a DNS name, never an IP literal");
   }
-  if (!outsideHost(url.hostname)) {
+  if (!outsideHost(url.hostname) || ownZone(url.hostname)) {
     throw new Refusal("invalid", "a callback is a public host, never a local, internal or our own");
   }
   if (push.url.hosts !== null && !push.url.hosts.includes(url.hostname)) {

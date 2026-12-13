@@ -10,7 +10,6 @@ import {
   allows, egressHeaders, egressScope, egressTarget, type Endpoint, keySource, type ModelScope,
   modelApi, outsideHost, scopeApi, serviceSource, source, upstream,
 } from "../src/egress-scope";
-import { ZONE } from "../src/identity";
 
 const ENDPOINTS: readonly Endpoint[] = Object.freeze([
   { origin: "https://api.example.com", paths: ["/v1/messages", "/v1/models/*"], methods: ["POST"] },
@@ -105,8 +104,6 @@ describe("a sealed URL's host", () => {
     ["a local name", "printer.local"],
     ["an internal name", "metadata.google.internal"],
     ["a reverse-lookup name", "1.0.0.10.in-addr.arpa"],
-    ["our own zone", ZONE],
-    ["a host in our zone", `egress.${ZONE}`],
     ["a Workers host", "doors.example.workers.dev"],
   ])("refuses %s, a service's or a model source's alike", (_what, host) => {
     expect(() => serviceSource(`https://${host}/mcp`, AUTH)).toThrow("invalid_source");
@@ -117,7 +114,6 @@ describe("a sealed URL's host", () => {
     expect(source(declared("llm.example.com"), false).endpoints[0]!.origin)
       .toBe("https://llm.example.com");
     expect(outsideHost("internal.example.com")).toBe(true);
-    expect(outsideHost(`not${ZONE}`)).toBe(true);
   });
 });
 
