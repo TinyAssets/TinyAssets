@@ -49,32 +49,55 @@ Read-only: the Actions API (every Tests run from 13:58Z to 14:31Z, 41 ci and doo
    folder by default, and keep theirs (their runs are the desktop's and the sandbox runner's
    Node tests). The largest a leg writes is the owner sizes shard 3/3's, 1,194 MiB at its peak.
    - **A temp folder the run's caller named is kept** (`TMPDIR`, `TMP` or `TEMP`, the order
-     `os.tmpdir()` reads them): theirs, a memory folder or a disk they chose. GitHub's runners
-     name none (its default variables list `RUNNER_TEMP`, not `TMPDIR`: docs.github.com
-     `actions/reference/workflows-and-actions/variables`, read 2026-12-13), so CI is in memory.
-   - **A `/dev/shm` without room is refused at config load** (Fact 8): one missing or
-     unreadable (a minimal container or chroot), one that is not a tmpfs, or one with less
-     free than a run needs (`statfs`), throws, naming the folder, what is wrong, the room and
-     the fix (set `TMPDIR`, or Docker's `--shm-size`). Docker's default is 64 MiB, and a full
-     one fails miniflare's writes as SQLite's "database or disk is full", which names no
-     folder. A run needs 1,433 MiB (`NEED_MIB`): the 1,194 MiB peak and a fifth more, the
-     untangle skill's margin from a ceiling, so a run a little past the measured peak is
-     refused with the fix rather than filling the folder. One figure for every workspace, from
-     the largest measured, as the choice is made before the run knows which files it will run.
+     `os.tmpdir()` reads them): theirs, a memory folder or a disk they chose, as it is and
+     unchecked, since it was the run's folder before this change chose any and behaves as it
+     did. The runner's root tests ask it whether it runs programs, as their boxes need it to
+     (below). GitHub's runners name none (its default variables list `RUNNER_TEMP`, not
+     `TMPDIR`: docs.github.com `actions/reference/workflows-and-actions/variables`, read
+     2026-12-13), so CI is in memory.
+   - **A `/dev/shm` a run cannot use is refused at config load** (Fact 8): one missing or
+     unreadable (a minimal container or chroot), not a tmpfs, with less free than a run needs
+     (`statfs`), or that runs no programs, throws, naming the folder, what is wrong, what a
+     run needs and the fix (set `TMPDIR`, or give it room and exec: Docker's
+     `--tmpfs /dev/shm:exec,size=2g`, as `--shm-size` keeps it `noexec`). Docker's default
+     is 64 MiB, `noexec`; a full one fails miniflare's writes as SQLite's "database or disk is
+     full", and a `noexec` one fails each test that writes a tool in the temp folder and runs
+     it (`deploy/guards/deploy.test.ts`'s fake tools, `import/guards/host.test.ts`'s
+     `python3`, `ci/guards/legs.test.ts`, `sandbox/runner/core/hooks.test.ts`) with EACCES,
+     on assertions that name no folder.
+     - A run needs 1,433 MiB (`NEED_MIB`): the 1,194 MiB peak and a fifth more, the untangle
+       skill's margin from a ceiling, so a run a little past the measured peak is refused with
+       the fix rather than filling the folder. One figure for every workspace, from the largest
+       measured, as the choice is made before the run knows which files it will run. It is
+       checked once, as the run starts, and reserves nothing, so the margin covers one run at a
+       time: two started together on one host can each pass and fill it between them (heavy
+       runs take the host's run lock, the untangle skill).
+     - Whether it runs programs is asked by running one (`runsPrograms`: a 0755 script in a
+       folder of its own there, run once and removed), not read from `/proc/self/mountinfo`.
+       Running one is what those tests do, so the probe fails exactly where they would, for any
+       cause: the `noexec` option (the kernel refuses `execve`, a script's included), a security
+       module's policy, which no mount option shows, or a sandbox kernel's own rules. The
+       mountinfo read sees mount options alone, needs the mount that holds the folder found by
+       longest prefix and its escapes parsed, and under gVisor only its own procfs: gVisor
+       keeps `MS_NOEXEC` in its VFS (`pkg/sentry/vfs/mount.go`), but no source read showed its
+       mountinfo printing it (research §8). Docker and Podman (runc, crun) show the host
+       kernel's options, where either way works. The probe costs one `/bin/sh` per config load.
    - **The guard accepts a caller's folder**: `temp-folder.test.ts` holds a run on Linux to a
      tmpfs or to a folder named; with none named by the caller, the one named is the config's,
-     which `tempFolder` found a tmpfs with room. Its other tests hold the choice itself: kept,
-     set at 1,433 MiB free, and refused at 64 and 1,432 MiB, off a tmpfs and with no
-     `/dev/shm` (`statfs` throwing `ENOENT`).
+     which `tempFolder` found a tmpfs with room that runs programs. Its other tests hold the
+     choice itself: kept, set at 1,433 MiB free, and refused at 64 and 1,432 MiB, off a tmpfs,
+     with no `/dev/shm` (`statfs` throwing `ENOENT`) and in one that runs no programs; and
+     `runsPrograms` itself, which runs one in a folder that allows it, leaves nothing there,
+     and fails where there is no folder.
    - **One choice for the runner's root tests too.** `sandbox/root-tests.mjs` runs in its own
      process, which loads no config, so its preflight's box, its boxes' Node and its sweep were
      in `/tmp` while the boxes (`runner/test/harness.ts`, in the vitest it starts) were in
      `/dev/shm`. It now calls the same `tempFolder()` first; vitest inherits the folder and
      keeps it, and the run under `sudo`, which resets the environment, is given it
-     (`env TMPDIR=`). The boxes' Node is run once where it was copied, so a temp folder mounted
-     noexec (Docker's `/dev/shm` can be) is refused before any box: the preflight's box mounts
-     a tmpfs of its own, whose flags are not the folder's, so a folder in common does not by
-     itself test exec there.
+     (`env TMPDIR=`). The suite's own temp dir, where the boxes' Node is copied, is asked the
+     same `runsPrograms` before any box, so a folder that runs no programs, a caller's
+     included, is refused there: the preflight's box mounts a tmpfs of its own, whose flags
+     are not the folder's, so a folder in common does not by itself test exec there.
 2. **What is and is not scaled is said where it is decided**: `classes.ts`'s header and
    `calibrate`'s, `ci-timeouts.md` "What it does" 2 and `budgets-variance.md` item 1, each
    corrected. Not scaled: a disk (taken out of the tests' path instead), and a CPU slowdown
@@ -109,12 +132,16 @@ Weighed:
 | `tempFolder` checks no tmpfs (M4) | "refuses a memory folder ..." fails: expected to throw |
 | `NEED_MIB` the bare peak, 1194 (M6) | "refuses a memory folder ..." fails: names 1194, not 1433 |
 | `statfs`'s error thrown raw (M7) | "refuses a host with no memory folder" fails: got "ENOENT" |
-| `boxNode` does not run its copy (M5) | in a noexec folder, the box tests fail (exit 126) |
+| `tempFolder` accepts a folder that runs no programs (M8) | "... runs no programs" fails |
+| `boxNode` asks nothing of its folder (M9) | in a noexec folder, the box tests fail (exit 126) |
 
 M1 runs with no `TMPDIR`, `TMP` or `TEMP` given; with this host's own `TMPDIR=/tmp` the guard
-passes, as a caller's folder is theirs. M5 runs `box.test.ts` alone with `TMPDIR` a noexec
-tmpfs: the preflight passes and the boxes cannot run their Node. With this branch the suite
-exits 2 before any box: "does not run from the temp folder (... EACCES)".
+passes, as a caller's folder is theirs. M8's test expected a throw and got none. M9 runs
+`box.test.ts` alone with `TMPDIR` a noexec tmpfs: the preflight passes and the boxes cannot run
+their Node. With this branch the suite exits 2 before any box ("cannot run from the temp
+folder, which runs no programs (... EACCES)"), and a config load in a mount namespace whose
+`/dev/shm` is remounted `noexec`, no temp variable given, stops at startup: "the tests' temp
+folder, /dev/shm, runs no programs (spawnSync /dev/shm/ta-exec-.../probe EACCES)".
 
 Its guard reads the run's temp folder from a file that makes no project, so what it reads is
 what the run's config set. On a disk slowed 6 s after the start, after the config calibrated

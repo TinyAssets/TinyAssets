@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { tempFolder } from "../ci/temp.ts";
+import { runsPrograms, tempFolder } from "../ci/temp.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** What brings a box's loopback up (`runner/test/box.sh` runs it too). */
@@ -98,7 +98,8 @@ function preflight() {
 
 /**
  * The suite's one Node for its boxes, made before any box: a copy of this Node, root's alone
- * (`root:root`, 0755), its bytes checked the same and run once, in the suite's own temp dir.
+ * (`root:root`, 0755), its bytes checked the same, in the suite's own temp dir, where
+ * programs run (`runsPrograms`, the check `tempFolder` makes of the memory folder it chooses).
  * Every box binds it read-only at the template's path, as the template's own Node is root's
  * (the host's may be another user's, writable by others: GitHub's `setup-node`). The host's
  * own Node is never changed. Its path, or why it cannot be made.
@@ -119,12 +120,13 @@ function boxNode() {
       return { suite, refused: `a root-owned copy of Node (${node}) is not root's 0755 copy ` +
                                `of ${process.execPath}, byte for byte` };
     }
-    // Every box runs it from here, bound in: a temp folder mounted noexec refuses it now.
-    const ran = spawnSync(node, ["-e", ""], { stdio: "ignore" });
-    if (ran.error !== undefined || ran.status !== 0) {
-      return { suite, refused: `a root-owned copy of Node (${node}) does not run from the ` +
-                               `temp folder (${ran.error?.message ?? `exit ${ran.status}`}); ` +
-                               "set TMPDIR to a folder not mounted noexec" };
+    // Every box runs it from here, bound in, so a folder a caller named is asked too: one
+    // mounted noexec is refused now, not in every box.
+    const why = runsPrograms(suite);
+    if (why !== null) {
+      return { suite, refused: `a root-owned copy of Node (${node}) cannot run from the ` +
+                               `temp folder, which runs no programs (${why}); set TMPDIR to ` +
+                               "a folder that does" };
     }
   } catch (error) {
     return { suite, refused: `a root-owned copy of Node could not be made in ${node}: ${error}` };
