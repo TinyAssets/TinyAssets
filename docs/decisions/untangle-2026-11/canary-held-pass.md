@@ -33,10 +33,10 @@ it had read, and a file tool's conflict is a 200 that `called` took as written.
   `fittedRun` can refuse `result_too_large` and `settledWithin`'s door `owner_suspended`, both
   403), but the canary's turn meets neither. A `Failure` still fails the check, and
   anything else still stops the canary. So a day holds one full run, however it ended, and the
-  next canary holds that day. A record written so has no receipt and no calls, and prints `its
-  receipt unread (never read)` and `its calls unread`, with the cancel's answer where it gave
-  one (since `canary-full-run.md`); one with no run prints `no run id known: its first converse
-  failed`.
+  next canary holds that day. A record written so keeps no receipt and no calls, whatever was read
+  before the throw, and prints `its receipt not kept (its canary threw)` and `its calls not kept`,
+  with the cancel's answer where it gave one (since `canary-full-run.md`); one with no run prints
+  `no run id known: its first converse failed`.
   - Changed by `canary-vendor-wait.md`: a run that waits for its vendor's stated reset is held
     until that reset, within its day, by `--full` too, so the first canary after it runs again.
 - **The failure that ended a run stays the one thrown.** When that record's own write fails,

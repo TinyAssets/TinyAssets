@@ -703,7 +703,9 @@ describe("the platform canary", () => {
       [{ receipt: null }, `its receipt unread (run_status answered 404); ${MATCHED}`],
       // A succeeded receipt whose result is empty, or blank, fails by that alone.
       [{ receipt: { ...RECEIPT, result: "" } }, `${RECEIPT_LINE}, its result empty; ${MATCHED}`],
-      [{ receipt: { ...RECEIPT, result: " " } }, `${RECEIPT_LINE}, its result empty; ${MATCHED}`]];
+      [{ receipt: { ...RECEIPT, result: " " } }, `${RECEIPT_LINE}, its result empty; ${MATCHED}`],
+      // No result frame came: the owner settles succeeded on exit 0 with a null result.
+      [{ receipt: { ...RECEIPT, result: null } }, `${RECEIPT_LINE}, its result none; ${MATCHED}`]];
     for (const [change, line] of cases) {
       const p = platform(change);
       expect(ran(await canary(world(p), AUTO))).toEqual([13, `${answered}${line}; its owner's ` +
@@ -819,7 +821,8 @@ describe("the platform canary", () => {
     await w.sleep(10 * 60_000);
     expect(ran(await canary(w, AUTO))).toEqual([13, `the full run of ${at} failed, and runs ` +
       "again a day after it (or with --full): run r1 ended waiting (tier_sandboxes), its error " +
-      "none; its receipt unread (never read); its calls unread; its owner's state unread"]);
+      "none; its receipt not kept (its canary threw); its calls not kept; its owner's state " +
+      "unread"]);
     expect(p.waits).toHaveLength(waits);
   });
 
@@ -887,7 +890,7 @@ describe("the platform canary", () => {
     expect(ran(await canary(world(platform({ record })), AUTO))).toEqual([13, "the full run of " +
       `${NOW.toISOString()} failed, and runs again a day after it (or with --full): run r1 ` +
       `ended failed, its error none; ${CREATED_LINE}, started ?, settled ?, ? model requests, ? ` +
-      "tokens; its calls unread; its owner's " +
+      "tokens; its calls not kept; its owner's " +
       "state: notices=none; connection 1: scope_matches=? runnable=? scored=? pays=? due=? " +
       "failed_since=? failure=? tried_now=?; run: refused=? reset=? limit=?"]);
   });
@@ -926,7 +929,7 @@ describe("the platform canary", () => {
     await w.sleep(10 * 60_000);
     expect(ran(await canary(w, AUTO))).toEqual([13, `the full run of ${at} failed, and runs ` +
       "again a day after it (or with --full): no run id known: its first converse failed; its " +
-      "receipt unread (never read); its calls unread; its owner's state unread"]);
+      "receipt not kept (its canary threw); its calls not kept; its owner's state unread"]);
     expect([p.started, p.waits.length]).toEqual([1, 1]);
   });
 

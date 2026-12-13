@@ -749,7 +749,7 @@ interface FullRun {
    * Its receipt: its `created`, `started` and `settled` times in seconds since the epoch, and
    * its model `requests` and `tokens`, and its `result`'s trimmed size in bytes (`resultOf`,
    * null for none); or why it went unread: run_status's `answered` status,
-   * or its read's `failed` code. Null for one recorded as it threw, before its receipt was read.
+   * or its read's `failed` code. Null for one recorded as it threw.
    */
   readonly receipt: Json | null;
   /**
@@ -887,15 +887,19 @@ function fieldsOf(run: Json): Json {
 
 /**
  * A full run's receipt (`FullRun.receipt`) as its line prints it: when it was created, started
- * and settled, each after its creation, and its model requests and tokens, and `its result
- * empty` for a result of no bytes; or why it went unread.
+ * and settled, each after its creation, and its model requests and tokens, and, for a run that
+ * `succeeded`, `its result empty` for a result of no bytes or `its result none` for none; or why
+ * it went unread; or, for one recorded as its canary threw, that it was not kept.
  */
-function receiptLine(receipt: Json | null): string {
-  const created = receipt?.["created"];
-  if (receipt === null || typeof created !== "number") {
-    const answered = receipt?.["answered"];
-    return `its receipt unread (${receipt === null ? "never read"
-      : "failed" in receipt ? `its read failed with code ${count(receipt["failed"])}`
+function receiptLine(receipt: Json | null, succeeded: boolean): string {
+  if (receipt === null) {
+    return "its receipt not kept (its canary threw)";
+  }
+  const created = receipt["created"];
+  if (typeof created !== "number") {
+    const answered = receipt["answered"];
+    return `its receipt unread (${"failed" in receipt
+      ? `its read failed with code ${count(receipt["failed"])}`
       : `run_status answered ${answered === 200 ? "no created_at" : count(answered)}`})`;
   }
   const after = (name: "started" | "settled") => {
@@ -906,7 +910,8 @@ function receiptLine(receipt: Json | null): string {
   };
   return `created ${instant(created)}, ${after("started")}, ${after("settled")}, ${
     count(receipt["requests"])} model requests, ${count(receipt["tokens"])} tokens${
-    receipt["result"] === 0 ? ", its result empty" : ""}`;
+    !succeeded ? "" : receipt["result"] === 0 ? ", its result empty"
+      : receipt["result"] === null ? ", its result none" : ""}`;
 }
 
 /** What a full run's row says of its two calls (`callsOf`), by its code. */
@@ -929,9 +934,12 @@ function answerLine(tool: string, answer: unknown, nothing = ""): string {
 
 /** What a full run's two calls left (`FullRun.calls`), as its line prints it. */
 function callsLine(calls: Json | null): string {
-  if (calls === null || "failed" in calls || "answered" in calls) {
-    return `its calls unread${calls === null ? ""
-      : "failed" in calls ? ` (their read failed with code ${count(calls["failed"])})`
+  if (calls === null) {
+    return "its calls not kept";
+  }
+  if ("failed" in calls || "answered" in calls) {
+    return `its calls unread${"failed" in calls
+      ? ` (their read failed with code ${count(calls["failed"])})`
       : ` (collection_get answered ${
         calls["answered"] === 200 ? "no row" : count(calls["answered"])})`}`;
   }
@@ -960,7 +968,7 @@ function lineOf({ passed, run, move, cancel, receipt, calls, owner }: FullRun): 
     : "state" in move ? `${code(move["state"])} in ${
       move["place"] === null ? "no place" : code(move["place"])}`
     : "unanswered";
-  const read = `${receiptLine(receipt)}; ${callsLine(calls)}`;
+  const read = `${receiptLine(receipt, run?.["state"] === "succeeded")}; ${callsLine(calls)}`;
   if (passed) {
     return `run ${code(run?.["run_id"])} answered on ${engine(run?.["engine"])}${
       moved === null ? "" : ", moved onto the canary owner's key"}${cancelLine(cancel)}; ${

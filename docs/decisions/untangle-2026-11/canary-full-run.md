@@ -130,13 +130,13 @@ or the record. The record keeps the row's code (`matched`, `mismatched`, `absent
 its removal took (`removed`), or why the row went unread (the read's status or its failure's
 code), with what the removal answered where it did not take (`removal`: its status or
 its failure's code), and what a cancel answered (`cancel`). The receipt adds its `requests` and
-`tokens` counts. All are printed through `code` and
+`tokens` counts and its `result`'s trimmed size in bytes. All are printed through `code` and
 `count`, as every other field is (`canary-held-record.md`).
 
 **What fails loudly** (Fact 8). A run whose row is absent, whose row holds no digest, whose row
-could not be read or removed, or whose receipt could not be read does not pass: it fails as
-code 13, its line naming which part is missing, and it is recorded and held for its day like
-any red.
+could not be read or removed, whose receipt could not be read, or whose receipt is not `succeeded`
+with a non-empty result (`its result empty`, `its result none`) does not pass: it fails as code 13,
+its line naming which part is missing, and it is recorded and held for its day like any red.
 
 ## The rule
 
@@ -160,15 +160,17 @@ any red.
 - **A full run passes** only with its receipt read, the receipt's state `succeeded` and its
   result non-empty, its row `matched` and removed. Anything else is the run's red, its owner's
   state read as before.
-- **The line** prints, after the run (and its move), the receipt's times and counts (with
-  `its result empty` for a result of no bytes, which fails a succeeded run by that alone), then the
-  calls: `its calls: its bash call's digest, written by its TinyAssets call`, or the row's code
-  in words, or why it went unread (`collection_get answered N`, `answered no row` for a 200
-  without one, or its code), with `, its row unremoved (collection_delete answered N)`,
-  `(… answered 200, removing none)` or `(collection_delete failed with code N)` where the
-  delete did not take it. A cancelled run's line prints `cancelled as its canary stopped
-  waiting (run_cancel answered N)`, or `(run_cancel failed with code N)`, after its move. A
-  passed run's line prints its receipt and calls too.
+- **The line** prints, after the run (and its move), the receipt's times and counts (for a run whose
+  receipt says `succeeded`, with `its result empty` for a result of no bytes or `its result none`
+  for none, either of which fails it), then the calls: `its calls: its bash call's digest, written
+  by its TinyAssets call`, or the row's code in words, or why it went unread (`collection_get
+  answered N`, `answered no row` for a 200 without one, or its code), with `, its row unremoved
+  (collection_delete answered N)`, `(… answered 200, removing none)` or `(collection_delete failed
+  with code N)` where the delete did not take it. A cancelled run's line prints `cancelled as its
+  canary stopped waiting (run_cancel answered N)`, or `(run_cancel failed with code N)`, after its
+  move. A passed run's line prints its receipt and calls too. A record written as its canary threw
+  keeps neither, whatever was read before the throw, and prints `its receipt not kept (its canary
+  threw); its calls not kept`.
 - **The record's shape gains `calls` and `cancel`**, each an object or null (`heldOf`). A
   record without them is of
   the wrong shape: code 13 with the fixed line until a `--full` writes a new one, which every
@@ -198,16 +200,15 @@ call of the run writes). Each of these fails on main:
 - "keeps the cancel's answer in the record of a run that threw after its cancel": a 200
   cancel, then the owner-state read's failure thrown, leaves `cancel: {answered: 200}` in the
   record.
-- "fails a run that answered when its calls left no digest, or its row or its receipt went
-  unread or stays, each by its code alone": no row, a guess written without the shell, a row
-  whose delete answered 500, was refused by the gate (code 6) or took none, each printed by
-  that status or code, the row's read answered 500, a 200 with no row, or refused by the gate
-  (code 6), the receipt unread, and a succeeded receipt whose result is empty or blank (`its
-  result empty`), each as code 13 with its line; and a receipt that failed where `converse`
-  said succeeded, printed as the receipt's `failed`. Mutations dropping the digest check, the
-  removal check, the delete call, the cancel, the kept `removal`, the cancel kept in a thrown
-  run's record, the receipt's state or result check, or moving the cancel after the read, each
-  fail a test.
+- "fails a run that answered when its calls left no digest, or its row or its receipt went unread or
+  stays, each by its code alone": no row, a guess written without the shell, a row whose delete
+  answered 500, was refused by the gate (code 6) or took none, each printed by that status or code,
+  the row's read answered 500, a 200 with no row, or refused by the gate (code 6), the receipt
+  unread, and a succeeded receipt whose result is empty or blank (`its result empty`) or null (`its
+  result none`), each as code 13 with its line; and a receipt that failed where `converse` said
+  succeeded, printed as the receipt's `failed`. Mutations dropping the digest check, the removal
+  check, the delete call, the cancel, the kept `removal`, the cancel kept in a thrown run's record,
+  the receipt's state or result check, or moving the cancel after the read, each fail a test.
 - Runs that wait past their waits, or whose move failed, now print their cancel.
 - "prints a held record's fields as codes, counts and times alone, never its text" now forges
   `calls` and `cancel` too (`its calls: ?`, `run_cancel answered ?`), and "holds no record whose
