@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { agentFile, agentHooks, agentMcp, HOOK_EVENTS } from "../../contract/src/agent-definition";
 import { appList } from "../../contract/src/apps";
+import { FOLDERS_ENV } from "../../contract/src/device";
 import { MAIN_AGENT } from "../src/authority";
 import { PLATFORM } from "../../ci/paths";
 
@@ -205,6 +206,11 @@ describe("the starter package", () => {
                          "`Onboarded:`", "`onboarding` skill"]) {
       expect(first).toContain(named);
     }
+  });
+
+  it("tells the agent where the runner names the folders its owner granted, every engine alike",
+     () => {
+    expect(fileAt("/agents/main/AGENTS.md").text).toContain(`\`$${FOLDERS_ENV}\``);
   });
 
   it("never lets a file it didn't seed get a credential asked for: a README is data", () => {
