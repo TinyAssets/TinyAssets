@@ -44,6 +44,15 @@ const APP = "Calculator";
 /** Whether `APP` is running here. */
 const running = () => spawnSync("/usr/bin/pgrep", ["-x", APP]).status === 0;
 
+/** Seatbelt's denials in the last two minutes, every line (`log show`). */
+function denials(): string {
+  const log = spawnSync("/usr/bin/log", ["show", "--style", "compact", "--last", "2m",
+                                          "--predicate", 'eventMessage CONTAINS "Sandbox: "'],
+                        { encoding: "utf8" });
+  return (log.stdout ?? "").split("\n").filter((line) => line.includes("Sandbox: "))
+    .slice(-400).join("\n");
+}
+
 /** Each tool result in the requests the CLI sent, by its call's id, as text. */
 function results(bodies: readonly string[]): Map<string, { text: string; error: boolean }> {
   const found = new Map<string, { text: string; error: boolean }>();
@@ -127,10 +136,17 @@ describe("a real Claude Code run on this Mac, confined", () => {
       const of = (i: number) => answered.get(ids[i]!) ?? { text: "(no result)", error: true };
       const record = calls.map((call, i) => ({ command: (call[1] as { command: string }).command,
                                                ...of(i) }));
-      console.log(JSON.stringify({ record }));
       const posted = doors.posted();
-      const result = posted.frames.map((frame) => frame.event)
-        .find((event) => event["type"] === "result");
+      const events = posted.frames.map((frame) => frame.event);
+      const result = events.find((event) => event["type"] === "result");
+      // What the run said of itself (the runner's own frames, its CLI's stderr among them),
+      // and, where it failed, what Seatbelt denied it: a failure here is read, not guessed.
+      console.log(JSON.stringify({ record, end: posted.end,
+                                   runner: events.filter((event) =>
+                                     String(event["type"]).startsWith("ta.")) }));
+      if ((posted.end as { exit_code?: number } | undefined)?.exit_code !== 0) {
+        console.log(denials());
+      }
 
       expect(posted.end).toEqual({ exit_code: 0 });
       expect(result?.["result"]).toBe("CONFINED");

@@ -530,7 +530,10 @@ console.log(JSON.stringify({ type: "view", text }));`);
     let code: number | null = null;
     child.once("exit", (exited) => { code = exited; });
     const pipe = child.stdio[3] as Socket;
-    const down = (message: Down) => pipe.write(`${JSON.stringify(message)}\n`);
+    // As the helper reads it: the runner's end is its exit, and a pipe it reset by exiting at
+    // once at the revoke is no error of the test's (`helper.ts` `#start`).
+    pipe.on("error", () => {});
+    const down =(message: Down) => pipe.write(`${JSON.stringify(message)}\n`);
     const heard: Up[] = [];
     lines(pipe, (message) => {
       const up = message as Up;

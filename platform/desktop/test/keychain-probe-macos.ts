@@ -205,7 +205,10 @@ async function child(context: string, engines: string, run: string): Promise<unk
 
   const env = engineEnv(ENGINE, home);
   // This computer's confinement, as the context's runner proves it at its start, and an
-  // engine's own command kept to its home as that runner keeps it (`jail`), or as it is.
+  // engine's own command kept to its home as that runner keeps it (`jail`), or as it is. The
+  // runner runs each in the engine home (`signin.ts`, `signins.ts`), so every call here runs
+  // there too: kept to its home, Claude Code exits 1 at once in a folder it can't read.
+  process.chdir(home);
   const kept = await confinement("darwin", layout);
   const reach = homeReach(layout, home);
   const jailed = (jail: boolean, argv: readonly string[]) => jail
