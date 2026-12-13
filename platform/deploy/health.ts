@@ -16,7 +16,9 @@
  * read before any change (any version of the doors') and a split's (its two versions) send the
  * one query, and the first proves the second's shape reads invocations. `count` is "the sum of
  * the sample intervals of the stored events", so a sampled day still counts both versions
- * alike. It reads only; `dry` keeps it out of the account's history.
+ * alike: a sampled count summing to a whole number is read like any other, and one that is not
+ * a whole number (for example a fractional sample interval) is an answer out of shape
+ * (`talliesOf`) and stops the read. It reads only; `dry` keeps it out of the account's history.
  */
 import type { Cloudflare } from "./cloudflare.ts";
 

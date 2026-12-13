@@ -2227,10 +2227,11 @@ const workers = step<"cloudflare" | "account" | "wrangler" | "stage" | "setting"
  * read is the doors' invocations over the last hour, of any version (one deployed minutes ago may
  * have none yet), which their cron (`doors/wrangler.jsonc` `triggers`) and the platform canary
  * make. It is the splits' own query (`tallies`), so none counted means that query reads nothing,
- * and it stops the run, before any change in either job. A refusal is the token's missing
- * permission, the founder's to add (checklist.md), which blocks no deploy (AGENTS.md Fact 4): the
- * plan says no Worker takes the splits. Nothing is read while no share is a split or no Worker
- * serves a version to deploy beside.
+ * and it stops the run, before any change in either job, as a read that fails or answers out
+ * of shape does. A refusal is the token's missing permission, the founder's to add
+ * (checklist.md), which blocks no deploy (AGENTS.md Fact 4): the plan says no Worker takes the
+ * splits. Nothing is read while no share is a split or no Worker serves a version to deploy
+ * beside.
  */
 async function taken(run: Run, { say }: Pick<Reporter, "say">,
                      got: Pick<Values, "cloudflare" | "account" | "rolled">):
@@ -2250,8 +2251,14 @@ async function taken(run: Run, { say }: Pick<Reporter, "say">,
     return none("the doors serve no version yet, whose invocations prove their health read");
   }
   const now = run.io.now();
-  const read = await tallies(got.cloudflare, got.account, doors.name,
-                             new Date(now.getTime() - HEALTH_PROOF_MS), now);
+  let read: Awaited<ReturnType<typeof tallies>>;
+  try {
+    read = await tallies(got.cloudflare, got.account, doors.name,
+                         new Date(now.getTime() - HEALTH_PROOF_MS), now);
+  } catch (error) {
+    throw new Error(`the doors' Workers Logs read before any change failed (${
+      (error as Error).message}): nothing is deployed`);
+  }
   if ("refused" in read) {
     return none(`the Cloudflare token lacks ${TELEMETRY_PERMISSION}, which their health read ` +
                 'takes (the founder adds it: checklist.md, "Before you run it")');
