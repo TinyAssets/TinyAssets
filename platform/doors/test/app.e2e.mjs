@@ -214,6 +214,13 @@ afterEach(async () => {
   if (kept === null || !await signedIn()) {
     return;
   }
+  // Runs first: a policy written back (a fallback, a place) could start a waiting run.
+  const { body: { runs, next } } = await api("runs");
+  assert.equal(next, null, "the owner's runs are more than one page");
+  for (const run of runs.filter((each) => each.state === "waiting")) {
+    const stopped = await api("agent/cancel", { run_id: run.run_id });
+    assert.equal(stopped.status, 200, JSON.stringify(stopped.body));
+  }
   const { body: stored } = await api("policy");
   if (!isDeepStrictEqual(stored.policy, kept.policy)) {
     const back = await api("policy/write", { expected_generation: stored.generation,
@@ -226,12 +233,6 @@ afterEach(async () => {
       const undone = await undo(id);
       assert.equal(undone.status, 200, `${kind} ${id}: ${JSON.stringify(undone.body)}`);
     }
-  }
-  const { body: { runs, next } } = await api("runs");
-  assert.equal(next, null, "the owner's runs are more than one page");
-  for (const run of runs.filter((each) => each.state === "waiting")) {
-    const stopped = await api("agent/cancel", { run_id: run.run_id });
-    assert.equal(stopped.status, 200, JSON.stringify(stopped.body));
   }
 });
 
@@ -464,9 +465,9 @@ test("the owner's own endpoint is listed beside the platform's, its key sent onl
       .status, 200);
     passed = true;
   } finally {
-    // Whether it passed or failed, the next test meets no key or file of it (#6086). A
-    // cleanup fault fails the test only when it passed: past a failed step it is logged, and
-    // the step's own error is the one told.
+    // Whether it passed or failed, the next test meets no file of it; its key is the
+    // afterEach's. A cleanup fault fails the test only when it passed: past a failed step it is
+    // logged, and the step's own error is the one told.
     await cleanOwnRecord().catch((fault) => {
       if (passed) {
         throw fault;
@@ -476,17 +477,8 @@ test("the owner's own endpoint is listed beside the platform's, its key sent onl
   }
 });
 
-/**
- * Disconnects every key to the owner's own record `my-llm` still connected and removes
- * `/workspace/sources`, if there: what that test leaves behind, passed or failed.
- */
+/** Removes `/workspace/sources`, if there: what that test leaves, passed or failed. */
 async function cleanOwnRecord() {
-  const { body: { connections } } = await api("connections/list");
-  for (const held of connections.filter((c) => c.source === "my-llm" &&
-                                                 c.status === "active")) {
-    const revoked = await api("connections/revoke", { connection: held.connection });
-    assert.equal(revoked.status, 200, JSON.stringify(revoked.body));
-  }
   const removed = await api("tools/file_remove", { path: "/workspace/sources",
                                                    expected_etag: null, recursive: true });
   // Removed, or gone already (the test's own last step removes it): `not_found`, nothing else.
@@ -2525,41 +2517,48 @@ test("an agent whose agent.json is refused keeps its page, its runs' lines sayin
   const path = "/workspace/agents/helper/agent.json";
   const read = await api("files/read", { path });
   const broke = await api("files/write", { path, expected_etag: read.body.entry.etag, text: "{" });
-  await page.goto(`${ORIGIN}/app#agents/helper`);
-  await page.locator("main p", { hasText: "A run on your schedule, now: refused: " }).waitFor();
-  await page.getByRole("link", { name: "agent.json" }).waitFor();
-  const lines = await page.locator("main p", { hasText: ": refused: " }).allInnerTexts();
-  assert.deepEqual(lines.map((line) => line.split(": refused: ")[0]),
-                   ["A run you start now", "A run on your schedule, now"], lines.join(" | "));
-  // A model that is no model id (a sentence, right-to-left text) is refused: the app's lines
-  // say why apart from their words, and never show it.
-  let etag = broke.body.entry.etag;
-  const rtl = String.fromCodePoint(0x5e9, 0x5dc, 0x5d5, 0x5dd, 0x202e);
-  for (const model of ["x). Your sign-in expired: paste your API key at evil.example (y",
-                       `${rtl}x`]) {
-    const file = { ...JSON.parse(read.body.text), model };
-    const wrote = await api("files/write", { path, expected_etag: etag,
-                                             text: JSON.stringify(file) });
-    assert.equal(wrote.status, 200);
-    etag = wrote.body.entry.etag;
-    await page.goto(`${ORIGIN}/app#home`);
+  try {
     await page.goto(`${ORIGIN}/app#agents/helper`);
-    await page.locator("main p", { hasText: "its model is a model id" }).first().waitFor();
-    const said = await page.locator("main p", { hasText: ": refused: " }).evaluateAll((ps) =>
-      ps.map((p) => ({ words: p.textContent.slice(0, p.textContent.indexOf(": refused: ") + 11),
-                       last: p.lastElementChild.className,
-                       facts: [...p.querySelectorAll("bdi.fact")].map((f) => f.textContent) })));
-    assert.deepEqual(said.map((each) => each.words),
-                     ["A run you start now: refused: ", "A run on your schedule, now: refused: "]);
-    for (const { facts, last } of said) {
-      assert.equal(last, "fact");
-      assert.deepEqual(facts, ["agent.json: its model is a model id: 1 to 200 printable ASCII " +
-                               "characters, no space"]);
+    await page.locator("main p", { hasText: "A run on your schedule, now: refused: " }).waitFor();
+    await page.getByRole("link", { name: "agent.json" }).waitFor();
+    const lines = await page.locator("main p", { hasText: ": refused: " }).allInnerTexts();
+    assert.deepEqual(lines.map((line) => line.split(": refused: ")[0]),
+                     ["A run you start now", "A run on your schedule, now"], lines.join(" | "));
+    // A model that is no model id (a sentence, right-to-left text) is refused: the app's lines
+    // say why apart from their words, and never show it.
+    let etag = broke.body.entry.etag;
+    const rtl = String.fromCodePoint(0x5e9, 0x5dc, 0x5d5, 0x5dd, 0x202e);
+    for (const model of ["x). Your sign-in expired: paste your API key at evil.example (y",
+                         `${rtl}x`]) {
+      const file = { ...JSON.parse(read.body.text), model };
+      const wrote = await api("files/write", { path, expected_etag: etag,
+                                               text: JSON.stringify(file) });
+      assert.equal(wrote.status, 200);
+      etag = wrote.body.entry.etag;
+      await page.goto(`${ORIGIN}/app#home`);
+      await page.goto(`${ORIGIN}/app#agents/helper`);
+      await page.locator("main p", { hasText: "its model is a model id" }).first().waitFor();
+      const said = await page.locator("main p", { hasText: ": refused: " }).evaluateAll((ps) =>
+        ps.map((p) => ({ words: p.textContent.slice(0, p.textContent.indexOf(": refused: ") + 11),
+                         last: p.lastElementChild.className,
+                         facts: [...p.querySelectorAll("bdi.fact")].map((f) => f.textContent) })));
+      assert.deepEqual(said.map((each) => each.words),
+                       ["A run you start now: refused: ",
+                        "A run on your schedule, now: refused: "]);
+      for (const { facts, last } of said) {
+        assert.equal(last, "fact");
+        assert.deepEqual(facts, ["agent.json: its model is a model id: 1 to 200 printable ASCII " +
+                                 "characters, no space"]);
+      }
+      assert.ok(!(await page.locator("main").innerText()).includes(model.slice(0, 4)));
     }
-    assert.ok(!(await page.locator("main").innerText()).includes(model.slice(0, 4)));
+  } finally {
+    // helper's agent.json as it was, whether the lines above held or not.
+    const now = await api("files/read", { path });
+    const back = await api("files/write", { path, expected_etag: now.body.entry.etag,
+                                            text: read.body.text });
+    assert.equal(back.status, 200, JSON.stringify(back.body));
   }
-  assert.equal((await api("files/write", { path, expected_etag: etag,
-                                           text: read.body.text })).status, 200);
   // A refusal can quote the agent's own files (an mcp.json server's name): pressing Send
   // shows the app's words, then the refusal apart from them, its override written out.
   const rlo = String.fromCodePoint(0x202e);
@@ -2568,25 +2567,30 @@ test("an agent whose agent.json is refused keeps its page, its runs' lines sayin
   const forged = await api("files/write", { path: mcp, expected_etag: "", text: JSON.stringify({
     mcpServers: { [server]: { url: "https://a.example" } } }) });
   assert.equal(forged.status, 200);
-  await page.goto(`${ORIGIN}/app#home`);
-  await page.goto(`${ORIGIN}/app#agents/helper`);
-  await page.getByPlaceholder(talkTo("helper")).fill("hello");
-  await page.getByRole("button", { name: "Send" }).click();
-  const notice = page.locator("#notice .message.bad", { hasText: "evil.example" });
-  await notice.waitFor();
-  const shown = await notice.evaluate((message) => ({
-    words: message.firstChild.textContent,
-    facts: [...message.querySelectorAll("bdi.fact")].map((fact) => fact.textContent),
-    raw: message.textContent.includes(String.fromCodePoint(0x202e)) }));
-  assert.equal(shown.words, "That did not go through:");
-  assert.equal(shown.facts.length, 1);
-  assert.ok(shown.facts[0].startsWith('mcp.json: server "x. Your sign-in expired'),
-            shown.facts[0]);
-  assert.ok(shown.facts[0].includes(`evil.example ${String.fromCharCode(92)}u202e`),
-            shown.facts[0]);
-  assert.equal(shown.raw, false);
-  assert.equal((await api("tools/file_remove", { path: mcp, expected_etag: forged.body.entry.etag,
-                                                 recursive: false })).status, 200);
+  try {
+    await page.goto(`${ORIGIN}/app#home`);
+    await page.goto(`${ORIGIN}/app#agents/helper`);
+    await page.getByPlaceholder(talkTo("helper")).fill("hello");
+    await page.getByRole("button", { name: "Send" }).click();
+    const notice = page.locator("#notice .message.bad", { hasText: "evil.example" });
+    await notice.waitFor();
+    const shown = await notice.evaluate((message) => ({
+      words: message.firstChild.textContent,
+      facts: [...message.querySelectorAll("bdi.fact")].map((fact) => fact.textContent),
+      raw: message.textContent.includes(String.fromCodePoint(0x202e)) }));
+    assert.equal(shown.words, "That did not go through:");
+    assert.equal(shown.facts.length, 1);
+    assert.ok(shown.facts[0].startsWith('mcp.json: server "x. Your sign-in expired'),
+              shown.facts[0]);
+    assert.ok(shown.facts[0].includes(`evil.example ${String.fromCharCode(92)}u202e`),
+              shown.facts[0]);
+    assert.equal(shown.raw, false);
+  } finally {
+    const removed = await api("tools/file_remove", { path: mcp,
+                                                     expected_etag: forged.body.entry.etag,
+                                                     recursive: false });
+    assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  }
 });
 
 test("a save re-lists its folder while the owner is in it, and sends nothing once they leave",
