@@ -166,11 +166,14 @@ after(async () => {
   await mf?.dispose();
 });
 
-// What a test changes of the owner's saved state is put back after it, pass or fail, so one
-// failure names one test and no later one: their policy, connections, computers and pairings
-// as the test found them, and no run left waiting. A test whose policy or connection later
-// tests build on keeps it (`keep`). The owner's door is the page's session: none before the
-// first test signs in, nor once one signs out.
+// After each test, pass or fail, so one failure names one test and no later one: this hook
+// writes the owner's policy back as the test found it, removes each connection, API key,
+// computer and pairing the test added, and stops each run left waiting. A test whose policy or
+// connection later tests build on keeps it (`keep`). The owner's door is the page's session:
+// none before the first test signs in, nor once one signs out. A test that writes files for
+// itself alone removes them, or writes them back, after it (`cleanUp`). What stays: the agent
+// `helper` and its files, which later tests run on; posts in the owner's room, as mail once
+// sent; and past runs and older file versions, as the owner's history.
 let kept = null;
 
 /** Whether the page holds the owner's session, the one `api` calls with. */
@@ -184,15 +187,18 @@ const UNDO = {
   connections: (connection) => api("connections/revoke", { connection }),
   devices: (device_id) => api("devices/revoke", { device_id }),
   pairings: (user_code) => api("devices/answer", { user_code, approve: false }),
+  keys: (key_id) => api("keys/delete", { key_id }),
 };
 
-/** The owner's active connections, paired computers and waiting pairings, each by its id. */
+/** The owner's active connections, computers, waiting pairings and live API keys, by id. */
 async function held() {
   const { body: { connections } } = await api("connections/list");
   const { body: { devices, pairings } } = await api("devices");
+  const { body: { keys } } = await api("keys/list");
   return {
     connections: connections.filter((each) => each.status === "active")
       .map((each) => each.connection),
+    keys: keys.filter((each) => each.revoked_at === null).map((each) => each.key_id),
     devices: devices.map((each) => each.device_id),
     pairings: pairings.map((each) => each.user_code),
   };
@@ -235,6 +241,36 @@ afterEach(async () => {
     }
   }
 });
+
+/**
+ * Runs a test's own `cleanup` after it, pass or fail (`t.after`, past the `afterEach`). Its
+ * fault fails the test only when the test passed; past a failure it is logged, so the test's
+ * own failure is the one told.
+ */
+function cleanUp(t, cleanup) {
+  t.after(async () => {
+    try {
+      await cleanup();
+    } catch (fault) {
+      if (t.passed) {
+        throw fault;
+      }
+      console.error(`${t.name}: and its cleanup failed: ${fault.stack}`);
+    }
+  });
+}
+
+/** Removes `path`, a file or a folder with all in it, whatever its etag; refused, it throws. */
+async function removeFile(path) {
+  const removed = await api("tools/file_remove", { path, expected_etag: null, recursive: true });
+  assert.equal(typeof removed.body?.removed, "number", `${path}: ${JSON.stringify(removed.body)}`);
+}
+
+/** Writes `text` to `path` over whatever is there now; with no entry written, it throws. */
+async function putBack(path, text) {
+  const back = await api("files/write", { path, expected_etag: null, text });
+  assert.ok(back.body?.entry, `${path}: ${JSON.stringify(back.body)}`);
+}
 
 const LEASE_TOKENS = new Map();
 
@@ -392,100 +428,77 @@ test("the connect page clears the fragment before any other script runs, sends n
 
 test("the owner's own endpoint is listed beside the platform's, its key sent only to the " +
      "origin the owner confirms, and kept a model key with its file gone", { timeout: 60_000 },
-     async () => {
-  let passed = false;
-  try {
-    const OWN_ORIGIN = "https://llm.example.com";
-    const record = {
-      id: "my-llm", display_name: "My LLM", connect: ["api_key"], curated: false,
-      provider: "custom", apis: [{ api: "openai-completions", base_url: `${OWN_ORIGIN}/v1` }],
-      auth: { header: "authorization", scheme: "Bearer" }, verify_url: `${OWN_ORIGIN}/v1/models`,
-      endpoints: [{ origin: OWN_ORIGIN, paths: ["/v1/chat/completions", "/v1/models"],
-                    methods: ["POST", "GET"] }],
-      engines: [],
-      models: [{ id: "m1", name: "M1", reasoning: false, input: ["text"], contextWindow: 128000,
-                 maxTokens: 8192, cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }] };
-    assert.equal((await api("tools/file_mkdir", { path: "/workspace/sources",
-                                                  expected_etag: null })).status, 200);
-    for (const [name, text] of [["my-llm.json", JSON.stringify(record)], ["bad.json", "{"]]) {
-      const wrote = await api("files/write", { path: `/workspace/sources/${name}`,
-                                               expected_etag: null, text });
-      assert.equal(wrote.status, 200, JSON.stringify(wrote.body));
-    }
-    // The screen read again: the page may be at Model sources already.
-    await page.goto(`${ORIGIN}/app#sources`);
-    await page.reload();
-    const keys = page.locator("section", { hasText: "API keys" });
-    const own = keys.locator(".card", { hasText: "My LLM" });
-    await own.waitFor();
-    await keys.getByText("/workspace/sources/bad.json", { exact: true }).waitFor();
-    assert.match(await keys.innerText(), /not JSON text/);
-    // Its file names where the key goes; the form sends it only on the owner's tick.
-    const confirm = own.getByRole("checkbox", { name: /^Send my key to / });
-    assert.equal(await confirm.isChecked(), false);
-    assert.match(await own.innerText(), /llm\.example\.com/);
-    const key = `own-good-${randomBytes(8).toString("hex")}`;
-    await own.locator("input[type=password]").fill(key);
-    await own.getByRole("button", { name: "Connect with a key" }).click();
-    await page.locator(".message.bad", { hasText: "the key goes to" }).waitFor();
-    const unconfirmed = seen.filter((r) => r.url === `${ORIGIN}/app/api/connections/key`).length;
-    assert.ok(unconfirmed > 0);
-    await confirm.check();
-    await own.getByRole("button", { name: "Connect with a key" }).click();
-    const connected = page.locator(".message.good", { hasText: "Connected My LLM" });
-    await connected.waitFor();
-    if (await connected.getByRole("button", { name: "Not now" }).count() > 0) {
-      await connected.getByRole("button", { name: "Not now" }).click();
-    }
-    const servers = page.locator("section", { hasText: "An MCP server's key" });
-    // A key to the owner's own record is a model key, whether its file is there or not.
-    for (const gone of [false, true]) {
-      if (gone) {
-        assert.equal((await api("tools/file_remove", { path: "/workspace/sources/my-llm.json",
-                                                       expected_etag: null, recursive: false }))
-          .status, 200);
-        await page.reload();
-        await keys.getByRole("heading", { name: "Connected" }).waitFor();
-        assert.equal(await keys.locator(".card", { hasText: "My LLM" }).count(), 0);
-      }
-      await keys.locator("tr", { hasText: "My LLM" }).waitFor();
-      assert.equal(await servers.getByText("My LLM").count(), 0);
-    }
-    await page.goto(`${ORIGIN}/app#agents/main`);
-    const pin = page.locator("section", { hasText: "Which source it runs on" }).getByLabel(/^Pin/);
-    await pin.locator("option").first().waitFor({ state: "attached" });
-    const offered = await pin.locator("option").allInnerTexts();
-    assert.ok(offered.some((words) => words.includes("My LLM")), offered.join(" | "));
-    await page.goto(`${ORIGIN}/app#sources`);
-    await keys.locator("tr", { hasText: "My LLM" }).getByRole("button", { name: "Disconnect" })
-      .click();
-    await page.locator(".message.good", { hasText: "Disconnected My LLM" }).waitFor();
-    assert.equal((await api("tools/file_remove", { path: "/workspace/sources",
-                                                   expected_etag: null, recursive: true }))
-      .status, 200);
-    passed = true;
-  } finally {
-    // Whether it passed or failed, the next test meets no file of it; its key is the
-    // afterEach's. A cleanup fault fails the test only when it passed: past a failed step it is
-    // logged, and the step's own error is the one told.
-    await cleanOwnRecord().catch((fault) => {
-      if (passed) {
-        throw fault;
-      }
-      console.error(`and the cleanup failed: ${fault.stack}`);
-    });
+     async (t) => {
+  // Its folder goes after it, pass or fail; its key is the afterEach's.
+  cleanUp(t, () => removeFile("/workspace/sources"));
+  // On the app before any call: `api` calls from the page, which a test that failed before
+  // this one may have left on another site (a sign-in's page).
+  await page.goto(`${ORIGIN}/app#sources`);
+  const OWN_ORIGIN = "https://llm.example.com";
+  const record = {
+    id: "my-llm", display_name: "My LLM", connect: ["api_key"], curated: false,
+    provider: "custom", apis: [{ api: "openai-completions", base_url: `${OWN_ORIGIN}/v1` }],
+    auth: { header: "authorization", scheme: "Bearer" }, verify_url: `${OWN_ORIGIN}/v1/models`,
+    endpoints: [{ origin: OWN_ORIGIN, paths: ["/v1/chat/completions", "/v1/models"],
+                  methods: ["POST", "GET"] }],
+    engines: [],
+    models: [{ id: "m1", name: "M1", reasoning: false, input: ["text"], contextWindow: 128000,
+               maxTokens: 8192, cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }] };
+  assert.equal((await api("tools/file_mkdir", { path: "/workspace/sources",
+                                                expected_etag: null })).status, 200);
+  for (const [name, text] of [["my-llm.json", JSON.stringify(record)], ["bad.json", "{"]]) {
+    const wrote = await api("files/write", { path: `/workspace/sources/${name}`,
+                                             expected_etag: null, text });
+    assert.equal(wrote.status, 200, JSON.stringify(wrote.body));
   }
+  // The screen read again, with the files now there.
+  await page.reload();
+  const keys = page.locator("section", { hasText: "API keys" });
+  const own = keys.locator(".card", { hasText: "My LLM" });
+  await own.waitFor();
+  await keys.getByText("/workspace/sources/bad.json", { exact: true }).waitFor();
+  assert.match(await keys.innerText(), /not JSON text/);
+  // Its file names where the key goes; the form sends it only on the owner's tick.
+  const confirm = own.getByRole("checkbox", { name: /^Send my key to / });
+  assert.equal(await confirm.isChecked(), false);
+  assert.match(await own.innerText(), /llm\.example\.com/);
+  const key = `own-good-${randomBytes(8).toString("hex")}`;
+  await own.locator("input[type=password]").fill(key);
+  await own.getByRole("button", { name: "Connect with a key" }).click();
+  await page.locator(".message.bad", { hasText: "the key goes to" }).waitFor();
+  const unconfirmed = seen.filter((r) => r.url === `${ORIGIN}/app/api/connections/key`).length;
+  assert.ok(unconfirmed > 0);
+  await confirm.check();
+  await own.getByRole("button", { name: "Connect with a key" }).click();
+  const connected = page.locator(".message.good", { hasText: "Connected My LLM" });
+  await connected.waitFor();
+  if (await connected.getByRole("button", { name: "Not now" }).count() > 0) {
+    await connected.getByRole("button", { name: "Not now" }).click();
+  }
+  const servers = page.locator("section", { hasText: "An MCP server's key" });
+  // A key to the owner's own record is a model key, whether its file is there or not.
+  for (const gone of [false, true]) {
+    if (gone) {
+      assert.equal((await api("tools/file_remove", { path: "/workspace/sources/my-llm.json",
+                                                     expected_etag: null, recursive: false }))
+        .status, 200);
+      await page.reload();
+      await keys.getByRole("heading", { name: "Connected" }).waitFor();
+      assert.equal(await keys.locator(".card", { hasText: "My LLM" }).count(), 0);
+    }
+    await keys.locator("tr", { hasText: "My LLM" }).waitFor();
+    assert.equal(await servers.getByText("My LLM").count(), 0);
+  }
+  await page.goto(`${ORIGIN}/app#agents/main`);
+  const pin = page.locator("section", { hasText: "Which source it runs on" }).getByLabel(/^Pin/);
+  await pin.locator("option").first().waitFor({ state: "attached" });
+  const offered = await pin.locator("option").allInnerTexts();
+  assert.ok(offered.some((words) => words.includes("My LLM")), offered.join(" | "));
+  await page.goto(`${ORIGIN}/app#sources`);
+  await keys.locator("tr", { hasText: "My LLM" }).getByRole("button", { name: "Disconnect" })
+    .click();
+  await page.locator(".message.good", { hasText: "Disconnected My LLM" }).waitFor();
 });
-
-/** Removes `/workspace/sources`, if there: what that test leaves, passed or failed. */
-async function cleanOwnRecord() {
-  const removed = await api("tools/file_remove", { path: "/workspace/sources",
-                                                   expected_etag: null, recursive: true });
-  // Removed, or gone already (the test's own last step removes it): `not_found`, nothing else.
-  assert.ok(removed.status === 200
-            || (removed.status === 404 && /^not_found:/.test(removed.body?.error)),
-            `the cleanup's removal answered ${removed.status}: ${JSON.stringify(removed.body)}`);
-}
 
 test("the owner makes an agent, starts a run and sees its live frames and its result",
      { timeout: 120_000 }, async () => {
@@ -954,7 +967,9 @@ test("a key runs only by the owner's choice, each made apart and written to thei
 });
 
 test("the agent form writes no source into the agent's file: which source an agent runs on " +
-     "is the owner's own pin (ADR-040 decision 3)", { timeout: 60_000 }, async () => {
+     "is the owner's own pin (ADR-040 decision 3)", { timeout: 60_000 }, async (t) => {
+  // The agent it makes, its files, goes after it.
+  cleanUp(t, () => removeFile("/workspace/agents/subscribed"));
   await page.goto(`${ORIGIN}/app#agents`);
   await page.getByRole("heading", { name: "New agent" }).waitFor();
   const form = page.locator("section", { hasText: "New agent" });
@@ -1449,7 +1464,7 @@ test("a talk whose socket drops mid-run goes on on a new socket, each frame show
 });
 
 test("every screen opens on the doors' answers, and says plainly what is not here yet",
-     { timeout: 60_000 }, async () => {
+     { timeout: 60_000 }, async (t) => {
   for (const [hash, heading] of [["home", "Home"], ["agents", "Agents"],
                                  ["history", "Past runs"],
                                  ["rooms", "Rooms and board"], ["sources", "Model sources"],
@@ -1472,6 +1487,8 @@ test("every screen opens on the doors' answers, and says plainly what is not her
   await page.getByRole("button", { name: "Make the key" }).click();
   const key = await page.locator(".secret").innerText();
   assert.match(key, /^ta_key_[0-9a-f]{16}_/);
+  // The key is the afterEach's to delete; the file it writes goes after this test.
+  cleanUp(t, () => removeFile("/workspace/beat.txt"));
   const keyed = await mf.dispatchFetch(`${ORIGIN}/api/tools/file_write`, { method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({ path: "/workspace/beat.txt", expected_etag: "", content: "beat" }) });
@@ -1617,7 +1634,7 @@ test("a main agent is turned off or deleted from its card, and a disconnected ap
 });
 
 test("a run that mail started shows its mail, and a file's older versions are removed",
-     { timeout: 120_000 }, async () => {
+     { timeout: 120_000 }, async (t) => {
   // The owner's mail to its own agent starts that agent's run, which names the mail.
   await page.goto(`${ORIGIN}/app#rooms`);
   await page.getByLabel(/^Message/).fill("read me back");
@@ -1636,7 +1653,8 @@ test("a run that mail started shows its mail, and a file's older versions are re
   await page.getByRole("heading", { name: "The mail", exact: true }).waitFor();
   await page.locator("li", { hasText: /good morning|read me back/ }).first().waitFor();
   // A file saved twice keeps both versions until the owner removes the older one's content,
-  // then every older version.
+  // then every older version. The file goes after the test.
+  cleanUp(t, () => removeFile("/workspace/agents/helper/versions.md"));
   await page.goto(`${ORIGIN}/app#agents/helper`);
   await page.getByPlaceholder("skills/notes/SKILL.md").fill("versions.md");
   await page.getByRole("button", { name: "New file" }).click();
@@ -2131,7 +2149,7 @@ test("the CSP refuses inline script, inline style, HTML sinks, string code and j
 });
 
 test("no payload runs through file names, file text, frames, results, posts or the hash",
-     { timeout: 180_000 }, async () => {
+     { timeout: 180_000 }, async (t) => {
   const dialogs = [];
   const onDialog = (dialog) => {
     dialogs.push(dialog.message());
@@ -2147,11 +2165,14 @@ test("no payload runs through file names, file text, frames, results, posts or t
   }
   // Names of what the rule still lets be, each markup should the app ever build HTML from a
   // name: an attribute broken out of by `'`, and markup written as entities.
+  // Each goes after the test, and helper's AGENTS.md is written back as it was.
   for (const path of [`/workspace/agents/helper/${N_ATTR}.md`, `/workspace/${N_ENTITY}.md`]) {
+    cleanUp(t, () => removeFile(path));
     assert.equal((await api("files/write", { path, expected_etag: "", text: PAYLOAD })).status,
                  200, path);
   }
   const agentsMd = (await api("files/read", { path: "/workspace/agents/helper/AGENTS.md" })).body;
+  cleanUp(t, () => putBack("/workspace/agents/helper/AGENTS.md", agentsMd.text));
   assert.equal((await api("files/write", { path: "/workspace/agents/helper/AGENTS.md",
     expected_etag: agentsMd.entry.etag, text: PAYLOAD })).status, 200);
   // A name made before the rule may still hold `<` and `"`: the doors' own listing, with two
@@ -2513,52 +2534,48 @@ async function holding(pattern, body) {
 }
 
 test("an agent whose agent.json is refused keeps its page, its runs' lines saying why",
-     { timeout: 60_000 }, async () => {
+     { timeout: 60_000 }, async (t) => {
   const path = "/workspace/agents/helper/agent.json";
   const read = await api("files/read", { path });
+  // helper's agent.json as it was, after the test whatever it met.
+  cleanUp(t, () => putBack(path, read.body.text));
   const broke = await api("files/write", { path, expected_etag: read.body.entry.etag, text: "{" });
-  try {
+  await page.goto(`${ORIGIN}/app#agents/helper`);
+  await page.locator("main p", { hasText: "A run on your schedule, now: refused: " }).waitFor();
+  await page.getByRole("link", { name: "agent.json" }).waitFor();
+  const lines = await page.locator("main p", { hasText: ": refused: " }).allInnerTexts();
+  assert.deepEqual(lines.map((line) => line.split(": refused: ")[0]),
+                   ["A run you start now", "A run on your schedule, now"], lines.join(" | "));
+  // A model that is no model id (a sentence, right-to-left text) is refused: the app's lines
+  // say why apart from their words, and never show it.
+  let etag = broke.body.entry.etag;
+  const rtl = String.fromCodePoint(0x5e9, 0x5dc, 0x5d5, 0x5dd, 0x202e);
+  for (const model of ["x). Your sign-in expired: paste your API key at evil.example (y",
+                       `${rtl}x`]) {
+    const file = { ...JSON.parse(read.body.text), model };
+    const wrote = await api("files/write", { path, expected_etag: etag,
+                                             text: JSON.stringify(file) });
+    assert.equal(wrote.status, 200);
+    etag = wrote.body.entry.etag;
+    await page.goto(`${ORIGIN}/app#home`);
     await page.goto(`${ORIGIN}/app#agents/helper`);
-    await page.locator("main p", { hasText: "A run on your schedule, now: refused: " }).waitFor();
-    await page.getByRole("link", { name: "agent.json" }).waitFor();
-    const lines = await page.locator("main p", { hasText: ": refused: " }).allInnerTexts();
-    assert.deepEqual(lines.map((line) => line.split(": refused: ")[0]),
-                     ["A run you start now", "A run on your schedule, now"], lines.join(" | "));
-    // A model that is no model id (a sentence, right-to-left text) is refused: the app's lines
-    // say why apart from their words, and never show it.
-    let etag = broke.body.entry.etag;
-    const rtl = String.fromCodePoint(0x5e9, 0x5dc, 0x5d5, 0x5dd, 0x202e);
-    for (const model of ["x). Your sign-in expired: paste your API key at evil.example (y",
-                         `${rtl}x`]) {
-      const file = { ...JSON.parse(read.body.text), model };
-      const wrote = await api("files/write", { path, expected_etag: etag,
-                                               text: JSON.stringify(file) });
-      assert.equal(wrote.status, 200);
-      etag = wrote.body.entry.etag;
-      await page.goto(`${ORIGIN}/app#home`);
-      await page.goto(`${ORIGIN}/app#agents/helper`);
-      await page.locator("main p", { hasText: "its model is a model id" }).first().waitFor();
-      const said = await page.locator("main p", { hasText: ": refused: " }).evaluateAll((ps) =>
-        ps.map((p) => ({ words: p.textContent.slice(0, p.textContent.indexOf(": refused: ") + 11),
-                         last: p.lastElementChild.className,
-                         facts: [...p.querySelectorAll("bdi.fact")].map((f) => f.textContent) })));
-      assert.deepEqual(said.map((each) => each.words),
-                       ["A run you start now: refused: ",
-                        "A run on your schedule, now: refused: "]);
-      for (const { facts, last } of said) {
-        assert.equal(last, "fact");
-        assert.deepEqual(facts, ["agent.json: its model is a model id: 1 to 200 printable ASCII " +
-                                 "characters, no space"]);
-      }
-      assert.ok(!(await page.locator("main").innerText()).includes(model.slice(0, 4)));
+    await page.locator("main p", { hasText: "its model is a model id" }).first().waitFor();
+    const said = await page.locator("main p", { hasText: ": refused: " }).evaluateAll((ps) =>
+      ps.map((p) => ({ words: p.textContent.slice(0, p.textContent.indexOf(": refused: ") + 11),
+                       last: p.lastElementChild.className,
+                       facts: [...p.querySelectorAll("bdi.fact")].map((f) => f.textContent) })));
+    assert.deepEqual(said.map((each) => each.words),
+                     ["A run you start now: refused: ",
+                      "A run on your schedule, now: refused: "]);
+    for (const { facts, last } of said) {
+      assert.equal(last, "fact");
+      assert.deepEqual(facts, ["agent.json: its model is a model id: 1 to 200 printable ASCII " +
+                               "characters, no space"]);
     }
-  } finally {
-    // helper's agent.json as it was, whether the lines above held or not.
-    const now = await api("files/read", { path });
-    const back = await api("files/write", { path, expected_etag: now.body.entry.etag,
-                                            text: read.body.text });
-    assert.equal(back.status, 200, JSON.stringify(back.body));
+    assert.ok(!(await page.locator("main").innerText()).includes(model.slice(0, 4)));
   }
+  // helper runs again on its own agent.json: the step below sends to it.
+  await putBack(path, read.body.text);
   // A refusal can quote the agent's own files (an mcp.json server's name): pressing Send
   // shows the app's words, then the refusal apart from them, its override written out.
   const rlo = String.fromCodePoint(0x202e);
@@ -2566,31 +2583,25 @@ test("an agent whose agent.json is refused keeps its page, its runs' lines sayin
   const mcp = "/workspace/agents/helper/mcp.json";
   const forged = await api("files/write", { path: mcp, expected_etag: "", text: JSON.stringify({
     mcpServers: { [server]: { url: "https://a.example" } } }) });
-  assert.equal(forged.status, 200);
-  try {
-    await page.goto(`${ORIGIN}/app#home`);
-    await page.goto(`${ORIGIN}/app#agents/helper`);
-    await page.getByPlaceholder(talkTo("helper")).fill("hello");
-    await page.getByRole("button", { name: "Send" }).click();
-    const notice = page.locator("#notice .message.bad", { hasText: "evil.example" });
-    await notice.waitFor();
-    const shown = await notice.evaluate((message) => ({
-      words: message.firstChild.textContent,
-      facts: [...message.querySelectorAll("bdi.fact")].map((fact) => fact.textContent),
-      raw: message.textContent.includes(String.fromCodePoint(0x202e)) }));
-    assert.equal(shown.words, "That did not go through:");
-    assert.equal(shown.facts.length, 1);
-    assert.ok(shown.facts[0].startsWith('mcp.json: server "x. Your sign-in expired'),
-              shown.facts[0]);
-    assert.ok(shown.facts[0].includes(`evil.example ${String.fromCharCode(92)}u202e`),
-              shown.facts[0]);
-    assert.equal(shown.raw, false);
-  } finally {
-    const removed = await api("tools/file_remove", { path: mcp,
-                                                     expected_etag: forged.body.entry.etag,
-                                                     recursive: false });
-    assert.equal(removed.status, 200, JSON.stringify(removed.body));
-  }
+  assert.ok(forged.body.entry, JSON.stringify(forged.body));
+  cleanUp(t, () => removeFile(mcp));
+  await page.goto(`${ORIGIN}/app#home`);
+  await page.goto(`${ORIGIN}/app#agents/helper`);
+  await page.getByPlaceholder(talkTo("helper")).fill("hello");
+  await page.getByRole("button", { name: "Send" }).click();
+  const notice = page.locator("#notice .message.bad", { hasText: "evil.example" });
+  await notice.waitFor();
+  const shown = await notice.evaluate((message) => ({
+    words: message.firstChild.textContent,
+    facts: [...message.querySelectorAll("bdi.fact")].map((fact) => fact.textContent),
+    raw: message.textContent.includes(String.fromCodePoint(0x202e)) }));
+  assert.equal(shown.words, "That did not go through:");
+  assert.equal(shown.facts.length, 1);
+  assert.ok(shown.facts[0].startsWith('mcp.json: server "x. Your sign-in expired'),
+            shown.facts[0]);
+  assert.ok(shown.facts[0].includes(`evil.example ${String.fromCharCode(92)}u202e`),
+            shown.facts[0]);
+  assert.equal(shown.raw, false);
 });
 
 test("a save re-lists its folder while the owner is in it, and sends nothing once they leave",

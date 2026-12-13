@@ -30,12 +30,13 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
 1. **One `beforeEach`/`afterEach` pair beside the suite's `before`/`after`.** What a test
    changes of the owner's saved state is put back after it, pass or fail: the policy as the test
    found it (rewritten only when it differs, the write's 200 asserted); each connection,
-   computer and pairing new since the test's start undone, from one table (`UNDO`:
-   `connections/revoke`, `devices/revoke`, `devices/answer` refusing; ids compared with the
-   test's start, each 200 asserted); and each run left `waiting` cancelled (each 200 asserted,
-   the list asserted one page). Waiting runs go first: a policy written back (a fallback, a
-   place) could start one before the hook read the runs. A new test cannot forget it. Each
-   restore in a `finally`, or a `t.after` per test, was copies a new test could forget.
+   computer, pairing and API key new since the test's start undone, from one table (`UNDO`:
+   `connections/revoke`, `devices/revoke`, `devices/answer` refusing, `keys/delete`; ids
+   compared with the test's start, each 200 asserted); and each run left `waiting` cancelled
+   (each 200 asserted, the list asserted one page). Waiting runs go first: a policy written back
+   (a fallback, a place) could start one before the hook read the runs. A new test cannot forget
+   it. Each such restore in a `finally`, or a `t.after` per test, was copies a new test could
+   forget; only files, which the hook cannot tell apart, are each test's own (decision 8).
 2. **What later tests build on is kept by name** (`keep()`, the policy and the connections as
    they stand). "the owner makes an agent ..." keeps helper's pin after its write; "the sources
    screen offers ..." keeps the Groq key once its table shows it. Code mode, kept until now only
@@ -60,9 +61,23 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
    as do the mid-test removal of the forged name and the quick answers' "Not mine" clicks, which
    are what their tests check.
 7. **Review 6320958511.** #6080 merged first, its own key's revoke and its files' removal in a
-   `finally` (`cleanOwnRecord`); merged in here, `cleanOwnRecord` keeps its files half and the
-   hook revokes its key. "an agent whose agent.json is refused ..." puts helper's agent.json and
-   its forged mcp.json back in a `finally` each, so the files rule below holds of every test.
+   `finally` (`cleanOwnRecord`); merged in here, `cleanOwnRecord` kept its files half and the
+   hook revokes its key. "an agent whose agent.json is refused ..." put helper's agent.json and
+   its forged mcp.json back in a `finally` each (both now decision 8's `cleanUp`).
+8. **Review 6086c.** The files rule held of fewer tests than decision 7 said, and its two
+   `finally` blocks told a failed write-back over the test's own failure. Now one helper,
+   `cleanUp(t, fn)`, runs a test's own cleanup in `t.after`: its fault fails the test only when
+   the test passed (`t.passed`), and past a failure it is logged, so the test's failure is the one
+   told (M17). `removeFile` and `putBack` assert what the doors answer, an entry or a count, not
+   the status alone: a lost etag check answers 200 with `conflict`. Every test that writes files
+   for itself alone uses it: #6080's test (its folder; its inline removal and `cleanOwnRecord`
+   go, so no `not_found` is accepted), the refused agent's (agent.json written back, mid-test too
+   since its next step sends to helper; mcp.json removed), the agent form's (`subscribed`), every
+   screen's (`beat.txt`), the mail test's (`versions.md`) and the payload test's (its two files,
+   helper's AGENTS.md written back). The "laptop" API key is the hook's: `keys/list`'s live keys
+   join `UNDO`, deleted by `keys/delete` (M18). Files are per test, not the hook's, because
+   which files are the story's (helper's) only the test knows. #6080's test now opens the app
+   before its first `api` call, so a test failing on another site fails it no more (M16).
 
 ## Mutations
 
@@ -75,21 +90,25 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
 | M5 | the pin test skips its keep | - | 5 fail: 12, 14, 15, 20, 32 |
 | M6+M7 | the no-credit test waits for "mutated"; the key test expects its server's key among the keys (one run) | the hook without its connections half: 5 and 12 fail; OpenRouter and the server's key stay active through every later test | 5 and 12 fail; after each, Groq alone is active |
 | M8 | the hook revokes nothing | - | none fail; OpenRouter stays active through every later test (probe) |
-| M9 | the Groq test skips its keep | - | 36 of 47 fail, from 8 on |
+| M9 | the Groq test skips its keep | - | 36 of that tree's then 47 fail, from what is now test 8 on |
 | M10 | the Test OAuth test skips the keep it then had | - | none fail, so that keep went |
 | M11 | "a protected copy's pairing ..." expects its row to say "This is its protected copy" (after Laptop pairs, before its replacement does) | the hook without its devices half: 3 fail: 28, 29, 44 | 1 fails: 28 |
 | M12 | "of two quick answers ..." fails before its "Not mine" clicks | the hook without its devices half: 3 fail: 27, 29, 44 | 1 fails: 27 |
 | M13 | the hook undoes connections alone, no computers or pairings | - | 1 fails: 29 |
 | M14 | #6080's test expects "Mutated" among the pin's sources (its key connected, not yet disconnected) | the hook without its connections half: 1 fails: 7 | 1 fails: 7 |
 | M15 | the refused agent's test expects its line to end in "mutated" (helper's agent.json broken) | - | 1 fails: 39; its `finally` wrote agent.json back (200 asserted) |
+| M16 | test 6's sign-in page is answered "stuck" by a route, so it fails at its `waitForURL` (5 s) on that site | dc9eb25e8: 2 fail: 6, and 7 (`null.access_token`) | 1 fails: 6 |
+| M17 | M15's body failure, and `putBack` writes with etag `""` (the file there, so `conflict`) | dc9eb25e8, its write-back's assert made to fail: 1 fails: 39, telling the write-back's answer, not the body's | 2 fail: 39 telling `'fact' !== 'mutated'`, its cleanup's fault logged; 32 (body passed) telling its cleanup's |
+| M18 | a probe after the payload test: the tests' own files gone, helper's AGENTS.md not the payload, no API key live | dc9eb25e8: 1 fails: 33, `beat.txt` still there | none fail |
 
-Test numbers are this head's, where #6080's test is 7 and #6082's handed-run test is 10. M1 to
-M5 and M8 to M10 ran before either merged in, with two tests fewer; M6+M7's "with it" and M11 to
-M13 ran with #6082 in; M14 and M15 at this head. M6 to M8 read the active connections after each
-test with a probe copy of the suite (an extra `afterEach` logging `connections/list`, run after
-the hook's). No test reads a stray key, so M8 and M14 fail none past their own; the probe is
-M8's proof. No test removes a fallback while its run waits, so the runs-first order has no
-mutation of its own. Unmutated: `npm run test:app -w doors` 49 of 49 (`app.e2e.mjs`'s 46 and
+Test numbers are this head's, where #6080's test is 7, the moves test 10 and #6082's handed-run
+test 11. M1 to M5 and M8 to M10 ran before either merged in, with two tests fewer; M6+M7's "with
+it" and M11 to M13 ran with #6082 in; M14 and M15 at dc9eb25e8; M16 to M18 at this head. M6 to
+M8 read the active connections after each test with a probe copy of the suite (an extra
+`afterEach` logging `connections/list`, run after the hook's). No test reads a stray key, so M8
+and M14 fail none past their own; the probe is M8's proof, as M18 is for the files and the API
+key. No test removes a fallback while its run waits, so the runs-first order has no mutation of
+its own. Unmutated: `npm run test:app -w doors` 49 of 49 (`app.e2e.mjs`'s 46 and
 `follow.test.mjs`'s 3).
 
 ## Left, and why
@@ -98,9 +117,13 @@ mutation of its own. Unmutated: `npm run test:app -w doors` 49 of 49 (`app.e2e.m
   the hook runs. None does today: the suite's Playwright waits (30 s) end before each test's
   budget (60 s or more), so a failed step throws first. Nothing to fix until a test's own wait
   outlasts its budget.
-- Files are story state most tests keep, so the hook does not hold them; a test that writes
-  files for itself alone puts them back in a `finally`. Policy, connections, computers,
-  pairings and waiting runs are the hook's.
+- Files are story state most tests keep (helper and its files), so the hook does not hold them;
+  a test that writes files for itself alone removes them, or writes them back, in `cleanUp`.
+  Policy, connections, API keys, computers, pairings and waiting runs are the hook's.
+- Not taken back, since no door does: posts in the owner's room (mail, once sent; "every screen
+  opens ...", the mail test and the payload test post), past runs, and the older versions the
+  saves leave (the mail test removes its own; "a save re-lists ..." saves helper's AGENTS.md
+  unchanged). The mail test's check takes its own post or the earlier "good morning".
 
 ## Owed
 
@@ -110,7 +133,7 @@ mutation of its own. Unmutated: `npm run test:app -w doors` 49 of 49 (`app.e2e.m
 - [x] ~~#6080 (`untangle/custom-source-app`) puts its new test's `/workspace/sources` removal and
   its key's disconnect in a `finally`, when it merges `origin/main` after this.~~ #6080 merged
   first with both in a `finally` (`cleanOwnRecord`); this PR merged it in and cut
-  `cleanOwnRecord` to its files half, the hook revoking its key.
+  `cleanOwnRecord` to its files half, the hook revoking its key (now `cleanUp`, decision 8).
 - [x] ~~#6080 (`untangle/custom-source-app`) puts its new test's `/workspace/sources` removal in a
   `finally` when it merges `origin/main` after this; its key's disconnect is the hook's on a
   failure.~~ #6080 did it before it merged (`cleanOwnRecord`, in a `finally`); its key's
