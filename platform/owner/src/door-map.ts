@@ -63,6 +63,8 @@ export interface DoorRows {
     { readonly module: "files"; readonly caller: "account"; readonly gate: "filing" };
   readonly fileRestore:
     { readonly module: "files"; readonly caller: "account"; readonly gate: "filing" };
+  readonly packageCopy:
+    { readonly module: "packages"; readonly caller: "account"; readonly gate: "units" };
   readonly agentSubmit:
     { readonly module: "runs"; readonly caller: "account"; readonly gate: "units" };
   readonly agentRun:
@@ -386,8 +388,9 @@ export interface DoorMethods<H> {
    * it is reached in (null until the owner approves this connection's agent registration), and
    * which of the owner's AI apps are connected to TinyAssets, each one not connected with its
    * connect_url, its place on the connect page; and connect_page, that page, with steps for any
-   * app. One answer holds as many as fit; when it carries next, read again with after set to it for
-   * the rest.
+   * app; and you, the name of the owner's agent this connection acts as, whose files are in
+   * /workspace/agents/<you>/. One answer holds as many as fit; when it carries next, read again
+   * with after set to it for the rest.
    */
   outsideAgents(binding: Binding, request?: RequestIn<H, "outsideAgents">):
     Promise<AnswerIn<H, "outsideAgents">>;
@@ -538,6 +541,15 @@ export interface DoorMethods<H> {
    */
   fileRestore(binding: Binding, request: RequestIn<H, "fileRestore">):
     Promise<AnswerIn<H, "fileRestore">>;
+  /**
+   * Copy a package as a new agent: its folder, whole, to /workspace/agents/<agent>, then change the
+   * copy as files. A package is an agent's folder (agent.json, AGENTS.md, SOUL.md, skills,
+   * mcp.json, hooks.json) with a manifest.json of its description; the owner's main is one. Nothing
+   * is written when an agent of that name exists (exists) or a file of the package does not read
+   * (naming it).
+   */
+  packageCopy(binding: Binding, request: RequestIn<H, "packageCopy">):
+    Promise<AnswerIn<H, "packageCopy">>;
   /**
    * Send a message to one of the owner's agents: a run of its engine in a new conversation, or in
    * one of yours by conversation_id. A retry with the same client_send_id is the same run. Waits up

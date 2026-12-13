@@ -32,7 +32,8 @@ Untangle the code a change touches, or a whole area, and finish the job.
   and left, by builder or reviewer, is fixed in place or owed there: a `- [ ]`
   line naming its fix (PR, branch or `live:` wait; `review_checks.py --owed`
   lists them), ticked when done, or as `- [x] ~~<text>~~` and what was done,
-  the rest owed anew. The PR ticks its own `tasks.md` line, adding none.
+  the rest owed anew. The PR ticks its own `tasks.md` line, adding none
+  but owed lines beside or under it.
   `review_checks.py --untangle-check` allows the body before each push; edit it
   on the open PR, for CI.
 - **Every reviewer**, whatever engine built the PR, follows `REVIEW.md`,

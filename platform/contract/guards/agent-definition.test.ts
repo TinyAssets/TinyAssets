@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  AGENT_FILES, agentFile, agentHooks, agentMcp, agentPath, checkDefinitionFile,
+  AGENT_FILES, agentFile, agentHooks, agentMcp, agentPackage, agentPath, checkDefinitionFile,
   definitionFileOf, definitionWidening, HOOK_EVENTS, skillUnion,
 } from "../src/agent-definition";
 import { Refusal } from "../src/refusal";
@@ -192,8 +192,29 @@ describe("hooks.json", () => {
   });
 });
 
+describe("manifest.json", () => {
+  it("says what a package is, which its folder names, and widens nothing", () => {
+    const manifest = { description: "Drafts and edits the owner's posts." };
+    expect(agentPackage(JSON.stringify(manifest))).toEqual(manifest);
+    expect(definitionWidening(AGENT_FILES.package, null, JSON.stringify(manifest))).toBeNull();
+  });
+
+  it.each([
+    ["no description", {}],
+    ["an empty description", { description: "" }],
+    ["a description with a control character", { description: "a\u0007b" }],
+    ["a name, which its folder is", { name: "writer", description: "x" }],
+    ["a version, which nothing reads", { description: "x", version: 2 }],
+    ["a list of files, which the folder is", { description: "x", files: [] }],
+    ["not JSON", "{"],
+  ])("refuses %s", (_what, value) => {
+    expect(refusal(agentPackage, value)).toMatch(/^manifest\.json: /);
+  });
+});
+
 describe("the definition's files", () => {
   it("are an agent's own JSON files, directly in its directory", () => {
+    expect(definitionFileOf(agentPath("main", AGENT_FILES.package))).toBe("manifest.json");
     expect(definitionFileOf(agentPath("main", AGENT_FILES.mcp))).toBe("mcp.json");
     expect(definitionFileOf("/workspace/agents/writer.v2/hooks.json")).toBe("hooks.json");
     expect(definitionFileOf("/workspace/agents/main/agent.json")).toBe("agent.json");
