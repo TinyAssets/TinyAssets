@@ -344,6 +344,16 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
   fails a recorder that differs unless the body's `Recorders-Differ:` line names it. Builders
   and reviewers run typecheck, the touched tests, the guards the change can break and their
   mutations, and push a draft early (`process/ci-recorders`; `untangle-2026-11/ci-recorders.md`).
+- [x] Every slow runner failed tests at their budgets in suites the PR did not touch: its speed
+  was read from its best round, against a reference never measured, and the 5 s floor did not
+  scale. The calibration reads its median round, every budget scales with it, and the
+  reference and the figures are measured from CI's reports (`untangle/ci-timeouts`;
+  `untangle-2026-11/ci-timeouts.md`).
+  - [ ] `sandbox.test.ts`'s look before the runtime ceiling waits on the host's clock: one
+    test stalled 5.9 s on a usual runner, three fail under load (`untangle/sandbox-look-clock`).
+  - [ ] `budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
+    the factor set from their usual runners' variance; again right after the cutover, whose
+    edit leaves `ci/guards` a deleted test's figure (`untangle/budgets-remeasure`).
 
 ### Step 1. Now: B25, T0b, E2
 
@@ -996,13 +1006,14 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     across a Durable Object migration (`untangle/gradual-deploy`).~~ Split by the A2b series
     (`deploy-stages.md`): the 0% path is done in `untangle/deploy-zero`; the split stages are
     owed on their own line below.
-  - [ ] 15b. The split stages: a percentage, the canary the promote gate, and a rollback mode but
-    across a Durable Object migration (`untangle/deploy-splits`, `deploy-stages.md`).
+  - [x] ~~15b. The split stages: a percentage, the canary the promote gate, and a rollback mode
+    but across a Durable Object migration (`untangle/deploy-splits`, `deploy-stages.md`).~~
+    Done in `untangle/deploy-splits` (`deploy-splits.md`); live once the token reads Workers
+    Logs; its rollback on a failed check is owed in `deploy-splits.md`.
   - [x] ~~16. The postmaster for cross-owner traffic, researched first (`untangle/postmaster`).~~
     Split by `untangle/postmaster` (`postmaster.md`): researched, and the one direct path closed
     and guarded, every caller derived in the binder, its owner's, or the platform's at its two
     kinds. The postmaster Worker, its outbox and its delivery door are owed by that log's Owed
-    line, with their first sender (`untangle/postmaster-worker`).
   - [x] 17. Kimi's record, lock, template install, probes and plan lines dropped, with the
     sign-in regions and the resume in a working directory only it used
     (`untangle/drop-kimi`; `untangle-2026-11/drop-kimi.md` says what brings it back).

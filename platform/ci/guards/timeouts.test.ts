@@ -10,12 +10,12 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, inject, it } from "vitest";
+import { describe, expect, inject, it, vi } from "vitest";
 import type { ViteUserConfig } from "vitest/config";
 
 import { classProblem } from "../class-rule";
-import { BUDGETS, budget, CLASS_CHECK, derived, LARGE, limit, medium, type ProjectName,
-         PROJECTS, RUNNER, SMALL_MS, speedOf } from "../classes";
+import { BUDGETS, budget, calibrate, CLASS_CHECK, derived, LARGE, limit, medium, type ProjectName,
+         PROJECTS, reading, RUNNER, SMALL_MS, speedOf } from "../classes";
 import { configProblems, type Extra, project } from "../project";
 import { largeTests, timeoutLiterals, timerWaits } from "../timeouts";
 import { PLATFORM, REPO } from "../paths";
@@ -147,6 +147,34 @@ describe("size classes", () => {
     const slow = speedOf(4 * BUDGETS.runner.calibration_ms, BUDGETS.runner);
     expect(10_370).toBeGreaterThan(limit(2_461, 4, 1));
     expect(10_370).toBeLessThan(limit(2_461, 4, slow));
+  });
+
+  // #6083's desktop leg ran on a runner whose `npm ci` took 2.7 times its usual: seven of its
+  // runner tests, each under 1.25 s measured, timed out at the 5 s floor.
+  it("scale the small class's floor with a slow runner as every other budget", () => {
+    expect(limit(100, 4, 3)).toBe(3 * SMALL_MS);
+    expect(limit(1_000, 4, 2.5)).toBe(13_000);
+  });
+
+  // Run 49072081448's `platform-sizes (owner 3/3)` ran on a runner whose `npm ci` took 3.5
+  // times its usual, and its least round read 19.1 ms, the usual runners' median: a runner is
+  // read by the share of it its rounds get, which its tests get too, not by its best moment.
+  it("read a runner by its rounds' median, so a slow runner's spare moment reads it slow", () => {
+    expect(reading([19, 80, 81, 19, 82])).toBe(80);
+    expect(reading([20, 19, 21])).toBe(20);
+  });
+
+  it("calibrate by the median of its timed rounds, its warm-up untimed", () => {
+    // Seven 1 ms rounds and eight 100 ms ones: the least reads 1, the median 100.
+    const ticks = Array.from({ length: 15 },
+                             (_, at) => [at * 1_000, at * 1_000 + (at < 7 ? 1 : 100)]).flat();
+    const now = vi.spyOn(performance, "now").mockImplementation(() => ticks.shift()!);
+    try {
+      expect(calibrate()).toBe(100);
+      expect(now).toHaveBeenCalledTimes(30);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it("hold a usual or faster runner to the measured budget, so a test twice past it fails",
