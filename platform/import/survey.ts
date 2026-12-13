@@ -13,6 +13,7 @@
 import { lstatSync, readdirSync, readlinkSync, type Stats } from "node:fs";
 import { join } from "node:path";
 
+import { keyed, object } from "../contract/src/checks";
 import { sha256Hex } from "../contract/src/digest";
 import { SUSPENSIONS } from "../contract/src/owner";
 import {
@@ -21,14 +22,14 @@ import {
 import { DEFAULT_IGNORES, ignoredBy, type Matcher } from "../contract/src/sync-ignore";
 
 import {
-  intact, isStore, layout, type Manifest, nameText, openStore, quoted, rowsIn, tablesOf,
+  intact, isStore, layout, type Manifest, nameText, openStore, quoted, readSmall, rowsIn, tablesOf,
 } from "./backup";
 import {
   type ErasureFacts, erasureFacts, imageTombstones, names, withImageFacts,
 } from "./erasure";
 import {
-  ACCOUNT, ACCOUNT_NAME, CENTER, CENTER_NAME, type EntryRule, type Level, ROOT, ruleOf,
-  SESSIONS, SHARED, SIDECAR, type StoreRule, tableUse, type Use,
+  ACCOUNT, ACCOUNT_NAME, CENTER, CENTER_NAME, type EntryRule, type Level, PUBLISHED,
+  PUBLISHED_APPS, ROOT, ruleOf, SESSIONS, SHARED, SIDECAR, type StoreRule, tableUse, type Use,
 } from "./rules";
 
 /** Where the archived stores go, in that tree and in each center's. */
@@ -46,7 +47,15 @@ export type Code =
   | "over_file_bytes" | "over_storage" | "over_file_index" | "no_tier"
   | "over_tar_member"
   // the old policy's mapping (`policy.ts`)
-  | "policy_unreadable" | "policy_spend";
+  | "policy_unreadable" | "policy_spend"
+  // what the old stack served that no door serves after `routes` (`UNSERVED`)
+  | "published_app";
+
+/**
+ * The problems of an owner whose link the old stack serves and no door serves after `routes`
+ * (founder call 7): the window may not close while the run's bundle holds one (`HELD`).
+ */
+export const UNSERVED: readonly Code[] = Object.freeze(["published_app"]);
 
 export interface Problem {
   readonly code: Code;
@@ -186,6 +195,11 @@ export interface Owner {
    * is in no bundle.
    */
   readonly erasure: "erased" | "pending" | null;
+  /**
+   * Each app the old router bound to the owner (`publishedApps`), by its slug's digest
+   * (`hidden`): its link answers until `routes`, and from no door after it.
+   */
+  readonly published: readonly string[];
   readonly centers: readonly { readonly name: string; readonly retired: boolean }[];
   readonly tree: Tree;
 }
@@ -200,7 +214,8 @@ export interface Fleet {
   readonly tombstones: { readonly principals: readonly string[]; readonly digests: readonly string[] };
   readonly orphanAccounts: number;
   /** Fleet rows whose principal or digest is no owner's: each a fleet problem too. */
-  readonly orphans: { readonly admission: number; readonly plans: number; readonly volumes: number };
+  readonly orphans: { readonly admission: number; readonly plans: number; readonly volumes: number;
+                      readonly apps: number };
   /** Identities with no volume row and no pin: owners who never had a box. */
   readonly noVolume: number;
   /**
@@ -536,6 +551,32 @@ function fleetStores(shared: string, problems: Problem[], stores: StoreCount[]) 
   return { read };
 }
 
+/**
+ * The published apps' route bindings (`published_apps.py`): slug to `{owner, name}`, held to
+ * the shape the old router read (`owner_for`), as each owner's slugs by digest (`hidden`). A
+ * file the old stack could not have written stops the run loudly.
+ */
+function publishedApps(shared: string): Map<string, string[]> {
+  const path = join(shared, PUBLISHED, PUBLISHED_APPS);
+  const found = new Map<string, string[]>();
+  if (!lstatExists(path)) {
+    return found;
+  }
+  const wrong = () => new Error("a published app binding is no binding the old stack wrote");
+  const document = JSON.parse(readSmall(path).toString("utf8")) as unknown;
+  if (!object(document)) {
+    throw wrong();
+  }
+  for (const [slug, row] of Object.entries(document)) {
+    if (!keyed(row, ["owner"], ["name"]) || typeof row["owner"] !== "string"
+        || row["owner"] === "") {
+      throw wrong();
+    }
+    found.set(row["owner"], [...found.get(row["owner"]) ?? [], hidden(slug)]);
+  }
+  return found;
+}
+
 /** The old broker's deletion steps, in order (`broker/deletion_jobs.py` `STEPS`). */
 const DELETION_STEPS = Object.freeze(["withdrawal", "volume", "snapshots", "custody", "billing",
                                       "credentials", "identity", "receipt"]);
@@ -616,7 +657,7 @@ export function survey(copy: Copy): Fleet {
 
   // Every fleet row is some identity's, or a counted problem: never a row nothing reads.
   const principals = new Set(identities.map((identity) => identity.principal));
-  const orphans = { admission: 0, plans: 0, volumes: 0 };
+  const orphans = { admission: 0, plans: 0, volumes: 0, apps: 0 };
   for (const [digest, admission] of admitted) {
     if (!digests.has(digest) && admission.state !== "erased") {
       orphans.admission += 1;
@@ -633,6 +674,14 @@ export function survey(copy: Copy): Fleet {
     if (!principals.has(principal)) {
       orphans.volumes += 1;
       problems.push({ code: "orphan_row", at: `owner_volumes/${volume.uid}` });
+    }
+  }
+  const published = publishedApps(where.shared);
+  for (const [principal, slugs] of published) {
+    if (!principals.has(principal)) {
+      orphans.apps += slugs.length;
+      problems.push(...slugs.map((slug) => ({ code: "orphan_row" as const,
+                                              at: `published/${slug}` })));
     }
   }
 
@@ -708,7 +757,7 @@ export function survey(copy: Copy): Fleet {
       plan: plans.get(identity.principal) ?? null, volume,
       erasure: admitted.get(digest)?.state === "erased" ? "erased"
         : names(facts, identity.principal) ? "pending" : null,
-      centers: [], tree: newTree(),
+      published: published.get(identity.principal) ?? [], centers: [], tree: newTree(),
     };
     if (owner.erasure !== null) {
       return owner;

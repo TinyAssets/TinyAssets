@@ -76,14 +76,18 @@ The research came first (Fact 14).
    49069307961 the kit's deploys of six Workers through 0% and 100% with the doors' soak and
    smoke took 96 s, the canary after them 3 min). The splits add, for six Workers: holds
    6 x 2 x 60 s = 12 min; two more `versions deploy` calls each with their read-backs,
-   12 x about 4 s (bound 12 x 65 s = 13 min, a read-back's 60 s); the doors' soak and smoke at
-   10% and 50%, 2 x (30 s + a few) (bound 2 x 2 x (30 + 150) s = 12 min, one retry each, five
-   checks at 30 s); 13 count reads of about a second. About 20 minutes typical, past 30 with
-   little room. At every bound it passes 50: the splits' 37 minutes, plus the 0% and 100%
-   stages' own 12 read-backs at 65 s (13 minutes) and the doors' 0% soak and smoke with one
-   retry (6 minutes), on the rest of the apply, about an hour. So 50 is set from the typical
-   run, with room for a slow one, under the canary keys' hour (`PROBE_KEY_S`, held by
-   `canary.test.ts`); the first live run measures it (Owed).
+   12 x about 4 s; the doors' soak and smoke at 10% and 50%, 2 x (30 s + a few); 13 count
+   reads of about a second. About 20 minutes typical, past 30 with little room. Every bound
+   passes 50. A read-back (`READ_BACK`) is up to 65 s. A smoke is 11 requests, each up to
+   `canary.ts` `REQUEST_MS` (30 s): the side 1 (`sideOf`), the challenge 2, the app 2, the
+   client document 1, the egress host 1 and the sign-in 4 (the issuer's discovery, its JWKS,
+   the doors' `/authorize`, WorkOS's authorize). That is 330 s, held `soak_s` first and run
+   again once (`smoke_retries`), so 12 minutes a share. The splits: 12 + 13 (12 read-backs) +
+   24 (two shares) = 49 minutes. The stages before them: 6.5 (six uploads' rereads,
+   `uploaded`) + 13 (12 read-backs at 0% and 100%) + 12 (the doors' 0%) = 31.5 minutes. About
+   80 minutes with the rest of the apply. So 50 is set from the typical run, with room for a
+   slow one, under the canary keys' hour (`PROBE_KEY_S`, held by `canary.test.ts`); the first
+   live run measures it (Owed).
 6. **The founder's scope is a host-actions row** (`docs/host-actions.md`, "Workers Logs read on
    the deploy token"), which blocks nothing (Fact 4) and replaces `stage-logs.md`'s owed
    instruction to add Write for the same act; deleted when this log's live check closes.

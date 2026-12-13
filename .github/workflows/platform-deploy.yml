@@ -265,15 +265,18 @@ jobs:
     runs-on: ubuntu-latest
     # 50: an apply took 3 to 5 minutes before the split stages (runs 49011546908 to
     # 49069307961). The splits add, for six Workers: holds 6 x 2 x 60 s = 12 min; two more
-    # versions deploys each, read back, 12 x ~4 s typical (bound 12 x 65 s = 13 min, each
-    # read-back's 60 s); the doors' soak and smoke at 10% and 50%, 2 x (30 s + a few) typical
-    # (bound 2 x 2 x (30 + 150) s = 12 min, one retry each, 5 checks at 30 s); 13 Workers Logs
-    # reads of about a second. About 20 minutes typical. At every bound it passes 50: the
-    # splits' 37 min, plus the 0% and 100% stages' own 12 read-backs at 65 s (13 min) and the
-    # doors' 0% soak and smoke with one retry (6 min), on the rest of the apply, about an
-    # hour. So 50 is set from the typical run, with room for a slow one, under the canary
-    # keys' hour (contract/src/limits.ts PROBE_KEY_S); the first live run measures it
-    # (deploy-splits.md, Owed).
+    # versions deploys each, read back, 12 x ~4 s typical; the doors' soak and smoke at 10%
+    # and 50%, 2 x (30 s + a few) typical; 13 Workers Logs reads of about a second. About 20
+    # minutes typical. Every bound passes 50. A read-back (READ_BACK) is up to 65 s; a smoke
+    # is 11 requests (the side 1, the challenge 2, the app 2, the client document 1, the
+    # egress host 1, the sign-in 4), each up to canary.ts REQUEST_MS 30 s, so 330 s, held
+    # soak_s 30 s first and run again once (smoke_retries 1): 2 x 360 s = 12 min a share.
+    # So the splits' 12 + 13 (12 read-backs) + 24 (two shares) = 49 min, and the stages
+    # before them 6.5 (six uploads' rereads) + 13 (12 read-backs at 0% and 100%) + 12 (the
+    # doors' 0%) = 31.5 min, about 80 min with the rest of the apply. So 50 is set from the
+    # typical run, with room for a slow one, under the canary keys' hour
+    # (contract/src/limits.ts PROBE_KEY_S); the first live run measures it (deploy-splits.md,
+    # Owed).
     timeout-minutes: 50
     # The platform canary after each mode reads the off-account copy's nights with the job's
     # own token (platform/deploy/canary.ts).
