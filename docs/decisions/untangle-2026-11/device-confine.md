@@ -430,10 +430,8 @@ under the device's own profile (`device-signin-macos-store.md` Owed).
   `forward.changes` entry naming the sandbox (`template-pin.md`): `land/claude-tmpdir-pin`.~~
   Its build (run 49049745559) failed because a copy staged under `/tmp` was gone from its
   restored cached layer. `land/claude-tmpdir-pin` moves the staging folder to `/var/lib`
-  (`template-pin.md`, "The install's staging off `/tmp`"), and the pin is owed again below.
-- [ ] The sandbox template built on `main` once `land/claude-tmpdir-pin` merges, then pinned
-  with its `passed.json` entry and a `forward.changes` entry naming the sandbox
-  (`template-pin.md`): `land/template-pin-claude-tmpdir`.
+  (`template-pin.md`, "The install's staging off `/tmp`"), and the pin is owed in
+  `template-pin.md`.
 - [ ] A key run on a model without auto mode (`claude-sonnet-4-5` and older, with the
   unattended argv) gets every tool that needs approval denied, "no approval surface", in the
   sandbox and at a device alike: choose its unattended mode from the model, or say so where
