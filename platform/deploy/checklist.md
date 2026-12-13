@@ -34,7 +34,8 @@ environment limited to `main` with no required reviewer, its secrets (made by
 `scripts/platform_setup.py`, every value set only where it is absent), the repository
 variables, and both migration locks pinned. Later runs need only what follows.
 
-**The Cloudflare token: one scope is owed, for mode `logs` (below).** Its
+**The Cloudflare token: one scope is owed, for the split stages' health read (step 4) and
+mode `logs` (below).** Its
 scopes are the one list in its entry below (`CLOUDFLARE_API_TOKEN`).
 - **What the token holds.** `emergency-dns.yml` writes DNS records with it. The stage's first
   `routes` (run 45059834265, 2026-11-22) read and wrote the zone's DNS records with it. You
@@ -73,8 +74,10 @@ What the kit reads, all from the store, never a host:
     operator's answers (modes `owner` and `rotation`, `operator.ts`).
   - Account, Queues, Edit: the queues, made if absent, the consumers wrangler's deploy adds,
     and the operator's messages.
-  - Account, Workers Observability, Edit (the API's Workers Observability Write): mode `logs`'
-    query alone.
+  - Account, Workers Observability, Read (the API's Workers Observability Read, the least of
+    the five groups Cloudflare's API schema lists for `telemetry/query`): mode `logs`' query,
+    and the split stages' health read (step 4). Without it `logs` stops naming it, and a
+    deploy skips the splits, its plan saying so, and goes from 0% to 100% as before.
   - Zone `tinyassets.io`, Zone, Read: finding the zone and its account (`/zones?name=`), the
     first call of every mode.
   - Zone `tinyassets.io`, Workers Routes, Edit: the zone's routes, which `routes` and
@@ -162,23 +165,40 @@ It never counts as "absent".
    `deploy/facts.ts`). None has a `workers.dev` or preview URL. A Worker's first deploy is
    `wrangler deploy`. Later deploys upload a version, then deploy it in **stages**
    (`platform/deploy/platform.json` `stages`, each `wrangler versions deploy`, which never
-   touches a route): first at 0% beside the version it serves, the new one listed first, then
-   at 100%. Each deployment is read back before anything follows it, from Cloudflare's
+   touches a route): at each share in `shares` below 100 (0%, then the **splits**, 10% and
+   50%) beside the version it serves, the new one listed first, then at 100%. Each deployment
+   is read back before anything follows it, from Cloudflare's
    deployments listing, which can lag a deployment just made: it is read again every 2 s for
    up to a minute, never deployed again, and one that still reads back otherwise stops the run
    there, naming what it last read. At 0% only a request carrying Cloudflare's version override
    reaches the new version, and no override reaches a call between Workers, so only the doors
-   are smoked there: once they hold their routes, the kit waits `soak_s` (a deployment takes a
-   few seconds to reach every location) and runs the platform canary's doors checks with the
-   override (`canary.ts --smoke`), each answer held to name the new version in
-   `x-tinyassets-version`. A smoke failed by an override Cloudflare ignored (exit 16: a
+   are smoked: at every share below 100, once they hold their routes, the kit waits `soak_s`
+   (a deployment takes a few seconds to reach every location) and runs the platform canary's
+   doors checks with the override (`canary.ts --smoke`), each answer held to name the new
+   version in `x-tinyassets-version`: the canary is the gate to the next share. A smoke failed
+   by an override Cloudflare ignored (exit 16: a
    location the deployment had not reached yet) is held `soak_s` again and run again, whole,
    up to `smoke_retries` times; any other failure, or an ignored override past them, stops
    the run with the doors split, which `--mode rollback --record <run id>` ends.
+   At a split real traffic meets the new version, every Worker's: each is held `hold_s`, after
+   the doors' smoke so the count holds none of its requests, then its invocations over the
+   hold are counted from Workers Logs, by version and outcome
+   (`health.ts`). Once the new version answered `floor` of them, an error rate above its
+   version before's by more than `margin_pct` points stops the run there, as a failed smoke
+   does; under the floor its errors decide nothing, and the line says what did. A read that
+   fails stops the run, never a pass. The splits need the token's Workers Observability Read
+   (above): before any Worker is deployed the plan counts the doors' invocations of any
+   version over the last hour, by the splits' own query, and a token without it makes the
+   plan say no Worker takes the splits this run, which then go from 0% to 100%; none counted
+   (their cron runs within every hour) stops the run, since the splits' read would read
+   nothing. The splits
+   lengthen the apply job by about 15 minutes, 12 of them the holds, to about 20; its timeout
+   is 50, set from that typical run, not from every bound, which passes it (`platform-deploy.yml`,
+   the arithmetic beside it), and the first live run measures it.
    Before `routes` hands the doors their routes (every `dark` run until
    the cutover, and the cutover's own `routes` run, which hands them over after the Workers)
-   no request reaches them, so the plan says each Worker is not smoked and the run goes from
-   0% to 100% with no wait. A Worker the run deploys first or whole, sets a secret on, or
+   no request reaches them, so the plan says each Worker is not smoked and the run goes
+   through its shares with no soak. A Worker the run deploys first or whole, sets a secret on, or
    marks with a `forward` change goes to 100% at once, in its place in the order: it cannot
    serve beside its version before. Wrangler refuses a version
    upload with a pending Durable Object migration (read in wrangler 4.154's source). Name that
@@ -384,7 +404,10 @@ It never counts as "absent".
 
   A Worker a stopped run left at 0% beside its version before is taken back whatever its
   version carries: at 0% it served only requests with an override for it, and Cloudflare
-  assigns no Durable Object a version at 0%, so no object ran its migrations.
+  assigns no Durable Object a version at 0%, so no object ran its migrations. One left at a
+  split (a failed health read or smoke at 10% or 50%) is taken back only by the rules above,
+  as at 100%: its share sent real requests to it, and an object Cloudflare assigned it may
+  have migrated.
 
   With no Worker to take back it changes nothing. Then roll forward with a fix, or close
   the gates (mode `control`). Before any change it holds the record whole to Cloudflare,
@@ -583,7 +606,8 @@ It never counts as "absent".
   and the stage's end deletes it; after that, read the Workers' logs in the dashboard. **Its one owed step is
   yours:** the query (Workers Observability's `telemetry/query`) takes the one scope of the
   token's list (`CLOUDFLARE_API_TOKEN`, above) the deploy token lacks; until it is added, the
-  mode stops naming it. Add it in My Profile, API Tokens, edit. Nothing else changes.
+  mode stops naming it. Add it in My Profile, API Tokens, edit. The same scope lets a deploy
+  take the split stages (step 4), which until then it skips, its plan saying so.
   `wrangler tail` is no fallback: it streams only what is logged after it starts.
 - **Open the gates with mode `control`** when you are ready (the cutover's Step 14): canary
   owners first (`set`: `outside=on canary+=<owner>`), then everyone (`ordinary=all`), and
@@ -1155,7 +1179,7 @@ The steps:
 1. **A dark deploy of the new account,** then the copy's settings and keys for it, as above,
    and the R2 write pair of step 1 of "A restore from the copy".
 2. **Dispatch `recover`,** with `at` before the loss (none reads the copy as it stands). It is
-   cut short past 20 minutes of asks, or by the job's 30, or stopped: dispatch it again with
+   cut short past 20 minutes of asks, or by the job's 50, or stopped: dispatch it again with
    the same `at` (with none, the time its restore record names). Once the marks are back a
    night copies again and hides in the copy what R2 does not hold yet, so the copy as it
    stands then lacks it. What R2 holds is not written again, and a begin asked again answers

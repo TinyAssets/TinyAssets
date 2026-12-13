@@ -178,7 +178,11 @@ function printed(event: Event, ask: LogsAsk): string[] {
  */
 export async function workerLogs(cloudflare: Cloudflare, account: string, ask: LogsAsk,
                                  now: Date): Promise<{ lines: string[]; said: string }> {
-  const { events, count } = eventsOf(await cloudflare.telemetry(account, logsQuery(ask, now)));
+  const answer = await cloudflare.telemetry(account, logsQuery(ask, now));
+  if ("refused" in answer) {
+    throw new Error(answer.refused);
+  }
+  const { events, count } = eventsOf(answer.result);
   const sorted = [...events].sort((a, b) => a.timestamp - b.timestamp);
   const lines = [`The Workers' error and warn lines from ${
     new Date(now.getTime() - ask.minutes * 60_000).toISOString()} to ${now.toISOString()}, ` +
