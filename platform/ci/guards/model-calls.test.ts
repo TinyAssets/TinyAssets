@@ -50,7 +50,9 @@
  *      a member, an index, a union's or intersection's member, a type argument (an array's, a
  *      tuple's, a promise's) or a function's answer, however deep, an ES private member aside: an
  *      undici dispatcher, a Node socket or agent, Electron's session, the global object, a pi-ai
- *      models object, a literal written with one, `{ a: [{ pool }] }`), where it is taken as a type
+ *      models object, a literal written with one, `{ a: [{ pool }] }`; a generic type, a type
+ *      parameter, an indexed access or a conditional, read as its bound by every test of a type,
+ *      `boundOf`: a `P extends Dispatcher`, a `P["pool"]`), where it is taken as a type
  *      (`takenAs`: a package call's own type parameter, for an argument after the first or a
  *      literal written in one, as `Object.assign`'s source; a cast's; a parameter of ours as
  *      declared; else the contextual type of an argument, a return, an initializer, an assignment
@@ -74,8 +76,8 @@
  *      check: an `any`, or a `never` written or cast (`h as never`, `h: never`; not a call's
  *      answer, as `maybe ?? fail("closed")`), each of which fits every type (`pool.on("connect",
  *      h)` for an `h: any`, `pool.compose(h as any)`); or a value that carries nothing cast down to
- *      one (`narrows`: the type taken fits the value's and the value's does not fit it, a type
- *      parameter read as its bound), which the compiler allows only through a cast, whatever the
+ *      one (`narrows`: the type taken fits the value's and the value's does not fit it, a generic
+ *      type read as its bound), which the compiler allows only through a cast, whatever the
  *      value's type: a catch's `(e as typeof fetch)(url)`, or the same through `object`, `{}`,
  *      `Object`, `Function`, `{ name: string }` or a `T`. Opting out of typing where a value opens
  *      or a package hands one is a reach.
@@ -944,7 +946,8 @@ const OPENS = new WeakMap<ts.Type, boolean>();
  * dispatchers, Node's sockets and agents, Electron's sessions and windows, the global object,
  * pi-ai's models), or one that holds such a value however deep (`held`: a member, an index
  * signature's value, a union's or intersection's member, a type argument, as an array's, a
- * tuple's or a promise's, or a function's answer). The one predicate the conversion rule asks.
+ * tuple's or a promise's, or a function's answer); a generic type as its bound (`boundOf`: a
+ * `P extends Dispatcher` carries). The one predicate the conversion rule asks.
  */
 const canOpen = (type: ts.Type, at: Compiled): boolean =>
   within(type, OPENS, (each) => opensItself(each, at), at.checker);
@@ -952,9 +955,10 @@ const canOpen = (type: ts.Type, at: Compiled): boolean =>
 /**
  * Whether a value of `source` taken as `target` is narrowed unchecked, a cast down: `target` fits
  * `source` and `source` does not fit `target` (`unknown`, `object`, `{}`, `Object`, `Function` or
- * `{ name: string }` cast to `typeof fetch`), a generic type read as its bound (`boundOf`; a type
- * parameter with none as `unknown`). The compiler lets no value narrow so but through a cast, so this is where a
- * value the guard was not shown comes back as one that opens.
+ * `{ name: string }` cast to `typeof fetch`), a generic type read as its bound (`boundOf`; one
+ * with none, a `T` or a `T[K]` of an unbound `T`, as `unknown`). The compiler lets no value narrow
+ * so but through a cast, so this is where a value the guard was not shown comes back as one that
+ * opens.
  */
 function narrows(source: ts.Type, target: ts.Type, checker: ts.TypeChecker): boolean {
   const from = boundOf(source, checker);
@@ -1845,11 +1849,13 @@ describe("the no-model-call guard", () => {
         "export const member = <P extends { pool: Agent }>(a: P[\"pool\"]) => viaAny(a, \"x\");",
         "export const keyed = <K extends \"pool\">(deps: { pool: Agent }, k: K) =>",
         "  viaAny(deps[k], \"x\");",
-        "export const chosen = <P extends Dispatcher>(a: P extends Agent ? P : Agent) =>",
+        "export const chosen = <P extends string>(a: P extends \"a\" ? Agent : Agent) =>",
         "  viaAny(a, \"x\");",
         "export const castInto = <P extends { f: unknown }>() => pool as P[\"f\"];",
         "export const narrowed = <P extends { f: object }>(u: string, f: P[\"f\"]) =>",
         "  (f as typeof fetch)(u);",
+        "export const picked = <T, K extends keyof T>(u: string, t: T, k: K) =>",
+        "  (t[k] as typeof fetch)(u);",
       ].join("\n"),
       "gateway/src/probe-taint.ts": [
         take("createModels"),
@@ -1886,8 +1892,8 @@ describe("the no-model-call guard", () => {
       ...at(59, "{ name: string; } handed on"), ...at(60, "P handed on"),
       ...at(61, "P handed on"), ...at(62, "{ p: P; } handed on"),
       ...at(63, "P[\"pool\"] handed on"), ...at(65, "{ pool: Agent; }[K] handed on"),
-      ...at(67, "Agent | (Agent & Dispatcher) handed on"), ...at(68, "Agent handed on"),
-      ...at(70, "P[\"f\"] handed on"),
+      ...at(67, "P extends \"a\" ? Agent : Agent handed on"), ...at(68, "Agent handed on"),
+      ...at(70, "P[\"f\"] handed on"), ...at(72, "T[K] handed on"),
       "gateway/src/probe-taint.ts:2: MutableModels handed on",
     ]);
   });
