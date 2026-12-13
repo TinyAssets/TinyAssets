@@ -781,10 +781,11 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
 - [ ] The site at the cutover, one PR (d3 §C6 F2): the site reads `identity.json`,
   `contract/apps.json` and `profiles.json`; the `/connect` page sent to the doors' (§9); the
   privacy and account-deletion pages corrected, in the founder's copy; its old public-read
-  surface gone or rebuilt on a platform door (`founder-answers.md` call 18). Its links to the
-  deleted specs go before the window, in a PR of their own (`untangle/site-spec-links`): they
-  are the cutover guard's owed rows, and the window's gate refuses while one is owed
-  (`window-owed-check.md`).
+  surface gone or rebuilt on a platform door (`founder-answers.md` call 18); the developers
+  page's handle table and Python source path, the old stack's, rewritten. Its links to the
+  deleted specs went before the window, so the window's gate can open, and a ci guard holds
+  every site link into this repository to the tree (`untangle/site-spec-links`, done:
+  `site-spec-links.md`).
 - [x] The mark's source is `WebSite/brand/mark.py`; the cutover manifest lists the old copy
   and the retired tray and onboarding exports and checks (d3 §C6 F4, `site-mark.md`).
 - [ ] The live stage's four PRs (d3 §H), in order, as cut in `untangle-2026-11/stage.md`: the

@@ -251,7 +251,7 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   the founder's hand-run gate that opens the window, run again by the real census before any
   host is reached, refuses
   while `rules.ts` owes the cutover guard a row. The
-  site's three rows go before the window (`untangle/site-spec-links`).
+  site's three rows went before the window (`untangle/site-spec-links`, `site-spec-links.md`).
 - [x] The window's runner refuses to open while a manifest entry is marked `anchors` too (section 7;
   untangle/window-owed-check). Done there: the same gate refuses while the kit's `anchored`
   finds one, in any phase.

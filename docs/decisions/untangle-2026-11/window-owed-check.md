@@ -100,5 +100,6 @@ and either order merges.
 
 ## Owed
 
-- [ ] The site's links to the deleted specs, the cutover guard's three owed rows, gone before the
+- [x] The site's links to the deleted specs, the cutover guard's three owed rows, gone before the
   window, so its gate can open (`untangle/site-spec-links`, `tasks.md` Step 5's site line).
+  Done there (`site-spec-links.md`).

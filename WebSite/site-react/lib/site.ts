@@ -1,5 +1,8 @@
 import { legal } from "./legal";
 
+/** The source repository, as the legal record names it. */
+const repo = legal.platform_repo;
+
 /**
  * Canonical public addresses the site links to. One list, so a moved surface
  * is a one-line change and the copy never drifts from the real URLs.
@@ -10,7 +13,7 @@ export const SITE = {
   app: "https://tinyassets.io/app",
   /** The one public MCP endpoint (Claude.ai / ChatGPT connector URL). */
   mcp: "https://tinyassets.io/mcp",
-  repo: "https://github.com/TinyAssets/TinyAssets",
+  repo,
   /**
    * The Android app: Google Play's opt-in page for the closed test. This is the
    * only install path the site offers people -- a Play install keeps updating.
@@ -21,21 +24,20 @@ export const SITE = {
    * io.tinyassets.app.debug ("TinyAssets (debug)"), because it is signed with a
    * development key: sharing the Play package made every Play update fail.
    */
-  androidDebugApk:
-    "https://github.com/TinyAssets/TinyAssets/releases/download/android-latest/app-debug.apk",
-  desktopSource: "https://github.com/TinyAssets/TinyAssets/tree/main/desktop-app",
-  specs: "https://github.com/TinyAssets/TinyAssets/tree/main/openspec/specs",
-  connectorSpec:
-    "https://github.com/TinyAssets/TinyAssets/blob/main/openspec/specs/live-mcp-connector-surface/spec.md",
-  designSystem: "https://github.com/TinyAssets/TinyAssets/tree/main/WebSite/design-system",
-  plan: "https://github.com/TinyAssets/TinyAssets/blob/main/docs/architecture.md",
-  agents: "https://github.com/TinyAssets/TinyAssets/blob/main/AGENTS.md",
+  androidDebugApk: `${repo}/releases/download/android-latest/app-debug.apk`,
+  desktopSource: `${repo}/tree/main/desktop-app`,
+  /** What the platform does, as built: its specs, one part per file. */
+  specs: `${repo}/tree/main/openspec/changes/clean-sheet-platform/specs`,
+  connectorSpec: `${repo}/blob/main/openspec/changes/clean-sheet-platform/specs/doors/spec.md`,
+  designSystem: `${repo}/tree/main/WebSite/design-system`,
+  plan: `${repo}/blob/main/docs/architecture.md`,
+  agents: `${repo}/blob/main/AGENTS.md`,
   /** A public pull request used as an example of a real run. */
   proof: {
-    pr: "https://github.com/TinyAssets/TinyAssets/pull/2728",
+    pr: `${repo}/pull/2728`,
     prNumber: 2728,
     mergedOn: "2026-08-30",
-    firstPr: "https://github.com/TinyAssets/TinyAssets/pull/2720",
+    firstPr: `${repo}/pull/2720`,
     firstPrNumber: 2720,
   },
   /** The one mailbox the maintainer reads. Same record as the legal pages. */
