@@ -160,12 +160,13 @@ async function subscribed(r: Rung, from: Origin = MUSE, follows: { board?: boole
 
 /** The owner's pasted token for an agent, as the owner surface's route makes it. */
 async function pasted(r: Rung, agent: string, kind: string, url: string,
-                      follows: { board?: boolean; rooms?: string[] } = {}) {
+                      follows: { board?: boolean; rooms?: string[]; secret?: string } = {}) {
   const board = follows.board ?? false;
   const rooms = follows.rooms ?? [];
   const id = subscriptionId("owner", url, kind, { agent_id: agent, board, rooms });
   const sealed = await env.CONNECT.sealDoorbell(r.owner, id, 1,
-                                                { record: kind, url, secret: TOKEN });
+                                                { record: kind, url,
+                                                  secret: follows.secret ?? TOKEN });
   return r.stub.agentDoorbell(r.session(null), {
     agent_id: agent, kind, subscription_id: id, board, rooms, blob: sealed.blob, kid: sealed.kid,
     version: 1 });
@@ -257,6 +258,31 @@ describe("each wake kind sends its own record's shape, its secret the gateway's 
       read: ["inbox_digest"] });
   });
 
+  it("Copilot's agent tasks: the owner's token, sealed, a bearer starting a task in the " +
+     "repository, the wake its prompt", async () => {
+    const r = await rung();
+    await control([r.owner]);
+    const copilot = await r.register(MUSE, "Copilot", "task_start");
+    const tasks = `https://api.github.com/agents/repos/octo-org/${r.path}/tasks`;
+    const token = "github_pat_" + "p".repeat(40);
+    expect((await failure(() => pasted(r, copilot, "claude_routine_fire",
+                                       `https://api.anthropic.com/v1/claude_code/routines/` +
+                                       `trig_${r.path}/fire`))).message)
+      .toBe("not an agent whose doorbell the owner sets");
+    await pasted(r, copilot, "copilot_agent_task", tasks, { secret: token });
+    await r.post(null, dm(copilot));
+    await rings(r, 1);
+    const [sent] = await received(r);
+    expect(sent!.url).toBe(tasks);
+    expect(sent!.headers).toMatchObject({
+      "authorization": `Bearer ${token}`, "content-type": "application/json",
+      "accept": "application/vnd.github+json", "x-github-api-version": "2026-03-10",
+      "user-agent": "TinyAssets" });
+    expect(JSON.parse(sent!.body)).toEqual({
+      prompt: expect.stringMatching(new RegExp(`^TinyAssets: new mail for agent ${copilot}. ` +
+        "Read just the change: inbox_digest with after=[0-9a-f]{64}[.]$")) });
+  });
+
   it("Muse: no push, so no wake and no doorbell; it catches up on its own schedule",
      async () => {
     const r = await rung();
@@ -280,6 +306,7 @@ describe("the records are data, checked whole", () => {
       .toEqual([["chatgpt_mcp_events", "mcp_event", "subscribe"],
                 ["claude_routine_fire", "routine_fire", "owner"],
                 ["grok_webhook_routine", "webhook", "owner"],
+                ["copilot_agent_task", "task_start", "owner"],
                 ["muse_recurring_task", null, undefined]]);
     expect(wakeKinds().every((kind) => kind.citations.length > 0)).toBe(true);
     const [first, ...rest] = raw.kinds;

@@ -35,9 +35,9 @@
  * vendor's model listing (`modelListing`); `evil.test` records
  * everything it receives, read back from `https://status.test/evil`, so a test sees whether
  * a redirect was followed. It is test code: its module state (the cancel registry, the evil log) is the fake's, never the
- * gateway's. `doorbell.test`, and Claude's `/fire` path on `api.anthropic.com`, are a
- * doorbell's receiver: each request is recorded, read back from
- * `https://status.test/doorbell`, and answered by its path: `status-<n>` that status
+ * gateway's. `doorbell.test`, Claude's `/fire` path on `api.anthropic.com` and Copilot's
+ * tasks path on `api.github.com` are a doorbell's receiver: each request is recorded, read
+ * back from `https://status.test/doorbell`, and answered by its path: `status-<n>` that status
  * (`?retry=<v>` its `Retry-After`), `hang` never, `echo` the verification challenge it was
  * sent, else 202.
  */
@@ -502,7 +502,8 @@ export default {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (url.hostname === "doorbell.test" || (url.hostname === "api.anthropic.com"
-                                             && url.pathname.startsWith("/v1/claude_code/"))) {
+                                             && url.pathname.startsWith("/v1/claude_code/"))
+        || (url.hostname === "api.github.com" && url.pathname.startsWith("/agents/repos/"))) {
       return doorbellReceiver(request, url);
     }
     if (url.hostname === "status.test" && url.pathname === "/doorbell") {
