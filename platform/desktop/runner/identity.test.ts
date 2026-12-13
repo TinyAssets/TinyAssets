@@ -1,7 +1,9 @@
 /**
- * The helper's own key (`helper/identity.ts`) made by several processes at once, as the
- * installer and the helper it starts do on a fresh install: none fails, every one holds the same
- * key, the fingerprint file shows that key, and no temporary file is left. A temporary file a
+ * The helper's own key (`helper/identity.ts`) made by several processes at once. The install
+ * makes the key before the helper starts, but the installer's later call and the started
+ * helper's each write the fingerprint at once, and the key's make is held to the same rule:
+ * none fails, every one holds the same key, the fingerprint file shows that key, and no
+ * temporary file is left. A temporary file a
  * killed process left, or an older install's with no pid, is removed by the next, and a running
  * process's is not.
  */
