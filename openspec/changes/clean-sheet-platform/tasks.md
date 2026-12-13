@@ -360,9 +360,15 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
     both (whether a wait on Node was under either is owed in `untangle/workerd-node-wait`); no
     wait in the look is shown to hang; the guards run in their own leg, unproven, its proof owed
     (#6089; `untangle-2026-11/sandbox-stall-1005.md`).
-  - [ ] `budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
+  - [x] ~~`budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
     the factor set from their usual runners' variance; again right after the cutover, whose
-    edit leaves `ci/guards` a deleted test's figure (`untangle/budgets-remeasure`).
+    edit leaves `ci/guards` a deleted test's figure (`untangle/budgets-remeasure`).~~ Every
+    figure re-measured from three merge-group runs and the factor 4 to 2.75; a guard holds the
+    file to one measurement; `platform-tests`, `platform-checks` and `platform-sizes`' watchdogs
+    are 30, the queue's ceiling, where 6 x their slowest is more
+    (`untangle-2026-11/budgets-remeasure.md`).
+  - [ ] `budgets.json` re-measured right after the cutover's run, whose edit leaves `ci/guards`
+    a deleted test's figure (`untangle/budgets-after-cutover`).
   - [x] ~~The memory legs and the doors' browser test keep workerd's storage on the runner's
     disk, which their time bounds (the memory legs' scaled by CPU alone, the browser test's
     fixed) do not cover, as the Vitest runs' did until `untangle/ci-runner-drift`

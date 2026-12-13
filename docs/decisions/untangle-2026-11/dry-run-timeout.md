@@ -60,6 +60,9 @@ Every one is past 35, and the old stack's `select` to shard chain is, too, witho
 4. **`platform-recorders` 45 → 30,** the ceiling: 3.5 x the slowest shard's 513 s, where 6 x would be 51. The 45 was item 4's estimate times six, left in `ci-recorders.md` item 9 until CI measured the shards; this is that measurement.
 5. **The old suite's chain, fixed (the old stack takes fixes):** `select` 10 → 4, about 2 x its slowest, 125 s. `required-tests-shard` 30 → 26, 1.7 x the slowest shard's 917 s. The shards' plan stays within half the watchdog (`test_every_shard_runs_its_user_venue_and_plans_within_half_its_watchdog`: 578 s of 780).
 6. **Unchanged, within the ceiling:** `platform-tests` 29, `platform-sizes` 28, `platform-checks` 26, `platform-app` 15, `process` 8, `structural-guards` 5, `openspec` 5, and `affected-tests` 30 (pull requests only; 30 + 5 is the window exactly).
+   - Corrected by `budgets-remeasure.md`: `platform-tests`, `platform-sizes` and
+     `platform-checks` are 30, the ceiling, where 6 x their slowest jobs (345, 378 and 343 s)
+     is 35 to 38.
 7. **The guard:** `platform/ci/guards/required-checks.test.ts`, which already reads the ruleset's required checks.
    - For every check GitHub Actions posts, it adds each chain of watchdogs through the reporting job's `needs` and refuses one past `check_response_timeout_minutes`. Each refusal names the chain.
    - A job with no `timeout-minutes` counts as GitHub's 360. An expression bounds nothing.

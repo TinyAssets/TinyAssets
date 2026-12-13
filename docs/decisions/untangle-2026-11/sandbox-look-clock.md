@@ -62,6 +62,8 @@ are at 5e06ed312.
    `derive` refuses a read of one project), the slowest is 207 ms ("creates the authority's
    sandbox ..."), so the project's budget is the 5 s floor times the runner's speed (10,712 ms
    before), until `untangle/budgets-remeasure` rewrites the file.
+   Corrected by `budgets-remeasure.md`: rewritten from three merge-group runs (72 ms, "a template
+   move never moves in a start ..."), and a guard now refuses a figure read by hand.
 6. **The untangle skill says what PRs do**: a PR ticks its own `tasks.md` line, adding none
    but owed lines beside or under it (this one's owed stall sits beside its ticked line), and
    `owed-in-decisions.md` is corrected to match. Retro-check: open PRs and `tasks.md` already
