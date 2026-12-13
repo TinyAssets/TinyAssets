@@ -3,17 +3,20 @@
  * main the tree holds (`git ls-files --cached`). It reads what ships, not how the source spells
  * it: the export prerenders every page, so a page's links are in its HTML and its payload as full
  * URLs however the source built them. A client bundle holds the parts of a link a page builds
- * in the browser. Each file is first decoded as the browser reads it, by its syntax (`textsOf`),
- * into texts in which every backslash is the `/` the browser reads it as. Then every text is
- * read alike, for the repository written out, and for a route standing apart from the host: a
- * text whose first segment, after an optional `/`, is one of GitHub's repository routes
- * (`ROUTES`) with a `/` before or after it, with or without a ref, as a compiled template leaves
- * it (`"".concat(d, "/tree/main/x")`) or as a value joined on after a `/` (`"tree/main/x"`). A
- * bare route word (`"search"`) is no link. A link that runs to the end of a script's literal
- * fails when the script joins more after it (`joinedAfter`). So does each link it reads that
- * names no ref, a ref other than main, or a route other than `TREE`'s and `ELSEWHERE`'s, a
- * GitHub repository other than the legal record's `platform_repo` named outside a script's
- * literal, and a file it cannot decode.
+ * in the browser. Each file is first decoded by its syntax (`textsOf`): a value holding a JSON
+ * text (guessed from its content) is read as that text's strings, and every backslash as the
+ * `/` the browser reads it as. Then every text is read alike, for the repository written out,
+ * and for a route standing apart from the host: a text whose first segment, after an optional
+ * `/`, is one of GitHub's repository routes (`ROUTES`) with a `/` before or after it, with or
+ * without a ref, as a compiled template leaves it (`"".concat(d, "/tree/main/x")`) or as a
+ * value joined on after a `/` (`"tree/main/x"`). A bare route word (`"search"`) is no link. A
+ * link that runs to the end of a script's literal fails when the script joins more after it
+ * (`joinedAfter`). So does a value's link to a path whose end the check cannot read: where it
+ * stops at a character the browser reads on past (`READS_ON`), the check refuses it rather
+ * than model more of the browser. So does each link it reads that names no ref, a ref other
+ * than main, or a route other than `TREE`'s and `ELSEWHERE`'s, a GitHub repository other than
+ * the legal record's `platform_repo` named outside a script's literal, and a file it cannot
+ * decode.
  *
  *   npm run check:links    (after `npm run build`)
  */
@@ -43,7 +46,8 @@ const ROUTES = [...TREE, "pull", "pulls", "releases", "wiki", "issues", "actions
 /**
  * What a URL goes on with in a decoded text: everything up to the whitespace, `"`, backtick,
  * `<`, `>` or `${` that ends it. Any other character is read as part of the path and held to
- * the tree; no escape is left to end it.
+ * the tree. In a value, a link to a path that stops where the browser reads on is refused
+ * (`READS_ON`).
  */
 const GOES_ON = String.raw`(?:[^\s"\x60<>$]|\$(?!\{))*`;
 /** A GitHub repository written out, with or without a scheme or `www.`, and what follows it. */
@@ -61,6 +65,13 @@ const ROUTE_WORD = String.raw`(?:${ROUTES.join("|")})(?![\w.-])`;
 const PART = new RegExp(`^(?=/|${ROUTE_WORD}/)/?(${ROUTE_WORD})(${GOES_ON})`);
 /** What the check makes of a bundle's link the browser goes on to complete. */
 const BUILT = { unread: "it goes on with a part built in the browser" };
+/**
+ * Where a value's link stops at a character the browser reads on past (it drops a tab, CR or
+ * LF, and percent-encodes `"`, `<`, `>` and a backtick into the path) with more after it.
+ */
+const READS_ON = /^[\t\r\n"<>\x60]\S/;
+/** What the check makes of a link to a path whose end it cannot read. */
+const ENDLESS = { unread: "the check cannot read where it ends" };
 
 const { SyntaxKind } = ts;
 /** The operators that join more onto their left operand. */
@@ -173,6 +184,22 @@ function jsonTexts(code, file) {
 }
 
 /**
+ * A value's texts. A value that is itself a JSON text, as a page's JSON-LD is in its payload
+ * (`{` or `[` first, after whitespace, and it parses), is read as its strings, each in turn; so
+ * the syntax is guessed from the content. Any other value, a JSON-looking one that does not
+ * parse among them, is one text, read by the strict rule (`READS_ON`), so a misparse fails.
+ */
+function valueTexts(each) {
+  let json;
+  try {
+    json = /^\s*[{[]/.test(each.text) ? JSON.parse(each.text) : undefined;
+  } catch {
+    json = undefined;
+  }
+  return json === undefined ? [each] : stringsOf(json).flatMap(valueTexts);
+}
+
+/**
  * The texts of a React payload, Next's rows (`index.txt`, and a page's inline payload): each row
  * is a hex id, `:`, then a `T` row's length in bytes, `,` and its raw text, or a row's tag
  * letters and JSON, up to its newline. A row that does not parse fails loudly.
@@ -218,7 +245,8 @@ const entity = (_, decimal, hex, name) => (name ? NAMED[name.toLowerCase()]
  * read as rows.
  */
 function pageTexts(code, file) {
-  const texts = [{ text: code.replace(SCRIPT, "$1</script>").replace(ENTITY, entity) }];
+  const texts = [{ text: code.replace(SCRIPT, "$1</script>").replace(ENTITY, entity),
+                   document: true }];
   let payload = "";
   for (const [, , attributes, body] of code.matchAll(SCRIPT)) {
     if (/\btype="application\/ld\+json"/i.test(attributes)) {
@@ -240,11 +268,12 @@ function pageTexts(code, file) {
 const isBundle = (file) => [".js", ".mjs"].includes(extname(file));
 
 /**
- * The texts `code`, the export's file `file`, holds, each decoded as the browser reads it, by
- * its syntax: a bundle's literals; a page's (`pageTexts`); a payload's rows (`index.txt`, by
- * name, beside its page); a JSON file's strings; any other file as it is. A script's literal
- * comes with its text (`literal`). In each text a backslash is the `/` the browser reads it as
- * (the URL standard's special-scheme path), so no escape is left to end a link early.
+ * The texts `code`, the export's file `file`, holds, each decoded by its syntax: a bundle's
+ * literals; a page's (`pageTexts`); a payload's rows (`index.txt`, by name, beside its page); a
+ * JSON file's strings; any other file as it is, one `document` text as a page's markup is. A
+ * script's literal comes with its text (`literal`). Every other text is a value, a value
+ * holding a JSON text is read as its strings (`valueTexts`), and in each text a backslash is
+ * the `/` the browser reads it as (the URL standard's special-scheme path).
  */
 function textsOf(file, code) {
   const texts = isBundle(file)
@@ -252,8 +281,9 @@ function textsOf(file, code) {
     : extname(file) === ".html" ? pageTexts(code, file)
       : basename(file) === "index.txt" ? rowTexts(code, file)
         : [".json", ".webmanifest"].includes(extname(file)) ? jsonTexts(code, file)
-          : [{ text: code }];
-  return texts.map((each) => ({ ...each, text: each.text.replaceAll("\\", "/") }));
+          : [{ text: code, document: true }];
+  return texts.flatMap((each) => (each.document ? [each] : valueTexts(each)))
+    .map((each) => ({ ...each, text: each.text.replaceAll("\\", "/") }));
 }
 
 /** The owner and name of a GitHub repository's URL. */
@@ -311,9 +341,16 @@ export function linksIn(code, repository, { file = "index.html" } = {}) {
   const links = [];
   const foreign = [];
   const wanted = repository.toLowerCase();
-  for (const { text: piece, literal } of textsOf(file, code)) {
-    const built = (match) => literal !== undefined
-      && match.index + match[0].length === piece.length && joinedAfter(literal);
+  for (const { text: piece, literal, document } of textsOf(file, code)) {
+    const asks = (match, rest, raw) => {
+      const end = match.index + match[0].length;
+      if (literal !== undefined && end === piece.length && joinedAfter(literal)) {
+        return BUILT;
+      }
+      const asked = route(rest, { raw });
+      return !document && asked.path !== undefined && READS_ON.test(piece.slice(end, end + 2))
+        ? ENDLESS : asked;
+    };
     for (const match of piece.matchAll(WRITTEN)) {
       const [link, host, owner, name, after] = match;
       const named = `${owner}/${name.replace(/\.git$/, "")}`;
@@ -322,14 +359,13 @@ export function linksIn(code, repository, { file = "index.html" } = {}) {
           foreign.push(named);
         }
       } else {
-        const raw = host !== "github.com";
-        links.push({ link, ...(built(match) ? BUILT : route(after, { raw })) });
+        links.push({ link, ...asks(match, after, host !== "github.com") });
       }
     }
     const part = PART.exec(piece);
     if (part !== null) {
       const [link, kind, after] = part;
-      links.push({ link, ...(built(part) ? BUILT : route(`/${kind}${after}`)) });
+      links.push({ link, ...asks(part, `/${kind}${after}`, false) });
     }
   }
   return { links, foreign };

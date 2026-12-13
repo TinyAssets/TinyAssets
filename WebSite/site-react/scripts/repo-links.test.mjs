@@ -11,6 +11,7 @@ const REPO = "TinyAssets/TinyAssets";
 const URL = `https://github.com/${REPO}`;
 const paths = (text, options) => linksIn(text, REPO, options).links.map((each) =>
   each.path ?? each.unread ?? "");
+const ENDLESS = "the check cannot read where it ends";
 const BUNDLE = { file: "_next/static/chunks/a.js" };
 const PAYLOAD = { file: "developers/index.txt" };
 /** A payload row of `value`, as Next writes one. */
@@ -62,6 +63,33 @@ test("reads a page's payload as Next writes it, inline and in its index.txt", ()
     assert.throws(() => paths(bad, PAYLOAD), /does not parse/, bad);
   }
   assert.throws(() => paths("<script>self.__next_f.push([1, '0:{'])</script>"), /does not parse/);
+});
+
+test("refuses a value's link to a path where the browser reads on past its end", () => {
+  for (const end of ["\n", "\r", "\t", '"', "<", ">", "`"]) {
+    const value = `${URL}/tree/main/docs${end}/gone.md`;
+    assert.deepEqual(paths(row(0, { href: value }), PAYLOAD), [ENDLESS], JSON.stringify(end));
+  }
+  for (const value of [`${URL}/tree/main/docs\n`, `${URL}/tree/main/docs\n next`,
+                       `${URL}/tree/main/docs other`, `git clone ${URL}.git\ncd TinyAssets`]) {
+    assert.notDeepEqual(paths(row(0, { a: value }), PAYLOAD), [ENDLESS], JSON.stringify(value));
+  }
+  // A server-rendered href stands in the markup, read as a document, and in the payload.
+  const href = `${URL}/tree/main/docs\n/gone.md`;
+  assert.deepEqual(paths(`<a href="${href}">x</a>` + pushed(row(0, ["$", "a", null, { href }]))),
+                   ["docs", ENDLESS]);
+});
+
+test("reads a value holding JSON as its strings, and refuses one that does not parse", () => {
+  const jsonLd = JSON.stringify({ "@graph": [{ license: `${URL}/blob/main/LICENSE` }] });
+  const script = ["$", "script", null, { type: "application/ld+json",
+                                         dangerouslySetInnerHTML: { __html: jsonLd } }];
+  assert.deepEqual(paths(row(0, script), PAYLOAD), ["LICENSE"]);
+  assert.deepEqual(paths(row(0, { a: ` ${JSON.stringify({ b: jsonLd })}` }), PAYLOAD),
+                   ["LICENSE"]);
+  assert.deepEqual(paths(row(0, { a: `{"license":"${URL}/blob/main/LICENSE"},` }), PAYLOAD),
+                   [ENDLESS]);
+  assert.deepEqual(paths(`x='{"license":"${URL}/blob/main/LICENSE"}'`, BUNDLE), ["LICENSE"]);
 });
 
 test("reads a page's JSON-LD, its other scripts and a JSON file as their strings", () => {
@@ -203,9 +231,9 @@ test("reads a bundle's route with no slash before it, and no bare route word", (
 test("reads a bundle's text as TypeScript decodes it, a backslash as the browser's /", () => {
   for (const [piece, path] of [
     ['x="/tree/main/docs\\\\new.md"', "docs/new.md"],
-    ['x="/tree/main/docs\\"x"', "docs"],
+    ['x="/tree/main/docs\\"x"', ENDLESS],
     [`x="${URL}/blob/main/docs\\\\nx"`, "docs/nx"],
-    ['x="/tree/main/docs\\nx"', "docs"],
+    ['x="/tree/main/docs\\nx"', ENDLESS],
     ['s={path:"tree\\\\main\\\\x"}', "x"],
     ['x="\\\\tree\\\\main\\\\x"', "x"],
   ]) {

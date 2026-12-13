@@ -76,9 +76,9 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      query, fragment or `%xx`. It ends only at whitespace, `"`, a backtick, `<`, `>` or `${`.
      Every other character, `docs/a(1).md`'s brackets or a `'`, `,` or `;`, is part of the path
      held to the tree (review 6320687609).
-   - **One decoding step, as the browser reads (`textsOf`, reviews 6320726985 and
-     6320797007):** every file is first decoded by its syntax, so no escape is left in what is
-     read and no rule holds an exception for one:
+   - **One decoding step, then a refusal where it cannot read an end (`textsOf`, reviews
+     6320726985 and 6320797007, and the review of `5d1f11698`):** every file is first decoded by
+     its syntax, so no escape is left in what is read and no rule holds an exception for one:
      - a bundle: its string literals and template texts, as TypeScript decodes them;
      - a page: its markup with its scripts' bodies cut out and its entities decoded (`&amp;`,
        `&lt;`, `&gt;`, `&quot;`, `&apos;` and numeric ones; React writes no other); each
@@ -89,13 +89,27 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
        `,` and its raw text, or the row's tag letters (`I`, `HL`) and JSON up to its newline,
        whose strings are read;
      - a JSON file (`.json`, `.webmanifest`): its strings;
-     - any other file (`llms.txt`, `robots.txt`, `sitemap.xml`, CSS) as it is.
+     - any other file (`llms.txt`, `robots.txt`, `sitemap.xml`, CSS) as it is, one text, as a
+       page's markup is: these two are documents, and every other text is a value;
+     - a value that is itself a JSON text (`{` or `[` first, after whitespace, and it parses)
+       is read as its strings, each in turn, so JSON in JSON decodes too. The payload holds the
+       layout's JSON-LD as one such string (its `dangerouslySetInnerHTML`). The syntax is
+       guessed from the content; a JSON-looking value that does not parse stays one text,
+       read by the strict rule below, so a misparse fails rather than passes.
      Then each backslash in each text is the `/` the browser reads it as (the URL standard
      reads `\` as `/` in a special scheme's path): a page's `docs\new.md`, in its markup or
      its payload's `docs\\new.md`, reads as `docs/new.md`, and a bundle's
      `{path: "tree\\main\\x"}` as the route `tree/main/x`. A clone command's `.git\ncd` in a
-     payload is a newline once decoded, so the link ends at `.git`. On today's export the
-     check reads 294 links (284 in pages and payloads, 10 in bundles), and each holds.
+     payload is a newline once decoded, so the link ends at `.git`.
+   - **Where the check cannot read a link's end, it refuses the link:** a value's link to a
+     path that stops at a tab, CR, LF, `"`, `<`, `>` or backtick with a non-whitespace character
+     right after it fails as "the check cannot read where it ends". The browser drops a tab, CR
+     or LF from a URL and reads on, and percent-encodes the others into the path, so it follows
+     a longer link than the check would read: `docs\n/gone.md` goes to `docs/gone.md`. The check
+     refuses rather than model more of the browser. A link that names no path (the clone
+     command's `.git`), and one followed by whitespace or its text's end, read as they stop.
+     On today's export the check reads 294 links (284 in pages and payloads, 10 in bundles),
+     as before; none is refused, and each holds.
    - **Why it reads them all:** the export prerenders every page, so a page's links stand there
      as full URLs whatever the source forwarded them through (an import of the record, a prop,
      an object, a spread). A bundle holds the parts of a link a page builds in the browser.
@@ -131,6 +145,7 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
          follows the text;
      - a file it cannot decode: a script that does not parse, JSON that does not parse, or a
        payload row that does not (no hex id and `:`, or a `T` row longer than the payload);
+     - a value's link to a path whose end it cannot read (above);
      - each link it reads, in a page or a bundle, that names no ref (`"".concat(d, "/tree")`),
        a ref other than main, or a route other than `TREE`'s and the two that name no path
        (`pull/<n>`, `releases/download/<tag>/<asset>`), such as `"".concat(d, "/wiki/Home")`;
@@ -154,7 +169,15 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
        not parse. A renamed `__next_f` leaves its strings decoded once, as other script
        literals; each row escape left in them reads as a `/` and more in the path (`\n` as
        `/n`), so a link there reads as the browser's or fails, and `index.txt` is still read
-       as rows. Neither passes silently.
+       as rows. Neither passes silently;
+     - a value's JSON is guessed from its content, and a JSON-looking value that does not parse
+       falls back to the strict rule, where a link to a path whose end the check cannot read
+       fails;
+     - a page's markup and a plain file are read as documents, where whitespace and a quote end
+       a link as they end prose. A server-rendered href also stands in its page's payload,
+       where the strict rule reads it (`` href={`${SITE.repo}/tree/main/docs\n/gone.md`} ``
+       reads as `docs` in the markup and is refused in the payload); `llms.txt` is written by
+       hand.
      A route client code fetches is not in the export, and a bundle's comments are not read,
      as no page shows them. No client component builds a repository link today.
    - **Where it runs:**
