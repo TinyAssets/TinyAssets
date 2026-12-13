@@ -544,14 +544,14 @@ jobs:
   cutover-dry-run-legs:
     # The cutover's dry run (untangle B24, d3 §A10; tasks.md §10 step 5): the manifest
     # (platform/cutover.json) applied to this run's own checkout by platform/ci/dry-run.ts, its
-    # carry-outs and deletes made, what an edit still loads kept and the tests it edits set aside,
-    # then every platform-tests leg (`cutover-dry-run-legs` derives them from this file, less the
-    # workspaces it deletes), the typecheck and the process leg run on that tree. Green when
-    # nothing that stays, and is no edit, needs what goes. The tree is never pushed, no job holds
-    # a secret, and nothing live is reached. Required through `required-tests`' needs, as the
-    # platform legs are, on every event: strict status checks are off, so the merge group is
-    # the one run of a PR merged onto the main it lands on
-    # (docs/decisions/untangle-2026-11/dry-run-queue.md). Deleted at the cutover with dry-run.ts.
+    # carry-outs, edits, named moves and deletes made but an entry marked `anchors` (whose loads it
+    # keeps and whose tests it sets aside), then every platform-tests leg (`cutover-dry-run-legs`
+    # derives them from this file, less the workspaces it deletes), the typecheck and the process
+    # leg run on that tree. Green when what stays holds without what goes, each edited test as its
+    # edit leaves it. The tree is never pushed, no job holds a secret, and nothing live is reached.
+    # Required through `required-tests`' needs, as the platform legs are, on every event: strict
+    # status checks are off, so the merge group is the one run of a PR merged onto the main it lands
+    # on (docs/decisions/untangle-2026-11/dry-run-queue.md). Deleted at the cutover with dry-run.ts.
     #
     # timeout-minutes is a watchdog, about 6 x the slowest measured time as the platform legs'
     # are, held under the queue's ceiling (`required-tests`' watchdog). The legs job took 29 s
@@ -1107,7 +1107,7 @@ jobs:
           DRY_RUN_CHECKS_RESULT: ${{ needs.cutover-dry-run-checks.result }}
         run: |
           if [ "$DRY_RUN_RESULT" != success ] || [ "$DRY_RUN_CHECKS_RESULT" != success ]; then
-            echo "::error::The cutover dry run did not pass (cutover-dry-run=$DRY_RUN_RESULT, cutover-dry-run-checks=$DRY_RUN_CHECKS_RESULT): something that stays needs what the manifest (platform/cutover.json) deletes. Fix it or declare it there, then rerun Tests."
+            echo "::error::The cutover dry run did not pass (cutover-dry-run=$DRY_RUN_RESULT, cutover-dry-run-checks=$DRY_RUN_CHECKS_RESULT): something that stays needs what the manifest (platform/cutover.json) deletes (fix it or declare it there), or an applied edit leaves its file broken or the lock not npm's (make the entry's names exact, or mark it anchors). Then rerun Tests."
             exit 1
           fi
 

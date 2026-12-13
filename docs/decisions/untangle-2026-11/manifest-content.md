@@ -207,9 +207,35 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
     no fallback, and `load_metadata` checks each row's name and runbook first. `cutover.test.ts`
     holds each kept row's runbook file and anchor on each phase.
 - [x] `scripts/main_red.py`'s junit and quarantine reading (untangle/p6-queue-helpers).
-- [ ] The dry run applies every edit (`edited`) and runs the edited tests instead of setting
-  them aside. That needs the TS, JSON and Markdown names made exact too
-  (untangle/manifest-apply).
+- [x] ~~The dry run applies every edit (`edited`) and runs the edited tests instead of setting them
+  aside. That needs the TS, JSON and Markdown names made exact too (untangle/manifest-apply).~~ Done
+  in part (section 7): the dry run applies every entry but those marked `anchors` and the moves of
+  files nothing deletes, which re-point their importers (owed on the import line), from the guard's
+  own tree (`applied`), and runs each edited test as its edit leaves it; a named move lands `at` a
+  line of its `to`; an applied JSON edit must parse; npm's lock is held to npm. The 92 entries whose
+  names are not exact yet are marked, and owed anew below by area.
+- [ ] The import window's anchored entries made exact: the edits in `contract/`, `owner/`, `doors/`
+  and `deploy/`, their guards' import cases among them, but `contract/guards/rules.ts` and
+  `deploy/guards/literals.test.ts`, which the ci line below takes, and `deploy/checklist.md`, which
+  the docs line takes (the `IMPORT_*`, `import` and `discard` names, the two `doors.json`
+  regenerated from their sources), the named move of `SUSPENSIONS`, and the contract's three moves
+  into `owner/`, which the dry run does not make: their importers' new paths are no removal, so no
+  entry can name them yet. Research first, per area (untangle/manifest-apply-import).
+- [ ] The hold's anchored entries made exact: `deploy.ts`' routes, `h2` and handback code,
+  `cloudflare.ts`, `canary.ts`, `alarm.ts`, `handed.ts`, `platform.json`, their tests and
+  `scripts/canary_handles.json` (untangle/manifest-apply-hold).
+- [ ] Markdown and the other unparsed files made exact: the docs, skills and READMEs, the brand
+  receipt (regenerated, not cut), `.gitattributes`, `.gitignore`, `pre-commit` and
+  `canary_secret_keys.txt` (untangle/manifest-apply-docs).
+- [ ] The ci workspace's anchored edits (`owed.ts`, `rules.ts`, `layers.ts`, `imports.ts`,
+  `environment.test.ts`, `isolation.test.ts`, `legs.test.ts`), and the two guards that read the
+  manifest (`contract/guards/rules.ts`, `literals.test.ts`), last: `rules.ts`' edit takes the helper
+  its owed rows call. With them, once `untangle/stage-end` has taken out the routes phase's three
+  `stage.` edits (below), no entry is anchored, so `kept`, `setAside` and the mark go too
+  (untangle/manifest-apply-ci).
+- The routes phase's `stage.` edits are anchored until `untangle/stage-end` takes them out
+  (`stage-host.md`, owed there), with mode `logs` (`stage-logs.md`): applied alone,
+  `deploy/guards/logs.test.ts` and the binder's goldens fail, as they are meant to.
 - [ ] The manifest as one file per area under `platform/cutover/`, read as one
   (untangle/manifest-split-files).
 - Founder question (not an owed item): IQ1 and IQ2 on the founder's page (`founder_batch.md`
@@ -220,6 +246,8 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   (`rules.ts`' edit takes the helper; `owed.ts`' takes `"cutover"` from `GUARDS`), inside
   the window. The window's runner refuses to open while a row is owed
   (`untangle/window-owed-check`).
+- [ ] The window's runner refuses to open while a manifest entry is marked `anchors` too (section 7;
+  untangle/window-owed-check).
 
 ## 6. As built: untangle/manifest-split-tests (2026-12-08)
 
@@ -337,3 +365,113 @@ is its first item.
   edited form parses and keeps `reason`. `main-red.yml`, `okf-watch.yml`,
   `platform-deploy.yml` and `openspec/config.yaml` change only comment text and parse.
 - The rows for `tests.yml` and `pr-scope-guard.yml` are dropped from `ci/guards/rules.ts`.
+
+## 7. The research and as built: untangle/manifest-apply (2026-12-13)
+
+Section 5's item: the dry run applies every edit and runs the edited tests, which needs the TS, JSON
+and Markdown names made exact. Research first (Fact 14), on `7353a8fda`.
+
+**What the dry run did.** `ci/dry-run.ts` `apply` (lines 27 to 59) took the kit's `dryRun`
+(`ci/kit/cutover.ts` 224 to 246): it moved the carry-outs, removed the deletes, rewrote
+`platform/package.json`'s workspaces to those left and regenerated the lock. It applied no edit:
+`kept` (228 to 236) held every file an edit's `imports` names, and what that loads, and `setAside`
+(240 to 241) removed every test an edit cuts. `tests.yml`'s `cutover-dry-run` (each platform leg
+less the gone workspaces) and `cutover-dry-run-checks` (the typecheck, `pytest scripts/tests`) then
+ran on today's files less what goes, never on the files as their edits leave them. The guard built
+that tree a second time (`cutover.test.ts` `leaves`), with every name applied, but checked only
+mentions, Python, TOML and YAML there.
+
+**How each kind names its target** (every edit's `reaches`, measured):
+
+| Kind | Edits | Whole-line cuts | In-line cuts | Held by |
+| --- | --- | --- | --- | --- |
+| Python | 10 | 45 | 2 | `python_names.py` |
+| YAML | 10 | 33 | 10 | `workflowProblems` |
+| TOML | 1 | 10 | 0 | `tomllib` |
+| TS | 52 | 6 | 305, in all 52 | nothing |
+| JSON, JSONC | 14 | 0 | 68, in all 14 | nothing |
+| Markdown | 30 | 10 | 74, in 25 | nothing |
+| the rest (`.mjs`, `.gitattributes`, `.gitignore`, `pre-commit`, `.txt`) | 5 | 2 | 34 | nothing |
+
+Every name applied, six JSON files no longer parse (both `doors.json`, `handed.json`,
+`package.json`, its lock, `scripts/canary_handles.json`) and the platform's typecheck reports 1,067
+errors in 32 files (`owner/src/files.ts` 446, `owner-do.ts` 291, `collections.ts` 71,
+`deploy/deploy.ts` 34). Where a name is not exact:
+- an identifier or string used as an anchor (`"import"`, `IMPORT_KEY`, `importRows`, `mtimeMs`) goes
+  everywhere it stands, as text, leaving `x.`, `"caller": ,`, half a union or an import of nothing;
+- a statement's head written as if it took the statement (`const h2 = step`, `export function
+  handback`, `describe("a routes run"`): a name that is not its whole line goes as its text, so
+  these take the head and leave the body;
+- in Markdown, a path cut from a sentence leaves "see ``";
+- a generated file is regenerated, not cut: the brand receipt records its generator's hash.
+
+Some in-line names are exact: `stage.` makes `stage.tinyassets.io` the zone, and ``
+`check_shapes.py`, `ci_structural_guards.py`, `` leaves a whole list. So "whole lines only" would be
+wrong. Whether a name is exact is what the file holds once it is applied: the typecheck and the legs
+for TS and the JSON they read, a parse for JSON nothing reads, and review for Markdown.
+
+**What apply and run needs.**
+- The edited tree is the checkout, as now: each dry-run job applies on its own runner and pushes
+  nothing. `apply` writes each file the entries change from the guard's own tree, now one function
+  in the kit (`applied`, the guard's `leaves` moved), so the two cannot differ.
+- The tests are the jobs that exist: every platform leg, the typecheck and `pytest scripts/tests`,
+  each edited test now as its edit leaves it. No job or step is added. `apply` adds string work that
+  takes milliseconds, against watchdogs of 27 and 11 minutes.
+- A failure is the leg's own, on the applied file. `apply` names each file it edited.
+- `package.json` and its lock, named by whole lines with their blocks, give npm's lock byte for byte
+  (`npm install --package-lock-only` on the pair changed nothing). So `apply` drops its workspace
+  rewrite, and checks the lock instead: it runs npm and fails if the lock changes.
+
+**The options.**
+- (a) Make every name exact here, then apply them all. That is about 440 cuts in 98 files: the
+  import window's removal from four workspaces, the hold's routes code, every doc. Much of it is a
+  rewrite that needs its own research per area (`files.ts` threads `mtimeMs` and `openUploads`
+  through its signatures). Too much for one PR. Rejected.
+- (b) Apply only the edits a static rule calls exact ("whole lines, and JSON parses"). That rule is
+  wrong in both directions: `stage.` is in-line and exact, and a TS cut of whole lines can still
+  fail the typecheck. Rejected.
+- (c) Owed rows in `ci/guards/rules.ts`, which the dry run reads. The ratchet needs a finding it can
+  compute to call a row stale, and per (b) no static check finds exactness. A PR that made names
+  exact would also edit two files for one fact. Rejected.
+- (d) The entry says it. An edit, or a named move, marked `anchors` is not exact yet. The dry run
+  applies every other entry but a move of a file nothing deletes (owed on the import line), and
+  leaves an anchored entry's own names unapplied (its file still takes its other entries' cuts): it
+  keeps what the entry loads and sets aside a test it cuts, whole, as it did for every edit until
+  now. The mark sits on the entry it describes, so making the names exact and dropping the mark is
+  one change in one place. The guard's checks still read every name. Chosen.
+
+**Found by applying.** This is the item's purpose: breaks that would have shown up first inside the
+window showed up here.
+- `scripts/peer_agent.py`: the named move added `base.py`'s helper at the file's end, after the
+  script's `__main__` call. `python_names.py` passed, since the name is bound in the module, but the
+  script raised `NameError` at run time, and `test_peer_agent_self_check.py` failed two cases. A
+  named move now gives `at`, a line of its `to` today. Its text goes in before that line, which is
+  the import of it that `to`'s edit cuts, so the helper stands where its import did. Restructuring
+  the script cannot fix this, because a script's `__main__` call comes last, and "the first cut"
+  would be a guess.
+- `contract/identity.json`'s `stage.`, with the plugins' two `mcp.json`: applied,
+  `deploy/guards/logs.test.ts` fails ("the stage is over: delete mode logs") and so do
+  `doors/test/binder.test.ts`'s issuer goldens. Both belong to `untangle/stage-end`, which takes the
+  routes entries out (`stage-logs.md`, `stage-host.md`). The three stay anchored until then.
+
+**As built.**
+- `ci/kit/cutover.ts`:
+  - `applied`, the tree each phase leaves, which the guard and the dry run share.
+  - `applicable`, the manifest less its anchored entries.
+  - `dryRun` over that: `written` (each file that stays, as the entries leave it), with `kept` and
+    `setAside` from the anchored entries alone.
+  - The `anchors` mark and a named move's `at`.
+- `ci/dry-run.ts` writes the tree, removes the deletes and holds the lock to npm.
+- `ci/guards/cutover.test.ts`:
+  - the shape takes `anchors` and `at`;
+  - a named move has an `at` that starts exactly one line of its `to`, and nothing else has one; for
+    a move not marked `anchors`, an applied edit of `to` in the move's phase cuts that whole line
+    (`cutBy`, by the cutter's own reach);
+  - `jsonProblems`: an applied JSON edit parses in each phase;
+  - the dry run's case: an anchored entry beside applied ones, and the same manifest unmarked.
+- The manifest: names made exact for `package.json`, its lock, `budgets.json` and
+  `brand-parity.test.mjs`; `at` on both named moves; 92 entries marked. The dry run now applies 28
+  files' edits: ten Python, nine YAML, `pyproject.toml`, six Markdown edits in four files and those
+  four (27 written: the hold deletes `restart-daemon.yml` after its edit).
+- Proof, on a copy of this tree made the dry run's tree: the typecheck, `pytest scripts/tests` (454,
+  the two edited tests among them), and the ci, contract, deploy and doors legs. CI runs every leg.

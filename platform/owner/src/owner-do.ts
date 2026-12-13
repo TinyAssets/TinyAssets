@@ -174,7 +174,7 @@ import {
 } from "./erasure";
 import { fileLimits, modelSettings, Policy, policyDoors } from "./policy";
 import { Registrations, registrationsDoors } from "./registrations";
-import { Schedule } from "./schedule";
+import { LIFECYCLE, Schedule } from "./schedule";
 import { ABILITY_TREES, AGENTS_DIR, within } from "../../contract/src/paths";
 import { Launcher } from "./launch";
 import { Egress, egressDoors } from "./egress";
@@ -676,7 +676,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       runs: this.#launcher, manifest: this.#backups, sandbox: this.#sandboxTime,
       archive: this.#archive, starter: this.#starter,
     }, write, () => wiped(storage.sql) || erasing(storage) || restoring(storage));
-    const lifecycle = new Lifecycle<OwnerEnv>(this);
+    const lifecycle = new Lifecycle<OwnerEnv>(this, LIFECYCLE);
     this.#erasure = new Erasure({
       storage, write, lifecycle,
       // Every run ended: its streams, its sockets, and its CLI through the sandbox.

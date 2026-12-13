@@ -128,8 +128,9 @@ import { bundledSources } from "../../sources/src/catalog";
 import { sealedValues } from "../../sources/src/check";
 import type { SourceRecord } from "../../sources/src/schema";
 
-import type {
-  GatewayService, KeyCredit, ModelListing, Refreshed, Resealed, SealedModels,
+import {
+  type GatewayService, type KeyCredit, type ModelListing, type Refreshed, type Resealed,
+  resealedOf, type SealedModels,
 } from "../../contract/src/gateway";
 import type {
   ConnectionCommitRequest, ConnectionPrepareRequest, ConnectionRequest, FlowFinishRequest,
@@ -294,7 +295,8 @@ const READ_TABLES: readonly ReadTable[] = Object.freeze(["connection_credit",
 /**
  * A lane read that ended with no answer, and how, as a code: the gateway's refusal's
  * (`refusedAs`), named by its gateway call where a read makes several (`refusedAt`), `late`
- * past `readMs`, or `no_verdict` for an answer of another shape.
+ * past `readMs`, `no_verdict` for an answer of another shape, or `resealed_malformed` for a
+ * models answer whose reseal is of another shape (`resealedOf`).
  */
 interface Failed {
   readonly failed: string;
@@ -535,7 +537,8 @@ function stateOf(row: Row): string {
 
 /**
  * The gateway's `models` answer, its models held to the commit's rule (`checkedModels`); a blob
- * brought forward comes with its scope, a model source's held to the commit's rule (`scopeJson`).
+ * brought forward comes with its scope, a model source's held to the commit's rule (`scopeJson`),
+ * and its reseal, which the read's `call` held to its shape before this (`resealedOf`).
  */
 function sealedAnswer(value: unknown): SealedModels | null {
   if (!object(value)) {
@@ -548,8 +551,10 @@ function sealedAnswer(value: unknown): SealedModels | null {
       return { models };
     }
     const scope = egressScope(JSON.parse(scopeJson(egress)));
-    return resealed === undefined || "kind" in scope ? null
-      : { models, egress: scope, resealed: resealed as Resealed };
+    if (resealed === undefined || "kind" in scope) {
+      return null;
+    }
+    return { models, egress: scope, resealed: resealed as Resealed };
   } catch {
     return null;
   }
@@ -628,6 +633,11 @@ export class Connections {
       } catch (error) {
         return refusalOf(error)?.code === "source_reach_changed" ? { reach: read.sealed }
           : refusedAt("models", error);
+      }
+      // A reseal of another shape is the gateway's bug: the read's own failure, before a
+      // listing read could carry it (`resealedOf`).
+      if (sealed.resealed !== undefined && resealedOf(sealed.resealed, version) === null) {
+        return { failed: "resealed_malformed" };
       }
       // Its listing read with the blob it keeps, which is its record's: a record's listing is
       // a read its endpoints allow (`sources/src/check.ts`). With none, every model it reaches.
@@ -1293,22 +1303,22 @@ export class Connections {
 
   /**
    * In a unit: `resealed` stored by the reseal's compare-and-swap, when it is the gateway's
-   * reseal of `version` and the row, at `version`, is not being refreshed and `holds`.
+   * reseal of `version` and the row, at `version`, is not being refreshed and `holds`. One
+   * the gateway wrote malformed, its version among it, is its bug, refused `invalid`, never
+   * taken for a lost swap: a refresh that moved the row is the swap's own check.
    */
   #keepResealed(id: string, version: number, resealed: unknown, nowMs: number,
                 holds: (row: Row) => boolean): boolean {
-    if (!keyed(resealed, ...taken("resealed"))
-        || typeof resealed["kid"] !== "string" || !KID.test(resealed["kid"])
-        || resealed["version"] !== version + 1) {
-      return false;
+    const checked = resealedOf(resealed, version);
+    if (checked === null) {
+      throw new Refusal("invalid", "invalid resealed credential");
     }
     const row = this.#row(id);
     if (row === undefined || !holds(row) || row.version !== version
         || this.#refreshing.has(id) || (row.lease_until !== null && row.lease_until > nowMs)) {
       return false;
     }
-    const blob = blobOf(resealed["blob"], resealed["kid"]);
-    this.#storage.transactionSync(() => this.#swap(id, version, resealed["kid"] as string, blob));
+    this.#storage.transactionSync(() => this.#swap(id, version, checked.kid, checked.blob));
     return true;
   }
 
@@ -1332,6 +1342,11 @@ export class Connections {
       if (answer === null) {
         swept.push({ active: null, under: null, resealed: false });
         continue;
+      }
+      // Every answer is held to its shape before its kid is read, one under the kid it was
+      // handed under too: a misshapen one fails the sweep (`resealedOf`).
+      if (resealedOf(answer, version) === null) {
+        throw new Refusal("invalid", "invalid resealed credential");
       }
       const kept = answer.kid !== kid && await this.#write(() => this.#keepResealed(
         id, version, answer, clockMs(), (row) => this.#sql.exec(
@@ -1524,6 +1539,8 @@ export class Connections {
    * the version of this Worker it ran under (`tried`, for `readCodeMoved`) and how it ended
    * (`failure`: a `Failed` read's code, which names the gateway call that refused,
    * `models_<code>` (whose one outside call is the key check) or `listing_<code>`;
+   * `resealed_malformed` for a bring-forward the gateway handed misshapen (its bug, kept to
+   * this connection's read and logged);
    * `reach_changed`, `no_models`, `unmatched`, `limit`, or `swap_lost` for a bring-forward,
    * carried or not, that lost its compare-and-swap; null once kept), which
    * the platform's probe reads (`probe`). A listing that scores none of the models, on a record
