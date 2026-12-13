@@ -52,12 +52,12 @@
  *   is the canary's own, a key in the control namespace that the deploy kit's token alone
  *   writes, never the canary owner's file, which its agents can write (`canary-held-pass.md`).
  *   Every full run that may have begun is recorded, however it ended, so a day holds one.
- *   `--full` runs it now: the kit passes it after every mode (`deploy.ts` `canary`), so a
- *   deploy proves its own code's full run, never a held day's red. Its turn asks the engine for
- *   two calls (`turnOf`): its shell prints a digest of a fresh nonce, and a TinyAssets
- *   `collection_write` puts that digest in a private row the sandbox has no file of. A run it
- *   stops waiting on, unsettled, it cancels (`run_cancel`), so no call of the run writes after;
- *   then it reads the run's receipt (`run_status`), then reads the row back and removes that
+ *   `--full` runs it now: the kit passes it after every mode (`deploy.ts` `canary`), so a deploy
+ *   proves its own code's full run, never a held day's red. Its turn asks the engine for two calls
+ *   (`turnOf`): its shell prints a digest of a fresh nonce, and a TinyAssets `collection_write`
+ *   puts that digest in a private row the sandbox has no file of. A run it stops waiting on,
+ *   unsettled, it cancels (`run_cancel`), so once the cancel answers 200 no call of the run writes
+ *   after; then it reads the run's receipt (`run_status`), then reads the row back and removes that
  *   row alone by its etag, so it passes only when the engine reached both bash and the run's
  *   TinyAssets door (`canary-full-run.md`).
  *   Its line is its receipt's: its run and engine, or for one that failed its state, code and its
@@ -1030,14 +1030,14 @@ function answerOf(read: { status: number } | number): Json {
 
 /**
  * What the full run's two calls left, read back with this run's key (`turnOf`), once the run
- * settled or was cancelled, so no call of it writes after (`ran`): the private row its
- * TinyAssets call wrote, in the owner's own space, which the run and the canary's key share,
- * both acting as the owner; `matched` when its body holds the digest of `nonce` its shell
- * printed, `mismatched` when it holds none, `absent` when no call wrote it. A row found is
- * removed by its etag, that row alone, so a canary running beside this one keeps its own;
- * `removed` says whether the removal took it, and `removal` what it answered where it did not.
- * Or why the row went unread: collection_get's `answered` status, or its read's `failed` code.
- * The nonce, the digest and the body are never kept.
+ * settled or its cancel answered 200, so no call of it writes after (`ran`): the private row its
+ * TinyAssets call wrote, in the owner's own space, which the run and the canary's key share, both
+ * acting as the owner; `matched` when its body holds the digest of `nonce` its shell printed,
+ * `mismatched` when it holds none, `absent` when no call wrote it. A row found is removed by its
+ * etag, that row alone, so a canary running beside this one keeps its own; `removed` says whether
+ * the removal took it, and `removal` what it answered where it did not. Or why the row went unread:
+ * collection_get's `answered` status, or its read's `failed` code. The nonce, the digest and the
+ * body are never kept.
  */
 async function callsOf(world: Keyed, nonce: string): Promise<Json> {
   const got = await readWith(world, "collection_get",
