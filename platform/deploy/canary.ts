@@ -55,8 +55,9 @@
  *   `--full` runs it now: the kit passes it after every mode (`deploy.ts` `canary`), so a
  *   deploy proves its own code's full run, never a held day's red. Its turn asks the engine for
  *   two calls (`turnOf`): its shell prints a digest of a fresh nonce, and a TinyAssets
- *   `collection_write` puts that digest in a row the sandbox has no file of. The canary reads
- *   the row back and removes it, and reads the run's receipt (`run_status`), so it passes only
+ *   `collection_write` puts that digest in a private row the sandbox has no file of. The
+ *   canary reads the row back, clears its collection, and reads the run's receipt
+ *   (`run_status`), so it passes only
  *   when the engine reached both bash and the run's TinyAssets door (`canary-full-run.md`).
  *   Its line is its receipt's: its state, code and its error's size (never its text), the
  *   move's answer, when it was created, started and settled and its model requests and tokens;
@@ -272,7 +273,7 @@ function turnOf(nonce: string): string {
     "order, and no other, then answer with the one word: ok\n" +
     `1. With your shell (bash) tool, run this command: printf %s ${nonce} | sha256sum\n` +
     `2. With the TinyAssets tool collection_write, write one row: collection "${CALLS}", ` +
-    `row_id "${nonce}", private false, expected_etag "" (empty: a new row), and body the 64 ` +
+    `row_id "${nonce}", private true, expected_etag "" (empty: a new row), and body the 64 ` +
     "hexadecimal characters the command printed.";
 }
 /** How long the clock may go without dispatching a run: three of its ticks. */
@@ -741,8 +742,8 @@ interface FullRun {
    */
   readonly receipt: Json | null;
   /**
-   * What its two calls left (`callsOf`): its row's code (`row`) and whether its removal took
-   * (`removed`, null with no row to remove); or why the row went unread: collection_get's
+   * What its two calls left (`callsOf`): its row's code (`row`) and whether the clear took it
+   * (`removed`, null for an absent row); or why the row went unread: collection_get's
    * `answered` status, or its read's `failed` code. Null for one recorded as it threw.
    */
   readonly calls: Json | null;
@@ -971,15 +972,19 @@ async function readWith(world: Keyed, name: string, args: Json):
 }
 
 /**
- * What the full run's two calls left, read back with this run's key (`turnOf`): the row its
- * TinyAssets call wrote, `matched` when its body holds the digest of `nonce` its shell printed,
- * `mismatched` when it holds none, `absent` when no call wrote it; and, for a row, whether its
- * removal on the etag just read took. Or why the row went unread: collection_get's `answered`
- * status, or its read's `failed` code. The nonce, the digest and the body are never kept.
+ * What the full run's two calls left, read back with this run's key (`turnOf`): the private
+ * row its TinyAssets call wrote, in the owner's own space, which the run and the canary's key
+ * share, both acting as the owner; `matched` when its body holds the digest of `nonce` its shell
+ * printed, `mismatched` when it holds none, `absent` when no call wrote it. Then `CALLS` is
+ * cleared whatever was found, so a row a run still live at an earlier canary's last wait wrote
+ * later goes too, and `removed` says, for a row, whether the clear took it. Or why the row
+ * went unread: collection_get's `answered` status, or its read's `failed` code. The nonce, the
+ * digest and the body are never kept.
  */
 async function callsOf(world: Keyed, nonce: string): Promise<Json> {
-  const at = { collection: CALLS, row_id: nonce };
-  const got = await readWith(world, "collection_get", at);
+  const got = await readWith(world, "collection_get",
+                             { collection: CALLS, row_id: nonce, private: true });
+  const cleared = await readWith(world, "collection_clear", { collection: CALLS, writer: null });
   const row = typeof got === "number" ? undefined : got.body?.["row"];
   if (typeof got === "number" || got.status !== 200 || typeof row !== "object") {
     return typeof got === "number" ? { failed: got } : { answered: got.status };
@@ -988,12 +993,11 @@ async function callsOf(world: Keyed, nonce: string): Promise<Json> {
     return { row: "absent", removed: null };
   }
   const body = (row as Json)["body"];
-  const removed = await readWith(world, "collection_delete",
-                                 { ...at, expected_etag: (row as Json)["etag"] });
+  const deleted = typeof cleared === "number" || cleared.status !== 200 ? undefined
+    : cleared.body?.["deleted"];
   return { row: typeof body === "string" && body.toLowerCase().includes(digestOf(nonce))
              ? "matched" : "mismatched",
-           removed: typeof removed !== "number" && removed.status === 200
-             && removed.body?.["deleted"] === 1 };
+           removed: typeof deleted === "number" && deleted >= 1 };
 }
 
 /**

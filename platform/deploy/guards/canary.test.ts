@@ -143,7 +143,7 @@ interface Platform {
   /**
    * The calls the engine of a run that succeeds makes on the full run's turn (`engineCalls`);
    * the rows of the collection they write in, by row id; the status `collection_get` answers
-   * them with; and whether `collection_delete` takes.
+   * them with; and whether `collection_clear` takes.
    */
   calls: "both" | "none" | "guessed";
   rows: Map<string, string>;
@@ -204,6 +204,8 @@ function engineCalls(p: Platform, turn: string): void {
   const row = new RegExp(`collection "${CALLS}", row_id "([^"]+)"`).exec(turn)?.[1];
   expect(nonce).toBeDefined();
   expect(row).toBe(nonce);
+  // A private row: a public one is the `share` act, which a rule could hold.
+  expect(turn).toContain(`row_id "${row}", private true,`);
   if (p.calls !== "none") {
     p.rows.set(row!, p.calls === "guessed" ? "0".repeat(64)
       : `${createHash("sha256").update(nonce!).digest("hex")}  -`);
@@ -489,24 +491,25 @@ function world(p: Platform, env: Record<string, string> = KEYED,
                       result: p.runState === "succeeded" ? "ok" : null, error: null });
       }
       if (name === "collection_get") {
-        expect(Object.keys(body ?? {})).toEqual(["collection", "row_id"]);
-        expect(body?.["collection"]).toBe(CALLS);
+        // The run's private row is in the owner's space, which the canary's key reads as well.
+        expect(body).toEqual({ collection: CALLS, row_id: body?.["row_id"], private: true });
         if (p.rowsAnswer !== 200) {
           return json({ error: "unavailable" }, p.rowsAnswer);
         }
         const held = p.rows.get(String(body?.["row_id"]));
         return json({ row: held === undefined ? null : { row_id: body?.["row_id"], revision: 1,
                                                          etag: "e-row", writer: OWNER,
-                                                         private: false, body: held } });
+                                                         private: true, body: held } });
       }
-      if (name === "collection_delete") {
-        expect(body).toEqual({ collection: CALLS, row_id: body?.["row_id"],
-                               expected_etag: "e-row" });
+      if (name === "collection_clear") {
+        // Every row of the collection, in every key space (`collections.ts` `clear`).
+        expect(body).toEqual({ collection: CALLS, writer: null });
         if (!p.removing) {
           return json({ error: "unavailable" }, 500);
         }
-        p.rows.delete(String(body?.["row_id"]));
-        return json({ deleted: 1 });
+        const deleted = p.rows.size;
+        p.rows.clear();
+        return json({ deleted });
       }
       if (name === "run_status") {
         expect(body).toEqual({ run_id: p.runId });
@@ -631,7 +634,7 @@ describe("the platform canary", () => {
                            `collection "${CALLS}", row_id "${nonce}"`);
     expect(w.sent.filter((each) => /^POST .*(collection_|run_status)/.test(each))).toEqual([
       `POST ${ORIGIN}/api/tools/run_status`, `POST ${ORIGIN}/api/tools/collection_get`,
-      `POST ${ORIGIN}/api/tools/collection_delete`]);
+      `POST ${ORIGIN}/api/tools/collection_clear`]);
     expect(p.rows.size).toBe(0);
     // Neither the nonce nor its digest is kept: a code and the receipt's counts alone.
     const digest = createHash("sha256").update(nonce).digest("hex");
@@ -661,7 +664,23 @@ describe("the platform canary", () => {
       expect(ran(await canary(world(p), AUTO))).toEqual([13, `${answered}${line}; its owner's ` +
         "state unread"]);
       expect(p.record).toMatchObject({ passed: false, run: { state: "succeeded" } });
-      expect(p.rows.size).toBe(change.removing === false || change.rowsAnswer ? 1 : 0);
+      // The clear is made whatever the read found, unless it is refused.
+      expect(p.rows.size).toBe(change.removing === false ? 1 : 0);
+    }
+  });
+
+  it("clears a row a run wrote after its canary stopped waiting, on the next full run",
+     async () => {
+    // A run still live at an earlier canary's last wait wrote its row under that run's nonce.
+    const stale = "0123456789abcdef".repeat(2);
+    for (const calls of ["both", "none"] as const) {
+      const p = platform({ calls, rows: new Map([[stale, "f".repeat(64)]]) });
+      const result = await canary(world(p), AUTO);
+      expect(p.rows.size).toBe(0);
+      expect(p.record).toMatchObject(calls === "both"
+        ? { passed: true, calls: { row: "matched", removed: true } }
+        : { passed: false, calls: { row: "absent", removed: null } });
+      expect(exitOf(result)).toBe(calls === "both" ? 0 : 13);
     }
   });
 

@@ -61,13 +61,34 @@ room, so it rings no agent. A read-only call, such as a `file_read` of a file th
 first, proves nothing: the sync puts the owner's files in the sandbox, so `cat` reads the same
 text. A read of a collection row the canary wrote first would prove the TinyAssets call, but
 only through the model's prose answer. The write leaves a record the canary reads with its own
-key (`collection_get`, then `collection_delete` on its etag; both are in the `custom` profile
-its key is served). `collection_write` takes `expected_etag: ""` for a new row and `private`
-as a required boolean. A row named by the nonce is new on every run.
+key (`collection_get`, then `collection_clear`; both are in the `custom` profile its key is
+served). `collection_write` takes `expected_etag: ""` for a new row and `private` as a required
+boolean. A row named by the nonce is new on every run.
+
+- **Private, never shared** (from review of #6055). A write with `private: false` is the
+  `share` act (`contract/acts.json` `public_row`, the `collectionWrite` row's `when` in
+  `doors.json`, `owner-do.ts` `#when`), and visitors read the row. A `share` rule in the canary
+  owner's policy would then hold the run's write, and the canary would go red for a reason
+  that is neither bash nor the door. So the turn asks for `private: true`, and the canary reads
+  with `private: true`. A private row's key space is its caller (`collections.ts` `spaceOf`).
+  The run's caller is the owner: `runBinding` (`contract/src/binding.ts`) sets `caller: owner`.
+  The canary key's caller is the owner too: `#account` refuses an account call whose caller is
+  not the owner, except a visitor's, which has no outside origin, and an API key is an outside
+  origin. So both reach the same row, verified against `collections.ts` and `owner-do.ts`
+  `#account` and `#runAccount` at `a68227b48`.
+- **Cleared on every run** (from review of #6055). A run still live when the canary stops
+  waiting (waiting for the key, or for room, past `FULL_RUN_WAITS`) can write its row later,
+  and a delete on the etag of the row just read never meets that row: one stale row a day
+  (Fact 15's storage). So after reading the row, every full run clears `canary`
+  (`collection_clear`, `writer: null`; the `custom` profile serves it, its answer is
+  `{deleted: n}`, and `collections.ts` `clear` erases the collection's rows in every key
+  space, private ones too). `collection_clear` is no act (`doors.json`: no `act` on its row),
+  so no rule holds it. A row an earlier day left goes on the next full run.
 
 **How the canary asks.** The turn names both calls plainly, in order, with the exact command
 and the exact arguments, then the one word: run `printf %s <nonce> | sha256sum` with the shell
-tool, then `collection_write` the 64 hex characters it printed to `canary`/`<nonce>`. The
+tool, then `collection_write` the 64 hex characters it printed to `canary`/`<nonce>` as a
+private row. The
 prompt is engine-neutral ("your shell (bash) tool"), so it names no CLI's tool. `sha256sum` is
 in the template (its own build and `ta-runner` use it).
 
@@ -100,16 +121,18 @@ any red.
 - **Every full run's receipt is read** (`readBack`, formerly `failedFields`): `run_status` with
   this run's key, for a run that succeeded too. The record's `run` is the receipt's when it was
   read, `converse`'s otherwise. Its `receipt` keeps the times, `requests` and `tokens`.
-- **The calls are read back and the row removed** (`callsOf`): `collection_get` of the row, its
-  body held to the digest, then `collection_delete` on the etag just read. A run that wrote no
-  row leaves nothing to remove. The record's `calls` is `{row, removed}`, or `{answered}` /
-  `{failed}` when the read gave no row.
+- **The calls are read back and the collection cleared** (`callsOf`): `collection_get` of the
+  private row, its body held to the digest, then `collection_clear` of `canary`, made on every
+  full run whatever the read found, so a row an earlier day's run wrote after its canary
+  stopped waiting goes too. The record's `calls` is `{row, removed}`: `removed` is whether the
+  clear answered 200 with `deleted` of at least 1 for a row found, and null for an absent row
+  (the clear still made). Or it is `{answered}` / `{failed}` when the read gave no row.
 - **A full run passes** only with its receipt read, the receipt's state `succeeded` and its
   result non-empty, its row `matched` and removed. Anything else is the run's red, its owner's
   state read as before.
 - **The line** prints, after the run (and its move), the receipt's times and counts, then the
   calls: `its calls: its bash call's digest, written by its TinyAssets call`, or the row's code
-  in words, or why it went unread, with `, its row unremoved` where the delete did not take.
+  in words, or why it went unread, with `, its row unremoved` where the clear did not take it.
   A passed run's line prints its receipt and calls too.
 - **The record's shape gains `calls`**, an object or null (`heldOf`). A record without it is of
   the wrong shape: code 13 with the fixed line until a `--full` writes a new one, which every
@@ -122,13 +145,15 @@ any red.
 `deploy/guards/canary.test.ts`. The fake engine reads the turn as an engine would: on a run that
 succeeds, it writes the digest of the turn's nonce to the row the turn names (`calls: "both"`),
 writes nothing (`"none"`), or writes a guess without the shell (`"guessed"`). The fake doors
-answer `collection_get` and `collection_delete`, the delete held to the etag the get answered.
-Each of these fails on main:
+answer `collection_get`, held to `private: true`, and `collection_clear` of `canary` with
+`writer: null`, which erases every row of it. Each of these fails on main:
 
 - "asks for a bash call and a TinyAssets call, and passes only on the digest read back from
   the row the call wrote, the row removed and the receipt read": the turn names both calls, the
-  record holds no nonce or digest, `run_status` is read on a pass, and the next run's nonce is
-  new.
+  record holds no nonce or digest, `run_status` is read on a pass, the turn asks for a private
+  row, and the next run's nonce is new.
+- "clears a row a run wrote after its canary stopped waiting, on the next full run": a
+  leftover row under an earlier nonce goes with the next full run's clear.
 - "fails a run that answered when its calls left no digest, or its row or its receipt went
   unread or stays, each by its code alone": no row, a guess written without the shell, a row
   left unremoved, the row's read answered 500 or refused by the gate (code 6), and the receipt
