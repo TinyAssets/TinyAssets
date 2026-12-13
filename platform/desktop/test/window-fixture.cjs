@@ -5,11 +5,16 @@
 // kept, in order, in `globalThis.asks`, as its channel's name and its arguments.
 //
 // With `WINDOW_RUNNER` set (a runner bundle, its SHA-256 beside it), the owner's runs
-// at once and keep awake are the app's own (`app/capacity.ts`, `app/awake.ts`), kept in this
-// launch's `userData`, and the view shows them; the page's setting of each is asked
-// (`capacity`, `keep-awake`) and set as the app's window sets it; and the app's own runner host
-// (`app/runner-host.ts`, `globalThis.host`), on a pairing that stands paired with its link
-// online, hands the runs at once to that runner and tells keep awake how many runs it holds.
+// at once, keep awake and granted folders are the app's own (`app/capacity.ts`, `app/awake.ts`,
+// `app/folders.ts`, its data folder this launch's `userData`), kept in this launch's
+// `userData`, and the view shows them; the page's setting of each is asked
+// (`capacity`, `keep-awake`) and set as the app's window sets it, and its grant and withdrawal
+// of a folder are answered by the app's own (`window.ts` `answerFolders`), the system's folder
+// picker answering `globalThis.picked` (cancelled while null), each pick kept in
+// `globalThis.asks` as `pick`, and a refusal shown as the view's `said`; and the app's own
+// runner host (`app/runner-host.ts`, `globalThis.host`), on a pairing that stands paired with
+// its link online, hands the runs at once and the folders to that runner and tells keep awake
+// how many runs it holds.
 // Each hold keep awake asks of the system (Electron's `powerSaveBlocker`) is kept, in order, in
 // `globalThis.blocked`, as `start` with its kind or `stop`, and made. The app past its window
 // is the app's own (`app/lifecycle.ts`), its quit held until the host's runner stops, and so is
@@ -28,6 +33,12 @@ globalThis.asks = [];
 globalThis.blocked = [];
 globalThis.questions = [];
 globalThis.answer = 1;
+globalThis.picked = null;
+dialog.showOpenDialog = async () => {
+  globalThis.asks.push(["pick"]);
+  return globalThis.picked === null ? { canceled: true, filePaths: [] }
+    : { canceled: false, filePaths: [globalThis.picked] };
+};
 dialog.showMessageBox = async (options) => {
   globalThis.questions.push(options.message);
   return { response: globalThis.answer };
@@ -49,16 +60,20 @@ async function settings(bundle) {
   const { KeepAwake } = await import("../app/awake.ts");
   const { RunsAtOnce } = await import("../app/capacity.ts");
   const { RunnerHost } = await import("../app/runner-host.ts");
+  const { Folders } = await import("../app/folders.ts");
   const runs = await RunsAtOnce.open(join(app.getPath("userData"), "capacity.bin"));
+  const folders = await Folders.open(join(app.getPath("userData"), "folders.bin"),
+                                     app.getPath("userData"));
   const link = Object.assign(new EventEmitter(), { state: { kind: "online" },
                                                    reattach: () => undefined });
   const pairing = Object.assign(new EventEmitter(), { key: "a-test-key", link, paired: true });
   // It runs while the pairing, which holds it, stands paired.
-  globalThis.host = new RunnerHost(pairing, { bundle, digest: `${bundle}.sha256`,
-                                              node: process.execPath }, runs, (error) => {
+  const failed = (error) => {
     console.error(error);
     app.exit(1);
-  });
+  };
+  globalThis.host = new RunnerHost(pairing, { bundle, digest: `${bundle}.sha256`,
+                                              node: process.execPath }, runs, folders, failed);
   const awake = await KeepAwake.open(join(app.getPath("userData"), "awake.bin"),
                                      globalThis.host);
   awake.on("changed", () =>
@@ -71,19 +86,28 @@ async function settings(bundle) {
     globalThis.asks.push(["keep-awake", value]);
     await awake.set(value);
   });
-  // The app's own quit (`window.ts`), each call let through as this page's (not `app://`).
-  const { answerQuit } = await import("../app/window.ts");
+  const kept = { runs, awake, folders, pairing, failure: null };
+  // The app's own quit and folder grants (`window.ts`), each call let through as this page's
+  // (not `app://`).
+  const { answerFolders, answerQuit } = await import("../app/window.ts");
   answerQuit(() => {
     globalThis.asks.push(["quit"]);
   });
-  return { runs, awake, pairing };
+  answerFolders(() => undefined, folders, (failure) => {
+    kept.failure = failure;
+    BrowserWindow.getAllWindows()[0]?.webContents.send("desktop:changed");
+  });
+  folders.on("changed", () =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send("desktop:changed"));
+  return kept;
 }
 
 app.whenReady().then(async () => {
   const kept = process.env.WINDOW_RUNNER ? await settings(process.env.WINDOW_RUNNER) : null;
   ipcMain.handle("desktop:view", () => kept === null || globalThis.view === null
     ? globalThis.view
-    : { ...globalThis.view, capacity: kept.runs.view(), awake: kept.awake.view() });
+    : { ...globalThis.view, capacity: kept.runs.view(), awake: kept.awake.view(),
+        folders: kept.folders.view(), said: kept.failure ?? globalThis.view.said });
   for (const ask of ["engine-install", "engine-login", "engine-code", "engine-cancel",
                      "engine-logout", "signin-page"]) {
     ipcMain.handle(`desktop:${ask}`, (_event, ...args) => {

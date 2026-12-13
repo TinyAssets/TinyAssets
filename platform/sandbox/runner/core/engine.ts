@@ -236,6 +236,22 @@ function argOf(template: string, values: Readonly<Record<string, string>>): stri
 }
 
 /**
+ * One granted folder's arguments as its record hands them (`cli.folders`), none where it needs
+ * none; one whose path holds the character the CLI splits them at is refused loudly, as the
+ * device refuses its grant (`desktop/runner/folders.ts` `grantRefused`).
+ */
+function folderArgv(folders: Served["cli"]["folders"], folder: string,
+                    values: Readonly<Record<string, string>>): string[] {
+  if (!("argv_each" in folders)) {
+    return [];
+  }
+  if (folders.split !== undefined && folder.includes(folders.split)) {
+    throw new Error(`a granted folder's path holds "${folders.split}", which its CLI splits at`);
+  }
+  return folders.argv_each.map((arg) => argOf(arg, { ...values, folder }));
+}
+
+/**
  * The run's MCP servers by name: its door (`url`, an `http` server), then the agent's own, as
  * its admission kept them; no agent server takes the door's name.
  */
@@ -354,6 +370,12 @@ export function invocation(record: Served, start: StartDoc,
                                       /** The agent's skills' directories (`skillsOf`). */
                                       readonly skills: readonly string[];
                                       /**
+                                       * The folders its owner granted the run beyond their
+                                       * files, each handed as its record says
+                                       * (`cli.folders`): a device's alone, none in a sandbox.
+                                       */
+                                      readonly folders: readonly string[];
+                                      /**
                                        * A run's hook, where its record has one: the patterns
                                        * of the tools it matches (none: no hook) and the
                                        * helper's runner, by its digest. Absent, none is
@@ -447,6 +469,7 @@ export function invocation(record: Served, start: StartDoc,
     ...each(credential?.argv ?? []),
     ...each(cli.engine.model_argv),
     ...each(start.unattended ? cli.unattended_argv : []),
+    ...options.folders.flatMap((folder) => folderArgv(cli.folders, folder, values)),
     ...each(cli.definition.native.argv ?? []),
     // The engine's own sources, narrowed alike on every run at its place: the definition
     // reaches it by argv alone (`ruled-skills.md`).

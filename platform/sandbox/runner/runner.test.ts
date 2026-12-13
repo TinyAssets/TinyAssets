@@ -376,13 +376,43 @@ describe("the invocation", () => {
     const call = (model: string) => invocation(served().get("pi")!, pureStart("pi", { model }),
                                                {}, { layout: SANDBOX, home: "/h",
                                                      sessions: "/h", system: "/s",
-                                                     skills: [] });
+                                                     skills: [], folders: [] });
     const { argv } = call("model-1");
     const after = (flag: string) => argv[argv.indexOf(flag) + 1];
     expect([after("--provider"), after("--model")]).toEqual(["openai", "model-1"]);
     expect(argv.filter((arg) => /^--(?:provider|model)=/.test(arg))).toEqual([]);
     expect(() => call("-weird-model"))
       .toThrow("a value that reads as a flag is never a bare argument");
+  });
+
+  it("hands each folder its owner granted a run as its record says, each once and in order, " +
+     "and none in a sandbox", () => {
+    const call = (engine: string, folders: string[]) => invocation(served().get(engine)!,
+      pureStart(engine), {}, { layout: SANDBOX, home: "/h", sessions: "/h", system: "/s",
+                               skills: [], folders }).argv;
+    const granted = ["/Users/me/project", "/Volumes/Disk/x"];
+    for (const record of served().values()) {
+      const each = "argv_each" in record.cli.folders ? record.cli.folders.argv_each : [];
+      const handed = granted.flatMap((folder) =>
+        each.map((arg) => arg.replace("{folder}", folder)));
+      const argv = call(record.id, granted);
+      const at = handed.length === 0 ? -1 : argv.indexOf(handed[0]!);
+      expect(handed.length === 0 ? [] : argv.slice(at, at + handed.length)).toEqual(handed);
+      expect(argv.filter((arg) => granted.includes(arg))).toHaveLength(
+        each.length === 0 ? 0 : granted.length);
+      // A sandbox's run, granted none, is handed what it always was.
+      expect(call(record.id, []).filter((arg) => !handed.includes(arg)))
+        .toEqual(argv.filter((arg) => !handed.includes(arg)));
+    }
+    expect(call("claude-code", granted)).toEqual(expect.arrayContaining(
+      ["--add-dir", "/Users/me/project", "--add-dir", "/Volumes/Disk/x"]));
+    expect(call("gemini", granted).filter((arg) => arg === "--include-directories"))
+      .toHaveLength(2);
+    expect(call("pi", granted).filter((arg) => granted.includes(arg))).toEqual([]);
+    // Gemini splits its argument at commas: a folder holding one is refused, never split.
+    expect(() => call("gemini", ["/Users/me/a,b"]))
+      .toThrow("a granted folder's path holds \",\", which its CLI splits at");
+    expect(call("claude-code", ["/Users/me/a,b"])).toContain("/Users/me/a,b");
   });
 
   it("never hands Claude Code a prompt it would read as one of its own commands, a start's " +
@@ -393,7 +423,7 @@ describe("the invocation", () => {
     const call = (prompt: string, session_id: string | null = null) =>
       invocation(served().get("claude-code")!, pureStart("claude-code", { prompt, session_id }),
                  {}, { layout: SANDBOX, home: "/h", sessions: "/h", system: "/s",
-                       skills: [] }).stdin;
+                       skills: [], folders: [] }).stdin;
     for (const session of [null, "s-1"]) {
       expect(call("/security-review", session)).toBe(" /security-review");
       expect(call("/security-review please", session)).toBe(" /security-review please");
@@ -417,7 +447,7 @@ describe("the invocation", () => {
     "resumes %s by its session id, and refuses one that would read as a flag", (engine) => {
       const call = (session_id: string) => invocation(served().get(engine)!,
         pureStart(engine, { session_id }), {},
-        { layout: SANDBOX, home: "/h", sessions: "/h", system: "/s", skills: [] });
+        { layout: SANDBOX, home: "/h", sessions: "/h", system: "/s", skills: [], folders: [] });
       expect(call("s-1").argv).toContain("s-1");
       expect(() => call("--dangerously-skip-permissions"))
         .toThrow("a value that reads as a flag is never a bare argument");
@@ -430,7 +460,7 @@ describe("the invocation", () => {
     try {
       const call = () => invocation(served().get("pi")!, pureStart("pi", { session_id: "p-1" }),
                                     {}, { layout: SANDBOX, home, sessions: home, system: "/s",
-                                          skills: [] }).argv;
+                                          skills: [], folders: [] }).argv;
       expect(call().slice(-2)).toEqual(["--session", file]);
       const second = file.replace("--a-folder-elsewhere--", "--workspace-agents-main--");
       mkdirSync(dirname(second), { recursive: true });
@@ -452,7 +482,7 @@ describe("the invocation", () => {
     try {
       const call = (engine: string, session_moved: boolean) => invocation(
         served().get(engine)!, pureStart(engine, { session_id: "sid-1", session_moved }), {},
-        { layout: SANDBOX, home, sessions: home, system: "/s", skills: [] }).argv;
+        { layout: SANDBOX, home, sessions: home, system: "/s", skills: [], folders: [] }).argv;
       const after = (argv: readonly string[], flag: string) =>
         argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : null;
       const moved = call("pi", true);
@@ -547,7 +577,7 @@ describe("the run's MCP servers (D4)", () => {
   };
   const startOf = (engine: string, mcp_servers = SERVERS) => pureStart(engine, { mcp_servers });
   const call = (start: StartDoc) => invocation(served().get(start.engine)!, start, {}, {
-    layout: SANDBOX, home: "/h", sessions: "/h", system: "/s", skills: [] });
+    layout: SANDBOX, home: "/h", sessions: "/h", system: "/s", skills: [], folders: [] });
   const json = (made: ReturnType<typeof call>, path: string) =>
     JSON.parse(made.files.get(path)!) as Record<string, unknown>;
   /** Each `-c` pair that names a server, in order. */
@@ -620,7 +650,7 @@ describe("an engine's own sessions, kept as long as the owner's files keep them"
     const rec = served().get(engine)!;
     const shell = (rec.cli.decide as unknown as { kinds: { shell: string[] } }).kinds.shell;
     return [undefined, shell].map((tools) => invocation(rec, pureStart(engine, { hooks: {} }),
-      {}, { layout: SANDBOX, home: "/h", sessions: "/h", system: "/s", skills: [],
+      {}, { layout: SANDBOX, home: "/h", sessions: "/h", system: "/s", skills: [], folders: [],
             ...(tools === undefined ? {} : { hook: { tools, digest: "d".repeat(64) } }) }).files);
   };
 
@@ -653,7 +683,7 @@ describe("the agent's own hooks (D5)", () => {
   /** `engine`'s invocation with `hooks`, and R5's decide hook on `tools` (none: no rule). */
   const call = (engine: string, hooks: StartDoc["hooks"] = HOOKS, tools: string[] = []) =>
     invocation(served().get(engine)!, pureStart(engine, { hooks }), {}, {
-      layout: SANDBOX, home: "/h", sessions: "/h", system: "/s", skills: [],
+      layout: SANDBOX, home: "/h", sessions: "/h", system: "/s", skills: [], folders: [],
       hook: { tools, digest: DIGEST } });
   const dispatcher = (event: string) => `${dispatcherCommand(SANDBOX, DIGEST)} ${event}`;
   /** The dispatcher's command line on `event` in a run's own file: it names the run's folder. */
@@ -849,7 +879,7 @@ describe("the agent's own hooks (D5)", () => {
   it("refuses a start whose hooks no dispatcher would run, never runs it without them", () => {
     expect(() => invocation(served().get("gemini")!, pureStart("gemini", { hooks: HOOKS }), {},
                             { layout: SANDBOX, home: "/h", sessions: "/h", system: "/s",
-                              skills: [] }))
+                              skills: [], folders: [] }))
       .toThrow(/runs no hooks of the agent's here/);
   });
 
@@ -1751,7 +1781,7 @@ describe("an API-key run's base URL", () => {
              mcp_servers: {}, hooks: {} };
   }
   const call = (start: StartDoc) => invocation(served().get(start.engine)!, start, {}, {
-    layout: SANDBOX, home: "/h", sessions: "/h", system: "/s", skills: [] });
+    layout: SANDBOX, home: "/h", sessions: "/h", system: "/s", skills: [], folders: [] });
 
   it("gives Codex's key run the door through its own model provider, and no sign-in run any",
      () => {
@@ -2271,7 +2301,7 @@ describe("the agent's definition, and nothing beside it", () => {
       for (const unattended of [false, true]) {
         const start = startDoc(engine, { config: config(engine), unattended });
         const { argv } = invocation(served().get(engine)!, start, {}, {
-          layout: SANDBOX, home: "/h", sessions: "/h", system: "/s", skills });
+          layout: SANDBOX, home: "/h", sessions: "/h", system: "/s", skills, folders: [] });
         const given = argv.flatMap((arg, at) => argv[at - 1] === "--skill" ? [arg] : []);
         if (engine === "pi") {
           // Its project's trust-gated files (.pi/mcp.json, .pi/extensions, .agents/skills)

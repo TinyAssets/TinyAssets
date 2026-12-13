@@ -25,7 +25,9 @@
  *    its CLI starts (the core's `storeResume`).
  * 6. Its CLI's doors are the forwarder's (`relocated`); its frames are its lines, its session
  *    ids read from them, each owed (`#owe`) as it arrives, as the start's is before its resume.
- *    Its CLI, and each hook check run before it, is kept to the run's own paths (`runReach`).
+ *    Its CLI, and each hook check run before it, is kept to the run's own paths (`runReach`),
+ *    the folders the owner granted this computer's runs among them, each also handed to its CLI
+ *    as its record says (`cli.folders`).
  * 7. At its end, its sessions are staged out by id (`#stage`), its files synced out, what the
  *    sync reported said, and its end posted.
  */
@@ -79,6 +81,7 @@ import {
 } from "../../sandbox/runner/core/sync.ts";
 
 import { type Confinement, type Reach, runReach } from "./confine.ts";
+import { heldFolders } from "./folders.ts";
 import { Fence } from "./fence.ts";
 import { type DeviceLayout, type DeviceSystem, deviceSystem, engineHomeName } from "./layout.ts";
 import { engineHome, homeKeychain, homeTmp, policyTier, statusesOnce } from "./signins.ts";
@@ -339,6 +342,11 @@ export interface RunPlace {
   readonly program: HookProgram;
   /** How this computer keeps a run to its own paths, or why it can't (`confine.ts`). */
   readonly confinement: Confinement;
+  /**
+   * The folders the owner granted this computer's runs as the run was launched, each taken
+   * at its start only while `heldFolders` lets it through (`folders.ts`).
+   */
+  readonly folders: readonly string[];
 }
 
 /** The hook program the runner carries (`hook-entry.ts`), and its digest, which names it. */
@@ -753,9 +761,10 @@ export class DeviceRun {
     const system = systemOf(layout, this.start.run);
     safeDirs("/", system, 0o700);
     const program = hook === undefined ? null : this.#program();
+    const folders = heldFolders(this.#place.folders, layout.root);
     const made = this.#invoked(() => invocation(rec, relocated(this.start, this.#place.doors),
                                                 process.env, {
-      layout, home, sessions: sessionHomes(layout, rec)[this.#kind()].dir, system,
+      layout, home, sessions: sessionHomes(layout, rec)[this.#kind()].dir, system, folders,
       skills: [...skillsOf(layout.workspace, this.start.agent).values()],
       ...(hook === undefined ? {} : { hook }) }));
     // The home's own temporary folder, which the confinement writes, for the CLI and each of
@@ -775,7 +784,7 @@ export class DeviceRun {
       }
       safeWrite(system, path, bytes, 0o600);
     }
-    const reach = runReach(layout, home, system, program);
+    const reach = runReach(layout, home, system, program, folders);
     await this.#held(rec, call, home, system, hook, reach);
     let altered = false;
     const fenced = fencedPaths(rec, home, deviceSystem(), hook !== undefined);

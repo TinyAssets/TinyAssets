@@ -564,6 +564,17 @@ export interface CliSpec {
   readonly compaction?: { readonly argv: readonly string[]; readonly marker: string };
   readonly tools: { readonly allow?: ToolFilter; readonly deny?: ToolFilter };
   readonly unattended_argv: readonly string[];
+  /**
+   * How the CLI is handed each folder its owner granted a run on their computer
+   * (`docs/decisions/untangle-2026-11/desktop-folders.md`), so its own tools take it as they
+   * take its working folder: `argv_each`, the arguments for each, a flag and `{folder}` its
+   * path (one argument or two), and `split`, a character the CLI splits that argument at, which
+   * no granted folder's path may then hold (`desktop/runner/folders.ts` `grantRefused`); or
+   * `reason`, why it needs none. The device's confinement, not this, keeps a run off every
+   * folder not granted (`desktop/runner/confine.ts`).
+   */
+  readonly folders: ({ readonly argv_each: readonly string[]; readonly split?: string }
+    | { readonly reason: string }) & { readonly cite: string; readonly read: string };
   readonly home_env: Readonly<Record<string, string>>;
   readonly env?: Readonly<Record<string, string>>;
   readonly files?: Readonly<Record<string, string>>;

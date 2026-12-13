@@ -9,7 +9,8 @@
  * Node handed it at its open (`device-node.md`); the owner's asks go to the runner, and a
  * sign-in's page is opened only while it waits, and only its record's own (`signinShape`);
  * and the owner's runs at once goes to the runner at each open and at each change, off as
- * null, no limit (`device-capacity.md`); and how many runs are going here follows the running
+ * null, no limit (`device-capacity.md`), and so do the folders the owner grants, none as none
+ * (`desktop-folders.md`); and how many runs are going here follows the running
  * runner's word, and is 0 once it exits, so nothing is kept awake for a runner that is gone
  * (`desktop-keep-awake.md`).
  */
@@ -70,9 +71,15 @@ class Capacity extends EventEmitter {
   value: number | null = null;
 }
 
+/** The folders the owner grants, as the app keeps them (`app/folders.ts`), the test's to set. */
+class Granted extends EventEmitter {
+  value: string[] | null = null;
+}
+
 let dir = "";
 let bundle = { bundle: "", digest: "", node: "" };
 let capacity = new Capacity();
+let folders = new Granted();
 /** Each refusal the host gave the app. */
 const refused: Error[] = [];
 const refuse = (error: Error) => {
@@ -82,6 +89,7 @@ beforeEach(() => {
   forked.length = 0;
   refused.length = 0;
   capacity = new Capacity();
+  folders = new Granted();
   dir = mkdtempSync(join(tmpdir(), "ta-host-"));
   bundle = { bundle: join(dir, "bundle.mjs"), digest: digestOf(join(dir, "bundle.mjs")),
              node: join(dir, "bin", "node") };
@@ -100,7 +108,8 @@ afterEach(() => {
 describe("the runner's host", () => {
   it("forks a new link's runner only once the old one's exit is seen", () => {
     const pairing = new Pairing();
-    const host = new RunnerHost(pairing as never, bundle, capacity as never, refuse);
+    const host = new RunnerHost(pairing as never, bundle, capacity as never,
+                                folders as never, refuse);
     expect(forked).toHaveLength(1);
     pairing.link = new Link();
     pairing.emit("changed");
@@ -118,18 +127,19 @@ describe("the runner's host", () => {
 
   it("runs the runner on the pinned Node's folder first on its PATH, and hands it that Node",
      () => {
-    const host = new RunnerHost(new Pairing() as never, bundle, capacity as never, refuse);
+    const host = new RunnerHost(new Pairing() as never, bundle, capacity as never,
+                                folders as never, refuse);
     const [child] = forked;
     expect(child!.options.env?.["PATH"]).toBe(runnerPath(bundle.node));
     expect(child!.messages[0]).toEqual({ type: "open", key: "key", node: bundle.node,
-                                         capacity: null });
+                                         capacity: null, folders: [] });
     host.stop();
   });
 
   it("starts no runner while its Node is not there, and says so", () => {
     const said = vi.spyOn(console, "error").mockImplementation(() => {});
     rmSync(bundle.node);
-    new RunnerHost(new Pairing() as never, bundle, capacity as never, refuse);
+    new RunnerHost(new Pairing() as never, bundle, capacity as never, folders as never, refuse);
     expect(forked).toHaveLength(0);
     expect(said).toHaveBeenCalledWith(expect.stringContaining(bundle.node));
   });
@@ -139,7 +149,8 @@ describe("the runner's host", () => {
     mkdirSync(join(dir, "a:b"));
     const node = join(dir, "a:b", "node");
     writeFileSync(node, "");
-    new RunnerHost(new Pairing() as never, { ...bundle, node }, capacity as never, refuse);
+    new RunnerHost(new Pairing() as never, { ...bundle, node }, capacity as never,
+                   folders as never, refuse);
     expect(forked).toHaveLength(0);
     expect(refused).toHaveLength(0);
     expect(said).toHaveBeenCalledWith(expect.stringContaining("which no PATH can name"));
@@ -157,7 +168,8 @@ describe("the runner's host", () => {
       };
     };
     const pairing = new Pairing();
-    const host = new RunnerHost(pairing as never, bundle, capacity as never, refuse);
+    const host = new RunnerHost(pairing as never, bundle, capacity as never,
+                                folders as never, refuse);
     // Unpaired: told to stop, not killed.
     pairing.key = null;
     pairing.link = null;
@@ -171,7 +183,8 @@ describe("the runner's host", () => {
     expect(said).toHaveBeenCalledWith(expect.stringMatching(
       /^this computer's runner stopped \d+ ms after it was asked \(exit 0\)$/));
     // A runner running at the quit: told to stop, and the quit waits for its exit.
-    const again = new RunnerHost(new Pairing() as never, bundle, capacity as never, refuse);
+    const again = new RunnerHost(new Pairing() as never, bundle, capacity as never,
+                                 folders as never, refuse);
     const stopped = settled(again.stop());
     expect(forked[1]!.messages.at(-1)).toEqual({ type: "stop" });
     expect(await stopped()).toBe(false);
@@ -184,7 +197,8 @@ describe("the runner's host", () => {
      "exit", () => {
     const killed = vi.spyOn(process, "kill").mockImplementation(() => true);
     const pairing = new Pairing();
-    const host = new RunnerHost(pairing as never, bundle, capacity as never, refuse);
+    const host = new RunnerHost(pairing as never, bundle, capacity as never,
+                                folders as never, refuse);
     pairing.link = new Link();
     pairing.emit("changed");
     vi.advanceTimersByTime(END_MS - 1);
@@ -204,7 +218,7 @@ describe("the runner's host", () => {
     // Not paired: refused as the host is made, so the app stops at its start.
     const unpaired = new Pairing();
     unpaired.key = null;
-    new RunnerHost(unpaired as never, bundle, capacity as never, refuse);
+    new RunnerHost(unpaired as never, bundle, capacity as never, folders as never, refuse);
     expect(refused.map((error) => error.message)).toEqual([expect.stringMatching(unfit)]);
     // Refused for good: a later pairing starts nothing.
     unpaired.key = "key";
@@ -213,7 +227,7 @@ describe("the runner's host", () => {
     // Changed after its first start: the next start is refused.
     writeFileSync(bundle.bundle, "");
     const pairing = new Pairing();
-    new RunnerHost(pairing as never, bundle, capacity as never, refuse);
+    new RunnerHost(pairing as never, bundle, capacity as never, folders as never, refuse);
     expect(forked).toHaveLength(1);
     writeFileSync(bundle.bundle, "export {}; // changed after it was started\n");
     forked[0]!.emit("exit", 1);
@@ -222,7 +236,7 @@ describe("the runner's host", () => {
     expect(refused.map((error) => error.message)).toEqual([expect.stringMatching(unfit),
                                                            expect.stringMatching(unfit)]);
     rmSync(bundle.digest);
-    new RunnerHost(new Pairing() as never, bundle, capacity as never, refuse);
+    new RunnerHost(new Pairing() as never, bundle, capacity as never, folders as never, refuse);
     expect(forked).toHaveLength(1);
     expect(refused[2]?.message).toMatch(/^the runner's SHA-256 is not at /);
   });
@@ -237,9 +251,10 @@ describe("the runner's host", () => {
       (message as { type: string }).type === "capacity");
     capacity.value = 3;
     const pairing = new Pairing();
-    const host = new RunnerHost(pairing as never, bundle, capacity as never, refuse);
+    const host = new RunnerHost(pairing as never, bundle, capacity as never,
+                                folders as never, refuse);
     expect(forked[0]!.messages[0]).toEqual({ type: "open", key: "key", node: bundle.node,
-                                             capacity: 3 });
+                                             capacity: 3, folders: [] });
     set(7);
     set(null);
     expect(sent(forked[0]!)).toEqual([{ type: "capacity", capacity: 7 },
@@ -249,9 +264,39 @@ describe("the runner's host", () => {
     pairing.emit("changed");
     forked[0]!.emit("exit", 0);
     expect(forked[1]!.messages[0]).toEqual({ type: "open", key: "key", node: bundle.node,
-                                             capacity: null });
+                                             capacity: null, folders: [] });
     host.stop();
     set(5);
+    expect(sent(forked[1]!)).toEqual([]);
+  });
+
+  it("hands the runner the folders the owner grants at each open and at each change, none as " +
+     "none", () => {
+    const grant = (value: string[] | null) => {
+      folders.value = value;
+      folders.emit("changed");
+    };
+    const sent = (child: Child) => child.messages.filter((message) =>
+      (message as { type: string }).type === "folders");
+    folders.value = ["/Users/me/project"];
+    const pairing = new Pairing();
+    const host = new RunnerHost(pairing as never, bundle, capacity as never, folders as never,
+                                refuse);
+    expect(forked[0]!.messages[0]).toEqual({ type: "open", key: "key", node: bundle.node,
+                                             capacity: null, folders: ["/Users/me/project"] });
+    grant(["/Users/me/project", "/Volumes/Disk/x"]);
+    grant(null);
+    expect(sent(forked[0]!)).toEqual([
+      { type: "folders", folders: ["/Users/me/project", "/Volumes/Disk/x"] },
+      { type: "folders", folders: [] }]);
+    // The next runner is opened with them as they stand then: none.
+    pairing.link = new Link();
+    pairing.emit("changed");
+    forked[0]!.emit("exit", 0);
+    expect(forked[1]!.messages[0]).toEqual({ type: "open", key: "key", node: bundle.node,
+                                             capacity: null, folders: [] });
+    host.stop();
+    grant(["/Users/me/project"]);
     expect(sent(forked[1]!)).toEqual([]);
   });
 
@@ -259,7 +304,8 @@ describe("the runner's host", () => {
      "or once this computer is unpaired",
      () => {
     const pairing = new Pairing();
-    const host = new RunnerHost(pairing as never, bundle, capacity as never, refuse);
+    const host = new RunnerHost(pairing as never, bundle, capacity as never,
+                                folders as never, refuse);
     let told = 0;
     host.on("changed", () => { told += 1; });
     expect(host.live).toBe(0);
@@ -290,7 +336,8 @@ describe("the runner's host", () => {
 
   it("hands the owner's asks to the runner, and opens only a waiting sign-in's page held to " +
      "its record", () => {
-    const host = new RunnerHost(new Pairing() as never, bundle, capacity as never, refuse);
+    const host = new RunnerHost(new Pairing() as never, bundle, capacity as never,
+                                folders as never, refuse);
     const [child] = forked;
     host.askRunner({ type: "login", engine: "claude-code" });
     expect(child!.messages.at(-1)).toEqual({ type: "login", engine: "claude-code" });

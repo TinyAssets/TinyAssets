@@ -1,0 +1,193 @@
+/**
+ * The folders the owner grants this computer's runs (`runner/folders.ts`, `app/folders.ts`): a
+ * grant is a folder there now, by its own real path, apart from TinyAssets' own data folder,
+ * its path holding no character an engine's CLI splits its folders at (Gemini's comma),
+ * checked as the owner picks it and again as each run starts, so one gone, swapped for a link,
+ * or moved into the data folder since is left out of that run and said; the owner's grants kept
+ * as each of their settings here is (in a temporary `userData`, the keychain a stand-in for
+ * Electron's `safeStorage`, as `capacity.test.ts`), none as no file, each once, a pick refused
+ * changing nothing, a withdrawal kept, a kept list that is not one refused and said, and one the
+ * protected install's helper refuses said in its words and standing off.
+ */
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync,
+         writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { grantedFolders } from "../../contract/src/device.ts";
+
+/** The stand-in keychain's seal: plain text after a mark, which alone opens. */
+const SEAL = "test-keychain:";
+const keychain = { available: true };
+vi.mock("electron", () => ({
+  safeStorage: {
+    isAsyncEncryptionAvailable: async () => keychain.available,
+    getSelectedStorageBackend: () => "gnome_libsecret",
+    encryptStringAsync: async (text: string) => Buffer.from(`${SEAL}${text}`),
+    decryptStringAsync: async (sealed: Buffer) => {
+      const text = sealed.toString("utf8");
+      if (!text.startsWith(SEAL)) {
+        throw new Error("Error while decrypting the ciphertext provided to " +
+                        "safeStorage.decryptString.");
+      }
+      return { result: text.slice(SEAL.length), shouldReEncrypt: false };
+    },
+  },
+}));
+
+const { grantRefused, heldFolders } = await import("./folders.ts");
+const { Folders, FORGOTTEN, GrantRefused, helperRefused, REFUSED } =
+  await import("../app/folders.ts");
+
+/** A temporary folder of the test's: the owner's folders, and TinyAssets' data among them. */
+let home = "";
+/** TinyAssets' own data folder on this computer (`runner/layout.ts` `dataFolder`). */
+let data = "";
+/** A folder of the owner's, apart from the data folder. */
+let project = "";
+let file = "";
+beforeEach(() => {
+  keychain.available = true;
+  home = realpathSync.native(mkdtempSync(join(tmpdir(), "ta-folders-")));
+  data = join(home, "TinyAssets");
+  project = join(home, "project");
+  mkdirSync(join(data, "app"), { recursive: true });
+  mkdirSync(project);
+  file = join(data, "app", "folders.bin");
+});
+afterEach(() => {
+  rmSync(home, { recursive: true, force: true });
+});
+
+/** The app started again: the owner's grants as it reads them back. */
+const restart = () => Folders.open(file, data);
+
+describe("a folder a run may take", () => {
+  it("is a folder there now, by its own real path, apart from TinyAssets' own data", () => {
+    symlinkSync(project, join(home, "linked"));
+    writeFileSync(join(home, "a-file"), "");
+    mkdirSync(join(home, "TinyAssets-other"));
+    expect(grantRefused(project, data)).toBeNull();
+    // A sibling whose name only starts as the data folder's is not inside it.
+    expect(grantRefused(join(home, "TinyAssets-other"), data)).toBeNull();
+    expect(grantRefused(join(home, "gone"), data)).toBe("It is not on this computer now.");
+    expect(grantRefused(join(home, "a-file"), data)).toBe("It is not a folder.");
+    expect(grantRefused(join(home, "linked"), data))
+      .toBe(`It is a link to ${project}: grant that folder itself instead.`);
+    const own = "It holds TinyAssets' own files on this computer, which no run reaches.";
+    expect(grantRefused(data, data)).toBe(own);
+    expect(grantRefused(join(data, "app"), data)).toBe(own);
+    expect(grantRefused(home, data)).toBe(own);
+    // A comma, which Gemini CLI reads as a list of folders and refuses to start on.
+    mkdirSync(join(home, "a,b"));
+    expect(grantRefused(join(home, "a,b"), data)).toBe("Its path holds \",\", which Gemini " +
+      "reads as a list of folders: rename it, or grant a folder inside it.");
+  });
+
+  it("is taken by a run only while it still is one, any other left out of that run and said",
+     () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const later = join(home, "later");
+    expect(heldFolders([project, later, join(data, "app")], data)).toEqual([project]);
+    expect(said.mock.calls.map(([line]) => line)).toEqual([
+      `a run here goes without the granted folder ${later}: It is not on this computer now.`,
+      `a run here goes without the granted folder ${join(data, "app")}: It holds ` +
+      "TinyAssets' own files on this computer, which no run reaches."]);
+    // Made since the grant: the next run takes it.
+    mkdirSync(later);
+    expect(heldFolders([project, later], data)).toEqual([project, later]);
+    // Swapped for a link since: left out again.
+    rmSync(later, { recursive: true });
+    symlinkSync(project, later);
+    expect(heldFolders([later], data)).toEqual([]);
+    said.mockRestore();
+  });
+});
+
+describe("the owner's granted folders", () => {
+  it("are none where none is kept, and the contract takes only absolute paths, each once",
+     async () => {
+    expect((await restart()).view()).toEqual({ value: null, kept: true, said: null,
+                                               folders: [] });
+    expect(grantedFolders(null)).toBeNull();
+    expect(grantedFolders([])).toBeNull();
+    expect(grantedFolders(["/a", "/b"])).toEqual(["/a", "/b"]);
+    for (const bad of [["/a", "/a"], ["relative"], [""], ["/a\0b"], [1], "/a", {}, undefined]) {
+      expect(() => grantedFolders(bad)).toThrow(
+        "the granted folders are none, or absolute paths, each once");
+    }
+  });
+
+  it("grants a pick by its real path, once, kept across a restart, and withdraws it, none " +
+     "kept as no file", async () => {
+    const folders = await restart();
+    let told = 0;
+    folders.on("changed", () => { told += 1; });
+    await folders.grant(project);
+    // A link picked in the picker is granted as the folder it names, now.
+    symlinkSync(project, join(home, "linked"));
+    await folders.grant(join(home, "linked"));
+    expect([folders.value, told]).toEqual([[project], 1]);
+    expect(readFileSync(file, "utf8")).toBe(`${SEAL}${JSON.stringify([project])}`);
+    const again = await restart();
+    expect(again.view()).toEqual({ value: [project], kept: true, said: null,
+                                   folders: [{ folder: project, said: null }] });
+    // Gone since: still granted, and said, so the owner sees why runs go without it.
+    rmSync(project, { recursive: true });
+    expect(again.view().folders).toEqual([{ folder: project,
+                                            said: "It is not on this computer now." }]);
+    await again.withdraw(project);
+    expect([again.value, existsSync(file)]).toEqual([null, false]);
+  });
+
+  it.each([["gone", "It is not on this computer now."],
+           ["TinyAssets", "It holds TinyAssets' own files on this computer, which no run " +
+            "reaches."],
+           ["TinyAssets/app", "It holds TinyAssets' own files on this computer, which no run " +
+            "reaches."],
+           [".", "It holds TinyAssets' own files on this computer, which no run reaches."]])(
+    "refuses a pick of %s, its words said, and nothing changes", async (picked, why) => {
+      const folders = await restart();
+      await folders.grant(project);
+      let told = 0;
+      folders.on("changed", () => { told += 1; });
+      const refused = folders.grant(join(home, picked));
+      await expect(refused).rejects.toThrow(GrantRefused);
+      await expect(refused).rejects.toThrow(why);
+      expect([folders.value, told]).toEqual([[project], 0]);
+    });
+
+  it.each(["\"/a\"","[\"relative\"]", "[\"/a\",\"/a\"]", "three", ""])(
+    "refuses a kept %j at the start, says so, and grants none", async (kept) => {
+      writeFileSync(file, `${SEAL}${kept}`);
+      const folders = await restart();
+      expect(folders.view()).toEqual({ value: null, kept: true, said: REFUSED, folders: [] });
+    });
+
+  it("forgets kept folders the keychain cannot open, says so, and grants none", async () => {
+    writeFileSync(file, "not a seal");
+    expect((await restart()).view()).toEqual({ value: null, kept: true, said: FORGOTTEN,
+                                               folders: [] });
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("holds grants until the app quits where no keychain keeps them, and says so", async () => {
+    keychain.available = false;
+    const folders = await restart();
+    await folders.grant(project);
+    expect(folders.view()).toEqual({ value: [project], kept: false, said: null,
+                                     folders: [{ folder: project, said: null }] });
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("stands off at the protected install's helper's refusal, said in its words", async () => {
+    const folders = await restart();
+    await folders.grant(project);
+    folders.refused("the helper does not know that request");
+    expect(folders.view()).toEqual({
+      value: null, kept: true, folders: [],
+      said: helperRefused("the helper does not know that request") });
+  });
+});

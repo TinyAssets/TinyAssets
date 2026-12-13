@@ -14,13 +14,18 @@
 // host (`app/runner-host.ts`), its runner a stand-in that writes down each message it gets;
 // and the owner's keep awake (`untangle/desktop-keep-awake`) the same way (`app/awake.ts`),
 // its words, and the system's hold (`powerSaveBlocker`, recorded by the fixture) asked only
-// while it is on and the stand-in says a run is going, let go at the last one's end; and its
+// while it is on and the stand-in says a run is going, let go at the last one's end; the
+// folders the owner grants (`untangle/desktop-folders`, `app/folders.ts`), each picked in the
+// system's folder picker (the fixture's stand-in), one TinyAssets' own data holds refused and
+// said, kept across a restart, handed to the runner at each change and withdrawn; and its
 // Quit TinyAssets, the app's own quit (`app/lifecycle.ts`), asking first while a run is going.
 //
 // Run: `npm run test:app` in platform/desktop.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
@@ -251,6 +256,9 @@ const RUNS_DATA = mkdtempSync(join(tmpdir(), "ta-window-runs-"));
 /** The keep-awake launches' own `userData`, kept across their restart. */
 const AWAKE_DATA = mkdtempSync(join(tmpdir(), "ta-window-awake-"));
 const QUIT_DATA = mkdtempSync(join(tmpdir(), "ta-window-quit-"));
+/** The folders launches' own `userData`, kept across their restart, and the folder granted. */
+const FOLDERS_DATA = mkdtempSync(join(tmpdir(), "ta-window-folders-"));
+const GRANTED = realpathSync(mkdtempSync(join(tmpdir(), "ta-window-granted-")));
 const RUNNER = mkdtempSync(join(tmpdir(), "ta-window-runner-"));
 /** Each message the stand-in runner got, a line each. */
 const SAW = join(RUNNER, "saw.jsonl");
@@ -273,7 +281,7 @@ process.parentPort.on("message", (event) => {
 writeFileSync(`${STAND_IN}.sha256`,
               createHash("sha256").update(readFileSync(STAND_IN)).digest("hex"));
 after(() => {
-  for (const dir of [RUNS_DATA, AWAKE_DATA, QUIT_DATA, RUNNER]) {
+  for (const dir of [RUNS_DATA, AWAKE_DATA, QUIT_DATA, FOLDERS_DATA, GRANTED, RUNNER]) {
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -428,6 +436,56 @@ test("keep awake is off by default, turned on in the window and kept across a re
     await shows(section, OFF);
     assert.deepEqual(await blocked(launched, 2), [["start", "prevent-app-suspension"],
                                                   ["stop"]]);
+  } finally {
+    await launched.close();
+  }
+});
+
+/** The owner's pick in the system's folder picker, as the fixture's stand-in answers it. */
+const picking = (launched, folder) => launched.evaluate((_electron, picked) => {
+  globalThis.picked = picked;
+}, folder);
+const folders = (granted) => (message) => message.type === "folders"
+  && JSON.stringify(message.folders) === JSON.stringify(granted);
+
+test("a folder is granted only as the owner picks it, one TinyAssets' own data holds refused " +
+     "and said, kept across a restart, handed to the runner at each change, and withdrawn",
+     async () => {
+  let { launched, section } = await runsWindow(FOLDERS_DATA);
+  try {
+    await shows(section, "Folders granted to your agents here: none.");
+    await shows(section, "they are never synced to TinyAssets or counted in your storage.");
+    const grant = () => section.getByRole("button", { name: "Grant a folder…" })
+      .dispatchEvent("click");
+    // Cancelled in the picker: nothing granted.
+    await grant();
+    // TinyAssets' own data: refused, its words said, and nothing granted.
+    const own = join(realpathSync(FOLDERS_DATA), "own");
+    mkdirSync(own);
+    await picking(launched, own);
+    await grant();
+    // Said above every section, as each failure of the owner's acts is.
+    await shows((await launched.firstWindow()).locator("#main"),
+                `${own} was not granted. It holds TinyAssets' own files on this computer, ` +
+                "which no run reaches.");
+    await picking(launched, GRANTED);
+    await grant();
+    await shows(section, GRANTED);
+    await handed(folders([GRANTED]));
+    assert.deepEqual(await launched.evaluate(() => globalThis.asks),
+                     [["pick"], ["pick"], ["pick"]]);
+  } finally {
+    await launched.close();
+  }
+  rmSync(SAW, { force: true });
+  ({ launched, section } = await runsWindow(FOLDERS_DATA));
+  try {
+    await shows(section, GRANTED);
+    await handed((message) => message.type === "open"
+      && JSON.stringify(message.folders) === JSON.stringify([GRANTED]));
+    await section.getByRole("button", { name: "Withdraw" }).dispatchEvent("click");
+    await shows(section, "Folders granted to your agents here: none.");
+    await handed(folders([]));
   } finally {
     await launched.close();
   }

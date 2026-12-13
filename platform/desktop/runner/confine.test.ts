@@ -117,14 +117,17 @@ describe("a command kept to its reach", () => {
                                    `-DWRITE_0=${real}`, "--", "/bin/echo", "hi"]);
   });
 
-  it("reaches, for a run, the owner's files and its home written; the engines, the pinned " +
-     "Node, its system folder and the hook program read", () => {
+  it("reaches, for a run, the owner's files, its home and the folders granted it written; " +
+     "the engines, the pinned Node, its system folder and the hook program read", () => {
     const home = `${layout.homes}/engine-x`;
     const system = `${layout.systems}/run_1`;
-    expect(runReach(layout, home, system, "/p/hooks.cjs")).toEqual({
+    expect(runReach(layout, home, system, "/p/hooks.cjs", [])).toEqual({
       read: [layout.engines, dirname(process.execPath), system, "/p/hooks.cjs"],
       write: [layout.workspace, home] });
-    expect(runReach(layout, home, system, null).read).toEqual(
+    expect(runReach(layout, home, system, null, ["/Users/me/project", "/Volumes/Disk/x"]))
+      .toEqual({ read: [layout.engines, dirname(process.execPath), system],
+                 write: [layout.workspace, home, "/Users/me/project", "/Volumes/Disk/x"] });
+    expect(runReach(layout, home, system, null, []).read).toEqual(
       [layout.engines, dirname(process.execPath), system]);
     // An engine's own command (its sign-in, sign-out, status) writes its home alone.
     expect(homeReach(layout, home)).toEqual(

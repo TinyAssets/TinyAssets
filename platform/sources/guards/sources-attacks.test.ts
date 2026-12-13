@@ -3,8 +3,9 @@
  * a careless edit could write, and what the checker does with it. A session path that sweeps
  * a credential, a secret path reached around `{home}`, an engine configured to nothing, a
  * bare prompt, a settings template that hides a key from the scan (an escape in a JSON key,
- * a TOML quoted key), and a variable or argument that moves a signed-in run elsewhere or
- * loads code into its CLI are each refused. The values a shape-only check cannot judge (a
+ * a TOML quoted key), a variable or argument that moves a signed-in run elsewhere or
+ * loads code into its CLI, and a granted folder's arguments that carry anything but a flag and
+ * the folder are each refused. The values a shape-only check cannot judge (a
  * lone separator, a quoted space, a disabled server) are taken, and the runner holds them.
  * Each template is read whole: a `.json` file by its parse, its real keys and decoded values
  * walked, and any other file as lines of bare keys, a quoted key, an escape or an inline
@@ -99,6 +100,8 @@ describe("unknown keys at every level", () => {
     ["no_update (env)", cli((s) => { at(s, "no_update")["stray"] = 1; })],
     ["no_update (reason)", cli((s) => { s["no_update"] = { reason: "none", stray: 1 }; }, pi)],
     ["hosts", cli((s) => { at(s, "hosts")["stray"] = []; })],
+    ["folders (each)", cli((s) => { at(s, "folders")["stray"] = 1; })],
+    ["folders (reason)", cli((s) => { at(s, "folders")["stray"] = 1; }, pi)],
     ["gateway record", { ...anthropic, stray: 1 }],
   ])("refuses an unknown key in %s", (_what, record) => {
     expect(accepted(record)).toBe(false);
@@ -163,6 +166,36 @@ describe("engine, not backend", () => {
         .replace("\"telemetry\"", "\"tools\": {\"core\": null}, \"telemetry\""); }, gemini)],
   ])("holds shape only, so takes: %s", (_what, record) => {
     expect(accepted(record)).toBe(true);
+  });
+});
+
+describe("granted folders", () => {
+  it.each([
+    ["no folders at all", cli((s) => { delete s["folders"]; })],
+    ["a flag with no folder", cli((s) => { at(s, "folders")["argv_each"] = ["--add-dir"]; })],
+    ["the folder twice", cli((s) => {
+      at(s, "folders")["argv_each"] = ["--add-dir={folder}", "{folder}"]; })],
+    ["the folder first, a flag after it", cli((s) => {
+      at(s, "folders")["argv_each"] = ["{folder}", "--add-dir"]; })],
+    ["a bare folder, no flag", cli((s) => { at(s, "folders")["argv_each"] = ["{folder}"]; })],
+    ["another flag riding each grant", cli((s) => {
+      at(s, "folders")["argv_each"] = ["--add-dir", "{folder}", "--yolo"]; })],
+    ["the folder in the unattended arguments", cli((s) => {
+      s["unattended_argv"] = ["--add-dir", "{folder}"]; })],
+    ["both a reason and arguments", cli((s) => { at(s, "folders")["reason"] = "none"; })],
+    ["a cite that is not https", cli((s) => {
+      at(s, "folders")["cite"] = "http://code.claude.com/docs/en/permissions"; })],
+    ["a reason with no cite", cli((s) => { delete at(s, "folders")["cite"]; }, pi)],
+    ["a split that is a letter", cli((s) => { at(s, "folders")["split"] = "a"; }, gemini)],
+    ["a split of two characters", cli((s) => { at(s, "folders")["split"] = ",,"; }, gemini)],
+    ["a split beside a reason", cli((s) => { at(s, "folders")["split"] = ","; }, pi)],
+  ])("refuses %s", (_what, record) => {
+    expect(accepted(record)).toBe(false);
+  });
+
+  it("takes a flag and the folder in one argument", () => {
+    expect(accepted(cli((s) => {
+      at(s, "folders")["argv_each"] = ["--include-directories={folder}"]; }, gemini))).toBe(true);
   });
 });
 

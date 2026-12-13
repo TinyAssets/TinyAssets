@@ -1,0 +1,110 @@
+/**
+ * The folders of this computer the owner grants its runs (`docs/decisions/untangle-2026-11/
+ * desktop-folders.md`; ADR-040 decision 8: the app "grants local folders one at a time";
+ * "Other local folders are off until granted, and are never synced or counted"). Each is picked
+ * in the system's own folder picker, one at a time, by the owner alone (`window.ts`): no agent
+ * can add one. They are kept as each of the owner's settings here is (`setting.ts`), in the
+ * app's own data, never among the synced files, so they are never synced or counted; none is
+ * kept as no file. The runner the app hosts (`runner-host.ts`) and the protected install's
+ * helper (`store.ts`) are handed them at each runner's open and at each change, and each run
+ * takes those a run may take as it starts (`runner/folders.ts` `heldFolders`), read and written,
+ * kept to them and its own paths (`runner/confine.ts`). A withdrawal holds from the next run: a
+ * run going keeps what it started with. One the helper refuses (an older helper that knows no
+ * such op) is said in its own words and stands off here (`refused`), so the window never shows
+ * a grant its runner does not take.
+ */
+import { realpathSync } from "node:fs";
+
+import { grantedFolders } from "../../contract/src/device.ts";
+import { grantRefused } from "../runner/folders.ts";
+import { type Read, Setting, type SettingView } from "./setting.ts";
+
+/** Each folder granted, and why a run here would go without it now (null: it takes it). */
+export interface GrantView {
+  readonly folder: string;
+  readonly said: string | null;
+}
+
+/** What the window shows of them: a setting's view, and each folder's state. */
+export interface FoldersView extends SettingView<string[]> {
+  readonly folders: readonly GrantView[];
+}
+
+/** What the window says of kept folders the keychain could not open. */
+export const FORGOTTEN = "The folders granted on this computer could not be read, so they " +
+  "were forgotten and no folder is granted. Grant them again.";
+
+/** What the window says of kept folders that are not a list of folders. */
+export const REFUSED = "The folders granted on this computer, as it kept them, are not a list " +
+  "of folders, so no folder is granted now. Grant them again.";
+
+/** What the window says of folders the protected install's helper refused, with its reason. */
+export function helperRefused(said: string): string {
+  return "The protected copy of TinyAssets on this computer refused the folders you granted " +
+    `(${said}), so no run here takes them now. Grant them again once it is updated.`;
+}
+
+/** Why a folder was not granted: the owner's pick refused, in the window's words. */
+export class GrantRefused extends Error {
+  override readonly name = "GrantRefused";
+}
+
+export class Folders extends Setting<string[]> {
+  readonly #root: string;
+
+  private constructor(read: Read<string[]>, root: string) {
+    super(read);
+    this.#root = root;
+  }
+
+  /**
+   * The owner's grants kept at `file`, judged against TinyAssets' data folder at `root` on this
+   * computer (`runner/layout.ts` `dataFolder`): none where none is kept, or none can be.
+   */
+  static async open(file: string, root: string): Promise<Folders> {
+    return new Folders(await Setting.read(file, grantedFolders,
+                                          { forgotten: FORGOTTEN, refused: REFUSED }),
+                       realpathSync.native(root));
+  }
+
+  override view(): FoldersView {
+    return { ...super.view(),
+             folders: (this.value ?? []).map((folder) =>
+               ({ folder, said: grantRefused(folder, this.#root) })) };
+  }
+
+  /**
+   * `picked`, the folder the owner chose in the picker, granted by its real path, kept and
+   * told; one a run here may not take (`grantRefused`) is refused, its words said, and nothing
+   * changes. One already granted changes nothing.
+   */
+  async grant(picked: string): Promise<void> {
+    let folder: string;
+    try {
+      folder = realpathSync.native(picked);
+    } catch {
+      throw new GrantRefused("It is not on this computer now.");
+    }
+    const refused = grantRefused(folder, this.#root);
+    if (refused !== null) {
+      throw new GrantRefused(refused);
+    }
+    const now = this.value ?? [];
+    if (!now.includes(folder)) {
+      await this.set([...now, folder]);
+    }
+  }
+
+  /** `folder` withdrawn, kept and told: from the next run, no run here reaches it. */
+  async withdraw(folder: string): Promise<void> {
+    await this.set((this.value ?? []).filter((each) => each !== folder));
+  }
+
+  /**
+   * The grants refused by the protected install's helper, `said` why in its words: said in
+   * the window in `helperRefused`'s, and none here, so the helper is handed none.
+   */
+  refused(said: string): void {
+    this.standOff(helperRefused(said));
+  }
+}
