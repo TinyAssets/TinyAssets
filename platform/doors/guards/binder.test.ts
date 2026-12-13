@@ -10,10 +10,15 @@
  *   doors that take no binding, each beside what names its owner for it, checked there
  *   (`pairCode`, a pairing code's routing MAC; `sandboxBilledBy`, E2B's sealed route;
  *   `sandboxRungBy`, a message of the ring queue's batch), name an owner's object (`NAMERS`).
- * - No doors source mints a routing token or seals a route (`mintToken`, `sealRoute`): only an
- *   owner's own object makes the codes and routes those entries take, for itself. Only the doors'
- *   queue entry (`index.ts`) and the binder name the ring queue (`RING`), so no doors source
- *   makes a ring batch (`unbound-doors.md`).
+ * - Only the binder names the routing keyring (`ROUTING_KEYRING`), by any spelling `nameOf`
+ *   reads (an identifier, a string, a computed key, an import of the contract's constant); the
+ *   doors' generated env declares it and reads nothing. So no other doors source holds the key
+ *   a pair code or socket ticket is MAC'd and a route sealed under, by any function
+ *   (`mintToken`, `sealRoute`, `sealBlob`, an HMAC of its own), and the binder only verifies
+ *   with it: a code or route the doors take was made by its owner's own object. What it leaves:
+ *   a key reached at run time without naming it (`Object.values(env)`, a name built from
+ *   parts). Only the doors' queue entry (`index.ts`) and the binder name the ring queue
+ *   (`RING`), so no doors source makes a ring batch (`unbound-doors.md`).
  * - The binder holds the rest at run time (`binder.ts` `boundStub`): what `bound` hands is a
  *   frozen object of the doors that take a binding, each taking only the one binding `built`
  *   made for it (`test/binder.test.ts` "reaches no door with any binding but its stub's own,
@@ -77,8 +82,8 @@ const QUEUE_NAMES = "QUEUES";
 const QUEUES_IMPORT = 'import { QUEUES } from "../../contract/src/queue-names";\n';
 const OBJECT_IDS = new Set(["idFromName", "idFromString", "newUniqueId"]);
 const REMEMBERING = new Set(["remember", "isConsentRemembered"]);
-/** What makes a code or a route only an owner's own object makes: no doors source names either. */
-const MINTERS = new Set(["mintToken", "sealRoute"]);
+/** The key routing tokens are MAC'd and routes sealed under: the binder's alone to read. */
+const ROUTING_KEY = "ROUTING_KEYRING";
 
 /**
  * Whether `file` names `QUEUES` only as the generated table it imports, so `QUEUES.<binding>`
@@ -149,11 +154,12 @@ export function binderProblems(fileName: string, source: string): string[] {
     if (name !== null && OBJECT_IDS.has(name)) {
       report(node, `names ${name}, another way to an object`);
     }
-    if (doors && name !== null && MINTERS.has(name)) {
-      report(node, `names ${name}: only an owner's own object makes its codes and routes`);
+    if (doors && name === ROUTING_KEY && fileName !== BINDER
+        && !(fileName === ENV && ts.isPropertySignature(node.parent)
+             && node.parent.name === node)) {
+      report(node, "names the routing keyring outside the binder");
     }
-    if (doors && name === "RING" && fileName !== INDEX
-        && fileName !== BINDER && fileName !== ENV) {
+    if (doors && name === "RING" && fileName !== INDEX && fileName !== BINDER) {
       report(node, "names the ring queue outside the doors' queue entry and the binder");
     }
     if (doors && name !== null && REMEMBERING.has(name)) {
@@ -236,12 +242,16 @@ describe("binder guard", () => {
     ["doors/src/binder.ts", "export function ownerObject(env: any, owner: string) {" +
      " return env.OWNER.getByName(owner); }"],
     // A code or a route made in the doors, or a ring batch made outside the queue entry.
-    ["doors/src/device.ts", "export const f = (k: string) => mintToken(k, 'pair', 'bob', 1);"],
-    ["doors/src/e2b-hooks.ts", "export const f = (k: string) => sealRoute(k, { owner: 'bob' });"],
+    ["doors/src/e2b-hooks.ts",
+     "export const f = (env: any, b: any) => sealBlob(parseRing(env.ROUTING_KEYRING), {}, b);"],
+    ["doors/src/e2b-hooks.ts",
+     "export const f = (env: any, b: any) => sealBlob(parseRing(env['ROUTING_KEYRING']), {}, b);"],
+    ["doors/src/egress.ts", "export const f = (env: any, t: string) =>" +
+     " verifyToken(env.ROUTING_KEYRING, 'egress', t);"],
+    ["doors/src/device.ts", 'import { ROUTING_KEYRING } from "../../contract/src/routing-mac";'],
+    [ENV, "export const f = (env: any) => env.ROUTING_KEYRING;"],
     ["doors/src/ring.ts", `${QUEUES_IMPORT}export const b = { queue: QUEUES.RING };`],
     ["doors/src/ring.ts", `${QUEUES_IMPORT}export const b = { queue: QUEUES["RING"] };`],
-    ["doors/src/device.ts", "export const f = (c: any, k: string) => c['mintToken'](k, 'pair');"],
-    ["doors/src/e2b-hooks.ts", "export const f = (c: any, k: string) => c['sealRoute'](k, {});"],
     ["doors/src/binder.ts", "export const f = (ns: any) => ns.getByName('alice');"],
     ["doors/src/app.ts", "export const f = (r: Request) => r.headers.get('Cookie');"],
     ["doors/src/app.ts", "export const f = (r: Request) => r.headers.get('cookie');"],
@@ -282,6 +292,10 @@ describe("binder guard", () => {
     ["doors/src/binder.ts", "export async function sandboxBilledBy(env: any, r: unknown) {" +
      " const o = await openRoute(env.ROUTING_KEYRING, r); return env.OWNER.getByName(o); }"],
     [BINDER, `${QUEUES_IMPORT}export const ring = (b: any) => b.queue === QUEUES.RING;`],
+    // The binder reads the routing keyring; the generated env declares it.
+    [BINDER, "export const f = (env: any, c: unknown) =>" +
+     " verifyToken(env.ROUTING_KEYRING, 'pair', c);"],
+    [ENV, "export interface DoorsEnv { readonly ROUTING_KEYRING: string; }"],
     [INDEX, `${QUEUES_IMPORT}export const f = (b: any) => b.queue === QUEUES.RING;`],
     ["doors/src/session.ts", "export const f = (r: Request) => r.headers.get('Cookie');"],
     ["doors/src/app.ts", "export const h = { 'Set-Cookie': 'x' };"],

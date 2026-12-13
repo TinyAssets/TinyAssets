@@ -26,7 +26,8 @@
  * queue's batch, which only the sandbox Worker puts (`sandboxRung`); each calls its one door
  * and hands no object, so no bare owner name reaches one (`unbound-doors.md`).
  * `mcpOrigin`, `localOrigin`, `installationOf`, `mcpClient`, `ownerOf` and `deviceToken` read
- * a credential's parts; and `socketRequest` and `deviceSocketRequest` build a socket request
+ * a credential's parts, and `sandboxTokenOf` verifies a sandbox's token under the routing
+ * keyring, which only the binder reads and with which it mints nothing; and `socketRequest` and `deviceSocketRequest` build a socket request
  * from a `Bound`. Only `bound` and those three entries name an owner's object, and no other
  * source does (`guards/binder.test.ts`). What `bound` hands holds the rest at run time
  * (`boundStub`): a bound door refuses any binding but the one object `built` made for its
@@ -384,6 +385,18 @@ export function pairCode(env: DoorsEnv, code: unknown):
     claim: ({ key_id, proof }) => env.OWNER.getByName(parsed.owner).devicePairClaim({
       code: parsed.hash, key_id, ...proof === undefined ? {} : { proof } }),
   };
+}
+
+/**
+ * A sandbox's egress or sync token as presented (`egress.ts`), verified under the routing
+ * keyring, which the binder alone reads (`guards/binder.test.ts`), so no doors source holds
+ * the key that mints a token or seals a route: the owner its routing part names, its expiry
+ * and its secret's hash, or null for a forged, altered or other kind's token. The expiry and
+ * everything past it are the caller's.
+ */
+export function sandboxTokenOf(env: DoorsEnv, kind: "egress" | "sync", token: string):
+    ReturnType<typeof verifyToken> {
+  return verifyToken(env.ROUTING_KEYRING, kind, token);
 }
 
 /**
