@@ -18,7 +18,7 @@ import { PLATFORM } from "../../ci/paths";
 import { FILE_DEFAULTS } from "../../contract/src/file-defaults";
 import { IMPORTED, portableName, unportable } from "../../contract/src/paths";
 import { DEFAULT_IGNORES, ignoredBy } from "../../contract/src/sync-ignore";
-import { buildBundles } from "../bundle";
+import { buildBundles, HELD } from "../bundle";
 import { census } from "../census";
 import { ERASURE_SOURCES } from "../erasure";
 import { TAR_MEMBER_MAX } from "../tar";
@@ -728,7 +728,7 @@ describe("a published app", () => {
     // Her tree is still measured: what holds her is no fault of it.
     expect(table).toContain(`${keyOf(ALICE)}\tentries\t`);
     expect((report["refusals"] as Record<string, string>)["published_app"])
-      .toMatch(/tinyassets\.io\/app\/<slug>.*no door serves.*the founder/s);
+      .toMatch(/tinyassets\.io\/app\/<slug>.*no door serves.*close refuses/s);
     expect(JSON.stringify(report) + table).not.toMatch(/dark-night|Dark night|dora-game/);
     const out = join(f.work, "out");
     const priv = join(f.work, "private");
@@ -737,6 +737,9 @@ describe("a published app", () => {
     expect(buildBundles(f.copy, { out, private: priv, exclude: new Set([FOUNDER]), tiers: TIERS }))
       .toMatchObject({ bundled: 2, excluded: 1, refused: { published_app: 1 } });
     expect(readdirSync(out).sort()).toEqual([keyOf(BOB), keyOf(NEWBIE)].sort());
+    // The record that keeps the run's close shut (`window.sh`), counts alone.
+    expect(JSON.parse(readFileSync(join(priv, HELD), "utf8")))
+      .toMatchObject({ held: { published_app: 1 } });
   });
 
   it("drops the commons' store and previews unread, and holds no one with no binding", () => {

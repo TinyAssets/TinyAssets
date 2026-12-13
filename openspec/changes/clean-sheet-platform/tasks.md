@@ -947,18 +947,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     and `wake-kinds.json` agree on Muse's two ways in (`untangle/mcp-keys`, done: `mcp-keys.md`;
     its live check owed there).
   - [x] ~~7. S6's app serving, so no published app goes dark at `routes`
-    (`untangle/s6-app-serving`).~~ Split by `untangle/s6-app-serving` (`s6-app-serving.md`):
-    the import reads the old router's bindings and holds every owner with a published app
-    (`published_app`), so `routes` never moves past one unseen, is done; the serving and the
-    commons' listings are owed on the two lines below.
-  - [ ] 7b. S6's app serving for each app the real backup's census counts, before the window:
-    on an origin of its own (the doors' spec keeps user content off `tinyassets.io`; the
-    domain is the founder's), the doors' `/app/<slug>` a redirect there, its room on the
-    owner's collections; or, the census counting none, the `app-serving` row moved to the
-    window's own checks (`untangle/s6-app-serving-2`, the census's count first).
-  - [ ] 7c. The commons' listings (`/app/run/<id>`, whose links the old publish handed out):
-    the census counts them by author and holds each owner with one, as `published_app` does,
-    until a package's page answers the link or the founder lets it go (`untangle/s6-listings`).
+    (`untangle/s6-app-serving`).~~ Split by `untangle/s6-app-serving`: the import holds every
+    owner with a published app and the window's close refuses past one, done; the serving,
+    the commons' listings and the deletion status link are owed on `s6-app-serving.md`'s lines.
   - [ ] 9. The package format: the starter's generalized, a folder of agent files plus a manifest,
     published by any owner, installed by copy (`untangle/packages`); then 8, the "New agent" form
     a template picker that writes the agent's files (`untangle/template-picker`).

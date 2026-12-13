@@ -48,8 +48,14 @@ export type Code =
   | "over_tar_member"
   // the old policy's mapping (`policy.ts`)
   | "policy_unreadable" | "policy_spend"
-  // what the old stack served that no door serves after `routes` (founder call 7)
+  // what the old stack served that no door serves after `routes` (`UNSERVED`)
   | "published_app";
+
+/**
+ * The problems of an owner whose link the old stack serves and no door serves after `routes`
+ * (founder call 7): the window may not close while the run's bundle holds one (`HELD`).
+ */
+export const UNSERVED: readonly Code[] = Object.freeze(["published_app"]);
 
 export interface Problem {
   readonly code: Code;

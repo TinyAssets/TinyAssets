@@ -29,6 +29,11 @@ not go dark at `routes`, so S6's app serving comes before the cutover" (ADR-039 
   public pages of published agent definitions whose links the MCP publish hands out
   (`share_url`). Not ADR-029's apps (their successor is the package, call 9), but their links
   go dark at `routes` too. Owed below.
+- **Found in review** (6318933554): the account-deletion status link,
+  `/app/account/deletion/<job id>/<token>`, which `POST /app/account/delete` hands out as
+  `status_url` (`deletion_jobs.py`; the route in `onboarding/__init__.py`), answers `404`
+  after `routes` as well. Its owner is withheld from the import anyway, so no owner is held
+  for it; its answer is owed below.
 
 The research, with every cite, is the PR body's.
 
@@ -38,14 +43,24 @@ The research, with every cite, is the PR body's.
    `app/#<the slug's digest>`, never the slug). It holds the owner beside its tree, as
    `never_admitted` does, in the census and the bundle builder alike (`census.ts`
    `ownerProblems`, which replaces `admissionProblems`): the owner's tree is still measured,
-   the others go on, the census reads not ready and both commands exit 3, so the window does
-   not reach `routes` past one without the founder's word. The precedent is the old spend
-   cap (`r5-import.md` decision 6): counted loudly, built for from the census's numbers.
+   the others go on, the census reads not ready and both commands exit 3. The precedent is
+   the old spend cap (`r5-import.md` decision 6): counted loudly, built for from the census's
+   numbers.
+   - **The stop is the window's own** (review 6318933554: the exit alone stops nothing, as
+     `window.sh` keeps `bundle/out` on status 3 and `close` checks only owners with a staging
+     index). The bundle builder writes `held.private.json` (`bundle.ts` `HELD`), counted by
+     problem, whenever it held an owner for a code in `survey.ts` `UNSERVED`
+     (`published_app`); `window.sh`'s `close` refuses before any job while it stands, in a
+     rehearsal and the window alike, so the window never reaches `routes` past a held
+     publisher. A held owner has no bundle and so no ordinal: the refusal points at the
+     bundle step's counts. `never_admitted` stays out of `UNSERVED`: the old stack never
+     admitted such an owner (`OwnerUnadmitted`), so it serves them nothing to go dark.
    - An erased or erasing owner is withheld anyway; an excluded owner (the founder's and the
      canary's) starts fresh and is backed up as before.
-   - The census's words for it say what clears it: S6's serving, or the founder letting that
-     app go (`refusalWords`, which was `limitWords`: it now holds every refusal whose fix is
-     outside the import).
+   - The census's words for it say what it means and that the run's close refuses until S6's
+     serving carries it (`refusalWords`, which was `limitWords`: it now holds every refusal
+     whose fix is outside the import). They first also named "the founder letting that app
+     go", which no input takes (review 6318933554): dropped, and the input is owed below.
 2. **Rule 0 names `.published`'s entries** instead of dropping the folder whole: `apps.json`
    (read by the survey, kept in the final backup), a cut-short binding write (`apps.json.tmp`),
    the commons' store (`.tinyassets.db`, dropped unread as before) and its cached pictures
@@ -79,8 +94,9 @@ The research, with every cite, is the PR body's.
 
 - Built work: the import is the one place that reads the old data; no other path carried or
   dropped the bindings.
-- Planned work: `tasks.md` Step 5's item 7 is split into 7b and 7c below; Step 20's S6 line
-  already says its serving comes before the cutover, which 7b keeps.
+- Planned work: `tasks.md` Step 5's item 7 is split, its rest owed on this log's lines below
+  (a PR adds no `tasks.md` lines); Step 20's S6 line already says its serving comes before
+  the cutover, which the first owed line keeps.
 - Open PRs at main `1eb34e9d2`: #6071, #6070, #6069, #6068 and #6067 edit
   `docs/commitments.md` and `tasks.md` (other rows and lines; #6071 and #6068 also
   `commitments-table.md`'s counts, which this PR leaves as they are: the row stays owed).
@@ -92,7 +108,12 @@ The research, with every cite, is the PR body's.
 - [ ] S6's app serving for each app the real backup's census counts, before the window: on an
   origin of its own (the founder picks the domain), the doors' `/app/<slug>` a redirect there,
   its room on the owner's collections; or, counting none, the `app-serving` row moved to the
-  window's own checks (`untangle/s6-app-serving-2`, the census's count first).
+  window's own checks; and, if the founder wants it, an input that takes their word to let an
+  app go, which the census then stops holding (`untangle/s6-app-serving-2`, the census's
+  count first).
 - [ ] The commons' listings (`/app/run/<id>`): the census counts them by author and holds each
-  owner with one, as `published_app` does, until a package's page answers the link or the
-  founder lets it go (`untangle/s6-listings`).
+  owner with one, as `published_app` does, until a package's page answers the link
+  (`untangle/s6-listings`).
+- [ ] The account-deletion status link (`/app/account/deletion/<job id>/<token>`, the old
+  `status_url`): after `routes` the doors answer it with the job's state, its token checked,
+  instead of `404`; how is that branch's research (`untangle/deletion-status-link`).

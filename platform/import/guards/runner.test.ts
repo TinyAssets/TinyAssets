@@ -33,7 +33,7 @@ import { PLATFORM, REPO } from "../../ci/paths";
 import { IMPORT_NAMES } from "../../deploy/facts";
 import { MOUNT_OPTIONS } from "../backup";
 import { STAGE_INPUTS } from "../cli";
-import { buildBundles, PRIVATE_RECORD } from "../bundle";
+import { buildBundles, HELD, PRIVATE_RECORD } from "../bundle";
 import { rehearsalName } from "../../contract/src/import-message";
 import { checkStores, copyMain, forbidden, released } from "../copy";
 import {
@@ -659,6 +659,24 @@ describe("the runner's guards, on a fake droplet", () => {
       }
       expect(call).not.toContain(`-v ${work}:`);
     }
+  });
+
+  it("refuses the run's close while its bundle held an owner whose published app no door " +
+     "serves, before any job", () => {
+    const h = host();
+    h.window(["census", "f4", "rehearsal"]);
+    const work = h.work("f4");
+    mkdirSync(join(work, "bundle", "out"), { recursive: true });
+    mkdirSync(join(work, "bundle", "private"));
+    writeFileSync(join(work, "bundle", "private", HELD), "{}");
+    const closing = () => h.calls().filter((call) => call.includes(" close --facts ")).length;
+    const shut = h.window(["close", "f4", "rehearsal"], "a\nb\nc\nd\ne\n");
+    expect(shut.status).toBe(2);
+    expect(shut.out).toContain("refused: this run's bundle held an owner whose published app");
+    expect(closing()).toBe(0);
+    rmSync(join(work, "bundle", "private", HELD));
+    h.window(["close", "f4", "rehearsal"], "a\nb\nc\nd\ne\n");
+    expect(closing()).toBe(1);
   });
 
   it("withholds a job's output that names a path, and never prints it", () => {

@@ -29,11 +29,17 @@ import { tierName } from "./build";
 import { erased, measure, ownerProblems, verifyCopy, withheld } from "./census";
 import { names } from "./erasure";
 import { noticeOf } from "./policy";
-import { type Copy, type Fleet, type Owner, type Problem, survey } from "./survey";
+import { type Copy, type Fleet, type Owner, type Problem, survey, UNSERVED } from "./survey";
 
 /** The private folder's records: the billing ids, and each bundle's digest by owner key. */
 export const PRIVATE_RECORD = "cutover.private.json";
 export const DIGESTS = "bundles.private.json";
+/**
+ * Written only when the run held an owner for a link no door serves after `routes`
+ * (`UNSERVED`), counted by problem: while it stands, `window.sh` refuses the run's `close`, so
+ * the window does not reach `routes` past it.
+ */
+export const HELD = "held.private.json";
 
 export interface Options {
   /** Where the bundles go; null for a dry run, which writes nothing. */
@@ -247,6 +253,13 @@ export function buildBundles(copy: Copy, options: Options): Summary {
     writeFileSync(join(options.private!, DIGESTS),
                   `${JSON.stringify({ format: BUNDLE_FORMAT, digests }, null, 2)}\n`,
                   { flag: "wx", mode: 0o600 });
+    const held = Object.fromEntries(UNSERVED.flatMap((code) =>
+      refused[code] === undefined ? [] : [[code, refused[code]]]));
+    if (Object.keys(held).length > 0) {
+      writeFileSync(join(options.private!, HELD),
+                    `${JSON.stringify({ format: BUNDLE_FORMAT, held }, null, 2)}\n`,
+                    { flag: "wx", mode: 0o600 });
+    }
   }
   return { dry_run: dry, owners: fleet.owners.length, erased: fleet.owners.filter(erased).length,
            erasure_pending: fleet.erasurePending, refused, ...totals };
