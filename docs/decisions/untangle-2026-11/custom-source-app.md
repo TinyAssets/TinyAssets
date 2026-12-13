@@ -12,9 +12,9 @@ key.
 - **The record was read in one door only.** `keyRecord` (`doors/src/connect.ts`) parsed the
   owner's file and ran `ownerRecord` inline; nothing else could ask what the owner's records
   are.
-- **One call reads them all.** `fileList` with `head_chars` (`owner/src/files.ts` `listed`)
-  answers each small file's text; at `INLINE_BYTES` that is every file the key door can read,
-  whole, a page a call.
+- **Reading the folder.** `fileList` (`owner/src/files.ts` `listed`) names the folder's files a
+  page a call; its `head_chars` would answer each small file's text too, but decoded by the
+  owner's own `textOf`, a second bytes-to-text step beside the key door's (review 6319378177).
 - **What a connection is, it says itself.** An MCP server's key is prepared with provider
   `SERVICE_PROVIDER` (`"service"`), held to a service's scope by the owner object
   (`owner/src/connections.ts`); a key to an owner's record is provider `custom`, runnable with
@@ -29,16 +29,21 @@ key.
 
 ## Decisions
 
-1. **One reader of an owner's record**, `ownerRecordText` (`sources/src/catalog.ts`): the
-   file's text parsed and held by `ownerRecord`, a `SourceRecordError` saying why. The key door
-   and the list both call it.
-2. **`sources` lists the owner's records beside the platform's.** Each `*.json` file of
-   `SOURCES_DIR`, read by `fileList` (`head_chars: INLINE_BYTES`, paged by `next`, which the
-   doors now read: `doors.json` drops it from `unread`), answered with the same public facts
-   plus `origin`, the one origin it names (`null` on a platform record). A file there that does
-   not fit is in `refused`, `{path, why}` (Fact 8: told, never a silent gap), and `owner_dir`
-   says where the owner writes them, so the app holds no copy of the path. No folder is no
-   records.
+1. **One read of an owner's record**, `ownerSource` (`doors/src/connect.ts`): its file read
+   through the object, its bytes made a record by `ownerRecordBytes` (`sources/src/catalog.ts`:
+   strict UTF-8, a byte-order mark dropped, JSON, `ownerRecord`); not there is `not_found`, a
+   misfit `invalid` with the check's words. The key door and the list both call it, so a file
+   reads the same at both, bytes to record (review 6319378177).
+2. **`sources` lists the owner's records beside the platform's.** `fileList` names each
+   `*.json` file of `SOURCES_DIR` (paged by `next`, which the doors now read: `doors.json` drops
+   it from `unread`), and `ownerSource` reads each, answered with the same public facts plus
+   `origin`, the one origin it names (`null` on a platform record). A file there that does not
+   fit is in `refused`, `{path, why}` (Fact 8: told, never a silent gap), and `owner_dir` says
+   where the owner writes them, so the app holds no copy of the path. Which faults are the
+   owner's, told in `refused` beside the platform's records: the folder a plain file
+   (`not_directory`, review 6319378177), a file that is no record (`invalid`). No folder
+   (`not_found`) is no records, and a file removed between the listing and its read is skipped.
+   Every other fault, the store's or the request's, refuses the route as it came.
 3. **The owner's tick sends the origin.** An owner's record's card, under API keys, "Your own
    endpoints", says where its file sends the key and holds an unticked "Send my key to
    <origin>". The post names `origin` only when ticked; unticked, the door refuses in its own
@@ -63,7 +68,8 @@ the screen wants one); the origin pre-filled into the post (decision 4 of `custo
 
 ## Untangle
 
-Fixed in scope: the record read written once, now shared by the door and the list; `modelKeys`'
+Fixed in scope: the record read written once, now shared by the door and the list, bytes to
+record; `modelKeys`'
 hidden link to the listed records, now the connection's own provider, marked by the doors;
 `fileList`'s `next`, answered by the owner and now read. The diff adds no shim, alias, copied
 value or special case.

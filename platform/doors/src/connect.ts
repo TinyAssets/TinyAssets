@@ -72,7 +72,7 @@ import {
 import { navigation } from "../../contract/src/navigation";
 import { sourceFile } from "../../contract/src/paths";
 import { checkDestination } from "../../contract/src/policy-document";
-import { SOURCE_ID, utf8Decoder } from "../../contract/src/text";
+import { SOURCE_ID } from "../../contract/src/text";
 import type { Verified } from "../../contract/src/gateway";
 import {
   type GatewayCode, isGatewayCode, Refusal, REFUSALS, refusalOf,
@@ -86,7 +86,7 @@ import { ORIGIN } from "../../contract/src/identity";
 import type { DoorsEnv } from "./env";
 import { Headed, plain, redirect } from "./kit";
 import { clearedConnectCookie, connectBound, connectCookie } from "./session";
-import { ownerOrigin, ownerRecordText } from "../../sources/src/catalog";
+import { ownerOrigin, ownerRecordBytes } from "../../sources/src/catalog";
 import { sealedSource } from "../../sources/src/check";
 import {
   type ConnectMethod, type OAuthSpec, type SourceRecord, SourceRecordError, type Sources,
@@ -193,18 +193,13 @@ async function abandoned({ bound: { binding, stub } }: ConnectContext, connectio
 }
 
 /**
- * The record a pasted key for `source` is sealed by: the platform's, or else the owner's own
- * (`ownerRecord`, from its file), whose one origin the owner names as `origin`. A file that is
- * not there is no such source; one that does not fit is refused, saying why.
+ * The owner's own record of `source` (founder call 5): its file (`sourceFile`) read through the
+ * object and held by the record check (`ownerRecordBytes`). The one read of an owner's record,
+ * for the key door and the app's list (`app.ts` `sourceList`) alike: a file not there is no
+ * such source (`not_found`), one that does not fit is refused saying why (`invalid`).
  */
-async function keyRecord({ bound: { binding, stub }, sources }: ConnectContext, source: unknown,
-                         origin: unknown): Promise<SourceRecord> {
-  if (typeof source !== "string" || !SOURCE_ID.test(source) || sources.get(source) !== undefined) {
-    if (origin !== undefined) {
-      throw new Refusal("invalid", "origin is named for an owner's own record alone");
-    }
-    return connectable(sources, source, "api_key");
-  }
+export async function ownerSource({ binding, stub }: Bound, source: string):
+    Promise<SourceRecord> {
   let read: Awaited<ReturnType<typeof stub.fileRead>>;
   try {
     read = await stub.fileRead(binding, { path: sourceFile(source) });
@@ -214,21 +209,30 @@ async function keyRecord({ bound: { binding, stub }, sources }: ConnectContext, 
     }
     throw error;
   }
-  let text: string | null = null;
   try {
-    text = read.inline === undefined ? null : utf8Decoder("strip").decode(read.inline);
-  } catch {
-    // Not UTF-8: no text, refused as such by the record's reader.
-  }
-  let record: SourceRecord;
-  try {
-    record = ownerRecordText(source, text);
+    return ownerRecordBytes(source, read.inline);
   } catch (error) {
     if (error instanceof SourceRecordError) {
       throw new Refusal("invalid", error.message);
     }
     throw error;
   }
+}
+
+/**
+ * The record a pasted key for `source` is sealed by: the platform's, or else the owner's own
+ * (`ownerSource`), whose one origin the owner names as `origin`.
+ */
+async function keyRecord(context: ConnectContext, source: unknown,
+                         origin: unknown): Promise<SourceRecord> {
+  const { sources } = context;
+  if (typeof source !== "string" || !SOURCE_ID.test(source) || sources.get(source) !== undefined) {
+    if (origin !== undefined) {
+      throw new Refusal("invalid", "origin is named for an owner's own record alone");
+    }
+    return connectable(sources, source, "api_key");
+  }
+  const record = await ownerSource(context.bound, source);
   const where = ownerOrigin(record);
   if (origin !== where) {
     throw new Refusal("invalid", `the key goes to ${where}, which the request names its ` +

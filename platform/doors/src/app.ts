@@ -21,7 +21,7 @@
  * as it does for a full-mode API key.
  */
 import { keyed } from "../../contract/src/checks";
-import { EGRESS_BODY_MAX, INLINE_BYTES, MAX_LIST } from "../../contract/src/limits";
+import { EGRESS_BODY_MAX, MAX_LIST } from "../../contract/src/limits";
 import { SOURCES_DIR } from "../../contract/src/paths";
 import { refusalOf } from "../../contract/src/refusal";
 import { SOURCE_ID, utf8Decoder } from "../../contract/src/text";
@@ -39,7 +39,7 @@ import type { ToolDoors } from "../../contract/src/requests";
 import { ownerRead } from "./control";
 import { deleteOwnKey, mintKey, revokeKey } from "./api-keys";
 import { pairDevice, revokeDevice } from "./device";
-import { CONNECT_ROUTES, DOORBELL_VERSION, sealDoorbell } from "./connect";
+import { CONNECT_ROUTES, DOORBELL_VERSION, ownerSource, sealDoorbell } from "./connect";
 import { eraseOwner } from "./erase";
 import { streamUpload } from "./file-bytes";
 import { HOOK_ROUTES } from "./inbound";
@@ -47,8 +47,8 @@ import { revokeClient } from "./revoke";
 import { authorizationServer } from "./oauth";
 import { answer, bearer, failure, Headed, jsonObject, mediaType, NO_STORE } from "./kit";
 import { clearedCookie, OWNER_SURFACE, sessionCookie, sessionOf } from "./session";
-import { ownerOrigin, ownerRecordText } from "../../sources/src/catalog";
-import { type SourceRecord, SourceRecordError, type Sources } from "../../sources/src/schema";
+import { ownerOrigin } from "../../sources/src/catalog";
+import type { SourceRecord, Sources } from "../../sources/src/schema";
 import { signinsOn } from "../../sources/src/signin";
 import { answered, asJson } from "./refused";
 import { toolTable } from "../../contract/src/doors";
@@ -200,12 +200,13 @@ async function fileWrite({ owner: { binding, stub }, body: request }: Served) {
  * nothing sealed, no argv. A sign-in shows as offered only on a record read fresh, as the
  * owner's object starts one (`FRESH_ONLY`; none on a missing record, `signinsOn`). Beside the
  * platform's records, the owner's own (founder call 5): each `*.json` file of `SOURCES_DIR`,
- * read by the key door's own reader (`ownerRecordText`), with the one origin it names, which
+ * read by the key door's own read (`ownerSource`), with the one origin it names, which
  * the app shows for the owner to confirm (a platform record's `origin` is null: its key goes
- * where the platform's record says). A file there that does not fit is `refused`, saying why;
- * `owner_dir` is where the owner writes them.
+ * where the platform's record says). A file there that does not fit is `refused`, saying why,
+ * and so is the folder when it is a file; `owner_dir` is where the owner writes them.
  */
-async function sourceList({ owner: { binding, stub }, sources, gate }: Served) {
+async function sourceList({ owner, sources, gate }: Served) {
+  const { binding, stub } = owner;
   const switchedOn = signinsOn(sources, gate.kind === "read" ? gate.control : null);
   const shown = (record: SourceRecord, origin: string | null) => ({
     id: record.id, display_name: record.display_name, help_url: record.help_url ?? null,
@@ -224,32 +225,39 @@ async function sourceList({ owner: { binding, stub }, sources, gate }: Served) {
   do {
     let page: Awaited<ReturnType<typeof stub.fileList>>;
     try {
-      // Each file the key door could read comes back whole: one inline chunk of its text.
       page = await stub.fileList(binding, { dir: SOURCES_DIR, limit: MAX_LIST,
-                                            head_chars: INLINE_BYTES,
                                             ...(after === null ? {} : { after }) });
     } catch (error) {
-      if (refusalOf(error)?.code === "not_found") {
-        break;
+      // The folder's own shape is the owner's to fix, told as a file in it is; any other fault
+      // (the store, the request) is refused as it came.
+      const code = refusalOf(error)?.code;
+      if (code === "not_directory") {
+        refused.push({ path: SOURCES_DIR, why: `${SOURCES_DIR} is not a folder` });
+      } else if (code !== "not_found") {
+        throw error;
       }
-      throw error;
+      break;
     }
-    for (const entry of page.entries as { path: string; kind: string; head?: string }[]) {
+    for (const entry of page.entries as { path: string; kind: string }[]) {
       if (entry.kind !== "file" || !entry.path.endsWith(".json")) {
         continue;
       }
       const id = entry.path.slice(SOURCES_DIR.length + 1, -".json".length);
+      if (!SOURCE_ID.test(id)) {
+        refused.push({ path: entry.path, why: `${entry.path} is not named by a source id` });
+        continue;
+      }
       try {
-        if (!SOURCE_ID.test(id)) {
-          throw new SourceRecordError(`${entry.path} is not named by a source id`);
-        }
-        const record = ownerRecordText(id, entry.head ?? null);
+        const record = await ownerSource(owner, id);
         listed.push(shown(record, ownerOrigin(record)));
       } catch (error) {
-        if (!(error instanceof SourceRecordError)) {
+        const refusal = refusalOf(error);
+        if (refusal?.code === "invalid") {
+          refused.push({ path: entry.path, why: refusal.message });
+        } else if (refusal?.code !== "not_found") {
+          // Not found: removed since its folder was read.
           throw error;
         }
-        refused.push({ path: entry.path, why: error.message });
       }
     }
     after = page.next;

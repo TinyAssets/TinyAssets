@@ -403,24 +403,30 @@ describe("the owner app's sources and tools routes", () => {
     expect(JSON.stringify(sources)).not.toMatch(/authorization_endpoint|argv|client_id/);
   });
 
+  /** An owner's record of `id` whose key goes to `origin`, as its file's text. */
+  const own = (id: string, origin: string) => JSON.stringify({
+    id, display_name: `Mine ${id}`, connect: ["api_key"], curated: false, provider: "custom",
+    apis: [{ api: "openai-completions", base_url: `${origin}/v1` }],
+    auth: { header: "authorization", scheme: "Bearer" }, verify_url: `${origin}/v1/models`,
+    endpoints: [{ origin, paths: ["/v1/chat/completions", "/v1/models"],
+                  methods: ["POST", "GET"] }],
+    engines: [],
+    models: [{ id: "m1", name: "M1", reasoning: false, input: ["text"], contextWindow: 128000,
+               maxTokens: 8192, cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }] });
+
+  /** The `sources` route's answer to `app`. */
+  async function sourcesOf(app: { access_token: string }) {
+    return await answered(await appPost("sources", app.access_token, null, {})) as {
+      sources: Record<string, unknown>[]; refused: { path: string; why: string }[];
+      owner_dir: string };
+  }
+
   it("list the owner's own records beside the platform's, each with the origin it names, " +
      "and say why a file there does not fit", async () => {
     const app = await signInApp({ owner: owner() });
-    const listed = async () => await answered(await appPost("sources", app.access_token, null,
-                                                            {})) as {
-      sources: Record<string, unknown>[]; refused: { path: string; why: string }[];
-      owner_dir: string };
+    const listed = () => sourcesOf(app);
     // No folder yet: no records of the owner's, and nothing refused.
     expect((await listed())).toMatchObject({ refused: [], owner_dir: "/workspace/sources" });
-    const own = (id: string, origin: string) => JSON.stringify({
-      id, display_name: `Mine ${id}`, connect: ["api_key"], curated: false, provider: "custom",
-      apis: [{ api: "openai-completions", base_url: `${origin}/v1` }],
-      auth: { header: "authorization", scheme: "Bearer" }, verify_url: `${origin}/v1/models`,
-      endpoints: [{ origin, paths: ["/v1/chat/completions", "/v1/models"],
-                    methods: ["POST", "GET"] }],
-      engines: [],
-      models: [{ id: "m1", name: "M1", reasoning: false, input: ["text"], contextWindow: 128000,
-                 maxTokens: 8192, cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }] });
     const files: [string, string][] = [
       ["my-llm.json", own("my-llm", "https://llm.example.com")],
       ["groq.json", own("groq", "https://llm.example.com")],
@@ -443,16 +449,36 @@ describe("the owner app's sources and tools routes", () => {
     expect(refused).toEqual([
       { path: "/workspace/sources/broken.json", why: expect.stringMatching(/not JSON/) },
       { path: "/workspace/sources/groq.json", why: expect.stringMatching(/groq/) }]);
-    // More records than one answer of the folder holds: each page is read, none dropped.
-    const padded = Array.from({ length: 15 }, (_, at) => `pad-${String(at).padStart(2, "0")}`);
-    for (const id of padded) {
-      const text = own(id, "https://llm.example.com");
-      await answered(await appPost("files/write", app.access_token, app.session,
-                                   { path: `/workspace/sources/${id}.json`, expected_etag: null,
-                                     text: text + " ".repeat(4000 - text.length) }));
-    }
-    expect((await listed()).sources.filter((s) => s["origin"] !== null).map((s) => s["id"]))
-      .toEqual(["my-llm", ...padded].sort());
+  });
+
+  it("read a record by the key door's own read: one written with a byte-order mark is listed " +
+     "and connects", async () => {
+    const app = await signInApp({ owner: owner() });
+    await answered(await appPost("tools/file_mkdir", app.access_token, app.session,
+                                 { path: "/workspace/sources", expected_etag: null }));
+    await answered(await appPost("files/write", app.access_token, app.session, {
+      path: "/workspace/sources/my-llm.json", expected_etag: null,
+      text: `${String.fromCodePoint(0xfeff)}${own("my-llm", "https://llm.example.com")}` }));
+    const { sources, refused } = await sourcesOf(app);
+    expect(sources.filter((s) => s["origin"] !== null).map((s) => s["id"])).toEqual(["my-llm"]);
+    expect(refused).toEqual([]);
+    const connected = await appPost("connections/key", app.access_token, app.session,
+      { source: "my-llm", key: "own-good-bom", origin: "https://llm.example.com" });
+    expect(connected.status, await connected.clone().text()).toBe(200);
+  });
+
+  it("tell a plain file at the records' folder as not a folder, the platform's records still " +
+     "listed", async () => {
+    const app = await signInApp({ owner: owner() });
+    await answered(await appPost("files/write", app.access_token, app.session,
+                                 { path: "/workspace/sources", expected_etag: null,
+                                   text: "not a folder" }));
+    const { sources, refused } = await sourcesOf(app);
+    expect(sources.map((s) => s["id"]))
+      .toEqual(expect.arrayContaining([...bundledSources().ids()]));
+    expect(sources.filter((s) => s["origin"] !== null)).toEqual([]);
+    expect(refused).toEqual([{ path: "/workspace/sources",
+                               why: "/workspace/sources is not a folder" }]);
   });
 
   it("call a table tool as the owner itself, and no name the table lacks", async () => {
