@@ -185,10 +185,12 @@ the owner's own could be given to their agents on their computer.
 - [ ] A Linux packaging decides `appFiles` (`app/folders.ts`) for its format: its own files,
   which the window refuses, where a packaged app there throws now
   (`untangle/device-confine-linux`).
-- [ ] The agent told which folders it has, every engine alike: Claude Code and Gemini name them
+- [x] The agent told which folders it has, every engine alike: Claude Code and Gemini name them
   to the model by their flags, but Codex under full access and pi do not. The runner sets
   `TA_FOLDERS` and the starter's `AGENTS.md` names it, after #6075's starter edit lands
-  (`untangle/desktop-folders-told`).
+  (`untangle/desktop-folders-told`). Done (`desktop-folders-told.md`): `invocation` sets it on
+  every road to the folders the run took, as JSON (`[]` in a sandbox), and main's `AGENTS.md`
+  names it (starter 18).
 - [ ] A granted folder under `~/Documents` read and written by a confined run on the founder's
   Mac, through the app's own runner and through the protected install's: what macOS's privacy
   consent asks, and of which process (Apple documents neither for an app's utility process nor

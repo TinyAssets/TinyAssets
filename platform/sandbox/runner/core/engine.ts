@@ -6,8 +6,9 @@
  *
  * - The environment is the run's allow-list alone (`config.env`, the lease's `runEnv` and
  *   `sandboxEnv`), its templates filled, and the process basics it keeps (`config.inherit`)
- *   from the runner's own; nothing else of the sandbox's environment reaches the CLI. A
- *   variable the run's credential forbids (`forbid_env`) fails the run loudly.
+ *   from the runner's own; nothing else of the sandbox's environment reaches the CLI. Beside
+ *   them, the folders it is handed, as JSON (`FOLDERS_ENV`, `[]` none). A variable the run's
+ *   credential forbids (`forbid_env`) fails the run loudly.
  * - The argv, each argument as the record writes it, one a value made start with `-` refused
  *   (`argOf`): the binary, then the credential's own arguments, the model (`--model={model}`
  *   where the engine takes that form, pi's `--model {model}`), the unattended flags on an
@@ -62,6 +63,7 @@ import {
   HOOK_EVENTS, HOOK_TIMEOUT_S, type HookEvent, RUN_DOOR_SERVER,
 } from "../../../contract/src/agent-definition";
 import { object } from "../../../contract/src/checks";
+import { FOLDERS_ENV } from "../../../contract/src/device";
 import { DECIDE_HEADER, decideDoor, egressDoor, envStem } from "../../../contract/src/egress";
 import { SESSION_ID } from "../../../contract/src/run-events";
 import type { EnginePlace } from "../../../contract/src/sandbox";
@@ -372,7 +374,8 @@ export function invocation(record: Served, start: StartDoc,
                                       /**
                                        * The folders its owner granted the run beyond their
                                        * files, each handed as its record says
-                                       * (`cli.folders`): a device's alone, none in a sandbox.
+                                       * (`cli.folders`) and all named in `FOLDERS_ENV`: a
+                                       * device's alone, none in a sandbox.
                                        */
                                       readonly folders: readonly string[];
                                       /**
@@ -431,6 +434,8 @@ export function invocation(record: Served, start: StartDoc,
   if (door !== null) {
     env[DECIDE_ENV] = door.credential;
   }
+  // The folders handed below, named to the agent alike on every engine (`AGENTS.md` reads it).
+  env[FOLDERS_ENV] = JSON.stringify(options.folders);
   const banned = Object.keys(env).find((name) => forbids(forbidden, name));
   if (banned !== undefined) {
     throw new Error(`the run's credential forbids ${banned}`);
