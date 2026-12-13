@@ -181,8 +181,9 @@ const refusalWords = (): Partial<Record<Code, string>> => ({
     "again",
   published_app: "an app the owner published at tinyassets.io/app/<slug> (the table names it " +
     "by its slug's digest), which the old stack serves until `routes` and no door serves " +
-    "after it (founder call 7): the run's close refuses while one is held, until S6's app " +
-    "serving, on its own origin, carries it (`untangle/s6-app-serving-2`)",
+    "after it (founder call 7): the run's close refuses while one is held, an excluded " +
+    "owner's too, and every run holds it again until `untangle/s6-app-serving-2` serves it on " +
+    "an origin of its own and stops holding its slug",
 });
 
 const tally = <T extends string>(items: readonly T[]): Record<string, number> => {

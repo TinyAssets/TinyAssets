@@ -49,17 +49,23 @@ The research, with every cite, is the PR body's.
    - **The stop is the window's own** (review 6318933554: the exit alone stops nothing, as
      `window.sh` keeps `bundle/out` on status 3 and `close` checks only owners with a staging
      index). The bundle builder writes `held.private.json` (`bundle.ts` `HELD`), counted by
-     problem, whenever it held an owner for a code in `survey.ts` `UNSERVED`
-     (`published_app`); `window.sh`'s `close` refuses before any job while it stands, in a
-     rehearsal and the window alike, so the window never reaches `routes` past a held
-     publisher. A held owner has no bundle and so no ordinal: the refusal points at the
-     bundle step's counts. `never_admitted` stays out of `UNSERVED`: the old stack never
-     admitted such an owner (`OwnerUnadmitted`), so it serves them nothing to go dark.
+     problem and in its summary as `held`, whenever it meets an owner with a code in
+     `survey.ts` `UNSERVED` (`published_app`), imported or excluded alike; `window.sh`'s
+     `close` refuses before any job while it stands, in a rehearsal and the window alike, so
+     the window never reaches `routes` past a publisher. (Review 6319079318: an excluded
+     owner skipped `ownerProblems`, so the founder, the likeliest publisher, would have
+     closed the window over their own app's link.) A held owner has no bundle and so no
+     ordinal: the refusal points at the bundle step's `held` counts. `never_admitted` stays
+     out of `UNSERVED`: the old stack never admitted such an owner (`OwnerUnadmitted`), so it
+     serves them nothing to go dark.
    - An erased or erasing owner is withheld anyway; an excluded owner (the founder's and the
-     canary's) starts fresh and is backed up as before.
-   - The census's words for it say what it means and that the run's close refuses until S6's
-     serving carries it (`refusalWords`, which was `limitWords`: it now holds every refusal
-     whose fix is outside the import). They first also named "the founder letting that app
+     canary's) starts fresh and is backed up as before, and its published app keeps the close
+     shut as any owner's does.
+   - The census's words for it say what it means, that the run's close refuses while one is
+     held, and that every run holds it again until `untangle/s6-app-serving-2` serves it and
+     stops holding its slug, as `window.sh`'s refusal says too: no rerun lifts it
+     (`refusalWords`, which was `limitWords`: it now holds every refusal whose fix is outside
+     the import). They first also named "the founder letting that app
      go", which no input takes (review 6318933554): dropped, and the input is owed below.
 2. **Rule 0 names `.published`'s entries** instead of dropping the folder whole: `apps.json`
    (read by the survey, kept in the final backup), a cut-short binding write (`apps.json.tmp`),
@@ -81,8 +87,8 @@ The research, with every cite, is the PR body's.
    cites only what outlasts it (`commitments-table.md`, the cutover's own checks are not rows).
    So the row moves either to `proven-by-test-only` on S6's serving, which outlasts the
    cutover, or, the census counting none, to the table's "Not rows" as the window's own check.
-   Either is `untangle/s6-app-serving-2`'s, so `untangle/window-owed-check`'s refusal keeps the
-   window shut until one is done.
+   Either is `untangle/s6-app-serving-2`'s, and once `untangle/window-owed-check` (#6071)
+   lands, its refusal keeps the window shut until one is done.
 
 ## Found while building (Fact 17)
 
@@ -100,7 +106,8 @@ The research, with every cite, is the PR body's.
 - Open PRs at main `1eb34e9d2`: #6071, #6070, #6069, #6068 and #6067 edit
   `docs/commitments.md` and `tasks.md` (other rows and lines; #6071 and #6068 also
   `commitments-table.md`'s counts, which this PR leaves as they are: the row stays owed).
-  None touches the importer. #6071's gate is what keeps this row load-bearing. #6034, #5692
+  None touches the importer. #6070 and #6067 have merged since (main `e09e9cf04`, merged
+  here); #6071's gate, still open, is what will keep this row load-bearing. #6034, #5692
   and #5343 touch none of these files.
 
 ## Owed
@@ -108,9 +115,10 @@ The research, with every cite, is the PR body's.
 - [ ] S6's app serving for each app the real backup's census counts, before the window: on an
   origin of its own (the founder picks the domain), the doors' `/app/<slug>` a redirect there,
   its room on the owner's collections; or, counting none, the `app-serving` row moved to the
-  window's own checks; and, if the founder wants it, an input that takes their word to let an
-  app go, which the census then stops holding (`untangle/s6-app-serving-2`, the census's
-  count first).
+  window's own checks. It also stops holding each slug it serves (the census, the bundle and
+  the close hold every binding in `apps.json` again in every run until then); and, if the
+  founder wants it, an input that takes their word to let an app go, which the census then
+  stops holding (`untangle/s6-app-serving-2`, the census's count first).
 - [ ] The commons' listings (`/app/run/<id>`): the census counts them by author and holds each
   owner with one, as `published_app` does, until a package's page answers the link
   (`untangle/s6-listings`).

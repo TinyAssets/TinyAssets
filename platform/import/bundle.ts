@@ -35,9 +35,9 @@ import { type Copy, type Fleet, type Owner, type Problem, survey, UNSERVED } fro
 export const PRIVATE_RECORD = "cutover.private.json";
 export const DIGESTS = "bundles.private.json";
 /**
- * Written only when the run held an owner for a link no door serves after `routes`
- * (`UNSERVED`), counted by problem: while it stands, `window.sh` refuses the run's `close`, so
- * the window does not reach `routes` past it.
+ * Written only when the run met an owner with a link no door serves after `routes`
+ * (`UNSERVED`), imported or excluded alike, counted by problem (`Summary.held`): while it
+ * stands, `window.sh` refuses the run's `close`, so the window does not reach `routes` past it.
  */
 export const HELD = "held.private.json";
 
@@ -67,6 +67,8 @@ export interface Summary {
   /** Owners with a deletion job not finished: in no bundle, neither imported nor backed up. */
   readonly erasure_pending: number;
   readonly refused: Readonly<Record<string, number>>;
+  /** Owners, excluded ones too, with a link no door serves after `routes` (`HELD`). */
+  readonly held: Readonly<Record<string, number>>;
   readonly entries: number;
   readonly files: number;
   readonly inline: number;
@@ -117,7 +119,7 @@ function renamed(owner: Owner, name: string): Owner {
 /** One owner's bundle at `dir`, or the fit's problems (and nothing left at `dir`). */
 function writeBundle(owner: Owner, copy: Copy, dir: string | null, tiers: Tiers, fit: boolean):
     { problems: Problem[]; digest: string | null; counts: Omit<Summary, "dry_run" | "owners" |
-      "bundled" | "excluded" | "erased" | "erasure_pending" | "refused"> } {
+      "bundled" | "excluded" | "erased" | "erasure_pending" | "refused" | "held"> } {
   if (dir !== null) {
     mkdirSync(dir, { recursive: false, mode: 0o700 });
     for (const part of ["manifest", "rows"]) {
@@ -204,18 +206,21 @@ export function buildBundles(copy: Copy, options: Options): Summary {
                     "backup: fix the list before anything is written");
   }
   const refused: Record<string, number> = {};
+  const held: Record<string, number> = {};
   const digests: Record<string, string> = {};
   const totals = { bundled: 0, excluded: 0, entries: 0, files: 0, inline: 0, chunks: 0,
                    bytes: 0, rows: 0 };
   const record: Record<string, unknown>[] = [];
-  const count = (problems: readonly Problem[]) => {
+  const count = (problems: readonly Problem[], into = refused) => {
     for (const code of new Set(problems.map((problem) => problem.code))) {
-      refused[code] = (refused[code] ?? 0) + 1;
+      into[code] = (into[code] ?? 0) + 1;
     }
   };
   const live = fleet.owners.filter((owner) => !withheld(owner));
   for (const owner of live) {
     const excluded = options.exclude.has(owner.principal);
+    // An excluded owner's app goes dark at `routes` as an imported one's does.
+    count(ownerProblems(owner).filter((problem) => UNSERVED.includes(problem.code)), held);
     // A backup is kept whatever the limits say; an import is held to them.
     const problems = excluded ? owner.tree.problems
       : [...owner.tree.problems, ...ownerProblems(owner)];
@@ -253,8 +258,6 @@ export function buildBundles(copy: Copy, options: Options): Summary {
     writeFileSync(join(options.private!, DIGESTS),
                   `${JSON.stringify({ format: BUNDLE_FORMAT, digests }, null, 2)}\n`,
                   { flag: "wx", mode: 0o600 });
-    const held = Object.fromEntries(UNSERVED.flatMap((code) =>
-      refused[code] === undefined ? [] : [[code, refused[code]]]));
     if (Object.keys(held).length > 0) {
       writeFileSync(join(options.private!, HELD),
                     `${JSON.stringify({ format: BUNDLE_FORMAT, held }, null, 2)}\n`,
@@ -262,5 +265,5 @@ export function buildBundles(copy: Copy, options: Options): Summary {
     }
   }
   return { dry_run: dry, owners: fleet.owners.length, erased: fleet.owners.filter(erased).length,
-           erasure_pending: fleet.erasurePending, refused, ...totals };
+           erasure_pending: fleet.erasurePending, refused, held, ...totals };
 }

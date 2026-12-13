@@ -611,12 +611,12 @@ case "$mode" in
         job - dlq "$out" --run "$run" --facts "$facts" "${flags[@]}"
         ;;
       close)
-        # The bundle builder's record of owners it held for a link no door serves after
-        # `routes` (bundle.ts `HELD`): the window does not close past one (founder call 7).
+        # The bundle builder's record of owners, excluded ones too, with a link no door serves
+        # after `routes` (bundle.ts `HELD`): the window does not close past one (founder call 7).
         [[ ! -e "$work/bundle/private/held.private.json" ]] \
           || refuse "this run's bundle held an owner whose published app no door serves after" \
-                    "routes (the bundle step's counts name it): the window stays open until a" \
-                    "run imports each"
+                    "routes (the bundle step's held counts): the window stays open until" \
+                    "untangle/s6-app-serving-2 serves each app and stops holding its slug"
         job - close --facts "$facts"
         ;;
       admit)

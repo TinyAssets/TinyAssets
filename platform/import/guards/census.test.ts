@@ -727,8 +727,9 @@ describe("a published app", () => {
     expect(table).not.toContain(`${keyOf(DORA)}\tproblem`);
     // Her tree is still measured: what holds her is no fault of it.
     expect(table).toContain(`${keyOf(ALICE)}\tentries\t`);
-    expect((report["refusals"] as Record<string, string>)["published_app"])
-      .toMatch(/tinyassets\.io\/app\/<slug>.*no door serves.*close refuses/s);
+    const words = (report["refusals"] as Record<string, string>)["published_app"];
+    expect(words).toMatch(/tinyassets\.io\/app\/<slug>.*no door serves.*close refuses/s);
+    expect(words).toMatch(/until `untangle\/s6-app-serving-2` serves it.*stops holding/s);
     expect(JSON.stringify(report) + table).not.toMatch(/dark-night|Dark night|dora-game/);
     const out = join(f.work, "out");
     const priv = join(f.work, "private");
@@ -738,6 +739,23 @@ describe("a published app", () => {
       .toMatchObject({ bundled: 2, excluded: 1, refused: { published_app: 1 } });
     expect(readdirSync(out).sort()).toEqual([keyOf(BOB), keyOf(NEWBIE)].sort());
     // The record that keeps the run's close shut (`window.sh`), counts alone.
+    expect(JSON.parse(readFileSync(join(priv, HELD), "utf8")))
+      .toMatchObject({ held: { published_app: 1 } });
+  });
+
+  it("keeps the close shut on an excluded owner's published app, still backing them up", () => {
+    // The founder starts fresh and is never imported, but their app's link goes dark at
+    // `routes` all the same: the bundle builder counts it in the record that holds the close.
+    const f = fresh();
+    publish(f, { "founder-game": { owner: FOUNDER, name: "Founder game" } });
+    expect(census(f.copy, TIERS).report["problems"]).toEqual({ published_app: 1 });
+    const out = join(f.work, "out");
+    const priv = join(f.work, "private");
+    mkdirSync(out);
+    mkdirSync(priv);
+    expect(buildBundles(f.copy, { out, private: priv, exclude: new Set([FOUNDER]), tiers: TIERS }))
+      .toMatchObject({ bundled: 3, excluded: 1, refused: {}, held: { published_app: 1 } });
+    expect(readdirSync(priv)).toContain(keyOf(FOUNDER));
     expect(JSON.parse(readFileSync(join(priv, HELD), "utf8")))
       .toMatchObject({ held: { published_app: 1 } });
   });

@@ -914,8 +914,9 @@ false and its confirm, as it was made; a rehearsal-kind dispatch is refused befo
 reached or destroyed.
 
 **After the admit, before `routes`,** run `close` with rehearsal false and its confirm. It
-refuses at once while the run's `bundle` held an owner whose published app no door serves
-after `routes` (`published_app`, founder call 7): that owner waits for S6's app serving. It
+refuses at once while the run's `bundle` held an owner, excluded or not, whose published app
+no door serves after `routes` (`published_app`, its count `held`; founder call 7): no rerun
+lifts it, only `untangle/s6-app-serving-2` serving the app and no longer holding its slug. It
 passes only when every owner the staging bucket holds an index of, in any run, has its
 directory record (admitted) or no index left (discarded by its run's `wipe`). Then it deletes the
 doors' copy of `IMPORT_KEY` itself, since a replayed admit is accepted by design, and from then

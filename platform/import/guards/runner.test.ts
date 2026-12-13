@@ -673,6 +673,7 @@ describe("the runner's guards, on a fake droplet", () => {
     const shut = h.window(["close", "f4", "rehearsal"], "a\nb\nc\nd\ne\n");
     expect(shut.status).toBe(2);
     expect(shut.out).toContain("refused: this run's bundle held an owner whose published app");
+    expect(shut.out).toContain("until untangle/s6-app-serving-2 serves each app");
     expect(closing()).toBe(0);
     rmSync(join(work, "bundle", "private", HELD));
     h.window(["close", "f4", "rehearsal"], "a\nb\nc\nd\ne\n");
