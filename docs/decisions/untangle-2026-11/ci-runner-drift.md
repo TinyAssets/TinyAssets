@@ -43,7 +43,7 @@ Read-only: the Actions API (every Tests run from 13:58Z to 14:31Z, 41 ci and doo
 
 1. **Every platform Vitest process keeps its temp folder in memory, on Linux.** `project()`
    calls `tempFolder()` (`platform/ci/temp.ts`), which sets `TMPDIR` to `/dev/shm`, the tmpfs
-   every Linux host mounts, as a config makes its projects, before any pool or test worker
+   most Linux hosts mount, as a config makes its projects, before any pool or test worker
    starts. Each pool's storage, and the tests' own temp folders, are then in memory; what the
    tests do is CPU and memory, which the calibration reads. macOS and Windows mount no memory
    folder by default, and keep theirs (their runs are the desktop's and the sandbox runner's
@@ -52,16 +52,20 @@ Read-only: the Actions API (every Tests run from 13:58Z to 14:31Z, 41 ci and doo
      `os.tmpdir()` reads them): theirs, a memory folder or a disk they chose. GitHub's runners
      name none (its default variables list `RUNNER_TEMP`, not `TMPDIR`: docs.github.com
      `actions/reference/workflows-and-actions/variables`, read 2026-12-13), so CI is in memory.
-   - **A `/dev/shm` without room is refused at config load** (Fact 8): one that is not a tmpfs,
-     or has less free than the 1,194 MiB peak (`statfs`), throws, naming the folder, its free
-     MiB, the peak and the fix (set `TMPDIR`, or Docker's `--shm-size`). Docker's default is
-     64 MiB, and a full one fails miniflare's writes as SQLite's "database or disk is full".
-     One peak for every workspace, the largest measured, as the choice is made before the run
-     knows which files it will run.
+   - **A `/dev/shm` without room is refused at config load** (Fact 8): one missing or
+     unreadable (a minimal container or chroot), one that is not a tmpfs, or one with less
+     free than a run needs (`statfs`), throws, naming the folder, what is wrong, the room and
+     the fix (set `TMPDIR`, or Docker's `--shm-size`). Docker's default is 64 MiB, and a full
+     one fails miniflare's writes as SQLite's "database or disk is full", which names no
+     folder. A run needs 1,433 MiB (`NEED_MIB`): the 1,194 MiB peak and a fifth more, the
+     untangle skill's margin from a ceiling, so a run a little past the measured peak is
+     refused with the fix rather than filling the folder. One figure for every workspace, from
+     the largest measured, as the choice is made before the run knows which files it will run.
    - **The guard accepts a caller's folder**: `temp-folder.test.ts` holds a run on Linux to a
      tmpfs or to a folder named; with none named by the caller, the one named is the config's,
      which `tempFolder` found a tmpfs with room. Its other tests hold the choice itself: kept,
-     set, and refused at 64 and 1,193 MiB and off a tmpfs.
+     set at 1,433 MiB free, and refused at 64 and 1,432 MiB, off a tmpfs and with no
+     `/dev/shm` (`statfs` throwing `ENOENT`).
    - **One choice for the runner's root tests too.** `sandbox/root-tests.mjs` runs in its own
      process, which loads no config, so its preflight's box, its boxes' Node and its sweep were
      in `/tmp` while the boxes (`runner/test/harness.ts`, in the vitest it starts) were in
@@ -103,6 +107,8 @@ Weighed:
 | `tempFolder` sets `TMPDIR` over a caller's (M2) | "keeps the temp folder ... named" fails |
 | `tempFolder` checks no room (M3) | "refuses a memory folder ..." fails: expected to throw |
 | `tempFolder` checks no tmpfs (M4) | "refuses a memory folder ..." fails: expected to throw |
+| `NEED_MIB` the bare peak, 1194 (M6) | "refuses a memory folder ..." fails: names 1194, not 1433 |
+| `statfs`'s error thrown raw (M7) | "refuses a host with no memory folder" fails: got "ENOENT" |
 | `boxNode` does not run its copy (M5) | in a noexec folder, the box tests fail (exit 126) |
 
 M1 runs with no `TMPDIR`, `TMP` or `TEMP` given; with this host's own `TMPDIR=/tmp` the guard

@@ -13,15 +13,17 @@
  */
 import { statfsSync } from "node:fs";
 
-/** Linux's memory-backed folder, which every Linux host mounts. */
+/** Linux's memory-backed folder, which most Linux hosts mount. */
 const MEMORY = "/dev/shm";
 /** tmpfs's filesystem type, as `statfs(2)` gives it (`linux/magic.h` `TMPFS_MAGIC`). */
 export const TMPFS = 0x01021994;
 /**
- * The most a run keeps in its temp folder at once, in MiB: the owner's third sizes shard, the
- * largest measured (`ci-runner-drift.md`).
+ * The room a run needs in its temp folder, in MiB: the most one was measured to keep there at
+ * once, 1,194 (the owner's third sizes shard, `ci-runner-drift.md`), and a fifth more, the
+ * untangle skill's margin from a ceiling, so a run a little past the measured peak is refused
+ * here, naming the fix, and does not fill the folder and fail as SQLite's "disk is full".
  */
-const PEAK_MIB = 1194;
+const NEED_MIB = 1433;
 const MIB = 1024 * 1024;
 
 type Statfs = (dir: string) => { type: number; bavail: number; bsize: number };
@@ -36,10 +38,11 @@ export function callersFolder(env: NodeJS.ProcessEnv): string | undefined {
 
 /**
  * Sets `env`'s `TMPDIR` to Linux's memory folder when its caller named no temp folder, after
- * checking it is in memory and has room for the run; a folder the caller named is theirs, and
- * kept. Throws, naming the folder, the run's peak and the fix, when it has not: Docker gives a
- * container 64 MiB there by default, and a full one fails miniflare's writes as SQLite's
- * "database or disk is full", which names no folder.
+ * checking it is there, in memory, with room for the run; a folder the caller named is theirs,
+ * and kept. Throws, naming the folder, the room a run needs and the fix, when it is not: a
+ * minimal container or chroot may have none, Docker gives a container 64 MiB there by
+ * default, and a full one fails miniflare's writes as SQLite's "database or disk is full",
+ * which names no folder.
  */
 export function tempFolder(env: NodeJS.ProcessEnv = process.env,
                            platform: NodeJS.Platform = process.platform,
@@ -47,15 +50,21 @@ export function tempFolder(env: NodeJS.ProcessEnv = process.env,
   if (platform !== "linux" || callersFolder(env) !== undefined) {
     return;
   }
-  const found = statfs(MEMORY);
-  const free = Math.floor((found.bavail * found.bsize) / MIB);
-  if (found.type !== TMPFS || free < PEAK_MIB) {
+  let problem: string | null;
+  try {
+    const found = statfs(MEMORY);
+    const free = Math.floor((found.bavail * found.bsize) / MIB);
+    problem = found.type !== TMPFS ? "is not in memory (not a tmpfs)"
+      : free < NEED_MIB ? `has ${free} MiB free` : null;
+  } catch (error) {
+    problem = `cannot be read (${String(error)})`;
+  }
+  if (problem !== null) {
     throw new Error(
-      `the tests' temp folder, ${MEMORY}, ` +
-      (found.type === TMPFS ? `has ${free} MiB free` : "is not in memory (not a tmpfs)") +
-      `, and a run keeps up to ${PEAK_MIB} MiB there (miniflare's storage and the tests' ` +
-      "temp files, untangle-2026-11/ci-runner-drift.md). Set TMPDIR to a folder with room " +
-      `(in memory, or they wait on the disk), or give ${MEMORY} more (Docker: --shm-size=2g).`);
+      `the tests' temp folder, ${MEMORY}, ${problem}, and a run needs ${NEED_MIB} MiB there ` +
+      "(miniflare's storage and the tests' temp files at their measured peak, and a fifth " +
+      "more: untangle-2026-11/ci-runner-drift.md). Set TMPDIR to a folder with room (in " +
+      `memory, or they wait on the disk), or give ${MEMORY} more (Docker: --shm-size=2g).`);
   }
   env["TMPDIR"] = MEMORY;
 }

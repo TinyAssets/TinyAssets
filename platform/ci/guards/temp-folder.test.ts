@@ -47,16 +47,28 @@ it("keeps the temp folder a run's caller named, and changes nothing off Linux", 
   expect(env).toEqual({});
 });
 
-it("refuses a memory folder with less room than a run's peak, naming it, the peak and the fix",
+it("refuses a memory folder with less room than a run needs, naming it, the room and the fix",
    () => {
   const env: NodeJS.ProcessEnv = {};
   // Docker's default `--shm-size`.
   expect(() => tempFolder(env, "linux", memory(64))).toThrow(
-    /\/dev\/shm, has 64 MiB free, and a run keeps up to 1194 MiB there .*Set TMPDIR .*--shm-size/);
-  expect(() => tempFolder(env, "linux", memory(1193))).toThrow(/has 1193 MiB free/);
+    /\/dev\/shm, has 64 MiB free, and a run needs 1433 MiB there .*Set TMPDIR .*--shm-size/);
+  // The measured peak, 1,194 MiB, with less than a fifth more.
+  expect(() => tempFolder(env, "linux", memory(1432))).toThrow(/has 1432 MiB free/);
   expect(() => tempFolder(env, "linux", () => ({ type: 0xef53, bavail: 1 << 20, bsize: 4096 })))
     .toThrow(/\/dev\/shm, is not in memory \(not a tmpfs\)/);
   expect(env).toEqual({});
-  tempFolder(env, "linux", memory(1194));
+  tempFolder(env, "linux", memory(1433));
   expect(env["TMPDIR"]).toBe("/dev/shm");
+});
+
+it("refuses a host with no memory folder, naming it and the fix", () => {
+  const env: NodeJS.ProcessEnv = {};
+  const none = () => {
+    throw Object.assign(new Error("ENOENT: no such file or directory, statfs '/dev/shm'"),
+                        { code: "ENOENT" });
+  };
+  expect(() => tempFolder(env, "linux", none)).toThrow(
+    /\/dev\/shm, cannot be read \(Error: ENOENT: .*\), and a run needs 1433 MiB .*Set TMPDIR /);
+  expect(env).toEqual({});
 });
