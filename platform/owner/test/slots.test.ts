@@ -313,6 +313,7 @@ describe("a pool of units", () => {
     const isolate = { pool: null, tails: null };
     const pool = isolatePool(isolate, 7, 1, 7, 7);
     expect(isolatePool(isolate, 7, 1, 7, 7)).toBe(pool);
-    expect(() => isolatePool(isolate, 8, 1, 7, 7)).toThrow(/holds 7 units \(1 reserved\), not 8 \(1\)/);
+    expect(() => isolatePool(isolate, 8, 1, 7, 7))
+      .toThrow(/holds 7 units \(1 reserved\), not 8 \(1\)/);
   });
 });
