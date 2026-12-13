@@ -33,8 +33,9 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
    computer and pairing new since the test's start undone, from one table (`UNDO`:
    `connections/revoke`, `devices/revoke`, `devices/answer` refusing; ids compared with the
    test's start, each 200 asserted); and each run left `waiting` cancelled (each 200 asserted,
-   the list asserted one page). A new test cannot forget it. Each restore in a `finally`, or a `t.after` per test, was copies a new test
-   could forget.
+   the list asserted one page). Waiting runs go first: a policy written back (a fallback, a
+   place) could start one before the hook read the runs. A new test cannot forget it. Each
+   restore in a `finally`, or a `t.after` per test, was copies a new test could forget.
 2. **What later tests build on is kept by name** (`keep()`, the policy and the connections as
    they stand). "the owner makes an agent ..." keeps helper's pin after its write; "the sources
    screen offers ..." keeps the Groq key once its table shows it. Code mode, kept until now only
@@ -58,30 +59,38 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
    nothing of their own, go. The asserted removal of Studio Mac ("Removed Studio Mac.") stays,
    as do the mid-test removal of the forged name and the quick answers' "Not mine" clicks, which
    are what their tests check.
+7. **Review 6320958511.** #6080 merged first, its own key's revoke and its files' removal in a
+   `finally` (`cleanOwnRecord`); merged in here, `cleanOwnRecord` keeps its files half and the
+   hook revokes its key. "an agent whose agent.json is refused ..." puts helper's agent.json and
+   its forged mcp.json back in a `finally` each, so the files rule below holds of every test.
 
 ## Mutations
 
-| # | Mutation | Without the hook (main) | With it |
+| # | Mutation | Without (main, or the half under test) | With it |
 |---|---|---|---|
-| M1 | "the default places ..." expects `default_places` `["mutated"]` | 4 fail: 14, 15, 19, 31 | 1 fails: 14 |
-| M2 | the moves test expects its move to `["mutated"]` | 4 fail: 9, 16, 17, 18 | 1 fails: 9 |
-| M3 | the hook cancels runs in state `"mutated"`, not `"waiting"` | - | 3 fail: 16, 17, 18 |
-| M4 | the hook never writes the policy back | - | 4 fail: 11, 15, 19, 31 |
-| M5 | the pin test skips its keep | - | 5 fail: 11, 13, 14, 19, 31 |
-| M6+M7 | the no-credit test waits for "mutated"; the key test expects its server's key among the keys (one run) | 5 and 11 fail; OpenRouter and the server's key stay active through every later test | 5 and 11 fail; after each, Groq alone is active |
+| M1 | "the default places ..." expects `default_places` `["mutated"]` | main: 4 fail: 15, 16, 20, 32 | 1 fails: 15 |
+| M2 | the moves test expects its move to `["mutated"]` | main: 4 fail: 10, 17, 18, 19 | 1 fails: 10 |
+| M3 | the hook cancels runs in state `"mutated"`, not `"waiting"` | - | 3 fail: 17, 18, 19 |
+| M4 | the hook never writes the policy back | - | 4 fail: 12, 16, 20, 32 |
+| M5 | the pin test skips its keep | - | 5 fail: 12, 14, 15, 20, 32 |
+| M6+M7 | the no-credit test waits for "mutated"; the key test expects its server's key among the keys (one run) | the hook without its connections half: 5 and 12 fail; OpenRouter and the server's key stay active through every later test | 5 and 12 fail; after each, Groq alone is active |
 | M8 | the hook revokes nothing | - | none fail; OpenRouter stays active through every later test (probe) |
-| M9 | the Groq test skips its keep | - | 36 of 47 fail, from 7 on |
+| M9 | the Groq test skips its keep | - | 36 of 47 fail, from 8 on |
 | M10 | the Test OAuth test skips the keep it then had | - | none fail, so that keep went |
-| M11 | "a protected copy's pairing ..." expects its row to say "This is its protected copy" (after Laptop pairs, before its replacement does) | 3 fail: 27, 28, 43 | 1 fails: 27 |
-| M12 | "of two quick answers ..." fails before its "Not mine" clicks | 3 fail: 26, 28, 43 | 1 fails: 26 |
-| M13 | the hook undoes connections alone, no computers or pairings | - | 1 fails: 28 |
+| M11 | "a protected copy's pairing ..." expects its row to say "This is its protected copy" (after Laptop pairs, before its replacement does) | the hook without its devices half: 3 fail: 28, 29, 44 | 1 fails: 28 |
+| M12 | "of two quick answers ..." fails before its "Not mine" clicks | the hook without its devices half: 3 fail: 27, 29, 44 | 1 fails: 27 |
+| M13 | the hook undoes connections alone, no computers or pairings | - | 1 fails: 29 |
+| M14 | #6080's test expects "Mutated" among the pin's sources (its key connected, not yet disconnected) | the hook without its connections half: 1 fails: 7 | 1 fails: 7 |
+| M15 | the refused agent's test expects its line to end in "mutated" (helper's agent.json broken) | - | 1 fails: 39; its `finally` wrote agent.json back (200 asserted) |
 
-Test numbers are this head's, where #6082's handed-run test is 10. M1 to M5 and M8 to M10 ran
-before #6082 merged in, with one test fewer; M6+M7's "with it", and M11 to M13, ran at this
-head. M6 to M8 read the active connections after each test with a probe copy of the suite (an
-extra `afterEach` logging `connections/list`, run after the hook's). No test reads a stray key,
-so M8 fails none; the probe is its proof. Unmutated: `npm run test:app -w doors` 48 of 48
-(`app.e2e.mjs`'s 45 and `follow.test.mjs`'s 3).
+Test numbers are this head's, where #6080's test is 7 and #6082's handed-run test is 10. M1 to
+M5 and M8 to M10 ran before either merged in, with two tests fewer; M6+M7's "with it" and M11 to
+M13 ran with #6082 in; M14 and M15 at this head. M6 to M8 read the active connections after each
+test with a probe copy of the suite (an extra `afterEach` logging `connections/list`, run after
+the hook's). No test reads a stray key, so M8 and M14 fail none past their own; the probe is
+M8's proof. No test removes a fallback while its run waits, so the runs-first order has no
+mutation of its own. Unmutated: `npm run test:app -w doors` 49 of 49 (`app.e2e.mjs`'s 46 and
+`follow.test.mjs`'s 3).
 
 ## Left, and why
 
@@ -99,8 +108,10 @@ so M8 fails none; the probe is its proof. Unmutated: `npm run test:app -w doors`
   finds it"), keeping its `waiting` assertion, when it merges `origin/main` after this.~~ #6082
   merged first, so this PR merged it in and dropped the cancel, keeping the assertion.
 - [x] ~~#6080 (`untangle/custom-source-app`) puts its new test's `/workspace/sources` removal and
-  its key's disconnect in a `finally`, when it merges `origin/main` after this.~~ The hook now
-  revokes a connection a test opened, so only the files are #6080's.
-- [ ] #6080 (`untangle/custom-source-app`) puts its new test's `/workspace/sources` removal in a
+  its key's disconnect in a `finally`, when it merges `origin/main` after this.~~ #6080 merged
+  first with both in a `finally` (`cleanOwnRecord`); this PR merged it in and cut
+  `cleanOwnRecord` to its files half, the hook revoking its key.
+- [x] ~~#6080 (`untangle/custom-source-app`) puts its new test's `/workspace/sources` removal in a
   `finally` when it merges `origin/main` after this; its key's disconnect is the hook's on a
-  failure.
+  failure.~~ #6080 did it before it merged (`cleanOwnRecord`, in a `finally`); its key's
+  revoke there is now the hook's (decision 7).
