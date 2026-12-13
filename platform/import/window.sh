@@ -29,7 +29,8 @@
 #   of the run runs that digest alone, and refuses a copy that names none.
 # - close: the window's, of every run, from any run's host (the window's credentials leave
 #   through its reserved IP alone): every owner the staging bucket holds an index of, admitted
-#   or discarded, or exit 3 naming each left (r7-rotation-driver.md item 8). It writes nothing;
+#   or discarded, or exit 3 naming each left (r7-rotation-driver.md item 8); refused first
+#   while the run's bundle held an owner whose published app no door serves. It writes nothing;
 #   the workflow deletes the doors' IMPORT_KEY after a real window's pass.
 # - admit makes its own deletion check, in the same run, right before its job: the old broker's
 #   current off-host deletion jobs listed and read with the source key (the same store's
@@ -610,6 +611,12 @@ case "$mode" in
         job - dlq "$out" --run "$run" --facts "$facts" "${flags[@]}"
         ;;
       close)
+        # The bundle builder's record of owners, excluded ones too, with a link no door serves
+        # after `routes` (bundle.ts `HELD`): the window does not close past one (founder call 7).
+        [[ ! -e "$work/bundle/private/held.private.json" ]] \
+          || refuse "this run's bundle held an owner whose published app no door serves after" \
+                    "routes (the bundle step's held counts): the window stays open until" \
+                    "untangle/s6-app-serving-2 serves each app and stops holding its slug"
         job - close --facts "$facts"
         ;;
       admit)
