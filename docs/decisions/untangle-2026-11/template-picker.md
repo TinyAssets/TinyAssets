@@ -91,6 +91,15 @@ it." On call 9's format (`packages.md`; ADR-039 decision 3).
   and puts it back.
 - Found, kept: `AGENT_ID` takes a name the files layer refuses (`con`, `a.`); each rule is its
   own layer's (an agent's id, a portable file name), and the app shows whichever refuses.
+- Found, kept (review 6100a, thread 4906659500): the list reads `agent.json`'s entry, not its
+  text, so a folder whose `agent.json`, `mcp.json` or `hooks.json` does not read is still a
+  choice, and the install refuses it `agent_file_invalid` in that file's reader's words, shown
+  on the Agents screen. What makes a folder a package is `folderPackage`'s rule, which both
+  keep; whether the copy's definition reads is the definition's readers' (`checkDefinitionFile`),
+  which the install runs and which a run's admission runs again. Running them in the list would
+  read every folder's three files whole in one draw: up to six more owner-object reads a folder
+  (at most two a file, `wholeFile`), 10 x `MAX_LIST` + 1 (10,001) a draw, past Workers Paid's
+  10,000 subrequests, and each file's bytes, for a refusal the install already gives.
 - Found, kept: `/workspace/agents` written as a file makes the route throw `not_directory`, shown
   on the Agents screen in its words; the owner then has no agents there either.
 - Added: none of the four kinds.
