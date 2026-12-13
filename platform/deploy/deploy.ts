@@ -218,7 +218,7 @@ import {
   STAGES, WORKER_FACTS, WORKERS,
 } from "./facts.ts";
 import { type Before, handedHold, sideAt, TREE } from "./handed.ts";
-import { errorRate, tallies, type Tally } from "./health.ts";
+import { errorRate, tallies, type Tally, tallyOf } from "./health.ts";
 import { FILTER_MAX, MINUTES, MINUTES_MAX, workerLogs } from "./logs.ts";
 import {
   BACK_INPUTS, backFrom, type Begin, copyBack, firstNightAfter, KEEP_DAYS, readableAt, recover,
@@ -2129,8 +2129,9 @@ const split = (share: number) => share > 0 && share < 100;
 function deployLine(rolled: Rolled, setting: readonly Setting[], reach: Reach,
                     below: readonly number[]): string {
   const whole = rolled.before === null || rolled.whole;
-  const read = below.some(split) ? `, each split held ${STAGES.holdMs / 1000} s, then its ` +
-    `error rate read against its version before's (one above it by more than ${
+  const read = below.some(split) ? `, each split held ${STAGES.holdMs / 1000} s after any ` +
+    `smoke, then its error rate over the hold read against its version before's (one above it ` +
+    `by more than ${
       STAGES.marginPct} points stops the run, once the new version answers ${STAGES.floor} ` +
     "invocations)" : "";
   return decided(rolled, setting, atOnce, {
@@ -2154,9 +2155,9 @@ function deployLine(rolled: Rolled, setting: readonly Setting[], reach: Reach,
  * routes as they are and syncs the settings its config gives that no version carries
  * (logpush, tail consumers, observability). At each share below 100 the doors, once they hold
  * their routes (`routed`), are held `soak_s`, then smoked (`smoke`); a failed
- * smoke stops the run there, every request but its share's still served by their version
- * before, which a rollback takes them back to. At each split (`split`), taken once the plan
- * reads Workers Logs (`taken`), each Worker is held `hold_s` and its errors on each version
+ * smoke stops the run there, every request but its share's still served by their version before,
+ * which a rollback takes them back to. At each split (`split`), taken once the plan reads Workers
+ * Logs (`taken`), each Worker is held `hold_s`, after any smoke, and its errors on each version
  * over the hold read (`healthy`), which stops the run there as a failed smoke does. Worker by
  * Worker, so each is uploaded only once the Workers it binds serve their new versions. A Worker
  * that cannot serve beside its version before goes to 100% at once (`atOnce`), in its place in the
@@ -2205,14 +2206,13 @@ const workers = step<"cloudflare" | "account" | "wrangler" | "stage" | "setting"
     for (const share of atOnce(rolled) === null ? below : []) {
       await deploy([{ version: id, percentage: share },
                     { version: rolled.before.version, percentage: 100 - share }]);
-      const from = run.io.now();
-      if (split(share)) {
-        await run.io.sleep(STAGES.holdMs);
-      }
       if (reach === "smoked") {
         await smoke(run, did, id, share, stop);
       }
       if (split(share)) {
+        // The hold starts after the smoke, so the read counts no request of the smoke's own.
+        const from = run.io.now();
+        await run.io.sleep(STAGES.holdMs);
         await healthy(run, did, got, { name: rolled.name, id, before: rolled.before.version,
                                        share, from, reach }, stop);
       }
@@ -2222,14 +2222,15 @@ const workers = step<"cloudflare" | "account" | "wrangler" | "stage" | "setting"
 });
 
 /**
- * The shares below 100 a run takes each Worker the stages hold through (`STAGES`): every one
- * once Workers Logs read (`tallies`), else those at 0% alone, said once before any change and
- * why. The read is the doors' invocations of the version they serve over the last hour, which
- * their cron (`doors/wrangler.jsonc` `triggers`) and the platform canary make: none
- * means the splits' health read would read nothing, and it stops the run, before any change in
- * either job. A refusal is the token's missing permission, the founder's to add (checklist.md),
- * which blocks no deploy (AGENTS.md Fact 4): the plan says no Worker takes the splits. Nothing
- * is read while no share is a split or no Worker serves a version to deploy beside.
+ * The shares below 100 a run takes each Worker the stages hold through (`STAGES`): every one once
+ * Workers Logs read (`tallies`), else those at 0% alone, said once before any change and why. The
+ * read is the doors' invocations over the last hour, of any version (one deployed minutes ago may
+ * have none yet), which their cron (`doors/wrangler.jsonc` `triggers`) and the platform canary
+ * make. It is the splits' own query (`tallies`), so none counted means that query reads nothing,
+ * and it stops the run, before any change in either job. A refusal is the token's missing
+ * permission, the founder's to add (checklist.md), which blocks no deploy (AGENTS.md Fact 4): the
+ * plan says no Worker takes the splits. Nothing is read while no share is a split or no Worker
+ * serves a version to deploy beside.
  */
 async function taken(run: Run, { say }: Pick<Reporter, "say">,
                      got: Pick<Values, "cloudflare" | "account" | "rolled">):
@@ -2248,22 +2249,21 @@ async function taken(run: Run, { say }: Pick<Reporter, "say">,
   if (doors.before === null) {
     return none("the doors serve no version yet, whose invocations prove their health read");
   }
-  const { version } = doors.before;
   const now = run.io.now();
-  const read = await tallies(got.cloudflare, got.account, doors.name, [version],
+  const read = await tallies(got.cloudflare, got.account, doors.name,
                              new Date(now.getTime() - HEALTH_PROOF_MS), now);
   if ("refused" in read) {
     return none(`the Cloudflare token lacks ${TELEMETRY_PERMISSION}, which their health read ` +
                 'takes (the founder adds it: checklist.md, "Before you run it")');
   }
-  if (read.tallies[version]!.invocations === 0) {
-    throw new Error(`Workers Logs hold no invocation of ${doors.name}'s version ${version} over ` +
-                    "the last hour, though its cron runs within every hour " +
-                    "(doors/wrangler.jsonc): the split stages' health read would read none, so " +
-                    "nothing is deployed (every Worker logs each invocation: ci/kit/config.ts)");
+  if (Object.values(read.tallies).every((tally) => tally.invocations === 0)) {
+    throw new Error(`Workers Logs hold no invocation of ${doors.name}, of any version, over the ` +
+                    "last hour, though its cron runs within every hour (doors/wrangler.jsonc): " +
+                    "the split stages' health read, the same query, would read none, so nothing " +
+                    "is deployed (every Worker logs each invocation: ci/kit/config.ts)");
   }
-  say(`Workers Logs hold invocations of ${doors.name}'s version ${version} over the last ` +
-      "hour: the split stages' health read reads them");
+  say(`Workers Logs hold invocations of ${doors.name} over the last hour: the split stages' ` +
+      "health read, the same query, reads them");
   return below;
 }
 
@@ -2277,7 +2277,7 @@ interface AtSplit {
   readonly id: string;
   readonly before: string;
   readonly share: number;
-  /** When its deployment read back: the hold's start. */
+  /** When its hold started, after its read-back and any smoke. */
   readonly from: Date;
   readonly reach: Reach;
 }
@@ -2294,7 +2294,7 @@ async function healthy(run: Run, did: Reporter["did"],
   const where = `${at.name} at ${at.share}%`;
   let read: Awaited<ReturnType<typeof tallies>>;
   try {
-    read = await tallies(cloudflare, account, at.name, [at.id, at.before], at.from, run.io.now());
+    read = await tallies(cloudflare, account, at.name, at.from, run.io.now());
   } catch (error) {
     throw new Error(`${at.name}'s health read at ${at.share}% failed (${
       (error as Error).message})${stop}`);
@@ -2302,7 +2302,7 @@ async function healthy(run: Run, did: Reporter["did"],
   if ("refused" in read) {
     throw new Error(`${at.name}'s health read at ${at.share}% failed (${read.refused})${stop}`);
   }
-  const [fresh, before] = [read.tallies[at.id]!, read.tallies[at.before]!];
+  const [fresh, before] = [tallyOf(read.tallies, at.id), tallyOf(read.tallies, at.before)];
   if (fresh.invocations < STAGES.floor) {
     did(`${where}: ${fresh.invocations} invocations of ${at.id} over its hold, under the floor ` +
         `of ${STAGES.floor}, so its errors decide nothing: ${at.reach === "smoked"

@@ -179,16 +179,19 @@ It never counts as "absent".
    location the deployment had not reached yet) is held `soak_s` again and run again, whole,
    up to `smoke_retries` times; any other failure, or an ignored override past them, stops
    the run with the doors split, which `--mode rollback --record <run id>` ends.
-   At a split real traffic meets the new version, every Worker's: each is held `hold_s`, then
-   its invocations over the hold are counted from Workers Logs, by version and outcome
+   At a split real traffic meets the new version, every Worker's: each is held `hold_s`, after
+   the doors' smoke so the count holds none of its requests, then its invocations over the
+   hold are counted from Workers Logs, by version and outcome
    (`health.ts`). Once the new version answered `floor` of them, an error rate above its
    version before's by more than `margin_pct` points stops the run there, as a failed smoke
    does; under the floor its errors decide nothing, and the line says what did. A read that
    fails stops the run, never a pass. The splits need the token's Workers Observability Read
-   (above): before any change the plan counts the doors' invocations of the version they
-   serve over the last hour, and a token without it makes the plan say no Worker takes the
-   splits this run, which then go from 0% to 100%; none counted (their cron runs every 10
-   minutes) stops the run, since the splits' read would read nothing.
+   (above): before any change the plan counts the doors' invocations of any version over the
+   last hour, by the splits' own query, and a token without it makes the plan say no Worker
+   takes the splits this run, which then go from 0% to 100%; none counted (their cron runs
+   within every hour) stops the run, since the splits' read would read nothing. The splits
+   lengthen the apply job by about 15 minutes, 12 of them the holds; its timeout is 50
+   (`platform-deploy.yml`, the arithmetic beside it).
    Before `routes` hands the doors their routes (every `dark` run until
    the cutover, and the cutover's own `routes` run, which hands them over after the Workers)
    no request reaches them, so the plan says each Worker is not smoked and the run goes

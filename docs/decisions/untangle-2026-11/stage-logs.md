@@ -102,9 +102,13 @@ only dispatch the workflow.
 - [ ] untangle/stage-end: deletes mode `logs` with the stage (its test fails once `host` is
   the zone), the workflow's `minutes`, `worker` and `filter` inputs and the checklist's bullet.
 
-- [ ] live: the founder adds Workers Observability Write (Account, Workers Observability, Edit)
+- [x] ~~live: the founder adds Workers Observability Write (Account, Workers Observability, Edit)
   to the `CLOUDFLARE_API_TOKEN` token; then a dispatch of `logs` on `main` reads the stage's
-  two failures, and the redactor is checked against what the Workers really log.
+  two failures, and the redactor is checked against what the Workers really log.~~ The
+  founder's step is now `docs/host-actions.md`'s row "Workers Logs read on the deploy token"
+  (Read, the least group the query takes: `deploy-splits.md`); the rest is owed anew:
+- [ ] live: once that row is done, a dispatch of `logs` on `main` reads the stage's two
+  failures, and the redactor is checked against what the Workers really log.
 - The event's `source` shape for `console.error(message, error)` is not in the schema
   (`source` is "string or object"). The printer prints any `stack` it holds as lines and the
   rest as JSON, so it shows what is logged either way; the live dispatch above shows the shape.

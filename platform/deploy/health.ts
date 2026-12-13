@@ -9,9 +9,14 @@
  *
  * The query is the logs mode's (`Cloudflare.telemetry`): a `calculations` view counting those
  * logs grouped by version and outcome, its fields as Cloudflare's OpenAPI schema
- * (`cloudflare/api-schemas` `openapi.json`, `telemetry.query`) names them, read 2026-12-13.
- * `count` is "the sum of the sample intervals of the stored events", so a sampled day still
- * counts both versions alike. It reads only; `dry` keeps it out of the account's history.
+ * (https://raw.githubusercontent.com/cloudflare/api-schemas/main/openapi.json,
+ * `telemetry.query`) names them, read 2026-12-13. It filters by Worker and log type alone, each
+ * an `in` of one value (the schema's filter leaf: "in, not_in (comma-separated values)"), never
+ * by version: every version the Worker ran is counted and read from the groups, so the plan's
+ * read before any change (any version of the doors') and a split's (its two versions) send the
+ * one query, and the first proves the second's shape reads invocations. `count` is "the sum of
+ * the sample intervals of the stored events", so a sampled day still counts both versions
+ * alike. It reads only; `dry` keeps it out of the account's history.
  */
 import type { Cloudflare } from "./cloudflare.ts";
 
@@ -36,9 +41,8 @@ const FAILED: Readonly<Record<string, boolean>> = Object.freeze({
 const VERSION = "$workers.scriptVersion.id";
 const OUTCOME = "$workers.outcome";
 
-/** The query's body (`telemetry.query`) counting `script`'s invocations of `versions`. */
-function countQuery(script: string, versions: readonly string[], from: Date, to: Date):
-    Record<string, unknown> {
+/** The query's body (`telemetry.query`) counting `script`'s invocations, by version. */
+function countQuery(script: string, from: Date, to: Date): Record<string, unknown> {
   const filter = (key: string, value: string) => ({ key, operation: "in", type: "string", value });
   return {
     queryId: "tinyassets-deploy-health", view: "calculations", chartType: "aggregate",
@@ -46,8 +50,7 @@ function countQuery(script: string, versions: readonly string[], from: Date, to:
     parameters: {
       datasets: ["cloudflare-workers"],
       filterCombination: "and",
-      filters: [filter("$metadata.service", script), filter("$metadata.type", "cf-worker-event"),
-                filter(VERSION, versions.join(","))],
+      filters: [filter("$metadata.service", script), filter("$metadata.type", "cf-worker-event")],
       calculations: [{ operator: "count", alias: "invocations" }],
       groupBys: [{ type: "string", value: VERSION }, { type: "string", value: OUTCOME }],
     },
@@ -55,19 +58,16 @@ function countQuery(script: string, versions: readonly string[], from: Date, to:
 }
 
 /**
- * Each of `versions`' tally in a count's `result`, none counted for a version it lists no
- * invocation of. An answer out of shape, a version not asked for, or an outcome not in
- * `FAILED` throws: a count is never guessed.
+ * The tally of each version a count's `result` lists, by version id. An answer out of shape,
+ * or an outcome not in `FAILED`, throws: a count is never guessed.
  */
-export function talliesOf(result: unknown, versions: readonly string[]):
-    Record<string, Tally> {
+export function talliesOf(result: unknown): Readonly<Record<string, Tally>> {
   const bad = (why: string) => new Error(`the Workers Logs count answered out of shape (${why})`);
   const calculations = (result as { calculations?: unknown } | null)?.calculations;
   if (!Array.isArray(calculations)) {
     throw bad("no calculations");
   }
-  const tallies = Object.fromEntries(versions.map((version) =>
-    [version, { invocations: 0, errors: 0 }]));
+  const tallies: Record<string, Tally> = {};
   const aggregates = calculations.length === 0 ? []
     : (calculations[0] as { aggregates?: unknown } | null)?.aggregates;
   if (!Array.isArray(aggregates)) {
@@ -79,26 +79,31 @@ export function talliesOf(result: unknown, versions: readonly string[]):
       ? (groups as { key?: unknown; value?: unknown }[]).find((one) => one?.key === key)?.value
       : undefined;
     const [version, outcome] = [group(VERSION), group(OUTCOME)];
-    const tally = typeof version === "string" ? tallies[version] : undefined;
-    if (typeof count !== "number" || tally === undefined || typeof outcome !== "string"
+    if (typeof count !== "number" || typeof version !== "string" || typeof outcome !== "string"
         || !Object.hasOwn(FAILED, outcome)) {
       throw bad(`a count of ${JSON.stringify(version)}, outcome ${JSON.stringify(outcome)}`);
     }
-    tallies[version as string] = { invocations: tally.invocations + count,
-                                   errors: tally.errors + (FAILED[outcome] ? count : 0) };
+    const tally = tallyOf(tallies, version);
+    tallies[version] = { invocations: tally.invocations + count,
+                         errors: tally.errors + (FAILED[outcome] ? count : 0) };
   }
   return tallies;
 }
 
+/** `version`'s tally in `tallies`, none counted when they list no invocation of it. */
+export function tallyOf(tallies: Readonly<Record<string, Tally>>, version: string): Tally {
+  return Object.hasOwn(tallies, version) ? tallies[version]! : { invocations: 0, errors: 0 };
+}
+
 /**
- * `script`'s invocations of each of `versions` from `from` to `to` (`talliesOf`), or the
- * refusal naming the permission the token lacks (`Cloudflare.telemetry`).
+ * `script`'s invocations from `from` to `to`, by version (`talliesOf`), or the refusal naming
+ * the permission the token lacks (`Cloudflare.telemetry`).
  */
 export async function tallies(cloudflare: Cloudflare, account: string, script: string,
-                              versions: readonly string[], from: Date, to: Date):
-    Promise<{ readonly tallies: Record<string, Tally> } | { readonly refused: string }> {
-  const answer = await cloudflare.telemetry(account, countQuery(script, versions, from, to));
-  return "refused" in answer ? answer : { tallies: talliesOf(answer.result, versions) };
+                              from: Date, to: Date):
+    Promise<{ readonly tallies: Readonly<Record<string, Tally>> } | { readonly refused: string }> {
+  const answer = await cloudflare.telemetry(account, countQuery(script, from, to));
+  return "refused" in answer ? answer : { tallies: talliesOf(answer.result) };
 }
 
 /** `tally`'s share of failed invocations, 0 of none. */
