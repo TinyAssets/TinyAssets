@@ -29,19 +29,28 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
 
 1. **One `beforeEach`/`afterEach` pair beside the suite's `before`/`after`.** What a test
    changes of the owner's saved state is put back after it, pass or fail: the policy as the test
-   found it (rewritten only when it differs, the write's 200 asserted), and each run left
-   `waiting` cancelled (each 200 asserted, the list asserted one page). A new test cannot forget
-   it. Each restore in a `finally`, or a `t.after` per test, was six copies a new test could
-   forget.
-2. **The pin is kept by name.** "the owner makes an agent ..." writes helper's pin, which later
-   tests run on; it calls `keepPolicy()` after the write. Code mode, kept until now only because
-   nothing put it back, now goes back after "every screen opens ..."; nothing after reads it but
-   the CSRF test, which flips whatever it reads.
+   found it (rewritten only when it differs, the write's 200 asserted), each connection the test
+   opened revoked (active ids compared with the test's start, each revoke's 200 asserted), and
+   each run left `waiting` cancelled (each 200 asserted, the list asserted one page). A new test
+   cannot forget it. Each restore in a `finally`, or a `t.after` per test, was copies a new test
+   could forget.
+2. **What later tests build on is kept by name** (`keep()`, the policy and the connections as
+   they stand). "the owner makes an agent ..." keeps helper's pin after its write; "the sources
+   screen offers ..." keeps the Groq key once its table shows it. Code mode, kept until now only
+   because nothing put it back, now goes back after "every screen opens ..."; nothing after
+   reads it but the CSRF test, which flips whatever it reads. The Test OAuth connection, which no
+   later test reads (M10), now goes after its own test.
 3. **The hooks act only while the page holds the owner's session** (`signedIn`), the one `api`
    calls with: none before the first test signs in, none after "a screen still loading never
    paints over the signed-out view" signs out.
 4. **The inline restores go**, with the `before` reads only they used. The moves test keeps its
-   assertion that drifter's run still waits; the hook stops it.
+   assertion that drifter's run still waits, and the handed-run test (#6082, merged in) its own
+   that its run waits; the hook stops both. The no-credit test's unasserted Disconnect click
+   goes. The key test's disconnect of the MCP server's key stays: it is the step the test asserts
+   (disconnected where it is shown, under its own heading), and the hook revokes the key only
+   when a step before it failed.
+5. **Review 6320531920's nit** (the two keys a failing step left connected) is decision 1's
+   connections half, rather than a `finally` in each test.
 
 ## Mutations
 
@@ -51,9 +60,15 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
 | M2 | the moves test expects its move to `["mutated"]` | 4 fail: 9, 15, 16, 17 | 1 fails: 9 |
 | M3 | the hook cancels runs in state `"mutated"`, not `"waiting"` | - | 3 fail: 15, 16, 17 |
 | M4 | the hook never writes the policy back | - | 4 fail: 10, 14, 18, 30 |
-| M5 | the pin test skips `keepPolicy()` | - | 5 fail: 10, 12, 13, 18, 30 |
+| M5 | the pin test skips its keep | - | 5 fail: 10, 12, 13, 18, 30 |
+| M6+M7 | the no-credit test waits for "mutated"; the key test expects its server's key among the keys (one run) | 5 and 10 fail; OpenRouter and the server's key stay active through every later test | 5 and 10 fail; after each, the active connections are Groq and Test OAuth alone |
+| M8 | the hook revokes nothing | - | none fail; OpenRouter stays active through every later test (probe) |
+| M9 | the Groq test skips its keep | - | 36 fail, from 7 on |
+| M10 | the Test OAuth test skips the keep it then had | - | none fail, so that keep went |
 
-Unmutated: `npm run test:app -w doors` 47 of 47.
+M6 to M8 read the active connections after each test with a probe copy of the suite (an extra
+`afterEach` logging `connections/list`, run after the hook's). No test reads a stray key, so M8
+fails none; the probe is its proof. Unmutated: `npm run test:app -w doors` 47 of 47.
 
 ## Left, and why
 
@@ -61,12 +76,17 @@ Unmutated: `npm run test:app -w doors` 47 of 47.
   the hook runs. None does today: the suite's Playwright waits (30 s) end before each test's
   budget (60 s or more), so a failed step throws first. Nothing to fix until a test's own wait
   outlasts its budget.
-- Files and connections are story state most tests keep, so the hook holds neither; a test that
-  writes either for itself alone puts it back in a `finally`.
+- Files are story state most tests keep, so the hook does not hold them; a test that writes
+  files for itself alone puts them back in a `finally`.
 
 ## Owed
 
-- [ ] #6082 (`untangle/place-app-names`) drops its new test's inline cancel ("so no later test
-  finds it"), keeping its `waiting` assertion, when it merges `origin/main` after this.
-- [ ] #6080 (`untangle/custom-source-app`) puts its new test's `/workspace/sources` removal and
-  its key's disconnect in a `finally`, when it merges `origin/main` after this.
+- [x] ~~#6082 (`untangle/place-app-names`) drops its new test's inline cancel ("so no later test
+  finds it"), keeping its `waiting` assertion, when it merges `origin/main` after this.~~ #6082
+  merged first, so this PR merged it in and dropped the cancel, keeping the assertion.
+- [x] ~~#6080 (`untangle/custom-source-app`) puts its new test's `/workspace/sources` removal and
+  its key's disconnect in a `finally`, when it merges `origin/main` after this.~~ The hook now
+  revokes a connection a test opened, so only the files are #6080's.
+- [ ] #6080 (`untangle/custom-source-app`) puts its new test's `/workspace/sources` removal in a
+  `finally` when it merges `origin/main` after this; its key's disconnect is the hook's on a
+  failure.

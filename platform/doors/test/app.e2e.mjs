@@ -750,11 +750,10 @@ test("a run handed to the owner's AI app names that app, and whether its agent h
     await page.unroute("**/app/api/runs", listing);
     await page.unroute("**/app/api/agent/status", status);
   }
-  // The run itself still waits: the owner stops it, so no later test finds it.
+  // The run itself still waits.
   const { body: { runs: [run] } } = await api("runs");
   assert.deepEqual([run.agent, run.state, run.app, run.app_verified, run.handoff_read],
                    ["handed", "waiting", null, null, null]);
-  assert.equal((await api("agent/cancel", { run_id: run.run_id })).status, 200);
 });
 
 test("a key runs only by the owner's choice, each made apart and written to their policy: the " +
