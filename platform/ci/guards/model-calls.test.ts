@@ -27,8 +27,8 @@
  *   cannot resolve (`any`, an unresolved import), which no table allows. A call the guard
  *   allows hands pi-ai a `fetch` of ours, so it reaches no network.
  * - **The network**, by the compiler's types. A reach is an expression (a name, a member or
- *   key read, a call, a shorthand property's value, an object or array literal; not a type,
- *   nor a store into a field) that is one of three:
+ *   key read, a call, a shorthand property's value, an object or array literal, a cast
+ *   (`as`, `<T>`) or `satisfies`; not a type, nor a store into a field) that is one of three:
  *   1. A function that opens, called or handed on. A fetch whose body is not read here (the
  *      runtime's, `globalThis[("fetch")]`, a package's, Electron's `net.fetch`, or one handed
  *      to our code as a value: a parameter, a property, a field, `this.#o.fetch`), a fetch
@@ -1164,8 +1164,8 @@ const handedOn = (type: ts.Type, checker: ts.TypeChecker): string =>
 
 /**
  * Each reach of the network in `files`, by the compiler: every expression (a name, a member
- * read, a key read, a shorthand property's value, an object or array literal) whose type is a
- * fetch whose body we do not
+ * read, a key read, a shorthand property's value, an object or array literal, a cast or
+ * `satisfies`) whose type is a fetch whose body we do not
  * read (the runtime's, a package's, or one handed to us as a value: a parameter, a property)
  * or a listed opener (`OPENERS`), by its type or any member of the union or intersection it
  * is read on (`declaredBy`), called or handed on; and every expression whose value
@@ -1190,6 +1190,8 @@ function reaches(files: ReadonlyMap<string, string>, at: Compiled): Hit[] {
             || ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isAwaitExpression(node)
             || written(node) || node.kind === ts.SyntaxKind.ThisKeyword
             || ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node)
+            || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)
+            || ts.isTypeAssertionExpression(node)
           ? node as ts.Expression : null;
       if (expression !== null && !inType(expression) && !stored(expression)
           && !readFrom(expression, checker)) {
@@ -1627,6 +1629,10 @@ describe("the no-model-call guard", () => {
         "export const deps: Record<string, unknown> = { pool };",
         "export const deep = (): unknown => ({ a: [{ pool }] });",
         "export const told = () => console.log(\"x\", { pool });",
+        "export const recast = () => viaAny(pool as Dispatcher, \"x\");",
+        "export const vouched = () => viaAny({ pool } satisfies { pool: Agent }, \"x\");",
+        "export const asserted = () => viaAny(<Dispatcher>pool, \"x\");",
+        "export const loose = () => viaAny(pool as any, \"x\");",
       ].join("\n"),
       "gateway/src/probe-taint.ts": [
         take("createModels"),
@@ -1647,6 +1653,8 @@ describe("the no-model-call guard", () => {
       ...at(25, "{ pool: Agent; } handed on"), ...at(26, "{ pool: Agent; } handed on"),
       ...at(27, "{ pool: Agent; } handed on"),
       ...at(28, "{ a: { pool: Agent; }[]; } handed on"), ...at(29, "{ pool: Agent; } handed on"),
+      ...at(30, "Dispatcher handed on"), ...at(31, "{ pool: Agent; } handed on"),
+      ...at(32, "Dispatcher handed on"), ...at(33, "Agent handed on"),
       "gateway/src/probe-taint.ts:2: MutableModels handed on",
     ]);
   });
