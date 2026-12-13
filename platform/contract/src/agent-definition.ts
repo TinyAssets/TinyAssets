@@ -532,7 +532,10 @@ function hookMatch(value: unknown, name: string, what: string): HookMatch {
 
 // ---- manifest.json ----
 
-/** `manifest.json`: what a package is, the words a picker shows beside its folder's name. */
+/**
+ * `manifest.json`: what a package is, the words the template picker will show beside its
+ * folder's name once it is built (`untangle/template-picker`).
+ */
 export interface AgentPackage {
   readonly description: string;
 }

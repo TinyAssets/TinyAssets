@@ -33,9 +33,10 @@ one, and installing it copies it. The format and install by copy come before the
      `file_rename` would have left stale: a copy of `main` as `writer` still said `main`. The
      vendors' manifests need a name because a plugin lives in a cache or a marketplace's list
      apart from its folder's name; Agent Skills, whose skill is a folder like ours, require
-     the name to equal the folder's. The template picker lists `/workspace/agents/*/` holding
-     a manifest by folder and description, and the package directory (owed below) names a
-     published one by its owner and folder; the installer names the copy either way.
+     the name to equal the folder's. The template picker, once built, will list
+     `/workspace/agents/*/` holding a manifest by folder and description, and the package
+     directory (owed below) will name a published one by its owner and folder; the installer
+     names the copy either way.
    - No `version` (a copy is never updated from its package), no list of files (the folder's
      layout is the list), none of the starter's `class`, `widens` or `retired` (its update rule
      over a workspace it keeps current, which a copy never has).
@@ -48,16 +49,21 @@ one, and installing it copies it. The format and install by copy come before the
    `packageCopy`), on every profile (the directory's, the custom connector's and a run's)
    and the owner app's `tools/<name>`. Its words say copy, not install: nothing TinyAssets
    serves an agent asks it to install anything (`doors/guards/served.test.ts`, the
-   connector directories' rule), and the install is a copy. It is a write in the owner's trees (`ownersTree`, as
-   `file_write` there): the owner in its session, a full grant or its runs; never a narrowed
-   grant. It reads the manifest and the agent's JSON files whole and checks each by its reader;
-   a folder with no manifest or no `agent.json` is no package (`invalid`). Then the files plane
-   copies the folder in one transaction (`Files.copy`): each file the same stored content, no
-   byte read or sent, as the caller's write under its quota (the owner's index and a
-   client's share alike), never over anything (`exists`), and refused `conflict` when a file
-   it checked changed meanwhile. A starter's pending update (`<file>.ta-new`) stays behind:
-   it offers main the newer version, and the starter never keeps the copy current. History reads `mkdir` and
-   `write` (no new op, so no migration).
+   connector directories' rule), and the install is a copy. It is a write in the owner's
+   trees (`ownersTree`, as `file_write` there): the owner in its session, a full grant or its
+   runs; never a narrowed grant. It reads the manifest and the agent's JSON files whole and
+   checks each by its reader; a folder with no manifest or no `agent.json` is no package
+   (`invalid`). Then the files plane copies the folder in one transaction (`Files.copy`):
+   - each file the same stored content, no byte read or sent;
+   - as the caller's write under its quota (the owner's index and a client's share alike);
+   - never over anything (`exists`), and refused `conflict` when a file it checked changed
+     meanwhile;
+   - no path past `MAX_PATH_BYTES`, which no door could name (`invalid`, before anything is
+     written; review 6319582591), held by the one check a rename and a sync's conflict copy
+     use too (`files.ts` `rebased`);
+   - a starter's pending update (`<file>.ta-new`) left behind: it offers main the newer
+     version, and the starter never keeps the copy current.
+   History reads `mkdir` and `write` (no new op, so no migration).
 4. **The whole read is shared.** `Launcher.#whole` and `definitionText` moved to
    `owner/src/whole.ts`, which the admission and the install both call, under the recorded
    ceiling `ADMITTED_FILE_BYTES` (its `limits-audit.md` row and its `holds.ts` comment name
@@ -76,6 +82,10 @@ one, and installing it copies it. The format and install by copy come before the
 - Fixed, a hidden link: `main`'s `AGENTS.md` named its own folder, so any copy read main's soul.
 - Fixed, a copy waiting to happen: the whole read of an owner's JSON file was the launcher's
   private method; the install would have been its second copy. One function now.
+- Fixed (review 6319582591), a bound left out twice: `Files.rename` built each moved path with
+  no length check, and `Files.copy` copied that; a move into a longer name could commit a path
+  past `MAX_PATH_BYTES` that no door can name. Rename, copy and the sync's conflict copy now
+  share one check (`rebased`), each refusing before it writes.
 - Kept: the app's "New agent" form, until the template picker replaces it (call 8).
 - Added: none of the four kinds. `Files.copy`'s `expected` is the install's check that what it
   copies is what it read; the copy has no other caller yet, and the picker will be one.

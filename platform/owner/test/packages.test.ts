@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { OWNER } from "../src/authority";
 import { FILE_INDEX_FULL, FILE_SHARE } from "../src/files";
 import { INDEX_BYTES } from "../src/manifest";
+import { MAX_PATH_BYTES } from "../../contract/src/limits";
 import { carried, NEWER } from "../src/starter-package";
 import { AGENTS_OWNER_ONLY } from "../src/paths";
 import { MUSE, rig, type Rig } from "./ledger-support";
@@ -48,7 +49,8 @@ describe("a package's install", () => {
       .toBe(carried().files.find((file) => file.path === `${MAIN}/AGENTS.md`)!.text);
     const before = await stat(r, "/workspace/agents/writer/AGENTS.md");
     expect(await failure(() => install(r, MAIN, "writer")))
-      .toMatchObject({ code: "exists", message: "exists: /workspace/agents/writer is there already" });
+      .toMatchObject({ code: "exists",
+                       message: "exists: /workspace/agents/writer is there already" });
     expect(await stat(r, "/workspace/agents/writer/AGENTS.md")).toEqual(before);
   });
 
@@ -59,6 +61,23 @@ describe("a package's install", () => {
     expect(await stat(r, `/workspace/agents/writer/AGENTS.md${NEWER}`)).toBeNull();
     expect(await textOf(r, "/workspace/agents/writer/AGENTS.md"))
       .toBe(await textOf(r, `${MAIN}/AGENTS.md`));
+  });
+
+  it("copies no path past the bytes a path may hold, which no door could name", async () => {
+    const r = await rig();
+    await write(r, "/workspace/packages/p/manifest.json", JSON.stringify(MANIFEST));
+    await write(r, "/workspace/packages/p/agent.json", JSON.stringify(AGENT));
+    let path = "/workspace/packages/p";
+    while (MAX_PATH_BYTES - path.length > 201) {
+      path += `/${"d".repeat(200)}`;
+    }
+    await write(r, `${path}/`.padEnd(MAX_PATH_BYTES, "f"), "deep");
+    expect(await failure(() => install(r, "/workspace/packages/p", "writer01")))
+      .toMatchObject({ code: "invalid", message: `a path below would pass the ` +
+                       `${MAX_PATH_BYTES} bytes a path may hold, which no door could name` });
+    expect(await stat(r, "/workspace/agents/writer01")).toBeNull();
+    // A new folder no longer than the package's fits.
+    expect((await install(r, "/workspace/packages/p", "x")).agent).toBe("x");
   });
 
   it("copies nothing past the owner's index or a client's share of it", async () => {

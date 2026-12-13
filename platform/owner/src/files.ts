@@ -513,6 +513,23 @@ function pathOf(e: StoredEntry): string {
   return `${e.parent}/${e.name}`;
 }
 
+/**
+ * `rest`, the end of a valid path ("" for none), under `to`, a valid path: a rename's or a
+ * copy's moved entry, a conflict copy's. Each part is valid, so only the joined length can
+ * fail: one past `MAX_PATH_BYTES` is a path no door could name, refused by `refuse`.
+ */
+function rebased(to: string, rest: string, refuse: () => Refusal): string {
+  const path = to + rest;
+  if (utf8Bytes(path) > MAX_PATH_BYTES) {
+    throw refuse();
+  }
+  return path;
+}
+
+/** A rename's or a copy's refusal for a path below it that would pass `MAX_PATH_BYTES`. */
+const pastPathBytes = () => new Refusal("invalid", `a path below would pass the ` +
+  `${MAX_PATH_BYTES} bytes a path may hold, which no door could name`);
+
 function shown(e: StoredEntry): Entry {
   return { path: pathOf(e), kind: e.kind, version: e.version, etag: etag(e), size: e.size,
            mode: e.mode, mtime_ms: e.mtime_ms, writer: e.writer };
@@ -2086,12 +2103,14 @@ export class Files {
       // go last: each content is held by its new entry before its old one lets go, so a
       // move never leaves content unreferenced.
       const tree = [moving, ...(moving.kind === "dir" ? this.#below(source) : [])];
+      const paths = tree.map((entry) =>
+        rebased(target, pathOf(entry).slice(source.length), pastPathBytes));
       for (const entry of tree) {
         this.#record(pathOf(entry), "rename_from", null, null, 0, 0, options.writer, now);
       }
       let moved: StoredEntry | undefined;
-      for (const entry of tree) {
-        const path = target + pathOf(entry).slice(source.length);
+      for (const [at, entry] of tree.entries()) {
+        const path = paths[at]!;
         const version = this.#record(path, "rename_to", entry.kind, entry.content_id,
                                      entry.size, entry.mode, options.writer, now);
         const made = this.#upsert(path, entry.kind, version, entry.content_id, entry.size,
@@ -2134,10 +2153,12 @@ export class Files {
       if (this.#entry(target) !== undefined) {
         throw new FileFault("exists", `${target} is there already`);
       }
-      const made = this.#mkdir(target, "", false, options.writer, now);
       const below = this.#below(source).sort((a, b) => pathOf(a) < pathOf(b) ? -1 : 1);
-      for (const entry of below) {
-        const path = target + pathOf(entry).slice(source.length);
+      const paths = below.map((entry) =>
+        rebased(target, pathOf(entry).slice(source.length), pastPathBytes));
+      const made = this.#mkdir(target, "", false, options.writer, now);
+      for (const [at, entry] of below.entries()) {
+        const path = paths[at]!;
         if (entry.kind === "dir") {
           this.#mkdir(path, "", false, options.writer, now);
         } else if (!path.endsWith(NEWER)) {
@@ -2573,11 +2594,8 @@ export class Files {
     for (let n = 1; n <= most; n++) {
       const copy = storedPath(`${parentOf(at)}/${conflictName(nameOf(at), epoch, n)}`);
       if (!taken.has(nameOf(copy))) {
-        if (utf8Bytes(copy + rest) > MAX_PATH_BYTES) {
-          throw new Refusal("refused", "the conflict copy's path would pass 4096 bytes; " +
-                            "the sandbox keeps this file and reports it each sync");
-        }
-        return copy + rest;
+        return rebased(copy, rest, () => new Refusal("refused", "the conflict copy's path " +
+          "would pass 4096 bytes; the sandbox keeps this file and reports it each sync"));
       }
     }
     throw new Refusal("refused", "too many conflict copies of this path in this epoch");
