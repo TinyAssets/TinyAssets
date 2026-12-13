@@ -19,7 +19,7 @@ it had read, and a file tool's conflict is a 200 that `called` took as written.
   main-only jobs in the `production` environment. No Worker binding writes it. The canary
   owner's agents have no path to it.
 - **Every full run that may have begun is recorded.** A throw out of the loop or out of
-  `failedFields` writes `passed: false` before it propagates: with the run as `converse` last
+  `failedFields` (`readBack` since `canary-full-run.md`, which reads every run's receipt) writes `passed: false` before it propagates: with the run as `converse` last
   answered it and the move's answer, or with `run: null` when the first `converse` failed. The
   owner launches a run before it answers (`agentSubmit`: `launch`, then `settledWithin`), so a
   first `converse` that answered a 5xx, or whose held request dropped, may have started one. A
