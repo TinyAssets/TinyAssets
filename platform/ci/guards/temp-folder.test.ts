@@ -1,8 +1,9 @@
 /**
  * A run's temp folder, where every Workers pool keeps its bindings' storage, is in memory on
  * Linux unless the run's caller named its own (`ci/temp.ts` `tempFolder`, which refuses a
- * memory folder without room). This file imports nothing that makes a project, so what it
- * reads is what its run's config set before this worker started.
+ * memory folder that is missing or unreadable, not a tmpfs, under the room a run needs, or
+ * runs no programs). This file imports nothing that makes a project, so what it reads is what
+ * its run's config set before this worker started.
  *
  * Merge group 49120780847's doors leg and run 49121489777's dry-run ci leg failed at their
  * class timeouts on a runner whose disk was slow and whose CPU was not: the calibration read

@@ -7,9 +7,10 @@
  * their own temp folders there too. On a runner's disk they are as slow as its busiest
  * neighbour, which the calibration (`classes.ts`, CPU alone) never reads
  * (`docs/decisions/untangle-2026-11/ci-runner-drift.md`). Each project's config chooses it
- * (`project.ts`), and so does `sandbox/root-tests.mjs`, before its preflight and its boxes'
- * Node, so the preflight checks the folder the boxes use. macOS and Windows mount no memory
- * folder by default, and keep theirs.
+ * (`project.ts`), and so does `sandbox/root-tests.mjs`, before its sweep, its preflight and its
+ * boxes' Node, which it asks of the folder through `runsPrograms` (its preflight mounts a tmpfs
+ * of its own there, and checks nothing of the folder). macOS and Windows mount no memory folder
+ * by default, and keep theirs.
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, statfsSync, writeFileSync } from "node:fs";
