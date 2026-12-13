@@ -13,7 +13,7 @@ export const SITE = {
   app: "https://tinyassets.io/app",
   /** The one public MCP endpoint (Claude.ai / ChatGPT connector URL). */
   mcp: "https://tinyassets.io/mcp",
-  repo,
+  repo: legal.platform_repo,
   /**
    * The Android app: Google Play's opt-in page for the closed test. This is the
    * only install path the site offers people -- a Play install keeps updating.

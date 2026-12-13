@@ -40,18 +40,26 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
    page's licence link and the fine print's repository from `SITE.repo`, as `layout.tsx`'s link
    is: the URL's twelve copies in the site's sources become the legal record's one. `llms.txt` is
    static and keeps its two; the guard holds them to the record (decision 3).
-3. **The guard** (`platform/ci/guards/site-links.test.ts`) reads the site's published folders
-   (`app`, `components`, `lib`, `public`) and every string of `SITE` and of the legal record,
-   each loaded as the site loads it. A link to a path of main names a path git lists in the
-   checkout: written out, by any of GitHub's routes (`tree`, `blob`, `raw`, `edit`, `commits`) or
-   on its raw host (with or without `refs/heads`), or built on a `SITE` or `legal` string in a
-   template (`${SITE.designSystem}/x`, `${legal.platform_repo}/blob/main/x`) or a concatenation
-   (`SITE.repo + "/blob/main/x"`). A link built on any other name (`site.ts`' own `repo`) is
-   read only through the `SITE` value it makes. Every GitHub repository those files and values
-   name, with or without its scheme, is `platform_repo`'s, so a rename that leaves a copy fails.
-   A `platform_repo` that is no GitHub repository's URL fails the guard. It runs on every PR, and
-   in the dry run's ci leg on the manifest's tree, so it holds the site past the cutover, where
-   the cutover guard is deleted.
+3. **The guard** (`platform/ci/guards/site-links.test.ts`) reads what the site publishes and
+   builds its pages from: its folders (`app`, `components`, `lib`, `public`) and the source of
+   each package it takes from this repository, a `file:` dependency of its `package.json`
+   (`WebSite/design-system/src`, which `build.mjs` bundles into the `dist` that `next.config.mjs`
+   transpiles); and every string of `SITE` and of the legal record, each loaded as the site
+   loads it. A link to a path of main names a path git lists in the checkout: written out, with
+   or without a scheme or `www.`, by any of GitHub's routes (`tree`, `blob`, `raw`, `edit`,
+   `commits`) or on its raw host (with or without `refs/heads`), or built in a template or a
+   concatenation on a `SITE` or `legal` string or on a name a file declares from one
+   (`const base = SITE.repo;`), which the guard follows through that file. Any other reference
+   to the repository fails the guard, as one it cannot read to a literal path (Fact 8): a link
+   that goes on with a computed part (`${SITE.repo}/blob/main/${path}`, `+ path`), a member of
+   one of those strings (`.replace`), one used anywhere but whole (a call's argument, a ternary,
+   an assignment), an exported declared name, and the records taken whole (`= SITE`, `SITE[`,
+   `SITE as`, `site.SITE`). Every GitHub repository those files and values name, with or without
+   its scheme, is `platform_repo`'s, so a rename that leaves a copy fails. A `platform_repo` that
+   is no GitHub repository's URL fails the guard. It runs on every PR, and in the dry run's ci
+   leg on the manifest's tree, so it holds the site past the cutover, where the cutover guard is
+   deleted. The fine print's repository is printed whole (`{SITE.repo}`), its scheme with it,
+   since the guard refuses the `.replace` that dropped it.
 4. **`rules.ts` owes nothing**, and the manifest's edit of it is exact: its docstring's last three
    lines, the manifest's guard and the window's gate, are whole lines the edit cuts. The `anchors`
    mark goes, so the gate counts one anchored entry fewer (92). The gate now refuses on

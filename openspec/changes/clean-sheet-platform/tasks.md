@@ -784,9 +784,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   surface gone or rebuilt on a platform door (`founder-answers.md` call 18); the developers
   page's handle table and Python source path, the old stack's, rewritten. Its links to the
   deleted specs went before the window, so the window's gate can open, and a ci guard holds the
-  site's links to main, written out or built on a `SITE` or `legal` string, to the tree, and
-  every repository it names to `platform_repo` (`untangle/site-spec-links`, done:
-  `site-spec-links.md`).
+  links to main in what the site publishes, its design system's source with it, to the tree,
+  fails on a reference to the repository it cannot read to a path, and holds every repository
+  named to `platform_repo` (`untangle/site-spec-links`, done: `site-spec-links.md`).
 - [x] The mark's source is `WebSite/brand/mark.py`; the cutover manifest lists the old copy
   and the retired tray and onboarding exports and checks (d3 §C6 F4, `site-mark.md`).
 - [ ] The live stage's four PRs (d3 §H), in order, as cut in `untangle-2026-11/stage.md`: the
