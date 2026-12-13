@@ -43,30 +43,35 @@
  *      every dispatcher's `request`, `stream`, `pipeline`, `dispatch`, `connect` and
  *      `upgrade`, and Electron's request, WebSocket, window load, download, browser open,
  *      preconnect and update check.
- *   2. A conversion: a value whose type carries the network (`carries`: it has a member that opens,
- *      or a pi-ai model call, or holds a value that does as a member, an index, a type argument or
- *      an answer, however deep, an ES private member aside: an undici dispatcher, a Node socket or
- *      agent, Electron's session, the global object, a pi-ai models object, a literal written with
- *      one, `{ a: [{ pool }] }`), where it is taken as a type (`takenAs`: a package call's own type
- *      parameter, for an argument after the first or a literal written in one, as `Object.assign`'s
- *      source; a cast's; a parameter of ours as declared; else the contextual type of an argument,
- *      a return, an initializer, an assignment or a literal's member) that loses it (`escapes`):
- *      one that is `any` or `unknown`, or lacks one of its openers, or holds it as no opener (`{}`,
- *      an `EventEmitter`, a type parameter with no bound, a type of ours: `{ request(o):
- *      Promise<unknown> }` for an undici `Agent`); a type of ours that lacks a member which carries
- *      it; an index signature that takes such a member as a type that loses it (`Record<string,
- *      unknown>`); a member of ours, a package type's type argument, or an element, index or answer
- *      that loses one in turn, past four levels any that carries; a union with any member it fits
- *      that loses it (any member, where it fits none); or a callback of ours a package hands one,
- *      or a written function so handed (`calledBack`, a rest parameter taking each from its place
- *      on), one wrapped in casts taken as its outermost cast is (`castOuter`), so its own
- *      parameters are read. None where its own type flows on (`const p = pool`), a pattern with no
- *      type reads it, at `satisfies`, where it is awaited, or where it is taken as a type of its
- *      own package's that declares each of its openers (a `Dispatcher` parameter, not Electron's
- *      `BaseWindow` for a `BrowserWindow`): its openers are counted where called. And an `any`,
- *      `unknown` or `never`, written or cast, taken as a type that hands a carrier (`hands`:
- *      `pool.on("connect", h)` for an `h: any`, a `Dispatcher` parameter): opting out of typing
- *      where a package hands one is a reach.
+ *   2. A conversion: a value whose type can open the network, said to carry it (`canOpen`, the one
+ *      predicate the rule asks: a function that opens, an opener a package declares, a pi-ai model
+ *      call or a fetch that is no binding's, as undici's `Dispatcher['dispatch']` handed to a
+ *      `compose` interceptor; an object with a member that does; or one that holds such a value as
+ *      a member, an index, a union's or intersection's member, a type argument (an array's, a
+ *      tuple's, a promise's) or a function's answer, however deep, an ES private member aside: an
+ *      undici dispatcher, a Node socket or agent, Electron's session, the global object, a pi-ai
+ *      models object, a literal written with one, `{ a: [{ pool }] }`), where it is taken as a type
+ *      (`takenAs`: a package call's own type parameter, for an argument after the first or a
+ *      literal written in one, as `Object.assign`'s source; a cast's; a parameter of ours as
+ *      declared; else the contextual type of an argument, a return, an initializer, an assignment
+ *      or a literal's member) that loses it (`escapes`): one that can open nothing (`any`,
+ *      `unknown`, a function type of ours for `dispatch`; a package's type so only where the value
+ *      itself opens, not a `ServerResponse` taken as a stream), or lacks one of its openers, or
+ *      holds it as no opener (an `EventEmitter`, a type parameter with no bound, a type of ours: `{
+ *      request(o): Promise<unknown> }` for an undici `Agent`); a type of ours that lacks a member
+ *      which carries it; an index signature that takes such a member as a type that loses it
+ *      (`Record<string, unknown>`); a member of ours, a package type's type argument, or an
+ *      element, index or answer that loses one in turn, past four levels any that carries; a union
+ *      with any member it fits that loses it (any member, where it fits none); or a callback of
+ *      ours a package hands one, or a written function so handed (`calledBack`, a rest parameter
+ *      taking each from its place on), one wrapped in casts taken as its outermost cast is
+ *      (`castOuter`), so its own parameters are read. None where its own type flows on (`const p =
+ *      pool`), a pattern with no type reads it, at `satisfies`, where it is awaited, or where it is
+ *      taken as a type of its own package's that declares each of its openers (a `Dispatcher`
+ *      parameter, not Electron's `BaseWindow` for a `BrowserWindow`): its openers are counted where
+ *      called. And an `any`, `unknown` or `never`, written or cast, taken as a type that hands a
+ *      carrier (`hands`: `pool.on("connect", h)` for an `h: any`, `pool.compose(h as any)`, a
+ *      `Dispatcher` parameter): opting out of typing where a package hands one is a reach.
  *   3. A network value the compiler never typed, allowed nowhere ("type it"): the runtime's
  *      opener on an `any` receiver (`(globalThis as any).fetch`, a page's undeclared
  *      `window.fetch`) or undeclared (a page's `XMLHttpRequest`); a module loaded untyped
@@ -94,12 +99,13 @@
  * script: the installer's `tinyassets-install.sh`); what a process the runner starts does (the
  * engine, the owner's own); each new caller of a function of ours whose body holds an allowed reach
  * (`trustedFetch`, which `forward.ts` hands on), counted once where its body is; what a package
- * does with a value its own type keeps; a value spread into a call's arguments, which the compiler
- * takes as no type (`pool.on(...(args as [string, any]))`); a value a package's own declaration
- * types `any` but a call's answer from a carrier; a type predicate or assertion function of ours
- * that narrows a value to a type it does not fit (a cast the compiler does not mark as one); a
- * page's HTML and navigation (a script or link it loads, a form); DNS (a lookup asks no model); and
- * an allowed reach retargeted while its count stands.
+ * does with a value its own type keeps; a value thrown, which a `throw` takes as no type (counted
+ * only where a catch of ours casts it back); a value spread into a call's arguments, which the
+ * compiler takes as no type (`pool.on(...(args as [string, any]))`); a value a package's own
+ * declaration types `any` but a call's answer from a carrier; a type predicate or assertion
+ * function of ours that narrows a value to a type it does not fit (a cast the compiler does not
+ * mark as one); a page's HTML and navigation (a script or link it loads, a form); DNS (a lookup
+ * asks no model); and an allowed reach retargeted while its count stands.
  */
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generative-ai.lazy";
@@ -885,47 +891,63 @@ function within(type: ts.Type, known: WeakMap<ts.Type, boolean>,
   return found;
 }
 
-/** `carries`' answer for each type, by the type. */
-const CARRIERS = new WeakMap<ts.Type, boolean>();
+/** `canOpen`'s answer for each type, by the type. */
+const OPENS = new WeakMap<ts.Type, boolean>();
 
 /**
- * Whether a value of `type` carries the network: an object with a member that opens
- * (`opening`: undici's dispatchers, Node's sockets and agents, Electron's sessions and windows,
- * the global object, pi-ai's models), or one that holds such a value however deep (`held`: a
- * member, an index signature's value, a type argument, an answer). A fetch or an opener itself
- * is a reach wherever it is named (`reaches`).
+ * Whether a value of `type` can open the network (carries it): a function that opens (one a
+ * package declares as an opener or a model call, `opening`: undici's `Dispatcher['dispatch']`,
+ * or a fetch that is no binding's, `fetchLike`), an object with a member that opens (undici's
+ * dispatchers, Node's sockets and agents, Electron's sessions and windows, the global object,
+ * pi-ai's models), or one that holds such a value however deep (`held`: a member, an index
+ * signature's value, a union's or intersection's member, a type argument, as an array's, a
+ * tuple's or a promise's, or a function's answer). The one predicate the conversion rule asks.
  */
-const carries = (type: ts.Type, at: Compiled): boolean => within(type, CARRIERS, (each) =>
-  at.checker.getPropertiesOfType(each).some((member) => opening(member, at)), at.checker);
+const canOpen = (type: ts.Type, at: Compiled): boolean =>
+  within(type, OPENS, (each) => opensItself(each, at), at.checker);
+
+/** `canOpen` before it looks into what a value holds: a function or an object that opens. */
+function opensItself(type: ts.Type, at: Compiled): boolean {
+  const symbol = type.getSymbol();
+  const bound = (symbol?.declarations ?? []).some((declaration) => {
+    const key = keyOf(declaration);
+    return key !== null && BINDINGS.includes(key);
+  });
+  return at.checker.getPropertiesOfType(type).some((member) => opening(member, at))
+    || (type.getCallSignatures().length > 0 && !bound
+        && ((symbol !== undefined && opening(symbol, at)) || fetchLike(type, at)));
+}
 
 /** `hands`' answer for each type, by the type. */
 const HANDERS = new WeakMap<ts.Type, boolean>();
 
 /**
- * Whether a value of `type` hands what carries the network to a function it is given: one of
- * its signatures, or of one it holds however deep, takes such a value (undici's `connect`
- * listener, a handler's method).
+ * Whether a value of `type` hands what can open the network (`canOpen`) to a function it is
+ * given: one of its signatures, or of one it holds however deep, takes such a value (undici's
+ * `connect` listener, a `compose` interceptor handed `dispatch`, a handler's method).
  */
 const hands = (type: ts.Type, at: Compiled): boolean => within(type, HANDERS, (each) =>
   [...each.getCallSignatures(), ...each.getConstructSignatures()].some((signature) =>
     signature.getParameters().some((parameter) =>
-      carries(at.checker.getTypeOfSymbol(parameter), at))), at.checker);
+      canOpen(at.checker.getTypeOfSymbol(parameter), at))), at.checker);
 
 /**
  * Whether a value of `source` taken as `target` leaves the network's type: where one of its openers
  * could no longer be called but through a cast from a type that carries nothing, so unseen. That is
- * where `target` lacks a member that opens on `source`, or holds it as one that does not (`any`,
- * `unknown`, `{}`, `Object`, an `EventEmitter`, a type parameter with no bound, our `{ request(o):
- * Promise<unknown> }` for an undici `Agent`); where a type of ours lacks a member that carries it,
- * or an index signature takes one as a type that loses it; where a member that carries it, a type
- * argument or an answer is taken so; or where a function of ours is handed one (`calledBack`). Into
- * a type of its own package's that declares each of its openers (a `Dispatcher` parameter) a value
- * keeps them, found where they are called, and a package's type is read no deeper than its type
- * arguments: what it holds, it holds as its own types. An `any`, `unknown` or `never` leaves
- * wherever it is taken as a type that hands a carrier (`hands`): opting out of typing where a
- * package hands one. Into a union it leaves where any member it fits loses it (any member, where it
- * fits none). A pair is asked once (`asked`), and one nested past `DEEPEST` counts where it carries
- * the network, the side that misses nothing.
+ * where `target` can open nothing (`canOpen`: `any`, `unknown`, `{}`, a function type of ours for
+ * undici's `dispatch`; a package's type only where `source` itself opens, `opensItself`, as a
+ * package's type holds what it holds as its own), lacks a member that opens on `source`, or holds
+ * it as one that does not (`Object`, an `EventEmitter`, a type parameter with no bound, our `{
+ * request(o): Promise<unknown> }` for an undici `Agent`); where a type of ours lacks a member that
+ * carries it, or an index signature takes one as a type that loses it; where a member that carries
+ * it, a type argument or an answer is taken so; or where a function of ours is handed one
+ * (`calledBack`). Into a type of its own package's that declares each of its openers (a
+ * `Dispatcher` parameter) a value keeps them, found where they are called, and a package's type is
+ * read no deeper than its type arguments: what it holds, it holds as its own types. An `any`,
+ * `unknown` or `never` leaves wherever it is taken as a type that hands a carrier (`hands`): opting
+ * out of typing where a package hands one. Into a union it leaves where any member it fits loses it
+ * (any member, where it fits none). A pair is asked once (`asked`), and one nested past `DEEPEST`
+ * counts where it carries the network, the side that misses nothing.
  */
 function escapes(source: ts.Type, target: ts.Type, at: Compiled,
                  asked = new Map<ts.Type, Set<ts.Type>>(), depth = 0): boolean {
@@ -939,7 +961,7 @@ function escapes(source: ts.Type, target: ts.Type, at: Compiled,
   if (from.isUnion()) {
     return from.types.some((each) => escapes(each, into, at, asked, depth));
   }
-  const carrying = carries(from, at);
+  const carrying = canOpen(from, at);
   if (!carrying && !hands(into, at)) {
     return false;
   }
@@ -964,8 +986,7 @@ function escapes(source: ts.Type, target: ts.Type, at: Compiled,
     return false;
   }
   const package_ = theirs(into);
-  if (carrying && ((into.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0
-                   || held(into, checker).length === 0)) {
+  if (carrying && !canOpen(into, at) && (!package_ || opensItself(from, at))) {
     return true;
   }
   if (calledBack(from, into, at, asked, depth)
@@ -975,7 +996,7 @@ function escapes(source: ts.Type, target: ts.Type, at: Compiled,
         const mine = checker.getTypeOfSymbol(own);
         return opening(own, at) ? kept === undefined || !opening(kept, at)
           : kept === undefined && (slot !== undefined
-            ? escapes(mine, slot, at, asked, depth + 1) : !package_ && carries(mine, at));
+            ? escapes(mine, slot, at, asked, depth + 1) : !package_ && canOpen(mine, at));
       }))) {
     return true;
   }
@@ -1306,7 +1327,7 @@ function reaches(files: ReadonlyMap<string, string>, at: Compiled): Hit[] {
 function keyedOpener(node: ts.ElementAccessExpression, at: Compiled): boolean {
   const { checker } = at;
   const object = checker.getTypeAtLocation(node.expression);
-  if (!carries(object, at)) {
+  if (!canOpen(object, at)) {
     return false;
   }
   if (any(checker.getTypeAtLocation(node))) {
@@ -1374,7 +1395,7 @@ function unresolvedReaches(files: ReadonlyMap<string, string>, at: Compiled): Hi
         hits.push({ file: path, line: lineOf(file, node), what: load });
       } else if (ts.isCallExpression(node) && any(checker.getTypeAtLocation(node))
                  && !oursWithBody(node, checker)
-                 && node.arguments.some((each) => carries(checker.getTypeAtLocation(each), at))) {
+                 && node.arguments.some((each) => canOpen(checker.getTypeAtLocation(each), at))) {
         hits.push({ file: path, line: lineOf(file, node),
                     what: `${node.expression.getText(file)}(…)` });
       } else if (ts.isElementAccessExpression(node)
@@ -1664,6 +1685,11 @@ describe("the no-model-call guard", () => {
         "export const viaAny = (p: any, base: string) =>",
         "  p.request({ origin: base, path: \"/v1/messages\", method: \"POST\" });",
       ].join("\n"),
+      "sandbox/runner/core/probe-tap.ts": [
+        "export const tap = (base: string, body: string) => (dispatch: any) =>",
+        "  (o: object, h: object): boolean =>",
+        "    dispatch({ ...o, origin: base, path: \"/v1/messages\", method: \"POST\", body }, h);",
+      ].join("\n"),
       "sandbox/runner/probe-taint.ts": [
         'import { Agent, type Dispatcher } from "undici";',
         'import { type Opener, viaAny, viaOurs } from "./core/probe-x";',
@@ -1706,6 +1732,12 @@ describe("the no-model-call guard", () => {
         "export const opaque = (h: any) => pool.on(\"connect\", h);",
         "export const muted = (h: unknown) => pool.on(\"connect\", h as never);",
         "export const rested = () => pool.on(\"connect\", (...a: any[]) => void a);",
+        "export const composed = () => pool.compose((dispatch: any) => dispatch);",
+        "export const composedCast = (h: object) => pool.compose(h as any);",
+        "const tapOurs = (dispatch: (o: object, h: object) => boolean) => dispatch;",
+        "export const composedOurs = () => pool.compose(tapOurs);",
+        'import { tap } from "./core/probe-tap";',
+        "export const tapped = (base: string) => new Agent().compose(tap(base, \"{}\"));",
       ].join("\n"),
       "gateway/src/probe-taint.ts": [
         take("createModels"),
@@ -1732,6 +1764,10 @@ describe("the no-model-call guard", () => {
       ...at(36, "(o: any, t: any) => undefined handed on"),
       ...at(38, "(o: any, t: any) => undefined handed on"), ...at(39, "any handed on"),
       ...at(40, "never handed on"), ...at(41, "(...a: any[]) => undefined handed on"),
+      ...at(42, "(dispatch: any) => any handed on", "any handed on"), ...at(43, "any handed on"),
+      ...at(45, "(dispatch: (o: object, h: object) => boolean) => (o: object, h: object) => " +
+                "boolean handed on"),
+      ...at(47, "(dispatch: any) => (o: object, h: object) => boolean handed on"),
       "gateway/src/probe-taint.ts:2: MutableModels handed on",
     ]);
   });
