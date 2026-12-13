@@ -193,19 +193,19 @@ describe("hooks.json", () => {
 });
 
 describe("manifest.json", () => {
-  it("names a package and says what it is, and widens nothing", () => {
-    const manifest = { name: "writer", description: "Drafts and edits the owner's posts." };
+  it("says what a package is, which its folder names, and widens nothing", () => {
+    const manifest = { description: "Drafts and edits the owner's posts." };
     expect(agentPackage(JSON.stringify(manifest))).toEqual(manifest);
     expect(definitionWidening(AGENT_FILES.package, null, JSON.stringify(manifest))).toBeNull();
   });
 
   it.each([
-    ["no description", { name: "writer" }],
-    ["an empty description", { name: "writer", description: "" }],
-    ["a description with a control character", { name: "writer", description: "a\u0007b" }],
-    ["a name that is no agent id", { name: "-writer", description: "x" }],
-    ["a version, which nothing reads", { name: "writer", description: "x", version: 2 }],
-    ["a list of files, which the folder is", { name: "writer", description: "x", files: [] }],
+    ["no description", {}],
+    ["an empty description", { description: "" }],
+    ["a description with a control character", { description: "a\u0007b" }],
+    ["a name, which its folder is", { name: "writer", description: "x" }],
+    ["a version, which nothing reads", { description: "x", version: 2 }],
+    ["a list of files, which the folder is", { description: "x", files: [] }],
     ["not JSON", "{"],
   ])("refuses %s", (_what, value) => {
     expect(refusal(agentPackage, value)).toMatch(/^manifest\.json: /);

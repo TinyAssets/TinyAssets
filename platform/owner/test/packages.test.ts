@@ -6,16 +6,18 @@
 import { describe, expect, it } from "vitest";
 
 import { OWNER } from "../src/authority";
-import { carried } from "../src/starter-package";
+import { FILE_INDEX_FULL, FILE_SHARE } from "../src/files";
+import { INDEX_BYTES } from "../src/manifest";
+import { carried, NEWER } from "../src/starter-package";
 import { AGENTS_OWNER_ONLY } from "../src/paths";
 import { MUSE, rig, type Rig } from "./ledger-support";
-import { failure, inFiles } from "./support";
+import { crowd, failure, inFiles, setFiles } from "./support";
 
 const MAIN = "/workspace/agents/main";
 /** The files of the starter's `main`, the package every owner holds, by name in its folder. */
 const MAIN_FILES = carried().files.filter((file) => file.path.startsWith(`${MAIN}/`))
   .map((file) => file.path.slice(MAIN.length + 1));
-const MANIFEST = { name: "writer", description: "Drafts the owner's posts." };
+const MANIFEST = { description: "Drafts the owner's posts." };
 const AGENT = { engine: "auto", scopes: ["read_files"] };
 
 const install = (r: Rig, from: string, agent: string, binding = r.session(null)) =>
@@ -50,6 +52,32 @@ describe("a package's install", () => {
     expect(await stat(r, "/workspace/agents/writer/AGENTS.md")).toEqual(before);
   });
 
+  it("leaves a starter's pending update behind: the copy is never kept current", async () => {
+    const r = await rig();
+    await write(r, `${MAIN}/AGENTS.md${NEWER}`, "A newer AGENTS.md the starter offers main.");
+    await install(r, MAIN, "writer");
+    expect(await stat(r, `/workspace/agents/writer/AGENTS.md${NEWER}`)).toBeNull();
+    expect(await textOf(r, "/workspace/agents/writer/AGENTS.md"))
+      .toBe(await textOf(r, `${MAIN}/AGENTS.md`));
+  });
+
+  it("copies nothing past the owner's index or a client's share of it", async () => {
+    const r = await rig();
+    const back = await crowd(r.stub, INDEX_BYTES, 0);
+    expect((await failure(() => install(r, MAIN, "writer"))).code).toBe(FILE_INDEX_FULL);
+    expect(await stat(r, "/workspace/agents/writer")).toBeNull();
+    await back();
+    await r.register(MUSE);
+    await setFiles(r, { client_share: 1 });
+    await r.stub.fileWrite(r.bind(MUSE), { path: "/workspace/muse.md", expected_etag: "",
+                                           content: "m" });
+    await crowd(r.stub, Math.floor(INDEX_BYTES / 100), 0, `client:${MUSE.client}`);
+    expect((await failure(() => install(r, MAIN, "helper", r.bind(MUSE)))).code)
+      .toBe(FILE_SHARE);
+    expect(await stat(r, "/workspace/agents/helper")).toBeNull();
+    expect((await install(r, MAIN, "writer")).agent).toBe("writer");
+  });
+
   it("writes nothing for a folder that is no package, or a file of it that does not read",
      async () => {
     const r = await rig();
@@ -74,7 +102,7 @@ describe("a package's install", () => {
     await write(r, "/workspace/pkg/hooks.json", JSON.stringify({ hooks: {} }));
     await write(r, "/workspace/pkg/manifest.json", JSON.stringify({ ...MANIFEST, version: 2 }));
     expect(await refused("/workspace/pkg"))
-      .toBe("agent_file_invalid: manifest.json: holds only name and description");
+      .toBe("agent_file_invalid: manifest.json: holds only a description");
     await write(r, "/workspace/pkg/manifest.json", JSON.stringify(MANIFEST));
     expect(await install(r, "/workspace/pkg", "x")).toMatchObject({ agent: "x" });
     expect(await liveAgents(r)).toEqual(["main", "x"]);

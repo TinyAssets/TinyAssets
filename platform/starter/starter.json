@@ -89,7 +89,7 @@
   {
    "path": "/workspace/agents/main/manifest.json",
    "class": "managed",
-   "text": "{\n  \"name\": \"main\",\n  \"description\": \"The TinyAssets default agent: it keeps its owner's knowledge, goals, board and schedule in their files, and works on their goals in every app they use.\"\n}\n"
+   "text": "{\n  \"description\": \"The TinyAssets default agent: it keeps its owner's knowledge, goals, board and schedule in their files, and works on their goals in every app they use.\"\n}\n"
   },
   {
    "path": "/workspace/agents/main/agent.json",

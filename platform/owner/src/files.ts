@@ -100,6 +100,7 @@ import { OWNER, scopeOf } from "./authority";
 import { refuseErasing } from "./erasure";
 import { heldGenerations } from "./restore";
 import { AGENTS_OWNER_ONLY, ownersOnly } from "./paths";
+import { NEWER } from "./starter-package";
 import {
   ancestors, isRoot, MAX_NAME_BYTES, nameOf, parentOf, storedPath, unportable, within, WORKSPACE,
 } from "../../contract/src/paths";
@@ -2111,7 +2112,8 @@ export class Files {
    * `writer`'s and held to its quota as any write, so a copy lands whole or not at all, and
    * never over anything (`exists`). A package's install (`packages.ts`). `expected` holds the
    * files its caller read to the content id it read (null: none was there): one changed since
-   * is refused `conflict`, nothing copied.
+   * is refused `conflict`, nothing copied. A starter's pending update beside a file (`NEWER`)
+   * stays behind: it offers the source the starter keeps current, which the copy never is.
    */
   copy(from: unknown, to: unknown, options: { writer: string;
        expected: ReadonlyMap<string, string | null> }): Entry {
@@ -2138,7 +2140,7 @@ export class Files {
         const path = target + pathOf(entry).slice(source.length);
         if (entry.kind === "dir") {
           this.#mkdir(path, "", false, options.writer, now);
-        } else {
+        } else if (!path.endsWith(NEWER)) {
           this.#commit(path, "", entry.content_id!, entry.size, entry.mode, options.writer,
                        "write", false, now);
         }

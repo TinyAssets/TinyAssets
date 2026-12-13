@@ -24,13 +24,21 @@ one, and installing it copies it. The format and install by copy come before the
 ## Decisions
 
 1. **A package is an agent's folder plus `manifest.json`.** The manifest is
-   `{"name": <an agent id>, "description": <printable text>}` and nothing else, read whole by
-   `agentPackage` (`contract/src/agent-definition.ts`), one of the agent's definition files
+   `{"description": <printable text>}` and nothing else, read whole by `agentPackage`
+   (`contract/src/agent-definition.ts`), one of the agent's definition files
    (`AGENT_FILES.package`): a manifest that does not read is refused `agent_file_invalid`,
-   naming the file. It widens nothing, so a starter version that adds one installs it. No
-   `version` (a copy is never updated from its package), no list of files (the folder's layout
-   is the list), none of the starter's `class`, `widens` or `retired` (its update rule over a
-   workspace it keeps current, which a copy never has).
+   naming the file. It widens nothing, so a starter version that adds one installs it.
+   - No `name` (review 6319109940): the folder names the package, as it names the agent. A
+     `name` was a second copy of it, which the install would have had to rewrite and a
+     `file_rename` would have left stale: a copy of `main` as `writer` still said `main`. The
+     vendors' manifests need a name because a plugin lives in a cache or a marketplace's list
+     apart from its folder's name; Agent Skills, whose skill is a folder like ours, require
+     the name to equal the folder's. The template picker lists `/workspace/agents/*/` holding
+     a manifest by folder and description, and the package directory (owed below) names a
+     published one by its owner and folder; the installer names the copy either way.
+   - No `version` (a copy is never updated from its package), no list of files (the folder's
+     layout is the list), none of the starter's `class`, `widens` or `retired` (its update rule
+     over a workspace it keeps current, which a copy never has).
 2. **The starter's `main` is the first package** (starter version 17): its folder ships a
    `manifest.json`, so every owner holds the default agent as a package from their first wake.
    Its `AGENTS.md` names its `SOUL.md` as the one in its own folder under `agents/`, no
@@ -45,8 +53,10 @@ one, and installing it copies it. The format and install by copy come before the
    grant. It reads the manifest and the agent's JSON files whole and checks each by its reader;
    a folder with no manifest or no `agent.json` is no package (`invalid`). Then the files plane
    copies the folder in one transaction (`Files.copy`): each file the same stored content, no
-   byte read or sent, as the caller's write under its quota, never over anything (`exists`),
-   and refused `conflict` when a file it checked changed meanwhile. History reads `mkdir` and
+   byte read or sent, as the caller's write under its quota (the owner's index and a
+   client's share alike), never over anything (`exists`), and refused `conflict` when a file
+   it checked changed meanwhile. A starter's pending update (`<file>.ta-new`) stays behind:
+   it offers main the newer version, and the starter never keeps the copy current. History reads `mkdir` and
    `write` (no new op, so no migration).
 4. **The whole read is shared.** `Launcher.#whole` and `definitionText` moved to
    `owner/src/whole.ts`, which the admission and the install both call, under the recorded
