@@ -66,7 +66,7 @@ summarised here.
      (`withAccount`). No binder function writes a caller any more, so all 18 writes go and no
      binding the doors hand names a second owner.
    - **A bound door takes only the binding `built` made for it, and the binder holds it at run
-     time** (review 6319841463, below; `postmaster.research.md` section 8). `bound` hands a
+     time** (review 6319841463, below, which summarises the research's section 8). `bound` hands a
      frozen `Bound` whose stub is a frozen object of the owner object's doors (`boundStub`):
      each bound door refuses, loudly and before any call, every binding but that one object, so
      a binding written, spread, cloned, cast, assigned or re-owned, or another owner's own, reaches
@@ -98,14 +98,27 @@ summarised here.
      owner's object, called as that other owner". Its comments, and the contract's, say only the
      postmaster names one (`contract/src/binding.ts`, `owner/src/door-steps.ts`,
      `owner/src/owner-do.ts`, `contract/guards/binding.test.ts`).
-3. **The commitment row stays owed**, now naming `untangle/postmaster-worker`, with this guard and
-   test as its partial proof, so the window's gate still waits for the Worker (founder call 16:
-   before the cutover).
+3. **The commitment row's proof is this hold and guard, `proven-by-test-only`** (review 6091b,
+   below). No path between owners exists to route: a new one needs a binding naming a second
+   owner, which `built` never hands, or a source reaching an owner's object, which the guard
+   refuses until its rules name it, the postmaster's. So no sender lands without the Worker, and
+   at the cutover no traffic between owners takes any path but the postmaster's (founder call
+   16). The Worker rides its first sender's own line (Owed below), whose branch moves the row's
+   proof to the Worker's tests. If S6's visiting players come before the cutover, the window
+   waits for the Worker through the `app-serving` row, owed on `untangle/s6-app-serving-2`,
+   whose line lands the Worker with it or before it. As first built, the row stayed owed on the
+   Worker; but no sender may land before the cutover (the real backup's census may count no
+   published app, `s6-app-serving.md` decision 4, and the package directory follows the
+   cutover, `packages.md` decision 5), so the gate would have waited on a Worker nothing before
+   it builds.
 4. **Checked against the intent:** ADR-032 d2 (only the edge binds a credential, and only to its
-   own owner), d1 (unchanged: no object reaches another), Direction 5 (the direct path closes now,
+   own owner), d1 (unchanged: no object reaches another), founder call 16 (decision 3: at the
+   cutover no path between owners but the postmaster's), Direction 5 (the direct path closes now,
    so S6 and packages cannot build on it), Direction 6 (the binder holds it at run time in one
-   place, and the guard keeps only the rule that hold rests on; no Worker without a caller), Fact
-   8 (a refused call fails loudly). No founder decision is needed.
+   place, and the guard keeps only the rule that hold rests on; no Worker without a caller),
+   Direction 8 (unaffected: the binder runs in the doors Worker, and the postmaster will be a
+   Worker, with no host either way), Fact 8 (a refused call fails loudly). No founder decision
+   is needed.
 
 ## Mutations
 
@@ -160,6 +173,15 @@ the PR's earlier bodies.
   stub's own binding. The `bind*` functions take a credential their caller verified (a token,
   a directory entry, an owner a routing token names), never a binding, and each binds that
   owner as itself.
+- **6091b** (pre-existing, on #6091) found that decision 3 held the window's gate on a Worker
+  that no sender before the cutover may call: the census may count no published app, and the
+  package directory follows the cutover. Researched again (`untangle/postmaster-no-sender`):
+  `built` writes the caller after the carried binding, its owner's or the platform's, and the
+  guard refuses any other source reaching an owner's object, so no sender lands without the
+  Worker; and S6's visitors, the one sender that may come before the window, already hold it
+  through `app-serving`. Holding the `postmaster` row owed as well was a second copy of that
+  wait, which in the no-sender case waited on nothing. The row is proven by the hold, and the
+  Worker owed on its first sender's line (decision 3, Owed).
 
 Every stub at `HEAD` in a Worker's `src`, the production code:
 
@@ -197,10 +219,20 @@ driver), and the doors' tests that call `doorsEnv.OWNER.getByName`.
   and S4 point here.
 - No open PR touches the binder or its guard. #6067 to #6071 edit other rows of
   `docs/commitments.md` and other lines of `tasks.md`; the `postmaster` row stays owed, so
-  `commitments-table.md` decision 3's counts do not move.
+  `commitments-table.md` decision 3's counts do not move. (Review 6091b later moved the row to
+  `proven-by-test-only`, decision 3, and the counts with it.)
 
 ## Owed
 
-- [ ] The postmaster Worker, the senders' outbox and the delivery door's final shape (decision
+- [x] ~~The postmaster Worker, the senders' outbox and the delivery door's final shape (decision
   1), built with its first sender, S6's visiting players or a package installed from another
-  owner, whichever lands first, before the cutover (`untangle/postmaster-worker`).
+  owner, whichever lands first, before the cutover (`untangle/postmaster-worker`).~~ Reworded
+  below: no sender may land before the cutover, so the Worker rides its first sender's line,
+  whenever that lands, and the `postmaster` row is proven by the binder's hold meanwhile
+  (decision 3; review 6091b, `untangle/postmaster-no-sender`).
+- [ ] The postmaster Worker, the senders' outbox and the delivery door's final shape (decision
+  1), built with its first sender, whenever that lands, its branch moving the `postmaster`
+  row's proof to the Worker's tests: S6's visiting players (`s6-app-serving.md`'s
+  `untangle/s6-app-serving-2` line, before the window, which the `app-serving` row holds) or a
+  package installed from another owner (`packages.md`'s `untangle/package-directory` line,
+  after the cutover), whichever lands first (`untangle/postmaster-worker`).

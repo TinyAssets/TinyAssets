@@ -80,10 +80,12 @@ the runner refuse on the table, `rules.ts` and the manifest too (`window-owed-ch
 2. **What is not a row**, and why, is in the table's header: Direction 1's measure and
    Direction 7's listings, which the founder put after the cutover (shortfall 4, "the cutover's
    bar is that the shapes exist"), and the cutover itself.
-3. **46 rows: 1 `proven`, 36 `proven-by-test-only`, 9 `owed`** (as of
+3. **46 rows: 1 `proven`, 37 `proven-by-test-only`, 8 `owed`** (as of
    `untangle/deploy-splits`, which proved `gradual` by test, after
    `untangle/place-app-overrides`, which proved `place-overrides` by test; `untangle/place-app-2`
-   proved `place-steer` and `place-app` and split the overrides into `place-overrides`).
+   proved `place-steer` and `place-app` and split the overrides into `place-overrides`;
+   `postmaster` moved by `untangle/postmaster-no-sender`, proven by the binder's hold, its
+   Worker owed on its first sender's line, `postmaster.md` decision 3).
    - `proven`: `canary`, by stage deploy run 49069307961 (2026-12-13), whose full run made both
      calls (`canary-full-run.md`). Every other live run so far shows only part of its row: stage
      deploy run 49055498074 (2026-12-13) ran the canary's full run on pi alone (`engines`) and shows
@@ -92,7 +94,7 @@ the runner refuse on the table, `rules.ts` and the manifest too (`window-owed-ch
      (`doors`); `sandbox-template.yml` pair run 49073124450 (2026-12-13, recorded by #6066 in
      `passed.json`) shows every route probe's MCP answer, not a full run on each CLI
      (`engines`). Each names that run and the live check it still owes.
-   - `owed`: `packages`, `custom-source`, `postmaster`, `limits`, `app-serving`,
+   - `owed`: `packages`, `custom-source`, `limits`, `app-serving`,
      `place-copilot`, `place-desktop`, `place-limit`, and
      `no-model-call`, whose one test holds the gateway's door alone: the gateway and the
      owner's object both import pi-ai (`gateway/src/catalog.ts`, `owner/src/money.ts`), and
