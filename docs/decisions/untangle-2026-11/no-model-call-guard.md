@@ -156,12 +156,22 @@ so it cannot single out `meter.ts`.
      union with any member the value fits that loses one (every member, where it fits none: a callee
      may narrow to any it fits); or it is a type parameter whose bound loses one; or a package hands
      a carrier to a callback of ours, or to a function written in place, whose parameter loses it
-     (`calledBack`). A package's type is read no deeper than its type arguments, since what
-     it holds it holds as its own types. A pair is asked once, and past four levels a
-     carrier counts, the side that misses nothing.
-   - **Not a conversion**: taken as its own package's type (a `Dispatcher` parameter), it
-     keeps its openers, each counted where called; cast back from `unknown` to `Agent`, its
-     `request` is counted at the call.
+     (`calledBack`), a rest parameter taking each value from its place on (`(...a: any[]) => void`
+     takes a `Dispatcher[]` as `any`). A function written in place and cast is taken as its
+     outermost cast is (`castOuter`), so its own parameters are read and the hit names it:
+     `pool.on("connect", ((o, t) => ...) as any)` is `(o: any, t: any) => any handed on`, and the
+     cast is no second reach (review 6320219535). A package's type is read no deeper than its type
+     arguments, since what it holds it holds as its own types. A pair is asked once, and past four
+     levels a carrier counts, the side that misses nothing.
+   - **An opt-out** (review 6320219535): an `any`, `unknown` or `never`, written or cast,
+     taken as a type that hands a carrier (`hands`: a `connect` listener, a `Dispatcher`
+     parameter) counts, carrying or not: `pool.on("connect", h)` for `h: any`, or
+     `h as never`, which fits every type as `any` does. Opting out of typing where a package
+     hands a carrier is a reach.
+   - **Not a conversion**: taken as a type of its own package's that declares each of its
+     openers (a `Dispatcher` parameter), it keeps them, each counted where called; a
+     `BrowserWindow` taken as Electron's `BaseWindow`, which lacks `loadURL`, is a conversion; cast
+     back from `unknown` to `Agent`, its `request` is counted at the call.
    So `send.ts`'s `pool` handed to a function typed by our interface, or `any`, returned as
    that type, stored into such a field, handed to `(p: Dispatcher | { close() })`, or
    assigned into a context by `Object.assign`, is one reach. A generic type's use is walked
@@ -197,7 +207,9 @@ so it cannot single out `meter.ts`.
    (a shell script: the installer's `tinyassets-install.sh`); what a process the runner starts
    does; each new caller of a function of ours whose body holds an allowed reach
    (`trustedFetch`, which `forward.ts` hands on), counted once where its body is; what a package
-   does with a value its own type keeps; a value a package's own declaration types `any`, but a
+   does with a value its own type keeps; a value spread into a call's arguments, which the
+   compiler takes as no type (`pool.on(...(args as [string, any]))`); a value a package's own
+   declaration types `any`, but a
    call's answer from a carrier; a type predicate or assertion function of ours that narrows a value
    to a type it does not fit (a cast the compiler does not mark as one); a page's HTML and
    navigation; DNS; and an allowed reach retargeted while its count stands.
@@ -249,19 +261,23 @@ so it cannot single out `meter.ts`.
    handed on, the relay's fetch and its socket's lines, the device's handed fetch, the run's
    doors, the link's socket, the hook's stdio), its helper's 1 (the token's poll, each
    relayed fetch, and a runner's socket's lines) and installer's 3 (an engine's packages, the
-   pinned runtime, a release's files and attestation), the app's 7 (its API, sign-in and
-   pairing, pages opened in the owner's browser, the window's loads, the link's socket, the
-   helper's local socket) and the doors' 3 pages (calls to the doors' own origin; `api.js`'s 3 since
-   round 3, its `WebSocket.CLOSED` and `WebSocket.CONNECTING` reads no longer counted). The sandbox
-   runner's egress probe stayed at 5 in round 3: its datagram socket's `send` counts where
-   `createSocket` did. Round 5's taint rule (decision 3) adds 15 sites, each a value Node
-   types as a socket taken as a stream: the two hook entries' stdin, stdout and stderr handed
-   to their commands (6 each, new rows), and a local socket read as lines by the egress
-   probe (now 6), the computer's runner's `helped.ts` (2) and the helper (5): 12 and 3.
+   pinned runtime, a release's files and attestation), the app's 8 (its API, sign-in and
+   pairing, pages opened in the owner's browser, the window's loads, the folder picker's parent
+   window, the link's socket, the helper's local socket) and the doors' 3 pages (calls to the doors'
+   own origin; `api.js`'s 3 since round 3, its `WebSocket.CLOSED` and `WebSocket.CONNECTING` reads
+   no longer counted). The sandbox runner's egress probe stayed at 5 in round 3: its datagram
+   socket's `send` counts where `createSocket` did. Round 5's taint rule (decision 3) adds 15 sites,
+   each a value Node types as a socket taken as a stream: the two hook entries' stdin, stdout and
+   stderr handed to their commands (6 each, new rows), and a local socket read as lines by the
+   egress probe (now 6), the computer's runner's `helped.ts` (2) and the helper (5): 12 and 3.
    Round 6 adds none. Its untyped-load rule found 5 loads, each fixed at its source: the
    owner app's 4 imports by served path, which now resolve (`SERVED`, decision 3), and
    `desktop/build/runner.mjs`'s `createRequire(platform)("esbuild")`, now
-   `import * as esbuild from "esbuild"`, the same module from that folder. Compiling and
+   `import * as esbuild from "esbuild"`, the same module from that folder. Round 10's merge of
+   main adds 1: #6079's `dialog.showOpenDialog(asking, options)` in `desktop/app/window.ts`
+   hands the asking window to Electron as a `BaseWindow`, which lacks `loadURL`, so it counts
+   under the rule as written and `NETWORK_SITES` names it (4 to 5). Round 10's own rules add
+   none. Compiling and
    typing all of it takes 18 to 31 s on a loaded four-core host,
    past the ci/guards medium budget (4 x 3,883 ms), so the tree test is tagged large
    (`ci/classes.ts`), as the doors' answer reads are, and runs in the sizes leg; the probes
@@ -418,6 +434,24 @@ wraps: the guard climbs no cast in `writtenIn`, and the taint probe counts lines
 (`pool as unknown as Dispatcher`) and 35 (`{ p: pool as unknown as Agent }`) a second time,
 at `pool` taken as `unknown`.
 
+Review 6320219535's (`no-model-call-guard.mutations10.log`), an `any`, `unknown` or `never`
+handed where a package hands a carrier:
+
+- `send.ts` hands `pool.on("connect", ...)` a written listener cast `as any` that calls
+  `t[0].request` (the review's case), or cast `as unknown as DispatcherEvents["connect"]` (the
+  review's case): 2 reaches, 1 allowed, each naming the listener (`(o: any, t: any) => ...
+  handed on`).
+- `send.ts` hands it a listener typed `any`, a function of ours typed `(...a: any[]) =>
+  void`, or an `unknown` cast `as never`; or returns an `any` as a `Dispatcher`: each counted
+  (`any`, `never`, or the function's type, `handed on`).
+- `send.ts` spreads `args as [any, any]` into `pool.on`: passes, a spread argument is taken
+  as no type, and the header names it as not seen.
+- The guard counts no `any`, `unknown` or `never` so handed: the taint probe misses lines 39
+  (`h: any`) and 40 (`h as never`).
+- The guard takes a cast written function as its own cast, not its outermost cast's: the
+  probe misses lines 36 (`as any`) and 38 (`as unknown as`).
+- The guard reads a rest parameter as one parameter: the probe misses line 41.
+
 ## Retro-check (Fact 17)
 
 Open PRs at 59d510afc: #6065 (the commitments table: docs and scripts), #6034
@@ -449,6 +483,19 @@ Review round 6, open PRs at main e660ecb91: the same but the merged #6073 and #6
 `require(`, `createRequire`, `import(`, an import by an absolute path, `Object.assign`,
 `Dispatcher`, undici and Node's network modules: none has one. #6085 changes the test
 budgets (`ci/classes.ts`), which the tree test's `large` tag reads, not its rule.
+
+Review rounds 7 to 10, open PRs at main 5e06ed312 (#6083 and #6084 merged): #6082, #6080,
+#6078, #6077, #6075, #6074, #6072, #6069, #6034, #5692 and #5343. Each one's non-test diff
+under `platform/` was read for a literal or cast holding a network value, an `any` or
+`unknown` handed where a carrier is handed (`as any`, `as unknown`, `as never`, `: any`, an
+`.on(` listener, a spread), and a config binding `browser`, `dispatch_namespaces` or
+`mtls_certificates`, and each that merges cleanly was merged here uncommitted and the tree test
+run on it (`no-model-call-guard.retro10.log`): #6080, #6078, #6075, #6074, #6072 (its
+binder's `stub as unknown as BoundStub`, a Durable Object stub, which carries nothing), #6069
+and #6034 pass. #6082, #6077 and #5692 conflict with main: #6082's `Agent` is our type,
+#6077 changes the deploy kit, which is not read, and #5692 the starter's files. None binds
+those keys. Round 5's line read #6079's `dialog.showOpenDialog(asking, options)` as keeping
+its type; merged into main, it counts, and this PR names it (decision 6).
 
 ## Owed
 
