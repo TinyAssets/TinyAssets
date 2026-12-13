@@ -988,10 +988,12 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     record's MCP leg (`untangle/probe-mcp-leg`: each CLI calls the door's tool and gives its
     answer back; Claude Code's record now lets a run's MCP tools run, and Codex's lets its
     door's; `untangle-2026-11/probe-mcp-leg.md` owes the live pair).
-  - [x] The commitments-to-proof table, one row per commitment with its test or live check,
-    ADR-040's placement commitments among them, updated by every PR that touches a commitment,
-    checked in review and its cited proofs held to the tree (`untangle/commitments-table`, done:
-    `docs/commitments.md`, `commitments-table.md`).
+  - [x] ~~The commitments-to-proof table, one row per commitment with its test or live check,
+    every row proven before the window opens, ADR-040's placement commitments among them
+    (`untangle/commitments-table`).~~ Split by `untangle/commitments-table`: the table, updated
+    by every PR that touches a commitment, checked in review and its cited proofs held to the
+    tree, is done (`docs/commitments.md`, `commitments-table.md`); every row proven before the
+    window opens is owed on its own line below.
   - [ ] Every row of `docs/commitments.md` proven before the window opens: the window's runner
     refuses to open while a row is owed (`untangle/window-owed-check`).
   - [x] The verifiers' smaller shape fixes, two of them: a malformed header from our own gateway

@@ -72,8 +72,8 @@ owed rows join that branch, as the user asked: no gate system of our own here.
    in plain words and its source, its proof, and its state (`proven`, `proven-by-test-only`,
    or `owed:` naming the branch or `tasks.md` item that owes it). Its sources are `AGENTS.md`'s
    Direction, the Facts that are product promises (9, 11 and 15), ADR-032 to ADR-040, and
-   ADR-040's placement commitments as the `place-` rows. Engineering rules (Facts 1, 2, 5, 6,
-   8, 10, 13, 14, 16, 17, and ADR-038's review check) are how we build, not promises, so they
+   ADR-040's placement commitments as the `place-` rows. Engineering rules (Facts 1, 2, 4, 5,
+   6, 8, 10, 13, 14, 16, 17, and ADR-038's review check) are how we build, not promises, so they
    are not rows.
 2. **What is not a row**, and why, is in the table's header: Direction 1's measure and
    Direction 7's listings, which the founder put after the cutover (shortfall 4, "the cutover's
@@ -139,8 +139,15 @@ owed rows join that branch, as the user asked: no gate system of our own here.
   its proof.
 - Planned work: each owed row names the branch that owes it. That PR moves its row to a
   proven state, which review checks.
-- Open PRs were not read: this lane does not touch GitHub. The first review after this merges
-  applies the rule to each open PR that touches a commitment.
+- Open PRs, read at main 0d1b4ad22 (#6034, #5343, #5692, #6060, #6064, #6066):
+  - #6060 (`untangle/vendor-names-guard`) builds `engines-data`'s guard. Whichever of it and
+    this PR merges second moves that row to `proven-by-test-only` on
+    `platform/ci/guards/vendor-names.test.ts`.
+  - #6034 edits `platform/owner/test/export.test.ts`, which `export` cites; both cited names
+    are still there at its head.
+  - #6066 records pair run 49073124450, which `engines`'s `live:` already names.
+  - #5343 (the old stack), #5692 (starter OKF spec copies) and #6064 (the desktop helper's key
+    file) touch no row's promise or proof.
 
 ## Untangle check
 
