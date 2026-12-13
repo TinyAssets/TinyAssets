@@ -253,7 +253,7 @@ async function inbound(request: Request, env: DoorsEnv): Promise<Response> {
       throw new Refusal("unavailable", closed);
     }
     // The run an event starts is held to the record's tiers and sign-ins as a door's is.
-    const { binding, stub } = withAccount(bindInbound(env, entry), read);
+    const { binding, stub } = withAccount(env, bindInbound(env, entry), read);
     return delivered(await stub.inboundAccept(binding, {
       event_id: routed.eventId, event_at: routed.eventAt, body, headers }));
   });
