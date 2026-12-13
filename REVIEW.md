@@ -29,6 +29,7 @@ unexplained. Each is Important:
   `Test-Removal:` reason that fails; past 8 release-critical files
   (the scope guard's count); a diff against `main` carrying more than the
   PR's change, e.g. an unmerged lineage (#1491).
+- A commitment changed without its `docs/commitments.md` row updated.
 - An import edge the layer table refuses, or a new `OWED` entry.
 - A literal live name or founder number outside configs and data; a code
   read from message text; a product parameter or binding only a test uses; a

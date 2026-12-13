@@ -170,7 +170,8 @@ d3 §A10), held to the tree by `ci/guards/cutover.test.ts`.
   - [x] 8. Onboarding tells imported owners what came across (#5463). The text is in the
     importer's README, out of the starter (d2 B20).
 - [ ] **Step 10. Backup, census, off-site copy.**
-  - Before it opens: `ci/guards/rules.ts` owes the cutover guard nothing (`manifest-content.md`).
+  - Before it opens: `ci/guards/rules.ts` owes the cutover guard nothing (`manifest-content.md`),
+    and no row of `docs/commitments.md` is owed (`commitments-table.md`).
   - The old platform's billing is turned off as the window opens (off without its Stripe
     secrets); every open Checkout Session completes or expires and its webhook is applied; then
     Stripe's endpoint (`/app/billing/webhook`) is disabled. No paid subscription exists (the
@@ -920,8 +921,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     MCP prompts and resources, in place of the fixed client text and the starter paths it
     restates, and each profile names its instructions; research first, which main agents load
     them (`untangle/main-agent-definition`, done: `main-agent-definition.md`).
-  - [ ] 2. One hook definition in the agent's files, rendered into each engine's format from its
-    record, under R5's root-owned hooks (`untangle/agent-hooks`).
+  - [x] 2. One hook definition in the agent's files, rendered into each engine's format from its
+    record, under R5's root-owned hooks (`untangle/agent-hooks`, done: `agent-hooks.md`; its
+    live checks owed there).
   - [x] 3. The agent's own MCP servers merged beside TinyAssets' door, held to the egress
     allowlist, each engine researched first (`untangle/agent-mcp`); and the connector credential
     path that needs no host of ours, researched from E2B's per-host header transforms (the
@@ -934,8 +936,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     Merged into PL2 (`untangle/place-rule`, done: `place-rule.md`).
   - [ ] 5. An endpoint the owner declares: an owner-written `custom` record under the same check,
     and its door (`untangle/custom-source`).
-  - [ ] 6. `/mcp` takes an owner-minted key through the `/api` door's key check, and `apps.json`
-    and `wake-kinds.json` agree on Muse's two ways in (`untangle/mcp-keys`).
+  - [x] 6. `/mcp` takes an owner-minted key through the `/api` door's key check, and `apps.json`
+    and `wake-kinds.json` agree on Muse's two ways in (`untangle/mcp-keys`, done: `mcp-keys.md`;
+    its live check owed there).
   - [ ] 7. S6's app serving, so no published app goes dark at `routes` (`untangle/s6-app-serving`).
   - [ ] 9. The package format: the starter's generalized, a folder of agent files plus a manifest,
     published by any owner, installed by copy (`untangle/packages`); then 8, the "New agent" form
@@ -974,9 +977,12 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     receipts (`untangle/canary-full-run`, done: `canary-full-run.md`; its live proof owed there).
   - [ ] The pair check's capture server answers the run's MCP door, so every pin proves its
     record's MCP leg (`untangle/probe-mcp-leg`).
-  - [ ] The commitments-to-proof table, one row per commitment with its test or live check,
-    every row proven before the window opens, ADR-040's placement commitments among them
-    (`untangle/commitments-table`).
+  - [x] The commitments-to-proof table, one row per commitment with its test or live check,
+    ADR-040's placement commitments among them, updated by every PR that touches a commitment,
+    checked in review and its cited proofs held to the tree (`untangle/commitments-table`, done:
+    `docs/commitments.md`, `commitments-table.md`).
+  - [ ] Every row of `docs/commitments.md` proven before the window opens: the window's runner
+    refuses to open while a row is owed (`untangle/window-owed-check`).
   - [ ] The verifiers' smaller shape fixes: a malformed header from our own gateway fails the
     egress call loudly (`untangle/egress-reseal-loud`); `Mcp.unsupported` deleted
     (`untangle/no-unsupported-mcp`); the sync's `fullGrant` default deleted, so every caller

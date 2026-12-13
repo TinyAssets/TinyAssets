@@ -1,0 +1,140 @@
+# commitments-table as built (2026-12-13)
+
+`untangle/commitments-table`, `tasks.md` Step 5's line for the founder's "Also decided"
+(`founder-answers.md`): "The commitments-to-proof table: one row per commitment with its test or
+live check, updated by every PR that touches a commitment and checked by reviewers. The last
+gate before the cutover is that every row is proven." `placement.md` §7 adds ADR-040's
+placement commitments. The table is `docs/commitments.md`.
+
+## Research (Fact 14, read at `f93879519`)
+
+The question was whether a list in the repository already plays this role and should become
+the table, rather than a second list beside it. Each candidate, read:
+
+- **The canary's checks** (`platform/deploy/canary.ts`): live checks of the public routes, the
+  sign-in's start, E2B's template and hook, the off-account copy, the keyed handle set and the
+  full run. They are proofs, not promises: nothing in them says "a key never enters a sandbox"
+  or "a run past the tier waits". Rows cite them as proofs.
+- **`docs/reference/executable-gates.md`**: the gates a PR runs and their entry points, pinned at
+  1,231 bytes ("Add a row only by deleting one"), with the `docs/reference/*.md` aggregate 24
+  bytes under its pin. It lists gates, not promises, and could not hold 44 rows.
+- **The decision logs' owed lines** (`review_checks.py --owed`, 243 open at this commit): each
+  is one PR's debt, kept per log on purpose, so that no shared list grows with every PR (the
+  owed record's comment in `review_checks.py`). None is a commitment. An owed row names the
+  branch whose owed line it waits on.
+- **The dry run's checks** (`platform/ci/dry-run.ts`, `tests.yml`'s `cutover-dry-run` jobs):
+  every leg, the typecheck and the process leg on the manifest's tree. They are deleted with
+  the cutover. What they give the table: the process leg runs `scripts/tests/` on the
+  manifest's tree, so a guard there proves that every cited proof outlasts the cutover.
+- **`platform/deploy/checklist.md`**: the operator's steps for each mode. Not promises.
+- **`tasks.md`**: the plan, ticked per branch. Two ticks were stale (below).
+- **The founder's conformance check** (`founder-answers.md`, 2026-11-21): its mapper's rows are
+  not in the repository. Its shortfalls became `tasks.md` lines, which the owed rows cite.
+
+None plays the role, so the table is a new file. Its home:
+
+- `docs/commitments.md`, beside `docs/architecture.md` (what is built) and `docs/decisions/`
+  (why): the table is what is promised.
+- Not under `docs/reference/`, whose aggregate pin it would break. Not in this folder: the
+  untangle logs become deletes at the cutover (`untangle/manifest-history`, founder call 18),
+  and the table outlives the window.
+- So the table backticks no untangle log. A live proof is cited by its Actions run id and
+  date, and a pending live check by its log's name in words. Once the logs are deletes, the
+  cutover guard (no kept file names a path the cutover deletes) never needs an edit of the
+  table.
+- The cutover's own checks are not rows: `cutover.test.ts` and `dry-run.ts` are deleted by the
+  manifest, so a row citing them would fail that same guard and the dry run's process leg.
+  The dark rehearsal is the window's own step (`tasks.md` §9 item 7).
+
+The mechanical check, and where it lives:
+
+- The doc guards that exist: `scripts/tests/test_rulebook_ratchet.py` (the rulebook's bytes),
+  `test_skill_mirrors.py`, `test_untangle_check.py` over `review_checks.py` (bodies and owed
+  lines), `platform/ci/guards/environment.test.ts` (reads `environment-variables.md`) and the
+  cutover guard (reads every tracked file).
+- `tests.yml`'s required `process` job runs `scripts/tests/` on every event, and the dry run
+  runs it again on the manifest's tree. So a small pytest file there is checked twice with
+  no new job, and a proof the cutover deletes fails before the window.
+- Not in `review_checks.py`: its commands serve the PR body and the queue, and the table needs
+  no command.
+
+The cutover's gate: `platform/deploy` has no window precheck. The window's runner is
+`import-window.yml`'s first step and `window.sh`, which refuse on their inputs, the host and the
+secrets alone. `manifest-content.md` already owes "the window's runner refuses to open while a
+row is owed" for the cutover guard's owed rows (`untangle/window-owed-check`). This table's
+owed rows join that branch, as the user asked: no gate system of our own here.
+
+`REVIEW.md` held 5,011 of its 5,020 pinned bytes. The rule's line takes 70.
+
+## Decision
+
+1. **The table** (`docs/commitments.md`): one row per commitment, with its id, the commitment
+   in plain words and its source, its proof, and its state (`proven`, `proven-by-test-only`,
+   or `owed:` naming the branch or `tasks.md` item that owes it). Its sources are `AGENTS.md`'s
+   Direction, the Facts that are product promises (9, 11 and 15), ADR-032 to ADR-040, and
+   ADR-040's placement commitments as the `place-` rows. Engineering rules (Facts 1, 2, 5, 6,
+   8, 10, 13, 14, 16, 17) are how we build, not promises, so they are not rows.
+2. **What is not a row**, and why, is in the table's header: Direction 1's measure and
+   Direction 7's listings, which the founder put after the cutover (shortfall 4, "the cutover's
+   bar is that the shapes exist"), and the cutover itself.
+3. **44 rows: 3 `proven`, 29 `proven-by-test-only`, 12 `owed`.**
+   - `proven`: `engines` and `credentials` (stage deploy run 49055498074, 2026-12-13: the pair
+     check's route probes passed and the canary's full run passed on pi, on a key through the
+     egress door, `template-pin.md`), and `doors` (stage deploy run 48024760976, 2026-12-08:
+     the canary's keyed checks passed on a key it minted, `canary-key.md`).
+   - `owed`: `engines-data`, `packages`, `custom-source`, `no-host`, `postmaster`, `limits`,
+     `gradual`, `app-serving`, `place-copilot`, `place-steer`, `place-desktop`,
+     `place-limit`. Each names its branch. None is a new owed item: each is a `tasks.md` line
+     or an owed line of its own log.
+   - Every cited file and test name was checked on main with `git grep`, and the guard checks
+     them on every PR.
+4. **The rule.** `REVIEW.md` gains one Important line: "A commitment changed without its
+   `docs/commitments.md` row updated." The table's header says the same to builders.
+   `REVIEW.md`'s pin rises from 5,020 to 5,081 bytes. That stays within
+   `POST_CUT_AGGREGATE_TOTAL`, the ratchet's displacement bound (58,299; the pins sum to
+   49,919), so the bytes are displaced against the earlier prune that bound records. No rule
+   in `REVIEW.md` was cut to make room.
+5. **The guard** (`scripts/tests/test_commitments.py`): every backticked path in a proof is a
+   file, every quoted name after it is in that file, an id is never repeated, a `proven` row
+   names its `live:` run, a `proven-by-test-only` row cites a file, and an `owed:` row names a
+   branch or a `tasks.md` item. Each refusal has its own case. A test name is cited by a
+   fragment from one source line, since names wrap across lines.
+6. **The gate.** `tasks.md` §9 step 10's "Before it opens" now also says that no row is owed.
+   The runner's refusal is owed below. `tasks.md`'s line is split: the table, the review rule
+   and the guard are done; the window's refusal is owed.
+
+## Found while building (Fact 17)
+
+- `tasks.md` Step 5's items 2 (`untangle/agent-hooks`) and 6 (`untangle/mcp-keys`) read open,
+  though `agent-hooks.md` and `mcp-keys.md` are as built, with only live checks owed. Both are
+  ticked, each naming its log.
+- `place-app.md` puts the app's steer before a sandbox opens after the cutover, but ADR-040
+  decision 5 is a placement commitment, and the founder's gate holds every row before the
+  window. The `place-steer` row stays owed, so the window waits until it is built or the
+  founder strikes the row. The table records the conflict and settles nothing.
+
+## Retro-check (Fact 17)
+
+- Built work: the table is the check. Every commitment the merged code keeps has its row and
+  its proof.
+- Planned work: each owed row names the branch that owes it. That PR moves its row to a
+  proven state, which review checks.
+- Open PRs were not read: this lane does not touch GitHub. The first review after this merges
+  applies the rule to each open PR that touches a commitment.
+
+## Untangle check
+
+- **Hidden link, made visible:** a cited test and its row now fail together, here and in the
+  dry run.
+- **Hidden link, avoided:** the table cites no untangle log by path, so the cutover's deletion
+  of those logs needs no edit of it.
+- **Left, with reason:** the table's parser is the test's `rows`. `untangle/window-owed-check`
+  will need it too, and moves it into a module both import then. A module now would have one
+  caller.
+- The diff adds no shim, copy of a value, one-caller parameter, test-only hook or special case.
+
+## Owed
+
+- [ ] The window's runner refuses to open while a row of `docs/commitments.md` is owed,
+  reading the rows by the guard's parser, moved into a module both import
+  (`untangle/window-owed-check`).
