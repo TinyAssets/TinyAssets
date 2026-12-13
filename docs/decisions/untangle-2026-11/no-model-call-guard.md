@@ -219,7 +219,7 @@ so it cannot single out `meter.ts`.
    of ours, as our `Opener`, or `viaAny(e)`, counts nothing); a value of ours that holds a
    carrier in a member, taken as a package's type that can open nothing (`Object`,
    `EventEmitter`: a `class Tap extends EventEmitter { readonly pool = new Agent() }` stored in a
-   field typed `EventEmitter`, its pool read later through `as any`; review 6320686598); a value
+   field typed `EventEmitter`, its pool then read through `as any`; review 6320686598); a value
    spread into a call's arguments, which the
    compiler takes as no type (`pool.on(...(args as [string, any]))`); a value a package's own
    declaration types `any`, but a

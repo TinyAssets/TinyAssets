@@ -105,7 +105,7 @@
  * our `Opener`, or `viaAny(e)`, counts nothing); a value of ours that holds a carrier in a member,
  * taken as a package's type that can open nothing (`Object`, `EventEmitter`: a `class Tap extends
  * EventEmitter { readonly pool = new Agent() }` stored in a field typed `EventEmitter`, its pool
- * read later through `as any`); a value spread into a call's arguments, which the compiler takes as
+ * then read through `as any`); a value spread into a call's arguments, which the compiler takes as
  * no type (`pool.on(...(args as [string, any]))`); a value a package's own declaration types `any`
  * but a call's answer from a carrier; a type predicate or assertion function of ours that narrows a
  * value to a type it does not fit (a cast the compiler does not mark as one); a page's HTML and
