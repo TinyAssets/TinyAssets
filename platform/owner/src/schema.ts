@@ -3771,7 +3771,143 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = " +
       "log_capture.last) = '{\"t\":\"wide\"}'); END",
   ]),
-  // 51 (`runs.ts`; `untangle-2026-11/vendor-limit-move.md` decision 5): whether a run was
+  // 51 (`contract/wake-kinds.json`; `untangle-2026-11/wake-copilot-agent.md`, ADR-040
+  // decision 4): the registry admits `task_start`, the delivery method of GitHub's Copilot
+  // agent tasks, its CHECK the wake records' list again (`admittedMethods`, held by the
+  // frozen-bounds guard). SQLite changes no CHECK in place, so the table is made again as 44
+  // made it: every trigger and index naming it dropped first, since a rename rewrites their
+  // references, the rows copied with none of them firing, then each made again as it stood.
+  // Exported, so held to a reason, though a generation's lines are the same either side.
+  Object.freeze([
+    "DROP TRIGGER outside_agents_added",
+    "DROP TRIGGER outside_agents_enabled",
+    "DROP TRIGGER outside_agents_hold",
+    "DROP TRIGGER outside_agents_release",
+    "DROP TRIGGER outside_agents_removed",
+    "DROP TRIGGER outside_agents_stamped",
+    "DROP TRIGGER runs_rung_by_outside_agent",
+    "DROP TRIGGER runs_rung_by_outside_agent_again",
+    "DROP TRIGGER owner_mail_held",
+    "DROP TRIGGER owner_mail_released",
+    "DROP TRIGGER owner_mail_removed",
+    "DROP TRIGGER runs_rung_by_mail_read",
+    "DROP TRIGGER outside_clients_held",
+    "DROP TRIGGER wake_callbacks_enabled",
+    "DROP TRIGGER outside_agents_logged_insert",
+    "DROP TRIGGER outside_agents_logged_update",
+    "DROP TRIGGER outside_agents_logged_delete",
+    "DROP INDEX outside_ringing",
+    "ALTER TABLE outside_agents RENAME TO outside_agents_old",
+    "CREATE TABLE outside_agents (agent_id TEXT PRIMARY KEY, outside_client TEXT NOT NULL, " +
+      "outside_family TEXT NOT NULL, source TEXT NOT NULL CHECK (source IN ('api_key', 'mcp')), " +
+      "source_ref TEXT NOT NULL, display_name TEXT NOT NULL, delivery_method TEXT NOT NULL CHECK " +
+      "(delivery_method IN ('mcp_event', 'routine_fire', 'webhook', 'task_start', 'pull')), " +
+      "revision INTEGER NOT NULL, disabled_reason TEXT, created_at REAL NOT NULL, " +
+      "max_wakes_per_hour INTEGER CHECK (max_wakes_per_hour IS NULL OR max_wakes_per_hour >= 1), " +
+      "batch_window_s INTEGER NOT NULL DEFAULT 0 CHECK (batch_window_s >= 0), wake_tat REAL, " +
+      "unacked_to_owner INTEGER NOT NULL DEFAULT 0 CHECK (unacked_to_owner >= 0), UNIQUE " +
+      "(outside_client, outside_family))",
+    "INSERT INTO outside_agents (agent_id, outside_client, outside_family, source, source_ref, " +
+      "display_name, delivery_method, revision, disabled_reason, created_at, max_wakes_per_hour, " +
+      "batch_window_s, wake_tat, unacked_to_owner) SELECT agent_id, outside_client, " +
+      "outside_family, source, source_ref, display_name, delivery_method, revision, " +
+      "disabled_reason, created_at, max_wakes_per_hour, batch_window_s, wake_tat, " +
+      "unacked_to_owner FROM outside_agents_old",
+    "DROP TABLE outside_agents_old",
+    "CREATE INDEX outside_ringing ON outside_agents (delivery_method) WHERE disabled_reason IS " +
+      "NULL",
+    "CREATE TRIGGER outside_agents_added AFTER INSERT ON outside_agents BEGIN UPDATE " +
+      "ledger_usage SET agents = agents + 1, enabled_agents = enabled_agents + " +
+      "(NEW.disabled_reason IS NULL); END",
+    "CREATE TRIGGER outside_agents_enabled AFTER UPDATE OF disabled_reason ON outside_agents " +
+      "WHEN (OLD.disabled_reason IS NULL) != (NEW.disabled_reason IS NULL) BEGIN UPDATE " +
+      "ledger_usage SET enabled_agents = enabled_agents + CASE WHEN NEW.disabled_reason IS NULL " +
+      "THEN 1 ELSE -1 END; END",
+    "CREATE TRIGGER outside_agents_hold AFTER INSERT ON outside_agents BEGIN UPDATE " +
+      "outside_clients SET agents = agents + 1 WHERE client = NEW.outside_client; END",
+    "CREATE TRIGGER outside_agents_release AFTER DELETE ON outside_agents BEGIN UPDATE " +
+      "outside_clients SET agents = agents - 1 WHERE client = OLD.outside_client; END",
+    "CREATE TRIGGER outside_agents_removed AFTER DELETE ON outside_agents BEGIN UPDATE " +
+      "ledger_usage SET agents = agents - 1, enabled_agents = enabled_agents - " +
+      "(OLD.disabled_reason IS NULL); END",
+    "CREATE TRIGGER outside_agents_stamped BEFORE UPDATE OF agent_id, outside_client ON " +
+      "outside_agents WHEN NEW.agent_id IS NOT OLD.agent_id OR NEW.outside_client IS NOT " +
+      "OLD.outside_client BEGIN SELECT RAISE(ABORT, 'a registration never changes its id or " +
+      "client'); END",
+    "CREATE TRIGGER runs_rung_by_outside_agent AFTER INSERT ON outside_agents BEGIN UPDATE runs " +
+      "SET held = NULL WHERE held = 'place'; END",
+    "CREATE TRIGGER runs_rung_by_outside_agent_again AFTER UPDATE OF disabled_reason, " +
+      "delivery_method ON outside_agents BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; " +
+      "END",
+    "CREATE TRIGGER owner_mail_held AFTER INSERT ON ledger_recipients WHEN NEW.agent_id = " +
+      "'owner' AND NEW.unacked = 1 BEGIN UPDATE outside_agents SET unacked_to_owner = " +
+      "unacked_to_owner + 1 WHERE agent_id = (SELECT sender_id FROM ledger_messages WHERE " +
+      "message_id = NEW.message_id); UPDATE native_agents SET unacked_to_owner = " +
+      "unacked_to_owner + 1 WHERE agent_id = (SELECT sender_id FROM ledger_messages WHERE " +
+      "message_id = NEW.message_id); END",
+    "CREATE TRIGGER owner_mail_released AFTER UPDATE OF unacked ON ledger_recipients WHEN " +
+      "NEW.agent_id = 'owner' AND OLD.unacked = 1 AND NEW.unacked = 0 BEGIN UPDATE " +
+      "outside_agents SET unacked_to_owner = unacked_to_owner - 1 WHERE agent_id = (SELECT " +
+      "sender_id FROM ledger_messages WHERE message_id = NEW.message_id); UPDATE native_agents " +
+      "SET unacked_to_owner = unacked_to_owner - 1 WHERE agent_id = (SELECT sender_id FROM " +
+      "ledger_messages WHERE message_id = NEW.message_id); END",
+    "CREATE TRIGGER owner_mail_removed AFTER DELETE ON ledger_recipients WHEN OLD.agent_id = " +
+      "'owner' AND OLD.unacked = 1 BEGIN UPDATE outside_agents SET unacked_to_owner = " +
+      "unacked_to_owner - 1 WHERE agent_id = (SELECT sender_id FROM ledger_messages WHERE " +
+      "message_id = OLD.message_id); UPDATE native_agents SET unacked_to_owner = " +
+      "unacked_to_owner - 1 WHERE agent_id = (SELECT sender_id FROM ledger_messages WHERE " +
+      "message_id = OLD.message_id); END",
+    "CREATE TRIGGER runs_rung_by_mail_read AFTER UPDATE OF read_at ON ledger_recipients WHEN " +
+      "OLD.read_at IS NULL AND NEW.read_at IS NOT NULL AND NEW.agent_id IN (SELECT agent_id FROM " +
+      "outside_agents) BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
+    "CREATE TRIGGER outside_clients_held AFTER INSERT ON outside_clients BEGIN UPDATE " +
+      "outside_clients SET agents = (SELECT COUNT(*) FROM outside_agents WHERE outside_client = " +
+      "NEW.client), held = (SELECT COUNT(*) FROM agent_cards WHERE client = NEW.client) WHERE " +
+      "client = NEW.client; END",
+    "CREATE TRIGGER wake_callbacks_enabled BEFORE INSERT ON wake_callbacks WHEN NOT EXISTS " +
+      "(SELECT 1 FROM outside_agents WHERE agent_id = NEW.agent_id AND disabled_reason IS NULL) " +
+      "BEGIN SELECT RAISE(ABORT, 'a doorbell subscription is an enabled agent''s'); END",
+    "CREATE TRIGGER outside_agents_logged_insert AFTER INSERT ON outside_agents WHEN (SELECT " +
+      "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'row', 'table', 'outside_agents', 'row', json_object('agent_id', " +
+      "NEW.agent_id, 'outside_client', NEW.outside_client, 'outside_family', NEW.outside_family, " +
+      "'source', NEW.source, 'source_ref', NEW.source_ref, 'display_name', NEW.display_name, " +
+      "'delivery_method', NEW.delivery_method, 'revision', NEW.revision, 'disabled_reason', " +
+      "NEW.disabled_reason, 'created_at', NEW.created_at, 'max_wakes_per_hour', " +
+      "NEW.max_wakes_per_hour, 'batch_window_s', NEW.batch_window_s, 'unacked_to_owner', " +
+      "NEW.unacked_to_owner)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND " +
+      "(SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, " +
+      "overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log " +
+      "WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER outside_agents_logged_update AFTER UPDATE ON outside_agents WHEN (SELECT " +
+      "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'gone', 'table', 'outside_agents', 'key', " +
+      "json_array(OLD.agent_id)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND " +
+      "(SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.agent_id IS NEW.agent_id); INSERT " +
+      "INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image " +
+      "ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', " +
+      "'outside_agents', 'row', json_object('agent_id', NEW.agent_id, 'outside_client', " +
+      "NEW.outside_client, 'outside_family', NEW.outside_family, 'source', NEW.source, " +
+      "'source_ref', NEW.source_ref, 'display_name', NEW.display_name, 'delivery_method', " +
+      "NEW.delivery_method, 'revision', NEW.revision, 'disabled_reason', NEW.disabled_reason, " +
+      "'created_at', NEW.created_at, 'max_wakes_per_hour', NEW.max_wakes_per_hour, " +
+      "'batch_window_s', NEW.batch_window_s, 'unacked_to_owner', NEW.unacked_to_owner)) AS " +
+      "image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) " +
+      "< 71303168; UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND " +
+      "(bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
+      "'{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER outside_agents_logged_delete AFTER DELETE ON outside_agents WHEN (SELECT " +
+      "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'gone', 'table', 'outside_agents', 'key', " +
+      "json_array(OLD.agent_id)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND " +
+      "(SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, " +
+      "overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log " +
+      "WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+  ]),
+  // 52 (`runs.ts`; `untangle-2026-11/vendor-limit-move.md` decision 5): whether a run was
   // placed by the owner's "Move to…" (`Turn.moved`), not by the rule, so the notices of
   // where an agent's runs go read the rule's placements alone. Its table is exported, so
   // its capture triggers image the column.
@@ -3950,6 +4086,17 @@ const CALLS_LIMITED = "adds the limit a call's vendor refused it for, which a ge
   "reservation lines do not hold";
 
 /**
+ * Why no generation from before its migration can be brought forward. A generation's lines are
+ * unchanged by it: it admits one more delivery method in a CHECK. But it remakes the outside
+ * agents' table, which is exported, and the migrations guard refuses a null entry for a
+ * migration that reaches one. Declared before the cutover, when no owner keeps a generation
+ * (`untangle-2026-11/wake-copilot-agent.md`).
+ */
+const METHODS_ADMITTED = "remakes the outside agents' table to admit one more delivery method, " +
+  "so it is held to a reason, though the lines of a generation from just before it are " +
+  "otherwise unchanged";
+
+/**
  * Why no generation from before its migration can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/vendor-limit-move.md`).
  */
@@ -4021,7 +4168,8 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   RUNS_RESET,  // 48
   SESSIONS_PLACED,  // 49
   CALLS_LIMITED,  // 50
-  RUNS_MOVED,  // 51
+  METHODS_ADMITTED,  // 51
+  RUNS_MOVED,  // 52
 ]);
 
 /**

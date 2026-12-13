@@ -95,7 +95,7 @@ moved to this branch.
      `MODEL_CHOSEN` (the same state, "told when its model, source or place moves", which it
      would set to the moved place and the next run back), and the next run is read against the
      last run the rule placed (corrected after review 6319318893).
-   - **The run row keeps whether a move placed it** (`runs.moved`, migration 51, set at its
+   - **The run row keeps whether a move placed it** (`runs.moved`, migration 52, set at its
      admit): nothing else records a move, and the next run's notice needs it. It is all a move
      keeps: a run the move cannot place waits again as before (`Moved`, `runMove`). Considered:
      keeping the rule's last placement apart (the notices' store is the owner's messages, not a
@@ -116,7 +116,7 @@ is the second cut (Owed).
 
 ## What the recorders show
 
-`rpc` and `rv` differ, by migration 51 alone: their `ownerExport` header says schema 51. None
+`rpc` and `rv` differ, by migration 52 alone: their `ownerExport` header says schema 52. None
 drives a vendor's limit, and with none on the rows `#atLimit` is empty.
 
 ## Untangle
