@@ -44,9 +44,15 @@ merge-queue runners. Research first (Fact 14), read-only: the Actions REST API (
    so they follow too.
 2. **Every budget scales, the floor too**: `limit()` is `ceil(max(5 s, 4 x slowest) x speed)`.
    At speed 1 every budget is what it was.
-3. **The reference and every figure are measured**: `node ci/budgets.mjs` over this PR's own
-   CI run's whole report set, whose reports carry the median calibration (`budgets.json`'s
-   `measured`). This is `budgets-variance.md` item 7's re-measure, done.
+3. **The reference and every figure are measured**: `node ci/budgets.mjs` over this PR's
+   first CI run (49109885491, at `943e2b10f`, all 25 legs passed), whose reports carry the
+   median round: `budgets-variance.md` item 7's re-measure, done. Its legs read 14.7 to 27.8 ms,
+   so the reference is 22.6 ms (34 before). Figures that grew since 2026-11-15 rose:
+   `sandbox/guards` 3,822 to 7,326 ms (`answer-reads.test.ts`), `sandbox/workerd` 192 to 2,678
+   (a carry-out test that sat on the floor), `desktop/runner` 500 to 2,507, `deploy/guards`
+   383 to 2,000, `ci/guards`, `contract/guards`, `gateway/workerd` and `owner/guards` by 10 to
+   25%; `import/guards`, `sandbox/runner` and `ci/workerd` fell. At speed 1 the doors' budget
+   stays 14 s.
 Weighed: a higher factor or floor (a 5-times runner needs about 20 times, losing what 4 times
 catches on every usual run: `budgets-variance.md` item 3); a smaller pool (the slow runners
 are slow from `npm ci` on, before a test; fewer workers slow every leg); the workload on all
