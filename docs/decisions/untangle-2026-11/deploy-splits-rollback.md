@@ -63,13 +63,14 @@ test-world `timeframe` first. The research came first (Fact 14).
    deployment refused midway names the Workers taken back and those left where they stand, and
    `--mode rollback --record <id>` to take the rest back (mode `rollback` gains this too). A
    half-rolled deploy is never reported as the gate's stop alone (Fact 8).
-6. **The apply job's timeout stays 50.** A rollback takes the place of the stages left: a
-   deployment and read-back per Worker taken back, about 4 s each typical, up to 65 s
-   (`READ_BACK`), under half a minute for six typical and 6.5 minutes at most, as the 100%
-   stage's are; then the canary a passing run ends with too (3 minutes in run 49069307961,
-   `deploy-splits.md` decision 5; its own workflow bounds it at 20, `platform-canary.yml`).
-   So a run that takes itself back is never longer than one that passes; the arithmetic beside
-   the timeout says so.
+6. **The apply job's timeout stays 50.** A rollback adds to the stages already run (the doors
+   come last, so a pass failed at the doors' 50% smoke had one deployment left, and the rollback
+   makes up to six): `rollbackOf`'s reads, then a deployment and read-back per Worker taken
+   back, about 4 s each typical, up to 65 s (`READ_BACK`), under half a minute for six typical
+   and about 6.5 minutes at most; then the canary a passing run ends with too (3 minutes in run
+   49069307961, `deploy-splits.md` decision 5; its own workflow bounds it at 20,
+   `platform-canary.yml`). 50 holds because it is set from the typical run of about 20 minutes,
+   not from every bound; the arithmetic beside the timeout says so (review 6098a).
 
 ## Behaviour changed on purpose
 
