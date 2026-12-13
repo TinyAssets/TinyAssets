@@ -62,7 +62,7 @@ export function edited(path: string, text: string, names: readonly string[]): st
 }
 
 /** What a move with `names` takes from `text`, the file at `path`, into its `to`. */
-export function taken(path: string, text: string, names: readonly string[]): string {
+function taken(path: string, text: string, names: readonly string[]): string {
   return reaches(path, text, names).map(([start, end]) => text.slice(start, end)).join("\n")
     .replace(/\n*$/, "\n");
 }
@@ -271,15 +271,18 @@ export const TEST_FILE = /\.test\.[cm]?[jt]s$|(?:^|\/)tests\/test_[^/]+\.py$/;
  * The tree the dry run makes of the checkout (`ci/dry-run.ts`, `tests.yml` `cutover-dry-run`):
  * all three phases' entries applied (`applied` over `applicable`), so whatever stays is shown
  * to hold without what goes, each edited test run as its edit leaves it. An entry marked
- * `anchors` is the cutover's to rewrite: its files stay as they are, so what its edit still
- * loads stays (`kept`, with all that loads in turn), and a test it cuts is set aside
- * (`setAside`). A move of a file nothing deletes re-points its importers, which no entry can
+ * `anchors` is the cutover's to rewrite: its names stay unapplied, so what its edit still loads,
+ * and the source of an anchored named move, which its `to` still loads, stay (`kept`, with all
+ * that loads in turn), and a test it cuts is set aside (`setAside`). A move of a file nothing deletes re-points its importers, which no entry can
  * name, and is not made.
  */
 export interface DryRun {
   /** Each carry-out, from and to, made before the deletes. */
   readonly carried: readonly (readonly [string, string])[];
-  /** What an anchored edit loads that the manifest deletes, and what that loads, kept. */
+  /**
+   * What an anchored edit loads, or an anchored named move takes from, that the manifest
+   * deletes, and what that loads, kept.
+   */
   readonly kept: readonly string[];
   /** Every other tracked file the manifest deletes. */
   readonly removed: readonly string[];
@@ -301,7 +304,8 @@ export function dryRun(tracked: readonly string[], files: ReadonlyMap<string, st
   const anchored = PHASES.flatMap((phase) => of.phases[phase].entries)
     .filter((entry) => "anchors" in entry);
   const kept = new Set<string>();
-  const queue = anchored.flatMap((entry) => "edit" in entry ? entry.imports ?? [] : []);
+  const queue = anchored.flatMap((entry) => "edit" in entry ? entry.imports ?? []
+    : "move" in entry && entry.names !== undefined ? [entry.move] : []);
   while (queue.length > 0) {
     const path = queue.pop()!;
     if (!kept.has(path) && isGone(gone, path)) {

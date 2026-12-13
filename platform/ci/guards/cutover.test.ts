@@ -228,16 +228,17 @@ const pathOf = (entry: Entry): string | null =>
     : "move" in entry ? entry.move : "keep" in entry ? entry.keep : null;
 
 /**
- * Whether an edit of `path` in `phase` or before names text of `text` that holds across `at`,
- * so the line a named move goes in before is one the edit cuts (the import of the moved names).
+ * Whether an edit the dry run applies (`applicable`) of `path`, in `phase` or before, cuts the
+ * whole line of `text` that `at` starts, as the cut itself reaches (`reaches`): so the line a
+ * named move goes in before is one the edit takes out (the import of the moved names).
  */
-const cutBy = (manifest: Manifest, path: string, text: string, at: number, phase: Phase) =>
-  entries(manifest).some((each) => "edit" in each.entry && each.entry.edit === path
-    && PHASES.indexOf(each.phase) <= PHASES.indexOf(phase)
-    && each.entry.names.some((name) => {
-      const from = text.indexOf(name);
-      return from > -1 && from <= at && at < from + name.length;
-    }));
+const cutBy = (manifest: Manifest, path: string, text: string, at: number, phase: Phase) => {
+  const newline = text.indexOf("\n", at);
+  const end = newline === -1 ? text.length : newline + 1;
+  return entries(applicable(manifest)).some((each) => "edit" in each.entry
+    && each.entry.edit === path && PHASES.indexOf(each.phase) <= PHASES.indexOf(phase)
+    && reaches(path, text, each.entry.names).some(([from, to]) => from <= at && to >= end));
+};
 
 /** How an entry is not what the tree holds today. */
 function entryProblems(manifest: Manifest, tree: Tree): string[] {
@@ -1003,7 +1004,8 @@ describe("the cutover's manifest", () => {
     expect(entryProblems(MANIFEST, REPO_TREE)).toEqual([]);
     const tree = treeOf({ "platform/a/x.ts": "export const ALPHA = 1;",
                           "platform/b.ts": "export const BETA = 2;", "platform/c.ts": "",
-                          "platform/f.ts": "// BETA here\nexport const BETA = 2;\nconst y = 1;\n" });
+                          "platform/f.ts": "// BETA here\nexport const BETA = 2;\nconst y = 1;\n",
+                          "platform/g.ts": "const z = 1;\n" });
     const what = "a probe";
     expect(entryProblems(manifestOf(
       { delete: "platform/a", what }, { delete: "platform/gone.ts", what },
@@ -1016,12 +1018,14 @@ describe("the cutover's manifest", () => {
       { move: "platform/b.ts", to: "platform/c.ts", names: ["BETA"], at: "GAMMA", what },
       { move: "platform/a/x.ts", to: "platform/a/y.ts", what },
       { move: "platform/a/x.ts", to: "platform/e.ts", what },
-      { edit: "platform/f.ts", names: ["export const"], what },
+      { edit: "platform/f.ts", names: ["export const BETA = 2;"], what },
       { move: "platform/b.ts", to: "platform/f.ts", names: ["BETA"], at: "export const BETA", what },
       { move: "platform/b.ts", to: "platform/f.ts", names: ["BETA"], at: "BETA", what },
       { move: "platform/b.ts", to: "platform/f.ts", names: ["BETA"], at: "const y", what },
       { move: "platform/b.ts", to: "platform/f.ts", names: ["BETA"], at: "const y", anchors: true,
         what },
+      { edit: "platform/g.ts", names: ["const z = 1;"], anchors: true, what },
+      { move: "platform/b.ts", to: "platform/g.ts", names: ["BETA"], at: "const z", what },
       { live: "queue", name: "tinyassets-probe", in: "platform/b.ts", what }), tree)).toEqual([
       "cutover: platform/gone.ts is not there",
       "the edit of platform/b.ts names GAMMA, which platform/b.ts does not hold",
@@ -1036,6 +1040,8 @@ describe("the cutover's manifest", () => {
       "cutover: platform/b.ts moves its names into platform/f.ts at BETA, which starts no one " +
         "line of it",
       "cutover: platform/b.ts moves its names into platform/f.ts at const y, which no edit of it " +
+        "by then cuts",
+      "cutover: platform/b.ts moves its names into platform/g.ts at const z, which no edit of it " +
         "by then cuts",
       "the queue tinyassets-probe names tinyassets-probe, which platform/b.ts does not hold",
     ]);
@@ -1590,7 +1596,9 @@ describe("the cutover's manifest", () => {
       { edit: "platform/stays.test.ts", names: ['it("x");'], what },
       { edit: "platform/held.ts", names: ["x"], imports: ["platform/old/b.ts"], anchors: true,
         what },
-      { edit: "platform/held.test.ts", names: ["x"], anchors: true, what });
+      { edit: "platform/held.test.ts", names: ["x"], anchors: true, what },
+      { move: "platform/old/f.ts", to: "platform/held.ts", names: ["F"], at: "x", anchors: true,
+        what });
     const loads: Record<string, string[]> = { "platform/old/a.ts": ["platform/old/c.ts"],
                                               "platform/old/b.ts": ["platform/kept.ts"] };
     const files = new Map([
@@ -1599,12 +1607,13 @@ describe("the cutover's manifest", () => {
       ["tests/test_gone.py", ""], ["platform/kept.ts", ""],
       ["platform/stays.ts", 'import { a } from "./old/a.ts";\nexport const B = 2;\n'],
       ["platform/stays.test.ts", 'it("x");\nit("y");\n'],
-      ["platform/held.ts", "x\n"], ["platform/held.test.ts", "x\n"]]);
+      ["platform/held.ts", "x\n"], ["platform/held.test.ts", "x\n"], ["platform/old/f.ts", "F\n"]]);
     const run = dryRun([...files.keys(), "platform/old/e.ico"], files,
                        (path) => loads[path] ?? [], manifest);
     expect({ ...run, written: Object.fromEntries(run.written) }).toEqual({
       carried: [["tests/test_kept.py", "scripts/tests/test_kept.py"]],
-      kept: ["platform/old/b.ts"],
+      // An anchored edit's loads, and an anchored named move's source, which its `to` loads.
+      kept: ["platform/old/b.ts", "platform/old/f.ts"],
       removed: ["platform/old/a.ts", "platform/old/c.ts", "platform/old/d.ts",
                 "tests/test_gone.py", "platform/old/e.ico"],
       setAside: ["platform/held.test.ts"],
