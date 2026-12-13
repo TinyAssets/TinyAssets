@@ -202,7 +202,7 @@ describe("mode logs", () => {
     expect(line).not.toMatch(/Qw7/);
   });
 
-  it("stops loudly naming the one permission when the token cannot query", async () => {
+  it("stops loudly naming the least permission when the token cannot query", async () => {
     for (const status of [401, 403]) {
       const w = world(() => ({ status, body: { success: false, errors: [{ code: 10000 }] } }));
       await expect(logs(w)).rejects.toThrow(
