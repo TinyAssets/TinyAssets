@@ -68,8 +68,12 @@ after #6092's sweep.
 
 So the message names its owner well enough once only the queue entry can hand one in: the
 binder takes the message with its batch, holds the batch to the ring queue's name and the
-message to that batch, and the guard holds that only the queue entry and the binder name
-`RING`. It stays a delivery, not a signed credential (below).
+message to that batch. Two guards keep a doors source from building such a batch: the binder
+guard holds that only the queue entry and the binder name `RING`, as an identifier or a string
+(`QUEUES.RING`, `QUEUES["RING"]`), and `deploy/guards/literals.test.ts` holds that the queue's
+own name is spelled only in its config and the generated `queue-names.ts`. Only a name computed
+at run time passes, which no tripwire read from the syntax tree sees. The ring stays a delivery,
+not a signed credential (below).
 
 **Shapes weighed:**
 
@@ -101,7 +105,9 @@ binder's functions that check what names an owner and name its object: `bound` a
 entries; a new namer, `ownerObject` back among them, fails it. Two rules join it: no doors
 source names `mintToken` or `sealRoute`, so a code or route the doors take was made by its
 owner's own object; and only `index.ts` and the binder name `RING`, so no doors source makes a
-ring batch. `OWN_OBJECTS` is unchanged: it names the sandbox and codemode Workers' own classes,
+ring batch. Both read a name as the guard's other rules do (`nameOf`): an identifier, a string
+or a computed key, so `QUEUES["RING"]` and `c["mintToken"]` are seen too (review 6093). The
+queue's literal name is `deploy/guards/literals.test.ts`'s to hold. `OWN_OBJECTS` is unchanged: it names the sandbox and codemode Workers' own classes,
 no owner's.
 
 **Checked against the intent:** ADR-032 d2 (the binder alone turns what names an owner into its
@@ -129,7 +135,8 @@ needed.
    with what names its owner, and `doors/test/binder.test.ts`'s `Record<UnboundDoor, ...>`
    fails `tsc` until it has its case.
 3. **The guard** as above: `NAMERS` the four, no `mintToken` or `sealRoute` in the doors, and
-   `RING` only in `index.ts` and the binder.
+   `RING` only in `index.ts` and the binder, each name read as an identifier, a string or a
+   computed key.
 
 On the wire nothing changes; the three doors' handlers in the owner are untouched.
 
@@ -160,8 +167,19 @@ checkout`.
 | `pairCode`'s claim with another hash, or to another owner's object | `device.test.ts` "answers RFC 8628's shape…", "is approved only in the owner's session…", "is denied by the owner…" |
 | the guard's `mintToken`/`sealRoute` rule off | its two "sees" cases |
 | the guard's `RING` rule off | its "sees" case in `ring.ts` |
+| the `RING` rule reading identifiers only, as first built (review 6093) | its `QUEUES["RING"]` "sees" case |
+| the `mintToken`/`sealRoute` rule reading identifiers only | its `c['mintToken']` and `c['sealRoute']` "sees" cases |
 | `ownerObject` added to `NAMERS` | its "sees" case in the binder |
 | `collectionGet` added to the contract's `UNBOUND` | `npm run typecheck`: TS2741 at the test's `Record<UnboundDoor, ...>` |
+
+## Reviews
+
+- **Review 6093** (APPROVE at `19f6195ad`, thread 4905891112): the `RING` rule matched only an
+  identifier, so `{ queue: QUEUES["RING"], messages: [m] }` built a batch that passed
+  `sandboxRungBy` with the guard silent. The rule now reads `nameOf(node)`, like its
+  neighbours. The `mintToken`/`sealRoute` rule already did, and now has string-access "sees"
+  cases to hold it. The log names `deploy/guards/literals.test.ts` as what holds the queue's
+  literal name.
 
 ## Found while building (Fact 17)
 

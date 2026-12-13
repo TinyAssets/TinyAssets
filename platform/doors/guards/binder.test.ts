@@ -152,7 +152,7 @@ export function binderProblems(fileName: string, source: string): string[] {
     if (doors && name !== null && MINTERS.has(name)) {
       report(node, `names ${name}: only an owner's own object makes its codes and routes`);
     }
-    if (doors && ts.isIdentifier(node) && node.text === "RING" && fileName !== INDEX
+    if (doors && name === "RING" && fileName !== INDEX
         && fileName !== BINDER && fileName !== ENV) {
       report(node, "names the ring queue outside the doors' queue entry and the binder");
     }
@@ -239,6 +239,9 @@ describe("binder guard", () => {
     ["doors/src/device.ts", "export const f = (k: string) => mintToken(k, 'pair', 'bob', 1);"],
     ["doors/src/e2b-hooks.ts", "export const f = (k: string) => sealRoute(k, { owner: 'bob' });"],
     ["doors/src/ring.ts", `${QUEUES_IMPORT}export const b = { queue: QUEUES.RING };`],
+    ["doors/src/ring.ts", `${QUEUES_IMPORT}export const b = { queue: QUEUES["RING"] };`],
+    ["doors/src/device.ts", "export const f = (c: any, k: string) => c['mintToken'](k, 'pair');"],
+    ["doors/src/e2b-hooks.ts", "export const f = (c: any, k: string) => c['sealRoute'](k, {});"],
     ["doors/src/binder.ts", "export const f = (ns: any) => ns.getByName('alice');"],
     ["doors/src/app.ts", "export const f = (r: Request) => r.headers.get('Cookie');"],
     ["doors/src/app.ts", "export const f = (r: Request) => r.headers.get('cookie');"],
