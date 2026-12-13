@@ -10,9 +10,16 @@
 //   SIGINT or SIGHUP (the signal's own exit status follows). The handlers are installed
 //   before the spawn: a signal between the two would end the leg by its default action and
 //   leave the child running.
+// Its folder, for its bundles, its config and its workerd's storage, is in the run's temp
+// folder, chosen first (`legFolder`).
 import { spawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { tempFolder } from "./temp.ts";
 
 /**
  * The pinned workerd binary, wrangler's own: the platform binary the package names, never its
@@ -37,6 +44,18 @@ export async function freePorts(count) {
   const ports = servers.map((server) => server.address().port);
   await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
   return ports;
+}
+
+/**
+ * A leg's own folder, named `prefix` and more, made in the run's temp folder once it is chosen
+ * (`temp.ts` `tempFolder`): in memory on Linux unless the leg's caller named one. Its workerd,
+ * started after, inherits the choice, so neither its storage nor its SQLite's temp files wait
+ * on the runner's disk, which the time bounds' scale (`classes.ts` `RUNNER`, CPU alone) never
+ * reads (`docs/decisions/untangle-2026-11/legs-storage-memory.md`).
+ */
+export function legFolder(prefix) {
+  tempFolder();
+  return mkdtempSync(join(tmpdir(), prefix));
 }
 
 /**

@@ -360,10 +360,13 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
   - [ ] `budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
     the factor set from their usual runners' variance; again right after the cutover, whose
     edit leaves `ci/guards` a deleted test's figure (`untangle/budgets-remeasure`).
-  - [ ] The memory legs and the doors' browser test keep workerd's storage on the runner's
+  - [x] ~~The memory legs and the doors' browser test keep workerd's storage on the runner's
     disk, which their time bounds (the memory legs' scaled by CPU alone, the browser test's
     fixed) do not cover, as the Vitest runs' did until `untangle/ci-runner-drift`
-    (`untangle-2026-11/ci-runner-drift.md`) put theirs in memory (`untangle/legs-storage-memory`).
+    (`untangle-2026-11/ci-runner-drift.md`) put theirs in memory (`untangle/legs-storage-memory`).~~
+    Their storage is in the run's temp folder, chosen first (`legFolder()`, `startDoors()`),
+    so in memory on Linux; no bound changed (`untangle/legs-storage-memory`;
+    `untangle-2026-11/legs-storage-memory.md`).
 
 ### Step 1. Now: B25, T0b, E2
 
