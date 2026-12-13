@@ -64,7 +64,7 @@ secrets alone. `manifest-content.md` already owes "the window's runner refuses t
 row is owed" for the cutover guard's owed rows (`untangle/window-owed-check`). This table's
 owed rows join that branch, as the user asked: no gate system of our own here.
 
-`REVIEW.md` held 5,011 of its 5,020 pinned bytes. The rule's line takes 70.
+`REVIEW.md` held 5,011 of its 5,020 pinned bytes. The rule's line takes 71.
 
 ## Decision
 
@@ -84,18 +84,20 @@ owed rows join that branch, as the user asked: no gate system of our own here.
      deploy run 49055498074 (2026-12-13) ran the canary's full run on pi alone (`engines`) and shows
      the egress door's injection, not a key's absence from the sandbox (`credentials`); stage deploy
      run 48024760976 (2026-12-08) ran the keyed checks on the stage's host, not `tinyassets.io`
-     (`doors`). Each names that run and the live check it still owes.
+     (`doors`); `sandbox-template.yml` pair run 49073124450 (2026-12-13, recorded by #6066 in
+     `passed.json`) shows every route probe's MCP answer, not a full run on each CLI
+     (`engines`). Each names that run and the live check it still owes.
    - `owed`: `engines-data`, `packages`, `custom-source`, `postmaster`, `limits`, `gradual`,
      `app-serving`, `place-copilot`, `place-steer`, `place-app`, `place-desktop`,
      `place-limit`. Each names its branch. None is a new owed item: each is a `tasks.md` line
      or an owed line of its own log.
    - Every cited file and test name was checked on main with `git grep`, and the guard checks
      them on every PR.
-4. **The rule.** `REVIEW.md` gains one Important line: "A commitment changed without its
-   `docs/commitments.md` row updated." The table's header says the same to builders.
-   `REVIEW.md`'s pin rises from 5,020 to 5,081 bytes. That stays within
+4. **The rule.** `REVIEW.md` gains one Important line: "A commitment added or changed without
+   its `docs/commitments.md` row." The table's header says the same to builders.
+   `REVIEW.md`'s pin rises from 5,020 to 5,082 bytes. That stays within
    `POST_CUT_AGGREGATE_TOTAL`, the ratchet's displacement bound (58,299; the pins sum to
-   49,919), so the bytes are displaced against the earlier prune that bound records. No rule
+   49,920), so the bytes are displaced against the earlier prune that bound records. No rule
    in `REVIEW.md` was cut to make room.
 5. **The guard** (`scripts/commitments.py`, run by `scripts/tests/test_commitments.py`): every
    backticked path in a proof is a file, every quoted name after it is in that file, an id is never

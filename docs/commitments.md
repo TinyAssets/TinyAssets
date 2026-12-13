@@ -11,8 +11,8 @@ ADR-040; ADR-040's placement commitments are the `place-` rows.
 - **State:** `proven` (a live check passed, its run named), `proven-by-test-only` (CI proves
   it; a live check it still owes is named `live:`), or `owed` (not yet built or proven, naming
   the branch or `tasks.md` item that owes it).
-- **Kept:** a PR that changes what a row promises or how it is proven updates that row in the
-  same PR, and review blocks one that does not (`REVIEW.md`).
+- **Kept:** a PR that adds a commitment, or changes what a row promises or how it is proven,
+  adds or updates that row in the same PR, and review blocks one that does not (`REVIEW.md`).
 - **The cutover's gate:** the window opens only once no row is `owed` (`tasks.md` §9 step 10).
 - **Not rows:** Direction 1's measure of "matches and beats" and Direction 7's store and
   directory listings: the founder put missing capabilities after the cutover, whose bar is
