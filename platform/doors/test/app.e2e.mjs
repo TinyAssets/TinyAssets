@@ -685,6 +685,78 @@ test("a waiting run's moves are the ones its answer lists, and a move says Moved
   assert.deepEqual([run.agent, run.state], ["drifter", "waiting"]);
 });
 
+test("a run handed to the owner's AI app names that app, and whether its agent has read it",
+     { timeout: 120_000 }, async () => {
+  await page.goto(`${ORIGIN}/app#agents`);
+  await page.getByRole("heading", { name: "New agent" }).waitFor();
+  const form = page.locator("section", { hasText: "New agent" });
+  await form.getByLabel(/^Name/).fill("handed");
+  await form.getByRole("button", { name: "Make the agent" }).click();
+  await page.waitForURL(`${ORIGIN}/app#agents/handed`);
+  // The run as its answer says once handed to the owner's Claude agent (no AI app is connected
+  // here), `read` as that agent's mailbox says and `verified` as its sign-in's host did. The
+  // doors' list is read through the page, so the list's own route answers what was read before.
+  let read = false;
+  let verified = true;
+  const handed = (run) => ({ ...run, state: "running", place: "main:agt_handed",
+                             engine: "claude_routine_fire", model: null, code: null,
+                             app: "Claude", app_verified: verified, handoff_read: read,
+                             movable: [], key_offer: false });
+  // Its status is read on a timer: one read in flight as the case ends is answered before its
+  // route goes, and one asked after that is passed on to the doors (as the moves' case does).
+  let ending = false;
+  const answering = new Set();
+  const status = async (route) => {
+    if (ending) {
+      return route.fallback();
+    }
+    const done = (async () => {
+      const { body: { runs } } = await api("runs");
+      const { run_id: id } = route.request().postDataJSON();
+      await route.fulfill({ json: handed({ ...runs.find((run) => run.run_id === id),
+                                           result: null }) });
+    })();
+    answering.add(done);
+    try {
+      return await done;
+    } finally {
+      answering.delete(done);
+    }
+  };
+  let listed = null;
+  const listing = (route) => route.fulfill({ json: listed });
+  await page.route("**/app/api/agent/status", status);
+  try {
+    await page.getByPlaceholder(talkTo("handed")).fill("hello");
+    await page.getByRole("button", { name: "Send" }).click();
+    await page.locator("main p.muted", { hasText: ["Running on your Claude agent, with ",
+      "claude_routine_fire; it has not read it yet"].join("") }).waitFor();
+    read = true;
+    await page.locator("main p.muted", { hasText: ["Running on your Claude agent, with ",
+      "claude_routine_fire; it has read it, and not answered yet"].join("") }).waitFor();
+    // A sign-in that named Claude by its own name alone says so, as Connected apps does.
+    verified = false;
+    await page.locator("main p.muted", { hasText: ["Running on your Claude agent (its own ",
+      "name, not verified), with claude_routine_fire; it has read it"].join("") }).waitFor();
+    const { body } = await api("runs");
+    listed = { ...body, runs: body.runs.map(handed) };
+    await page.route("**/app/api/runs", listing);
+    await page.goto(`${ORIGIN}/app#history`);
+    await page.locator("tr", { hasText: "handed" }).getByText(["on your Claude agent (its own ",
+      "name, not verified); it has read it, and not answered yet"].join("")).waitFor();
+  } finally {
+    ending = true;
+    await Promise.allSettled([...answering]);
+    await page.unroute("**/app/api/runs", listing);
+    await page.unroute("**/app/api/agent/status", status);
+  }
+  // The run itself still waits: the owner stops it, so no later test finds it.
+  const { body: { runs: [run] } } = await api("runs");
+  assert.deepEqual([run.agent, run.state, run.app, run.app_verified, run.handoff_read],
+                   ["handed", "waiting", null, null, null]);
+  assert.equal((await api("agent/cancel", { run_id: run.run_id })).status, 200);
+});
+
 test("a key runs only by the owner's choice, each made apart and written to their policy: the " +
      "fallback switch for every agent, an agent's own fallback and its pin, and the key " +
      "question's yes", { timeout: 60_000 }, async () => {
