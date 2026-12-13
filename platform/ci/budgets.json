@@ -101,9 +101,9 @@
       "measured": "CI run 49109885491 (pull request #6085 at 943e2b10f), its tests-report-0 to tests-report-14 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (ci-timeouts), 2026-12-13"
     },
     "sandbox/workerd": {
-      "slowest_ms": 2678,
-      "test": "sandbox/test/sandbox.test.ts > a template move counts a carry-out past its own share as a failed try",
-      "measured": "CI run 49109885491 (pull request #6085 at 943e2b10f), its tests-report-0 to tests-report-14 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (ci-timeouts), 2026-12-13"
+      "slowest_ms": 207,
+      "test": "sandbox/test/sandbox.test.ts > a start creates the authority's sandbox, secure, from the template and launches the run",
+      "measured": "CI run 49125594938 (pull request #6087 at de0b927fd), its tests-report-0 to tests-report-14 (platform-tests): this figure alone, at the runner above, each test carrying its runner's median round (sandbox-look-clock), 2026-12-13"
     },
     "sources/guards": {
       "slowest_ms": 571,

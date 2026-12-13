@@ -1,4 +1,4 @@
-# sandbox-look-clock as built (2026-12-13)
+# #6087 as built (2026-12-13)
 
 `untangle/sandbox-look-clock`: `ci-timeouts.md`'s owed line, that the sandbox Worker's tests of
 the look hang or fail on the host's clock. Research first (Fact 14):
@@ -46,6 +46,11 @@ are at 5e06ed312.
    alarm at once (`toBe(Date.now())`) and the record after the test's look. The pages test moves
    the day on the suite's clock. The fake's `born` 404 stays, for a look a test leaves running
    (one cut at its timeout).
+5. **`budgets.json`'s `sandbox/workerd` figure is re-measured**, since this moves it: it was
+   `:2048` (2,678 ms); over this PR's CI run 49125594938 (at de0b927fd), by `budgets.mjs`'s rule
+   at the runner reference already there (22.6 ms), the slowest is 207 ms ("creates the
+   authority's sandbox ..."), so the project's budget is the 5 s floor times the runner's speed
+   (10,712 ms before). Its other figures are `untangle/budgets-remeasure`'s.
 Weighed: a clock binding on the object (a test-only binding); deleting alarms after each test
 (#6042 tried it: a running look re-arms); waiting for whichever look ran (the special case
 decision 4 removes); a raised timeout, retry or quarantine (not fixes).
