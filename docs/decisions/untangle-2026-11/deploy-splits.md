@@ -20,8 +20,9 @@ The research came first (Fact 14).
   one call (`view: "calculations"`, `groupBys`), and costs nothing per query (the pricing page).
 - The schema's token groups for `telemetry.query` are now five (`cloudflare/api-schemas`, read
   2026-12-13); Workers Observability Read is the least. The kit said "Workers Observability
-  Write, the one group" (`untangle/stage-logs`, read 2026-11-23): corrected here, in its owed
-  line and in `vendor-limit-reset.md`'s.
+  Write, the one group" (`untangle/stage-logs`, read 2026-11-23): corrected here, in the
+  checklist and in `vendor-limit-reset.md`'s read. `stage-logs.md`'s owed line still names
+  Write, which still serves; an open owed line is not reworded, and its live check closes it.
 - The GraphQL field `deploy-stages.md` planned to read (`workersInvocationsAdaptive`) still names
   no version dimension in the docs, and would take a second founder scope, Account Analytics
   Read. Workers Logs name the version, under the scope mode `logs` already owes.
