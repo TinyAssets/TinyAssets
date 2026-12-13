@@ -174,8 +174,12 @@ describe's.
 
 ## Owed
 
-- [ ] The memory legs (`owner/memory/leg.mjs`, `gateway/memory/egress.mjs`) and the doors'
+- [x] ~~The memory legs (`owner/memory/leg.mjs`, `gateway/memory/egress.mjs`) and the doors'
   browser test run workerd with its storage in `mkdtemp(tmpdir())` on the runner's disk, and
   are not Vitest runs, so this does not reach them; the memory legs' time bounds scale by the
   CPU alone. Moving their storage changes what the memory legs measure, so it is its own PR
-  with its `test:memory` runs (`untangle/legs-storage-memory`).
+  with its `test:memory` runs (`untangle/legs-storage-memory`).~~ Each makes its storage's
+  home where `tempFolder()` is chosen: every leg's folder through `legFolder()`
+  (`ci/own-workerd.mjs`), and the doors of both end-to-end tests (the desktop app's too) in
+  `startDoors()`; no bound or budget changed, with the figures in
+  `untangle-2026-11/legs-storage-memory.md` (`untangle/legs-storage-memory`).

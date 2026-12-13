@@ -42,22 +42,22 @@
 // - its time: the worst edit's time a chunk, measured with no collections, keeps
 //   `EDIT_BYTES_MAX` inside a request's CPU limit (`guards/cpu.ts`; the time is wall time, at
 //   least the CPU it spent), and each class's full queue turns over within `SLOT_WAIT_MS`,
-//   each bound on the budgets' runners, times this runner's speed (`ci/classes.ts` `RUNNER`).
+//   each bound on the budgets' runners, times this runner's speed (`ci/classes.ts` `RUNNER`,
+//   CPU alone: its object's storage is in memory, `legFolder`, so no write waits on a disk).
 // Differences cancel the baseline and the probe's own code (review M4); the absolute figure
 // is production's (`memoryUsageBytes`). Run: `npm run test:memory -w owner`. Exits non-zero
 // on any failed check, printing every figure.
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { RUNNER } from "../../ci/classes.ts";
 import { installed } from "../../ci/deps.ts";
 import { keyring } from "../../ci/fixtures.ts";
-import { freePorts, ownWorkerd, WORKERD } from "../../ci/own-workerd.mjs";
+import { freePorts, legFolder, ownWorkerd, WORKERD } from "../../ci/own-workerd.mjs";
 import { CPU_LIMIT_MS } from "../guards/cpu.ts";
 
 installed();
@@ -68,7 +68,7 @@ const [PORT, INSPECT, DRIVER] = await freePorts(3);
 const HTTP = `http://127.0.0.1:${PORT}`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const work = mkdtempSync(join(tmpdir(), "owner-memory-"));
+const work = legFolder("owner-memory-");
 const { build } = require("esbuild");
 await build({ entryPoints: [join(OWNER, "memory", "probe.ts")], bundle: true, format: "esm",
               platform: "neutral", target: "es2022", outfile: join(work, "probe.js"),
