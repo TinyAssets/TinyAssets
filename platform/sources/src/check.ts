@@ -215,8 +215,11 @@ const PROMPT_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{prompt\}$/;
  */
 const RESUMES: readonly string[] = Object.freeze(["cli.engine.resume_argv",
                                                   "cli.engine.fork_argv"]);
-/** The one shape `{name}` takes, for the same reason: an agent's server may be named `-y`. */
-const NAME_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{name\}$/;
+/**
+ * The one shape `{name}` takes, for the same reason: an agent's server may be named `-y`. Fixed
+ * text may go before it (Claude Code's `--allowedTools=mcp__{name}`).
+ */
+const NAME_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=[A-Za-z0-9_]*\{name\}$/;
 /**
  * The one shape an empty value may take where it loads less rather than turns an engine to
  * nothing: an option ending in `=`, and only in `cli.definition.native.sources`, each place's
@@ -1498,7 +1501,8 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
                  declared: string[]): Mcp {
   const what = "cli.mcp";
   const fields = check.keys(value, what, ["servers", "http", "stdio", "argv", "trust"],
-                            ["file", "template", "flag", "names", "argv_each", "device_file"]);
+                            ["file", "template", "flag", "names", "argv_each", "device_file",
+                             "door", "via"]);
   const servers = check.text(fields["servers"], DOTTED, `${what}.servers`);
   const deviceFile = fields["device_file"];
   if (deviceFile !== undefined && (fields["file"] === undefined || typeof deviceFile !== "string"
@@ -1530,6 +1534,8 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
   const names = fields["names"] === undefined ? undefined
     : check.text(fields["names"], DOTTED, `${what}.names`);
   let text: string | undefined;
+  /** The keys the template already sets on the door's entry, which win over rendered ones. */
+  let doorTemplate: readonly string[] = [];
   if (fields["file"] !== undefined) {
     sandboxPath(fields["file"], `${what}.file`);
     if (!(fields["file"] as string).endsWith(".json")) {
@@ -1552,13 +1558,36 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
       check.fail(`${what}.template is a JSON object holding no server but the door's own ` +
                  `keys (${RUN_DOOR_SERVER}), and nothing at names: the servers are rendered`);
     }
+    const door = object(held) ? held[RUN_DOOR_SERVER] : undefined;
+    doorTemplate = object(door) ? Object.keys(door) : [];
   }
   const each = fields["argv_each"] === undefined ? undefined
     : argv(fields["argv_each"], `${what}.argv_each`, 8);
   if (each !== undefined && (!each.some((arg) => arg.includes("{name}"))
       || each.some((arg) => arg.includes("{name}") && !NAME_ARG.test(arg)))) {
     check.fail(`${what}.argv_each carries {name}, the server's name, joined to its option ` +
-               "(--option={name})");
+               "(--option={name}, or fixed text before it)");
+  }
+  let door: Readonly<Record<string, string>> | undefined;
+  if (fields["door"] !== undefined) {
+    const entry = check.stringMap(fields["door"], `${what}.door`, NATIVE_KEY, 8);
+    if (Object.keys(entry).length === 0
+        || Object.values(entry).some((item) => item.includes("{") || !REASON.test(item))
+        || Object.keys(entry).some((key) => Object.hasOwn(entries.http, key)
+                                            || doorTemplate.includes(key))) {
+      check.fail(`${what}.door adds fixed text under keys of its own to the door's http entry, ` +
+                 "none its template sets: the template's would win");
+    }
+    door = Object.freeze({ ...entry });
+  }
+  let via: { tool: string; input: string } | undefined;
+  if (fields["via"] !== undefined) {
+    const spec = check.keys(fields["via"], `${what}.via`, ["tool", "input"]);
+    const input = check.text(spec["input"], REASON, `${what}.via.input`);
+    if (input.split("{tool}").length !== 2) {
+      check.fail(`${what}.via.input carries {tool}, the tool's name, once`);
+    }
+    via = { tool: check.text(spec["tool"], TOOL_NAME, `${what}.via.tool`), input };
   }
   return Object.freeze({
     servers, ...entries,
@@ -1569,7 +1598,9 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
     ...(names === undefined ? {} : { names }),
     argv: Object.freeze(argv(fields["argv"], `${what}.argv`, 16)),
     ...(each === undefined ? {} : { argv_each: Object.freeze(each) }),
+    ...(door === undefined ? {} : { door }),
     trust: check.text(fields["trust"], REASON, `${what}.trust`),
+    ...(via === undefined ? {} : { via: Object.freeze(via) }),
   });
 }
 

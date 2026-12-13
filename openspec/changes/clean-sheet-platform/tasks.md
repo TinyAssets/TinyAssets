@@ -976,8 +976,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     `untangle/vendor-limit-stop`).
   - [x] The canary's full run asks for a bash call and a TinyAssets tool call and reads the run's
     receipts (`untangle/canary-full-run`, done: `canary-full-run.md`; its live proof owed there).
-  - [ ] The pair check's capture server answers the run's MCP door, so every pin proves its
-    record's MCP leg (`untangle/probe-mcp-leg`).
+  - [x] The pair check's capture server answers the run's MCP door, so every pin proves its
+    record's MCP leg (`untangle/probe-mcp-leg`: each CLI calls the door's tool and gives its
+    answer back; Claude Code's record now lets a run's MCP tools run, and Codex's lets its
+    door's; `untangle-2026-11/probe-mcp-leg.md` owes the live pair).
   - [ ] The commitments-to-proof table, one row per commitment with its test or live check,
     every row proven before the window opens, ADR-040's placement commitments among them
     (`untangle/commitments-table`).
@@ -989,8 +991,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     `sources/guards/sources-attacks.test.ts`'s "mcp, which is never unsupported"); a guard
     against a vendor or engine id in Worker or runner source outside the records' data
     (`untangle/vendor-names-guard`; `vendor-names-guard.md`).
-  - [ ] A workerd test with the sandbox binding failing, every door but the run doors answering,
-    and runs still placed on a main agent or a device (`untangle/sandbox-down-test`).
+  - [x] A workerd test with the sandbox binding failing, every door but the run doors answering,
+    and runs still placed on a main agent or a device (`untangle/sandbox-down-test`;
+    `untangle-2026-11/sandbox-down-test.md`).
   - [x] The verifiers' smaller shape fix: a purged schedule lane coming back with no door or
     wake, researched first (`untangle/lane-purge`; `untangle-2026-11/lane-purge.md`: the
     object's Lifecycle never seals, so a memory-limit strike backs a lane's job off and never

@@ -24,6 +24,8 @@
  *   owner's open network, judged by the same door's refusals (`egress-probe.ts`).
  * Each prints its result as one JSON line and exits 0 when it passed, 3 when it did not.
  */
+import { toolName } from "../../contract/src/acts";
+import { RUN_DOOR_SERVER } from "../../contract/src/agent-definition";
 import { sha256Hex } from "../../contract/src/digest";
 import { randomBytes, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -61,8 +63,8 @@ import { engineEnv } from "./core/engine-env";
 import { homeOf, record, sortedWalk, storeDir, systemOf } from "./core/session";
 import { spawnBounded } from "./core/spawn";
 import { COMMAND_MS, EXIT, RUNNERS, type StartDoc, STATE_DIR } from "./protocol";
-import { type Captured, mcpListed, mcpReply, outsideConnects, reply, routeVerdict }
-  from "./route";
+import { type Captured, mcpLeg, mcpReply, outsideConnects, PROBE_TOOL, reply, type Reply,
+         routeVerdict, type ToolCall } from "./route";
 import { giveTree, loginFiles, withRunUser } from "./run-user";
 import { binPath, SANDBOX, TERMINAL } from "./sandbox";
 import { asUser, shared } from "./users";
@@ -286,6 +288,22 @@ function sealedScope(provider: string, engine: string): ModelScope {
 }
 
 /**
+ * The call of the run's door's tool a probe's model makes, in the CLI's own terms: the tool by
+ * the name the record gives an MCP server's tool (`decide.mcp`), or through the CLI's own tool
+ * where the record says it takes no direct call (`mcp.via`).
+ */
+function doorCall(rec: Served): ToolCall {
+  const decide = rec.cli.decide;
+  if ("unsupported" in decide) {
+    throw new Error(`engine ${rec.id}'s record names no MCP tool (cli.decide.mcp)`);
+  }
+  const name = toolName(decide.mcp, RUN_DOOR_SERVER, PROBE_TOOL.name);
+  const via = rec.cli.mcp.via;
+  return via === undefined ? { name }
+    : { name: via.tool, input: via.input.replaceAll("{tool}", name) };
+}
+
+/**
  * One probe turn's outcome: its working folder, its exit, the session it named, whether it
  * gave its final text.
  */
@@ -306,8 +324,9 @@ interface ProbeTurn {
  * API-key run): its start the real one, its doors moved to the forwarder's fixed port
  * (`relocated`, `DOORS`) as a run's are, where a capture server stands in for the forwarder,
  * as root, at the doors' real paths: it answers the MCP door as a server does (`mcpReply`)
- * and each model request with a minimal valid reply in that API's wire format, the CLI under
- * `strace` for its connects, with
+ * and each model request with a minimal valid reply in that API's wire format, the first that
+ * can carry it a call of the door's tool (`doorCall`), and no later one, so a CLI that refuses
+ * the call still ends its turn; the CLI under `strace` for its connects, with
  * a fake sign-in seeded in every one of its store's `secret_paths`. Four turns: a new
  * conversation; its resume (its home made again from the store with the files the record's
  * `resume_paths` name alone, as the next run's is), compacting first where the record says
@@ -326,6 +345,10 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
   const cli = rec.cli;
   const egress = sealedScope(provider, rec.id);
   const requests: Captured[] = [];
+  const call = doorCall(rec);
+  // What the door's tool answers, which the CLI's next model request carries once it gave it.
+  const word = `pong${hex(8)}`;
+  let called = false;
   const server = createHttpServer((request: IncomingMessage, response) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -342,8 +365,14 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
           [name, Array.isArray(value) ? value.join(", ") : value ?? ""])),
         body: Buffer.concat(chunks).toString("utf8") };
       requests.push(captured);
-      const answer = captured.url.split("?")[0]!.endsWith("/mcp") ? mcpReply(captured)
-        : reply(api, captured);
+      let answer: Reply;
+      if (captured.url.split("?")[0]!.endsWith("/mcp")) {
+        answer = mcpReply(captured, word);
+      } else {
+        const made = reply(api, captured, called ? null : call);
+        called ||= made.called;
+        answer = made;
+      }
       response.writeHead(answer.status, { "content-type": answer.type });
       response.end(answer.body);
     });
@@ -560,14 +589,14 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
   // before the turn's own failure.
   const mcp = [new URL(first.urls.mcp).pathname, new URL(first.urls.mcp_bare).pathname];
   const reason = routeVerdict(requests, turns.flatMap((each) => each.connects), {
-    prefix, placeholder, secret, marker, resolvers, mcp,
+    prefix, placeholder, secret, marker, resolvers, mcp, answer: word,
     secretInHeader: engine.secret_header !== undefined }) ?? failed;
   return { engine: rec.id, provider, api, model, ok: reason === null, reason,
            turns: turns.map((each) => ({ exit: each.exit, answered: each.answered,
                                          resumed: each.resumed,
                                          ...(each.exit === 0 && each.answered ? {}
                                            : { stderr: each.stderr.trim() }) })),
-           compacted, history, mcp: mcpListed(requests, mcp),
+           compacted, history, mcp: mcpLeg(requests, mcp, word),
            requests: requests.map((request) => `${request.method} ${request.url.split("?")[0]}`),
            connects: [...new Set(turns.flatMap((each) => each.connects))] };
 }
