@@ -1,0 +1,321 @@
+/**
+ * The vendor-name guard (Direction 2: no provider-specific code, engine differences are data):
+ * no Worker or runner source spells a vendor's or an engine's id outside the records' data.
+ *
+ * - **The ids** are the source records' own (`sources/records/*.json`, read as files, as a
+ *   ci guard reads what it guards): each record's id and display name, its provider, its
+ *   CLI's binary and the providers its CLI takes a key of. A vendor no record names has no id
+ *   the platform could branch on. A record's API id (`apis[].api`, `anthropic-messages`)
+ *   names a wire protocol that several vendors serve, so it is no vendor's id: it is taken
+ *   out of a spelling before the ids are looked for.
+ * - **The sources** are every Worker project's `src/` (`workerSources`) and the two runners
+ *   (`sandbox/runner/`, `desktop/runner/`), their tests aside. In each, what code compares,
+ *   sends or writes: every string, template and regular expression, and every property's
+ *   name, but a module specifier (a dependency's name). A comment about a vendor, or a
+ *   binding's name, which the bundle erases, is neither.
+ * - **A spelling** is an id that no letter or digit touches, in any case, in the text as
+ *   written or split at its camel-case humps (`claudeAiOauth`).
+ * - **The homes** (`HOMES`) are the records' data spelled as code; a finding anywhere else is
+ *   kept for good (`KEPT`, each with its reason), or owed by its workspace (its `OWED`, under
+ *   the fix that removes it, `ci/kit/owed.ts`). A finding that is neither fails, naming its
+ *   file, lines and id; so does an entry of either that no longer holds.
+ */
+import { readdirSync, readFileSync } from "node:fs";
+import { extname, join } from "node:path";
+
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+
+import { type Found, type Owed, owedLists, ratchet, vendorBreak } from "../kit/owed";
+import { KINDS, parse, treeFiles, workerSources } from "../kit/sources";
+import { PLATFORM } from "../paths";
+
+/** The records' data spelled as code, by path from the repository root, and why each is. */
+const HOMES: ReadonlyMap<string, string> = new Map([
+  ["platform/sources/src/records.ts",
+   "the record files' list, written from `records/` by `npm run generate` (`write-records.ts`)"],
+  ["platform/sources/src/locks.ts",
+   "each engine's lock by its record's id, written from `locks/` by `npm run generate`"],
+  ["platform/contract/src/api-rules.ts",
+   "the APIs' table, keyed by the API id a record names (`apis[].api`), whose rows are data: " +
+   "a free call or a default keyed by the provider whose page it cites"],
+]);
+
+/** A finding kept for good, exactly as the guard finds it, and why. */
+interface Kept {
+  readonly file: string;
+  readonly id: string;
+  readonly count: number;
+  readonly reason: string;
+}
+
+/** The permanent exceptions: one list, each with its reason. */
+const KEPT: readonly Kept[] = Object.freeze([
+  { file: "platform/owner/src/schema.ts", id: "openrouter", count: 8,
+    reason: "a deployed migration, pinned by its digest (`owner/migrations.json`), which " +
+            "renames a retired source id in the owner's stored rows: history, never edited" },
+  { file: "platform/sandbox/runner/egress-probe.ts", id: "google", count: 1,
+    reason: "`metadata.google.internal`, a cloud's metadata name the egress probe proves " +
+            "E2B's proxy never dials: an internal host, not a model source" },
+  { file: "platform/sources/src/check.ts", id: "pi", count: 1,
+    reason: "`pi-ai`, the platform's model library, named in the checker's message: the " +
+            "library, not the pi engine" },
+]);
+
+/** A source record's fields the guard reads ids from, as its file holds them. */
+interface RecordFile {
+  readonly id: string;
+  readonly display_name: string;
+  readonly provider?: string;
+  readonly apis?: readonly { readonly api: string }[];
+  readonly cli?: { readonly install: { readonly bin: string };
+                   readonly api_key_env?: Readonly<Record<string, unknown>> };
+}
+
+/** Every source record, as its file in `sources/records/` holds it. */
+function recordFiles(): RecordFile[] {
+  const dir = join(PLATFORM, "sources", "records");
+  return readdirSync(dir).filter((name) => name.endsWith(".json")).sort()
+    .map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")) as RecordFile);
+}
+
+/** The vendors' and engines' ids and the APIs' ids, each as the records spell it. */
+interface Names {
+  readonly ids: readonly string[];
+  readonly apis: readonly string[];
+}
+
+/** The ids `records` name (each record's id, name, provider, binary and key providers). */
+function namesOf(records: readonly RecordFile[]): Names {
+  const ids = records.flatMap((record) => [
+    record.id, record.display_name, ...record.provider === undefined ? [] : [record.provider],
+    ...record.cli === undefined ? [] : [record.cli.install.bin,
+                                        ...Object.keys(record.cli.api_key_env ?? {})]]);
+  const apis = records.flatMap((record) => (record.apis ?? []).map((each) => each.api));
+  for (const each of [...ids, ...apis]) {
+    if (typeof each !== "string" || each === "") {
+      throw new Error(`a source record names an id that is no string: ${JSON.stringify(each)}`);
+    }
+  }
+  return { ids: [...new Set(ids)].sort(), apis: [...new Set(apis)].sort() };
+}
+
+/** Every Worker's and runner's source but its tests, by path from the repository root. */
+function sources(): Map<string, string> {
+  const runners = [...treeFiles(["platform/sandbox/runner", "platform/desktop/runner"])]
+    .filter(([path]) => extname(path) in KINDS
+                        && !/(?:^|\/)test\/|\.test\.[cm]?[jt]sx?$/.test(path));
+  const workers = [...workerSources()].map(([path, text]) => [`platform/${path}`, text] as const);
+  return new Map([...workers, ...runners]);
+}
+
+/** One spelling of an id: where, and which id, lower-cased. */
+interface Hit {
+  readonly file: string;
+  readonly line: number;
+  readonly id: string;
+}
+
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** `name` with a hyphen at each camel-case hump: `claudeAiOauth`, `claude-Ai-Oauth`. */
+const humps = (name: string): string =>
+  name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/([A-Z])([A-Z][a-z])/g, "$1-$2");
+
+/** Whether `node` is a module specifier: a dependency's name, in an import or export. */
+function specifier(node: ts.Node): boolean {
+  const parent = node.parent;
+  return ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)
+    || ts.isExternalModuleReference(parent)
+    || (ts.isLiteralTypeNode(parent) && ts.isImportTypeNode(parent.parent))
+    || (ts.isCallExpression(parent) && parent.expression.kind === ts.SyntaxKind.ImportKeyword);
+}
+
+/** Whether the identifier `node` is a property's name, which code reads, sends or writes. */
+function propertyName(node: ts.Identifier | ts.PrivateIdentifier): boolean {
+  const parent = node.parent;
+  if (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent)
+      || ts.isShorthandPropertyAssignment(parent) || ts.isPropertyDeclaration(parent)
+      || ts.isPropertySignature(parent) || ts.isMethodDeclaration(parent)
+      || ts.isMethodSignature(parent) || ts.isGetAccessorDeclaration(parent)
+      || ts.isSetAccessorDeclaration(parent) || ts.isEnumMember(parent)) {
+    return parent.name === node;
+  }
+  return ts.isBindingElement(parent) && ts.isObjectBindingPattern(parent.parent)
+    && (parent.propertyName ?? parent.name) === node;
+}
+
+/** What `node` spells that code compares, sends or writes, or null for anything else. */
+function spelled(node: ts.Node): string | null {
+  if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node)
+      || ts.isTemplateTail(node) || ts.isRegularExpressionLiteral(node)) {
+    return specifier(node) ? null : node.text;
+  }
+  return (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) && propertyName(node)
+    ? node.text : null;
+}
+
+/** Every spelling of `names.ids` in `files` but a home's, in file and line order. */
+function findings(files: ReadonlyMap<string, string>, names: Names): Hit[] {
+  const ids = new RegExp(`(?<![A-Za-z0-9])(?:${[...names.ids]
+    .sort((a, b) => b.length - a.length).map(escaped).join("|")})(?![A-Za-z0-9])`, "gi");
+  const apis = new RegExp(`(?<![A-Za-z0-9-])(?:${names.apis.map(escaped).join("|")})` +
+                          "(?![A-Za-z0-9-])", "g");
+  const hits: Hit[] = [];
+  for (const [file, text] of files) {
+    if (HOMES.has(file)) {
+      continue;
+    }
+    const source = parse(file, text);
+    const visit = (node: ts.Node): void => {
+      const spelling = spelled(node);
+      if (spelling !== null) {
+        const bare = spelling.replace(apis, " ");
+        const found = new Set([bare, humps(bare)].flatMap((each) =>
+          [...each.matchAll(ids)].map((match) => match[0].toLowerCase())));
+        const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+        hits.push(...[...found].map((id) => ({ file, line, id })));
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  return hits;
+}
+
+/** One file's spellings of one id. */
+interface Finding extends Found {
+  readonly lines: readonly string[];
+}
+
+/** `hits` by file and id: what each workspace owes, with where its spellings are. */
+function grouped(hits: readonly Hit[]): Finding[] {
+  const groups = new Map<string, Hit[]>();
+  for (const hit of hits) {
+    const key = `${hit.file}\n${hit.id}`;
+    groups.set(key, [...groups.get(key) ?? [], hit]);
+  }
+  return [...groups.values()].map((each) => {
+    const { file, id } = each[0]!;
+    return { workspace: file.split("/")[1]!, what: vendorBreak(file, id, each.length),
+             lines: each.map((hit) => `${hit.file}:${hit.line}: ${hit.id}`) };
+  });
+}
+
+/**
+ * What is left of `found` once the kept findings are taken out, and each kept entry that no
+ * longer holds or is kept twice.
+ */
+function keep(found: readonly Finding[], kept: readonly Kept[]):
+    { left: Finding[]; problems: string[] } {
+  const whats = kept.map((each) => vendorBreak(each.file, each.id, each.count));
+  const problems = whats.flatMap((what, i) => [
+    ...whats.indexOf(what) === i ? [] : [`KEPT keeps "${what}" twice`],
+    ...found.some((each) => each.what === what) ? []
+      : [`KEPT keeps "${what}", which no longer holds: delete or correct the entry`]]);
+  return { left: found.filter((each) => !whats.includes(each.what)), problems };
+}
+
+/**
+ * Every way `files` and the lists disagree: the ratchet's problems, each finding no one owes
+ * followed by its spellings, file, line and id.
+ */
+function problems(files: ReadonlyMap<string, string>, names: Names, kept: readonly Kept[],
+                  owed: ReadonlyMap<string, readonly Owed[]>): string[] {
+  const { left, problems: keptProblems } = keep(grouped(findings(files, names)), kept);
+  return [...keptProblems, ...ratchet("vendor-names", left, owed).flatMap((problem) => [
+    problem, ...left.find((each) => problem.startsWith(`${each.what}: owed by no one`))
+      ?.lines ?? []])];
+}
+
+const NAMES = namesOf(recordFiles());
+
+describe("the vendor-name guard", () => {
+  it("finds a vendor's or engine's id in Worker or runner source only where it is kept or " +
+     "owed", async () => {
+    expect(problems(sources(), NAMES, KEPT, await owedLists())).toEqual([]);
+  });
+
+  it("reads every record's id, and its provider, binary, key providers and APIs", () => {
+    const records = recordFiles();
+    expect(records.every((record) => NAMES.ids.includes(record.id)
+                                    && NAMES.ids.includes(record.display_name))).toBe(true);
+    expect(["anthropic", "claude", "claude-code", "codex", "google", "openai", "pi"]
+      .filter((id) => !NAMES.ids.includes(id))).toEqual([]);
+    expect(NAMES.apis).toContain("anthropic-messages");
+    expect(NAMES.ids).not.toContain("anthropic-messages");
+  });
+
+  it("reads the Workers' and both runners' sources, and no test", () => {
+    const files = [...sources().keys()];
+    for (const each of ["platform/owner/src/", "platform/gateway/src/", "platform/contract/src/",
+                        "platform/sandbox/runner/", "platform/desktop/runner/"]) {
+      expect(files.some((file) => file.startsWith(each))).toBe(true);
+    }
+    expect(files.filter((file) => /\.test\.|\/test\//.test(file))).toEqual([]);
+  });
+
+  const names: Names = { ids: ["claude", "claude-code", "pi", "Claude"],
+                         apis: ["anthropic-messages"] };
+
+  it("finds each id a string, template, pattern or property spells, by file, line and id",
+     () => {
+    const files = new Map([
+      ["platform/doors/src/a.ts", [
+        'if (engine === "claude-code") { send("CLAUDE.md"); }',
+        "const at = `${home}/.claude/${pi}`; const pattern = /^claude-/;",
+        "const sign = { claudeAiOauth: token }; read(file.claudeAiOauth);",
+        "const { claudeAiOauth } = file;",
+      ].join("\n")],
+      ["platform/sandbox/runner/b.ts", 'const engines = ["pi"];'],
+    ]);
+    expect(findings(files, names)).toEqual([
+      { file: "platform/doors/src/a.ts", line: 1, id: "claude-code" },
+      { file: "platform/doors/src/a.ts", line: 1, id: "claude" },
+      { file: "platform/doors/src/a.ts", line: 2, id: "claude" },
+      { file: "platform/doors/src/a.ts", line: 2, id: "claude" },
+      { file: "platform/doors/src/a.ts", line: 3, id: "claude" },
+      { file: "platform/doors/src/a.ts", line: 3, id: "claude" },
+      { file: "platform/doors/src/a.ts", line: 4, id: "claude" },
+      { file: "platform/sandbox/runner/b.ts", line: 1, id: "pi" },
+    ]);
+  });
+
+  it("passes a comment, a binding's name, a module specifier, an API id, a word an id is " +
+     "part of, and the homes", () => {
+    const files = new Map([
+      ["platform/gateway/src/a.ts", [
+        "// The claude CLI and pi read this; /* Claude's */",
+        'import { claudeApi } from "@earendil-works/pi-ai/claude";',
+        'const claude = load(); const piece = "epic pie"; const api = "anthropic-messages";',
+        'const x = { "anthropic-messages": claude, spin: "pip" };',
+      ].join("\n")],
+      ...[...HOMES.keys()].map((home) => [home, 'const a = { claude: "claude-code" };'] as const),
+    ]);
+    expect(findings(files, names)).toEqual([]);
+  });
+
+  it("fails a finding no one owes with its lines, and a kept or owed entry that no longer " +
+     "holds", () => {
+    const files = new Map([
+      ["platform/owner/src/a.ts", 'run("claude");\nrun("claude");\nrun("pi");'],
+      ["platform/sandbox/runner/b.ts", 'run("pi");'],
+    ]);
+    const kept = [{ file: "platform/owner/src/a.ts", id: "pi", count: 1, reason: "a probe" },
+                  { file: "platform/owner/src/z.ts", id: "pi", count: 1, reason: "a probe" }];
+    const owes = (what: string) => ({ guard: "vendor-names", what, fix: "B2" });
+    const owed = new Map([["sandbox", ["b", "c"].map((name) =>
+      owes(vendorBreak(`platform/sandbox/runner/${name}.ts`, "pi", 1)))]]);
+    expect(problems(files, names, kept, owed)).toEqual([
+      `KEPT keeps "${vendorBreak("platform/owner/src/z.ts", "pi", 1)}", which no longer holds: ` +
+        "delete or correct the entry",
+      `platform/sandbox/guards/rules.ts owes "${vendorBreak("platform/sandbox/runner/c.ts", "pi",
+                                                              1)}", which no longer holds: ` +
+        "delete the entry",
+      `${vendorBreak("platform/owner/src/a.ts", "claude", 2)}: owed by no one (fix it; ` +
+        "platform/owner/guards/rules.ts's OWED lists only what the fix it names will remove)",
+      "platform/owner/src/a.ts:1: claude",
+      "platform/owner/src/a.ts:2: claude",
+    ]);
+  });
+});
