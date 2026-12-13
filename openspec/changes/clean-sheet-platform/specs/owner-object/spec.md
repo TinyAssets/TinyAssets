@@ -1263,6 +1263,18 @@ A run (ADR-034 decision 4) SHALL be admitted in one gate unit, each refusal a fi
   `tier_sandboxes`, never refused, until the owner's sandbox frees or the platform sets the
   owner's tier `paid`
 
+### Requirement: A run's answer names the AI app it is on, and whether its hand-off was read
+Every run answer (status, start, Stop, move and the list) SHALL carry `app`, the AI app of the
+vendor's own agent the run is at, by `apps.json`'s name: its wake record's `vendor`, else its
+client's vendor, never a name it chose; null elsewhere. It SHALL carry `handoff_read`, whether
+that agent read the run's handed input, by its recipient row, while the run is live; else null.
+A placed preview (`agentModel`) SHALL carry `app` (ADR-040 decisions 1, 3 and 5).
+
+#### Scenario: A run handed to the owner's Muse
+- **WHEN** a run is handed to the owner's Muse, a pull agent whose client's sign-in named Muse
+- **THEN** its answers say `app` "Meta Muse" and `handoff_read` false, then true once Muse read
+  its mailbox, and `handoff_read` null once its reply settled it
+
 ### Requirement: An input to a busy conversation waits its turn
 One engine session runs one invocation at a time, so an input to a conversation whose run is live, or that has inputs waiting already, SHALL never be refused for it: it SHALL be written a `waiting` run, unplaced (its source and place chosen at its turn), its input kept beside it (`run_inputs`), and started by the `runs` lane, in the order the inputs came, once the run before it settles, admitted whole again then. A retry of its request SHALL be the same run. The waiting inputs SHALL be bounded together by a technical ceiling of the owner database's budget (`QUEUE_ROWS`, `QUEUE_BYTES`), one more refused `run_inputs_full`. A waiting run SHALL hold no slot, grant or lease; a cancel SHALL settle it `failed` (`cancelled`) at once; one whose turn is refused (its agent disabled, its grant moved) SHALL settle `failed` with that refusal, the owner told by a notice.
 

@@ -31,7 +31,10 @@ design chosen from it, the words, and what is owed.
    and the list): the AI app of the run's main place by `apps.json`'s name, null at any other
    place or when no record names one; and, while its input is handed and it is not settled,
    whether that agent has read it, null otherwise. The preview's placed answer (`agentModel`)
-   carries `app` too, so every answer naming where a run is or would be names its app.
+   carries `app` too, so every answer naming where a run is or would be names its app. The
+   contract declares both on `agentStatus` and `runMove` (`contract/doors.json`), and the
+   owner-object spec holds them ("A run's answer names the AI app it is on, and whether its
+   hand-off was read").
 2. **One reading of a main place** (`RunHost.appOf`, `Launcher`): its wake record's app when its
    delivery method has a record (the door it is rung at), else its client's vendor; never the
    name the agent registered, which its app chose. Whether it read the hand-off is
