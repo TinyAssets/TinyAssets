@@ -997,6 +997,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     window opens is owed on its own line below.
   - [ ] Every row of `docs/commitments.md` proven before the window opens: the window's runner
     refuses to open while a row is owed (`untangle/window-owed-check`).
+  - [ ] The platform makes no model call of its own, proven: a check that fails when the
+    gateway or the owner's object calls a model outside a run's metered call
+    (`untangle/no-model-call-guard`, research first; `commitments-table.md`).
   - [x] The verifiers' smaller shape fixes, two of them: a malformed header from our own gateway
     fails the egress call loudly (`untangle/egress-reseal-loud`); the sync's `fullGrant` default
     deleted, so every caller passes one (`untangle/owner-test-seams`) (`verifier-shapes.md`).
