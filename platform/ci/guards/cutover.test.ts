@@ -3,7 +3,8 @@
  * tree, so the cutover's change is the manifest applied and nothing else:
  * - it is in its shape: three phases, each entry a delete, an edit, a move, a live object or
  *   a keep;
- * - every entry exists: each path, each name an edit or a move takes out of its file, each
+ * - every entry exists: each path, each name an edit or a move takes out of its file, the line
+ *   of its `to` a named move puts them in before (`at`, which only such a move has), each
  *   import an edit names, and each live object's name in the file that names it today; no
  *   delete or edit lies inside a path the manifest deletes, and no file is edited twice in a
  *   phase; a move may (a carry-out, made before the deletes), but never into one;
@@ -15,14 +16,15 @@
  *   workflow's jobs that stay are cut only by whole steps, list items and lines of a `run`,
  *   every line of a `run` stays whole of what goes, its jobs need only jobs that stay and read
  *   only the `needs` they have, and every heredoc its steps run is read and each Python one
- *   compiles; and its Python compiles and binds every name it reads, and its TOML parses
- *   (`kit/python_names.py`). What is not yet so is owed by file (`ci/guards/rules.ts`), and
+ *   compiles; its Python compiles and binds every name it reads, and its TOML parses
+ *   (`kit/python_names.py`); and a JSON file an edit the dry run applies (one not marked
+ *   `anchors`) cuts parses. What is not yet so is owed by file (`ci/guards/rules.ts`), and
  *   only shrinks;
  * - the layer table's cutover layer (`ci/kit/imports.ts`): what it deletes may import itself,
  *   and nothing that stays imports it but an import an edit names (held over the tree by
  *   `isolation.test.ts`, its cases here); a Python file that stays the same, by its imports;
- * - its dry run (`ci/dry-run.ts`) makes the tree its cases say, and `tests.yml`'s `required-tests`
- *   needs it on every event.
+ * - its dry run (`ci/dry-run.ts`) makes the tree its cases say, every entry applied but those
+ *   marked `anchors`, and `tests.yml`'s `required-tests` needs it on every event.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -33,9 +35,9 @@ import { type Command, forEachChild, type HereDoc, parse as parseBash, type Redi
 import { describe, expect, it } from "vitest";
 import { isMap, isNode, isScalar, isSeq, parse, parseDocument, visit } from "yaml";
 
-import { type CutoverLayer, cutoverLayer, dryRun, dryRunLegs, edited, type Entry, isGone, LIVE,
-         type Manifest, MANIFEST, type Phase, PHASES, pythonLoads,
-         pythonModules, reaches, taken } from "../kit/cutover";
+import { applicable, applied, type CutoverLayer, cutoverLayer, dryRun, dryRunLegs, edited,
+         type Entry, isGone, LIVE, type Manifest, MANIFEST, type Phase, PHASES, pythonLoads,
+         pythonModules, reaches } from "../kit/cutover";
 import { keyed, object } from "../../contract/src/checks";
 import { layerProblems, repoScripts } from "../kit/imports";
 import { owedLists, ratchet } from "../kit/owed";
@@ -180,8 +182,10 @@ type Key = readonly [boolean, (value: unknown) => boolean];
 /** Each entry's keys, by its action. */
 const SHAPES: Readonly<Record<string, Readonly<Record<string, Key>>>> = {
   delete: { delete: [true, text], what: [true, text] },
-  edit: { edit: [true, text], names: [true, words], imports: [false, words], what: [true, text] },
-  move: { move: [true, text], to: [true, text], names: [false, words], what: [true, text] },
+  edit: { edit: [true, text], names: [true, words], imports: [false, words],
+          anchors: [false, (v) => v === true], what: [true, text] },
+  move: { move: [true, text], to: [true, text], names: [false, words], at: [false, text],
+          anchors: [false, (v) => v === true], what: [true, text] },
   live: { live: [true, (v) => LIVE.includes(v as (typeof LIVE)[number])], name: [true, text],
           in: [true, text], what: [true, text] },
   keep: { keep: [true, text], what: [true, text] },
@@ -259,6 +263,11 @@ function entryProblems(manifest: Manifest, tree: Tree): string[] {
       }
     } else if ("move" in entry) {
       holds(entry.move, entry.names ?? [], `the move of ${entry.move}`);
+      if ((entry.names === undefined) !== (entry.at === undefined)) {
+        problems.push(`${phase}: ${entry.move} moves names into ${entry.to} only at a line of it`);
+      } else if (entry.at !== undefined && tree.exists(entry.to)) {
+        holds(entry.to, [entry.at], `the move of ${entry.move} into ${entry.to}`);
+      }
       if (isGone(gone, entry.to)) {
         problems.push(`${phase}: ${entry.move} moves into ${entry.to}, which the manifest deletes`);
       }
@@ -274,53 +283,6 @@ function entryProblems(manifest: Manifest, tree: Tree): string[] {
 }
 
 /**
- * The tree the manifest leaves once `upTo`'s phase is done, from `files` (each tracked file
- * today, by path, with its text): each file that stays, at its path then (a carry-out at its
- * new one), with its edits of every phase so far applied (`edited`), and what is deleted by then;
- * and each file an edit cuts, by its path, with the text and the names its edits cut it by.
- */
-function leaves(manifest: Manifest, files: ReadonlyMap<string, string>,
-                upTo: Phase = "hold"): { left: Map<string, string>; gone: string[];
-                                         cut: Map<string, Cut> } {
-  const done = entries(manifest).filter(({ phase }) =>
-    PHASES.indexOf(phase) <= PHASES.indexOf(upTo)).map(({ entry }) => entry);
-  const gone = done.flatMap((entry) => "delete" in entry ? [entry.delete] : []);
-  const names = new Map<string, string[]>();
-  const carried = new Map<string, string>();
-  const into = new Map<string, string>();
-  for (const entry of done) {
-    if ("edit" in entry) {
-      names.set(entry.edit, [...names.get(entry.edit) ?? [], ...entry.names]);
-    } else if ("move" in entry && entry.names !== undefined) {
-      into.set(entry.to, `${into.get(entry.to) ?? ""}\n${
-        taken(entry.move, files.get(entry.move) ?? "", entry.names)}`);
-      names.set(entry.move, [...names.get(entry.move) ?? [], ...entry.names]);
-    } else if ("move" in entry && isGone(gone, entry.move)) {
-      carried.set(entry.move, entry.to);
-    }
-  }
-  const left = new Map<string, string>();
-  const cut = new Map<string, Cut>();
-  for (const [path, content] of files) {
-    if (carried.has(path) || !isGone(gone, path)) {
-      const text = content + (into.get(path) ?? "");
-      const named = names.get(path) ?? [];
-      if (named.length > 0) {
-        cut.set(path, { text, names: named });
-      }
-      left.set(carried.get(path) ?? path, edited(path, text, named));
-    }
-  }
-  return { left, gone, cut };
-}
-
-/** A file an edit cuts: its text before the edit, and the names the edit cuts it by. */
-interface Cut {
-  readonly text: string;
-  readonly names: readonly string[];
-}
-
-/**
  * How the tree the manifest leaves still holds what goes: a file that stays, as its edits leave
  * it, that names a path the manifest deletes (`goneMentions`) or imports a Python module it
  * deletes; under `platform/` and `.github/`, that says what is "deleted at the cutover" or
@@ -328,7 +290,7 @@ interface Cut {
  * what goes.
  */
 function leftProblems(manifest: Manifest, files: ReadonlyMap<string, string>): string[] {
-  const { left, gone } = leaves(manifest, files);
+  const { left, gone } = applied(files, "hold", manifest);
   const stays = withFolders(left.keys());
   const goes = withFolders([...files.keys()].filter((path) => isGone(gone, path)));
   const keeps = entries(manifest).flatMap(({ entry }) => "keep" in entry ? [entry.keep] : []);
@@ -660,7 +622,7 @@ function noCompile(script: string): string | undefined {
  */
 function workflowProblems(manifest: Manifest, files: ReadonlyMap<string, string>): string[] {
   return PHASES.flatMap((phase) => {
-    const { left, gone, cut } = leaves(manifest, files, phase);
+    const { left, gone, cut } = applied(files, phase, manifest);
     const stays = withFolders(left.keys());
     const goes = withFolders([...files.keys()].filter((path) => isGone(gone, path)));
     return [...cut].filter(([path]) => /\.ya?ml$/.test(path) && left.has(path))
@@ -916,7 +878,7 @@ function anchors(text: string): Set<string> {
  */
 function runbookProblems(manifest: Manifest, files: ReadonlyMap<string, string>): string[] {
   return PHASES.flatMap((phase) => {
-    const { left } = leaves(manifest, files, phase);
+    const { left } = applied(files, phase, manifest);
     return expiryRows(left.get(EXPIRY) ?? "").flatMap(({ name, runbook }) => {
       const [path, anchor] = String(runbook).split("#");
       const text = left.get(path!);
@@ -942,9 +904,9 @@ const fileOf = (problem: string) => /^(?:(?:routes|cutover|hold): )?([^\s:]+)/.e
  */
 function pythonProblems(manifest: Manifest, files: ReadonlyMap<string, string>): string[] {
   // Each phase's tree of what stays when the hold ends: the old stack's own modules go.
-  const final = new Set(leaves(manifest, files).left.keys());
+  const final = new Set(applied(files, "hold", manifest).left.keys());
   const trees = Object.fromEntries(PHASES.map((phase) => {
-    const tree = [...leaves(manifest, files, phase).left].filter(([path]) =>
+    const tree = [...applied(files, phase, manifest).left].filter(([path]) =>
       /\.(?:py|toml)$/.test(path) && final.has(path));
     const has = new Set(tree.map(([path]) => path));
     return [phase, Object.fromEntries(tree.map(([path, text]) => [path, {
@@ -955,6 +917,24 @@ function pythonProblems(manifest: Manifest, files: ReadonlyMap<string, string>):
     { input: JSON.stringify(trees), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })) as
     Record<Phase, string[]>;
   return PHASES.flatMap((phase) => found[phase].map((each) => `${phase}: ${each}`));
+}
+
+/**
+ * How a JSON file that an edit the dry run applies cuts (one not marked `anchors`) is no JSON
+ * as each phase leaves it: what reads it may not run in the dry run.
+ */
+function jsonProblems(manifest: Manifest, files: ReadonlyMap<string, string>): string[] {
+  return PHASES.flatMap((phase) => {
+    const { left, cut } = applied(files, phase, applicable(manifest));
+    return [...cut.keys()].filter((path) => path.endsWith(".json")).flatMap((path) => {
+      try {
+        JSON.parse(left.get(path)!);
+        return [];
+      } catch (error) {
+        return [`${phase}: ${path} as its edit leaves it is no JSON: ${(error as Error).message}`];
+      }
+    });
+  });
 }
 
 /** The imports into what the cutover deletes that files which stay make: `<from> imports <to>`. */
@@ -1009,7 +989,9 @@ describe("the cutover's manifest", () => {
       { edit: "platform/b.ts", names: ["BETA"], what },
       { edit: "platform/a/x.ts", names: ["ALPHA"], what },
       { move: "platform/b.ts", to: "platform/c.ts", what },
-      { move: "platform/b.ts", to: "platform/d.ts", names: ["BETA"], what },
+      { move: "platform/b.ts", to: "platform/d.ts", names: ["BETA"], at: "x", what },
+      { move: "platform/b.ts", to: "platform/c.ts", names: ["BETA"], what },
+      { move: "platform/b.ts", to: "platform/c.ts", names: ["BETA"], at: "GAMMA", what },
       { move: "platform/a/x.ts", to: "platform/a/y.ts", what },
       { move: "platform/a/x.ts", to: "platform/e.ts", what },
       { live: "queue", name: "tinyassets-probe", in: "platform/b.ts", what }), tree)).toEqual([
@@ -1020,6 +1002,8 @@ describe("the cutover's manifest", () => {
       "cutover: platform/a/x.ts lies inside a path the manifest deletes",
       "cutover: platform/b.ts moves to platform/c.ts, which is there already",
       "cutover: platform/b.ts moves its names into platform/d.ts, not there",
+      "cutover: platform/b.ts moves names into platform/c.ts only at a line of it",
+      "the move of platform/b.ts into platform/c.ts names GAMMA, which platform/c.ts does not hold",
       "cutover: platform/a/x.ts moves into platform/a/y.ts, which the manifest deletes",
       "the queue tinyassets-probe names tinyassets-probe, which platform/b.ts does not hold",
     ]);
@@ -1029,7 +1013,7 @@ describe("the cutover's manifest", () => {
      "but what ci owes", async () => {
     const files = treeFiles(["."]);
     const found = [...leftProblems(MANIFEST, files), ...workflowProblems(MANIFEST, files),
-                   ...pythonProblems(MANIFEST, files)];
+                   ...pythonProblems(MANIFEST, files), ...jsonProblems(MANIFEST, files)];
     const owed = await owedLists();
     const owes = new Set((owed.get("ci") ?? []).flatMap((each) =>
       each.guard === "cutover" ? [each.what] : []));
@@ -1414,7 +1398,7 @@ describe("the cutover's manifest", () => {
 
   it("leaves the scope guard's release-critical list matching only what it lists", () => {
     const path = ".github/workflows/pr-scope-guard.yml";
-    const { left } = leaves(MANIFEST, new Map([[path, REPO_TREE.text(path)!]]));
+    const { left } = applied(new Map([[path, REPO_TREE.text(path)!]]));
     const pattern = new RegExp(/SENSITIVE_RE='([^']+)'/.exec(left.get(path)!)![1]!);
     expect(["README.md", "platform/owner/src/x.ts", "deploy/x.sh", "Dockerfile"]
       .filter((each) => pattern.test(each))).toEqual([]);
@@ -1433,8 +1417,8 @@ describe("the cutover's manifest", () => {
     expect(found(today)).toEqual([]);
     // The cutover takes the old host's rows and the zone id's, whole.
     const kept = ["CLOUDFLARE_API_TOKEN", "PUSHOVER_USER_KEY", "PUSHOVER_APP_TOKEN"];
-    const names = (phase: Phase) => expiryRows(leaves(MANIFEST, new Map([[EXPIRY, today]]),
-                                                      phase).left.get(EXPIRY)!)
+    const names = (phase: Phase) => expiryRows(applied(new Map([[EXPIRY, today]]), phase)
+      .left.get(EXPIRY)!)
       .map(({ name }) => name);
     expect(PHASES.map(names)).toEqual([expiryRows(today).map(({ name }) => name), kept, kept]);
     // A kept row's runbook the cutover deletes; a kept row with none; an anchor no heading makes.
@@ -1548,26 +1532,61 @@ describe("the cutover's manifest", () => {
       .toEqual(["scripts/b.py"]);
   });
 
-  it("makes the tree a dry run applies: carry-outs, the deletes, what an edit loads kept, and " +
-     "the tests it edits set aside", () => {
+  it("finds a JSON file an edit the dry run applies leaves broken, but not an anchored one", () => {
+    const what = "a probe";
+    const files = new Map([["a.json", '{\n  "a": 1,\n  "b": 2\n}\n'],
+                           ["b.json", '{\n  "a": 1,\n  "b": 2\n}\n']]);
+    expect(jsonProblems(manifestOf({ edit: "a.json", names: ['  "b": 2'], what },
+                                   { edit: "b.json", names: ['  "a": 1,'], what }), files)
+      .map((each) => each.replace(/ is no JSON: .*$/, "")))
+      .toEqual(["cutover: a.json as its edit leaves it", "hold: a.json as its edit leaves it"]);
+    expect(jsonProblems(manifestOf({ edit: "a.json", names: ['  "b": 2'], anchors: true, what }),
+                        files)).toEqual([]);
+  });
+
+  it("makes the tree a dry run applies: carry-outs, the deletes, every edit and named move but " +
+     "an anchored one, whose loads it keeps and whose tests it sets aside", () => {
     const what = "a probe";
     const manifest = manifestOf(
       { delete: "platform/old", what }, { delete: "tests", what },
       { move: "tests/test_kept.py", to: "scripts/tests/test_kept.py", what },
       { move: "platform/kept.ts", to: "platform/moved.ts", what },
-      { edit: "platform/stays.ts", names: ["x"], imports: ["platform/old/a.ts"], what },
-      { edit: "platform/stays.test.ts", names: ["x"], what });
-    const loads: Record<string, string[]> = { "platform/old/a.ts": ["platform/old/b.ts"],
+      { move: "platform/old/d.ts", to: "platform/stays.ts", names: ["export const D = 4;"],
+        at: "import { a }", what },
+      { edit: "platform/stays.ts", names: ['import { a } from "./old/a.ts";'],
+        imports: ["platform/old/a.ts"], what },
+      { edit: "platform/stays.test.ts", names: ['it("x");'], what },
+      { edit: "platform/held.ts", names: ["x"], imports: ["platform/old/b.ts"], anchors: true,
+        what },
+      { edit: "platform/held.test.ts", names: ["x"], anchors: true, what });
+    const loads: Record<string, string[]> = { "platform/old/a.ts": ["platform/old/c.ts"],
                                               "platform/old/b.ts": ["platform/kept.ts"] };
-    const tracked = ["platform/old/a.ts", "platform/old/b.ts", "platform/old/c.ts",
-                     "tests/test_kept.py", "tests/test_gone.py", "platform/kept.ts",
-                     "platform/stays.ts", "platform/stays.test.ts"];
-    expect(dryRun(tracked, (path) => loads[path] ?? [], manifest)).toEqual({
+    const files = new Map([
+      ["platform/old/a.ts", ""], ["platform/old/b.ts", ""], ["platform/old/c.ts", ""],
+      ["platform/old/d.ts", "export const D = 4;\n"], ["tests/test_kept.py", "X = 1\n"],
+      ["tests/test_gone.py", ""], ["platform/kept.ts", ""],
+      ["platform/stays.ts", 'import { a } from "./old/a.ts";\nexport const B = 2;\n'],
+      ["platform/stays.test.ts", 'it("x");\nit("y");\n'],
+      ["platform/held.ts", "x\n"], ["platform/held.test.ts", "x\n"]]);
+    const run = dryRun([...files.keys(), "platform/old/e.ico"], files,
+                       (path) => loads[path] ?? [], manifest);
+    expect({ ...run, written: Object.fromEntries(run.written) }).toEqual({
       carried: [["tests/test_kept.py", "scripts/tests/test_kept.py"]],
-      kept: ["platform/old/a.ts", "platform/old/b.ts"],
-      removed: ["platform/old/c.ts", "tests/test_gone.py"],
-      setAside: ["platform/stays.test.ts"],
+      kept: ["platform/old/b.ts"],
+      removed: ["platform/old/a.ts", "platform/old/c.ts", "platform/old/d.ts",
+                "tests/test_gone.py", "platform/old/e.ico"],
+      setAside: ["platform/held.test.ts"],
+      // A move's names land in its `to` before the line `at` starts, an import its edit then
+      // cuts; an anchored edit writes nothing.
+      written: { "platform/stays.ts": "export const D = 4;\nexport const B = 2;\n",
+                 "platform/stays.test.ts": 'it("y");\n' },
     });
+    // Unmarked, the held edit's loads go and its test runs as its edit leaves it.
+    const unmarked = JSON.parse(JSON.stringify(manifest).replaceAll('"anchors":true,', "")) as
+      Manifest;
+    const plain = dryRun([...files.keys()], files, (path) => loads[path] ?? [], unmarked);
+    expect([plain.kept, plain.setAside, plain.written.get("platform/held.test.ts")])
+      .toEqual([[], [], ""]);
     // It runs platform-tests' legs, less those of a workspace that goes.
     expect(dryRunLegs([{ leg: "old", command: "npm run test -w old -- --shard=1/1" },
                        { leg: "kept", command: "npm run test:workerd -w kept" }], manifest))

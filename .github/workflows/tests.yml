@@ -544,10 +544,11 @@ jobs:
   cutover-dry-run-legs:
     # The cutover's dry run (untangle B24, d3 §A10; tasks.md §10 step 5): the manifest
     # (platform/cutover.json) applied to this run's own checkout by platform/ci/dry-run.ts, its
-    # carry-outs and deletes made, what an edit still loads kept and the tests it edits set aside,
-    # then every platform-tests leg (`cutover-dry-run-legs` derives them from this file, less the
-    # workspaces it deletes), the typecheck and the process leg run on that tree. Green when
-    # nothing that stays, and is no edit, needs what goes. The tree is never pushed, no job holds
+    # carry-outs, edits and deletes made but an entry marked `anchors` (whose loads it keeps and
+    # whose tests it sets aside), then every platform-tests leg (`cutover-dry-run-legs` derives
+    # them from this file, less the workspaces it deletes), the typecheck and the process leg run
+    # on that tree. Green when what stays holds without what goes, each edited test as its edit
+    # leaves it. The tree is never pushed, no job holds
     # a secret, and nothing live is reached. Required through `required-tests`' needs, as the
     # platform legs are, on every event: strict status checks are off, so the merge group is
     # the one run of a PR merged onto the main it lands on
