@@ -915,8 +915,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     the key-only question, the pin shown apart and the fallback switch in
     `untangle/place-app-2`, `place-app-2.md`; the overrides in `untangle/place-app-overrides`,
     `place-app-overrides.md`, `docs/commitments.md`'s `place-overrides` row; naming which AI
-    app a run is on, and its hand-off's state, `untangle/place-app-names`, owed in
-    `place-app-overrides.md`, which no commitments row holds, so the window does not wait).
+    app a run is on, and its hand-off's state, in `untangle/place-app-names`,
+    `place-app-names.md`; naming the AI app a move hands a run to in `untangle/place-app-moves`,
+    owed there, which no commitments row holds, so the window does not wait).
 - [ ] The data shapes already known to be wrong, fixed before real data, as decided in d3 §P
   (list3 P48), each in its own lane PR:
   - rooms and room members with opaque ids, in lane O after T1c and before S4: built in
@@ -1008,8 +1009,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     across a Durable Object migration (`untangle/gradual-deploy`).~~ Split by the A2b series
     (`deploy-stages.md`): the 0% path is done in `untangle/deploy-zero`; the split stages are
     owed on their own line below.
-  - [ ] 15b. The split stages: a percentage, the canary the promote gate, and a rollback mode but
-    across a Durable Object migration (`untangle/deploy-splits`, `deploy-stages.md`).
+  - [x] ~~15b. The split stages: a percentage, the canary the promote gate, and a rollback mode
+    but across a Durable Object migration (`untangle/deploy-splits`, `deploy-stages.md`).~~
+    Done in `untangle/deploy-splits` (`deploy-splits.md`); live once the token reads Workers
+    Logs; its rollback on a failed check is owed in `deploy-splits.md`.
   - [ ] 16. The postmaster for cross-owner traffic, researched first (`untangle/postmaster`).
   - [x] 17. Kimi's record, lock, template install, probes and plan lines dropped, with the
     sign-in regions and the resume in a working directory only it used
