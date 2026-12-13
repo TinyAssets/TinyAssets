@@ -15,13 +15,11 @@ import { dirname, join } from "node:path";
 
 import { app, dialog } from "electron";
 
-import { systemOf } from "../install/system.ts";
-import { ownPaths } from "../runner/folders.ts";
 import { dataFolder, deviceSystem } from "../runner/layout.ts";
 import { Owner } from "./account.ts";
 import { KeepAwake } from "./awake.ts";
 import { RunsAtOnce } from "./capacity.ts";
-import { Folders } from "./folders.ts";
+import { appOwnPaths, Folders } from "./folders.ts";
 import { runOn } from "./lifecycle.ts";
 import { Pairing, type Replacing } from "./pairing.ts";
 import { runnerAt } from "./runner-bundle.ts";
@@ -90,11 +88,8 @@ if (!app.requestSingleInstanceLock()) {
     .then(async () => {
       const owner = await Owner.open(join(userData, "signin.bin"));
       const capacity = await RunsAtOnce.open(join(userData, "capacity.bin"));
-      // Every runner's own paths here: the data folder (the app's runner's engines among it),
-      // the app's pinned Node, and the protected install, its engines and Node among it.
-      const install = systemOf();
-      const folders = await Folders.open(join(userData, "folders.bin"), ownPaths(
-        [data, dirname(runner.node), ...install === null ? [] : [install.root]]));
+      const folders = await Folders.open(join(userData, "folders.bin"),
+                                         appOwnPaths(data, runner.node));
       const { store, helper, replacing } = await deviceStore(join(userData, "device.bin"),
                                                              capacity, folders);
       const pairing = await Pairing.open(store, owner, replacing);

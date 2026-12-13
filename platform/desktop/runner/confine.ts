@@ -47,7 +47,10 @@ export interface Reach {
    * Read and written, each exactly as given: the folders the owner granted, each checked as its
    * run started to be its own real path (`folders.ts` `heldFolders`). None is resolved again,
    * so a link put in a grant's place since (by another run writing the folder above it) leads
-   * nowhere: Seatbelt matches each access's resolved path, never the rule's.
+   * nowhere. That is the contract each wrapper keeps: Seatbelt does, matching each access's
+   * resolved path, never the rule's; Linux's launcher (`untangle/device-confine-linux`) is to
+   * open each with `O_PATH|O_NOFOLLOW` on every component (`openat2`'s `RESOLVE_NO_SYMLINKS`)
+   * for its Landlock rule, refusing a link.
    */
   readonly granted: readonly string[];
 }

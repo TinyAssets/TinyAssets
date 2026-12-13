@@ -28,9 +28,10 @@ the owner's own could be given to their agents on their computer.
   app's settings), the engines' installs and the pinned Node's folder (`confine.ts`
   `engineReads`, which a run only reads and each hook check starts), and the protected install.
   So never `/`, `~/Library` or `/Applications`. The window judges against every runner's own
-  paths (`app/main.ts`: the data folder, the app's Node, the protected install), so it refuses
-  at least what a run, judging against its own, leaves out. Each refusal is said in the
-  window's words.
+  paths and the app's own files (`app/folders.ts` `appOwnPaths`: the data folder, the app's
+  Node, the protected install, and the app's bundle, its `.app` when packaged, else its tree,
+  which the app runs unconfined), so it refuses at least what a run, judging against its own,
+  leaves out. Each refusal is said in the window's words.
 - **Kept** as each of the owner's settings on this computer (`app/folders.ts`,
   `Setting<string[]>`, `folders.bin` in the app's data, sealed by the keychain): never under
   `workspace/`, so never synced or counted; none kept as no file. Its shape (none, or absolute
@@ -51,7 +52,9 @@ the owner's own could be given to their agents on their computer.
   `runner/helped.ts`). An older helper that refuses the op is said in its words and stands off,
   so the window never shows a grant its runner does not take; the grants stay kept and come
   back when the app next starts once the protected copy is updated (`app/setting.ts`), as the
-  window now says (and the runs at once's refusal too, which said the same wrong thing).
+  window now says (and the runs at once's refusal too, which said the same wrong thing). A
+  grant meanwhile joins them: a setting keeps the owner's value beside the one in force
+  (`Setting.chosen`), and `grant` and `withdraw` build on it.
 - **Read at each launch.** The runner hands each run the grants as they stand
   (`runner/device.ts`, the `folders` setter); the run checks each again (`heldFolders`) and
   leaves out, said in the runner's log, one gone, swapped for a link, or moved into the data
@@ -92,6 +95,11 @@ the owner's own could be given to their agents on their computer.
   the pinned Node, which every run's hook checks start (granting `/Applications` would let a
   run rewrite them). Both are refused now in the one `grantRefused`, with the same `within`
   test, on every system.
+- The approving review (6319574850) found four more, fixed here: the window did not refuse
+  the app's own bundle (`Contents/Frameworks`, through Go to Folder), which the app runs
+  unconfined; a grant after a helper's refusal started from none and overwrote the kept list;
+  `Reach.granted`'s promise was Seatbelt's alone, so the Linux launcher's owed line now says
+  how it keeps it (`device-confine.md`); and `app/setting.ts` named only two of its settings.
 - Gemini CLI 0.66.0 stops at its start on an `--include-directories` part that is no folder
   ("An unexpected critical error occurred: Error: Directory does not exist", probed here with
   `<folder>,missing`), so a granted path holding a comma would fail every Gemini run on that
@@ -111,7 +119,10 @@ the owner's own could be given to their agents on their computer.
   held to the quit, and a helper's refusal standing off; the contract's shape.
 - `runner/folders.test.ts` also: with the data folder outside home, home and a folder holding
   it refused; the data folder, the engines and the Node folder, inside each and holding each,
-  refused; a grant inside a grant taken.
+  refused; a grant inside a grant taken; the window's own paths holding the packaged `.app`
+  (its `Contents/Frameworks`, itself and the folder holding it refused, a sibling app taken)
+  and, unpackaged, the app's tree; grants a helper's refusal stood off kept, a grant after it
+  joining them, across a restart too.
 - `runner/device.test.ts`: a Claude Code run takes the granted folder into `TA_REACH`'s
   `granted` and `--add-dir <folder>`, and leaves out a link, a gone folder, the workspace, a
   folder holding the data folder and the pinned Node's folder, each said; a withdrawal and a

@@ -14,9 +14,13 @@
  * a grant its runner does not take.
  */
 import { realpathSync } from "node:fs";
+import { dirname } from "node:path";
+
+import { app } from "electron";
 
 import { grantedFolders } from "../../contract/src/device.ts";
-import { grantRefused, type OwnPaths } from "../runner/folders.ts";
+import { systemOf } from "../install/system.ts";
+import { grantRefused, type OwnPaths, ownPaths } from "../runner/folders.ts";
 import { type Read, Setting, type SettingView } from "./setting.ts";
 
 /** Each folder granted, and why a run here would go without it now (null: it takes it). */
@@ -43,6 +47,19 @@ export function helperRefused(said: string): string {
   return "The protected copy of TinyAssets on this computer refused the folders you granted " +
     `(${said}), so no run here takes them now. They are kept, and come back when TinyAssets ` +
     "next starts once the protected copy is updated.";
+}
+
+/**
+ * Every runner's own paths on this computer, as the window judges a pick against them: the data
+ * folder at `data` (the app's runner's engines among it), the app's pinned Node at `node`, the
+ * protected install (its engines and Node among it), and the app's own files, which it runs
+ * unconfined: packaged, its `.app` (`Contents/Resources`' bundle); else its tree.
+ */
+export function appOwnPaths(data: string, node: string): OwnPaths {
+  const install = systemOf();
+  return ownPaths([data, dirname(node),
+                   app.isPackaged ? dirname(dirname(process.resourcesPath)) : app.getAppPath(),
+                   ...install === null ? [] : [install.root]]);
 }
 
 /** Why a folder was not granted: the owner's pick refused, in the window's words. */
@@ -76,7 +93,8 @@ export class Folders extends Setting<string[]> {
   /**
    * `picked`, the folder the owner chose in the picker, granted by its real path, kept and
    * told; one a run here may not take (`grantRefused`) is refused, its words said, and nothing
-   * changes. One already granted changes nothing.
+   * changes. One already granted changes nothing. It joins the owner's grants kept, those a
+   * helper's refusal stood off among them (`refused`).
    */
   async grant(picked: string): Promise<void> {
     let folder: string;
@@ -89,7 +107,7 @@ export class Folders extends Setting<string[]> {
     if (refused !== null) {
       throw new GrantRefused(refused);
     }
-    const now = this.value ?? [];
+    const now = this.chosen ?? [];
     if (!now.includes(folder)) {
       await this.set([...now, folder]);
     }
@@ -97,7 +115,7 @@ export class Folders extends Setting<string[]> {
 
   /** `folder` withdrawn, kept and told: from the next run, no run here reaches it. */
   async withdraw(folder: string): Promise<void> {
-    await this.set((this.value ?? []).filter((each) => each !== folder));
+    await this.set((this.chosen ?? []).filter((each) => each !== folder));
   }
 
   /**

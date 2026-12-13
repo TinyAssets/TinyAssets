@@ -2,14 +2,16 @@
  * The folders the owner grants this computer's runs (`runner/folders.ts`, `app/folders.ts`): a
  * grant is a folder there now, by its own real path; neither the user's home folder nor one
  * holding it, wherever TinyAssets' data is; none of TinyAssets' own folders (its data, the
- * engines' installs, the pinned Node's folder), inside one, nor holding one; its path holding no
- * character an engine's CLI splits its folders at (Gemini's comma); a grant inside another
- * taken; checked as the owner picks it and again as each run starts, so one gone, swapped for a
- * link, or moved into TinyAssets' own since is left out of that run and said; the owner's grants
+ * engines' installs, the pinned Node's folder; in the window, the app's own files too), inside
+ * one, nor holding one; its path holding no character an engine's CLI splits its folders at
+ * (Gemini's comma); a grant inside another taken; checked as the owner picks it and again as
+ * each run starts, so one gone, swapped for a link, or moved into TinyAssets' own since is left
+ * out of that run and said; the owner's grants
  * kept as each of their settings here is (in a temporary `userData`, the keychain a stand-in for
  * Electron's `safeStorage`, as `capacity.test.ts`), none as no file, each once, a pick refused
  * changing nothing, a withdrawal kept, a kept list that is not one refused and said, and one the
- * protected install's helper refuses said in its words and standing off, kept for the next start.
+ * protected install's helper refuses said in its words and standing off, kept for the next start
+ * and for the next grant, which joins them.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync,
          writeFileSync } from "node:fs";
@@ -23,7 +25,10 @@ import { grantedFolders } from "../../contract/src/device.ts";
 /** The stand-in keychain's seal: plain text after a mark, which alone opens. */
 const SEAL = "test-keychain:";
 const keychain = { available: true };
+/** The app as Electron says it runs: packaged or not, and its tree where not. */
+const electronApp = { isPackaged: false, getAppPath: () => "" };
 vi.mock("electron", () => ({
+  app: electronApp,
   safeStorage: {
     isAsyncEncryptionAvailable: async () => keychain.available,
     getSelectedStorageBackend: () => "gnome_libsecret",
@@ -40,7 +45,7 @@ vi.mock("electron", () => ({
 }));
 
 const { grantRefused, heldFolders, ownPaths } = await import("./folders.ts");
-const { Folders, FORGOTTEN, GrantRefused, helperRefused, REFUSED } =
+const { appOwnPaths, Folders, FORGOTTEN, GrantRefused, helperRefused, REFUSED } =
   await import("../app/folders.ts");
 
 /** The words of a refusal of TinyAssets' own folders, and of the home folder. */
@@ -81,6 +86,36 @@ afterEach(() => {
 
 /** The app started again: the owner's grants as it reads them back. */
 const restart = () => Folders.open(file, own);
+
+describe("the window's own paths", () => {
+  afterEach(() => {
+    electronApp.isPackaged = false;
+  });
+
+  it("hold the app's own files, which it runs unconfined: its .app packaged, else its " +
+     "tree", () => {
+    const bundle = join(disk, "Applications", "TinyAssets.app");
+    mkdirSync(join(bundle, "Contents", "Frameworks"), { recursive: true });
+    mkdirSync(join(disk, "Applications", "Other.app"));
+    electronApp.isPackaged = true;
+    Object.defineProperty(process, "resourcesPath",
+                          { value: join(bundle, "Contents", "Resources"), configurable: true });
+    const packaged = appOwnPaths(data, join(node, "node"));
+    for (const folder of [join(bundle, "Contents", "Frameworks"), bundle,
+                          join(disk, "Applications")]) {
+      expect(grantRefused(folder, packaged)).toBe(OWN);
+    }
+    expect(grantRefused(join(disk, "Applications", "Other.app"), packaged)).toBeNull();
+    expect(grantRefused(engines, packaged)).toBeNull();
+    expect(grantRefused(node, packaged)).toBe(OWN);
+    expect(grantRefused(join(data, "app"), packaged)).toBe(OWN);
+    const tree = join(disk, "tree");
+    mkdirSync(join(tree, "out"), { recursive: true });
+    electronApp.isPackaged = false;
+    electronApp.getAppPath = () => tree;
+    expect(grantRefused(join(tree, "out"), appOwnPaths(data, join(node, "node")))).toBe(OWN);
+  });
+});
 
 describe("a folder a run may take", () => {
   it("is a folder there now, by its own real path, apart from the home folder and " +
@@ -211,5 +246,19 @@ describe("the owner's granted folders", () => {
     expect(folders.view()).toEqual({
       value: null, kept: true, folders: [],
       said: helperRefused("the helper does not know that request") });
+  });
+
+  it("keeps the grants a helper's refusal stood off: a grant after it joins them", async () => {
+    const [a, b, c] = [join(home, "a"), join(home, "b"), join(home, "c")];
+    for (const folder of [a, b, c]) {
+      mkdirSync(folder);
+    }
+    const folders = await restart();
+    await folders.grant(a);
+    await folders.grant(b);
+    folders.refused("the helper does not know that request");
+    await folders.grant(c);
+    expect(folders.value).toEqual([a, b, c]);
+    expect((await restart()).value).toEqual([a, b, c]);
   });
 });
