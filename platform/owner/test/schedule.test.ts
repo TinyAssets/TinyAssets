@@ -3,9 +3,9 @@
  * a run ends by setting its own job, a failed lane backs off, and the object holds a Lifecycle
  * without its runtime handlers.
  *
- * The lane tests run a real Lifecycle (agents 0.31.0) over a fresh object's own storage,
- * with its alarm writes recorded instead of set, so workerd never fires them and each test
- * drives `alarm()` itself.
+ * The lane tests run a real Lifecycle (agents 0.34.0) with the object's options over a fresh
+ * object's own storage, with its alarm writes and isolate resets recorded instead of made, so
+ * workerd never fires them and each test drives `alarm()` itself.
  */
 import { runInDurableObject } from "cloudflare:test";
 import { Lifecycle, LifecycleCapability } from "agents/lifecycle";
@@ -17,7 +17,7 @@ import type { Ledger } from "../src/ledger";
 import type { OwnerDO } from "../src/owner-do";
 import { NOT_BINDER_SHAPE } from "../src/sockets";
 import {
-  type Lane, LANE_HUNG_S, LANE_PASS_S, LANE_RETRY_S, laneJob, Schedule, SCHEDULE,
+  type Lane, LANE_HUNG_S, LANE_PASS_S, LANE_RETRY_S, laneJob, LIFECYCLE, Schedule, SCHEDULE,
 } from "../src/schedule";
 import { Doorbell } from "../src/wakes";
 import { sha256Hex } from "../../contract/src/digest";
@@ -89,6 +89,13 @@ interface Probe {
   readonly alarms: (number | null)[];
   /** Set to make each alarm write fail, as a storage fault would. */
   alarmFault: Error | null;
+  /** Each isolate reset Lifecycle asked for, by its options. */
+  readonly resets: unknown[];
+  /**
+   * The next isolate over the same storage and lanes, as a reset object's alarm starts one: a
+   * new Lifecycle and Schedule, with no sync.
+   */
+  restart(): void;
   readonly lanes: Record<string, ScriptedLane>;
   /** The owner's clock, in seconds, held by a fake `Date`; tests move it. */
   now: number;
@@ -120,13 +127,16 @@ function probe(state: DurableObjectState, names: string[]): Probe {
       : key === "deleteAlarm" ? async () => { alarms.push(null); }
       : bound(target, key),
   });
+  const resets: unknown[] = [];
   const ctx = new Proxy(state, {
-    get: (target, key) => key === "storage" ? storage : bound(target, key),
+    get: (target, key) => key === "storage" ? storage
+      : key === "abort" ? (_reason: unknown, options: unknown) => { resets.push(options); }
+      : bound(target, key),
   });
   const lanes = Object.fromEntries(names.map((name) => [name, new ScriptedLane()]));
   clockAt(clock());
   const p: Probe = {
-    alarms, alarmFault: null, lanes, storage: state.storage,
+    alarms, alarmFault: null, resets, lanes, storage: state.storage,
     get now() {
       return clock();
     },
@@ -139,6 +149,11 @@ function probe(state: DurableObjectState, names: string[]): Probe {
     read: (statement, ...params) => state.storage.sql.exec(statement, ...params).toArray(),
     schedule: undefined as unknown as Schedule,
     lifecycle: undefined as unknown as Lifecycle,
+    restart: () => {
+      const schedule = new Schedule(lanes, new WriteGate(state.storage).write, () => p.halted);
+      const host = { ctx, constructor: { name: "ProbeHost" } } as unknown as OwnerDO;
+      Object.assign(p, { schedule, lifecycle: new Lifecycle(host, LIFECYCLE).use(schedule) });
+    },
     jobs: () => Object.fromEntries(state.storage.sql.exec<{ id: string; time: number;
                                                             payload: string | null }>(
       "SELECT id, time, payload FROM cf_agents_jobs WHERE capability = ? ORDER BY id", SCHEDULE,
@@ -147,9 +162,8 @@ function probe(state: DurableObjectState, names: string[]): Probe {
       due: row.payload === null ? null : (JSON.parse(row.payload) as { due?: unknown }).due,
     }])),
   };
-  const schedule = new Schedule(lanes, new WriteGate(state.storage).write, () => p.halted);
-  const host = { ctx, constructor: { name: "ProbeHost" } } as unknown as OwnerDO;
-  return Object.assign(p, { schedule, lifecycle: new Lifecycle(host).use(schedule) });
+  p.restart();
+  return p;
 }
 
 /**
@@ -426,6 +440,28 @@ describe("a lane's run", () => {
     const before = p.jobs()["a"];
     expect((await failure(() => p.alarm())).message).toMatch(/code was updated/);
     expect([a.runs, p.jobs()["a"]]).toEqual([1, before]);
+  }));
+
+  it("struck by the memory-limit breaker past its limit keeps its job, and runs again by " +
+     "itself, with no door, wake or sync", () => withProbe(["a"], async (p) => {
+    const a = p.lanes["a"]!;
+    a.due = p.now - 10;
+    a.failing = 3;
+    // A reset the object's storage outlives (another isolate's), so the breaker counts it.
+    a.error = new Error("Durable Object's isolate exceeded its memory limit and was reset.");
+    await p.schedule.sync();
+    for (let strike = 1; strike <= 3; strike++) {  // the default limit's third strike seals
+      await p.alarm();
+      await until(() => p.resets.length === strike, "the breaker's isolate reset");
+      const held = p.jobs()["a"]?.time;  // backed off by the breaker, and the alarm armed at it
+      expect(held).toBeGreaterThan(ms(p.now));
+      expect(p.alarms.at(-1)).toBe(held);
+      p.now = held! / 1000;
+      p.restart();  // only that alarm starts the next isolate
+    }
+    expect(p.resets).toEqual(Array(3).fill({ retryAlarm: false }));  // no platform retry
+    await p.alarm();
+    expect([a.runs, a.due, p.jobs()]).toEqual([4, null, {}]);
   }));
 
   it("never runs once halted, even a lane already due: its job completes, and none is set",
