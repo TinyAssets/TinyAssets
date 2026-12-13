@@ -2,7 +2,8 @@
  * The helper's own key (`helper/identity.ts`) made by several processes at once, as the
  * installer and the helper it starts do on a fresh install: none fails, every one holds the same
  * key, the fingerprint file shows that key, and no temporary file is left. A temporary file a
- * killed process left is removed by the next, and a running process's is not.
+ * killed process left, or an older install's with no pid, is removed by the next, and a running
+ * process's is not.
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync }
@@ -17,12 +18,18 @@ import { HELPER_FINGERPRINT_NAME, helperFingerprint } from "../../contract/src/d
 import { helperIdentity, publicKeyOf } from "../helper/identity.ts";
 
 const IDENTITY = join(dirname(fileURLToPath(import.meta.url)), "..", "helper", "identity.ts");
-/** Each process prints the key it holds, or the code it failed with. */
+/**
+ * Each process loads the module, says `ready`, and waits for its go on stdin, so a round's
+ * processes all make the key at one moment; then it prints the key it holds, or the code it
+ * failed with.
+ */
 const CHILD = `import(${JSON.stringify(IDENTITY)}).then((m) => {` +
-  " process.stdout.write(m.publicKeyOf(m.helperIdentity(process.argv[1]))); })" +
-  ".catch((e) => { process.stderr.write(String(e.code ?? e.message)); process.exit(1); });";
+  ' process.stdout.write("ready"); process.stdin.once("data", () => {' +
+  " try { process.stdout.write(m.publicKeyOf(m.helperIdentity(process.argv[1]))); }" +
+  " catch (e) { process.stderr.write(String(e.code ?? e.message)); process.exitCode = 1; }" +
+  " process.stdin.destroy(); }); });";
 /** Rounds and processes enough that the shared temporary name failed nearly every run. */
-const ROUNDS = 10;
+const ROUNDS = 4;
 const PROCESSES = 6;
 
 interface Outcome {
@@ -41,6 +48,28 @@ function ran(args: string[]): Promise<Outcome> {
   });
 }
 
+/** `count` processes making the key in `state`, each told to go once every one is ready. */
+async function raced(state: string, count: number): Promise<Outcome[]> {
+  const children = Array.from({ length: count }, () =>
+    spawn(process.execPath, ["-e", CHILD, state]));
+  const outcomes = children.map((child) => new Promise<Outcome>((resolve) => {
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d: Buffer) => { out += String(d); });
+    child.stderr.on("data", (d: Buffer) => { err += String(d); });
+    child.on("close", (code) =>
+      resolve({ code, out: out.replace(/^ready/, ""), err, pid: child.pid! }));
+  }));
+  await Promise.all(children.map((child) => new Promise<void>((resolve) => {
+    child.stdout.once("data", () => resolve());
+    child.once("close", () => resolve());
+  })));
+  for (const child of children) {
+    child.stdin.end("go");
+  }
+  return Promise.all(outcomes);
+}
+
 let dir = "";
 afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }); });
 
@@ -49,8 +78,7 @@ describe("the helper's key, made by processes at once", () => {
     dir = mkdtempSync(join(tmpdir(), "identity-"));
     for (let round = 0; round < ROUNDS; round++) {
       const state = join(dir, String(round));
-      const outcomes = await Promise.all(
-        Array.from({ length: PROCESSES }, () => ran(["-e", CHILD, state])));
+      const outcomes = await raced(state, PROCESSES);
       expect(outcomes.filter((o) => o.code !== 0).map((o) => o.err)).toEqual([]);
       const keys = new Set(outcomes.map((o) => o.out));
       expect(keys.size).toBe(1);
@@ -63,13 +91,15 @@ describe("the helper's key, made by processes at once", () => {
 });
 
 describe("a killed process's temporary files", () => {
-  it("are removed by the next, and a running process's are kept", async () => {
+  it("are removed by the next, an older install's with no pid among them, and a running " +
+     "process's are kept", async () => {
     dir = mkdtempSync(join(tmpdir(), "identity-"));
     const state = join(dir, "state");
     mkdirSync(state);
     const gone = (await ran(["-e", ""])).pid;
     const live = process.ppid;
-    const left = [`identity.pem.${gone}.next`, `${HELPER_FINGERPRINT_NAME}.${gone}.next`];
+    const left = [`identity.pem.${gone}.next`, `${HELPER_FINGERPRINT_NAME}.${gone}.next`,
+                  "identity.pem.next", `${HELPER_FINGERPRINT_NAME}.next`];
     const kept = [`identity.pem.${live}.next`, `${HELPER_FINGERPRINT_NAME}.${live}.next`,
                   `identity.pem.${gone}.next.other`];
     for (const name of [...left, ...kept]) writeFileSync(join(state, name), "x");

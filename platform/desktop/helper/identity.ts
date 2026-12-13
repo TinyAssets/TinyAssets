@@ -74,16 +74,20 @@ function nextOf(file: string): string {
 }
 
 /**
- * The temporary files a process killed mid-write left under `state`: removed, each only once
- * its process is gone, so a key's second copy is never kept and a live process's write is never
- * cut. One whose pid a running process took since stays until that process is gone too.
+ * The temporary files a process killed mid-write left under `state`: each `<pid>.next` once its
+ * process is gone, so a live process's write is never cut, and the `.next` with no pid an older
+ * install wrote, which nothing writes any more. One whose pid a running process took since
+ * stays until that process is gone too.
  */
 function removeLeftovers(state: string): void {
+  const files = [IDENTITY_FILE, HELPER_FINGERPRINT_NAME].map((file) => file.replaceAll(".", "[.]"));
+  const leftover = new RegExp(`^(?:${files.join("|")})(?:[.]([0-9]+))?[.]next$`);
   for (const name of readdirSync(state)) {
-    const pid = [IDENTITY_FILE, HELPER_FINGERPRINT_NAME]
-      .map((file) => name.match(new RegExp(`^${file.replaceAll(".", "[.]")}[.]([0-9]+)[.]next$`)))
-      .find((match) => match !== null)?.[1];
-    if (pid === undefined || Number(pid) === process.pid || running(Number(pid))) continue;
+    const match = name.match(leftover);
+    const pid = match?.[1] === undefined ? undefined : Number(match[1]);
+    if (match === null || pid === process.pid || (pid !== undefined && running(pid))) {
+      continue;
+    }
     rmSync(join(state, name), { force: true });
   }
 }
