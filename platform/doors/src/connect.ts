@@ -67,7 +67,7 @@
  */
 import { keyed } from "../../contract/src/checks";
 import { hand } from "../../contract/src/handed";
-import { CHUNK_BYTES } from "../../contract/src/limits";
+import { SOURCE_RECORD_MAX } from "../../contract/src/limits";
 import {
   OUTSIDE_HOST_WORDS, secret, SECRET_MAX, SERVICE_PROVIDER, serviceSource,
 } from "../../contract/src/egress-scope";
@@ -89,7 +89,7 @@ import { ORIGIN } from "../../contract/src/identity";
 import type { DoorsEnv } from "./env";
 import { Headed, plain, redirect } from "./kit";
 import { clearedConnectCookie, connectBound, connectCookie } from "./session";
-import { ownerOrigin, ownerRecordBytes } from "../../sources/src/catalog";
+import { ownerOrigin, ownerRecordBytes, ownerRecordFits } from "../../sources/src/catalog";
 import { sealedSource } from "../../sources/src/check";
 import {
   type ConnectMethod, type OAuthSpec, type SourceRecord, SourceRecordError, type Sources,
@@ -197,28 +197,26 @@ async function abandoned({ bound: { binding, stub } }: ConnectContext, connectio
 
 /**
  * The owner's own record of `source` (founder call 5): its file (`sourceFile`) read whole
- * (`wholeFile`, at most one chunk, two reads of the object) and held by the record check
- * (`ownerRecordBytes`). The one read of an owner's record, for the key door and the app's
- * list (`app.ts` `sourceList`) alike: a file not there is no such source (`not_found`), one
- * past one chunk or that does not fit is refused saying why (`invalid`).
+ * (`wholeFile`, to `SOURCE_RECORD_MAX`, at most two reads of the object) and held by the
+ * record check (`ownerRecordFits`, `ownerRecordBytes`). The one read of an owner's record, for
+ * the key door and the app's list (`app.ts` `sourceList`) alike: a file not there is no such
+ * source (`not_found`), one past that size, never read, or that does not fit is refused
+ * saying why (`invalid`).
  */
 export async function ownerSource(bound: Bound, source: string): Promise<SourceRecord> {
-  const path = sourceFile(source);
-  let bytes: Uint8Array | null;
+  let read: Awaited<ReturnType<typeof wholeFile>>;
   try {
-    ({ bytes } = await wholeFile(bound, path));
+    read = await wholeFile(bound, sourceFile(source), SOURCE_RECORD_MAX);
   } catch (error) {
     if (refusalOf(error)?.code === "not_found") {
       throw new Refusal("not_found", "no such model source");
     }
     throw error;
   }
-  if (bytes === null) {
-    throw new Refusal("invalid", `${path} is past one chunk, ${CHUNK_BYTES} bytes, the most ` +
-                                 "a record's file is read");
-  }
   try {
-    return ownerRecordBytes(source, bytes);
+    ownerRecordFits(source, read.size);
+    // Read within `SOURCE_RECORD_MAX`, which the line above holds it to.
+    return ownerRecordBytes(source, read.bytes!);
   } catch (error) {
     if (error instanceof SourceRecordError) {
       throw new Refusal("invalid", error.message);

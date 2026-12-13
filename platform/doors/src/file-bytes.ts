@@ -85,22 +85,29 @@ export async function putChunk(env: DoorsEnv, target: { namespace: string; key: 
 }
 
 /**
- * The file at `path`, its bytes whole: the doors' one read of a whole file (the app's
- * `files/read`, an owner's record, `connect.ts` `ownerSource`). Inline when the object keeps
- * them so (`INLINE_BYTES` or less), else its one chunk by `fileReadChunks`, its version
- * pinned; `null` past one chunk (`CHUNK_BYTES`), as no whole-file reader here takes more. At
- * most two reads of the object; its faults (`not_found`, `is_directory`) passed on.
+ * The file at `path`, its bytes whole when it is at most `most` bytes, `most` at most one
+ * chunk: the doors' one read of a whole file (the app's `files/read`, to `CHUNK_BYTES`; an
+ * owner's record, `connect.ts` `ownerSource`, to `SOURCE_RECORD_MAX`). Inline when the object
+ * keeps them so (`INLINE_BYTES` or less), else its one chunk by `fileReadChunks`, its version
+ * pinned; past `most`, `null`, its bytes never read. At most two reads of the object; its
+ * faults (`not_found`, `is_directory`) passed on.
  */
-export async function wholeFile({ binding, stub }: Bound, path: string):
-    Promise<{ readonly entry: object; readonly bytes: Uint8Array | null }> {
+export async function wholeFile({ binding, stub }: Bound, path: string, most: number):
+    Promise<{ readonly entry: object; readonly size: number; readonly bytes: Uint8Array | null }> {
+  if (most > CHUNK_BYTES) {
+    throw new Error("a whole file is read to one chunk at most");
+  }
   const { entry, inline } = await stub.fileRead(binding, { path });
   // The two fields of the object's entry (`owner/src/files.ts` `Entry`) this read takes.
   const { size, version } = entry as { readonly size: number; readonly version: number };
-  if (inline !== undefined || size > CHUNK_BYTES) {
-    return { entry, bytes: inline ?? null };
+  if (size > most) {
+    return { entry, size, bytes: null };
+  }
+  if (inline !== undefined) {
+    return { entry, size, bytes: inline };
   }
   const { chunks } = await stub.fileReadChunks(binding, { path, version, first: 0, count: 1 });
-  return { entry, bytes: chunks[0]! };
+  return { entry, size, bytes: chunks[0]! };
 }
 
 /** `PUT files/upload/<intent_id>/<index>`: one chunk's bytes, put to `FILES` by the binder. */

@@ -21,7 +21,7 @@
  * as it does for a full-mode API key.
  */
 import { keyed } from "../../contract/src/checks";
-import { EGRESS_BODY_MAX, MAX_LIST } from "../../contract/src/limits";
+import { CHUNK_BYTES, EGRESS_BODY_MAX, MAX_LIST } from "../../contract/src/limits";
 import { SOURCES_DIR } from "../../contract/src/paths";
 import { refusalOf } from "../../contract/src/refusal";
 import { SOURCE_ID, utf8Decoder } from "../../contract/src/text";
@@ -47,8 +47,8 @@ import { revokeClient } from "./revoke";
 import { authorizationServer } from "./oauth";
 import { answer, bearer, failure, Headed, jsonObject, mediaType, NO_STORE } from "./kit";
 import { clearedCookie, OWNER_SURFACE, sessionCookie, sessionOf } from "./session";
-import { ownerOrigin } from "../../sources/src/catalog";
-import type { SourceRecord, Sources } from "../../sources/src/schema";
+import { ownerOrigin, ownerRecordFits } from "../../sources/src/catalog";
+import { type SourceRecord, SourceRecordError, type Sources } from "../../sources/src/schema";
 import { signinsOn } from "../../sources/src/signin";
 import { answered, asJson } from "./refused";
 import { toolTable } from "../../contract/src/doors";
@@ -170,7 +170,7 @@ async function fileRead({ owner, body: request }: Served) {
   if (!keyed(request, ["path"])) {
     return failure(400, "a read names the file's path");
   }
-  const { entry, bytes } = await wholeFile(owner, request["path"] as string);
+  const { entry, bytes } = await wholeFile(owner, request["path"] as string, CHUNK_BYTES);
   if (bytes === null) {
     return { entry, text: null, why: "larger than one chunk" };
   }
@@ -237,7 +237,7 @@ async function sourceList({ owner, sources, gate }: Served) {
       throw error;
     }
   }
-  for (const entry of (page?.entries ?? []) as { path: string; kind: string }[]) {
+  for (const entry of (page?.entries ?? []) as { path: string; kind: string; size: number }[]) {
     if (entry.kind !== "file" || !entry.path.endsWith(".json")) {
       continue;
     }
@@ -247,9 +247,15 @@ async function sourceList({ owner, sources, gate }: Served) {
       continue;
     }
     try {
+      // Its size from the listing: a file past `SOURCE_RECORD_MAX` is told, never read.
+      ownerRecordFits(id, entry.size);
       const record = await ownerSource(owner, id);
       listed.push(shown(record, ownerOrigin(record)));
     } catch (error) {
+      if (error instanceof SourceRecordError) {
+        refused.push({ path: entry.path, why: error.message });
+        continue;
+      }
       const refusal = refusalOf(error);
       if (refusal?.code === "invalid") {
         refused.push({ path: entry.path, why: refusal.message });

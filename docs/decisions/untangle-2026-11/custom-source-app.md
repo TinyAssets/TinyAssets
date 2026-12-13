@@ -41,13 +41,22 @@ key.
    `invalid` with the check's words. The key door and the list both call it, so a file reads
    the same at both, bytes to record (review 6319378177). **A whole file is read by one
    function**, `wholeFile` (`doors/src/file-bytes.ts`, review 6319618394): inline, else its one
-   chunk by `fileReadChunks`, its version pinned, so at most two reads of the object; past one
-   chunk (`CHUNK_BYTES`, 4 MiB) it answers no bytes, and `ownerSource` refuses the record
-   "past one chunk, 4194304 bytes, the most a record's file is read". One chunk is the files
-   plane's unit and the most the app writes as one file's text; the largest bundled record is
-   about 20 KB. The app's `files/read` reads by it too, so its "larger than one chunk" is now
-   true. The other shape weighed, refusing past `INLINE_BYTES` with true words, would refuse a
-   gateway's ordinary record. A technical ceiling in `limits-audit.md`.
+   chunk by `fileReadChunks`, its version pinned, so at most two reads of the object; past its
+   reader's most (one chunk at the widest) it answers no bytes, never reading them. The app's
+   `files/read` reads to one chunk (`CHUNK_BYTES`, the most the app writes as one file's
+   text), so its "larger than one chunk" is now true. Refusing past `INLINE_BYTES` with true
+   words was weighed and dropped: it would refuse a gateway's ordinary record.
+   **A record file is read to `SOURCE_RECORD_MAX`** (256 KiB, `contract/src/limits.ts`;
+   review 6319762180): `ownerRecordFits` (`catalog.ts`), the one check of a record file's size,
+   refuses past it, naming the limit, before the bytes are read: the key door after the
+   entry's one read, the list from the listing's own `size` with no read at all. It is twice
+   what a record's models can take (at most 64, `egress-scope.ts` `MODELS_MAX`, each within
+   `MODEL_RECORD_MAX`, 128 KiB), the part that grows with a gateway; the largest bundled record
+   is 20,251 bytes. At one chunk a record, one list draw could read 1,000 x 4 MiB; at this
+   ceiling it reads at most 250 MiB, about 1.5 s of CPU as measured (decode and parse 1.0 ms,
+   the record check 0.5 ms, a record at the ceiling). Capping a draw's total bytes was the
+   other shape: it would tell good records as unread behind one large file, where the ceiling
+   tells only the large file. Both technical ceilings are in `limits-audit.md`.
 2. **`sources` lists the owner's records beside the platform's.** One `fileList` page names
    the `*.json` files of `SOURCES_DIR`, and `ownerSource` reads each, answered with the same
    public facts plus
@@ -64,8 +73,9 @@ key.
    listing reads: those after <name> are not read". Each record file is at most two reads of
    the object (`wholeFile`), each a subrequest of the doors' invocation (10,000 by default), so
    the page keeps the list at most 2 x `MAX_LIST` + 1 (2,001) owner-object reads, beside the
-   route's own fixed few (its session's binding and the gate's `ownerRead`), and no folder
-   makes it throw; a technical ceiling in `limits-audit.md`. The
+   route's own fixed few (its session's binding and the gate's `ownerRead`), and at most
+   `MAX_LIST` x `SOURCE_RECORD_MAX` (250 MiB) of records (decision 1), so no folder makes it
+   throw; a technical ceiling in `limits-audit.md`. The
    other shape weighed, one new owner door reading and checking the folder inside the object
    in one reply, still needs a bound (a reply is one answer, `RESULT_CHARS`, about a dozen
    whole records or a few hundred listed ones) and adds a door, its row, its handler and its
@@ -102,7 +112,9 @@ Fixed in scope: the record read written once, now shared by the door and the lis
 record; `modelKeys`'
 hidden link to the listed records, now the connection's own provider, marked by the doors;
 `fileList`'s `next`, answered by the owner and now read; the whole-file read, which the key
-door and `files/read` each wrote over `inline` alone, now `wholeFile`, read past inline. The
+door and `files/read` each wrote over `inline` alone, now `wholeFile`, read past inline; a
+record file's size, held in one check (`ownerRecordFits`) for both doors, so the list reads no
+more than the key door would. The
 diff adds no shim, alias, copied value or special case.
 
 ## Owed

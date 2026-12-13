@@ -16,9 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONNECT_CALLBACK, CONNECTED_PAGE } from "../src/config";
 import { base64url } from "../../contract/src/envelope";
 import { ORIGIN } from "../../contract/src/identity";
-import { CHUNK_BYTES, EGRESS_BODY_MAX, INLINE_BYTES } from "../../contract/src/limits";
-import type { Bound } from "../src/binder";
-import { ownerSource } from "../src/connect";
+import { EGRESS_BODY_MAX, INLINE_BYTES, SOURCE_RECORD_MAX } from "../../contract/src/limits";
 import type { DoorsEnv } from "../src/env";
 import { connectCookie } from "../src/session";
 import { mintKeyFor } from "./keys";
@@ -430,25 +428,29 @@ describe("an owner's own record", () => {
     expect((JSON.parse(calls[3]!.args)[1] as { models: unknown[] }).models).toHaveLength(25);
   });
 
-  it("is refused past one chunk, naming that limit, before its bytes are read", async () => {
-    const reads: string[] = [];
-    const stub = {
-      fileRead: async () => {
-        reads.push("fileRead");
-        return { entry: { path: "/workspace/sources/my-llm.json", version: 1, etag: "e",
-                          size: CHUNK_BYTES + 1 }, chunks: [] };
-      },
-      fileReadChunks: async () => {
-        reads.push("fileReadChunks");
-        return { chunks: [] };
-      },
-    };
-    const bound = { binding: {}, stub } as unknown as Bound;
-    await expect(ownerSource(bound, "my-llm")).rejects.toMatchObject({
-      code: "invalid",
-      message: `/workspace/sources/my-llm.json is past one chunk, ${CHUNK_BYTES} bytes, the most ` +
-               "a record's file is read" });
-    expect(reads).toEqual(["fileRead"]);
+  it("is refused past SOURCE_RECORD_MAX, never read: by the key door in its words, and told in " +
+     "the app's list from the listing's size", async () => {
+    const app = await signedIn();
+    const text = JSON.stringify({ ...OWN, help_url: "x".repeat(SOURCE_RECORD_MAX) });
+    const size = new TextEncoder().encode(text).byteLength;
+    await written(app, text);
+    const why = `/workspace/sources/my-llm.json is ${size} bytes, past ${SOURCE_RECORD_MAX}, ` +
+                "the most an owner's record file is read";
+    const door = spied();
+    const answer = await post(app, "connections/key",
+                              { source: "my-llm", key: "own-good-past", origin: ORIGIN_OWN },
+                              door.environment);
+    expect(answer.status).toBe(400);
+    expect(await answer.json()).toEqual({ error: why });
+    // The entry alone: its bytes, past inline, are never read.
+    expect(methods(door.calls)).toEqual(["fileRead"]);
+    const list = spied();
+    const listed = await post(app, "sources", {}, list.environment);
+    expect(listed.status).toBe(200);
+    expect(((await listed.json()) as { refused: unknown[] }).refused)
+      .toEqual([{ path: "/workspace/sources/my-llm.json", why }]);
+    expect(methods(list.calls).filter((method) => method.startsWith("file")))
+      .toEqual(["fileList"]);
   });
 
   it.each([

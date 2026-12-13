@@ -249,6 +249,16 @@ export const MODELS_JSON_MAX = 640 * 1024;
  */
 export const MODEL_RECORD_MAX = 2048;
 /**
+ * An owner's own source record's file (`/workspace/sources/<id>.json`), in bytes: past it the
+ * file is refused before its bytes are read, by the key door and the app's list alike
+ * (`sources/src/catalog.ts` `ownerRecordFits`). Twice what a record's models can take, the part
+ * that grows with a gateway: at most 64 (`egress-scope.ts` `MODELS_MAX`), each kept within
+ * `MODEL_RECORD_MAX`, 128 KiB; its endpoints are within `EGRESS_JSON_MAX` and its APIs at most
+ * 8 URLs, so the rest and a pretty-printed file's whitespace fit. Far under a chunk, so one
+ * list of `MAX_LIST` records reads at most 250 MiB (`limits-audit.md`).
+ */
+export const SOURCE_RECORD_MAX = 256 * 1024;
+/**
  * Where a connection's credential may be forwarded, as JSON, in bytes. A source record's
  * endpoints are a few short paths (the largest bundled one is under 1 KiB), so a scope past
  * it is refused at commit, loudly, rather than kept half.

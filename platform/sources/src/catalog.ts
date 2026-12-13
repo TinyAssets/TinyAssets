@@ -6,6 +6,7 @@
  * record needs no hand-added import.
  */
 import { object } from "../../contract/src/checks.ts";
+import { SOURCE_RECORD_MAX } from "../../contract/src/limits.ts";
 import { sourceFile } from "../../contract/src/paths.ts";
 import { SOURCE_ID, utf8Decoder } from "../../contract/src/text.ts";
 
@@ -68,6 +69,18 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
                                 "declared endpoint, its provider custom, with its own models");
   }
   return record;
+}
+
+/**
+ * Whether the owner's record file of source `id`, `size` bytes, is read at all: past
+ * `SOURCE_RECORD_MAX` a `SourceRecordError` naming that limit, before its bytes are read. The
+ * one check of a record file's size, for the key door and the app's list alike.
+ */
+export function ownerRecordFits(id: string, size: number): void {
+  if (size > SOURCE_RECORD_MAX) {
+    throw new SourceRecordError(`${sourceFile(id)} is ${size} bytes, past ${SOURCE_RECORD_MAX}, ` +
+                                "the most an owner's record file is read");
+  }
 }
 
 /**
