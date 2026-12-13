@@ -146,8 +146,8 @@ export class Notices {
   /**
    * Let go of every notice of `type` whose detail starts with `subject` and says `words` after
    * it: for a state that ends for every notice of a subject that says it (a source's vendor's
-   * limit, ended by a run served on it, and not its upstream provider's), whatever else each
-   * names.
+   * limit, once a run served on it leaves no place's limit of it standing, and not its
+   * upstream provider's), whatever else each names.
    * Writes only when there is one to let go.
    */
   saidGone(type: string, subject: string, words: string): void {

@@ -191,6 +191,10 @@ need a delete on every way a card ends, in three modules: a hidden link each.
      6103942433, Fact 17): the same words, so the reset takes the notice's place.
      `run-schedules.test.ts` reads it for a scheduled run, for one with no schedule, and for a
      reset a later batch states.
+     - Changed by `vendor-limit-move-2.md`: `#hold` is gone. Each schedule's fire is held
+       only where nothing but the source at its limit can take it, so the words say what a
+       fire does there ("the fire starts no run before the reset"), and a run served on
+       the source lets the notice go once no place's limit of it stands.
      - The parse (`contract/src/run-events.ts` `resetAt`) took any finite number, and
        `new Date(1e300 * 1000).toISOString()` throws: a VM stating such a reset threw in its
        batch's unit, before this PR too (found here, Fact 17). A reset is now a count of

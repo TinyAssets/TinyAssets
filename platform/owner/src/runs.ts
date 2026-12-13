@@ -2666,9 +2666,9 @@ export class Runs {
                    deferred ? TOOL_DEFERRED : limited ? VENDOR_LIMIT : quit ? DEVICE_QUIT
                      : row.code, reset,
                    now, now, runId);
-    // The vendor's limit holds the schedules from the batch that brings it, to the run's reset
-    // (a refused call's settle may have stated one first), and again where a later batch
-    // states the vendor's reset, as a later settle does (`vendorRefused`).
+    // The owner is told of the vendor's limit from the batch that brings it, with the run's
+    // reset (a refused call's settle may have stated one first), and again where a later
+    // batch states the vendor's reset, as a later settle does (`vendorRefused`).
     if (limit !== null && (row.code !== VENDOR_LIMIT || limit.reset !== null)) {
       this.#limited(row, reset);
     }
@@ -2685,16 +2685,18 @@ export class Runs {
       if (answer !== null) {
         this.#host.answer(answer);
       }
-      if (!failed) {
-        // The vendor served it: its source's limit has passed (`#atLimit`), and so has that
-        // limit's notice; another source's stands.
+      this.settle(runId, settled, failed && limited ? VENDOR_LIMIT : failed && quit ? DEVICE_QUIT
+        : end.exit_code !== 0 ? "exit" : error !== null ? "engine_error"
+          : deferred ? TOOL_DEFERRED : null, end.exit_code, now);
+      // The vendor served it, settled so: its place's limit has passed (`#atLimit`). The notice,
+      // named by engine and credential, lets go once no place's limit of them stands, read
+      // from the same rows, so a fire the limit still holds is never without it.
+      if (!failed && !this.#atLimit(row.agent, row.client, true, now).some((one) =>
+            one.source === row.source && one.credential === row.credential)) {
         this.#host.noticeSaidGone(VENDOR_LIMIT,
                                   vendorSubject(row, servedRecord(row.source!)!.display_name),
                                   VENDOR_HOLDS);
       }
-      this.settle(runId, settled, failed && limited ? VENDOR_LIMIT : failed && quit ? DEVICE_QUIT
-        : end.exit_code !== 0 ? "exit" : error !== null ? "engine_error"
-          : deferred ? TOOL_DEFERRED : null, end.exit_code, now);
     }
     return { conversation: row.conversation, frames: relayed, settled };
   }
@@ -3208,8 +3210,11 @@ export class Runs {
    * decided again; a one-off moved to the latest reset its vendor stated, decided again there,
    * and with none stated it cannot wait for one, so it fires. Each held keeps `VENDOR_HELD`.
    * False, writing nothing, where it fires: wherever the rule places it, or waiting for room,
-   * as any run. So no run of it starts on that source before the reset, nor, with none
+   * as any run. So no fire starts a run on that source before the reset, nor, with none
    * stated, before a run is served there (`#atLimit`), and another plan takes it at its time.
+   * A run a fire wrote waiting is placed at its turn by `choose` alone, as any waiting run:
+   * where only that source can take it then, it starts there and may be refused again
+   * (owed, `untangle/vendor-limit-held-wait`).
    */
   held(row: ScheduleRow, ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin"
                                    | "tiers" | "conversation" | "hooked" | "due" | "prompt">,
@@ -3249,9 +3254,9 @@ export class Runs {
    * In a unit: a call of `runId` its vendor refused, as the egress door settled it (`egress.ts`
    * `egressSettle`), its limit kept on its row (`limitOf`) and the reset it stated, if any,
    * kept on the run where it is its latest; and where the run's engine has reported the
-   * vendor's limit, its schedules held or let go by the run's limit and reset now
-   * (`#limited`), as a later batch does. So a settle and the batch that reports the limit
-   * treat the same schedules alike in either order.
+   * vendor's limit, the owner told of it again in the words of whose limit it was, with the
+   * reset now (`#limited`), as a later batch does. So a settle and the batch that reports
+   * the limit leave the same notice and reset in either order.
    */
   vendorRefused(runId: string, stated: number | null, now: number): void {
     const row = this.#run(runId);
@@ -3316,17 +3321,20 @@ function vendorNotice(row: RunRow, engine: string, limit: RunLimit | null): stri
   return `${subject}${VENDOR_HOLDS} Until its reset, beside this notice where the vendor ` +
     "stated one, or until a run is served on the refused one, its runs go to another plan of " +
     "yours that can take them, or to a key only where you let one run when no plan can. " +
-    "Where none can, none of its scheduled runs starts before the reset, a repeating one next " +
-    "at its first time after it; with no reset stated, its repeating schedules wait until a " +
-    "run is served on the refused one, and its other runs go to it. A run someone is waiting " +
+    "Where none can when a schedule fires, the fire starts no run before the reset, a " +
+    "repeating one next at its first time after it; with no reset stated, its repeating " +
+    "schedules wait until a run is served on the refused one, and its other runs go to it. " +
+    "A run someone is waiting " +
     "on goes back to the refused one where it stated no reset, or a week after the refusal; " +
     "scheduled runs, runs started by a run, and mail or events from agents and outside apps " +
-    "stay off it. A run started before then may be refused again.";
+    "stay off it. A run started before then, or a waiting one no other can take, may be " +
+    "refused again.";
 }
 
 /**
  * What a `vendorNotice` of a limit of the source's own says after its subject, and no
- * other's: how a run served on that source knows the notice its limit's end lets go.
+ * other's: how a run served on that source knows the notice to let go, once no place's
+ * limit of its engine and credential stands.
  */
 const VENDOR_HOLDS = " for the vendor's own rate limit, usage limit, quota or billing.";
 

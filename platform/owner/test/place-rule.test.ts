@@ -516,8 +516,8 @@ describe("a vendor's limit", () => {
       expect(detail).toContain("A run someone is waiting on goes back to the refused one where " +
                                "it stated no reset, or a week after the refusal; scheduled " +
                                "runs, runs started by a run, and mail or events from agents " +
-                               "and outside apps stay off it. A run started before then may " +
-                               "be refused again.");
+                               "and outside apps stay off it. A run started before then, or a " +
+                               "waiting one no other can take, may be refused again.");
       expect(detail).not.toMatch(/you start|run it yourself|directly/);
     }
   });

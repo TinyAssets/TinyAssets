@@ -1060,6 +1060,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     moves to another subscription where one can take it, not only after a run of its agent
     is served (`untangle/vendor-limit-move-2`, `vendor-limit-move.md`).~~ Done by
     `untangle/vendor-limit-move-2` (`vendor-limit-move-2.md`); its live check is owed there.
+    - [ ] A run a schedule's fire wrote waiting is decided at its turn by the fire's rule, so
+      it never starts on a source at its vendor's limit before the reset
+      (`untangle/vendor-limit-held-wait`, `vendor-limit-move-2.md` decision 1).
   - [x] The canary's full run asks for a bash call and a TinyAssets tool call and reads the run's
     receipts (`untangle/canary-full-run`, done: `canary-full-run.md`, proven live by stage deploy
     run 49069307961).

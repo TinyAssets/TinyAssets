@@ -25,8 +25,8 @@ import {
   NOT_DEVICE, NOT_HELPERS_CLAIM, NOT_HELPERS_REPORT, NOT_PROTECTED, notHelpedOn,
   REPORT_STALE,
 } from "../src/devices";
-import { DEVICE_BUSY, MODEL_CHOSEN, SOURCE_MOVED } from "../src/runs";
-import { QUIT_FRAME } from "../../contract/src/run-events";
+import { DEVICE_BUSY, MODEL_CHOSEN, SOURCE_MOVED, VENDOR_HELD } from "../src/runs";
+import { QUIT_FRAME, VENDOR_LIMIT } from "../../contract/src/run-events";
 import {
   asRun, attach, cancelled, CLAUDE, deviceToken, helper, keyed, lanePass, launched, paired,
   placedAt, report, signedReport, status, submit,
@@ -269,6 +269,50 @@ describe("a schedule the vendor's limit met", () => {
       .filter((notice) => notice.type === SOURCE_MOVED).map(({ detail }) => detail))
       .toEqual(["main (unattended): its runs now run on your claude-code plan, in your " +
                 "computer."]);
+  });
+
+  it("keeps the sandbox's notice of its limit when a run is served on the same plan at the " +
+     "owner's computer, so a fire the limit holds still says why", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
+    const fire = () => sqlIn(r.stub, "UPDATE run_schedules SET next_at = ?",
+                             Date.now() / 1000 - 1);
+    const holding = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === VENDOR_LIMIT
+        && notice.detail.includes("for the vendor's own rate limit"))
+      .map(({ detail }) => detail.split(":")[0]);
+    // Its run on Claude's plan in the sandbox, refused to a reset three hours off.
+    await fire();
+    await lanePass(r);
+    const start = await startOf(r.stub, (await recorder(r.stub)).starts.at(-1)!.run);
+    const reset = Math.floor(Date.now() / 1000) + 3 * 3_600;
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [
+      { seq: 1, at: 1, event: { type: "rate_limit_event", session_id: "s", rate_limit_info: {
+        status: "rejected", resetsAt: reset, rateLimitType: "five_hour",
+        isUsingOverage: false } } },
+      { seq: 2, at: 2, event: { type: "result", is_error: true, result: "limit reached" } }],
+      end: { exit_code: 1 } });
+    expect(await holding()).toEqual(["main"]);
+    // The owner's own run, on the same sign-in at their computer, is served: that place's
+    // plan was never refused, so the sandbox's limit, and its notice, stand.
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link, { capacity: 1 });
+    const served = (await placedAt(r, device, link)).start;
+    await r.stub.runEvents(asRun(r, deviceToken("device", device, secretOf(served)), served.run),
+                           { frames: framed(1, INIT("sess-1")), end: { exit_code: 0 } });
+    expect(await holding()).toEqual(["main"]);
+    // The agent kept to the sandbox: its next fire is held there, and the notice says why.
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, agents: { main: { places: ["sandbox"] } } }));
+    const runs = (await r.stub.runList(r.bind(), { limit: 10 })).runs.length;
+    await fire();
+    await lanePass(r);
+    expect((await r.stub.runList(r.bind(), { limit: 10 })).runs).toHaveLength(runs);
+    expect(await sqlIn(r.stub, "SELECT last_error FROM run_schedules"))
+      .toEqual([{ last_error: VENDOR_HELD }]);
+    expect(await holding()).toEqual(["main"]);
   });
 });
 
