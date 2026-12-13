@@ -349,8 +349,14 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
   scale. The calibration reads its median round, every budget scales with it, and the
   reference and the figures are measured from CI's reports (`untangle/ci-timeouts`;
   `untangle-2026-11/ci-timeouts.md`).
-  - [ ] `sandbox.test.ts`'s look before the runtime ceiling waits on the host's clock: one
-    test stalled 5.9 s on a usual runner, three fail under load (`untangle/sandbox-look-clock`).
+  - [x] ~~`sandbox.test.ts`'s look before the runtime ceiling waits on the host's clock: one
+    test stalled 5.9 s on a usual runner, three fail under load (`untangle/sandbox-look-clock`).~~
+    The three under load were the runtime's own looks, now out of the run on the tests' fake
+    clock, and `:2048`'s 3 s wait is gone (#6087; `untangle-2026-11/sandbox-look-clock.md`).
+  - [ ] `sandbox.test.ts`'s look tests stall to their timeout on CI ("renews on the last numbers
+    read when the record is malformed", "is armed again when a look fails, before the edge"), not
+    shown to be that race: found and fixed before a repeat fails the 5 s floor its budget now
+    is (`untangle/sandbox-stall-1005`).
   - [ ] `budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
     the factor set from their usual runners' variance; again right after the cutover, whose
     edit leaves `ci/guards` a deleted test's figure (`untangle/budgets-remeasure`).
@@ -983,9 +989,13 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     (`untangle/s6-app-serving`).~~ Split by `untangle/s6-app-serving`: the import holds every
     owner with a published app and the window's close refuses past one, done; the serving,
     the commons' listings and the deletion status link are owed on `s6-app-serving.md`'s lines.
-  - [ ] 9. The package format: the starter's generalized, a folder of agent files plus a manifest,
+  - [x] ~~9. The package format: the starter's generalized, a folder of agent files plus a manifest,
     published by any owner, installed by copy (`untangle/packages`); then 8, the "New agent" form
-    a template picker that writes the agent's files (`untangle/template-picker`).
+    a template picker that writes the agent's files (`untangle/template-picker`).~~ Split by
+    `untangle/packages`: the format and install by copy, done (`packages.md`); 8, the template
+    picker, owed on `packages.md`'s template-picker line; "published by any owner", one owner's
+    package found and installed by another, owed on its package-directory line
+    (`untangle/package-directory`, after call 16).
   - [x] 10. Code mode off by default until H2 passes (§5; `untangle/codemode-off`): the owner's
     switch off by default, `code` withheld and refused saying why (`codemode-off.md`).
   - [ ] 11. Fact 15: each retention an owner setting, off keeping forever, or a ceiling with its
