@@ -79,6 +79,10 @@ export interface Push {
 
 export interface WakeKind {
   readonly id: string;
+  /**
+   * The `apps.json` app whose agent it wakes, as a signed-in client's vendor is one: the AI app
+   * a run handed to its agent is on (`owner/src/launch.ts` `appOf`).
+   */
   readonly vendor: string;
   readonly agents: string;
   readonly delivery_method: string | null;

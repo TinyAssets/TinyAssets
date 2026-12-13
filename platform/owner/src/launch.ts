@@ -66,6 +66,7 @@ import { agentServers, connectorsOf, networkDocument, throughConnectors } from "
 import { type Notices, SAID_BESIDE, WAITING_ON_HOME } from "./notices";
 import type { Relay } from "./relay";
 import { type DeviceLink, type Devices, noticeKey, noticeSubject } from "./devices";
+import { appList } from "../../contract/src/apps";
 import { canOf, kindFor } from "../../contract/src/wake-records";
 import { LINK_VERSION } from "../../contract/src/device";
 import {
@@ -213,10 +214,11 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
     standing(client: unknown, generation: unknown, authenticatedAt: number | null):
         StandingGrant;
     actsAs(client: string): string | null;
+    vendor(client: string): string | null;
   };
-  readonly ledger: Pick<Ledger, "agents" | "answer" | "callbacks" | "hold" | "mailDue" | "mailFor"
-    | "misses" | "nextMail" | "post" | "postedAs" | "release" | "roomOf" | "settled" | "taken"
-    | "undeliverable" | "withdraw">;
+  readonly ledger: Pick<Ledger, "agent" | "agents" | "answer" | "callbacks" | "hold" | "mailDue"
+    | "mailFor" | "misses" | "nextMail" | "post" | "postedAs" | "release" | "roomOf" | "settled"
+    | "taken" | "undeliverable" | "unread" | "withdraw">;
   readonly notices: Pick<Notices, "add" | "once" | "outdated" | "refused" | "saidGone" | "state">;
   readonly policy: {
     egressGeneration(): number;
@@ -421,6 +423,17 @@ export class Launcher implements RunHost {
 
   withdraw(mail: string, main: string, now: number): boolean {
     return this.#o.ledger.withdraw(mail, main, now);
+  }
+
+  appOf(main: string): string | null {
+    const agent = this.#o.ledger.agent(main);
+    const vendor = agent === undefined ? null
+      : kindFor(agent.delivery_method)?.vendor ?? this.#o.grants.vendor(agent.outside_client);
+    return appList().find((app) => app.id === vendor)?.name ?? null;
+  }
+
+  read(mail: string, main: string): boolean {
+    return !this.#o.ledger.unread(mail, main);
   }
 
   /** From a unit: each run's cancel sent to the sandbox once the unit is over (`stopAfter`). */

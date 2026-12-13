@@ -10,11 +10,12 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import { TIERS, writeControl } from "../../ci/fixtures";
+import type { Vendor } from "../../contract/src/apps";
 import { nativeId } from "../../contract/src/binding";
 import type { Binding } from "../../contract/src/binding";
 import { PLACE_BYTES } from "../../contract/src/limits";
 import { DUE_PASSED, RESERVED_MESSAGE_ID } from "../src/ledger";
-import { HANDOFF_MISSES, type RunReceipt } from "../src/runs";
+import { HANDOFF_MISSES, MODEL_CHOSEN, type RunReceipt } from "../src/runs";
 import { gated, type Gated } from "./gateway-support";
 import { dm, MCP, MUSE, signedIn, subscription } from "./ledger-support";
 import {
@@ -27,11 +28,13 @@ const MAIN = Object.freeze({ engine: "claude-code", scopes: ALL_SCOPES });
 
 /**
  * The owner's Muse: admitted, its grant full (so it is the owner's `main`, as a grant is until
- * the owner names another), and registered as a pull agent, or by `method`. Its binding, and
- * its agent id.
+ * the owner names another), and registered as a pull agent, or by `method`; its sign-in named
+ * `vendor`, or none. Its binding, and its agent id.
  */
-async function ownMuse(r: Gated, method = "pull"): Promise<{ client: Binding; agent: string }> {
-  const admitted = r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn() });
+async function ownMuse(r: Gated, method = "pull", vendor: Vendor | null = null):
+    Promise<{ client: Binding; agent: string }> {
+  const admitted = r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn(),
+                            ...vendor === null ? {} : { vendor } });
   await r.stub.outsideAgents(admitted);
   const { revision } = (await r.stub.grantList(r.bind())).clients
     .find((entry) => entry.client === MUSE.client)!;
@@ -165,6 +168,54 @@ describe("a run handed to the owner's own AI app's agent", () => {
                        `message_id IN (${withdrawn.map(() => "?").join(", ")})`,
                        ...withdrawn.map((mail) => mail.message_id)))
       .toEqual([{ state: "replied", failed_reason: null }]);
+  });
+
+  it("is named by its AI app, its client's vendor, and says whether that agent has read it",
+     async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    const muse = await ownMuse(r, "pull", { id: "muse", verified: false });
+    const named = { place: `main:${muse.agent}`, app: "Meta Muse" };
+    expect((await r.stub.agentModel(r.bind(), { agent_id: "main" })).unattended)
+      .toMatchObject(named);
+    const run = await scheduled(r, "the morning brief");
+    const listed = async () => (await r.stub.runList(r.bind(), {})).runs[0];
+    expect(run).toMatchObject({ ...named, handoff_read: false });
+    expect(await listed()).toMatchObject({ ...named, handoff_read: false });
+    // The owner's notice of where its runs go names the app, never the agent's id.
+    const chosen = (await r.stub.noticeList(r.bind())).notices
+      .filter(({ type }) => type === MODEL_CHOSEN).map(({ detail }) => detail);
+    expect(chosen).toEqual([expect.stringContaining("in your Meta Muse agent")]);
+    expect(chosen.join()).not.toContain(muse.agent);
+    // Muse reads it at its own pass: read, and not answered yet.
+    const [handed] = (await r.stub.mailboxRead(muse.client, { limit: 10 })).messages;
+    expect(await status(r, run)).toMatchObject({ ...named, handoff_read: true });
+    expect(await listed()).toMatchObject({ ...named, handoff_read: true });
+    // Answered: the run settles, still on Muse, with no hand-off standing.
+    await r.stub.roomPost(muse.client, { room_id: handed!.room_id, client_message_id: "done",
+                                         body: "Nothing due.", parent_id: handed!.message_id });
+    await lanePass(r);
+    expect(await status(r, run)).toMatchObject({ ...named, state: "succeeded",
+                                                 handoff_read: null });
+  });
+
+  it("is named by its wake record before its client's vendor, and by neither when none names " +
+     "one", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    // Rung through ChatGPT's own door: ChatGPT runs it, whatever its sign-in said.
+    const rung = await ownMuse(r, "mcp_event", { id: "muse", verified: false });
+    expect(await scheduled(r, "brief")).toMatchObject({ place: `main:${rung.agent}`,
+                                                        app: "ChatGPT", handoff_read: false });
+    const r2 = await gated();
+    await defineAgent(r2.stub, r2.bind(), "main", MAIN);
+    const pull = await ownMuse(r2);
+    const run = await scheduled(r2, "brief", "main", { due_s: 600 });
+    expect(run).toMatchObject({ place: `main:${pull.agent}`, app: null, handoff_read: false });
+    // Offered on, unread, to the sandbox: a run at any other place names no app.
+    await dueNow(r2, run);
+    expect(await status(r2, run)).toMatchObject({ place: "sandbox", app: null,
+                                                  handoff_read: null });
   });
 
   it("is settled at once by the owner's Stop, its unread hand-off withdrawn", async () => {

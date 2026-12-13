@@ -405,6 +405,11 @@ export class Grants {
     return listed;
   }
 
+  /** Which of `apps.json`'s vendors a client is, as its sign-in knew it, or null. A read. */
+  vendor(client: string): string | null {
+    return this.#row(client)?.vendor ?? null;
+  }
+
   /** The name the owner gave a client's grant ("" when none, or no row). A read. */
   name(client: string): string {
     return this.#sql.exec<{ name: string }>("SELECT name FROM outside_clients WHERE client = ?",

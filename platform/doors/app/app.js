@@ -98,14 +98,27 @@ function inWords(code) {
 }
 
 /**
- * Where a run is, in the owner's words (`runs.place`): never a computer's name, which the
- * computer chose, nor a vendor's own agent's, which its app chose.
+ * Where a run is or would be, in the owner's words (its answer's `place`): never a computer's
+ * name, which the computer chose, nor a vendor's own agent's, which its app chose; that agent
+ * by its AI app, as the answer names it (`app`, `apps.json`'s), else as their AI app's.
+ * @param {{ place: string | null, app: string | null }} placed
  */
-function placeWords(place) {
+function placeWords({ place, app }) {
   return place === null ? w`not started yet`
     : place === "sandbox" ? w`in your TinyAssets sandbox`
       : place.startsWith("device:") ? w`on your computer`
-        : place.startsWith("main:") ? w`on your AI app's agent` : place;
+        : place.startsWith("main:") ? app === null ? w`on your AI app's agent`
+          : w`on your ${app} agent` : place;
+}
+
+/**
+ * Whether the vendor's own agent a run is handed to has read it, in the owner's words, while
+ * its answer says (`handoff_read`); null when no hand-off stands.
+ * @param {{ handoff_read: boolean | null }} run
+ */
+function handOffWords({ handoff_read: read }) {
+  return read === null ? null : read ? w`; it has read it, and not answered yet`
+    : w`; it has not read it yet`;
 }
 
 /** How a run stands, in the owner's words, by its state (`RunState`). */
@@ -120,7 +133,8 @@ const STATE_WORDS = Object.freeze({
  */
 function runLine(run) {
   return [STATE_WORDS[run.state] ?? run.state, run.place === null ? null
-    : w` ${placeWords(run.place)}, with ${run.engine}${run.model ? w` (${run.model})` : ""}`];
+    : w` ${placeWords(run)}, with ${run.engine}${run.model ? w` (${run.model})` : ""}`,
+    handOffWords(run)];
 }
 
 /**
@@ -142,7 +156,7 @@ const MOVES = Object.freeze([
 function movedSaid(moved) {
   const why = runWhy(moved);
   return moved.state === "queued" || moved.state === "running"
-    ? [[w`Moved: it runs `, placeWords(moved.place), w` now.`], "good"]
+    ? [[w`Moved: it runs `, placeWords(moved), w` now.`], "good"]
     : [[STATE_WORDS[moved.state] ?? moved.state, why === null ? null : [w`: `, why]], "bad"];
 }
 
@@ -762,7 +776,7 @@ function modelLine(who, preview) {
     ? [w`${who}: refused: `, factsShown([preview.refused])]
     : "waits" in preview ? [w`${who}: waits. `, factsShown([preview.waits])]
       : w`${who}: ${preview.engine} (${preview.model}) on ${preview.source}, ${
-        placeWords(preview.place)}.`);
+        placeWords(preview)}.`);
 }
 
 /**
@@ -1861,7 +1875,7 @@ async function history(arg) {
                h("td", {}, STATE_WORDS[run.state] ?? run.state,
                  run.code === null ? null : [w`: `, inWords(run.code)],
                  runMoves(run, run.agent, () => redraw("history", arg))),
-               h("td", {}, placeWords(run.place)),
+               h("td", {}, placeWords(run), handOffWords(run)),
                h("td", {}, run.engine),
                h("td", {}, run.started_at === null ? w`—` : when(run.started_at)),
                h("td", {}, run.settled_at === null ? w`—` : when(run.settled_at)),

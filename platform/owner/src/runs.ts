@@ -368,6 +368,14 @@ export interface RunHost {
    * `withdraw`); whether it was.
    */
   withdraw(mail: string, main: string, now: number): boolean;
+  /**
+   * The AI app of the vendor's own agent `main`, by `apps.json`'s name: its wake record's app
+   * when its delivery method has one (the vendor's own door it is rung at), else its client's
+   * vendor; null when neither names one, or the agent is gone. A read.
+   */
+  appOf(main: string): string | null;
+  /** Whether `main` has read the hand-off `mail`, by the mailbox's own record. A read. */
+  read(mail: string, main: string): boolean;
 }
 
 /**
@@ -622,18 +630,13 @@ function signedInOf(reported: readonly SignIn[]): ReadonlyMap<string, number> {
     .map((signin) => [signin.engine, signin.changed_at] as const));
 }
 
-/** A place in the owner's words: never a device's name, which the device chose. */
-function placeWords(place: string): string {
-  return place === "sandbox" ? "your sandbox" : atDevice(place) ? "your computer"
-    : `your own AI app's agent (${mainOf(place)})`;
-}
-
 /**
  * What a run would be given now (`preview`): its engine, model, source (`#sourceLabel`) and
  * place, or why it would wait and its code (`Unplaced`).
  */
 export type ModelPreview = { readonly engine: string; readonly model: string;
-                             readonly source: string; readonly place: string }
+                             readonly source: string; readonly place: string;
+                             readonly app: string | null }
   | { readonly waits: string; readonly code: Unplaced["code"] };
 
 /** The source a run was given, its id and secret: what its environment is made from. */
@@ -671,6 +674,16 @@ export interface RunReceipt {
   readonly credential: CredentialKind | null;
   /** Where it runs (`runs.place`, ADR-040 decision 1). */
   readonly place: string | null;
+  /**
+   * The AI app of its place's vendor's own agent (`RunHost.appOf`), by `apps.json`'s name; null
+   * at any other place, or when no record names one.
+   */
+  readonly app: string | null;
+  /**
+   * While its input is handed to a vendor's own agent and it is not settled, whether that agent
+   * has read it (`RunHost.read`); null otherwise.
+   */
+  readonly handoff_read: boolean | null;
   readonly model: string | null;
   readonly state: RunState;
   readonly initiator: Initiator;
@@ -1128,11 +1141,13 @@ export function placeRung(storage: OwnerStorage): FileReaction {
   };
 }
 
-function receipt(row: RunRow): Omit<RunReceipt, "limit"> {
+function receipt(row: RunRow, placed: Pick<RunReceipt, "app" | "handoff_read">):
+    Omit<RunReceipt, "limit"> {
   return {
     run_id: row.id, conversation_id: row.conversation, agent: row.agent,
     engine: row.source ?? AUTO,
-    credential: row.credential, place: row.place, model: row.model, state: row.state,
+    credential: row.credential, place: row.place, ...placed, model: row.model,
+    state: row.state,
     initiator: row.initiator, code: row.code, result: row.result,
     result_cut: row.result_cut === 1, error: row.error,
     exit_code: row.exit_code, requests: row.requests, tokens: row.tokens, cost: row.cost,
@@ -1366,8 +1381,8 @@ export class Runs {
     const as = runsOf(ask);
     this.#host.noticeState(MODEL_CHOSEN, as, ask.file.model !== null ? null
       : `${as} its runs are given ${chosen.model} on ${
-        this.#sourceLabel(chosen.engine, chosen.connection)}, in ${placeWords(chosen.place)}, ${
-        CHOSEN_DETAIL}`);
+        this.#sourceLabel(chosen.engine, chosen.connection)}, in ${
+        this.#placeWords(chosen.place)}, ${CHOSEN_DETAIL}`);
     // The agent's runs of this kind moved onto a subscription their last placed run was not
     // on (a newly connected plan takes every agent with no pin, at its next input): an event,
     // read against the last run of the same kind, as `#pick` decides each kind apart.
@@ -1378,7 +1393,7 @@ export class Runs {
     if (chosen.credential === "vendor_login" && before !== undefined
         && (before.source !== chosen.engine || before.credential !== "vendor_login")) {
       this.#host.noticeOnce(SOURCE_MOVED, `${as} its runs now run on your ${chosen.engine} ` +
-        `plan, in ${placeWords(chosen.place)}.`);
+        `plan, in ${this.#placeWords(chosen.place)}.`);
     }
     this.#prune();
     if (config === null) {
@@ -1904,7 +1919,8 @@ export class Runs {
                                 this.#host.tiers(), now, null);
       return "code" in picked ? { waits: picked.why, code: picked.code }
         : { engine: picked.engine, model: picked.model,
-            source: this.#sourceLabel(picked.engine, picked.connection), place: picked.place };
+            source: this.#sourceLabel(picked.engine, picked.connection), place: picked.place,
+            app: this.#appAt(picked.place) };
     };
     return { attended: one(false), unattended: one(true) };
   }
@@ -1922,7 +1938,7 @@ export class Runs {
   /** What a placed run runs on and where, in the owner's notices' words. */
   #onWhat(chosen: Source): string {
     return `${chosen.engine} (${chosen.model}) on ${
-      this.#sourceLabel(chosen.engine, chosen.connection)}, in ${placeWords(chosen.place)}`;
+      this.#sourceLabel(chosen.engine, chosen.connection)}, in ${this.#placeWords(chosen.place)}`;
   }
 
   /**
@@ -2676,7 +2692,35 @@ export class Runs {
     if (row === undefined || (client !== null && row.client !== client)) {
       throw new Refusal("no_run", NO_RUN);
     }
-    return { ...receipt(row), limit: this.#host.limitOf(row.id) };
+    return { ...receipt(row, this.#placed(row)), limit: this.#host.limitOf(row.id) };
+  }
+
+  /**
+   * The app of the vendor's own agent a run is at (`appOf`), and whether that agent has read
+   * the hand-off it holds while live (its offer's `handed`, gone at its settle). A read.
+   */
+  #placed(row: RunRow): Pick<RunReceipt, "app" | "handoff_read"> {
+    const main = mainOf(row.place);
+    const handed = main === null ? undefined : this.#sql.exec<{ handed: string | null }>(
+      "SELECT handed FROM run_offers WHERE run = ?", row.id).toArray()[0]?.handed;
+    return { app: this.#appAt(row.place),
+             handoff_read: handed == null ? null : this.#host.read(handed, main!) };
+  }
+
+  /** The AI app of the vendor's own agent at `place` (`appOf`), else null. A read. */
+  #appAt(place: string | null): string | null {
+    const main = mainOf(place);
+    return main === null ? null : this.#host.appOf(main);
+  }
+
+  /**
+   * A place in the owner's words: never a device's name, which the device chose, nor a vendor's
+   * own agent's, which its app chose; that agent by its AI app (`#appAt`), when one is known.
+   */
+  #placeWords(place: string): string {
+    const app = this.#appAt(place);
+    return place === "sandbox" ? "your sandbox" : atDevice(place) ? "your computer"
+      : app === null ? "your own AI app's agent" : `your ${app} agent`;
   }
 
   /**
@@ -2702,7 +2746,7 @@ export class Runs {
     const page = rows.slice(0, most);
     return {
       runs: page.map((row) => {
-        const { result: _result, ...rest } = receipt(row);
+        const { result: _result, ...rest } = receipt(row, this.#placed(row));
         return { ...rest, seq: row.seq };
       }),
       next: rows.length > most ? page.at(-1)!.seq : null,
