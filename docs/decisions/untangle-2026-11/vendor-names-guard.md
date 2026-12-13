@@ -73,9 +73,9 @@ shape per engine would be data nothing reads.
 
 - **An id** is any one of these spelled in a record: its id, its display name, its provider,
   its CLI's binary, or a provider its CLI takes a key of. The ids are read from the record files
-  each run and never copied. The guard finds only what the records name: a branch on a vendor
-  no record names, or on a host or model family none lists, passes, and is the reviewer's to
-  find (Direction 2). An API id (`anthropic-messages`, `openai-completions`) names a wire
+  each run and never copied. The guard finds only what the records name or hold: a branch on
+  a vendor or model family no record names, or on a host merely beside a recorded one
+  (`x.googleapis.com`), passes, and is the reviewer's to find (Direction 2). An API id (`anthropic-messages`, `openai-completions`) names a wire
   protocol, and the code that speaks a protocol (the gateway's adapters, the runner's encoders)
   is keyed by that API id, so it is taken out of a spelling before the guard looks for ids.
 - **A vendor's host** is found too (review 6318075629): `googleapis` never spells `google`,
@@ -95,9 +95,11 @@ shape per engine would be data nothing reads.
     hosts no vendor owns: a record host on a shared platform (`*.workers.dev`, `*.pages.dev`,
     `*.amazonaws.com`, a `*.co.uk`) would find every host there, our own Workers' among them.
     Under `googleapis.com` alone it reaches Google services that are no model source
-    (`storage.googleapis.com`, `fonts.googleapis.com`). The suffix rule finds what a record names
-    and every suffix of it, so it catches both failing cases and nothing a record does not
-    name; `x.googleapis.com` passes as a host no record lists, the reviewer's to find. Run on
+    (`storage.googleapis.com`, `fonts.googleapis.com`). The rule finds a host a record names,
+    each suffix of it and each host under it (review 6318153366: a host's subdomain is its
+    vendor's by delegation), so it catches both failing cases and nothing beside a recorded
+    host; `x.googleapis.com` passes as a host no record names or holds, the reviewer's to
+    find. Run on
     main, the registrable-domain rule found nothing the suffix rule does not, so the choice
     changes no finding today.
   - On main it finds the two `platform.claude.com` citations in `contract/src/api-rules.ts`,
@@ -180,7 +182,11 @@ finding is `probes.ts`'s `claudeAiOauth` seed, unchanged from main and removed h
 #6057 merges with this branch cleanly (`git merge-tree`). Rerun with the hosts read (review
 6318075629), at main f93879519 (#6062 merged): #6057, #6058, #6059, #6061 and #6034 touch
 Worker or runner source, #6063, #5343 and #5692 none; nothing new, the same one finding in
-#6057.
+#6057. Rerun with hosts under a recorded one and `help_url`'s hosts (21ac3f739), at main
+d0697b72f (#6057, #6058 and #6061 merged): of the open PRs, #6034 (`owner/src/backup.ts`) and
+#6059 (`owner/src/launch.ts`, `owner/src/signins.ts`) touch Worker or runner source, and
+#6063, #6064, #6065, #6066, #5343 and #5692 none; nothing at either's merge base or head.
+Main's own tree holds `KEPT` unchanged.
 
 No `OWED` entry is added. #6057 (`untangle/probe-mcp-leg`) edits `probes.ts`,
 `sources/src/schema.ts`, `check.ts`, `records/claude-code.json` and `sources.test.ts` in
