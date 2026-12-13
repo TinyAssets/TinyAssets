@@ -207,5 +207,7 @@ probes, each ok. The pair is
 that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins the tag;
 `platform.json` `forward.changes` gains its seventh entry, the fifth naming the sandbox (`-f5`).
 
-- [ ] live: the next stage deploy runs its pair check on sf3784618f138a34a and deploys the
-  sandbox at 100% at once, marked `-f5`; the canary's full run then ends `completed`.
+- [x] live: the next stage deploy runs its pair check on sf3784618f138a34a and deploys the
+  sandbox at 100% at once, marked `-f5`; the canary's full run then ends `completed`. Done
+  (run 49055498074 on main b81cc34f3: the pair passed its standing checks, the sandbox served
+  at 100% at once as `-f5`, and the canary's full run passed on pi).
