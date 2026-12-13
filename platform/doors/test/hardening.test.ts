@@ -23,8 +23,7 @@ import { mintKeyFor } from "./keys";
 import {
   appPost, authorizeMcp, authorizeUrl, call, connect, consent, decide, doorsEnv, handleOf, Jar, legacyPost,
   OPEN, pkce, reached, unseen, refresh, registerClient, rpcBody, serveDocument,
-  serveFirstPartyDocument, setControl, signInApp, tokenCall, upstreamReturns, url, admitOwner,
-  handed } from "./support";
+  serveFirstPartyDocument, setControl, signInApp, tokenCall, upstreamReturns, url, admitOwner } from "./support";
 import { NAVIGATE } from "../../contract/src/navigation";
 
 function owner(): string {
@@ -611,7 +610,7 @@ describe("the provider revoke reads every page", () => {
                                           props: { kind: "mcp" }, revokeExistingGrants: false });
     }
     await admitOwner(alice);
-    const bound = { binding: handed({ owner: alice, caller: alice, origin: null }),
+    const bound = { binding: { owner: alice, caller: alice, origin: null },
                     stub: doorsEnv.OWNER.getByName(alice) };
     // The grants' store answers one grant a listing, its cursor kept: a page shorter than
     // asked, which the provider answers with its cursor as it answers any page not the last.

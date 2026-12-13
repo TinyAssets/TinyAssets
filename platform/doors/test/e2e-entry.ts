@@ -13,7 +13,6 @@
  */
 import { serve } from "../src/doors";
 import type { DoorsEnv } from "../src/env";
-import type { Handed } from "../src/binder";
 import { callDoor, type DoorName } from "../src/tools";
 import { asTested } from "./answers";
 import { TEST_SOURCES } from "./sources";
@@ -43,7 +42,7 @@ export default {
       const owner = env.OWNER.getByName(name);
       const binding = { owner: name, caller: name, origin: null };
       const door = async <D extends DoorName>(called: D, asked?: unknown) =>
-        asTested(called, await callDoor({ binding: binding as Handed, stub: owner }, called, asked,
+        asTested(called, await callDoor({ binding, stub: owner }, called, asked,
                                         new AbortController().signal));
       const files: Record<string, boolean> = {};
       for (const path of SEEDED) {

@@ -8,18 +8,19 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, expectTypeOf, it } from "vitest";
 
 import { apiKeyOrigin, bindingKind, PLATFORM_CALLER } from "../../contract/src/binding";
+import { UNBOUND_DOORS } from "../../contract/src/doors";
+import { BINDING_HEADER, SOCKET_URL } from "../../contract/src/socket-shape";
 import {
   bindApiKey, bindDevice, bindImport, bindInbound, bindMcp, bindOwner, bindPlatformFor, bindRun,
-  bindSandbox, bindSignIn, bindSignOut, bindSync,
-  type Bound, installationOf, mcpClient, mcpOrigin, ownerOf, rebound, type Unbound,
-  withAccount,
+  bindSandbox, bindSignIn, bindSignOut, bindSync, deviceSocketRequest, installationOf,
+  mcpClient, mcpOrigin, ownerObject, ownerOf, rebound, socketRequest, type Unbound, withAccount,
 } from "../src/binder";
 import type { DoorsEnv } from "../src/env";
 import { APP_RESOURCE, MCP_RESOURCE, WEB_CLIENT } from "../../contract/src/identity";
 import { mintKeyFor } from "./keys";
 import {
   appPost, call, connect, doorsEnv, legacyPost, OPEN, ownDoor, reached, registerClient, rpcBody,
-  serveFirstPartyDocument, setControl, unseen, url, answerOf, handed,
+  serveFirstPartyDocument, setControl, unseen, url, answerOf,
 } from "./support";
 
 /** The owner issuer, as the suite's config names it. */
@@ -196,9 +197,9 @@ describe("a second owner", () => {
       bindApiKey(doorsEnv, "0123456789abcdef", { o: "alice", h: "f".repeat(64), c: 1 }),
       bindInbound(doorsEnv, { o: "alice", b: "3".repeat(32), r: 1 }),
       bindSandbox(doorsEnv, "alice", "c".repeat(64), 1),
-      withAccount({ ...bindApiKey(doorsEnv, "0123456789abcdef",
-                                  { o: "alice", h: "f".repeat(64), c: 1 }),
-                    binding: handed({ owner: "alice", caller: "bob", origin: null }) },
+      withAccount(doorsEnv, { ...bindApiKey(doorsEnv, "0123456789abcdef",
+                                            { o: "alice", h: "f".repeat(64), c: 1 }),
+                              binding: { owner: "alice", caller: "bob", origin: null } },
                   { kind: "missing" }),
     ];
     expect(own.map(({ binding }) => [binding.owner, binding.caller]))
@@ -208,7 +209,7 @@ describe("a second owner", () => {
       .toBe(PLATFORM_CALLER);
   });
 
-  it("is never re-owned in place: each kind's binding is frozen, whatever its parser hands", () => {
+  it("is never re-owned in place: each kind's binding, its Bound and its stub are frozen", () => {
     const token = { props: { kind: "app", owner: "alice" }, audience: APP_RESOURCE,
                     expiresAt: 2_000_000_000, scope: [], userId: "alice", clientId: WEB_CLIENT };
     const entry = { o: "alice", h: "f".repeat(64), c: 1 };
@@ -222,44 +223,71 @@ describe("a second owner", () => {
       bindInbound(doorsEnv, { o: "alice", b: "3".repeat(32), r: 1 }),
       bindPlatformFor(doorsEnv, "alice"),
       bindImport(doorsEnv, "alice", "b".repeat(64), { kind: "missing" }),
-      withAccount(key, { kind: "missing" }), rebound(doorsEnv, key), bindSignOut(key, "grant_1"),
+      withAccount(doorsEnv, key, { kind: "missing" }), rebound(doorsEnv, key),
+      bindSignOut(doorsEnv, key, "grant_1"),
     ];
     expect(new Set(each.map(({ binding }) => bindingKind(binding))))
       .toEqual(new Set(["account", "session", "device", "egress", "sync", "run", "inbound",
                         "reserved", "import"]));
-    expect(each.filter(({ binding }) => !Object.isFrozen(binding))
+    expect(each.filter((bound) => ![bound, bound.binding, bound.stub].every(Object.isFrozen))
       .map(({ binding }) => bindingKind(binding))).toEqual([]);
+    // A write through a wider type throws, as a module's code is strict.
+    const wider: { binding: object } = key;
+    expect(() => { wider.binding = { ...key.binding, owner: "bob" }; }).toThrow(TypeError);
+    expect(() => Object.assign(key.binding, { owner: "bob" })).toThrow(TypeError);
   });
 
   it("is never handed again: a binding re-owned and bound afresh is its new owner's own", () => {
     const alice = bindApiKey(doorsEnv, "0123456789abcdef", { o: "alice", h: "f".repeat(64), c: 1 });
-    const visit = rebound(doorsEnv,
-                          { ...alice, binding: handed({ ...alice.binding, owner: "bob" }) });
+    const visit = rebound(doorsEnv, { ...alice, binding: { ...alice.binding, owner: "bob" } });
     expect([visit.binding.owner, visit.binding.caller]).toEqual(["bob", "bob"]);
   });
 
-  it("is never re-owned: a binding spread to another owner reaches no door (a type)", () => {
-    // Never called: what fails here is the compiler, the binder's own binding is its alone.
-    const visit = (env: DoorsEnv, mine: Bound, host: string, row: never): Bound[] => {
-      const platform = bindPlatformFor(env, host);
-      // @ts-expect-error a spread drops what only the binder's `built` makes
-      const reowned: Bound = { ...platform, binding: { ...mine.binding, owner: host } };
-      const { binding, ...rest } = platform;
-      // @ts-expect-error nor a binding beside a spread of the rest
-      const beside: Bound = { binding: { ...binding, caller: mine.binding.owner }, ...rest };
-      // @ts-expect-error nor does a door take one
-      void rest.stub.collectionWrite({ ...mine.binding, owner: host }, row);
-      const written = { owner: host, caller: mine.binding.owner, origin: null };
-      // @ts-expect-error nor an object literal, whatever caller it names
-      void rest.stub.collectionWrite(written, row);
-      return [reowned, beside];
-    };
-    expectTypeOf(visit).toBeFunction();
+  it("reaches no door with any binding but its stub's own, whatever its type", async () => {
+    const alice = bindApiKey(doorsEnv, "0123456789abcdef", { o: "alice", h: "f".repeat(64), c: 1 });
+    const bob = bindApiKey(doorsEnv, "fedcba9876543210", { o: "bob", h: "e".repeat(64), c: 1 });
+    const reown = <T,>(binding: T): T => ({ ...binding, owner: "bob" });
+    const cloned = structuredClone(alice.binding) as { owner: string };
+    cloned.owner = "bob";
+    const { assign } = Object;
+    const given = [
+      reown(alice.binding), cloned, assign({}, alice.binding, { owner: "bob" }),
+      // Its own, cloned unchanged: the same fields, but not the binding its stub was bound with.
+      structuredClone(alice.binding),
+      // Another's, made by the binder: its own stub's alone.
+      bob.binding,
+    ];
+    const asked = {} as never;
+    const record = alice.stub as unknown as
+      Record<string, (...args: unknown[]) => Promise<unknown>>;
+    const answers = await Promise.all([
+      ...given.map((binding) => alice.stub.collectionWrite(binding as typeof alice.binding, asked)),
+      record["collectionWrite"]!(bob.binding, asked),
+    ].map((call) => call.then(() => "reached", (error: Error) => error.message)));
+    expect(answers).toEqual(answers.map(() =>
+      "the binder refuses collectionWrite: not the binding alice's object was bound with"));
   });
 
-  it("reaches no bound door through the stub of a call with no binding (a type)", () => {
+  it("takes at its fetch only a request carrying its stub's own binding", async () => {
+    const alice = bindApiKey(doorsEnv, "0123456789abcdef", { o: "alice", h: "f".repeat(64), c: 1 });
+    const bob = bindApiKey(doorsEnv, "fedcba9876543210", { o: "bob", h: "e".repeat(64), c: 1 });
+    const reowned = new Request(socketRequest(alice, "conversation", "h".repeat(64)));
+    reowned.headers.set(BINDING_HEADER, JSON.stringify({ ...alice.binding, owner: "bob" }));
+    const answers = await Promise.all([
+      reowned, new Request(SOCKET_URL, { headers: { Upgrade: "websocket" } }),
+      socketRequest(bob, "conversation", "h".repeat(64)), deviceSocketRequest(bob),
+    ].map((request) => alice.stub.fetch(request).then(() => "reached",
+                                                        (error: Error) => error.message)));
+    expect(answers).toEqual(answers.map(() =>
+      "the binder refuses fetch: not the binding alice's object was bound with"));
+  });
+
+  it("reaches no bound door through the object of a call with no binding", () => {
     expectTypeOf<Unbound>().toHaveProperty("sandboxRung");
     expectTypeOf<Unbound>().not.toHaveProperty("collectionWrite");
+    const object = ownerObject(doorsEnv, "alice");
+    expect([Object.keys(object).sort(), Object.isFrozen(object)])
+      .toEqual([[...UNBOUND_DOORS].sort(), true]);
   });
 });
 

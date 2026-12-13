@@ -135,7 +135,7 @@ async function signOut({ env, owner: { binding, stub }, presented: token }: Serv
     throw new Error("a validated first-party token unwraps to its owner's grant");
   }
   // The device's sockets first, cookie or not: none outlives its grant's revoke.
-  const ending = bindSignOut({ binding, stub }, presented.grantId);
+  const ending = bindSignOut(env, { binding, stub }, presented.grantId);
   await ending.stub.socketsEnd(ending.binding);
   const closed = binding.session === undefined ? { closed: 0 } : await stub.sessionClose(binding);
   await oauth.revokeGrant(presented.grantId, binding.owner);
@@ -522,7 +522,7 @@ async function surface(request: Request, env: DoorsEnv, sources: Sources):
   }
   const unread = bindOwner(env, token, session);
   const gate = await ownerRead(env, unread.binding.owner);
-  const owner = withAccount(unread, gate);
+  const owner = withAccount(env, unread, gate);
   if (route.body === "empty" && !keyed(parsed, [])) {
     return failure(400, NO_FIELDS);
   }

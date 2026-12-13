@@ -12,16 +12,17 @@
  * request supplies, and only `session.ts` reads it, as the browser presented it: the
  * object checks it against its own session row and the binder never vouches for it.
  *
- * Each `bind*` function but `bindSignOut` binds one kind of verified credential through
- * `bound` (directly or by another `bind*`): the owner's object by `getByName(owner)`, with the
- * binding `built` made. The rest bind no credential: `rebound`, `withAccount` and
- * `bindSignOut` build a given `Bound`'s binding again beside its stub; `ownerObject` and
- * `pairCode` hand an `Unbound` stub, with no binding; `mcpOrigin`, `localOrigin`,
+ * Each `bind*` function binds one kind of verified credential through `bound` (directly or
+ * by another `bind*`): the owner's object by `getByName(owner)`, with the binding `built`
+ * made. `rebound`, `withAccount` and `bindSignOut` build a given `Bound`'s binding again,
+ * through `bound` too, with a fresh stub. The rest bind no credential: `ownerObject` and
+ * `pairCode` hand an `Unbound` object, with no binding; `mcpOrigin`, `localOrigin`,
  * `installationOf`, `mcpClient`, `ownerOf` and `deviceToken` read a credential's parts; and
  * `socketRequest` and `deviceSocketRequest` build a socket request from a `Bound`. Only
- * `bound` and `ownerObject` name an owner's object, and no other source does. A bound door
- * takes only a binding `built` made (`Handed`, `BoundStub`), which the compiler holds: a
- * binding written or re-owned by a spread reaches none (`guards/binder.test.ts`). Each
+ * `bound` and `ownerObject` name an owner's object, and no other source does
+ * (`guards/binder.test.ts`). What they hand holds the rest at run time (`boundStub`): a bound
+ * door refuses any binding but the one object `built` made for its stub, so a binding
+ * written, spread, cloned, cast or re-owned, or another's, reaches none. Each
  * binding is built as one of the contract's kinds, through that kind's parser
  * (`BINDING_PARSERS`), the one the object parses it with: a field the kind lacks is a type
  * error, and a value out of its grammar the parser's `invalid`. What it hands is then held to
@@ -38,7 +39,7 @@ import { FOREIGN_OWNER, reservedOwner } from "../../contract/src/ids";
 
 import type { ValidatedAccessToken } from "@cloudflare/workers-oauth-provider";
 
-import type { UnboundDoor } from "../../contract/src/doors";
+import { doorTable, UNBOUND_DOORS, type UnboundDoor } from "../../contract/src/doors";
 import type { OwnerDoors } from "../../contract/src/owner-doors";
 import {
   BINDING_HEADER, CONVERSATION_HEADER, SOCKET_URL, TICKET_HEADER,
@@ -81,47 +82,18 @@ export interface AppProps {
   readonly owner: string;
 }
 
-/**
- * The brand of what only the binder makes: a binding `built` derived, and a socket request
- * built from one. A type, never a value: TypeScript keeps a `#private` member nominal, so no
- * object literal has it and a spread drops it, while on the wire the binding stays the plain
- * object its kind's parser reads (an RPC call clones no class, and none is made).
- */
-declare class Made {
-  #made: true;
-}
-
-/** A binding `built` made, whose caller it derived: no other is, but by a cast. */
-export type Handed<B extends Binding = Binding> = B & Made;
-
-/** A socket request built from a `Bound` (`socketRequest`, `deviceSocketRequest`). */
-export type SocketRequest = Request & Made;
-
 type Stub = DurableObjectStub<OwnerDoors>;
+/** The owner object's doors by name: each one the door table names. */
+type DoorKey = Exclude<keyof OwnerDoors, keyof Rpc.DurableObjectBranded>;
 
 /**
- * An owner's object as a `Bound` holds it: each bound door takes only a binding `built` made
- * (`Handed`), its `fetch` only a socket request built from one, and the doors that take none
- * (`UNBOUND_DOORS`) their own requests. So a binding re-owned by a spread reaches no door.
+ * An owner's object as a `Bound` holds it: its doors, and `fetch` for a socket request built
+ * from its binding (`socketRequest`, `deviceSocketRequest`), and nothing else (`boundStub`).
  */
-export type BoundStub = {
-  readonly [D in keyof Stub]: D extends UnboundDoor ? Stub[D]
-    : D extends "fetch" ? (request: SocketRequest) => Promise<Response>
-    : D extends keyof OwnerDoors
-      ? Stub[D] extends (binding: infer B, ...rest: infer R) => infer A
-        ? (binding: Handed<B & Binding>, ...rest: R) => A : Stub[D]
-      : Stub[D];
-};
-
-/**
- * A bound stub's doors by name, each taking a binding `built` made and answering `A`: how a
- * door named at run time is called (`tools.ts` `callDoor`).
- */
-export type BoundDoors<A> =
-  Record<keyof OwnerDoors & string, (binding: Handed, ...rest: unknown[]) => Promise<A>>;
+export type BoundStub = Readonly<Pick<Stub, DoorKey | "fetch">>;
 
 export interface Bound<B extends Binding = Binding> {
-  readonly binding: Handed<B>;
+  readonly binding: B;
   readonly stub: BoundStub;
 }
 
@@ -129,7 +101,46 @@ export interface Bound<B extends Binding = Binding> {
 type Built = Exclude<BindingKind, "none">;
 
 /** An owner's object at the doors that take no binding (`UNBOUND_DOORS`), and no other. */
-export type Unbound = Pick<DurableObjectStub<OwnerDoors>, UnboundDoor>;
+export type Unbound = Pick<Stub, UnboundDoor>;
+
+/** A refused call through a bound stub: loud, and before anything reaches the object. */
+function refused(door: string, owner: string): Promise<never> {
+  return Promise.reject(new Error(
+    `the binder refuses ${door}: not the binding ${owner}'s object was bound with`));
+}
+
+/**
+ * `stub`, `binding`'s owner's object, as the doors may hold it: a frozen object of its doors,
+ * each bound door taking `binding` itself and no other object (a spread, a clone, a cast or
+ * another owner's binding is another object), and its `fetch` only a request whose binding
+ * (`BINDING_HEADER`, as `socketRequest` and `deviceSocketRequest` write it) is that binding's
+ * text. The object itself stays in here, so nothing reaches it with another binding.
+ */
+function boundStub(stub: Stub, binding: Binding): BoundStub {
+  const call = doorsOf(stub);
+  const doors = doorTable().filter(({ door }) => !UNBOUND_DOORS.includes(door))
+    .map(({ door }) => [door, (given: unknown, ...rest: unknown[]) => given === binding
+      ? call[door]!(given, ...rest) : refused(door, binding.owner)]);
+  const text = JSON.stringify(binding);
+  return Object.freeze({
+    ...unbound(call), ...Object.fromEntries(doors),
+    fetch: (request: Request) => request.headers.get(BINDING_HEADER) === text
+      ? stub.fetch(request) : refused("fetch", binding.owner),
+  }) as unknown as BoundStub;
+}
+
+type Doors = Readonly<Record<string, (...args: unknown[]) => Promise<unknown>>>;
+
+/** `stub`'s doors by name, as the binder alone calls them. */
+function doorsOf(stub: Stub): Doors {
+  return stub as unknown as Doors;
+}
+
+/** The doors that take no binding (`UNBOUND_DOORS`) of `call`, each passed through. */
+function unbound(call: Doors): Doors {
+  return Object.fromEntries(UNBOUND_DOORS.map((door) =>
+    [door, (...args: unknown[]) => call[door]!(...args)]));
+}
 
 /**
  * The outside identity an MCP client resolves to: `client` from the issuer and its
@@ -210,13 +221,12 @@ type Named<K extends Built> = Omit<BindingOf<K>, "caller">;
  * handed. The caller is derived here alone: the platform's (`PLATFORM_CALLER`) at its two
  * kinds, its owner at every other. So no binding the doors hand names a second owner, whatever
  * a carried binding held: only the postmaster may (ADR-032 d2; `postmaster.md`). It is frozen
- * here, whatever its kind's parser hands, so none is re-owned in place: TypeScript holds a
- * `readonly` field on no assignment through a wider type.
+ * here, whatever its kind's parser hands, so none is re-owned in place.
  */
-function built<K extends Built>(kind: K, binding: Named<K>): Handed<BindingOf<K>> {
+function built<K extends Built>(kind: K, binding: Named<K>): BindingOf<K> {
   const caller = kind === "reserved" || kind === "import" ? PLATFORM_CALLER : named(binding);
   return Object.freeze(handBinding(kind, BINDING_PARSERS[kind]({ ...binding, caller }) as
-    BindingOf<K>)) as Handed<BindingOf<K>>;
+    BindingOf<K>)) as BindingOf<K>;
 }
 
 /** The owner a binding names, before its kind's parser holds it. */
@@ -224,10 +234,15 @@ function named(binding: Named<Built>): string {
   return (binding as { readonly owner: string }).owner;
 }
 
-/** `binding` as kind `K`'s parser takes it, with its owner's object. */
+/**
+ * `binding` as kind `K`'s parser takes it, with its owner's object, which takes it alone
+ * (`boundStub`); frozen, so neither is swapped for another.
+ */
 function bound<K extends Built>(env: DoorsEnv, kind: K, binding: Named<K>):
     Bound<BindingOf<K>> {
-  return { binding: built(kind, binding), stub: env.OWNER.getByName(named(binding)) };
+  const handed = built(kind, binding);
+  return Object.freeze({ binding: handed,
+                         stub: boundStub(env.OWNER.getByName(named(binding)), handed) });
 }
 
 /**
@@ -284,10 +299,10 @@ export function bindDevice(env: DoorsEnv, keyId: string, entry: KeyEntry): Bound
  * (`owner/src/devices.ts`): a fresh request it builds itself, so no header the device sent
  * survives the hop.
  */
-export function deviceSocketRequest({ binding }: Bound): SocketRequest {
+export function deviceSocketRequest({ binding }: Bound): Request {
   const headers = new Headers({ Upgrade: "websocket" });
   headers.set(BINDING_HEADER, JSON.stringify(binding));
-  return new Request(DEVICE_SOCKET_URL, { headers }) as SocketRequest;
+  return new Request(DEVICE_SOCKET_URL, { headers });
 }
 
 /**
@@ -346,11 +361,13 @@ export function bindSync(env: DoorsEnv, owner: string, tokenHash: string,
  * The owner's object for a call that carries no binding, since it grants nothing: the
  * sandbox line's ring (`ring.ts`), whose `sandboxRung` starts its waiting runs again, and a
  * verified E2B lifecycle event (`e2b-hooks.ts`), whose `sandboxBilled` records the sandbox
- * time E2B billed. It serves the doors that take no binding alone, so no binding reaches an
- * owner's object but a `Bound`'s, built here.
+ * time E2B billed. It serves the doors that take no binding alone, a frozen object of those
+ * and nothing else, so no cast reaches another door and no binding reaches an owner's object
+ * but a `Bound`'s, built here.
  */
 export function ownerObject(env: DoorsEnv, owner: string): Unbound {
-  return env.OWNER.getByName(principal(owner));
+  return Object.freeze(unbound(doorsOf(env.OWNER.getByName(principal(owner))))) as
+    unknown as Unbound;
 }
 
 /**
@@ -416,10 +433,9 @@ export function bindRun(env: DoorsEnv, owner: string, tokenHash: string, generat
  * as the binder builds every binding it hands (`built`), so it stays its kind.
  */
 export function withAccount<B extends AccountBinding | InboundBinding>(
-    { binding, stub }: Bound<B>, read: ControlRead): Bound<B> {
+    env: DoorsEnv, { binding }: Bound<B>, read: ControlRead): Bound<B> {
   const carried = { ...binding, ...handed(read) };
-  return { binding: built(bindingKind(carried) as Built, carried as BindingOf<Built>) as
-             Handed<B>, stub };
+  return bound(env, bindingKind(carried) as Built, carried as Named<Built>) as Bound<B>;
 }
 
 /** The record a binding carries for `read` (`freshRecord`), or none when it was not fresh. */
@@ -441,9 +457,8 @@ export function bindOwnerGrant(env: DoorsEnv, token: ValidatedAccessToken<unknow
 }
 
 /** A sign-out's binding: the owner's, with the grant its presented token unwrapped to. */
-export function bindSignOut({ binding, stub }: Bound, grantId: string): Bound {
-  return { binding: built("account", { owner: binding.owner, origin: null,
-                                       grant: grantId }), stub };
+export function bindSignOut(env: DoorsEnv, { binding }: Bound, grantId: string): Bound {
+  return bound(env, "account", { owner: binding.owner, origin: null, grant: grantId });
 }
 
 /**
@@ -469,12 +484,12 @@ export function bindTicket(env: DoorsEnv, ticket: string): { bound: Bound; hash:
  * hash are the object's to check against its own rows.
  */
 export function socketRequest({ binding }: Bound, conversation: string, hash: string):
-    SocketRequest {
+    Request {
   const headers = new Headers({ Upgrade: "websocket" });
   headers.set(BINDING_HEADER, JSON.stringify(binding));
   headers.set(CONVERSATION_HEADER, conversation);
   headers.set(TICKET_HEADER, hash);
-  return new Request(SOCKET_URL, { headers }) as SocketRequest;
+  return new Request(SOCKET_URL, { headers });
 }
 
 /**

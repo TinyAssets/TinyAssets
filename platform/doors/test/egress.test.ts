@@ -30,7 +30,7 @@ import doors from "../src/index";
 import { callDoor } from "../src/tools";
 import { EGRESS_CHUNKS, EGRESS_USAGE, KEY_PREFIXES, REFUSAL } from "./fake-providers";
 import {
-  appPost, call, crossed, defineMain, doorsEnv, handed, OPEN, ownDoor, reached, recorded,
+  appPost, call, crossed, defineMain, doorsEnv, OPEN, ownDoor, reached, recorded,
   refuseOnce, serveFirstPartyDocument, setControl, signInApp, url,
 } from "./support";
 import type { NetworkApplied, NetworkPlan } from "../../contract/src/sandbox";
@@ -1037,8 +1037,8 @@ describe("settlement", () => {
     expect(await spends(box.owner)).toMatchObject([{ state: "failed", cost: 0 }]);
     // The platform's probe (`probeState`) reads the run's refused calls, its reset and its
     // limit: `unknown` while the gateway hands none (`vendor-limit-reset.md` part 7).
-    const probed = await callDoor({ stub: box.bound.stub, binding: handed({
-                                    owner: box.owner, caller: PLATFORM_CALLER, origin: null }) },
+    const probed = await callDoor({ stub: doorsEnv.OWNER.getByName(box.owner), binding: {
+                                    owner: box.owner, caller: PLATFORM_CALLER, origin: null } },
                                   "probeState", { run_id: box.run }, new AbortController().signal);
     expect((probed as ProbeStateAnswer).run)
       .toEqual({ refused: [{ status: 429, count: 1 }], reset: REFUSAL.reset, limit: "unknown" });
