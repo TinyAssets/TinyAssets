@@ -3,8 +3,8 @@
  * alone changes the agent definitions, the abilities' trees, the goals, the profile, the
  * model ranking and the owner's source records (`OWNER_TREES`), while an outside client's
  * sandbox holds only the definitions and the abilities' trees read-only (`CLIENT_READ_ONLY`),
- * its always-read set: a client under a full grant may write the goals, the profile and the
- * ranking.
+ * its always-read set: a client under a full grant may write the goals, the profile, the
+ * ranking and the source records, the file that says where a pasted key goes.
  */
 import { describe, expect, it } from "vitest";
 

@@ -18,8 +18,9 @@ to add it. The gateway already seals one."
   owner writes, and a door that seals it.
 - **The gap found.** A record, or a connector's URL, could name `localhost`, a `.local`,
   `.internal` or `.arpa` name such as `metadata.google.internal`, or a single label, and the
-  record check and the gateway took it (probe in the research; our zone is decision 5's). Only IP literals were refused. The rule that refuses those
-  names existed once, for a wake's callback alone (`wake-records.ts`).
+  record check and the gateway took it (probe in the research; our zone is decision 5's). Only
+  IP literals were refused. The rule that refuses those names existed once, for a wake's
+  callback alone (`wake-records.ts`).
 - **No run uses one yet.** A key run's engine comes from its source record's `engines`, and no
   engine record maps provider `custom` (`pi.json` `api_key_env`). pi would also need the
   endpoint's API and models in its own `models.json`. That is the next slice.
@@ -77,3 +78,6 @@ to add it. The gateway already seals one."
   its tier and an unnamed one sorts by the price the owner wrote (`untangle/custom-source-run`).
 - [ ] The owner app lists the owner's records beside the platform's, and its key form sends
   `origin`, after `untangle/place-app-2` rebuilds that screen (`untangle/custom-source-app`).
+  The form shows the origin and the owner confirms or types it, never filled from the file
+  unseen: the owner's agents and a client under a full grant can write the file, so an origin
+  copied from it would let them choose where the pasted key is sealed (decision 4).
