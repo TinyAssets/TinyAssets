@@ -70,7 +70,7 @@ describe("the census", () => {
       admission: { admitted: 14, suspended: 1, erased: 1 },
       tier: { free: 2, paid: 2 }, with_customer: 2, with_subscription: 2, not_authkit: 0,
       with_volume: 6, no_volume: 0, never_ran: 1, centers: 4, retired_centers: 1, orphan_accounts: 0,
-      orphan_rows: { admission: 0, plans: 0, volumes: 0 },
+      orphan_rows: { admission: 0, plans: 0, volumes: 0, apps: 0 },
     });
     // user_gone by principal; user_gone2 (erased admission) and user_gone3 by digest alone.
     expect(report["tombstones"]).toEqual({ by_principal: 1, digest_only: 2 });
@@ -697,5 +697,79 @@ describe("a volume row the manifest does not pin", () => {
       .toMatchObject({ bundled: 3, erased: 1, refused: {} });
     expect(readdirSync(out)).toContain(keyOf(NEWBIE));
     expect(readdirSync(out)).not.toContain(keyOf(ERASED));
+  });
+});
+
+describe("a published app", () => {
+  /** The old router's bindings (`published_apps.py`), and the commons' files beside them. */
+  const publish = (f: Fixture, bindings: Record<string, unknown>) => {
+    const dir = join(f.work, "data", "_data", ".published");
+    makeStore(join(dir, ".tinyassets.db"), "CREATE TABLE agent_definitions (x)");
+    mkdirSync(join(dir, "published_previews"), { recursive: true });
+    writeFileSync(join(dir, "published_previews", `${sha("listing")}.png`), "png");
+    writeFileSync(join(dir, "apps.json"), JSON.stringify(bindings));
+    return dir;
+  };
+
+  it("holds every owner with a published app from the import until a door serves it, " +
+     "counted in words, the others going on", () => {
+    // `tinyassets.io/app/<slug>` answers from the old stack until `routes`, and from nothing
+    // on the platform after it (`doors/src/pages.ts`): the import holds its owner, never
+    // drops the binding unread. An erasing owner's app goes with her; she is withheld anyway.
+    const f = fresh();
+    publish(f, { "dark-night": { owner: ALICE, name: "Dark night" },
+                 "dora-game": { owner: DORA, name: "Dora game" } });
+    const { report, ready, table } = census(f.copy, TIERS);
+    expect(ready).toBe(false);
+    expect(report["problems"]).toEqual({ published_app: 1 });
+    expect(table).toContain(
+      `${keyOf(ALICE)}\tproblem published_app\tapp/#${sha("dark-night").slice(0, 12)}`);
+    expect(table).not.toContain(`${keyOf(DORA)}\tproblem`);
+    // Her tree is still measured: what holds her is no fault of it.
+    expect(table).toContain(`${keyOf(ALICE)}\tentries\t`);
+    expect((report["refusals"] as Record<string, string>)["published_app"])
+      .toMatch(/tinyassets\.io\/app\/<slug>.*no door serves.*the founder/s);
+    expect(JSON.stringify(report) + table).not.toMatch(/dark-night|Dark night|dora-game/);
+    const out = join(f.work, "out");
+    const priv = join(f.work, "private");
+    mkdirSync(out);
+    mkdirSync(priv);
+    expect(buildBundles(f.copy, { out, private: priv, exclude: new Set([FOUNDER]), tiers: TIERS }))
+      .toMatchObject({ bundled: 2, excluded: 1, refused: { published_app: 1 } });
+    expect(readdirSync(out).sort()).toEqual([keyOf(BOB), keyOf(NEWBIE)].sort());
+  });
+
+  it("drops the commons' store and previews unread, and holds no one with no binding", () => {
+    const f = fresh();
+    publish(f, {});
+    writeFileSync(join(f.work, "data", "_data", ".published", "apps.json.tmp"), "{");
+    const { report, ready } = census(f.copy, TIERS);
+    expect(ready).toBe(true);
+    expect(report["stores"])
+      .toMatchObject({ "shared/.published/.tinyassets.db drop, not read": 1 });
+  });
+
+  it("refuses a binding no identity holds, a bindings file the old stack could not have " +
+     "written, and an entry beside it no rule names", () => {
+    const orphaned = fresh();
+    publish(orphaned, { "lost-game": { owner: "user_x", name: "Lost" } });
+    const { report, table } = census(orphaned.copy, TIERS);
+    expect(report["problems"]).toEqual({ orphan_row: 1 });
+    expect((report["owners"] as { orphan_rows: { apps: number } }).orphan_rows.apps).toBe(1);
+    expect(table)
+      .toContain(`fleet\tproblem orphan_row\tpublished/#${sha("lost-game").slice(0, 12)}`);
+    for (const bad of [{ game: { owner: "" } }, { game: { owner: ALICE, name: "G", x: 1 } },
+                       { game: "user_alice" }, []]) {
+      const f = fresh();
+      publish(f, bad as Record<string, unknown>);
+      expect(() => census(f.copy, TIERS), JSON.stringify(bad))
+        .toThrow("a published app binding is no binding the old stack wrote");
+    }
+    const f = fresh();
+    writeFileSync(join(publish(f, {}), "mystery.json"), "{}");
+    const unknown = census(f.copy, TIERS);
+    expect(unknown.report["problems"]).toEqual({ unknown_entry: 1 });
+    expect(unknown.table).toContain(
+      `fleet\tproblem unknown_entry\tshared/.published/#${sha("mystery.json").slice(0, 12)}`);
   });
 });

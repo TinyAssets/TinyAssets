@@ -26,7 +26,7 @@ import {
 } from "../contract/src/import-message";
 
 import { tierName } from "./build";
-import { admissionProblems, erased, measure, verifyCopy, withheld } from "./census";
+import { erased, measure, ownerProblems, verifyCopy, withheld } from "./census";
 import { names } from "./erasure";
 import { noticeOf } from "./policy";
 import { type Copy, type Fleet, type Owner, type Problem, survey } from "./survey";
@@ -212,7 +212,7 @@ export function buildBundles(copy: Copy, options: Options): Summary {
     const excluded = options.exclude.has(owner.principal);
     // A backup is kept whatever the limits say; an import is held to them.
     const problems = excluded ? owner.tree.problems
-      : [...owner.tree.problems, ...admissionProblems(owner)];
+      : [...owner.tree.problems, ...ownerProblems(owner)];
     if (problems.length > 0) {
       count(problems);
       continue;

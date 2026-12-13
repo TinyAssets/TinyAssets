@@ -1,0 +1,98 @@
+# s6-app-serving as built (2026-12-13)
+
+`untangle/s6-app-serving`, `tasks.md` Step 5, the founder's call 7: "Published user apps must
+not go dark at `routes`, so S6's app serving comes before the cutover" (ADR-039 2.19). The
+`app-serving` row of `docs/commitments.md`.
+
+## Research, in short
+
+- **A published app, in the old stack**, is one JSON document in the publisher's box,
+  `apps/<slug>/app.json` (`slug`, `name`, `markup`, `published`; `app_room.py`), read at
+  `tinyassets.io/app/<slug>` by any signed-in account, with its room at `/app/<slug>/state`
+  (the collection `room:<slug>:main` in the publisher's broker store, `room_door.py`). Which
+  slug answers for which owner is a shared route binding, `.published/apps.json`
+  (`published_apps.py`), the router's one source (`owner_for`); the document's own flag can be
+  stale (`app_play.py:89-90`). Only a raw `POST` by the signed-in owner makes or publishes
+  one: no page of the old app and no MCP tool does, and nothing renders `markup`. Whether any
+  exist is a fact of the live data.
+- **On the platform**, `routes` hands the doors `/app*` whole (`identity.json`), and any path
+  under `/app` the app does not name is `404` (`doors/src/pages.ts`). The doors' spec forbids
+  serving a published app or any user content on `tinyassets.io` ("Nothing but the owner
+  surface is served on our origin"), as GitHub moved Pages to `github.io` and Google hosts
+  user content on `googleusercontent.com`. So S6's serving needs an origin of its own, a
+  purchase and a public name, which is the founder's.
+- **The import** carried the documents (`apps/` as the owner's files) and the rooms
+  (collection rows), but dropped `.published` whole, unread, as "shared copies of published
+  definitions; there is no commons now": the bindings, the one record of which app answers at
+  which URL, were left in the final backup, uncounted, and nothing stopped `routes`.
+- **Found beside it:** the commons' listings, `tinyassets.io/app/run/<id>` (`public_run.py`),
+  public pages of published agent definitions whose links the MCP publish hands out
+  (`share_url`). Not ADR-029's apps (their successor is the package, call 9), but their links
+  go dark at `routes` too. Owed below.
+
+The research, with every cite, is the PR body's.
+
+## Decisions
+
+1. **The import holds every owner with a published app** (the problem `published_app`, at
+   `app/#<the slug's digest>`, never the slug). It holds the owner beside its tree, as
+   `never_admitted` does, in the census and the bundle builder alike (`census.ts`
+   `ownerProblems`, which replaces `admissionProblems`): the owner's tree is still measured,
+   the others go on, the census reads not ready and both commands exit 3, so the window does
+   not reach `routes` past one without the founder's word. The precedent is the old spend
+   cap (`r5-import.md` decision 6): counted loudly, built for from the census's numbers.
+   - An erased or erasing owner is withheld anyway; an excluded owner (the founder's and the
+     canary's) starts fresh and is backed up as before.
+   - The census's words for it say what clears it: S6's serving, or the founder letting that
+     app go (`refusalWords`, which was `limitWords`: it now holds every refusal whose fix is
+     outside the import).
+2. **Rule 0 names `.published`'s entries** instead of dropping the folder whole: `apps.json`
+   (read by the survey, kept in the final backup), a cut-short binding write (`apps.json.tmp`),
+   the commons' store (`.tinyassets.db`, dropped unread as before) and its cached pictures
+   (`published_previews`). Any other entry there is rule 0's loud `unknown_entry`. The folder's
+   and the file's names are `rules.ts`'s `PUBLISHED` and `PUBLISHED_APPS`, which the survey
+   reads by.
+3. **The survey reads the bindings as the old router did** (`publishedApps`: slug to `owner`
+   and an optional `name`, nothing else), fails loudly on a file the old stack could not have
+   written (Fact 8), counts a binding no identity holds as an `orphan_row` fleet problem
+   (`orphan_rows.apps`), and gives each owner its slugs' digests (`Owner.published`).
+4. **The serving itself is cut to its own branch** (`untangle/s6-app-serving-2`), its first step
+   the real backup's census count: each app it counts is served before the window on an origin
+   of its own, the doors' `/app/<slug>` a redirect there; counting none, nothing can go dark.
+   Building a user-content origin for apps nothing shows exist is the work Direction 5 says to
+   weigh first; the gate holds the promise either way.
+5. **The `app-serving` row stays owed**, its proof cell saying what holds the promise now. The
+   gate cannot be its proof: the importer and its tests leave at the cutover, and the table
+   cites only what outlasts it (`commitments-table.md`, the cutover's own checks are not rows).
+   So the row moves either to `proven-by-test-only` on S6's serving, which outlasts the
+   cutover, or, the census counting none, to the table's "Not rows" as the window's own check.
+   Either is `untangle/s6-app-serving-2`'s, so `untangle/window-owed-check`'s refusal keeps the
+   window shut until one is done.
+
+## Found while building (Fact 17)
+
+- `rules.ts`'s reason for dropping `.published` misnamed what it holds: it holds the apps'
+  bindings as well as the commons. Fixed here (decision 2).
+- The commons' listings go dark at `routes` too: owed below, with their own count and hold.
+
+## Retro-check (Fact 17)
+
+- Built work: the import is the one place that reads the old data; no other path carried or
+  dropped the bindings.
+- Planned work: `tasks.md` Step 5's item 7 is split into 7b and 7c below; Step 20's S6 line
+  already says its serving comes before the cutover, which 7b keeps.
+- Open PRs at main `1eb34e9d2`: #6071, #6070, #6069, #6068 and #6067 edit
+  `docs/commitments.md` and `tasks.md` (other rows and lines; #6071 and #6068 also
+  `commitments-table.md`'s counts, which this PR leaves as they are: the row stays owed).
+  None touches the importer. #6071's gate is what keeps this row load-bearing. #6034, #5692
+  and #5343 touch none of these files.
+
+## Owed
+
+- [ ] S6's app serving for each app the real backup's census counts, before the window: on an
+  origin of its own (the founder picks the domain), the doors' `/app/<slug>` a redirect there,
+  its room on the owner's collections; or, counting none, the `app-serving` row moved to the
+  window's own checks (`untangle/s6-app-serving-2`, the census's count first).
+- [ ] The commons' listings (`/app/run/<id>`): the census counts them by author and holds each
+  owner with one, as `published_app` does, until a package's page answers the link or the
+  founder lets it go (`untangle/s6-listings`).

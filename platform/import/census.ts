@@ -6,7 +6,7 @@
  * record, and the file index's ceiling, each on the tree the bundle builder would make
  * (`build.ts`): both the storage and the index measured by the owner's object itself taking
  * the tree (`object.ts`). Every later choice is made from its numbers; each refusal at a
- * limit is told in words (`limitWords`).
+ * limit, and each owner held for an app it published, is told in words (`refusalWords`).
  *
  * Its report is counts only: no principal, no name an owner chose, no secret, no key. The
  * per-owner table is keyed by `sha256(principal)[:16]` and is the caller's to keep 0600.
@@ -73,12 +73,17 @@ export function withheld(owner: Owner): boolean {
 }
 
 /**
- * An owner the old stack never admitted (no `owner_admission` row: `admission.py`'s
- * "absent", `OwnerUnadmitted`): refused and counted, so slice 5's admit step never admits
- * one by accident.
+ * What holds an owner from the import beside its tree, refused and counted:
+ * - one the old stack never admitted (no `owner_admission` row: `admission.py`'s "absent",
+ *   `OwnerUnadmitted`), so slice 5's admit step never admits one by accident;
+ * - each app the owner published (`published`), whose link no door serves after `routes`
+ *   (`doors/src/pages.ts`), so no published app goes dark at `routes` unseen (founder call 7).
  */
-export function admissionProblems(owner: Owner): Problem[] {
-  return owner.admission === null ? [{ code: "never_admitted", at: `owner/${owner.key}` }] : [];
+export function ownerProblems(owner: Owner): Problem[] {
+  return [...owner.admission === null ? [{ code: "never_admitted" as const,
+                                            at: `owner/${owner.key}` }] : [],
+          ...owner.published.map((slug) => ({ code: "published_app" as const,
+                                              at: `app/${slug}` }))];
 }
 
 /** The largest regular file at or below `source`, never following a link. */
@@ -153,11 +158,12 @@ export function measure(owner: Owner, copy: Copy, tiers: Tiers | null, dir: stri
 }
 
 /**
- * The operator's words for each refusal at one of the platform's limits: the measure, its
- * ceiling, and the fix, which is the owner's (research §3: the import never raises a setting).
- * The per-owner table names the owner and its measure.
+ * The operator's words for each refusal whose fix is outside the import: at one of the
+ * platform's limits, the measure, its ceiling, and the fix, which is the owner's (research §3:
+ * the import never raises a setting); for a published app, what serves it. The per-owner table
+ * names the owner and its measure.
  */
-const limitWords = (): Partial<Record<Code, string>> => ({
+const refusalWords = (): Partial<Record<Code, string>> => ({
   over_file_bytes: `a file larger than the platform's largest, ${FILE_DEFAULTS.max_file_bytes} ` +
     "bytes (the table's `largest`): ask the owner to remove it, then run the census again",
   over_storage: "more bytes in files and rows than the owner's tier stores: a file larger " +
@@ -173,6 +179,10 @@ const limitWords = (): Partial<Record<Code, string>> => ({
   over_tar_member: "a refused name or an ignored folder holding a file larger than one tar " +
     `member holds, ${TAR_MEMBER_MAX} bytes: ask the owner to remove it, then run the census ` +
     "again",
+  published_app: "an app the owner published at tinyassets.io/app/<slug> (the table names it " +
+    "by its slug's digest), which the old stack serves until `routes` and no door serves " +
+    "after it (founder call 7): build S6's app serving on its own origin " +
+    "(`untangle/s6-app-serving-2`), or the founder lets that app go, then run the census again",
 });
 
 const tally = <T extends string>(items: readonly T[]): Record<string, number> => {
@@ -201,7 +211,7 @@ export function census(copy: Copy, tiers: Tiers): Census {
   const owned = new Map<string, Problem[]>();
   const policies = new Map<string, PolicyImport>();
   for (const owner of live) {
-    const problems = [...owner.tree.problems, ...admissionProblems(owner)];
+    const problems = [...owner.tree.problems, ...ownerProblems(owner)];
     if (owner.tree.problems.length === 0) {
       const measured = measure(owner, copy, tiers, null);
       problems.push(...measured.problems);
@@ -291,9 +301,9 @@ export function census(copy: Copy, tiers: Tiers): Census {
     },
     stores,
     problems: tally(problems.map((problem) => problem.code)),
-    // What each refusal at a limit means, for the operator: the table names each owner and
-    // its measure.
-    refusals: Object.fromEntries(Object.entries(limitWords())
+    // What each refusal outside the import's own fix means, for the operator: the table names
+    // each owner and its measure.
+    refusals: Object.fromEntries(Object.entries(refusalWords())
       .filter(([code]) => problems.some((problem) => problem.code === code))),
     ready: problems.length === 0,
   };
