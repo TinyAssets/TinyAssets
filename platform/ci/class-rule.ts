@@ -5,8 +5,9 @@
  */
 
 /**
- * The runner a run is on: its calibration's least round, in ms, and how many times slower that
- * is than the runners the budgets were measured on, never under 1 (`classes.ts` `RUNNER`).
+ * The runner a run is on: its calibration (`classes.ts` `reading`), in ms, and how many times
+ * slower that is than the runners the budgets were measured on, never under 1 (`classes.ts`
+ * `RUNNER`).
  */
 export interface Runner {
   readonly calibration_ms: number;
