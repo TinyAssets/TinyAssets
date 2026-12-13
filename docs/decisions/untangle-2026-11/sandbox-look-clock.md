@@ -16,8 +16,18 @@ are at 5e06ed312.
    `move_after = 0` armed a look at once, and the runtime moved the sandbox before the test's
    `/age` put the client's window ten seconds off. `:1148` (read "paused" after its last look),
    `:1177` (a third give-back) and `:1207` (a second slot held) are the same race in
-   `ci-timeouts`' loaded logs. `:1005`'s 5 s timeout in job 151041449215 was not reproduced
-   (twelve loaded runs); it is in the same describe, but its cause is not proven.
+   `ci-timeouts`' loaded logs.
+   **`:1005` is not shown to be this race.** In job 151041449215 it logged its first look's
+   malformed-record line (11:07:49.21) and nothing more until its 5 s timeout; the log names no
+   step past that. No look is armed before its own (its start arms the idle look a minute on),
+   so no look of the runtime's runs ahead of the test's first. It passed in twelve loaded runs,
+   and in three runs of its describe with `AHEAD_MS` 0 beside 8 CPU hogs, where its neighbours
+   failed the race, it passed in 208 to 966 ms. Main's `:1023` ("is armed again when a look
+   fails, before the edge") stalled the same way on #6072's CI (job 151126660159, to its 11 s
+   timeout): one failed look logged, then nothing, before a second look that renews. Its retry
+   comes due 480 ms on, so it could meet the runtime's look; but run here with `AHEAD_MS` 0 and
+   its second look started at the moment the retry came due, three times, it passed in 518 to
+   546 ms. Owed below.
 2. **The fake E2B read the host's clock on its own.** It runs in its own isolate and stamped
    `startedAt: Date.now()` (`fake-e2b.ts:259`, `:323`, `:480`), which the Worker read against
    its own `Date.now()`: "2 s before the edge" (`sandbox.test.ts:974`) held only if the host
@@ -47,10 +57,11 @@ are at 5e06ed312.
    the day on the suite's clock. The fake's `born` 404 stays, for a look a test leaves running
    (one cut at its timeout).
 5. **`budgets.json`'s `sandbox/workerd` figure is re-measured**, since this moves it: it was
-   `:2048` (2,678 ms); over this PR's CI run 49125594938 (at de0b927fd), by `budgets.mjs`'s rule
-   at the runner reference already there (22.6 ms), the slowest is 207 ms ("creates the
-   authority's sandbox ..."), so the project's budget is the 5 s floor times the runner's speed
-   (10,712 ms before). Its other figures are `untangle/budgets-remeasure`'s.
+   `:2048` (2,678 ms). Read by hand from this PR's CI run 49125594938 (at de0b927fd), each
+   test over its runner's speed against run 49109885491's 22.6 ms reference (`budgets.mjs`'s
+   `derive` refuses a read of one project), the slowest is 207 ms ("creates the authority's
+   sandbox ..."), so the project's budget is the 5 s floor times the runner's speed (10,712 ms
+   before), until `untangle/budgets-remeasure` rewrites the file.
 Weighed: a clock binding on the object (a test-only binding); deleting alarms after each test
 (#6042 tried it: a running look re-arms); waiting for whichever look ran (the special case
 decision 4 removes); a raised timeout, retry or quarantine (not fixes).
@@ -89,4 +100,9 @@ each, and `:2144` failed once (the move made before the `/age`). Unloaded, `:204
 
 ## Owed
 
-Nothing: the owed line in `ci-timeouts.md` is ticked.
+- [ ] `sandbox.test.ts`'s look tests stall to their timeout on CI after a first look that
+  logged: `:1005` (job 151041449215, 5 s) and `:1023` (job 151126660159, 11 s), each before a
+  second look that renews, not shown to be the runtime's race (decision 1 above): find what the
+  renewing look waits on (`quiet-wait`, `renew-wait`, the pause, the resume, the line's hold)
+  and fix it before a repeat fails `sandbox/workerd`'s budget, now its 5 s floor
+  (`untangle/sandbox-stall-1005`).

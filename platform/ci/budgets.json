@@ -103,7 +103,7 @@
     "sandbox/workerd": {
       "slowest_ms": 207,
       "test": "sandbox/test/sandbox.test.ts > a start creates the authority's sandbox, secure, from the template and launches the run",
-      "measured": "CI run 49125594938 (pull request #6087 at de0b927fd), its tests-report-0 to tests-report-14 (platform-tests): this figure alone, at the runner above, each test carrying its runner's median round (sandbox-look-clock), 2026-12-13"
+      "measured": "read by hand from CI run 49125594938 (pull request #6087 at de0b927fd), its tests-report-0 to tests-report-14 (platform-tests), each test over its runner's speed against run 49109885491's 22.6 ms reference (budgets.mjs's derive refuses a read of one project), until untangle/budgets-remeasure rewrites the file (sandbox-look-clock), 2026-12-13"
     },
     "sources/guards": {
       "slowest_ms": 571,
