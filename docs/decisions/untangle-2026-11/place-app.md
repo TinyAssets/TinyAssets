@@ -160,6 +160,13 @@ move is the lane's admission of a waiting run, its choice one argument of the ru
   its run's `movable` lists it; naming which one is owed on its own line below.
 - [ ] The app naming which AI app a run is on or moves to, and its hand-off's state
   (`untangle/place-app-2`, with `place-unattended.md`'s line).
+- [x] ~~After the cutover: the full overrides UI (an agent's `places`, `default_places`, the
+  owner's orders), the vendors' own connects first and an API key second with the one
+  question a key-only owner's connect asks, a pin shown apart ("Always use this key for this
+  agent"), the fallback switch on its own, and the steer before a sandbox opens
+  (`tasks.md` PL9's line, `untangle/place-app-2`).~~ Split by `untangle/commitments-table`:
+  the steer moves before the window, and the rest stays after the cutover, each on its own
+  line below.
 - [ ] Before the window: the steer before a sandbox opens, the app's half of ADR-040
   decision 5 (`untangle/place-app-2`; the commitments table's `place-steer` row, which the
   window waits on).
