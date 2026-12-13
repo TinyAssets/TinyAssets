@@ -381,7 +381,7 @@
       "argv_each": [
         "--allowedTools=mcp__{name}"
       ],
-      "trust": "A non-bare -p run loads its --mcp-config without folder trust; --strict-mcp-config ignores every other server. Its tools ask permission, which a -p run denies, auto mode too; --allowedTools=mcp__<server> runs them (probed on 2.1.309, probe-mcp-leg.md), and the decide hook's deny still holds. None is restored on resume, so all go on every run."
+      "trust": "A non-bare -p run loads its --mcp-config without folder trust; --strict-mcp-config ignores every other server. Its tools ask permission, which a -p run denies (auto mode blocked them where its classifier got no answer); --allowedTools=mcp__<server> runs them (probed on 2.1.309, probe-mcp-leg.md), and the decide hook's deny still holds. None is restored on resume, so all go on every run."
     },
     "decide": {
       "file": "/etc/claude-code/managed-settings.json",

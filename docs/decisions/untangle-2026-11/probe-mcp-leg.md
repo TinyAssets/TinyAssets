@@ -164,7 +164,10 @@ pin PR (`passed.json` and the runner's pin), as `template-pin.md` built it.
   dispatches it): the tag stays `sf3784618f138a34a`, every route probe passes (12/12) with
   `mcp: "answered"`, and each record's MCP leg is proven. Then the pin PR moves
   `passed.json` and the runner's pin to that run.
-- [ ] untangle/attended-permissions: an attended run of Claude Code (default mode) or Codex
-  (no full access) denies the approval-gated built-in tools a run needs, such as a writing
-  Bash. Research first: what an attended run's permission mode is, and how the decide hook
-  holds the owner's rules there.
+- [ ] untangle/attended-permissions: an attended run of Claude Code (default mode) denies the
+  approval-gated built-in tools a run needs, such as a writing Bash (measured above). Codex
+  with no full access is expected to do the same, unmeasured; and an attended Codex run also
+  denies the tools of the agent's own MCP servers, which `codex.json`'s `mcp` keeps at
+  Codex's default on purpose, though `trust` reads as why the engine runs them with no
+  prompt. Research first: what an attended run's permission mode is for each engine, and how
+  the decide hook holds the owner's rules there.
