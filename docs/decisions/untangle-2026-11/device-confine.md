@@ -382,6 +382,15 @@ under the device's own profile (`device-signin-macos-store.md` Owed).
     package check covers both arches for the profile's self-test and the keychain.
   - `open` and `osascript` are judged by whether an app starts, not by every Apple Event a
     run could send. The profile allows no Mach service that could carry one (section 9).
+- **Found by the trial, and fixed:**
+  - Claude Code 2.1.309 on macOS makes its own temporary folder at `/tmp/claude-<uid>`, with
+    its `TMPDIR` the home's own, so a confined run could not start: "EPERM: operation not
+    permitted, mkdir '/tmp/claude-501'" (job 150863512476). On Linux it follows `TMPDIR`. Its
+    own override, `CLAUDE_CODE_TMPDIR` (probed: `claude-<uid>` then lands under it), now names
+    the home's `tmp` in the record's `home_env`, at every place, as `TMPDIR` already does.
+  - The keychain probe ran Claude Code with its working and temporary folders outside the
+    home, which kept to its home exits 1 at once. It now starts each call as the runner
+    starts an engine's own command: in the home, on `engineHomeEnv`.
 - **Found and left:** a key run on a model without auto mode gets no tool that needs
   approval, every one denied "no approval surface". That is the unattended argv's behaviour
   in the sandbox and at a device alike, not the confinement's (owed below).

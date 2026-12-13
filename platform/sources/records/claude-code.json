@@ -506,7 +506,8 @@
       "none"
     ],
     "home_env": {
-      "CLAUDE_CONFIG_DIR": "{home}/.claude"
+      "CLAUDE_CONFIG_DIR": "{home}/.claude",
+      "CLAUDE_CODE_TMPDIR": "{home}/tmp"
     },
     "files": {
       "{home}/.claude/settings.json": "{\"cleanupPeriodDays\": 100000000}",

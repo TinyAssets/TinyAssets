@@ -79,7 +79,7 @@ import { DAEMON_LABEL, accountOf, helperDaemon, SYSTEMS } from "../install/syste
 import { confinement, engineCommand, homeReach } from "../runner/confine.ts";
 import { dataFolder, deviceLayout, engineHomeName } from "../runner/layout.ts";
 import { signIn, type SigninReport } from "../runner/signin.ts";
-import { engineHome } from "../runner/signins.ts";
+import { engineHome, engineHomeEnv } from "../runner/signins.ts";
 
 /**
  * Claude Code 2.1.309's own bound on a `security` call: past it the call counts as transient,
@@ -203,12 +203,14 @@ async function child(context: string, engines: string, run: string): Promise<unk
                   home: { search: homeFile?.["DLDBSearchList"] ?? null,
                           default: homeFile?.["DefaultKeychain"] ?? null } };
 
-  const env = engineEnv(ENGINE, home);
-  // This computer's confinement, as the context's runner proves it at its start, and an
-  // engine's own command kept to its home as that runner keeps it (`jail`), or as it is. The
-  // runner runs each in the engine home (`signin.ts`, `signins.ts`), so every call here runs
-  // there too: kept to its home, Claude Code exits 1 at once in a folder it can't read.
+  // Each call starts as the runner starts an engine's own command (`signin.ts`,
+  // `signins.ts`): in the engine home, on its record's environment there with the home's own
+  // temporary folder (`engineHomeEnv`). Kept to its home, Claude Code exits 1 at once with a
+  // working or temporary folder outside it.
+  const env = engineHomeEnv(ENGINE, home);
   process.chdir(home);
+  // This computer's confinement, as the context's runner proves it at its start, and an
+  // engine's own command kept to its home as that runner keeps it (`jail`), or as it is.
   const kept = await confinement("darwin", layout);
   const reach = homeReach(layout, home);
   const jailed = (jail: boolean, argv: readonly string[]) => jail
