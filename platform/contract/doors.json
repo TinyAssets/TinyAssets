@@ -127,7 +127,7 @@
         "refused": "invalid ledger request",
         "required": {
           "display_name": { "type": "string", "description": "The agent's display name" },
-          "delivery_method": { "type": "string", "description": "How the agent is reached: pull or mcp_event" }
+          "delivery_method": { "type": "string", "description": "How the agent is reached: {DELIVERY_METHODS}" }
         },
         "optional": {}, "dropped": ["command_center_id", "recipe_id"]
       },
