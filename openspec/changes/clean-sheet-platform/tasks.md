@@ -971,7 +971,8 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     moves to another subscription, never to a metered source by default (ADR-040 decision 2;
     `untangle/vendor-limit-stop`).
   - [x] The canary's full run asks for a bash call and a TinyAssets tool call and reads the run's
-    receipts (`untangle/canary-full-run`, done: `canary-full-run.md`; its live proof owed there).
+    receipts (`untangle/canary-full-run`, done: `canary-full-run.md`, proven live by stage deploy
+    run 49069307961).
   - [ ] The pair check's capture server answers the run's MCP door, so every pin proves its
     record's MCP leg (`untangle/probe-mcp-leg`).
   - [ ] The commitments-to-proof table, one row per commitment with its test or live check,
