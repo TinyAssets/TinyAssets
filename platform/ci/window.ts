@@ -7,7 +7,7 @@
  * - a manifest entry is marked `anchors` (`kit/cutover.ts` `anchored`): its file would be cut by
  *   hand inside the window, unchecked by the dry run.
  *
- *   node --experimental-strip-types platform/ci/window.ts
+ *   node --no-warnings --experimental-strip-types platform/ci/window.ts
  *
  * The founder runs it by hand before Stripe or the old stack is touched, and that run opens the
  * window (`deploy/checklist.md`); `import-window.yml` runs it again in the real window's census,

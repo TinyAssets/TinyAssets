@@ -125,8 +125,8 @@ owed rows join that branch, as the user asked: no gate system of our own here.
 6. **The doc home.** `scripts/check_shapes.py`'s `DOC_HOMES` registers `docs/commitments.md`,
    beside `docs/architecture.md`.
 7. **The gate.** `tasks.md` §9 step 10's "Before it opens" now also says that no row is owed.
-   The runner's refusal is owed below. `tasks.md`'s line is split: the table, the review rule
-   and the guard are done; the window's refusal is owed.
+   `tasks.md`'s line was split: the table, the review rule and the guard done here, the
+   window's refusal done later (`window-owed-check.md`).
 
 ## Found while building (Fact 17)
 
