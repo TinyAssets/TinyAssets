@@ -159,7 +159,8 @@ Each of these stays as it is, recorded as a `keep` in the manifest:
   its research (IQ2).
 
 The site's links to the deleted `openspec/specs` (the developers page, `lib/site.ts`,
-`llms.txt`) are no founder call: they are owed rows, for the site's cutover PR (review).
+`llms.txt`) are no founder call: they were owed rows, and went before the window
+(`untangle/site-spec-links`, `site-spec-links.md`).
 
 `templates/` names nothing that goes, so it needs no keep. Not touched either:
 - the verbatim old-store archives (IQ8);
@@ -227,12 +228,19 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
 - [ ] Markdown and the other unparsed files made exact: the docs, skills and READMEs, the brand
   receipt (regenerated, not cut), `.gitattributes`, `.gitignore`, `pre-commit` and
   `canary_secret_keys.txt` (untangle/manifest-apply-docs).
-- [ ] The ci workspace's anchored edits (`owed.ts`, `rules.ts`, `layers.ts`, `imports.ts`,
+- [x] ~~The ci workspace's anchored edits (`owed.ts`, `rules.ts`, `layers.ts`, `imports.ts`,
   `environment.test.ts`, `isolation.test.ts`, `legs.test.ts`), and the two guards that read the
   manifest (`contract/guards/rules.ts`, `literals.test.ts`), last: `rules.ts`' edit takes the helper
   its owed rows call. With them, once `untangle/stage-end` has taken out the routes phase's three
   `stage.` edits (below), no entry is anchored, so `kept`, `setAside` and the mark go too
-  (untangle/manifest-apply-ci).
+  (untangle/manifest-apply-ci).~~ `rules.ts`' edit is exact (`untangle/site-spec-links`): its
+  rows and helper went, and the edit cuts its docstring's lines on the manifest's guard and the
+  window's gate. The rest is owed anew below.
+- [ ] The ci workspace's anchored edits (`owed.ts`, `layers.ts`, `imports.ts`,
+  `environment.test.ts`, `isolation.test.ts`, `legs.test.ts`), and the two guards that read the
+  manifest (`contract/guards/rules.ts`, `literals.test.ts`). With them, once
+  `untangle/stage-end` has taken out the routes phase's three `stage.` edits (below), no entry is
+  anchored, so `kept`, `setAside` and the mark go too (untangle/manifest-apply-ci).
 - The routes phase's `stage.` edits are anchored until `untangle/stage-end` takes them out
   (`stage-host.md`, owed there), with mode `logs` (`stage-logs.md`): applied alone,
   `deploy/guards/logs.test.ts` and the binder's goldens fail, as they are meant to.
@@ -245,7 +253,9 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   `docs/commitments.md` is owed, so neither becomes a delete before then.
 - [x] The window opens only once `ci/guards/rules.ts` owes the cutover guard nothing
   (tasks.md §9 step 10). Until then only the deletion PR's own checks fail on a row left
-  (`rules.ts`' edit takes the helper; `owed.ts`' takes `"cutover"` from `GUARDS`), inside
+  (`rules.ts`' edit cuts its docstring's lines on the manifest's guard and the window's gate,
+  its helper gone with its rows in `site-spec-links.md`; `owed.ts`' takes `"cutover"` from
+  `GUARDS`), inside
   the window. The window's runner refuses to open while a row is owed
   (`untangle/window-owed-check`). Done there (`window-owed-check.md`): `platform/ci/window.ts`,
   the founder's hand-run gate that opens the window, run again by the real census before any

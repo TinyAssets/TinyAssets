@@ -44,9 +44,11 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
    path of main names a path git lists in the checkout. It reads every form the site could write:
    any of GitHub's routes (`tree`, `blob`, `raw`, `edit`, `commits`), from the repository spelled
    out, from `repo` in a template (`${repo}`, `${SITE.repo}`) or a concatenation
-   (`SITE.repo + "/blob/main/..."`), and GitHub's raw host (with or without `refs/heads`). It runs
-   on every PR, and in the dry run's ci leg on the manifest's tree, so it holds the site past the
-   cutover, where the cutover guard is deleted.
+   (`SITE.repo + "/blob/main/..."`), and GitHub's raw host (with or without `refs/heads`). The
+   spelled-out and raw-host forms are built from `legal-info.json`'s `platform_repo`, read as the
+   site reads it, so a rename moves the guard with the site; a value that is no GitHub
+   repository's URL fails the guard. It runs on every PR, and in the dry run's ci leg on the
+   manifest's tree, so it holds the site past the cutover, where the cutover guard is deleted.
 4. **`rules.ts` owes nothing**, and the manifest's edit of it is exact: its docstring's last three
    lines, the manifest's guard and the window's gate, are whole lines the edit cuts. The `anchors`
    mark goes, so the gate counts one anchored entry fewer (92). The gate now refuses on
@@ -54,6 +56,10 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
 5. **Copy left for the cutover:** the developers page's seven-handle table and Python source path
    describe the old stack, true of what serves `/mcp` until `routes`. `tasks.md`'s site line,
    the site-at-the-cutover PR's, now names them.
+6. **The shared logs read as built:** `manifest-content.md`'s note on the site's links and its
+   window line, and `window-owed-check.md`'s finding. `manifest-content.md`'s
+   `untangle/manifest-apply-ci` line named `rules.ts`' anchored edit, made exact here, so it is
+   closed as re-scoped and the rest owed anew to the same branch.
 
 ## Retro-check (Fact 17), open PRs read 2026-12-13
 

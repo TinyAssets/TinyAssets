@@ -77,7 +77,8 @@ owed, while `ci/guards/rules.ts` owes the cutover guard a row, or while a manife
 - The site's links to the old specs are the cutover guard's three owed rows, which `tasks.md` put
   in the site's cutover PR, right after `routes`, inside the window, while step 10 opens the
   window only once `rules.ts` owes nothing. The gate would never open. The links go before the
-  window, in a PR of their own; `tasks.md`'s site line and `rules.ts`' comment say so.
+  window, in a PR of their own; `tasks.md`'s site line and `rules.ts`' comment said so. They went
+  there, the rows and that comment with them (`site-spec-links.md`).
 
 ## Retro-check (Fact 17), open PRs as read on 2026-12-13
 
