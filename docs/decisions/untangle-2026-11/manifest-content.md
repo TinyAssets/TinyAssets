@@ -209,11 +209,11 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
 - [x] `scripts/main_red.py`'s junit and quarantine reading (untangle/p6-queue-helpers).
 - [x] ~~The dry run applies every edit (`edited`) and runs the edited tests instead of setting
   them aside. That needs the TS, JSON and Markdown names made exact too
-  (untangle/manifest-apply).~~
-  - The dry run applies every entry but those marked `anchors`, from the guard's own tree
-    (`applied`), and runs each edited test as its edit leaves it; a named move lands `at` a
-    line of its `to`; an applied JSON edit must parse; npm's lock is held to npm. 92 entries
-    whose names are not exact yet are marked, owed below by area (section 7).
+  (untangle/manifest-apply).~~ Done in part (section 7): the dry run applies every entry but
+  those marked `anchors`, from the guard's own tree (`applied`), and runs each edited test as
+  its edit leaves it; a named move lands `at` a line of its `to`; an applied JSON edit must
+  parse; npm's lock is held to npm. The 92 entries whose names are not exact yet are marked,
+  and owed anew below by area.
 - [ ] The import window's anchored entries made exact: the edits in `contract/`, `owner/`,
   `doors/` and `deploy/` (the `IMPORT_*`, `import` and `discard` names, the two `doors.json`
   regenerated from their sources), the named move of `SUSPENSIONS`, and the contract's three
