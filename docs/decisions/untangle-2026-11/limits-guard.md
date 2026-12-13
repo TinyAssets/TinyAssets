@@ -72,13 +72,10 @@ lacked.
   as no cap or written so the guard can (review 6318768337).
 - **A row** (six cells) ties what its Where cell names: a code span that is a path sets the file
   for the names after it, and each name resolves through that file's imports to where it is
-  defined. A record's name ties each of its number fields. Each tied number, in the Where
-  cell's order, is the next figure the row's Value cell states after the last one matched, or
-  that same figure again to the same end (a constant's copy in another unit); a figure inside
-  parentheses is an aside the matcher skips (review 6319086036, below). A figure states a
-  number as the audit writes numbers: grouped or plain; a whole or exact binary unit (`4 MiB`,
-  `256 Ki units`, `1 PiB`); a time (a name ending `_S`, `_MS`, `_DAYS`, `...S`, `...Ms`) with
-  its unit, in any unit it is exact in. A row naming a constant or static whose number the
+  defined. A record's name ties each of its number fields, and a dotted name must name a
+  field that is there. Each tied number is named in the row's Value cell by a marker just
+  before its figure (`<!--GATEWAY_POOL_SLOTS-->16 slots`), and the figure must read it exactly
+  (review 6319490113, below). A row naming a constant or static whose number the
   guard cannot work out (`Number("9")`) fails "cannot work out its number"; only a name that
   is no constant (a method a row names) passes by being in its file. Its Class cell is one of
   the audit's classes, the bullets of its first list (Fact 15's four kinds and no rate limit),
@@ -160,11 +157,12 @@ lacked.
   `MAX_PAIRINGS`, `LISTING_ANSWER_MAX`, `CARRY_MAX_BYTES`, `CONTROL_TEXT_MAX` (technical
   ceilings), `WHSEC`, `RING_MAX` (vendor limits); `HOOK_TIMEOUT_S`, `INBOUND_AGENT_MAX`,
   `RUN_FALLBACKS` (`none (owed to` its branch `)`, below).
-- The Summary recounted over every six-cell row: 225 (tier 2, owner setting 13, vendor limit
-  15, technical ceiling 192, none owed 3). Before this change the rows were 215, not the 212
-  stated (186 technical ceilings, not 183).
-- 292 names listed as no cap, by kind (a record's name covers its fields).
-- `GATEWAY_WAITERS` a new row (above): 226 rows, 193 technical ceilings.
+- The Summary recounted: before this change the rows were 215, not the 212 it stated (186
+  technical ceilings, not 183). The guard now holds its counts (each class, all rows, and the
+  names listed as no cap), so this log states none of its own.
+- Every name that bounds nothing a user does listed as no cap, by kind (a record's name covers
+  its fields).
+- `GATEWAY_WAITERS` a new row (above).
 - `MAX_INTENT_CHUNKS`' and `INTENT_TTL_S`' reasons say 40,000 MiB, and the upload at 1 MB/s
   41,943 s, about 11 hours 39 minutes.
 
@@ -209,7 +207,8 @@ ceiling with its real reason, or nothing), fixed here or owed below:
 
 ### Value matching, the JSON records and the Summary (review 6319086036)
 
-- **Research (Fact 14): which figure a number may match.** Each tied number was found anywhere
+- **Research (Fact 14): which figure a number may match** (superseded by review 6319490113's
+  named figures, below). Each tied number was found anywhere
   after the one before it, so a figure the cell states for another reason stood in for it:
   `GATEWAY_POOL_SLOTS` set to 4 passed "16 slots of 4 MiB", and `MANIFEST_PARTS` set to 64
   passed "16,384 objects of 4 MiB (64 GiB)". Two rules hold a number to the next figure: name
@@ -242,10 +241,59 @@ ceiling with its real reason, or nothing), fixed here or owed below:
 - **An owed class's branch** is held to an unticked owed line naming it in
   `docs/decisions/**/*.md`, as `scripts/review_checks.py` reads owed lines (a continuation line
   is more indented and is no bullet).
-- **`MAX_FORGET`** no longer refuses: `forgetRevoked` forgets the first 100 clients named and
-  answers the rest (`rest`) for the next call, so the row's `page` holds.
+- **`MAX_FORGET`**: listed as `page`, but it refuses. Review 6319490113 settles it below.
 - **`GATEWAY_WAITERS`' reason** counts Cloudflare's 16 KB URL beside its 128 KB of headers
   (developers.cloudflare.com/workers/platform/limits/, read 2026-12-13): about 9 MiB a class.
+
+### Named figures (review 6319490113)
+
+Four reviews running found another way past the Value cell's matching, the last one the
+"same figure again" rule (row 314, `maxFlowRows` at 10 passing on `maxOpenFlows`' "10"). By
+Fact 14 the guard's shape was researched again before more patching
+(`ta-work/untangle/limits-guard.research.md` section 6).
+
+- **The choice.** The matcher searched the prose for a figure that could state a number, by
+  rules the prose does not declare: which figure, which unit, whose. Three shapes were weighed:
+  - a structured column (`NAME = value`) leaves the prose's figures unchecked beside it;
+  - `{NAME}` placeholders filled like the doors' `spelled` need a generated copy of the audit
+    for anyone reading it as committed markdown;
+  - **named figures**: each tied figure carries its constant's name in a marker just before
+    it, `<!--GATEWAY_POOL_SLOTS-->16 slots of 4 MiB`, hidden in the rendered page.
+
+  Named figures were chosen. The guard searches for nothing: it renders each named constant in
+  the unit its figure writes and compares the text exactly. Each tied number must be named by
+  a marker; a marker must name a tied number and stand before a figure. A time (by its name's
+  unit, or the marker's `@minutes`) is written in a time unit, and nothing else is in one. A
+  rounding is only where the marker declares it (`~2`). A marker may name two constants only
+  where both read its figure exactly, and a name in two of the row's files is told apart by
+  its file's name (`codex.json:cli.login.expires.s`). A figure no marker names ties nothing.
+- **The audit converted**: a one-off script placed each marker at the span the old matcher took
+  at this head, and the new rule then checked every placement. Three markers declare a unit
+  their name does not say (`WAKE_SETTINGS.batchWindowS.high@s`, `CRON_MIN_GAP_MIN@minutes`,
+  `DAYS_KEPT@days`), and one a rounding (`MIN_RATE ~2`, "about 0.18 MiB/s"). The list's
+  intro says how a figure is named.
+- **Deleted record fields**: a dotted name whose head is a record must name a field it holds
+  (`EGRESS_LIMITS.open` deleted fails its row). The fallback, a name the file spells
+  anywhere, is kept for an undotted name that is no constant (a method).
+- **JSON a source imports**: every JSON file a Worker's or runner's source imports is read,
+  lock files and migrations aside, beside the records and `contract/*.json`.
+  `doors/shared-apps.json`'s Slack `max_skew_seconds` is named in `MAX_SKEW_S`' row (`proves`
+  holds it there, `contract/src/inbound-proof.ts`). The runner's protocols (`speaks.json`,
+  `runner-speaks.json`; `.` names a file's root) and the ranking's and starter's `version`
+  are listed as `protocol`.
+- **The vendors' own words**: Codex's `max_bytes` row and record quote Codex ("stops adding
+  files once the combined size reaches the limit defined by `project_doc_max_bytes` (32 KiB by
+  default)"). OpenRouter's `fallbacks.most` row and record quote OpenRouter (its `fallbacks`
+  "maps to OpenRouter's `models` routing" and "accepts at most 3 entries"), and the stage
+  400. Both were read 2026-12-13. The records' schema now carries the words (`said`) and,
+  for `fallbacks`, the date read.
+- **`MAX_FORGET`**: its door, `grantForgetRevoked`, is dropped (`contract/doors.json`), and
+  `uncalled-doors.md`'s Owed deletes it whole. Paging a door no one calls was surplus, so the
+  forget change of review 6319086036 is undone. The bound is a row owed to
+  `untangle/uncalled-doors-drop`, going with its door; that owed line now names its branch in
+  backticks.
+- **The counts**: the Summary's `no cap` count is the guard's too, so the log and the PR body
+  cite the Summary in place of counts of their own.
 
 ### Mutation runs
 
@@ -273,6 +321,15 @@ numbers (failing first).
 | `sources/records/codex.json` `max_bytes` 32768 to 1024 | fails: `limits-audit.md:370: sources/records/codex.json cli.definition.instructions.max_bytes is 1024, which is not the next figure ...` |
 | the Summary's vendor limit 18 to 17 | fails: `limits-audit.md:158: the Summary counts vendor limit 17, and the rows hold 18` |
 | `RUN_FALLBACKS`' class owed to `untangle/nobody` | fails: `limits-audit.md:322: untangle/nobody is owed by no unticked owed line: give it one, or class the row` |
+| `GATEWAY_POOL_SLOTS` 16 to 4, named figures (review 6319490113) | fails: `limits-audit.md:341: gateway/src/held.ts GATEWAY_POOL_SLOTS is 4, so its figure reads 4, not 16` |
+| `MANIFEST_PARTS` 16,384 to 64 | fails: `limits-audit.md:545: contract/src/limits.ts MANIFEST_PARTS is 64, so its figure reads 64, not 16,384` |
+| row 314: `CONNECTION_LIMITS.maxFlowRows` 50 to 10 | fails: `limits-audit.md:322: owner/src/connections.ts CONNECTION_LIMITS.maxFlowRows is 10, so its figure reads 10, not 50` |
+| `EGRESS_LIMITS.open` deleted from its record | fails: `limits-audit.md:237: owner/src/egress.ts names no EGRESS_LIMITS.open: correct or delete the row`, and its marker names no number the row ties |
+| `doors/shared-apps.json` `max_skew_seconds` 300 to 600 | fails: `limits-audit.md:422: doors/shared-apps.json apps.0.profile.max_skew_seconds is 600, so its figure reads 600 s, not 300` |
+| `codex.json` instructions `max_bytes` 32768 to 1024 | fails: `limits-audit.md:379: ... max_bytes is 1024, so its figure reads 1,024, not 32,768` |
+| `MAX_SKEW_S`' marker taken off its figure | fails: `limits-audit.md:422: contract/src/inbound-proof.ts MAX_SKEW_S is 300, a figure the Value cell names nowhere: write it there as <!--MAX_SKEW_S-->300 s` |
+| the Summary's `no cap` 300 to 299 | fails: `limits-audit.md:162: the Summary counts no cap 299, and the rows hold 300` |
+| `SOCKET_TICKET_S`' "30 s" written "30" | fails: `limits-audit.md:384: contract/src/socket-shape.ts SOCKET_TICKET_S is a time: write its figure in a time unit (ms, s, minutes, hours, days)` |
 
 The guard's own tests hold the rest: a renamed constant's changed value, a number both tied and
 listed, an entry naming nothing, a row naming a constant through the file that imports it, a

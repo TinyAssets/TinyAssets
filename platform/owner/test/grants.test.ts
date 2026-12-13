@@ -653,7 +653,7 @@ describe("only the owner's own act lifts a revoke", () => {
     expect(refused.message).toBe("interactive owner session required");
     expect((await kindsOf(r, "refusal")).at(-1)).toMatchObject({ decision: "deny" });
     expect(await forgetRevoked(r, [CHATGPT.client, CLAUDE.client, DOT.client]))
-      .toEqual({ forgotten: [CHATGPT.client, CLAUDE.client], rest: [], mcp_fence: t - DAY });
+      .toEqual({ forgotten: [CHATGPT.client, CLAUDE.client], mcp_fence: t - DAY });
     expect(await clients(r)).toEqual([]);
     const [receipt] = (await kindsOf(r, "outside_grant")).slice(-1);
     expect([receipt!["decision"], receipt!["session_id"] !== null]).toEqual(["forgotten", true]);
@@ -673,7 +673,7 @@ describe("only the owner's own act lifts a revoke", () => {
     expect((await failure(() => forgetRevoked(r, [CHATGPT.client]))).message)
       .toBe("only a revoked grant is forgotten; revoke it first");
     expect((await failure(() => forgetRevoked(r, []))).message)
-      .toBe("forget names at least one outside client, each once");
+      .toBe("forget names 1 to 100 distinct outside clients");
   });
 
   it("never forgets a revoked row an agent or stamped work holds", async () => {
@@ -760,15 +760,14 @@ describe("only the owner's own act lifts a revoke", () => {
     expect((await clients(r)).map((c) => c.client)).toEqual([DOT.client]);
   });
 
-  it("forgets a page of 100 distinct clients at once, answering the rest", async () => {
+  it("forgets at most 100 distinct clients at once", async () => {
     const r = await rig();
     const many = Array.from({ length: 101 }, (_, i) => i.toString(16).padStart(64, "0"));
-    expect(await forgetRevoked(r, many))
-      .toEqual({ forgotten: [], rest: [many[100]], mcp_fence: 0 });
-    expect(await forgetRevoked(r, many.slice(0, 100)))
-      .toEqual({ forgotten: [], rest: [], mcp_fence: 0 });
+    const refusal = "forget names 1 to 100 distinct outside clients";
+    expect((await failure(() => forgetRevoked(r, many))).message).toBe(refusal);
+    expect(await forgetRevoked(r, many.slice(0, 100))).toEqual({ forgotten: [], mcp_fence: 0 });
     expect((await failure(() => forgetRevoked(r, [DOT.client, DOT.client]))).message)
-      .toBe("forget names at least one outside client, each once");
+      .toBe(refusal);
   });
 
   it("moves the fence on any delete of a revoked MCP row, even around the module",

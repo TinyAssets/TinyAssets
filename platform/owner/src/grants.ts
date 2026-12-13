@@ -99,10 +99,7 @@ import { clock } from "./clock";
 
 const OUTSIDE_MODES: readonly string[] = Object.freeze(["full", "scoped", "revoked"]);
 const OUTSIDE_SOURCES: readonly string[] = Object.freeze(["mcp", "api_key"]);
-/**
- * Clients one owner forget takes, in the order named: a page of one transaction's work; the
- * rest are answered back (`rest`), for the next call.
- */
+/** Clients one owner forget names at most. */
 const MAX_FORGET = 100;
 
 /**
@@ -546,28 +543,26 @@ export class Grants {
   /**
    * The owner, in its session, forgets revoked clients, one or many, to make room under
    * its bound: a widening, receipted per client. An MCP client forgotten may come back
-   * only from a sign-in after its revoke (`grant_fences`); an API key's, not at all. It
-   * takes the first `MAX_FORGET` named and answers the rest (`rest`) for the next call.
+   * only from a sign-in after its revoke (`grant_fences`); an API key's, not at all.
    */
   forgetRevoked(session: LiveSession, clients: unknown, now: number):
-      { forgotten: string[]; rest: string[]; mcp_fence: number } {
+      { forgotten: string[]; mcp_fence: number } {
     proven(session, "session");
-    if (!Array.isArray(clients) || clients.length < 1
+    if (!Array.isArray(clients) || clients.length < 1 || clients.length > MAX_FORGET
         || new Set(clients).size !== clients.length) {
-      throw new Refusal("invalid", "forget names at least one outside client, each once");
+      throw new Refusal("invalid", `forget names 1 to ${MAX_FORGET} distinct outside clients`);
     }
     const ids = clients.map((client) => outsideClient(client));
-    const rest = ids.slice(MAX_FORGET);
     return this.#storage.transactionSync(() => {
       const forgotten: string[] = [];
-      for (const client of ids.slice(0, MAX_FORGET)) {
+      for (const client of ids) {
         const row = this.#row(client);
         if (row !== undefined) {
           this.#forget(row, session.hash, now);
           forgotten.push(client);
         }
       }
-      return { forgotten, rest, mcp_fence: this.#sql.exec<{ mcp_through: number }>(
+      return { forgotten, mcp_fence: this.#sql.exec<{ mcp_through: number }>(
         "SELECT mcp_through FROM grant_fences").one().mcp_through };
     });
   }
@@ -837,7 +832,7 @@ export const grantsDoors = Object.freeze({
    * MCP client comes back only from a sign-in after the revoke (`grants.ts`).
    */
   grantForgetRevoked(o: GrantsDoorNeeds, { session, r }: Call<ForgetRequest, "session">):
-      { forgotten: string[]; rest: string[]; mcp_fence: number } {
+      { forgotten: string[]; mcp_fence: number } {
     return o.storage.transactionSync(() => {
       const forgot = o.grants.forgetRevoked(session, r["clients"], clock());
       for (const client of forgot.forgotten) {
