@@ -90,6 +90,11 @@ moved to this branch.
      Considered: an inbound actor of its own in the ledger, beside the owner, an outside
      client and an agent's run. Every check of the owner's seat (`#sender`, `#room`,
      `#identity`) would then test it too, for one fact the door already knows.
+   - **The app's order words name the set the code runs by** (`app.js` `ORDER_WORDS`):
+     "Schedules and mail" became "A run no one waits for", and "... with a due time" the
+     same, since an inbound event's run, a run's own launch and an outside client's mail are
+     unattended while the owner's own mail is not, so "Schedules and mail" named the wrong
+     set (`place-app-overrides.md` carries the correction).
    - **A stated reset holds a run a person waits on at most a week from the refusal**
      (`VENDOR_WINDOW_S`, a `limits-audit.md` row): the reset is the untrusted VM's report, which
      may state any `Date` (`run-events.ts` `resetAt`), so a forged one years off would keep the
