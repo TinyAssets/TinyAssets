@@ -53,6 +53,30 @@ home has no cleaner.
    was cleared to free the disk, in a sandbox or on the owner's computer; starter 20.
 8. **The review 6099a nit**: `core/sync.ts`'s doc cites `Layout.scratch` and `scratchOf`, true at
    both places since the sync walks the place's `workspace` alone.
+9. **One remover, which frees what its user owns** (review 6102, Important): on the device the
+   runner is the user, and Go's module cache makes its folders 0555, so `rmSync` was refused an
+   entry (`EACCES`), the run failed, and the agent, forgotten only after the removal, stayed
+   first in line. The pruning now removes by `fsafe.ts` `remove`, the core's one way to remove
+   a tree, and `remove`, refused so, gives each directory its user owns its owner's read,
+   write and search, as `go clean -modcache` does, then removes again (`writable`: each mode
+   set on a descriptor opened `O_DIRECTORY | O_NOFOLLOW`, no link followed). Root, the
+   sandbox's runner, is never refused, so nothing changes there; every other removal by
+   `remove` on the device (its homes) gains it.
+10. **A removal that still fails is said, and moves the agent back** (Fact 8): what its user
+    may not remove (another's files in it) is written to the runner's log
+    (`<agent>'s scratch could not be cleared: <error>`), the agent marked used now, and the
+    next agent's scratch goes. The run is not failed for it, and the agent is not first in line
+    at the next run; the told event names only what went.
+11. **A stopped runner's CLI keeps its agent's scratch** (review 6102, nit): `reclaimHomes`
+    keeps the home of a run whose CLI, left by a runner that stopped, may still be going, but
+    the pruning knew only this runner's runs. A CLI's record (`<state>/clis/<run>`) now names
+    its agent on its second line, and the pruning's busy agents are the live runs' and each
+    record's whose process group is not shown gone (`busyAgents`, by the same `groupLeft`).
+12. **The image stays as it is**: `fsafe.ts`'s imports reach the engines' install bundle, which
+    the image's recipe hashes; esbuild keeps an external module's named imports though it
+    drops the code that used them. `writable` uses only what `fsafe.ts` already imported, so
+    the bundle is byte-for-byte main's and the recipe (`template.test.ts` `RECIPE`) holds: no
+    paid build for a change root never reaches.
 
 ## The research, in brief
 
@@ -78,10 +102,15 @@ home has no cleaner.
   live run's agent, their stamps with them, told with the place, freed and free bytes; a live
   run's agent kept while the disk stays low after every other went; an agent never seen and a
   live run's agent marked used now; a stamp of scratch gone forgotten, and no disk read with
-  nothing to let go; the stamps one file an agent in the place's state.
+  nothing to let go; the stamps one file an agent in the place's state. Run as an unprivileged
+  user (`setpriv --reuid=65534`, in a child process): a scratch whose folders are 0555 let go;
+  one holding root's folder kept, said on stderr, its agent marked used now, and the next
+  agent's let go.
 - `desktop/runner/device.test.ts`: the device runs the rule before each run at its layout: a
   run live at another's start has its agent marked in use, the starting run's agent marked,
-  scratch it never saw marked, a stamp of scratch gone forgotten, the index in its state.
+  scratch it never saw marked, a stamp of scratch gone forgotten, the index in its state; a
+  run's CLI record names its agent; an agent whose CLI, left by a stopped runner, is alive (a
+  real detached process, its record's start unread) marked in use at the next run.
 - `doors/guards/app-words.test.ts`: the words name the sandbox's disk or this computer's, and an
   unknown place gets none.
 - Once, by hand, on a 256 MiB tmpfs (this host is root; not in CI): a device run with an idle
@@ -102,6 +131,12 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
 | the words name the sandbox's disk wherever (`view.js`) | the words' scratch test |
 | `join(layout.scratch, agent)` for `scratchOf` (`core/scratch.ts`) | none: the same string, so no behaviour tells them apart; one spelling is held by there being one |
 | the device pushes nothing it cleared (`run.ts`) | none in CI (no low disk in the unprivileged suite); the hand run above failed. Owed below |
+| the pruning removes by `rmSync`, not `remove` (`core/scratch.ts`) | the core's 0555 test |
+| `remove` never makes the tree writable (`fsafe.ts`) | the core's 0555 test |
+| `writable` adds read and search, not write (`fsafe.ts`) | the core's 0555 test |
+| a removal that fails is thrown (`core/scratch.ts`) | the core's said-loudly test |
+| a removal that fails leaves the agent's stamp old (`core/scratch.ts`) | the core's said-loudly test |
+| the busy agents ignore the CLI records (`run.ts`) | the device's stopped-runner test |
 
 ## Untangle check
 
@@ -119,6 +154,15 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
 - Left: the device's own stores under disk pressure (the sandbox's `letGoSessions` and
   `diskLow`). Not owed: on a device the user's own disk is the ceiling (`device-runner.md`),
   and the engine stores there are the user's sessions' cache, which no line asks to clear.
+- Found (review 6102): the pruning removed by `rmSync`, a second remover beside `fsafe.ts`
+  `remove`, and neither freed a tree its non-root user owns but may not write. Fixed: one
+  `remove`, which does.
+- Found (review 6102): the agents in use were this runner's runs alone, while `reclaimHomes`
+  also keeps a stopped runner's CLIs' homes. Fixed: the CLI record names its agent, and both
+  read the same records by `groupLeft`.
+- Found: `fsafe.ts`'s import list reaches the image's recipe through the engines' bundle, a
+  hidden link a new `node:fs` name trips. Left as it is: the recipe guard says so at once
+  (`template.test.ts`), and this change keeps to the names already there.
 - One special case added: `pruneScratch` returns at once with nothing to let go, so it reads no
   disk under an area not made yet (a device's first run). It replaces the precondition that
   the area be made before pruning, which a caller had to know.

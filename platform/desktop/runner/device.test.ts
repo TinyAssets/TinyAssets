@@ -891,6 +891,46 @@ fs.writeFileSync("note.md", "a note");`);
     await closed(device);
   });
 
+  it("keeps the scratch of an agent a stopped runner's CLI may still be writing for, its " +
+     "record naming it, as in use", async () => {
+    installPi("setInterval(() => undefined, 1000);");
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart()));
+    await until("the CLI's first line posted",
+                () => doors.posted().frames.some((frame) => frame.event["type"] === "seen"));
+    // A run's record names its CLI's process, then its agent.
+    const clis = `${layout.state}/clis`;
+    expect(readFileSync(`${clis}/${RUN}`, "utf8").split("\n").slice(1)).toEqual(["main", ""]);
+    await closed(device);
+    // A stopped runner's CLI whose group is not shown gone (its start unread), for `stray`.
+    const other = spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"],
+                        { detached: true, stdio: "ignore" });
+    try {
+      await until("the other process alive", () => alive(other.pid!));
+      const [pid, boot] = processLine(other.pid!).split(" ");
+      writeFileSync(`${clis}/run_${"c".repeat(32)}`, `${pid} ${boot} null\nstray\n`);
+      mkdirSync(scratchOf(layout, "stray"), { recursive: true });
+      const OLD = Date.now() - 86_400_000;
+      markUsed(readIndex(layout), "stray", OLD);
+      const again = await runner();
+      again.device.link(true);
+      const next = `run_${"d".repeat(32)}`;
+      const before = Date.now();
+      await again.device.frame(launch(piStart({ run: next, urls: runUrls(next, SECRET) })));
+      await until("its CLI's first line posted", () =>
+        doors.posted(next).frames.some((frame) => frame.event["type"] === "seen"));
+      expect(readIndex(layout).used["stray"]).toBeGreaterThanOrEqual(before);
+      await closed(again.device);
+    } finally {
+      try {
+        process.kill(-other.pid!, "SIGKILL");
+      } catch {
+        // ended already
+      }
+    }
+  });
+
   it("carries the agent's own hooks to its CLI, by the hook program it writes and checks",
      async () => {
     installPi();

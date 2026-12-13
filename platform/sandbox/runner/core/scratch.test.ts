@@ -5,8 +5,10 @@
  * alone and never a live run's agent, each agent's folder its layout's (`scratchOf`), and what
  * went is told with the place it went at.
  */
-import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -101,6 +103,69 @@ describe("old scratch let go", () => {
     expect(pruneScratch({ ...layout, scratch: join(layout.scratch, "unmade") }, index, NOW,
                         new Set())).toBeNull();
     expect(readdirSync(index.dir)).toEqual([]);
+  });
+});
+
+/** An unprivileged user's id, as a device's runner is its user's, not root. */
+const USER = 65534;
+
+/** The place's scratch and state made `USER`'s. */
+function owned(layout: Layout): void {
+  expect(spawnSync("chown", ["-R", `${USER}:${USER}`, layout.scratch, layout.state]).status)
+    .toBe(0);
+}
+
+/**
+ * `pruneScratch` at `layout` run as `USER` in a Node of its own, with `live`: what it
+ * returned, the index after, and what it logged.
+ */
+function prunedAsUser(layout: Layout, live: readonly string[]) {
+  const core = pathToFileURL(join(import.meta.dirname, "scratch.ts")).href;
+  const script = `const { pruneScratch, readIndex } = await import(${JSON.stringify(core)});
+const layout = JSON.parse(process.argv[1]);
+const index = readIndex(layout);
+const cleared = pruneScratch(layout, index, ${NOW}, new Set(JSON.parse(process.argv[2])));
+console.log(JSON.stringify({ cleared, used: index.used }));`;
+  const ran = spawnSync("setpriv", [`--reuid=${USER}`, `--regid=${USER}`, "--clear-groups",
+                                    process.execPath, "--input-type=module", "-e", script,
+                                    JSON.stringify({ scratch: layout.scratch,
+                                                     state: layout.state, place: layout.place }),
+                                    JSON.stringify(live)], { encoding: "utf8" });
+  expect(ran.status, ran.stderr).toBe(0);
+  return { ...JSON.parse(ran.stdout) as { cleared: { evicted: string[] } | null;
+                                          used: Record<string, number> },
+           logged: ran.stderr };
+}
+
+describe("old scratch let go by its own user, not root", () => {
+  // Two agents of 77 pages and 1750 beside them leave 144 free: one gone leaves 221, not low.
+  it("frees a tree whose folders it may not write, as Go's module cache makes them (0555)",
+     () => {
+    const { layout, index } = place({ go: 77, b: 77 }, 1750, "device");
+    used(index, { go: NOW - 2, b: NOW - 1 });
+    const cache = join(layout.scratch, "go", "pkg", "mod", "example.com@v1.0.0");
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(join(cache, "go.mod"), "module example.com");
+    owned(layout);
+    chmodSync(cache, 0o555);
+    expect(prunedAsUser(layout, []).cleared?.evicted).toEqual(["go"]);
+    expect(readdirSync(layout.scratch)).toEqual(["b"]);
+  });
+
+  it("says loudly what it could not free and lets the next go, the agent marked used", () => {
+    const { layout, index } = place({ b: 77 }, 1750, "device");
+    const locked = join(layout.scratch, "theirs", "locked");
+    mkdirSync(locked, { recursive: true });
+    used(index, { theirs: NOW - 2, b: NOW - 1 });
+    owned(layout);
+    // Another's folder in its scratch (root's here), holding its 77 pages.
+    expect(spawnSync("chown", ["0:0", locked]).status).toBe(0);
+    writeFileSync(join(locked, "file"), Buffer.alloc(77 * PAGE, 3));
+    const ran = prunedAsUser(layout, []);
+    expect(ran.cleared?.evicted).toEqual(["b"]);
+    expect(ran.used["theirs"]).toBe(NOW);
+    expect(ran.logged).toContain("theirs's scratch could not be cleared");
+    expect(existsSync(join(locked, "file"))).toBe(true);
   });
 });
 

@@ -380,9 +380,61 @@ function escapedName(raw: Buffer): string {
   return out;
 }
 
-/** A tree removed, links removed as links (Node's `rm` never follows one). */
+/**
+ * A tree removed, links removed as links (Node's `rm` never follows one). A remover that is not
+ * root is refused an entry of a directory it may not write (`EACCES`; Go's module cache makes
+ * its folders 0555, and `go clean -modcache` makes each writable before removing it): then
+ * each directory of the tree it owns is given its owner's read, write and search (`writable`)
+ * and the tree removed again. Root's removal needs neither.
+ */
 export function remove(path: string | Buffer): void {
-  rmSync(path, { recursive: true, force: true });
+  try {
+    rmSync(path, { recursive: true, force: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EACCES") {
+      throw error;
+    }
+    writable(path.toString());
+    rmSync(path, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Each directory under `root` that this user owns given its owner's read, write and search,
+ * a parent before its entries are listed, its mode set on a descriptor opened `O_DIRECTORY |
+ * O_NOFOLLOW`, so a link swapped in for one is refused, never followed. Only the owner's bits
+ * are added, which give no one more than its owner already may.
+ */
+function writable(root: string): void {
+  const uid = process.getuid!();
+  for (const dirs = [root]; dirs.length > 0;) {
+    const dir = dirs.pop()!;
+    let fd: number;
+    try {
+      fd = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    } catch {
+      continue; // gone, a link, or not readable even to its owner: the removal says so
+    }
+    try {
+      const stat = fstatSync(fd);
+      if (stat.uid !== uid) {
+        continue;
+      }
+      fchmodSync(fd, (stat.mode & 0o7777) | 0o700);
+    } finally {
+      closeSync(fd);
+    }
+    const listing = opendirSync(dir);
+    try {
+      for (let entry = listing.readSync(); entry !== null; entry = listing.readSync()) {
+        if (entry.isDirectory()) {
+          dirs.push(join(dir, entry.name));
+        }
+      }
+    } finally {
+      listing.closeSync();
+    }
+  }
 }
 
 /**

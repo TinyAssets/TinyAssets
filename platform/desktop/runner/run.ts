@@ -174,10 +174,21 @@ const keyHomeName = (rec: Served, run: string) => `key-${rec.id}-${run}`;
 const KEY_HOME = new RegExp(`^key-(.+)-(${RUN_ID.source.replace(/^\^|\$$/g, "")})$`);
 
 /**
- * Where a run's CLI is named while it runs (`#spawn`, `processLine` of its process group's
- * leader): the runner's own state, never a home its CLI may write.
+ * Where a run's CLI is named while it runs (`#spawn`): `processLine` of its process group's
+ * leader, then its run's agent on a line of its own (`readRecord`), in the runner's own state,
+ * never a home its CLI may write.
  */
 const cliRecord = (layout: DeviceLayout, run: string) => `${layout.state}/clis/${run}`;
+
+/**
+ * A CLI's record as it stands: its process's line, and the agent it runs for (null in one
+ * written before records named it). Gone, an empty line.
+ */
+function readRecord(record: string): { readonly line: string; readonly agent: string | null } {
+  const [line = "", agent = ""] = (existsSync(record) ? readFileSync(record, "utf8") : "")
+    .split("\n");
+  return { line, agent: agent === "" ? null : agent };
+}
 
 /**
  * What is left in this boot of the process group a CLI's record names (`cliRecord`): its
@@ -191,7 +202,7 @@ const cliRecord = (layout: DeviceLayout, run: string) => `${layout.state}/clis/$
  * daemon's `setsid`, fork and exit), which no check here tells apart, so it is never signalled.
  */
 function groupLeft(record: string): number | "gone" | "unknown" {
-  const text = existsSync(record) ? readFileSync(record, "utf8") : "";
+  const text = readRecord(record).line;
   const [pid, boot] = text.split(" ");
   const leader = Number(pid);
   if (boot !== bootId() || !Number.isSafeInteger(leader) || leader <= 1) {
@@ -309,6 +320,23 @@ function unkept(layout: DeviceLayout): Map<string, string[]> {
     }
   }
   return held;
+}
+
+/**
+ * The agents whose scratch is in use here: each live run's (`live`), and each a stopped
+ * runner's CLI may still be writing for, its record's group not shown gone (`groupLeft`), as
+ * `reclaimHomes` keeps that CLI's home. So pruning never lets either go.
+ */
+function busyAgents(layout: DeviceLayout, live: readonly StartDoc[]): Set<string> {
+  const clis = dirname(cliRecord(layout, "x"));
+  const agents = new Set(live.map((each) => each.agent));
+  for (const run of existsSync(clis) ? readdirSync(clis) : []) {
+    const { agent } = readRecord(`${clis}/${run}`);
+    if (agent !== null && groupLeft(`${clis}/${run}`) !== "gone") {
+      agents.add(agent);
+    }
+  }
+  return agents;
 }
 
 /** Work that runs one at a time by its key (one sync here). */
@@ -771,14 +799,13 @@ export class DeviceRun {
     const program = hook === undefined ? null : this.#program();
     const folders = heldFolders(this.#place.folders,
                                 ownPaths([layout.root, ...engineReads(layout)]));
-    // Old scratch let go first while the disk is low, never a live run's agent, by the rule
+    // Old scratch let go first while the disk is low, never a busy agent's, by the rule
     // every place runs; then its agent's, the user's alone, kept between its runs as a cache,
     // made and marked used. On a full disk the user's writes fail where root's would not, so
     // the room comes first (`device-scratch-clear.md`).
     const index = readIndex(layout);
     const now = Date.now();
-    const cleared = pruneScratch(layout, index, now,
-                                 new Set(this.#place.live().map((each) => each.agent)));
+    const cleared = pruneScratch(layout, index, now, busyAgents(layout, this.#place.live()));
     if (cleared !== null) {
       this.outbox.push(cleared);
     }
@@ -857,8 +884,8 @@ export class DeviceRun {
     try {
       if (cli.child.pid !== undefined) {
         safeDirs("/", dirname(named), 0o700);
-        safeWrite(dirname(named), named, new TextEncoder().encode(processLine(cli.child.pid)),
-                  0o600);
+        safeWrite(dirname(named), named, new TextEncoder().encode(
+          `${processLine(cli.child.pid)}\n${this.start.agent}\n`), 0o600);
       }
     } catch (error) {
       // Unnamed, it would outlive a stopped runner unseen, and a key run's home would be kept

@@ -21,6 +21,7 @@ import type { EnginePlace } from "../../../contract/src/sandbox";
 
 // Spelled with its `.ts`: the desktop's scripts load the core in Node as it is
 // (`desktop/guards/node.test.ts`).
+import { remove } from "./fsafe.ts";
 import { type Layout, scratchOf } from "./layout.ts";
 
 /**
@@ -131,7 +132,15 @@ export function pruneScratch(layout: Layout, index: ScratchIndex, now: number,
     if (!low(diskOf(layout.scratch))) {
       break;
     }
-    rmSync(scratchOf(layout, agent), { recursive: true, force: true });
+    try {
+      remove(scratchOf(layout, agent));
+    } catch (error) {
+      // Its folder holds what its user may not remove (another's files): said loudly, and the
+      // agent marked used, so the next agent's goes and the next run is not stopped at it.
+      console.error(`${agent}'s scratch could not be cleared: ${String(error)}`);
+      markUsed(index, agent, now);
+      continue;
+    }
     forget(index, agent);
     evicted.push(agent);
   }
