@@ -13,7 +13,8 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, afterEach, before, beforeEach, test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 
 import { chromium } from "playwright";
 
@@ -163,6 +164,48 @@ async function shot(name) {
 after(async () => {
   await browser?.close();
   await mf?.dispose();
+});
+
+// What a test changes of the owner's saved state is put back after it, pass or fail, so one
+// failure names one test and no later one: their policy as the test found it, and no run left
+// waiting. A test whose policy later tests build on keeps it (`keepPolicy`). The owner's door
+// is the page's session: none before the first test signs in, nor once one signs out.
+let policyKept = null;
+
+/** Whether the page holds the owner's session, the one `api` calls with. */
+async function signedIn() {
+  return page.url().startsWith(`${ORIGIN}/`)
+    && await page.evaluate(() => sessionStorage.getItem("ta.app.tokens") !== null);
+}
+
+/** The owner's policy as it stands now, kept past this test for the tests after it. */
+async function keepPolicy() {
+  policyKept = (await api("policy")).body.policy;
+}
+
+beforeEach(async () => {
+  policyKept = null;
+  if (await signedIn()) {
+    await keepPolicy();
+  }
+});
+
+afterEach(async () => {
+  if (policyKept === null || !await signedIn()) {
+    return;
+  }
+  const { body: held } = await api("policy");
+  if (!isDeepStrictEqual(held.policy, policyKept)) {
+    const back = await api("policy/write", { expected_generation: held.generation,
+                                             policy: policyKept });
+    assert.equal(back.status, 200, JSON.stringify(back.body));
+  }
+  const { body: { runs, next } } = await api("runs");
+  assert.equal(next, null, "the owner's runs are more than one page");
+  for (const run of runs.filter((each) => each.state === "waiting")) {
+    const stopped = await api("agent/cancel", { run_id: run.run_id });
+    assert.equal(stopped.status, 200, JSON.stringify(stopped.body));
+  }
 });
 
 const LEASE_TOKENS = new Map();
@@ -335,6 +378,8 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   const pinned = await api("policy/write", { expected_generation: held.generation, policy: {
     ...held.policy, places: { sources: { helper: { source: "groq", connection: groq } } } } });
   assert.equal(pinned.status, 200, JSON.stringify(pinned.body));
+  // Later tests run helper on that key: the pin stays past this test.
+  await keepPolicy();
   await form.getByRole("checkbox", { name: "Read your files" }).check();
   // Every change the making sends, in order: the agent is its agent.json, so that is the
   // last write, after its folder and its AGENTS.md.
@@ -559,12 +604,6 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
   const row = page.locator("tr", { hasText: "waiter" }).first();
   await row.getByText("in your TinyAssets sandbox").waitFor();
   await row.getByText("Done").waitFor();
-  // The fallback is the owner's to take back; later tests start from none.
-  const { body: now } = await api("policy");
-  const { places: { metered: _metered, ...places } } = now.policy;
-  const back = await api("policy/write", { expected_generation: now.generation,
-                                           policy: { ...now.policy, places } });
-  assert.equal(back.status, 200, JSON.stringify(back.body));
 });
 
 test("a waiting run's moves are the ones its answer lists, and a move says Moved only once the " +
@@ -627,10 +666,9 @@ test("a waiting run's moves are the ones its answer lists, and a move says Moved
     await page.unroute("**/app/api/agent/status", listing);
     await page.unroute("**/app/api/agent/move", failed);
   }
-  // The run itself still waits: the owner stops it, so no later test finds it.
+  // The run itself still waits.
   const { body: { runs: [run] } } = await api("runs");
   assert.deepEqual([run.agent, run.state], ["drifter", "waiting"]);
-  assert.equal((await api("agent/cancel", { run_id: run.run_id })).status, 200);
 });
 
 test("a key runs only by the owner's choice, each made apart and written to their policy: the " +
@@ -638,7 +676,6 @@ test("a key runs only by the owner's choice, each made apart and written to thei
      "question's yes", { timeout: 60_000 }, async () => {
   const EVERY_SAVED = "Saved: your agents use your key whenever no plan can.";
   const NONE_SAVED = "Saved: your agents use your key only when you choose.";
-  const { body: before } = await api("policy");
   const metered = async () => (await api("policy")).body.policy.places?.metered;
   // An MCP server's key is an active `api_key` connection whose source is the server's host:
   // no model source, so never a key a run could use, shown among the keys or offered as a pin.
@@ -717,11 +754,6 @@ test("a key runs only by the owner's choice, each made apart and written to thei
     .click();
   await page.locator(".message.good", { hasText: `Disconnected ${server}` }).waitFor();
   await servers.locator("tr", { hasText: server }).waitFor({ state: "detached" });
-  // Later tests start from the policy as it was.
-  const { body: held } = await api("policy");
-  const back = await api("policy/write", { expected_generation: held.generation,
-                                           policy: before.policy });
-  assert.equal(back.status, 200, JSON.stringify(back.body));
 });
 
 test("the agent form writes no source into the agent's file: which source an agent runs on " +
@@ -805,16 +837,11 @@ test("an agent's places are the owner's policy keyed by its name, set on its pag
     .waitFor();
   assert.deepEqual(await own(), {});
   await preview.filter({ hasText: "in your TinyAssets sandbox" }).waitFor();
-  const { body: now } = await api("policy");
-  const back = await api("policy/write", { expected_generation: now.generation,
-                                           policy: before.policy });
-  assert.equal(back.status, 200, JSON.stringify(back.body));
 });
 
 test("the default places and the owner's orders are their policy, set on the Agents screen: " +
      "the platform's order shown until the owner sets one, its last place kept last",
      { timeout: 60_000 }, async () => {
-  const { body: before } = await api("policy");
   const places = async () => (await api("policy")).body.policy.places ?? {};
   await page.goto(`${ORIGIN}/app#agents`);
   const where = page.locator("section", { hasText: "Where your agents run" });
@@ -931,15 +958,10 @@ test("the default places and the owner's orders are their policy, set on the Age
     .waitFor();
   assert.deepEqual((await places()).order, {});
   assert.equal(await first.isChecked(), platform);
-  const { body: held } = await api("policy");
-  const back = await api("policy/write", { expected_generation: held.generation,
-                                           policy: before.policy });
-  assert.equal(back.status, 200, JSON.stringify(back.body));
 });
 
 test("a place choice saved from a screen drawn before another tab's save refuses, says so " +
      "and draws what is stored now, replacing nothing", { timeout: 60_000 }, async () => {
-  const { body: before } = await api("policy");
   const places = async () => (await api("policy")).body.policy.places ?? {};
   /** What another tab saves meanwhile: `places` changed by `change`, written whole. */
   const elsewhere = async (change) => {
@@ -997,10 +1019,6 @@ test("a place choice saved from a screen drawn before another tab's save refuses
   await refused.waitFor();
   assert.equal((await places()).metered.fallback, true);
   await every.and(page.locator(":checked")).waitFor();
-  const { body: held } = await api("policy");
-  const back = await api("policy/write", { expected_generation: held.generation,
-                                           policy: before.policy });
-  assert.equal(back.status, 200, JSON.stringify(back.body));
 });
 
 test("the owner signs in to a subscription inside its sandbox: the vendor's page, a code " +
