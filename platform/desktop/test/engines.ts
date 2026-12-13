@@ -9,8 +9,8 @@
 // Then this computer's confinement, proved as the runner proves it at its start
 // (`confinement`, `desktop/runner/confine.ts`): it must hold. Each engine's `verify_argv` and
 // login `status_argv` then run kept to the engine's home as the runner keeps them
-// (`engineCommand`), and must answer as each does unconfined: the same exit and output. What
-// the keychain answers there, and where Claude Code's store write lands, is recorded.
+// (`engineCommand`), and must answer as each does unconfined: the same exit and output. The
+// keychain must refuse Claude Code fast there, and its store write land in its home's file.
 //
 // Then each engine whose sign-in a device may make starts it as the runner does (`signIn`,
 // `desktop/runner/signin.ts`): its real login, on a terminal of the system's own `script`, in
@@ -165,18 +165,21 @@ for (const record of [...served().values()].filter(npmInstalled)) {
   }
 }
 
-// Recorded, not asserted: what the keychain answers Claude Code kept from securityd. It
-// writes its sign-in to `.credentials.json` only when its keychain refuses fast: a `security`
-// call past 2000 ms, or a read that exits other than 44 or 36, skips the write
+// The keychain refuses Claude Code kept from securityd, fast, so its sign-in lands in its
+// home's `.credentials.json`: it writes there only when its keychain refuses fast, and a
+// `security` call past 2000 ms, or a read that exits other than 44 or 36, skips the write
 // (`device-confine.md` §8). Unconfined in the user's session with `HOME` its engine home,
 // `security`'s add hangs and the write lands nowhere (`device-install-helper-signin.md`), so
 // nothing here writes with `security` unconfined; the unconfined `auth status` above reads,
-// a find that answers within a second there. Kept to its home: its read and write, each exit
-// and time, bounded at `SECURITY_MS`, and where its own store write lands, from a random MCP
-// client secret. No value is printed.
+// a find that answers within a second there. Kept to its home, each must hold: its read
+// exits 44 or 36 and its write fails, each within 2000 ms (bounded at `SECURITY_MS`, so a hang
+// shows as its time), and its own store write, from a random MCP client secret, exits 0 and
+// lands in the file, 0600. No value is printed.
 const SECURITY = "/usr/bin/security";
 /** Past Claude Code's own 2000 ms, a bound on a call that hangs: its answer is the time. */
 const SECURITY_MS = 10_000;
+/** Claude Code's own bound on a keychain call, past which it skips its file write. */
+const KEYCHAIN_FAST_MS = 2000;
 const claude = served().get("claude-code");
 if (claude !== undefined && npmInstalled(claude) && !failed.includes(claude.id)) {
   const home = engineHome(layout, claude);
@@ -209,8 +212,17 @@ if (claude !== undefined && npmInstalled(claude) && !failed.includes(claude.id))
   const landed = file();
   kept([bin, "mcp", "remove", "ta-probe", "--scope", "user"], SHOWN_MS);
   rmSync(credentials, { force: true });
-  console.log(`${claude.id} kept to its home, the keychain: ` +
-              JSON.stringify({ find, add, store, file: landed }));
+  const record = JSON.stringify({ find, add, store, file: landed });
+  if ((find.exit === 44 || find.exit === 36) && find.ms < KEYCHAIN_FAST_MS && add.exit !== 0
+      && add.ms < KEYCHAIN_FAST_MS && store.exit === 0 && landed?.mode === "600") {
+    console.log(`${claude.id} kept to its home: the keychain refused it fast, and its sign-in ` +
+                `landed in its home's file, 0600: ${record}`);
+  } else {
+    failed.push(`${claude.id}'s keychain, confined`);
+    console.error(`${claude.id} kept to its home: the keychain must refuse it within ` +
+                  `${KEYCHAIN_FAST_MS} ms and its sign-in land in its home's file, 0600: ` +
+                  record);
+  }
 }
 
 const terminal = SYSTEMS[deviceSystem()].terminal;

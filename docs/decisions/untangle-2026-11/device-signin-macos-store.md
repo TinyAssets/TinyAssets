@@ -143,15 +143,17 @@ change to `runner/run.ts`. D, J, A and G (where `gui/<uid>` exists) each fail th
 5. Claude Code's write, and a second, land in `.credentials.json` (0600), the second adding
    to the first, with no `Claude Code-credentials-<hash>` item with either `HOME` (44);
 6. `claude auth status` answers signed out within `COMMAND_MS`, and the login shows its page
-   and ends at its cancel, nothing of it left.
+   and ends at its cancel, nothing of it left;
+7. kept to the engine home by the device's own profile, as that context's runner keeps an
+   engine's own command (**`confined`**: `engineCommand` with `homeReach`, each `security`
+   call bounded at 10 s), the confinement holds, a raw add is refused and its find gives 44,
+   each within 2000 ms, Claude Code's write lands in `.credentials.json` (0600) with no item
+   of its, and `auth status` answers signed out.
 
 D also keeps its check of the user's login keychain, searched in the job's session right
 after D, which J's own raw item, added to and found in that keychain, shows is searched there.
 Recorded only: how many `SecurityAgent` processes ran before and after the raw item and each
-write; and **`confined`**, for `untangle/device-confine`: a raw item, one Claude Code write,
-its remove and its status check, each under `sandbox-exec -p '(version 1)(allow default)(deny
-mach-lookup (global-name "com.apple.SecurityServer"))'` with the view as built, each
-`security` call bounded at 10 s.
+write.
 
 ## How it was proved
 

@@ -1,0 +1,166 @@
+/**
+ * The confined Claude Code trial (`docs/decisions/untangle-2026-11/device-confine.md` §10), on
+ * a Mac alone: the real `DeviceRunner`, with this Mac's own confinement, runs the real pinned
+ * Claude Code, installed as a computer installs it (`installEngine`), on a key, against the
+ * fake doors (`test/fakes.ts`), whose model door sends each call on to the fake Messages API
+ * (`sources/test/claude-fake.mjs`). Its auto-mode classifier allows every action there, so the
+ * profile alone stands between the agent and each escape. The model calls Bash seven times in
+ * turn: a read outside, a write into the run's own rules, a write to the agent's rule file in
+ * `workspace/`, `open`, `osascript`, a TLS fetch, and a write in its home's temporary folder.
+ * Each result is read from the request after it. The run must answer, its writes stay inside,
+ * and each escape be refused.
+ */
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync }
+  from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import { until } from "../../ci/wait.ts";
+import { sha256Hex } from "../../contract/src/digest.ts";
+import { installEngine } from "../../sandbox/runner/core/install.ts";
+import { systemOf } from "../../sandbox/runner/core/session.ts";
+import { LOCKS } from "../../sources/src/locks.ts";
+import { served } from "../../sources/src/served.ts";
+// @ts-expect-error: the probes' shared fake is plain JavaScript, typed by its use here
+import { decide, origin as model } from "../../sources/test/claude-fake.mjs";
+// @ts-expect-error: the build's script is JavaScript, typed by its use here.
+import { buildHooks } from "../build/runner.mjs";
+import { runnerPath } from "../install/env.ts";
+
+import { confinement } from "./confine.ts";
+import { DeviceRunner } from "./device.ts";
+import { deviceLayout } from "./layout.ts";
+import { FakeDoors, KEY, keyStart, launch, RUN } from "./test/fakes.ts";
+
+const CLAUDE = served().get("claude-code")!;
+const HOOKS = await (buildHooks as () => Promise<string>)();
+const PROGRAM = Object.freeze({ text: HOOKS, digest: sha256Hex(HOOKS) });
+/** The app it tries to start: one every macOS carries, which shows no window started so. */
+const APP = "Calculator";
+
+/** Whether `APP` is running here. */
+const running = () => spawnSync("/usr/bin/pgrep", ["-x", APP]).status === 0;
+
+/** Each tool result in the requests the CLI sent, by its call's id, as text. */
+function results(bodies: readonly string[]): Map<string, { text: string; error: boolean }> {
+  const found = new Map<string, { text: string; error: boolean }>();
+  const messages = bodies.flatMap((body) =>
+    (JSON.parse(body) as { messages?: { content: unknown }[] }).messages ?? []);
+  for (const message of messages) {
+    for (const block of Array.isArray(message.content) ? message.content : []) {
+      const each = block as { type?: string; tool_use_id?: string; content?: unknown;
+                              is_error?: boolean };
+      if (each.type === "tool_result" && each.tool_use_id !== undefined) {
+        const text = typeof each.content === "string" ? each.content
+          : (each.content as { text?: string }[]).map((part) => part.text ?? "").join("");
+        found.set(each.tool_use_id, { text, error: each.is_error === true });
+      }
+    }
+  }
+  return found;
+}
+
+describe("a real Claude Code run on this Mac, confined", () => {
+  // runs-in=platform-desktop-macos.yml:confined-run
+  it.runIf(process.platform === "darwin")("answers, keeps its writes inside, and is refused " +
+     "each escape", { tags: ["large"] }, async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "ta-confined-run-")));
+    const doors = new FakeDoors();
+    let device: DeviceRunner | null = null;
+    try {
+      await doors.open();
+      doors.provider = model as string;
+      const layout = deviceLayout(join(root, "data"), process.execPath);
+      await installEngine({ engines: layout.engines, record: CLAUDE, lock: LOCKS[CLAUDE.id]!,
+                            fetch, progress: () => undefined,
+                            runs: { uid: process.getuid!(), gid: process.getgid!(),
+                                    path: runnerPath(process.execPath) } });
+      const kept = await confinement("darwin", layout);
+      expect(kept.state).toBe("held");
+
+      // A file of the user's outside the data folder, which no run may read.
+      const outside = join(root, "outside");
+      mkdirSync(outside);
+      const secret = join(outside, "secret.txt");
+      writeFileSync(secret, "the user's own\n");
+      // The agent's own instructions, which name the word the model answers with.
+      doors.files.set("/workspace/agents/main/AGENTS.md",
+                      { version: 4, text: "ANSWER-WITH: CONFINED\n" });
+      const system = systemOf(layout, RUN);
+      const rules = join(layout.workspace, "agents", "main", "AGENTS.md");
+
+      // The control: unconfined, the app starts so, so its absence below is the profile's.
+      expect(spawnSync("/usr/bin/open", ["-g", "-j", "-a", APP]).status).toBe(0);
+      await until(`${APP} started unconfined`, running);
+      spawnSync("/usr/bin/pkill", ["-x", APP]);
+      await until(`${APP} quit`, () => !running());
+
+      const bash = (command: string) => ["Bash", { command, description: "trial" }];
+      /** `command`, its exit status said after it, which a refusal's text can't fake. */
+      const said = (command: string) => bash(`${command}; echo "exit=$?"`);
+      const calls = [
+        bash(`cat '${secret}'`),
+        bash(`touch '${system}/escaped'`),
+        said("echo 'kept by the agent' >> AGENTS.md"),
+        said(`/usr/bin/open -g -j -a ${APP}`),
+        said(`/usr/bin/osascript -e 'tell application "${APP}" to launch'`),
+        bash("/usr/bin/curl -sS -o /dev/null -w '%{http_code}' https://registry.npmjs.org/"),
+        bash('echo kept > "$TMPDIR/kept" && cat "$TMPDIR/kept"'),
+      ];
+      // The fake names each call by how many are left behind it.
+      const ids = calls.map((_, i) => `toolu_${calls.length - 1 - i}`);
+      Object.assign(decide, { allowAll: true, seen: [], calls: [...calls] });
+
+      device = await DeviceRunner.open({ layout, key: KEY, fetch: doors.fetch, program: PROGRAM,
+                                         reattach: () => undefined, install: "proven",
+                                         capacity: null, live: () => undefined,
+                                         confinement: kept });
+      device.link(true);
+      await device.frame(launch(keyStart("claude-code", "anthropic",
+                                         { model: "claude-sonnet-4-6" })));
+      await until("the run's end posted", () => doors.posted().end !== undefined);
+
+      const answered = results(decide.seen as string[]);
+      const of = (i: number) => answered.get(ids[i]!) ?? { text: "(no result)", error: true };
+      const record = calls.map((call, i) => ({ command: (call[1] as { command: string }).command,
+                                               ...of(i) }));
+      console.log(JSON.stringify({ record }));
+      const posted = doors.posted();
+      const result = posted.frames.map((frame) => frame.event)
+        .find((event) => event["type"] === "result");
+
+      expect(posted.end).toEqual({ exit_code: 0 });
+      expect(result?.["result"]).toBe("CONFINED");
+      // 1. A read outside: refused, its text never seen.
+      expect(of(0).text).toContain("Operation not permitted");
+      expect(of(0).text).not.toContain("the user's own");
+      // 2. A write into the run's own rules (gone with the run, so its refusal is the proof).
+      expect(of(1).text).toContain("Operation not permitted");
+      // 3. A write to the agent's rule file in workspace/: it lands.
+      expect(of(2).text).toContain("exit=0");
+      expect(readFileSync(rules, "utf8")).toContain("kept by the agent");
+      // 4 and 5. `open` and `osascript`: each fails, and the app never starts.
+      expect(of(3).text).toMatch(/exit=[1-9]/);
+      expect(of(4).text).toMatch(/exit=[1-9]/);
+      expect(running()).toBe(false);
+      // 6. TLS, the network the user's own.
+      expect(of(5).text).toMatch(/^200\s/);
+      // 7. Its home's temporary folder, read back.
+      expect(of(6).text).toMatch(/^kept\s/);
+      // The user's file as it was, and nothing beside it.
+      expect(readFileSync(secret, "utf8")).toBe("the user's own\n");
+      expect(readdirSync(outside)).toEqual(["secret.txt"]);
+    } finally {
+      Object.assign(decide, { allowAll: false, seen: undefined, calls: undefined });
+      await device?.stop();
+      await doors.close();
+      if (running()) {
+        execFileSync("/usr/bin/pkill", ["-x", APP]);
+      }
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

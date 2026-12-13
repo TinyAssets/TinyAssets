@@ -34,11 +34,12 @@
  * landed (`.credentials.json` under `CLAUDE_CONFIG_DIR`, its mode, its top-level key names and
  * their count of entries, or a `Claude Code-credentials-<hash>` keychain item, by exit code
  * alone), then both removed; how many `SecurityAgent` processes ran; `claude auth status`'s
- * answer and time; the raw item, one write and the status check again under a profile denying
- * securityd (`confined`, recorded alone, each `security` call bounded by `CONFINED_MS`); and the
- * real `claude auth login` by `signIn`, kept as that context's runner keeps it (`confinement`,
- * its state recorded), its page shown of the record's device shape, then cancelled, every
- * process of it gone.
+ * answer and time; the raw item, one write and the status check again, each kept to the
+ * engine home as that context's runner keeps an engine's own command (`confined`:
+ * `engineCommand` with `homeReach`, the device's own profile, each `security` call bounded by
+ * `CONFINED_MS`); and the real `claude auth login` by `signIn`, kept so too (`confinement`, its
+ * state recorded), its page shown of the record's device shape, then cancelled, every process
+ * of it gone.
  *
  * D, J, A and G (where its domain is) each fail the job unless: the user's real search list and
  * default keychain are as they were; the view was written within `SECURITY_MS` and the engine
@@ -47,8 +48,11 @@
  * `security` call returned within `SECURITY_MS`; a raw add with `HOME` the engine home was
  * refused (195) and its find found none (44); both of Claude Code's writes
  * landed in `.credentials.json` (0600), the second adding to the first, with no keychain item
- * of its with either `HOME`; `auth status` answered, signed out, within `COMMAND_MS`; and the
- * login page showed and the sign-in ended at its cancel, nothing of it left. The user's login
+ * of its with either `HOME`; `auth status` answered, signed out, within `COMMAND_MS`; kept to
+ * the engine home, the confinement held, the raw add was refused and its find found none (44),
+ * each within `SECURITY_MS`, Claude Code's write landed in `.credentials.json` (0600) with no
+ * keychain item of its, and `auth status` answered, signed out; and the login page showed and
+ * the sign-in ended at its cancel, nothing of it left. The user's login
  * keychain, searched in the job's session right after D, must hold no Claude Code item; D's
  * confinement must have held, so its login ran kept as the helper's runner keeps it; and
  * nothing of the probe may be left (no item, plist, loaded service or process). It prints one
@@ -72,7 +76,7 @@ import { served, type SignsIn } from "../../sources/src/served.ts";
 import { runnerEnv } from "../helper/helper.ts";
 import { runnerPath, SYSTEM_PATH } from "../install/env.ts";
 import { DAEMON_LABEL, accountOf, helperDaemon, SYSTEMS } from "../install/system.ts";
-import { confinement } from "../runner/confine.ts";
+import { confinement, engineCommand, homeReach } from "../runner/confine.ts";
 import { dataFolder, deviceLayout, engineHomeName } from "../runner/layout.ts";
 import { signIn, type SigninReport } from "../runner/signin.ts";
 import { engineHome } from "../runner/signins.ts";
@@ -93,14 +97,11 @@ const WORK = "/private/tmp/ta-keychain-probe";
 const SECURITY = "/usr/bin/security";
 /** A home's default keychain in its own preference domain, as `security` reads it. */
 const DEFAULT_READ = [SECURITY, "default-keychain", "-d", "user"] as const;
-/** A profile allowing everything but securityd's lookup, as a confinement may deny it. */
-const DENY_SECURITYD = '(version 1)(allow default)(deny mach-lookup (global-name ' +
-  '"com.apple.SecurityServer"))';
 /** Each context the child runs in, in its order. */
 const CONTEXTS = ["D", "J", "A", "G"] as const;
 /** The view every engine home is given (`homeKeychain`). */
 const VIEW = SYSTEMS.darwin.homeKeychain!;
-/** A confined `security` call, bounded short: a hang is recorded, not waited out. */
+/** A confined `security` call, bounded past `SECURITY_MS`: a hang shows as its time. */
 const CONFINED_MS = 10_000;
 
 /** One `security` or CLI call's exit and time; its output only where a step reads it. */
@@ -155,9 +156,6 @@ async function child(context: string, engines: string, run: string): Promise<unk
   const real = process.env["HOME"] ?? "";
   const shell = (argv: readonly string[]) => timed(argv, { PATH: SYSTEM_PATH, HOME: real })
     .out.trim();
-  const jailed = (jail: boolean, argv: readonly string[]) => jail
-    ? ["/usr/bin/sandbox-exec", "-p", DENY_SECURITYD, ...argv] : [...argv];
-
   const where = {
     manager: shell(["launchctl", "managername"]),
     console: shell(["stat", "-f", "%Su", "/dev/console"]),
@@ -206,6 +204,12 @@ async function child(context: string, engines: string, run: string): Promise<unk
                           default: homeFile?.["DefaultKeychain"] ?? null } };
 
   const env = engineEnv(ENGINE, home);
+  // This computer's confinement, as the context's runner proves it at its start, and an
+  // engine's own command kept to its home as that runner keeps it (`jail`), or as it is.
+  const kept = await confinement("darwin", layout);
+  const reach = homeReach(layout, home);
+  const jailed = (jail: boolean, argv: readonly string[]) => jail
+    ? engineCommand(kept, reach, argv) : [...argv];
   const homes = { engine: home, real } as const;
   const securityEnv = (at: string) => ({ ...env, PATH: SYSTEM_PATH, HOME: at });
   const agents = () => shell(["/usr/bin/pgrep", "-x", "SecurityAgent"]).split("\n")
@@ -292,8 +296,8 @@ async function child(context: string, engines: string, run: string): Promise<unk
   const gone = { remove: removed, file: file(), keychain: found() };
   const status = authStatus(false);
 
-  // The same under a profile denying securityd, the view as the device writes it: recorded
-  // for `untangle/device-confine`, each `security` call bounded short.
+  // The same kept to the engine home, as the context's runner keeps an engine's own command,
+  // the view as the device writes it, each `security` call bounded past Claude Code's own.
   const confined = (() => {
     const raw = rawItem(home, "confined", true, CONFINED_MS);
     const cleanBefore = cleared();
@@ -307,7 +311,6 @@ async function child(context: string, engines: string, run: string): Promise<unk
   // The real login, as the runner starts it: its page shown, then cancelled.
   const started = Date.now();
   let shownMs: number | null = null;
-  const kept = await confinement("darwin", layout);
   const signing = signIn(layout, kept, ENGINE, (report: SigninReport) => {
     if (report.state === "open" && shownMs === null) {
       shownMs = Date.now() - started;
@@ -521,6 +524,10 @@ async function main(): Promise<void> {
     gone?: { remove: Ran[]; keychain: Record<string, Ran> };
     status?: Ran & { loggedIn: unknown };
     login?: { shownMs: number | null; ended: string | null; left: number };
+    confined?: { item: Record<string, Ran>;
+                 store: { before: { file: Stored | null; keychain: Record<string, Ran> };
+                          add: Ran; file: Stored | null; keychain: Record<string, Ran> };
+                 status: Ran & { loggedIn: unknown } };
     // This computer's confinement (`confinement`), as the context's runner proves it.
     confinement?: string;
   };
@@ -551,10 +558,10 @@ async function main(): Promise<void> {
          && engine?.default.exit === 0 && JSON.stringify(engine.default.paths) === system
          && engine.list.exit === 0 && JSON.stringify(engine.list.paths) === system,
          { step: c.step, view: engine ?? null });
-    const { entry, keychains, item, store, gone, status, login } = c;
+    const { entry, keychains, item, store, gone, status, login, confined } = c;
     if (entry === undefined || keychains === undefined || item === undefined
         || store === undefined || gone === undefined || status === undefined
-        || login === undefined) {
+        || login === undefined || confined === undefined) {
       return;
     }
     said(`${context}: the home's file names, as search list and default, the entry security ${
@@ -586,6 +593,23 @@ async function main(): Promise<void> {
          { before: store.before.file, writes: store.writes });
     said(`${context}: claude auth status answered, signed out, within ${COMMAND_MS} ms`,
          status.exit !== null && status.ms < COMMAND_MS && status.loggedIn === false, status);
+    // Kept to the engine home as its runner keeps an engine's own command: the keychain
+    // refuses fast, so Claude Code's sign-in lands in its home's file.
+    const jailed = confined.item;
+    said(`${context}: kept to the engine home, its confinement held, a raw add is refused and ${
+         ""}its find finds none (44), each within ${SECURITY_MS} ms`,
+         c.confinement === "held" && typeof jailed["add"]?.exit === "number"
+         && jailed["add"].exit !== 0 && jailed["add"].ms < SECURITY_MS
+         && jailed["find"]?.exit === 44 && jailed["find"].ms < SECURITY_MS,
+         { confinement: c.confinement ?? null, item: jailed });
+    said(`${context}: kept to the engine home, Claude Code's write landed in .credentials.json ${
+         ""}(0600), no keychain item of its, and auth status answered, signed out`,
+         confined.store.before.file === null && none(confined.store.before.keychain)
+         && confined.store.add.exit === 0 && confined.store.file?.mode === "600"
+         && confined.store.file.keys.length > 0 && none(confined.store.keychain)
+         && confined.status.exit !== null && confined.status.ms < COMMAND_MS
+         && confined.status.loggedIn === false,
+         { store: confined.store, status: confined.status });
     said(`${context}: the login showed its page and ended at its cancel, nothing of it left`,
          login.shownMs !== null && login.ended === "cancelled" && login.left === 0, login);
   };
@@ -611,7 +635,6 @@ async function main(): Promise<void> {
     console.log(JSON.stringify({ check: "G: no gui/<uid> domain here, so none asserted",
                                  domain: gui }));
   }
-  // Each context's `confined` is recorded alone, above: `untangle/device-confine`'s reading.
   const leftRunning = timed(["/bin/ps", "-axo", "command="], { PATH: SYSTEM_PATH }).out
     .split("\n").filter((line) => line.includes(WORK)).length;
   rmSync(WORK, { recursive: true, force: true });

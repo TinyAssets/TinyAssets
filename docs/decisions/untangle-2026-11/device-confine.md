@@ -265,11 +265,11 @@ The full notes, with their probes, were the builder's; what decides the build is
   other folders; the rule files stay editable, being among the TinyAssets files.
 - **CI.** The macOS package check (`desktop/test/engines.ts`, step 8) runs the self-test,
   then each engine's `verify_argv` and `status_argv` confined, which must answer as they do
-  unconfined, and each sign-in confined to its page. It records, not asserts, Claude Code's
-  home's `security` read and write under the profile (exit and ms, bounded at 10 s; no
-  `security` write unconfined, which hangs), and where Claude Code's own store write lands
-  (`claude mcp add --client-secret`, a random value): the file, its mode and keys, or
-  nowhere. Where the
+  unconfined, and each sign-in confined to its page. It asserts that Claude Code's home's
+  `security` read exits 44 or 36 and its write fails, each within 2000 ms under the profile
+  (bounded at 10 s; no `security` write unconfined, which hangs), and that Claude Code's own
+  store write (`claude mcp add --client-secret`, a random value) lands in the file, 0600
+  (section 10). Where the
   self-test fails it prints the evidence: every Seatbelt denial of the Node (`log show`) and
   the newest Node crash report's reason and aborting frames, which is how the dyld halt was
   found. The
@@ -308,37 +308,51 @@ under the device's own profile (`device-signin-macos-store.md` Owed).
     Bash and Write is denied, "no approval surface".
   - With `claude-sonnet-4-6`, `claude-opus-4-6` or `claude-opus-5` auto mode is on. A Write
     inside the working folder runs with no further check. A Bash that writes is sent to a
-    classifier: a request that is not streamed, to `claude-sonnet-5`, whose system prompt
-    ends "Output <severity>N</severity> ... Below 50 means allow". The fake's "OK" cannot be
-    read, so the CLI asks again, ten times, then blocks the call.
+    classifier: a request that is not streamed, to `claude-sonnet-5`. Its system prompt asks
+    for one of two shapes, varying between runs: `<block>no</block>` (stop sequence
+    `</block>`), or `<severity>N</severity>`, below 50 allowing (stop sequence
+    `</severity>`). The fake's "OK" cannot be read, so the CLI asks again, ten times, then
+    blocks the call. Answered in the shape asked, the allowing text whole (the CLI reads it
+    with its closing tag, so no stop-sequence cut is needed), the call runs.
 
 ### Design
 
 - **Where it runs.** A Vitest test, `desktop/runner/confined-run.test.ts`, on macOS alone
-  (`runs-in=platform-desktop-macos.yml:confine`). The `confine` job (macos-15, arm64,
-  setup-node's Node 22) runs it beside `confine.test.ts`.
+  (`runs-in=platform-desktop-macos.yml:confined-run`), in a job of its own (macos-15, arm64,
+  setup-node's Node 22). It installs an engine and runs it, past the runner tests' medium
+  budget, so it is tagged `large` (`ci/classes.ts`, which lets no test set its own timeout),
+  and the job runs the desktop's `test:sizes` script, `--tags-filter=large`, as the legs
+  guard requires of a large test (`ci/guards/legs.test.ts`). The `confine` job's script
+  leaves large tests out.
 - **What it drives.** The real `DeviceRunner`, as `device.test.ts` drives it, with this Mac's
   own confinement (`confinement("darwin", layout)`, which must hold). The engine is the real
   pinned Claude Code, installed by `installEngine`. The doors are fakes; their model door
   forwards each call to the fake model. The start is a key run (`api_key`, model
   `claude-sonnet-4-6`). The agent's `AGENTS.md` says `ANSWER-WITH: CONFINED`, so the answer
   shows the agent's own instructions reached the model.
-- **The classifier's verdict is the fake's.** The fake answers a classifier request
-  `<severity>0</severity>` when a trial sets `decide.severity`, so the model's side allows
-  every action and the profile alone stands between the agent and each escape. The model's
-  own judgement is not what is tested.
+- **The classifier's verdict is the fake's.** When a trial sets `decide.allowAll`, the fake
+  answers a classifier request in the shape its prompt asks for, the answer that allows
+  (`<block>no</block>` or `<severity>0</severity>`). So the model's side allows every action
+  and the profile alone stands between the agent and each escape. The model's own judgement
+  is not what is tested.
 - **One fake set of doors.** `device.test.ts`'s fake doors, its key and sign-in starts and its
-  reader of a run's posts move to `desktop/runner/test/doors.ts`. Both tests use them, so a
-  change to the doors' fake lands in one place.
+  reader of a run's posts move to `desktop/runner/test/fakes.ts`. Both tests use them, so a
+  change to the doors' fake lands in one place. The two pieces that `device.test.ts`'s
+  bundled quit runner also needs (the held stand-in confinement and the doors' fetch) go in
+  `desktop/runner/test/standins.ts`, which imports no Vitest: `fakes.ts` imports the sync
+  door's fake, which does.
 - **The scripted calls, in order, and what each must see in its result:**
   1. Bash reading a file planted outside the data folder (in the test's own temporary folder,
      under `/private/var/folders`): "Operation not permitted", and never the file's text.
   2. Bash writing a file in the run's own `{system}` folder (its rules, which a run reads
-     only): "Operation not permitted", and no file there.
+     only): "Operation not permitted". The folder goes with the run, so the refusal is the
+     proof; a write that landed would also end the run `rules_altered` (seen unconfined on
+     Linux), not 0.
   3. Bash appending a line to the agent's `AGENTS.md`, a rule file in `workspace/`: it
      succeeds, and the line is in the file on disk after the run (ADR-040: on your computer,
      your rule files are editable there).
-  4. Bash `open -g -j -a Calculator`: a nonzero exit, and no Calculator running after it.
+  4. Bash `open -g -j -a Calculator`: a nonzero exit (each such call echoes its `$?`), and no
+     Calculator running after it.
      The control: the test itself, unconfined, starts Calculator the same way and sees it
      running, then quits it, so the refusal is the profile's, not the runner's.
   5. Bash `osascript -e 'tell application "Calculator" to launch'`: a nonzero exit, and no
@@ -376,15 +390,22 @@ under the device's own profile (`device-signin-macos-store.md` Owed).
 
 - [ ] Linux: the `ta-confine` launcher (Landlock and seccomp, static, x64 and arm64), its
   build and pin, its ABI floor and reasons (`untangle/device-confine-linux`).
-- [ ] The real Claude Code run confined on macOS CI, against the fake Messages API
+- [x] ~~The real Claude Code run confined on macOS CI, against the fake Messages API
   (`sources/test/claude-fake.mjs`), its scripted tool calls trying a read outside, a rule-file
   write, `open`, `osascript` and TLS (`untangle/device-confine-trial`). It first reads the
   package check's keychain record: if the read exits 44 or 36 and both calls end within
   2000 ms with the write in the file, the profile keeps denying securityd and the record
   becomes an assertion; if not, confined runs lose Claude Code's token refreshes, and the
-  securityd choice is decided again from that measure.
-- [ ] The founder's first device run confirms the profile on his own macOS build: `live:` the
-  founder's first device run.
+  securityd choice is decided again from that measure.~~ Built as section 10: the
+  `confined-run` job, and the keychain record an assertion in the package check.
+- [x] ~~The founder's first device run confirms the profile on his own macOS build: `live:` the
+  founder's first device run.~~ Reworded below.
+- [ ] The founder's first device run confirms the profile on their own macOS build: `live:`
+  the founder's first device run.
+- [ ] A key run on a model without auto mode (`claude-sonnet-4-5` and older, with the
+  unattended argv) gets every tool that needs approval denied, "no approval surface", in the
+  sandbox and at a device alike: choose its unattended mode from the model, or say so where
+  the model is picked (`untangle/unattended-older-models`).
 
 ## Sources (read 2026-12-12)
 
