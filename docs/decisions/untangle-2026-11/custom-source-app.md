@@ -58,11 +58,18 @@ key.
    copies, not the file, and the blob binds first (64 models of 16 tiers are refused at the
    seal). The largest measured, 24 models of 16 price tiers filling the blob, is a 48 KB file
    compact, 121 KB at indent 4 and 223 KB at indent 10, the most `JSON.stringify` writes, and
-   connects at indent 10 (`connect.test.ts`). The fields not sealed are the check's short
-   lists. A file past 256 KiB, escaped character by character, padded or indented deeper, is
-   refused naming the limit; the fix is to write it compact. 1 MiB was weighed: it would take
-   only such files, at four times a full draw's cost (about 3.5 s of CPU, the read of a 1 MiB
-   record measured at 3.5 ms, against 1.5 s), so 256 KiB stays. At one chunk a record, one
+   connects at indent 10 (`connect.test.ts`, its blob within `MODEL_RECORD_MAX` of the
+   ceiling). The fields not sealed are each bounded by the check: its name 128 characters,
+   every URL and cited page `URL_MAX` (2,048, the gateway's one constant, now exported;
+   review 6320294474 found `help_url` and the cited pages unbounded, so a small sealed record
+   could carry a 300 KB `help_url`), at most 16 engines and 16 model patterns of 200, the
+   reads' paths a few short keys, and at most 8 routers of 32 patterns: about 100 KB compact
+   at their widest, so any record that connects is under 256 KiB written compact. A file
+   past 256 KiB, escaped character
+   by character, padded or indented deeper, is refused naming the limit; the fix is to write
+   it compact. 1 MiB was weighed: it would take only such files, at four times a full draw's
+   bytes (1,000 MiB against 250 MiB) and about 2.3 times its CPU as measured (3.5 s against
+   1.5 s, the read of a 1 MiB record 3.5 ms), so 256 KiB stays. At one chunk a record, one
    draw could read 1,000 x 4 MiB; at this ceiling it reads at most 250 MiB, about 1.5 s of CPU
    as measured (decode and parse 1.0 ms, the record check 0.5 ms, a record at the ceiling).
    The largest bundled record is 20,251 bytes. Capping a draw's total bytes was the

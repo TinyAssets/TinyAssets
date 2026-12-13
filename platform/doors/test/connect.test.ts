@@ -16,7 +16,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONNECT_CALLBACK, CONNECTED_PAGE } from "../src/config";
 import { base64url } from "../../contract/src/envelope";
 import { ORIGIN } from "../../contract/src/identity";
-import { EGRESS_BODY_MAX, INLINE_BYTES } from "../../contract/src/limits";
+import {
+  CONNECTION_BLOB_MAX, EGRESS_BODY_MAX, INLINE_BYTES, MODEL_RECORD_MAX,
+} from "../../contract/src/limits";
 import { SOURCE_RECORD_MAX } from "../../sources/src/catalog";
 import type { DoorsEnv } from "../src/env";
 import { connectCookie } from "../src/session";
@@ -444,9 +446,18 @@ describe("an owner's own record", () => {
     expect(new TextEncoder().encode(text).byteLength).toBeGreaterThan(200_000);
     expect(new TextEncoder().encode(text).byteLength).toBeLessThanOrEqual(SOURCE_RECORD_MAX);
     await written(app, text);
+    const { environment, calls } = spied();
     const answer = await post(app, "connections/key",
-                              { source: "my-llm", key: "own-good-tiers", origin: ORIGIN_OWN });
+                              { source: "my-llm", key: "own-good-tiers", origin: ORIGIN_OWN },
+                              environment);
     expect(answer.status, await answer.clone().text()).toBe(200);
+    // The seal is what bounds it: its blob within a model's room (`MODEL_RECORD_MAX`) of the
+    // ceiling, where a 25th model's sealed text (about 2,650 characters) does not fit; a
+    // credential that sealed less, so a larger record connecting, fails here.
+    const commit = calls.find((made) => made.method === "connectionCommit")!;
+    const { blob } = JSON.parse(commit.args)[1] as { blob: string };
+    expect(blob.length).toBeLessThanOrEqual(CONNECTION_BLOB_MAX);
+    expect(blob.length).toBeGreaterThan(CONNECTION_BLOB_MAX - MODEL_RECORD_MAX);
   });
 
   it("is refused past SOURCE_RECORD_MAX, never read: by the key door in its words, and told in " +

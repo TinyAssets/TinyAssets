@@ -18,6 +18,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { PLATFORM } from "../../ci/paths";
+import { URL_MAX } from "../../contract/src/egress-scope";
+import { ownerRecord } from "../src/catalog";
 import { sourceRecord } from "../src/check";
 import { SourceRecordError } from "../src/schema";
 
@@ -317,5 +319,42 @@ describe("a run moved off its sign-in, or code loaded into its CLI", () => {
     })],
   ])("refuses %s", (_what, record) => {
     expect(accepted(record)).toBe(false);
+  });
+});
+
+describe("an owner's record's fields the seal does not carry", () => {
+  const origin = "https://llm.example.com";
+  const own = (extra: Json): Json => ({
+    id: "my-llm", display_name: "My LLM", connect: ["api_key"], curated: false,
+    provider: "custom", apis: [{ api: "openai-completions", base_url: `${origin}/v1` }],
+    auth: { header: "authorization", scheme: "Bearer" }, verify_url: `${origin}/v1/models`,
+    endpoints: [{ origin, paths: ["/v1/*"], methods: ["POST", "GET"] }], engines: [],
+    models: [{ id: "m1", name: "M1", reasoning: false, input: ["text"], contextWindow: 128000,
+               maxTokens: 8192, cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }],
+    ...extra });
+  /** A canonical URL under the endpoints' `GET`, of `chars` characters. */
+  const url = (chars: number) => `${origin}/v1/${"a".repeat(chars - `${origin}/v1/`.length)}`;
+  const listing = (at: string, cite: string) => ({ listing: { url: at, rows: ["data"], id: ["id"],
+                                                              cite } });
+  const fits = (record: Json) => {
+    try {
+      ownerRecord("my-llm", record);
+      return true;
+    } catch (error) {
+      if (!(error instanceof SourceRecordError)) {
+        throw error;
+      }
+      return false;
+    }
+  };
+
+  it.each([
+    ["help_url", (chars: number) => own({ help_url: url(chars) })],
+    ["a listing's url", (chars: number) => own(listing(url(chars), `${origin}/docs`))],
+    ["a cited page", (chars: number) => own(listing(`${origin}/v1/models`, url(chars)))],
+  ])("bounds %s by the gateway's URL_MAX, so the seal's bound is every connectable record's",
+     (_what, record) => {
+    expect(fits(record(URL_MAX))).toBe(true);
+    expect(fits(record(URL_MAX + 1))).toBe(false);
   });
 });

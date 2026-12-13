@@ -15,7 +15,7 @@ import { RUN_HEADER } from "../../contract/src/egress.ts";
 import {
   allows, answerPath, type CreditRead, creditRead, HEADER, ID as PROVIDER, keyExchangeSource,
   type Source,
-  type ListingRead, listingRead, source as gatewaySource,
+  type ListingRead, listingRead, source as gatewaySource, URL_MAX,
 } from "../../contract/src/egress-scope.ts";
 import { HEX64 } from "../../contract/src/ids.ts";
 import { RUN_FALLBACKS } from "../../contract/src/limits.ts";
@@ -86,8 +86,9 @@ function checker(id: string) {
       url = null;
     }
     if (url === null || url.protocol !== "https:" || url.href !== value || url.hash !== ""
-        || url.search !== "" || url.username !== "" || url.password !== "") {
-      fail(`${what} is a canonical https URL without a query`);
+        || url.search !== "" || url.username !== "" || url.password !== ""
+        || url.href.length > URL_MAX) {
+      fail(`${what} is a canonical https URL without a query, of at most ${URL_MAX} characters`);
     }
     return value as string;
   };
