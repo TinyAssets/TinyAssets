@@ -152,3 +152,41 @@ the tag; `platform.json` `forward.changes` gains the fifth entry, naming the san
   sandbox at 100% at once, marked `-f4`; the canary's full run then ends `completed`. Done
   (run 49035968664: the pair passed its standing checks, the sandbox served at 100% at once as
   `-f4`, and the canary's full run passed on pi).
+
+## The install's staging off `/tmp` (2026-12-13)
+
+Claude Code's own temporary folder joined its record's `home_env` (#6047, `device-confine.md`
+§10). The core's install reads `home_env`, so the image moved. `sandbox-template.yml
+mode=build` on main 6c9582304 (run 49049745559, job 150875679197) failed at `[builder 11/13]`:
+`Error: Cannot find module '/tmp/ta-install/install-engines.mjs'`.
+
+**What the log shows.** Steps 1 to 5 were `CACHED` from #6032's build, step 5 being `COPY
+install-engines.mjs /tmp/ta-install/install-engines.mjs`, whose bundle had not changed. Step 6
+(`engines.json`, which holds the records' `home_env`) and every step after it ran fresh, on
+step 5's layer restored from the cache. At step 11, the file step 5 had copied into `/tmp` was
+not there. What the cached steps 2 to 4 left outside `/tmp` was: the Node under
+`/usr/local` (step 2) ran the install and failed only to find its module. #6032's build
+passed because it cached nothing, so steps 5 to 11 ran on one machine without a restore.
+
+**What E2B says.** Each layer command (`.copy()`, `.run_cmd()`) makes a layer, cached by its
+command and inputs and reused when they match "any previous build". A copy's files are cached
+by their content (docs.e2b.dev/template/caching, read 2026-12-13). E2B documents nothing about
+`/tmp` in a restored layer, and the build host's mount of it is not ours to read. The base
+image is Debian (`e2bdev/base`, its history read from the registry). There `/tmp` may be a
+tmpfs or cleaned at each boot. The Filesystem Hierarchy Standard leaves it so ("Programs must
+not assume that any files or directories in `/tmp` are preserved between invocations"), and
+promises that `/var/lib` keeps its files across reboots.
+
+**The fix.** The install's staging folder moves to `/var/lib/ta-install` (`image.ts`
+`install_dir`). It is still removed by the step that runs the install, so the image keeps
+none of it. Nothing else in the recipe stages across layers: step 2 fetches, checks, unpacks
+and removes Node's tarball in `/tmp` within its one command, and the loader is copied to its
+own path. The recipe moves (`template.test.ts` `RECIPE`), and with it the tag, to
+`tinyassets-sandbox:sf3784618f138a34a`. Steps 1 to 4 stay cached; steps 5 to 13 build fresh.
+
+A build runs from `main` alone, so the pin follows it in a PR of its own:
+
+- [ ] `sandbox-template.yml mode=build` on main at this fix's merge builds
+  `sf3784618f138a34a` and passes its standing checks; its `passed-json` artifact, byte for
+  byte, then the pin in `sandbox/wrangler.jsonc` and a sixth `forward.changes` entry naming
+  the sandbox: `land/template-pin-claude-tmpdir`.
