@@ -133,11 +133,11 @@ Each was run with no `TMPDIR`, `TMP` or `TEMP` given, as on CI; M5 with this hos
 
 ## Retro-check
 
-- Open PRs: #6086 (`untangle/app-e2e-restore`) edits `doors/test/app.e2e.mjs`'s imports and
-  adds hooks after each test; this adds two imports beside its line and a test before its first
-  sign-in, which its hooks pass over (no session yet). #6093, #6078 and #6069 touch `tasks.md`,
-  which this changes in its own item alone. None touches the legs, `own-workerd.mjs`,
-  `e2e-doors.mjs` or `temp.ts`.
+- #6086 (`untangle/app-e2e-restore`), merged while this was built, added hooks around each of
+  the browser test's tests; merged in, the test passes whole (50, with no temp folder named and
+  with this host's `TMPDIR=/tmp`), its hooks passing over this test, which runs before any
+  sign-in. Open PRs #6093, #6078 and #6069 touch `tasks.md`, which this changes in its own
+  item alone. None touches the legs, `own-workerd.mjs`, `e2e-doors.mjs` or `temp.ts`.
 - `untangle/budgets-remeasure` measures Vitest reports, which no leg here writes.
 
 ## Owed
