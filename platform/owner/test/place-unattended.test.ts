@@ -21,7 +21,7 @@ import { dm, MCP, MUSE, signedIn, subscription } from "./ledger-support";
 import {
   ALL_SCOPES, defineAgent, OPEN_RECORD, ownerPlaces, ownerRun, ownerWaits, runBinding,
 } from "./runs-support";
-import { drainDue, failure } from "./support";
+import { drainDue, failure, storesOn } from "./support";
 
 /** Claude Code on the owner's plan, which no sandbox here has signed in. */
 const MAIN = Object.freeze({ engine: "claude-code", scopes: ALL_SCOPES });
@@ -237,9 +237,16 @@ describe("a run handed to the owner's own AI app's agent", () => {
     const muse = await ownMuse(r);
     const run = await scheduled(r, "never mind");
     expect(run.place).toBe(`main:${muse.agent}`);
+    const [{ handed }] = await r.sql("SELECT handed FROM run_offers WHERE run = ?", run.run_id);
     await r.stub.agentCancel(r.bind(), { run_id: run.run_id });
     expect(await status(r, run)).toMatchObject({ state: "failed", code: "cancelled" });
     expect((await r.stub.mailboxRead(muse.client, { limit: 10 })).messages).toEqual([]);
+    // Withdrawn unread, the hand-off reads as never read, and is withdrawn once only.
+    expect(await r.in((_i, state) => {
+      const { ledger, gate } = storesOn(state);
+      return gate.write(() => [ledger.handoffRead(String(handed), muse.agent),
+                               ledger.withdraw(String(handed), muse.agent)]);
+    })).toEqual([false, false]);
   });
 
   it("read, then stopped, is settled unknown, and a reply after the Stop runs nothing",

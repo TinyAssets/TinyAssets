@@ -159,6 +159,12 @@ export function pairRoom(a: string, b: string): string {
 }
 
 /**
+ * A recipient row's states before its agent read it: queued, rung (`woken`), or held back by
+ * the agent's own wake cap (`held_cap`).
+ */
+const UNREAD: readonly string[] = ["queued", "woken", "held_cap"];
+
+/**
  * The mail to the owner's own agents that no run has taken: each agent's rows by
  * `recipients_by_state`, an index seek an agent.
  */
@@ -2507,7 +2513,8 @@ export class Ledger {
    * now, or gone with its agent; one read stays the reader's.
    */
   withdraw(messageId: string, agentId: string, now: number = clock()): boolean {
-    const unread = this.handoffRead(messageId, agentId) === false;
+    const state = this.#stateOf(messageId, agentId);
+    const unread = state === undefined || UNREAD.includes(state);
     if (unread) {
       this.#restate("UPDATE ledger_recipients SET state = 'failed', unacked = 0, changed_at = " +
                       "?, failed_reason = ? WHERE message_id = ? AND agent_id = ?", now,
@@ -2517,16 +2524,22 @@ export class Ledger {
   }
 
   /**
-   * Whether the agent `agentId` has read the mail `messageId`, by its recipient row: not while
-   * it is queued, rung (`woken`) or held back by the agent's own wake cap (`held_cap`), nor once
-   * gone with its agent; null once the agent replied to it, the mail answered. A read.
+   * Whether the agent `agentId` has read the mail `messageId`, by its recipient row: true once
+   * read or acked; false while unread (`UNREAD`), once failed unread (withdrawn, or never
+   * delivered), or gone with its agent; null once the agent replied to it, the mail answered.
+   * A read.
    */
   handoffRead(messageId: string, agentId: string): boolean | null {
-    const state = this.#sql.exec<{ state: string }>(
+    const state = this.#stateOf(messageId, agentId);
+    return state === "replied" ? null
+      : state !== undefined && state !== "failed" && !UNREAD.includes(state);
+  }
+
+  /** The state of the mail `messageId`'s recipient row for `agentId`, if it has one. A read. */
+  #stateOf(messageId: string, agentId: string): string | undefined {
+    return this.#sql.exec<{ state: string }>(
       "SELECT state FROM ledger_recipients WHERE message_id = ? AND agent_id = ?", messageId,
       agentId).toArray()[0]?.state;
-    return state === "replied" ? null
-      : state !== undefined && !["queued", "woken", "held_cap"].includes(state);
   }
 
   /**

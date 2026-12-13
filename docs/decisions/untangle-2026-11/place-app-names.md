@@ -19,9 +19,10 @@ decisions 1, 3 and 5). ADR-040 holds the decisions; this file holds what the res
 - **Whether the hand-off was read** is the mailbox's own record: the recipient row of the mail in
   the run's offer (`run_offers.handed`), which `ledger.ts` `withdraw` read inline (`queued`,
   `woken` or `held_cap` is unread).
-- **A wake record's `vendor`** is a company name. Its one reader was `agent/doorbell/kinds`,
-  which served it as `{ id, vendor, agents }`; the app shows only `agents`
-  (review 6319476334).
+- **A wake record's `vendor`** is a company name. `contract/src/wake-records.ts` `methodsSaid`
+  reads it to spell `agent_register`'s `{DELIVERY_METHODS}` as "method (vendor)", and keeps
+  it. `agent/doorbell/kinds` served it as `{ id, vendor, agents }`, and the app shows only
+  `agents` (reviews 6319476334, 6320227881).
 - **Market leaders** (read 2026-12-13): VS Code's sessions list shows each session's "status,
   harness, and file changes", sessions of Copilot CLI, Claude Code and Codex
   (code.visualstudio.com/docs/copilot/chat/chat-sessions); GitHub picks an agent by its product
@@ -43,12 +44,14 @@ decisions 1, 3 and 5). ADR-040 holds the decisions; this file holds what the res
    hand-off was read").
 2. **One reading of a main place** (`RunHost.appOf`, `Launcher`): its client's vendor, as its
    sign-in knew it, never its delivery method or the name it registered. Whether it read the
-   hand-off is `RunHost.read`, the ledger's one read rule (`Ledger.handoffRead`), which
-   `withdraw` uses too.
+   hand-off is `RunHost.read`, the ledger's read (`Ledger.handoffRead`): true once read or
+   acked, false while unread, failed unread or gone, null once replied. Its unread states are
+   one list (`UNREAD`), which `withdraw` reads too.
 3. **The words**: `placeWords` takes the answer and names the app, with "(its own name, not
    verified)" for an unverified one, as Connected apps says; `runLine` and Past runs' "Where"
    add the hand-off's state; the owner's notices name the app the same way.
-4. **`agent/doorbell/kinds` answers `{ id, agents }`**: the record's `vendor` had no reader there.
+4. **`agent/doorbell/kinds` answers `{ id, agents }`**: the app, the route's one reader, read no
+   `vendor` there.
 5. **Cut**: the app a move would hand a run to ("Move to your Claude agent") needs `movable` to
    carry a place per kind, a shape of its own (Owed).
 
@@ -79,17 +82,19 @@ once an agent goes).
 ## Untangle
 
 Fixed in scope: the notices' place words, which named a vendor's own agent by its raw id; the
-unread rule spelled inline in `withdraw`, now `Ledger.handoffRead`, read by the receipt too;
-`agent/doorbell/kinds` serving the record's `vendor`, which nothing read. The diff adds no shim,
-alias, copied value or special case: one host reading names a main place, and every run answer
-is the one receipt.
+unread states spelled inline in `withdraw`, now one list (`UNREAD`) it shares with the
+receipt's read (`Ledger.handoffRead`);
+`agent/doorbell/kinds` serving the record's `vendor`, which the app, the route's one reader,
+never read. The diff adds no shim, alias, copied value or special case: one host reading names
+a main place, and every run answer is the one receipt.
 
 ## Owed
 
 - [ ] The app naming the AI app a move hands a run to ("Move to your <app> agent"): the run's
   `movable` carrying, for a vendor's own agent, the place `#pick` would choose, and its app
   (`untangle/place-app-moves`).
-- [ ] The line in `untangle/place-app-overrides`'s log naming this branch, and the lines it
+- [x] ~~The line in `untangle/place-app-overrides`'s log naming this branch, and the lines it
   points here from `place-app.md` and `place-unattended.md`, ticked as done here but for the
   moves' naming, once #6076 lands (#6076, at its merge of main, or this PR's merge of it if it
-  lands first).
+  lands first).~~ Done at this PR's merge of #6076: `place-app-overrides.md`'s line, ticked;
+  `place-app.md`'s and `place-unattended.md`'s already point there, ticked by #6076.
