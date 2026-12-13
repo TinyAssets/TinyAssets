@@ -11,10 +11,11 @@
  * without a ref, as a compiled template leaves it (`"".concat(d, "/tree/main/x")`) or as a
  * value joined on after a `/` (`"tree/main/x"`). A bare route word (`"search"`) is no link. A
  * link that runs to the end of a script's literal fails when the script joins more after it
- * (`joinedAfter`). So does a value's link to a path whose end the check cannot read: where it
- * stops at a tab, CR, LF or mark with more after it, or at a `${` (`READS_ON`), the check
- * refuses it rather than model more of the browser; one that stops at other whitespace or its
- * text's end reads as it stops, as prose ends a URL there. A link also fails that names no
+ * (`joinedAfter`). So does a value's link to a path whose end the check cannot read: where the
+ * browser, which drops tabs, CRs and LFs and encodes marks, would add anything but marks to the
+ * path before a space or its text's end (`READS_ON`), the check refuses it rather than model
+ * more of the browser; one followed by only marks and those dropped characters before a space
+ * or its text's end reads as it stops, as prose ends a URL there. A link also fails that names no
  * ref, a ref other than main, or a route other than `TREE`'s and `ELSEWHERE`'s, or a GitHub
  * repository other than the legal record's `platform_repo` named outside a script's literal;
  * and so does a file it cannot decode.
@@ -47,8 +48,8 @@ const ROUTES = [...TREE, "pull", "pulls", "releases", "wiki", "issues", "actions
 /**
  * The ends of a link in a decoded text, besides whitespace: marks, characters the browser
  * percent-encodes into a path, which a page or a value also uses to end a URL (an attribute's
- * quote, a tag); and a template's substitution, `${`. `GOES_ON` and `READS_ON` are built from
- * these and from `DROPPED`.
+ * quote, a tag); and a template's substitution, `${`. `GOES_ON` is built from these, and
+ * `READS_ON` from `MARKS` and `DROPPED`.
  */
 const MARKS = String.raw`"\x60<>`;
 const SUBSTITUTION = String.raw`\$\{`;
@@ -57,7 +58,7 @@ const DROPPED = String.raw`\t\r\n`;
 /**
  * What a URL goes on with in a decoded text: everything up to the whitespace, mark or `${` that
  * ends it. Any other character is read as part of the path and held to the tree. In a value, a
- * link to a path that stops at one of `READS_ON`'s ends is refused.
+ * link to a path the browser reads on past (`READS_ON`) is refused.
  */
 const GOES_ON = String.raw`(?:(?!${SUBSTITUTION})[^\s${MARKS}])*`;
 /** A GitHub repository written out, with or without a scheme or `www.`, and what follows it. */
@@ -76,11 +77,12 @@ const PART = new RegExp(`^(?=/|${ROUTE_WORD}/)/?(${ROUTE_WORD})(${GOES_ON})`);
 /** What the check makes of a bundle's link the browser goes on to complete. */
 const BUILT = { unread: "it goes on with a part built in the browser" };
 /**
- * Where a value's link stops at an end of `GOES_ON`'s the browser reads on past: past any run of
- * `DROPPED` characters, a dropped character or a mark with more after it, or a `${`, plain text
- * in a value.
+ * Where the browser adds more than marks to a value's link past the end `GOES_ON` stops at: past
+ * any run of `DROPPED` characters, which it drops, and marks, which it encodes, it reads on with
+ * a character that is neither whitespace nor a mark (a value's `${` is such a `$`). A run that
+ * reaches a space or the text's end adds only marks, and reads as it stops.
  */
-const READS_ON = new RegExp(String.raw`^[${DROPPED}]*(?:[${DROPPED}${MARKS}]\S|${SUBSTITUTION})`);
+const READS_ON = new RegExp(String.raw`^[${DROPPED}${MARKS}]*[^\s${MARKS}]`);
 /** What the check makes of a link to a path whose end it cannot read. */
 const ENDLESS = { unread: "the check cannot read where it ends" };
 

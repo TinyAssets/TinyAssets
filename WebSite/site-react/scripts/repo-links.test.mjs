@@ -65,21 +65,51 @@ test("reads a page's payload as Next writes it, inline and in its index.txt", ()
   assert.throws(() => paths("<script>self.__next_f.push([1, '0:{'])</script>"), /does not parse/);
 });
 
+/**
+ * What the check promises for a value's link to `docs` followed by `after`. The link stops at
+ * whitespace, a mark or a `${`. Past that stop the browser drops tabs, CRs and LFs, encodes
+ * marks, and reads on with any other character, up to a space-like whitespace or the end. The
+ * link reads as it stops when the browser adds nothing to its path, or only marks (prose ends a
+ * URL there); otherwise the check refuses it. A `${` the browser reaches adds its `$`.
+ */
+function promised(after) {
+  const stop = after.search(/[\s"`<>]|\$\{/);
+  const path = `docs${stop < 0 ? after : after.slice(0, stop)}`.replace(/\/+$/, "");
+  const added = stop < 0 ? "" : after.slice(stop).split(/[^\S\t\r\n]/)[0].replace(/[\t\r\n]/g, "");
+  return /[^"`<>]/.test(added) ? ENDLESS : path;
+}
+
 test("refuses a value's link to a path where the browser reads on past its end", () => {
-  for (const end of ["\n", "\r", "\t", '"', "<", ">", "`", "${", "\r\n", "\t\t", "\n${"]) {
+  for (const end of ["\n", "\r", "\t", '"', "<", ">", "`", "${", "\r\n", "\t\t", "\n${",
+                     '"\n', "<\r\n", '\n"\n']) {
     const value = `${URL}/tree/main/docs${end}/gone.md`;
     assert.deepEqual(paths(row(0, { href: value }), PAYLOAD), [ENDLESS], JSON.stringify(end));
   }
   assert.deepEqual(paths('x="/tree/main/docs\\r\\n/gone.md"', BUNDLE), [ENDLESS]);
-  for (const value of [`${URL}/tree/main/docs\n`, `${URL}/tree/main/docs\n next`,
-                       `${URL}/tree/main/docs\r\n`, `${URL}/tree/main/docs\r\n next`,
-                       `${URL}/tree/main/docs other`, `git clone ${URL}.git\ncd TinyAssets`]) {
-    assert.notDeepEqual(paths(row(0, { a: value }), PAYLOAD), [ENDLESS], JSON.stringify(value));
+  assert.deepEqual(paths('x="/tree/main/docs\\"\\n/gone.md"', BUNDLE), [ENDLESS]);
+  for (const [value, read] of [[`${URL}/tree/main/docs\n`, "docs"],
+                               [`${URL}/tree/main/docs\n next`, "docs"],
+                               [`${URL}/tree/main/docs\r\n`, "docs"],
+                               [`${URL}/tree/main/docs\r\n next`, "docs"],
+                               [`${URL}/tree/main/docs other`, "docs"],
+                               [`git clone ${URL}.git\ncd TinyAssets`, ""]]) {
+    assert.deepEqual(paths(row(0, { a: value }), PAYLOAD), [read], JSON.stringify(value));
   }
   // A server-rendered href stands in the markup, read as a document, and in the payload.
   const href = `${URL}/tree/main/docs\n/gone.md`;
   assert.deepEqual(paths(`<a href="${href}">x</a>` + pushed(row(0, ["$", "a", null, { href }]))),
                    ["docs", ENDLESS]);
+});
+
+test("reads or refuses a value's link as promised, for every end of up to four characters", () => {
+  const alphabet = ["\t", "\r", "\n", '"', "<", ">", "`", "$", "{", " ", "x", "/"];
+  const ends = [""];
+  for (const after of ends) {
+    if (after.length < 4) ends.push(...alphabet.map((each) => after + each));
+    assert.deepEqual(paths(row(0, { href: `${URL}/tree/main/docs${after}` }), PAYLOAD),
+                     [promised(after)], JSON.stringify(after));
+  }
+  assert.equal(ends.length, 1 + 12 + 12 ** 2 + 12 ** 3 + 12 ** 4);
 });
 
 test("reads a value holding JSON as its strings, and refuses one that does not parse", () => {
