@@ -66,7 +66,7 @@ test("reads a page's payload as Next writes it, inline and in its index.txt", ()
 });
 
 test("refuses a value's link to a path where the browser reads on past its end", () => {
-  for (const end of ["\n", "\r", "\t", '"', "<", ">", "`"]) {
+  for (const end of ["\n", "\r", "\t", '"', "<", ">", "`", "${"]) {
     const value = `${URL}/tree/main/docs${end}/gone.md`;
     assert.deepEqual(paths(row(0, { href: value }), PAYLOAD), [ENDLESS], JSON.stringify(end));
   }
@@ -90,6 +90,8 @@ test("reads a value holding JSON as its strings, and refuses one that does not p
   assert.deepEqual(paths(row(0, { a: `{"license":"${URL}/blob/main/LICENSE"},` }), PAYLOAD),
                    [ENDLESS]);
   assert.deepEqual(paths(`x='{"license":"${URL}/blob/main/LICENSE"}'`, BUNDLE), ["LICENSE"]);
+  assert.deepEqual(paths(`x='{"${URL}/blob/main/gone.md":"x"}'`, BUNDLE), ["gone.md"]);
+  assert.deepEqual(paths('x="/tree/main/docs${x}/gone.md"', BUNDLE), [ENDLESS]);
 });
 
 test("reads a page's JSON-LD, its other scripts and a JSON file as their strings", () => {

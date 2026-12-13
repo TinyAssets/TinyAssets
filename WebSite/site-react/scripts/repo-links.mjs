@@ -44,12 +44,16 @@ const ROUTES = [...TREE, "pull", "pulls", "releases", "wiki", "issues", "actions
                 "search", "forks", "stargazers", "watchers", "deployments", "packages",
                 "activity", "contributors"];
 /**
- * What a URL goes on with in a decoded text: everything up to the whitespace, `"`, backtick,
- * `<`, `>` or `${` that ends it. Any other character is read as part of the path and held to
- * the tree. In a value, a link to a path that stops where the browser reads on is refused
- * (`READS_ON`).
+ * The marks that end a link besides whitespace and `${`: characters the browser percent-encodes
+ * into a path, which a page or a value also uses to end a URL (an attribute's quote, a tag).
  */
-const GOES_ON = String.raw`(?:[^\s"\x60<>$]|\$(?!\{))*`;
+const MARKS = String.raw`"\x60<>`;
+/**
+ * What a URL goes on with in a decoded text: everything up to the whitespace, mark or `${` that
+ * ends it. Any other character is read as part of the path and held to the tree. In a value, a
+ * link to a path that stops where the browser reads on is refused (`READS_ON`).
+ */
+const GOES_ON = String.raw`(?:[^\s${MARKS}$]|\$(?!\{))*`;
 /** A GitHub repository written out, with or without a scheme or `www.`, and what follows it. */
 const WRITTEN = new RegExp(String.raw`(?<![\w.-])(?:https?:)?(?://)?(?:www\.)?` +
                            String.raw`(github\.com|raw\.githubusercontent\.com)` +
@@ -66,10 +70,10 @@ const PART = new RegExp(`^(?=/|${ROUTE_WORD}/)/?(${ROUTE_WORD})(${GOES_ON})`);
 /** What the check makes of a bundle's link the browser goes on to complete. */
 const BUILT = { unread: "it goes on with a part built in the browser" };
 /**
- * Where a value's link stops at a character the browser reads on past (it drops a tab, CR or
- * LF, and percent-encodes `"`, `<`, `>` and a backtick into the path) with more after it.
+ * Where a value's link stops at an end of `GOES_ON`'s the browser reads on past: a tab, CR or
+ * LF, which it drops, or a mark, with more after it; or a `${`, plain text in a value.
  */
-const READS_ON = /^[\t\r\n"<>\x60]\S/;
+const READS_ON = new RegExp(String.raw`^(?:[\t\r\n${MARKS}]\S|\$\{)`);
 /** What the check makes of a link to a path whose end it cannot read. */
 const ENDLESS = { unread: "the check cannot read where it ends" };
 
@@ -170,9 +174,12 @@ function literalsOf(code, file) {
   return texts;
 }
 
-/** A JSON value's strings. */
+/** A JSON value's strings: each string, and each object's keys, which a page may render. */
 const stringsOf = (value) => (typeof value === "string" ? [{ text: value }]
-  : value !== null && typeof value === "object" ? Object.values(value).flatMap(stringsOf) : []);
+  : Array.isArray(value) ? value.flatMap(stringsOf)
+    : value !== null && typeof value === "object"
+      ? Object.entries(value).flatMap(([key, each]) => [{ text: key }, ...stringsOf(each)])
+      : []);
 
 /** The strings of a JSON text, failing loudly on one that does not parse. */
 function jsonTexts(code, file) {

@@ -88,7 +88,9 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
        inline payload): Next's rows, each a hex id and `:`, then a `T` row's length in bytes,
        `,` and its raw text, or the row's tag letters (`I`, `HL`) and JSON up to its newline,
        whose strings are read;
-     - a JSON file (`.json`, `.webmanifest`): its strings;
+     - a JSON file (`.json`, `.webmanifest`): its strings. A JSON value's strings are every
+       string in it and every object's key, since a page may render a key (`Object.entries`),
+       so a link held only as a key is read too (review 6078o);
      - any other file (`llms.txt`, `robots.txt`, `sitemap.xml`, CSS) as it is, one text, as a
        page's markup is: these two are documents, and every other text is a value;
      - a value that is itself a JSON text (`{` or `[` first, after whitespace, and it parses)
@@ -103,11 +105,15 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      payload is a newline once decoded, so the link ends at `.git`.
    - **Where the check cannot read a link's end, it refuses the link:** a value's link to a
      path that stops at a tab, CR, LF, `"`, `<`, `>` or backtick with a non-whitespace character
-     right after it fails as "the check cannot read where it ends". The browser drops a tab, CR
-     or LF from a URL and reads on, and percent-encodes the others into the path, so it follows
-     a longer link than the check would read: `docs\n/gone.md` goes to `docs/gone.md`. The check
-     refuses rather than model more of the browser. A link that names no path (the clone
-     command's `.git`), and one followed by whitespace or its text's end, read as they stop.
+     right after it, or at a `${`, fails as "the check cannot read where it ends". The browser
+     drops a tab, CR or LF from a URL and reads on, and percent-encodes the others into the
+     path (a value's `${` is plain text), so it follows a longer link than the check would
+     read: `docs\n/gone.md` goes to `docs/gone.md`, and `docs${x}/gone.md` to
+     `docs$%7Bx%7D/gone.md`. The check refuses rather than model more of the browser. The ends
+     where a link stops (`GOES_ON`) and those the check refuses past (`READS_ON`) are built from
+     one list of marks, so they cannot drift apart (review 6078o). A link that names no path
+     (the clone command's `.git`), and one followed by whitespace or its text's end, read as
+     they stop.
      On today's export the check reads 294 links (284 in pages and payloads, 10 in bundles),
      as before; none is refused, and each holds.
    - **Why it reads them all:** the export prerenders every page, so a page's links stand there
