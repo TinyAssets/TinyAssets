@@ -345,7 +345,6 @@ export interface DoorAnswers {
     readonly agents: readonly (string | number | boolean | object | null)[];
     readonly owner_agents: readonly (string | number | boolean | object | null)[];
     readonly apps: readonly (string | number | boolean | object | null)[];
-    readonly you: string;
   };
   readonly fileStat: { readonly entry: object | null };
   readonly fileList: { readonly entries: readonly (string | number | boolean | object | null)[] };

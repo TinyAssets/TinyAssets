@@ -93,6 +93,8 @@ one, and installing it copies it. The format and install by copy come before the
      only a client that surfaces resources shows it, which is why `instructions` exists;
    - neutral wording ("beside this file"): true in a sandbox, nowhere on the connector, and
      the review's point left open.
+   The tool's description names `you`; `doors.json`'s `answer` does not, since it declares
+   only the fields the doors' own code reads (`doors/guards/answer-reads.test.ts`).
 
 ## Untangle
 

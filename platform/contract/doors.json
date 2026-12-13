@@ -116,7 +116,7 @@
       "answer": {
         "required": {
           "agents": { "type": "array" }, "owner_agents": { "type": "array" },
-          "apps": { "type": "array" }, "you": { "type": "string" }
+          "apps": { "type": "array" }
         },
         "optional": {}
       }
