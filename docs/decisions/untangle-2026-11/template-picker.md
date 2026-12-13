@@ -97,9 +97,13 @@ it." On call 9's format (`packages.md`; ADR-039 decision 3).
   on the Agents screen. What makes a folder a package is `folderPackage`'s rule, which both
   keep; whether the copy's definition reads is the definition's readers' (`checkDefinitionFile`),
   which the install runs and which a run's admission runs again. Running them in the list would
-  read every folder's three files whole in one draw: up to six more owner-object reads a folder
-  (at most two a file, `wholeFile`), 10 x `MAX_LIST` + 1 (10,001) a draw, past Workers Paid's
-  10,000 subrequests, and each file's bytes, for a refusal the install already gives.
+  read every folder's three files whole in one draw: a whole read (`wholeFile`, a `fileRead`
+  and at most one `fileReadChunks`) replaces `agent.json`'s `fileStat`, so a folder takes the
+  manifest's stat and whole read and three more whole reads, 1 + 2 + 3 x 2 = 9, and a draw
+  9 x `MAX_LIST` + 1 (9,001), inside Workers Paid's 10,000 subrequests but within 20% of them,
+  which the untangle skill's rule for a measure near its ceiling refuses; and the install
+  already gives the refusal in the readers' words (review 6100b, thread 4906695939, corrected
+  a count of 10,001 here).
 - Found, kept: `/workspace/agents` written as a file makes the route throw `not_directory`, shown
   on the Agents screen in its words; the owner then has no agents there either.
 - Added: none of the four kinds.
