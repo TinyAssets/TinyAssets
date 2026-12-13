@@ -1182,10 +1182,13 @@ Measured on the stage as it runs:
 ### Step 16. The 14-day hold, then manifest phase 3
 
 - [ ] On the founder's word: the droplet, the final backup and `tinyassets-final-backup` with
-  its `deploy/platform.json` entry; mode `handback` and the route records; the live stage's
-  WorkOS redirect URI `https://stage.tinyassets.io/oauth/upstream/callback`; the handles canary's
-  old side; the old proxy Worker `tinyassets-mcp-proxy`, its tunnel, the `mcp.` record and its
-  Access token (list3 P23, P24): the manifest's hold phase.
+  its `deploy/platform.json` entry; the old stack's other backups, any of which may hold owners'
+  data: the Spaces bucket `workflow-backups-jonnyton-sfo3`, the private `tinyassets-backups`
+  repository's releases and the off-region store at `OFFREGION_BACKUP_REMOTE`; mode `handback`
+  and the route records; the live stage's WorkOS redirect URI
+  `https://stage.tinyassets.io/oauth/upstream/callback`; the handles canary's old side; the old
+  proxy Worker `tinyassets-mcp-proxy`, its tunnel, the `mcp.` record and its Access token (list3
+  P23, P24): the manifest's hold phase.
 
 ### After the cutover: fixes for rare failures nothing builds on
 

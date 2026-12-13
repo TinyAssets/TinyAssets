@@ -414,6 +414,8 @@
         { "live": "secret", "name": "DO_SSH_USER", "in": ".github/workflows/restart-daemon.yml", "what": "a production secret, deleted with the droplet" },
         { "live": "secret", "name": "TINYASSETS_WIKI_CANARY_TOKEN", "in": ".github/workflows/handles-canary.yml", "what": "the old canary principal's token, deleted with handles-canary.yml" },
         { "live": "bucket", "name": "workflow-backups-jonnyton-sfo3", "in": "platform/deploy/checklist.md", "what": "the old stack's nightly backups in Spaces, the final backup among them, deleted (list3 P24)" },
+        { "live": "repo", "name": "tinyassets-backups", "in": "scripts/backup_ship_gh.py", "what": "the private GitHub repository the old stack's nightly backups went to as release assets, the brain tier among them, deleted (its script goes at the cutover)" },
+        { "live": "bucket", "name": "OFFREGION_BACKUP_REMOTE", "in": ".github/workflows/dr-drill.yml", "what": "the off-region store the drill read, the old stack's backups in it deleted (its secrets go at the cutover)" },
         { "live": "worker", "name": "tinyassets-mcp-proxy", "in": "deploy/cloudflare-worker/wrangler.toml", "what": "the old proxy Worker, with no route since routes, deleted" },
         { "live": "secret", "name": "CF_ACCESS_CLIENT_ID", "in": "deploy/cloudflare-worker/wrangler.toml", "what": "the proxy's Access service token, revoked in Cloudflare Access" },
         { "live": "tunnel", "name": "CLOUDFLARE_TUNNEL_TOKEN", "in": "deploy/compose.yml", "what": "the old daemon's Cloudflare tunnel, deleted" },

@@ -14,7 +14,7 @@ export type Phase = (typeof PHASES)[number];
 export const LIVE = Object.freeze(["worker", "route", "bucket", "queue", "secret", "token",
                                    "dns", "address", "droplet", "workflow", "tunnel",
                                    "record", "volume", "image", "webhook",
-                                   "redirect"] as const);
+                                   "redirect", "repo"] as const);
 
 /**
  * An entry, each with `what` it is:

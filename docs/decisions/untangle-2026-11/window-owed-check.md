@@ -61,11 +61,16 @@ owed, while `ci/guards/rules.ts` owes the cutover guard a row, or while a manife
    census refusal is the handback's step 2 (thread 4903122394).
 7. **The `erasure` row** (thread 4902918268) promises erasure within the recovery window
    (`complete_at`, `RECOVERY_WINDOW_S`), the off-account copy included (`KEEP_DAYS`, derived from
-   that window). Its new proof, `offsite.test.ts`'s bucket test, failed with `KEEP_DAYS` raised past
-   the window and with the window cut under the keep (both mutations here, restored). The copy's
-   part holds while a night passes at least once in every `HIDE_NIGHTS` (seven), so the row says
-   so, cites the sync's hide test, and names the canary's `watch` (alarming past two nights,
-   `OVERDUE_MS`) as its live check (thread 4903122401).
+   that window). Its new proof, `offsite.test.ts`'s bucket test, failed with `KEEP_DAYS` raised
+   past the window and with the window cut under the keep (both mutations here, restored). The
+   copy's part holds while a night passes at least once in every `HIDE_NIGHTS` (seven), so the row
+   says so, cites the sync's hide test, and names the canary's `watch` (alarming past two nights,
+   `OVERDUE_MS`) as its live check (thread 4903122401). So `complete_at` bounds the platform's
+   stores and the off-account copy; a third clause bounds an imported owner's pre-cutover data in
+   the old stack's backups by the hold, which deletes them all (`tasks.md` Step 16): the review
+   found the `tinyassets-backups` releases and the off-region store missing from the manifest's
+   hold phase, and both are named there now, as a new `repo` kind and a `bucket` (thread
+   4903353323).
 
 ## Found while building (Fact 17)
 
