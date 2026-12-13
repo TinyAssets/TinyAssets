@@ -9,7 +9,8 @@ import type { Owed } from "../kit/owed";
 const cutover = (what: string): Owed => Object.freeze({ guard: "cutover", what, fix: "B24" });
 
 export const OWED: readonly Owed[] = Object.freeze([
-  // The site's links to the old specs, at the site's cutover PR (tasks.md §10 step 5).
+  // The site's links to the old specs, before the window, whose gate refuses while a row here
+  // is owed (tasks.md §10 step 5, untangle/site-spec-links).
   cutover("WebSite/site-react/app/developers/page.tsx"),
   cutover("WebSite/site-react/lib/site.ts"),
   cutover("WebSite/site-react/public/llms.txt"),

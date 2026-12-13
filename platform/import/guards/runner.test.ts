@@ -319,6 +319,27 @@ describe("the dispatch's gate, the workflow's first step", () => {
   });
 });
 
+describe("the window's gate, before the real census reaches a host", () => {
+  const steps = WORKFLOW.jobs.window.steps as { name?: string; if?: string; run?: string;
+                                                uses?: string; env?: Record<string, string> }[];
+  const at = steps.findIndex((each) => each.name ===
+    "Refuse to open the window while a row is owed or an entry anchored");
+
+  it("runs ci/window.ts on the checkout, no secret, before any step that reaches a host", () => {
+    expect(at).toBeGreaterThan(steps.findIndex((each) => each.uses === "actions/checkout@v4"));
+    expect(at).toBeGreaterThan(steps.findIndex((each) => each.uses === "actions/setup-node@v4"));
+    // The first step that reaches DigitalOcean or the host: the import hosts' listing.
+    expect(at).toBeLessThan(steps.findIndex((each) => each.run?.includes("host.py") ?? false));
+    expect(steps[at]!.run)
+      .toBe("node --experimental-strip-types --no-warnings platform/ci/window.ts");
+    expect(steps[at]!.env).toBeUndefined();
+  });
+
+  it("holds the real window's census alone, the step that opens the window", () => {
+    expect(steps[at]!.if).toBe("inputs.mode == 'census' && inputs.rehearsal == false");
+  });
+});
+
 describe("the run step, its ssh faked", () => {
   const step = WORKFLOW.jobs.window.steps.find((each) =>
     each.name === "Run the step on the import host")!;

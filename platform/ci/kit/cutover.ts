@@ -180,6 +180,15 @@ export function applied(files: ReadonlyMap<string, string>, upTo: Phase = "hold"
   return { left, gone, cut };
 }
 
+/**
+ * Each entry of `of` marked `anchors`, every phase's: what the dry run leaves unapplied
+ * (`dryRun`), and what the window's gate refuses to open over (`ci/window.ts`).
+ */
+export function anchored(of: Manifest = MANIFEST): Entry[] {
+  return PHASES.flatMap((phase) => of.phases[phase].entries)
+    .filter((entry) => "anchors" in entry);
+}
+
 /** `of` less each entry marked `anchors`: what the dry run applies. */
 export function applicable(of: Manifest = MANIFEST): Manifest {
   const each = (phase: Phase) => ({ ...of.phases[phase],
@@ -304,10 +313,9 @@ export function dryRun(tracked: readonly string[], files: ReadonlyMap<string, st
                        of: Manifest = MANIFEST): DryRun {
   const exact = applicable(of);
   const { gone } = cutoverLayer(of);
-  const anchored = PHASES.flatMap((phase) => of.phases[phase].entries)
-    .filter((entry) => "anchors" in entry);
+  const marked = anchored(of);
   const kept = new Set<string>();
-  const queue = anchored.flatMap((entry) => "edit" in entry ? entry.imports ?? []
+  const queue = marked.flatMap((entry) => "edit" in entry ? entry.imports ?? []
     : "move" in entry && entry.names !== undefined ? [entry.move] : []);
   while (queue.length > 0) {
     const path = queue.pop()!;
@@ -320,7 +328,7 @@ export function dryRun(tracked: readonly string[], files: ReadonlyMap<string, st
     "move" in entry && entry.names === undefined && isGone(gone, entry.move)
       ? [[entry.move, entry.to] as const] : []);
   const source = new Map(carried.map(([path, to]) => [to, path]));
-  const setAside = [...new Set(anchored.flatMap((entry) =>
+  const setAside = [...new Set(marked.flatMap((entry) =>
     "edit" in entry ? [entry.edit] : "move" in entry ? [entry.move] : []))]
     .filter((path) => TEST_FILE.test(path) && !isGone(gone, path)).sort();
   const written = new Map([...applied(files, "hold", exact).left].filter(([path, text]) =>

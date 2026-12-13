@@ -171,7 +171,10 @@ d3 §A10), held to the tree by `ci/guards/cutover.test.ts`.
     importer's README, out of the starter (d2 B20).
 - [ ] **Step 10. Backup, census, off-site copy.**
   - Before it opens: `ci/guards/rules.ts` owes the cutover guard nothing (`manifest-content.md`),
-    and no row of `docs/commitments.md` is owed (`commitments-table.md`).
+    no row of `docs/commitments.md` is owed (`commitments-table.md`), and no manifest entry is
+    marked `anchors`. The window's gate (`platform/ci/window.ts`) refuses while any is: the
+    founder runs it before Stripe or the old stack is touched (`checklist.md`), and the real
+    census runs it first, before any host (`window-owed-check.md`).
   - The old platform's billing is turned off as the window opens (off without its Stripe
     secrets); every open Checkout Session completes or expires and its webhook is applied; then
     Stripe's endpoint (`/app/billing/webhook`) is disabled. No paid subscription exists (the
@@ -776,9 +779,11 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     (`i-deletion-withhold.md`).
 - [ ] The site at the cutover, one PR (d3 §C6 F2): the site reads `identity.json`,
   `contract/apps.json` and `profiles.json`; the `/connect` page sent to the doors' (§9); the
-  privacy and account-deletion pages corrected, in the founder's copy; its links to the deleted
-  specs and its old public-read surface gone or rebuilt on a platform door (`founder-answers.md`
-  call 18).
+  privacy and account-deletion pages corrected, in the founder's copy; its old public-read
+  surface gone or rebuilt on a platform door (`founder-answers.md` call 18). Its links to the
+  deleted specs go before the window, in a PR of their own (`untangle/site-spec-links`): they
+  are the cutover guard's owed rows, and the window's gate refuses while one is owed
+  (`window-owed-check.md`).
 - [x] The mark's source is `WebSite/brand/mark.py`; the cutover manifest lists the old copy
   and the retired tray and onboarding exports and checks (d3 §C6 F4, `site-mark.md`).
 - [ ] The live stage's four PRs (d3 §H), in order, as cut in `untangle-2026-11/stage.md`: the
@@ -995,8 +1000,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     by every PR that touches a commitment, checked in review and its cited proofs held to the
     tree, is done (`docs/commitments.md`, `commitments-table.md`); every row proven before the
     window opens is owed on its own line below.
-  - [ ] Every row of `docs/commitments.md` proven before the window opens: the window's runner
-    refuses to open while a row is owed (`untangle/window-owed-check`).
+  - [x] Every row of `docs/commitments.md` proven before the window opens: the window's runner
+    refuses to open while a row is owed (`untangle/window-owed-check`, done:
+    `window-owed-check.md`; each owed row's own branch proves it).
   - [ ] The platform makes no model call of its own, proven: a check that fails when the
     gateway or the owner's object calls a model outside a run's metered call
     (`untangle/no-model-call-guard`, research first; `commitments-table.md`).
