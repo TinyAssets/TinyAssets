@@ -160,7 +160,7 @@ move is the lane's admission of a waiting run, its choice one argument of the ru
   its run's `movable` lists it; naming which one is owed on its own line below.
 - [x] ~~The app naming which AI app a run is on or moves to, and its hand-off's state
   (`untangle/place-app-2`, with `place-unattended.md`'s line).~~ Cut from `place-app-2`
-  (`place-app-2.md`, The cut); owed anew on the next line.
+  (`place-app-2.md`'s Owed); owed anew on the next line.
 - [ ] The app naming which AI app a run is on or moves to, and its hand-off's state, before
   the window (`untangle/place-app-overrides`, with `place-unattended.md`'s line; owed in
   `place-app-2.md`).

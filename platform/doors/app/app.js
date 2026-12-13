@@ -973,6 +973,15 @@ function isPlan(record) {
 }
 
 /**
+ * The connections that are keys for a model source: those whose source is one of `records`.
+ * An MCP server's key (`connections/connector`) is an `api_key` connection too, its source the
+ * server's host, and serves no model, so it is never shown or offered as a key a run can use.
+ */
+function modelKeys(connections, records) {
+  return connections.filter((c) => records.some((record) => record.id === c.source));
+}
+
+/**
  * `agent`'s two choices of a source, the owner's policy keyed by its name, shown apart as
  * ADR-040 decision 2 has them: a pin ("Always use this key for this agent", `places.sources`),
  * which holds whatever else is connected, and its own fallback ("Use my key whenever no plan
@@ -984,7 +993,7 @@ async function sourceChoices(agent, after) {
     call("policy"), call("connections/list"), call("sources")]);
   const places = policy.places ?? {};
   const pin = places.sources?.[agent] ?? null;
-  const keys = connections.filter((c) => c.status === "active");
+  const keys = modelKeys(connections.filter((c) => c.status === "active"), records);
   const plans = records.filter(isPlan);
   const choices = [
     ...plans.map((record) => [{ source: record.id },
@@ -1383,6 +1392,25 @@ async function sources(arg = null) {
     call("policy")]);
   const presence = new Map(engines.map((engine) => [engine.engine, engine]));
   const shown = connections.filter((c) => c.status !== "revoked");
+  const keys = modelKeys(shown, records);
+  const servers = shown.filter((c) => !keys.includes(c));
+  const table = (listed) => listed.length === 0
+    ? h("p", { class: "muted" }, w`Nothing connected yet.`)
+    : h("div", { class: "scroll" }, h("table", {},
+      h("thead", {}, h("tr", {}, [w`Source`, w`State`, w`Models`, w`Since`, ""].map((t) =>
+        h("th", {}, t)))),
+      h("tbody", {}, listed.map((c) => h("tr", {},
+        h("td", {}, c.display_name),
+        h("td", {}, c.status, c.pays === false
+          ? h("div", { class: "muted" }, w`Free models only: this key has no credit.`)
+          : null),
+        h("td", {}, String(c.models.length)), h("td", {}, when(c.created_at)),
+        h("td", {}, action(w`Disconnect`, async () => {
+          await call("connections/revoke", { connection: c.connection });
+          say(c.provider_revocable ? w`Disconnected ${c.display_name}.`
+            : w`Disconnected ${c.display_name}. Delete the key at the provider too.`);
+          await redraw("sources");
+        }, report, { class: "danger" })))))));
   const apps = known.filter((app) => app.id !== null);
   const plans = records.filter(isPlan);
   const keyed = records.filter((record) => !isPlan(record)
@@ -1446,22 +1474,7 @@ async function sources(arg = null) {
            w`when you choose: for one waiting run, whenever no plan can (below), or always for `,
            w`one agent (the pin on its page).`]),
          h("h3", {}, w`Connected`),
-         shown.length === 0 ? h("p", { class: "muted" }, w`Nothing connected yet.`)
-           : h("div", { class: "scroll" }, h("table", {},
-             h("thead", {}, h("tr", {}, [w`Source`, w`State`, w`Models`, w`Since`, ""].map((t) =>
-               h("th", {}, t)))),
-             h("tbody", {}, shown.map((c) => h("tr", {},
-               h("td", {}, c.display_name),
-               h("td", {}, c.status, c.pays === false
-                 ? h("div", { class: "muted" }, w`Free models only: this key has no credit.`)
-                 : null),
-               h("td", {}, String(c.models.length)), h("td", {}, when(c.created_at)),
-               h("td", {}, action(w`Disconnect`, async () => {
-                 await call("connections/revoke", { connection: c.connection });
-                 say(c.provider_revocable ? w`Disconnected ${c.display_name}.`
-                   : w`Disconnected ${c.display_name}. Delete the key at the provider too.`);
-                 await redraw("sources");
-               }, report, { class: "danger" }))))))),
+         table(keys),
          h("h3", {}, w`Connect a key`),
          keyed.map((record) => card(record, keyWays(record))),
          h("h3", {}, w`When no plan can`),
@@ -1482,7 +1495,8 @@ async function sources(arg = null) {
          h("h2", {}, w`An MCP server's key`),
          h("p", { class: "muted" }, [w`A key for one of your agents' MCP servers, by the server's `,
            w`URL exactly as its mcp.json names it. Its runs reach that server through TinyAssets, `,
-           w`which puts the key in; your agents never see it. Disconnect it above to stop it.`]),
+           w`which puts the key in; your agents never see it. Disconnect it here to stop it.`]),
+         table(servers),
          serverKey()));
   if (arg === "connected") {
     await askKeyOnly(null);

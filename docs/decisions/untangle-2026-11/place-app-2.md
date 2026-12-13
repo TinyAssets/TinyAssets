@@ -118,6 +118,20 @@ binary serving, orphaned, holding its ports and the leg's output pipe (`npm test
 tail` never ended). It is now the binary the package names (`ci/own-workerd.mjs`), proven by
 `ci/guards/own-workerd.test.ts` "runs workerd itself", which failed first on the launcher.
 
+Found in review 6318789759 and fixed here: an MCP server's key (`connections/connector`) is an
+active `api_key` connection whose source is the server's host. The pin offered it as "Always
+use this key for this agent", and a pin to it rules out every plan for a source that serves
+no model, so the agent's every run waits. Model sources listed it among the API keys too. Both
+now read `modelKeys` (a connection whose source is a model source's record), and the server's
+keys are listed, and disconnected, under "An MCP server's key". The rest reads no connection
+as a key. The fallback switch is a policy flag. The key-only question reads the rule's
+`key_offered`, and the rule offers a key only per model it serves (`owner/src/auto.ts` `keys`).
+A service's key has none (`gateway/src/forward.ts` `verify`). The policy check
+(`contract/src/policy-document.ts`) stays a check of the document's shape. It runs on every
+read too, with no source records, so refusing there would make a policy unreadable once a
+record goes. A pin to a source no longer connected is the owner's own on purpose, shown as
+"not connected now". The app's offer is the one place.
+
 ## Owed
 
 - [ ] The overrides UI: an agent's `places`, `default_places` and the owner's orders as the

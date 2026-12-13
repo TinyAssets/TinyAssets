@@ -609,9 +609,19 @@ test("a key runs only by the owner's choice, each made apart and written to thei
   const NONE_SAVED = "Saved: your agents use your key only when you choose.";
   const { body: before } = await api("policy");
   const metered = async () => (await api("policy")).body.policy.places?.metered;
+  // An MCP server's key is an active `api_key` connection whose source is the server's host:
+  // no model source, so never a key a run could use, shown among the keys or offered as a pin.
+  const server = `mcp-${randomBytes(4).toString("hex")}.example.com`;
+  const saved = await api("connections/connector", {
+    url: `https://${server}/mcp`, key: `mcp-${randomBytes(8).toString("hex")}`,
+    header: "authorization", scheme: "Bearer" });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
   // The switch for every agent stands on its own, on Model sources.
   await page.goto(`${ORIGIN}/app#sources`);
   const keys = page.locator("section", { hasText: "API keys" });
+  const servers = page.locator("section", { hasText: "An MCP server's key" });
+  await servers.locator("tr", { hasText: server }).waitFor();
+  assert.equal(await keys.getByText(server).count(), 0);
   const every = keys.getByRole("checkbox",
                                { name: "Use your key whenever no plan can, for every agent" });
   assert.equal(await every.isChecked(), false);
@@ -639,6 +649,9 @@ test("a key runs only by the owner's choice, each made apart and written to thei
   const { body: { connections } } = await api("connections/list");
   const key = connections.find((c) => c.status === "active" && c.source === "groq");
   const pin = page.locator("section", { hasText: "Which source it runs on" }).getByLabel(/^Pin/);
+  const offered = await pin.locator("option").allInnerTexts();
+  assert.ok(offered.some((words) => words.includes(key.display_name)), offered.join(" | "));
+  assert.deepEqual(offered.filter((words) => words.includes(server)), []);
   await pin.selectOption(
     { label: `Always use this key for this agent: ${isolated(key.display_name)}` });
   await page.getByRole("button", { name: "Set the pin" }).click();
@@ -667,6 +680,11 @@ test("a key runs only by the owner's choice, each made apart and written to thei
   await page.goto(`${ORIGIN}/app#sources/connected`);
   await page.getByRole("heading", { name: "API keys", exact: true }).waitFor();
   assert.equal(await page.getByText("Use this key when no plan can?").count(), 0);
+  // The server's key is disconnected where it is shown, under its own heading.
+  await servers.locator("tr", { hasText: server }).getByRole("button", { name: "Disconnect" })
+    .click();
+  await page.locator(".message.good", { hasText: `Disconnected ${server}` }).waitFor();
+  await servers.locator("tr", { hasText: server }).waitFor({ state: "detached" });
   // Later tests start from the policy as it was.
   const { body: held } = await api("policy");
   const back = await api("policy/write", { expected_generation: held.generation,
