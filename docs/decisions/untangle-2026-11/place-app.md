@@ -138,11 +138,15 @@ stays the last place: a move to it is the owner's word for that run alone.
 | no place yet | not started yet (Past runs' "Where"; the run line says only its state) |
 | `waiting`, `queued`, `running`, `away` | Waiting, Starting, Running, Paused |
 | `key_offered` | waiting for a place that can run it: no plan you connected can, and your key could, if you let it |
-| `main_push`, `main_pull` in `movable` | Move to your AI app |
+| `main_push`, `main_pull` in `movable` | Move to your AI app (corrected below) |
 | a move's answer, `queued` or `running` | Moved: it runs <place> now. |
 | `succeeded`, `failed`, `unknown` | Done, Failed, Stopped, outcome unknown |
 | a computer not on | off now, last seen … |
 | a proven install | Protected: your rules hold on it. |
+
+Corrected (2026-12-13, `place-app-moves.md`): a move to a vendor's own agent reads "Move to your
+<app> agent", or "Move to your AI app's agent" when its sign-in named none, from the move as
+`movable` lists it.
 
 ## Untangle
 

@@ -838,9 +838,12 @@ test("a waiting run's moves are the ones its answer lists, and a move says Moved
       answering.delete(done);
     }
   };
-  // Its answer lists the owner's AI app too, as it does once one is connected as this agent.
+  // Its answer lists the owner's AI app too, as it does once one is connected as this agent: the
+  // place each move would hand it to, and that place's app, as its sign-in named it.
   const listing = once(async (route) => route.fulfill({ json: {
-    ...await listed(route), movable: ["main_pull", "sandbox"] } }));
+    ...await listed(route), movable: [
+      { kind: "main_pull", place: "main:agt_drifter", app: "Claude", app_verified: true },
+      { kind: "sandbox", place: "sandbox", app: null, app_verified: null }] } }));
   await page.route("**/app/api/agent/status", listing);
   // The move's start failed: the answer is the run settled `failed`, never placed.
   const asked = [];
@@ -854,7 +857,12 @@ test("a waiting run's moves are the ones its answer lists, and a move says Moved
   try {
     await page.getByPlaceholder(talkTo("drifter")).fill("hello");
     await page.getByRole("button", { name: "Send" }).click();
-    await page.getByRole("button", { name: "Move to your AI app" }).click();
+    // Each move named where it hands the run: the AI app by the name its answer carries.
+    const moves = page.getByRole("button", { name: /^Move to / });
+    await moves.first().waitFor();
+    assert.deepEqual(await moves.allInnerTexts(),
+                     ["Move to your Claude agent", "Move to your TinyAssets sandbox"]);
+    await page.getByRole("button", { name: "Move to your Claude agent", exact: true }).click();
     await page.locator(".message.bad",
                        { hasText: /^Failed: TinyAssets cannot start sandboxes yet: / }).waitFor();
     assert.deepEqual(asked.map(({ place }) => place), ["main_pull"]);

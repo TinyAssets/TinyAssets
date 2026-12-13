@@ -98,18 +98,27 @@ function inWords(code) {
 }
 
 /**
- * Where a run is or would be, in the owner's words (its answer's `place`): never a computer's
- * name, which the computer chose, nor a vendor's own agent's, which its app chose; that agent
- * by its AI app, as the answer names it (`app`, `apps.json`'s, its sign-in's own name when not
+ * A vendor's own agent in the owner's words: never its own name, which its app chose; by its
+ * AI app, as an answer names it (`app`, `apps.json`'s, its sign-in's own name when not
  * verified, as Connected apps says), else as their AI app's.
+ * @param {{ app: string | null, app_verified: boolean | null }} named
+ */
+function agentWords({ app, app_verified: verified }) {
+  return app === null ? w`your AI app's agent`
+    : [w`your ${app} agent`, verified ? null : w` (its own name, not verified)`];
+}
+
+/**
+ * Where a run is or would be, in the owner's words (its answer's `place`): never a computer's
+ * name, which the computer chose; a vendor's own agent by its AI app (`agentWords`).
  * @param {{ place: string | null, app: string | null, app_verified: boolean | null }} placed
  */
-function placeWords({ place, app, app_verified: verified }) {
+function placeWords(placed) {
+  const { place } = placed;
   return place === null ? w`not started yet`
     : place === "sandbox" ? w`in your TinyAssets sandbox`
       : place.startsWith("device:") ? w`on your computer`
-        : place.startsWith("main:") ? app === null ? w`on your AI app's agent`
-          : [w`on your ${app} agent`, verified ? null : w` (its own name, not verified)`]
+        : place.startsWith("main:") ? [w`on `, agentWords(placed)]
           : place;
 }
 
@@ -157,13 +166,15 @@ const ORDER_WORDS = Object.freeze({
 const kindWords = (kind) => KIND_WORDS[kind] ?? kind;
 
 /**
- * Each place a run may move to (its answer's `movable`, the door's kinds), as the owner's
- * "Move to…": a vendor's own agent of either kind is their AI app.
+ * Each kind of place a run may move to (the door's kinds), as the owner's "Move to…", worded
+ * from the move its answer lists (`movable`, `Runs.choices`: the kind, the place the rule
+ * would choose given it, and that place's AI app): a vendor's own agent of either kind is
+ * their AI app's, named as the answer names it.
  */
 const MOVES = Object.freeze([
-  [["main_push", "main_pull"], w`Move to your AI app`],
-  [["device"], w`Move to your computer`],
-  [["sandbox"], w`Move to your TinyAssets sandbox`],
+  [["main_push", "main_pull"], (move) => [w`Move to `, agentWords(move)]],
+  [["device"], () => w`Move to your computer`],
+  [["sandbox"], () => w`Move to your TinyAssets sandbox`],
 ]);
 
 /**
@@ -183,7 +194,8 @@ function movedSaid(moved) {
  * A run's moves and offer, the owner's own choices for that run (ADR-040 decision 2), as its
  * answer carries them (a status, a move or the list; a start's or a Stop's carries none); null
  * when it has none (it runs, waits for its conversation's run, or nothing would take it):
- * - "Move to…" each place a move would place it at now (`movable`);
+ * - "Move to…" each kind of place a move would place it at now, named where it would hand it
+ *   (`movable`);
  * - while a key they connected could run it and nothing lets one (`key_offer`): "this run, or
  *   whenever no plan can?", this run a move onto the key, the other a fallback saved to their
  *   policy, for this agent or for every agent.
@@ -216,9 +228,9 @@ function runMoves(run, agent, places, after) {
   };
   return h("div", { class: "moves" },
     h("div", { class: "row" }, MOVES.map(([kinds, words]) => {
-      const place = kinds.find((kind) => movable.includes(kind));
-      return place === undefined ? null
-        : action(words, move({ place }), report, { class: "quiet" });
+      const one = movable.find(({ kind }) => kinds.includes(kind));
+      return one === undefined ? null
+        : action(words(one), move({ place: one.kind }), report, { class: "quiet" });
     })),
     run.key_offer === true ? [
       h("p", {}, [w`No plan you connected can run this now. Use your key for this run, or `,

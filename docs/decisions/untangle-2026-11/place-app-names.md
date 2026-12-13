@@ -90,9 +90,10 @@ a main place, and every run answer is the one receipt.
 
 ## Owed
 
-- [ ] The app naming the AI app a move hands a run to ("Move to your <app> agent"): the run's
+- [x] The app naming the AI app a move hands a run to ("Move to your <app> agent"): the run's
   `movable` carrying, for a vendor's own agent, the place `#pick` would choose, and its app
-  (`untangle/place-app-moves`).
+  (`untangle/place-app-moves`). Done in `place-app-moves.md`: every move carries its kind, the
+  place and that place's app.
 - [x] ~~The line in `untangle/place-app-overrides`'s log naming this branch, and the lines it
   points here from `place-app.md` and `place-unattended.md`, ticked as done here but for the
   moves' naming, once #6076 lands (#6076, at its merge of main, or this PR's merge of it if it
