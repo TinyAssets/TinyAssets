@@ -120,13 +120,18 @@ so it cannot single out `meter.ts`.
    `pool as Dispatcher & Opener`, is one property whose declarations are undici's and ours,
    and the guard reads each (`declaredBy`; review 6319695461, research section 10.1).
 
-   A value that carries one (reviews 6319297034 and 6319695461; research sections 9, 9.1 and
-   10) counts where it is converted to a type that loses it. The rule, as the code holds it:
+   A value that carries one (reviews 6319297034, 6319695461 and 6319994863; research sections
+   9, 9.1 and 10) counts where it is converted to a type that loses it. The rule, as the code
+   holds it:
    - **A carrier** (`carries`) is a type with a member that opens (an `OPENERS` member or a
      fetch) or a pi-ai model call, or one that holds such a type as a member, an index, a
      type argument or an answer, however deep, an ES private member aside (nothing outside
      its class reaches it): undici's dispatchers, Node's sockets and agents, Electron's
-     session, the global object, pi-ai's models.
+     session, the global object, pi-ai's models. An object or array literal written with one,
+     as a member, element or spread however deep (`{ a: [{ pool }] }`), is one too, read as a
+     reach expression in its own right (review 6319994863): so `{ pool }` handed to `any`,
+     kept as `unknown` or `Record<string, unknown>`, or handed to `console.log`'s `...any[]`
+     is a carrier taken so. A literal counted counts for what is written in it, once.
    - **The type it is taken as** (`takenAs`), at each expression: a package call's own type
      parameter, where the value is an argument after the first or written in a literal there
      (`Object.assign(ctx, { pool })`'s source, inferred as the value's own type, which says
@@ -139,11 +144,12 @@ so it cannot single out `meter.ts`.
      holds nothing that opens; or it lacks one of the value's openers, or holds it as no
      opener (`{}`, an `EventEmitter`, a type parameter with no bound, a type of ours:
      `{ request(o): Promise<unknown> }` for an undici `Agent`); or it is ours and lacks a
-     member that carries one; or a member of ours, a package type's type argument, or an
-     element, index or answer loses one in turn; or it is a union with any member the value
-     fits that loses one (every member, where it fits none: a callee may narrow to any it
-     fits); or it is a type parameter whose bound loses one; or a package hands a carrier to
-     a callback of ours, or to a function written in place, whose parameter loses it
+     member that carries one; or its index signature takes such a member as a type that
+     loses it (`Record<string, unknown>` takes `pool` as `unknown`: `slotOf`); or a member of ours,
+     a package type's type argument, or an element, index or answer loses one in turn; or it is a
+     union with any member the value fits that loses one (every member, where it fits none: a callee
+     may narrow to any it fits); or it is a type parameter whose bound loses one; or a package hands
+     a carrier to a callback of ours, or to a function written in place, whose parameter loses it
      (`calledBack`). A package's type is read no deeper than its type arguments, since what
      it holds it holds as its own types. A pair is asked once, and past four levels a
      carrier counts, the side that misses nothing.
@@ -159,7 +165,8 @@ so it cannot single out `meter.ts`.
    an untyped load, so a module opener's name on `any` is a record's field (`card.request`).
    Not a reach: a function of ours with a body (read where its body is: `trustedFetch`,
    `sendWith(...)`), a binding's fetch (`Fetcher.fetch`, a service or Durable Object stub: a
-   Worker of ours) read off a value not cast to it, a request handler (it takes a `Request`,
+   Worker of ours; decision 4 holds that no config binds a `Fetcher` that is not) read off a
+   value not cast to it, a request handler (it takes a `Request`,
    not a URL), and the object of a member read whose value is no function (`WebSocket.CLOSED`,
    `agent.closed`; a read that is one, `fetch.call`, hands it on). As decision 2 holds a model
    call's name, a network value the compiler never typed fails, allowed nowhere:
@@ -180,12 +187,19 @@ so it cannot single out `meter.ts`.
      runtime's.
 
    Not seen, each a reviewer's, as the guard's header lists them: code in a string (`eval`,
-   `new Function`, a module named in code a process runs); what a process the runner starts
-   does; what a package does with a value its own type keeps; a value a package's own
-   declaration types `any`, but a call's answer from a carrier; a type predicate or
-   assertion function of ours that narrows a value to a type it does not fit (a cast the
-   compiler does not mark as one); a page's HTML and navigation; DNS; and an allowed reach
-   retargeted while its count stands.
+   `new Function`, a module named in code a process runs); a file the compiler does not read
+   (a shell script: the installer's `tinyassets-install.sh`); what a process the runner starts
+   does; each new caller of a function of ours whose body holds an allowed reach
+   (`trustedFetch`, which `forward.ts` hands on), counted once where its body is; what a package
+   does with a value its own type keeps; a value a package's own declaration types `any`, but a
+   call's answer from a carrier; a type predicate or assertion function of ours that narrows a value
+   to a type it does not fit (a cast the compiler does not mark as one); a page's HTML and
+   navigation; DNS; and an allowed reach retargeted while its count stands.
+
+   **The guard's job is this rule, as written, with an honest list of what it does not see**
+   (review 6319994863's closure). A finding outside the stated rule goes to that list, not
+   into a new rule, unless it is ordinary code a builder of ours would write that the stated
+   rule claims to cover; then the code is brought up to the rule, as round 7's literals were.
 
    The name-based rule and its round-1 exceptions in the isolation kit are gone: the kit is
    main's but for three exports the guard uses (`wrapper`, `unwrapped`, and `walk`, which
@@ -195,8 +209,12 @@ so it cannot single out `meter.ts`.
    `STATIC_PREFIX` by the doors' guard, and this guard compiles with it too. The Workers'
    counts stand but E2B's transport (6: its handed fetch stored, and each call) and
    `meter.ts` (1: its caller's fetch handed to pi-ai).
-4. **No Worker binds Workers AI**, read from every config, top level and environments, in the
-   same guard, so the doors', files' and sandbox's configs are held too.
+4. **No Worker binds Workers AI, nor a fetch that is no Worker of ours**, read from every
+   config, top level and environments, in the same guard, so the doors', files' and
+   sandbox's configs are held too. `NOT_OURS` names the keys: `ai`, and the bindings whose
+   `Fetcher` leaves our Workers (`browser`, `dispatch_namespaces`, `mtls_certificates`;
+   review 6319994863). None is bound, so decision 3's exemption of a binding's fetch holds,
+   and one bound fails here loudly.
 5. **What a Worker imports as data is not its code.** The first full `npm test -w ci` found 11
    fetches in `sandbox/dist/runner.mjs`: the runner bundle, which the sandbox Worker's build
    writes and `sandbox/src/runner-bytes.ts` imports as bytes (its config's `rules`, `Data`),
@@ -207,8 +225,9 @@ so it cannot single out `meter.ts`.
    and CI's `sandbox/guards/template.test.ts` (the bundles' names only in `pair.ts`) caught
    it: the test now proves the glob reading on made-up paths and names no build's file.
 6. **What is read** (reviews 6318701799 and 6318812816): every Worker's bundle; each non-test
-   script (`.ts`, `.js`, `.mjs`, `.cjs`) under `OUTSIDE`: the sandbox's runner
-   (`sandbox/runner/`), a computer's app with its page and preload (`desktop/app/`), helper
+   module the compiler reads (`KINDS`: `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`, `.cjs`,
+   `.jsx`) under `OUTSIDE`, so not the installer's shell script (decision 3's list): the sandbox's
+   runner (`sandbox/runner/`), a computer's app with its page and preload (`desktop/app/`), helper
    (`desktop/helper/`), installer (`desktop/install/`) and runner (`desktop/runner/`), and the
    doors' pages in the owner's browser (`doors/app/`: a call they make to our doors would be
    the platform's); and every module those reach by relative specifiers (`contract/src/device.ts`
@@ -226,8 +245,8 @@ so it cannot single out `meter.ts`.
    relayed fetch, and a runner's socket's lines) and installer's 3 (an engine's packages, the
    pinned runtime, a release's files and attestation), the app's 7 (its API, sign-in and
    pairing, pages opened in the owner's browser, the window's loads, the link's socket, the
-   helper's local socket) and the doors' 3 pages (calls to the doors' own origin; `api.js`'s 3 since round 3, its
-   `WebSocket.CLOSED` and `WebSocket.CONNECTING` reads no longer counted). The sandbox
+   helper's local socket) and the doors' 3 pages (calls to the doors' own origin; `api.js`'s 3 since
+   round 3, its `WebSocket.CLOSED` and `WebSocket.CONNECTING` reads no longer counted). The sandbox
    runner's egress probe stayed at 5 in round 3: its datagram socket's `send` counts where
    `createSocket` did. Round 5's taint rule (decision 3) adds 15 sites, each a value Node
    types as a socket taken as a stream: the two hook entries' stdin, stdout and stderr handed
@@ -366,6 +385,18 @@ parameter and untyped loads:
 - The guard reads no module load: the blind probe misses all five loads.
 - The guard keys Node's `require` as `NodeJS.Require` (round 6's first cut): the blind
   probe misses the three `require` calls.
+
+Review round 7's (`no-model-call-guard.mutations7.log`), a literal written with a carrier:
+
+- `send.ts` hands `{ pool }` to a function of ours whose parameter is `any` (the review's
+  case), keeps it as `unknown` or as `Record<string, unknown>` (the review's case), returns
+  `{ a: [{ pool }] }` as `unknown`, or hands `{ pool }` to `console.log` (the review's
+  `...any[]` case): 2 reaches, 1 allowed, each.
+- The code-mode Worker binds Browser Rendering: the config test fails, `codemode: browser`.
+- The guard reads no literal as a reach: the taint probe misses lines 25 to 29, and line 24
+  is counted at `pool` again.
+- The guard reads no index signature's type: the probe misses `Record<string, unknown>`.
+- The guard counts a counted literal's members again: the probe counts line 24 twice.
 
 ## Retro-check (Fact 17)
 
