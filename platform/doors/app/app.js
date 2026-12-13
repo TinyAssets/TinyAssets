@@ -100,15 +100,17 @@ function inWords(code) {
 /**
  * Where a run is or would be, in the owner's words (its answer's `place`): never a computer's
  * name, which the computer chose, nor a vendor's own agent's, which its app chose; that agent
- * by its AI app, as the answer names it (`app`, `apps.json`'s), else as their AI app's.
- * @param {{ place: string | null, app: string | null }} placed
+ * by its AI app, as the answer names it (`app`, `apps.json`'s, its sign-in's own name when not
+ * verified, as Connected apps says), else as their AI app's.
+ * @param {{ place: string | null, app: string | null, app_verified: boolean | null }} placed
  */
-function placeWords({ place, app }) {
+function placeWords({ place, app, app_verified: verified }) {
   return place === null ? w`not started yet`
     : place === "sandbox" ? w`in your TinyAssets sandbox`
       : place.startsWith("device:") ? w`on your computer`
         : place.startsWith("main:") ? app === null ? w`on your AI app's agent`
-          : w`on your ${app} agent` : place;
+          : [w`on your ${app} agent`, verified ? null : w` (its own name, not verified)`]
+          : place;
 }
 
 /**

@@ -66,12 +66,12 @@ import { agentServers, connectorsOf, networkDocument, throughConnectors } from "
 import { type Notices, SAID_BESIDE, WAITING_ON_HOME } from "./notices";
 import type { Relay } from "./relay";
 import { type DeviceLink, type Devices, noticeKey, noticeSubject } from "./devices";
-import { appList } from "../../contract/src/apps";
+import { appList, type Vendor } from "../../contract/src/apps";
 import { canOf, kindFor } from "../../contract/src/wake-records";
 import { LINK_VERSION } from "../../contract/src/device";
 import {
   type Ask, type Choices, deviceOf, type DevicePlace, type LiveLease, type MailAnswer,
-  type MainPlace, mailConversation, type Moved, NO_CHOICES, NO_SCHEDULE,
+  type MainApp, type MainPlace, mailConversation, type Moved, NO_CHOICES, NO_SCHEDULE,
   type OpenedTokens, type RunHost, type RunReceipt, RUN_REFUSED, Runs, scheduleAuthority,
   type SpendCaps, type Turn, waitsForPlace,
 } from "./runs";
@@ -214,7 +214,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
     standing(client: unknown, generation: unknown, authenticatedAt: number | null):
         StandingGrant;
     actsAs(client: string): string | null;
-    vendor(client: string): string | null;
+    vendor(client: string): Vendor | null;
   };
   readonly ledger: Pick<Ledger, "agent" | "agents" | "answer" | "callbacks" | "hold" | "mailDue"
     | "mailFor" | "misses" | "nextMail" | "post" | "postedAs" | "release" | "roomOf" | "settled"
@@ -425,11 +425,11 @@ export class Launcher implements RunHost {
     return this.#o.ledger.withdraw(mail, main, now);
   }
 
-  appOf(main: string): string | null {
+  appOf(main: string): MainApp | null {
     const agent = this.#o.ledger.agent(main);
-    const vendor = agent === undefined ? null
-      : kindFor(agent.delivery_method)?.vendor ?? this.#o.grants.vendor(agent.outside_client);
-    return appList().find((app) => app.id === vendor)?.name ?? null;
+    const vendor = agent === undefined ? null : this.#o.grants.vendor(agent.outside_client);
+    const name = appList().find((app) => app.id === vendor?.id)?.name;
+    return name === undefined ? null : { name, verified: vendor!.verified };
   }
 
   read(mail: string, main: string): boolean {

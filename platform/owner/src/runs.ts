@@ -369,11 +369,11 @@ export interface RunHost {
    */
   withdraw(mail: string, main: string, now: number): boolean;
   /**
-   * The AI app of the vendor's own agent `main`, by `apps.json`'s name: its wake record's app
-   * when its delivery method has one (the vendor's own door it is rung at), else its client's
-   * vendor; null when neither names one, or the agent is gone. A read.
+   * The AI app of the vendor's own agent `main`: its client's vendor as its sign-in knew it, by
+   * `apps.json`'s name, and whether its CIMD host verified it; never the delivery method it
+   * registered, which it chose. Null when its sign-in named none, or the agent is gone. A read.
    */
-  appOf(main: string): string | null;
+  appOf(main: string): MainApp | null;
   /** Whether `main` has read the hand-off `mail`, by the mailbox's own record. A read. */
   read(mail: string, main: string): boolean;
 }
@@ -392,6 +392,12 @@ export interface MainPlace {
   readonly can: readonly Can[];
   /** Its hand-offs withdrawn unread since it last read any mail (`ledger.ts` `misses`). */
   readonly misses: number;
+}
+
+/** The AI app of a vendor's own agent, and whether its sign-in's host verified it. */
+export interface MainApp {
+  readonly name: string;
+  readonly verified: boolean;
 }
 
 /**
@@ -636,7 +642,8 @@ function signedInOf(reported: readonly SignIn[]): ReadonlyMap<string, number> {
  */
 export type ModelPreview = { readonly engine: string; readonly model: string;
                              readonly source: string; readonly place: string;
-                             readonly app: string | null }
+                             readonly app: string | null;
+                             readonly app_verified: boolean | null }
   | { readonly waits: string; readonly code: Unplaced["code"] };
 
 /** The source a run was given, its id and secret: what its environment is made from. */
@@ -676,9 +683,11 @@ export interface RunReceipt {
   readonly place: string | null;
   /**
    * The AI app of its place's vendor's own agent (`RunHost.appOf`), by `apps.json`'s name; null
-   * at any other place, or when no record names one.
+   * at any other place, or when its sign-in named none.
    */
   readonly app: string | null;
+  /** Whether that app's sign-in host verified it; null when `app` is. */
+  readonly app_verified: boolean | null;
   /**
    * While its input is handed to a vendor's own agent and it is not settled, whether that agent
    * has read it (`RunHost.read`); null otherwise.
@@ -1141,7 +1150,10 @@ export function placeRung(storage: OwnerStorage): FileReaction {
   };
 }
 
-function receipt(row: RunRow, placed: Pick<RunReceipt, "app" | "handoff_read">):
+/** Where a run is beyond its place: its app's, and its hand-off's state (`Runs.#placed`). */
+type OnApp = Pick<RunReceipt, "app" | "app_verified" | "handoff_read">;
+
+function receipt(row: RunRow, placed: OnApp):
     Omit<RunReceipt, "limit"> {
   return {
     run_id: row.id, conversation_id: row.conversation, agent: row.agent,
@@ -1920,7 +1932,7 @@ export class Runs {
       return "code" in picked ? { waits: picked.why, code: picked.code }
         : { engine: picked.engine, model: picked.model,
             source: this.#sourceLabel(picked.engine, picked.connection), place: picked.place,
-            app: this.#appAt(picked.place) };
+            ...this.#appAt(picked.place) };
     };
     return { attended: one(false), unattended: one(true) };
   }
@@ -2699,18 +2711,19 @@ export class Runs {
    * The app of the vendor's own agent a run is at (`appOf`), and whether that agent has read
    * the hand-off it holds while live (its offer's `handed`, gone at its settle). A read.
    */
-  #placed(row: RunRow): Pick<RunReceipt, "app" | "handoff_read"> {
+  #placed(row: RunRow): OnApp {
     const main = mainOf(row.place);
     const handed = main === null ? undefined : this.#sql.exec<{ handed: string | null }>(
       "SELECT handed FROM run_offers WHERE run = ?", row.id).toArray()[0]?.handed;
-    return { app: this.#appAt(row.place),
+    return { ...this.#appAt(row.place),
              handoff_read: handed == null ? null : this.#host.read(handed, main!) };
   }
 
-  /** The AI app of the vendor's own agent at `place` (`appOf`), else null. A read. */
-  #appAt(place: string | null): string | null {
+  /** The AI app of the vendor's own agent at `place` (`appOf`), else none. A read. */
+  #appAt(place: string | null): Pick<RunReceipt, "app" | "app_verified"> {
     const main = mainOf(place);
-    return main === null ? null : this.#host.appOf(main);
+    const app = main === null ? null : this.#host.appOf(main);
+    return { app: app?.name ?? null, app_verified: app?.verified ?? null };
   }
 
   /**
@@ -2718,9 +2731,10 @@ export class Runs {
    * own agent's, which its app chose; that agent by its AI app (`#appAt`), when one is known.
    */
   #placeWords(place: string): string {
-    const app = this.#appAt(place);
+    const { app, app_verified: verified } = this.#appAt(place);
     return place === "sandbox" ? "your sandbox" : atDevice(place) ? "your computer"
-      : app === null ? "your own AI app's agent" : `your ${app} agent`;
+      : app === null ? "your own AI app's agent"
+        : `your ${app} agent${verified ? "" : " (its own name, not verified)"}`;
   }
 
   /**

@@ -174,8 +174,9 @@ describe("a run handed to the owner's own AI app's agent", () => {
      async () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", MAIN);
+    // Muse's sign-in named it by its own name, which no host verified.
     const muse = await ownMuse(r, "pull", { id: "muse", verified: false });
-    const named = { place: `main:${muse.agent}`, app: "Meta Muse" };
+    const named = { place: `main:${muse.agent}`, app: "Meta Muse", app_verified: false };
     expect((await r.stub.agentModel(r.bind(), { agent_id: "main" })).unattended)
       .toMatchObject(named);
     const run = await scheduled(r, "the morning brief");
@@ -185,7 +186,8 @@ describe("a run handed to the owner's own AI app's agent", () => {
     // The owner's notice of where its runs go names the app, never the agent's id.
     const chosen = (await r.stub.noticeList(r.bind())).notices
       .filter(({ type }) => type === MODEL_CHOSEN).map(({ detail }) => detail);
-    expect(chosen).toEqual([expect.stringContaining("in your Meta Muse agent")]);
+    expect(chosen).toEqual([expect.stringContaining(
+      "in your Meta Muse agent (its own name, not verified)")]);
     expect(chosen.join()).not.toContain(muse.agent);
     // Muse reads it at its own pass: read, and not answered yet.
     const [handed] = (await r.stub.mailboxRead(muse.client, { limit: 10 })).messages;
@@ -199,23 +201,25 @@ describe("a run handed to the owner's own AI app's agent", () => {
                                                  handoff_read: null });
   });
 
-  it("is named by its wake record before its client's vendor, and by neither when none names " +
-     "one", async () => {
+  it("is named by its client's sign-in alone, never by the delivery method it registered",
+     async () => {
+    // A verified Claude sign-in that registered ChatGPT's own delivery method is Claude.
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", MAIN);
-    // Rung through ChatGPT's own door: ChatGPT runs it, whatever its sign-in said.
-    const rung = await ownMuse(r, "mcp_event", { id: "muse", verified: false });
-    expect(await scheduled(r, "brief")).toMatchObject({ place: `main:${rung.agent}`,
-                                                        app: "ChatGPT", handoff_read: false });
+    const claude = await ownMuse(r, "mcp_event", { id: "claude", verified: true });
+    expect(await scheduled(r, "brief")).toMatchObject({
+      place: `main:${claude.agent}`, app: "Claude", app_verified: true, handoff_read: false });
+    // A client whose sign-in named no app, registered with Grok's, is no app.
     const r2 = await gated();
     await defineAgent(r2.stub, r2.bind(), "main", MAIN);
-    const pull = await ownMuse(r2);
+    const custom = await ownMuse(r2, "webhook");
     const run = await scheduled(r2, "brief", "main", { due_s: 600 });
-    expect(run).toMatchObject({ place: `main:${pull.agent}`, app: null, handoff_read: false });
+    expect(run).toMatchObject({ place: `main:${custom.agent}`, app: null, app_verified: null,
+                                handoff_read: false });
     // Offered on, unread, to the sandbox: a run at any other place names no app.
     await dueNow(r2, run);
     expect(await status(r2, run)).toMatchObject({ place: "sandbox", app: null,
-                                                  handoff_read: null });
+                                                  app_verified: null, handoff_read: null });
   });
 
   it("is settled at once by the owner's Stop, its unread hand-off withdrawn", async () => {

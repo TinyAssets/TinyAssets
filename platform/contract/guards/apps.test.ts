@@ -11,7 +11,6 @@ import identity from "../identity.json" with { type: "json" };
 import { appList, checkedApps, connectUrl, refusedRegistrationLine, registrationRefusal,
          vendorOf } from "../src/apps";
 import { HOST, MCP_RESOURCE, ZONE } from "../src/identity";
-import { wakeKinds } from "../src/wake-records";
 
 describe("apps.json", () => {
   it("holds each app to its shape: an id, its registration, match data, a connect step " +
@@ -25,13 +24,6 @@ describe("apps.json", () => {
     }
     expect(apps.filter((app) => app.registration === "dcr").map((app) => app.id))
       .toEqual(["grok", "muse", "gemini", "cursor"]);
-  });
-
-  it("names the app of every wake record's vendor, so a run handed to its agent names its app",
-     () => {
-    for (const kind of wakeKinds()) {
-      expect(appList().map((app) => app.id), kind.id).toContain(kind.vendor);
-    }
   });
 
   it("refuses a file out of shape, loudly", () => {

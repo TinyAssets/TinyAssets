@@ -375,6 +375,7 @@ export interface DoorAnswers {
     readonly movable?: readonly (string | number | boolean | object | null)[];
     readonly key_offer?: boolean;
     readonly app?: string | null;
+    readonly app_verified?: boolean | null;
     readonly handoff_read?: boolean | null;
   } & object;
   readonly agentCancel: {
@@ -525,6 +526,7 @@ export interface DoorAnswers {
     readonly movable?: readonly (string | number | boolean | object | null)[];
     readonly key_offer?: boolean;
     readonly app?: string | null;
+    readonly app_verified?: boolean | null;
     readonly handoff_read?: boolean | null;
   } & object;
   readonly runList: {

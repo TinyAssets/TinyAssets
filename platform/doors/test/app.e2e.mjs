@@ -611,13 +611,14 @@ test("a run handed to the owner's AI app names that app, and whether its agent h
   await form.getByRole("button", { name: "Make the agent" }).click();
   await page.waitForURL(`${ORIGIN}/app#agents/handed`);
   // The run as its answer says once handed to the owner's Claude agent (no AI app is connected
-  // here), `read` as that agent's mailbox says. The doors' list is read through the page, so
-  // the list's own route answers what was read before it.
+  // here), `read` as that agent's mailbox says and `verified` as its sign-in's host did. The
+  // doors' list is read through the page, so the list's own route answers what was read before.
   let read = false;
+  let verified = true;
   const handed = (run) => ({ ...run, state: "running", place: "main:agt_handed",
                              engine: "claude_routine_fire", model: null, code: null,
-                             app: "Claude", handoff_read: read, movable: [],
-                             key_offer: false });
+                             app: "Claude", app_verified: verified, handoff_read: read,
+                             movable: [], key_offer: false });
   // Its status is read on a timer: one read in flight as the case ends is answered before its
   // route goes, and one asked after that is passed on to the doors (as the moves' case does).
   let ending = false;
@@ -650,12 +651,16 @@ test("a run handed to the owner's AI app names that app, and whether its agent h
     read = true;
     await page.locator("main p.muted", { hasText: ["Running on your Claude agent, with ",
       "claude_routine_fire; it has read it, and not answered yet"].join("") }).waitFor();
+    // A sign-in that named Claude by its own name alone says so, as Connected apps does.
+    verified = false;
+    await page.locator("main p.muted", { hasText: ["Running on your Claude agent (its own ",
+      "name, not verified), with claude_routine_fire; it has read it"].join("") }).waitFor();
     const { body } = await api("runs");
     listed = { ...body, runs: body.runs.map(handed) };
     await page.route("**/app/api/runs", listing);
     await page.goto(`${ORIGIN}/app#history`);
-    await page.locator("tr", { hasText: "handed" })
-      .getByText("on your Claude agent; it has read it, and not answered yet").waitFor();
+    await page.locator("tr", { hasText: "handed" }).getByText(["on your Claude agent (its own ",
+      "name, not verified); it has read it, and not answered yet"].join("")).waitFor();
   } finally {
     ending = true;
     await Promise.allSettled([...answering]);
@@ -664,8 +669,8 @@ test("a run handed to the owner's AI app names that app, and whether its agent h
   }
   // The run itself still waits: the owner stops it, so no later test finds it.
   const { body: { runs: [run] } } = await api("runs");
-  assert.deepEqual([run.agent, run.state, run.app, run.handoff_read],
-                   ["handed", "waiting", null, null]);
+  assert.deepEqual([run.agent, run.state, run.app, run.app_verified, run.handoff_read],
+                   ["handed", "waiting", null, null, null]);
   assert.equal((await api("agent/cancel", { run_id: run.run_id })).status, 200);
 });
 

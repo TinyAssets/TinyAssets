@@ -3,7 +3,7 @@
   "kinds": [
     {
       "id": "chatgpt_mcp_events",
-      "vendor": "chatgpt",
+      "vendor": "OpenAI",
       "agents": "ChatGPT dots and Work chats",
       "delivery_method": "mcp_event",
       "push": {
@@ -42,7 +42,7 @@
     },
     {
       "id": "claude_routine_fire",
-      "vendor": "claude",
+      "vendor": "Anthropic",
       "agents": "Claude scheduled tasks (not Duet, which has no documented wake)",
       "delivery_method": "routine_fire",
       "push": {
@@ -72,7 +72,7 @@
     },
     {
       "id": "grok_webhook_routine",
-      "vendor": "grok",
+      "vendor": "xAI",
       "agents": "Grok Bot routines",
       "delivery_method": "webhook",
       "push": {
@@ -99,7 +99,7 @@
     },
     {
       "id": "muse_recurring_task",
-      "vendor": "muse",
+      "vendor": "Meta",
       "agents": "Meta Muse",
       "delivery_method": null,
       "push": null,

@@ -633,6 +633,7 @@
           "result": { "type": ["string", "null"] }, "error": { "type": ["string", "null"] },
           "code": { "type": ["string", "null"] }, "movable": { "type": "array" },
           "key_offer": { "type": "boolean" }, "app": { "type": ["string", "null"] },
+          "app_verified": { "type": ["boolean", "null"] },
           "handoff_read": { "type": ["boolean", "null"] }
         }
       }
@@ -1413,6 +1414,7 @@
           "state": { "type": "string" }, "place": { "type": ["string", "null"] },
           "code": { "type": ["string", "null"] }, "movable": { "type": "array" },
           "key_offer": { "type": "boolean" }, "app": { "type": ["string", "null"] },
+          "app_verified": { "type": ["boolean", "null"] },
           "handoff_read": { "type": ["boolean", "null"] }
         }
       }
