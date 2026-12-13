@@ -16,10 +16,10 @@ proven only in pieces" (`founder-answers.md`). Research first (Fact 14), then th
   `urls.mcp_bare`, probes.ts:561).
 - **Every pin since shows it.** Run 47937474384 and the tag `sf3784618f138a34a`'s first pair
   (run 49052680945) record all 12 routes with `mcp: true`.
-- **What no pin proves is a call.** The scripted model only ever answers text, so no CLI
-  ever calls the door's tool, and no pin shows a model's tool call reaching the door's
-  `tools/call`, or the tool's answer reaching the model. That is the MCP leg the founder
-  asked for.
+- **What no pin proved, before this lane, is a call.** The scripted model only ever answered
+  text, so no CLI ever called the door's tool, and no pin showed a model's tool call reaching
+  the door's `tools/call`, or the tool's answer reaching the model. That is the MCP leg the
+  founder asked for, and pair run 49073124450 now shows it on all 12 routes (Owed, below).
 
 How each record gives a run its door (`core/engine.ts:242`, `runServers`: the door as
 `RUN_DOOR_SERVER`, `tinyassets`, at `urls.mcp`, or `urls.mcp_bare` where the record's template
