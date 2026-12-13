@@ -192,18 +192,22 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // Of the install's environments, only the PATH its runner runs on,
     // which the helper sets alike (`device-node.md`). Of the source records, only an engine's
     // sign-in page as its record pins it, which it checks again before the owner's browser
-    // opens it, and a refusal's words (`device-signin.md`).
+    // opens it, and a refusal's words (`device-signin.md`). Of the runner's folders, only which
+    // folder may be granted, against TinyAssets' own paths, asked as the owner picks one and
+    // again by each run as it starts (`desktop-folders.md`).
     name: "the desktop app",
     files: ["platform/desktop/app/**", ...NOT_TESTS],
     may: ["platform/desktop/app/**", "platform/desktop/runner/link.ts",
           "platform/desktop/runner/layout.ts", "platform/desktop/runner/device.ts",
-          "platform/desktop/runner/stop.ts", "platform/desktop/helper/paths.ts",
+          "platform/desktop/runner/stop.ts", "platform/desktop/runner/folders.ts",
+          "platform/desktop/helper/paths.ts",
           "platform/desktop/install/release.ts", "platform/desktop/install/system.ts",
           "platform/desktop/install/env.ts", "platform/sources/src/signin.ts",
           "platform/sources/src/served.ts", ...CONTRACT, ...NOT_TESTS],
     names: { "platform/desktop/runner/layout.ts": ["dataFolder", "deviceSystem"],
              "platform/desktop/runner/device.ts": ["Ask"],
              "platform/desktop/runner/stop.ts": ["END_MS"],
+             "platform/desktop/runner/folders.ts": ["grantRefused", "OwnPaths", "ownPaths"],
              "platform/desktop/install/release.ts": ["RELEASES_PAGE"],
              "platform/desktop/install/system.ts": ["DEVICE_OS", "InstallSystem", "systemOf"],
              "platform/desktop/install/env.ts": ["runnerPath"],
