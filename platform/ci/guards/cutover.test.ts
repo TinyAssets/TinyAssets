@@ -233,7 +233,7 @@ const pathOf = (entry: Entry): string | null =>
  * Whether an edit the dry run applies (`applicable`) of `path`, in the move's own `phase`, cuts
  * the whole line of `text` that `at` starts, as the cut itself reaches (`reaches`): so the line
  * a named move goes in before is one its phase's edit takes out (the import of the moved names),
- * still there when the move is made (an earlier phase's edit has taken it by then).
+ * still there when the move is made, not a line an earlier phase's edit has already taken.
  */
 const cutBy = (manifest: Manifest, path: string, text: string, at: number, phase: Phase) => {
   const newline = text.indexOf("\n", at);

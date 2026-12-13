@@ -229,9 +229,9 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   `canary_secret_keys.txt` (untangle/manifest-apply-docs).
 - [ ] The ci workspace's own anchored edits (`owed.ts`, `rules.ts`, `layers.ts`, `imports.ts`,
   `environment.test.ts`, `isolation.test.ts`, `legs.test.ts`, `contract/guards/rules.ts`,
-  `literals.test.ts`), last: `rules.ts`' edit takes the helper its owed rows call. With them
-  no entry is anchored, so `kept`, `setAside` and the mark go too
-  (untangle/manifest-apply-ci).
+  `literals.test.ts`), last: `rules.ts`' edit takes the helper its owed rows call. With them, once
+  `untangle/stage-end` has taken out the routes phase's three `stage.` edits (below), no entry is
+  anchored, so `kept`, `setAside` and the mark go too (untangle/manifest-apply-ci).
 - The routes phase's `stage.` edits are anchored until `untangle/stage-end` takes them out
   (`stage-host.md`, owed there), with mode `logs` (`stage-logs.md`): applied alone,
   `deploy/guards/logs.test.ts` and the binder's goldens fail, as they are meant to.
@@ -415,9 +415,9 @@ for Markdown.
 - The edited tree is the checkout, as now: each dry-run job applies on its own runner and
   pushes nothing. `apply` writes each file the entries change from the guard's own tree, now
   one function in the kit (`applied`, the guard's `leaves` moved), so the two cannot differ.
-- The tests are the jobs that exist: every platform leg, the typecheck and
-  `pytest scripts/tests`, each edited test now as its edit leaves it. No job or step is added.
-  `apply` adds string work that takes milliseconds, against watchdogs of 27 and 11 minutes.
+- The tests are the jobs that exist: every platform leg, the typecheck and `pytest scripts/tests`,
+  each edited test now as its edit leaves it. No job or step is added. `apply` adds string work that
+  takes milliseconds, against watchdogs of 27 and 11 minutes.
 - A failure is the leg's own, on the applied file. `apply` names each file it edited.
 - `package.json` and its lock, named by whole lines with their blocks, give npm's lock byte for
   byte (`npm install --package-lock-only` on the pair changed nothing). So `apply` drops its
@@ -434,12 +434,12 @@ for Markdown.
 - (c) Owed rows in `ci/guards/rules.ts`, which the dry run reads. The ratchet needs a finding
   it can compute to call a row stale, and per (b) no static check finds exactness. A PR that
   made names exact would also edit two files for one fact. Rejected.
-- (d) The entry says it. An edit, or a named move, marked `anchors` is not exact yet. The dry
-  run applies every other entry, and leaves an anchored entry's own names unapplied (its file
-  still takes its other entries' cuts): it keeps what the entry loads and sets aside a test it
-  cuts, whole, as it did for every edit until now. The mark sits on
-  the entry it describes, so making the names exact and dropping the mark is one change in one
-  place. The guard's checks still read every name. Chosen.
+- (d) The entry says it. An edit, or a named move, marked `anchors` is not exact yet. The dry run
+  applies every other entry, and leaves an anchored entry's own names unapplied (its file still
+  takes its other entries' cuts): it keeps what the entry loads and sets aside a test it cuts,
+  whole, as it did for every edit until now. The mark sits on the entry it describes, so making the
+  names exact and dropping the mark is one change in one place. The guard's checks still read every
+  name. Chosen.
 
 **Found by applying.** This is the item's purpose: breaks that would have shown up first inside
 the window showed up here.
