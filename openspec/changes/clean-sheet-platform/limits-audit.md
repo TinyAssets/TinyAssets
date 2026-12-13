@@ -142,7 +142,8 @@ figures are the guard's print (`limits-audit.test.ts` "prints the audit's figure
 - **default**: 1
 - **total**: 221
 
-Counted by a script over every table row (`| ` lines with six cells, the header rows left out), recounted 2026-12-13.
+Counted by a script over every table row (`| ` lines with six cells, the header rows left
+out), recounted 2026-12-13.
 
 Removed by this slice, since only the tier's storage bounds what they bounded, or no
 platform fact stood behind them:
