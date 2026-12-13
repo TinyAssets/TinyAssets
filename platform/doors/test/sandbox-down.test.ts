@@ -116,6 +116,16 @@ describe("with the sandbox down", () => {
     expect((await recorded(who)).starts).toEqual([]);
   });
 
+  it("a run is still placed on a paired computer, launched down its link", async () => {
+    const { who, app } = await downOwner();
+    const { device, frames } = await reportedDevice(app);
+    const submitted = await submit(app, "d-1");
+    expect(submitted.status).toBe(200);
+    expect(submitted.run).toMatchObject({ state: "queued", place: `device:${device}` });
+    await until(() => frames.some((frame) => frame.type === "launch"), "the launch frame");
+    expect((await recorded(who)).starts).toEqual([]);
+  });
+
   it("a hosted sign-in begun before the sandbox went down is stopped, none known stopped",
      async () => {
     const who = `user_${crypto.randomUUID().replace(/-/g, "")}`;
@@ -131,15 +141,5 @@ describe("with the sandbox down", () => {
     const listed = await appPost("signin/list", app.access_token, null, {});
     expect((await listed.json<{ signins: unknown[] }>()).signins).toEqual([]);
     expect((await recorded(who)).signinCancels).toEqual([{ authority: "owner", id }]);
-  });
-
-  it("a run is still placed on a paired computer, launched down its link", async () => {
-    const { who, app } = await downOwner();
-    const { device, frames } = await reportedDevice(app);
-    const submitted = await submit(app, "d-1");
-    expect(submitted.status).toBe(200);
-    expect(submitted.run).toMatchObject({ state: "queued", place: `device:${device}` });
-    await until(() => frames.some((frame) => frame.type === "launch"), "the launch frame");
-    expect((await recorded(who)).starts).toEqual([]);
   });
 });

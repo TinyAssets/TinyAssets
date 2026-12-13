@@ -549,8 +549,9 @@ export const signinsDoors = Object.freeze({
    * A sign-in stopped, the owner's own door: its row ended at once and its lease given back
    * once nothing holds it, so a start still out or waiting to be sent again is never sent
    * again, one that launches late is stopped as its answer comes (`signinStart`), and its
-   * runner's next post is refused; then its CLI stopped in the sandbox, whether one was live
-   * there to stop (`cancelled`), before that lease's sandbox is released (`stopAfter`).
+   * runner's next post is refused; then its CLI stopped in the sandbox (`Launcher.stopSignin`),
+   * whether one was live there to stop (`cancelled`), false too, and logged, when the stop did
+   * not reach the sandbox, before that lease's sandbox is released (`stopAfter`).
    */
   async signinCancel(o: SigninsDoorNeeds, door: Door<SigninRequestById>):
       Promise<{ cancelled: boolean }> {
