@@ -5,7 +5,12 @@ file. Every one must be in the checkout, so the PR that renames or deletes a cit
 until it updates the row (`scripts/tests/test_commitments.py`). The cutover's dry run runs that
 test on the manifest's tree, so a proof the cutover deletes fails before the window opens. A
 row's state is `proven` (with the `live:` run that proved it), `proven-by-test-only`, or
-`owed:` naming what owes it, as the table's header says.
+`owed:` naming the branch that owes it, which an unticked line of `tasks.md` (`PLAN`) or of a
+decision log schedules, as the table's header says.
+
+Run as a command, it prints each owed row's id, a line each, or, when the table does not hold,
+why, and fails: the window's gate, run by hand to open the window and then by the real census,
+refuses while it names a row or fails.
 
 A file an anchored manifest entry cuts by hand is set aside on the dry run's tree, so a cited
 one is held to that entry's names instead: a cited name it cuts fails on either tree
@@ -18,12 +23,16 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
+from review_checks import open_items, owed_items
+
 TABLE = "docs/commitments.md"
+PLAN = "openspec/changes/clean-sheet-platform/tasks.md"
 
 _CITE_RE = re.compile(r'`((?:[\w.-]+/)+[\w.-]+\.\w+)`|"([^"]+)"')
-_OWES_RE = re.compile(r"`(?:untangle|fix|process)/[\w./-]+`|`tasks\.md`")
+_BRANCH_RE = re.compile(r"`((?:untangle|fix|process)/[\w./-]+)`")
 _PROVEN = ("proven", "proven-by-test-only")
 
 
@@ -60,11 +69,22 @@ def set_aside(root: Path) -> dict[str, list[str]]:
     return cut
 
 
+def scheduled(root: Path) -> list[str]:
+    """Each unticked line's text, of `tasks.md` and of every decision log, in the tree at `root`.
+
+    The table's owed rule reads these files until no row is owed, so neither `tasks.md` (a keep
+    pending IQ2) nor the logs (`untangle/manifest-history`) may become a delete before then.
+    """
+    return [text for _, ticked, text in owed_items((root / PLAN).read_text("utf-8"))
+            if not ticked] + [text for *_, text in open_items(root)]
+
+
 def problems(text: str, root: Path) -> list[str]:
     """Why the table at `text` does not hold for the tree at `root`; [] when it does."""
     found: list[str] = []
     seen: set[str] = set()
     aside = set_aside(root)
+    lines: list[str] | None = None
     table = rows(text)
     if not table:
         return ["the table has no rows"]
@@ -96,6 +116,29 @@ def problems(text: str, root: Path) -> list[str]:
         elif not state.startswith("owed:"):
             found.append(f"{ident}: the state {state!r} is not proven, proven-by-test-only "
                          "or owed:")
-        elif not _OWES_RE.search(state):
-            found.append(f"{ident}: owed names no branch or tasks.md item")
+        else:
+            # Read only when a row is owed: once none is, `tasks.md` and the logs may go.
+            lines = scheduled(root) if lines is None else lines
+            if not any(re.search(rf"(?<![\w./-]){re.escape(branch)}(?![\w-]|[./]\w)", line)
+                       for branch in _BRANCH_RE.findall(state) for line in lines):
+                found.append(f"{ident}: owed names no branch an open line schedules (an "
+                             "unticked line of tasks.md or a decision log)")
     return found
+
+
+def main() -> int:
+    """Each owed row's id on stdout, a line each; or why the table does not hold, and 1."""
+    root = Path(__file__).resolve().parent.parent
+    text = (root / TABLE).read_text("utf-8")
+    found = problems(text, root)
+    if found:
+        print("\n".join(found), file=sys.stderr)
+        return 1
+    for ident, *_, state in rows(text):
+        if state.startswith("owed:"):
+            print(ident)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
