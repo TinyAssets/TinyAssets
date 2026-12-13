@@ -16,7 +16,8 @@ import {
   createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject,
 } from "node:crypto";
 import {
-  chmodSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync,
+  chmodSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync,
+  unlinkSync, writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 
@@ -36,9 +37,11 @@ export function stateFolder(state: string): void {
  * fingerprint written beside it, 0644, each time, so the file always says the key in use.
  * A made key is linked in, never renamed over: of two processes making it at once, the first
  * link wins and both read that key, so the fingerprint shown is the one every process holds.
+ * What a killed process's write left is removed first (`removeLeftovers`).
  */
 export function helperIdentity(state: string): KeyObject {
   stateFolder(state);
+  removeLeftovers(state);
   const file = join(state, IDENTITY_FILE);
   if (!existsSync(file)) {
     const made = generateKeyPairSync("ed25519").privateKey;
@@ -68,6 +71,31 @@ export function helperIdentity(state: string): KeyObject {
  */
 function nextOf(file: string): string {
   return `${file}.${process.pid}.next`;
+}
+
+/**
+ * The temporary files a process killed mid-write left under `state`: removed, each only once
+ * its process is gone, so a key's second copy is never kept and a live process's write is never
+ * cut. One whose pid a running process took since stays until that process is gone too.
+ */
+function removeLeftovers(state: string): void {
+  for (const name of readdirSync(state)) {
+    const pid = [IDENTITY_FILE, HELPER_FINGERPRINT_NAME]
+      .map((file) => name.match(new RegExp(`^${file.replaceAll(".", "[.]")}[.]([0-9]+)[.]next$`)))
+      .find((match) => match !== null)?.[1];
+    if (pid === undefined || Number(pid) === process.pid || running(Number(pid))) continue;
+    rmSync(join(state, name), { force: true });
+  }
+}
+
+/** Whether a process holds `pid`: one root may not signal still runs (`EPERM`). */
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
 }
 
 /** The public half of `identity`, as a pairing names it: its 32 bytes in base64url. */

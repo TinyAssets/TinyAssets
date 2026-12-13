@@ -1,10 +1,12 @@
 /**
  * The helper's own key (`helper/identity.ts`) made by several processes at once, as the
  * installer and the helper it starts do on a fresh install: none fails, every one holds the same
- * key, the fingerprint file shows that key, and no temporary file is left.
+ * key, the fingerprint file shows that key, and no temporary file is left. A temporary file a
+ * killed process left is removed by the next, and a running process's is not.
  */
 import { spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync }
+  from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { HELPER_FINGERPRINT_NAME, helperFingerprint } from "../../contract/src/device.ts";
+import { helperIdentity, publicKeyOf } from "../helper/identity.ts";
 
 const IDENTITY = join(dirname(fileURLToPath(import.meta.url)), "..", "helper", "identity.ts");
 /** Each process prints the key it holds, or the code it failed with. */
@@ -22,16 +25,19 @@ const CHILD = `import(${JSON.stringify(IDENTITY)}).then((m) => {` +
 const ROUNDS = 10;
 const PROCESSES = 6;
 
-interface Outcome { readonly code: number | null; readonly out: string; readonly err: string }
+interface Outcome {
+  readonly code: number | null; readonly out: string; readonly err: string;
+  readonly pid: number;
+}
 
-function made(state: string): Promise<Outcome> {
+function ran(args: string[]): Promise<Outcome> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, ["-e", CHILD, state]);
+    const child = spawn(process.execPath, args);
     let out = "";
     let err = "";
     child.stdout.on("data", (d: Buffer) => { out += String(d); });
     child.stderr.on("data", (d: Buffer) => { err += String(d); });
-    child.on("close", (code) => resolve({ code, out, err }));
+    child.on("close", (code) => resolve({ code, out, err, pid: child.pid! }));
   });
 }
 
@@ -43,7 +49,8 @@ describe("the helper's key, made by processes at once", () => {
     dir = mkdtempSync(join(tmpdir(), "identity-"));
     for (let round = 0; round < ROUNDS; round++) {
       const state = join(dir, String(round));
-      const outcomes = await Promise.all(Array.from({ length: PROCESSES }, () => made(state)));
+      const outcomes = await Promise.all(
+        Array.from({ length: PROCESSES }, () => ran(["-e", CHILD, state])));
       expect(outcomes.filter((o) => o.code !== 0).map((o) => o.err)).toEqual([]);
       const keys = new Set(outcomes.map((o) => o.out));
       expect(keys.size).toBe(1);
@@ -52,5 +59,24 @@ describe("the helper's key, made by processes at once", () => {
         .toBe(`${helperFingerprint(key!)}\n`);
       expect(readdirSync(state).filter((name) => name.endsWith(".next"))).toEqual([]);
     }
+  });
+});
+
+describe("a killed process's temporary files", () => {
+  it("are removed by the next, and a running process's are kept", async () => {
+    dir = mkdtempSync(join(tmpdir(), "identity-"));
+    const state = join(dir, "state");
+    mkdirSync(state);
+    const gone = (await ran(["-e", ""])).pid;
+    const live = process.ppid;
+    const left = [`identity.pem.${gone}.next`, `${HELPER_FINGERPRINT_NAME}.${gone}.next`];
+    const kept = [`identity.pem.${live}.next`, `${HELPER_FINGERPRINT_NAME}.${live}.next`,
+                  `identity.pem.${gone}.next.other`];
+    for (const name of [...left, ...kept]) writeFileSync(join(state, name), "x");
+    const identity = helperIdentity(state);
+    expect(left.filter((name) => existsSync(join(state, name)))).toEqual([]);
+    expect(kept.filter((name) => existsSync(join(state, name)))).toEqual(kept);
+    expect(readFileSync(join(state, HELPER_FINGERPRINT_NAME), "utf8"))
+      .toBe(`${helperFingerprint(publicKeyOf(identity))}\n`);
   });
 });
