@@ -115,21 +115,51 @@ so it cannot single out `meter.ts`.
    `OPENERS` holds each by name within its package or module (`keyOf`), not by a key per
    class: undici's `Agent`, `ProxyAgent`, `Pool`, `Client` and the rest each redeclare
    `dispatch` or `connect` under their own class, so a dispatcher undici adds is held too. A
-   dispatcher's construction is none, its methods are: a dispatcher reached with no
-   construction of ours (`getGlobalDispatcher()`, one handed in) is still found, as a handed
-   fetch is. Not a reach: a function of ours with a body (read where its body is:
-   `trustedFetch`, `sendWith(...)`), a binding's fetch (`Fetcher.fetch`, a service or
-   Durable Object stub: a Worker of ours), a request handler (it takes a `Request`, not a
-   URL), and the object of a member read whose value is no function (`WebSocket.CLOSED`; a
-   read that is one, `fetch.call`, hands it on). As decision 2 holds a model call's name, an
-   opener's name the compiler cannot resolve fails, allowed nowhere: the runtime's (`fetch`,
-   `WebSocket`, `EventSource`, `WebSocketStream`, `XMLHttpRequest`, `sendBeacon`) read on an
-   `any` receiver (`(globalThis as any).fetch`, a page's undeclared `window.fetch`) or named
-   where nothing declares it (a page's `XMLHttpRequest`), and in a file that reaches an
-   import of undici, Electron or a Node network module, each `OPENERS` name on an `any`
-   receiver (only there, since the pages' records carry their own `request` and `connect`).
+   dispatcher's construction is none, its methods are, each counted where a call resolves to
+   the package's own declaration. A value that carries one (review 6319297034; research
+   section 9 and 9.1) counts where it could go unseen: where it is taken as a type through
+   which one of its openers could be called only after a cast from a type that carries
+   nothing. A carrier (`carries`) is an object with a member that opens, or a model call
+   (undici's dispatchers, Node's sockets and agents, Electron's session, the global object,
+   pi-ai's models), or one that holds such a value however deep, an ES private member aside
+   (nothing outside its class reaches it). It leaves (`escapes`) where it is handed,
+   returned, stored, cast or written (`takenAs`: a parameter of ours as declared, else the
+   compiler's contextual type, and a cast) into a type that lacks one of its openers or holds
+   it as none: `any`, `unknown`, `{}`, an `EventEmitter`, a type parameter with no bound, a
+   type of ours (`{ request(o): Promise<unknown> }` for an undici `Agent`). It also leaves
+   where it is taken as a type of ours that lacks a member which carries one, and where a
+   package hands one to a callback or a literal's method of ours that loses it (`calledBack`).
+   So `send.ts`'s `pool` handed to a function typed by our interface, or `any`, returned as
+   that type, or stored into such a field, is one reach. Handed as undici's own `Dispatcher`
+   it keeps its openers, each counted where called; cast back from `unknown` to `Agent`, its
+   `request` is counted at the call. A package's type is read no deeper than its type
+   arguments, since what it holds it holds as its own types. A generic type's use is walked
+   as its declaration and arguments, so the walks end. Past four levels a carrier counts,
+   the side that misses nothing. This one rule replaces round 3's partial ones. The handed
+   fetch stays, since a function handed on is the same value. The `any` file scope goes: an
+   `any` holding a carrier now comes from a counted conversion or an untyped `require`, so a
+   module opener's name on `any` is a record's field (`card.request`).
+   Not a reach: a function of ours with a body (read where its body is: `trustedFetch`,
+   `sendWith(...)`), a binding's fetch (`Fetcher.fetch`, a service or Durable Object stub: a
+   Worker of ours) read off a value not cast to it, a request handler (it takes a `Request`,
+   not a URL), and the object of a member read whose value is no function (`WebSocket.CLOSED`,
+   `agent.closed`; a read that is one, `fetch.call`, hands it on). As decision 2 holds a model
+   call's name, a network value the compiler never typed fails, allowed nowhere:
+   - the runtime's opener (`fetch`, `WebSocket`, `EventSource`, `WebSocketStream`,
+     `XMLHttpRequest`, `sendBeacon`) read on an `any` receiver (`(globalThis as any).fetch`, a
+     page's undeclared `window.fetch`), or named where nothing declares it (a page's
+     `XMLHttpRequest`);
+   - a network module `require`d as `any`;
+   - a carrier's member read by a key that could name an opener (`keyedOpener`:
+     `globalThis[name]`, `models[name]`), or an `any` a call answers from one
+     (`Reflect.get(globalThis, name)`);
+   - a binding's fetch read off a value cast to the binding's type
+     (`(globalThis as unknown as Fetcher).fetch`, the review's nit), which could be the
+     runtime's.
+
    The name-based rule and its round-1 exceptions in the isolation kit are gone: the kit is
-   main's but for three exports the guard uses (`wrapper`, `unwrapped`, `walk`). The Workers'
+   main's but for three exports the guard uses (`wrapper`, `unwrapped`, and `walk`, which
+   gains a one-line doc comment). The Workers'
    counts stand but E2B's transport (6: its handed fetch stored, and each call) and
    `meter.ts` (1: its caller's fetch handed to pi-ai).
 4. **No Worker binds Workers AI**, read from every config, top level and environments, in the
@@ -153,18 +183,23 @@ so it cannot single out `meter.ts`.
    Worker nor on the owner's computer (a computer's build scripts, `desktop/build/`, at a
    release, on CI; the deploy kit, `deploy/`, from a manual workflow; the cutover's importer,
    `import/`, run by an operator in the window), tests, and what a Worker imports as data
-   (decision 5). `NETWORK_SITES` names each of 37 files' reaches with its reason: the
-   Workers' 8, the sandbox runner's 10 (undici's pool under the loader's trust, the decide
+   (decision 5). `NETWORK_SITES` names each of 39 files' reaches with its reason: the
+   Workers' 8, the sandbox runner's 11 (undici's pool under the loader's trust, the decide
    hook, an install's handed fetch, the door and egress probes, the loopback forwarder, the
-   job channel), the computer's runner's 5 (`net.fetch` handed on, the relay's fetch, the
-   device's handed fetch, the run's doors, the link's socket), its helper's 1 (the token's
-   poll and each relayed fetch) and installer's 3 (an engine's packages, the pinned runtime,
+   job channel, the hook's stdio), the computer's runner's 6 (`net.fetch` handed on, the
+   relay's fetch and its socket's lines, the device's handed fetch, the run's doors, the
+   link's socket, the hook's stdio), its helper's 1 (the token's poll, each relayed fetch,
+   and a runner's socket's lines) and installer's 3 (an engine's packages, the pinned runtime,
    a release's files and attestation), the app's 7 (its API, sign-in and pairing, pages opened
    in the owner's browser, the window's loads, the link's socket, the helper's local socket)
    and the doors' 3 pages (calls to the doors' own origin; `api.js`'s 3 since round 3, its
    `WebSocket.CLOSED` and `WebSocket.CONNECTING` reads no longer counted). The sandbox
-   runner's egress probe stays at 5: its datagram socket's `send` counts where
-   `createSocket` did. Compiling and typing all of it takes 21 to 31 s on a loaded four-core host,
+   runner's egress probe stayed at 5 in round 3: its datagram socket's `send` counts where
+   `createSocket` did. Round 5's taint rule (decision 3) adds 17 sites, each a value Node
+   types as a socket taken as a stream: the two hook entries' stdin, stdout and stderr handed
+   to their commands (6 each, new rows), and a local socket read as lines by the egress
+   probe (now 6), the computer's runner's `helped.ts` (2) and the helper (5). Compiling and
+   typing all of it takes 18 to 31 s on a loaded four-core host,
    past the ci/guards medium budget (4 x 3,883 ms), so the tree test is tagged large
    (`ci/classes.ts`), as the doors' answer reads are, and runs in the sizes leg; the probes
    compile one file each, 1 to 4 s.
@@ -249,6 +284,29 @@ Review round 3's (`no-model-call-guard.mutations4.log`), openers by name and unr
 - The guard leaves `dispatch` out of undici's names: the network probe misses
   `getGlobalDispatcher().dispatch`.
 
+Review round 5's (`no-model-call-guard.mutations5.log`), a carrier leaving its type:
+
+- The sandbox runner's `send.ts` hands its `Agent` to a new `core/x.ts` function typed by our
+  interface, `{ request(o): Promise<unknown> }` (the review's case), or whose parameter is
+  `any` (the review's case), returns one from its function as that type, or stores its pool
+  into a field of that type: each 2 reaches, 1 allowed (`Agent handed on`).
+- undici hands `send.ts`'s `connect` callback its dispatchers as `any`: 2 reaches, 1 allowed.
+- `send.ts` returns its `Agent` as `unknown`: 2 reaches, 1 allowed.
+- `send.ts` returns its `Agent` as undici's `Dispatcher`: passes, it keeps its openers.
+- `send.ts` reads `request` on an `any` that holds no carrier: passes, the file scope gone.
+- The owner's `money.ts` fetches through `(globalThis as unknown as Fetcher).fetch` (the
+  review's nit): fails "type it", and the global object cast to `unknown` is 1 reach.
+- `money.ts` reads the global object by a key through `Reflect.get`: fails "type it".
+- The guard counts no carrier leaving its type: the taint probe misses all 9 of its lines.
+- The guard lets a type take an opener as none: the probe misses `unknown` and the
+  `EventEmitter`.
+- The guard reads no callback's parameters: the probe misses undici's `connect` callback.
+- The guard looks into no type a carrier holds: the probe misses `IncomingMessage` taken as
+  a type of ours without its `socket`.
+- The guard reads an ES private member as reachable: the gateway's `Meters`, the egress
+  probe's `SocketConn`, and the app's `HelperStore`, `HelperLink` and `RunnerHost` fail.
+- The guard trusts a binding's fetch off a cast: the blind probe misses both casts.
+
 ## Retro-check (Fact 17)
 
 Open PRs at 59d510afc: #6065 (the commitments table: docs and scripts), #6034
@@ -266,6 +324,14 @@ reads (each one's non-test diff, read for them).
 Review round 3, open PRs at main 32c9b7f2e: #6069, #6072, #6073, #6074, #6075, #6076 (its
 `doors/app/app.js` adds copy), #6077 and the older three. None adds an opener under round 3's
 rule, an `any` read of an opener's name or a pi-ai value to a file the guard reads.
+
+Review round 5, open PRs at main 32c9b7f2e: the same, and #6078 to #6082, opened since
+round 3. Each one's non-test diff was read for a network package, `globalThis`, `as any`,
+`: any`, `require(`, a WebSocket, a fetch and an `Agent`. #6079 adds Electron's
+`dialog.showOpenDialog(asking, options)` to `desktop/app/window.ts`, a `BrowserWindow` taken
+as Electron's own parameter, which keeps its type. None hands a carrier into a type of ours or
+`any`. If one does on its next push, this guard fails until its table names the site,
+whichever lands second.
 
 ## Owed
 
