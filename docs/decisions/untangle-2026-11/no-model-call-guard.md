@@ -71,12 +71,12 @@ so it cannot single out `meter.ts`.
 ## Decisions
 
 1. **One guard, `platform/ci/guards/model-calls.test.ts`**, beside the vendor-name guard, over
-   our code that runs: every Worker's bundle and both runners' sources (decision 6). Three
-   tables, each exact (an entry that no longer holds fails): `PI_IMPORTS` (the names each file
-   takes of pi-ai, a namespace, default, `export *` or dynamic import taking every name),
-   `CALL_SITES` (model calls by file and count, each handing pi-ai a `fetch`), `NETWORK_SITES`
-   (reaches of the network by file and count, decision 3). Each entry carries its reason. It
-   owes nothing, so `ci/kit/owed.ts` is untouched.
+   our code that runs (decision 6). Three tables, each exact (an entry that no longer holds
+   fails): `PI_IMPORTS` (the names each file takes of pi-ai, a namespace, default,
+   `export *` or dynamic import taking every name), `CALL_SITES` (model calls by file and
+   count, each handing pi-ai a `fetch`), `NETWORK_SITES` (reaches of the network by file and
+   count, decision 3). Each entry carries its reason. It owes nothing, so `ci/kit/owed.ts` is
+   untouched.
 2. **Model calls are confirmed by the compiler.** A member named in `CALLS` (pi-ai's model
    calls; the MCP SDK's `createMessage`), read by `.name`, `["name"]` or a destructuring, counts
    only where the compiler resolves it to that package's own declaration; MCP's sampling method
@@ -88,18 +88,27 @@ so it cannot single out `meter.ts`.
    and each adapter the gateway loads have at run time, so a pi-ai bump that adds a member
    fails until it is classified; the adapters (`ADAPTERS`) are held to the catalog's
    `PI_IMPORTS` names ending in `Api`.
-3. **The network is found by the isolation kit's own rules** (`isolationProblems`), not a
-   copy of them: the runtime's `fetch` and `WebSocket` by its `global` rule (`globalThis.fetch`
-   and an alias of the global object count, a member's own `fetch`, `this.#files.fetch` or a
-   handler, does not), and a module that opens a connection by its `node:` spelling
-   (`cloudflare:sockets`, `undici`, Node's `dgram`, `http`, `http2`, `https`, `net`, `tls`);
-   beside them, each name taken of Electron's network (`net`, whose `net.fetch` the computer's
-   runner calls, `session`, or every name). The kit's `global` rule no longer counts a type
-   (`ws: WebSocket`, `typeof fetch`; a class's `extends` still counts) nor text (a message's
-   `type: "fetch"`; `globalThis["fetch"]` still counts): neither reads a global, and without
-   it the Workers' `WebSocket` types and the runners' message types were false finds. The
-   Workers' counts did not move. The guard uses the kit's `wrapper` and `unwrapped`, now
-   exported, rather than its own.
+3. **The network is found by the compiler's types, one mechanism for every path** (review
+   6318812816; research section 7 weighs it against the name-based count every path both
+   reviews found, and the names needed a patch per path). A reach is an expression (a name, a
+   member or key read, a call, a shorthand property's value; not a type, not a store into a
+   field) whose value is either a fetch whose body is not read here, called or handed on, or
+   a listed opener (`OPENERS`). A fetch is any function that takes a URL's text first,
+   answers a `Promise<Response>` (not `any`, nor a promise of `any`: Electron's
+   `ipcRenderer.invoke`) and that the runtime's fetch could stand in for (TypeScript's
+   `isTypeAssignableTo`): the runtime's (`fetch`, `globalThis.fetch`, `globalThis[("fetch")]`,
+   `self["fetch" as const]`), a package's (Electron's `net.fetch`) or one handed to our code
+   as a parameter, property or field (`this.#o.fetch`, `relay.fetch`, an install's `fetch`);
+   each call of a handed fetch counts where it is. An opener is a declaration named by its
+   package and enclosing names (`@types/node:net.connect`, `undici:request`,
+   `electron:Electron.Shell.openExternal`, `@cloudflare/workers-types:WebSocket`), called,
+   constructed or handed on. Not a reach: a function of ours with a body (read where its body
+   is: `trustedFetch`, `sendWith(...)`), a binding's fetch (`Fetcher.fetch`, a service or
+   Durable Object stub: a Worker of ours), a request handler (it takes a `Request`, not a
+   URL). The name-based rule and its round-1 exceptions in the isolation kit are gone: the kit
+   is main's but for three exports the guard uses (`wrapper`, `unwrapped`, `walk`). The
+   Workers' counts stand but E2B's transport (6: its handed fetch stored, and each call) and
+   `meter.ts` (1: its caller's fetch handed to pi-ai).
 4. **No Worker binds Workers AI**, read from every config, top level and environments, in the
    same guard, so the doors', files' and sandbox's configs are held too.
 5. **What a Worker imports as data is not its code.** The first full `npm test -w ci` found 11
@@ -111,16 +120,27 @@ so it cannot single out `meter.ts`.
    sources (decision 6). Its first test spelled the bundle's name,
    and CI's `sandbox/guards/template.test.ts` (the bundles' names only in `pair.ts`) caught
    it: the test now proves the glob reading on made-up paths and names no build's file.
-6. **The runners are our code** (review 6318701799): the run is the owner's engine, but the
-   sandbox's runner (`sandbox/runner/`) and a computer's (`desktop/runner/`) are ours, and
-   both reach the network. The guard reads their non-test sources as `vendor-names.test.ts`
-   `sources()` does, and `NETWORK_SITES` names each runner reach with its reason: the sandbox
-   runner's send (undici's pool under the loader's trust, `send.ts`), the decide hook, an
-   install's handed fetch (a shadowing parameter, counted: the kit reads no scopes, and the
-   runner's source stays as it is, its bundle's digest the template's pin), the door probe,
-   the loopback forwarder's and a probe's local servers, the egress probe's dials and the job
-   channel's socket; the computer's runner's `net.fetch`, its link's WebSocket, the decide
-   door, the confinement's self-check socket and the helper's pipe.
+6. **What is read** (reviews 6318701799 and 6318812816): every Worker's bundle; each non-test
+   script (`.ts`, `.js`, `.mjs`, `.cjs`) under `OUTSIDE`: the sandbox's runner
+   (`sandbox/runner/`), a computer's app with its page and preload (`desktop/app/`), helper
+   (`desktop/helper/`), installer (`desktop/install/`) and runner (`desktop/runner/`), and the
+   doors' pages in the owner's browser (`doors/app/`: a call they make to our doors would be
+   the platform's); and every module those reach by relative specifiers (`contract/src/device.ts`
+   among them), through the kit's `walk`. Not read: a computer's build scripts
+   (`desktop/build/`, a release's, on CI), tests, and what a Worker imports as data
+   (decision 5). `NETWORK_SITES` names each of 37 files' reaches with its reason: the
+   Workers' 8, the sandbox runner's 10 (undici's pool under the loader's trust, the decide
+   hook, an install's handed fetch, the door and egress probes, the loopback forwarder, the
+   job channel), the computer's runner's 5 (`net.fetch` handed on, the relay's fetch, the
+   device's handed fetch, the run's doors, the link's socket), its helper's 1 (the token's
+   poll and each relayed fetch) and installer's 3 (an engine's packages, the pinned runtime,
+   a release's files and attestation), the app's 7 (its API, sign-in and pairing, pages opened
+   in the owner's browser, the window's loads, the link's socket, the helper's local socket)
+   and the doors' 3 pages (calls to the doors' own origin, and `WebSocket.CLOSED` read twice
+   in `api.js`). Compiling and typing all of it takes 21 to 31 s on a loaded four-core host,
+   past the ci/guards medium budget (4 x 3,883 ms), so the tree test is tagged large
+   (`ci/classes.ts`), as the doors' answer reads are, and runs in the sizes leg; the probes
+   compile one file each, 1 to 4 s.
 
 Mutation proofs, each run once and restored by `sed` (mutation, then what the guard says):
 
@@ -156,6 +176,32 @@ Review round 1's (`no-model-call-guard.mutations2.log` in the work folder):
 - The kit counts a global's name in text again: `relay.ts`'s and `runner.ts`'s message types
   fail.
 
+Review round 2's (`no-model-call-guard.mutations3.log`), the network by type: the round-1
+rows above re-run under it fail the same way, but the kit's two, now gone (the kit counts
+nothing for this guard).
+
+- The app's `account.ts` adds `net.fetch(.../v1/messages)` (the review's case): 2 reaches,
+  1 allowed, each `electron:Electron.Net.fetch`.
+- The computer's runner's `device.ts` adds `this.#o.fetch(.../v1/messages)` (the review's
+  case): 5 reaches, 4 allowed, each `a fetch handed in`.
+- The sandbox runner's `send.ts` adds a `poolFetch(u)`: 2 reaches, 1 allowed
+  (`undici:fetch`).
+- The owner's `money.ts` reads `globalThis[("fetch")]` and `self["fetch" as const]` (the
+  review's nit): 2 reaches, 0 allowed.
+- A doors page, `doors/app/view.js`, fetches: 1 reach, 0 allowed.
+- The app's `main.ts` takes Electron's `net` and calls `net.request`: 1 reach, 0 allowed.
+- The owner's `money.ts` calls a fetch handed in as a parameter: 1 reach (`a fetch handed
+  in`), 0 allowed.
+- The sandbox runner's `core/engine.ts` calls Node's `https.request` (imported as `get`), or
+  undici's `request`: 1 reach each, by declaration.
+- The guard counts a binding's fetch: the doors' assets and stubs (`pages.ts`, `device.ts`,
+  `app.ts`) fail.
+- The guard counts a function of ours with a body: `meter.ts`'s `capture` and `replay`,
+  E2B's, the runner's `forward.ts` and `probes.ts` fail.
+- The guard takes a promise of `any` for a fetch's answer: the app's `preload.cjs`'s 18
+  `ipcRenderer.invoke` fail.
+- The guard reads the Workers' bundles alone: each `OUTSIDE` entry no longer holds.
+
 ## Retro-check (Fact 17)
 
 Open PRs at 59d510afc: #6065 (the commitments table: docs and scripts), #6034
@@ -165,6 +211,10 @@ built, not yet pushed: `untangle/place-app-2` (`doors/app/`, browser pages outsi
 bundle), `untangle/limits-guard` (its own ci guard), `untangle/custom-source` (the records, the
 gateway, a door): if it adds a pi-ai import or a fetch to the gateway, this guard fails until
 its table names the new site with its reason, whichever lands second.
+
+Review round 2, open PRs at main 1eb34e9d2: #6067, #6069, #6070 (`doors/app/app.js`, now read),
+#6071, #6072 and #6073. None adds a fetch, an opener or a pi-ai value to a file the guard
+reads (each one's non-test diff, read for them).
 
 ## Owed
 
