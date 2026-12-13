@@ -29,7 +29,7 @@ import { keyed, object, whole } from "./checks.ts";
 import { MODEL_ID } from "./model-record.ts";
 import { ABILITIES_DIR, AGENTS_DIR, SKILLS_DIR } from "./paths.ts";
 import { Refusal } from "./refusal.ts";
-import { AGENT_ID, CREDENTIAL_NAME, isPrintable } from "./text.ts";
+import { AGENT_ID, CREDENTIAL_NAME, isPrintable, utf8Bytes, utf8Text } from "./text.ts";
 
 /** The definition's files, by part, relative to the agent's directory. */
 export const AGENT_FILES = Object.freeze({
@@ -130,6 +130,15 @@ export interface ServedSkill {
 
 function refuse(name: string, what: string): never {
   throw new Refusal("agent_file_invalid", `${name}: ${what}`);
+}
+
+/** A definition file's bytes at `path` as text: strict UTF-8, or refused naming it. */
+export function definitionText(path: string, bytes: Uint8Array): string {
+  try {
+    return utf8Text(bytes, "strip");
+  } catch {
+    throw new Refusal("agent_file_invalid", `${path} is not UTF-8 text`);
+  }
 }
 
 function parsed(text: string, name: string): Record<string, unknown> {
@@ -533,21 +542,41 @@ function hookMatch(value: unknown, name: string, what: string): HookMatch {
 // ---- manifest.json ----
 
 /**
- * `manifest.json`: what a package is, the words the template picker will show beside its
- * folder's name once it is built (`untangle/template-picker`).
+ * `manifest.json`: what a package is, the words the owner app's New agent picker shows beside
+ * its folder's name (`doors/src/app.ts` `packageList`).
  */
 export interface AgentPackage {
   readonly description: string;
 }
 
 /**
- * `manifest.json`'s text, checked whole: `{"description": <text>}`, and nothing else. No name:
- * the folder is the package's name, as it is the agent's, so a copy needs no second one kept
- * equal to its new folder. No version and no list of files: a copy is never updated from its
- * package, and the folder's layout is its list.
+ * The most bytes a `manifest.json`'s text holds, a technical ceiling (`limits-audit.md`): a
+ * description of Agent Skills' most, 1,024 characters, fits written at its widest (a six-byte
+ * escape each), and the app's list of packages reads at most `MAX_LIST` manifests a draw.
+ */
+export const PACKAGE_MANIFEST_MAX = 8 * 1024;
+/**
+ * The most bytes a `manifest.json` file holds whose text can fit: the text and a byte-order
+ * mark (U+FEFF, three bytes in UTF-8), which `definitionText` drops before the reader reads.
+ */
+export const PACKAGE_FILE_MAX = PACKAGE_MANIFEST_MAX + 3;
+
+/** A `manifest.json` of `bytes`, or refused past `PACKAGE_MANIFEST_MAX`, told from its size. */
+export function packageFits(bytes: number): void {
+  if (bytes > PACKAGE_MANIFEST_MAX) {
+    refuse(AGENT_FILES.package, `is past ${PACKAGE_MANIFEST_MAX} bytes, the most a manifest holds`);
+  }
+}
+
+/**
+ * `manifest.json`'s text, checked whole: `{"description": <text>}`, and nothing else, within
+ * `PACKAGE_MANIFEST_MAX`. No name: the folder is the package's name, as it is the agent's, so a
+ * copy needs no second one kept equal to its new folder. No version and no list of files: a copy
+ * is never updated from its package, and the folder's layout is its list.
  */
 export function agentPackage(text: string): AgentPackage {
   const name = AGENT_FILES.package;
+  packageFits(utf8Bytes(text));
   const file = parsed(text, name);
   if (!keyed(file, ["description"])) {
     refuse(name, "holds only a description");

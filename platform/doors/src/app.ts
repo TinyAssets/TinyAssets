@@ -23,9 +23,12 @@
  */
 import { keyed } from "../../contract/src/checks";
 import { CHUNK_BYTES, EGRESS_BODY_MAX, MAX_LIST } from "../../contract/src/limits";
-import { SOURCES_DIR } from "../../contract/src/paths";
+import {
+  AGENT_FILES, agentPackage, definitionText, PACKAGE_FILE_MAX, packageFits,
+} from "../../contract/src/agent-definition";
+import { AGENTS_DIR, SOURCES_DIR } from "../../contract/src/paths";
 import { refusalOf } from "../../contract/src/refusal";
-import { SOURCE_ID, utf8Decoder } from "../../contract/src/text";
+import { MAIN_AGENT, SOURCE_ID, utf8Decoder } from "../../contract/src/text";
 import { answerJson } from "./answers";
 import {
   type Bound, bindOwner, bindOwnerGrant, bindSignOut, bindTicket, socketRequest, withAccount,
@@ -56,7 +59,6 @@ import { toolTable } from "../../contract/src/doors";
 import { callDoor, type DoorName } from "./tools";
 import type { ValidatedAccessToken } from "@cloudflare/workers-oauth-provider";
 
-import { CAPABILITY_WORDS, RUN_CAPABILITIES } from "../../contract/src/capabilities";
 import { LAST_PLACE, ORDERS, PLACE_KINDS, platformOrders } from "../../contract/src/placement";
 import { SOCKET_FAILED, TICKET_REFUSED } from "../../contract/src/socket-shape";
 import { callbackSecret, callbackUrl, kindNamed, wakeKinds } from "../../contract/src/wake-records";
@@ -274,6 +276,58 @@ async function sourceList({ owner, sources, gate }: Served) {
   return { sources: listed, refused, owner_dir: SOURCES_DIR };
 }
 
+/**
+ * `packages`: the owner's packages, the New agent picker's choices (founder call 8), each a
+ * folder of `AGENTS_DIR` holding a `manifest.json`, by its path and its description, read by
+ * the install's own reader (`agentPackage`), `MAIN_AGENT`'s first. A folder holding none is no
+ * package; one that does not read is `refused` in its reader's words, its bytes unread past
+ * `PACKAGE_FILE_MAX`; so are the folders past one listing, as `sources` tells its own (the two
+ * routes' `limits-audit.md` rows). With no agents' folder there is no package. Picking one is
+ * `tools/package_copy`, the one way an agent is made.
+ */
+async function packageList({ owner }: Served) {
+  const { binding, stub } = owner;
+  const packages: { package: string; description: string }[] = [];
+  const refused: { path: string; why: string }[] = [];
+  let page: Awaited<ReturnType<typeof stub.fileList>>;
+  try {
+    page = await stub.fileList(binding, { dir: AGENTS_DIR, limit: MAX_LIST });
+  } catch (error) {
+    if (refusalOf(error)?.code === "not_found") {
+      return { packages, refused };
+    }
+    throw error;
+  }
+  for (const entry of page.entries as { path: string; kind: string }[]) {
+    if (entry.kind !== "dir") {
+      continue;
+    }
+    const path = `${entry.path}/${AGENT_FILES.package}`;
+    try {
+      const { size, bytes } = await wholeFile(owner, path, PACKAGE_FILE_MAX);
+      if (bytes === null) {
+        packageFits(size);
+      }
+      packages.push({ package: entry.path,
+                      description: agentPackage(definitionText(path, bytes!)).description });
+    } catch (error) {
+      const refusal = refusalOf(error);
+      if (refusal?.code === "agent_file_invalid" || refusal?.code === "is_directory") {
+        refused.push({ path, why: refusal.message });
+      } else if (refusal?.code !== "not_found") {
+        throw error;
+      }
+    }
+  }
+  if (page.next !== null) {
+    refused.push({ path: AGENTS_DIR, why: `${AGENTS_DIR} holds more folders than one listing ` +
+                                          `reads: those after ${page.next} are not read` });
+  }
+  const main = `${AGENTS_DIR}/${MAIN_AGENT}`;
+  return { packages: [...packages.filter((p) => p.package === main),
+                      ...packages.filter((p) => p.package !== main)], refused };
+}
+
 /** `tools/<name>`: one tool of the table, called by the owner as itself. */
 const ownerTool: Route = async ({ owner: { binding, stub }, body, rest: name, request }) => {
   const tool = toolTable().find((row) => row.name === name);
@@ -454,8 +508,7 @@ function routes() {
     "registrations/decline": { door: "registerDecline" },
     "grants": { door: "grantList", body: "empty" },
     "grants/set": { serve: grantSet },
-    "capabilities": { body: "empty", serve: async () => ({
-      capabilities: RUN_CAPABILITIES.map((id) => ({ id, words: CAPABILITY_WORDS[id] })) }) },
+    "packages": { body: "empty", serve: packageList },
     "tools": { body: "empty", serve: async () => ({
       tools: toolTable().map(({ name, title }) => ({ name, title })) }) },
     "files/read": { serve: fileRead },

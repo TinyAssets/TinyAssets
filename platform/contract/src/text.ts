@@ -91,6 +91,13 @@ export const SOURCE_ID_CHARS = 64;
  */
 export const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
+/**
+ * The owner's default agent, the starter's package: the one a grant is until the owner names
+ * another, the owner's own calls act as, and the app's New agent picker lists first. Frozen:
+ * the owner's schema spells it (the frozen-bounds guard holds the two equal).
+ */
+export const MAIN_AGENT = "main";
+
 /** An agent's id (`AGENT_ID`), or refused `invalid`. */
 export function agentId(value: unknown): string {
   if (typeof value !== "string" || !AGENT_ID.test(value)) {

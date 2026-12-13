@@ -123,16 +123,17 @@ one, and installing it copies it. The format and install by copy come before the
 - Found, left as decided: `main`'s `AGENTS.md` sits within 20% of two fixed bounds a guard
   holds, the 512 characters (510) and the starter's instructions budget (3,261 of 3,276
   bytes). Both are fixed copy that never grows with use.
-- Kept: the app's "New agent" form, until the template picker replaces it (call 8).
+- Kept: the app's "New agent" form, until the template picker replaced it (call 8,
+  `template-picker.md`).
 - Added: none of the four kinds. `Files.copy`'s `expected` is the install's check that what it
   copies is what it read; `packageCopy` is `Files.copy`'s one caller, and the picker will
   call `package_copy`.
 
 ## Owed
 
-- [ ] The "New agent" form becomes a template picker over the owner's packages, `main` first,
+- [x] The "New agent" form becomes a template picker over the owner's packages, `main` first,
   calling `package_copy`; its UI-only `AGENT_NAME` goes (call 8, `untangle/template-picker`,
-  `tasks.md` Step 5, before the window).
+  `tasks.md` Step 5, before the window). Done: `template-picker.md`.
 - [x] ~~A package directory: one owner's published package found and installed by another,
   through the postmaster, once it lands (`tasks.md` Step 5, call 16, `untangle/postmaster`),
   on branch `untangle/package-directory`.~~ The postmaster's rule landed (call 16, `untangle/postmaster`);

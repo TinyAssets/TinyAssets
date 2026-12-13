@@ -6,9 +6,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   AGENT_FILES, agentFile, agentHooks, agentMcp, agentPackage, agentPath, checkDefinitionFile,
-  definitionFileOf, definitionWidening, HOOK_EVENTS, skillUnion,
+  definitionFileOf, definitionText, definitionWidening, HOOK_EVENTS, PACKAGE_MANIFEST_MAX,
+  packageFits, skillUnion,
 } from "../src/agent-definition";
 import { Refusal } from "../src/refusal";
+import { utf8Bytes } from "../src/text";
 
 type Json = Record<string, unknown>;
 
@@ -209,6 +211,29 @@ describe("manifest.json", () => {
     ["not JSON", "{"],
   ])("refuses %s", (_what, value) => {
     expect(refusal(agentPackage, value)).toMatch(/^manifest\.json: /);
+  });
+
+  it("is at most PACKAGE_MANIFEST_MAX bytes, which a description of Agent Skills' most fits " +
+     "written at its widest, and says so from a size alone", () => {
+    // 1,024 characters, Agent Skills' most, each written as a six-byte escape.
+    const widest = `{"description": "${"\\u00e9".repeat(1024)}"}`;
+    expect(utf8Bytes(widest)).toBeLessThanOrEqual(PACKAGE_MANIFEST_MAX);
+    expect(agentPackage(widest)).toEqual({ description: "é".repeat(1024) });
+    const manifest = { description: "Drafts and edits the owner's posts." };
+    const said = `manifest.json: is past ${PACKAGE_MANIFEST_MAX} bytes, the most a manifest holds`;
+    expect(agentPackage(JSON.stringify(manifest).padEnd(PACKAGE_MANIFEST_MAX, " ")))
+      .toEqual(manifest);
+    expect(refusal(agentPackage, JSON.stringify(manifest).padEnd(PACKAGE_MANIFEST_MAX + 1, " ")))
+      .toBe(said);
+    expect(() => packageFits(PACKAGE_MANIFEST_MAX)).not.toThrow();
+    expect(refusal(() => packageFits(PACKAGE_MANIFEST_MAX + 1), "")).toBe(said);
+  });
+
+  it("is read as strict UTF-8, a byte-order mark dropped, or refused naming its path", () => {
+    const path = "/workspace/agents/writer/manifest.json";
+    expect(definitionText(path, new TextEncoder().encode("﻿{}"))).toBe("{}");
+    expect(refusal(() => definitionText(path, new Uint8Array([0x7b, 0xff])), ""))
+      .toBe(`${path} is not UTF-8 text`);
   });
 });
 

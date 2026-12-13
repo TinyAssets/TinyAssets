@@ -4,17 +4,19 @@
  * copies the folder whole as a new agent, `/workspace/agents/<agent>/`, which is then the
  * owner's own to change as files. The starter's `main` is one; any agent's folder becomes one
  * with a manifest, and is published by sharing the folder. The one way a package is installed:
- * the MCP door's `package_copy`, which the owner app's template picker will call once it is
- * built (`untangle/template-picker`).
+ * the MCP door's `package_copy`, which the owner app's New agent picker calls through
+ * `tools/package_copy`, the one way the app makes an agent.
  */
-import { AGENT_FILES, agentPath, checkDefinitionFile } from "../../contract/src/agent-definition";
+import {
+  AGENT_FILES, agentPath, checkDefinitionFile, definitionText,
+} from "../../contract/src/agent-definition";
 import { AGENTS_DIR, storedPath } from "../../contract/src/paths";
 import { Refusal } from "../../contract/src/refusal";
 import { slotted } from "../../contract/src/slots";
 import { agentId } from "../../contract/src/text";
 import type { Door } from "./door";
 import { type Entry, fileWriter, type FilesDoorNeeds, ownersTree } from "./files";
-import { definitionText, wholeFile } from "./whole";
+import { wholeFile } from "./whole";
 
 /** What an install is asked: the package's folder, and the new agent's name. */
 export interface PackageCopyRequest {

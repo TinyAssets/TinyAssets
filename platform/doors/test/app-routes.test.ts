@@ -13,7 +13,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { until } from "../../ci/workerd";
-import { RUN_CAPABILITIES } from "../../contract/src/capabilities";
+import { PACKAGE_MANIFEST_MAX } from "../../contract/src/agent-definition";
 import { APP_RESOURCE, APPS_PAGE, DESKTOP_CLIENT, waitingPage } from "../../contract/src/identity";
 import { NAVIGATE } from "../../contract/src/navigation";
 import { INLINE_BYTES } from "../../contract/src/limits";
@@ -254,16 +254,6 @@ describe("the owner surface's answers", () => {
     }
   });
 
-  it("list the capabilities in plain words, from the object's own list", async () => {
-    const app = await signInApp({ owner: owner() });
-    const { capabilities } = await answered(await appPost("capabilities", app.access_token,
-                                                          null, {})) as
-      { capabilities: { id: string; words: string }[] };
-    // The agent form shows a run's capabilities whole.
-    expect(capabilities.map((c) => c.id)).toEqual([...RUN_CAPABILITIES]);
-    expect(capabilities.every((c) => c.words.length > 0)).toBe(true);
-  });
-
   it("list the kinds of place, the platform's orders and the place every order keeps last, " +
      "the contract's own", async () => {
     const app = await signInApp({ owner: owner() });
@@ -398,6 +388,81 @@ describe("the owner app's file routes", () => {
     expect((await appPost("files/write", app.access_token, null,
                           { path: "/workspace/x", expected_etag: null, text: 1 })).status)
       .toBe(400);
+  });
+});
+
+describe("the owner app's packages route", () => {
+  /** A signed-in owner once the starter seeded its `main`, and a write in its session. */
+  async function seeded() {
+    const who = owner();
+    const app = await signInApp({ owner: who });
+    await until(async () => (await ownDoor(who, "starterReceipts")).version > 0,
+                "the starter's seed");
+    const write = async (path: string, text: string) => await answered(await appPost(
+      "files/write", app.access_token, app.session, { path, expected_etag: null, text }));
+    return { app, write };
+  }
+
+  /** The `packages` route's answer to `app`. */
+  async function packagesOf(app: { access_token: string }) {
+    return await answered(await appPost("packages", app.access_token, null, {})) as {
+      packages: { package: string; description: string }[];
+      refused: { path: string; why: string }[] };
+  }
+
+  it("list the owner's packages, main first, each by its folder and its manifest's words, " +
+     "and say why a manifest does not read, in its reader's words", async () => {
+    const { app, write } = await seeded();
+    const manifest = (description: string) => JSON.stringify({ description });
+    const at = manifest("Wide.").padEnd(PACKAGE_MANIFEST_MAX, " ");
+    await write("/workspace/agents/a-writer/manifest.json", manifest("Drafts the owner's posts."));
+    await write("/workspace/agents/broken/manifest.json", "{");
+    await write("/workspace/agents/notes/AGENTS.md", "No manifest: no package.");
+    // A byte-order mark is no part of the text the reader is given, as the install reads it.
+    await write("/workspace/agents/marked/manifest.json", `﻿${at}`);
+    await write("/workspace/agents/past/manifest.json", `﻿${at} `);
+    await write("/workspace/agents/odd/manifest.json/inside.md", "A folder, not a manifest.");
+    const main = JSON.parse((await answered(await appPost("files/read", app.access_token, null,
+      { path: "/workspace/agents/main/manifest.json" })))["text"] as string) as
+      { description: string };
+    const { packages, refused } = await packagesOf(app);
+    expect(packages).toEqual([
+      { package: "/workspace/agents/main", description: main.description },
+      { package: "/workspace/agents/a-writer", description: "Drafts the owner's posts." },
+      { package: "/workspace/agents/marked", description: "Wide." }]);
+    expect(refused).toEqual([
+      { path: "/workspace/agents/broken/manifest.json",
+        why: expect.stringMatching(/^manifest\.json: /) },
+      { path: "/workspace/agents/odd/manifest.json",
+        why: expect.stringMatching(/^is_directory: /) },
+      { path: "/workspace/agents/past/manifest.json",
+        why: `manifest.json: is past ${PACKAGE_MANIFEST_MAX} bytes, the most a manifest holds` }]);
+  });
+
+  it("answer no package where the owner keeps no agents' folder", async () => {
+    const { app } = await seeded();
+    await answered(await appPost("tools/file_remove", app.access_token, app.session,
+      { path: "/workspace/agents", expected_etag: null, recursive: true }));
+    expect(await packagesOf(app)).toEqual({ packages: [], refused: [] });
+  });
+
+  it("read one listing of the agents' folder, and tell the folders past it, never thrown",
+     { tags: ["large"] }, async () => {
+    const { app, write } = await seeded();
+    const manifest = JSON.stringify({ description: "After the listing." });
+    // Names near the longest a name may be, so more folders than one answer of the folder
+    // holds (`RESULT_CHARS`) are few to make; a package after them.
+    for (let at = 0; at < 160; at++) {
+      await answered(await appPost("tools/file_mkdir", app.access_token, app.session, {
+        path: `/workspace/agents/p${String(at).padStart(3, "0")}${"x".repeat(240)}`,
+        expected_etag: null }));
+    }
+    await write("/workspace/agents/zz-writer/manifest.json", manifest);
+    const { packages, refused } = await packagesOf(app);
+    expect(packages.map((p) => p.package)).toEqual(["/workspace/agents/main"]);
+    expect(refused).toEqual([{ path: "/workspace/agents", why: expect.stringMatching(new RegExp(
+      "^/workspace/agents holds more folders than one listing reads: those after " +
+      "p[0-9]{3}x+ are not read$")) }]);
   });
 });
 

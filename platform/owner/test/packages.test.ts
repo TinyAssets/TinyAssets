@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { OWNER } from "../src/authority";
 import { FILE_INDEX_FULL, FILE_SHARE } from "../src/files";
 import { INDEX_BYTES } from "../src/manifest";
+import { PACKAGE_MANIFEST_MAX } from "../../contract/src/agent-definition";
 import { MAX_PATH_BYTES } from "../../contract/src/limits";
 import { carried } from "../src/starter-package";
 import { AGENTS_OWNER_ONLY } from "../src/paths";
@@ -137,9 +138,16 @@ describe("a package's install", () => {
     await write(r, "/workspace/pkg/manifest.json", JSON.stringify({ ...MANIFEST, version: 2 }));
     expect(await refused("/workspace/pkg"))
       .toBe("agent_file_invalid: manifest.json: holds only a description");
+    const at = JSON.stringify(MANIFEST).padEnd(PACKAGE_MANIFEST_MAX, " ");
+    await write(r, "/workspace/pkg/manifest.json", `${at} `);
+    expect(await refused("/workspace/pkg")).toBe("agent_file_invalid: manifest.json: is past " +
+      `${PACKAGE_MANIFEST_MAX} bytes, the most a manifest holds`);
+    // A byte-order mark is no part of the text its reader is given: at the most, it copies.
+    await write(r, "/workspace/pkg/manifest.json", `﻿${at}`);
+    expect(await install(r, "/workspace/pkg", "y")).toMatchObject({ agent: "y" });
     await write(r, "/workspace/pkg/manifest.json", JSON.stringify(MANIFEST));
     expect(await install(r, "/workspace/pkg", "x")).toMatchObject({ agent: "x" });
-    expect(await liveAgents(r)).toEqual(["main", "x"]);
+    expect(await liveAgents(r)).toEqual(["main", "x", "y"]);
   });
 
   it("is a write in the owner's trees: a full grant installs, a narrowed one never",
