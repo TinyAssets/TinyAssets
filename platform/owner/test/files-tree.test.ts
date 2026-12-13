@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { sqlIn } from "../../ci/workerd";
 import { type Entry, FILE_CONFLICT } from "../src/files";
-import { INLINE_BYTES } from "../../contract/src/limits";
+import { INLINE_BYTES, MAX_PATH_BYTES } from "../../contract/src/limits";
 import { rig, type Rig } from "./ledger-support";
 import { failure, fileCounters, inFiles, passEnd, setFiles, starterSeed, text } from "./support";
 
@@ -138,6 +138,25 @@ describe("a rename", () => {
     }
     expect(await sqlIn(r.stub, "SELECT * FROM file_entries ORDER BY parent, name")).toEqual(tree);
     expect(await sqlIn(r.stub, "SELECT COUNT(*) AS n FROM file_history")).toEqual(history);
+  });
+
+  it("moves no path past the bytes a path may hold, which no door could name", async () => {
+    const r = await rig();
+    let path = `${W}/a`;
+    while (MAX_PATH_BYTES - path.length > 201) {
+      path += `/${"d".repeat(200)}`;
+    }
+    path = `${path}/`.padEnd(MAX_PATH_BYTES, "f");
+    await write(r, path);
+    const tree = await sqlIn(r.stub, "SELECT * FROM file_entries ORDER BY parent, name");
+    const history = await sqlIn(r.stub, "SELECT COUNT(*) AS n FROM file_history");
+    expect(await failure(() => rename(r, `${W}/a`, `${W}/ab`))).toMatchObject({ code: "invalid",
+      message: `a path below would pass the ${MAX_PATH_BYTES} bytes a path may hold, ` +
+               "which no door could name" });
+    expect(await sqlIn(r.stub, "SELECT * FROM file_entries ORDER BY parent, name")).toEqual(tree);
+    expect(await sqlIn(r.stub, "SELECT COUNT(*) AS n FROM file_history")).toEqual(history);
+    entryOf(await rename(r, `${W}/a`, `${W}/b`));
+    expect((await stat(r, `${W}/b${path.slice(`${W}/a`.length)}`))?.kind).toBe("file");
   });
 
   it("with replace puts a file over a file, whose history goes on", async () => {

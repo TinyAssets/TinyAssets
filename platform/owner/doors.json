@@ -44,6 +44,8 @@
     { "door": "fileRemove", "caller": "account", "handler": "files", "gate": "filing" },
     { "door": "fileRename", "caller": "account", "handler": "files", "gate": "filing" },
     { "door": "fileRestore", "caller": "account", "handler": "files", "gate": "filing" },
+    { "door": "packageCopy", "caller": "account", "handler": "packages", "gate": "units",
+      "seeded": true },
     { "door": "agentSubmit", "caller": "account", "scope": "agent",
       "agent": { "field": "agent_id", "default": "main" }, "fieldsFirst": true, "handler": "runs",
       "gate": "units" },
