@@ -5,9 +5,9 @@
  * (`guards/timeouts.test.ts` refuses one):
  * - **medium** is every project's own class: its `testTimeout` (and `hookTimeout`, never under
  *   Vitest's own 10 s on the budgets' runners, since a report measures no hook) is
- *   `FACTOR` times the slowest test that project's measurement (`budgets.json`) found, times
- *   the runner's speed, rounded up to the second, and never under Vitest's own 5 s (the
- *   small class: pure logic, one process). A test slow enough to need more is a large test.
+ *   `FACTOR` times the slowest test that project's measurement (`budgets.json`) found, never
+ *   under Vitest's own 5 s (the small class: pure logic, one process), times the runner's
+ *   speed, rounded up to the second. A test slow enough to need more is a large test.
  * - **large** is a tag (`{ tags: ["large"] }`): production sizes, real-size data, and
  *   anything slower than its project's medium budget. Its timeout is `FACTOR` times the
  *   slowest large test measured. The workspace legs run `--tags-filter='!large'`; the
@@ -35,7 +35,7 @@ export interface Slowest {
   readonly measured: string;
 }
 
-/** The calibration's least round on the runners the budgets were measured on. */
+/** The calibration (`reading`) on the runners the budgets were measured on. */
 export interface Reference {
   readonly calibration_ms: number;
   readonly measured: string;
@@ -63,11 +63,21 @@ export const BUDGETS: Budgets = JSON.parse(readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), "budgets.json"), "utf8")) as Budgets;
 
 /**
- * A fixed workload of the kind the tests do (V8's strings, maps, sorts and JSON), in rounds:
- * the least round's milliseconds, so a stray collection does not count. A slow runner is slow
- * from its first step to its last (`budgets-variance.md`), so this measures it. Fifteen
- * rounds, about half a second on CI, outlast a neighbour's burst: on the loaded build host,
- * five read over 1.2 times their median in 13 loads of 80, fifteen in 2.
+ * What a runner's rounds read: their median, the time a test's work takes on it as it is
+ * shared, never their least, which is its best moment. A slow runner's least round reads as a
+ * usual one's (19.1 ms on a runner whose `npm ci` took 3.5 times its usual, the usual median
+ * being about 19.5), since a spare moment of a core now and then finishes one round at full
+ * speed while the tests get the share the runner has (`untangle-2026-11/ci-timeouts.md`).
+ */
+export function reading(rounds: readonly number[]): number {
+  const sorted = [...rounds].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)]!;
+}
+
+/**
+ * A fixed workload of the kind the tests do (V8's strings, maps, sorts and JSON), in fifteen
+ * rounds after one warm-up, about half a second on CI, read by `reading`. A slow runner is
+ * slow from its first step to its last (`budgets-variance.md`), so this measures it.
  */
 export function calibrate(): number {
   const round = (): number => {
@@ -83,13 +93,13 @@ export function calibrate(): number {
     return (JSON.parse(JSON.stringify(rows)) as unknown[]).length + text.length;
   };
   round();
-  let least = Number.POSITIVE_INFINITY;
+  const rounds: number[] = [];
   for (let at = 0; at < 15; at++) {
     const start = performance.now();
     round();
-    least = Math.min(least, performance.now() - start);
+    rounds.push(performance.now() - start);
   }
-  return least;
+  return reading(rounds);
 }
 
 /**
@@ -108,11 +118,11 @@ export const RUNNER: Runner = (() => {
 })();
 
 /**
- * A budget: `factor` times the slowest measured, times the runner's `speed`, up to the
- * second, at least `SMALL_MS`.
+ * A budget: `factor` times the slowest measured, at least `SMALL_MS`, times the runner's
+ * `speed`, up to the second.
  */
 export function limit(slowest_ms: number, factor: number, speed: number): number {
-  return Math.max(SMALL_MS, Math.ceil((factor * slowest_ms * speed) / 1000) * 1000);
+  return Math.ceil((Math.max(SMALL_MS, factor * slowest_ms) * speed) / 1000) * 1000;
 }
 
 /** A measurement's budget on this runner. */
