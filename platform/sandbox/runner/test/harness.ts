@@ -506,13 +506,19 @@ export interface FakeCli {
    * HTTP requests it makes before anything else, each to a URL (and headers and body) filled
    * from what the run gave it: `{env:NAME}`, `{after:NAME}` (a variable's value after its
    * first `: `), `{argv:KEY}` (the value of its `KEY=...` argument, quotes dropped),
-   * `{json:FILE#a.b}` (`*` the first key), `{placeholder}` (the run's `ta_ph_` key).
+   * `{json:FILE#a.b}` (`*` the first key), `{placeholder}` (the run's `ta_ph_` key), `{last}`
+   * (the body the previous request was answered with, as a CLI hands a tool's answer on).
    */
   readonly requests?: readonly { readonly url: string; readonly method?: string;
                                  readonly headers?: Readonly<Record<string, string>>;
                                  readonly body?: string;
                                  /** Made only when one of its arguments holds this. */
-                                 readonly if?: string }[];
+                                 readonly if?: string;
+                                 /**
+                                  * Made only when an earlier request's answer holds this, as
+                                  * a CLI calls a tool only when its model asked.
+                                  */
+                                 readonly when?: string }[];
   /**
    * A file (`~/...`, one a resume of its session reads, the record's `resume_paths`) its
    * prompts are kept in, as a CLI keeps its conversation: `{history}` in a request is what it
@@ -556,7 +562,10 @@ const where = (file) => file.startsWith("~/") ? path.join(process.env.HOME, file
   : file.startsWith("$TA_SCRATCH/") ? path.join(process.env.TA_SCRATCH, file.slice(12))
   : path.resolve(file);
 let stdin = "";
+let last = "";
+let heard = "";
 const fill = (text) => text
+  .replace(/\{last\}/g, () => last)
   .replace(/\{env:([A-Z0-9_]+)\}/g, (_, name) => process.env[name] ?? "")
   .replace(/\{after:([A-Z0-9_]+)\}/g, (_, name) => (process.env[name] ?? "").split(": ").slice(1)
     .join(": "))
@@ -580,15 +589,18 @@ const fill = (text) => text
   });
 const call = async (list) => {
   for (const each of list || []) {
-    if (each.if !== undefined && !process.argv.some((arg) => arg.includes(each.if))) {
+    if ((each.if !== undefined && !process.argv.some((arg) => arg.includes(each.if)))
+        || (each.when !== undefined && !heard.includes(each.when))) {
       continue;
     }
     try {
-      await fetch(fill(each.url), { method: each.method || "POST",
+      const answer = await fetch(fill(each.url), { method: each.method || "POST",
         headers: Object.fromEntries(Object.entries(each.headers || {}).map(([name, value]) =>
           [name, fill(value)])),
         body: each.body === undefined ? undefined : fill(each.body),
         signal: AbortSignal.timeout(3000) });
+      last = await answer.text();
+      heard += last;
     } catch {}
   }
 };

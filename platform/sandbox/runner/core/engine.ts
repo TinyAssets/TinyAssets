@@ -246,12 +246,16 @@ function runServers(start: StartDoc, url: string): [string, DocMcpServer][] {
   return [[RUN_DOOR_SERVER, { url }], ...Object.entries(start.mcp_servers)];
 }
 
-/** `server`'s entry in the engine's own keys: its transport's, its own values in their places. */
-function entryOf(mcp: Mcp, server: DocMcpServer): Record<string, unknown> {
+/**
+ * `server`'s entry in the engine's own keys: its transport's, its own values in their places,
+ * and, for the run's own door (`name`), the record's `door` keys, which no other server takes.
+ */
+function entryOf(mcp: Mcp, name: string, server: DocMcpServer): Record<string, unknown> {
   const own: Readonly<Record<string, unknown>> = "url" in server ? { "{url}": server.url }
     : { "{command}": server.command, "{args}": server.args, "{env}": server.env };
-  return Object.fromEntries(Object.entries("url" in server ? mcp.http : mcp.stdio).map(
-    ([key, value]) => [key, Object.hasOwn(own, value) ? own[value] : value]));
+  return { ...Object.fromEntries(Object.entries("url" in server ? mcp.http : mcp.stdio).map(
+    ([key, value]) => [key, Object.hasOwn(own, value) ? own[value] : value])),
+           ...name === RUN_DOOR_SERVER ? mcp.door : undefined };
 }
 
 /** `value` at the dotted `path` in `into`, its objects made on the way. */
@@ -269,7 +273,7 @@ function serversFile(mcp: Mcp, servers: readonly [string, DocMcpServer][]):
     Record<string, unknown> {
   const file: Record<string, unknown> = {};
   setAt(file, mcp.servers, Object.fromEntries(servers.map(([name, server]) =>
-    [name, entryOf(mcp, server)])));
+    [name, entryOf(mcp, name, server)])));
   if (mcp.names !== undefined) {
     setAt(file, mcp.names, servers.map(([name]) => name));
   }
@@ -283,7 +287,7 @@ function serversFile(mcp: Mcp, servers: readonly [string, DocMcpServer][]):
 function serverPairs(mcp: Mcp, servers: readonly [string, DocMcpServer][]): string[] {
   const flag = mcp.flag;
   return flag === undefined ? [] : servers.flatMap(([name, server]) =>
-    Object.entries(entryOf(mcp, server)).flatMap(([key, value]) => object(value)
+    Object.entries(entryOf(mcp, name, server)).flatMap(([key, value]) => object(value)
       ? Object.entries(value).flatMap(([entry, each]) =>
         [flag, `${mcp.servers}.${name}.${key}.${entry}=${JSON.stringify(each)}`])
       : [flag, `${mcp.servers}.${name}.${key}=${JSON.stringify(value)}`]));

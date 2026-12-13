@@ -24,7 +24,10 @@ import { hand, taken } from "./handed.ts";
 import type {
   CreditRead, EgressScope, ListedModel, ListingRead, ServiceSource, Source,
 } from "./egress-scope.ts";
-import { METERED_COST_MAX, RESET_LATEST_S, RUN_FALLBACKS } from "./limits.ts";
+import { KID, parseBlob } from "./envelope.ts";
+import {
+  CONNECTION_BLOB_MAX, METERED_COST_MAX, RESET_LATEST_S, RUN_FALLBACKS,
+} from "./limits.ts";
 import type { ModelRecord } from "./model-record.ts";
 import { Refusal } from "./refusal.ts";
 import { AUTH_HEADER } from "./wake-records.ts";
@@ -38,6 +41,22 @@ export interface Sealed {
 /** A credential resealed under the active kid, at the next version, for the object to store. */
 export interface Resealed extends Sealed {
   readonly version: number;
+}
+
+/**
+ * A reseal as the gateway hands it (`resealed`) for the blob it was handed at `version`: its
+ * keys, a kid, the next version (the gateway always reseals at the one after it was handed,
+ * `gateway/src/keyring.ts` `resealWith`), and a blob sealed under that kid; null for one of
+ * another shape, the gateway's bug. The owner's one check of a reseal, for each of its
+ * readers: a connection's egress settle, models read and sweep, and a doorbell's ring and
+ * sweep.
+ */
+export function resealedOf(value: unknown, version: number): Resealed | null {
+  return keyed(value, ...taken("resealed"))
+      && typeof value["kid"] === "string" && KID.test(value["kid"])
+      && value["version"] === version + 1
+      && parseBlob(value["blob"], CONNECTION_BLOB_MAX)?.kid === value["kid"]
+    ? value as unknown as Resealed : null;
 }
 
 /** What the browser's callback brought back, and the flow's PKCE verifier. */
