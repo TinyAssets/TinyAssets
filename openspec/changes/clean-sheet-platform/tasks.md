@@ -969,10 +969,11 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     (`untangle/s6-app-serving`).~~ Split by `untangle/s6-app-serving`: the import holds every
     owner with a published app and the window's close refuses past one, done; the serving,
     the commons' listings and the deletion status link are owed on `s6-app-serving.md`'s lines.
-  - [x] 9. The package format: the starter's generalized, a folder of agent files plus a manifest,
-    published by any owner, installed by copy (`untangle/packages`, done: `packages.md`).
-  - [ ] 8. The "New agent" form a template picker over the owner's packages that writes the
-    agent's files through `package_copy` (`untangle/template-picker`).
+  - [x] ~~9. The package format: the starter's generalized, a folder of agent files plus a manifest,
+    published by any owner, installed by copy (`untangle/packages`); then 8, the "New agent" form
+    a template picker that writes the agent's files (`untangle/template-picker`).~~ Split by
+    `untangle/packages`: the format and install by copy, done (`packages.md`); 8, the template
+    picker, owed on `packages.md`'s template-picker line.
   - [x] 10. Code mode off by default until H2 passes (§5; `untangle/codemode-off`): the owner's
     switch off by default, `code` withheld and refused saying why (`codemode-off.md`).
   - [ ] 11. Fact 15: each retention an owner setting, off keeping forever, or a ceiling with its

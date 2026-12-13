@@ -103,7 +103,7 @@ import {
 } from "../../contract/src/ids";
 import { Buffer } from "node:buffer";
 
-import { filerOf, may, NOT_GRANTED, OWNER, scopeOf } from "./authority";
+import { actingAgent, filerOf, may, NOT_GRANTED, OWNER, scopeOf } from "./authority";
 import {
   type Adopt, adopted, bodyOffset, inlineWindow, PAGE_BYTES, type Placed,
   READ_TRIES, type Window,
@@ -3388,7 +3388,7 @@ export interface LedgerDoorNeeds extends Pick<DoorUnits, "door" | "sync">,
 /** The agents a caller sees, a page of them (`outsideAgents`). */
 function agentsListed(o: LedgerDoorNeeds, { account, r }: Call):
     { agents: Roomed<Agent>[]; owner_agents: Roomed<NativeAgent>[]; apps: ConnectedApp[];
-      connect_page: string; next?: string } {
+      connect_page: string; you: string; next?: string } {
   const own = account.origin === null && account.run === null;
   let natives = o.ledger.natives(own);
   const grant = account.grant;
@@ -3405,7 +3405,7 @@ function agentsListed(o: LedgerDoorNeeds, { account, r }: Call):
   const actor = actorOf(account);
   return agentsPage({ agents: o.ledger.withRooms(actor, o.ledger.agents(account.origin)),
                       owner_agents: o.ledger.withRooms(actor, natives),
-                      apps: o.grants.apps() }, after);
+                      apps: o.grants.apps() }, after, actingAgent(account));
 }
 
 /**
@@ -3604,7 +3604,8 @@ export const ledgerDoors = Object.freeze({
    */
   async outsideAgents(o: LedgerDoorNeeds, door: Door<AgentsRequest>):
       Promise<{ agents: Roomed<Agent>[]; owner_agents: Roomed<NativeAgent>[];
-                apps: ConnectedApp[]; connect_page: string; next?: string }> {
+                apps: ConnectedApp[]; connect_page: string; you: string;
+                next?: string }> {
     return o.door(() => agentsListed(o, door.check()));
   },
   /**

@@ -55,8 +55,9 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
    * it is reached in (null until the owner approves this connection's agent registration), and
    * which of the owner's AI apps are connected to TinyAssets, each one not connected with its
    * connect_url, its place on the connect page; and connect_page, that page, with steps for any
-   * app. One answer holds as many as fit; when it carries next, read again with after set to it for
-   * the rest.
+   * app; and you, the name of the owner's agent this connection acts as, whose files are in
+   * /workspace/agents/<you>/. One answer holds as many as fit; when it carries next, read again
+   * with after set to it for the rest.
    */
   outsideAgents(binding: Binding, request?: DoorRequest<"outsideAgents">):
     Promise<DoorAnswer<"outsideAgents">>;

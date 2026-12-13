@@ -42,9 +42,10 @@ one, and installing it copies it. The format and install by copy come before the
      over a workspace it keeps current, which a copy never has).
 2. **The starter's `main` is the first package** (starter version 17): its folder ships a
    `manifest.json`, so every owner holds the default agent as a package from their first wake.
-   Its `AGENTS.md` names its `SOUL.md` as the one in its own folder under `agents/`, no
-   longer `agents/main/`, so a copy reads its own; the line is 8 characters shorter, inside
-   the 512 ChatGPT asks the key details in (`owner/guards/starter.test.ts`).
+   Its `AGENTS.md` names its `SOUL.md` as "`SOUL.md` in `/workspace/agents/<you>/` (`you`
+   from `agents_list`)", no longer `agents/main/`, so a copy reads its own on every engine
+   (decision 7). The line is 6 characters longer than main's: the key details now end at
+   510 of the 512 characters ChatGPT asks them in (`owner/guards/starter.test.ts`).
 3. **Install by copy is one door, `package_copy`** (`owner/src/packages.ts`
    `packageCopy`), on every profile (the directory's, the custom connector's and a run's)
    and the owner app's `tools/<name>`. Its words say copy, not install: nothing TinyAssets
@@ -79,6 +80,19 @@ one, and installing it copies it. The format and install by copy come before the
 6. **A copy is not updated from its package.** It is the owner's own agent; a newer package
    installs again under another name, or the owner's agent merges it as it merges a starter
    `.ta-new`. No commitment names updates, so none is owed.
+7. **`agents_list` names the caller's own agent, `you`** (review 6320111140), from
+   `actingAgent`: a run's own, a client's the one its grant names, the owner's connector
+   `main`. The owner's connector is told `AGENTS.md` as raw MCP `instructions`, with no path
+   (`owner/src/definition.ts`, `doors/src/mcp.ts`), and after a copy `/workspace/agents/`
+   holds several folders, so "beside this file" pointed nowhere there; before this no tool
+   told an agent its name. One fact for every engine and caller, so one definition (Direction
+   2), and the text is never templated per caller. It also gives "your own `agents_list`
+   entry" (`AGENTS.md`, `rooms-and-board`) a referent: yours under `agents` if you
+   registered one, else the `owner_agents` one named `you`. Rejected:
+   - naming the `tinyassets://agent/<agent>/SOUL.md` resource: it still needs the name, and
+     only a client that surfaces resources shows it, which is why `instructions` exists;
+   - neutral wording ("beside this file"): true in a sandbox, nowhere on the connector, and
+     the review's point left open.
 
 ## Untangle
 
@@ -91,9 +105,17 @@ one, and installing it copies it. The format and install by copy come before the
   share one check (`rebased`), each refusing before it writes.
 - Removed (review 6319764500), a special case: the copy skipped `*.ta-new` by the starter's
   suffix, a stable module importing a volatile one; it copies every entry now.
+- Fixed (review 6320111140), a hidden link: line 4 found `SOUL.md` by where `AGENTS.md`
+  sits, which the connector's `instructions` never carry. `agents_list`'s `you` names the
+  folder on every engine, and "your own `agents_list` entry" in `AGENTS.md` and
+  `rooms-and-board` now says which entry (Fact 17).
+- Found, left as decided: `main`'s `AGENTS.md` sits within 20% of two fixed bounds a guard
+  holds, the 512 characters (510) and the starter's instructions budget (3,218 of 3,276
+  bytes). Both are fixed copy that never grows with use.
 - Kept: the app's "New agent" form, until the template picker replaces it (call 8).
 - Added: none of the four kinds. `Files.copy`'s `expected` is the install's check that what it
-  copies is what it read; the copy has no other caller yet, and the picker will be one.
+  copies is what it read; `packageCopy` is `Files.copy`'s one caller, and the picker will
+  call `package_copy`.
 
 ## Owed
 
@@ -101,5 +123,5 @@ one, and installing it copies it. The format and install by copy come before the
   calling `package_copy`; its UI-only `AGENT_NAME` goes (call 8, `untangle/template-picker`,
   `tasks.md` Step 5, before the window).
 - [ ] A package directory: one owner's published package found and installed by another,
-  through the postmaster, after it lands (`untangle/package-directory`; it falls under
-  `tasks.md` Step 19, "the directories").
+  through the postmaster, once it lands (`tasks.md` Step 5, call 16, `untangle/postmaster`),
+  on branch `untangle/package-directory`.

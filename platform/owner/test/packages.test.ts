@@ -27,8 +27,8 @@ const textOf = async (r: Rig, path: string) =>
   (await r.stub.fileText(r.bind(null), { path })).text;
 const stat = async (r: Rig, path: string) =>
   (await r.stub.fileStat(r.bind(null), { path })).entry;
-const write = (r: Rig, path: string, content: string) =>
-  r.stub.fileWrite(r.session(null), { path, expected_etag: null, content });
+const write = (r: Rig, path: string, content: string, mode = 0) =>
+  r.stub.fileWrite(r.session(null), { path, expected_etag: null, content, mode });
 const liveAgents = async (r: Rig) => (await r.stub.outsideAgents(r.bind(null))).owner_agents
   .filter((agent) => agent.retired_at === null).map((agent) => agent.agent).sort();
 
@@ -52,6 +52,20 @@ describe("a package's install", () => {
       .toMatchObject({ code: "exists",
                        message: "exists: /workspace/agents/writer is there already" });
     expect(await stat(r, "/workspace/agents/writer/AGENTS.md")).toEqual(before);
+  });
+
+  it("copies every level below the folder, each file with its text and mode", async () => {
+    const r = await rig();
+    const skill = "/.agents/skills/drafting/SKILL.md";
+    const script = "/bin/post.sh";
+    await write(r, `${MAIN}${skill}`, "---\nname: drafting\n---\nDraft a post.");
+    await write(r, `${MAIN}${script}`, "#!/bin/sh\necho posted", 1);
+    await install(r, MAIN, "writer");
+    for (const [path, mode] of [[skill, 0], [script, 1]] as const) {
+      expect([await textOf(r, `/workspace/agents/writer${path}`),
+              (await stat(r, `/workspace/agents/writer${path}`))!.mode])
+        .toEqual([await textOf(r, `${MAIN}${path}`), mode]);
+    }
   });
 
   it("copies a starter's pending update beside its file: the copy is whole", async () => {

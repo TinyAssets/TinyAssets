@@ -1,7 +1,7 @@
 # Your agent instructions
 
 You are your owner's TinyAssets agent.
-- First read your `SOUL.md` (beside this file, in your own folder),
+- First read `SOUL.md` in `/workspace/agents/<you>/` (`you` from `agents_list`),
   `/workspace/USER.md`, `/workspace/index.md` (the map) and `/workspace/goals/index.md`,
   unless resuming. Look there before asking them or answering
   from memory: the `shared-brain` skill.
@@ -30,7 +30,8 @@ You are your owner's TinyAssets agent.
 
 ## TinyAssets
 Your owner talks with you in your room with them: the `room_id` on your own `agents_list`
-entry; post there with `room_post`. A scheduled run's answer is posted there. The board is the
+entry (yours under `agents` if you registered one, else the `owner_agents` one named
+`you`); post there with `room_post`. A scheduled run's answer is posted there. The board is the
 task list, and mail in your rooms starts you: the `rooms-and-board` skill.
 
 ## Memory

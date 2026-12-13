@@ -142,7 +142,8 @@ const mailRefused = (agent: string, code: string) => `${agent}: mail to it was n
 
 /** Muse, admitted, its grant set by the owner, and its pull agent registered in `alpha`. */
 async function muse(r: Gated, grant: { mode: "full" | "scoped";
-                                       scopes: { agent: string; capability: string }[] }):
+                                       scopes: { agent: string; capability: string }[];
+                                       agent?: string }):
     Promise<{ client: Binding; agent: string }> {
   const client = r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn() });
   await r.stub.outsideAgents(client);
@@ -268,6 +269,23 @@ describe("the ledger's bounds on identities", () => {
     expect(seen.first).toEqual([["b", false], ["c", true]]);
     expect(seen.then).toEqual([["c", true], ["d", true]]);
     expect(seen.rows).toBe(maxAgentRows);
+  });
+});
+
+describe("agents_list's you", () => {
+  it("names main to the owner's own connector", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    await defineAgent(r.stub, r.bind(), "writer", SIGNED_IN);
+    expect((await r.stub.outsideAgents(r.bind())).you).toBe("main");
+  });
+
+  it("names to a client the agent its grant names, whose folder it reads", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    await defineAgent(r.stub, r.bind(), "writer", SIGNED_IN);
+    const { client } = await muse(r, { mode: "full", scopes: [], agent: "writer" });
+    expect((await r.stub.outsideAgents(client)).you).toBe("writer");
   });
 });
 
