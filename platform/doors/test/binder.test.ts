@@ -8,7 +8,9 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, expectTypeOf, it } from "vitest";
 
 import { apiKeyOrigin, bindingKind, PLATFORM_CALLER } from "../../contract/src/binding";
-import { UNBOUND_DOORS } from "../../contract/src/doors";
+import { PAIR_STATES } from "../../contract/src/device";
+import type { BilledEvent } from "../../contract/src/owner";
+import { UNBOUND_DOORS, type UnboundDoor } from "../../contract/src/doors";
 import { BINDING_HEADER, SOCKET_URL } from "../../contract/src/socket-shape";
 import {
   bindApiKey, bindDevice, bindImport, bindInbound, bindMcp, bindOwner, bindPlatformFor, bindRun,
@@ -304,6 +306,36 @@ describe("a second owner", () => {
     const object = ownerObject(doorsEnv, "alice");
     expect([Object.keys(object).sort(), Object.isFrozen(object)])
       .toEqual([[...UNBOUND_DOORS].sort(), true]);
+  });
+
+  it("reaches each door that takes no binding only as its case here, so a new one fails until " +
+     "it has its own", async () => {
+    // Every door a doors source reaches by a bare owner name (`ownerObject`), each answered
+    // on an owner with nothing pending: a code hash no pairing holds, a stale event its
+    // window does not count, no run held on the line. A door added to `UNBOUND` fails `tsc`
+    // here (`Record<UnboundDoor, ...>`), and one added to `UNBOUND_DOORS` alone fails the
+    // keys below, so a new way into an owner's object with no binding is never taken in
+    // silence (ADR-032 d2; `postmaster.md`).
+    const object = ownerObject(doorsEnv, owner());
+    const cases: Record<UnboundDoor, () => Promise<void>> = {
+      devicePairClaim: async () => {
+        expect(await object.devicePairClaim({ code: "0".repeat(64), key_id: "0".repeat(16) }))
+          .toEqual({ state: PAIR_STATES.expired });
+      },
+      sandboxBilled: async () => {
+        const stale: BilledEvent = { id: "e", execution_id: "x", sandbox_id: "s", at: 0,
+                                     authority: "a", kind: "paused", started_at: 0,
+                                     execution_ms: 0, vcpu: 0, memory_mb: 0 };
+        expect(await object.sandboxBilled(stale)).toEqual({ counted: false });
+      },
+      sandboxRung: async () => {
+        expect(await object.sandboxRung()).toEqual({ waiting: 0 });
+      },
+    };
+    expect(Object.keys(cases).sort()).toEqual([...UNBOUND_DOORS].sort());
+    for (const answered of Object.values(cases)) {
+      await answered();
+    }
   });
 });
 

@@ -66,7 +66,7 @@ summarised here.
      (`withAccount`). No binder function writes a caller any more, so all 18 writes go and no
      binding the doors hand names a second owner.
    - **A bound door takes only the binding `built` made for it, and the binder holds it at run
-     time** (review 6319841463, below; `postmaster.research.md` section 8). `bound` hands a
+     time** (review 6319841463, below, which summarises the research's section 8). `bound` hands a
      frozen `Bound` whose stub is a frozen object of the owner object's doors (`boundStub`):
      each bound door refuses, loudly and before any call, every binding but that one object, so
      a binding written, spread, cloned, cast, assigned or re-owned, or another owner's own, reaches
@@ -92,20 +92,52 @@ summarised here.
      name their own namespaces' objects, `OWN_OBJECTS`), and in the binder only `bound` and
      `ownerObject` do; no source names `idFromName`, `idFromString` or `newUniqueId`. A bound stub exposes no
      `id`. So the only way to an owner's object is what the binder hands, and a new cross-owner
-     path needs a source the guard names, the postmaster's. `callDoor` takes the `Bound`, not a
-     stub and a binding apart.
+     path needs a source a Worker's rules name (decision 3), the postmaster's alone, by review,
+     or a door that takes no binding, which decision 3 leaves owed. `callDoor` takes the
+     `Bound`, not a stub and a binding apart.
    - **The visitor door stays, as the postmaster's delivery door:** a delivery is exactly "this
      owner's object, called as that other owner". Its comments, and the contract's, say only the
      postmaster names one (`contract/src/binding.ts`, `owner/src/door-steps.ts`,
      `owner/src/owner-do.ts`, `contract/guards/binding.test.ts`).
-3. **The commitment row stays owed**, now naming `untangle/postmaster-worker`, with this guard and
-   test as its partial proof, so the window's gate still waits for the Worker (founder call 16:
-   before the cutover).
+3. **The commitment row stays owed, now on the doors that take no binding** (review 6091b
+   and review 428fef6a1 of #6092, below). A path between owners needs one of three things:
+   - a binding naming a second owner, which `built` never hands;
+   - a source reaching an owner's object, which the guard refuses until a Worker's rules name
+     it (`OWN_OBJECTS`, pinned by its case "takes each Worker's own objects from its own
+     rules, for its own sources alone"), the postmaster's alone, by review;
+   - or a door that takes no binding. This one is open. `ownerObject` takes a bare owner
+     name, any doors source may call it, and its three doors act on that owner and answer
+     from its state: `sandboxBilled` adds a well-shaped event inside its window to its meter,
+     once an execution, and answers whether it counted that execution; `sandboxRung` lets
+     its runs held on the sandbox line start again through their admission and answers how
+     many were held; and `devicePairClaim` claims a pairing for whoever presents its code's
+     hash and a device key (a helper's pairing with its key's proof too).
+     So a doors source could carry one owner's state to another with no postmaster, and no
+     cited test would fail.
+   `doors/test/binder.test.ts` "reaches each door that takes no binding only as its case
+   here" fails `tsc` for a door added to `UNBOUND`, and its keys for one added to
+   `UNBOUND_DOORS` alone, so none is added in silence.
+   It cannot close the three that stand, since what they answer and write is the owner's. So
+   the row is owed on `untangle/unbound-doors` (Owed below): each of the three reached only
+   through what names its owner for it (the ring queue's message, which only the sandbox
+   Worker puts; E2B's signed event and its sealed route; the pairing code's routing MAC,
+   which `pairCode` already checks), never a bare owner name, researched first. That lands before the cutover with no sender, so the window's gate waits
+   on work that gets built whatever the census counts. As first built, the row was owed on
+   the Worker, which no sender is sure to call before the cutover (review 6091b): the census
+   may count no published app (`s6-app-serving.md` decision 4), and the package directory
+   follows the cutover (`packages.md` decision 5).
+   The Worker rides its first sender's own line (Owed below), whose branch moves the row's
+   proof to the Worker's tests. If S6's visiting players come before the cutover, the window
+   waits for the Worker through the `app-serving` row, owed on `untangle/s6-app-serving-2`,
+   whose line lands the Worker with it or before it.
 4. **Checked against the intent:** ADR-032 d2 (only the edge binds a credential, and only to its
-   own owner), d1 (unchanged: no object reaches another), Direction 5 (the direct path closes now,
+   own owner), d1 (unchanged: no object reaches another), founder call 16 (decision 3: the row
+   owed until no path between owners is left but the postmaster's, the unbound doors too), Direction 5 (the direct path closes now,
    so S6 and packages cannot build on it), Direction 6 (the binder holds it at run time in one
-   place, and the guard keeps only the rule that hold rests on; no Worker without a caller), Fact
-   8 (a refused call fails loudly). No founder decision is needed.
+   place, and the guard keeps only the rule that hold rests on; no Worker without a caller),
+   Direction 8 (unaffected: the binder runs in the doors Worker, and the postmaster will be a
+   Worker, with no host either way), Fact 8 (a refused call fails loudly). No founder decision
+   is needed.
 
 ## Mutations
 
@@ -131,6 +163,10 @@ the PR's earlier bodies.
   `bindSignOut`'s kind check dropped: that test fails at the reserved stub's sign-out. A bound
   stub without its `Rebinder`: that test and every test that rebinds fail. The module-state
   rule's symbol case off: its allow case and the tree check (the binder's `REBIND`) fail.
+- (`untangle/postmaster-no-sender`.) `collectionGet` added to `contract/src/doors.ts`'s
+  `UNBOUND`: `npm run typecheck` fails at "reaches each door that takes no binding only as its
+  case here"'s table (TS2741, the door missing). A door added to `UNBOUND_DOORS` at run time
+  alone: that test's keys fail.
 
 ## Reviews
 
@@ -160,6 +196,22 @@ the PR's earlier bodies.
   stub's own binding. The `bind*` functions take a credential their caller verified (a token,
   a directory entry, an owner a routing token names), never a binding, and each binds that
   owner as itself.
+- **6091b** (pre-existing, on #6091) found that decision 3 held the window's gate on a Worker
+  that no sender is sure to call before the cutover: the census may count no published app, and the
+  package directory follows the cutover. Researched again (`untangle/postmaster-no-sender`):
+  S6's visitors, the one sender that may come before the window, already hold it through
+  `app-serving`, so the Worker rides its first sender's line (Owed), and the row no longer
+  waits on it.
+- **review 428fef6a1 of #6092** found that the row's first proof there ("no path between owners exists")
+  missed `ownerObject`: any doors source reaches any owner named bare at the three doors that
+  take no binding, and the one test of it compared against `UNBOUND_DOORS` itself, so it
+  followed whatever that list held. An S6 route adding a room read to the list and calling it
+  as a visitor would have passed every cited test. Researched: the three answer and write the
+  owner's own state (`counted`, `waiting`, its meter, its runs, its pairing), so no test of
+  them proves the row. The new test makes a fourth unbound door fail, and the row stays
+  owed on `untangle/unbound-doors` (decision 3). Its nit: the guard refuses a source until
+  a Worker's own rules name it, which any Worker's rules may do, held by the pinned
+  `OWN_OBJECTS` case; only review keeps it to the postmaster's.
 
 Every stub at `HEAD` in a Worker's `src`, the production code:
 
@@ -197,10 +249,28 @@ driver), and the doors' tests that call `doorsEnv.OWNER.getByName`.
   and S4 point here.
 - No open PR touches the binder or its guard. #6067 to #6071 edit other rows of
   `docs/commitments.md` and other lines of `tasks.md`; the `postmaster` row stays owed, so
-  `commitments-table.md` decision 3's counts do not move.
+  `commitments-table.md` decision 3's counts do not move. (Review 6091b moved the row's wait off
+  the Worker, and review 428fef6a1 of #6092 put it on `untangle/unbound-doors` (decision 3);
+  it stays owed, and the counts stand.)
 
 ## Owed
 
-- [ ] The postmaster Worker, the senders' outbox and the delivery door's final shape (decision
+- [x] ~~The postmaster Worker, the senders' outbox and the delivery door's final shape (decision
   1), built with its first sender, S6's visiting players or a package installed from another
-  owner, whichever lands first, before the cutover (`untangle/postmaster-worker`).
+  owner, whichever lands first, before the cutover (`untangle/postmaster-worker`).~~ Reworded
+  below: no sender is sure to land before the cutover, so the Worker rides its first sender's line,
+  whenever that lands, and the `postmaster` row waits instead on the doors that take no
+  binding (decision 3; review 6091b, `untangle/postmaster-no-sender`).
+- [ ] The postmaster Worker, the senders' outbox and the delivery door's final shape (decision
+  1), built with its first sender, whenever that lands, its branch moving the `postmaster`
+  row's proof to the Worker's tests: S6's visiting players (`s6-app-serving.md`'s
+  `untangle/s6-app-serving-2` line, before the window, which the `app-serving` row holds), a
+  package installed from another owner (`packages.md`'s `untangle/package-directory` line,
+  after the cutover) or S4's group rooms (`tasks.md` Step 20), whichever lands first
+  (`untangle/postmaster-worker`).
+- [ ] Each door that takes no binding (`devicePairClaim`, `sandboxBilled`, `sandboxRung`)
+  reached only through what names its owner for it (the ring queue's message, E2B's signed
+  event and sealed route, the pairing code's routing MAC), never a bare owner name, so that no doors source
+  reaches an owner's object but as the binder binds it. Researched first, before the
+  cutover, with no sender needed; it moves the `postmaster` row to `proven-by-test-only`
+  (decision 3, `untangle/unbound-doors`).

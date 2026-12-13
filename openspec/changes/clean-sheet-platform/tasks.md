@@ -1036,7 +1036,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     Split by `untangle/postmaster` (`postmaster.md`): researched, and the one direct path closed
     and guarded, every caller derived in the binder, its owner's, or the platform's at its two
     kinds. The postmaster Worker, its outbox and its delivery door are owed by that log's Owed
-    line, with their first sender (`untangle/postmaster-worker`).
+    line, with their first sender, whenever that lands (`untangle/postmaster-worker`); S6's
+    visitors, the one sender that may come before the window, hold it through the
+    `app-serving` row, and the `postmaster` row waits instead on the doors that take no
+    binding (`untangle/unbound-doors`, `postmaster.md` decision 3).
   - [x] 17. Kimi's record, lock, template install, probes and plan lines dropped, with the
     sign-in regions and the resume in a working directory only it used
     (`untangle/drop-kimi`; `untangle-2026-11/drop-kimi.md` says what brings it back).
