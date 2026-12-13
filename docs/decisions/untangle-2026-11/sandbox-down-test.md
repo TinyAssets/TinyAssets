@@ -26,7 +26,8 @@ host of ours. The research came first (Fact 14), on main 144f95eba.
   - `start` (a run's) and `signin` (a sign-in's): `startOutcome`, a plain throw is
     `unanswered`, so the run or sign-in settles `unknown` (`start_lost`) and is stopped in
     case it launched; never replayed.
-  - `network` (a policy write's re-apply to live leases): `networkOutcome`, read as lost.
+  - `network` (a policy write's re-apply to live leases): `networkOutcome`, read as failed and
+    re-sent by the lane; until one lands, the lease's calls under the new generation are refused.
   - `cancel`, `release`, `signinCancel`: caught and logged at each caller (`Launcher.cancel`,
     `#sandboxRelease`, a lost sign-in's stop, a client's revoke, a narrowed network).
   - `meter`: caught in `SandboxTime`, read again later.
@@ -60,7 +61,8 @@ changes for the test, and the owner suite's gate in front of the same fake is un
 
 The owner's sandbox is down from its sign-up on.
 
-1. Every door answers: the owner's app page; the MCP door's `tools/list` and a `file_write`;
+1. Every door answers: the owner's app doors (a key connected, a key minted, each through the
+   owner's object); the MCP door's `tools/list` and a `file_write`;
    `/api` with a key, its `file_read` (the MCP write read back) and `agents_list`; and
    `/hooks/inbound`'s capability URL, 202.
 2. The run doors answer, not a crash: the app's `agent/submit` 200 with the run `unknown`

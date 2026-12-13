@@ -3,7 +3,7 @@
  * `untangle-2026-11/sandbox-down-test.md`), in workerd through the doors and the real owner
  * Worker: every call of the owner's object to its `SANDBOX` throws, as a binding whose Worker
  * does not answer, from the owner's sign-up on (`ci/fake-sandbox.ts`, `down`). Every door
- * answers: the owner's app, the MCP door, `/api` and `/hooks/inbound`, its files and agents.
+ * answers: the owner's app doors, the MCP door, `/api` and `/hooks/inbound`, its files and agents.
  * The run doors answer too, each run the sandbox would take settled `unknown` (`start_lost`,
  * never replayed); and a run is still placed on the owner's own AI app's agent, as mail it
  * reads, or on a paired computer, neither of which reaches the sandbox.
@@ -15,7 +15,7 @@ import { polled, until } from "../../ci/workerd";
 import {
   answerOf, api, appPost, call, connect, defineMain, hookEvent, legacyPost, legacyTool,
   letKeysRun, OPEN, ownDoor, recorded, registerAgent, registerClient, reportedDevice, rpcBody,
-  serveFirstPartyDocument, setControl, signInApp, url,
+  serveFirstPartyDocument, setControl, signInApp,
 } from "./support";
 
 let restore: () => void = () => undefined;
@@ -54,7 +54,6 @@ describe("with the sandbox down", () => {
   it("every door answers: the app, MCP, /api and /hooks/inbound, files and agents among them",
      async () => {
     const { who, app } = await downOwner();
-    expect((await call(new Request(url("/app")))).status).toBe(200);
     const tokens = await connect(await registerClient(), { owner: who });
     const listed = await rpcBody(await legacyPost(tokens.access_token,
                                                   { jsonrpc: "2.0", id: 1, method: "tools/list" }));
@@ -100,7 +99,9 @@ describe("with the sandbox down", () => {
     const tokens = await connect(await registerClient("Muse"), { owner: who });
     const agent = await registerAgent(tokens, who, "pull");
     // A schedule's run is unattended work, which the owner's own agent takes first: handed to
-    // Muse as mail it reads at its own pass.
+    // Muse as mail it reads at its own pass. A schedule's `at` must be ahead (`runs.ts`
+    // `schedule`), and the owner Worker is an auxiliary Worker here, out of reach of a fake
+    // clock or `runDurableObjectAlarm`, so the case waits the second for its alarm.
     const scheduled = await appPost("agent/run", app.access_token, null, {
       agent: "main", input: "the morning brief", at: Date.now() / 1000 + 1 });
     expect(scheduled.status).toBe(200);

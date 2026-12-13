@@ -577,7 +577,8 @@ export async function reportedDevice(app: { access_token: string; session: strin
                            installed: [...served().keys()], hooks: true,
                            confined: "held" }) }));
   const body = await reported.text();
-  if (reported.status !== 200 || body !== JSON.stringify({ runs: 0, cancelled: 0 })) {
+  const answer = reported.status === 200 ? JSON.parse(body) as Record<string, unknown> : {};
+  if (Object.keys(answer).length !== 2 || answer["runs"] !== 0 || answer["cancelled"] !== 0) {
     throw new Error(`the device's report: ${reported.status} ${body}`);
   }
   return { device: claimed.device_id, key: claimed.device_key, frames };
