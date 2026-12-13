@@ -52,7 +52,8 @@ merge-queue runners. Research first (Fact 14), read-only: the Actions REST API (
    (a carry-out test that sat on the floor), `desktop/runner` 500 to 2,507, `deploy/guards`
    383 to 2,000, `ci/guards`, `contract/guards`, `gateway/workerd` and `owner/guards` by 10 to
    25%; `import/guards`, `sandbox/runner` and `ci/workerd` fell. At speed 1 the doors' budget
-   stays 14 s.
+   stays 14 s. The re-measure names `ci/guards/cutover.test.ts` as the ci guards' slowest, a
+   file the cutover deletes, so `cutover.json`'s `budgets.json` edit now cuts that line too.
 Weighed: a higher factor or floor (a 5-times runner needs about 20 times, losing what 4 times
 catches on every usual run: `budgets-variance.md` item 3); a smaller pool (the slow runners
 are slow from `npm ci` on, before a test; fewer workers slow every leg); the workload on all
