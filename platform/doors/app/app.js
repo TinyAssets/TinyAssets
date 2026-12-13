@@ -293,6 +293,11 @@ function keyedSet(table, key, value, drawn) {
   return value === null ? rest : { ...rest, [key]: value };
 }
 
+/** Whether two lists of places name the same kinds: a list of places is a set. */
+function sameKinds(a, b) {
+  return a.length === b.length && a.every((kind) => b.includes(kind));
+}
+
 /** `kinds` with the place every list keeps last (`last`, the `places` route's) last. */
 function lastLast(kinds, last) {
   return [...kinds.filter((kind) => kind !== last), ...kinds.includes(last) ? [last] : []];
@@ -878,10 +883,18 @@ function defaultsShown(places, facts, saved) {
     h("p", { class: "muted" }, w`Where an agent with no places of its own may run.`),
     defaults.view,
     h("div", { class: "row" },
-      action(w`Set the default places`, saved(
-        (held) => keyedSet(held, "default_places", defaults.ticked(),
-                           places.default_places ?? null),
-        w`Saved: an agent with no places of its own runs only at the places ticked.`), report),
+      // Only a change from what is shown is written, and every kind is no list at all, so a
+      // kind of place added later is one an agent may use too.
+      action(w`Set the default places`, () => {
+        const ticked = defaults.ticked();
+        const every = sameKinds(ticked, facts.kinds);
+        return sameKinds(ticked, places.default_places ?? facts.kinds) ? say(w`Nothing changed.`)
+          : saved((held) => keyedSet(held, "default_places", every ? null : ticked,
+                                     places.default_places ?? null),
+                  every ? w`Saved: an agent with no places of its own may use every place.` : [
+                    w`Saved: an agent with no places of its own runs only at the places `,
+                    w`ticked.`])();
+      }, report),
       places.default_places === undefined ? null : action(w`Every place`, saved(
         (held) => keyedSet(held, "default_places", null, places.default_places),
         w`Saved: an agent with no places of its own may use every place.`), report,
@@ -1276,8 +1289,13 @@ async function placeChoices(agent, places, after) {
         w`renamed, until you change them.`]),
     checks.view,
     h("div", { class: "row" },
-      action(w`Set its places`, saved(() => ({ places: checks.ticked() }),
-                                      w`Saved: ${agent} runs only at the places ticked.`), report),
+      // Only a change from what is shown is written: an agent following the default places
+      // keeps following them.
+      action(w`Set its places`, () => sameKinds(checks.ticked(),
+                                                own ?? places.default_places ?? facts.kinds)
+        ? say(w`Nothing changed.`)
+        : saved(() => ({ places: checks.ticked() }),
+                w`Saved: ${agent} runs only at the places ticked.`)(), report),
       own === null ? null : action(w`Use your default places`, saved(() => null,
         w`Saved: ${agent} uses your default places.`), report, { class: "quiet" })));
 }

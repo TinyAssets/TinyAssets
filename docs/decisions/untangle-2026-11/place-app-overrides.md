@@ -38,15 +38,21 @@ what is owed.
 2. **An agent's places, on its page** (`app.js` `placeChoices`, "Where it runs"): a checkbox per
    kind, ticked as its own places, else the default places, else every kind. "Set its places"
    writes `places.agents.<name>.places`; "Use your default places" removes the entry. The
-   rule's own preview above it redraws after each save.
+   rule's own preview above it redraws after each save. An agent's own places replace the
+   default places (`mayUse`), and the policy has no list for "every kind": every kind ticked
+   while the default places hold fewer is written as today's kinds, the one way to let it run
+   past them, and "Use your default places" is the way back to following them.
 3. **The default places, the orders and `warm_first`, on the Agents screen** (`app.js`
    `placesShown`, "Where your agents run"): the default places as the same checkboxes, "Every
    place" removing them; each kind of work's order (`orderShown`) as the list it is, the
    owner's or TinyAssets' (marked), each place "Earlier" or "Leave out", each kind left out
    "Add" (before the last place, which is never moved earlier), saved whole as the owner's or
    put back to TinyAssets'; `warm_first` on its own, the same way. Only a change is written:
-   an order or `warm_first` saved as it is shown says "Nothing changed." and writes nothing,
-   so an order or a choice never set follows the platform's. Each is a card of its own
+   an order, `warm_first`, the default places or an agent's places saved as shown says
+   "Nothing changed." and writes nothing (`sameKinds`, a list of places being a set), so an
+   order or a choice never set follows the platform's, and an agent never set follows the
+   default places. Every kind ticked in the default places is no list at all, as "Every
+   place" writes, so a kind of place added later is one an agent may use too. Each is a card of its own
    (`cardShown`): a save draws its card alone again, from the policy as it stands then, as the
    agent page's sections do, so another card's unsaved changes stay.
 4. **Every write is `writePlaces`**. Each override's change, the pin's and the every-agent
@@ -98,7 +104,8 @@ on any save, which would pin today's platform orders.
   order, until you save your own" or "Your order".
 - `warm_first`: "Within one kind of place, prefer the one that ran the conversation last";
   "TinyAssets' choice, until you save your own" or "Your choice"; "Use TinyAssets' choice".
-- An order or `warm_first` saved as it is shown: "Nothing changed."
+- An order, `warm_first`, the default places or an agent's places saved as shown: "Nothing
+  changed."
 - A stale screen's save: "Not saved: that changed since this page was drawn, in another tab or
   on another device. It is shown again as it stands now."
 
@@ -131,6 +138,11 @@ Found in review 6319555552 and fixed here: a save in the agent page's source sec
 waiting run's offer drawn from the run's last read, so the offer then refused as another tab's
 change (decision 5: the offer draws from the page's own policy read); the naming's owed line
 said "before the window", which nothing holds (decision 6).
+
+Found in review 6319740847 and fixed here: "Set the default places" unchanged, with none
+stored, wrote every kind of today as a list, so a kind added later would be left out; "Set its
+places" unchanged copied the default places into the agent's own, so it no longer followed
+them (decisions 2 and 3).
 
 ## Owed
 

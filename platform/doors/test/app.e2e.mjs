@@ -775,6 +775,13 @@ test("an agent's places are the owner's policy keyed by its name, set on its pag
     all.map((box) => [box.parentElement.innerText.trim(), box.checked])),
                    Object.values(PLACE).map((words) => [words, true]));
   assert.equal(await where.getByRole("button", { name: "Use your default places" }).count(), 0);
+  // Set unchanged, it writes nothing: helper keeps following the default places.
+  const generation = async () => (await api("policy")).body.generation;
+  const following = await generation();
+  await where.getByRole("button", { name: "Set its places" }).click();
+  await page.locator(".message.good", { hasText: "Nothing changed." }).waitFor();
+  assert.equal(await generation(), following);
+  assert.deepEqual(await own(), before.policy.places?.agents);
   for (const kind of ["main_push", "main_pull", "sandbox"]) {
     await where.getByRole("checkbox", { name: PLACE[kind] }).uncheck();
   }
@@ -784,6 +791,10 @@ test("an agent's places are the owner's policy keyed by its name, set on its pag
   assert.deepEqual(await own(), { helper: { places: ["device"] } });
   // No computer is on, so the rule's own preview now waits.
   await preview.filter({ hasText: "A run you start now: waits." }).waitFor();
+  const held = await generation();
+  await where.getByRole("button", { name: "Set its places" }).click();
+  await page.locator(".message.good", { hasText: "Nothing changed." }).waitFor();
+  assert.equal(await generation(), held);
   // None ticked is no list of places: the policy's own refusal, and nothing written.
   await where.getByRole("checkbox", { name: PLACE.device }).uncheck();
   await where.getByRole("button", { name: "Set its places" }).click();
@@ -794,8 +805,8 @@ test("an agent's places are the owner's policy keyed by its name, set on its pag
     .waitFor();
   assert.deepEqual(await own(), {});
   await preview.filter({ hasText: "in your TinyAssets sandbox" }).waitFor();
-  const { body: held } = await api("policy");
-  const back = await api("policy/write", { expected_generation: held.generation,
+  const { body: now } = await api("policy");
+  const back = await api("policy/write", { expected_generation: now.generation,
                                            policy: before.policy });
   assert.equal(back.status, 200, JSON.stringify(back.body));
 });
@@ -809,6 +820,12 @@ test("the default places and the owner's orders are their policy, set on the Age
   const where = page.locator("section", { hasText: "Where your agents run" });
   // The default places: an agent with no places of its own, as helper, follows them.
   const defaults = cardOf(where, "Default places");
+  const generation = async () => (await api("policy")).body.generation;
+  const every = await generation();
+  await defaults.getByRole("button", { name: "Set the default places" }).click();
+  await page.locator(".message.good", { hasText: "Nothing changed." }).waitFor();
+  assert.equal(await generation(), every);
+  assert.equal("default_places" in await places(), false);
   await defaults.getByRole("checkbox", { name: PLACE.sandbox }).uncheck();
   await defaults.getByRole("button", { name: "Set the default places" }).click();
   await page.locator(".message.good", {
@@ -822,6 +839,18 @@ test("the default places and the owner's orders are their policy, set on the Age
   await page.locator(".message.good", {
     hasText: "Saved: an agent with no places of its own may use every place." }).waitFor();
   assert.equal("default_places" in await places(), false);
+  // Every kind ticked is no list at all, so a kind added later is one an agent may use too.
+  await defaults.getByRole("checkbox", { name: PLACE.device }).uncheck();
+  await defaults.getByRole("button", { name: "Set the default places" }).click();
+  await page.locator(".message.good", {
+    hasText: "Saved: an agent with no places of its own runs only at the places ticked." })
+    .waitFor();
+  assert.deepEqual((await places()).default_places, ["main_push", "main_pull", "sandbox"]);
+  await defaults.getByRole("checkbox", { name: PLACE.device }).check();
+  await defaults.getByRole("button", { name: "Set the default places" }).click();
+  await page.locator(".message.good", {
+    hasText: "Saved: an agent with no places of its own may use every place." }).waitFor();
+  assert.equal("default_places" in await places(), false);
   // An order: the platform's until the owner saves one, each change drawn before it is saved.
   const attended = cardOf(where, "A run you wait for");
   const listed = () => attended.locator("li > span").allInnerTexts();
@@ -832,7 +861,6 @@ test("the default places and the owner's orders are their policy, set on the Age
   await attended.getByText("TinyAssets' order").waitFor();
   assert.deepEqual(await listed(), platformOrders().attended.map((kind) => PLACE[kind]));
   // Saved unchanged, TinyAssets' order writes nothing, so it pins nothing.
-  const generation = async () => (await api("policy")).body.generation;
   const unsaved = await generation();
   await attended.getByRole("button", { name: "Save this order" }).click();
   await page.locator(".message.good", { hasText: "Nothing changed." }).waitFor();
