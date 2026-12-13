@@ -21,7 +21,10 @@ const SYNC = { kind: "sync", token: HEX("c", 64), egress: HEX("f", 64) };
 /** A control record's text, as the binder hands it read fresh (`freshRecord`). */
 const RECORD = JSON.stringify({ outside: "on", ordinary: "all", canary: [], inbound: false });
 
-/** Each kind's bindings as the binder builds them (`doors/src/binder.ts`), and `none`'s. */
+/**
+ * Each kind's bindings as the binder builds them (`doors/src/binder.ts`), and `none`'s; the
+ * account kind's visiting owner (`user_visitor`), whom only the postmaster may name.
+ */
 const BUILT: Readonly<Record<BindingKind, readonly unknown[]>> = {
   none: [undefined],
   account: [

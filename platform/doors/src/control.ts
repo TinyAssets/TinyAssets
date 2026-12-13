@@ -91,7 +91,7 @@ export async function outsideRead(env: DoorsEnv, owner: string): Promise<Control
 /** An outside caller's binding past the outside gate, the record it was admitted on riding it. */
 export async function outsideAccount(env: DoorsEnv,
                                      bound: Bound<AccountBinding>): Promise<Bound<AccountBinding>> {
-  return withAccount(bound, await outsideRead(env, bound.binding.owner));
+  return withAccount(env, bound, await outsideRead(env, bound.binding.owner));
 }
 
 /** The maintenance gate, read once: the record it admitted the call on, or its refusal thrown. */

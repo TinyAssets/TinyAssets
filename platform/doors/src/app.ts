@@ -140,7 +140,7 @@ async function signOut({ env, owner: { binding, stub }, presented: token }: Serv
     throw new Error("a validated first-party token unwraps to its owner's grant");
   }
   // The device's sockets first, cookie or not: none outlives its grant's revoke.
-  const ending = bindSignOut({ binding, stub }, presented.grantId);
+  const ending = bindSignOut(env, { binding, stub }, presented.grantId);
   await ending.stub.socketsEnd(ending.binding);
   const closed = binding.session === undefined ? { closed: 0 } : await stub.sessionClose(binding);
   await oauth.revokeGrant(presented.grantId, binding.owner);
@@ -280,7 +280,7 @@ const ownerTool: Route = async ({ owner: { binding, stub }, body, rest: name, re
   if (tool === undefined) {
     return failure(404, "no such tool");
   }
-  return answerJson(tool.name, await callDoor(stub, binding, tool.door, body, request.signal));
+  return answerJson(tool.name, await callDoor({ binding, stub }, tool.door, body, request.signal));
 };
 
 /**
@@ -592,12 +592,12 @@ async function surface(request: Request, env: DoorsEnv, sources: Sources):
   }
   const unread = bindOwner(env, token, session);
   const gate = await ownerRead(env, unread.binding.owner);
-  const owner = withAccount(unread, gate);
+  const owner = withAccount(env, unread, gate);
   if (route.body === "empty" && !keyed(parsed, [])) {
     return failure(400, NO_FIELDS);
   }
   if ("door" in route) {
-    return answer(200, await callDoor(owner.stub, owner.binding, route.door, parsed,
+    return answer(200, await callDoor(owner, route.door, parsed,
                                       request.signal));
   }
   const served = await route.serve({ env, owner, body: parsed, presented: presented!, token,

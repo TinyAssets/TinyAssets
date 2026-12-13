@@ -452,7 +452,8 @@ export function ownBinding(owner: string): Binding {
  */
 export async function ownDoor<D extends DoorName>(owner: string, door: D,
                                                   request?: unknown): Promise<TestAnswer<D>> {
-  return asTested(door, await callDoor(doorsEnv.OWNER.getByName(owner), ownBinding(owner), door,
+  return asTested(door, await callDoor({ stub: doorsEnv.OWNER.getByName(owner),
+                                         binding: ownBinding(owner) }, door,
                                        request, new AbortController().signal));
 }
 
@@ -523,7 +524,8 @@ export async function registerAgent(tokens: Tokens, owner: string,
   const stub = doorsEnv.OWNER.getByName(owner);
   const { session } = await stub.sessionOpen({ ...ownBinding(owner),
                                                authenticated_at: now() - 5 });
-  const registered = await callDoor(stub, { ...ownBinding(owner), session }, "registerAgent",
+  const registered = await callDoor({ stub, binding: { ...ownBinding(owner), session } },
+                                    "registerAgent",
                                     { card_id: filed.card_id, digest: filed.digest },
                                     new AbortController().signal);
   return asTested("registerAgent", registered).agent_id;
