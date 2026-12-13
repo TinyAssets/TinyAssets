@@ -3,7 +3,7 @@
 `untangle/limits-guard`, the founder's call 11 of 2026-11-21 (`founder-answers.md`): "every cap
 in code is tied to `limits-audit.md` by a guard". Owed by `tasks.md` Step 5 item 11,
 `fact15-defaults.md`, `fact15-caps.md`, `fact15-defaults-2.md`, `drop-temp-area.md` and the
-commitments table's `limits` row (#6065, open). Read at main 59d510afc (#6060).
+commitments table's `limits` row (#6065, merged while this was in review). Read at main 59d510afc (#6060).
 
 ## Research (Fact 14), before the build
 
@@ -173,6 +173,6 @@ method and a private method a row names.
   `.strings`), and the truncations `owner/src/ledger.ts` (a display name's 80),
   `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64),
   `sandbox/runner/core/frames.ts` (128). Until then a new literal cap is the reviewer's to find.
-- [ ] The commitments table's `limits` row (#6065, open at this branch's PR): whichever lands
-  second sets it to `proven-by-test-only`, citing `platform/ci/guards/limits.test.ts` "ties
+- [x] The commitments table's `limits` row (#6065, merged during this PR's CI): set to
+  `proven-by-test-only` here, citing `platform/ci/guards/limits.test.ts` "ties
   every number in Worker and runner source to limits-audit.md, as a cap or no cap".
