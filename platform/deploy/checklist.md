@@ -178,23 +178,31 @@ It never counts as "absent".
    version in `x-tinyassets-version`: the canary is the gate to the next share. A smoke failed
    by an override Cloudflare ignored (exit 16: a
    location the deployment had not reached yet) is held `soak_s` again and run again, whole,
-   up to `smoke_retries` times; any other failure, or an ignored override past them, stops
-   the run with the doors split, which `--mode rollback --record <run id>` ends.
+   up to `smoke_retries` times; any other failure, or an ignored override past them, fails
+   the smoke, which takes the run back (below).
    At a split real traffic meets the new version, every Worker's: each is held `hold_s`, after
    the doors' smoke so the count holds none of its requests, then its invocations over the
    hold are counted from Workers Logs, by version and outcome
    (`health.ts`). Once the new version answered `floor` of them, an error rate above its
-   version before's by more than `margin_pct` points stops the run there, as a failed smoke
-   does; under the floor its errors decide nothing, and the line says what did. A read that
-   fails stops the run, never a pass. The splits need the token's Workers Observability Read
-   (above): before any Worker is deployed the plan counts the doors' invocations of any
-   version over the last hour, by the splits' own query, and a token without it makes the
-   plan say no Worker takes the splits this run, which then go from 0% to 100%; none counted
-   (their cron runs within every hour) stops the run, since the splits' read would read
-   nothing. The splits
-   lengthen the apply job by about 15 minutes, 12 of them the holds, to about 20; its timeout
-   is 50, set from that typical run, not from every bound, which passes it (`platform-deploy.yml`,
-   the arithmetic beside it), and the first live run measures it.
+   version before's by more than `margin_pct` points fails the read; under the floor its
+   errors decide nothing, and the line says what did. A read that fails fails it too, never
+   a pass. **A failed smoke or health read takes the run back in the same apply job**, by
+   mode `rollback`'s rules over the run's own rollout record (below), runs the platform canary
+   as `rollback` does, then stops the run red, its message the failure, each Worker's way back
+   and the canary's answer: every Worker the run moved, callers first, to the version its
+   rollout line in the plan names, stopping at the first that line says a rollback stops at.
+   A rollback that itself stops says so beside the failure (no canary, as in `rollback`), naming
+   the Workers it took back and those left where they stand; `rollback` of the run takes the
+   rest back. Any other stop (a deployment Cloudflare refused, or one read back otherwise) is
+   not a verdict on the version, and leaves the run where it stands for `rollback`. The
+   splits need the token's Workers Observability Read (above): before any Worker is deployed
+   the plan counts the doors' invocations of any version over the last hour, by the splits'
+   own query, and a token without it makes the plan say no Worker takes the splits this run,
+   which then go from 0% to 100%; none counted (their cron runs within every hour) stops the
+   run, since the splits' read would read nothing. The splits lengthen the apply job by
+   about 15 minutes, 12 of them the holds, to about 20; its timeout is 50, set from that
+   typical run, not from every bound, which passes it (`platform-deploy.yml`, the arithmetic
+   beside it), and the first live run measures it.
    Before `routes` hands the doors their routes (every `dark` run until
    the cutover, and the cutover's own `routes` run, which hands them over after the Workers)
    no request reaches them, so the plan says each Worker is not smoked and the run goes
@@ -212,10 +220,11 @@ It never counts as "absent".
    Before the first of them, the run keeps a **rollout record**, `deploy:rollout:<run id>` in
    the control namespace (a copy in the job summary): each Worker's version before the run
    and that version's tag, and what the run's version carries that the one before cannot
-   take back. Its plan says, Worker by Worker, where a `rollback` of the run would stop. A
-   Worker serving two versions (a split: a run stopped between a Worker's stages, a failed
-   smoke among them, or the dashboard) stops the run before any deploy: end the split first,
-   with `rollback` of the stopped run (below), then dispatch again.
+   take back. Its plan says, Worker by Worker, where a `rollback` of the run would stop, the
+   lines a failed gate's rollback follows. A Worker serving two versions (a split: a run
+   stopped between a Worker's stages by Cloudflare, a gate's rollback that stopped at a
+   forward-only Worker, or the dashboard) stops the run before any deploy: end the split
+   first, with `rollback` of the stopped run (below), then dispatch again.
 5. **The edge kill's two WAF custom rules, kept off** (`edge_kill` in
    `platform/deploy/platform.json`; mode `edge`, below): each made, off, only when the zone's
    custom rules answered and lack it, first among them, and set back to the expression the
@@ -405,9 +414,10 @@ It never counts as "absent".
   A Worker a stopped run left at 0% beside its version before is taken back whatever its
   version carries: at 0% it served only requests with an override for it, and Cloudflare
   assigns no Durable Object a version at 0%, so no object ran its migrations. One left at a
-  split (a failed health read or smoke at 10% or 50%) is taken back only by the rules above,
-  as at 100%: its share sent real requests to it, and an object Cloudflare assigned it may
-  have migrated.
+  split (10% or 50%) is taken back only by the rules above, as at 100%: its share sent real
+  requests to it, and an object Cloudflare assigned it may have migrated. A deploy's failed
+  smoke or health read runs this same rollback, of its own record, in its apply job (above);
+  this mode finishes one that stopped.
 
   With no Worker to take back it changes nothing. Then roll forward with a fix, or close
   the gates (mode `control`). Before any change it holds the record whole to Cloudflare,
