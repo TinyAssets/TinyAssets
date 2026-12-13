@@ -53,7 +53,7 @@ import {
 import { E2bAdmin } from "../../sandbox/e2b/admin";
 import { annotate, maskLine, output, runLink, runOf, summarize } from "../actions";
 import {
-  Cloudflare, describeStep, handback, handover, type Route,
+  Cloudflare, describeStep, handback, handover, type Route, TELEMETRY_PERMISSION,
 } from "../cloudflare";
 import {
   atOnce, authorizeCheck, deployedConfig, firstPartyLink, forwardOnly,
@@ -79,6 +79,7 @@ import {
   controlEdits, edited, ERASE_LOSES, keyHashes, POLL_MS, RESTORE_LOSES, rotationKey, RUN_MS,
 } from "../operator";
 import platform from "../platform.json" with { type: "json" };
+import { talliesOf } from "../health";
 import { night, nightsAnswer } from "./copy-nights";
 
 // The kit here is the cutover's: the doors' host is the zone, whatever host the identity names
@@ -286,6 +287,12 @@ interface WorldOptions {
   readonly lacking?: readonly string[];
   /** The exits of the doors' smokes (`canary.ts --smoke`), one a smoke in turn; 0 past them. */
   readonly smokes?: readonly number[];
+  /**
+   * What Workers Logs hold of each version's invocations, by version id: its fine and its
+   * failed ones, or the status a query asking for it answers (a refusal, a failure). None
+   * given, every query is refused (403), as the Cloudflare token lacks the permission today.
+   */
+  readonly logged?: Readonly<Record<string, readonly [number, number] | 403 | 500>>;
   /**
    * The files the held versions' commit (`BEFORE`) holds, by repo path, in place of this
    * tree's; null, a file it lacks.
@@ -735,7 +742,41 @@ function world(options: WorldOptions = {}) {
       }
       return json({ success: true, result: null });
     }
+    if (path === `/accounts/${ACCOUNT}/workers/observability/telemetry/query`
+        && method === "POST") {
+      return counted(JSON.parse(body!) as Json);
+    }
     return json({ success: false, errors: [{ code: 1 }] }, 500);
+  };
+  /**
+   * Workers Logs' count of one Worker's invocation logs, by version and outcome, as
+   * Cloudflare's `telemetry.query` answers a calculations view (`logged`).
+   */
+  const counted = (query: Json): Response => {
+    const parameters = query["parameters"] as { filters: Json[]; groupBys: Json[];
+                                                calculations: Json[] };
+    const filter = (key: string) => String(parameters.filters.find((each) =>
+      each["key"] === key)?.["value"]);
+    expect([query["view"], filter("$metadata.type"), parameters.calculations,
+            parameters.groupBys.map((each) => each["value"])])
+      .toEqual(["calculations", "cf-worker-event", [{ operator: "count", alias: "invocations" }],
+                ["$workers.scriptVersion.id", "$workers.outcome"]]);
+    const versions = filter("$workers.scriptVersion.id").split(",");
+    events.push(`count ${filter("$metadata.service")} ${versions.join(",")}`);
+    const held = versions.map((version) => options.logged?.[version] ?? [0, 0]);
+    const status = options.logged === undefined ? 403
+      : held.find((each): each is 403 | 500 => typeof each === "number") ?? 200;
+    if (status !== 200) {
+      return json({ success: false, errors: [{ code: 10000 }] }, status);
+    }
+    return json({ success: true, result: { calculations: [{ alias: "invocations",
+      aggregates: versions.flatMap((version, at) => (["ok", "exception"] as const).flatMap(
+        (outcome, failed) => {
+          const count = (held[at] as readonly [number, number])[failed]!;
+          return count === 0 ? [] : [{ count, value: count, interval: 1, sampleInterval: 1,
+            groups: [{ key: "$workers.scriptVersion.id", value: version },
+                     { key: "$workers.outcome", value: outcome }] }];
+        })) }] } });
   };
   const fetcher = async (url: string, init?: RequestInit): Promise<Response> => {
     const method = init?.method ?? "GET";
@@ -743,7 +784,10 @@ function world(options: WorldOptions = {}) {
     const at = new URL(url);
     if (at.host === "api.cloudflare.com") {
       const path = url.slice("https://api.cloudflare.com/client/v4".length);
-      events.push(`cf ${method} ${path}`);
+      // A count is a read sent as a POST: `counted` logs it as `count`, never as a change.
+      if (!path.endsWith("/telemetry/query")) {
+        events.push(`cf ${method} ${path}`);
+      }
       return cf(path, method, body);
     }
     if (at.host === EGRESS_HOST) {
@@ -1057,13 +1101,17 @@ describe("the deploy kit's facts", () => {
   });
 
   it("reads the stages as shares rising to 100, a soak of whole seconds and whole smoke " +
-     "retries", () => {
+     "retries, and a split's hold, floor and margin", () => {
     expect(STAGES).toEqual(stagesOf(platform.stages));
-    expect(stagesOf({ shares: [0, 10, 50, 100], soak_s: 300, smoke_retries: 2 }))
-      .toEqual({ shares: [0, 10, 50, 100], soakMs: 300_000, smokeRetries: 2 });
-    expect(stagesOf({ shares: [100], soak_s: 1, smoke_retries: 0 }))
-      .toEqual({ shares: [100], soakMs: 1000, smokeRetries: 0 });
-    const ok = { smoke_retries: 1 };
+    const split = { hold_s: 60, floor: 100, margin_pct: 5 };
+    const read = { holdMs: 60_000, floor: 100, marginPct: 5 };
+    expect(stagesOf({ shares: [0, 10, 50, 100], soak_s: 300, smoke_retries: 2, ...split }))
+      .toEqual({ shares: [0, 10, 50, 100], soakMs: 300_000, smokeRetries: 2, ...read });
+    expect(stagesOf({ shares: [100], soak_s: 1, smoke_retries: 0, hold_s: 1, floor: 1,
+                      margin_pct: 0 }))
+      .toEqual({ shares: [100], soakMs: 1000, smokeRetries: 0, holdMs: 1000, floor: 1,
+                 marginPct: 0 });
+    const ok = { smoke_retries: 1, ...split };
     for (const bad of [{ ...ok, shares: [0, 50], soak_s: 30 },
                        { ...ok, shares: [50, 0, 100], soak_s: 30 },
                        { ...ok, shares: [0, 0, 100], soak_s: 30 },
@@ -1071,13 +1119,21 @@ describe("the deploy kit's facts", () => {
                        { ...ok, shares: ["0", 100], soak_s: 30 },
                        { ...ok, shares: [0, 100], soak_s: 0 },
                        { ...ok, shares: [0, 100], soak_s: 1.5 }, { ...ok, shares: [0, 100] },
-                       { ...ok, soak_s: 30 }, { shares: [0, 100], soak_s: 30 },
-                       { shares: [0, 100], soak_s: 30, smoke_retries: -1 },
-                       { shares: [0, 100], soak_s: 30, smoke_retries: 0.5 },
-                       { shares: [0, 100], soak_s: 30, smoke_retries: "1" }]) {
+                       { ...ok, soak_s: 30 }, { ...split, shares: [0, 100], soak_s: 30 },
+                       { ...ok, shares: [0, 100], soak_s: 30, smoke_retries: -1 },
+                       { ...ok, shares: [0, 100], soak_s: 30, smoke_retries: 0.5 },
+                       { ...ok, shares: [0, 100], soak_s: 30, smoke_retries: "1" },
+                       { ...ok, shares: [0, 100], soak_s: 30, hold_s: 0 },
+                       { ...ok, shares: [0, 100], soak_s: 30, hold_s: 2.5 },
+                       { ...ok, shares: [0, 100], soak_s: 30, floor: 0 },
+                       { ...ok, shares: [0, 100], soak_s: 30, floor: 10.5 },
+                       { ...ok, shares: [0, 100], soak_s: 30, margin_pct: -1 },
+                       { ...ok, shares: [0, 100], soak_s: 30, margin_pct: 100 },
+                       { ...ok, shares: [0, 100], soak_s: 30, margin_pct: "5" }]) {
       expect(() => stagesOf(bad), JSON.stringify(bad)).toThrow("platform.json's stages are no " +
-        "shares rising from 0 up to 100 with a soak of whole seconds above 0 and whole smoke " +
-        "retries of 0 or more");
+        "shares rising from 0 up to 100 with a soak and a hold of whole seconds above 0, whole " +
+        "smoke retries of 0 or more, a floor of whole invocations above 0 and a margin of " +
+        "points from 0 to below 100");
     }
   });
 
@@ -3427,6 +3483,179 @@ describe("the rollout record and mode rollback", () => {
         .toEqual(WORKERS.map((worker) => stagedLine(worker)));
       expect(serving(w)).toEqual(Object.fromEntries(WORKERS.map((worker, at) =>
         [NAMES[worker]!, `${MADE_ID(at + 1)}@100`])));
+      // The token cannot read Workers Logs (none given): the doors' one read was refused, so
+      // no Worker takes the split stages, and the plan says so before any change.
+      expect(SPLITS.length).toBeGreaterThan(0);
+      expect(work.plan).toContain(SPLITS_REFUSED);
+      expect(new Set(w.events.filter((event) => event.startsWith("count "))))
+        .toEqual(new Set([`count ${DOORS} before-doors`]));
+    });
+
+    /** Workers Logs holding each held version's and each new one's invocations, all fine. */
+    const fine = (failing: Readonly<Record<string, readonly [number, number] | 403 | 500>> = {}) =>
+      ({ ...Object.fromEntries(WORKERS.flatMap((worker, at) => [
+        [`before-${worker}`, [900, 9] as const], [MADE_ID(at + 1), [150, 1] as const]])),
+         ...failing });
+    /** The split stages' lines for `worker`'s `id`, each read against `before`. */
+    const splitsRead = (worker: string, id: string, fresh: string, old: string) =>
+      SPLITS.map((share) => `${NAMES[worker]} at ${share}%: ${id} failed ${fresh}, its version ` +
+        `before ${old}: within ${STAGES.marginPct} points`);
+
+    it("takes each held Worker through the split stages once Workers Logs read: each split " +
+       "listed new first, read back, held, and its error rate read against its version " +
+       "before's, then 100%", async () => {
+      const w = world({ held: true, logged: fine() });
+      waited(w);
+      const work = await runMode(w, "dark", ["--yes"], RUN);
+      const below = STAGES.shares.slice(0, -1);
+      expect(shares(w)).toEqual(WORKERS.flatMap((worker, at) => [
+        ...below.map((share) => `${MADE_ID(at + 1)}@${share} before-${worker}@${100 - share}`),
+        `${MADE_ID(at + 1)}@100`]));
+      for (const [at, worker] of WORKERS.entries()) {
+        const id = MADE_ID(at + 1);
+        order(w.events, [`wrangler versions deploy ${id}@0 `, read(worker),
+                         ...SPLITS.flatMap((share) => [
+                           `wrangler versions deploy ${id}@${share} `, read(worker),
+                           `sleep ${STAGES.holdMs}`, `count ${NAMES[worker]} ${id},before-${
+                             worker}`]),
+                         `wrangler versions deploy ${id}@100 `, read(worker)]);
+      }
+      expect(work.plan).not.toContain(SPLITS_REFUSED);
+      expect(work.plan).toEqual(expect.arrayContaining([
+        `Workers Logs hold invocations of ${DOORS}'s version before-doors over the last ` +
+        "hour: the split stages' health read reads them",
+        ...WORKERS.flatMap((worker, at) => [
+          stagedLine(worker, UNSMOKED(worker), true),
+          ...splitsRead(worker, MADE_ID(at + 1), "1 of 151 invocations over its hold (0.7%)",
+                     "9 of 909 (1.0%)")])]));
+      expect(serving(w)).toEqual(Object.fromEntries(WORKERS.map((worker, at) =>
+        [NAMES[worker]!, `${MADE_ID(at + 1)}@100`])));
+    });
+
+    it("smokes the doors at every share below 100 once they hold their routes, the canary " +
+       "the promote gate, each split read for errors after its smoke", async () => {
+      const again = { ...RUN, GITHUB_RUN_ID: "7002" };
+      const ours = MADE_ID(WORKERS.length + DOORS_AT + 1);
+      const theirs = MADE_ID(DOORS_AT + 1);
+      const w = world({ held: true, logged: { ...fine(), [ours]: [150, 1], [theirs]: [900, 9] } });
+      await runMode(w, "routes", ["--yes"], RUN);
+      waited(w);
+      w.events.splice(0);
+      const work = await runMode(w, "dark", ["--yes"], again);
+      order(w.events, [`wrangler versions deploy ${ours}@0 `, `sleep ${STAGES.soakMs}`,
+                       `node canary.ts --smoke ${ours}`,
+                       ...SPLITS.flatMap((share) => [
+                         `wrangler versions deploy ${ours}@${share} `, read("doors"),
+                         `sleep ${STAGES.holdMs}`, `sleep ${STAGES.soakMs}`,
+                         `node canary.ts --smoke ${ours}`, `count ${DOORS} ${ours},${theirs}`]),
+                       `wrangler versions deploy ${ours}@100 `]);
+      expect(work.plan).toEqual(expect.arrayContaining([
+        stagedLine("doors", SMOKED, true),
+        ...STAGES.shares.slice(0, -1).map((share) =>
+          `the doors' smoke of ${ours} at ${share}% passed`)]));
+    });
+
+    it("stops the run at a split whose new version fails more than the margin above its " +
+       "version before, leaving the split for a rollback, which stops at a migration",
+       async () => {
+      const codemode = MADE_ID(WORKERS.indexOf("codemode") + 1);
+      const failing = world({ held: true, logged: fine({ [codemode]: [150, 30] }) });
+      waited(failing);
+      await expect(runMode(failing, "dark", ["--yes"], RUN)).rejects.toThrow(
+        `${NAMES["codemode"]} at ${SPLITS[0]}%: ${codemode} failed 30 of 180 invocations over ` +
+        "its hold (16.7%), its version before 9 of 909 (1.0%): more than " +
+        `${STAGES.marginPct} points above it: the run stops here (--mode rollback --record ` +
+        "7001 takes it back)");
+      expect(serving(failing)[NAMES["codemode"]!]).toBe(
+        `${codemode}@${SPLITS[0]},before-codemode@${100 - SPLITS[0]!}`);
+      expect(shares(failing).some((each) => each.startsWith(`${codemode}@${SPLITS[1]}`)))
+        .toBe(false);
+      failing.events.splice(0);
+      const back = await runMode(failing, "rollback", ["--yes", "--record", "7001"], RUN);
+      expect(serving(failing)).toEqual(BEFORE_ALL);
+      expect(back.plan).toContain(`roll ${NAMES["codemode"]} back to before-codemode (${
+        BEFORE}) at 100%, from ${codemode} (${OURS}) at ${SPLITS[0]}% and before-codemode (${
+        BEFORE}) at ${100 - SPLITS[0]!}%`);
+      // A Worker whose version pins a new migration is forward-only from its first split: its
+      // objects on the new version have migrated, so the rollback stops at it.
+      const owner = MADE_ID(OWNER_AT + 1);
+      const migrating = world({ held: true, pinned: BUMPED, logged: fine({ [owner]: [150, 30] }) });
+      waited(migrating);
+      await expect(runMode(migrating, "dark", ["--yes"], RUN)).rejects.toThrow(
+        `${NAMES["owner"]} at ${SPLITS[0]}%: ${owner} failed 30 of 180 invocations`);
+      migrating.events.splice(0);
+      await expect(runMode(migrating, "rollback", ["--yes", "--record", "7001"], RUN)).rejects
+        .toThrow(`nothing can be rolled back: ${NAMES["owner"]} stays on run 7001's version ` +
+                 "(the run's version pins -m");
+      expect(serving(migrating)[NAMES["owner"]!]).toBe(
+        `${owner}@${SPLITS[0]},before-owner@${100 - SPLITS[0]!}`);
+      // The margin is above the version before's own rate, not above none: a version failing
+      // as its version before does goes on, though it fails more than the margin.
+      const gateway = MADE_ID(WORKERS.indexOf("gateway") + 1);
+      const noisy = world({ held: true, logged: fine({ "before-gateway": [800, 200],
+                                                        [gateway]: [120, 30] }) });
+      waited(noisy);
+      const work = await runMode(noisy, "dark", ["--yes"], RUN);
+      expect(serving(noisy)[NAMES["gateway"]!]).toBe(`${gateway}@100`);
+      expect(work.plan).toEqual(expect.arrayContaining(splitsRead("gateway", gateway,
+        "30 of 150 invocations over its hold (20.0%)", "200 of 1000 (20.0%)")));
+    });
+
+    it("lets errors decide nothing under the floor, saying the smoke or the read-back did",
+       async () => {
+      const files = MADE_ID(WORKERS.indexOf("files") + 1);
+      const w = world({ held: true, logged: fine({ [files]: [STAGES.floor - 21, 20] }) });
+      waited(w);
+      const work = await runMode(w, "dark", ["--yes"], RUN);
+      expect(serving(w)[NAMES["files"]!]).toBe(`${files}@100`);
+      expect(work.plan).toEqual(expect.arrayContaining(SPLITS.map((share) =>
+        `${NAMES["files"]} at ${share}%: ${STAGES.floor - 1} invocations of ${files} over its ` +
+        `hold, under the floor of ${STAGES.floor}, so its errors decide nothing: nothing but ` +
+        "its read-back did")));
+    });
+
+    it("counts each version's invocations and errors by Cloudflare's outcomes, stopping on an " +
+       "outcome it does not know or an answer out of shape", () => {
+      const counted = (version: string, outcome: string, count: unknown) => ({ count, groups: [
+        { key: "$workers.scriptVersion.id", value: version },
+        { key: "$workers.outcome", value: outcome }] });
+      const outcomes = ["ok", "canceled", "responseStreamDisconnected", "exception",
+                        "exceededCpu", "exceededMemory", "scriptNotFound", "unknown"];
+      expect(talliesOf({ calculations: [{ aggregates: [
+        ...outcomes.map((outcome) => counted("new", outcome, 2)), counted("old", "ok", 3)] }] },
+      ["new", "old", "none"])).toEqual({ new: { invocations: 16, errors: 10 },
+                                         old: { invocations: 3, errors: 0 },
+                                         none: { invocations: 0, errors: 0 } });
+      expect(talliesOf({ calculations: [] }, ["new"])).toEqual({ new: { invocations: 0,
+                                                                        errors: 0 } });
+      for (const bad of [{}, { calculations: [{}] }, { calculations: [{ aggregates: [
+        counted("new", "killSwitch", 1)] }] }, { calculations: [{ aggregates: [
+        counted("other", "ok", 1)] }] }, { calculations: [{ aggregates: [
+        counted("new", "ok", "1")] }] }, { calculations: [{ aggregates: [{ count: 1 }] }] }]) {
+        expect(() => talliesOf(bad, ["new"]), JSON.stringify(bad))
+          .toThrow("the Workers Logs count answered out of shape");
+      }
+    });
+
+    it("stops before any change when Workers Logs hold none of the doors' invocations, and " +
+       "at a split whose read fails, never a pass", async () => {
+      const silent = world({ held: true, logged: {} });
+      await expect(runMode(silent, "dark", ["--yes"], RUN)).rejects.toThrow(
+        `Workers Logs hold no invocation of ${DOORS}'s version before-doors over the last ` +
+        "hour, though its cron runs within every hour (doors/wrangler.jsonc): the split " +
+        "stages' health read would read none, so nothing is deployed");
+      expect(silent.events.filter((event) => event.startsWith("wrangler "))).toEqual([]);
+      const gateway = MADE_ID(WORKERS.indexOf("gateway") + 1);
+      for (const status of [403, 500] as const) {
+        const w = world({ held: true, logged: fine({ [gateway]: status }) });
+        waited(w);
+        await expect(runMode(w, "dark", ["--yes"], RUN)).rejects.toThrow(new RegExp(
+          `^${NAMES["gateway"]}'s health read at ${SPLITS[0]}% failed \\(the Workers Logs query ` +
+          `(was refused|failed) \\(${status}, \\[10000\\]\\).*\\): the run stops here ` +
+          "\\(--mode rollback --record 7001 takes it back\\)$"));
+        expect(serving(w)[NAMES["gateway"]!]).toBe(
+          `${gateway}@${SPLITS[0]},before-gateway@${100 - SPLITS[0]!}`);
+      }
     });
 
     it("once the doors hold their routes, holds their 0% for the soak, then smokes it; a " +
@@ -3478,7 +3707,8 @@ describe("the rollout record and mode rollback", () => {
       const theirs = MADE_ID(DOORS_AT + 1);
       const soakMs = 5000;
       const kit = (retries: number) => kitOver({ stages: {
-        shares: [0, 100], soak_s: soakMs / 1000, smoke_retries: retries } });
+        shares: [0, 100], soak_s: soakMs / 1000, smoke_retries: retries,
+        hold_s: 60, floor: 100, margin_pct: 5 } });
       const [once, never] = [await kit(1), await kit(0)];
       /** The world, its doors routed, and its dark run with its smokes' `exits`, by `over`. */
       const deploying = async (over: Kit, exits: number[]) => {
@@ -6109,10 +6339,26 @@ const UNSMOKED = (worker: string) => worker === "doors"
   ? "not smoked: the doors do not hold their routes yet, so no request reaches them"
   : "not smoked: only RPC reaches it, and no version override reaches RPC";
 
-/** A Worker's deploy line, through the stages: smoked there, or `UNSMOKED`'s. */
-const stagedLine = (worker: string, reach = UNSMOKED(worker)) => `upload a version of ${
-  NAMES[worker]} and deploy it at 0%, listed first beside its version before, ${reach}, then ` +
-  "at 100%, each read back, touching no route";
+/** The split stages: each share of `platform.json`'s above 0 and below 100. */
+const SPLITS = STAGES.shares.filter((share) => share > 0 && share < 100);
+const SPLIT_SHARES = SPLITS.map((share) => `${share}%`).join(", ");
+
+/** What a plan says when no Worker takes the split stages, the token unable to read health. */
+const SPLITS_REFUSED = `no Worker takes the split stages (${SPLIT_SHARES}) this run: the ` +
+  `Cloudflare token lacks ${TELEMETRY_PERMISSION}, which their health read takes (the founder ` +
+  `adds it: checklist.md, "Before you run it")`;
+
+/**
+ * A Worker's deploy line, through the stages: smoked there, or `UNSMOKED`'s; through the split
+ * stages too, each held and its error rate read, when `split`.
+ */
+const stagedLine = (worker: string, reach = UNSMOKED(worker), split = false) =>
+  `upload a version of ${NAMES[worker]} and deploy it at ${["0%", ...split ? SPLITS.map(
+    (share) => `${share}%`) : []].join(", then ")}, listed first beside its version before, ${
+    reach}${split ? `, each split held ${STAGES.holdMs / 1000} s, then its error rate read ` +
+    `against its version before's (one above it by more than ${STAGES.marginPct} points stops ` +
+    `the run, once the new version answers ${STAGES.floor} invocations)` : ""}, then at 100%, ` +
+  "each read back, touching no route";
 
 /** A Worker's deploy line, at 100% at once, `whole` with no upload, and why. */
 const onceLine = (worker: string, why: string, whole = false) => `${whole ? `deploy ${
@@ -6175,6 +6421,7 @@ const ROUTES_HELD = [
   RECORDED,
   ...WORKERS.map((worker) => `${NAMES[worker]}: serving before-${worker} (${
     HELD_SERVING[NAMES[worker]!]![0]!.tag}); a rollback takes it back there`),
+  SPLITS_REFUSED,
   ...WORKERS.flatMap((worker, at) => heldLines(worker, at + 1)),
   ...["mcp*", "api*", "app*"].map((path) =>
     `move the route ${HOST}/${path} from tinyassets-mcp-proxy to ${DOORS}`),

@@ -78,7 +78,8 @@ owed rows join that branch, as the user asked: no gate system of our own here.
 2. **What is not a row**, and why, is in the table's header: Direction 1's measure and
    Direction 7's listings, which the founder put after the cutover (shortfall 4, "the cutover's
    bar is that the shapes exist"), and the cutover itself.
-3. **46 rows: 1 `proven`, 34 `proven-by-test-only`, 11 `owed`** (as of `untangle/place-app-2`,
+3. **46 rows: 1 `proven`, 35 `proven-by-test-only`, 10 `owed`** (as of
+   `untangle/deploy-splits`, which proved `gradual` by test, after `untangle/place-app-2`,
    which proved `place-steer` and `place-app` by test and split the overrides into
    `place-overrides`).
    - `proven`: `canary`, by stage deploy run 49069307961 (2026-12-13), whose full run made both
@@ -89,7 +90,7 @@ owed rows join that branch, as the user asked: no gate system of our own here.
      (`doors`); `sandbox-template.yml` pair run 49073124450 (2026-12-13, recorded by #6066 in
      `passed.json`) shows every route probe's MCP answer, not a full run on each CLI
      (`engines`). Each names that run and the live check it still owes.
-   - `owed`: `packages`, `custom-source`, `postmaster`, `limits`, `gradual`, `app-serving`,
+   - `owed`: `packages`, `custom-source`, `postmaster`, `limits`, `app-serving`,
      `place-copilot`, `place-overrides`, `place-desktop`, `place-limit`, and
      `no-model-call`, whose one test holds the gateway's door alone: the gateway and the
      owner's object both import pi-ai (`gateway/src/catalog.ts`, `owner/src/money.ts`), and

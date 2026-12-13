@@ -207,9 +207,9 @@ describe("mode logs", () => {
       const w = world(() => ({ status, body: { success: false, errors: [{ code: 10000 }] } }));
       await expect(logs(w)).rejects.toThrow(
         `the Workers Logs query was refused (${status}, [10000]): the Cloudflare token lacks ` +
-        `${TELEMETRY_PERMISSION}, the one permission the query takes`);
+        `${TELEMETRY_PERMISSION}, the least permission the query takes`);
     }
-    expect(TELEMETRY_PERMISSION).toMatch(/^Workers Observability Write /);
+    expect(TELEMETRY_PERMISSION).toMatch(/^Workers Observability Read /);
     const failed = world(() => ({ status: 500, body: { success: false, errors: [{ code: 1 }] } }));
     await expect(logs(failed)).rejects.toThrow("the Workers Logs query failed (500, [1])");
   });

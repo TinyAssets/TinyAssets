@@ -158,26 +158,41 @@ export interface Stages {
   readonly soakMs: number;
   /** How many times a smoke `IGNORED_OVERRIDE` fails is held `soakMs` again and run again. */
   readonly smokeRetries: number;
+  /** How long a share above 0 and below 100, a split, is held before its errors are read. */
+  readonly holdMs: number;
+  /** The new version's invocations over a split's hold under which its errors decide nothing. */
+  readonly floor: number;
+  /** The points of error rate the new version may stand above its version before's at a split. */
+  readonly marginPct: number;
 }
 
 /**
  * `stages`, as `platform.json` writes them, read: shares rising from 0 or more, the last 100,
- * a soak of whole seconds above 0, and a whole number of smoke retries, 0 or more. Anything
+ * a soak and a hold of whole seconds above 0, a whole number of smoke retries, 0 or more, a
+ * floor of whole invocations above 0, and a margin of points from 0 to below 100. Anything
  * else throws.
  */
 export function stagesOf(stages: { readonly shares?: unknown; readonly soak_s?: unknown;
-                                   readonly smoke_retries?: unknown }): Stages {
-  const { shares, soak_s: soak, smoke_retries: retries } = stages;
+                                   readonly smoke_retries?: unknown; readonly hold_s?: unknown;
+                                   readonly floor?: unknown; readonly margin_pct?: unknown }):
+    Stages {
+  const { shares, soak_s: soak, smoke_retries: retries, hold_s: hold, floor,
+          margin_pct: margin } = stages;
+  const whole = (value: unknown, least: number) => Number.isInteger(value)
+    && Number(value) >= least;
   if (!Array.isArray(shares) || shares.at(-1) !== 100
       || !shares.every((share, at) => typeof share === "number" && share >= 0
         && (at === 0 || share > shares[at - 1]))
-      || !Number.isInteger(soak) || Number(soak) <= 0
-      || !Number.isInteger(retries) || Number(retries) < 0) {
+      || !whole(soak, 1) || !whole(retries, 0) || !whole(hold, 1) || !whole(floor, 1)
+      || typeof margin !== "number" || !(margin >= 0 && margin < 100)) {
     throw new Error("platform.json's stages are no shares rising from 0 up to 100 with a soak " +
-                    "of whole seconds above 0 and whole smoke retries of 0 or more");
+                    "and a hold of whole seconds above 0, whole smoke retries of 0 or more, a " +
+                    "floor of whole invocations above 0 and a margin of points from 0 to below " +
+                    "100");
   }
   return Object.freeze({ shares: Object.freeze([...shares as number[]]),
-                         soakMs: Number(soak) * 1000, smokeRetries: Number(retries) });
+                         soakMs: Number(soak) * 1000, smokeRetries: Number(retries),
+                         holdMs: Number(hold) * 1000, floor: Number(floor), marginPct: margin });
 }
 
 /**

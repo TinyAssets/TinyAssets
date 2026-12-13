@@ -969,8 +969,12 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     across a Durable Object migration (`untangle/gradual-deploy`).~~ Split by the A2b series
     (`deploy-stages.md`): the 0% path is done in `untangle/deploy-zero`; the split stages are
     owed on their own line below.
-  - [ ] 15b. The split stages: a percentage, the canary the promote gate, and a rollback mode but
-    across a Durable Object migration (`untangle/deploy-splits`, `deploy-stages.md`).
+  - [x] ~~15b. The split stages: a percentage, the canary the promote gate, and a rollback mode
+    but across a Durable Object migration (`untangle/deploy-splits`, `deploy-stages.md`).~~
+    Done in `untangle/deploy-splits` (`deploy-splits.md`); live once the token reads Workers
+    Logs.
+  - [ ] 15c. A split's failed check rolls the run back on its own
+    (`untangle/deploy-splits-rollback`, `deploy-splits.md`).
   - [ ] 16. The postmaster for cross-owner traffic, researched first (`untangle/postmaster`).
   - [x] 17. Kimi's record, lock, template install, probes and plan lines dropped, with the
     sign-in regions and the resume in a working directory only it used

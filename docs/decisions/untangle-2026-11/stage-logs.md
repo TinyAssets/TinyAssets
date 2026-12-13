@@ -102,7 +102,8 @@ only dispatch the workflow.
 - [ ] untangle/stage-end: deletes mode `logs` with the stage (its test fails once `host` is
   the zone), the workflow's `minutes`, `worker` and `filter` inputs and the checklist's bullet.
 
-- [ ] live: the founder adds Workers Observability Write (Account, Workers Observability, Edit)
+- [ ] live: the founder adds Workers Observability Read (Account, Workers Observability, Read:
+  the least group `telemetry.query` takes now, `deploy-splits.md`)
   to the `CLOUDFLARE_API_TOKEN` token; then a dispatch of `logs` on `main` reads the stage's
   two failures, and the redactor is checked against what the Workers really log.
 - The event's `source` shape for `console.error(message, error)` is not in the schema
