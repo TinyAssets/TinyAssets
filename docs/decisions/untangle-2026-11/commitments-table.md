@@ -78,12 +78,13 @@ owed rows join that branch, as the user asked: no gate system of our own here.
 2. **What is not a row**, and why, is in the table's header: Direction 1's measure and
    Direction 7's listings, which the founder put after the cutover (shortfall 4, "the cutover's
    bar is that the shapes exist"), and the cutover itself.
-3. **45 rows: none `proven`, 33 `proven-by-test-only`, 12 `owed`.**
-   - No row is `proven` yet. Each live run so far shows only part of its row: stage deploy
-     run 49055498074 (2026-12-13) ran the canary's full run on pi alone (`engines`) and shows
-     the egress door's injection, not a key's absence from the sandbox (`credentials`); stage
-     deploy run 48024760976 (2026-12-08) ran the keyed checks on the stage's host, not
-     `tinyassets.io` (`doors`). Each names that run and the live check it still owes.
+3. **45 rows: 1 `proven`, 32 `proven-by-test-only`, 12 `owed`.**
+   - `proven`: `canary`, by stage deploy run 49069307961 (2026-12-13), whose full run made both
+     calls (`canary-full-run.md`). Every other live run so far shows only part of its row: stage
+     deploy run 49055498074 (2026-12-13) ran the canary's full run on pi alone (`engines`) and shows
+     the egress door's injection, not a key's absence from the sandbox (`credentials`); stage deploy
+     run 48024760976 (2026-12-08) ran the keyed checks on the stage's host, not `tinyassets.io`
+     (`doors`). Each names that run and the live check it still owes.
    - `owed`: `engines-data`, `packages`, `custom-source`, `postmaster`, `limits`, `gradual`,
      `app-serving`, `place-copilot`, `place-steer`, `place-app`, `place-desktop`,
      `place-limit`. Each names its branch. None is a new owed item: each is a `tasks.md` line
