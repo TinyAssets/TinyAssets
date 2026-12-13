@@ -34,7 +34,7 @@
  *   before its figure (`<!--GATEWAY_POOL_SLOTS-->16 slots`, hidden where the audit is
  *   rendered), and the figure must read the number exactly (`expected`): grouped, in the unit
  *   it writes, ending at a non-digit; a time (`unitOf`, or the marker's `@minutes`) in a time
- *   unit and nothing else in one; a percentage for a share alone (by its name, or `@%`);
+ *   unit and nothing else in one; a share (by its name, or `@%`) as a percentage, nothing else;
  *   rounded only where the marker says (`~2`). A marker may name more than one constant
  *   where each reads that same figure, and a name that is in two of the row's files is told
  *   apart by its file's name, a whole part of its path (`b.json:push.max_s`). No figure is
@@ -66,7 +66,7 @@ import { extname, join, posix } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { applicable, applied, MANIFEST, PHASES } from "../kit/cutover";
+import { applicable, applied, moves, repointed } from "../kit/cutover";
 import { configFiles, KINDS, parse, treeFiles, workerSources } from "../kit/sources";
 import { PLATFORM, REPO } from "../paths";
 import { parseWrangler } from "../wrangler";
@@ -574,7 +574,8 @@ const NUMBER = "-?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?(?!\\d|[,.]\\d)";
  * A named figure: its marker (`<!--NAME-->`, hidden where the audit is rendered), then the
  * figure just after it, and the word after it, a unit or none.
  */
-const FIGURE = new RegExp(`<!--\\s*([^>]*?)\\s*-->(${NUMBER})(?:(%)|\\s?([A-Za-z]+)\\b)?`, "g");
+const FIGURE = new RegExp(`<!--\\s*([^>]*?)\\s*-->(${NUMBER})(?:\\s?(%)|\\s?([A-Za-z]+)\\b)?`,
+                          "g");
 
 /** A marker that stands before no figure. */
 const BARE = new RegExp(`<!--\\s*([^>]*?)\\s*-->(?!${NUMBER})`, "g");
@@ -611,7 +612,7 @@ function render(value: number, round: number | null): string {
 /**
  * What a figure in `unit` reads for `value`, `name`'s; it throws where it cannot: a time
  * (`unitOf`, or its marker's `declared` unit) is written in a time unit, and nothing else is; a
- * percentage is a share's alone; any other number is bare or in a binary unit (`4 MiB`, `4 Mi`).
+ * share as a percentage, and nothing else; any other number bare or in a binary unit (`4 MiB`).
  */
 function expected(name: string, value: number, unit: string | null, round: number | null,
                   declared: string | null): string {
@@ -634,6 +635,9 @@ function expected(name: string, value: number, unit: string | null, round: numbe
   if (kind !== "share" && written === "share") {
     throw new Error(`${name} is no share, so its figure takes no %, or its marker declares ` +
                     "it one (`@%`)");
+  }
+  if (kind === "share" && written !== "share") {
+    throw new Error(`${name} is a share: write its figure as a percentage (\`%\`)`);
   }
   return render(value * (kind === "time" ? base : 1) / size, round);
 }
@@ -942,43 +946,27 @@ describe("the limits guard", () => {
 
   it("ties them on the tree the cutover leaves: its deletes and edits made, the audit's " +
      "anchored edit too, each moved file at its new path and what names it re-pointed", () => {
-    // The audit takes every edit, anchored too (its edits cut whole table rows, exact as
-    // text); the code, configs and JSON what the dry run applies (an anchored edit of code
-    // anchors text the cutover rewrites by hand). A move of a file nothing deletes, which
-    // `applied` does not make, re-points what names its path: its importers, its own imports
-    // and the audit's mentions (`limits-guard.md`, review 6319759329).
+    // The tree the cutover leaves: what the dry run applies, less what it keeps for anchored
+    // entries (an anchored edit of code anchors text the cutover rewrites by hand), and the
+    // audit with every edit, anchored too (its edits cut whole table rows, exact as text). Each
+    // move of a file that stays, which neither makes, is read as the kit's move rule makes it:
+    // the file at its new path, every mention of its path re-pointed (`repointed`).
     const tree = treeFiles(["platform", AUDIT_PATH]);
     const code = applied(tree, "hold", applicable()).left;
-    const moved = new Map(PHASES.flatMap((phase) => MANIFEST.phases[phase].entries)
-      .flatMap((entry) => "move" in entry && entry.names === undefined && code.has(entry.move)
-        ? [[entry.move.replace(/^platform\//, ""), entry.to.replace(/^platform\//, "")] as const]
-        : []));
+    const moved = new Map([...moves()].map(([from, to]) =>
+      [from.replace(/^platform\//, ""), to.replace(/^platform\//, "")] as const));
     expect([...moved.values()]).toContain("owner/src/policy-document.ts");
     const was = new Map([...moved].map(([from, to]) => [to, from]));
-    const repointed = (file: string, text: string) => parse(file, text).statements
-      .flatMap((statement) => (ts.isImportDeclaration(statement)
-        || ts.isExportDeclaration(statement)) && statement.moduleSpecifier !== undefined
-        && ts.isStringLiteral(statement.moduleSpecifier)
-        && statement.moduleSpecifier.text.startsWith(".") ? [statement.moduleSpecifier] : [])
-      .reduceRight((out, specifier) => {
-        const target = posix.join(posix.dirname(was.get(file) ?? file), specifier.text);
-        const hit = [target, `${target}.ts`, target.replace(/\.js$/, ".ts")]
-          .find((each) => moved.has(each));
-        const to = posix.relative(posix.dirname(file),
-                                  hit === undefined ? target : moved.get(hit)!);
-        return `${out.slice(0, specifier.getStart() + 1)}${to.startsWith(".") ? to : `./${to}`}` +
-          out.slice(specifier.getEnd() - 1);
-      }, text);
     const read: Read = (file) => {
       const text = moved.has(file) ? undefined : code.get(`platform/${was.get(file) ?? file}`);
-      return text === undefined ? null : extname(file) in KINDS ? repointed(file, text) : text;
+      return text === undefined ? null : repointed(`platform/${file}`, text);
     };
     const left = (paths: Iterable<string>) => new Map([...paths].flatMap((path) => {
       const text = read(moved.get(path) ?? path);
       return text === null ? [] : [[moved.get(path) ?? path, text] as const];
     }));
-    const text = [...moved].reduce((audit, [from, to]) => audit.replaceAll(from, to),
-      applied(new Map([[AUDIT_PATH, tree.get(AUDIT_PATH)!]]), "hold").left.get(AUDIT_PATH)!);
+    const text = repointed(AUDIT_PATH, applied(new Map([[AUDIT_PATH, tree.get(AUDIT_PATH)!]]),
+                                               "hold").left.get(AUDIT_PATH)!);
     const files = left(sources().keys());
     const decisions = [...treeFiles(["docs/decisions"])]
       .filter(([path]) => path.endsWith(".md")).map(([, each]) => each);
@@ -1048,9 +1036,9 @@ describe("the limits guard", () => {
   });
 
   it("reads a named figure exactly: grouped and ending at a non-digit, in a binary unit, a " +
-     "time (by its nearest part that says one) in any time unit, a percentage for a share " +
-     "alone, a rounding only where declared, a unit a marker declares for a name that says " +
-     "none", () => {
+     "time (by its nearest part that says one) in any time unit, a share as a percentage " +
+     "and nothing else, a rounding only where declared, a unit a marker declares for a name " +
+     "that says none", () => {
     /** Whether `cell`'s first named figure reads `value`, `name`'s, exactly. */
     const reads = (name: string, value: number, cell: string): boolean => {
       const [figure] = named(cell).figures;
@@ -1079,6 +1067,7 @@ describe("the limits guard", () => {
       ["FILE.owner_reserve", 0, "<!--FILE.owner_reserve@%-->0%"],
       ["WAKE.batchWindowS.low", 0, "<!--WAKE.batchWindowS.low-->0 s"],
       ["SET.retention_days.1", 1, "<!--SET.retention_days.1-->1 day."],
+      ["SHARE", 100, "<!--SHARE-->100 %"],
       ["OPEN", 16_000, "<!--OPEN-->16,000, then"],
     ];
     expect(yes.filter(([name, value, cell]) => !reads(name, value, cell))).toEqual([]);
@@ -1093,6 +1082,7 @@ describe("the limits guard", () => {
       ["OPEN", 16_000, "<!--OPEN-->16,0000"], ["OPEN", 1_234, "<!--OPEN-->1,2345"],
       ["OPEN", 1, "<!--OPEN-->1,2345"], ["OPEN", 16, "<!--OPEN-->16.5.1"],
       ["COUNT", 100, "<!--COUNT-->100%"], ["OPEN", 1_024, "<!--OPEN@MiB-->1 MiB"],
+      ["COUNT", 100, "<!--COUNT-->100 %"], ["FILE.client_share", 50, "<!--FILE.client_share-->50"],
       ["FILE.client_share", 50, "<!--FILE.client_share@%-->50%"],
       ["WAKE.batchWindowS.low", 0, "<!--WAKE.batchWindowS.low-->0"],
       ["WAKE.batchWindowS.high", 9, "<!--WAKE.batchWindowS.high@s-->9 s"],

@@ -316,32 +316,61 @@ Research (Fact 14) before the fix: `limits-guard.research.md` section 7.
   gone, the guard checks the rows and entries themselves, and the Summary says why it keeps
   none. That also ends the nit that a missing Summary turned the count check off.
 - **The moved files.** The manifest moves `contract/src/policy-document.ts`,
-  `file-defaults.ts` and `content.ts` into `owner/src/`, and 22 of the audit's Where cells name
-  the first two. The manifest cannot name the fix beside the move: an edit cuts names and
-  writes nothing, and a second entry naming the audit's mentions would copy each move's paths
-  (`manifest-content.md`: "their importers' new paths are no removal, so no entry can name
-  them yet"). So the move is the one copy: it re-points what names its path (as it re-points
-  its importers, `b24-dry-run.md`), and the guard's cutover check derives that from it.
-- **The check** ("ties them on the tree the cutover leaves"): the audit with every edit
-  applied, the anchored one too (it cuts whole table rows, exact as text), and each mention of
-  a moved file's path re-pointed; the code, configs and JSON as the dry run applies them (an
-  anchored edit of code anchors text the cutover rewrites by hand, so it stays unapplied
-  there), each moved file read at its new path, its imports and its importers' re-pointed. The
-  guard's `check` runs on that, beside today's tree, so CI shows the post-cutover state. The
-  check goes with the manifest: `cutover.json` cuts it, and its import of `ci/kit/cutover.ts`,
-  from the guard by an exact edit, and today's check holds the audit from then.
+  `file-defaults.ts` and `content.ts` into `owner/src/`, and the audit named the first two 22
+  times, on 16 lines, 15 of them Where cells (the 16th a Not caps line). The manifest cannot
+  name the fix beside the move: an edit cuts names and writes nothing, and a second entry
+  naming the audit's mentions would copy each move's paths (`manifest-content.md`: "their
+  importers' new paths are no removal, so no entry can name them yet").
+- **The check** ("ties them on the tree the cutover leaves"): the tree the cutover leaves, which
+  is what the dry run applies less what it keeps for anchored entries (an anchored edit of code
+  anchors text the cutover rewrites by hand, so it stays unapplied); the audit with every edit
+  applied, the anchored one too (it cuts whole table rows, exact as text). The guard's `check`
+  runs on that, beside today's tree, so CI shows the post-cutover state. The check goes with
+  the manifest: `cutover.json` cuts it, and its import of `ci/kit/cutover.ts`, from the guard
+  by an exact edit, and today's check holds the audit from then.
 - **The figures** (nit 4904011921): a figure ends at neither a digit nor a separator before one
   (`16,0000` and `1,2345` are no figure); a percentage is a share's alone (a name that says
   `share`, or the marker's `@%`, as `FILE_DEFAULTS.owner_reserve@%`); a `file:` name matches a
   whole part of the path; a name's unit is its nearest part that says one, so
   `WAKE_SETTINGS.batchWindowS.low` is a time and reads `0 s`, and `.high` needs no `@s`.
+
+### No re-pointing of the check's own (review 6320080241)
+
+At 96967053d the check passed only because it re-pointed the audit's mentions of the moved
+paths itself, and no move in the kit did that: a move re-pointed its importers only
+(`ci/kit/cutover.ts`, the manifest's about).
+
+- **Named through a file that stays**, where one imports the constant (the guard follows
+  imports, `Modules.defined`): `owner/src/policy.ts` imports `FILE_DEFAULTS`, `MODEL_DEFAULTS`,
+  `CODEMODE_DEFAULTS` and `POLICY_LIMITS`, so their eight Where cells and the Not caps line for
+  `POLICY_LIMITS.receiptsListed` name them there, as rows 299 to 302 already named
+  `POLICY_LIMITS`.
+- **The rest** (`FILE_SETTINGS`, `MODEL_SETTINGS`, `KEEP_CEILING`, `MODEL_SOURCES_MAX`; 13
+  mentions on 13 lines) no file that stays imports: `policy-document.ts` reads them itself,
+  and `MODEL_SOURCES_MAX` is not exported. Naming them through a file that stays would need an
+  import added for the audit's sake, an alias the code has no use for. So the move rule is
+  made real where a move is defined: the kit's `move` doc and the manifest's about say a move of
+  a file that stays re-points every mention of its path, its importers' imports, its own and
+  every other file's, the limits audit's Where cells among them, and `repointed` in
+  `ci/kit/cutover.ts` is that rule. `manifest-content.md`'s `untangle/manifest-apply-import`
+  owed line now holds the cutover to it.
+- **The check re-points nothing itself**: it reads each file through the kit's `repointed`,
+  the audit included. Taking the rule out of the kit fails it (below). A mention by an old path
+  that a later change adds is re-pointed by the same rule and passes, rightly: the move would
+  re-point it.
+- **A share** (nit 4904307609) is written as a percentage, `\s?%` its unit, as a time is in a
+  time unit: `<!--COUNT-->100 %` fails like `100%`, and `<!--FILE.client_share-->50` fails. The
+  audit's ranges read `0%` to `100%`, `owner_reserve.0` declaring `@%`.
 - **The owed counts** (nit 4904011928): the commitments row and `fact15-defaults.md` name four
   owed caps, `MAX_FORGET`'s `untangle/uncalled-doors-drop` among them.
 
 ### Mutation runs
 
 Each run once on this branch, then restored (with `sed`, file hashes compared before and after; from
-review 6319086036 by a script writing each file back, `git status` compared).
+review 6319086036 by a script writing each file back, `git status` compared). Each row quotes
+the guard's output at the head it ran on, so an older row's message and line number are that
+head's (the matcher's wording before review 6319490113, the Summary's counts before review
+6319759329).
 Before the audit's fixes the guard failed on main with 390 problems: 28 rows and 362 untied
 numbers (failing first).
 
@@ -380,6 +409,11 @@ numbers (failing first).
 | `GATEWAY_POOL_SLOTS`' "16" written "16,0000" | fails: `limits-audit.md:334: <!--GATEWAY_POOL_SLOTS--> stands before no figure`, and `GATEWAY_POOL_SLOTS is 16, a figure the Value cell names nowhere` |
 | `@s` put back on `WAKE_SETTINGS.batchWindowS.high` | fails: `limits-audit.md:288: owner/src/ledger.ts WAKE_SETTINGS.batchWindowS.high: @s declares a unit its name already says` |
 | `codex.json:cli.login.expires.s` written `odex.json:cli.login.expires.s` | fails: `limits-audit.md:369: <!--odex.json:cli.login.expires.s--> names no number the row's Where cell ties`, and `codex.json cli.login.expires.s is 900, a figure the Value cell names nowhere` |
+| `repointed` taken out of the kit's rule (it returns its text) (review 6320080241) | fails: 104 problems, first `limits-audit.md:231: contract/src/policy-document.ts is no file`: the check re-points nothing itself |
+| row 303 named by its old path again, `contract/src/policy-document.ts` `POLICY_LIMITS.receiptsPerBucket` | passes: the move re-points that mention too, by the kit's rule |
+| `FILE_SETTINGS.client_share.0`'s "0%" written "0" | fails: `limits-audit.md:236: contract/src/policy-document.ts FILE_SETTINGS.client_share.0 is a share: write its figure as a percentage` |
+| `FILE_DEFAULTS.client_share`'s "100%" written "100 %" | passes: `\s?%` is the unit |
+| `KEEP_CEILING`'s "1,000" written "1,000 %" | fails: `limits-audit.md:264: contract/src/file-defaults.ts KEEP_CEILING is no share, so its figure takes no %` |
 
 The guard's own tests hold the rest: a renamed constant's changed value, a number both tied and
 listed, an entry naming nothing, a row naming a constant through the file that imports it, a
