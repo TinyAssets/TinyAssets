@@ -98,7 +98,7 @@ The research, with every cite, is the PR body's.
   bindings as well as the commons. Fixed here (decision 2).
 - The renames left old names behind: `shapes-census.md` named `limitWords`, corrected in
   place; Step 20's S6 line in `tasks.md` pointed at Step 5's item 7, now ticked, and names
-  the first owed line below instead.
+  the `untangle/s6-app-serving-2` owed line below instead.
 - The commons' listings go dark at `routes` too: owed below, with their own count and hold.
 
 ## Retro-check (Fact 17)
@@ -107,7 +107,7 @@ The research, with every cite, is the PR body's.
   dropped the bindings.
 - Planned work: `tasks.md` Step 5's item 7 is split, its rest owed on this log's lines below
   (a PR adds no `tasks.md` lines); Step 20's S6 line already says its serving comes before
-  the cutover, which the first owed line keeps.
+  the cutover, which the `untangle/s6-app-serving-2` owed line keeps.
 - Open PRs at main `1eb34e9d2`: #6071, #6070, #6069, #6068 and #6067 edit
   `docs/commitments.md` and `tasks.md` (other rows and lines; #6071 and #6068 also
   `commitments-table.md`'s counts, which this PR leaves as they are: the row stays owed).
@@ -117,13 +117,23 @@ The research, with every cite, is the PR body's.
 
 ## Owed
 
-- [ ] S6's app serving for each app the real backup's census counts, before the window: on an
+- [x] ~~S6's app serving for each app the real backup's census counts, before the window: on an
   origin of its own (the founder picks the domain), the doors' `/app/<slug>` a redirect there,
   its room on the owner's collections; or, counting none, the `app-serving` row moved to the
   window's own checks. It also stops holding each slug it serves (the census, the bundle and
   the close hold every binding in `apps.json` again in every run until then); and, if the
   founder wants it, an input that takes their word to let an app go, which the census then
-  stops holding (`untangle/s6-app-serving-2`, the census's count first).
+  stops holding (`untangle/s6-app-serving-2`, the census's count first).~~ Reworded below: the room's visitors are other owners, so they reach it
+  only through the postmaster's Worker, which this line did not say (review 6321149828).
+- [ ] S6's app serving for each app the real backup's census counts, before the window: on an
+  origin of its own (the founder picks the domain), the doors' `/app/<slug>` a redirect there,
+  its room on the owner's collections, which its visiting players (other owners) reach only
+  through the postmaster's Worker and outbox (`postmaster.md`'s Owed line,
+  `untangle/postmaster-worker`), landing with `untangle/s6-app-serving-2` or before it; or,
+  counting none, the `app-serving` row moved to the window's own checks. It also stops holding each slug it serves
+  (the census, the bundle and the close hold every binding in `apps.json` again in every run
+  until then); and, if the founder wants it, an input that takes their word to let an app go,
+  which the census then stops holding (`untangle/s6-app-serving-2`, the census's count first).
 - [ ] The commons' listings (`/app/run/<id>`): the census counts them by author and holds each
   owner with one, as `published_app` does, until a package's page answers the link
   (`untangle/s6-listings`).

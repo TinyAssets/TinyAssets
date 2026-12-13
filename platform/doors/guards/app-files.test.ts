@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { REPO } from "../../ci/paths";
+import { STATIC_PREFIX } from "../../contract/src/identity";
 import { APP_PATH, CONNECTED_PATH, SIGNED_IN_PATH } from "../src/config";
 import type { DoorsEnv } from "../src/env";
 import { servePage } from "../src/pages";
@@ -38,7 +39,7 @@ describe("the owner app's files", () => {
       expect(await served(page, read), page).toBe(200);
     }
     for (const file of files.filter((name) => !name.endsWith(".html"))) {
-      expect(await served(`${APP_PATH}/static/${file}`, read), file).toBe(200);
+      expect(await served(`${STATIC_PREFIX}${file}`, read), file).toBe(200);
     }
     expect(read.sort()).toEqual(files.sort());
   });

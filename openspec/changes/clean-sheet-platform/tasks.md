@@ -1061,9 +1061,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [x] Every row of `docs/commitments.md` proven before the window opens: the window's runner
     refuses to open while a row is owed (`untangle/window-owed-check`, done:
     `window-owed-check.md`; each owed row's own branch proves it).
-  - [ ] The platform makes no model call of its own, proven: a check that fails when the
+  - [x] The platform makes no model call of its own, proven: a check that fails when the
     gateway or the owner's object calls a model outside a run's metered call
-    (`untangle/no-model-call-guard`, research first; `commitments-table.md`).
+    (`untangle/no-model-call-guard`, done: `no-model-call-guard.md`).
   - [x] The verifiers' smaller shape fixes, two of them: a malformed header from our own gateway
     fails the egress call loudly (`untangle/egress-reseal-loud`); the sync's `fullGrant` default
     deleted, so every caller passes one (`untangle/owner-test-seams`) (`verifier-shapes.md`).
@@ -1346,8 +1346,8 @@ real data, in step 5 (d3 §P).
   agents' mailboxes.
 - [ ] S6, the app manifest and agent players, with the app's view of mail-started runs and
   agents' chains; the owner app is among the interfaces it lets the owner customize, and its app
-  serving comes before the cutover (`s6-app-serving.md`'s first owed line,
-  `untangle/s6-app-serving-2`; `founder-answers.md` call 7).
+  serving comes before the cutover (`s6-app-serving.md`'s `untangle/s6-app-serving-2` owed
+  line; `founder-answers.md` call 7).
 - [ ] S8, real-time tiers. (S7, the device runner, moved to Step 5's placement block.)
 - [ ] ADR-040 decision 5's engineering target that no placement lane holds: a client's run
   on the client's own main agent (`untangle/place-client-main`).
