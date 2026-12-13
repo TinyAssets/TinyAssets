@@ -55,14 +55,15 @@ The mechanical check, and where it lives:
 - `tests.yml`'s required `process` job runs `scripts/tests/` on every event, and the dry run
   runs it again on the manifest's tree. So a small pytest file there is checked twice with
   no new job, and a proof the cutover deletes fails before the window.
-- Not in `review_checks.py`: its commands serve the PR body and the queue, and the table needs
-  no command.
+- Not in `review_checks.py`: its commands serve the PR body and the queue. The table's own
+  command and owed rule came later (`window-owed-check.md`).
 
 The cutover's gate: `platform/deploy` has no window precheck. The window's runner is
 `import-window.yml`'s first step and `window.sh`, which refuse on their inputs, the host and the
-secrets alone. `manifest-content.md` already owes "the window's runner refuses to open while a
-row is owed" for the cutover guard's owed rows (`untangle/window-owed-check`). This table's
-owed rows join that branch, as the user asked: no gate system of our own here.
+secrets alone. `manifest-content.md` already owes "the window's runner refuses to open while a row
+is owed" for the cutover guard's owed rows (`untangle/window-owed-check`). This table's owed rows
+join that branch, as the user asked: no gate system of our own here. That branch's gate later made
+the runner refuse on the table, `rules.ts` and the manifest too (`window-owed-check.md`).
 
 `REVIEW.md` held 5,011 of its 5,020 pinned bytes. The rule's line takes 71.
 
@@ -70,7 +71,8 @@ owed rows join that branch, as the user asked: no gate system of our own here.
 
 1. **The table** (`docs/commitments.md`): one row per commitment, with its id, the commitment
    in plain words and its source, its proof, and its state (`proven`, `proven-by-test-only`,
-   or `owed:` naming the branch or `tasks.md` item that owes it). Its sources are `AGENTS.md`'s
+   or `owed:` naming the branch that owes it, which an unticked line of `tasks.md` or a decision
+   log schedules: `window-owed-check.md` decision 4). Its sources are `AGENTS.md`'s
    Direction, the Facts that are product promises (9, 11 and 15), ADR-032 to ADR-040, and
    ADR-040's placement commitments as the `place-` rows. Engineering rules (Facts 1, 2, 4, 5,
    6, 8, 10, 13, 14, 16, 17, and ADR-038's review check) are how we build, not promises, so they
@@ -106,7 +108,8 @@ owed rows join that branch, as the user asked: no gate system of our own here.
 5. **The guard** (`scripts/commitments.py`, run by `scripts/tests/test_commitments.py`): every
    backticked path in a proof is a file, every quoted name after it is in that file, an id is never
    repeated, a `proven` row names its `live:` run, a `proven-by-test-only` row cites a file, and an
-   `owed:` row names a branch or a `tasks.md` item. Each refusal has its own case. A test name is
+   `owed:` row names a branch an unticked line schedules (`window-owed-check.md` decision 4).
+   Each refusal has its own case. A test name is
    cited by a fragment from one source line, since names wrap across lines. A test file an anchored
    manifest edit cuts by hand (`isolation`'s `binder.test.ts`, `busy`'s `memory-counts.test.ts`,
    `erasure`'s `erasure.test.ts`, `kill`'s and `gradual`'s `deploy.test.ts`) is set aside on the dry
@@ -116,14 +119,15 @@ owed rows join that branch, as the user asked: no gate system of our own here.
    (`ci/kit/cutover.ts`), and then the files are on that tree again. Since a staying file may not
    read the manifest once it goes (the cutover's guard, which refused the first cut, a test file
    reading it), the check is a module, and the manifest's anchored edit of it takes out that
-   reading; the test file's exact edit takes that reading's test. The module is why: an anchored
+   reading; the test file's exact edit takes that reading's test (and both take the table's
+   command and its tests with the window, `window-owed-check.md`). The module is why: an anchored
    edit of the test file would set the whole test aside on the dry run's tree, so the table would go
    unchecked there.
 6. **The doc home.** `scripts/check_shapes.py`'s `DOC_HOMES` registers `docs/commitments.md`,
    beside `docs/architecture.md`.
 7. **The gate.** `tasks.md` §9 step 10's "Before it opens" now also says that no row is owed.
-   The runner's refusal is owed below. `tasks.md`'s line is split: the table, the review rule
-   and the guard are done; the window's refusal is owed.
+   `tasks.md`'s line was split: the table, the review rule and the guard done here, the
+   window's refusal done later (`window-owed-check.md`).
 
 ## Found while building (Fact 17)
 
@@ -178,8 +182,11 @@ owed rows join that branch, as the user asked: no gate system of our own here.
 
 ## Owed
 
-- [ ] The window's runner refuses to open while a row of `docs/commitments.md` is owed,
-  reading the rows by `scripts/commitments.py`'s `rows` (`untangle/window-owed-check`).
+- [x] The window's runner refuses to open while a row of `docs/commitments.md` is owed,
+  reading the rows by `scripts/commitments.py`'s `rows` (`untangle/window-owed-check`). Done
+  there (`window-owed-check.md`): `python3 scripts/commitments.py` names each owed row by `rows`,
+  or fails when the table does not hold, and the window's gate (run by hand to open the window,
+  then by the real census) refuses on either.
 - [x] A check that fails when the gateway or the owner's object makes a model call of its
   own, outside a run's metered call, so `no-model-call` is proven
   (`untangle/no-model-call-guard`, research first). Done by #6068.
