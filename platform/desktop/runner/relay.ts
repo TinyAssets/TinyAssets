@@ -7,8 +7,9 @@
  * sends it on with the key put in, only if it is one of the device's own calls (`helper.ts`
  * `deviceCall`), so no process of the user's ever reads the key.
  *
- * - down: `open` first (with the owner's runs at once, null for off), then the link's
- *   `frame`s and `link` states, the owner's runs at once as they set it again (`capacity`),
+ * - down: `open` first (with the owner's runs at once, null for off, and the folders they
+ *   granted, none empty), then the link's `frame`s and `link` states, the owner's runs at once
+ *   as they set it again (`capacity`), the folders as they grant or withdraw one (`folders`),
  *   the owner's asks of a sign-in here (`SigninAsk`: `login`, `code`, `cancel-login`,
  *   `logout`), each call's answer (`head`, its body's `chunk`s, `end`; or `fail`), and at the
  *   end `stop`, its runs ended, then its exit (`stop.ts` `exitStopped`), each of its calls
@@ -31,8 +32,10 @@ export const KEY_STAND_IN = "ta_key_held_by_the_helper";
 /** What the helper says down the pipe. */
 export type Down =
   | { readonly type: "open"; readonly claimed_at: number; readonly install: InstallState;
-      readonly engines: string; readonly capacity: number | null }
+      readonly engines: string; readonly capacity: number | null;
+      readonly folders: readonly string[] }
   | { readonly type: "capacity"; readonly capacity: number | null }
+  | { readonly type: "folders"; readonly folders: readonly string[] }
   | { readonly type: "stop" }
   | SigninAsk
   | { readonly type: "frame"; readonly frame: Frame }

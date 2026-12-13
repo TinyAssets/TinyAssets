@@ -56,6 +56,7 @@ import { callDoor, type DoorName } from "./tools";
 import type { ValidatedAccessToken } from "@cloudflare/workers-oauth-provider";
 
 import { CAPABILITY_WORDS, RUN_CAPABILITIES } from "../../contract/src/capabilities";
+import { LAST_PLACE, ORDERS, PLACE_KINDS, platformOrders } from "../../contract/src/placement";
 import { SOCKET_FAILED, TICKET_REFUSED } from "../../contract/src/socket-shape";
 import { callbackSecret, callbackUrl, kindNamed, wakeKinds } from "../../contract/src/wake-records";
 import { follows, subscriptionId } from "../../contract/src/wake-kinds";
@@ -358,6 +359,17 @@ function doorbellKinds() {
 }
 
 /**
+ * `places`: what the owner's overrides start from and are held to (ADR-040 decision 3): the
+ * kinds of place, the kind every list keeps last, and the platform's own orders by the kind
+ * of work and `warm_first` (`contract/placement.json`), which hold until the owner sets theirs.
+ */
+function placesFacts() {
+  const platform = platformOrders();
+  return { kinds: PLACE_KINDS, last: LAST_PLACE, warm_first: platform.warm_first,
+           orders: ORDERS.map((name) => ({ name, places: platform[name] })) };
+}
+
+/**
  * A socket ticket: the owner's token's grant (the provider's own unwrap of the presented
  * token) and expiry bound in, then the object mints it for the conversation named.
  */
@@ -425,6 +437,7 @@ function routes() {
     "mail/chain": { door: "mailChain" },
     "agent/wake-limits": { door: "policyWakeLimits" },
     "agent/doorbell/kinds": { body: "empty", serve: async () => doorbellKinds() },
+    "places": { body: "empty", serve: async () => placesFacts() },
     "account": { body: "empty", serve: account },
     "notices": { door: "noticeList", body: "empty" },
     "policy": { door: "policyRead", body: "empty" },

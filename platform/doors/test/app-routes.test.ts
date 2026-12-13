@@ -17,6 +17,9 @@ import { RUN_CAPABILITIES } from "../../contract/src/capabilities";
 import { APP_RESOURCE, APPS_PAGE, DESKTOP_CLIENT, waitingPage } from "../../contract/src/identity";
 import { NAVIGATE } from "../../contract/src/navigation";
 import { INLINE_BYTES } from "../../contract/src/limits";
+import {
+  checkPlaces, LAST_PLACE, ORDERS, PLACE_KINDS, platformOrders, SANDBOX_NOT_LAST,
+} from "../../contract/src/placement";
 import { NOT_AN_AGENT } from "../../contract/src/refusal";
 import { wakeKinds } from "../../contract/src/wake-records";
 import { mcpOrigin } from "../src/binder";
@@ -259,6 +262,19 @@ describe("the owner surface's answers", () => {
     // The agent form shows a run's capabilities whole.
     expect(capabilities.map((c) => c.id)).toEqual([...RUN_CAPABILITIES]);
     expect(capabilities.every((c) => c.words.length > 0)).toBe(true);
+  });
+
+  it("list the kinds of place, the platform's orders and the place every order keeps last, " +
+     "the contract's own", async () => {
+    const app = await signInApp({ owner: owner() });
+    const places = await answered(await appPost("places", app.access_token, null, {}));
+    const platform = platformOrders();
+    expect(places).toEqual({
+      kinds: [...PLACE_KINDS], last: LAST_PLACE, warm_first: platform.warm_first,
+      orders: ORDERS.map((name) => ({ name, places: [...platform[name]] })) });
+    // The place the route says is last is the one the policy's check keeps last.
+    expect(() => checkPlaces([LAST_PLACE, ...PLACE_KINDS.filter((k) => k !== LAST_PLACE)]))
+      .toThrow(SANDBOX_NOT_LAST);
   });
 });
 

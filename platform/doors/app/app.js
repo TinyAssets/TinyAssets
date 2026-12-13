@@ -123,6 +123,23 @@ function runLine(run) {
     : w` ${placeWords(run.place)}, with ${run.engine}${run.model ? w` (${run.model})` : ""}`];
 }
 
+/** Each kind of place (`places`' `kinds`) in the owner's words; any other is shown as it came. */
+const KIND_WORDS = Object.freeze({
+  main_push: w`Your AI app's agent, when it starts at once`,
+  main_pull: w`Your AI app's agent, at its own next pass`,
+  device: w`Your computer`,
+  sandbox: w`Your TinyAssets sandbox`,
+});
+
+/** Each kind of work an order is for (`places`' `orders`), in the owner's words. */
+const ORDER_WORDS = Object.freeze({
+  attended: w`A run you wait for`,
+  unattended: w`Schedules and mail`,
+  unattended_due: w`Schedules and mail with a due time`,
+});
+
+const kindWords = (kind) => KIND_WORDS[kind] ?? kind;
+
 /**
  * Each place a run may move to (its answer's `movable`, the door's kinds), as the owner's
  * "Move to…": a vendor's own agent of either kind is their AI app.
@@ -158,9 +175,10 @@ function movedSaid(moved) {
  * or null once a fallback was saved.
  * @param {Run} run
  * @param {string} agent
+ * @param {object} places the owner's `places` table as the screen read it
  * @param {(moved: Run | null) => Promise<unknown>} after
  */
-function runMoves(run, agent, after) {
+function runMoves(run, agent, places, after) {
   const movable = run.movable ?? [];
   if (movable.length === 0 && run.key_offer !== true) {
     return null;
@@ -170,11 +188,15 @@ function runMoves(run, agent, after) {
     say(...movedSaid(moved));
     await after(moved);
   };
+  // The offer saves against the screen's own read, and offers only what that read does not
+  // hold yet: a save of this screen's never reads as another tab's.
+  const { fallback = null, fallback_agents: named = [] } = places.metered ?? {};
   const saved = (agent) => async () => {
-    await writePlaces((places) => fallbackSet(places, agent, true));
-    say(agent === null ? w`Saved: your agents use your key whenever no plan can.`
-      : w`Saved: ${agent} uses your key whenever no plan can.`);
-    await after(null);
+    await writePlaces((held) => agent === null ? everySet(held, true, fallback)
+                        : fallbackSet(held, agent, true, named.includes(agent)),
+                      agent === null ? w`Saved: your agents use your key whenever no plan can.`
+                        : w`Saved: ${agent} uses your key whenever no plan can.`,
+                      () => after(null));
   };
   return h("div", { class: "moves" },
     h("div", { class: "row" }, MOVES.map(([kinds, words]) => {
@@ -187,41 +209,110 @@ function runMoves(run, agent, after) {
         w`whenever no plan can?`]),
       h("div", { class: "row" },
         action(w`This run`, move({ key: true }), report),
-        action(w`Whenever no plan can, for ${agent}`, saved(agent), report,
-               { class: "quiet" }),
-        action(w`Whenever no plan can, for every agent`, saved(null), report,
-               { class: "quiet" }))] : null);
+        fallback === true || named.includes(agent) ? null
+          : action(w`Whenever no plan can, for ${agent}`, saved(agent), report,
+                   { class: "quiet" }),
+        fallback === true ? null
+          : action(w`Whenever no plan can, for every agent`, saved(null), report,
+                   { class: "quiet" }))] : null);
 }
 
 /**
  * The owner's `places` table as `change` makes it from the table held (`{}` when none), written
- * whole in their session: where their agents run and on what is their policy alone (ADR-040
- * decisions 2 and 3), and every choice the app offers is one such write.
+ * whole in their session, then the screen drawn again (`after`) and `words` said: where their
+ * agents run and on what is their policy alone (ADR-040 decisions 2 and 3), and every choice the
+ * app offers is one such write. `change` reads the table as it is now, and every place write
+ * refuses what a stale screen drew (`unchanged`): then nothing is written, the owner is told, and
+ * the screen is drawn again as it stands.
  */
-async function writePlaces(change) {
+async function writePlaces(change, words, after) {
   const held = await call("policy");
   const { places = {}, ...rest } = held.policy;
+  let changed;
+  try {
+    changed = change(places);
+  } catch (error) {
+    if (!(error instanceof Changed)) {
+      throw error;
+    }
+    await after();
+    say([w`Not saved: that changed since this page was drawn, in another tab or on another `,
+      w`device. It is shown again as it stands now.`], "bad");
+    return;
+  }
   await call("policy/write", { expected_generation: held.generation,
-                               policy: { ...rest, places: change(places) } });
+                               policy: { ...rest, places: changed } });
+  await after();
+  say(words);
 }
 
 /**
  * `places` with a key acceptable, or not (`on`), whenever no plan can take a run of `agent`
- * (`metered.fallback_agents`), or of every agent when `agent` is null (`metered.fallback`).
+ * (`metered.fallback_agents`, a list merged by the name), against whether the screen drew it
+ * there (`drawn`), as `keyedSet` saves.
  */
-function fallbackSet(places, agent, on) {
-  const { fallback: every, fallback_agents: named = [], ...metered } = places.metered ?? {};
-  const agents = agent === null ? named
-    : [...named.filter((each) => each !== agent), ...on ? [agent] : []];
-  const all = agent === null ? on : every === true;
-  return { ...places, metered: { ...metered, ...all ? { fallback: true } : {},
+function fallbackSet(places, agent, on, drawn) {
+  const { fallback_agents: named = [], ...metered } = places.metered ?? {};
+  unchanged(named.includes(agent), drawn);
+  const agents = [...named.filter((each) => each !== agent), ...on ? [agent] : []];
+  return { ...places, metered: { ...metered,
                                  ...agents.length > 0 ? { fallback_agents: agents } : {} } };
 }
 
-/** `places` with `agent` pinned to `pin` (a source, and a key's connection), or none (null). */
-function pinSet(places, agent, pin) {
-  const { [agent]: _held, ...others } = places.sources ?? {};
-  return { ...places, sources: pin === null ? others : { ...others, [agent]: pin } };
+/**
+ * `places` with a key acceptable, or not (`on`), whenever no plan can take a run of any agent
+ * (`metered.fallback`), against what the screen drew there (`drawn`, null for off).
+ */
+function everySet(places, on, drawn) {
+  return { ...places, metered: keyedSet(places.metered, "fallback", on ? true : null, drawn) };
+}
+
+/**
+ * A place choice refused before its write: what the owner's policy holds there now is not what
+ * the screen drew (another tab or device saved since), so nothing is written (`writePlaces`).
+ */
+class Changed extends Error {}
+
+/** A `Changed` refusal unless what the policy holds (`held`) is what the screen drew (`drawn`). */
+function unchanged(held, drawn) {
+  if (JSON.stringify(held) !== JSON.stringify(drawn)) {
+    throw new Changed("the policy changed since this screen was drawn");
+  }
+}
+
+/**
+ * `table` (`{}` when none) with `key` set to `value`, or left out when `value` is null, as the
+ * table held at the write (`writePlaces`) has it, against `drawn`, what the screen showed there
+ * (null for nothing): a `Changed` refusal when the two differ, as a file saves against its etag.
+ * Each override's change, the pin's and the every-agent fallback's (`everySet`) is one; an
+ * agent's fallback keeps its list merge (`fallbackSet`), refused by the same rule (`unchanged`).
+ */
+function keyedSet(table, key, value, drawn) {
+  const { [key]: held = null, ...rest } = table ?? {};
+  unchanged(held, drawn);
+  return value === null ? rest : { ...rest, [key]: value };
+}
+
+/** Whether two lists of places name the same kinds: a list of places is a set. */
+function sameKinds(a, b) {
+  return a.length === b.length && a.every((kind) => b.includes(kind));
+}
+
+/** `kinds` with the place every list keeps last (`last`, the `places` route's) last. */
+function lastLast(kinds, last) {
+  return [...kinds.filter((kind) => kind !== last), ...kinds.includes(last) ? [last] : []];
+}
+
+/**
+ * One checkbox per kind of place (the `places` route's `facts`, its last place last), ticked as
+ * `allowed` holds them (null: every kind); `ticked` reads the ticked kinds in that order.
+ */
+function placeChecks(facts, allowed) {
+  const boxes = lastLast(facts.kinds, facts.last).map((kind) => [kind, h("input", {
+    type: "checkbox", checked: allowed === null || allowed.includes(kind) })]);
+  return { view: h("div", { class: "checks" }, boxes.map(([kind, box]) =>
+             h("label", {}, box, w` `, kindWords(kind)))),
+           ticked: () => boxes.filter(([, box]) => box.checked).map(([kind]) => kind) };
 }
 
 /**
@@ -700,8 +791,9 @@ async function agents(arg) {
   if (arg !== null) {
     return agent(arg);
   }
-  const [{ owner_agents: owned }, { sources }, { capabilities }] =
-    await Promise.all([call("tools/agents_list"), call("sources"), call("capabilities")]);
+  const [{ owner_agents: owned }, { sources }, { capabilities }, { policy }, facts] =
+    await Promise.all([call("tools/agents_list"), call("sources"), call("capabilities"),
+                       call("policy"), call("places")]);
   const live = owned.filter((a) => a.retired_at === null);
   // An engine runs on its record's credentials: a subscription's only while its sign-in is
   // switched on. Which source an agent runs on is the owner's own pin, never its file's.
@@ -738,6 +830,7 @@ async function agents(arg) {
            : h("ul", {}, live.map((a) =>
              h("li", {}, h("a", { href: `#agents/${encodeURIComponent(a.agent)}` }, a.agent),
                h("small", {}, w`Since ${when(a.created_at)}`))))),
+       placesShown(policy.places ?? {}, facts),
        h("section", {},
          h("h2", {}, w`New agent`),
          h("p", { class: "muted" }, [w`An agent is a folder of files: its agent.json and its `,
@@ -749,6 +842,126 @@ async function agents(arg) {
          h("div", { class: "field" }, h("span", {}, w`What its runs may do`),
            h("div", { class: "checks" }, checks)),
          action(w`Make the agent`, create, report)));
+}
+
+/**
+ * Where the owner's agents run (ADR-040 decision 3), each the owner's policy, saved on its own:
+ * the default places (`defaultsShown`), each kind of work's order (`orderShown`), and
+ * `warm_first` (`warmShown`). Each is a card of its own (`cardShown`), so a save draws its card
+ * alone again and another card's unsaved changes stay. `facts` is the `places` route's answer.
+ */
+function placesShown(places, facts) {
+  return h("section", {},
+    h("h2", {}, w`Where your agents run`),
+    h("p", { class: "muted" }, [w`A run goes to the first place in its order that can take it, `,
+      w`among the places its agent may use. Your TinyAssets sandbox costs, so it is only ever `,
+      w`last, and you can leave it out.`]),
+    cardShown(places, (held, saved) => defaultsShown(held, facts, saved)),
+    facts.orders.map(({ name, places: platform }) => cardShown(places, (held, saved) =>
+      orderShown(name, held.order?.[name] ?? null, platform, facts, saved))),
+    cardShown(places, (held, saved) => warmShown(held.order ?? {}, facts, saved)));
+}
+
+/**
+ * One card of `placesShown`, drawn by `card` from the owner's `places` table and given `saved`:
+ * each of its saves is one `writePlaces`, after which this card alone is drawn again from the
+ * table as it stands then, as the agent page's sections are (`showWhere`).
+ */
+function cardShown(places, card) {
+  const box = h("div", {});
+  const show = (held) => fill(box, card(held, (change, words) => () =>
+    writePlaces(change, words, async () => show((await call("policy")).policy.places ?? {}))));
+  show(places);
+  return box;
+}
+
+/** The default places (`places.default_places`) of an agent with no places of its own. */
+function defaultsShown(places, facts, saved) {
+  const defaults = placeChecks(facts, places.default_places ?? null);
+  return h("div", { class: "card" },
+    h("h3", {}, w`Default places`),
+    h("p", { class: "muted" }, w`Where an agent with no places of its own may run.`),
+    defaults.view,
+    h("div", { class: "row" },
+      // Only a change from what is shown is written, and every kind is no list at all, so a
+      // kind of place added later is one an agent may use too.
+      action(w`Set the default places`, () => {
+        const ticked = defaults.ticked();
+        const value = sameKinds(ticked, facts.kinds) ? null : ticked;
+        const stored = places.default_places ?? null;
+        return (value === null ? stored === null : stored !== null && sameKinds(value, stored))
+          ? say(w`Nothing changed.`)
+          : saved((held) => keyedSet(held, "default_places", value, stored),
+                  value === null ? w`Saved: an agent with no places of its own may use every place.`
+                    : [w`Saved: an agent with no places of its own runs only at the places `,
+                      w`ticked.`])();
+      }, report),
+      places.default_places === undefined ? null : action(w`Every place`, saved(
+        (held) => keyedSet(held, "default_places", null, places.default_places),
+        w`Saved: an agent with no places of its own may use every place.`), report,
+        { class: "quiet" })));
+}
+
+/** `warm_first` within one kind of place: the owner's (`order.warm_first`), else the platform's. */
+function warmShown(order, facts, saved) {
+  const shown = order.warm_first ?? facts.warm_first;
+  const warm = h("input", { type: "checkbox", checked: shown });
+  return h("div", { class: "card" },
+    h("h3", {}, w`The place that ran it last`),
+    h("p", { class: "muted" }, order.warm_first === undefined
+      ? w`TinyAssets' choice, until you save your own` : w`Your choice`),
+    h("label", {}, warm, w` Within one kind of place, prefer the one that ran the `,
+      w`conversation last`),
+    h("div", { class: "row" },
+      // Only a change from what is shown is written: TinyAssets' choice stays its own.
+      action(w`Save`, () => warm.checked === shown ? say(w`Nothing changed.`) : saved(
+        (held) => ({ ...held, order: keyedSet(held.order, "warm_first", warm.checked,
+                                              order.warm_first ?? null) }),
+        w`Saved: that choice is yours now.`)(), report),
+      order.warm_first === undefined ? null : action(w`Use TinyAssets' choice`, saved(
+        (held) => ({ ...held, order: keyedSet(held.order, "warm_first", null,
+                                              order.warm_first) }),
+        w`Saved: that choice is TinyAssets' again.`), report, { class: "quiet" })));
+}
+
+/**
+ * One kind of work's order (`name`): the owner's (`own`), else the platform's (`platform`),
+ * drawn as the list it is, changed here and saved whole as the owner's (`saved`), or put back
+ * to the platform's. The place every list keeps last (`facts.last`) is never moved earlier,
+ * and a place added goes before it.
+ */
+function orderShown(name, own, platform, facts, saved) {
+  let list = [...own ?? platform];
+  const box = h("div", {});
+  const set = (next) => () => {
+    list = next;
+    draw();
+  };
+  const draw = () => fill(box,
+    h("ol", {}, list.map((kind, at) => h("li", {}, h("span", {}, kindWords(kind)), w` `,
+      at === 0 || kind === facts.last ? null : action(w`Earlier`, set([
+        ...list.slice(0, at - 1), kind, list[at - 1], ...list.slice(at + 1)]), report,
+        { class: "quiet" }),
+      action(w`Leave out`, set(list.filter((each) => each !== kind)), report,
+             { class: "quiet" })))),
+    h("div", { class: "row" }, facts.kinds.filter((kind) => !list.includes(kind)).map((kind) =>
+      action([w`Add: `, kindWords(kind)], set(lastLast([...list, kind], facts.last)), report,
+             { class: "quiet" }))));
+  draw();
+  return h("div", { class: "card" },
+    h("h3", {}, ORDER_WORDS[name] ?? name),
+    h("p", { class: "muted" }, own === null ? w`TinyAssets' order, until you save your own`
+      : w`Your order`),
+    box,
+    h("div", { class: "row" },
+      // Only a change from what is shown is written: TinyAssets' order stays its own.
+      action(w`Save this order`, () => JSON.stringify(list) === JSON.stringify(own ?? platform)
+        ? say(w`Nothing changed.`) : saved(
+          (held) => ({ ...held, order: keyedSet(held.order, name, list, own) }),
+          w`Saved: that order is yours now.`)(), report),
+      own === null ? null : action(w`Use TinyAssets' order`, saved(
+        (held) => ({ ...held, order: keyedSet(held.order, name, null, own) }),
+        w`Saved: that order is TinyAssets' again.`), report, { class: "quiet" })));
 }
 
 /**
@@ -798,6 +1011,9 @@ async function agent(name) {
   const moves = h("div", {});
   // The run and state its moves were drawn for: a read that finds them so redraws nothing.
   let movesFor = null;
+  // The owner's `places` table as this page last read it (none until its first read), which
+  // its run's moves draw from: each section's read renews it and draws them again.
+  let places = null;
   const cancel = h("span", {});
   const message = h("textarea", { placeholder: w`Say something to ${name}` });
 
@@ -813,12 +1029,17 @@ async function agent(name) {
       : JSON.stringify([run.run_id, run.state, run.code, run.movable, run.key_offer]);
     if (now !== movesFor) {
       movesFor = now;
-      fill(moves, run === null ? null : runMoves(run, name, async (moved) => {
-        if (moved !== null) {
-          talk.run = moved;
-        }
-        await settle();
-      }));
+      fill(moves, run === null || places === null ? null
+        : runMoves(run, name, places, async (moved) => {
+          if (moved !== null) {
+            talk.run = moved;
+          } else {
+            // The offer's yes is the owner's policy: the sections that draw it, as their saves.
+            await showSource();
+            await showModel();
+          }
+          await settle();
+        }));
     }
     const live = run !== null && LIVE_STATES.includes(run.state);
     fill(cancel, live ? action(w`Stop this run`, async () => {
@@ -923,21 +1144,35 @@ async function agent(name) {
     fill(model, modelLine(w`A run you start now`, attended),
          modelLine(w`A run on your schedule, now`, unattended));
   };
+  const readPlaces = async () => {
+    places = (await call("policy")).policy.places ?? {};
+    movesFor = null;
+    showRun();
+    return places;
+  };
   const source = h("div", {});
   const showSource = async () => {
-    fill(source, await sourceChoices(name, async () => {
+    fill(source, await sourceChoices(name, await readPlaces(), async () => {
       await showSource();
       await showModel();
     }));
   };
+  const where = h("div", {});
+  const showWhere = async () => {
+    fill(where, await placeChoices(name, await readPlaces(), async () => {
+      await showWhere();
+      await showModel();
+    }));
+  };
   // A saved agent.json can change the model its runs are given.
-  const shown = () => Promise.all([listFiles(), showModel(), showSource()]);
+  const shown = () => Promise.all([listFiles(), showModel(), showSource(), showWhere()]);
 
   paint(turn,
        h("p", {}, h("a", { href: "#agents" }, w`All agents`)),
        h("h1", {}, name),
        model,
        source,
+       where,
        h("section", {},
          h("h2", {}, w`Talk`),
          h("p", { class: "muted" }, TALK_NOTE),
@@ -986,12 +1221,12 @@ function modelKeys(connections) {
  * ADR-040 decision 2 has them: a pin ("Always use this key for this agent", `places.sources`),
  * which holds whatever else is connected, and its own fallback ("Use my key whenever no plan
  * can, for <agent>", `places.metered.fallback_agents`), which lets a key run only when no plan
- * can. Each saved on its own; `after` draws what they change again.
+ * can. Each saved on its own, drawn from `places`, the owner's table as the page read it;
+ * `after` draws what they change again.
  */
-async function sourceChoices(agent, after) {
-  const [{ policy }, { connections }, { sources: records }] = await Promise.all([
-    call("policy"), call("connections/list"), call("sources")]);
-  const places = policy.places ?? {};
+async function sourceChoices(agent, places, after) {
+  const [{ connections }, { sources: records }] = await Promise.all([
+    call("connections/list"), call("sources")]);
   const pin = places.sources?.[agent] ?? null;
   const keys = modelKeys(connections.filter((c) => c.status === "active"));
   const plans = records.filter(isPlan);
@@ -1018,10 +1253,9 @@ async function sourceChoices(agent, after) {
       w`source, or waits for it. A key bills you at its provider.`]),
     action(w`Set the pin`, async () => {
       const at = chosen.value === "" ? null : choices[Number(chosen.value)][0];
-      await writePlaces((held) => pinSet(held, agent, at));
-      say(at === null ? w`Saved: ${agent} runs on your strongest plan.`
-        : w`Saved: ${agent} always runs on that source.`);
-      await after();
+      await writePlaces((held) => ({ ...held, sources: keyedSet(held.sources, agent, at, pin) }),
+                        at === null ? w`Saved: ${agent} runs on your strongest plan.`
+                          : w`Saved: ${agent} always runs on that source.`, after);
     }, report),
     h("label", {}, own, w` Use my key whenever no plan can, for ${agent}`),
     h("p", { class: "muted" }, places.metered?.fallback === true
@@ -1029,11 +1263,45 @@ async function sourceChoices(agent, after) {
       : [w`Only when no plan you connected can take its run, at any place: a key never runs `,
         w`for it otherwise.`]),
     action(w`Set the fallback`, async () => {
-      await writePlaces((held) => fallbackSet(held, agent, own.checked));
-      say(own.checked ? w`Saved: ${agent} uses your key whenever no plan can.`
-        : w`Saved: ${agent} uses your key only when you choose.`);
-      await after();
+      await writePlaces((held) => fallbackSet(held, agent, own.checked, named),
+                        own.checked ? w`Saved: ${agent} uses your key whenever no plan can.`
+                          : w`Saved: ${agent} uses your key only when you choose.`, after);
     }, report, { class: "quiet" }));
+}
+
+/**
+ * Where `agent` may run, the owner's policy keyed by its name (ADR-040 decision 3): its own
+ * places (`places.agents.<name>.places`), which stay with the name through a delete or a rename
+ * until the owner changes them, else the owner's default places, drawn from `places`, the
+ * owner's table as the page read it. `after` draws what they change.
+ */
+async function placeChoices(agent, places, after) {
+  const facts = await call("places");
+  const drawn = places.agents?.[agent] ?? null;
+  const own = drawn?.places ?? null;
+  const checks = placeChecks(facts, own ?? places.default_places ?? null);
+  const saved = (value, words) => () => writePlaces(
+    (held) => ({ ...held, agents: keyedSet(held.agents, agent, value(), drawn) }), words, after);
+  return h("section", {},
+    h("h2", {}, w`Where it runs`),
+    h("p", { class: "muted" }, own === null
+      ? [w`It may use your default places, set under Agents. Tick fewer to hold it to those`,
+        // More than the default places is only its own places: it no longer follows them.
+        sameKinds(places.default_places ?? facts.kinds, facts.kinds) ? w`.`
+          : w`, or more to give it places of its own.`]
+      : [w`Only the places ticked. They stay with the name ${agent} if the agent is deleted or `,
+        w`renamed, until you change them.`]),
+    checks.view,
+    h("div", { class: "row" },
+      // Only a change from what is shown is written: an agent following the default places
+      // keeps following them.
+      action(w`Set its places`, () => sameKinds(checks.ticked(),
+                                                own ?? places.default_places ?? facts.kinds)
+        ? say(w`Nothing changed.`)
+        : saved(() => ({ places: checks.ticked() }),
+                w`Saved: ${agent} runs only at the places ticked.`)(), report),
+      own === null ? null : action(w`Use your default places`, saved(() => null,
+        w`Saved: ${agent} uses your default places.`), report, { class: "quiet" })));
 }
 
 /** A file's text in an editor, saved against the etag it was read at. */
@@ -1371,9 +1639,10 @@ async function askKeyOnly(lead) {
   }
   say([lead === null ? null : [lead, w` `], w`Use this key when no plan can?`], "good",
       action(w`Yes`, async () => {
-        await writePlaces((places) => fallbackSet(places, null, true));
-        say(w`Saved: your agents use your key whenever no plan can.`);
-        await redraw("sources");
+        await writePlaces((places) => everySet(places, true,
+                                               policy.places?.metered?.fallback ?? null),
+                          w`Saved: your agents use your key whenever no plan can.`,
+                          () => redraw("sources"));
       }, report),
       action(w`Not now`, async () => fill(notice), report, { class: "quiet" }));
 }
@@ -1503,10 +1772,11 @@ async function sources(arg = null) {
              metered.fallback_agents.map((agent, at) => [at === 0 ? null : w`, `,
                h("a", { href: `#agents/${encodeURIComponent(agent)}` }, agent)])),
          action(w`Save`, async () => {
-           await writePlaces((places) => fallbackSet(places, null, every.checked));
-           say(every.checked ? w`Saved: your agents use your key whenever no plan can.`
-             : w`Saved: your agents use your key only when you choose.`);
-           await redraw("sources");
+           await writePlaces((places) => everySet(places, every.checked,
+                                                  metered.fallback ?? null),
+             every.checked ? w`Saved: your agents use your key whenever no plan can.`
+               : w`Saved: your agents use your key only when you choose.`,
+             () => redraw("sources"));
          }, report)),
        h("section", {},
          h("h2", {}, w`An MCP server's key`),
@@ -1743,7 +2013,8 @@ async function devices(arg = null) {
        h("h1", {}, w`Your computers`),
        h("p", { class: "muted" }, [w`A paired computer runs your agents with the apps and `,
          w`sign-ins on it, while it is on. A run there reaches your TinyAssets files, its `,
-         w`engine's own folder and the network, and none of your other folders. Your rule `,
+         w`engine's own folder, the folders you grant it in the TinyAssets app on that `,
+         w`computer, and the network, and none of your other folders. Your rule `,
          w`files are among your TinyAssets files, so you and what runs there can edit them. `,
          w`Everything else works with none paired.`]),
        h("section", {},
@@ -1862,7 +2133,8 @@ async function chain(box, messageId, after = 0) {
 async function history(arg) {
   const turn = turnOf("history", arg);
   const before = arg === null ? undefined : Number(arg);
-  const { runs, next } = await call("runs", before === undefined ? {} : { before });
+  const [{ runs, next }, { policy }] = await Promise.all([
+    call("runs", before === undefined ? {} : { before }), call("policy")]);
   const mail = h("div", {});
   paint(turn,
        h("h1", {}, w`Past runs`),
@@ -1877,7 +2149,8 @@ async function history(arg) {
                              run.agent)),
                h("td", {}, STATE_WORDS[run.state] ?? run.state,
                  run.code === null ? null : [w`: `, inWords(run.code)],
-                 runMoves(run, run.agent, () => redraw("history", arg))),
+                 runMoves(run, run.agent, policy.places ?? {},
+                          () => redraw("history", arg))),
                h("td", {}, placeWords(run.place)),
                h("td", {}, run.engine),
                h("td", {}, run.started_at === null ? w`—` : when(run.started_at)),

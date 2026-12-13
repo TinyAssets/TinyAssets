@@ -31,7 +31,8 @@ export const REFUSED = "The runs at once kept on this computer is not off or a w
 /** What the window says of a value the protected install's helper refused, with its reason. */
 export function helperRefused(said: string): string {
   return "The protected copy of TinyAssets on this computer refused your runs at once " +
-    `(${said}), so this computer takes no limit of yours now. Set it again once it is updated.`;
+    `(${said}), so this computer takes no limit of yours now. It is kept, and comes back when ` +
+    "TinyAssets next starts once the protected copy is updated.";
 }
 
 export class RunsAtOnce extends Setting<number> {

@@ -129,8 +129,10 @@ answered.
 - [x] ~~The app shows a main place by the agent's name and the hand-off's state
   (`untangle/place-app`).~~ Not in `untangle/place-app` nor `place-app-2`; owed anew on the
   next line.
-- [ ] The app shows a main place by the agent's name and the hand-off's state
-  (`untangle/place-app-overrides`, owed in `place-app-2.md`).
+- [x] ~~The app shows a main place by the agent's name and the hand-off's state
+  (`untangle/place-app-overrides`, owed in `place-app-2.md`).~~ Cut from
+  `untangle/place-app-overrides`; owed anew in `place-app-overrides.md`
+  (`untangle/place-app-names`).
 
 ## Sources
 
