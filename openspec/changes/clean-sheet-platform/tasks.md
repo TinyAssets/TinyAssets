@@ -978,8 +978,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     every row proven before the window opens, ADR-040's placement commitments among them
     (`untangle/commitments-table`).
   - [ ] The verifiers' smaller shape fixes: a malformed header from our own gateway fails the
-    egress call loudly (`untangle/egress-reseal-loud`); `Mcp.unsupported` deleted
-    (`untangle/no-unsupported-mcp`); the sync's `fullGrant` default deleted, so every caller
+    egress call loudly (`untangle/egress-reseal-loud`); ~~`Mcp.unsupported` deleted
+    (`untangle/no-unsupported-mcp`)~~ (#5754, proved by `sources/guards/sources-attacks.test.ts`'s
+    "mcp, which is never unsupported"); the sync's `fullGrant` default deleted, so every caller
     passes one (`untangle/owner-test-seams`); ~~a guard against a vendor or engine id in Worker
     or runner source outside the records' data (`untangle/vendor-names-guard`)~~ (#6060,
     `ci/guards/vendor-names.test.ts`); a workerd test with

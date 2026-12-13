@@ -27,7 +27,9 @@ data (Direction 2). Read at main 144f95eba (#6056).
   (`anthropic-version`, `anthropic-beta`), and two rows keyed by a provider as well as the API
   (the free token count, `free`, and the absent `service_tier`'s default,
   `default_when_absent`), each with that provider's page (`platform.claude.com`). Those six
-  are in `KEPT`, by count, so any new spelling there fails, naming the file and the id.
+  are in `KEPT`, by count, so any new spelling there fails, naming the file and the id. Since
+  hosts are read (below), the two pages' host is found as `claude-code` ×2 and one page's
+  path (`build-with-claude`) as `claude` ×1, in place of `claude` ×2.
   Moving the two rows into the Anthropic record instead was weighed and not taken: the sealed
   scope reads them by its source's provider (`egress-scope.ts` `freeCall`,
   `gateway/src/meter.ts`), so the record's rows would have to ride the sealed scope to the
@@ -71,10 +73,36 @@ shape per engine would be data nothing reads.
 
 - **An id** is any one of these spelled in a record: its id, its display name, its provider,
   its CLI's binary, or a provider its CLI takes a key of. The ids are read from the record files
-  each run and never copied. A vendor that no record names has no id the platform could branch
-  on. An API id (`anthropic-messages`, `openai-completions`) names a wire protocol, and the
-  code that speaks a protocol (the gateway's adapters, the runner's encoders) is keyed by that
-  API id, so it is taken out of a spelling before the guard looks for ids.
+  each run and never copied. The guard finds only what the records name: a branch on a vendor
+  no record names, or on a host or model family none lists, passes, and is the reviewer's to
+  find (Direction 2). An API id (`anthropic-messages`, `openai-completions`) names a wire
+  protocol, and the code that speaks a protocol (the gateway's adapters, the runner's encoders)
+  is keyed by that API id, so it is taken out of a spelling before the guard looks for ids.
+- **A vendor's host** is found too (review 6318075629): `googleapis` never spells `google`,
+  and `api.x.ai` splits where the id `xai` has no cut, so a branch on
+  `host.endsWith(".googleapis.com")` or `host === "api.x.ai"` passed. The hosts are read from
+  the records alone, each as its record's vendor's: `apis[].base_url`, `endpoints[].origin`,
+  `verify_url`, `cli.hosts.login` and `cli.hosts.provider`, never `cli.hosts.registry`
+  (`registry.npmjs.org`, the package registry every CLI installs from). A spelling's dotted run
+  (`[A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+`) is found as the first record naming a host it is, or is
+  a suffix of at a dot, of two labels or more: `api.x.ai` is `xai`, `.googleapis.com` is
+  `gemini`, and `platform.claude.com` is `claude-code`. A found host is taken out of the
+  spelling, so it is one finding, under its record's id, and the rest is read for ids as before.
+  - The shape, researched first (Fact 14): a registrable-domain match (any host under
+    `googleapis.com`, so `x.googleapis.com`) was weighed and not taken. Without a public-suffix
+    list, which no record holds, a registrable domain is a guess at two labels, and it reaches
+    hosts no vendor owns: a record host on a shared platform (`*.workers.dev`, `*.pages.dev`,
+    `*.amazonaws.com`, a `*.co.uk`) would find every host there, our own Workers' among them.
+    Under `googleapis.com` alone it reaches Google services that are no model source
+    (`storage.googleapis.com`, `fonts.googleapis.com`). The suffix rule finds what a record names
+    and every suffix of it, so it catches both failing cases and nothing a record does not
+    name; `x.googleapis.com` passes as a host no record lists, the reviewer's to find. Run on
+    main, the registrable-domain rule found nothing the suffix rule does not, so the choice
+    changes no finding today.
+  - On main it finds the two `platform.claude.com` citations in `contract/src/api-rules.ts`,
+    which were `claude` ×2: they are now `claude-code` ×2 (the host, which the Claude Code
+    record names) and `claude` ×1 (the token-counting page's path, `build-with-claude`), both in
+    `KEPT`. Nothing else.
 - **pi's libraries are not the pi engine.** The platform is built on two packages whose names
   spell `pi`: `@earendil-works/pi-ai`, the model library the Workers call every model source
   through, and `@earendil-works/pi-codemode`, the codemode sandbox. Each is named once in
@@ -118,19 +146,24 @@ shape per engine would be data nothing reads.
 - **The probes** test the rule itself. One plants an id in each place the guard reads (a
   string, a template, a regular expression, a property's name in an object, an access or a
   destructuring, an id with its own humps followed by another word, a vendor SDK's import,
-  re-export and dynamic import, and a provider's module under pi-ai) and checks the guard
-  finds each one with its file, line and id. Another passes a comment, a binding's name, an
-  API id (with `anthropic` among the probe's ids, so the strip is what passes it), both
-  libraries' specifiers and pi-ai's bare name, a word that merely contains an id, an id split
-  by a separator it has not, and every home. A third checks that a finding no one owes
-  fails with its lines, and that a kept or owed entry that no longer holds fails as well.
+  re-export and dynamic import, a provider's module under pi-ai, and a record's host as a
+  whole string, in a URL in any case and as a dotted suffix: `api.x.ai`, `https://API.X.AI/v1`,
+  `.googleapis.com`, `platform.claude.com`) and checks the guard finds each one with its file,
+  line and id. Another passes a comment, a binding's name, an API id (with `anthropic` among
+  the probe's ids, so the strip is what passes it), both libraries' specifiers and pi-ai's
+  bare name, a word that merely contains an id, an id split by a separator it has not, a host
+  no record names (`x.googleapis.com`, `storage.googleapis.com`, `x.ai.example.com`, `.com`),
+  and every home. A third checks that a finding no one owes fails with its lines, and that a
+  kept or owed entry that no longer holds fails as well. The records' test checks the hosts
+  read from the live records (`api.x.ai` is `xai`, `registry.npmjs.org` is no vendor's) and,
+  on a made-up record, that its login and provider hosts are read and its registry is not.
 
 ## Every current hit, and its disposition
 
 | where | id | what it is | done |
 | --- | --- | --- | --- |
 | `sources/src/records.ts`, `sources/src/locks.ts` | every record id | the lists generated from the folders | homes |
-| `contract/src/api-rules.ts` ×4, ×2 | anthropic, claude | the Messages API's header names; the provider-keyed free call and default, and their citations | kept, by count (above) |
+| `contract/src/api-rules.ts` ×4, ×2, ×1 | anthropic, claude-code, claude | the Messages API's header names; the provider-keyed free call and default; their citations' host (`platform.claude.com`) and one citation's path (`build-with-claude`) | kept, by count (above) |
 | `desktop/runner/confine.ts:122,126` | codex | citations of Codex's macOS profile written into the seatbelt profile's text | **fixed**: moved into TS comments; the profile allows the same |
 | `sandbox/runner/core/plugin.ts:38` | claude | `.claude-plugin/plugin.json`, the plugin manifest's path, the Claude Code plugin format | **fixed**: the record's `cli.definition.skills.plugin.manifest`, taken by the schema and checker (a file in its dir, outside its `skills/`), and `pluginFiles` writes `join(dir, plugin.manifest)` |
 | `sandbox/runner/probes.ts:394` | claude | `claudeAiOauth`, Claude Code's field in the route probe's fake sign-in, written into every engine's secret paths | **fixed**: the marker alone (research above) |
@@ -143,9 +176,17 @@ Retro-check (Fact 17), at main 144f95eba: the guard's own `findings`, run on the
 runner sources each open PR touches (#6034, #6057, #6058, #6059, #6061; #5343, #5692, #6054,
 #6055 and #6062 touch none), at its merge base and its head, finds nothing new. #6057's one
 finding is `probes.ts`'s `claudeAiOauth` seed, unchanged from main and removed here, and
-#6057 merges with this branch cleanly (`git merge-tree`).
+#6057 merges with this branch cleanly (`git merge-tree`). Rerun with the hosts read (review
+6318075629), at main f93879519 (#6062 merged): #6057, #6058, #6059, #6061 and #6034 touch
+Worker or runner source, #6063, #5343 and #5692 none; nothing new, the same one finding in
+#6057.
 
 No `OWED` entry is added. #6057 (`untangle/probe-mcp-leg`) edits `probes.ts`,
 `sources/src/schema.ts`, `check.ts`, `records/claude-code.json` and `sources.test.ts` in
 other hunks than these, and not `sandbox/runner/core/plugin.ts`; the `probes.ts` hunk here is
 the seeding's write and its comment alone, so either merges after the other.
+
+`tasks.md`: this PR's clause is struck in place in the shared "smaller shape fixes" line, and
+so is `untangle/no-unsupported-mcp`'s, which was already done on main: #5754 (d7fbb0519)
+deleted `Mcp.unsupported`, and `sources/guards/sources-attacks.test.ts`'s "mcp, which is never
+unsupported" proves it.

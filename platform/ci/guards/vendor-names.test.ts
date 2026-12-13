@@ -4,11 +4,14 @@
  *
  * - **The ids** are the source records' own (`sources/records/*.json`, read as files, as a
  *   ci guard reads what it guards): each record's id and display name, its provider, its
- *   CLI's binary and the providers its CLI takes a key of. A vendor no record names has no id
- *   the platform could branch on. A record's API id (`apis[].api`, `anthropic-messages`)
- *   names a wire protocol, and the code that speaks a protocol is keyed by its API id, so it
- *   is taken out of a spelling before the ids are looked for, as is the name of each of pi's
- *   libraries the platform is built on (`LIBRARIES`).
+ *   CLI's binary and the providers its CLI takes a key of; and each host it names as its
+ *   vendor's (`namesOf`), found where a spelling is that host or a dotted suffix of it of two
+ *   labels or more (`api.x.ai`, `.googleapis.com`; `hostId`). The guard finds only what the
+ *   records name: a branch on a vendor, host or model family no record names passes, and is
+ *   the reviewer's to find. A record's API id (`apis[].api`, `anthropic-messages`) names a
+ *   wire protocol, and the code that speaks a protocol is keyed by its API id, so it is taken
+ *   out of a spelling before the ids are looked for, as is the name of each of pi's libraries
+ *   the platform is built on (`LIBRARIES`).
  * - **The sources** are every Worker project's `src/` (`workerSources`) and the two runners
  *   (`sandbox/runner/`, `desktop/runner/`), their tests aside. In each, what code compares,
  *   sends or writes: every string, template and regular expression, a module specifier among
@@ -69,8 +72,11 @@ const KEPT: readonly Kept[] = Object.freeze([
             "and the provider its free token count and its absent `service_tier` default are " +
             "keyed by, each a row of the APIs' frozen table citing that provider's page, which " +
             "a sealed scope reads by its source's provider (`freeCall`, `meter.ts`)" },
-  { file: "platform/contract/src/api-rules.ts", id: "claude", count: 2,
-    reason: "the two rows' citations (`platform.claude.com`), each the page that says so" },
+  { file: "platform/contract/src/api-rules.ts", id: "claude-code", count: 2,
+    reason: "the two rows' citations, each the page that says so, on `platform.claude.com`, " +
+            "a host the Claude Code record names" },
+  { file: "platform/contract/src/api-rules.ts", id: "claude", count: 1,
+    reason: "the token-counting citation's page path (`build-with-claude`)" },
   { file: "platform/owner/src/schema.ts", id: "openrouter", count: 8,
     reason: "a deployed migration, pinned by its digest (`owner/migrations.json`), which " +
             "renames a retired source id in the owner's stored rows: history, never edited" },
@@ -79,14 +85,18 @@ const KEPT: readonly Kept[] = Object.freeze([
             "E2B's proxy never dials: an internal host, not a model source" },
 ]);
 
-/** A source record's fields the guard reads ids from, as its file holds them. */
+/** A source record's fields the guard reads ids and hosts from, as its file holds them. */
 interface RecordFile {
   readonly id: string;
   readonly display_name: string;
   readonly provider?: string;
-  readonly apis?: readonly { readonly api: string }[];
+  readonly apis?: readonly { readonly api: string; readonly base_url: string }[];
+  readonly endpoints?: readonly { readonly origin: string }[];
+  readonly verify_url?: string;
   readonly cli?: { readonly install: { readonly bin: string };
-                   readonly api_key_env?: Readonly<Record<string, unknown>> };
+                   readonly api_key_env?: Readonly<Record<string, unknown>>;
+                   readonly hosts?: { readonly login?: readonly string[];
+                                      readonly provider?: readonly string[] } };
 }
 
 /** Every source record, as its file in `sources/records/` holds it. */
@@ -96,15 +106,20 @@ function recordFiles(): RecordFile[] {
     .map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")) as RecordFile);
 }
 
-/** The vendors' and engines' ids and the APIs' ids, each as the records spell it. */
+/** The vendors' and engines' ids and hosts and the APIs' ids, each as the records spell it. */
 interface Names {
   readonly ids: readonly string[];
   readonly apis: readonly string[];
+  /** Each vendor's host, lower-cased, and the id of the first record that names it. */
+  readonly hosts: ReadonlyMap<string, string>;
 }
 
 /**
  * The ids `records` name (each record's id, name, provider, binary and key providers), each
- * record's id first, so a finding names it where its display name shares its letters.
+ * record's id first, so a finding names it where its display name shares its letters; and
+ * the hosts each names as its vendor's (its APIs', endpoints' and key check's, and its CLI's
+ * sign-in and provider hosts; not its CLI's registry, the package registry every CLI
+ * installs from).
  */
 function namesOf(records: readonly RecordFile[]): Names {
   const ids = records.flatMap((record) => [
@@ -112,12 +127,25 @@ function namesOf(records: readonly RecordFile[]): Names {
     ...record.cli === undefined ? [] : [record.cli.install.bin,
                                         ...Object.keys(record.cli.api_key_env ?? {})]]);
   const apis = records.flatMap((record) => (record.apis ?? []).map((each) => each.api));
-  for (const each of [...ids, ...apis]) {
+  const hosts = records.flatMap((record) => [
+    ...[...(record.apis ?? []).map((each) => each.base_url),
+        ...(record.endpoints ?? []).map((each) => each.origin),
+        ...record.verify_url === undefined ? [] : [record.verify_url]]
+      .map((url) => new URL(url).hostname),
+    ...record.cli?.hosts?.login ?? [], ...record.cli?.hosts?.provider ?? [],
+  ].map((host) => [host, record.id] as const));
+  for (const each of [...ids, ...apis, ...hosts.map(([host]) => host)]) {
     if (typeof each !== "string" || each === "") {
-      throw new Error(`a source record names an id that is no string: ${JSON.stringify(each)}`);
+      throw new Error("a source record names an id or host that is no string: " +
+                      JSON.stringify(each));
     }
   }
-  return { ids: [...new Set(ids)], apis: [...new Set(apis)].sort() };
+  const byHost = new Map<string, string>();
+  for (const [host, id] of hosts) {
+    const lower = host.toLowerCase();
+    byHost.set(lower, byHost.get(lower) ?? id);
+  }
+  return { ids: [...new Set(ids)], apis: [...new Set(apis)].sort(), hosts: byHost };
 }
 
 /** Every Worker's and runner's source but its tests, by path from the repository root. */
@@ -231,7 +259,26 @@ function spelled(node: ts.Node): string | null {
     ? node.text : null;
 }
 
-/** Every spelling of `names.ids` in `files` but a home's, in file and line order. */
+/** A run of dotted labels, with or without a leading dot: a host or a suffix of one. */
+const DOTTED = /[A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)+/g;
+
+/**
+ * The id of the first record naming a host that `dotted` is, or is a suffix of at a dot, or
+ * null: so `api.x.ai` and `.googleapis.com` are found, and `x.googleapis.com`, a host no
+ * record names, is not. A suffix of one label (`.com`) is no vendor's.
+ */
+function hostId(dotted: string, hosts: ReadonlyMap<string, string>): string | null {
+  const host = dotted.toLowerCase().replace(/^\./, "");
+  if (!host.includes(".")) {
+    return null;
+  }
+  return [...hosts].find(([each]) => each === host || each.endsWith(`.${host}`))?.[1] ?? null;
+}
+
+/**
+ * Every spelling of `names` in `files` but a home's, in file and line order: each host a
+ * record names, taken out of the spelling as its record's id, then each id in what is left.
+ */
 function findings(files: ReadonlyMap<string, string>, names: Names): Hit[] {
   const ids = byLetters(names.ids);
   const libraries = [...LIBRARIES.keys()]
@@ -248,7 +295,18 @@ function findings(files: ReadonlyMap<string, string>, names: Names): Hit[] {
     const visit = (node: ts.Node): void => {
       const spelling = spelled(node);
       if (spelling !== null) {
-        const found = spelledIds(spelling.replace(strip, " "), ids);
+        const found = new Set<string>();
+        const left = spelling.replace(DOTTED, (dotted) => {
+          const id = hostId(dotted, names.hosts);
+          if (id === null) {
+            return dotted;
+          }
+          found.add(id);
+          return " ";
+        });
+        for (const id of spelledIds(left.replace(strip, " "), ids)) {
+          found.add(id);
+        }
         const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
         hits.push(...[...found].map((id) => ({ file, line, id })));
       }
@@ -312,7 +370,7 @@ describe("the vendor-name guard", () => {
     expect(problems(sources(), NAMES, KEPT, await owedLists())).toEqual([]);
   });
 
-  it("reads every record's id, and its provider, binary, key providers and APIs", () => {
+  it("reads every record's id, and its provider, binary, key providers, APIs and hosts", () => {
     const records = recordFiles();
     expect(records.every((record) => NAMES.ids.includes(record.id)
                                     && NAMES.ids.includes(record.display_name))).toBe(true);
@@ -320,6 +378,14 @@ describe("the vendor-name guard", () => {
       .filter((id) => !NAMES.ids.includes(id))).toEqual([]);
     expect(NAMES.apis).toContain("anthropic-messages");
     expect(NAMES.ids).not.toContain("anthropic-messages");
+    expect(["api.x.ai", "generativelanguage.googleapis.com", "oauth2.googleapis.com",
+            "auth.openai.com", "registry.npmjs.org"].map((host) => NAMES.hosts.get(host)))
+      .toEqual(["xai", "google_ai_studio", "gemini", "codex", undefined]);
+    const cli = { install: { bin: "v" },
+                  hosts: { login: ["login.v.example"], provider: ["api.v.example"],
+                           registry: ["registry.npmjs.org"] } };
+    expect([...namesOf([{ id: "v", display_name: "V", cli }]).hosts])
+      .toEqual([["login.v.example", "v"], ["api.v.example", "v"]]);
   });
 
   it("reads the Workers' and both runners' sources, and no test", () => {
@@ -334,10 +400,12 @@ describe("the vendor-name guard", () => {
   const names: Names = { ids: ["claude", "claude-code", "pi", "Claude", "anthropic",
                                "openrouter", "OpenRouter", "openai", "OpenAI API", "xai",
                                "google"],
-                         apis: ["anthropic-messages"] };
+                         apis: ["anthropic-messages"],
+                         hosts: new Map([["api.x.ai", "xai"], ["oauth2.googleapis.com", "gemini"],
+                                         ["platform.claude.com", "claude-code"]]) };
 
-  it("finds each id a string, template, pattern, module specifier or property spells, by " +
-     "file, line and id", () => {
+  it("finds each id or host a string, template, pattern, module specifier or property spells, " +
+     "by file, line and id", () => {
     const files = new Map([
       ["platform/doors/src/a.ts", [
         'if (engine === "claude-code") { send("CLAUDE.md"); }',
@@ -351,6 +419,11 @@ describe("the vendor-name guard", () => {
         'import Anthropic from "@anthropic-ai/sdk"; export { OpenAI } from "openai";',
         'const genai = await import("@google/genai");',
         'import { stream } from "@earendil-works/pi-ai/providers/anthropic";',
+      ].join("\n")],
+      ["platform/sandbox/runner/core/d.ts", [
+        'if (new URL(base).host.endsWith(".googleapis.com")) { send(); }',
+        'if (host === "api.x.ai") { open("https://API.X.AI/v1"); }',
+        'const cite = "https://platform.claude.com/docs";',
       ].join("\n")],
     ]);
     expect(findings(files, names)).toEqual([
@@ -370,11 +443,15 @@ describe("the vendor-name guard", () => {
       { file: "platform/gateway/src/c.ts", line: 1, id: "openai" },
       { file: "platform/gateway/src/c.ts", line: 2, id: "google" },
       { file: "platform/gateway/src/c.ts", line: 3, id: "anthropic" },
+      { file: "platform/sandbox/runner/core/d.ts", line: 1, id: "gemini" },
+      { file: "platform/sandbox/runner/core/d.ts", line: 2, id: "xai" },
+      { file: "platform/sandbox/runner/core/d.ts", line: 2, id: "xai" },
+      { file: "platform/sandbox/runner/core/d.ts", line: 3, id: "claude-code" },
     ]);
   });
 
   it("passes a comment, a binding's name, an API id, a library's name, a word an id is part " +
-     "of, an id split by a separator it has not, and the homes", () => {
+     "of, an id split by a separator it has not, a host no record names, and the homes", () => {
     const files = new Map([
       ["platform/gateway/src/a.ts", [
         "// The claude CLI and pi read this; /* Claude's */",
@@ -382,6 +459,7 @@ describe("the vendor-name guard", () => {
         'import { Sandbox } from "@earendil-works/pi-codemode/cloudflare"; fail("pi-ai ids");',
         'const claude = load(); const piece = "epic pie"; const api = "anthropic-messages";',
         'const x = { "anthropic-messages": claude, spin: "pip", at: "p-i" };',
+        'const hosts = ["x.googleapis.com", "storage.googleapis.com", "x.ai.example.com", ".com"];',
       ].join("\n")],
       ...[...HOMES.keys()].map((home) => [home, 'const a = { claude: "claude-code" };'] as const),
     ]);
