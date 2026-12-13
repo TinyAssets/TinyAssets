@@ -75,7 +75,8 @@ summarised here.
      `Bound`'s stub was bound with, by that stub's own `Rebinder` (a frozen record of closures
      under a binder-private symbol), never from the `Bound`'s `binding` field: `rebound` as it
      was, `withAccount` with the control record alone changed, `bindSignOut` as its owner's
-     sign-out. None changes an owner or a caller; a stub without its `Rebinder` is refused
+     sign-out, from an account or session binding alone (review 6320439971). None changes an
+     owner, a caller or a kind but that sign-out's; a stub without its `Rebinder` is refused
      (review 6320226740). A stand-in for the `Rebinder` outside the binder can build only what
      the binder's exports build, since `bound` is private. So every stub the doors hold is
      `bound`'s. `ownerObject` hands a frozen object of the doors that take no
@@ -121,7 +122,8 @@ the PR's earlier bodies.
   fails. `getByName` let outside the binder: the guard's twelve "sees" cases fail, the
   destructured `{ OWNER: { getByName } }` among them.
 - (Round 8.) `rebound` or `withAccount` building from the given `Bound`'s `binding`, or
-  `bindSignOut` copying its owner from it: "is never re-owned by a re-binder" fails. A bound
+  `bindSignOut` copying its owner from it: "is never re-owned by a re-binder" fails. (Round 9.)
+  `bindSignOut`'s kind check dropped: that test fails at the reserved stub's sign-out. A bound
   stub without its `Rebinder`: that test and every test that rebinds fail. The module-state
   rule's symbol case off: its allow case and the tree check (the binder's `REBIND`) fail.
 
@@ -157,19 +159,20 @@ the PR's earlier bodies.
 Every stub at `HEAD`:
 
 - `getByName`: `doors/src/binder.ts` `bound` (for the built binding's owner) and
-  `ownerObject` (`Unbound`); the rest are each Worker's own classes, as its rules state:
-  `codemode/src/index.ts:35` (`CODEMODE`), `sandbox/src/control.ts:614` (`SLOTS`),
-  `sandbox/src/index.ts:38` (`SANDBOXES`).
+  `ownerObject` (`Unbound`); the rest are each Worker's own classes, as its rules state
+  (`OWN_OBJECTS`): `codemode/src/index.ts` (`CODEMODE`), `sandbox/src/control.ts` (`SLOTS`)
+  and `sandbox/src/index.ts` (`SANDBOXES`).
 - The binder functions handing a stub, each through `bound` and so `built`: `bindMcp`,
   `bindApiKey`, `bindDevice`, `bindSandbox`, `bindSync`, `bindDeviceCall`, `bindDeviceSync`,
   `bindDeviceRun`, `bindRun`, `bindOwnerGrant`, `bindTicket` (its `bound`), `bindOwner`,
   `bindPlatformFor`, `bindImport`, `bindInbound`, `bindSignIn`, and, building a given binding
-  again, `rebound` (`egress.ts:144`), `withAccount` (`app.ts:525`, `control.ts:94`,
-  `inbound.ts:256`) and `bindSignOut` (`app.ts:138`).
-- With no binding, `Unbound`: `ownerObject` (called at `e2b-hooks.ts:147`, `ring.ts:26`) and
-  `pairCode` (called at `device.ts:142`).
-- `callDoor` (`tools.ts`), given a `Bound`: `api.ts:52`, `app.ts:225`, `app.ts:530`,
-  `mcp.ts:100`.
+  again, `rebound` (called in `egress.ts` `settleOnce`), `withAccount` (in `app.ts`
+  `surface`, `control.ts` `outsideAccount` and `inbound.ts` `inbound`) and `bindSignOut` (in
+  `app.ts` `signOut`).
+- With no binding, `Unbound`: `ownerObject` (called in `e2b-hooks.ts` `e2bLifecycle` and
+  `ring.ts` `ringQueue`) and `pairCode` (called in `device.ts` `poll`).
+- `callDoor` (`tools.ts`), given a `Bound`: called in `api.ts` `serveApi`, `app.ts`
+  `ownerTool` and `surface`, and `mcp.ts` `called`.
 
 ## Found while building (Fact 17)
 

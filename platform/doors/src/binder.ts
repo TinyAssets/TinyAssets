@@ -17,8 +17,9 @@
  * made. `rebound`, `withAccount` and `bindSignOut` build again, through `bound` too, the
  * binding a given `Bound`'s stub was bound with, by the stub's own `Rebinder` and never from
  * the `Bound`'s `binding` field: `rebound` as it was, `withAccount` with the control record
- * alone changed, and `bindSignOut` as its owner's sign-out. None changes an owner or a
- * caller. The rest bind no credential: `ownerObject` and
+ * alone changed, and `bindSignOut` as its owner's sign-out, from an account or session
+ * binding alone. None changes an owner, a caller or a kind but that sign-out's. The rest bind
+ * no credential: `ownerObject` and
  * `pairCode` hand an `Unbound` object, with no binding; `mcpOrigin`, `localOrigin`,
  * `installationOf`, `mcpClient`, `ownerOf` and `deviceToken` read a credential's parts; and
  * `socketRequest` and `deviceSocketRequest` build a socket request from a `Bound`. Only
@@ -121,7 +122,10 @@ interface Rebinder {
 /** The key a bound stub keeps its `Rebinder` under: a constant only the binder holds. */
 const REBIND = Symbol("the binder's rebinder");
 
-/** `binding`'s `Rebinder`: it again, its control record alone changed, or its sign-out. */
+/**
+ * `binding`'s `Rebinder`: it again, its control record alone changed, or its sign-out, which
+ * only an owner's own account or session binding has.
+ */
 function rebinders(binding: Binding): Rebinder {
   return Object.freeze({
     again: (env: DoorsEnv) => bound(env, bindingKind(binding) as Built, binding as Named<Built>),
@@ -129,8 +133,14 @@ function rebinders(binding: Binding): Rebinder {
       const carried = { ...binding, ...handed(read) };
       return bound(env, bindingKind(carried) as Built, carried as Named<Built>);
     },
-    signOut: (env: DoorsEnv, grantId: string) =>
-      bound(env, "account", { owner: binding.owner, origin: null, grant: grantId }),
+    signOut: (env: DoorsEnv, grantId: string) => {
+      const kind = bindingKind(binding);
+      if (kind !== "account" && kind !== "session") {
+        throw new Error(`the binder refuses a sign-out of a ${kind} binding: only an owner's ` +
+                        "account or session signs out");
+      }
+      return bound(env, "account", { owner: binding.owner, origin: null, grant: grantId });
+    },
   });
 }
 
@@ -500,8 +510,8 @@ export function bindOwnerGrant(env: DoorsEnv, token: ValidatedAccessToken<unknow
 }
 
 /**
- * A sign-out's binding: the owner `given`'s stub was bound for (`rebinder`), with the grant
- * its presented token unwrapped to.
+ * A sign-out's binding: the owner `given`'s stub was bound for (`rebinder`), at an account or
+ * session binding alone, with the grant its presented token unwrapped to.
  */
 export function bindSignOut(env: DoorsEnv, given: Bound, grantId: string): Bound {
   return rebinder(given).signOut(env, grantId);

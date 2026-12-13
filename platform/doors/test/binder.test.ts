@@ -249,6 +249,13 @@ describe("a second owner", () => {
       .toEqual([alice.binding, { ...alice.binding, control: null }]);
     expect(again[2]!.binding).toEqual({ owner: "alice", caller: "alice", origin: null,
                                         grant: "grant_1" });
+    // Only an owner's account or session signs out: the platform's and an event's do not.
+    for (const [kind, other] of [["reserved", bindPlatformFor(doorsEnv, "alice")],
+                                 ["inbound", bindInbound(doorsEnv, { o: "alice", b: "3".repeat(32),
+                                                                     r: 1 })]] as const) {
+      expect(() => bindSignOut(doorsEnv, other, "grant_1"))
+        .toThrow(`the binder refuses a sign-out of a ${kind} binding`);
+    }
     // A stub the binder did not bind is refused: there is no binding of its own to build again.
     const forged = { binding: alice.binding,
                      stub: Object.fromEntries(Object.entries(alice.stub)) as typeof alice.stub };
