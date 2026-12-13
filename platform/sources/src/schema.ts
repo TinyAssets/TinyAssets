@@ -43,8 +43,9 @@
  * gateway's own `source` (so its API table, its endpoint and URL grammar are the
  * one rule), in the checker and again in the gateway when it seals.
  *
- * A record from outside the platform's own (an MCP server's authorization server, a source
- * from an owner's package) is marked `curated: false`; none exists yet.
+ * A record from outside the platform's own is marked `curated: false`, and sends its key to one
+ * origin: the owner's own, an endpoint it declares in its files (`catalog.ts` `ownerRecord`),
+ * and, none yet, an MCP server's authorization server or a source from an owner's package.
  */
 import type { HookKind } from "../../contract/src/acts.ts";
 import type { HookEvent } from "../../contract/src/agent-definition.ts";

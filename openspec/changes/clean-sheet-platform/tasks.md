@@ -942,8 +942,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [x] 4. The ranking shipped as data that an owner file overrides; every subscription before
     any metered source, the strongest within each (ADR-040 decision 2); its `about` corrected.
     Merged into PL2 (`untangle/place-rule`, done: `place-rule.md`).
-  - [ ] 5. An endpoint the owner declares: an owner-written `custom` record under the same check,
-    and its door (`untangle/custom-source`).
+  - [x] 5. An endpoint the owner declares: an owner-written `custom` record under the same check,
+    and its door (`untangle/custom-source`, done: `custom-source.md`; the run and the app's half
+    owed there).
   - [x] 6. `/mcp` takes an owner-minted key through the `/api` door's key check, and `apps.json`
     and `wake-kinds.json` agree on Muse's two ways in (`untangle/mcp-keys`, done: `mcp-keys.md`;
     its live check owed there).
