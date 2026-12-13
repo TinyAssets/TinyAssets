@@ -91,8 +91,8 @@ describe("the helper's key, made by processes at once", () => {
 });
 
 describe("a killed process's temporary files", () => {
-  it("are removed by the next, an older install's with no pid among them, and a running " +
-     "process's are kept", async () => {
+  it("are removed by the next, an older install's with no pid among them, and another " +
+     "running process's are kept", async () => {
     dir = mkdtempSync(join(tmpdir(), "identity-"));
     const state = join(dir, "state");
     mkdirSync(state);
@@ -108,5 +108,16 @@ describe("a killed process's temporary files", () => {
     expect(kept.filter((name) => existsSync(join(state, name)))).toEqual(kept);
     expect(readFileSync(join(state, HELPER_FINGERPRINT_NAME), "utf8"))
       .toBe(`${helperFingerprint(publicKeyOf(identity))}\n`);
+  });
+
+  it("with its own pid are a dead process's, removed though the key is already there", () => {
+    dir = mkdtempSync(join(tmpdir(), "identity-"));
+    const state = join(dir, "state");
+    mkdirSync(state);
+    const identity = helperIdentity(state);
+    const own = join(state, `identity.pem.${process.pid}.next`);
+    writeFileSync(own, "x");
+    expect(publicKeyOf(helperIdentity(state))).toBe(publicKeyOf(identity));
+    expect(existsSync(own)).toBe(false);
   });
 });

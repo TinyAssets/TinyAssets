@@ -76,8 +76,9 @@ function nextOf(file: string): string {
 /**
  * The temporary files a process killed mid-write left under `state`: each `<pid>.next` once its
  * process is gone, so a live process's write is never cut, and the `.next` with no pid an older
- * install wrote, which nothing writes any more. One whose pid a running process took since
- * stays until that process is gone too.
+ * install wrote, which nothing writes any more. One whose pid another running process took
+ * since stays until that process is gone too; one with this process's own pid is a dead
+ * process's, since this runs before this process writes any.
  */
 function removeLeftovers(state: string): void {
   const files = [IDENTITY_FILE, HELPER_FINGERPRINT_NAME].map((file) => file.replaceAll(".", "[.]"));
@@ -85,7 +86,7 @@ function removeLeftovers(state: string): void {
   for (const name of readdirSync(state)) {
     const match = name.match(leftover);
     const pid = match?.[1] === undefined ? undefined : Number(match[1]);
-    if (match === null || pid === process.pid || (pid !== undefined && running(pid))) {
+    if (match === null || (pid !== undefined && pid !== process.pid && running(pid))) {
       continue;
     }
     rmSync(join(state, name), { force: true });
