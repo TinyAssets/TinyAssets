@@ -11,6 +11,13 @@ const REPO = "TinyAssets/TinyAssets";
 const URL = `https://github.com/${REPO}`;
 const paths = (text, options) => linksIn(text, REPO, options).links.map((each) =>
   each.path ?? each.unread ?? "");
+const BUNDLE = { file: "_next/static/chunks/a.js" };
+const PAYLOAD = { file: "developers/index.txt" };
+/** A payload row of `value`, as Next writes one. */
+const row = (id, value) => `${id}:${JSON.stringify(value)}\n`;
+/** A page holding `rows` as its inline payload, in two pushes as Next streams them. */
+const pushed = (rows) => [rows.slice(0, 7), rows.slice(7)].map((part) =>
+  `<script>self.__next_f.push(${JSON.stringify([1, part])})</script>`).join("");
 
 test("reads a page's link to main in each form, by its path from the root", () => {
   const page = [
@@ -25,18 +32,45 @@ test("reads a page's link to main in each form, by its path from the root", () =
   assert.deepEqual(paths(page), [...Array(11).fill("docs/x"), "a b.md", ""]);
 });
 
-test("reads every character a path holds, and ends a link at an escape in a page's strings", () => {
+test("reads every character a path holds, a backslash as the browser's /", () => {
   for (const [page, path] of [
     [`${URL}/blob/main/docs/a(1).md`, "docs/a(1).md"],
     [`${URL}/blob/main/docs/x,y;z[1]{2}'q`, "docs/x,y;z[1]{2}'q"],
-    [`${URL}/blob/main/docs/x\\y`, "docs/x\\y"],
-    [`\\"href\\":\\"${URL}/blob/main/docs/x\\"`, "docs/x"],
-    [`[\\\\\\"${URL}/blob/main/docs/x\\\\\\"]`, "docs/x"],
-    [`git clone ${URL}.git\\ncd TinyAssets`, ""],
-    [`<a href="${URL}/blob/main/docs/x">${URL}/blob/main/docs/x</a>`, "docs/x"],
+    [`<a href="${URL}/tree/main/docs\\new.md">`, "docs/new.md"],
+    [`<a href="${URL}/blob/main/docs\\readme.md">`, "docs/readme.md"],
+    [`<a href="${URL}/blob/main/a&amp;b.md">`, "a&b.md"],
+    [`<a title="${URL}/blob/main/docs/x&quot;">`, "docs/x"],
+    [`<a href="${URL}/blob/main/docs&#x5C;y&#47;z">`, "docs/y/z"],
   ]) {
-    assert.equal(paths(page)[0], path, page);
+    assert.deepEqual(paths(page), [path], page);
   }
+  assert.deepEqual(paths(`<a href="${URL}/blob/main/docs/x">${URL}/blob/main/docs/x</a>`),
+                   ["docs/x", "docs/x"]);
+});
+
+test("reads a page's payload as Next writes it, inline and in its index.txt", () => {
+  const rows = row(0, ["$", "a", null, { href: `${URL}/tree/main/docs\\new.md` }]) +
+               row(1, { children: `git clone ${URL}.git\ncd TinyAssets` }) +
+               `:HL${JSON.stringify(["/_next/static/css/a.css", "style"])}\n` +
+               `2:I${JSON.stringify([3703, [], "default"])}\n` + row(3, { path: "tree/main/x" });
+  assert.deepEqual(paths(rows, PAYLOAD), ["docs/new.md", "", "x"]);
+  assert.deepEqual(paths(`<p>page</p>${pushed(rows)}`), ["docs/new.md", "", "x"]);
+  const text = `→ ${URL}/tree/main/docs\\new.md "1" 2:{`;
+  assert.deepEqual(paths(`1:T${Buffer.byteLength(text).toString(16)},${text}` +
+                         row(2, `${URL}/blob/main/LICENSE`), PAYLOAD), ["docs/new.md", "LICENSE"]);
+  for (const bad of ["<html>", '"no id"\n', '0:{"href":', `1:T99,${URL}`]) {
+    assert.throws(() => paths(bad, PAYLOAD), /does not parse/, bad);
+  }
+  assert.throws(() => paths("<script>self.__next_f.push([1, '0:{'])</script>"), /does not parse/);
+});
+
+test("reads a page's JSON-LD, its other scripts and a JSON file as their strings", () => {
+  const ld = JSON.stringify({ sameAs: [`${URL}/tree/main/docs\\x`] });
+  assert.deepEqual(paths(`<script type="application/ld+json">${ld}</script>`), ["docs/x"]);
+  assert.deepEqual(paths(ld, { file: "site.webmanifest" }), ["docs/x"]);
+  assert.deepEqual(paths('<script>x="".concat(d,"/tree/main/docs/x")+tail</script>'),
+                   ["it goes on with a part built in the browser"]);
+  assert.deepEqual(paths(`see ${URL}/tree/main/docs\\x`, { file: "llms.txt" }), ["docs/x"]);
 });
 
 test("leaves the routes that name no path, and reads no other repository's link", () => {
@@ -72,9 +106,9 @@ test("reads a bundle's parts of a link, and cannot read one built in the browser
     `l="https://github.com/zloirock/core-js/blob/v3.38.1/LICENSE"`,
   ].join("");
   const built = "it goes on with a part built in the browser";
-  assert.deepEqual(paths(bundle, { bundle: true }),
+  assert.deepEqual(paths(bundle, BUNDLE),
                    ["", "desktop-app", "docs/architecture.md", built, built, built, built]);
-  assert.deepEqual(linksIn(bundle, REPO, { bundle: true }).foreign, []);
+  assert.deepEqual(linksIn(bundle, REPO, BUNDLE).foreign, []);
 });
 
 test("fails a bundle's link that runs to its text's end when the bundle joins more after", () => {
@@ -112,7 +146,7 @@ test("fails a bundle's link that runs to its text's end when the bundle joins mo
     '"".concat(d,"/").concat("tree/",r,"/x")',
   ];
   for (const piece of joined) {
-    assert.deepEqual(paths(piece, { bundle: true }),
+    assert.deepEqual(paths(piece, BUNDLE),
                      ["it goes on with a part built in the browser"], piece);
   }
 });
@@ -136,9 +170,9 @@ test("reads a bundle's link as whole when nothing is joined after its text", () 
     [`a.concat(b=>[c,"${URL}/blob/main/LICENSE",d])`, "LICENSE"],
     ['`${"/tree/main/openspec"}`', "openspec"],
   ]) {
-    assert.deepEqual(paths(piece, { bundle: true }), want, piece);
+    assert.deepEqual(paths(piece, BUNDLE), want, piece);
   }
-  assert.deepEqual(paths('[d,"tree","main",tail].join("/")', { bundle: true }), []);
+  assert.deepEqual(paths('[d,"tree","main",tail].join("/")', BUNDLE), []);
 });
 
 test("cannot read a bundle's route with no ref, or of a kind it does not read", () => {
@@ -152,34 +186,36 @@ test("cannot read a bundle's route with no ref, or of a kind it does not read", 
     ['x="tree/"', "its tree route names no ref"],
     ['x={path:"wiki/Home"}', unknown],
   ]) {
-    assert.deepEqual(paths(piece, { bundle: true }), [why], piece);
+    assert.deepEqual(paths(piece, BUNDLE), [why], piece);
   }
   assert.deepEqual(paths('x="/treehouse",y="/wikis",z="/developers",w="treehouse/x"',
-                         { bundle: true }), []);
+                         BUNDLE), []);
 });
 
 test("reads a bundle's route with no slash before it, and no bare route word", () => {
   assert.deepEqual(paths('s=[{label:"Specs",path:"tree/main/docs/gone-spec"}],' +
-                         'h="".concat(d,"/").concat(e.path)', { bundle: true }),
+                         'h="".concat(d,"/").concat(e.path)', BUNDLE),
                    ["docs/gone-spec"]);
-  assert.deepEqual(paths('x="search",y="find",z="blob",w="issues",v="tree?x"', { bundle: true }),
+  assert.deepEqual(paths('x="search",y="find",z="blob",w="issues",v="tree?x"', BUNDLE),
                    []);
 });
 
-test("reads every backslash of a bundle's text into the path, which TypeScript decoded", () => {
+test("reads a bundle's text as TypeScript decodes it, a backslash as the browser's /", () => {
   for (const [piece, path] of [
-    ['x="/tree/main/docs\\\\new.md"', "docs\\new.md"],
+    ['x="/tree/main/docs\\\\new.md"', "docs/new.md"],
     ['x="/tree/main/docs\\"x"', "docs"],
-    [`x="${URL}/blob/main/docs\\\\nx"`, "docs\\nx"],
+    [`x="${URL}/blob/main/docs\\\\nx"`, "docs/nx"],
     ['x="/tree/main/docs\\nx"', "docs"],
+    ['s={path:"tree\\\\main\\\\x"}', "x"],
+    ['x="\\\\tree\\\\main\\\\x"', "x"],
   ]) {
-    assert.deepEqual(paths(piece, { bundle: true }), [path], piece);
+    assert.deepEqual(paths(piece, BUNDLE), [path], piece);
   }
 });
 
 test("fails loudly on a bundle that does not parse", () => {
   assert.throws(() => problems([["_next/static/chunks/a.js", `x=("${URL}"`]], REPO, () => true),
-                /_next\/static\/chunks\/a\.js:1:\d+: the bundle does not parse/);
+                /_next\/static\/chunks\/a\.js:1:\d+: the script does not parse/);
 });
 
 test("fails each link it cannot read, each path main does not hold, each other repository", () => {
@@ -189,6 +225,7 @@ test("fails each link it cannot read, each path main does not hold, each other r
                    "github.com/TinyAssets/Old and github.com/someone/else.git"],
     ["_next/static/chunks/a.js", `x="".concat(d,"/tree/main/gone"),y="${URL}/blob/main/"+p`],
     ["_next/static/chunks/b.js", 's=[{path:"tree/main/docs/gone-spec"},{a:"blob/main/gone.md"}]'],
+    ["developers/index.html", `<a href="${URL}/tree/main/docs\\new.md">`],
   ];
   assert.deepEqual(problems(files, REPO, held), [
     `index.html: ${URL}/blob/main/docs/gone: main holds no docs/gone`,
@@ -201,6 +238,7 @@ test("fails each link it cannot read, each path main does not hold, each other r
     "part built in the browser",
     "_next/static/chunks/b.js: tree/main/docs/gone-spec: main holds no docs/gone-spec",
     "_next/static/chunks/b.js: blob/main/gone.md: main holds no gone.md",
+    `developers/index.html: ${URL}/tree/main/docs/new.md: main holds no docs/new.md`,
   ]);
   assert.deepEqual(problems([["index.html", `${URL}/blob/main/docs/x`]], REPO, held), []);
   assert.throws(() => problems([["index.html", "no link"]], REPO, held), /no file links/);

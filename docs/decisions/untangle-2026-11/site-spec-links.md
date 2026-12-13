@@ -75,26 +75,43 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      link is read however it is written: with or without a scheme or `www.`, and with any
      query, fragment or `%xx`. It ends only at whitespace, `"`, a backtick, `<`, `>` or `${`.
      Every other character, `docs/a(1).md`'s brackets or a `'`, `,` or `;`, is part of the path
-     held to the tree (review 6320687609), and so is a backslash, which the browser reads as
-     `/` (review 6320726985). The one exception is a still-escaped text: the export's pages,
-     payloads and text files hold their links in JS and JSON strings, so there a backslash
-     that starts an escape (`\"`, `\\`, `\n`, `\u`) ends the link. A bundle's text is
-     TypeScript's decoded value, so `"/tree/main/docs\\new.md"` reads as `docs\new.md`.
+     held to the tree (review 6320687609).
+   - **One decoding step, as the browser reads (`textsOf`, reviews 6320726985 and
+     6320797007):** every file is first decoded by its syntax, so no escape is left in what is
+     read and no rule holds an exception for one:
+     - a bundle: its string literals and template texts, as TypeScript decodes them;
+     - a page: its markup with its scripts' bodies cut out and its entities decoded (`&amp;`,
+       `&lt;`, `&gt;`, `&quot;`, `&apos;` and numeric ones; React writes no other); each
+       JSON-LD script's strings; each other script's literals, except the strings of its
+       payload, `self.__next_f.push([1, s])`, which are joined and read as payload rows;
+     - a payload (`index.txt`, chosen by name, the page's own payload beside it, and a page's
+       inline payload): Next's rows, each a hex id and `:`, then a `T` row's length in bytes,
+       `,` and its raw text, or the row's tag letters (`I`, `HL`) and JSON up to its newline,
+       whose strings are read;
+     - a JSON file (`.json`, `.webmanifest`): its strings;
+     - any other file (`llms.txt`, `robots.txt`, `sitemap.xml`, CSS) as it is.
+     Then each backslash in each text is the `/` the browser reads it as (the URL standard
+     reads `\` as `/` in a special scheme's path): a page's `docs\new.md`, in its markup or
+     its payload's `docs\\new.md`, reads as `docs/new.md`, and a bundle's
+     `{path: "tree\\main\\x"}` as the route `tree/main/x`. A clone command's `.git\ncd` in a
+     payload is a newline once decoded, so the link ends at `.git`. On today's export the
+     check reads 294 links (284 in pages and payloads, 10 in bundles), and each holds.
    - **Why it reads them all:** the export prerenders every page, so a page's links stand there
      as full URLs whatever the source forwarded them through (an import of the record, a prop,
-     an object, a spread). A bundle is parsed with the site's own TypeScript, and each of its
-     string literals and template texts is read: the repository written out, and a text whose
-     first segment, after an optional `/`, is one of GitHub's repository routes (`ROUTES`:
-     `TREE`'s, `pull`, `releases`, `wiki`, `issues` and the rest) with a `/` before or after
-     it, with or without a ref. That is how a compiled template leaves a route
+     an object, a spread). A bundle holds the parts of a link a page builds in the browser.
+     Every decoded text is read alike: the repository written out, and a text whose first
+     segment, after an optional `/`, is one of GitHub's repository routes (`ROUTES`: `TREE`'s,
+     `pull`, `releases`, `wiki`, `issues` and the rest) with a `/` before or after it, with or
+     without a ref. That is how a compiled template leaves a route
      (`"".concat(d, "/tree/main/x")`), and how a value the browser joins after a `/` holds one
      (`{path: "tree/main/x"}` rendered as `` `${SITE.repo}/${doc.path}` ``, review
-     6320726985). Each is read alike: it fails when the bundle joins more after it, and is
-     otherwise held to the tree as a route. So the site names none of its own pages so in a
-     bundle. On today's export the rule accepts 9 of the bundles' 8,532 texts, all with their
-     `/`, and each holds; the 12 bare route words (`"search"` seven times, `"find"`, `"blob"`
-     twice each, `"activity"`) are values such as an input's type, and would each fail falsely
-     if read.
+     6320726985), in a bundle or as a prop in a page's payload. A page's markup and a plain
+     file are one text each, which starts with no route. Each route is read alike: it fails
+     when a script joins more after its literal, and is otherwise held to the tree. So the
+     site names none of its own pages so. On today's export the rule accepts 9 texts, all in
+     the bundles and with their `/`, and each holds; no payload string starts with a route;
+     the bundles' 12 bare route words (`"search"` seven times, `"find"`, `"blob"` twice each,
+     `"activity"`) are values such as an input's type, and would each fail falsely if read.
    - **What fails loudly (Fact 8):**
      - a bundle's link that runs to the end of its text when the bundle joins more after that
        text (`joinedAfter`):
@@ -112,14 +129,15 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
          `"".concat(d, "/tree/main/x")` reads as `x` and `"".concat(d, "/tree/main")` as the
          root. A link that ends before its text does (at a space, say) is whole whatever
          follows the text;
-     - a bundle that does not parse;
+     - a file it cannot decode: a script that does not parse, JSON that does not parse, or a
+       payload row that does not (no hex id and `:`, or a `T` row longer than the payload);
      - each link it reads, in a page or a bundle, that names no ref (`"".concat(d, "/tree")`),
        a ref other than main, or a route other than `TREE`'s and the two that name no path
        (`pull/<n>`, `releases/download/<tag>/<asset>`), such as `"".concat(d, "/wiki/Home")`;
        a ref the bundle joins on (`"".concat(d, "/tree/").concat(r, "/x")`) fails as built in
        the browser;
-     - a GitHub repository other than `platform_repo` named in a page or text file (a bundle's
-       others are its packages', such as core-js's licence);
+     - a GitHub repository other than `platform_repo` named outside a script's literal (a
+       script's others are its packages', such as core-js's licence);
      - a `platform_repo` that is no GitHub repository's URL;
      - an export that links the repository nowhere.
    - **Where the rule ends:** it reads literals and the joins the bundle's syntax writes. A
@@ -130,7 +148,13 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      - all six of today's links are property values (`s={specs:"".concat(d, "/tree/main/…")}`),
        so a client's `SITE.specs + "/" + slug` reads as the specs folder;
      - a route whose kind is in no text (`d + "/" + kind + "/main/x"`), or stands alone with
-       no `/` beside it (`[d, "tree", "main", x].join("/")`), is not read.
+       no `/` beside it (`[d, "tree", "main", x].join("/")`), is not read;
+     - the decoding knows Next's payload: its row format and the `self.__next_f.push([1, s])`
+       that carries it inline. A change to the row format fails the check, as a row that does
+       not parse. A renamed `__next_f` leaves its strings decoded once, as other script
+       literals; each row escape left in them reads as a `/` and more in the path (`\n` as
+       `/n`), so a link there reads as the browser's or fails, and `index.txt` is still read
+       as rows. Neither passes silently.
      A route client code fetches is not in the export, and a bundle's comments are not read,
      as no page shows them. No client component builds a repository link today.
    - **Where it runs:**

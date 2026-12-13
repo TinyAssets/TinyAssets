@@ -2,23 +2,24 @@
  * The links the site's static export (`out/`) makes into this repository each name a path of
  * main the tree holds (`git ls-files --cached`). It reads what ships, not how the source spells
  * it: the export prerenders every page, so a page's links are in its HTML and its payload as full
- * URLs however the source built them. A client bundle holds the parts of a link a page builds in
- * the browser, so it is parsed (the site's own TypeScript), and each of its string literals and
- * template texts is read for a link: the repository written out, or a text whose first segment,
- * after an optional `/`, is one of GitHub's repository routes (`ROUTES`) with a `/` before or
- * after it, with or without a ref, as a compiled template leaves it (`"".concat(d,
- * "/tree/main/x")`) or as a value joined on after a `/` (`"tree/main/x"`). A bare route word
- * (`"search"`) is no link. A link that runs to the end of its text fails when the
- * bundle joins more after that text (`joinedAfter`). So does each link it reads that names no
- * ref, a ref other than main, or a route other than `TREE`'s and `ELSEWHERE`'s, a GitHub
- * repository other than the legal record's `platform_repo` named in a page or text file, and a
- * bundle that does not parse.
+ * URLs however the source built them. A client bundle holds the parts of a link a page builds
+ * in the browser. Each file is first decoded as the browser reads it, by its syntax (`textsOf`),
+ * into texts in which every backslash is the `/` the browser reads it as. Then every text is
+ * read alike, for the repository written out, and for a route standing apart from the host: a
+ * text whose first segment, after an optional `/`, is one of GitHub's repository routes
+ * (`ROUTES`) with a `/` before or after it, with or without a ref, as a compiled template leaves
+ * it (`"".concat(d, "/tree/main/x")`) or as a value joined on after a `/` (`"tree/main/x"`). A
+ * bare route word (`"search"`) is no link. A link that runs to the end of a script's literal
+ * fails when the script joins more after it (`joinedAfter`). So does each link it reads that
+ * names no ref, a ref other than main, or a route other than `TREE`'s and `ELSEWHERE`'s, a
+ * GitHub repository other than the legal record's `platform_repo` named outside a script's
+ * literal, and a file it cannot decode.
  *
  *   npm run check:links    (after `npm run build`)
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, extname, join, relative, resolve } from "node:path";
+import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
@@ -30,9 +31,9 @@ const TREE = ["blob", "tree", "raw", "edit", "commits", "blame"];
 /** Its routes that name no path of the tree, which the check leaves alone. */
 const ELSEWHERE = [/^\/pull\/\d+$/, /^\/releases\/download\/[^/]+\/[^/]+$/];
 /**
- * GitHub's routes of a repository, the segment after `owner/name`. A bundle's text that starts
- * with one beside a `/` is read as a route of the repository, so the site names none of its own
- * pages so.
+ * GitHub's routes of a repository, the segment after `owner/name`. A text that starts with one
+ * beside a `/` is read as a route of the repository, so the site names none of its own pages
+ * so.
  */
 const ROUTES = [...TREE, "pull", "pulls", "releases", "wiki", "issues", "actions", "compare",
                 "commit", "discussions", "projects", "security", "pulse", "graphs", "network",
@@ -40,27 +41,24 @@ const ROUTES = [...TREE, "pull", "pulls", "releases", "wiki", "issues", "actions
                 "search", "forks", "stargazers", "watchers", "deployments", "packages",
                 "activity", "contributors"];
 /**
- * What a URL goes on with in a text: everything up to the whitespace, `"`, backtick, `<`, `>` or
- * `${` that ends it. Any other character is read as part of the path and held to the tree, a
- * backslash too (the browser reads one as `/`), except where the text is still `escaped`: the
- * export's pages, payloads and text files hold their links inside JS and JSON strings, so there
- * a backslash that starts an escape (`\"`, `\\`, `\n`, `\u`) ends the link. A bundle's text is
- * TypeScript's decoded value, so every backslash in it is the path's.
+ * What a URL goes on with in a decoded text: everything up to the whitespace, `"`, backtick,
+ * `<`, `>` or `${` that ends it. Any other character is read as part of the path and held to
+ * the tree; no escape is left to end it.
  */
-const goesOn = (escaped) => String.raw`(?:[^\s"\x60<>$\\]|\$(?!\{)|\\` +
-  (escaped ? String.raw`(?!["'\x60\\nrtux])` : "") + ")*";
+const GOES_ON = String.raw`(?:[^\s"\x60<>$]|\$(?!\{))*`;
 /** A GitHub repository written out, with or without a scheme or `www.`, and what follows it. */
-const written = (escaped) => new RegExp(String.raw`(?<![\w.-])(?:https?:)?(?://)?(?:www\.)?` +
-                                        String.raw`(github\.com|raw\.githubusercontent\.com)` +
-                                        String.raw`/([\w.-]+)/([\w.-]+)(${goesOn(escaped)})`, "g");
-const WRITTEN = { escaped: written(true), decoded: written(false) };
+const WRITTEN = new RegExp(String.raw`(?<![\w.-])(?:https?:)?(?://)?(?:www\.)?` +
+                           String.raw`(github\.com|raw\.githubusercontent\.com)` +
+                           String.raw`/([\w.-]+)/([\w.-]+)(${GOES_ON})`, "g");
 /**
- * A route of the repository as a bundle's text names it: its first segment, after an optional
- * `/`, is a route with a `/` before or after it (`"/tree/main/x"`, `"/tree"`, `"tree/main/x"`).
- * A bare route word (`"search"`, `"find"`, `"blob"`) is a value the bundle uses otherwise.
+ * A route of the repository standing apart from the host: a text's first segment, after an
+ * optional `/`, is a route with a `/` before or after it (`"/tree/main/x"`, `"/tree"`,
+ * `"tree/main/x"`). A bare route word (`"search"`, `"find"`, `"blob"`) is a value the bundles
+ * use otherwise. A page's markup and a plain file are one text each, which starts with no
+ * route.
  */
 const ROUTE_WORD = String.raw`(?:${ROUTES.join("|")})(?![\w.-])`;
-const PART = new RegExp(`^(?=/|${ROUTE_WORD}/)/?(${ROUTE_WORD})(${goesOn(false)})`);
+const PART = new RegExp(`^(?=/|${ROUTE_WORD}/)/?(${ROUTE_WORD})(${GOES_ON})`);
 /** What the check makes of a bundle's link the browser goes on to complete. */
 const BUILT = { unread: "it goes on with a part built in the browser" };
 
@@ -134,10 +132,10 @@ export function joinedAfter(literal) {
 }
 
 /**
- * A bundle's string literals and template texts, parsed by the site's own TypeScript. It fails
- * loudly on a bundle that does not parse, which the check could not read.
+ * A script's string literals and template texts, parsed by the site's own TypeScript. It fails
+ * loudly on a script that does not parse, which the check could not read.
  */
-function textsOf(code, file) {
+function literalsOf(code, file) {
   const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const host = ts.createCompilerHost({});
   host.getSourceFile = (name) => (name === file ? source : undefined);
@@ -146,7 +144,7 @@ function textsOf(code, file) {
   const [error] = program.getSyntacticDiagnostics(source);
   if (error !== undefined) {
     const { line, character } = source.getLineAndCharacterOfPosition(error.start ?? 0);
-    throw new Error(`${file}:${line + 1}:${character + 1}: the bundle does not parse: ` +
+    throw new Error(`${file}:${line + 1}:${character + 1}: the script does not parse: ` +
                     ts.flattenDiagnosticMessageText(error.messageText, " "));
   }
   const texts = [];
@@ -159,6 +157,103 @@ function textsOf(code, file) {
   };
   visit(source);
   return texts;
+}
+
+/** A JSON value's strings. */
+const stringsOf = (value) => (typeof value === "string" ? [{ text: value }]
+  : value !== null && typeof value === "object" ? Object.values(value).flatMap(stringsOf) : []);
+
+/** The strings of a JSON text, failing loudly on one that does not parse. */
+function jsonTexts(code, file) {
+  try {
+    return stringsOf(JSON.parse(code));
+  } catch (error) {
+    throw new Error(`${file}: its JSON does not parse: ${error.message}`);
+  }
+}
+
+/**
+ * The texts of a React payload, Next's rows (`index.txt`, and a page's inline payload): each row
+ * is a hex id, `:`, then a `T` row's length in bytes, `,` and its raw text, or a row's tag
+ * letters and JSON, up to its newline. A row that does not parse fails loudly.
+ */
+function rowTexts(payload, file) {
+  const bytes = Buffer.from(payload, "utf8");
+  const texts = [];
+  for (let at = 0; at < bytes.length;) {
+    const [head, id, length] = /^([0-9a-f]*):(?:T([0-9a-f]+),)?/
+      .exec(bytes.toString("latin1", at, at + 32)) ?? [];
+    const start = at + (head?.length ?? 0);
+    const end = length !== undefined ? start + Number.parseInt(length, 16)
+      : bytes.includes(0x0a, start) ? bytes.indexOf(0x0a, start) : bytes.length;
+    if (head === undefined || end > bytes.length) {
+      throw new Error(`${file}: a payload row does not parse at byte ${at}`);
+    }
+    const text = bytes.toString("utf8", start, end);
+    texts.push(...(length !== undefined ? [{ text }]
+      : jsonTexts(text.replace(/^[A-Z]*/, ""), `${file} row ${id}`)));
+    at = length !== undefined ? end : end + 1;
+  }
+  return texts;
+}
+
+/** Whether a page's script literal is a string of its payload: `self.__next_f.push([1, s])`. */
+function isPayload(literal) {
+  const [kind, text, ...more] = ts.isArrayLiteralExpression(literal.parent)
+    ? literal.parent.elements : [];
+  return text === literal && kind.getText() === "1" && more.length === 0
+    && ts.isCallExpression(literal.parent.parent)
+    && literal.parent.parent.expression.getText() === "self.__next_f.push";
+}
+
+const SCRIPT = /(<script\b([^>]*)>)([\s\S]*?)<\/script>/gi;
+const ENTITY = /&(?:#(\d+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos));/gi;
+const NAMED = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const entity = (_, decimal, hex, name) => (name ? NAMED[name.toLowerCase()]
+  : String.fromCodePoint(decimal ? Number(decimal) : Number.parseInt(hex, 16)));
+
+/**
+ * A page's texts: its markup with its scripts' bodies cut out and its entities decoded, each
+ * JSON-LD script's strings, each other script's literals, and its payload strings joined and
+ * read as rows.
+ */
+function pageTexts(code, file) {
+  const texts = [{ text: code.replace(SCRIPT, "$1</script>").replace(ENTITY, entity) }];
+  let payload = "";
+  for (const [, , attributes, body] of code.matchAll(SCRIPT)) {
+    if (/\btype="application\/ld\+json"/i.test(attributes)) {
+      texts.push(...jsonTexts(body, file));
+      continue;
+    }
+    for (const literal of literalsOf(body, `${file}.js`)) {
+      if (isPayload(literal)) {
+        payload += literal.text;
+      } else {
+        texts.push({ text: literal.text, literal });
+      }
+    }
+  }
+  return [...texts, ...rowTexts(payload, file)];
+}
+
+/** Whether a file of the export is a bundle the browser runs. */
+const isBundle = (file) => [".js", ".mjs"].includes(extname(file));
+
+/**
+ * The texts `code`, the export's file `file`, holds, each decoded as the browser reads it, by
+ * its syntax: a bundle's literals; a page's (`pageTexts`); a payload's rows (`index.txt`, by
+ * name, beside its page); a JSON file's strings; any other file as it is. A script's literal
+ * comes with its text (`literal`). In each text a backslash is the `/` the browser reads it as
+ * (the URL standard's special-scheme path), so no escape is left to end a link early.
+ */
+function textsOf(file, code) {
+  const texts = isBundle(file)
+    ? literalsOf(code, file).map((literal) => ({ text: literal.text, literal }))
+    : extname(file) === ".html" ? pageTexts(code, file)
+      : basename(file) === "index.txt" ? rowTexts(code, file)
+        : [".json", ".webmanifest"].includes(extname(file)) ? jsonTexts(code, file)
+          : [{ text: code }];
+  return texts.map((each) => ({ ...each, text: each.text.replaceAll("\\", "/") }));
 }
 
 /** The owner and name of a GitHub repository's URL. */
@@ -183,8 +278,7 @@ function bare(path) {
 /**
  * What a link into the repository asks of the tree: `{ path }` of main, `{}` for a route that
  * names none, or `{ unread }` with why the check cannot hold it to the tree. `rest` is what
- * follows `owner/name` on github.com, or a route and what follows it in a bundle's text (`raw`
- * false).
+ * follows `owner/name` on github.com, or a route and what follows it in a text (`raw` false).
  */
 function route(rest, { raw = false } = {}) {
   const path = bare(rest);
@@ -207,20 +301,20 @@ function route(rest, { raw = false } = {}) {
 }
 
 /**
- * Each link `text` makes into `repository` (owner/name), as `{ link, path }` or
- * `{ link, unread }`, and each other GitHub repository it names (`foreign`). A bundle's other
- * repositories are its packages' own (a licence's link), so only a page's are named. A bundle
- * (`bundle`, named `file`) is read text by text, and a link running to the end of a text the
- * bundle joins more after (`joinedAfter`) fails as built in the browser.
+ * Each link the export's file `file`, holding `code`, makes into `repository` (owner/name), as
+ * `{ link, path }` or `{ link, unread }`, and each other GitHub repository it names outside a
+ * script's literal (`foreign`): a script's others are its packages' own (a licence's link). A
+ * link running to the end of a script's literal the script joins more after (`joinedAfter`)
+ * fails as built in the browser.
  */
-export function linksIn(text, repository, { bundle = false, file = "bundle.js" } = {}) {
+export function linksIn(code, repository, { file = "index.html" } = {}) {
   const links = [];
   const foreign = [];
   const wanted = repository.toLowerCase();
-  const read = (piece, literal) => {
+  for (const { text: piece, literal } of textsOf(file, code)) {
     const built = (match) => literal !== undefined
       && match.index + match[0].length === piece.length && joinedAfter(literal);
-    for (const match of piece.matchAll(literal === undefined ? WRITTEN.escaped : WRITTEN.decoded)) {
+    for (const match of piece.matchAll(WRITTEN)) {
       const [link, host, owner, name, after] = match;
       const named = `${owner}/${name.replace(/\.git$/, "")}`;
       if (named.toLowerCase() !== wanted) {
@@ -232,24 +326,14 @@ export function linksIn(text, repository, { bundle = false, file = "bundle.js" }
         links.push({ link, ...(built(match) ? BUILT : route(after, { raw })) });
       }
     }
-    const part = literal === undefined ? null : PART.exec(piece);
+    const part = PART.exec(piece);
     if (part !== null) {
       const [link, kind, after] = part;
       links.push({ link, ...(built(part) ? BUILT : route(`/${kind}${after}`)) });
     }
-  };
-  if (bundle) {
-    for (const literal of textsOf(text, file)) {
-      read(literal.text, literal);
-    }
-  } else {
-    read(text);
   }
   return { links, foreign };
 }
-
-/** Whether a file of the export is a bundle the browser runs. */
-const isBundle = (file) => [".js", ".mjs"].includes(extname(file));
 
 /**
  * How `files` (path, text) fail the check: each link it cannot read, each path of main the tree
@@ -260,7 +344,7 @@ export function problems(files, repository, held) {
   const found = [];
   let read = 0;
   for (const [file, text] of files) {
-    const { links, foreign } = linksIn(text, repository, { bundle: isBundle(file), file });
+    const { links, foreign } = linksIn(text, repository, { file });
     read += links.length;
     for (const each of links) {
       if (each.unread !== undefined) {
