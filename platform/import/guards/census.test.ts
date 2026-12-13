@@ -753,8 +753,11 @@ describe("a published app", () => {
     const priv = join(f.work, "private");
     mkdirSync(out);
     mkdirSync(priv);
-    expect(buildBundles(f.copy, { out, private: priv, exclude: new Set([FOUNDER]), tiers: TIERS }))
-      .toMatchObject({ bundled: 3, excluded: 1, refused: {}, held: { published_app: 1 } });
+    const summary = buildBundles(f.copy, { out, private: priv, exclude: new Set([FOUNDER]),
+                                           tiers: TIERS });
+    expect(summary).toMatchObject({ bundled: 3, excluded: 1 });
+    expect(summary.refused).toEqual({});
+    expect(summary.held).toEqual({ published_app: 1 });
     expect(readdirSync(priv)).toContain(keyOf(FOUNDER));
     expect(JSON.parse(readFileSync(join(priv, HELD), "utf8")))
       .toMatchObject({ held: { published_app: 1 } });

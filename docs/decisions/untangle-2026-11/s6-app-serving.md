@@ -43,9 +43,11 @@ The research, with every cite, is the PR body's.
    `app/#<the slug's digest>`, never the slug). It holds the owner beside its tree, as
    `never_admitted` does, in the census and the bundle builder alike (`census.ts`
    `ownerProblems`, which replaces `admissionProblems`): the owner's tree is still measured,
-   the others go on, the census reads not ready and both commands exit 3. The precedent is
-   the old spend cap (`r5-import.md` decision 6): counted loudly, built for from the census's
-   numbers.
+   the others go on, the census reads not ready and both commands exit 3: the bundle builder
+   while it refused an owner or held one, an excluded owner too (`cli.ts`, its summary's
+   `held`; review 6319189315: an excluded publisher alone left the bundle step green). The
+   precedent is the old spend cap (`r5-import.md` decision 6): counted loudly, built for from
+   the census's numbers.
    - **The stop is the window's own** (review 6318933554: the exit alone stops nothing, as
      `window.sh` keeps `bundle/out` on status 3 and `close` checks only owners with a staging
      index). The bundle builder writes `held.private.json` (`bundle.ts` `HELD`), counted by
@@ -87,13 +89,16 @@ The research, with every cite, is the PR body's.
    cites only what outlasts it (`commitments-table.md`, the cutover's own checks are not rows).
    So the row moves either to `proven-by-test-only` on S6's serving, which outlasts the
    cutover, or, the census counting none, to the table's "Not rows" as the window's own check.
-   Either is `untangle/s6-app-serving-2`'s, and once `untangle/window-owed-check` (#6071)
-   lands, its refusal keeps the window shut until one is done.
+   Either is `untangle/s6-app-serving-2`'s, and `untangle/window-owed-check`'s refusal
+   (#6071, on main) keeps the window shut until one is done.
 
 ## Found while building (Fact 17)
 
 - `rules.ts`'s reason for dropping `.published` misnamed what it holds: it holds the apps'
   bindings as well as the commons. Fixed here (decision 2).
+- The renames left old names behind: `shapes-census.md` named `limitWords`, corrected in
+  place; Step 20's S6 line in `tasks.md` pointed at Step 5's item 7, now ticked, and names
+  the first owed line below instead.
 - The commons' listings go dark at `routes` too: owed below, with their own count and hold.
 
 ## Retro-check (Fact 17)
@@ -106,8 +111,8 @@ The research, with every cite, is the PR body's.
 - Open PRs at main `1eb34e9d2`: #6071, #6070, #6069, #6068 and #6067 edit
   `docs/commitments.md` and `tasks.md` (other rows and lines; #6071 and #6068 also
   `commitments-table.md`'s counts, which this PR leaves as they are: the row stays owed).
-  None touches the importer. #6070 and #6067 have merged since (main `e09e9cf04`, merged
-  here); #6071's gate, still open, is what will keep this row load-bearing. #6034, #5692
+  None touches the importer. #6070, #6067 and #6071 have merged since (merged here);
+  #6071's gate is what keeps this row load-bearing. #6034, #5692
   and #5343 touch none of these files.
 
 ## Owed
