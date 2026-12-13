@@ -112,8 +112,8 @@ real move (Direction 5). Below are the facts, the design, and the proposed split
    its rule files among them, stays writable inside the confinement, so ADR-040's "on your
    computer, your rule files are editable there" holds (section 7).
 2. **Then the grant** (`untangle/desktop-folders`; built as `desktop-folders.md` says, which
-   decides that a withdrawal leaves a live run as it started, and owes the agent's being told
-   to `untangle/desktop-folders-told`):
+   decides that a withdrawal leaves a live run as it started; the agent's being told is built
+   as `desktop-folders-told.md` says):
    - One folder per pick: `showOpenDialog(window, {properties: ["openDirectory"]})`, its path's
      real path taken once.
    - Kept in the app's own data beside the owner's other settings on this computer (`setting.ts`,
@@ -125,8 +125,9 @@ real move (Direction 5). Below are the facts, the design, and the proposed split
    - Each granted folder joins the run's profile and goes to the CLI as record data
      (`cli.folders.argv_each`: Claude Code `--add-dir {folder}`, Codex `--add-dir`, Gemini
      `--include-directories`; pi none), so no provider code is added (Direction 2).
-   - The agent is told which folders it has, by path, in the run's start; the doors never learn
-     them.
+   - The agent is told which folders it has, by path, as its run starts: `TA_FOLDERS`, a JSON
+     array of the folders its run took, which the starter's `AGENTS.md` names, every engine
+     alike (`desktop-folders-told.md`); the doors never learn them.
    - A run that touches a folder outside the grant fails at the OS's refusal (`EPERM` or
      `EACCES`), which the agent sees as its tool's error.
 

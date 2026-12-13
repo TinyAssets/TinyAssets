@@ -19,7 +19,7 @@ import { dirname, join } from "node:path";
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type InstallState, LINK_VERSION } from "../../contract/src/device.ts";
+import { FOLDERS_ENV, type InstallState, LINK_VERSION } from "../../contract/src/device.ts";
 import {
   DEVICE_HEADER, EGRESS_ORIGIN, RUN_HEADER, RUNNER_HEADER, runUrls, SYNC_HEADER,
 } from "../../contract/src/egress.ts";
@@ -720,6 +720,8 @@ console.log(JSON.stringify({ type: "view", text }));`);
     expect(reach.write).toEqual([layout.workspace,
                                  engineHome(layout, served().get("claude-code")!)]);
     expect(reach.granted).toEqual([project]);
+    // Its agent is told the folders it took, and only those, whatever its engine.
+    expect(JSON.parse((seen["env"] as Record<string, string>)[FOLDERS_ENV]!)).toEqual([project]);
     const argv = seen["argv"] as string[];
     expect(argv.filter((arg, at) => arg === "--add-dir" || argv[at - 1] === "--add-dir"))
       .toEqual(["--add-dir", project]);
@@ -751,6 +753,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
     const reach = JSON.parse((seen["env"] as Record<string, string>)["TA_REACH"]!) as Reach;
     expect(reach.granted).not.toContain(project);
     expect(seen["argv"]).not.toContain("--add-dir");
+    expect((seen["env"] as Record<string, string>)[FOLDERS_ENV]).toBe("[]");
     // Granted again: the next run takes it.
     const run = `run_${"6".repeat(32)}`;
     device.folders = [project];
@@ -761,6 +764,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
     expect((JSON.parse((next["env"] as Record<string, string>)["TA_REACH"]!) as Reach).granted)
       .toContain(project);
     expect(next["argv"]).toContain("--add-dir");
+    expect((next["env"] as Record<string, string>)[FOLDERS_ENV]).toBe(JSON.stringify([project]));
     await closed(device);
   });
 
