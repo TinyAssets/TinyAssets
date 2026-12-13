@@ -119,7 +119,8 @@ owed rows join that branch, as the user asked: no gate system of our own here.
    (`ci/kit/cutover.ts`), and then the files are on that tree again. Since a staying file may not
    read the manifest once it goes (the cutover's guard, which refused the first cut, a test file
    reading it), the check is a module, and the manifest's anchored edit of it takes out that
-   reading; the test file's exact edit takes that reading's test. The module is why: an anchored
+   reading; the test file's exact edit takes that reading's test (and both take the table's
+   command and its tests with the window, `window-owed-check.md`). The module is why: an anchored
    edit of the test file would set the whole test aside on the dry run's tree, so the table would go
    unchecked there.
 6. **The doc home.** `scripts/check_shapes.py`'s `DOC_HOMES` registers `docs/commitments.md`,
