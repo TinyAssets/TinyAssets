@@ -85,8 +85,8 @@ async function reset(): Promise<void> {
 /**
  * How far the tests' clock runs ahead of the host's. The objects run in the test's isolate and
  * read its fake `Date`, but the runtime fires an alarm by the host's clock: a look the code arms
- * at once, or a retry's back-off on, comes due a day after the run, so every look in a test is
- * the one the test runs (`runDurableObjectAlarm`), and time passes only as the test moves it.
+ * at once, or a retry's back-off on, lies a day past the host's clock, so every look in a test
+ * is the one the test runs (`runDurableObjectAlarm`), and time passes only as the test moves it.
  */
 const AHEAD_MS = 24 * 3600_000;
 
