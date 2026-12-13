@@ -125,8 +125,8 @@ its table names the new site with its reason, whichever lands second.
 
 ## Owed
 
-- [ ] The commitments table's `no-model-call` row moved to `proven-by-test-only`, citing
+- [x] The commitments table's `no-model-call` row moved to `proven-by-test-only`, citing
   `platform/ci/guards/model-calls.test.ts` "finds a model call, a value of pi-ai and the
   runtime's fetch in a Worker's bundle only", decision 3's counts in its log updated and the
-  `tasks.md` line naming `untangle/no-model-call-guard` ticked: on #6065 before it merges, or
-  the next PR to touch `docs/commitments.md` after.
+  `tasks.md` line naming `untangle/no-model-call-guard` ticked: done in this PR, after #6065
+  merged.
