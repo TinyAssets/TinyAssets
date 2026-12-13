@@ -162,6 +162,27 @@ test("reads every character as promised, and as one of the alphabet's reads", ()
   }
 });
 
+test("reads a link that climbs out and back in as the repository the browser reaches", () => {
+  // Climbing out takes more than the enumeration's four characters. A link the browser takes
+  // into the repository reads as its resolved URL does; one written as of the repository that
+  // the browser takes elsewhere leaves it; another repository's link stays its own.
+  for (const start of [URL, `${URL}/tree/main/docs`, "https://github.com/vercel/next.js"]) {
+    for (const dots of ["..", "%2e%2e", ".%2e", "%2E."]) {
+      for (let levels = 1; levels <= 4; levels += 1) {
+        for (const into of [REPO, "TinyAssets/name", "owner/name", "name", "someone/else"]) {
+          const link = `${start}${`/${dots}`.repeat(levels)}/${into}/blob/main/docs/x`;
+          const reached = new globalThis.URL(link);
+          const [, owner, name] = reached.pathname.split("/");
+          const expected = `${owner}/${name}`.toLowerCase() === REPO.toLowerCase()
+            ? paths(row(0, { href: reached.href }), PAYLOAD)
+            : start.startsWith(URL) ? ["it leaves the repository"] : [];
+          assert.deepEqual(paths(row(0, { href: link }), PAYLOAD), expected, link);
+        }
+      }
+    }
+  }
+});
+
 test("reads a value holding JSON as its strings, and refuses one that does not parse", () => {
   const jsonLd = JSON.stringify({ "@graph": [{ license: `${URL}/blob/main/LICENSE` }] });
   const script = ["$", "script", null, { type: "application/ld+json",
@@ -341,7 +362,12 @@ test("fails each link it cannot read, each path main does not hold, each other r
     // A sentence ends after a document's link; a value's closing punctuation is its path's.
     ["llms.txt", `See ${URL}/blob/main/docs/x.`],
     ["developers/index.txt", row(0, [`${URL}/blob/main/docs/x.`, `${URL}/tree/main/../../../x/y`,
-                                    `${URL}/blob/main/docs/gone/../x`])],
+                                    `${URL}/blob/main/docs/gone/../x`,
+                                    `${URL}/../name/blob/main/docs/x`,
+                                    `${URL}/%2e%2e/name/blob/main/docs/x`])],
+    // The repository a link names is the one the browser reaches.
+    ["_next/static/chunks/c.js",
+     'x="https://github.com/vercel/next.js/../../TinyAssets/TinyAssets/blob/main/gone.md"'],
   ];
   assert.deepEqual(problems(files, REPO, held), [
     `index.html: ${URL}/blob/main/docs/gone: main holds no docs/gone`,
@@ -358,6 +384,12 @@ test("fails each link it cannot read, each path main does not hold, each other r
     `developers/index.txt: ${URL}/blob/main/docs/x.: main holds no docs/x.`,
     `developers/index.txt: ${URL}/tree/main/../../../x/y: the check cannot read it: it leaves ` +
     "the repository",
+    `developers/index.txt: ${URL}/../name/blob/main/docs/x: the check cannot read it: it leaves ` +
+    "the repository",
+    `developers/index.txt: ${URL}/%2e%2e/name/blob/main/docs/x: the check cannot read it: it ` +
+    "leaves the repository",
+    "_next/static/chunks/c.js: https://github.com/vercel/next.js/../../TinyAssets/TinyAssets/" +
+    "blob/main/gone.md: main holds no gone.md",
   ]);
   assert.deepEqual(problems([["index.html", `${URL}/blob/main/docs/x`]], REPO, held), []);
   assert.throws(() => problems([["index.html", "no link"]], REPO, held), /no file links/);

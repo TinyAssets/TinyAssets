@@ -77,10 +77,15 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      Every other character, `docs/a(1).md`'s brackets or a `'`, `,` or `;`, is part of the path
      held to the tree (review 6320687609), save closing punctuation (`.`, `,`, `:`, `;`, `!`)
      at the end of a link in a document, where it ends a sentence; in a value it is the path's,
-     so `AGENTS.md.` in a payload fails as `main holds no AGENTS.md.` (review 6321190514). The
-     path is where the URL standard's parser (Node's `URL`) takes the browser: no query or
-     fragment, `.` and `..` resolved (`docs/gone/../x` reads as `docs/x`), `%xx` decoded; a
-     link whose `..` leaves the repository fails as "it leaves the repository".
+     so `AGENTS.md.` in a payload fails as `main holds no AGENTS.md.` (review 6321190514). A
+     link is read where the URL standard's parser (Node's `URL`) takes the browser, whole and
+     in one parse (`reached`): no query or fragment, `.` and `..` resolved (`docs/gone/../x`
+     reads as `docs/x`), `%xx` decoded. The repository it names is the first two segments of
+     that path, compared without case, and the path after them is held to the tree. So a link
+     written as this repository's that the browser takes elsewhere (`…/TinyAssets/../name/…`,
+     `…/%2e%2e/name/…`) fails as "it leaves the repository", and another repository's link
+     that the browser takes into this one (`github.com/vercel/next.js/../../TinyAssets/
+     TinyAssets/blob/main/gone.md`, in a bundle too) is held to the tree (review 6321356073).
    - **One decoding step, then a refusal where it cannot read an end (`textsOf`, reviews
      6320726985 and 6320797007, and the review of `5d1f11698`):** every file is first decoded by
      its syntax, so no escape is left in what is read and no rule holds an exception for one:
@@ -135,9 +140,13 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      path percent-encode set and a C0 control, which it strips from a URL's ends), a no-break
      space for other whitespace, and `x` for every other character: 24 characters, over
      346,201 ends, in 3.5 s. A second test guards the alphabet: every ASCII character, and a
-     no-break space, U+2028, U+FEFF and `é`, must read in six places as some character of the
-     alphabet does, so a character the check comes to read differently fails until the
-     alphabet holds it.
+     no-break space, U+2028, U+FEFF and `é`, must read in six places as the model says and as
+     some character of the alphabet does, so a character the check comes to read differently
+     fails until the alphabet and the model hold it. Climbing out of a repository takes more
+     than four characters, so a third test reads 240 links that climb one to four levels
+     (`..`, `%2e%2e`, `.%2e`, `%2E.`) from this repository's root, from `tree/main/docs` and
+     from another repository, back into this one, another, `owner/name` or one segment: each
+     reads as its URL resolved by Node's `URL` does, or leaves the repository.
      On today's export the check reads 294 links (284 in pages and payloads, 10 in bundles),
      as before; none is refused, and each holds.
    - **Why it reads them all:** the export prerenders every page, so a page's links stand there

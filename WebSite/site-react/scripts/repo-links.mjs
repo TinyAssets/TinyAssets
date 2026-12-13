@@ -10,9 +10,11 @@
  * `/`, is one of GitHub's repository routes (`ROUTES`) with a `/` before or after it, with or
  * without a ref, as a compiled template leaves it (`"".concat(d, "/tree/main/x")`) or as a
  * value joined on after a `/` (`"tree/main/x"`). A bare route word (`"search"`) is no link. A
- * link's path is where the URL standard's parser takes the browser (`bare`): no query or
- * fragment, `.` and `..` resolved, `%xx` decoded; in a document, closing punctuation after a link
- * ends the sentence, and in a value it is part of the path. A link that runs to the end of a
+ * link is read where the URL standard's parser takes the browser (`reached`), whole and in one
+ * parse: no query or fragment, `.` and `..` resolved, `%xx` decoded, and the repository it names
+ * is the first two segments of that path, so a `..` can neither leave this repository unseen
+ * nor bring another's link into it; in a document, closing punctuation after a link ends the
+ * sentence, and in a value it is part of the path. A link that runs to the end of a
  * script's literal fails when the script joins more after it (`joinedAfter`). So does a value's
  * link to a path whose end the check cannot read: where the browser, which drops tabs, CRs and
  * LFs and encodes marks, would add anything but marks to the path before other whitespace or
@@ -50,7 +52,7 @@ const ROUTES = [...TREE, "pull", "pulls", "releases", "wiki", "issues", "actions
                 "activity", "contributors"];
 /**
  * The characters the check reads a link's text by, besides whitespace and what the URL
- * standard's parser reads in a path (`bare`). The ends of a link: marks, characters the browser
+ * standard's parser reads in a path (`reached`). The ends of a link: marks, characters the browser
  * percent-encodes into a path, which a page or a value also uses to end a URL (an attribute's
  * quote, a tag); and a template's substitution, `${`. `DROPPED`: the whitespace the browser
  * drops from a URL, reading on past it. `CLOSING`: the punctuation that ends a sentence after a
@@ -321,40 +323,39 @@ export function repositoryOf(url) {
   return named;
 }
 
-/** A repository's URL, which a link's rest after `owner/name` is read on from, and its path. */
-const AT = new URL("https://repository.invalid/owner/name");
 /** Closing punctuation that ends a document's sentence after a link. */
 const CLOSED = new RegExp(`[${literal(CHARACTERS.CLOSING)}]+$`);
 
-/**
- * Where a link's `rest`, after `owner/name`, takes the browser in the repository, as the URL
- * standard's parser reads it (no query or fragment, `.` and `..` resolved), `%xx` decoded; or
- * `undefined` where it leaves the repository. In a `document`, closing punctuation after the link
- * ends the sentence, not the path; in a value it is part of the path.
- */
-function bare(rest, document) {
-  const { pathname } = new URL(AT.href + (document ? rest.replace(CLOSED, "") : rest));
-  if (pathname !== AT.pathname && !pathname.startsWith(`${AT.pathname}/`)) {
-    return undefined;
-  }
-  const path = pathname.slice(AT.pathname.length);
+/** `text` with its `%xx` decoded, or as it is where they do not decode. */
+function decoded(text) {
   try {
-    return decodeURIComponent(path);
+    return decodeURIComponent(text);
   } catch {
-    return path;
+    return text;
   }
 }
 
 /**
- * What a link into the repository asks of the tree: `{ path }` of main, `{}` for a route that
- * names none, or `{ unread }` with why the check cannot hold it to the tree. `rest` is what
- * follows `owner/name` on github.com, or a route and what follows it in a text (`raw` false).
+ * Where the URL `url` takes the browser, as the URL standard's parser resolves it (no query or
+ * fragment, `.` and `..` resolved), `%xx` decoded: the repository, the first two segments of its
+ * path (`named`, `owner/name`, undefined where there are not two), and the rest of the path
+ * after them (`path`). In a `document`, closing punctuation after the link ends the sentence,
+ * not the path; in a value it is part of the path.
  */
-function route(rest, { raw = false, document = false } = {}) {
-  const path = bare(rest, document);
-  if (path === undefined) {
-    return { unread: "it leaves the repository" };
-  }
+function reached(url, document) {
+  const { pathname } = new URL(document ? url.replace(CLOSED, "") : url);
+  const [, owner, name, ...rest] = pathname.split("/");
+  return { named: owner && name ? `${decoded(owner)}/${decoded(name).replace(/\.git$/, "")}`
+             : undefined,
+           path: decoded(rest.map((each) => `/${each}`).join("")) };
+}
+
+/**
+ * What a link into the repository asks of the tree: `{ path }` of main, `{}` for a route that
+ * names none, or `{ unread }` with why the check cannot hold it to the tree. `path` is the path
+ * after `owner/name`, on github.com or on the raw host (`raw`).
+ */
+function route(path, { raw = false } = {}) {
   if (raw) {
     const at = /^\/(?:refs\/heads\/)?([^/]+)\/(.+)$/.exec(path);
     return at === null ? { unread: "it names no ref and path on the raw host" }
@@ -385,30 +386,38 @@ export function linksIn(code, repository, { file = "index.html" } = {}) {
   const foreign = [];
   const wanted = repository.toLowerCase();
   for (const { text: piece, literal, document } of textsOf(file, code)) {
-    const asks = (match, rest, raw) => {
+    const asks = (match, path, raw) => {
       const end = match.index + match[0].length;
       if (literal !== undefined && end === piece.length && joinedAfter(literal)) {
         return BUILT;
       }
-      const asked = route(rest, { raw, document });
+      const asked = route(path, { raw });
       return !document && asked.path !== undefined && READS_ON.test(piece.slice(end))
         ? ENDLESS : asked;
     };
-    for (const match of piece.matchAll(WRITTEN)) {
-      const [link, host, owner, name, after] = match;
-      const named = `${owner}/${name.replace(/\.git$/, "")}`;
-      if (named.toLowerCase() !== wanted) {
-        if (literal === undefined) {
-          foreign.push(named);
-        }
-      } else {
-        links.push({ link, ...asks(match, after, host !== "github.com") });
+    /**
+     * Reads `match`, the URL `url` written as of the repository `written`: the repository it
+     * names is the one the browser reaches, resolved with its path in one parse.
+     */
+    const reads = (match, url, written, raw) => {
+      const { named, path } = reached(url, document);
+      if (named?.toLowerCase() === wanted) {
+        links.push({ link: match[0], ...asks(match, path, raw) });
+      } else if (written.toLowerCase() === wanted) {
+        links.push({ link: match[0], unread: "it leaves the repository" });
+      } else if (named !== undefined && literal === undefined) {
+        foreign.push(named);
       }
+    };
+    for (const match of piece.matchAll(WRITTEN)) {
+      const [, host, owner, name, after] = match;
+      reads(match, `https://${host}/${owner}/${name}${after}`,
+            `${owner}/${name.replace(/\.git$/, "")}`, host !== "github.com");
     }
     const part = PART.exec(piece);
     if (part !== null) {
-      const [link, kind, after] = part;
-      links.push({ link, ...asks(part, `/${kind}${after}`, false) });
+      const [, kind, after] = part;
+      reads(part, `https://github.com/${repository}/${kind}${after}`, repository, false);
     }
   }
   return { links, foreign };
