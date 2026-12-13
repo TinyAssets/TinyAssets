@@ -187,10 +187,11 @@ It never counts as "absent".
    version before's by more than `margin_pct` points fails the read; under the floor its
    errors decide nothing, and the line says what did. A read that fails fails it too, never
    a pass. **A failed smoke or health read takes the run back in the same apply job**, by
-   mode `rollback`'s rules over the run's own rollout record (below), then stops the run red,
-   its message the failure and each Worker's way back: every Worker the run moved, callers
-   first, to the version its rollout line in the plan names, stopping at the first that line
-   says a rollback stops at. A rollback that itself stops says so beside the failure, naming
+   mode `rollback`'s rules over the run's own rollout record (below), runs the platform canary
+   as `rollback` does, then stops the run red, its message the failure, each Worker's way back
+   and the canary's answer: every Worker the run moved, callers first, to the version its
+   rollout line in the plan names, stopping at the first that line says a rollback stops at.
+   A rollback that itself stops says so beside the failure (no canary, as in `rollback`), naming
    the Workers it took back and those left where they stand; `rollback` of the run takes the
    rest back. Any other stop (a deployment Cloudflare refused, or one read back otherwise) is
    not a verdict on the version, and leaves the run where it stands for `rollback`. The

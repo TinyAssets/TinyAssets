@@ -29,15 +29,20 @@ test-world `timeframe` first. The research came first (Fact 14).
 
 1. **The test world's time.** `Deployed` records the clock at each deployment (a held account's
    first, from always); a `logged` version counts in a query's `[from, to)` only while a
-   deployment served it above 0% then, and a `kept` one only while it served (`since`, `until`).
+   deployment listed it then, 0% too (Workers Logs record the requests that carry a version
+   override, gradual-deployments page "Version overrides", read 2026-12-13; review 4906510507),
+   and a `kept` one only while it served (`since`, `until`).
    The two-run smoke test deletes nothing, and the any-version test deploys with `--yes` through
    the splits while `older-doors` sits in the hour.
 2. **One rollback, two callers.** `rollbackOf` is mode `rollback`'s whole decision before any
    change (the record read and held to Cloudflare, each Worker's way back, callers first, the
    forward-only stop, the unknown-code stop), and `rollBack` its action (each a deployment, read
-   back). Mode `rollback` says `rollbackOf`'s lines and applies; a deploy's failed gate calls the
-   same two over the run's own record, `deploy:rollout:<run id>`: exactly `--mode rollback
-   --record <this run>`, at once. The record, not the run's in-memory read, because a re-run
+   back). Mode `rollback` says `rollbackOf`'s lines and applies, then its row's after-step runs
+   the platform canary; a deploy's failed gate (`takenBack`) calls the same two over the run's
+   own record, `deploy:rollout:<run id>`, then the same row's after-step itself
+   (`MODES.rollback.report.after`), so the two cannot drift: `--mode rollback --record <this
+   run>`, at once. (As first built it ran no canary; review 4906510503 found the gap: the kit
+   runs the canary after every rollback.) The record, not the run's in-memory read, because a re-run
    attempt keeps its first attempt's record while its own read sees that attempt's versions.
 3. **The gates trigger it, at every share below 100.** A throw of `smoke` or `healthy`, a read that
    fails included (Argo's `Error` aborts too, and real traffic is on an unread version), takes the
@@ -51,26 +56,30 @@ test-world `timeframe` first. The research came first (Fact 14).
    rollback makes is named by approved lines, so the apply job's hold stands as it is: no branch,
    no second path.
 5. **It stops red, saying everything.** A stopped run reports only its message (`main`), so the
-   message is the gate's failure, then "the run took itself back by the rollout record ...:" and
-   each line of the rollback. A rollback that itself stops is named beside the failure; a
+   message is the gate's failure, then "the run took itself back by the rollout record ...:",
+   each line of the rollback, and the canary's answer ("then the platform canary passed" or its
+   failure, "and stops"). A rollback that itself stops is named beside the failure, with no
+   canary, as mode `rollback` runs none after a stop; a
    deployment refused midway names the Workers taken back and those left where they stand, and
    `--mode rollback --record <id>` to take the rest back (mode `rollback` gains this too). A
    half-rolled deploy is never reported as the gate's stop alone (Fact 8).
-6. **The apply job's timeout stays 50.** A rollback adds a deployment and read-back per Worker
-   taken back: about 4 s each typical, up to 65 s (`READ_BACK`), under half a minute for six
-   typical and 6.5 minutes at most; the arithmetic beside the timeout says so.
+6. **The apply job's timeout stays 50.** A rollback takes the place of the stages left: a
+   deployment and read-back per Worker taken back, about 4 s each typical, up to 65 s
+   (`READ_BACK`), under half a minute for six typical and 6.5 minutes at most, as the 100%
+   stage's are; then the canary a passing run ends with too (3 minutes in run 49069307961,
+   `deploy-splits.md` decision 5; its own workflow bounds it at 20, `platform-canary.yml`).
+   So a run that takes itself back is never longer than one that passes; the arithmetic beside
+   the timeout says so.
 
 ## Behaviour changed on purpose
 
 - A failed smoke (at 0%, 10% or 50%) or health read no longer leaves the run split: the run takes
-  itself back by its record and stops; its message names each Worker's way back.
+  itself back by its record, runs the platform canary and stops; its message names each Worker's
+  way back and the canary's answer.
 - Mode `rollback` stopped midway names who it took back and who is left.
 
 ## Left, each with its reason
 
-- **The canary does not run after a gate's rollback.** The run stops red; each deployment back is
-  read back, and the scheduled platform canary (`platform-canary.yml`) checks the platform on its
-  own schedule. Running it from a stop's path would be a second report path.
 - **A stop of a Cloudflare read or deployment stays manual** (decision 3).
 
 ## Owed

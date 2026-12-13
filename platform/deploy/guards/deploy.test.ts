@@ -378,12 +378,15 @@ class Deployed extends Map<string, { version: string; percentage: number }[]> {
     return now === undefined ? [] : [now, ...this.#past.get(script) ?? []];
   }
 
-  /** Whether a deployment of `script` served `version` above 0% at an instant of `[from, to)`. */
+  /**
+   * Whether a deployment of `script` listed `version` at an instant of `[from, to)`: at 0% too,
+   * where a request carrying its override reaches it (Cloudflare's version-overrides page).
+   */
   served(script: string, version: string, from: number, to: number): boolean {
     const since = this.#since.get(script) ?? [];
     return this.history(script).some((serving, at) => (since[at]! < to
       && (at === 0 ? Infinity : since[at - 1]!) > from
-      && serving.some((each) => each.version === version && each.percentage > 0)));
+      && serving.some((each) => each.version === version)));
   }
 }
 
@@ -780,7 +783,8 @@ function world(options: WorldOptions = {}) {
   /**
    * Workers Logs' count of one Worker's invocation logs over the query's `[from, to)`, by version
    * and outcome, as Cloudflare's `telemetry.query` answers a calculations view (`logged`): each
-   * version's while a deployment served it above 0% then, or a `kept` one's while it served.
+   * version's while a deployment listed it then (at 0% too: Workers Logs log an override's
+   * requests by their version), or a `kept` one's while it served.
    */
   const counted = (query: Json): Response => {
     const parameters = query["parameters"] as { filters: Json[]; groupBys: Json[];
@@ -3620,8 +3624,9 @@ describe("the rollout record and mode rollback", () => {
     /**
      * That the run took itself back by `planned`'s rollout lines once `failing`'s gate failed:
      * every Worker it moved, callers first, a deployment of the version before its line names,
-     * read back, after the run's last `versions deploy`; the rest untouched. `stopped` is the
-     * run's stop, which names each Worker's way back.
+     * read back, after the run's last `versions deploy`; the rest untouched; then the platform
+     * canary, as after mode rollback. `stopped` is the run's stop, which names each Worker's
+     * way back and the canary's answer.
      */
     const tookBack = (w: ReturnType<typeof world>, planned: readonly string[], failing: string,
                       stopped: string) => {
@@ -3638,6 +3643,12 @@ describe("the rollout record and mode rollback", () => {
           "100%"), worker).toBe(moved.includes(worker));
       }
       expect(stopped).toContain("the run took itself back by the rollout record deploy:rollout:");
+      const backed = w.events.findLastIndex((event) =>
+        /^cf POST \/accounts\/a+\/workers\/scripts\/[a-z-]+\/deployments$/.test(event));
+      expect(w.events.slice(last).filter((event) => /^node canary\.ts .*--full/.test(event)))
+        .toEqual(["node canary.ts --full"]);
+      expect(w.events.indexOf("node canary.ts --full", last)).toBeGreaterThan(backed);
+      expect(stopped).toMatch(/; then the platform canary passed, and stops$/);
     };
     /** The stop `run` makes, which it must make. */
     const stopOf = async (run: Promise<unknown>): Promise<string> => {
@@ -3751,6 +3762,38 @@ describe("the rollout record and mode rollback", () => {
         "back$"));
       expect(serving(w)[NAMES["gateway"]!]).toBe(
         `${gateway}@${SPLITS[0]},before-gateway@${100 - SPLITS[0]!}`);
+    });
+
+    it("names the platform canary's failure after a gate's rollback in the same stop",
+       async () => {
+      const gateway = MADE_ID(WORKERS.indexOf("gateway") + 1);
+      const w = world({ held: true, logged: fine({ [gateway]: [150, 30] }) });
+      waited(w);
+      const { spawn } = w.io;
+      Object.assign(w.io, { spawn: ((command: string, argv: readonly string[], options: object) => {
+        const done = spawn(command, argv, options);
+        return argv.includes("--full") ? { ...done, status: 3 } : done;
+      }) as unknown as Io["spawn"] });
+      const stopped = await stopOf(runMode(w, "dark", ["--yes"], RUN));
+      expect(stopped).toMatch(new RegExp(`^${NAMES["gateway"]} at ${SPLITS[0]}%: .*: the run ` +
+        "took itself back by the rollout record deploy:rollout:7001: .*; then the platform " +
+        "canary failed \\(exit 3\\), and stops$"));
+      expect(serving(w)[NAMES["gateway"]!]).toBe("before-gateway@100");
+    });
+
+    it("counts a version's invocations while its deployment lists it, at 0% too: requests " +
+       "carrying its override", async () => {
+      // The doors' only invocations in the last hour are a version's at 0%, since taken back:
+      // the plan's read counts them, as Workers Logs log every invocation by its version.
+      const w = world({ held: true,
+                        logged: fine({ "before-doors": [0, 0], "zero-doors": [6, 0] }) });
+      w.versions.set("zero-doors", { script: DOORS, tag: null });
+      w.deployments.set(DOORS, [{ version: "zero-doors", percentage: 0 },
+                                { version: "before-doors", percentage: 100 }]);
+      await w.io.sleep(600_000);
+      w.deployments.set(DOORS, [{ version: "before-doors", percentage: 100 }]);
+      const work = await runMode(w, "dark", [], RUN);
+      expect(work.plan).toContain(PROBED);
     });
 
     it("goes on at a split whose new version fails exactly the margin above its version " +

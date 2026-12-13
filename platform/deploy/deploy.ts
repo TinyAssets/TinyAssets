@@ -2179,7 +2179,8 @@ function deployLine(rolled: Rolled, setting: readonly Setting[], reach: Reach,
  * each version is tagged (`versionFlags`).
  */
 const workers = step<"cloudflare" | "account" | "wrangler" | "stage" | "setting" | "migrations"
-                     | "rolled" | "routed">(async ({ run, say, did, scratch }, got) => {
+                     | "rolled" | "routed">(async (ctx, got) => {
+  const { run, say, did, scratch } = ctx;
   const commit = run.io.commit();
   const stop = `: the run stops here (--mode rollback --record ${run.job.id} takes it back)`;
   const below = await taken(run, { say }, got);
@@ -2225,7 +2226,7 @@ const workers = step<"cloudflare" | "account" | "wrangler" | "stage" | "setting"
                                          share, from, reach });
         }
       } catch (error) {
-        await takenBack(run, got, error as Error);
+        await takenBack(ctx, got, error as Error);
       }
     }
     await deploy([{ version: id, percentage: 100 }]);
@@ -3972,25 +3973,33 @@ const rollbackAsk = step<"cloudflare" | "account">(async ({ run, say }, got) => 
 
 /**
  * A deploy's gate failed (`failed`: a smoke or a health read, `workers`): the run taken back at
- * once by its own rollout record, by mode `rollback`'s rules (`rollbackOf`, `rollBack`), as
- * `--mode rollback --record <this run's id>` would, then stopped with one message naming the
- * failure and each Worker's way back. Every change it makes, the plan said before the first
- * deploy: each Worker's version before and where a rollback stops (`rolledLine`), and that a
- * failed gate takes the run back (`deployLine`). A rollback that stops too throws both, its
- * own naming what is left where: a stop that named the gate alone would hide a half-rolled
- * deploy.
+ * once by its own rollout record, mode `rollback`'s whole path as `--mode rollback --record
+ * <this run's id>` runs it (`rollbackOf`, `rollBack`, then what its row runs after it, the
+ * platform canary), then stopped with one message naming the failure, each Worker's way back
+ * and the canary's answer. Every change it makes, the plan said before the first deploy: each
+ * Worker's version before and where a rollback stops (`rolledLine`), and that a failed gate
+ * takes the run back (`deployLine`). A rollback that stops too throws both, its own naming
+ * what is left where, and runs no canary, as mode `rollback` runs none after a stop: a stop
+ * that named the gate alone would hide a half-rolled deploy.
  */
-async function takenBack(run: Run, got: Pick<Values, "cloudflare" | "account">, failed: Error):
-    Promise<never> {
+async function takenBack(ctx: Context, got: Pick<Values, "cloudflare" | "account">,
+                         failed: Error): Promise<never> {
   let done: string;
   try {
-    const rollback = await rollbackOf(run, got, run.job.id);
-    done = [...rollback.lines, await rollBack(run, got, rollback)].join("; ");
+    const rollback = await rollbackOf(ctx.run, got, ctx.run.job.id);
+    done = [...rollback.lines, await rollBack(ctx.run, got, rollback)].join("; ");
   } catch (error) {
     throw new Error(`${failed.message}; the run's rollback by its rollout record then stopped: ${
       (error as Error).message}`);
   }
-  throw new Error(`${failed.message}: the run took itself back by ${done}, and stops`);
+  let after = "the platform canary passed";
+  try {
+    await chained(MODES.rollback.report!.after, ctx);
+  } catch (error) {
+    after = (error as Error).message;
+  }
+  throw new Error(`${failed.message}: the run took itself back by ${done}; then ${after}, and ` +
+                  "stops");
 }
 
 // --- The Workers' logs (`logs.ts`) -------------------------------------------------------

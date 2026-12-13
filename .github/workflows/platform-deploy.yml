@@ -277,8 +277,10 @@ jobs:
     # doors' 0%) = 31.5 min, about 80 min with the rest of the apply. So 50 is set from the
     # typical run, with room for a slow one, under the canary keys' hour
     # (contract/src/limits.ts PROBE_KEY_S); the first live run measures it (deploy-splits.md,
-    # Owed). A failed gate's rollback adds, for six Workers, a deployment and its read-back
-    # each, about 4 s typical and up to 65 s (READ_BACK): under half a minute, at most 6.5.
+    # Owed). A failed gate's rollback takes the place of the stages left: for six Workers a
+    # deployment and its read-back each, about 4 s typical and up to 65 s (READ_BACK), under
+    # half a minute and at most 6.5, as the 100% stage's are; then the platform canary a
+    # passing run ends with too (3 min in 49069307961). So it is never longer than a pass.
     timeout-minutes: 50
     # The platform canary after each mode reads the off-account copy's nights with the job's
     # own token (platform/deploy/canary.ts).
