@@ -52,7 +52,8 @@ checks.
 2. **The key lives an hour.** Each mint retires, in its unit, the owner's probe keys minted an
    hour or more before (`PROBE_KEY_S`), revoked as the owner's own revoke revokes one, and the
    doors delete their directory entries. An hour is past the longest job holding one (the
-   apply job's 30 minutes, the canary's 20; a guard holds the two to it). So the platform holds
+   apply job's 50 minutes since `untangle/deploy-splits`, the canary's 20; a guard holds the
+   two to it). So the platform holds
    a handful of live probe keys at once, whatever runs concurrently, and a run that crashes
    leaves nothing stored: its secret died with the job.
 3. **The probe keys are the platform's, by a reserved name.** The object mints them named
