@@ -1796,12 +1796,12 @@ describe("auto and the owner's sign-ins", () => {
     await meteredFallback(r.stub, r.bind());
     const before = await notices();
     const given = { engine: "pi", model: "gpt-5.1-codex", source: `Weaker (${key})`,
-                    place: "sandbox" };
+                    place: "sandbox", app: null, app_verified: null };
     expect(await preview("engine")).toEqual({ attended: given, unattended: given });
     // A wait its run would meet is the preview's answer, never a refusal.
     expect(await preview("coder")).toEqual({
       attended: { engine: "codex", model: servedRecord("codex")!.cli.login!.model.id,
-                  source: "codex's sign-in", place: "sandbox" },
+                  source: "codex's sign-in", place: "sandbox", app: null, app_verified: null },
       unattended: given });
     // A model no source lists is a preference: the key's strongest runs.
     expect(await preview("gone")).toEqual({ attended: given, unattended: given });

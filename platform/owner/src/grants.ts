@@ -405,6 +405,15 @@ export class Grants {
     return listed;
   }
 
+  /**
+   * Which of `apps.json`'s vendors a client is, as its sign-in knew it, and whether its CIMD
+   * host verified it; null when its sign-in named none. A read.
+   */
+  vendor(client: string): Vendor | null {
+    const row = this.#row(client);
+    return row?.vendor == null ? null : { id: row.vendor, verified: row.vendor_verified === 1 };
+  }
+
   /** The name the owner gave a client's grant ("" when none, or no row). A read. */
   name(client: string): string {
     return this.#sql.exec<{ name: string }>("SELECT name FROM outside_clients WHERE client = ?",

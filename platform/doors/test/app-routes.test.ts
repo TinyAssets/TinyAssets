@@ -283,10 +283,10 @@ describe("the owner app's wake-up kinds", () => {
     const app = await signInApp({ owner: owner() });
     const { kinds } = await answered(await appPost("agent/doorbell/kinds", app.access_token,
                                                    null, {})) as
-      { kinds: { id: string; vendor: string; agents: string }[] };
+      { kinds: { id: string; agents: string }[] };
     const pasted = wakeKinds().filter((kind) => kind.push?.callback === "owner");
     expect(pasted.length).toBeGreaterThan(0);
-    expect(kinds).toEqual(pasted.map(({ id, vendor, agents }) => ({ id, vendor, agents })));
+    expect(kinds).toEqual(pasted.map(({ id, agents }) => ({ id, agents })));
     expect(kinds.map((kind) => kind.id)).not.toContain("chatgpt_mcp_events");
   });
 });
