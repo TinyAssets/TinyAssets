@@ -179,9 +179,12 @@ write.
   alone, the raw add hangs to 10 s and Claude Code's write is skipped (about 2.2 s, no file).
   Under the device's own profile, with the view as built, the package check's write lands in
   `.credentials.json` within 500 ms (jobs 150845034910, 150845034699; `device-confine.md` §8).
-- [ ] Each context's record taken under the device's own profile, not `confined`'s, so the
+- [x] ~~Each context's record taken under the device's own profile, not `confined`'s, so the
   stance holds in the helper's and the user's sessions alike, not only the job's:
-  `untangle/device-confine-trial` (`device-confine.md` Owed).
+  `untangle/device-confine-trial` (`device-confine.md` Owed).~~ Done and asserted (item 7
+  above) at 12461c5c0: D, J, A and G each held on `macos-15`, `macos-15-intel` and `macos-26`
+  (jobs 150864651198, 150864651173, 150864651126), the raw add refused and its find 44 within
+  2000 ms, and Claude Code's write in `.credentials.json` (0600).
 
 The live step stays the founder's, owed in `device-signin.md` (`live:` the founder's first
 device sign-in), now expected to pass for Claude Code on a keychain Mac.

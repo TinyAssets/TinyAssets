@@ -385,9 +385,21 @@ under the device's own profile (`device-signin-macos-store.md` Owed).
 - **Found by the trial, and fixed:**
   - Claude Code 2.1.309 on macOS makes its own temporary folder at `/tmp/claude-<uid>`, with
     its `TMPDIR` the home's own, so a confined run could not start: "EPERM: operation not
-    permitted, mkdir '/tmp/claude-501'" (job 150863512476). On Linux it follows `TMPDIR`. Its
-    own override, `CLAUDE_CODE_TMPDIR` (probed: `claude-<uid>` then lands under it), now names
-    the home's `tmp` in the record's `home_env`, at every place, as `TMPDIR` already does.
+    permitted, mkdir '/tmp/claude-501'" (job 150863512476). Its documentation says so:
+    `CLAUDE_CODE_TMPDIR` "Override the temp directory used for internal temp files. Claude
+    Code appends `/claude-{uid}/` to this path on Unix ... Default: `/tmp` on macOS,
+    `os.tmpdir()` on Linux and Windows ... Claude Code's own temp files always use your
+    override" (code.claude.com/docs/en/env-vars, read 2026-12-13). Measured on Linux with the
+    pinned CLI: with `TMPDIR` alone `claude-0` lands under `TMPDIR`; with both, under
+    `CLAUDE_CODE_TMPDIR`. So it is the engine's own fact, data in its record (Direction 2):
+    `home_env` names `CLAUDE_CODE_TMPDIR` the home's `tmp`, at every place, where `TMPDIR`
+    already points. With it the trial's run, the keychain probe and the package check pass on
+    macOS (12461c5c0). A device-only way would need Claude Code's name in the runner's code,
+    since the device's `TMPDIR` (`homeTmp`) is what macOS's Claude Code ignores.
+  - In the sandbox it changes no folder (Linux's Claude Code already follows the runner's
+    `TMPDIR`, the home's `tmp`), but the core's install reads `home_env`, so the image's recipe
+    moves (`sandbox/guards/template.test.ts` `RECIPE`): one paid template build on `main`
+    after this merges, then its pin, as #6032 then #6037 did. Owed below.
   - The keychain probe ran Claude Code with its working and temporary folders outside the
     home, which kept to its home exits 1 at once. It now starts each call as the runner
     starts an engine's own command: in the home, on `engineHomeEnv`.
@@ -411,6 +423,9 @@ under the device's own profile (`device-signin-macos-store.md` Owed).
   founder's first device run.~~ Reworded below.
 - [ ] The founder's first device run confirms the profile on their own macOS build: `live:`
   the founder's first device run.
+- [ ] The sandbox template built on `main` at this PR's merge (`sandbox-template.yml
+  mode=build`, which runs on `main` alone), then pinned with its `passed.json` entry and a
+  `forward.changes` entry naming the sandbox (`template-pin.md`): `land/claude-tmpdir-pin`.
 - [ ] A key run on a model without auto mode (`claude-sonnet-4-5` and older, with the
   unattended argv) gets every tool that needs approval denied, "no approval surface", in the
   sandbox and at a device alike: choose its unattended mode from the model, or say so where
