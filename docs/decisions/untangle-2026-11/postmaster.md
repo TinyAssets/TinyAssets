@@ -109,11 +109,11 @@ summarised here.
 Each run once, recorded, restored with `sed`. Runs on rules a later round cut are history, in
 the PR's earlier bodies.
 
-- `built` spreads the carried binding over the derived caller: equivalent since round 8, when
-  no input to `built` carries a caller of its own (every `bind*` passes a `Named<K>`, and the
-  re-binders pass the stub's own binding), so no test can fail it; "is never named" no longer
-  hands `withAccount` a `Bound` whose binding names another caller, which the re-binder never
-  reads (review 6320786730). `bindSandbox` writing `caller: owner` again fails `npm run typecheck` (TS2353). The import
+- `built` spreads the carried binding over the derived caller: equivalent since round 8, since
+  every `bind*` passes a `Named<K>` with no caller, and the re-binders pass a binding `built`
+  made, whose caller is the one it derives again, so no test can fail it (reviews 6320786730,
+  6320806451). `built` handing the platform's caller at any other kind (e.g. `run`): "is never
+  named", which now reads every kind's caller, fails. `bindSandbox` writing `caller: owner` again fails `npm run typecheck` (TS2353). The import
   kind dropped from `built`'s platform kinds: "is never named" (`bindImport`'s caller) fails.
 - (Round 7.) `bound`'s `Bound`, a bound stub or `built`'s binding left unfrozen: "is never
   re-owned in place" fails. A bound door's binding unchecked, or checked by its owner rather

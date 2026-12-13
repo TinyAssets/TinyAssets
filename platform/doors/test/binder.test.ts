@@ -189,28 +189,16 @@ describe("the other bindings", () => {
 });
 
 describe("a second owner", () => {
-  // Only the postmaster names one (ADR-032 d2; `postmaster.md`): every binding the doors hand
-  // is its owner's own, or the platform's at the reserved and import kinds, whatever it carried.
-  it("is never named: each binding's caller is its owner, or the platform at its own kinds",
-     () => {
-    const own = [
-      bindApiKey(doorsEnv, "0123456789abcdef", { o: "alice", h: "f".repeat(64), c: 1 }),
-      bindInbound(doorsEnv, { o: "alice", b: "3".repeat(32), r: 1 }),
-      bindSandbox(doorsEnv, "alice", "c".repeat(64), 1),
-    ];
-    expect(own.map(({ binding }) => [binding.owner, binding.caller]))
-      .toEqual(own.map(() => ["alice", "alice"]));
-    expect(bindPlatformFor(doorsEnv, "alice").binding.caller).toBe(PLATFORM_CALLER);
-    expect(bindImport(doorsEnv, "alice", "b".repeat(64), { kind: "missing" }).binding.caller)
-      .toBe(PLATFORM_CALLER);
-  });
-
-  it("is never re-owned in place: each kind's binding, its Bound and its stub are frozen", () => {
+  const KINDS = new Set(["account", "session", "device", "egress", "sync", "run", "inbound",
+                         "reserved", "import"]);
+  const PLATFORM_KINDS = new Set(["reserved", "import"]);
+  // One of every kind the doors bind, its key's first, then the re-binders' and sign-out's.
+  const everyKind = () => {
     const token = { props: { kind: "app", owner: "alice" }, audience: APP_RESOURCE,
                     expiresAt: 2_000_000_000, scope: [], userId: "alice", clientId: WEB_CLIENT };
     const entry = { o: "alice", h: "f".repeat(64), c: 1 };
     const key = bindApiKey(doorsEnv, "0123456789abcdef", entry);
-    const each = [
+    return [
       key, bindOwner(doorsEnv, token, undefined), bindOwner(doorsEnv, token, "s".repeat(43)),
       bindDevice(doorsEnv, "0123456789abcdef", entry),
       bindSandbox(doorsEnv, "alice", "c".repeat(64), 1),
@@ -222,9 +210,22 @@ describe("a second owner", () => {
       withAccount(doorsEnv, key, { kind: "missing" }), rebound(doorsEnv, key),
       bindSignOut(doorsEnv, key, "grant_1"),
     ];
-    expect(new Set(each.map(({ binding }) => bindingKind(binding))))
-      .toEqual(new Set(["account", "session", "device", "egress", "sync", "run", "inbound",
-                        "reserved", "import"]));
+  };
+  // Only the postmaster names one (ADR-032 d2; `postmaster.md`): every binding the doors hand
+  // is its owner's own, or the platform's at the reserved and import kinds, whatever it carried.
+  it("is never named: each binding's caller is its owner, or the platform at its own kinds",
+     () => {
+    const each = everyKind();
+    expect(new Set(each.map(({ binding }) => bindingKind(binding)))).toEqual(KINDS);
+    expect(each.map(({ binding }) => [binding.owner, binding.caller]))
+      .toEqual(each.map(({ binding }) => ["alice", PLATFORM_KINDS.has(bindingKind(binding))
+        ? PLATFORM_CALLER : "alice"]));
+  });
+
+  it("is never re-owned in place: each kind's binding, its Bound and its stub are frozen", () => {
+    const each = everyKind();
+    const key = each[0]!;
+    expect(new Set(each.map(({ binding }) => bindingKind(binding)))).toEqual(KINDS);
     expect(each.filter((bound) => ![bound, bound.binding, bound.stub].every(Object.isFrozen))
       .map(({ binding }) => bindingKind(binding))).toEqual([]);
     // A write through a wider type throws, as a module's code is strict.
