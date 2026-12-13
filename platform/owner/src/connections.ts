@@ -400,14 +400,16 @@ function blobOf(value: unknown, kid: string): string {
 }
 
 /**
- * A reseal as the gateway hands it (`resealed`): its keys, a kid, a version, and a blob sealed
- * under that kid; null for one of another shape, the gateway's bug. Its one check, for each
- * caller that takes one (`#keepResealed`, the models read's `call`).
+ * A reseal as the gateway hands it (`resealed`) for the blob it was handed at `version`: its
+ * keys, a kid, the next version (the gateway always reseals at the one after it was handed,
+ * `keyring.ts` `resealWith`), and a blob sealed under that kid; null for one of another shape,
+ * the gateway's bug. Its one check, for each caller that takes one (`#keepResealed`, the
+ * models read's `call`, the sweep).
  */
-function resealedOf(value: unknown): Resealed | null {
+function resealedOf(value: unknown, version: number): Resealed | null {
   return keyed(value, ...taken("resealed"))
       && typeof value["kid"] === "string" && KID.test(value["kid"])
-      && Number.isSafeInteger(value["version"])
+      && value["version"] === version + 1
       && parseBlob(value["blob"], CONNECTION_BLOB_MAX)?.kid === value["kid"]
     ? value as unknown as Resealed : null;
 }
@@ -648,7 +650,7 @@ export class Connections {
       }
       // A reseal of another shape is the gateway's bug: the read's own failure, before a
       // listing read could carry it (`resealedOf`).
-      if (sealed.resealed !== undefined && resealedOf(sealed.resealed) === null) {
+      if (sealed.resealed !== undefined && resealedOf(sealed.resealed, version) === null) {
         return { failed: "resealed_malformed" };
       }
       // Its listing read with the blob it keeps, which is its record's: a record's listing is
@@ -1316,16 +1318,14 @@ export class Connections {
   /**
    * In a unit: `resealed` stored by the reseal's compare-and-swap, when it is the gateway's
    * reseal of `version` and the row, at `version`, is not being refreshed and `holds`. One
-   * the gateway wrote malformed is its bug, refused `invalid`, never taken for a lost swap.
+   * the gateway wrote malformed, its version among it, is its bug, refused `invalid`, never
+   * taken for a lost swap: a refresh that moved the row is the swap's own check.
    */
   #keepResealed(id: string, version: number, resealed: unknown, nowMs: number,
                 holds: (row: Row) => boolean): boolean {
-    const checked = resealedOf(resealed);
+    const checked = resealedOf(resealed, version);
     if (checked === null) {
       throw new Refusal("invalid", "invalid resealed credential");
-    }
-    if (checked.version !== version + 1) {
-      return false;
     }
     const row = this.#row(id);
     if (row === undefined || !holds(row) || row.version !== version
@@ -1356,6 +1356,11 @@ export class Connections {
       if (answer === null) {
         swept.push({ active: null, under: null, resealed: false });
         continue;
+      }
+      // Every answer is held to its shape before its kid is read, one under the kid it was
+      // handed under too: a misshapen one fails the sweep (`resealedOf`).
+      if (resealedOf(answer, version) === null) {
+        throw new Refusal("invalid", "invalid resealed credential");
       }
       const kept = answer.kid !== kid && await this.#write(() => this.#keepResealed(
         id, version, answer, clockMs(), (row) => this.#sql.exec(

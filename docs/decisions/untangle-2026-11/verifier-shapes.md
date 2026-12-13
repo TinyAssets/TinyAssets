@@ -25,8 +25,9 @@ the provider's answer cancelled, the reservation settled `failed` and the header
 (never its value). The door stays a relay of the shape, never a second parser (a field check there
 would tie the doors' deploy to the gateway's shape, which `handed.json` says only the owner parses).
 
-In the owner, the shape has one check, `resealedOf` (its keys, a kid, an integer version, a blob
-sealed under that kid), and each caller decides what a misshapen reseal does to it:
+In the owner, the shape has one check, `resealedOf` (its keys, a kid, the next version after the one
+it was handed, a blob sealed under that kid), and each caller decides what a misshapen reseal does
+to it:
 
 - **The egress settle contains it.** `#keepResealed` throws `invalid`; `egressSettle`'s catch logs
   it and the call still settles.
@@ -38,10 +39,16 @@ sealed under that kid), and each caller decides what a misshapen reseal does to 
   first build let the throw escape the lane's unit, so the whole `connections` pass failed at every
   try (the review of #6058). Before this PR, the read took a misshapen reseal for a lost swap, and a
   bad blob threw the same way.
-- **The sweep fails.** `gatewayReseal` throws, so no kid leaves the ring on a gateway bug.
+- **The sweep fails.** It checks every answer before reading its kid, one under the kid the
+  blob was already under too, and `gatewayReseal` throws, so no kid leaves the ring on a gateway
+  bug.
 
-A version that is not the next one stays a lost swap: a models read whose row a refresh moved
-meanwhile meets it.
+The version is part of the shape. The gateway always reseals at the version it was handed plus
+one (`keyring.ts` `resealWith`), and each caller checks against the version it handed: the settle
+the reservation's, the sweep the secrets row's, the models read its credential's. A refresh that
+moved the row is caught by the swap's own check (`row.version !== version`), so a version that is
+not the next one is the gateway's bug, never a lost swap. The first fix kept it a lost swap (the
+second review of #6058).
 
 ## The sync names its grant (`owner-test-seams`)
 

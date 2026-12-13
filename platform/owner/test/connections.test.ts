@@ -1016,10 +1016,10 @@ describe("a blob resealed under the active kid", () => {
     }
     expect((await secrets(r, connection)).map((row) => [row["version"], row["kid"]]))
       .toEqual([[1, "k1"]]);
-    // The four of the wrong shape (a blob not under its kid among them) are logged; a
-    // version past the next is a lost swap.
+    // All five are of the wrong shape, a blob not under its kid and a version past the next
+    // among them, and each is logged.
     expect(logged.mock.calls.filter(([line]) =>
-      line === "a resealed blob the egress door handed back was malformed")).toHaveLength(4);
+      line === "a resealed blob the egress door handed back was malformed")).toHaveLength(5);
   });
 });
 
@@ -1077,6 +1077,18 @@ describe("the platform's reseal sweep", () => {
     expect((await failure(() => r.stub.gatewayReseal(platform(r)))).message)
       .toBe("invalid resealed credential");
     expect(await kids(r)).toEqual([[connection, 1, "k1"]]);
+  });
+
+  it("fails on a misshapen reseal of a blob already under the active kid, its version too",
+     async () => {
+    const r = await gated();
+    const connection = await keyUnder(r, "k2");
+    const [row] = await secrets(r, connection);
+    // Under the active kid, with a version past the next: no kid comparison skips the check.
+    await r.gateway.arm("reseal", { answer: { blob: row!["blob"], kid: "k2", version: 3 } });
+    expect((await failure(() => r.stub.gatewayReseal(platform(r)))).message)
+      .toBe("invalid resealed credential");
+    expect(await kids(r)).toEqual([[connection, 1, "k2"]]);
   });
 
   it("leaves a blob a refresh holds, and counts it left for the next sweep", async () => {
