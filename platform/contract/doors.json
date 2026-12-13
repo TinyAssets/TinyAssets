@@ -1437,7 +1437,8 @@
       "door": "agentModel", "class": "read", "capability": null,
       "args": {
         "refused": "invalid run request",
-        "required": { "agent_id": { "type": "string" } }, "optional": {}
+        "required": { "agent_id": { "type": "string" } },
+        "optional": { "message": { "type": "string" } }
       },
       "answer": {
         "required": { "attended": { "type": "object" }, "unattended": { "type": "object" } },

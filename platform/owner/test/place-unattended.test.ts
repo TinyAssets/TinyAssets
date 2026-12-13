@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import { TIERS, writeControl } from "../../ci/fixtures";
 import { nativeId } from "../../contract/src/binding";
 import type { Binding } from "../../contract/src/binding";
+import { PLACE_BYTES } from "../../contract/src/limits";
 import { DUE_PASSED, RESERVED_MESSAGE_ID } from "../src/ledger";
 import { HANDOFF_MISSES, type RunReceipt } from "../src/runs";
 import { gated, type Gated } from "./gateway-support";
@@ -236,6 +237,24 @@ describe("a run handed to the owner's own AI app's agent", () => {
     const run = await r.stub.agentSubmit(r.bind({ control: OPEN_RECORD }), {
       message: "now, please", client_send_id: "now-1" });
     expect(run.place).toBe("sandbox");
+  });
+
+  it("is previewed only for an input it can take: one past an inline body is previewed at the " +
+     "next place, as its admission would place it (the app's steer, place-app-2.md)",
+     async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    const muse = await ownMuse(r);
+    const preview = async (message?: string) => (await r.stub.agentModel(r.bind(), {
+      agent_id: "main", ...message === undefined ? {} : { message } })).unattended;
+    expect(await preview()).toMatchObject({ place: `main:${muse.agent}` });
+    expect(await preview("a short brief")).toMatchObject({ place: `main:${muse.agent}` });
+    const long = "b".repeat(PLACE_BYTES);
+    expect(await preview(long)).toMatchObject({ place: "sandbox" });
+    expect(await scheduled(r, long)).toMatchObject({ place: "sandbox" });
+    expect((await failure(() => r.stub.agentModel(r.bind(), { agent_id: "main",
+                                                              message: "" }))).code)
+      .toBe("invalid");
   });
 });
 
