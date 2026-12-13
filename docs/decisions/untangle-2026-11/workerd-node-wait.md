@@ -71,9 +71,10 @@ and the published packages read beside it in `untangle/workerd-node-wait/`.
    three of three with the change, two of two without.
 4. **The recorder runs the due work once its setup ends** (`drainDue`, in the doors' setup and
    after each admission change), so it records an owner at rest. On this machine its whole
-   recording with the change is the base's line for line (83,267 lines). CI's base, which
-   raced, still differs from it under `billing`, `both` and `pending`, so the PR names `rv`
-   in `Recorders-Differ:`. The rpc recorder's runs also connect without a pass, but none of
+   recording with the change is the base's line for line (83,267 lines), and so was CI's in
+   all nine shards at 5591ce2ef. CI's base still races, so it can differ under `billing`,
+   `both` or `pending`, and the PR names `rv` in `Recorders-Differ:` for that alone. The
+   rpc recorder's runs also connect without a pass, but none of
    its lines reads one: it recorded the same under both timings.
 5. **Nothing in the sandbox's tests changes**, nor `budgets.json` or the watchdog timeouts.
 
