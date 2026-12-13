@@ -878,7 +878,7 @@
           "name": { "type": "string" }, "created_at": { "type": "integer" },
           "scopes": { "type": "array" }
         },
-        "optional": {}
+        "optional": {}, "unread": ["scopes"]
       }
     },
     {

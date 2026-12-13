@@ -288,8 +288,7 @@ describe("a forged owner, caller or origin in the request", () => {
     const bob = owner();
     const { token, session } = await mintKeyFor(alice);
     const response = await appPost("keys", token, session, {
-      name: "forged", owner: bob, caller: bob,
-      scopes: [{ agent: "main", capability: "read_collections" }] },
+      name: "forged", owner: bob, caller: bob },
       { ...FORGED, "X-Owner": bob });
     expect(response.status).toBe(200);
     const { key_id } = await response.json<{ key_id: string }>();
