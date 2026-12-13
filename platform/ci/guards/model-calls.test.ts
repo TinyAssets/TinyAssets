@@ -131,10 +131,15 @@ const AS_DATA: ReadonlySet<string> = new Set(["Data", "Text", "CompiledWasm"]);
 function dataFiles(worker: string): RegExp[] {
   const rules = (platformConfigs().get(worker) as
     { rules?: readonly { type: string; globs: readonly string[] }[] } | undefined)?.rules ?? [];
-  const escaped = (text: string) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
   return rules.filter((rule) => AS_DATA.has(rule.type)).flatMap((rule) => rule.globs)
-    .map((glob) => new RegExp(`^(?:.*/)?${glob.split("**/").map((part) =>
-      part.split("*").map(escaped).join("[^/]*")).join("(?:.*/)?")}$`));
+    .map(globPattern);
+}
+
+/** A config's glob as a pattern over a path: a `**` folder spans any folders, `*` no `/`. */
+function globPattern(glob: string): RegExp {
+  const escaped = (text: string) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^(?:.*/)?${glob.split("**/").map((part) =>
+    part.split("*").map(escaped).join("[^/]*")).join("(?:.*/)?")}$`);
 }
 
 /** Every Worker's bundle but its tests and what it imports as data, by path, read once. */
@@ -465,10 +470,12 @@ describe("the no-model-call guard", () => {
       expect(files.some((file) => file.startsWith(each)), each).toBe(true);
     }
     expect(files.filter((file) => /\.test\.|\/test\//.test(file))).toEqual([]);
-    const data = dataFiles("sandbox");
-    expect(["sandbox/dist/runner.mjs", "sandbox/dist/probes.mjs", "sandbox/src/runner-bytes.ts"]
-      .map((path) => data.some((pattern) => pattern.test(path)))).toEqual([true, false, false]);
+    const data = workerFolders().flatMap(dataFiles);
+    expect(data.length).toBeGreaterThan(0);
     expect(files.filter((file) => data.some((pattern) => pattern.test(file)))).toEqual([]);
+    const glob = globPattern("**/out/a*.js");
+    expect(["w/out/a.js", "w/out/ab.js", "out/a.js", "w/out/b.js", "w/out/x/a.js", "w/out/a.jsx"]
+      .map((path) => glob.test(path))).toEqual([true, true, true, false, false, false]);
   });
 
   it("binds Workers AI in no Worker's config, at top level or in an environment", () => {

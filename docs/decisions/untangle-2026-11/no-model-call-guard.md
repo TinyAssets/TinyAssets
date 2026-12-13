@@ -93,7 +93,9 @@ so it cannot single out `meter.ts`.
    writes and `sandbox/src/runner-bytes.ts` imports as bytes (its config's `rules`, `Data`),
    present once a workerd test has built it, absent on a fresh checkout. It is the run itself,
    handed to each sandbox, so the guard drops each file a Worker's `rules` import as data,
-   read from the config, never a path of its own.
+   read from the config, never a path of its own. Its first test spelled the bundle's name,
+   and CI's `sandbox/guards/template.test.ts` (the bundles' names only in `pair.ts`) caught
+   it: the test now proves the glob reading on made-up paths and names no build's file.
 
 Mutation proofs, each run once and restored by `sed` (mutation, then what the guard says):
 
