@@ -107,18 +107,21 @@ summarised here.
      rules, for its own sources alone"), the postmaster's alone, by review;
    - or a door that takes no binding. This one is open. `ownerObject` takes a bare owner
      name, any doors source may call it, and its three doors act on that owner and answer
-     from its state: `sandboxBilled` adds a well-shaped event to its meter and answers
-     whether that execution was seen, `sandboxRung` starts its waiting runs and answers how
-     many there are, and `devicePairClaim` claims its pairing for whoever holds the code.
+     from its state: `sandboxBilled` adds a well-shaped event inside its window to its meter,
+     once an execution, and answers whether it counted that execution; `sandboxRung` lets
+     its runs held on the sandbox line start again through their admission and answers how
+     many were held; and `devicePairClaim` claims a pairing for whoever presents its code's
+     hash and a device key (a helper's pairing with its key's proof too).
      So a doors source could carry one owner's state to another with no postmaster, and no
      cited test would fail.
    `doors/test/binder.test.ts` "reaches each door that takes no binding only as its case
-   here" makes a fourth unbound door fail `tsc` and the test, so none is added in silence.
+   here" fails `tsc` for a door added to `UNBOUND`, and its keys for one added to
+   `UNBOUND_DOORS` alone, so none is added in silence.
    It cannot close the three that stand, since what they answer and write is the owner's. So
    the row is owed on `untangle/unbound-doors` (Owed below): each of the three reached only
-   through the credential its caller verified (the sandbox line's ring, E2B's sealed route,
-   the device code's MAC, which `pairCode` already checks), never a bare owner name,
-   researched first. That lands before the cutover with no sender, so the window's gate waits
+   through what names its owner for it (the ring queue's message, which only the sandbox
+   Worker puts; E2B's signed event and its sealed route; the pairing code's routing MAC,
+   which `pairCode` already checks), never a bare owner name, researched first. That lands before the cutover with no sender, so the window's gate waits
    on work that gets built whatever the census counts. As first built, the row was owed on
    the Worker, which no sender is sure to call before the cutover (review 6091b): the census
    may count no published app (`s6-app-serving.md` decision 4), and the package directory
@@ -266,8 +269,8 @@ driver), and the doors' tests that call `doorsEnv.OWNER.getByName`.
   after the cutover) or S4's group rooms (`tasks.md` Step 20), whichever lands first
   (`untangle/postmaster-worker`).
 - [ ] Each door that takes no binding (`devicePairClaim`, `sandboxBilled`, `sandboxRung`)
-  reached only through the credential its caller verified (the sandbox line's ring, E2B's
-  sealed route, the device code's MAC), never a bare owner name, so that no doors source
+  reached only through what names its owner for it (the ring queue's message, E2B's signed
+  event and sealed route, the pairing code's routing MAC), never a bare owner name, so that no doors source
   reaches an owner's object but as the binder binds it. Researched first, before the
   cutover, with no sender needed; it moves the `postmaster` row to `proven-by-test-only`
   (decision 3, `untangle/unbound-doors`).

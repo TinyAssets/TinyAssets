@@ -311,10 +311,11 @@ describe("a second owner", () => {
   it("reaches each door that takes no binding only as its case here, so a new one fails until " +
      "it has its own", async () => {
     // Every door a doors source reaches by a bare owner name (`ownerObject`), each answered
-    // on an owner with nothing pending: a code hash no pairing holds, a stale event refused by
-    // its window, no run held on the line. A door added to `UNBOUND_DOORS` fails `tsc`
-    // here (`Record<UnboundDoor, ...>`) and the keys below, so a new way into an owner's
-    // object with no binding is never taken in silence (ADR-032 d2; `postmaster.md`).
+    // on an owner with nothing pending: a code hash no pairing holds, a stale event its
+    // window does not count, no run held on the line. A door added to `UNBOUND` fails `tsc`
+    // here (`Record<UnboundDoor, ...>`), and one added to `UNBOUND_DOORS` alone fails the
+    // keys below, so a new way into an owner's object with no binding is never taken in
+    // silence (ADR-032 d2; `postmaster.md`).
     const object = ownerObject(doorsEnv, owner());
     const cases: Record<UnboundDoor, () => Promise<void>> = {
       devicePairClaim: async () => {
