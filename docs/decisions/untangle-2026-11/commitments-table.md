@@ -60,9 +60,10 @@ The mechanical check, and where it lives:
 
 The cutover's gate: `platform/deploy` has no window precheck. The window's runner is
 `import-window.yml`'s first step and `window.sh`, which refuse on their inputs, the host and the
-secrets alone. `manifest-content.md` already owes "the window's runner refuses to open while a
-row is owed" for the cutover guard's owed rows (`untangle/window-owed-check`). This table's
-owed rows join that branch, as the user asked: no gate system of our own here.
+secrets alone. `manifest-content.md` already owes "the window's runner refuses to open while a row
+is owed" for the cutover guard's owed rows (`untangle/window-owed-check`). This table's owed rows
+join that branch, as the user asked: no gate system of our own here. That branch's gate later made
+the runner refuse on the table, `rules.ts` and the manifest too (`window-owed-check.md`).
 
 `REVIEW.md` held 5,011 of its 5,020 pinned bytes. The rule's line takes 71.
 
