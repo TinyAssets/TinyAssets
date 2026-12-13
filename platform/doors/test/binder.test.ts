@@ -7,15 +7,19 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, expectTypeOf, it } from "vitest";
 
+import { keyring } from "../../ci/fixtures";
 import { apiKeyOrigin, bindingKind, PLATFORM_CALLER } from "../../contract/src/binding";
 import { PAIR_STATES } from "../../contract/src/device";
-import type { BilledEvent } from "../../contract/src/owner";
 import { UNBOUND_DOORS, type UnboundDoor } from "../../contract/src/doors";
+import type { BilledEvent } from "../../contract/src/owner";
+import { QUEUES } from "../../contract/src/queue-names";
+import { mintToken, sealRoute } from "../../contract/src/routing-mac";
 import { BINDING_HEADER, SOCKET_URL } from "../../contract/src/socket-shape";
 import {
   bindApiKey, bindDevice, bindImport, bindInbound, bindMcp, bindOwner, bindPlatformFor, bindRun,
-  bindSandbox, bindSignIn, bindSignOut, bindSync, deviceSocketRequest, installationOf,
-  mcpClient, mcpOrigin, ownerObject, ownerOf, rebound, socketRequest, type Unbound, withAccount,
+  bindSandbox, bindSignIn, bindSignOut, bindSync, type BoundStub, deviceSocketRequest,
+  installationOf, mcpClient, mcpOrigin, ownerOf, pairCode, rebound, sandboxBilledBy,
+  sandboxRungBy, socketRequest, withAccount,
 } from "../src/binder";
 import type { DoorsEnv } from "../src/env";
 import { APP_RESOURCE, MCP_RESOURCE, WEB_CLIENT } from "../../contract/src/identity";
@@ -300,36 +304,62 @@ describe("a second owner", () => {
       "the binder refuses fetch: not the binding alice's object was bound with"));
   });
 
-  it("reaches no bound door through the object of a call with no binding", () => {
-    expectTypeOf<Unbound>().toHaveProperty("sandboxRung");
-    expectTypeOf<Unbound>().not.toHaveProperty("collectionWrite");
-    const object = ownerObject(doorsEnv, "alice");
-    expect([Object.keys(object).sort(), Object.isFrozen(object)])
-      .toEqual([[...UNBOUND_DOORS].sort(), true]);
+  it("carries on no bound stub a door that takes no binding, whatever its kind", () => {
+    expectTypeOf<BoundStub>().toHaveProperty("collectionWrite");
+    expectTypeOf<BoundStub>().not.toHaveProperty("sandboxRung");
+    expect(everyKind().flatMap(({ stub }) => Object.keys(stub))
+      .filter((door) => UNBOUND_DOORS.includes(door))).toEqual([]);
   });
 
-  it("reaches each door that takes no binding only as its case here, so a new one fails until " +
-     "it has its own", async () => {
-    // Every door a doors source reaches by a bare owner name (`ownerObject`), each answered
-    // on an owner with nothing pending: a code hash no pairing holds, a stale event its
-    // window does not count, no run held on the line. A door added to `UNBOUND` fails `tsc`
-    // here (`Record<UnboundDoor, ...>`), and one added to `UNBOUND_DOORS` alone fails the
-    // keys below, so a new way into an owner's object with no binding is never taken in
-    // silence (ADR-032 d2; `postmaster.md`).
-    const object = ownerObject(doorsEnv, owner());
+  it("reaches each door that takes no binding only through what names its owner for it, " +
+     "checked in the binder, so a new one fails until it has its own", async () => {
+    // A door added to `UNBOUND` fails `tsc` here (`Record<UnboundDoor, ...>`), and one added
+    // to `UNBOUND_DOORS` alone fails the keys below; no source reaches either until the binder
+    // gives it an entry that checks what names its owner (`unbound-doors.md`). Each case: anything else, a bare owner name
+    // among them, reaches no object; what names its owner reaches that owner's door, on
+    // an owner with nothing pending (no pairing, an event older than its window, no run held).
+    const who = owner();
+    const later = Math.floor(Date.now() / 1000) + 600;
     const cases: Record<UnboundDoor, () => Promise<void>> = {
       devicePairClaim: async () => {
-        expect(await object.devicePairClaim({ code: "0".repeat(64), key_id: "0".repeat(16) }))
-          .toEqual({ state: PAIR_STATES.expired });
+        for (const code of [who, mintToken(keyring("k3"), "pair", who, later).token,
+                            mintToken(doorsEnv.ROUTING_KEYRING, "socket", who, later).token]) {
+          expect(pairCode(doorsEnv, code)).toBeNull();
+        }
+        const past = mintToken(doorsEnv.ROUTING_KEYRING, "pair", who, later - 1200).token;
+        expect(pairCode(doorsEnv, past)).toBe("expired");
+        const code = pairCode(doorsEnv, mintToken(doorsEnv.ROUTING_KEYRING, "pair", who,
+                                                  later).token);
+        expect(code === null || code === "expired" ? code : code.owner).toBe(who);
+        expect(await (code as Exclude<typeof code, null | "expired">)
+          .claim({ key_id: "0".repeat(16) })).toEqual({ state: PAIR_STATES.expired });
       },
       sandboxBilled: async () => {
-        const stale: BilledEvent = { id: "e", execution_id: "x", sandbox_id: "s", at: 0,
-                                     authority: "a", kind: "paused", started_at: 0,
-                                     execution_ms: 0, vcpu: 0, memory_mb: 0 };
-        expect(await object.sandboxBilled(stale)).toEqual({ counted: false });
+        const stale: Omit<BilledEvent, "authority"> = {
+          id: "e", execution_id: "x", sandbox_id: "s", at: 0, kind: "paused", started_at: 0,
+          execution_ms: 0, vcpu: 0, memory_mb: 0 };
+        for (const route of [who, await sealRoute(keyring("k3"), { owner: who,
+                                                                   authority: "owner" })]) {
+          expect(await sandboxBilledBy(doorsEnv, route, stale)).toBeNull();
+        }
+        const route = await sealRoute(doorsEnv.ROUTING_KEYRING, { owner: who, authority: "owner" });
+        expect(await sandboxBilledBy(doorsEnv, route, stale)).toEqual({ counted: false });
       },
       sandboxRung: async () => {
-        expect(await object.sandboxRung()).toEqual({ waiting: 0 });
+        const message = (body: unknown) => ({ id: "m", timestamp: new Date(), attempts: 1, body,
+                                              ack: () => undefined, retry: () => undefined });
+        const batch = (queue: string, ...messages: Message<unknown>[]) =>
+          ({ queue, messages, ackAll: () => undefined,
+             retryAll: () => undefined }) as unknown as MessageBatch<unknown>;
+        const ring = message({ owner: who });
+        const refusal = "the binder rings an owner only from a message of the ring queue's batch";
+        await expect(sandboxRungBy(doorsEnv, batch(QUEUES.ERASURES, ring), ring))
+          .rejects.toThrow(refusal);
+        await expect(sandboxRungBy(doorsEnv, batch(QUEUES.RING), ring)).rejects.toThrow(refusal);
+        const bare = message(who);
+        expect(await sandboxRungBy(doorsEnv, batch(QUEUES.RING, bare), bare)).toBeNull();
+        expect(await sandboxRungBy(doorsEnv, batch(QUEUES.RING, ring), ring))
+          .toEqual({ waiting: 0 });
       },
     };
     expect(Object.keys(cases).sort()).toEqual([...UNBOUND_DOORS].sort());
