@@ -186,7 +186,25 @@ own path. The recipe moves (`template.test.ts` `RECIPE`), and with it the tag, t
 
 A build runs from `main` alone, so the pin follows it in a PR of its own:
 
-- [ ] `sandbox-template.yml mode=build` on main at this fix's merge builds
+- [x] ~~`sandbox-template.yml mode=build` on main at this fix's merge builds
   `sf3784618f138a34a` and passes its standing checks; its `passed-json` artifact, byte for
   byte, then the pin in `sandbox/wrangler.jsonc` and a sixth `forward.changes` entry naming
-  the sandbox: `land/template-pin-claude-tmpdir`.
+  the sandbox: `land/template-pin-claude-tmpdir`.~~ Built and pinned: "The pin to
+  sf3784618f138a34a" below. The entry is the seventh in `forward.changes` (the fifth naming
+  the sandbox), so the mark is `-f6`.
+
+## The pin to sf3784618f138a34a (2026-12-13)
+
+Claude Code's temp folder moved into its home (`CLAUDE_CODE_TMPDIR`, #6047,
+`device-confine.md`) and the install's staging moved off `/tmp` (#6048, above), so the
+image's tag moved. `sandbox-template.yml mode=build` on main 6a78f7e41 (run 49052680945)
+built `tinyassets-sandbox:sf3784618f138a34a`, steps 1 to 4 cached and the rest fresh, and
+passed every standing check: `door-probe` (554 ms, its forwarded leg 306 ms), three logins,
+the `egress` sandbox's `edge`, `hold` and `held` (`held_ms` 714), and all twelve route
+probes, each exit 0. The pair is
+`tinyassets-sandbox:sf3784618f138a34a-r610e257e6bbe5c39-pf99caf47238b3ed8`. `passed.json` is
+that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins the tag;
+`platform.json` `forward.changes` gains its seventh entry, naming the sandbox (`-f6`).
+
+- [ ] live: the next stage deploy runs its pair check on sf3784618f138a34a and deploys the
+  sandbox at 100% at once, marked `-f6`; the canary's full run then ends `completed`.

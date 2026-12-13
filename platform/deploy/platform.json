@@ -63,6 +63,10 @@
       {
         "workers": ["owner"],
         "why": "a device's report says whether it keeps runs to their own paths, confined (untangle-2026-11/device-confine.md): every desktop runner from this change sends it, and the app ships outside the binding graph, so an owner Worker from before, which holds a report to the fields it lists, would refuse each such report as invalid, and that computer would take no runs"
+      },
+      {
+        "workers": ["sandbox"],
+        "why": "the image moves to tinyassets-sandbox:sf3784618f138a34a (Claude Code's temp folder in its home, CLAUDE_CODE_TMPDIR, untangle-2026-11/device-confine.md; the install staged off /tmp, untangle-2026-11/template-pin.md): a sandbox created from it holds the engine records with that home, and a sandbox Worker from before would resume it with its older runner and engine records"
       }
     ]
   },
