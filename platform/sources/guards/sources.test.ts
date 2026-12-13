@@ -30,7 +30,7 @@ import { describe, expect, it } from "vitest";
 import { PLATFORM } from "../../ci/paths";
 import { RUN_FALLBACKS } from "../../contract/src/limits";
 import {
-  bundledRecords, bundledSources, catalogOf, providerVendor,
+  bundledRecords, bundledSources, catalogOf, ownerOrigin, ownerRecord, providerVendor,
 } from "../src/catalog";
 import { sealedSource, sealedValues, sourceRecord } from "../src/check";
 import { LOCKS as LOCK_JSON } from "../src/locks";
@@ -366,6 +366,61 @@ describe("the key exchange's residual mix-up", () => {
   it("counts a record marked curated at all as uncurated, beside a key exchange", () => {
     expect(() => catalogOf([...bundledRecords(), { ...uncurated, curated: true }]))
       .toThrow(/does not curate/);
+  });
+});
+
+describe("an owner's own record", () => {
+  const MODEL = { id: "m1", name: "M1", reasoning: false, input: ["text"], contextWindow: 128000,
+                  maxTokens: 8192, cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } };
+  const OWN = Object.freeze({
+    id: "my-llm", display_name: "My LLM", connect: ["api_key"], curated: false,
+    provider: "custom",
+    apis: [{ api: "openai-completions", base_url: "https://llm.example.com/v1" }],
+    auth: { header: "authorization", scheme: "Bearer" },
+    verify_url: "https://llm.example.com/v1/models",
+    endpoints: [{ origin: "https://llm.example.com", paths: ["/v1/chat/completions"],
+                  methods: ["POST"] },
+                { origin: "https://llm.example.com", paths: ["/v1/models"], methods: ["GET"] }],
+    engines: [], models: [MODEL] });
+  const refusedOwn = (change: Json, id = "my-llm"): string => {
+    try {
+      ownerRecord(id, { ...OWN, ...change });
+    } catch (error) {
+      expect(error).toBeInstanceOf(SourceRecordError);
+      return (error as Error).message;
+    }
+    throw new Error("an owner's record was served");
+  };
+
+  it("is a declared endpoint, uncurated, keyed, its file's id, at one origin", () => {
+    const record = ownerRecord("my-llm", OWN);
+    expect(record).toMatchObject({ id: "my-llm", curated: false, connect: ["api_key"],
+                                   upstream: { provider: "custom", models: [MODEL] } });
+    expect(ownerOrigin(record)).toBe("https://llm.example.com");
+  });
+
+  it.each([
+    ["another id than its file's", {}, "your-llm", /holds no record of its id/],
+    ["a platform record's id", { id: "groq" }, "groq", /another record's/],
+    ["no curated mark", { curated: undefined }, "my-llm", /curated: false/],
+    ["a vendor's provider", { provider: "openai", models: undefined }, "my-llm",
+     /declared endpoint/],
+    ["a second origin", { endpoints: [...OWN.endpoints, { origin: "https://other.example.com",
+                                                          paths: ["/x"], methods: ["GET"] }] },
+     "my-llm", /one origin/],
+    ["an internal host", JSON.parse(JSON.stringify(OWN).replaceAll(
+      "llm.example.com", "metadata.google.internal")) as Json, "my-llm",
+     /refused by the gateway's own check/],
+    ["no models", { models: undefined }, "my-llm", /refused by the gateway's own check/],
+  ])("is refused, saying why, with %s", (_what, change, id, why) => {
+    expect(refusedOwn(change as Json, id)).toMatch(why);
+  });
+
+  it("holds any uncurated record to one origin, and leaves the platform's as they are", () => {
+    const second = [...(groq["endpoints"] as unknown[]),
+                    { origin: "https://other.example.com", paths: ["/x"], methods: ["GET"] }];
+    expect(refused({ ...groq, curated: false, endpoints: second })).toMatch(/one origin/);
+    expect(sourceRecord({ ...groq, endpoints: second }).endpoints).toHaveLength(second.length);
   });
 });
 
