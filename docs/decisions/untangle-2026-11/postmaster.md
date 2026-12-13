@@ -175,11 +175,13 @@ Every stub at `HEAD` in a Worker's `src`, the production code:
 - `callDoor` (`tools.ts`), given a `Bound`: called in `api.ts` `serveApi`, `app.ts`
   `ownerTool` and `surface`, and `mcp.ts` `called`.
 
-Harness Workers outside every `src` make stubs in a test's config only, and nothing there
-reaches production: `ci/gate-worker.ts` `#real` makes a stub of the real object the test's
-binding fronts (an owner's object in `ci/test/gate.test.ts`); the memory legs
+Outside every Worker's `src` the list does not reach, as a class: tests and the Workers a
+test's config alone runs make stubs as they need, some of them raw stubs `bound` never made,
+and none is deployed, so nothing there reaches production. Among them: `ci/gate-worker.ts`
+`#real` (the real object the test's binding fronts), `doors/test/e2e-entry.ts` (the real
+owner object, handed to `callDoor` for its harness route alone), the memory legs
 (`gateway/memory/leg-workers.ts` `Tools`, `owner/memory/probe.ts` `Store.signals` and its
-driver) make stubs of their own legs' objects.
+driver), and the doors' tests that call `doorsEnv.OWNER.getByName`.
 
 ## Found while building (Fact 17)
 
