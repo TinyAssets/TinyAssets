@@ -1463,6 +1463,12 @@ describe("how the agent's definition reaches an engine", () => {
     ["a plugin refusing nothing", cli((s) => {
       at(s, "definition.skills.plugin")["refuses"] = []; })],
     ["a plugin with no page", cli((s) => { delete at(s, "definition.skills.plugin")["cite"]; })],
+    ["a plugin with no manifest", cli((s) => {
+      delete at(s, "definition.skills.plugin")["manifest"]; })],
+    ["a plugin manifest outside its dir", cli((s) => {
+      at(s, "definition.skills.plugin")["manifest"] = "../plugin.json"; })],
+    ["a plugin manifest among its skills", cli((s) => {
+      at(s, "definition.skills.plugin")["manifest"] = "skills/plugin.json"; })],
     // Every run's sources, narrowed at each place, the one place an empty option is cited.
     ["sources a place leaves as they are", cli((s) => {
       at(s, "definition.native.sources")["device"] = []; })],

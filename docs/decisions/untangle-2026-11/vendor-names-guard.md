@@ -18,10 +18,21 @@ data (Direction 2). Read at main 144f95eba (#6056).
   writes from those folders, `sources/src/records.ts` and `sources/src/locks.ts`
   (`write-records.ts`; `ci/guards/generated.test.ts` keeps them current). A Worker's bundle
   has no filesystem, so each list is code that imports every record or lock by its name.
-- **The APIs' table**, `platform/contract/src/api-rules.ts`: one row per API id a record names,
-  the rules a metered call must meet. Its rows are data, frozen, and no code branches on them.
-  Two of them are keyed by a provider as well (`free`, `default_when_absent`), each citing that
-  provider's page, so a citation covers no other source of the same API.
+  These two are the guard's homes, and the only ones.
+- **The APIs' table**, `platform/contract/src/api-rules.ts`, is not a home. It is handwritten,
+  and beside its frozen rows (one per API id a record names) it holds the logic every metered
+  call runs (`freeCall`, `paidTool`, `fallbackModels`, `aliased`, `tierMultiplier`, the stream
+  parser), so the guard reads it as it reads any source (review 6317582596). It spells
+  `anthropic` 4 times and `claude` twice: the Messages API's own header names
+  (`anthropic-version`, `anthropic-beta`), and two rows keyed by a provider as well as the API
+  (the free token count, `free`, and the absent `service_tier`'s default,
+  `default_when_absent`), each with that provider's page (`platform.claude.com`). Those six
+  are in `KEPT`, by count, so any new spelling there fails, naming the file and the id.
+  Moving the two rows into the Anthropic record instead was weighed and not taken: the sealed
+  scope reads them by its source's provider (`egress-scope.ts` `freeCall`,
+  `gateway/src/meter.ts`), so the record's rows would have to ride the sealed scope to the
+  gateway, a contract change well past this guard, and the two header names are the API's own
+  and stay in its row whatever is done with the rows.
 
 ### What the existing ceiling counts
 
@@ -41,17 +52,35 @@ still owes, under a B-item fix. The guard fails on any finding nobody owes, and 
 that no longer holds, so a list can only shrink and never goes stale. The literal guard
 (`deploy/guards/literals.test.ts`) adds a `KEPT` list beside it for permanent exceptions, each
 with its reason. This guard is built the same way, and its findings are counted per file and
-id, so a line moved by another PR's edit never breaks an entry.
+id, so a line moved by another PR's edit never breaks an entry. It lands owing nothing.
+
+### The route probe's fake sign-in (`sandbox/runner/probes.ts`)
+
+The probe seeded one JSON blob in every engine's secret paths, a union of the engines' sign-in
+shapes (`access_token`, Codex's `tokens`, Claude Code's `claudeAiOauth`), and fails if its
+marker reaches a request. The question: does any engine need to parse it, so that it would
+send its token? No engine is ever handed it. The store is root's alone (`core/session.ts`,
+0700); a key run's home takes no secret path from it (`makeHome`, `signedIn: false`); the
+store's one other read is a resume's session files (`sessionFile`, `resume_paths`); and a
+turn whose home holds any secret path fails before its CLI starts (the probe's `carried`). So
+the vendor shapes guarded nothing: the probe now writes the marker alone, and a request
+carrying its bytes still fails (`routeVerdict`). No record field is needed, since a fake
+shape per engine would be data nothing reads.
 
 ## What counts, and how the guard works (`platform/ci/guards/vendor-names.test.ts`)
 
 - **An id** is any one of these spelled in a record: its id, its display name, its provider,
   its CLI's binary, or a provider its CLI takes a key of. The ids are read from the record files
   each run and never copied. A vendor that no record names has no id the platform could branch
-  on. An API id (`anthropic-messages`, `openai-completions`) names a wire protocol that several
-  vendors serve (`openai-completions`: Cerebras, Groq, OpenRouter). So it is not a vendor's id,
-  and it is taken out of a spelling before the guard looks for ids. The code that speaks a
-  protocol (the gateway's adapters, the runner's encoders) is keyed by that API id.
+  on. An API id (`anthropic-messages`, `openai-completions`) names a wire protocol, and the
+  code that speaks a protocol (the gateway's adapters, the runner's encoders) is keyed by that
+  API id, so it is taken out of a spelling before the guard looks for ids.
+- **A model id is out of scope.** A model id or family (`gpt-`, `grok-`, `claude-opus-`) is
+  the catalog's (pi-ai's), not a record's id: the records name one default model per CLI
+  sign-in (`cli.login.model.id`) and no family. Taking those defaults as ids would find only
+  that exact string, never a branch on a family (`model.startsWith("gpt-")`), and a family
+  list would be a copy the guard is built not to hold. A branch on a model family is the
+  reviewer's to find (Direction 2).
 - **The sources** are every Worker project's `src/` (the kit's `workerSources`: codemode,
   contract, doors, files, gateway, owner, sandbox, sources) and both runners
   (`sandbox/runner/`, `desktop/runner/`). Their tests are left out.
@@ -60,48 +89,43 @@ id, so a line moved by another PR's edit never breaks an entry.
   dependency (`@earendil-works/pi-ai`). Comments are skipped too: a comment about a vendor
   describes the world outside, which is what the untangle skill keeps comments for. A
   binding's name is skipped as well, since the bundle erases it.
-- **A spelling** is an id with no letter or digit touching it, in any case. The guard checks
-  the text as written and again with its camel-case humps split, so `claudeAiOauth` is a
-  spelling of `claude`, `CLAUDE.md` is one, and `pi-ai` is one of `pi`.
-- **The homes** (`HOMES`) are the records' data written as code: `sources/src/records.ts`,
-  `sources/src/locks.ts` and `contract/src/api-rules.ts`. Any finding outside them is either
-  kept for good (`KEPT`, each with its reason) or owed by its workspace (`OWED`, under its fix).
-  A finding that is neither fails, naming its file, line and id. For example:
+- **A spelling** is a run of whole words whose letters and digits, in any case, are an id's. A
+  word is a run of letters and digits split at its camel-case humps, so a hump may split an id
+  anywhere (`claudeAiOauth`, `openRouterKey`, `OpenAIKey`, `xAIKey`, `chatGPTPlan`), while any
+  other character may stand only where the id has one (`claude_code` is `claude-code`, `p-i`
+  is not `pi`). The longest run from each word is taken, as a pattern's leftmost longest
+  match is, so `claude-code` is one finding, not two. `CLAUDE.md` is a spelling of `claude`,
+  and `pi-ai` one of `pi`.
+- **The homes** (`HOMES`) are the records' data generated as code: `sources/src/records.ts`
+  and `sources/src/locks.ts`. Any finding outside them is either kept for good (`KEPT`, each
+  with its count and reason) or owed by its workspace (`OWED`, under its fix). A finding that
+  is neither fails, naming its file, line and id. For example:
   `platform/owner/src/ledger.ts: "codex" ×1: owed by no one (...)` followed by
   `platform/owner/src/ledger.ts:3749: codex` (a planted id, run once and reverted). An entry
   in either list that no longer holds fails too.
 - **The probes** test the rule itself. One plants an id in each place the guard reads (a
   string, a template, a regular expression, a property's name in an object, an access or a
-  destructuring) and checks the guard finds each one with its file, line and id. Another
-  passes a comment, a binding's name, a module specifier, an API id, a word that merely
-  contains an id, and every home. A third checks that a finding no one owes fails with its
-  lines, and that a kept or owed entry that no longer holds fails as well.
+  destructuring, an id with its own humps followed by another word) and checks the guard
+  finds each one with its file, line and id. Another passes a comment, a binding's name, a
+  module specifier, an API id (with `anthropic` among the probe's ids, so the strip is what
+  passes it), a word that merely contains an id, an id split by a separator it has not, and
+  every home. A third checks that a finding no one owes fails with its lines, and that a kept
+  or owed entry that no longer holds fails as well.
 
 ## Every current hit, and its disposition
 
 | where | id | what it is | done |
 | --- | --- | --- | --- |
-| `contract/src/api-rules.ts` | anthropic, claude, google, mistral | the APIs' table: the provider-keyed free call and default, their citations, the Messages API's headers, the rows' names | a home |
 | `sources/src/records.ts`, `sources/src/locks.ts` | every record id | the lists generated from the folders | homes |
+| `contract/src/api-rules.ts` ×4, ×2 | anthropic, claude | the Messages API's header names; the provider-keyed free call and default, and their citations | kept, by count (above) |
 | `desktop/runner/confine.ts:122,126` | codex | citations of Codex's macOS profile written into the seatbelt profile's text | **fixed**: moved into TS comments; the profile allows the same |
+| `sandbox/runner/core/plugin.ts:38` | claude | `.claude-plugin/plugin.json`, the plugin manifest's path, the Claude Code plugin format | **fixed**: the record's `cli.definition.skills.plugin.manifest`, taken by the schema and checker (a file in its dir, outside its `skills/`), and `pluginFiles` writes `join(dir, plugin.manifest)` |
+| `sandbox/runner/probes.ts:394` | claude | `claudeAiOauth`, Claude Code's field in the route probe's fake sign-in, written into every engine's secret paths | **fixed**: the marker alone (research above) |
 | `owner/src/schema.ts` ×8 | openrouter | a deployed migration renaming the retired source id `openrouter_user_models_v1` in stored rows, pinned by its digest (`owner/migrations.json`) | kept: history, never edited |
 | `sandbox/runner/egress-probe.ts:92` | google | `metadata.google.internal`, the cloud metadata name that E2B's proxy must never dial | kept: an internal host, not a model source |
 | `sources/src/check.ts:622` | pi | `pi-ai`, the model library, named in the checker's message | kept: the library, not the engine |
-| `sandbox/runner/core/plugin.ts:38` | claude | `.claude-plugin/plugin.json`, the plugin manifest's path, which is the Claude Code plugin format | owed (B2), below |
-| `sandbox/runner/probes.ts:394` | claude | `claudeAiOauth`, Claude Code's field in the route probe's fake sign-in, written into every engine's secret paths | owed (B2), below |
 
-The two owed hits are in `platform/sandbox/runner/`, and so is one of their fixes'
-counterparts in `platform/sources/` (the schema and checker). Both trees belong to another
-open PR. They are carried in `platform/sandbox/guards/rules.ts`'s `OWED`, which the guard
-checks still hold:
-
-- [ ] `untangle/runner-vendor-data`: the plugin manifest's path becomes the record's. The
-  record's `DefinitionSkills.plugin` (`claude-code.json`, `cli.definition.skills.plugin`)
-  gains `manifest: ".claude-plugin/plugin.json"`, the schema and checker take it
-  (`sources/src/schema.ts`, `check.ts`), and `pluginFiles` writes `join(dir, plugin.manifest)`.
-  Its `OWED` entry is then deleted.
-- [ ] `untangle/runner-vendor-data`: the route probe's fake sign-in becomes the record's.
-  Research comes first (Fact 14): does the probe need an engine to parse the fake sign-in, so
-  that the engine sends its token? If so, each CLI record's kept secrets state the fake file a
-  probe seeds, as a template filled with the marker. If not, the probe writes the marker
-  alone. Its `OWED` entry is then deleted.
+No `OWED` entry is added. #6057 (`untangle/probe-mcp-leg`) edits `probes.ts`,
+`sources/src/schema.ts`, `check.ts`, `records/claude-code.json` and `sources.test.ts` in
+other hunks than these, and not `sandbox/runner/core/plugin.ts`; the `probes.ts` hunk here is
+the seeding's write and its comment alone, so either merges after the other.

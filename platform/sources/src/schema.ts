@@ -295,11 +295,13 @@ export interface DefinitionSkills {
   /**
    * The agent's skills as a plugin of the run's own, every run's one path to them
    * (`ruled-skills.md`): each skill copied, never linked, into `dir`'s `skills/` (a folder
-   * under the run's `{system}`), beside a manifest the runner writes naming the plugin `name`
-   * (`{agent}`) and nothing else, handed to the engine by `argv`. A skill whose frontmatter
-   * holds a top-level key of `refuses`, or that can't be read, refuses the run.
+   * under the run's `{system}`), beside a manifest the runner writes at `manifest` (its path
+   * in `dir`, the engine's plugin format's) naming the plugin `name` (`{agent}`) and nothing
+   * else, handed to the engine by `argv`. A skill whose frontmatter holds a top-level key of
+   * `refuses`, or that can't be read, refuses the run.
    */
   readonly plugin?: { readonly dir: string; readonly argv: readonly string[];
+                      readonly manifest: string;
                       readonly name: string; readonly refuses: readonly string[];
                       readonly why: string; readonly cite: string; readonly read: string };
 }

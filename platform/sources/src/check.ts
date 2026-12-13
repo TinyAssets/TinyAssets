@@ -1284,8 +1284,8 @@ function definitionSkills(check: ReturnType<typeof checker>, value: unknown, arg
 function skillsPlugin(check: ReturnType<typeof checker>, value: unknown,
                       argv: Argv): NonNullable<DefinitionSkills["plugin"]> {
   const what = "cli.definition.skills.plugin";
-  const fields = check.keys(value, what, ["dir", "argv", "name", "refuses", "why", "cite",
-                                          "read"]);
+  const fields = check.keys(value, what, ["dir", "argv", "manifest", "name", "refuses", "why",
+                                          "cite", "read"]);
   const dir = fields["dir"];
   if (typeof dir !== "string" || !/^\{system\}\/[A-Za-z0-9._-]+$/.test(dir)) {
     check.fail(`${what}.dir is one folder under the run's own {system}`);
@@ -1293,6 +1293,11 @@ function skillsPlugin(check: ReturnType<typeof checker>, value: unknown,
   const args = argv(fields["argv"], `${what}.argv`, 4);
   if (!args.includes(dir as string)) {
     check.fail(`${what}.argv hands the engine its dir`);
+  }
+  const manifest = fields["manifest"];
+  if (typeof manifest !== "string" || !relative(manifest) || manifest.endsWith("/")
+      || manifest.split("/")[0] === "skills") {
+    check.fail(`${what}.manifest is a file in its dir, outside the skills' folder`);
   }
   if (fields["name"] !== "{agent}") {
     check.fail(`${what}.name is {agent}: the plugin, and so its skills' namespace, is the agent's`);
@@ -1305,7 +1310,8 @@ function skillsPlugin(check: ReturnType<typeof checker>, value: unknown,
   check.text(fields["why"], REASON, `${what}.why`);
   check.https(fields["cite"], `${what}.cite`);
   check.text(fields["read"], DATE, `${what}.read`);
-  return Object.freeze({ dir: dir as string, argv: Object.freeze(args), name: "{agent}",
+  return Object.freeze({ dir: dir as string, argv: Object.freeze(args),
+                         manifest: manifest as string, name: "{agent}",
                          refuses: Object.freeze([...refuses]), why: fields["why"] as string,
                          cite: fields["cite"] as string, read: fields["read"] as string });
 }

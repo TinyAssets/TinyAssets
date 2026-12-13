@@ -14,7 +14,7 @@
  * The queue's and the namespace's names, the build and its rules are the config's own.
  */
 import type { ConfigRules } from "../../ci/kit/config";
-import { kernels, type Owed, vendorBreak } from "../../ci/kit/owed";
+import { kernels, type Owed } from "../../ci/kit/owed";
 
 export const CONFIG: ConfigRules = Object.freeze({
   worker: "sandbox",
@@ -46,14 +46,8 @@ export const OWN_OBJECTS = Object.freeze({ "sandbox/src/index.ts": OWN,
 /**
  * What the sandbox still owes the platform's guards (`ci/kit/owed.ts`): the runner's two
  * streamed SHA-256s beside the contract's (`ci/kit/kernels.ts`), until lane S's B7 adopts
- * them; and the runner's two spellings of an engine's own file shape, until B2's
- * `untangle/runner-vendor-data` moves each into its record
- * (`docs/decisions/untangle-2026-11/vendor-names-guard.md`): the plugin manifest's folder
- * (`plugin.ts`) and the route probe's fake sign-in field (`probes.ts`).
+ * them.
  */
 export const OWED: readonly Owed[] = Object.freeze([
   ...kernels("B7", "SHA-256", { "platform/sandbox/runner/core/sync.ts": 2 }),
-  ...["platform/sandbox/runner/core/plugin.ts", "platform/sandbox/runner/probes.ts"].map(
-    (from) => Object.freeze({ guard: "vendor-names", what: vendorBreak(from, "claude", 1),
-                              fix: "B2" })),
 ]);

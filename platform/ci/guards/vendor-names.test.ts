@@ -6,16 +6,18 @@
  *   ci guard reads what it guards): each record's id and display name, its provider, its
  *   CLI's binary and the providers its CLI takes a key of. A vendor no record names has no id
  *   the platform could branch on. A record's API id (`apis[].api`, `anthropic-messages`)
- *   names a wire protocol that several vendors serve, so it is no vendor's id: it is taken
- *   out of a spelling before the ids are looked for.
+ *   names a wire protocol, and the code that speaks a protocol is keyed by its API id, so it
+ *   is taken out of a spelling before the ids are looked for.
  * - **The sources** are every Worker project's `src/` (`workerSources`) and the two runners
  *   (`sandbox/runner/`, `desktop/runner/`), their tests aside. In each, what code compares,
  *   sends or writes: every string, template and regular expression, and every property's
  *   name, but a module specifier (a dependency's name). A comment about a vendor, or a
  *   binding's name, which the bundle erases, is neither.
- * - **A spelling** is an id that no letter or digit touches, in any case, in the text as
- *   written or split at its camel-case humps (`claudeAiOauth`).
- * - **The homes** (`HOMES`) are the records' data spelled as code; a finding anywhere else is
+ * - **A spelling** is a run of whole words, in any case, whose letters and digits are an id's,
+ *   a word being a run of letters and digits split at its camel-case humps: so a hump may
+ *   split an id anywhere (`claudeAiOauth`, `openRouterKey`, `OpenAIKey`), and any other
+ *   character only where the id has one (`claude_code`, never `p-i`).
+ * - **The homes** (`HOMES`) are the records' data, generated as code; a finding anywhere else is
  *   kept for good (`KEPT`, each with its reason), or owed by its workspace (its `OWED`, under
  *   the fix that removes it, `ci/kit/owed.ts`). A finding that is neither fails, naming its
  *   file, lines and id; so does an entry of either that no longer holds.
@@ -30,15 +32,12 @@ import { type Found, type Owed, owedLists, ratchet, vendorBreak } from "../kit/o
 import { KINDS, parse, treeFiles, workerSources } from "../kit/sources";
 import { PLATFORM } from "../paths";
 
-/** The records' data spelled as code, by path from the repository root, and why each is. */
+/** The records' data generated as code, by path from the repository root, and why each is. */
 const HOMES: ReadonlyMap<string, string> = new Map([
   ["platform/sources/src/records.ts",
    "the record files' list, written from `records/` by `npm run generate` (`write-records.ts`)"],
   ["platform/sources/src/locks.ts",
    "each engine's lock by its record's id, written from `locks/` by `npm run generate`"],
-  ["platform/contract/src/api-rules.ts",
-   "the APIs' table, keyed by the API id a record names (`apis[].api`), whose rows are data: " +
-   "a free call or a default keyed by the provider whose page it cites"],
 ]);
 
 /** A finding kept for good, exactly as the guard finds it, and why. */
@@ -51,6 +50,13 @@ interface Kept {
 
 /** The permanent exceptions: one list, each with its reason. */
 const KEPT: readonly Kept[] = Object.freeze([
+  { file: "platform/contract/src/api-rules.ts", id: "anthropic", count: 4,
+    reason: "the Messages API's own header names (`anthropic-version`, `anthropic-beta`), " +
+            "and the provider its free token count and its absent `service_tier` default are " +
+            "keyed by, each a row of the APIs' frozen table citing that provider's page, which " +
+            "a sealed scope reads by its source's provider (`freeCall`, `meter.ts`)" },
+  { file: "platform/contract/src/api-rules.ts", id: "claude", count: 2,
+    reason: "the two rows' citations (`platform.claude.com`), each the page that says so" },
   { file: "platform/owner/src/schema.ts", id: "openrouter", count: 8,
     reason: "a deployed migration, pinned by its digest (`owner/migrations.json`), which " +
             "renames a retired source id in the owner's stored rows: history, never edited" },
@@ -85,7 +91,10 @@ interface Names {
   readonly apis: readonly string[];
 }
 
-/** The ids `records` name (each record's id, name, provider, binary and key providers). */
+/**
+ * The ids `records` name (each record's id, name, provider, binary and key providers), each
+ * record's id first, so a finding names it where its display name shares its letters.
+ */
 function namesOf(records: readonly RecordFile[]): Names {
   const ids = records.flatMap((record) => [
     record.id, record.display_name, ...record.provider === undefined ? [] : [record.provider],
@@ -97,7 +106,7 @@ function namesOf(records: readonly RecordFile[]): Names {
       throw new Error(`a source record names an id that is no string: ${JSON.stringify(each)}`);
     }
   }
-  return { ids: [...new Set(ids)].sort(), apis: [...new Set(apis)].sort() };
+  return { ids: [...new Set(ids)], apis: [...new Set(apis)].sort() };
 }
 
 /** Every Worker's and runner's source but its tests, by path from the repository root. */
@@ -118,9 +127,74 @@ interface Hit {
 
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** `name` with a hyphen at each camel-case hump: `claudeAiOauth`, `claude-Ai-Oauth`. */
-const humps = (name: string): string =>
-  name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/([A-Z])([A-Z][a-z])/g, "$1-$2");
+/** One word of a spelling: a run of letters and digits, split at its camel-case humps. */
+interface Word {
+  readonly word: string;
+  /** Whether a character that is no letter or digit comes before it, not a hump. */
+  readonly apart: boolean;
+}
+
+/** `text`'s words, lower-cased: `openRouterKey` is `open`, `router` and `key`, none apart. */
+function words(text: string): Word[] {
+  return [...text.matchAll(/[A-Za-z0-9]+/g)].flatMap((run) => run[0]
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
+    .split(" ").map((word, i) => ({ word: word.toLowerCase(), apart: i === 0 })));
+}
+
+/** The ids that share their letters and digits: the first, and each one's separators. */
+interface Spelled {
+  readonly id: string;
+  /** Each id's offsets, in its letters and digits, where it has a character that is neither. */
+  readonly cuts: readonly ReadonlySet<number>[];
+}
+
+/** `ids` by their letters and digits, lower-cased and run together (`OpenAI`, `openai`). */
+function byLetters(ids: readonly string[]): Map<string, Spelled> {
+  const by = new Map<string, Spelled>();
+  for (const id of ids) {
+    const parts = id.toLowerCase().split(/[^a-z0-9]+/).filter((part) => part !== "");
+    const letters = parts.join("");
+    const cuts = new Set(parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("").length));
+    const was = by.get(letters);
+    by.set(letters, { id: was?.id ?? id.toLowerCase(), cuts: [...was?.cuts ?? [], cuts] });
+  }
+  return by;
+}
+
+/**
+ * The ids `text` spells: each run of whole words whose letters are an id's, every word in it
+ * that is apart from the one before falling where the id has a separator, the longest run
+ * from the first word on, as a pattern's leftmost longest match is. So a hump splits an
+ * id anywhere (`openRouterKey`, `OpenAIKey`, `xAIKey`), the id's own separator may be any or a
+ * hump (`claude_code`, `claudeCode`), and no id is found inside a word (`pip`) or across a
+ * separator it has not (`p i`).
+ */
+function spelledIds(text: string, ids: ReadonlyMap<string, Spelled>): Set<string> {
+  const longest = Math.max(0, ...[...ids.keys()].map((letters) => letters.length));
+  const all = words(text);
+  const found = new Set<string>();
+  let from = 0;
+  while (from < all.length) {
+    let letters = "";
+    const apart: number[] = [];
+    let longestHere: { id: string; next: number } | null = null;
+    for (let to = from; to < all.length && letters.length < longest; to += 1) {
+      if (to > from && all[to]!.apart) {
+        apart.push(letters.length);
+      }
+      letters += all[to]!.word;
+      const id = ids.get(letters);
+      if (id !== undefined && id.cuts.some((cuts) => apart.every((at) => cuts.has(at)))) {
+        longestHere = { id: id.id, next: to + 1 };
+      }
+    }
+    if (longestHere !== null) {
+      found.add(longestHere.id);
+    }
+    from = longestHere?.next ?? from + 1;
+  }
+  return found;
+}
 
 /** Whether `node` is a module specifier: a dependency's name, in an import or export. */
 function specifier(node: ts.Node): boolean {
@@ -157,8 +231,7 @@ function spelled(node: ts.Node): string | null {
 
 /** Every spelling of `names.ids` in `files` but a home's, in file and line order. */
 function findings(files: ReadonlyMap<string, string>, names: Names): Hit[] {
-  const ids = new RegExp(`(?<![A-Za-z0-9])(?:${[...names.ids]
-    .sort((a, b) => b.length - a.length).map(escaped).join("|")})(?![A-Za-z0-9])`, "gi");
+  const ids = byLetters(names.ids);
   const apis = new RegExp(`(?<![A-Za-z0-9-])(?:${names.apis.map(escaped).join("|")})` +
                           "(?![A-Za-z0-9-])", "g");
   const hits: Hit[] = [];
@@ -170,9 +243,7 @@ function findings(files: ReadonlyMap<string, string>, names: Names): Hit[] {
     const visit = (node: ts.Node): void => {
       const spelling = spelled(node);
       if (spelling !== null) {
-        const bare = spelling.replace(apis, " ");
-        const found = new Set([bare, humps(bare)].flatMap((each) =>
-          [...each.matchAll(ids)].map((match) => match[0].toLowerCase())));
+        const found = spelledIds(spelling.replace(apis, " "), ids);
         const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
         hits.push(...[...found].map((id) => ({ file, line, id })));
       }
@@ -255,7 +326,8 @@ describe("the vendor-name guard", () => {
     expect(files.filter((file) => /\.test\.|\/test\//.test(file))).toEqual([]);
   });
 
-  const names: Names = { ids: ["claude", "claude-code", "pi", "Claude"],
+  const names: Names = { ids: ["claude", "claude-code", "pi", "Claude", "anthropic",
+                               "openrouter", "OpenRouter", "openai", "OpenAI API", "xai"],
                          apis: ["anthropic-messages"] };
 
   it("finds each id a string, template, pattern or property spells, by file, line and id",
@@ -266,6 +338,7 @@ describe("the vendor-name guard", () => {
         "const at = `${home}/.claude/${pi}`; const pattern = /^claude-/;",
         "const sign = { claudeAiOauth: token }; read(file.claudeAiOauth);",
         "const { claudeAiOauth } = file;",
+        'const keys = { openRouterKey: key, xAIKey: key }; read(file.OpenAIKey, "claude_code");',
       ].join("\n")],
       ["platform/sandbox/runner/b.ts", 'const engines = ["pi"];'],
     ]);
@@ -277,18 +350,22 @@ describe("the vendor-name guard", () => {
       { file: "platform/doors/src/a.ts", line: 3, id: "claude" },
       { file: "platform/doors/src/a.ts", line: 3, id: "claude" },
       { file: "platform/doors/src/a.ts", line: 4, id: "claude" },
+      { file: "platform/doors/src/a.ts", line: 5, id: "openrouter" },
+      { file: "platform/doors/src/a.ts", line: 5, id: "xai" },
+      { file: "platform/doors/src/a.ts", line: 5, id: "openai" },
+      { file: "platform/doors/src/a.ts", line: 5, id: "claude-code" },
       { file: "platform/sandbox/runner/b.ts", line: 1, id: "pi" },
     ]);
   });
 
   it("passes a comment, a binding's name, a module specifier, an API id, a word an id is " +
-     "part of, and the homes", () => {
+     "part of, an id split by a separator it has not, and the homes", () => {
     const files = new Map([
       ["platform/gateway/src/a.ts", [
         "// The claude CLI and pi read this; /* Claude's */",
         'import { claudeApi } from "@earendil-works/pi-ai/claude";',
         'const claude = load(); const piece = "epic pie"; const api = "anthropic-messages";',
-        'const x = { "anthropic-messages": claude, spin: "pip" };',
+        'const x = { "anthropic-messages": claude, spin: "pip", at: "p-i" };',
       ].join("\n")],
       ...[...HOMES.keys()].map((home) => [home, 'const a = { claude: "claude-code" };'] as const),
     ]);
