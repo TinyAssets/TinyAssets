@@ -21,8 +21,10 @@
  * as it does for a full-mode API key.
  */
 import { keyed } from "../../contract/src/checks";
-import { EGRESS_BODY_MAX } from "../../contract/src/limits";
-import { utf8Decoder } from "../../contract/src/text";
+import { EGRESS_BODY_MAX, INLINE_BYTES, MAX_LIST } from "../../contract/src/limits";
+import { SOURCES_DIR } from "../../contract/src/paths";
+import { refusalOf } from "../../contract/src/refusal";
+import { SOURCE_ID, utf8Decoder } from "../../contract/src/text";
 import { answerJson } from "./answers";
 import {
   type Bound, bindOwner, bindOwnerGrant, bindSignOut, bindTicket, socketRequest, withAccount,
@@ -45,7 +47,8 @@ import { revokeClient } from "./revoke";
 import { authorizationServer } from "./oauth";
 import { answer, bearer, failure, Headed, jsonObject, mediaType, NO_STORE } from "./kit";
 import { clearedCookie, OWNER_SURFACE, sessionCookie, sessionOf } from "./session";
-import type { Sources } from "../../sources/src/schema";
+import { ownerOrigin, ownerRecordText } from "../../sources/src/catalog";
+import { type SourceRecord, SourceRecordError, type Sources } from "../../sources/src/schema";
 import { signinsOn } from "../../sources/src/signin";
 import { answered, asJson } from "./refused";
 import { toolTable } from "../../contract/src/doors";
@@ -194,26 +197,64 @@ async function fileWrite({ owner: { binding, stub }, body: request }: Served) {
 
 /**
  * `sources`: what the app shows of each record, so its connect screen is the records' data;
- * nothing sealed, no endpoint, no argv. A sign-in shows as offered only on a record read fresh,
- * as the owner's object starts one (`FRESH_ONLY`; none on a missing record, `signinsOn`).
+ * nothing sealed, no argv. A sign-in shows as offered only on a record read fresh, as the
+ * owner's object starts one (`FRESH_ONLY`; none on a missing record, `signinsOn`). Beside the
+ * platform's records, the owner's own (founder call 5): each `*.json` file of `SOURCES_DIR`,
+ * read by the key door's own reader (`ownerRecordText`), with the one origin it names, which
+ * the app shows for the owner to confirm (a platform record's `origin` is null: its key goes
+ * where the platform's record says). A file there that does not fit is `refused`, saying why;
+ * `owner_dir` is where the owner writes them.
  */
-function sourceList(sources: Sources, gate: ControlRead) {
+async function sourceList({ owner: { binding, stub }, sources, gate }: Served) {
   const switchedOn = signinsOn(sources, gate.kind === "read" ? gate.control : null);
-  return {
-    sources: sources.ids().map((id) => {
-      const record = sources.get(id)!;
-      return {
-        id, display_name: record.display_name, help_url: record.help_url ?? null,
-        suggested: record.suggested, connect: record.connect,
-        engines: record.engines ?? [], credentials: record.cli?.credential ?? [],
-        signin: record.cli?.login === undefined ? null : {
-          // Whether the platform offers it in the sandbox (the control record's switch, or the
-          // verdict), and the verdicts on the vendor's terms at each place, cited.
-          enabled: switchedOn.includes(id),
-          use: record.cli.login.use },
-      };
-    }),
-  };
+  const shown = (record: SourceRecord, origin: string | null) => ({
+    id: record.id, display_name: record.display_name, help_url: record.help_url ?? null,
+    suggested: record.suggested, connect: record.connect,
+    engines: record.engines ?? [], credentials: record.cli?.credential ?? [],
+    signin: record.cli?.login === undefined ? null : {
+      // Whether the platform offers it in the sandbox (the control record's switch, or the
+      // verdict), and the verdicts on the vendor's terms at each place, cited.
+      enabled: switchedOn.includes(record.id),
+      use: record.cli.login.use },
+    origin,
+  });
+  const listed = sources.ids().map((id) => shown(sources.get(id)!, null));
+  const refused: { path: string; why: string }[] = [];
+  let after: string | null = null;
+  do {
+    let page: Awaited<ReturnType<typeof stub.fileList>>;
+    try {
+      // Each file the key door could read comes back whole: one inline chunk of its text.
+      page = await stub.fileList(binding, { dir: SOURCES_DIR, limit: MAX_LIST,
+                                            head_chars: INLINE_BYTES,
+                                            ...(after === null ? {} : { after }) });
+    } catch (error) {
+      if (refusalOf(error)?.code === "not_found") {
+        break;
+      }
+      throw error;
+    }
+    for (const entry of page.entries as { path: string; kind: string; head?: string }[]) {
+      if (entry.kind !== "file" || !entry.path.endsWith(".json")) {
+        continue;
+      }
+      const id = entry.path.slice(SOURCES_DIR.length + 1, -".json".length);
+      try {
+        if (!SOURCE_ID.test(id)) {
+          throw new SourceRecordError(`${entry.path} is not named by a source id`);
+        }
+        const record = ownerRecordText(id, entry.head ?? null);
+        listed.push(shown(record, ownerOrigin(record)));
+      } catch (error) {
+        if (!(error instanceof SourceRecordError)) {
+          throw error;
+        }
+        refused.push({ path: entry.path, why: error.message });
+      }
+    }
+    after = page.next;
+  } while (after !== null);
+  return { sources: listed, refused, owner_dir: SOURCES_DIR };
 }
 
 /** `tools/<name>`: one tool of the table, called by the owner as itself. */
@@ -357,7 +398,7 @@ function routes() {
     "files/upload/": { stage: "bytes" },
     "tools/": { serve: ownerTool },
     "agent/socket-ticket": { serve: socketTicket },
-    "sources": { body: "empty", serve: async ({ sources, gate }) => sourceList(sources, gate) },
+    "sources": { body: "empty", serve: sourceList },
     "export": { serve: exportStream },
     "export/chunks": { door: "exportChunks" },
     "export/end": { door: "exportEnd" },

@@ -6,6 +6,7 @@
  * record needs no hand-added import.
  */
 import { object } from "../../contract/src/checks.ts";
+import { sourceFile } from "../../contract/src/paths.ts";
 import { SOURCE_ID } from "../../contract/src/text.ts";
 
 import { checkedTogether, sourceRecord } from "./check.ts";
@@ -67,6 +68,22 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
                                 "declared endpoint, its provider custom, with its own models");
   }
   return record;
+}
+
+/**
+ * The owner's own record of source `id` from its file's text (`ownerRecord`): `null` is a file
+ * that is not UTF-8 text within one inline chunk, as the owner's object reads it. The one reader
+ * of an owner's record, for the key door and the app's list alike; a `SourceRecordError` saying
+ * why otherwise.
+ */
+export function ownerRecordText(id: string, text: string | null): SourceRecord {
+  let value: unknown;
+  try {
+    value = JSON.parse(text ?? "");
+  } catch {
+    throw new SourceRecordError(`${sourceFile(id)} is not JSON text within one chunk`);
+  }
+  return ownerRecord(id, value);
 }
 
 /** The one origin an uncurated record sends its key to (`check.ts` holds it to one). */

@@ -55,7 +55,8 @@
  * - `connections/revoke` `{connection}`: `connectionRevoke`, in the object first; the
  *   object's lane asks the provider to revoke (RFC 7009) with the blob it keeps for that,
  *   when its source can be asked (`revocable`, from the record, at prepare).
- * - `connections/list` `{}`: `connectionList`, which never holds a blob.
+ * - `connections/list` `{}`: `connectionList`, which never holds a blob, each connection
+ *   marked a model key or an MCP server's (`model_key`).
  *
  * A connect that fails after `connectionPrepare` leaves nothing live: a pending connection
  * nothing was issued for is revoked at once (so it never holds a slot), and a credential the
@@ -85,7 +86,7 @@ import { ORIGIN } from "../../contract/src/identity";
 import type { DoorsEnv } from "./env";
 import { Headed, plain, redirect } from "./kit";
 import { clearedConnectCookie, connectBound, connectCookie } from "./session";
-import { ownerOrigin, ownerRecord } from "../../sources/src/catalog";
+import { ownerOrigin, ownerRecordText } from "../../sources/src/catalog";
 import { sealedSource } from "../../sources/src/check";
 import {
   type ConnectMethod, type OAuthSpec, type SourceRecord, SourceRecordError, type Sources,
@@ -204,25 +205,24 @@ async function keyRecord({ bound: { binding, stub }, sources }: ConnectContext, 
     }
     return connectable(sources, source, "api_key");
   }
-  const path = sourceFile(source);
   let read: Awaited<ReturnType<typeof stub.fileRead>>;
   try {
-    read = await stub.fileRead(binding, { path });
+    read = await stub.fileRead(binding, { path: sourceFile(source) });
   } catch (error) {
     if (refusalOf(error)?.code === "not_found") {
       throw new Refusal("not_found", "no such model source");
     }
     throw error;
   }
-  let value: unknown;
+  let text: string | null = null;
   try {
-    value = JSON.parse(utf8Decoder("strip").decode(read.inline));
+    text = read.inline === undefined ? null : utf8Decoder("strip").decode(read.inline);
   } catch {
-    throw new Refusal("invalid", `${path} is not JSON text within one chunk`);
+    // Not UTF-8: no text, refused as such by the record's reader.
   }
   let record: SourceRecord;
   try {
-    record = ownerRecord(source, value);
+    record = ownerRecordText(source, text);
   } catch (error) {
     if (error instanceof SourceRecordError) {
       throw new Refusal("invalid", error.message);
@@ -502,10 +502,17 @@ async function revoke({ bound: { binding, stub }, body }: ConnectContext) {
                                hand("connection_revoke", { connection: connection as string }));
 }
 
-/** `connections/list`: every connection, never its blob. */
+/**
+ * `connections/list`: every connection, never its blob, each saying whether it is a model key
+ * (`model_key`): every one but an MCP server's key, whose provider is a service's
+ * (`SERVICE_PROVIDER`) and which serves no model. A key to the owner's own record is one
+ * whether its file is there or not, as the owner's object runs it.
+ */
 async function list({ bound: { binding, stub }, body }: ConnectContext) {
   fields(body, []);
-  return stub.connectionList(binding);
+  const { connections } = await stub.connectionList(binding);
+  return { connections: (connections as { provider: string }[]).map((connection) => ({
+    ...connection, model_key: connection.provider !== SERVICE_PROVIDER })) };
 }
 
 /**

@@ -116,6 +116,13 @@ async function connectionRows(app: App):
     ({ status, provider_revoke_pending }));
 }
 
+/** Whether the app lists each of the owner's connections as a model key, by its source. */
+async function modelKeysBySource(app: App): Promise<Record<string, boolean>> {
+  const listed = await (await post(app, "connections/list", {})).json<{
+    connections: { source: string; model_key: boolean }[] }>();
+  return Object.fromEntries(listed.connections.map((row) => [row.source, row.model_key]));
+}
+
 async function noticeTypes(owner: string): Promise<string[]> {
   const { notices } = await ownDoor(owner, "noticeList");
   return notices.map((notice) => `${notice.type}: ${notice.detail}`);
@@ -330,6 +337,8 @@ describe("a connector's key", () => {
                     methods: ["POST", "GET", "DELETE"] }] });
     expect(await received()).toEqual([]);
     await keptFromObject(app.owner, [key], calls, text);
+    // It serves no model: never listed as a model key.
+    expect(await modelKeysBySource(app)).toEqual({ "mcp.example.com": false });
   });
 
   it.each([
@@ -398,6 +407,7 @@ describe("an owner's own record", () => {
       .toEqual([`GET ${ORIGIN_OWN}/v1/models`]);
     expect(sent[0]!.headers["authorization"]).toBe(`Bearer ${key}`);
     await keptFromObject(app.owner, [key], calls, text);
+    expect(await modelKeysBySource(app)).toEqual({ "my-llm": true });
   });
 
   it.each([
