@@ -3561,7 +3561,8 @@ describe("the rollout record and mode rollback", () => {
                        ...SPLITS.flatMap((share) => [
                          `wrangler versions deploy ${ours}@${share} `, read("doors"),
                          `sleep ${STAGES.soakMs}`, `node canary.ts --smoke ${ours}`,
-                         `sleep ${STAGES.holdMs}`, `count ${DOORS} over ${STAGES.holdMs / 1000} s`]),
+                         `sleep ${STAGES.holdMs}`,
+                         `count ${DOORS} over ${STAGES.holdMs / 1000} s`]),
                        `wrangler versions deploy ${ours}@100 `]);
       expect(work.plan).toEqual(expect.arrayContaining([
         stagedLine("doors", SMOKED, true),
