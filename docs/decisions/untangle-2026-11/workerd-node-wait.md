@@ -36,6 +36,12 @@ and the published packages read beside it in `untangle/workerd-node-wait/`.
    passed only because the runtime's own alarm fired during the slow own-object calls and ran
    the pass, which set the job to the claim's lease; with the calls fast the job stayed overdue
    and Lifecycle armed the alarm at now plus 1 ms (agents 0.34.0, `nextAlarmTime`).
+6. **And one in the reviewer's recorder.** `rv`'s `probeState` lines for the platform caller
+   show the connection's models read (`due`, `tried_now`), which the connections lane's first
+   pass after `connect` makes. The recorder never ran that pass: its answer was whether the
+   runtime's alarm finished it during setup's own-object calls. CI's base recorded it done in
+   the doors' run and under `abuse`, not under `billing`, `both` or `pending`; this machine's
+   base, done under all four; the change, done under none (run 49173700350, shards 3 and 8).
 
 ## Decided
 
@@ -63,7 +69,13 @@ and the published packages read beside it in `untangle/workerd-node-wait/`.
 3. **That owner test runs the due pass itself** (`drainDue`, the suite's helper) before its
    door, so the job it reads is the pass's, whichever of it and the runtime's alarm runs it:
    three of three with the change, two of two without.
-4. **Nothing in the sandbox's tests changes**, nor `budgets.json` or the watchdog timeouts.
+4. **The recorder runs the due work once its setup ends** (`drainDue`, in the doors' setup and
+   after each admission change), so it records an owner at rest. On this machine its whole
+   recording with the change is the base's line for line (83,267 lines). CI's base, which
+   raced, still differs from it under `billing`, `both` and `pending`, so the PR names `rv`
+   in `Recorders-Differ:`. The rpc recorder's runs also connect without a pass, but none of
+   its lines reads one: it recorded the same under both timings.
+5. **Nothing in the sandbox's tests changes**, nor `budgets.json` or the watchdog timeouts.
 
 ## Owed
 
