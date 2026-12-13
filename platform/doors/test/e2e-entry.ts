@@ -42,7 +42,7 @@ export default {
       const owner = env.OWNER.getByName(name);
       const binding = { owner: name, caller: name, origin: null };
       const door = async <D extends DoorName>(called: D, asked?: unknown) =>
-        asTested(called, await callDoor(owner, binding, called, asked,
+        asTested(called, await callDoor({ binding, stub: owner }, called, asked,
                                         new AbortController().signal));
       const files: Record<string, boolean> = {};
       for (const path of SEEDED) {
