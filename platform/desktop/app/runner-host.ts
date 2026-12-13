@@ -23,8 +23,9 @@
  * signed path (`desktop-release.md`, "The runner's bundle"); a runner fetched by digest into a
  * place the user cannot write is the protected install's (`device-root-install.md`).
  *
- * The runner is handed the owner's runs at once (`capacity.ts`) at its open, and again at
- * each change the owner makes, by its `capacity` message: null for off.
+ * The runner is handed the owner's runs at once (`capacity.ts`) and the folders they grant
+ * (`folders.ts`) at its open, and again at each change the owner makes, by its `capacity`
+ * message (null for off) and its `folders` message (none, empty).
  *
  * The runner is handed the Node its hooks run on at its open, and runs on a PATH with that
  * Node's folder first (`runnerPath`), so the engines it starts by `#!/usr/bin/env node` run on
@@ -51,6 +52,7 @@ import { retryIn } from "../runner/link.ts";
 import { END_MS } from "../runner/stop.ts";
 import type { RunsAtOnce } from "./capacity.ts";
 import { type EngineHost, signinPage } from "./engines.ts";
+import type { Folders } from "./folders.ts";
 import type { Frame, Link, LinkState } from "./link.ts";
 import type { Pairing } from "./pairing.ts";
 import { checkRunner, type RunnerAt, RunnerUnfit } from "./runner-bundle.ts";
@@ -60,6 +62,7 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> implements EngineH
   readonly #pairing: Pairing;
   readonly #runner: RunnerAt;
   readonly #capacity: RunsAtOnce;
+  readonly #folders: Folders;
   readonly #refused: (error: RunnerUnfit) => void;
   #child: UtilityProcess | null = null;
   #link: Link | null = null;
@@ -80,24 +83,28 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> implements EngineH
   readonly #changed = () => this.#follow();
   readonly #capacitySet = () =>
     this.#child?.postMessage({ type: "capacity", capacity: this.#capacity.value });
+  readonly #foldersSet = () =>
+    this.#child?.postMessage({ type: "folders", folders: this.#folders.value ?? [] });
 
   /**
    * The runner kept running while `pairing` is paired, from its bundle (`runner`), with the
-   * owner's runs at once (`capacity`); one found at a check not to be the bundle it was built
-   * with is not started, and `refused` is told, once.
+   * owner's runs at once (`capacity`) and the folders they grant (`folders`); one found at a
+   * check not to be the bundle it was built with is not started, and `refused` is told, once.
    */
-  constructor(pairing: Pairing, runner: RunnerAt, capacity: RunsAtOnce,
+  constructor(pairing: Pairing, runner: RunnerAt, capacity: RunsAtOnce, folders: Folders,
               refused: (error: RunnerUnfit) => void) {
     super();
     this.#pairing = pairing;
     this.#runner = runner;
     this.#capacity = capacity;
+    this.#folders = folders;
     this.#refused = refused;
     if (existsSync(runner.bundle) && this.#unfit()) {
       return;
     }
     pairing.on("changed", this.#changed);
     capacity.on("changed", this.#capacitySet);
+    folders.on("changed", this.#foldersSet);
     this.#follow();
   }
 
@@ -131,6 +138,7 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> implements EngineH
     clearTimeout(this.#retry ?? undefined);
     this.#pairing.off("changed", this.#changed);
     this.#capacity.off("changed", this.#capacitySet);
+    this.#folders.off("changed", this.#foldersSet);
     return this.#end();
   }
 
@@ -180,7 +188,7 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> implements EngineH
     this.#child = child;
     this.#link = link;
     child.postMessage({ type: "open", key, node: this.#runner.node,
-                        capacity: this.#capacity.value });
+                        capacity: this.#capacity.value, folders: this.#folders.value ?? [] });
     child.postMessage({ type: "link", up: link.state.kind === "online" });
     link.on("frame", this.#frame);
     link.on("state", this.#state);

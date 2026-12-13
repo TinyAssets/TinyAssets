@@ -287,8 +287,10 @@ Left, with reasons:
   Owed there: Linux (`untangle/device-confine-linux`) and `live:` the founder's first device
   run. The confined Claude Code trial, with the keychain's answer asserted, is done
   (`untangle/device-confine-trial`, `device-confine.md` §10).
-- [ ] Folder grants one at a time, through the system's folder picker, never synced or counted
-  (`untangle/desktop-folders`).
+- [x] Folder grants one at a time, through the system's folder picker, never synced or counted
+  (`untangle/desktop-folders`). Done on macOS (`desktop-folders.md`); owed there: the agent
+  told which folders it has (`untangle/desktop-folders-told`) and `live:` the founder's first
+  device run.
 - [x] The release: packaging (Electron Forge or electron-builder, researched there), Electron's
   fuses (checklist item 19), signing and notarization once the founder's asks above are
   answered, updates (update.electronjs.org or a static feed), a CI build of each installer, and

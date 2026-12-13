@@ -35,7 +35,9 @@
  * `forget`; `run` (this connection is the user's session: their runner runs while it stays
  * open, and is stopped once it closes, its runs ended as at a quit, `#stop`); `reattach`;
  * `capacity` (the owner's runs at once, which their app keeps: null for off, else held to
- * `runsAtOnce`, and handed to their runner at each start and at once while one runs); and the
+ * `runsAtOnce`, and handed to their runner at each start and at once while one runs);
+ * `folders` (the folders of their computer they granted its runs, which their app keeps: null
+ * for none, else held to `grantedFolders`, and handed to their runner as `capacity` is); and the
  * owner's asks of an engine's sign-in, `login`, `code`, `cancel-login` and `logout`, each sent
  * down the pipe of the asking socket's own user's runner alone, rebuilt of its typed fields
  * (`signinAsk`), and refused while none runs. That runner's reports of a sign-in (`signin`) and
@@ -55,7 +57,8 @@ import { join } from "node:path";
 
 import {
   claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, devicePoll, helperFingerprint,
-  type InstallState, PAIR_STATES, REPORT_SIGNATURE_HEADER, reportMessage, runCount, runsAtOnce,
+  grantedFolders, type InstallState, PAIR_STATES, REPORT_SIGNATURE_HEADER, reportMessage, runCount,
+  runsAtOnce,
 } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, egressDoor } from "../../contract/src/egress.ts";
@@ -151,6 +154,8 @@ interface User {
   claim: AbortController | null;
   /** The owner's runs at once, as their app last handed it (`capacity`); null for off. */
   capacity: number | null;
+  /** The folders the owner granted, as their app last handed them (`folders`); none, empty. */
+  folders: readonly string[];
   /** The way down their runner's pipe, while one runs. */
   down: ((message: Down) => void) | null;
   /** How many runs their runner holds now, as it last said; 0 while none runs. */
@@ -175,6 +180,7 @@ interface Ask {
   readonly interval?: unknown;
   readonly expires_in?: unknown;
   readonly capacity?: unknown;
+  readonly folders?: unknown;
   readonly engine?: unknown;
   readonly code?: unknown;
 }
@@ -352,7 +358,7 @@ export class Helper {
     chmodSync(path, 0o600);
     this.#users.set(account.uid, { account, server, runner: null, session: null,
                                    deviceLink: null, link: null, claim: null, capacity: null,
-                                   down: null, runs: 0, engines: null, signin: null,
+                                   folders: [], down: null, runs: 0, engines: null, signin: null,
                                    exited: Promise.resolve(), stopping: null });
   }
 
@@ -420,6 +426,14 @@ export class Helper {
           return { ok: false, said: (error as Error).message };
         }
         user.down?.({ type: "capacity", capacity: user.capacity });
+        return { ok: true };
+      case "folders":
+        try {
+          user.folders = grantedFolders(ask.folders) ?? [];
+        } catch (error) {
+          return { ok: false, said: (error as Error).message };
+        }
+        user.down?.({ type: "folders", folders: user.folders });
         return { ok: true };
       case "login":
       case "code":
@@ -549,7 +563,8 @@ export class Helper {
     const down = (message: Down) => pipe.write(`${JSON.stringify(message)}\n`);
     user.down = down;
     down({ type: "open", claimed_at: held.claimed_at, install,
-           engines: join(this.#o.root, "engines"), capacity: user.capacity });
+           engines: join(this.#o.root, "engines"), capacity: user.capacity,
+           folders: user.folders });
     lines(pipe, (heard) => {
       const message = heard as Up;
       if (message.type === "ready" && user.runner === runner && user.deviceLink === null) {

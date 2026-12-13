@@ -3,7 +3,8 @@
  * (`docs/decisions/untangle-2026-11/device-confine.md`; ADR-040 decision 8: "Other local
  * folders are off until granted"). Every process of a run, its CLI and each process it
  * starts, is held to its `Reach`: the owner's synced files (`workspace`, its rule files
- * among them, which stay writable) and the run's home, read and written; the engines, the
+ * among them, which stay writable), the run's home and the folders the owner granted it here
+ * (`desktop-folders.md`), read and written; the engines, the
  * pinned Node, the run's own `{system}` and the hook program, read and run; the system's own
  * folders, read and run; nothing else of the user's. Its IP network is the user's own
  * machine's, as ADR-040 says, loopback and the local network among it (a stated ceiling); no
@@ -42,6 +43,16 @@ export interface Reach {
   readonly read: readonly string[];
   /** Read and written. */
   readonly write: readonly string[];
+  /**
+   * Read and written, each exactly as given: the folders the owner granted, each checked as its
+   * run started to be its own real path (`folders.ts` `heldFolders`). None is resolved again,
+   * so a link put in a grant's place since (by another run writing the folder above it) leads
+   * nowhere. That is the contract each wrapper keeps: Seatbelt does, matching each access's
+   * resolved path, never the rule's; Linux's launcher (`untangle/device-confine-linux`) is to
+   * open each with `O_PATH|O_NOFOLLOW` on every component (`openat2`'s `RESOLVE_NO_SYMLINKS`)
+   * for its Landlock rule, refusing a link.
+   */
+  readonly granted: readonly string[];
 }
 
 /**
@@ -177,10 +188,10 @@ function real(path: string): string {
   return existsSync(path) ? realpathSync.native(path) : path;
 }
 
-/** `argv` started by `sandbox-exec`, kept to `reach`. */
+/** `argv` started by `sandbox-exec`, kept to `reach`: its own paths resolved, its grants not. */
 export function seatbelt(reach: Reach, argv: readonly string[]): string[] {
   const reads = reach.read.map(real);
-  const writes = reach.write.map(real);
+  const writes = [...reach.write.map(real), ...reach.granted];
   return [SANDBOX_EXEC, "-p", seatbeltProfile(reads.length, writes.length),
           ...reads.map((path, at) => `-DREAD_${at}=${path}`),
           ...writes.map((path, at) => `-DWRITE_${at}=${path}`), "--", ...argv];
@@ -188,25 +199,26 @@ export function seatbelt(reach: Reach, argv: readonly string[]): string[] {
 
 /**
  * What every engine's command here reaches besides its own: the engines' installs and the
- * pinned Node's folder, read and run.
+ * pinned Node's folder, read and run, which no grant may cover (`folders.ts` `ownPaths`).
  */
-function engineReads(layout: DeviceLayout): string[] {
+export function engineReads(layout: DeviceLayout): string[] {
   return [layout.engines, dirname(layout.node[0]!)];
 }
 
 /**
- * A run's reach: the owner's synced files and its home, read and written; the engines, the
- * pinned Node, its own `{system}` and the hook program (none when it carries no hook), read.
+ * A run's reach: the owner's synced files, its home and the folders the owner granted it here
+ * (`folders.ts` `heldFolders`), read and written; the engines, the pinned Node, its own
+ * `{system}` and the hook program (none when it carries no hook), read.
  */
 export function runReach(layout: DeviceLayout, home: string, system: string,
-                         program: string | null): Reach {
+                         program: string | null, folders: readonly string[]): Reach {
   return { read: [...engineReads(layout), system, ...program === null ? [] : [program]],
-           write: [layout.workspace, home] };
+           write: [layout.workspace, home], granted: folders };
 }
 
 /** An engine's own command's reach (a sign-in, a sign-out, a status check): its home alone. */
 export function homeReach(layout: DeviceLayout, home: string): Reach {
-  return { read: engineReads(layout), write: [home] };
+  return { read: engineReads(layout), write: [home], granted: [] };
 }
 
 /**
@@ -253,7 +265,7 @@ export async function selfTest(wrap: (reach: Reach, argv: readonly string[]) => 
     ].join("\n");
     const argv = [node, "-e", probe, inside, outside, socket];
     const check = spawnBounded(
-      wrap({ read: [dirname(node)], write: [inside] }, argv),
+      wrap({ read: [dirname(node)], write: [inside], granted: [] }, argv),
       { cwd: inside, env: { PATH: "/usr/bin:/bin", HOME: inside, TMPDIR: inside },
         stdio: ["ignore", "pipe", "pipe"] }, SELF_TEST_MS);
     let out = "";
