@@ -67,6 +67,7 @@
  */
 import { keyed } from "../../contract/src/checks";
 import { hand } from "../../contract/src/handed";
+import { CHUNK_BYTES } from "../../contract/src/limits";
 import {
   OUTSIDE_HOST_WORDS, secret, SECRET_MAX, SERVICE_PROVIDER, serviceSource,
 } from "../../contract/src/egress-scope";
@@ -80,6 +81,7 @@ import {
 } from "../../contract/src/refusal";
 
 import type { Bound } from "./binder";
+import { wholeFile } from "./file-bytes";
 import {
   CONNECT_CALLBACK, CONNECT_CALLBACK_PATH, CONNECTED_PAGE, now,
 } from "./config";
@@ -194,24 +196,29 @@ async function abandoned({ bound: { binding, stub } }: ConnectContext, connectio
 }
 
 /**
- * The owner's own record of `source` (founder call 5): its file (`sourceFile`) read through the
- * object and held by the record check (`ownerRecordBytes`). The one read of an owner's record,
- * for the key door and the app's list (`app.ts` `sourceList`) alike: a file not there is no
- * such source (`not_found`), one that does not fit is refused saying why (`invalid`).
+ * The owner's own record of `source` (founder call 5): its file (`sourceFile`) read whole
+ * (`wholeFile`, at most one chunk, two reads of the object) and held by the record check
+ * (`ownerRecordBytes`). The one read of an owner's record, for the key door and the app's
+ * list (`app.ts` `sourceList`) alike: a file not there is no such source (`not_found`), one
+ * past one chunk or that does not fit is refused saying why (`invalid`).
  */
-export async function ownerSource({ binding, stub }: Bound, source: string):
-    Promise<SourceRecord> {
-  let read: Awaited<ReturnType<typeof stub.fileRead>>;
+export async function ownerSource(bound: Bound, source: string): Promise<SourceRecord> {
+  const path = sourceFile(source);
+  let bytes: Uint8Array | null;
   try {
-    read = await stub.fileRead(binding, { path: sourceFile(source) });
+    ({ bytes } = await wholeFile(bound, path));
   } catch (error) {
     if (refusalOf(error)?.code === "not_found") {
       throw new Refusal("not_found", "no such model source");
     }
     throw error;
   }
+  if (bytes === null) {
+    throw new Refusal("invalid", `${path} is past one chunk, ${CHUNK_BYTES} bytes, the most ` +
+                                 "a record's file is read");
+  }
   try {
-    return ownerRecordBytes(source, read.inline);
+    return ownerRecordBytes(source, bytes);
   } catch (error) {
     if (error instanceof SourceRecordError) {
       throw new Refusal("invalid", error.message);

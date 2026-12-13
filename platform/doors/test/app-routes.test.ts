@@ -16,6 +16,7 @@ import { until } from "../../ci/workerd";
 import { RUN_CAPABILITIES } from "../../contract/src/capabilities";
 import { APP_RESOURCE, APPS_PAGE, DESKTOP_CLIENT, waitingPage } from "../../contract/src/identity";
 import { NAVIGATE } from "../../contract/src/navigation";
+import { INLINE_BYTES } from "../../contract/src/limits";
 import { NOT_AN_AGENT } from "../../contract/src/refusal";
 import { wakeKinds } from "../../contract/src/wake-records";
 import { mcpOrigin } from "../src/binder";
@@ -403,16 +404,18 @@ describe("the owner app's sources and tools routes", () => {
     expect(JSON.stringify(sources)).not.toMatch(/authorization_endpoint|argv|client_id/);
   });
 
-  /** An owner's record of `id` whose key goes to `origin`, as its file's text. */
-  const own = (id: string, origin: string) => JSON.stringify({
+  /** An owner's record of `id` whose key goes to `origin`, of `count` models, as its text. */
+  const own = (id: string, origin: string, count = 1) => JSON.stringify({
     id, display_name: `Mine ${id}`, connect: ["api_key"], curated: false, provider: "custom",
     apis: [{ api: "openai-completions", base_url: `${origin}/v1` }],
     auth: { header: "authorization", scheme: "Bearer" }, verify_url: `${origin}/v1/models`,
     endpoints: [{ origin, paths: ["/v1/chat/completions", "/v1/models"],
                   methods: ["POST", "GET"] }],
     engines: [],
-    models: [{ id: "m1", name: "M1", reasoning: false, input: ["text"], contextWindow: 128000,
-               maxTokens: 8192, cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }] });
+    models: Array.from({ length: count }, (_, at) => ({
+      id: `m${at + 1}`, name: `M${at + 1}`, reasoning: false, input: ["text"],
+      contextWindow: 128000, maxTokens: 8192,
+      cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } })) });
 
   /** The `sources` route's answer to `app`. */
   async function sourcesOf(app: { access_token: string }) {
@@ -465,6 +468,22 @@ describe("the owner app's sources and tools routes", () => {
     const connected = await appPost("connections/key", app.access_token, app.session,
       { source: "my-llm", key: "own-good-bom", origin: "https://llm.example.com" });
     expect(connected.status, await connected.clone().text()).toBe(200);
+  });
+
+  it("list a record past what the object keeps inline, a gateway's 25 models, read whole",
+     async () => {
+    const app = await signInApp({ owner: owner() });
+    const text = own("wide-llm", "https://llm.example.com", 25);
+    expect(new TextEncoder().encode(text).byteLength).toBeGreaterThan(INLINE_BYTES);
+    await answered(await appPost("tools/file_mkdir", app.access_token, app.session,
+                                 { path: "/workspace/sources", expected_etag: null }));
+    await answered(await appPost("files/write", app.access_token, app.session,
+      { path: "/workspace/sources/wide-llm.json", expected_etag: null, text }));
+    const { sources, refused } = await sourcesOf(app);
+    expect(sources.filter((s) => s["origin"] !== null).map((s) => s["id"])).toEqual(["wide-llm"]);
+    expect(refused).toEqual([]);
+    expect((await answered(await appPost("files/read", app.access_token, null,
+      { path: "/workspace/sources/wide-llm.json" })))["text"]).toBe(text);
   });
 
   it("read one listing of the records' folder, and tell the files past it, never thrown",

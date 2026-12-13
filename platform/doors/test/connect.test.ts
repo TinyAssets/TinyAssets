@@ -16,7 +16,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONNECT_CALLBACK, CONNECTED_PAGE } from "../src/config";
 import { base64url } from "../../contract/src/envelope";
 import { ORIGIN } from "../../contract/src/identity";
-import { EGRESS_BODY_MAX } from "../../contract/src/limits";
+import { CHUNK_BYTES, EGRESS_BODY_MAX, INLINE_BYTES } from "../../contract/src/limits";
+import type { Bound } from "../src/binder";
+import { ownerSource } from "../src/connect";
 import type { DoorsEnv } from "../src/env";
 import { connectCookie } from "../src/session";
 import { mintKeyFor } from "./keys";
@@ -408,6 +410,45 @@ describe("an owner's own record", () => {
     expect(sent[0]!.headers["authorization"]).toBe(`Bearer ${key}`);
     await keptFromObject(app.owner, [key], calls, text);
     expect(await modelKeysBySource(app)).toEqual({ "my-llm": true });
+  });
+
+  it("is read whole past what the object keeps inline: a gateway's 25 models, by its one chunk",
+     async () => {
+    const app = await signedIn();
+    const models = Array.from({ length: 25 }, (_, at) => ({ ...OWN.models[0]!, id: `m${at}`,
+                                                            name: `Model ${at}` }));
+    const text = JSON.stringify({ ...OWN, models });
+    expect(new TextEncoder().encode(text).byteLength).toBeGreaterThan(INLINE_BYTES);
+    await written(app, text);
+    const { environment, calls } = spied();
+    const answer = await post(app, "connections/key",
+                              { source: "my-llm", key: "own-good-wide", origin: ORIGIN_OWN },
+                              environment);
+    expect(answer.status, await answer.clone().text()).toBe(200);
+    expect(methods(calls))
+      .toEqual(["fileRead", "fileReadChunks", "connectionPrepare", "connectionCommit"]);
+    expect((JSON.parse(calls[3]!.args)[1] as { models: unknown[] }).models).toHaveLength(25);
+  });
+
+  it("is refused past one chunk, naming that limit, before its bytes are read", async () => {
+    const reads: string[] = [];
+    const stub = {
+      fileRead: async () => {
+        reads.push("fileRead");
+        return { entry: { path: "/workspace/sources/my-llm.json", version: 1, etag: "e",
+                          size: CHUNK_BYTES + 1 }, chunks: [] };
+      },
+      fileReadChunks: async () => {
+        reads.push("fileReadChunks");
+        return { chunks: [] };
+      },
+    };
+    const bound = { binding: {}, stub } as unknown as Bound;
+    await expect(ownerSource(bound, "my-llm")).rejects.toMatchObject({
+      code: "invalid",
+      message: `/workspace/sources/my-llm.json is past one chunk, ${CHUNK_BYTES} bytes, the most ` +
+               "a record's file is read" });
+    expect(reads).toEqual(["fileRead"]);
   });
 
   it.each([

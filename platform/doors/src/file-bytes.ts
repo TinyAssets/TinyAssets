@@ -22,6 +22,9 @@
  * per-request body size (100 MB on Free and Pro, by its Workers limits page). A refusal at
  * any step (an expired intent, the erasure's mark, a chunk R2 refused) answers its fixed
  * code. The object's chunk doors (`fileUploadChunks`) stay for in-object callers.
+ *
+ * The other way, the doors read a whole file through the object (`wholeFile`): its inline
+ * bytes, or its one chunk by `fileReadChunks`.
  */
 import { sha256 } from "../../contract/src/digest";
 import { CHUNK_BYTES } from "../../contract/src/limits";
@@ -79,6 +82,25 @@ export function held(chunk: { readonly sha256: string; readonly size: number },
 export async function putChunk(env: DoorsEnv, target: { namespace: string; key: string },
                                chunk: HeldChunk): Promise<void> {
   await env.FILES.putChunks(target.namespace, target.key, [chunk]);
+}
+
+/**
+ * The file at `path`, its bytes whole: the doors' one read of a whole file (the app's
+ * `files/read`, an owner's record, `connect.ts` `ownerSource`). Inline when the object keeps
+ * them so (`INLINE_BYTES` or less), else its one chunk by `fileReadChunks`, its version
+ * pinned; `null` past one chunk (`CHUNK_BYTES`), as no whole-file reader here takes more. At
+ * most two reads of the object; its faults (`not_found`, `is_directory`) passed on.
+ */
+export async function wholeFile({ binding, stub }: Bound, path: string):
+    Promise<{ readonly entry: object; readonly bytes: Uint8Array | null }> {
+  const { entry, inline } = await stub.fileRead(binding, { path });
+  // The two fields of the object's entry (`owner/src/files.ts` `Entry`) this read takes.
+  const { size, version } = entry as { readonly size: number; readonly version: number };
+  if (inline !== undefined || size > CHUNK_BYTES) {
+    return { entry, bytes: inline ?? null };
+  }
+  const { chunks } = await stub.fileReadChunks(binding, { path, version, first: 0, count: 1 });
+  return { entry, bytes: chunks[0]! };
 }
 
 /** `PUT files/upload/<intent_id>/<index>`: one chunk's bytes, put to `FILES` by the binder. */

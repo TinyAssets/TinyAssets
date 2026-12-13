@@ -20,6 +20,12 @@ key.
   (`owner/src/connections.ts`); a key to an owner's record is provider `custom`, runnable with
   its file gone (`#runnable`). `modelKeys` (`doors/app/app.js`) classed by the listed records
   instead, so a key to an owner's record fell among the servers' keys.
+- **A record past 4,096 bytes was refused** (review 6319618394, thread 4903882986). The key
+  door read the record from `fileRead`'s `inline` alone, which the object answers only for a
+  file of `INLINE_BYTES` (4,096) or less; past it, `chunks` instead, read by `fileReadChunks`
+  (one or two chunks of a pinned version, `CHUNK_BYTES` each). So a valid gateway record of 25
+  models, about 5 KB, was "not JSON text within one chunk". The app's `files/read` had the same
+  read, and said "larger than one chunk" of any text file past 4,096 bytes.
 - **Market leaders** (read 2026-12-13): VS Code's Custom Endpoint and Zed's OpenAI-compatible
   provider keep the endpoint in a file and take the key in a form
   (code.visualstudio.com/docs/agent-customization/model-providers,
@@ -30,10 +36,18 @@ key.
 ## Decisions
 
 1. **One read of an owner's record**, `ownerSource` (`doors/src/connect.ts`): its file read
-   through the object, its bytes made a record by `ownerRecordBytes` (`sources/src/catalog.ts`:
-   strict UTF-8, a byte-order mark dropped, JSON, `ownerRecord`); not there is `not_found`, a
-   misfit `invalid` with the check's words. The key door and the list both call it, so a file
-   reads the same at both, bytes to record (review 6319378177).
+   whole, its bytes made a record by `ownerRecordBytes` (`sources/src/catalog.ts`: strict
+   UTF-8, a byte-order mark dropped, JSON, `ownerRecord`); not there is `not_found`, a misfit
+   `invalid` with the check's words. The key door and the list both call it, so a file reads
+   the same at both, bytes to record (review 6319378177). **A whole file is read by one
+   function**, `wholeFile` (`doors/src/file-bytes.ts`, review 6319618394): inline, else its one
+   chunk by `fileReadChunks`, its version pinned, so at most two reads of the object; past one
+   chunk (`CHUNK_BYTES`, 4 MiB) it answers no bytes, and `ownerSource` refuses the record
+   "past one chunk, 4194304 bytes, the most a record's file is read". One chunk is the files
+   plane's unit and the most the app writes as one file's text; the largest bundled record is
+   about 20 KB. The app's `files/read` reads by it too, so its "larger than one chunk" is now
+   true. The other shape weighed, refusing past `INLINE_BYTES` with true words, would refuse a
+   gateway's ordinary record. A technical ceiling in `limits-audit.md`.
 2. **`sources` lists the owner's records beside the platform's.** One `fileList` page names
    the `*.json` files of `SOURCES_DIR`, and `ownerSource` reads each, answered with the same
    public facts plus
@@ -47,9 +61,11 @@ key.
    **One page, its rest told** (review 6319520689): the list reads one page (`MAX_LIST`
    names, cut to one answer), and a non-null `next`, which the doors now read (`doors.json`
    drops it from `unread`), is told in `refused`: "/workspace/sources holds more files than one
-   listing reads: those after <name> are not read". Each record is one read, a subrequest of
-   the doors' invocation (10,000 by default), so the page keeps the route at most `MAX_LIST` +
-   1 of them and no folder makes it throw; a technical ceiling in `limits-audit.md`. The
+   listing reads: those after <name> are not read". Each record file is at most two reads of
+   the object (`wholeFile`), each a subrequest of the doors' invocation (10,000 by default), so
+   the page keeps the list at most 2 x `MAX_LIST` + 1 (2,001) owner-object reads, beside the
+   route's own fixed few (its session's binding and the gate's `ownerRead`), and no folder
+   makes it throw; a technical ceiling in `limits-audit.md`. The
    other shape weighed, one new owner door reading and checking the folder inside the object
    in one reply, still needs a bound (a reply is one answer, `RESULT_CHARS`, about a dozen
    whole records or a few hundred listed ones) and adds a door, its row, its handler and its
@@ -85,8 +101,9 @@ the screen wants one); the origin pre-filled into the post (decision 4 of `custo
 Fixed in scope: the record read written once, now shared by the door and the list, bytes to
 record; `modelKeys`'
 hidden link to the listed records, now the connection's own provider, marked by the doors;
-`fileList`'s `next`, answered by the owner and now read. The diff adds no shim, alias, copied
-value or special case.
+`fileList`'s `next`, answered by the owner and now read; the whole-file read, which the key
+door and `files/read` each wrote over `inline` alone, now `wholeFile`, read past inline. The
+diff adds no shim, alias, copied value or special case.
 
 ## Owed
 

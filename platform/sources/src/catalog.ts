@@ -71,17 +71,16 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
 }
 
 /**
- * The owner's own record of source `id` from its file's bytes (`ownerRecord`), as the object
- * keeps them inline (`undefined`: not inline, past one chunk): UTF-8 JSON text, a leading
- * byte-order mark dropped as a parser reads a document. A `SourceRecordError` saying why
- * otherwise.
+ * The owner's own record of source `id` from its file's whole bytes (`ownerRecord`): UTF-8
+ * JSON text, a leading byte-order mark dropped as a parser reads a document. A
+ * `SourceRecordError` saying why otherwise.
  */
-export function ownerRecordBytes(id: string, inline: Uint8Array | undefined): SourceRecord {
+export function ownerRecordBytes(id: string, bytes: Uint8Array): SourceRecord {
   let value: unknown;
   try {
-    value = JSON.parse(utf8Decoder("strip").decode(inline ?? new Uint8Array()));
+    value = JSON.parse(utf8Decoder("strip").decode(bytes));
   } catch {
-    throw new SourceRecordError(`${sourceFile(id)} is not JSON text within one chunk`);
+    throw new SourceRecordError(`${sourceFile(id)} is not JSON text`);
   }
   return ownerRecord(id, value);
 }

@@ -41,7 +41,7 @@ import { deleteOwnKey, mintKey, revokeKey } from "./api-keys";
 import { pairDevice, revokeDevice } from "./device";
 import { CONNECT_ROUTES, DOORBELL_VERSION, ownerSource, sealDoorbell } from "./connect";
 import { eraseOwner } from "./erase";
-import { streamUpload } from "./file-bytes";
+import { streamUpload, wholeFile } from "./file-bytes";
 import { HOOK_ROUTES } from "./inbound";
 import { revokeClient } from "./revoke";
 import { authorizationServer } from "./oauth";
@@ -165,17 +165,17 @@ async function grantSet({ owner: { binding, stub }, body: request }: Served) {
   return stub.grantSet(binding, request);
 }
 
-/** `files/read` `{path}`: one file as UTF-8 text, or why it is not shown as text. */
-async function fileRead({ owner: { binding, stub }, body: request }: Served) {
+/** `files/read` `{path}`: one file as UTF-8 text (`wholeFile`), or why it is not shown so. */
+async function fileRead({ owner, body: request }: Served) {
   if (!keyed(request, ["path"])) {
     return failure(400, "a read names the file's path");
   }
-  const { entry, inline } = await stub.fileRead(binding, { path: request["path"] as string });
-  if (inline === undefined) {
+  const { entry, bytes } = await wholeFile(owner, request["path"] as string);
+  if (bytes === null) {
     return { entry, text: null, why: "larger than one chunk" };
   }
   try {
-    return { entry, text: utf8Decoder("strip").decode(inline) };
+    return { entry, text: utf8Decoder("strip").decode(bytes) };
   } catch {
     return { entry, text: null, why: "not UTF-8 text" };
   }
