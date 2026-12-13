@@ -141,4 +141,5 @@ record goes. A pin to a source no longer connected is the owner's own on purpose
   answer carrying its main place's app and whether its hand-off was read
   (`untangle/place-app-overrides`, or `untangle/place-app-names` if it grows; before the
   window).~~ Cut from `untangle/place-app-overrides`, an owner change apart from its app-only
-  one; owed anew in `place-app-overrides.md` (`untangle/place-app-names`).
+  one; done in part in `place-app-names.md`: the AI app a run is on and whether its hand-off
+  was read; naming the app a move hands a run to is owed anew there (`untangle/place-app-moves`).
