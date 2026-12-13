@@ -16,6 +16,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { runsPrograms, tempFolder } from "../ci/temp.ts";
+
 const here = dirname(fileURLToPath(import.meta.url));
 /** What brings a box's loopback up (`runner/test/box.sh` runs it too). */
 const LOOPBACK = join(here, "runner", "test", "loopback.pl");
@@ -23,6 +25,10 @@ const vitest = join(dirname(createRequire(import.meta.url).resolve("vitest/packa
                     "vitest.mjs");
 // Arguments after the script go to vitest: the class filter, and a sizes shard.
 const args = [vitest, "run", "--project", "runner", ...process.argv.slice(2)];
+// The run's temp folder, chosen before anything is made in it (`ci/temp.ts`): the preflight's
+// box, the boxes' Node and the boxes themselves (`runner/test/harness.ts`) are all in it, and
+// vitest, which inherits it, keeps it.
+tempFolder();
 
 /**
  * What a test sandbox needs of the host, tried in a box of the preflight's own: mount, pid,
@@ -92,7 +98,8 @@ function preflight() {
 
 /**
  * The suite's one Node for its boxes, made before any box: a copy of this Node, root's alone
- * (`root:root`, 0755), its bytes checked the same, in the suite's own temp dir on the disk.
+ * (`root:root`, 0755), its bytes checked the same, in the suite's own temp dir, where
+ * programs run (`runsPrograms`, the check `tempFolder` makes of the memory folder it chooses).
  * Every box binds it read-only at the template's path, as the template's own Node is root's
  * (the host's may be another user's, writable by others: GitHub's `setup-node`). The host's
  * own Node is never changed. Its path, or why it cannot be made.
@@ -112,6 +119,14 @@ function boxNode() {
         || digest(node) !== digest(process.execPath)) {
       return { suite, refused: `a root-owned copy of Node (${node}) is not root's 0755 copy ` +
                                `of ${process.execPath}, byte for byte` };
+    }
+    // Every box runs it from here, bound in, so a folder a caller named is asked too: one
+    // mounted noexec is refused now, not in every box.
+    const why = runsPrograms(suite);
+    if (why !== null) {
+      return { suite, refused: `a root-owned copy of Node (${node}) cannot run from the ` +
+                               `temp folder, which runs no programs (${why}); set TMPDIR to ` +
+                               "a folder that does" };
     }
   } catch (error) {
     return { suite, refused: `a root-owned copy of Node could not be made in ${node}: ${error}` };
@@ -219,7 +234,8 @@ if (spawnSync("sudo", ["-n", "true"], { stdio: "ignore" }).status !== 0) {
     "sudo. They are not skipped: a skip is not a pass.\n");
   process.exit(2);
 }
-const run = spawnSync("sudo", ["-n", "--", process.execPath, join(here, "root-tests.mjs"),
-                               ...process.argv.slice(2)],
+// `sudo` resets the environment, so the run as root is given the temp folder chosen here.
+const run = spawnSync("sudo", ["-n", "--", "env", `TMPDIR=${tmpdir()}`, process.execPath,
+                               join(here, "root-tests.mjs"), ...process.argv.slice(2)],
                       { cwd: here, stdio: "inherit" });
 process.exit(run.status ?? 1);
