@@ -7,8 +7,9 @@
  * - The environment is the run's allow-list alone (`config.env`, the lease's `runEnv` and
  *   `sandboxEnv`), its templates filled, and the process basics it keeps (`config.inherit`)
  *   from the runner's own; nothing else of the sandbox's environment reaches the CLI. Beside
- *   them, the folders it is handed, as JSON (`FOLDERS_ENV`, `[]` none). A variable the run's
- *   credential forbids (`forbid_env`) fails the run loudly.
+ *   them, the folders it is handed, as JSON (`FOLDERS_ENV`, `[]` none), its home's temporary
+ *   folder (`TMPDIR`) and its agent's scratch (`SCRATCH_ENV`, at the place's `scratchOf`). A
+ *   variable the run's credential forbids (`forbid_env`) fails the run loudly.
  * - The argv, each argument as the record writes it, one a value made start with `-` refused
  *   (`argOf`): the binary, then the credential's own arguments, the model (`--model={model}`
  *   where the engine takes that form, pi's `--model {model}`), the unattended flags on an
@@ -72,9 +73,21 @@ import { forbids } from "../../../contract/src/text";
 import { COMMAND, type DocHook, type DocMcpServer, type StartDoc } from "../protocol";
 
 import { DECIDE_ENV, helperArgv, helperCommand, matcherOf } from "./decide";
+import { homeTmp } from "./engine-env";
 import { safeRead, walkFiles } from "./fsafe";
-import type { Layout } from "./layout";
+import { type Layout, scratchOf } from "./layout";
 import { agentFolder } from "./project";
+
+/**
+ * Where a run is told its agent's scratch is (`TA_SCRATCH`, which the starter's `scratch` skill
+ * reads), and its tools' caches pointed into it: their own names, as data.
+ */
+export const SCRATCH_ENV: Readonly<Record<string, string>> = Object.freeze({
+  TA_SCRATCH: "{scratch}",
+  XDG_CACHE_HOME: "{scratch}/.cache",
+  npm_config_cache: "{scratch}/.cache/npm",
+  PIP_CACHE_DIR: "{scratch}/.cache/pip",
+});
 
 /** The run's own hooks on `event`, in its system directory; none there, it has none on it. */
 export function hooksFile(event: string): string {
@@ -436,6 +449,13 @@ export function invocation(record: Served, start: StartDoc,
   }
   // The folders handed below, named to the agent alike on every engine (`AGENTS.md` reads it).
   env[FOLDERS_ENV] = JSON.stringify(options.folders);
+  // Its temporary files in its home, and its working files and its tools' caches in its agent's
+  // scratch, at every place alike, over the runner's own.
+  env["TMPDIR"] = homeTmp(home);
+  const scratch = scratchOf(options.layout, start.agent);
+  for (const [name, value] of Object.entries(SCRATCH_ENV)) {
+    env[name] = value.replaceAll("{scratch}", scratch);
+  }
   const banned = Object.keys(env).find((name) => forbids(forbidden, name));
   if (banned !== undefined) {
     throw new Error(`the run's credential forbids ${banned}`);
