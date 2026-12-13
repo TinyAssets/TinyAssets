@@ -520,9 +520,11 @@ rule replacing two branches, and none needed a patch.
   to 211,100, under `SOURCE_RECORD_MAX` (262,144), so the bound stands; `catalog.ts`, its audit
   row and `custom-source-app.md` state the new sums (the unsealed fields 163,039, where they said
   159,988, a figure already a little short of the old fixture). The margin is 1.24, inside the
-  near-ceiling rule's 1.25, but the rule is for measured sizes that vary: this is the exact
-  widest record the check admits, which grows only with the schema, and this test fails the
-  change that would take it past the bound.
+  near-ceiling rule's 1.25, but the rule is for measured sizes that vary. The unsealed half
+  is exact, the check's own widest, which grows only with the schema, and this test fails the
+  change that would take it past the bound; the sealed half is the measured fill, whose slack
+  `doors/test/connect.test.ts` holds under one `MODEL_RECORD_MAX` (2 KiB), so a record that
+  connects is at most about 213 KB, still under 262,144 (review 6321084596).
 - The kinds' bullet above said four kinds were added; there are five, `price` among them.
   `fact15-defaults.md`'s tick now points at the commitments `limits` row for what the guard
   holds, rather than copying a list that had fallen behind it.
@@ -610,8 +612,10 @@ method and a private method a row names.
   as a module constant, so this guard ties it: an owner's own source record's field bounds in
   `sources/src/check.ts`, which `ownerRecord` (`sources/src/catalog.ts`) runs an owner-written
   record through (`TEXT`'s 128, `CITATION`'s 1,024, `REASON`'s 512, `fallbacks.said` among
-  it, a pattern's 512 in `compiles`, `not_interactive`'s 16, `routers`' 8, `LIMIT_VALUE`'s 64
-  and `limit_class`'s 8 a key); the validators' `text(max = 1024)` defaults (`contract/src/checks.ts`,
+  it, `not_interactive`'s 16, `credit.refused`'s 8 statuses, `credit.free`'s 16 patterns,
+  `routers`' 8 and each router's `models` and `to` 16 patterns, `fallbacks.path`'s 4 keys of
+  `BODY_KEY`'s 64, `LIMIT_VALUE`'s 64 and `limit_class`'s 8 a key; a pattern's 512 in
+  `compiles` is a CLI record's, which `ownerRecord` refuses); the validators' `text(max = 1024)` defaults (`contract/src/checks.ts`,
   `contract/src/apps.ts`), `doors/src/inbound.ts` (a challenge's 1,024, an identity's and an event
   id's 256), `contract/src/run-events.ts` (a session id's 256), `owner/src/relay.ts` and
   `owner/src/tickets.ts` (128), `owner/src/export.ts` (128), `contract/src/binding.ts` (512),
