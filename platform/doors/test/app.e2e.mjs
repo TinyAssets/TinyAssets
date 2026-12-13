@@ -263,6 +263,8 @@ async function restore() {
 
 /** Each test's own cleanup steps, in the order given, by its context (`cleanUp`). */
 const CLEANUPS = new WeakMap();
+/** The tests whose cleanup has begun: a step added after would never run. */
+const CLEANED = new WeakSet();
 
 /**
  * Adds `step` to the test's own cleanup, run after it, pass or fail, in one `t.after` (past the
@@ -271,9 +273,15 @@ const CLEANUPS = new WeakMap();
  * test's own failure is the one told.
  */
 function cleanUp(t, step) {
+  // A body past its budget (abandoned, `t.signal` aborted) or past its cleanup would add a step
+  // that never runs: it throws instead, so the body stops before writing what the step undoes.
+  if (t.signal.aborted || CLEANED.has(t)) {
+    throw new Error(`${t.name}: a cleanup step was added after the test ended`);
+  }
   if (!CLEANUPS.has(t)) {
     CLEANUPS.set(t, []);
     t.after(async () => {
+      CLEANED.add(t);
       const faults = [];
       for (const each of CLEANUPS.get(t)) {
         try {
@@ -428,12 +436,17 @@ test("a connected key with no credit says it runs free models only", { timeout: 
   // The owner's connections lane reads the key's credit after the connect has answered: the
   // test waits for the connection's record to say it (`pays`, which the screen draws), then
   // draws the screen once. A reload ends at the page's load, before the screen's reads draw
-  // the table, so the row's text is waited for. It polls until its budget ends (`t.signal`),
-  // so a timed-out body reloads no page a later test is on.
+  // the table, so the row's text is waited for. It polls until its budget ends, checking
+  // `t.signal` after each read, so a body past its budget leaves the loop only by throwing and
+  // reloads no page a later test is on.
   const pays = async () => (await api("connections/list")).body.connections
     .find((c) => c.source === "openrouter" && c.status === "active")?.pays;
-  while (await pays() !== false) {
+  for (;;) {
+    const paid = await pays();
     assert.ok(!t.signal.aborted, "the key's connection says it pays for no model");
+    if (paid === false) {
+      break;
+    }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   await page.reload();
@@ -1682,8 +1695,14 @@ test("a run that mail started shows its mail, and a file's older versions are re
   await page.locator(".message.good", { hasText: "Posted." }).waitFor();
   // The runs lane starts it on the owner's own schedule; wait for Past runs to list it.
   const read = page.getByRole("button", { name: "Read the mail" }).first();
-  for (const deadline = Date.now() + 60_000; await read.count() === 0;) {
-    assert.ok(Date.now() < deadline && !t.signal.aborted, "no run that mail started is listed");
+  // Its budget is checked after each read (`t.signal`): a body past it leaves only by throwing.
+  for (const deadline = Date.now() + 60_000; ;) {
+    const listed = await read.count() > 0;
+    assert.ok(!t.signal.aborted && (listed || Date.now() < deadline),
+              "no run that mail started is listed");
+    if (listed) {
+      break;
+    }
     await page.goto(`${ORIGIN}/app#history`);
     await page.getByRole("heading", { name: "Past runs", exact: true }).waitFor();
     await page.locator("main p.muted", { hasText: "Loading" }).waitFor({ state: "detached" });
