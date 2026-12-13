@@ -100,7 +100,15 @@ The owner's sandbox is down from its sign-up on, except in case 5.
    the tool's answer; each start asked of the sandbox once and stopped there.
 3. A run is still placed on the owner's own AI app's agent: a schedule of `main` is handed to
    the owner's registered pull agent (`main:<agent>`, `running`, engine `pull`), its mail in
-   that agent's mailbox, with no start asked of the sandbox.
+   that agent's mailbox, with no start asked of the sandbox. A schedule, not mail (review of
+   cd9e6e774): a pull agent takes only unattended work, and among the doors' ways in only a
+   schedule is unattended with the owner's authority. The owner's own mail is attended
+   (`ledger.ts`, `attended` when no client sent it), whose order has no `main_pull`, and an
+   outside client's mail takes only the sandbox (`runs.ts` `#pick`). The owner Worker is an
+   auxiliary Worker in this suite, out of a fake clock's reach, so the case waits for the
+   schedule's alarm in real time, its `at` three seconds ahead: `schedule` refuses an `at`
+   not ahead when the owner reads it, and three seconds is an order past one door call's hop on
+   CI's slowest runners, while the case stays within a third of the doors' budget (14 s).
 4. A run is still placed on a paired computer: the app's run at `device:<id>`, `queued`, its
    launch frame down the link, with no start asked of the sandbox.
 5. A hosted sign-in begun while the sandbox was up, then stopped by the owner once it is down,
@@ -119,6 +127,9 @@ sandbox down the owner's Stop ended the row and freed the lease, then threw the 
 error. Every sign-in stop now goes through one `Launcher.stopSignin`, which catches and logs it,
 as `Launcher.cancel` does a run's, and answers `{cancelled: false}`; the four callers' own
 catches went with it.
+
+Found and fixed while researching case 3: `owner/test/agent-mail.test.ts` called the owner's
+own mail run "unattended" two lines above its assertion that it is attended.
 
 In the tests, what this test needed of others' moved to `doors/test/support.ts` rather than
 gaining another copy: the device-egress suite's pairing, attach and report

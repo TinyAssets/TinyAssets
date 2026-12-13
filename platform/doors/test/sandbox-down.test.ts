@@ -2,7 +2,8 @@
  * The sandbox Worker down (`engines-replan.md` §4.4, Direction 8;
  * `untangle-2026-11/sandbox-down-test.md`), in workerd through the doors and the real owner
  * Worker: every call of the owner's object to its `SANDBOX` throws, as a binding whose Worker
- * does not answer, from the owner's sign-up on (`ci/fake-sandbox.ts`, `down`). Every door
+ * does not answer, from the owner's sign-up on, except in the last case, whose sign-in begins
+ * with the sandbox up (`ci/fake-sandbox.ts`, `down`). Every door
  * answers: the owner's app doors, the MCP door, `/api` and `/hooks/inbound`, its files and agents.
  * The run doors answer too, each run the sandbox would take settled `unknown` (`start_lost`,
  * never replayed); and a run is still placed on the owner's own AI app's agent, as mail it
@@ -99,12 +100,17 @@ describe("with the sandbox down", () => {
     const { who, app } = await downOwner();
     const tokens = await connect(await registerClient("Muse"), { owner: who });
     const agent = await registerAgent(tokens, who, "pull");
-    // A schedule's run is unattended work, which the owner's own agent takes first: handed to
-    // Muse as mail it reads at its own pass. A schedule's `at` must be ahead (`runs.ts`
-    // `schedule`), and the owner Worker is an auxiliary Worker here, out of reach of a fake
-    // clock or `runDurableObjectAlarm`, so the case waits the second for its alarm.
+    // A schedule's run is unattended work with the owner's authority, which a pull agent alone
+    // takes (`placement.json`): handed to Muse as mail it reads at its own pass. Mail to `main`
+    // cannot stand in: the owner's own is attended, and an outside client's takes only the
+    // sandbox (`runs.ts` `#pick`). A schedule's `at` must still be ahead when the owner reads
+    // it (`runs.ts` `schedule`), and the owner Worker is an auxiliary Worker here, out of reach
+    // of a fake clock or `runDurableObjectAlarm`, so the case waits for its alarm in real time.
+    // The margin is the one door call's hop, which on CI's slowest runners is a fraction of a
+    // second: three seconds is an order past it, and the case stays within a third of the
+    // doors' budget.
     const scheduled = await appPost("agent/run", app.access_token, null, {
-      agent: "main", input: "the morning brief", at: Date.now() / 1000 + 1 });
+      agent: "main", input: "the morning brief", at: Date.now() / 1000 + 3 });
     expect(scheduled.status).toBe(200);
     const placed = await polled(async () => (await ownDoor(who, "runList", {})).runs[0],
                                 (run) => run !== undefined);
