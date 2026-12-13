@@ -104,7 +104,6 @@ describe("a sealed URL's host", () => {
     ["a local name", "printer.local"],
     ["an internal name", "metadata.google.internal"],
     ["a reverse-lookup name", "1.0.0.10.in-addr.arpa"],
-    ["a Workers host", "doors.example.workers.dev"],
   ])("refuses %s, a service's or a model source's alike", (_what, host) => {
     expect(() => serviceSource(`https://${host}/mcp`, AUTH)).toThrow("invalid_source");
     expect(() => source(declared(host), false)).toThrow("invalid_source");
@@ -114,6 +113,13 @@ describe("a sealed URL's host", () => {
     expect(source(declared("llm.example.com"), false).endpoints[0]!.origin)
       .toBe("https://llm.example.com");
     expect(outsideHost("internal.example.com")).toBe(true);
+  });
+
+  it("takes a Workers host, an owner's own MCP server or endpoint there", () => {
+    expect(serviceSource("https://my-mcp.alice.workers.dev/mcp", AUTH).endpoints[0]!.origin)
+      .toBe("https://my-mcp.alice.workers.dev");
+    expect(source(declared("llm.alice.workers.dev"), false).endpoints[0]!.origin)
+      .toBe("https://llm.alice.workers.dev");
   });
 });
 

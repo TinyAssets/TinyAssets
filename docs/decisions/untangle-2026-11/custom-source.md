@@ -17,7 +17,7 @@ to add it. The gateway already seals one."
   as a declared list (`owner/src/connections.ts` `#runnable`). What was missing: a record the
   owner writes, and a door that seals it.
 - **The gap found.** A record, or a connector's URL, could name `localhost`,
-  `metadata.google.internal`, our zone or `workers.dev`, and the record check and the gateway
+  `metadata.google.internal`, a single label or our zone, and the record check and the gateway
   took it (probe in the research). Only IP literals were refused. The rule that refuses those
   names existed once, for a wake's callback alone (`wake-records.ts`).
 - **No run uses one yet.** A key run's engine comes from its source record's `engines`, and no
@@ -47,26 +47,33 @@ to add it. The gateway already seals one."
    is refused there. The key then goes the same way as any pasted key: prepare, `GATEWAY.seal`,
    `GATEWAY.verify` (the declared models listed), commit.
 5. **One host rule for every outside URL** (Fact 17, found here). `outsideHost`
-   (`contract/src/egress-scope.ts`) refuses a single label, `localhost`, `.local`, `.internal`,
-   `.arpa` and `workers.dev`. The gateway's URL grammar (`httpsUrl`) holds every sealed URL to
-   it, at the record check, at seal and at open, and the connector door gets it through
-   `serviceSource`. A wake's callback (`wake-records.ts`) now calls the same function, in place
-   of its own copy, and refuses our own zone beside it. Our zone is not part of the shared
-   rule: the sandbox's runner and probes carry `egress-scope.ts` and must not carry the doors'
-   identity (`sandbox/guards/template.test.ts`, CI's first run). A URL sealed to our zone would
-   only take the owner's own key to our public doors, as any client of theirs could. A public
-   name that resolves to a private address is still refused by the gateway's strictly public
+   (`contract/src/egress-scope.ts`) refuses a single label, `localhost`, `.local`, `.internal`
+   and `.arpa`. The gateway's URL grammar (`httpsUrl`) holds every sealed URL to it, at the
+   record check, at seal and at open, and the connector door gets it through `serviceSource`.
+   A wake's callback (`wake-records.ts`) now calls the same function, in place of its own copy,
+   and refuses our own zone beside it. Our zone is not part of the shared rule: the sandbox's
+   runner and probes carry `egress-scope.ts` and must not carry the doors' identity
+   (`sandbox/guards/template.test.ts`, CI's first run). A URL sealed to our zone would only
+   take the owner's own key to our public doors, as any client of theirs could. `workers.dev`
+   is refused nowhere, the callback included, where the old copy refused it as "where our
+   Workers answer": none does (each Worker sets `workers_dev: false`, held by its config
+   guard), and an owner's own MCP server often lives there (review of #6067). A public name
+   that resolves to a private address is still refused by the gateway's strictly public
    fetch, and in the sandbox by E2B's CIDR filter.
 6. **Place rule and ranking: unchanged.** A custom connection is a key. It comes after every
-   plan, and runs only when the owner chose keys (a pin, the one-run move, the fallback). Its
-   models match no shipped ranking entry, so they rank last in the key group, and the owner is
-   told when one runs.
+   plan (`owner/src/auto.ts` `ranked`, keys after plans), and runs only when the owner chose
+   keys (a pin, the one-run move, the fallback). Its models rank as any key's do: every
+   `model-ranking.json` entry is any provider's (`"provider": "*"`), so a declared id the
+   ranking names takes that entry's tier, and an unnamed one sorts by its score, then the
+   output price the record declares. Today a key run on it is dropped unless pinned, since no
+   source record gives it an engine (`owner/src/runs.ts` `keysAt`).
 
 ## Owed
 
 - [ ] A run on an owner's record: research pi's file for a provider it does not ship (and each
   key engine's) at the pinned version, then map provider `custom` on an engine record and take
-  the run's engine from the owner's record, read at admission as the ranking is
-  (`untangle/custom-source-run`).
+  the run's engine from the owner's record, read at admission as the ranking is; and decide
+  how an owner-declared model id and price rank, since a declared id the ranking names takes
+  its tier and an unnamed one sorts by the price the owner wrote (`untangle/custom-source-run`).
 - [ ] The owner app lists the owner's records beside the platform's, and its key form sends
   `origin`, after `untangle/place-app-2` rebuilds that screen (`untangle/custom-source-app`).

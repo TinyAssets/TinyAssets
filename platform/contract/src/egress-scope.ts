@@ -144,14 +144,15 @@ function ipLiteral(host: string): boolean {
 
 /**
  * Names an outside URL never reaches, whatever DNS says: local and internal names
- * (`localhost`, `.local`, `.internal`, `.arpa`) and `workers.dev`, where Workers answer (ours
- * among them). Our own zone is a callback's refusal too (`wake-records.ts`), not this one's:
- * the sandbox's runner and probes carry this module and never the doors' identity
- * (`sandbox/guards/template.test.ts`), and a URL sealed there takes the owner's own key to our
- * public doors, as any client of theirs could.
+ * (`localhost`, `.local`, `.internal`, `.arpa`). `workers.dev` is an outside host like any
+ * other: no Worker of ours answers there (each sets `workers_dev: false`, held by its config
+ * guard), and an owner's own MCP server often does. Our own zone is a callback's refusal
+ * (`wake-records.ts`), not this one's: the sandbox's runner and probes carry this module and
+ * never the doors' identity (`sandbox/guards/template.test.ts`), and a URL sealed there takes
+ * the owner's own key to our public doors, as any client of theirs could.
  */
 const REFUSED_SUFFIXES: readonly string[] = Object.freeze([
-  "localhost", "local", "internal", "arpa", "workers.dev",
+  "localhost", "local", "internal", "arpa",
 ]);
 
 /**
