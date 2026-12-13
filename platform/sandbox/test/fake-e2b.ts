@@ -110,16 +110,21 @@ const fake = {
   held: [] as { command: string }[],
   script: null as unknown as Script,
   /**
-   * The last sandbox id handed out. It counts on across resets, so a look still running from
-   * the test before (an alarm the runtime fired) never meets a new test's sandbox under its
-   * old id: it finds none, and forgets it.
+   * The last sandbox id handed out. It counts on across resets, so a look the test before left
+   * running never meets a new test's sandbox under its old id: it finds none, and forgets it.
    */
   next: 0,
   /** `next` at the last reset: an id at or below it is a sandbox of a test before this one. */
   born: 0,
+  /**
+   * E2B's clock: the test's own (its fake `Date`), handed at each reset, and as still as the
+   * test's. A sandbox's window moves by `/age` alone.
+   */
+  now: 0,
 };
 
-function reset(): void {
+function reset(now: number): void {
+  fake.now = now;
   fake.born = fake.next;
   fake.sandboxes.clear();
   fake.calls = [];
@@ -136,7 +141,7 @@ function reset(): void {
                   room: null, lost: null, killLost: false, createLost: false,
                   connectLost: false, carryBytes: null, hold: null };
 }
-reset();
+reset(Date.now());
 
 function info(box: FakeSandbox): unknown {
   return {
@@ -256,7 +261,7 @@ async function api(request: Request, url: URL): Promise<Response> {
     const b = body as { templateID: string; timeout: number; network: unknown; secure: boolean;
                         metadata: Record<string, string> };
     const id = `sbx${String(fake.next += 1).padStart(5, "0")}`;
-    const box: FakeSandbox = { id, token: `envd-${id}`, state: "running", startedAt: Date.now(),
+    const box: FakeSandbox = { id, token: `envd-${id}`, state: "running", startedAt: fake.now,
                                timeout: b.timeout, pauseMode: null, network: b.network,
                                metadata: b.metadata, template: b.templateID,
                                secure: b.secure === true, runners: new Set() };
@@ -320,7 +325,7 @@ async function api(request: Request, url: URL): Promise<Response> {
       return Response.json({ code: 429, message: "concurrency" }, { status: 429 });
     }
     box.state = "running";
-    box.startedAt = Date.now();
+    box.startedAt = fake.now;
     box.timeout = (body as { timeout: number }).timeout;
     if (fake.script.connectLost) {
       fake.script.connectLost = false;
@@ -443,7 +448,7 @@ export default {
     }
     if (url.host === "fake.test") {
       if (url.pathname === "/reset") {
-        reset();
+        reset((await request.json() as { now: number }).now);
         return Response.json({});
       }
       if (url.pathname === "/script") {
@@ -477,7 +482,7 @@ export default {
         // A sandbox E2B holds under a tag whose row the Worker lost.
         const { metadata } = await request.json() as { metadata: Record<string, string> };
         const id = `sbx${String(fake.next += 1).padStart(5, "0")}`;
-        fake.sandboxes.set(id, { id, token: `envd-${id}`, state: "paused", startedAt: Date.now(),
+        fake.sandboxes.set(id, { id, token: `envd-${id}`, state: "paused", startedAt: fake.now,
                                  timeout: 60, pauseMode: "full", network: null, metadata,
                                  template: "t", secure: true, runners: new Set() });
         return Response.json({ id });

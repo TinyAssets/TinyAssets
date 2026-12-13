@@ -302,7 +302,8 @@ describe("the owner's connected apps (agents_list's apps)", () => {
     expect(all.apps.find((app) => app.id === null)!.connect_url).toBeNull();
     // A page read on past every app lists none, and still names the page.
     const past = await r.stub.outsideAgents(r.bind(MUSE), { after: "apps:￿" });
-    expect(past).toEqual({ agents: [], owner_agents: [], apps: [], connect_page: APPS_PAGE });
+    expect(past).toEqual({ agents: [], owner_agents: [], apps: [], connect_page: APPS_PAGE,
+                         you: "main" });
     expect(new URL(connectUrl("grok")).href.startsWith(`${past.connect_page}#`)).toBe(true);
   });
 

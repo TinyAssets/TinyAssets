@@ -55,8 +55,9 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
    * it is reached in (null until the owner approves this connection's agent registration), and
    * which of the owner's AI apps are connected to TinyAssets, each one not connected with its
    * connect_url, its place on the connect page; and connect_page, that page, with steps for any
-   * app. One answer holds as many as fit; when it carries next, read again with after set to it for
-   * the rest.
+   * app; and you, the name of the owner's agent this connection acts as, whose files are in
+   * /workspace/agents/<you>/. One answer holds as many as fit; when it carries next, read again
+   * with after set to it for the rest.
    */
   outsideAgents(binding: Binding, request?: DoorRequest<"outsideAgents">):
     Promise<DoorAnswer<"outsideAgents">>;
@@ -204,6 +205,15 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
    */
   fileRestore(binding: Binding, request: DoorRequest<"fileRestore">):
     Promise<DoorAnswer<"fileRestore">>;
+  /**
+   * Copy a package as a new agent: its folder, whole, to /workspace/agents/<agent>, then change the
+   * copy as files. A package is an agent's folder (agent.json, AGENTS.md, SOUL.md, skills,
+   * mcp.json, hooks.json) with a manifest.json of its description; the owner's main is one. Nothing
+   * is written when an agent of that name exists (exists) or a file of the package does not read
+   * (naming it).
+   */
+  packageCopy(binding: Binding, request: DoorRequest<"packageCopy">):
+    Promise<DoorAnswer<"packageCopy">>;
   /**
    * Send a message to one of the owner's agents: a run of its engine in a new conversation, or in
    * one of yours by conversation_id. A retry with the same client_send_id is the same run. Waits up
