@@ -186,7 +186,7 @@ const PLACEHOLDERS: readonly string[] = Object.freeze([
   "{mcp_config}", "{base_url}", "{tools}", "{tool}", "{run_secret}", "{system}",
   "{matcher}", "{decide}", "{decide_argv}", "{decide_url}", "{decide_header}", "{decide_env}",
   "{skill}", "{dispatcher}", "{dispatcher_argv}", "{hook_events}", "{event}", "{native}",
-  "{on_failure}", "{inline}", "{instructions}", "{fallbacks}", "{session_file}",
+  "{on_failure}", "{inline}", "{instructions}", "{fallbacks}", "{session_file}", "{folder}",
 ]);
 /** The placeholders only the hook's template takes (`cli.decide.template`). */
 const HOOK_PLACEHOLDERS: readonly string[] = Object.freeze([
@@ -441,7 +441,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   }
   const fields = check.keys(value, "cli", [
     "install", "credential", "unattended", "engine", "definition", "mcp", "decide", "tools",
-    "unattended_argv", "home_env", "no_update", "secret_paths", "session_paths",
+    "unattended_argv", "folders", "home_env", "no_update", "secret_paths", "session_paths",
     "resume_paths", "hosts"], ["login", "api_key_env", "per_credential", "env", "files",
                "run_secret_env", "compaction", "session_folder"]);
   const argvs: [string, string[]][] = [];
@@ -599,6 +599,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     }
   }
   const unattendedArgv = argv(fields["unattended_argv"], "cli.unattended_argv");
+  const folders = foldersSpec(check, fields["folders"], argv);
   const noUpdate = noUpdateSpec(check, fields["no_update"], argv, envMap);
 
   // Every file a part names is one the record writes.
@@ -796,6 +797,9 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
       if (found === "{skill}" && what !== "cli.definition.skills.argv_each") {
         check.fail(`${what} uses {skill}, which only cli.definition.skills.argv_each carries`);
       }
+      if (found === "{folder}" && what !== "cli.folders.argv_each") {
+        check.fail(`${what} uses {folder}, which only cli.folders.argv_each carries`);
+      }
       if (HOOK_PLACEHOLDERS.includes(found) && what !== "cli.decide.template") {
         check.fail(`${what} uses ${found}, which only cli.decide.template carries`);
       }
@@ -891,6 +895,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     ...(compaction === undefined ? {} : { compaction: Object.freeze(compaction) }),
     tools: Object.freeze(tools),
     unattended_argv: Object.freeze(unattendedArgv),
+    folders,
     home_env: Object.freeze(homeEnv),
     ...(env === undefined ? {} : { env: Object.freeze(env) }),
     ...(files === undefined ? {} : { files: Object.freeze(files) }),
@@ -1863,6 +1868,37 @@ function toolFilter(check: ReturnType<typeof checker>, value: unknown, what: str
     check.fail(`${what}.argv carries ${hole}`);
   }
   return Object.freeze({ ...fields, argv: Object.freeze(list) }) as unknown as ToolFilter;
+}
+
+/** `cli.folders`: each granted folder's arguments, `{folder}` once, or why it needs none. */
+function foldersSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv):
+    CliSpec["folders"] {
+  const what = "cli.folders";
+  const reason = object(value) && "reason" in value;
+  const fields = check.keys(value, what, [reason ? "reason" : "argv_each", "cite", "read"],
+                            reason ? [] : ["split"]);
+  check.https(fields["cite"], `${what}.cite`);
+  const cited = { cite: fields["cite"] as string,
+                  read: check.text(fields["read"], DATE, `${what}.read`) };
+  if (reason) {
+    return Object.freeze({ reason: check.text(fields["reason"], REASON, `${what}.reason`),
+                           ...cited });
+  }
+  // A flag, then exactly the folder; or the two in one argument, `-flag={folder}`: nothing
+  // else rides each grant.
+  const each = argv(fields["argv_each"], `${what}.argv_each`, 2);
+  const flag = "--?[A-Za-z0-9][A-Za-z0-9-]*";
+  if (each.length === 1 ? !new RegExp(`^${flag}=\\{folder\\}$`).test(each[0]!)
+    : !new RegExp(`^${flag}$`).test(each[0]!) || each[1] !== "{folder}") {
+    check.fail(`${what}.argv_each is a flag then {folder}, the folder's path, or the two in ` +
+               "one argument, -flag={folder}");
+  }
+  const split = fields["split"];
+  if (split !== undefined && (typeof split !== "string" || !/^[,;:]$/.test(split))) {
+    check.fail(`${what}.split is the one character the CLI splits a folder's argument at`);
+  }
+  return Object.freeze({ argv_each: Object.freeze(each),
+                         ...(split === undefined ? {} : { split: split as string }), ...cited });
 }
 
 function noUpdateSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,

@@ -33,6 +33,12 @@ export type OrderName = (typeof ORDERS)[number];
  */
 export const KEY_OFFERED = "key_offered";
 
+/**
+ * The kind of place every list of places names last, if at all: the sandbox, which costs
+ * (ADR-040 decision 5). The owner's app keeps it last as the owner reorders (`places`).
+ */
+export const LAST_PLACE: PlaceKind = "sandbox";
+
 /** The refusal of a places list that puts the sandbox anywhere but last. */
 export const SANDBOX_NOT_LAST = "invalid places policy: the sandbox is the last place in " +
   "every order, so a list of places names it last or not at all";
@@ -44,8 +50,8 @@ export function checkPlaces(value: unknown): void {
     throw new Refusal("invalid", "invalid places policy: a list of places is distinct kinds " +
                       `of ${PLACE_KINDS.join(", ")}, at least one`);
   }
-  const sandbox = value.indexOf("sandbox");
-  if (sandbox !== -1 && sandbox !== value.length - 1) {
+  const last = value.indexOf(LAST_PLACE);
+  if (last !== -1 && last !== value.length - 1) {
     throw new Refusal("invalid", SANDBOX_NOT_LAST);
   }
 }

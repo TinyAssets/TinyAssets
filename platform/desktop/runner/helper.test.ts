@@ -2,7 +2,9 @@
  * The protected install's helper (`helper/helper.ts`) as this test's own user, at a socket in
  * a temporary folder: its `capacity` request takes the owner's runs at once only as the app
  * holds it, off or a whole number from 1 to `RUNS_CEILING`, and refuses any other, saying
- * why; its status says how many runs its runner holds, and that runner's engines and last
+ * why; its `folders` request takes the folders the owner grants only as the app holds them,
+ * none or absolute paths, each once, and refuses any other, saying why; its status says how
+ * many runs its runner holds, and that runner's engines and last
  * sign-in report, none while none runs; and an owner's sign-in ask names an engine this
  * computer knows (a code, text), or is refused, and is refused while no runner of theirs runs;
  * and its status says the install's last proof, taken afresh at a runner's start, not at a
@@ -64,6 +66,19 @@ describe("the helper's runs at once", () => {
       expect(await ask({ op: "capacity", capacity })).toEqual({
         id: 1, ok: false,
         said: `runs at once is off, or a whole number from 1 to ${RUNS_CEILING}` });
+    });
+});
+
+describe("the helper's granted folders", () => {
+  it.each([null, [], ["/Users/me/project"], ["/Users/me/project", "/Volumes/Disk/x"]])(
+    "takes %j", async (folders) => {
+      expect(await ask({ op: "folders", folders })).toEqual({ id: 1, ok: true });
+    });
+
+  it.each([["relative"], ["/a", "/a"], ["/a\0b"], [1], "/a", undefined])(
+    "refuses %j, saying why", async (folders) => {
+      expect(await ask({ op: "folders", folders })).toEqual({
+        id: 1, ok: false, said: "the granted folders are none, or absolute paths, each once" });
     });
 });
 

@@ -84,6 +84,7 @@ async function open(o: Extract<Down, { type: "open" }>): Promise<DeviceRunner> {
     reattach: () => up({ type: "reattach" }),
     live: (count) => up({ type: "runs", live: count }),
     capacity: o.capacity,
+    folders: o.folders,
     program: { text: TA_HOOK_PROGRAM, digest: sha256Hex(TA_HOOK_PROGRAM) },
     install: o.install,
   });
@@ -107,6 +108,10 @@ lines(pipe, (heard) => {
   } else if (message.type === "capacity") {
     void runner?.then((opened) => {
       opened.capacity = message.capacity;
+    });
+  } else if (message.type === "folders") {
+    void runner?.then((opened) => {
+      opened.folders = message.folders;
     });
   } else if (message.type === "link") {
     void runner?.then((opened) => {

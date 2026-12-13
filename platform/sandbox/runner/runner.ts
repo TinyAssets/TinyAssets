@@ -1727,7 +1727,8 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
     const skills = [...skillsOf(WORKSPACE, start.agent).values()];
     writeHookProgram();
     let call = invoked(outbox, rec, doors, process.env, {
-      layout: SANDBOX, home, sessions: storeHome(SANDBOX, rec).dir, system, skills, ...hook,
+      layout: SANDBOX, home, sessions: storeHome(SANDBOX, rec).dir, system, skills, folders: [],
+      ...hook,
       ...(recovering ? { prompt: CONTINUE_PROMPT } : {}) });
     await writeShared(rec.id, call.shared, asked?.generation ?? 0);
     if (recovering && !call.resumed) {
@@ -1826,7 +1827,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
           await killAll(as);
           call = invoked(outbox, rec, { ...doors, session_id: state.session_id }, process.env, {
             layout: SANDBOX, home, sessions: home, system, prompt: CONTINUE_PROMPT, skills,
-            ...hook });
+            folders: [], ...hook });
           if (!call.resumed) {
             break;
           }

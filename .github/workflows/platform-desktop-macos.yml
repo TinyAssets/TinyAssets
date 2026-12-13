@@ -33,8 +33,9 @@ name: Desktop protected install (macOS)
 # confined-run: a real Claude Code run on this Mac, confined: the device runner, with the
 # Mac's own confinement, runs the pinned CLI on a key against the fake Messages API, which
 # calls Bash to read outside, write into the run's own rules, write the agent's rule file,
-# `open` and `osascript` an app, fetch over TLS and write its temporary folder; it answers,
-# its writes stay inside, and each escape is refused
+# `open` and `osascript` an app, fetch over TLS, write its temporary folder and write a folder
+# the owner granted; it answers, its writes stay inside its own paths and that folder, and each
+# escape is refused
 # (platform/desktop/runner/confined-run.test.ts; device-confine.md section 10).
 #
 # Only a pull request that changes what any of them proves runs them (no platform build on every
@@ -75,6 +76,7 @@ on:
       - "platform/desktop/runner/confine.test.ts"
       - "platform/desktop/runner/confined-run.test.ts"
       - "platform/desktop/runner/device.ts"
+      - "platform/desktop/runner/folders.ts"
       - "platform/desktop/runner/test/**"
       - "platform/sources/test/claude-fake.mjs"
       - ".github/workflows/platform-desktop-macos.yml"
