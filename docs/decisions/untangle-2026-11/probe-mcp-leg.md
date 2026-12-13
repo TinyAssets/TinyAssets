@@ -4,7 +4,7 @@
 run's MCP door, so every pin proves its record's MCP leg") for founder answer 6, "Engines are
 proven only in pieces" (`founder-answers.md`). Research first (Fact 14), then the build.
 
-## 1. What the route probe proves today
+## 1. What the route probe proved before this lane (the research, as found)
 
 - **The capture server already answers the MCP door.** #5950 (`sandbox-door-forwarder.md`)
   made it so: `probeRoute` (`sandbox/runner/probes.ts:324`) binds the forwarder's fixed port
