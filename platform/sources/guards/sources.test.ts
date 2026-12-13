@@ -1592,6 +1592,12 @@ describe("how the agent's definition reaches an engine", () => {
     ["a via with more than its tool and input", cli((s) => {
       at(s, "mcp")["via"] = { tool: "exec", input: "{tool}", argv: [] }; },
                                                 records.get("codex") as Json)],
+    ["a door entry carrying a server's own value", cli((s) => {
+      at(s, "mcp")["door"] = { also: "{url}" }; })],
+    ["a door entry over a key its http entry has", cli((s) => {
+      at(s, "mcp")["door"] = { url: "https://example.com/mcp" }; })],
+    ["a door entry adding nothing", cli((s) => {
+      at(s, "mcp")["door"] = {}; })],
     ["an http entry without the server's URL", cli((s) => {
       at(s, "mcp.http")["url"] = "https://example.com/mcp"; })],
     ["an http entry carrying the URL twice", cli((s) => {

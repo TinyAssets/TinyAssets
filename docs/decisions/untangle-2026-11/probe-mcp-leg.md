@@ -56,8 +56,10 @@ The model was the probe's for that route (`passed.json`).
   `claude-sonnet-4-5`, auto mode is off (`permissionMode: default`) and the call is denied
   "no approval surface", as `device-confine.md` measured for Bash.
 - **Claude Code with `--allowedTools=mcp__tinyassets`**: the door's `tools/call` arrives in
-  both modes, with no classifier request. A PreToolUse deny still holds over the allow rule,
-  so the decide hook keeps the owner's rules. Two `--allowedTools=` flags add up.
+  both modes, with no classifier request. A PreToolUse deny (a `--settings` hook on
+  `^mcp__tinyassets__.*$`) still holds over the allow rule: the call is in
+  `permission_denials` ("owner rule says no") and no `tools/call` reaches the door. Two
+  `--allowedTools=` flags add up.
 - **Codex**: the request carries no `tools` key. Its tools are an `additional_tools` input
   item: `exec`, a free-form JavaScript tool, and built-in namespaces. `exec`'s own description
   says nested tools are on `tools`, "for example `await tools.mcp__ologs__get_profile(...)`".
@@ -65,7 +67,13 @@ The model was the probe's for that route (`passed.json`).
 - **Codex through `exec`, attended**: "MCP tool call requires approval, but approval policy is
   never". Unattended (`danger-full-access`), the call arrives.
 - **Codex with the server entry's `default_tools_approval_mode = "approve"`**: the call
-  arrives in both modes, for an `http` server and a `stdio` one.
+  arrives in both modes, for an `http` server and a `stdio` one. It is a per-server key
+  (`mcp_servers.<name>.default_tools_approval_mode`), so it can be given to one server alone.
+- **Codex's PreToolUse hook sees the call nested in `exec`**: with a hook in
+  `/etc/codex/requirements.toml` on `^mcp__tinyassets__.*$` that refuses (exit 2), and approve
+  on the door alone, an attended run's hook was handed the call and no `tools/call` reached
+  the door. That hook was one the agent could not reach. A run's own hook is not like that
+  (§3a).
 - **Gemini and pi**: both called it in both modes. Gemini did so with or without the tool's
   annotations.
 
@@ -93,12 +101,15 @@ and Codex only when unattended. Every pin passed them anyway, because the probe 
 - **What the result says.** `mcp` names the deepest leg reached: `"listed"`, `"called"`,
   `"answered"`, or null. These are codes only: the result goes to a public Actions log.
 - **The records are fixed here** (Fact 17), in data only:
-  - Claude Code's `mcp.argv_each` adds `--allowedTools=mcp__{name}`.
-  - Codex's `http` and `stdio` entries add `default_tools_approval_mode = "approve"`.
+  - Claude Code's `mcp.argv_each` adds `--allowedTools=mcp__{name}`, for every server of a
+    run: the door, and the agent's own as its admission kept them, as Gemini and pi already
+    run them. Its decide hook holds an owner's rule over each (§3a).
+  - Codex's new `mcp.door` adds `default_tools_approval_mode = "approve"` to the run's own
+    door alone. `door` is fixed text under keys the `http` entry does not have, and
+    `entryOf` (`core/engine.ts`) adds it only to the server named `RUN_DOOR_SERVER`, the
+    one `runServers` adds itself. The agent's own servers keep Codex's default: asked, so
+    denied under `never` in an attended run, as before.
   - Each `trust` says why.
-  - Every server of a run is allowed: the door, and the agent's own as its admission kept
-    them, as Gemini and pi already run them.
-  - The owner's rules still hold through the decide hook.
   - `check.ts`'s `NAME_ARG` takes fixed text before `{name}`.
 - **Rejected:**
   - Finding the tool among a request's declared tools: Claude Code defers it and Codex nests
@@ -107,6 +118,31 @@ and Codex only when unattended. Every pin passed them anyway, because the probe 
   - Turning off Claude Code's tool search or Codex's code mode for the probe: that changes
     what runs do.
   - Stopping at `tools/list` for Claude Code and Codex: that would hide the bug this found.
+  - Approve on every Codex server, as first built: review found it let an attended run's
+    agent servers run with nothing holding an owner's rule (§3a).
+  - The door's keys in Codex's `template`: only a record that writes a file has one, and
+    Codex gives its servers by `-c`.
+
+## 3a. What holds an owner's rule over a server's tool
+
+`ruleNotes` (`owner/src/actions.ts`) is main's honest note. It names an engine under
+`not_enforced` when its decide hook is `alterable`, and adds `<engine>.fails_open` when the
+hook lets a failed call through.
+
+- **Codex: nothing.** Its `decide` record is `alterable`: the hook runs through the run
+  user's login shell, which reads `~/.profile` and `$CODEX_HOME/.env`, files the agent writes.
+  It also `fails: open`. So `ruleNotes` lists `codex` under `not_enforced` for every rule. The
+  §2 measurement shows only that the hook sees a call nested in `exec`, not that an agent
+  cannot change it. Approve therefore goes to the run's own door alone. The owner's own doors
+  already govern its tools, server-side, whatever the engine.
+- **Claude Code: its decide hook.** It is in `/etc/claude-code/managed-settings.json`, a
+  root-owned file of the sandbox image (`decide.file`), with `allowManagedHooksOnly`. On a
+  device it is the `--managed-settings` policy tier, whose record says every way round it is
+  shown closed (`decide.device.policy.why`, `desktop/test/policy-probe.mjs`). It is an `http`
+  hook with `onFailure: "block"`, and the record says `fails: closed` with no `alterable`. So
+  `ruleNotes` holds a rule at `claude-code` with no `fails_open`. §2 measured that its
+  PreToolUse deny wins over `--allowedTools=mcp__<server>`. So allowing every server's tools
+  there takes no rule away, and it stays per server.
 
 ## 4. The next pair run, and the pin
 

@@ -560,15 +560,17 @@ describe("the run's MCP servers (D4)", () => {
       "--allowedTools=mcp__tinyassets --allowedTools=mcp__docs --allowedTools=mcp__local");
   });
 
-  it("gives Codex each server by -c pairs, each value TOML reads as its JSON, each server's " +
-     "tools let run", () => {
-    const approve = (name: string) => `mcp_servers.${name}.default_tools_approval_mode="approve"`;
-    expect(pairs(call(startOf("codex")).argv)).toEqual([
-      `mcp_servers.tinyassets.url="${DOOR}"`, approve("tinyassets"),
-      "mcp_servers.docs.url=\"https://mcp.example.com/mcp\"", approve("docs"),
+  it("gives Codex each server by -c pairs, each value TOML reads as its JSON, the door's " +
+     "tools alone let run: the agent's own servers keep Codex's default", () => {
+    const made = pairs(call(startOf("codex")).argv);
+    expect(made).toEqual([
+      `mcp_servers.tinyassets.url="${DOOR}"`,
+      "mcp_servers.tinyassets.default_tools_approval_mode=\"approve\"",
+      "mcp_servers.docs.url=\"https://mcp.example.com/mcp\"",
       "mcp_servers.local.command=\"uvx\"",
       `mcp_servers.local.args=${JSON.stringify(ARGS)}`,
-      "mcp_servers.local.env.MODE=\"ro\"", approve("local")]);
+      "mcp_servers.local.env.MODE=\"ro\""]);
+    expect(made.filter((pair) => pair.includes("approval"))).toHaveLength(1);
   });
 
   it("gives Gemini CLI every server in its system settings, each named on both allow-lists",
@@ -2152,7 +2154,7 @@ describe("the route probe", () => {
      { tags: ["large"] }, () => {
     honest();
     box.cli("gemini", { lines: said("gemini"), requests: [...door("gemini", {
-      url: "{env:GOOGLE_GEMINI_BASE_URL}v1beta/models/m:generateContent", 
+      url: "{env:GOOGLE_GEMINI_BASE_URL}v1beta/models/m:generateContent",
       headers: { "x-goog-api-key": "{env:GEMINI_API_KEY}" } })] });
     const { code, lines } = probe();
     expect(code).toBe(3);
@@ -2163,7 +2165,7 @@ describe("the route probe", () => {
   it("fails a CLI that does not complete its turn, or does not compact when told", { tags: ["large"] }, () => {
     honest();
     box.cli("claude-code", { lines: [], requests: [...door("claude-code", {
-      url: "{env:ANTHROPIC_BASE_URL}/v1/messages", 
+      url: "{env:ANTHROPIC_BASE_URL}/v1/messages",
       headers: { "x-api-key": "{env:ANTHROPIC_API_KEY}",
                  "x-ta-run": "{after:ANTHROPIC_CUSTOM_HEADERS}" } })] });
     box.cli("codex", { lines: said("codex"), history: CODEX_HISTORY,

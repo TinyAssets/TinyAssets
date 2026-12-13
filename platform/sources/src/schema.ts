@@ -352,6 +352,9 @@ export interface Definition {
  *   file's other settings); `names`, a dotted key of `file` whose list names every server.
  * - `argv`: what makes the engine read them (`{mcp_config}` is `file`); `argv_each`, what each
  *   server adds, `{name}` its name.
+ * - `door`: fixed keys the run's own door's entry adds to `http`, and no other server's: what
+ *   the engine is told of TinyAssets' door alone (Codex: its tools run unasked, where the
+ *   agent's own servers keep the engine's default).
  * - `trust`: why the engine runs them with no prompt, and loads no other.
  * - `via`: where the engine takes no direct call of a server's tool by its name (`decide.mcp`),
  *   the engine's own tool a model calls instead, free-form, with `input` (`{tool}` the tool's
@@ -372,6 +375,7 @@ export interface Mcp {
   readonly names?: string;
   readonly argv: readonly string[];
   readonly argv_each?: readonly string[];
+  readonly door?: Readonly<Record<string, string>>;
   readonly trust: string;
   readonly via?: { readonly tool: string; readonly input: string };
 }

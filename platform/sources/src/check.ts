@@ -1496,7 +1496,7 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
   const what = "cli.mcp";
   const fields = check.keys(value, what, ["servers", "http", "stdio", "argv", "trust"],
                             ["file", "template", "flag", "names", "argv_each", "device_file",
-                             "via"]);
+                             "door", "via"]);
   const servers = check.text(fields["servers"], DOTTED, `${what}.servers`);
   const deviceFile = fields["device_file"];
   if (deviceFile !== undefined && (fields["file"] === undefined || typeof deviceFile !== "string"
@@ -1558,6 +1558,16 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
     check.fail(`${what}.argv_each carries {name}, the server's name, joined to its option ` +
                "(--option={name}, or fixed text before it)");
   }
+  let door: Readonly<Record<string, string>> | undefined;
+  if (fields["door"] !== undefined) {
+    const entry = check.stringMap(fields["door"], `${what}.door`, NATIVE_KEY, 8);
+    if (Object.keys(entry).length === 0
+        || Object.values(entry).some((item) => item.includes("{") || !REASON.test(item))
+        || Object.keys(entry).some((key) => Object.hasOwn(entries.http, key))) {
+      check.fail(`${what}.door adds fixed text under keys of its own to the door's http entry`);
+    }
+    door = Object.freeze({ ...entry });
+  }
   let via: { tool: string; input: string } | undefined;
   if (fields["via"] !== undefined) {
     const spec = check.keys(fields["via"], `${what}.via`, ["tool", "input"]);
@@ -1576,6 +1586,7 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
     ...(names === undefined ? {} : { names }),
     argv: Object.freeze(argv(fields["argv"], `${what}.argv`, 16)),
     ...(each === undefined ? {} : { argv_each: Object.freeze(each) }),
+    ...(door === undefined ? {} : { door }),
     trust: check.text(fields["trust"], REASON, `${what}.trust`),
     ...(via === undefined ? {} : { via: Object.freeze(via) }),
   });
