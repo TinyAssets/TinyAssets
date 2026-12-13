@@ -65,17 +65,23 @@ key.
    could carry a 300 KB `help_url`), `not_interactive` and `credit.free` 16 patterns of 200
    each, `credit` (statuses, `none_when` tests), `listing`, `routers` (8 of 32 patterns),
    `fallbacks`, `limit_reset`, `limit_class`, `suggested`, its id (64 characters), `connect`
-   and `curated` (fixed in an owner's record), and `engines` empty (no CLI record runs on a
-   custom key). At their widest, every pattern and value made of `"` (two characters each in
-   JSON, a backslash the same) and the name of 128 lone surrogates (six each, `\ud800`, which
-   `TEXT` admits; a canonical URL is ASCII and percent-encodes `"`, so it never escapes), they
-   are 158,741 bytes compact (routers 118,797, the name 787), and the whole record beside the
-   blob-filling models is 206,751, held by `sources/guards/sources-attacks.test.ts` (reviews
-   6320507946 and 6320640198 found the first counts, about 100 KB and then 158,358, short of
-   escapes, the name's lone surrogates, `suggested` and three fields), so any record that
-   connects is under 256 KiB written compact. A file past 256 KiB, escaped character by
-   character, padded or indented deeper, is refused naming the limit; the fix is to write it
-   compact.
+   and `curated` (fixed in an owner's record: `ownerRecord` refuses `oauth`, a connect entry
+   or a block, which review 6320721869 found refused only by the mix-up rule, and only while
+   a catalog record speaks the key exchange, with `oauth.scope` unbounded; an id that is no
+   source id, which threw a `TypeError` there and left the check to its callers, is now
+   refused as another file's id is), and `engines` empty (no CLI record runs on a custom key). At their widest, every model pattern and limit
+   value of `"` and a backslash (two characters each in JSON), distinct as its index written
+   in the two, the name of 128 lone surrogates (six each, `\ud800`, which `TEXT` admits),
+   each `at_most` of 25 characters (the most `Number::toString` writes) and the `fallbacks`
+   path Anthropic Messages lists (a canonical URL is ASCII and percent-encodes `"`, so it
+   never escapes), they are 159,988 bytes compact (routers 119,905, the name 770), and the
+   whole record beside the blob-filling models is 207,998.
+   `sources/guards/sources-attacks.test.ts` takes it and refuses one more of each count and
+   length (reviews 6320507946, 6320640198 and 6320721869 found the earlier counts, about
+   100 KB, then 158,358, then 158,741 with each pattern starting with an ASCII tag and
+   `at_most` short of 25 characters, short of the widest), so any record that connects is
+   under 256 KiB written compact. A file past 256 KiB, escaped character by character, padded
+   or indented deeper, is refused naming the limit; the fix is to write it compact.
    1 MiB was weighed: it would take only such files, at four times a full draw's
    bytes (1,000 MiB against 250 MiB) and about 2.3 times its CPU as measured (3.5 s against
    1.5 s, the read of a 1 MiB record 3.5 ms), so 256 KiB stays. At one chunk a record, one
