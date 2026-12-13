@@ -76,6 +76,8 @@ was not called in.
 
 The queue's check timeout is 35 minutes. The legs' watchdog is 29 and `required-tests`' is 5,
 so a job between them would leave 1 minute (`required-checks.test.ts`).
+Corrected by `budgets-remeasure.md`: the legs' watchdog is 30, the ceiling, so it would leave
+none.
 
 So the check is the last four steps of `required-tests`: setup-node, `npm ci`, the download
 of this run's `*-report-*` (no `run-id`), then the check. They come after the step that

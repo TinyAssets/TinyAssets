@@ -49,6 +49,13 @@ export interface Layout {
   readonly ruleOwner: number;
   /** The sync agent's own folder: the sessions a resume fetches in and a run stages out. */
   readonly sync: string;
+  /**
+   * Where each agent's scratch is made, one folder an agent (`scratchOf`, below), where
+   * its runs clone, install and build: outside `workspace`, so never synced nor counted in the
+   * owner's storage, and kept between its runs as a cache. A run is told it (`engine.ts`
+   * `SCRATCH_ENV`).
+   */
+  readonly scratch: string;
   /** The engine's CLI, as this place has it. */
   readonly bin: (record: Served) => string;
   /** The hook program of the runner of `digest`, which a run's hook files start. */
@@ -68,6 +75,11 @@ export interface Layout {
    * holds its forwarder, and each run reads its `origin`.
    */
   readonly doorsPort: number;
+}
+
+/** `agent`'s scratch at the place (`Layout.scratch`), which each of its runs works in. */
+export function scratchOf(layout: Layout, agent: string): string {
+  return `${layout.scratch}/${agent}`;
 }
 
 /**

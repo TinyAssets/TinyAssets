@@ -26,8 +26,9 @@
  * 6. Its CLI's doors are the forwarder's (`relocated`); its frames are its lines, its session
  *    ids read from them, each owed (`#owe`) as it arrives, as the start's is before its resume.
  *    Its CLI, and each hook check run before it, is kept to the run's own paths (`runReach`),
- *    the folders the owner granted this computer's runs among them, each also handed to its CLI
- *    as its record says (`cli.folders`).
+ *    its agent's scratch in the device's cache folder (`layout.ts`) and the folders the owner
+ *    granted this computer's runs among them, each folder also handed to its CLI as its record
+ *    says (`cli.folders`).
  * 7. At its end, its sessions are staged out by id (`#stage`), its files synced out, what the
  *    sync reported said, and its end posted.
  */
@@ -58,7 +59,7 @@ import { WORKSPACE } from "../../contract/src/paths.ts";
 import { relocated } from "../../sandbox/runner/core/forwarder.ts";
 import { FLUSH_MS, lineEvent, Outbox, Poster } from "../../sandbox/runner/core/frames.ts";
 import { remove, safeDirs, safeRead, safeWrite } from "../../sandbox/runner/core/fsafe.ts";
-import { installedAt } from "../../sandbox/runner/core/layout.ts";
+import { installedAt, scratchOf } from "../../sandbox/runner/core/layout.ts";
 import {
   alive, bootId, processLine, processNamed,
 } from "../../sandbox/runner/core/pid-lock.ts";
@@ -84,7 +85,7 @@ import { type Confinement, engineReads, type Reach, runReach } from "./confine.t
 import { heldFolders, ownPaths } from "./folders.ts";
 import { Fence } from "./fence.ts";
 import { type DeviceLayout, type DeviceSystem, deviceSystem, engineHomeName } from "./layout.ts";
-import { engineHome, homeKeychain, homeTmp, policyTier, statusesOnce } from "./signins.ts";
+import { engineHome, homeKeychain, policyTier, statusesOnce } from "./signins.ts";
 
 /** Whether a start carries the agent's own hooks. */
 function ownHooks(start: Pick<StartDoc, "hooks">): boolean {
@@ -763,14 +764,14 @@ export class DeviceRun {
     const program = hook === undefined ? null : this.#program();
     const folders = heldFolders(this.#place.folders,
                                 ownPaths([layout.root, ...engineReads(layout)]));
-    const made = this.#invoked(() => invocation(rec, relocated(this.start, this.#place.doors),
+    // Its agent's scratch, the user's alone, kept between its runs (`device-scratch.md`).
+    const scratch = scratchOf(layout, this.start.agent);
+    safeDirs("/", scratch, 0o700);
+    const call = this.#invoked(() => invocation(rec, relocated(this.start, this.#place.doors),
                                                 process.env, {
       layout, home, sessions: sessionHomes(layout, rec)[this.#kind()].dir, system, folders,
       skills: [...skillsOf(layout.workspace, this.start.agent).values()],
       ...(hook === undefined ? {} : { hook }) }));
-    // The home's own temporary folder, which the confinement writes, for the CLI and each of
-    // its hook checks alike, as for its sign-in (`engineHomeEnv`).
-    const call: Invocation = { ...made, env: { ...made.env, TMPDIR: homeTmp(home) } };
     if (!existsSync(join(call.cwd, "agent.json"))) {
       this.#refuse("agent_missing");
     }
@@ -785,7 +786,7 @@ export class DeviceRun {
       }
       safeWrite(system, path, bytes, 0o600);
     }
-    const reach = runReach(layout, home, system, program, folders);
+    const reach = runReach(layout, home, scratch, system, program, folders);
     await this.#held(rec, call, home, system, hook, reach);
     let altered = false;
     const fenced = fencedPaths(rec, home, deviceSystem(), hook !== undefined);

@@ -22,7 +22,7 @@ let dir = "";
 let layout: DeviceLayout;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "ta-confine-test-"));
-  layout = deviceLayout(join(dir, "data"), process.execPath);
+  layout = deviceLayout(join(dir, "data"), join(dir, "cache"), process.execPath);
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
@@ -117,18 +117,21 @@ describe("a command kept to its reach", () => {
                                    `-DWRITE_0=${real}`, "--", "/bin/echo", "hi"]);
   });
 
-  it("reaches, for a run, the owner's files, its home and the folders granted it written; " +
-     "the engines, the pinned Node, its system folder and the hook program read", () => {
+  it("reaches, for a run, the owner's files, its home, its agent's scratch and the folders " +
+     "granted it written; the engines, the pinned Node, its system folder and the hook " +
+     "program read", () => {
     const home = `${layout.homes}/engine-x`;
+    const scratch = `${layout.scratch}/main`;
     const system = `${layout.systems}/run_1`;
-    expect(runReach(layout, home, system, "/p/hooks.cjs", [])).toEqual({
+    expect(runReach(layout, home, scratch, system, "/p/hooks.cjs", [])).toEqual({
       read: [layout.engines, dirname(process.execPath), system, "/p/hooks.cjs"],
-      write: [layout.workspace, home], granted: [] });
-    expect(runReach(layout, home, system, null, ["/Users/me/project", "/Volumes/Disk/x"]))
+      write: [layout.workspace, home, scratch], granted: [] });
+    expect(runReach(layout, home, scratch, system, null,
+                    ["/Users/me/project", "/Volumes/Disk/x"]))
       .toEqual({ read: [layout.engines, dirname(process.execPath), system],
-                 write: [layout.workspace, home],
+                 write: [layout.workspace, home, scratch],
                  granted: ["/Users/me/project", "/Volumes/Disk/x"] });
-    expect(runReach(layout, home, system, null, []).read).toEqual(
+    expect(runReach(layout, home, scratch, system, null, []).read).toEqual(
       [layout.engines, dirname(process.execPath), system]);
     // An engine's own command (its sign-in, sign-out, status) writes its home alone.
     expect(homeReach(layout, home)).toEqual(
