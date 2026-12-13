@@ -24,7 +24,7 @@ import {
   NOT_DEVICE, NOT_HELPERS_CLAIM, NOT_HELPERS_REPORT, NOT_PROTECTED, notHelpedOn,
   REPORT_STALE,
 } from "../src/devices";
-import { DEVICE_BUSY } from "../src/runs";
+import { DEVICE_BUSY, SOURCE_MOVED } from "../src/runs";
 import { QUIT_FRAME } from "../../contract/src/run-events";
 import {
   asRun, attach, cancelled, CLAUDE, deviceToken, helper, keyed, lanePass, launched, paired,
@@ -213,6 +213,13 @@ describe("a plan at its vendor's limit", () => {
     await until(() => launched(link).includes(scheduled!.run_id), "the scheduled run's launch");
     expect(await r.stub.agentStatus(r.bind(), { run_id: scheduled!.run_id }))
       .toMatchObject({ engine: "claude-code", place: `device:${device}` });
+    // Its owner's own next run moves there too, the same plan at another place: told.
+    await sqlIn(r.stub, "UPDATE runs SET state = 'unknown', settled_at = ? WHERE id = ?",
+                Date.now() / 1000, scheduled!.run_id);
+    expect(await submit(r, "main")).toMatchObject({ place: `device:${device}` });
+    expect((await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === SOURCE_MOVED).map(({ detail }) => detail))
+      .toEqual(["main (attended): its runs now run on your claude-code plan, in your computer."]);
   });
 });
 

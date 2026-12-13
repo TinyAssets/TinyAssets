@@ -28,13 +28,29 @@ moved to this branch.
 
 ## Decided
 
-1. **A source at its vendor's limit is read from the runs' rows** (`Runs.#atLimit`), never kept
-   apart: for an agent and authority, each engine, credential and place a run settled
-   `vendor_limit` on, with no later run of theirs served there, while its stated reset is ahead.
-   The reset passing or a served run ends it by what the rows say: no table, no migration, no
-   timer. Its scope is the hold's (`vendor-limit-stop.md` decision 3), so a sandbox's forged
-   event moves only its own authority's runs of that agent.
-   - A key's run refused for an upstream provider's limit holds nothing, as its hold does not.
+1. **A source at its vendor's limit is read from the record the limit already has**
+   (`Runs.#atLimit`), never kept apart: for an agent and authority, each engine, credential and
+   place a run settled `vendor_limit` on, with no run of theirs served there since, while its
+   stated reset is ahead. The reset passing or a served run ends it by what the records say: no
+   table, no migration, no timer. Its scope is the hold's (`vendor-limit-stop.md` decision 3), so
+   a sandbox's forged event moves only its own authority's runs of that agent.
+   - **"Since" is the order runs settle in** (`settled_at`, `seq` the tiebreak), as `#lift`
+     meets them (it runs at the served run's settle) and `#prune` keeps them. A waiting run
+     takes its `seq` when written and is placed later, so one served after the refusal can hold
+     a lower `seq`: read by `seq`, its success ended the schedules' hold but not this limit
+     (corrected after review 6319073948).
+   - **A plan's limit is the run row's.** A key's is whose the egress door's receipts say
+     (`limitOf`): an upstream provider's holds nothing, as its hold does not. The receipts are
+     pruned apart from the runs (`egress.ts` keeps the owner's newest settled ones), so once a
+     key run's are gone nothing says whose limit it was, and it holds nothing: the key is tried
+     again, and its next refusal is on record (corrected after review 6319073948).
+     - **Considered: the run row carrying the class**, as a settled code of its own for an
+       upstream refusal or a column. No such code exists: an upstream refusal settles
+       `vendor_limit` with its class beside it (`vendor-limit-reset.md` part 7), and the canary
+       reads that pair (`deploy/canary.ts` `upstreamTill`), as do the receipts and their tests.
+       A new code moves the canary, the receipt and the handed shape; a column is a migration,
+       an export header and a restore. Each is wider than what it buys: one more refused call
+       on a key whose receipts were pruned, which the next refusal records.
    - A settled run keeps no connection, so a key is told apart by its engine and place: two keys
      on one engine at one place are one source here. The key side's own move is the vendor's
      fallback list (`model-fallbacks.md`).
@@ -51,8 +67,12 @@ moved to this branch.
    input is placed again (ADR-040 decision 1: "Only the next input is placed again"). A run that
    met the limit after its tool calls would repeat them, and another engine cannot resume its
    session.
-5. **The owner is told** by the move's own notice (`SOURCE_MOVED`, "its runs now run on your
-   codex plan"), and the vendor's notice says where the agent's other runs go until the reset.
+5. **The owner is told of every move** by `SOURCE_MOVED`, which now compares the source, the
+   credential and the place of the agent's last run of the same kind, not only the engine of a
+   plan (corrected after review 6319073948): "its runs now run on your codex plan, in your
+   sandbox", "… on your claude-code plan, in your computer", "… on your <key> key, in your
+   sandbox". A settled run keeps no connection, so a move between two keys of one engine is not
+   told. The vendor's notice says where the agent's other runs go until the reset.
 6. **Against the Direction.** Direction 4's strongest source still ranks within what is
    acceptable; Direction 2: the verdicts and matchers stay records; Fact 15: only the vendor's
    reset or a served run ends a limit, no guessed window; Fact 8: the notices say where runs went.

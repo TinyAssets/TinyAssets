@@ -205,7 +205,7 @@ export const LOST_WHY = Object.freeze({
  * policy makes acceptable can run now: it runs on the strongest acceptable one.
  */
 export const PREFERENCE_UNMET = "preference_unmet";
-/** The notice of an agent whose run moved to a subscription it did not run on before. */
+/** The notice of an agent whose run moved to a source or place its last run was not on. */
 export const SOURCE_MOVED = "source_moved";
 /** The notice of a run given a model no entry of the ranking ranks. */
 export const MODEL_UNRANKED = "model_unranked";
@@ -1191,14 +1191,19 @@ export class Runs {
   }
 
   /**
-   * The sources `agent`'s runs under `client`'s authority met their vendor's limit on, as their
-   * rows say (ADR-034 decision 7): each engine, credential and place a run settled
-   * `vendor_limit` on, with no later run of theirs served there, while the reset its vendor
-   * stated is ahead. With none stated, only for an unattended run: the owner's own run is the
-   * try that tells whether the limit is cleared (`vendor-limit-stop.md` decision 4), and its
-   * success ends it. A key's run refused for an upstream provider's limit holds nothing
-   * (`#limited`). A settled run keeps no connection (its grant goes), so a key is told apart by
-   * its engine and place. A read.
+   * The sources `agent`'s runs under `client`'s authority met their vendor's limit on (ADR-034
+   * decision 7): each engine, credential and place a run settled `vendor_limit` on, with no run
+   * of theirs served there since, while the reset its vendor stated is ahead. "Since" is the
+   * order runs settle in, as `#lift` meets them and `#prune` keeps them: a waiting run takes its
+   * `seq` when written, so one served after the refusal may hold a lower one. With no reset
+   * stated, only for an unattended run: the owner's own run is the try that tells whether the
+   * limit is cleared (`vendor-limit-stop.md` decision 4), and its success ends it.
+   *
+   * A key's limit is whose its egress door's receipts say (`RunHost.limitOf`): an upstream
+   * provider's holds nothing (`#limited`), and one whose refused calls' receipts are gone
+   * (`egress.ts` prunes them apart from the runs) holds nothing either, since nothing then says
+   * whose it was; the key is tried again, and its next refusal is on record. A settled run keeps
+   * no connection (its grant goes), so a key is told apart by its engine and place. A read.
    */
   #atLimit(agent: string, client: string | null, unattended: boolean, now: number):
       readonly { source: string; credential: CredentialKind; place: string }[] {
@@ -1209,8 +1214,12 @@ export class Runs {
         "(vendor_reset IS NULL AND ? = 1)) AND NOT EXISTS (SELECT 1 FROM runs AS s WHERE " +
         "s.agent = r.agent AND s.client IS r.client AND s.source = r.source AND " +
         "s.credential = r.credential AND s.place = r.place AND s.state = 'succeeded' AND " +
-        "s.seq > r.seq)", agent, client, VENDOR_LIMIT, now, unattended ? 1 : 0).toArray()
-      .filter((row) => row.credential !== "api_key" || this.#host.limitOf(row.id) !== "upstream");
+        "(s.settled_at > r.settled_at OR (s.settled_at = r.settled_at AND s.seq > r.seq)))",
+      agent, client, VENDOR_LIMIT, now, unattended ? 1 : 0).toArray()
+      .filter((row) => {
+        const limit = row.credential === "api_key" ? this.#host.limitOf(row.id) : "account";
+        return limit !== null && limit !== "upstream";
+      });
   }
 
   /** How many runs are live at `place` (a device's away ones among them). A read. */
@@ -1393,17 +1402,22 @@ export class Runs {
       : `${as} its runs are given ${chosen.model} on ${
         this.#sourceLabel(chosen.engine, chosen.connection)}, in ${placeWords(chosen.place)}, ${
         CHOSEN_DETAIL}`);
-    // The agent's runs of this kind moved onto a subscription their last placed run was not
-    // on (a newly connected plan takes every agent with no pin, at its next input): an event,
-    // read against the last run of the same kind, as `#pick` decides each kind apart.
-    const before = this.#sql.exec<{ source: string; credential: CredentialKind }>(
-      "SELECT source, credential FROM runs WHERE agent = ? AND unattended = ? AND client IS ? " +
-        "AND place IS NOT NULL AND id != ? ORDER BY seq DESC LIMIT 1", ask.agent,
+    // The agent's runs of this kind moved off the source or place their last placed run had (a
+    // newly connected plan takes every agent with no pin at its next input; a source at its
+    // vendor's limit sends it to another plan, place or a key, `#atLimit`): an event, read
+    // against the last run of the same kind, as `#pick` decides each kind apart. A settled run
+    // keeps no connection, so a move between two keys of one engine is not read as one.
+    const before = this.#sql.exec<{ source: string; credential: CredentialKind;
+                                    place: string }>(
+      "SELECT source, credential, place FROM runs WHERE agent = ? AND unattended = ? AND " +
+        "client IS ? AND place IS NOT NULL AND id != ? ORDER BY seq DESC LIMIT 1", ask.agent,
       ask.unattended ? 1 : 0, ask.origin?.client ?? null, runId).toArray()[0];
-    if (chosen.credential === "vendor_login" && before !== undefined
-        && (before.source !== chosen.engine || before.credential !== "vendor_login")) {
-      this.#host.noticeOnce(SOURCE_MOVED, `${as} its runs now run on your ${chosen.engine} ` +
-        `plan, in ${placeWords(chosen.place)}.`);
+    if (before !== undefined && (before.source !== chosen.engine
+        || before.credential !== chosen.credential || before.place !== chosen.place)) {
+      this.#host.noticeOnce(SOURCE_MOVED, `${as} its runs now run on your ${
+        chosen.credential === "vendor_login" ? `${chosen.engine} plan`
+          : `${this.#sourceLabel(chosen.engine, chosen.connection)} key`}, in ${
+        placeWords(chosen.place)}.`);
     }
     this.#prune();
     if (config === null) {

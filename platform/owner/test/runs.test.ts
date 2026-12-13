@@ -1212,8 +1212,8 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
   });
 
   it("places an agent's next unattended run on the key an upstream provider refused, no limit " +
-     "of the key's, and off one its vendor's own limit refused, onto the owner's other key",
-     async () => {
+     "of the key's, and off one its vendor's own limit refused, onto the owner's other key, " +
+     "until the receipts that say whose limit it was are pruned", async () => {
     for (const limit of ["upstream", "account"] as const) {
       const r = await gated();
       const a = await r.connect("sk-good");
@@ -1237,16 +1237,26 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
                                   error: "rate_limit" } }], end: { exit_code: 1 } });
       expect(await r.stub.agentStatus(r.bind(), { run_id: start.run }), limit)
         .toMatchObject({ state: "failed", code: "vendor_limit", limit });
-      await r.stub.agentRun(r.bind(), { agent: "main", input: "brief",
-                                        at: Date.now() / 1000 + 3600 });
-      await r.sql("UPDATE run_schedules SET next_at = ?", Date.now() / 1000 - 1);
-      await r.stub.fileMkdir(r.bind(), { path: "/workspace/fire", expected_etag: null });
-      await drainDue(r.stub);
-      const next = await startOf(r.stub, (await recorder(r.stub)).starts.at(-1)!.run);
-      expect(next.run, limit).not.toBe(start.run);
-      const [granted] = await r.sql("SELECT connection FROM run_grants WHERE run = ?",
-                                    next.run) as { connection: string }[];
-      expect(granted!.connection !== a, limit).toBe(limit === "account");
+      // A scheduled run fired now: the key it is given.
+      const fired = async () => {
+        await r.stub.agentRun(r.bind(), { agent: "main", input: "brief",
+                                          at: Date.now() / 1000 + 3600 });
+        await r.sql("UPDATE run_schedules SET next_at = ?", Date.now() / 1000 - 1);
+        await r.stub.fileMkdir(r.bind(), { path: `/workspace/fire-${crypto.randomUUID()}`,
+                                           expected_etag: null });
+        await drainDue(r.stub);
+        const next = await startOf(r.stub, (await recorder(r.stub)).starts.at(-1)!.run);
+        expect(next.run, limit).not.toBe(start.run);
+        const [granted] = await r.sql("SELECT connection FROM run_grants WHERE run = ?",
+                                      next.run) as { connection: string }[];
+        await r.stub.runEvents(runnerBinding(r, next), { frames: [], end: { exit_code: 1 } });
+        return granted!.connection;
+      };
+      expect(await fired() !== a, limit).toBe(limit === "account");
+      // Its refused calls' receipts pruned (the egress door keeps fewer than the runs): nothing
+      // says whose limit it was, so it holds nothing, and the key is tried again.
+      await r.sql("DELETE FROM egress_reservations WHERE run = ?", start.run);
+      expect(await fired(), limit).toBe(a);
     }
   });
 
