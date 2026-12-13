@@ -321,75 +321,95 @@ test("the connect page clears the fragment before any other script runs, sends n
 test("the owner's own endpoint is listed beside the platform's, its key sent only to the " +
      "origin the owner confirms, and kept a model key with its file gone", { timeout: 60_000 },
      async () => {
-  const OWN_ORIGIN = "https://llm.example.com";
-  const record = {
-    id: "my-llm", display_name: "My LLM", connect: ["api_key"], curated: false,
-    provider: "custom", apis: [{ api: "openai-completions", base_url: `${OWN_ORIGIN}/v1` }],
-    auth: { header: "authorization", scheme: "Bearer" }, verify_url: `${OWN_ORIGIN}/v1/models`,
-    endpoints: [{ origin: OWN_ORIGIN, paths: ["/v1/chat/completions", "/v1/models"],
-                  methods: ["POST", "GET"] }],
-    engines: [],
-    models: [{ id: "m1", name: "M1", reasoning: false, input: ["text"], contextWindow: 128000,
-               maxTokens: 8192, cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }] };
-  assert.equal((await api("tools/file_mkdir", { path: "/workspace/sources",
-                                                expected_etag: null })).status, 200);
-  for (const [name, text] of [["my-llm.json", JSON.stringify(record)], ["bad.json", "{"]]) {
-    const wrote = await api("files/write", { path: `/workspace/sources/${name}`,
-                                             expected_etag: null, text });
-    assert.equal(wrote.status, 200, JSON.stringify(wrote.body));
-  }
-  // The screen read again: the page may be at Model sources already.
-  await page.goto(`${ORIGIN}/app#sources`);
-  await page.reload();
-  const keys = page.locator("section", { hasText: "API keys" });
-  const own = keys.locator(".card", { hasText: "My LLM" });
-  await own.waitFor();
-  await keys.getByText("/workspace/sources/bad.json", { exact: true }).waitFor();
-  assert.match(await keys.innerText(), /not JSON text/);
-  // Its file names where the key goes; the form sends it only on the owner's tick.
-  const confirm = own.getByRole("checkbox", { name: /^Send my key to / });
-  assert.equal(await confirm.isChecked(), false);
-  assert.match(await own.innerText(), /llm\.example\.com/);
-  const key = `own-good-${randomBytes(8).toString("hex")}`;
-  await own.locator("input[type=password]").fill(key);
-  await own.getByRole("button", { name: "Connect with a key" }).click();
-  await page.locator(".message.bad", { hasText: "the key goes to" }).waitFor();
-  const unconfirmed = seen.filter((r) => r.url === `${ORIGIN}/app/api/connections/key`).length;
-  assert.ok(unconfirmed > 0);
-  await confirm.check();
-  await own.getByRole("button", { name: "Connect with a key" }).click();
-  const connected = page.locator(".message.good", { hasText: "Connected My LLM" });
-  await connected.waitFor();
-  if (await connected.getByRole("button", { name: "Not now" }).count() > 0) {
-    await connected.getByRole("button", { name: "Not now" }).click();
-  }
-  const servers = page.locator("section", { hasText: "An MCP server's key" });
-  // A key to the owner's own record is a model key, whether its file is there or not.
-  for (const gone of [false, true]) {
-    if (gone) {
-      assert.equal((await api("tools/file_remove", { path: "/workspace/sources/my-llm.json",
-                                                     expected_etag: null, recursive: false }))
-        .status, 200);
-      await page.reload();
-      await keys.getByRole("heading", { name: "Connected" }).waitFor();
-      assert.equal(await keys.locator(".card", { hasText: "My LLM" }).count(), 0);
+  try {
+    const OWN_ORIGIN = "https://llm.example.com";
+    const record = {
+      id: "my-llm", display_name: "My LLM", connect: ["api_key"], curated: false,
+      provider: "custom", apis: [{ api: "openai-completions", base_url: `${OWN_ORIGIN}/v1` }],
+      auth: { header: "authorization", scheme: "Bearer" }, verify_url: `${OWN_ORIGIN}/v1/models`,
+      endpoints: [{ origin: OWN_ORIGIN, paths: ["/v1/chat/completions", "/v1/models"],
+                    methods: ["POST", "GET"] }],
+      engines: [],
+      models: [{ id: "m1", name: "M1", reasoning: false, input: ["text"], contextWindow: 128000,
+                 maxTokens: 8192, cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }] };
+    assert.equal((await api("tools/file_mkdir", { path: "/workspace/sources",
+                                                  expected_etag: null })).status, 200);
+    for (const [name, text] of [["my-llm.json", JSON.stringify(record)], ["bad.json", "{"]]) {
+      const wrote = await api("files/write", { path: `/workspace/sources/${name}`,
+                                               expected_etag: null, text });
+      assert.equal(wrote.status, 200, JSON.stringify(wrote.body));
     }
-    await keys.locator("tr", { hasText: "My LLM" }).waitFor();
-    assert.equal(await servers.getByText("My LLM").count(), 0);
+    // The screen read again: the page may be at Model sources already.
+    await page.goto(`${ORIGIN}/app#sources`);
+    await page.reload();
+    const keys = page.locator("section", { hasText: "API keys" });
+    const own = keys.locator(".card", { hasText: "My LLM" });
+    await own.waitFor();
+    await keys.getByText("/workspace/sources/bad.json", { exact: true }).waitFor();
+    assert.match(await keys.innerText(), /not JSON text/);
+    // Its file names where the key goes; the form sends it only on the owner's tick.
+    const confirm = own.getByRole("checkbox", { name: /^Send my key to / });
+    assert.equal(await confirm.isChecked(), false);
+    assert.match(await own.innerText(), /llm\.example\.com/);
+    const key = `own-good-${randomBytes(8).toString("hex")}`;
+    await own.locator("input[type=password]").fill(key);
+    await own.getByRole("button", { name: "Connect with a key" }).click();
+    await page.locator(".message.bad", { hasText: "the key goes to" }).waitFor();
+    const unconfirmed = seen.filter((r) => r.url === `${ORIGIN}/app/api/connections/key`).length;
+    assert.ok(unconfirmed > 0);
+    await confirm.check();
+    await own.getByRole("button", { name: "Connect with a key" }).click();
+    const connected = page.locator(".message.good", { hasText: "Connected My LLM" });
+    await connected.waitFor();
+    if (await connected.getByRole("button", { name: "Not now" }).count() > 0) {
+      await connected.getByRole("button", { name: "Not now" }).click();
+    }
+    const servers = page.locator("section", { hasText: "An MCP server's key" });
+    // A key to the owner's own record is a model key, whether its file is there or not.
+    for (const gone of [false, true]) {
+      if (gone) {
+        assert.equal((await api("tools/file_remove", { path: "/workspace/sources/my-llm.json",
+                                                       expected_etag: null, recursive: false }))
+          .status, 200);
+        await page.reload();
+        await keys.getByRole("heading", { name: "Connected" }).waitFor();
+        assert.equal(await keys.locator(".card", { hasText: "My LLM" }).count(), 0);
+      }
+      await keys.locator("tr", { hasText: "My LLM" }).waitFor();
+      assert.equal(await servers.getByText("My LLM").count(), 0);
+    }
+    await page.goto(`${ORIGIN}/app#agents/main`);
+    const pin = page.locator("section", { hasText: "Which source it runs on" }).getByLabel(/^Pin/);
+    await pin.locator("option").first().waitFor({ state: "attached" });
+    const offered = await pin.locator("option").allInnerTexts();
+    assert.ok(offered.some((words) => words.includes("My LLM")), offered.join(" | "));
+    await page.goto(`${ORIGIN}/app#sources`);
+    await keys.locator("tr", { hasText: "My LLM" }).getByRole("button", { name: "Disconnect" })
+      .click();
+    await page.locator(".message.good", { hasText: "Disconnected My LLM" }).waitFor();
+    assert.equal((await api("tools/file_remove", { path: "/workspace/sources",
+                                                   expected_etag: null, recursive: true }))
+      .status, 200);
+  } finally {
+    // Whether it passed or failed, the next test meets no key or file of it (#6086).
+    await cleanOwnRecord();
   }
-  await page.goto(`${ORIGIN}/app#agents/main`);
-  const pin = page.locator("section", { hasText: "Which source it runs on" }).getByLabel(/^Pin/);
-  await pin.locator("option").first().waitFor({ state: "attached" });
-  const offered = await pin.locator("option").allInnerTexts();
-  assert.ok(offered.some((words) => words.includes("My LLM")), offered.join(" | "));
-  await page.goto(`${ORIGIN}/app#sources`);
-  await keys.locator("tr", { hasText: "My LLM" }).getByRole("button", { name: "Disconnect" })
-    .click();
-  await page.locator(".message.good", { hasText: "Disconnected My LLM" }).waitFor();
-  assert.equal((await api("tools/file_remove", { path: "/workspace/sources",
-                                                 expected_etag: null, recursive: true }))
-    .status, 200);
 });
+
+/**
+ * Disconnects every key to the owner's own record `my-llm` still connected and removes
+ * `/workspace/sources`, if there: what that test leaves behind, passed or failed.
+ */
+async function cleanOwnRecord() {
+  const { body: { connections } } = await api("connections/list");
+  for (const held of connections.filter((c) => c.source === "my-llm" &&
+                                                 c.status === "active")) {
+    const revoked = await api("connections/revoke", { connection: held.connection });
+    assert.equal(revoked.status, 200, JSON.stringify(revoked.body));
+  }
+  await api("tools/file_remove", { path: "/workspace/sources", expected_etag: null,
+                                   recursive: true });
+}
 
 test("the owner makes an agent, starts a run and sees its live frames and its result",
      { timeout: 120_000 }, async () => {

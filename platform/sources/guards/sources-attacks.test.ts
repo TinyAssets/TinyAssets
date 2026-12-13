@@ -19,7 +19,7 @@ import { describe, expect, it } from "vitest";
 
 import { PLATFORM } from "../../ci/paths";
 import { URL_MAX } from "../../contract/src/egress-scope";
-import { ownerRecord } from "../src/catalog";
+import { ownerRecord, SOURCE_RECORD_MAX } from "../src/catalog";
 import { sourceRecord } from "../src/check";
 import { SourceRecordError } from "../src/schema";
 
@@ -356,5 +356,40 @@ describe("an owner's record's fields the seal does not carry", () => {
      (_what, record) => {
     expect(fits(record(URL_MAX))).toBe(true);
     expect(fits(record(URL_MAX + 1))).toBe(false);
+  });
+
+  it("holds the widest record under SOURCE_RECORD_MAX written compact: every field not sealed " +
+     "at its widest, escaped, beside models that fill the seal's blob", () => {
+    // Every model pattern and limit value of `"`, which compact JSON writes as two characters.
+    const quoted = (tag: string, count: number, chars: number) => Array.from(
+      { length: count }, (_, at) => `${tag}${at}${'"'.repeat(chars - `${tag}${at}`.length)}`);
+    const keys = Array.from({ length: 8 }, (_, at) => `${at}${"k".repeat(63)}`);
+    const rate = { input: 123.4567, output: 234.5678, cacheRead: 12.34567, cacheWrite: 23.45678 };
+    const widest = own({
+      display_name: "\u{1F600}".repeat(128), help_url: url(URL_MAX),
+      not_interactive: quoted("n", 16, 200),
+      credit: { url: url(URL_MAX), refused: [400, 401, 402, 403, 404, 429, 500, 503],
+                none_when: Array.from({ length: 8 }, (_, at) => ({
+                  path: keys, at_most: -1.2345678901234567e-300 * (at + 1) })),
+                free: quoted("f", 16, 200), cite: url(URL_MAX) },
+      listing: { url: url(URL_MAX), rows: keys, id: keys, score: keys, cite: url(URL_MAX) },
+      routers: Array.from({ length: 8 }, (_, at) => ({
+        models: quoted(`r${at}m`, 16, 200), to: quoted(`r${at}t`, 16, 200), alone: false,
+        cite: url(URL_MAX) })),
+      fallbacks: { path: ["models"], most: 7, cite: url(URL_MAX) },
+      limit_reset: { header: `x${"h".repeat(63)}`, path: keys, unit: "ms", cite: url(URL_MAX) },
+      limit_class: { path: keys, account: quoted("a", 8, 64), upstream: quoted("u", 8, 64),
+                     cite: url(URL_MAX) },
+      // 24 models of 16 price tiers: what fills the blob (`doors/test/connect.test.ts`).
+      models: Array.from({ length: 24 }, (_, at) => ({
+        id: `vendor-${at}/model-name-${at}-instruct`, name: `Vendor Model ${at} Instruct`,
+        reasoning: true, input: ["text", "image"], contextWindow: 99999999, maxTokens: 99999999,
+        cost: { ...rate, tiers: Array.from({ length: 16 }, (_, tier) => ({
+          inputTokensAbove: 10000000 + tier, ...rate })) } })),
+    });
+    expect(fits(widest)).toBe(true);
+    const size = new TextEncoder().encode(JSON.stringify(widest)).byteLength;
+    expect(size).toBeGreaterThan(200_000);
+    expect(size).toBeLessThanOrEqual(SOURCE_RECORD_MAX);
   });
 });

@@ -78,10 +78,14 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
  * as compact JSON it is under 48 KiB in any record that connects; the largest measured, 24
  * models of 16 price tiers filling the blob, is a 48 KB file compact, 121 KB at indent 4 and
  * 223 KB at indent 10, the most `JSON.stringify` writes. The fields not sealed are each
- * bounded by the check: its name 128 characters, every URL and cited page `URL_MAX` (2,048,
- * the gateway's), at most 16 engines and 16 model patterns of 200, the reads' paths a few
- * short keys, and at most 8 routers of 32 patterns: about 100 KB compact at their widest,
- * so any record that connects is under the ceiling written compact. A file past it (escaped
+ * bounded by the check: its name (128 characters), `help_url`, `not_interactive` (16 patterns
+ * of 200), `credit` (its url, statuses, `none_when` tests, `free` patterns of 200 and page),
+ * `listing`, `routers` (8 of 32 patterns), `fallbacks`, `limit_reset` and `limit_class`, each
+ * URL and cited page at most `URL_MAX` (2,048, the gateway's), and `engines` empty (no CLI
+ * record runs on a custom key). At their widest, every pattern and value made of `"` (two
+ * characters each in JSON), they are 158 KB compact, 207 KB beside models filling the blob
+ * (`sources/guards/sources-attacks.test.ts` holds it), so any record that connects is under
+ * the ceiling written compact. A file past it (escaped
  * character by character, padded, or indented deeper) is refused naming the limit; the fix
  * is to write it compact. Far under a chunk, so one list of `MAX_LIST` records reads at most
  * 250 MiB, one at a time (`limits-audit.md`). Kept here, with the records, not in
