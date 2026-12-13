@@ -62,7 +62,7 @@ summarised here.
    sender (owed below). This PR closes the one direct path and guards it:
    - **The binder derives the caller once** (`doors/src/binder.ts` `built`): the platform's at the
      reserved and import kinds, its owner at every other, over whatever a carried binding held
-     (`withAccount`). No binder function writes a caller any more, so the 17 copies go and no
+     (`withAccount`). No binder function writes a caller any more, so all 18 writes go and no
      binding the doors hand names a second owner.
    - **A bound door takes only the binding `built` made for it, and the binder holds it at run
      time** (review 6319841463, below; `postmaster.research.md` section 8). `bound` hands a
