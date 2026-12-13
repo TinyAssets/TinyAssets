@@ -756,10 +756,14 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   neither the live record nor the refusal (`untangle-2026-11/sandbox-ceiling-alert.md`).
 - [ ] The canary's alerts for what is only log lines today (list3 P18):
   `sandbox_renewal_refused`, `sandbox_runner_mismatch`, `sandbox_move_stuck` (a template move
-  that failed three tries in a row, `untangle-2026-11/template-move.md`) and `exceededMemory`
-  (`sandbox_waiting` at the ceiling pages: the item above). The sandbox Worker's three can page
-  on its pager queue (`PAGES`), with no log reader; `exceededMemory` is Cloudflare's, and
-  reading the logs needs a
+  that failed three tries in a row, `untangle-2026-11/template-move.md`), `exceededMemory`
+  (`sandbox_waiting` at the ceiling pages: the item above) and the owner object's struck-lane
+  loop: Lifecycle's error line each memory-limit strike ("memory-limit reset (strike n/Infinity"),
+  a job retried every 300 s for good, since the object's breaker never seals
+  (`untangle-2026-11/lane-purge.md`, `untangle/log-line-alerts`; `exceededMemory` does not see
+  it). The sandbox Worker's
+  three can page on its pager queue (`PAGES`), with no log reader; `exceededMemory` and the
+  strike line are in Cloudflare's Workers logs, and reading them needs a
   read-only Cloudflare token (Workers Observability Read), not the deploy token. E2B's credit
   and spend have no API. (The off-account copy's alarm past two nights is built: `x7.md`.)
 - [x] The deletion-jobs step before `admit` (§9 step 11; d3 §C4).

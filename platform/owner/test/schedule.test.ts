@@ -29,6 +29,7 @@ import { clock, inTime } from "../src/clock";
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 /** A lane over a script: its next work, and what each run does. */
@@ -449,6 +450,7 @@ describe("a lane's run", () => {
     a.failing = 3;
     // A reset the object's storage outlives (another isolate's), so the breaker counts it.
     a.error = new Error("Durable Object's isolate exceeded its memory limit and was reset.");
+    const logged = vi.spyOn(console, "error");
     await p.schedule.sync();
     for (let strike = 1; strike <= 3; strike++) {  // the default limit's third strike seals
       await p.alarm();
@@ -460,6 +462,10 @@ describe("a lane's run", () => {
       p.restart();  // only that alarm starts the next isolate
     }
     expect(p.resets).toEqual(Array(3).fill({ retryAlarm: false }));  // no platform retry
+    // Lifecycle's error line, each strike with its count: the loop's only signal.
+    expect(logged.mock.calls.map((args) => args.join(" "))
+      .filter((line) => line.includes("memory-limit reset"))).toEqual(
+      [1, 2, 3].map((n) => expect.stringContaining(`memory-limit reset (strike ${n}/`)));
     await p.alarm();
     expect([a.runs, a.due, p.jobs()]).toEqual([4, null, {}]);
   }));

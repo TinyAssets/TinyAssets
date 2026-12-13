@@ -62,9 +62,11 @@ the job as it was, with Lifecycle's 30 s deadman alarm, so it comes back by itse
 After a seal, a lane whose job was the only one, or whose work is the owner's only scheduled
 work (a reminder's wake, a nightly manifest, a file chunk's garbage), has no job and no alarm.
 The object stays asleep until someone calls a door. With zero hosts online and no client, a
-schedule stops for good. The same seal deletes any capability's job: the erasure's (`erase.ts`,
-`ERASE_JOB`) and the relay's socket expiry (`relay.ts`, `EXPIRY_JOB`) both rely on the object
-starting again to resume.
+schedule stops for good. The same seal deletes any capability's job. The erasure's (`erase.ts`,
+`ERASE_JOB`) resumes from its mark at the object's next start (`erase.ts` `resume`). The relay's
+socket expiry (`relay.ts`, `EXPIRY_JOB`) is not re-derived at start at all: it is pushed only when
+a socket connects (`#connected`) and by its own pass (`onJob`, `rescheduleAt`). So after a seal,
+an expired, hibernated socket stayed open until the next socket connected.
 
 ## The design: the object's Lifecycle never seals
 
@@ -74,17 +76,26 @@ the struck job and never deletes it. The option is set in one place: `schedule.t
 
 Why:
 
-- **Every job on the object is derived from durable rows.** The seal is for recovery loops
-  whose work lives only in the job. Ours are not. The lanes' rows, the erasure's mark and the
-  relay's sockets keep the work, and a job only says when to look. Deleting the job loses only
-  the "when", which is exactly what Direction 8 needs kept.
+- **No job on the object holds work of its own.** The seal is for recovery loops whose work
+  lives only in the job. Ours are not. The lanes' rows and the erasure's mark keep the work and
+  re-derive their jobs; the relay's sockets keep their own expiry times, and its job is kept by
+  never sealing, not rebuilt from the sockets. A job only says when to look. Deleting it loses
+  only the "when", which is exactly what Direction 8 needs kept.
 - **The doomed loop the seal stops is not stopped by it here.** After a seal, the lane's rows
   still hold the work. The next door or start sets its job due at once, the pass strikes again,
   the counter (reset by the seal) climbs back to 3 and seals again. The seal changes the loop
   from Lifecycle's bounded backoff into one that waits on whoever calls a door next. Never
   sealing keeps the backoff: 30, 60, 90 s up to 300 s, then every 300 s, the same as a lane
-  that fails for a bug (`LANE_RETRY_S`). Each strike still logs, and `exceededMemory` alerts
-  (ADR-037). The fix for a pass that cannot fit is its lane's bound, not a dropped job.
+  that fails for a bug (`LANE_RETRY_S`). What signals the loop is a log line, with no reader,
+  as for a lane's bug retry (`onJobError`): Lifecycle writes, every strike, a `console.warn`
+  naming the job ("Deferring job owner-schedule/<lane> to a fresh invocation after a platform
+  failure") and a `console.error` with its count ("Alarm hit a Durable Object memory-limit reset
+  (strike n/Infinity, will retry with backoff)"), seen in the test's run, which pins the
+  error line. No alert reads them: `exceededMemory` (ADR-037) is not built, and would not see
+  this loop anyway, since a counted strike is a memory-limit error thrown in from another
+  isolate and the object ends by `ctx.abort`, not by its own `exceededMemory`. The alert for the
+  struck-lane loop is owed (below). The
+  fix for a pass that cannot fit is its lane's bound, not a dropped job.
 - **The platform's retry loop stays broken.** `abortWithoutAlarmRetry` runs on every strike,
   sealed or not. The next attempt is the retimed job's own alarm.
 - **One line covers every capability.** The schedule, the erasure and the relay all rely on
@@ -110,5 +121,12 @@ past its limit keeps its job, and runs again by itself". It uses a probe (a real
 pass throws a memory-limit reset in three fresh isolates in a row, each reset by the breaker.
 After the third (the default's seal), the lane's job is still there, retimed by the breaker,
 and the alarm is armed at it. A fourth fresh isolate, driven only by that alarm, runs the pass
-and the lane's work is done. No door is called and no `sync` runs after the first set. With
-the option removed, the job and the alarm are deleted at the third strike, and the test fails.
+and the lane's work is done. No door is called and no `sync` runs after the first set. Each
+strike writes Lifecycle's one error line with its count, the loop's only signal. With the option
+removed, the job and the alarm are deleted at the third strike, and the test fails.
+
+## Owed
+
+- [ ] An alert on the owner object's struck-lane loop: Lifecycle's error line each memory-limit
+  strike, read from Cloudflare's Workers logs, with `tasks.md`'s open item on the canary's alerts
+  for log lines (`untangle/log-line-alerts`).

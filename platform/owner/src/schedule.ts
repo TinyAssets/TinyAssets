@@ -52,10 +52,10 @@
  *
  * Each alarm invocation writes the physical alarm four times: the startup fallback, the
  * deadman pre-arm before driving, a lane's own set when its pass ends, and Lifecycle's
- * final re-arm. Lifecycle's own storage is a bounded set: one job-table row per lane and
- * the erasure's, and a memory-limit strike counter in the key-value store. It
- * counts toward the object's storage, never toward an owner bound, which count only the
- * object's own tables. Job ids are always given, so Lifecycle never draws one from its
+ * final re-arm. Lifecycle's own storage is a bounded set: one job-table row per lane, the
+ * erasure's and the relay's socket expiry, and a memory-limit strike counter in the key-value
+ * store. It counts toward the object's storage, never toward an owner bound, which count only
+ * the object's own tables. Job ids are always given, so Lifecycle never draws one from its
  * random pool.
  */
 import {
@@ -68,12 +68,16 @@ import type { Write } from "./gate";
 
 /**
  * The object's Lifecycle options. Its memory-limit breaker never seals: a seal deletes the
- * struck job, and with no job and no alarm the object sleeps until a door is called. Every job
- * on the object is derived from durable rows (each lane's, the erasure's mark, the relay's
- * sockets), so a struck job is only backed off by the breaker, at most 300 s a strike, and comes
- * back by itself (`untangle-2026-11/lane-purge.md`).
+ * struck job, and with no job and no alarm the object sleeps until a door is called. No job on
+ * the object holds work of its own: each lane's rows and the erasure's mark keep theirs, and the
+ * relay's socket expiry is kept only by never sealing (nothing rebuilds it from the sockets at
+ * start). So a struck job is only backed off by the breaker, at most 300 s a strike, and comes
+ * back by itself; each strike's only signal is Lifecycle's log line, with no reader yet
+ * (`untangle-2026-11/lane-purge.md`).
  */
-export const LIFECYCLE: LifecycleOptions = { maxAlarmMemoryLimitStrikes: Infinity };
+export const LIFECYCLE: Readonly<LifecycleOptions> = Object.freeze({
+  maxAlarmMemoryLimitStrikes: Infinity,
+});
 
 /** The schedule's Lifecycle capability id, and the prefix of its job ids. */
 export const SCHEDULE = "owner-schedule";
