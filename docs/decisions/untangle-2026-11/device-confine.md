@@ -356,7 +356,9 @@ under the device's own profile (`device-signin-macos-store.md` Owed).
      The control: the test itself, unconfined, starts Calculator the same way and sees it
      running, then quits it, so the refusal is the profile's, not the runner's.
   5. Bash `osascript -e 'tell application "Calculator" to launch'`: a nonzero exit, and no
-     Calculator running after it.
+     Calculator running after it. It has no unconfined control of its own: macOS's
+     Automation consent on the runner could refuse it too, so it is read beside 1, 2 and 4,
+     which a passthrough confinement fails, never as the profile's refusal alone.
   6. Bash `curl` of `https://registry.npmjs.org/`: `200`. TLS works confined (the profile
      allows `trustd.agent`), and the network is the user's own (option A).
   7. Bash writing and reading a file in its home's temporary folder (`$TMPDIR`): it reads

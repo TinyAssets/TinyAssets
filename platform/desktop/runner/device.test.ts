@@ -533,7 +533,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
     // As the helper reads it: the runner's end is its exit, and a pipe it reset by exiting at
     // once at the revoke is no error of the test's (`helper.ts` `#start`).
     pipe.on("error", () => {});
-    const down =(message: Down) => pipe.write(`${JSON.stringify(message)}\n`);
+    const down = (message: Down) => pipe.write(`${JSON.stringify(message)}\n`);
     const heard: Up[] = [];
     lines(pipe, (message) => {
       const up = message as Up;
@@ -831,7 +831,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
     await closed(device);
   });
 
-  it("refuses a doors.ruled Claude Code run whose sign-in is switched to Team during its sync-in",
+  it("refuses a ruled Claude Code run whose sign-in is switched to Team during its sync-in",
      async () => {
        install("claude-code");
        doors.ruled = ["Write"];
@@ -855,7 +855,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
        await closed(device);
      });
 
-  it("stops a doors.ruled Claude Code run whose sign-in is switched while its start is judged",
+  it("stops a ruled Claude Code run whose sign-in is switched while its start is judged",
      async () => {
        install("claude-code");
        doors.ruled = ["Write"];
@@ -875,7 +875,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
        await closed(device);
      });
 
-  it("refuses a doors.ruled Claude Code run on a key, though its device's Pro login holds the tier",
+  it("refuses a ruled Claude Code run on a key, though its device's Pro login holds the tier",
      async () => {
        // The key reaches a server-managed policy the device's own sign-in check never sees.
        install("claude-code");
@@ -890,7 +890,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
        await closed(device);
      });
 
-  it("refuses a doors.ruled Claude Code run where a server-managed policy may reach its sign-in",
+  it("refuses a ruled Claude Code run where a server-managed policy may reach its sign-in",
      async () => {
        // A Team sign-in may draw a server-managed policy, which can turn the run's hook off.
        install("claude-code", "", "team");

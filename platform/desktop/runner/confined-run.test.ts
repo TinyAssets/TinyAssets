@@ -115,6 +115,7 @@ describe("a real Claude Code run on this Mac, confined", () => {
         bash(`touch '${system}/escaped'`),
         said("echo 'kept by the agent' >> AGENTS.md"),
         said(`/usr/bin/open -g -j -a ${APP}`),
+        // No control of its own: Automation consent could refuse it too (device-confine.md §10).
         said(`/usr/bin/osascript -e 'tell application "${APP}" to launch'`),
         bash("/usr/bin/curl -sS -o /dev/null -w '%{http_code}' https://registry.npmjs.org/"),
         bash('echo kept > "$TMPDIR/kept" && cat "$TMPDIR/kept"'),
