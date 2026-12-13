@@ -510,6 +510,13 @@ describe("a vendor's limit", () => {
     await r.stub.runEvents(runnerBinding(r, start), { frames: [limited], end: { exit_code: 1 } });
     expect((await told(r, "vendor_limit")).map((detail) => detail.split(": ")[0]).sort())
       .toEqual(["main", `main (in ${MUSE.client}'s sandbox)`]);
+    // Each tells where its own attended runs go, the client's as the owner's: none is "yours".
+    for (const detail of await told(r, "vendor_limit")) {
+      expect(detail).toContain("one started directly, not by a schedule or mail, goes back to " +
+                               "the refused one where it stated no reset, or a week after the " +
+                               "refusal. A run started before then may be refused again.");
+      expect(detail).not.toMatch(/you start|run it yourself/);
+    }
   });
 
   /** A run of `main` on Claude's plan, which its vendor refuses with `frames`. */
