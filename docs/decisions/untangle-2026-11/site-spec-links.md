@@ -64,9 +64,10 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      an object, a spread). In a bundle it also reads each route of a ref that stands apart
      from the host.
    - **What fails loudly (Fact 8):**
-     - a link that goes on with a part built in the browser: in a bundle, a route with no
-       literal path after it, a path ending in `/`, or a string followed by a template's `${`,
-       a `+`, a `.concat(` or one more argument of the `.concat(` it stands in (so
+     - a link that goes on with a part built in the browser, in exactly these shapes in a
+       bundle: a route with no literal path after it, a path ending in `/`, or a string
+       followed by a template's `${`, a `+`, a `.concat(` or a `).concat(`, or by one more
+       argument of the `.concat(` it stands in when the arguments before it hold no call (so
        `"/tree/main/openspec"` and then a computed tail fails, though main holds `openspec`);
      - a ref other than main;
      - a route of the repository it does not read (only `pull/<n>` and
@@ -75,8 +76,16 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
        others are its packages', such as core-js's licence);
      - a `platform_repo` that is no GitHub repository's URL;
      - an export that links the repository nowhere.
-   - **What it cannot see:** a route that client code computes itself, which is not in the
-     export. No client component builds a repository link today.
+   - **What it cannot see:** a link the browser builds in any other way. These pass unread:
+     - a route that client code computes itself, which is not in the export;
+     - a `.concat` whose earlier arguments hold a call
+       (`"".concat(f(d), "/tree/main/x", tail)`);
+     - a piece handed to a call or an array's `join` (`u(d, "/tree/main/x")`,
+       `[d, "/tree/main/x", tail].join("")`);
+     - a slash-less piece in a `join` (`[d, "tree", "main", tail].join("/")`).
+     No client component builds a repository link today, and the bundles hold none of these.
+     A static matcher chasing every way to join strings is the wrong shape, so these are
+     named here rather than matched.
    - **Where it runs:**
      - in the `site` job on every PR (decision 4), on today's tree, after the site's tests;
      - in the dry run's checks job after the manifest is applied (`git rm`/`git mv`, so the

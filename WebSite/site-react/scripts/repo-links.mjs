@@ -37,8 +37,13 @@ const IN_CONCAT = /\.concat\((?:[^()"'\x60]|"[^"]*"|'[^']*')*,\s*$/;
 
 /**
  * Whether a bundle's string piece, at `start` to `end` in `text`, goes on with a part the
- * browser computes: a template's `${`, or after its closing quote a `+`, a `.concat(`, or one
- * more argument of the `.concat(` it stands in (`"".concat(d, "/tree/main/x", tail)`).
+ * browser computes, in exactly these shapes: a template's `${`; after its closing quote a `+`,
+ * a `.concat(` or a `).concat(`; or one more argument of the `.concat(` it stands in when the
+ * arguments before it hold no call (`"".concat(d, "/tree/main/x", tail)`). Other joins pass
+ * unread: a `.concat` whose earlier arguments hold a call (`"".concat(f(d), "/tree/main/x",
+ * tail)`), a piece handed to a call or an array's `join` (`u(d, "/tree/main/x")`,
+ * `[d, "/tree/main/x", tail].join("")`), and a slash-less piece in a `join`
+ * (`[d, "tree", "main", tail].join("/")`). The bundles hold none of these today.
  */
 function continued(text, start, end) {
   if (text[end] === "$") {
