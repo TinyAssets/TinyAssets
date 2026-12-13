@@ -19,7 +19,8 @@
  *    with the event's id, its signed `timestamp`, and the sandbox's and the execution's ids;
  *    every other event type answers `200`, so E2B does not retry it.
  * 3. **Routed by the sealed route** E2B echoes from the sandbox's metadata (`ta_route`,
- *    `routing-mac.ts`): the owner's object (`sandboxBilled`, which grants nothing), which
+ *    `routing-mac.ts`), which the binder opens (`sandboxBilledBy`): the owner's object
+ *    (`sandboxBilled`, which grants nothing), which
  *    counts each execution once by its execution id, and only while the event's own signed
  *    time is inside its window (`BILLED_WINDOW_S`): the signature carries no time of its own,
  *    so a delivery replayed later is refused by the time it signs, and one replayed sooner
@@ -29,15 +30,14 @@ import { timingSafeEqual } from "node:crypto";
 
 import { object, whole } from "../../contract/src/checks";
 import { sha256 } from "../../contract/src/digest";
-import { hand } from "../../contract/src/handed";
 import { HOOK_BODY_MAX } from "../../contract/src/limits";
 import { E2B_HOOK_EVENTS } from "../../contract/src/identity";
 import { utf8Text } from "../../contract/src/text";
 
-import { ownerObject } from "./binder";
+import { sandboxBilledBy } from "./binder";
 import type { DoorsEnv } from "./env";
 import type { BilledEvent } from "../../contract/src/owner";
-import { openRoute, ROUTE_METADATA } from "../../contract/src/routing-mac";
+import { ROUTE_METADATA } from "../../contract/src/routing-mac";
 
 import { answer, boundedBytes } from "./kit";
 import { answered, asJson } from "./refused";
@@ -138,12 +138,13 @@ export async function e2bLifecycle(request: Request, env: DoorsEnv): Promise<Res
   if (event === "ignored") {
     return answer(200, { ignored: true });
   }
-  const route = await openRoute(env.ROUTING_KEYRING, event.route);
-  if (route === null) {
-    console.error("an E2B lifecycle event named no sandbox of ours");  // no ids in the log
-    return answer(200, { unrouted: true });
-  }
-  const { route: _route, ...billed } = event;
-  return answered(asJson, async () => answer(200, await ownerObject(env, route.owner)
-    .sandboxBilled(hand("billed_event", { ...billed, authority: route.authority }))));
+  const { route, ...billed } = event;
+  return answered(asJson, async () => {
+    const counted = await sandboxBilledBy(env, route, billed);
+    if (counted === null) {
+      console.error("an E2B lifecycle event named no sandbox of ours");  // no ids in the log
+      return answer(200, { unrouted: true });
+    }
+    return answer(200, counted);
+  });
 }

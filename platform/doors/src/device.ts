@@ -150,8 +150,7 @@ async function poll(request: Request, env: DoorsEnv): Promise<Response> {
     await ownerRead(env, code.owner);
     const key = newKey();
     const proof = body["proof"];
-    const claimed = await code.stub.devicePairClaim({
-      code: code.hash, key_id: key.keyId, ...proof === undefined ? {} : { proof } });
+    const claimed = await code.claim({ key_id: key.keyId, proof });
     if (claimed.state !== "paired") {
       return oauthError(claimed.state);
     }

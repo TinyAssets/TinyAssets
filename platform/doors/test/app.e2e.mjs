@@ -12,6 +12,8 @@
 // PLAYWRIGHT_BROWSERS_PATH): with either missing the run fails, never skips.
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { statfsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
@@ -19,6 +21,7 @@ import { isDeepStrictEqual } from "node:util";
 import { chromium } from "playwright";
 
 import { installed } from "../../ci/deps.ts";
+import { callersFolder, TMPFS } from "../../ci/temp.ts";
 import { EGRESS_HOST, EGRESS_ORIGIN } from "../../contract/src/egress.ts";
 import { CANARY_ONLY, MAINTENANCE } from "../../contract/src/control.ts";
 import {
@@ -34,6 +37,8 @@ import { HAND_OFF_HOSTS, startDoors } from "./e2e-doors.mjs";
 import { AUTHKIT } from "./fake-providers.ts";
 
 installed();
+/** The temp folder the test's caller named, if any, read before `startDoors` chooses one. */
+const CALLERS = callersFolder(process.env);
 const UPSTREAM = AUTHKIT.OWNER_ISSUER;
 const SOURCE_AUTH = "https://auth.test";
 const WHO = `user_${randomBytes(16).toString("hex")}`;
@@ -349,6 +354,13 @@ async function report(start, body) {
   assert.equal(answer.status, 200, await answer.clone().text());
   return answer.json();
 }
+
+test("keeps the doors' storage in memory on Linux, unless the test's caller named a temp folder",
+     () => {
+  // Miniflare keeps every binding's storage under `os.tmpdir()`, which `startDoors` chose.
+  assert.ok(process.platform !== "linux" || CALLERS !== undefined
+            || statfsSync(tmpdir()).type === TMPFS, tmpdir());
+});
 
 test("the owner signs in: the code leaves the address bar first, and a session is kept",
      { timeout: 120_000 }, async () => {
@@ -2783,7 +2795,10 @@ test("a save re-lists its folder while the owner is in it, and sends nothing onc
  * end the shared page's). The doors' list is answered in their place, each answer the next of
  * `answers` (the last one again once they run out), and their answers to a pairing's approval
  * and a removal too. The page's settle timers are counted by their callback, whatever their
- * interval (`SETTLE`): `pending()`.
+ * interval (`SETTLE`): `pending()`. The fake clock moves only from one settle timer to the
+ * next, each read a timer starts answered and handled before it moves on (`after`), so what
+ * the page reads in a stretch of its time follows from its timers alone, never from how fast
+ * the answers come back through the browser.
  */
 async function settlingPage() {
   const tokens = await page.evaluate(() => JSON.stringify({
@@ -2792,28 +2807,40 @@ async function settlingPage() {
   const own = await apart.newPage();
   await own.addInitScript((held) => {
     sessionStorage.setItem("ta.app.tokens", held);
-    // Each list the page asks for, counted as it asks.
-    window.__lists = 0;
+    // Each list the page asks for, at the time on its clock it asks.
+    window.__lists = [];
     const real = window.fetch;
     window.fetch = (input, init) => {
       if (String(input instanceof Request ? input.url : input).endsWith("/app/api/devices")) {
-        window.__lists += 1;
+        window.__lists.push(Date.now());
       }
       return real(input, init);
     };
   }, tokens);
   await own.clock.install();
-  // The page's timers still pending that read the list again, over the fake clock's.
+  // The page's timers still pending that read the list again, each by when it is due, over
+  // the fake clock's; and the reads they started not yet handled, each as the promise its
+  // timer's callback returns.
   await own.addInitScript(() => {
     const [set, clear] = [window.setTimeout, window.clearTimeout];
-    window.__pending = new Set();
+    window.__pending = new Map();
+    window.__reads = new Set();
     window.setTimeout = (callback, ms, ...rest) => {
+      const settles = String(callback).includes('redraw("devices")');
       const id = set(() => {
         window.__pending.delete(id);
-        callback(...rest);
+        const read = callback(...rest);
+        if (settles) {
+          if (typeof read?.then !== "function") {
+            throw new Error("a settle timer's callback returned no promise of its read");
+          }
+          const done = () => window.__reads.delete(read);
+          window.__reads.add(read);
+          read.then(done, done);
+        }
       }, ms);
-      if (String(callback).includes('redraw("devices")')) {
-        window.__pending.add(id);
+      if (settles) {
+        window.__pending.set(id, Date.now() + ms);
       }
       return id;
     };
@@ -2838,17 +2865,27 @@ async function settlingPage() {
       await own.getByRole("heading", { name: "Your computers" }).waitFor();
       await own.clock.pauseAt(await own.evaluate(() => Date.now()) + 1_000);
     },
-    /** `name`'s pairing approved. */
+    /**
+     * `name`'s pairing approved, and the list it read then drawn without it: that draw and
+     * the settle timer it sets are one step of the page's.
+     */
     async approve(name) {
-      await own.locator("li", { hasText: `calling itself ${name}` })
-        .getByRole("button", { name: "Pair it" }).click();
+      const asking = own.locator("li", { hasText: `calling itself ${name}` });
+      await asking.getByRole("button", { name: "Pair it" }).click();
       await own.locator(".message.good", { hasText: `Paired ${name}.` }).waitFor();
+      await asking.waitFor({ state: "detached" });
     },
-    /** The clock run on by `ms`, and what it drew then settled. */
+    /** The clock run on by `ms`, to each settle timer due in turn and the read it starts. */
     async after(ms) {
-      await own.clock.runFor(ms);
-      await own.evaluate(() => new Promise((resolve) => queueMicrotask(resolve)));
+      const until = await own.evaluate(() => Date.now()) + ms;
+      let now;
+      do {
+        await own.clock.runFor(await own.evaluate((end) =>
+          Math.min(end, ...window.__pending.values()) - Date.now(), until));
+        now = await own.evaluate(() => Promise.all(window.__reads).then(() => Date.now()));
+      } while (now < until);
     },
+    /** When on the page's clock it asked for the list, each time so far. */
     asked: () => own.evaluate(() => window.__lists),
     pending: () => own.evaluate(() => window.__pending.size),
   };
@@ -2889,7 +2926,7 @@ test("after an approval the list reads itself again until its computer settles, 
     await at.own.getByText("No computer is paired.").waitFor();
     const approvedAt = await at.asked();
     await at.after(2_999);
-    assert.equal(await at.asked(), approvedAt);
+    assert.deepEqual(await at.asked(), approvedAt);
     await at.after(1);
     for (const shown of ["not seen yet", "off now", "on now", "off now"]) {
       await at.own.getByText(shown).waitFor();
@@ -2900,7 +2937,7 @@ test("after an approval the list reads itself again until its computer settles, 
     const settled = await at.asked();
     assert.equal(await at.pending(), 0);
     await at.after(9_000);
-    assert.equal(await at.asked(), settled);
+    assert.deepEqual(await at.asked(), settled);
 
     // Left: the owner goes elsewhere while it waits, and the list is read no more.
     await at.opened([{ devices: [], pairings: [LAPTOP] }, { devices: [], pairings: [] }]);
@@ -2912,21 +2949,21 @@ test("after an approval the list reads itself again until its computer settles, 
     assert.equal(await at.pending(), 0);
     const left = await at.asked();
     await at.after(9_000);
-    assert.equal(await at.asked(), left);
+    assert.deepEqual(await at.asked(), left);
 
-    // Never comes on: read every few seconds for two minutes, then no more.
+    // Never comes on: read every three seconds from the approval up to two minutes after it,
+    // then no more.
     await at.opened([{ devices: [], pairings: [LAPTOP] }, { devices: [], pairings: [] }]);
     await at.approve("Laptop");
     await at.own.getByText("No computer is paired.").waitFor();
     const started = await at.asked();
-    for (let ran = 0; ran < 120_000; ran += 3_000) {
-      await at.after(3_000);
-    }
+    await at.after(120_000);
     const ceiling = await at.asked();
-    assert.ok(ceiling - started >= 35 && ceiling - started <= 41, `${ceiling - started} reads`);
+    assert.deepEqual(ceiling.slice(started.length).map((read) => read - started.at(-1)),
+                     Array.from({ length: 120_000 / 3_000 }, (_, i) => (i + 1) * 3_000));
     assert.equal(await at.pending(), 0);
     await at.after(9_000);
-    assert.equal(await at.asked(), ceiling);
+    assert.deepEqual(await at.asked(), ceiling);
   } finally {
     await at.close();
   }
@@ -3027,7 +3064,7 @@ test("a read again that finds the list unchanged paints nothing over an open rem
     await row.getByRole("button", { name: "Remove it" }).waitFor();
     const before = await at.asked();
     await at.after(3_000);
-    assert.equal(await at.asked(), before + 1);
+    assert.equal((await at.asked()).length, before.length + 1);
     assert.equal(await row.getByRole("button", { name: "Remove it" }).count(), 1);
   } finally {
     await at.close();
