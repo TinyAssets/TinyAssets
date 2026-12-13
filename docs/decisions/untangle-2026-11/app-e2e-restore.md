@@ -29,10 +29,11 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
 
 1. **One `beforeEach`/`afterEach` pair beside the suite's `before`/`after`.** What a test
    changes of the owner's saved state is put back after it, pass or fail: the policy as the test
-   found it (rewritten only when it differs, the write's 200 asserted), each connection the test
-   opened revoked (active ids compared with the test's start, each revoke's 200 asserted), and
-   each run left `waiting` cancelled (each 200 asserted, the list asserted one page). A new test
-   cannot forget it. Each restore in a `finally`, or a `t.after` per test, was copies a new test
+   found it (rewritten only when it differs, the write's 200 asserted); each connection,
+   computer and pairing new since the test's start undone, from one table (`UNDO`:
+   `connections/revoke`, `devices/revoke`, `devices/answer` refusing; ids compared with the
+   test's start, each 200 asserted); and each run left `waiting` cancelled (each 200 asserted,
+   the list asserted one page). A new test cannot forget it. Each restore in a `finally`, or a `t.after` per test, was copies a new test
    could forget.
 2. **What later tests build on is kept by name** (`keep()`, the policy and the connections as
    they stand). "the owner makes an agent ..." keeps helper's pin after its write; "the sources
@@ -51,24 +52,36 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
    when a step before it failed.
 5. **Review 6320531920's nit** (the two keys a failing step left connected) is decision 1's
    connections half, rather than a `finally` in each test.
+6. **Review 6320744628's Important** (a device test failing mid-way left its computer paired
+   and its pairing pending, failing two later device tests) is decision 1's computers and
+   pairings half. The protected copy's last-line removal and the stacked name's, which assert
+   nothing of their own, go. The asserted removal of Studio Mac ("Removed Studio Mac.") stays,
+   as do the mid-test removal of the forged name and the quick answers' "Not mine" clicks, which
+   are what their tests check.
 
 ## Mutations
 
 | # | Mutation | Without the hook (main) | With it |
 |---|---|---|---|
-| M1 | "the default places ..." expects `default_places` `["mutated"]` | 4 fail: 13, 14, 18, 30 | 1 fails: 13 |
-| M2 | the moves test expects its move to `["mutated"]` | 4 fail: 9, 15, 16, 17 | 1 fails: 9 |
-| M3 | the hook cancels runs in state `"mutated"`, not `"waiting"` | - | 3 fail: 15, 16, 17 |
-| M4 | the hook never writes the policy back | - | 4 fail: 10, 14, 18, 30 |
-| M5 | the pin test skips its keep | - | 5 fail: 10, 12, 13, 18, 30 |
-| M6+M7 | the no-credit test waits for "mutated"; the key test expects its server's key among the keys (one run) | 5 and 10 fail; OpenRouter and the server's key stay active through every later test | 5 and 10 fail; after each, the active connections are Groq and Test OAuth alone |
+| M1 | "the default places ..." expects `default_places` `["mutated"]` | 4 fail: 14, 15, 19, 31 | 1 fails: 14 |
+| M2 | the moves test expects its move to `["mutated"]` | 4 fail: 9, 16, 17, 18 | 1 fails: 9 |
+| M3 | the hook cancels runs in state `"mutated"`, not `"waiting"` | - | 3 fail: 16, 17, 18 |
+| M4 | the hook never writes the policy back | - | 4 fail: 11, 15, 19, 31 |
+| M5 | the pin test skips its keep | - | 5 fail: 11, 13, 14, 19, 31 |
+| M6+M7 | the no-credit test waits for "mutated"; the key test expects its server's key among the keys (one run) | 5 and 11 fail; OpenRouter and the server's key stay active through every later test | 5 and 11 fail; after each, Groq alone is active |
 | M8 | the hook revokes nothing | - | none fail; OpenRouter stays active through every later test (probe) |
-| M9 | the Groq test skips its keep | - | 36 fail, from 7 on |
+| M9 | the Groq test skips its keep | - | 36 of 47 fail, from 7 on |
 | M10 | the Test OAuth test skips the keep it then had | - | none fail, so that keep went |
+| M11 | "a protected copy's pairing ..." expects its row to say "This is its protected copy" (after Laptop pairs, before its replacement does) | 3 fail: 27, 28, 43 | 1 fails: 27 |
+| M12 | "of two quick answers ..." fails before its "Not mine" clicks | 3 fail: 26, 28, 43 | 1 fails: 26 |
+| M13 | the hook undoes connections alone, no computers or pairings | - | 1 fails: 28 |
 
-M6 to M8 read the active connections after each test with a probe copy of the suite (an extra
-`afterEach` logging `connections/list`, run after the hook's). No test reads a stray key, so M8
-fails none; the probe is its proof. Unmutated: `npm run test:app -w doors` 47 of 47.
+Test numbers are this head's, where #6082's handed-run test is 10. M1 to M5 and M8 to M10 ran
+before #6082 merged in, with one test fewer; M6+M7's "with it", and M11 to M13, ran at this
+head. M6 to M8 read the active connections after each test with a probe copy of the suite (an
+extra `afterEach` logging `connections/list`, run after the hook's). No test reads a stray key,
+so M8 fails none; the probe is its proof. Unmutated: `npm run test:app -w doors` 48 of 48
+(`app.e2e.mjs`'s 45 and `follow.test.mjs`'s 3).
 
 ## Left, and why
 
@@ -77,7 +90,8 @@ fails none; the probe is its proof. Unmutated: `npm run test:app -w doors` 47 of
   budget (60 s or more), so a failed step throws first. Nothing to fix until a test's own wait
   outlasts its budget.
 - Files are story state most tests keep, so the hook does not hold them; a test that writes
-  files for itself alone puts them back in a `finally`.
+  files for itself alone puts them back in a `finally`. Policy, connections, computers,
+  pairings and waiting runs are the hook's.
 
 ## Owed
 
