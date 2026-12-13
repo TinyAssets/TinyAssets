@@ -24,6 +24,7 @@ import { RUN_STARTS_NONE, SANDBOX_ONLY } from "../src/owner-do";
 import { INLINE_BYTES, QUEUE_BYTES, QUEUE_ROWS, RUN_FALLBACKS, SLOT_WAIT_MS }
   from "../../contract/src/limits";
 import { slotBusy } from "../../contract/src/slots";
+import { KEY_OFFERED } from "../../contract/src/placement";
 import { clock } from "../src/clock";
 import { SAID_BESIDE } from "../src/notices";
 import { periods } from "../src/money";
@@ -1828,7 +1829,8 @@ describe("auto and the owner's sign-ins", () => {
       "connected runs " +
       "it in the sandbox (a sign-in check under Model sources finds one signed in there). " +
       `Your Weaker (${key}) key could run it: let it whenever no plan can ` +
-      "(places.metered.fallback_agents), or pin it to this agent (places.sources)." };
+      "(places.metered.fallback_agents), or pin it to this agent (places.sources).",
+                    code: KEY_OFFERED };
     expect((await preview("engine")).attended).toEqual(waits);
     await meteredFallback(r.stub, r.bind());
     const before = await notices();

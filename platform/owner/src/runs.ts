@@ -632,11 +632,11 @@ function placeWords(place: string): string {
 
 /**
  * What a run would be given now (`preview`): its engine, model, source (`#sourceLabel`) and
- * place, or why it would wait.
+ * place, or why it would wait and its code (`Unplaced`).
  */
 export type ModelPreview = { readonly engine: string; readonly model: string;
                              readonly source: string; readonly place: string }
-  | { readonly waits: string };
+  | { readonly waits: string; readonly code: Unplaced["code"] };
 
 /** The source a run was given, its id and secret: what its environment is made from. */
 interface Chosen {
@@ -1917,17 +1917,17 @@ export class Runs {
   }
 
   /**
-   * What the owner's own run of `file` would be given now (`agentModel`), attended and
-   * unattended: `choose`'s pick, each its engine, model, source and place, or why it would
-   * wait. A read: it tells nothing.
+   * What the owner's own run of `file` on `prompt` would be given now (`agentModel`),
+   * attended and unattended: `choose`'s pick, each its engine, model, source and place, or why
+   * it would wait and its code. A read: it tells nothing.
    */
-  preview(agent: string, file: AgentFile, ranking: Ranking, hooked: boolean, now: number):
-      { attended: ModelPreview; unattended: ModelPreview } {
+  preview(agent: string, file: AgentFile, ranking: Ranking, hooked: boolean, prompt: string,
+          now: number): { attended: ModelPreview; unattended: ModelPreview } {
     const one = (unattended: boolean): ModelPreview => {
       const picked = this.#pick({ agent, file, ranking, unattended, origin: null,
-                                  conversation: null, hooked, due: null, prompt: "" },
+                                  conversation: null, hooked, due: null, prompt },
                                 this.#host.tiers(), now, null);
-      return "code" in picked ? { waits: picked.why }
+      return "code" in picked ? { waits: picked.why, code: picked.code }
         : { engine: picked.engine, model: picked.model,
             source: this.#sourceLabel(picked.engine, picked.connection), place: picked.place };
     };
@@ -3347,9 +3347,13 @@ export interface RunListRequest {
   readonly before?: number;
   readonly limit?: number;
 }
-/** One of the owner's agents, whose next run's model is read (`agentModel`). */
+/**
+ * One of the owner's agents, whose next run's model is read (`agentModel`), and the input that
+ * run would take, which its place depends on (a vendor's own agent takes one it can hand over).
+ */
 export interface ModelRequest {
   readonly agent_id: string;
+  readonly message?: string;
 }
 /**
  * A past run in the caller's list: its receipt without its result (its own door's), and the
@@ -3647,11 +3651,16 @@ export const runsDoors = Object.freeze({
    */
   async agentModel(o: RunsDoorNeeds, door: Door<ModelRequest>):
       Promise<{ attended: ModelPreview; unattended: ModelPreview }> {
-    const agent = await o.door(() => agentId(door.check().r["agent_id"]));
-    const read = await o.launcher.readAgent(agent);
+    const asked = await o.door(() => {
+      const { r } = door.check();
+      return { agent: agentId(r["agent_id"]),
+               prompt: "message" in r ? runText(r["message"], "a message") : "" };
+    });
+    const read = await o.launcher.readAgent(asked.agent);
     return o.door(() => {
       door.check();
-      return o.runs.preview(agent, read.file, read.ranking, carriesHooks(read.hooks), clock());
+      return o.runs.preview(asked.agent, read.file, read.ranking, carriesHooks(read.hooks),
+                            asked.prompt, clock());
     });
   },
   /**
