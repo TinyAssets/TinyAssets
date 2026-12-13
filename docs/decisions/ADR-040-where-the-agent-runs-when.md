@@ -514,7 +514,7 @@ those ADRs' bodies are not edited: only their Status lines point here.
   - The founder keeps Hobby for now (2026-11-28): "we will need a way of knowing when we hit
     this limit so we can upgrade then". So the control record's ceiling is 10, and the
     founder is paged at 80% and 100% of it, and at once when E2B refuses a create for
-    concurrency (`tasks.md` Step 5, `untangle/sandbox-ceiling-alert`). Raising the plan is
+    concurrency (built by #5867). Raising the plan is
     then the founder's spending call.
 - **The decision changes if** a vendor changes a page a verdict cites, or E2B's ceilings
   change.

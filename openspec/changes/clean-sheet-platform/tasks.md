@@ -170,7 +170,8 @@ d3 §A10), held to the tree by `ci/guards/cutover.test.ts`.
   - [x] 8. Onboarding tells imported owners what came across (#5463). The text is in the
     importer's README, out of the starter (d2 B20).
 - [ ] **Step 10. Backup, census, off-site copy.**
-  - Before it opens: `ci/guards/rules.ts` owes the cutover guard nothing (`manifest-content.md`).
+  - Before it opens: `ci/guards/rules.ts` owes the cutover guard nothing (`manifest-content.md`),
+    and no row of `docs/commitments.md` is owed (`commitments-table.md`).
   - The old platform's billing is turned off as the window opens (off without its Stripe
     secrets); every open Checkout Session completes or expires and its webhook is applied; then
     Stripe's endpoint (`/app/billing/webhook`) is disabled. No paid subscription exists (the
@@ -878,8 +879,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     fallback switch, each written to the owner's policy; `test:app` (`untangle/place-app`: its
     minimal cut before the founder's try is built, each run's place and state, the devices
     screen, "Move to…" a waiting run and the waiting run's offer, `place-app.md`; "Move to" a
-    vendor's own agent in `fix/place-app-nits`; the rest after the cutover,
-    `untangle/place-app-2`, owed there).
+    vendor's own agent in `fix/place-app-nits`; the rest before the window, as
+    `docs/commitments.md`'s `place-app` and `place-steer` rows hold it (ADR-040's
+    Consequences), `untangle/place-app-2`, owed there).
 - [ ] The data shapes already known to be wrong, fixed before real data, as decided in d3 §P
   (list3 P48), each in its own lane PR:
   - rooms and room members with opaque ids, in lane O after T1c and before S4: built in
@@ -924,8 +926,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     MCP prompts and resources, in place of the fixed client text and the starter paths it
     restates, and each profile names its instructions; research first, which main agents load
     them (`untangle/main-agent-definition`, done: `main-agent-definition.md`).
-  - [ ] 2. One hook definition in the agent's files, rendered into each engine's format from its
-    record, under R5's root-owned hooks (`untangle/agent-hooks`).
+  - [x] 2. One hook definition in the agent's files, rendered into each engine's format from its
+    record, under R5's root-owned hooks (`untangle/agent-hooks`, done: `agent-hooks.md`; its
+    live checks owed there).
   - [x] 3. The agent's own MCP servers merged beside TinyAssets' door, held to the egress
     allowlist, each engine researched first (`untangle/agent-mcp`); and the connector credential
     path that needs no host of ours, researched from E2B's per-host header transforms (the
@@ -938,8 +941,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     Merged into PL2 (`untangle/place-rule`, done: `place-rule.md`).
   - [ ] 5. An endpoint the owner declares: an owner-written `custom` record under the same check,
     and its door (`untangle/custom-source`).
-  - [ ] 6. `/mcp` takes an owner-minted key through the `/api` door's key check, and `apps.json`
-    and `wake-kinds.json` agree on Muse's two ways in (`untangle/mcp-keys`).
+  - [x] 6. `/mcp` takes an owner-minted key through the `/api` door's key check, and `apps.json`
+    and `wake-kinds.json` agree on Muse's two ways in (`untangle/mcp-keys`, done: `mcp-keys.md`;
+    its live check owed there).
   - [ ] 7. S6's app serving, so no published app goes dark at `routes` (`untangle/s6-app-serving`).
   - [ ] 9. The package format: the starter's generalized, a folder of agent files plus a manifest,
     published by any owner, installed by copy (`untangle/packages`); then 8, the "New agent" form
@@ -960,8 +964,12 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     need a fresh one refused (`untangle/control-last-good`, done: `control-last-good.md`).
   - [x] 14. A Cloudflare-side kill switch beside the GitHub one (`untangle/kill-switch-cloudflare`,
     done: `kill-switch-cloudflare.md`; its stage toggle is owed live there).
-  - [ ] 15. Gradual deploys: a percentage, the canary the promote gate, and a rollback mode but
-    across a Durable Object migration (`untangle/gradual-deploy`).
+  - [x] ~~15. Gradual deploys: a percentage, the canary the promote gate, and a rollback mode but
+    across a Durable Object migration (`untangle/gradual-deploy`).~~ Split by the A2b series
+    (`deploy-stages.md`): the 0% path is done in `untangle/deploy-zero`; the split stages are
+    owed on their own line below.
+  - [ ] 15b. The split stages: a percentage, the canary the promote gate, and a rollback mode but
+    across a Durable Object migration (`untangle/deploy-splits`, `deploy-stages.md`).
   - [ ] 16. The postmaster for cross-owner traffic, researched first (`untangle/postmaster`).
   - [x] 17. Kimi's record, lock, template install, probes and plan lines dropped, with the
     sign-in regions and the resume in a working directory only it used
@@ -982,9 +990,17 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     record's MCP leg (`untangle/probe-mcp-leg`: each CLI calls the door's tool and gives its
     answer back; Claude Code's record now lets a run's MCP tools run, and Codex's lets its
     door's; proven live by `sandbox-template.yml` pair run 49073124450, 12 of 12 answered).
-  - [ ] The commitments-to-proof table, one row per commitment with its test or live check,
+  - [x] ~~The commitments-to-proof table, one row per commitment with its test or live check,
     every row proven before the window opens, ADR-040's placement commitments among them
-    (`untangle/commitments-table`).
+    (`untangle/commitments-table`).~~ Split by `untangle/commitments-table`: the table, updated
+    by every PR that touches a commitment, checked in review and its cited proofs held to the
+    tree, is done (`docs/commitments.md`, `commitments-table.md`); every row proven before the
+    window opens is owed on its own line below.
+  - [ ] Every row of `docs/commitments.md` proven before the window opens: the window's runner
+    refuses to open while a row is owed (`untangle/window-owed-check`).
+  - [ ] The platform makes no model call of its own, proven: a check that fails when the
+    gateway or the owner's object calls a model outside a run's metered call
+    (`untangle/no-model-call-guard`, research first; `commitments-table.md`).
   - [x] The verifiers' smaller shape fixes, two of them: a malformed header from our own gateway
     fails the egress call loudly (`untangle/egress-reseal-loud`); the sync's `fullGrant` default
     deleted, so every caller passes one (`untangle/owner-test-seams`) (`verifier-shapes.md`).
@@ -1318,7 +1334,7 @@ Open questions, from the as-built record:
 6. Answered (founder, 2026-11-28): E2B stays on Hobby for now, "we will need a way of
    knowing when we hit this limit so we can upgrade then". The control record's ceiling is
    Hobby's 10 (`platform/deploy/control.json`, `untangle/placement-adr`), and the founder is
-   paged before and at it (Step 5, `untangle/sandbox-ceiling-alert`). Hobby's 10 serves 10
+   paged before and at it (built by #5867, `sandbox-ceiling-alert.md`). Hobby's 10 serves 10
    owners running at once in the usual case, and 2 free owners at their worst case (ADR-040
    decision 6).
 7. Answered (founder, 2026-11-28): Codex stays off in our sandbox on a ChatGPT plan, and
