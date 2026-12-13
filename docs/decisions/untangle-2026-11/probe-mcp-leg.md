@@ -150,7 +150,7 @@ hook lets a failed call through.
   with the same PreToolUse decision, which is why the deny is taken to hold there too. So allowing
   every server's tools there takes no rule away, and it stays per server.
 
-## 4. The next pair run, and the pin
+## 4. The pair run after the merge, and the pin
 
 The image's tag hashes `image.py`, the E2B SDK's lock, the spec and every staged file, the engines'
 install bundle and the locks among them (`template/image.ts` `tag`). None of them changes: the
