@@ -35,9 +35,21 @@ installed();
 const UPSTREAM = AUTHKIT.OWNER_ISSUER;
 const SOURCE_AUTH = "https://auth.test";
 const WHO = `user_${randomBytes(16).toString("hex")}`;
+/** `data` isolated, as the app draws data in an attribute or an option. */
+const isolated = (data) => `${String.fromCodePoint(0x2068)}${data}${String.fromCodePoint(0x2069)}`;
 /** The talk box's placeholder for `agent`: its name isolated, as an attribute's data is. */
-const talkTo = (agent) => `Say something to ${String.fromCodePoint(0x2068)}${agent}${
-  String.fromCodePoint(0x2069)}`;
+const talkTo = (agent) => `Say something to ${isolated(agent)}`;
+
+/**
+ * `text` sent to `agent` from its page, past the steer: its run would open the sandbox, so the
+ * owner says yes to it (ADR-040 decision 5).
+ */
+async function sendPastSteer(agent, text) {
+  await page.getByPlaceholder(talkTo(agent)).fill(text);
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.locator(".steer").getByRole("button", { name: "Run it in my TinyAssets sandbox" })
+    .click();
+}
 
 let mf;
 let browser;
@@ -233,13 +245,33 @@ test("the sign-in return page cleared its code before any other script ran", asy
   await probe.close();
 });
 
-test("the owner connects a model source with a key", { timeout: 60_000 }, async () => {
+test("the sources screen offers the owner's plans first and keys second, and a key-only " +
+     "owner's connect asks its one question, answered Not now", { timeout: 60_000 },
+     async () => {
   await page.goto(`${ORIGIN}/app#sources`);
+  // ADR-040 decision 2: each AI app's own connect and each plan's sign-in, then the keys.
+  await page.getByRole("heading", { name: "API keys", exact: true }).waitFor();
+  assert.deepEqual(await page.locator("main h2").allInnerTexts(),
+                   ["Your plans", "API keys", "An MCP server's key"]);
+  const plans = page.locator("section", { hasText: "Your plans" });
+  assert.equal(await plans.getByRole("link", { name: /^Connect .*Claude/ }).getAttribute("href"),
+               connectUrl("claude"));
+  await plans.locator(".card", { hasText: "Claude" }).filter({ has: page.locator(".signin") })
+    .waitFor();
+  assert.equal(await plans.locator(".card", { hasText: "Groq" }).count(), 0);
   const card = page.locator(".card", { hasText: "Groq" });
   await card.locator("input[type=password]").fill(`gsk-good-${randomBytes(8).toString("hex")}`);
   await card.getByRole("button", { name: "Connect with a key" }).click();
-  await page.locator(".message.good", { hasText: "Connected Groq" }).waitFor();
+  // No plan of the owner's can run main, and this key could: the rule's own reading
+  // (`key_offered`), so the connect asks, and Not now stores nothing.
+  const asked = page.locator(".message.good",
+                             { hasText: "Connected Groq. Use this key when no plan can?" });
+  await asked.waitFor();
   await page.locator("table", { hasText: "Groq" }).waitFor();
+  await asked.getByRole("button", { name: "Not now" }).click();
+  await asked.waitFor({ state: "detached" });
+  const { body: held } = await api("policy");
+  assert.equal(held.policy.places?.metered, undefined);
 });
 
 test("a connected key with no credit says it runs free models only", { timeout: 60_000 },
@@ -321,9 +353,32 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
                              ["files/write", "/workspace/agents/helper/AGENTS.md"],
                              ["files/write", "/workspace/agents/helper/agent.json"]]);
 
+  // Its run would open the sandbox (its pin's key runs only there), so the app offers the same
+  // work without it first, from the rule's own preview of that message, and starts nothing.
+  const previews = [];
+  const onPreview = (request) => {
+    if (new URL(request.url()).pathname === "/app/api/agent/model") {
+      previews.push(request.postDataJSON());
+    }
+  };
+  page.on("request", onPreview);
   await page.getByPlaceholder(talkTo("helper")).fill("hello");
   await page.getByRole("button", { name: "Send" }).click();
+  const steer = page.locator(".steer");
+  await steer.getByText(/^This would run in your TinyAssets sandbox, which costs\./).waitFor();
+  page.off("request", onPreview);
+  assert.deepEqual(previews.at(-1), { agent_id: "helper", message: "hello" });
+  assert.equal(await steer.getByRole("link", { name: "Connect your AI app" })
+    .getAttribute("href"), "#sources");
+  assert.equal(await steer.getByRole("link", { name: "Pair your computer" })
+    .getAttribute("href"), "#devices");
+  await steer.getByText(/^If it needs no model/).waitFor();
+  await shot("steer");
+  assert.deepEqual(await starts(), []);
+  assert.equal(await page.locator(".said.me").count(), 0);
+  await steer.getByRole("button", { name: "Run it in my TinyAssets sandbox" }).click();
   await page.locator(".said.me", { hasText: "hello" }).waitFor();
+  assert.equal(await page.locator(".steer").count(), 0);
   let start;
   for (let i = 0; i < 100 && start === undefined; i++) {
     [start] = await starts();
@@ -547,6 +602,96 @@ test("a waiting run's moves are the ones its answer lists, and a move says Moved
   assert.equal((await api("agent/cancel", { run_id: run.run_id })).status, 200);
 });
 
+test("a key runs only by the owner's choice, each made apart and written to their policy: the " +
+     "fallback switch for every agent, an agent's own fallback and its pin, and the key " +
+     "question's yes", { timeout: 60_000 }, async () => {
+  const EVERY_SAVED = "Saved: your agents use your key whenever no plan can.";
+  const NONE_SAVED = "Saved: your agents use your key only when you choose.";
+  const { body: before } = await api("policy");
+  const metered = async () => (await api("policy")).body.policy.places?.metered;
+  // An MCP server's key is an active `api_key` connection whose source is the server's host:
+  // no model source, so never a key a run could use, shown among the keys or offered as a pin.
+  const server = `mcp-${randomBytes(4).toString("hex")}.example.com`;
+  const saved = await api("connections/connector", {
+    url: `https://${server}/mcp`, key: `mcp-${randomBytes(8).toString("hex")}`,
+    header: "authorization", scheme: "Bearer" });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  // The switch for every agent stands on its own, on Model sources.
+  await page.goto(`${ORIGIN}/app#sources`);
+  const keys = page.locator("section", { hasText: "API keys" });
+  const servers = page.locator("section", { hasText: "An MCP server's key" });
+  await servers.locator("tr", { hasText: server }).waitFor();
+  assert.equal(await keys.getByText(server).count(), 0);
+  const every = keys.getByRole("checkbox",
+                               { name: "Use your key whenever no plan can, for every agent" });
+  assert.equal(await every.isChecked(), false);
+  await every.check();
+  await keys.getByRole("button", { name: "Save", exact: true }).click();
+  await page.locator(".message.good", { hasText: EVERY_SAVED }).waitFor();
+  assert.deepEqual(await metered(), { fallback: true });
+  await keys.getByRole("checkbox", { name: /for every agent$/ }).uncheck();
+  await keys.getByRole("button", { name: "Save", exact: true }).click();
+  await page.locator(".message.good", { hasText: NONE_SAVED }).waitFor();
+  assert.deepEqual(await metered(), {});
+  // An agent's own fallback and its pin, on its page, shown apart.
+  await page.goto(`${ORIGIN}/app#agents/waiter`);
+  const choices = page.locator("section", { hasText: "Which source it runs on" });
+  await choices.getByRole("checkbox", { name: "Use my key whenever no plan can, for waiter" })
+    .check();
+  await choices.getByRole("button", { name: "Set the fallback" }).click();
+  await page.locator(".message.good",
+                     { hasText: "Saved: waiter uses your key whenever no plan can." }).waitFor();
+  assert.deepEqual(await metered(), { fallback_agents: ["waiter"] });
+  await page.goto(`${ORIGIN}/app#sources`);
+  await page.locator("section", { hasText: "API keys" }).getByRole("link", { name: "waiter" })
+    .waitFor();
+  await page.goto(`${ORIGIN}/app#agents/waiter`);
+  const { body: { connections } } = await api("connections/list");
+  const key = connections.find((c) => c.status === "active" && c.source === "groq");
+  const pin = page.locator("section", { hasText: "Which source it runs on" }).getByLabel(/^Pin/);
+  const offered = await pin.locator("option").allInnerTexts();
+  assert.ok(offered.some((words) => words.includes(key.display_name)), offered.join(" | "));
+  assert.deepEqual(offered.filter((words) => words.includes(server)), []);
+  await pin.selectOption(
+    { label: `Always use this key for this agent: ${isolated(key.display_name)}` });
+  await page.getByRole("button", { name: "Set the pin" }).click();
+  await page.locator(".message.good", { hasText: "Saved: waiter always runs on that source." })
+    .waitFor();
+  // Keyed by the agent's name, beside helper's own pin.
+  assert.deepEqual((await api("policy")).body.policy.places.sources.waiter,
+                   { source: "groq", connection: key.connection });
+  // Pinned, its run would run on the key: the preview says so.
+  await page.locator("main p", { hasText: `A run you start now: pi` }).waitFor();
+  await page.locator("section", { hasText: "Which source it runs on" }).getByLabel(/^Pin/)
+    .selectOption({ label: "No pin: your strongest plan, and a key only when you let it" });
+  await page.getByRole("button", { name: "Set the pin" }).click();
+  await page.locator(".message.good", { hasText: "Saved: waiter runs on your strongest plan." })
+    .waitFor();
+  assert.deepEqual(Object.keys((await api("policy")).body.policy.places.sources), ["helper"]);
+  // Back from a key's connect on its provider's page, the key question is asked; its yes is
+  // the fallback for every agent.
+  await page.goto(`${ORIGIN}/app#sources/connected`);
+  const asked = page.locator(".message.good", { hasText: "Use this key when no plan can?" });
+  await asked.getByRole("button", { name: "Yes" }).click();
+  await page.locator(".message.good", { hasText: EVERY_SAVED }).waitFor();
+  assert.deepEqual(await metered(), { fallback: true, fallback_agents: ["waiter"] });
+  // Asked no more once the owner lets keys run for every agent.
+  await page.goto(`${ORIGIN}/app#home`);
+  await page.goto(`${ORIGIN}/app#sources/connected`);
+  await page.getByRole("heading", { name: "API keys", exact: true }).waitFor();
+  assert.equal(await page.getByText("Use this key when no plan can?").count(), 0);
+  // The server's key is disconnected where it is shown, under its own heading.
+  await servers.locator("tr", { hasText: server }).getByRole("button", { name: "Disconnect" })
+    .click();
+  await page.locator(".message.good", { hasText: `Disconnected ${server}` }).waitFor();
+  await servers.locator("tr", { hasText: server }).waitFor({ state: "detached" });
+  // Later tests start from the policy as it was.
+  const { body: held } = await api("policy");
+  const back = await api("policy/write", { expected_generation: held.generation,
+                                           policy: before.policy });
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+});
+
 test("the agent form writes no source into the agent's file: which source an agent runs on " +
      "is the owner's own pin (ADR-040 decision 3)", { timeout: 60_000 }, async () => {
   await page.goto(`${ORIGIN}/app#agents`);
@@ -762,8 +907,7 @@ test("a talk whose socket drops mid-run goes on on a new socket, each frame show
   await page.goto(`${ORIGIN}/app#agents/helper`);
   await page.reload();
   const before = (await starts()).length;
-  await page.getByPlaceholder(talkTo("helper")).fill("again");
-  await page.getByRole("button", { name: "Send" }).click();
+  await sendPastSteer("helper", "again");
   let start;
   for (let i = 0; i < 100 && start === undefined; i++) {
     start = (await starts())[before];
@@ -862,7 +1006,7 @@ test("every screen opens on the doors' answers, and says plainly what is not her
 
 test("an assistant not connected links to its steps on the connect page, which names this " +
      "host's MCP door alone", { timeout: 60_000 }, async () => {
-  await page.goto(`${ORIGIN}/app#apps`);
+  await page.goto(`${ORIGIN}/app#sources`);
   const link = page.getByRole("link", { name: /^Connect .*Claude/ });
   assert.equal(await link.getAttribute("href"), connectUrl("claude"));
   assert.equal(new URL(connectUrl("claude")).host, HOST);
@@ -1542,8 +1686,7 @@ test("no payload runs through file names, file text, frames, results, posts or t
   await page.locator("textarea.editor").waitFor();
   // A run whose frames and result are the payload, and one frame with no event.
   const before = (await starts()).length;
-  await page.getByPlaceholder(talkTo("helper")).fill(PAYLOAD);
-  await page.getByRole("button", { name: "Send" }).click();
+  await sendPastSteer("helper", PAYLOAD);
   let start;
   for (let i = 0; i < 100 && start === undefined; i++) {
     start = (await starts())[before];
