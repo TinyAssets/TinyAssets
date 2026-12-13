@@ -57,9 +57,9 @@
  *   two calls (`turnOf`): its shell prints a digest of a fresh nonce, and a TinyAssets
  *   `collection_write` puts that digest in a private row the sandbox has no file of. A run it
  *   stops waiting on, unsettled, it cancels (`run_cancel`), so no call of the run writes after;
- *   then it reads the row back, removes that row alone by its etag, and reads the run's receipt
- *   (`run_status`), so it passes only
- *   when the engine reached both bash and the run's TinyAssets door (`canary-full-run.md`).
+ *   then it reads the run's receipt (`run_status`), then reads the row back and removes that
+ *   row alone by its etag, so it passes only when the engine reached both bash and the run's
+ *   TinyAssets door (`canary-full-run.md`).
  *   Its line is its receipt's: its state, code and its error's size (never its text), the
  *   move's answer, when it was created, started and settled and its model requests and tokens;
  *   what its calls left, as codes; and, for one that failed, its owner's state
@@ -741,7 +741,7 @@ interface FullRun {
   /**
    * What its cancel answered, for one its canary stopped waiting on, unsettled (`ran`): its
    * `answered` status, or its call's `failed` code; null, never asked (it settled in its waits,
-   * or was recorded as it threw).
+   * or it threw before its cancel answered).
    */
   readonly cancel: Json | null;
   /**
@@ -1244,6 +1244,8 @@ async function ran(world: Keyed, now: Date, unproven: string | null): Promise<En
   let run: Json = {};
   /** What the move onto the key answered, once it was made (`FullRun.move`). */
   let move: Json | null = null;
+  /** What the cancel answered, once it was asked (`FullRun.cancel`). */
+  let cancel: Json | null = null;
   const kept = (record: FullRun) => cloudflare.put(account, world.namespace, FULL_RUN, record);
   let record: FullRun;
   try {
@@ -1268,8 +1270,9 @@ async function ran(world: Keyed, now: Date, unproven: string | null): Promise<En
     // A run its canary stops waiting on, unsettled, is cancelled: its grant is revoked in the
     // cancel's own unit, and every write of the run checks that grant in the unit it writes in,
     // so no call of it writes once the cancel answers, and the row read below is its last.
-    const cancel = UNSETTLED.includes(String(run["state"]))
-      ? answerOf(await readWith(world, "run_cancel", { run_id: run["run_id"] })) : null;
+    if (UNSETTLED.includes(String(run["state"]))) {
+      cancel = answerOf(await readWith(world, "run_cancel", { run_id: run["run_id"] }));
+    }
     const read = await readBack(world, run, nonce);
     record = { at: now.toISOString(), move, cancel,
                unproven_since: read.passed ? null : unproven ?? now.toISOString(), ...read };
@@ -1283,7 +1286,7 @@ async function ran(world: Keyed, now: Date, unproven: string | null): Promise<En
     if (known || !(error instanceof Refusal && error.status >= 400 && error.status < 500)) {
       try {
         await kept({ at: now.toISOString(), passed: false, run: known ? fieldsOf(run) : null,
-                     move, cancel: null, receipt: null, calls: null, owner: null,
+                     move, cancel, receipt: null, calls: null, owner: null,
                      unproven_since: unproven ?? now.toISOString() });
       } catch (unwritten) {
         // The failure that ended the run stays the one thrown, never masked by the write's.

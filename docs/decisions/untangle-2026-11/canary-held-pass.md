@@ -18,10 +18,12 @@ it had read, and a file tool's conflict is a 200 that `called` took as written.
   key. It never reads or writes the canary owner's file. Only the token's holders write it:
   main-only jobs in the `production` environment. No Worker binding writes it. The canary
   owner's agents have no path to it.
-- **Every full run that may have begun is recorded.** A throw out of the loop or out of
-  `failedFields` (`readBack` since `canary-full-run.md`, which reads every run's receipt) writes `passed: false` before it propagates: with the run as `converse` last
-  answered it and the move's answer, or with `run: null` when the first `converse` failed. The
-  owner launches a run before it answers (`agentSubmit`: `launch`, then `settledWithin`), so a
+- **Every full run that may have begun is recorded.** A throw out of the loop, out of its
+  cancel (`run_cancel`) or out of `failedFields` (`readBack` since `canary-full-run.md`, which
+  reads every run's receipt) writes `passed: false` before it propagates: with the run as
+  `converse` last answered it, the move's answer and the cancel's, or with `run: null` when
+  the first `converse` failed.
+  The owner launches a run before it answers (`agentSubmit`: `launch`, then `settledWithin`), so a
   first `converse` that answered a 5xx, or whose held request dropped, may have started one. A
   new `client_send_id` cannot make a retry the same run: the owner keys a send by its key's
   client, and each canary mints a new key. The one exception is the doors' 4xx refusal of the

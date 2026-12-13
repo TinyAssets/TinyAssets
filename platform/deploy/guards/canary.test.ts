@@ -107,6 +107,8 @@ interface Platform {
   moving: "moved" | "refused" | "unanswered" | "failed";
   /** What the doors answer `canary.state` with for the canary owner; null, they refuse it. */
   state: Json | null;
+  /** Whether that answer's read fails (Cloudflare's 500), as `moving`'s `failed` does. */
+  stateFailing: boolean;
   /**
    * The full run's receipt beyond its state (`run_status`), or none (a 404), or the error its
    * read throws, as an unreachable door's does.
@@ -227,7 +229,7 @@ function platform(change: Partial<Platform> = {}): Platform {
            oldBody: '{"error":"authentication_required"}',
            served: new Set(HANDLES.new.handles), record: null, ownerFile: null, reads: [],
            runId: "r1", engine: "pi", runState: "succeeded", converses: [], moving: "moved",
-           state: null, receipt: RECEIPT, lastDispatch: "2026-11-14T08:50:00Z",
+           state: null, stateFailing: false, receipt: RECEIPT, lastDispatch: "2026-11-14T08:50:00Z",
            nights: [LAST_NIGHT], nightsStatus: 200, control: ADMITTING, answering: true,
            refusing: false, asked: [], minted: new Map(), waits: [], sends: new Set(),
            started: 0, starters: new Map(), refusingRecord: false, unreadable: false,
@@ -326,7 +328,8 @@ async function account(p: Platform, method: string, path: string, init?: Request
   const answers = `/accounts/${ACCOUNT}/r2/buckets/${OPERATOR_NAMES.bucket}/objects/`;
   const message = p.asked.find((each) => path === `${answers}${answerKey(each.ask)}`);
   if (message !== undefined) {
-    const moving = message.op === "canary.move" ? p.moving : "moved";
+    const moving = message.op === "canary.move" ? p.moving
+      : message.op === "canary.state" && p.stateFailing ? "failed" : "moved";
     if (moving === "failed") {
       return json({ success: false, errors: [{ code: 10000 }] }, 500);
     }
@@ -733,6 +736,17 @@ describe("the platform canary", () => {
         cancel: change.cancelling === 503 ? { failed: 6 }
           : { answered: change.cancelling ?? 200 } });
     }
+  });
+
+  it("keeps the cancel's answer in the record of a run that threw after its cancel",
+     async () => {
+    const p = platform({ runState: "running", state: { suspended: false }, stateFailing: true });
+    const stopped = await canary(world(p), AUTO).then(() => null, (error: Error) => error);
+    expect(stopped?.message).toBe(`reading ${answerKey(p.asked.at(-1)!.ask)} of the R2 bucket ${
+      OPERATOR_NAMES.bucket} failed (500, [10000])`);
+    expect(p.asked.at(-1)!.op).toBe("canary.state");
+    expect(p.cancelled).toEqual(["r1"]);
+    expect(p.record).toMatchObject({ passed: false, cancel: { answered: 200 }, receipt: null });
   });
 
   it("carries a failed full run's line, from its record's fields, until a day passes, then " +
