@@ -418,6 +418,7 @@ describe("the owner app's packages route", () => {
     await write("/workspace/agents/a-writer/manifest.json", manifest("Drafts the owner's posts."));
     await write("/workspace/agents/broken/manifest.json", "{");
     await write("/workspace/agents/notes/AGENTS.md", "No manifest: no package.");
+    await write("/workspace/agents/README.md", "A file beside the folders: no package.");
     // A byte-order mark is no part of the text the reader is given, as the install reads it.
     await write("/workspace/agents/marked/manifest.json", `﻿${at}`);
     await write("/workspace/agents/past/manifest.json", `﻿${at} `);

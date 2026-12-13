@@ -299,9 +299,6 @@ async function packageList({ owner }: Served) {
     throw error;
   }
   for (const entry of page.entries as { path: string; kind: string }[]) {
-    if (entry.kind !== "dir") {
-      continue;
-    }
     const path = `${entry.path}/${AGENT_FILES.package}`;
     try {
       const { size, bytes } = await wholeFile(owner, path, PACKAGE_FILE_MAX);

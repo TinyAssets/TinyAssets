@@ -33,9 +33,11 @@ it." On call 9's format (`packages.md`; ADR-039 decision 3).
    `unportable` refuse a bad one, and the app shows the refusal through `report`.
 3. **The list is a doors route, `packages`** (`doors/src/app.ts` `packageList`), as `sources` is:
    one `fileList` page of `/workspace/agents`; each folder's `manifest.json` read by the doors'
-   `wholeFile` and checked by `agentPackage`; a folder with none is no package; one that does not
-   read (or is a folder) is `refused` in its reader's words; the folders past one page are told
-   in `refused`; no agents' folder is no package. `MAIN_AGENT`'s first, then the listing's order.
+   `wholeFile` and checked by `agentPackage`; an entry holding none, a file among them, is no
+   package (no kind test: a file's `manifest.json` is `not_found` as a bare folder's is); one that
+   does not read (or is a folder) is `refused` in its reader's words; the folders past one page
+   are told in `refused`; no agents' folder is no package. `MAIN_AGENT`'s first, then the
+   listing's order.
    Rejected: the page parsing each manifest (a second reader, showing what the copy may refuse),
    and an owner door with a `package_list` tool (a door, row, handler and release order, and a
    tool every engine carries, for what `file_list` and `file_read` already do).
