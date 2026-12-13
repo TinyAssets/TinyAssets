@@ -1043,17 +1043,31 @@ function takenAs(expression: ts.Expression, checker: ts.TypeChecker): ts.Type | 
           && !ts.isIdentifier(parent.name))) {
     return undefined;
   }
-  if ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression !== outer) {
-    const index = parent.arguments?.indexOf(outer) ?? -1;
-    const declaration = checker.getResolvedSignature(parent)?.getDeclaration();
-    const parameter = declaration?.parameters[Math.min(index, declaration.parameters.length - 1)];
-    if (index >= 0 && declaration !== undefined && parameter !== undefined) {
-      if (keyOf(declaration) === null) {
-        return checker.getTypeAtLocation(parameter);
-      }
-    }
+  const argument = parameterOf(outer, checker);
+  return argument !== undefined && keyOf(argument.declaration) === null ? argument.type
+    : checker.getContextualType(outer);
+}
+
+/**
+ * The declaration the call `argument` is handed to resolves to, the argument's place, and the
+ * type its parameter declares for it (a rest parameter's element's), or undefined where it is
+ * no call's argument.
+ */
+function parameterOf(argument: ts.Node, checker: ts.TypeChecker):
+    { declaration: ts.SignatureDeclaration; index: number; type: ts.Type } | undefined {
+  const call = argument.parent;
+  const index = (ts.isCallExpression(call) || ts.isNewExpression(call))
+    && call.expression !== argument ? call.arguments?.indexOf(argument as ts.Expression) ?? -1
+    : -1;
+  const declaration = index < 0 ? undefined
+    : checker.getResolvedSignature(call as ts.CallLikeExpression)?.getDeclaration();
+  const parameter = declaration?.parameters[Math.min(index, declaration.parameters.length - 1)];
+  if (declaration === undefined || parameter === undefined) {
+    return undefined;
   }
-  return checker.getContextualType(outer);
+  const whole = checker.getTypeAtLocation(parameter);
+  return { declaration, index, type: parameter.dotDotDotToken === undefined ? whole
+    : checker.getIndexInfoOfType(whole, ts.IndexKind.Number)?.type ?? whole };
 }
 
 /**
@@ -1073,20 +1087,11 @@ function loosed(expression: ts.Expression, checker: ts.TypeChecker): ts.Type | u
       break;
     }
   }
-  const call = outer.parent;
-  const index = ts.isCallExpression(call) || ts.isNewExpression(call)
-    ? call.arguments?.indexOf(outer as ts.Expression) ?? -1 : -1;
-  const declaration = index > 0
-    ? checker.getResolvedSignature(call as ts.CallLikeExpression)?.getDeclaration() : undefined;
-  const parameter = declaration?.parameters[Math.min(index, declaration.parameters.length - 1)];
-  if (declaration === undefined || parameter === undefined || keyOf(declaration) === null) {
-    return undefined;
-  }
-  const whole = checker.getTypeAtLocation(parameter);
-  const type = parameter.dotDotDotToken === undefined ? whole
-    : checker.getIndexInfoOfType(whole, ts.IndexKind.Number)?.type ?? whole;
-  return (type.flags & ts.TypeFlags.TypeParameter) !== 0
-    && type.getSymbol()?.declarations?.[0]?.parent === declaration ? type : undefined;
+  const argument = parameterOf(outer, checker);
+  return argument !== undefined && argument.index > 0 && keyOf(argument.declaration) !== null
+    && (argument.type.flags & ts.TypeFlags.TypeParameter) !== 0
+    && argument.type.getSymbol()?.declarations?.[0]?.parent === argument.declaration
+    ? argument.type : undefined;
 }
 
 /**
