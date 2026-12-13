@@ -30,7 +30,7 @@ test-world `timeframe` first. The research came first (Fact 14).
 1. **The test world's time.** `Deployed` records the clock at each deployment (a held account's
    first, from always); a `logged` version counts in a query's `[from, to)` only while a
    deployment listed it then, 0% too (Workers Logs record the requests that carry a version
-   override, gradual-deployments page "Version overrides", read 2026-12-13; review 4906510507),
+   override, gradual-deployments page "Version overrides", read 2026-12-13; review 6322511114),
    and a `kept` one only while it served (`since`, `until`).
    The two-run smoke test deletes nothing, and the any-version test deploys with `--yes` through
    the splits while `older-doors` sits in the hour.
@@ -41,7 +41,7 @@ test-world `timeframe` first. The research came first (Fact 14).
    the platform canary; a deploy's failed gate (`takenBack`) calls the same two over the run's
    own record, `deploy:rollout:<run id>`, then the same row's after-step itself
    (`MODES.rollback.report.after`), so the two cannot drift: `--mode rollback --record <this
-   run>`, at once. (As first built it ran no canary; review 4906510503 found the gap: the kit
+   run>`, at once. (As first built it ran no canary; review 6322511114 found the gap: the kit
    runs the canary after every rollback.) The record, not the run's in-memory read, because a re-run
    attempt keeps its first attempt's record while its own read sees that attempt's versions.
 3. **The gates trigger it, at every share below 100.** A throw of `smoke` or `healthy`, a read that
@@ -68,9 +68,10 @@ test-world `timeframe` first. The research came first (Fact 14).
    makes up to six): `rollbackOf`'s reads, then a deployment and read-back per Worker taken
    back, about 4 s each typical, up to 65 s (`READ_BACK`), under half a minute for six typical
    and about 6.5 minutes at most; then the canary a passing run ends with too (3 minutes in run
-   49069307961, `deploy-splits.md` decision 5; its own workflow bounds it at 20,
-   `platform-canary.yml`). 50 holds because it is set from the typical run of about 20 minutes,
-   not from every bound; the arithmetic beside the timeout says so (review 6098a).
+   49069307961, `deploy-splits.md` decision 5; spawned inside the apply job with no timeout of
+   its own, `canaryExit`, so the job's 50 minutes bound it). 50 holds because it is set from the
+   typical run of about 20 minutes, not from every bound; the arithmetic beside the timeout says
+   so (review 6322594831).
 
 ## Behaviour changed on purpose
 
