@@ -881,9 +881,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     screen, "Move to…" a waiting run and the waiting run's offer, `place-app.md`; "Move to" a
     vendor's own agent in `fix/place-app-nits`; the steer, the connects in decision 2's order,
     the key-only question, the pin shown apart and the fallback switch in
-    `untangle/place-app-2`, `place-app-2.md`; the overrides and naming which AI app before
-    the window, `untangle/place-app-overrides`, owed there, as `docs/commitments.md`'s
-    `place-overrides` row holds it).
+    `untangle/place-app-2`, `place-app-2.md`; the overrides in `untangle/place-app-overrides`,
+    `place-app-overrides.md`, `docs/commitments.md`'s `place-overrides` row; naming which AI
+    app a run is on, and its hand-off's state, before the window, `untangle/place-app-names`,
+    owed in `place-app-overrides.md`).
 - [ ] The data shapes already known to be wrong, fixed before real data, as decided in d3 §P
   (list3 P48), each in its own lane PR:
   - rooms and room members with opaque ids, in lane O after T1c and before S4: built in

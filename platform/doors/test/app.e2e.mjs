@@ -27,6 +27,7 @@ import { heldTokenHash } from "../../contract/src/routing-mac.ts";
 import { appList, connectUrl } from "../../contract/src/apps.ts";
 import { HOST, MCP_RESOURCE, ORIGIN, waitingPage } from "../../contract/src/identity.ts";
 import { unportable } from "../../contract/src/paths.ts";
+import { platformOrders } from "../../contract/src/placement.ts";
 import { ERASED_SIGN_IN, STALE_SIGN_IN } from "../../contract/src/signin.ts";
 import { HAND_OFF_HOSTS, startDoors } from "./e2e-doors.mjs";
 import { AUTHKIT } from "./fake-providers.ts";
@@ -714,6 +715,130 @@ test("the agent form writes no source into the agent's file: which source an age
   const file = written.find((each) => each.path === "/workspace/agents/subscribed/agent.json");
   assert.ok(file, "the form wrote the agent's agent.json");
   assert.deepEqual(Object.keys(JSON.parse(file.text)).sort(), ["engine", "scopes"]);
+});
+
+/** Each kind of place in the app's words, as the overrides draw it. */
+const PLACE = Object.freeze({
+  main_push: "Your AI app's agent, when it starts at once",
+  main_pull: "Your AI app's agent, at its own next pass",
+  device: "Your computer",
+  sandbox: "Your TinyAssets sandbox",
+});
+
+/** The card in `within` headed `heading`, exactly. */
+const cardOf = (within, heading) => within.locator(".card")
+  .filter({ has: page.getByRole("heading", { name: heading, exact: true }) });
+
+test("an agent's places are the owner's policy keyed by its name, set on its page, and the " +
+     "rule's own preview follows them (ADR-040 decision 3)", { timeout: 60_000 }, async () => {
+  const { body: before } = await api("policy");
+  const own = async () => (await api("policy")).body.policy.places?.agents;
+  // helper is pinned to the owner's Groq key, so a run of it goes to the sandbox.
+  await page.goto(`${ORIGIN}/app#agents/helper`);
+  const where = page.locator("section", { hasText: "Where it runs" });
+  const preview = page.locator("main p", { hasText: "A run you start now:" });
+  await preview.filter({ hasText: "in your TinyAssets sandbox" }).waitFor();
+  // No places of its own and no default: every place is ticked.
+  assert.deepEqual(await where.getByRole("checkbox").evaluateAll((all) =>
+    all.map((box) => [box.parentElement.innerText.trim(), box.checked])),
+                   Object.values(PLACE).map((words) => [words, true]));
+  assert.equal(await where.getByRole("button", { name: "Use your default places" }).count(), 0);
+  for (const kind of ["main_push", "main_pull", "sandbox"]) {
+    await where.getByRole("checkbox", { name: PLACE[kind] }).uncheck();
+  }
+  await where.getByRole("button", { name: "Set its places" }).click();
+  await page.locator(".message.good", { hasText: "Saved: helper runs only at the places ticked." })
+    .waitFor();
+  assert.deepEqual(await own(), { helper: { places: ["device"] } });
+  // No computer is on, so the rule's own preview now waits.
+  await preview.filter({ hasText: "A run you start now: waits." }).waitFor();
+  // None ticked is no list of places: the policy's own refusal, and nothing written.
+  await where.getByRole("checkbox", { name: PLACE.device }).uncheck();
+  await where.getByRole("button", { name: "Set its places" }).click();
+  await page.locator(".message.bad", { hasText: "at least one" }).waitFor();
+  assert.deepEqual(await own(), { helper: { places: ["device"] } });
+  await where.getByRole("button", { name: "Use your default places" }).click();
+  await page.locator(".message.good", { hasText: "Saved: helper uses your default places." })
+    .waitFor();
+  assert.deepEqual(await own(), {});
+  await preview.filter({ hasText: "in your TinyAssets sandbox" }).waitFor();
+  const { body: held } = await api("policy");
+  const back = await api("policy/write", { expected_generation: held.generation,
+                                           policy: before.policy });
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+});
+
+test("the default places and the owner's orders are their policy, set on the Agents screen: " +
+     "the platform's order shown until the owner sets one, its last place kept last",
+     { timeout: 60_000 }, async () => {
+  const { body: before } = await api("policy");
+  const places = async () => (await api("policy")).body.policy.places ?? {};
+  await page.goto(`${ORIGIN}/app#agents`);
+  const where = page.locator("section", { hasText: "Where your agents run" });
+  // The default places: an agent with no places of its own, as helper, follows them.
+  const defaults = cardOf(where, "Default places");
+  await defaults.getByRole("checkbox", { name: PLACE.sandbox }).uncheck();
+  await defaults.getByRole("button", { name: "Set the default places" }).click();
+  await page.locator(".message.good", {
+    hasText: "Saved: an agent with no places of its own runs only at the places ticked." })
+    .waitFor();
+  assert.deepEqual((await places()).default_places, ["main_push", "main_pull", "device"]);
+  await page.goto(`${ORIGIN}/app#agents/helper`);
+  await page.locator("main p", { hasText: "A run you start now: waits." }).waitFor();
+  await page.goto(`${ORIGIN}/app#agents`);
+  await defaults.getByRole("button", { name: "Every place" }).click();
+  await page.locator(".message.good", {
+    hasText: "Saved: an agent with no places of its own may use every place." }).waitFor();
+  assert.equal("default_places" in await places(), false);
+  // An order: the platform's until the owner saves one, each change drawn before it is saved.
+  const attended = cardOf(where, "A run you wait for");
+  const listed = () => attended.locator("li > span").allInnerTexts();
+  const step = async (button, kind) => {
+    const item = kind === null ? attended : attended.locator("li", { hasText: PLACE[kind] });
+    await item.getByRole("button", { name: button, exact: true }).click();
+  };
+  await attended.getByText("TinyAssets' order").waitFor();
+  assert.deepEqual(await listed(), platformOrders().attended.map((kind) => PLACE[kind]));
+  // The last place is never moved earlier, and a place added goes before it.
+  assert.equal(await attended.locator("li", { hasText: PLACE.sandbox })
+    .getByRole("button", { name: "Earlier" }).count(), 0);
+  await step("Earlier", "device");
+  await step("Leave out", "sandbox");
+  await step(`Add: ${PLACE.main_pull}`, null);
+  await step(`Add: ${PLACE.sandbox}`, null);
+  await step("Leave out", "main_pull");
+  await step(`Add: ${PLACE.main_pull}`, null);
+  assert.deepEqual(await listed(), ["device", "main_push", "main_pull", "sandbox"]
+    .map((kind) => PLACE[kind]));
+  await step("Leave out", "sandbox");
+  // Nothing is written until the order is saved.
+  assert.equal("order" in await places(), false);
+  await attended.getByRole("button", { name: "Save this order" }).click();
+  await page.locator(".message.good", { hasText: "Saved: that order is yours now." }).waitFor();
+  assert.deepEqual((await places()).order, { attended: ["device", "main_push", "main_pull"] });
+  await attended.getByText("Your order").waitFor();
+  // The rule reads it: a run helper's owner starts waits, a scheduled one still goes.
+  await page.goto(`${ORIGIN}/app#agents/helper`);
+  await page.locator("main p", { hasText: "A run you start now: waits." }).waitFor();
+  await page.locator("main p", { hasText: "A run on your schedule, now: pi" }).waitFor();
+  await page.goto(`${ORIGIN}/app#agents`);
+  await attended.getByRole("button", { name: "Use TinyAssets' order" }).click();
+  await page.locator(".message.good", { hasText: "Saved: that order is TinyAssets' again." })
+    .waitFor();
+  assert.deepEqual((await places()).order, {});
+  assert.deepEqual(await listed(), platformOrders().attended.map((kind) => PLACE[kind]));
+  // The warm place first, a switch on its own.
+  const warm = cardOf(where, "The place that ran it last");
+  const first = warm.getByRole("checkbox");
+  assert.equal(await first.isChecked(), platformOrders().warm_first);
+  await first.setChecked(!platformOrders().warm_first);
+  await warm.getByRole("button", { name: "Save", exact: true }).click();
+  await page.locator(".message.good", { hasText: "Saved." }).waitFor();
+  assert.deepEqual((await places()).order, { warm_first: !platformOrders().warm_first });
+  const { body: held } = await api("policy");
+  const back = await api("policy/write", { expected_generation: held.generation,
+                                           policy: before.policy });
+  assert.equal(back.status, 200, JSON.stringify(back.body));
 });
 
 test("the owner signs in to a subscription inside its sandbox: the vendor's page, a code " +
@@ -1941,7 +2066,7 @@ test("a leaked token alone changes no agent's definition, and a missing door is 
   }
   // An API key or an outside client's token never reaches the owner's surface.
   for (const path of ["account", "policy", "files/read", "tools/file_list",
-                      "agent/doorbell/kinds", "sources", "tools", "capabilities"]) {
+                      "agent/doorbell/kinds", "sources", "tools", "capabilities", "places"]) {
     const answer = await mf.dispatchFetch(`${ORIGIN}/app/api/${path}`, { method: "POST",
       headers: { "Content-Type": "application/json",
                  Authorization: "Bearer ta_key_0123456789abcdef_x" }, body: "{}" });
