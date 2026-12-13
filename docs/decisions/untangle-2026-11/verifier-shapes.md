@@ -19,11 +19,11 @@ stores it by compare-and-swap (`connections.ts` `#keepResealed`). Two silent dro
   function already threw `invalid`, which `egressSettle` logs and the settle survives.
 
 The shape chosen. Our own gateway wrote the header (a provider's header of that name is stripped
-before the answer is built, `forward.ts` `internal`), so a value that will not parse is a bug,
-not input: the door refuses the call as it refuses a gateway that failed (`egress_gateway_failed`,
-502), the provider's answer cancelled and the reservation settled `failed`. The door stays a
-relay of the shape, never a second parser (a field check there would tie the doors' deploy to the
-gateway's shape, which `handed.json` says only the owner parses).
+before the answer is built, `forward.ts` `internal`), so a value that will not parse is a bug, not
+input: the door refuses the call as it refuses a gateway that failed (`egress_gateway_failed`, 502),
+the provider's answer cancelled, the reservation settled `failed` and the header named in the log
+(never its value). The door stays a relay of the shape, never a second parser (a field check there
+would tie the doors' deploy to the gateway's shape, which `handed.json` says only the owner parses).
 
 In the owner, the shape has one check, `resealedOf` (its keys, a kid, an integer version, a blob
 sealed under that kid), and each caller decides what a misshapen reseal does to it:

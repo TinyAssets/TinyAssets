@@ -660,7 +660,9 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
   try {
     resealed = reseal === null ? undefined : JSON.parse(reseal);
   } catch {
-    // The gateway's own header, malformed: its bug, so the call fails as the gateway did.
+    // The gateway's own header, malformed: its bug, so the call fails as the gateway did, and
+    // the log names the header (never its value) for whoever fixes the gateway.
+    console.error(`egress: the gateway's ${RESEALED_HEADER} header does not parse`);
     response.body?.cancel().catch(() => undefined);
     await finish("failed");
     throw refused("egress_gateway_failed");

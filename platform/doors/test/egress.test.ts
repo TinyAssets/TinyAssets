@@ -606,6 +606,7 @@ describe("the egress door", () => {
 
   it("fails the call on a gateway header that does not parse: the gateway's own bug",
      async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const box = await sandbox();
     const resealing = reservingGateway(box, () => ({
       response: new Response("ok", { headers: { "x-ta-resealed": "{\"blob\"" } }),
@@ -616,6 +617,7 @@ describe("the egress door", () => {
     expect(await reservations(box.owner)).toMatchObject([{ state: "settled", outcome: "failed",
                                                            status: 200, bytes: 0 }]);
     expect(await spends(box.owner)).toMatchObject([{ state: "unknown", cost: null }]);
+    expect(logged).toHaveBeenCalledWith("egress: the gateway's x-ta-resealed header does not parse");
   });
 
   it("hands the sandbox two tokens, its network and its clients' environment once",
