@@ -2,12 +2,12 @@
 
 A row's proof names test files, each a backticked path, and test names, each quoted after its
 file. Every one must be in the checkout, so the PR that renames or deletes a cited test fails
-here until it updates the row. The cutover's dry run runs this file on the manifest's tree, so
-a proof the cutover deletes fails before the window opens. A test file an anchored manifest edit
+here until it updates the row. The cutover's dry run runs this file on the manifest's tree, so a
+proof the cutover deletes fails before the window opens. A test file an anchored manifest edit
 cuts by hand is set aside on that tree (`platform/ci/kit/cutover.ts` `dryRun`), so a cited one
-is held to that edit's names instead: a cited name it cuts fails on either tree. A row's state is `proven` (with the
-`live:` run that proved it), `proven-by-test-only`, or `owed:` naming what owes it, as the
-table's header says.
+is held to that edit's names instead: a cited name it cuts fails on either tree. A row's state
+is `proven` (with the `live:` run that proved it), `proven-by-test-only`, or `owed:` naming what
+owes it, as the table's header says.
 """
 
 from __future__ import annotations
@@ -118,7 +118,8 @@ _HEAD = "| Id | Commitment (source) | Proof | State |\n|---|---|---|---|\n"
     ('| b | B. | `t/a.test.ts` "works" | proven |', "b: proven names no live: run"),
     ('| b | B. | `t/a.test.ts` "works" | done |', "b: the state 'done' is not proven"),
     ("| b | B. | none yet | owed: later |", "b: owed names no branch or tasks.md item"),
-    ('| a | A again. | `t/a.test.ts` "works" | proven-by-test-only |', "a: the id is another row's"),
+    ('| a | A again. | `t/a.test.ts` "works" | proven-by-test-only |',
+     "a: the id is another row's"),
     ("| b | B. | none yet |", "b: a row has four cells, not 3"),
 ])
 def test_a_row_that_does_not_hold_is_named(tmp_path: Path, row: str, problem: str) -> None:
@@ -144,6 +145,7 @@ def test_a_file_an_anchored_edit_sets_aside_is_held_to_its_names(tmp_path: Path)
     kept = '| a | A promise. | `t/a.test.ts` "works" | proven-by-test-only |\n'
     assert problems(_HEAD + kept, tmp_path) == []
     cut = '| a | A promise. | `t/a.test.ts` "the cut case" | proven-by-test-only |\n'
-    assert problems(_HEAD + cut, tmp_path) == ['a: t/a.test.ts\'s anchored edit cuts "the cut case"']
+    assert problems(_HEAD + cut, tmp_path) == [
+        'a: t/a.test.ts\'s anchored edit cuts "the cut case"']
     gone = '| a | A promise. | `t/gone.test.ts` "works" | proven-by-test-only |\n'
     assert problems(_HEAD + gone, tmp_path) == ["a: t/gone.test.ts is no file"]
