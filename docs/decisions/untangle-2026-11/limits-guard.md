@@ -115,10 +115,11 @@ lacked.
   so it is settled where that one is, and a row naming it ties that one too. Otherwise one
   number would need two entries, which could disagree.
 - **The kinds**: the six old bullets are labelled (`timing`, `page`, `cache`, `disk`,
-  `layout`, `protocol`), and four kinds are added for what the old bullets did not say:
+  `layout`, `protocol`), and five kinds are added for what the old bullets did not say:
   `derived` (a figure worked out from listed bounds, refusing nothing they admit), `shown` (how
   much of a value is shown or read for what it says), `operator` (bounds on the platform's own
-  records and pins no user writes) and `tuning` (an algorithm's own thresholds).
+  records and pins no user writes), `tuning` (an algorithm's own thresholds) and `price` (a
+  vendor's price figures the gateway reserves and settles by).
 - **The table is one line a file and kind**, split where a line would pass 100 columns, so the
   table keeps the docs' width; the research's "one row a file" would not.
 - **Operator bounds**: the pinned engine packages' sizes (`sandbox/runner/core/install.ts`
@@ -490,6 +491,42 @@ rule replacing two branches, and none needed a patch.
   listed as a `page`, but `sourceList` reads one page and never pages past it (the rest told in
   `refused`), so it is that row's technical ceiling and leaves the page entry.
 
+### An owner's source record's bounds, owed (review 6320993528)
+
+- **The bounds the guard cannot see.** Since #6080 an owner writes source records of their
+  own, and `ownerRecord` (`sources/src/catalog.ts`) runs each through `sources/src/check.ts`,
+  whose bounds are regular expressions' quantifiers and bare literals: `TEXT`'s 128,
+  `CITATION`'s 1,024, `REASON`'s 512 (`fallbacks.said` among it, which this PR's records'
+  schema adds), a pattern's 512 (`compiles`), `not_interactive`'s 16, `routers`' 8,
+  `LIMIT_VALUE`'s 64 and `limit_class`'s 8 a key. A quantifier is a spelling the guard reads no
+  more than a literal in a call, so the guard's header, the `limits` row and the owed line now
+  name it, and `sources/src/check.ts` is on the `untangle/limits-literals` owed line with each
+  of these. Naming them as constants with rows is that branch's work, as for every other
+  literal it owes: done here, it would be one file's share of a fix the line owes for all.
+- **`TEMPLATE_MAX` stays `operator`.** An owner can write a record that runs a CLI, and the
+  catalog's check runs its templates against `TEMPLATE_MAX` before `ownerRecord` refuses it
+  (an owner's record is a declared endpoint alone). So a template bound refuses nothing an
+  owner's record could hold; the `operator` bullet now says so, rather than that no user
+  writes these records.
+- **`MAX_LIST`'s reason** states the fact that forces it: the files plane's page (`owner/src/
+  files.ts` `list`, `count(limit, "limit", 1, MAX_LIST)`), of which `sourceList` reads one.
+  The subrequest, byte and CPU sums are the ceiling that page stays under.
+- **Main's row (#6074), merged:** `VENDOR_WINDOW_S`' 7 days named at its marker.
+- **#6080's widest owner record, with this PR's `said` and `read`.** The merge left
+  `sources/guards/sources-attacks.test.ts` building `fallbacks` without the two fields this PR's
+  schema requires, so every case was refused for them (14 failures in CI's sources job). The
+  widest record now holds `said` at `REASON`'s most, 512 lone surrogates (six bytes each, as the
+  name's), and a `read` date, and the table refuses a 513th. The record grows from 207,998 bytes
+  to 211,100, under `SOURCE_RECORD_MAX` (262,144), so the bound stands; `catalog.ts`, its audit
+  row and `custom-source-app.md` state the new sums (the unsealed fields 163,039, where they said
+  159,988, a figure already a little short of the old fixture). The margin is 1.24, inside the
+  near-ceiling rule's 1.25, but the rule is for measured sizes that vary: this is the exact
+  widest record the check admits, which grows only with the schema, and this test fails the
+  change that would take it past the bound.
+- The kinds' bullet above said four kinds were added; there are five, `price` among them.
+  `fact15-defaults.md`'s tick now points at the commitments `limits` row for what the guard
+  holds, rather than copying a list that had fallen behind it.
+
 ### Mutation runs
 
 Each run once on this branch, then restored (with `sed`, file hashes compared before and after; from
@@ -560,6 +597,7 @@ numbers (failing first).
 | the Durable Object row classed `technical ceiling` again (review 6320829404) | fails, on both trees: `limits-audit.md:425: declares a vendor's bound none in source, so its class is "vendor limit", not "technical ceiling"` |
 | the check that a kind's class is one of the audit's taken out (review 6320829404) | fails: the guard's test: an audit renaming `vendor limit` passes (`[]`) |
 | the file rule taken out (review 6320829404) | fails: the guard's tests: rows 13 and 22 of the failing case, 15 and 25 of the declarations (an owed literal's deleted file), no longer `is no file` |
+| the longer `fallbacks.said` written at 512, `REASON`'s most (review 6320993528) | fails: `sources-attacks.test.ts`, `refuses it with a longer fallbacks said` |
 
 The guard's own tests hold the rest: a renamed constant's changed value, a number both tied and
 listed, an entry naming nothing, a row naming a constant through the file that imports it, a
@@ -567,9 +605,13 @@ method and a private method a row names.
 
 ## Owed
 
-- [ ] `untangle/limits-literals`: name each caller-facing literal cap, in a call, a comparison
-  or a parameter's default (which the guard reads none of), as a module constant, so this
-  guard ties it: the validators' `text(max = 1024)` defaults (`contract/src/checks.ts`,
+- [ ] `untangle/limits-literals`: name each caller-facing literal cap, in a call, a comparison,
+  a parameter's default or a regular expression's quantifier (which the guard reads none of),
+  as a module constant, so this guard ties it: an owner's own source record's field bounds in
+  `sources/src/check.ts`, which `ownerRecord` (`sources/src/catalog.ts`) runs an owner-written
+  record through (`TEXT`'s 128, `CITATION`'s 1,024, `REASON`'s 512, `fallbacks.said` among
+  it, a pattern's 512 in `compiles`, `not_interactive`'s 16, `routers`' 8, `LIMIT_VALUE`'s 64
+  and `limit_class`'s 8 a key); the validators' `text(max = 1024)` defaults (`contract/src/checks.ts`,
   `contract/src/apps.ts`), `doors/src/inbound.ts` (a challenge's 1,024, an identity's and an event
   id's 256), `contract/src/run-events.ts` (a session id's 256), `owner/src/relay.ts` and
   `owner/src/tickets.ts` (128), `owner/src/export.ts` (128), `contract/src/binding.ts` (512),

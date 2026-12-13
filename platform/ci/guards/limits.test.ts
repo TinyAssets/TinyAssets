@@ -21,10 +21,11 @@
  *   of no value: it fails until it is listed as no cap or written so the guard can. A
  *   constant or field that only renames another (`archiveBytes: SEGMENT_MIN_BYTES`) is that
  *   one's: tied or listed where that one is, and a row naming it names that one too. A number
- *   spelled only as a literal in a call, a comparison or a parameter's default
- *   (`text(max = 1024)`) is no finding: the guard reads none of them, mostly shapes, statuses
- *   and ids, so a cap among them is the reviewer's to find until it is named
- *   (`limits-guard.md`, Owed, `untangle/limits-literals`).
+ *   spelled only as a literal in a call, a comparison, a parameter's default
+ *   (`text(max = 1024)`) or a regular expression's quantifier (`/^[^\p{Cc}]{1,128}$/u`) is no
+ *   finding: the guard reads none of them, mostly shapes, statuses and ids, so a cap among them
+ *   is the reviewer's to find until it is named (`limits-guard.md`, Owed,
+ *   `untangle/limits-literals`).
  * - **A row** of the audit's tables (a line of six cells) ties what its Where cell names: each
  *   code span that is a path sets the file for the names after it (`{a,b}` expanded, each name
  *   then for each file in turn), and each name is resolved in that file, through its imports

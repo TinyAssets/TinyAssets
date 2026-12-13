@@ -91,8 +91,9 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
  * `limit_class`, each URL and cited page at most `URL_MAX` (2,048, the gateway's), and
  * `engines` empty (no CLI record runs on a custom key).
  * At their widest, every pattern and limit value of `"` and a backslash (two characters each
- * in JSON), the name of lone surrogates (six each, `\ud800`) and each number of 25 characters,
- * they are 159,988 bytes compact, and the whole record beside models filling the blob 207,998
+ * in JSON), the name and the fallbacks' `said` (512, `REASON`'s most) of lone surrogates (six
+ * each, `\ud800`) and each number of 25 characters, they are 163,039 bytes compact, and the
+ * whole record beside models filling the blob 211,100, a margin of 1.24
  * (`sources/guards/sources-attacks.test.ts` takes it, and refuses one more of each), so any
  * record that connects is under the ceiling written compact. A file past it (escaped
  * character by character, padded, or indented deeper) is refused naming the limit; the fix
