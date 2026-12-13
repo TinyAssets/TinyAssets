@@ -64,7 +64,7 @@ summarised here.
      (`withAccount`). No binder function writes a caller any more, so the 17 copies go and no
      binding the doors hand names a second owner.
    - **Every binding a door is given is one `built` made, with the stub made beside it**, one
-     rule in two halves (reviews 6318918127 and 6319038362, below):
+     rule in two halves (reviews 6318918127, 6319038362 and 6319249853, below):
      - in the binder, a `caller` (a computed key read too) is written only in its top-level
        `built`; every `binding` it hands with a `stub` is a `built(...)` call, a given one built
        again (`rebound`, `withAccount`, `bindSignOut`), so a binding re-owned by a spread names
@@ -72,11 +72,13 @@ summarised here.
        binding (`ownerObject`, `pairCode`) is typed `Unbound`, the doors that take none
        (`UNBOUND_DOORS`, typed `UnboundDoor`);
      - outside it, a stub is never parted from its binding: each mention of `stub` in a doors
-       source calls a door with its own binding (`P.stub.door(P.binding)`, or both taken in one
-       pattern), calls a door that takes none, fetches a socket request built from its `Bound`,
-       or hands the `Bound` on whole; and no source but the binder writes a `binding` or `stub`
-       field, assigns one, or reads one by a string. `callDoor` now takes the `Bound`, not a
-       stub and a binding apart.
+       source calls a door with its own binding (`P.stub.door(P.binding)`, or both declared in
+       one pattern, each name resolved by the compiler's checker, so a loop's or a `catch`
+       clause's own `binding` is no pair's), calls a door that takes none, fetches a socket
+       request built from its `Bound`, or hands the `Bound` on whole; no source but the binder
+       writes a `binding` or `stub` field; and none writes a `binding` or `stub` again (an
+       assignment, a `for...of` or `for...in` head, a destructuring target, an increment) or
+       reads one by a string. `callDoor` now takes the `Bound`, not a stub and a binding apart.
      Both are `doors/guards/binder.test.ts`. With its `getByName` rule (only the binder reaches
      an owner's object), a new cross-owner path can come only from a source the guard names,
      the postmaster's.
@@ -120,7 +122,13 @@ Each run once, recorded, restored with `sed`:
   another pattern's, a stub held apart, renamed, a defaulted binding, a bare `stub` parameter).
 - The binding-literal rule off: the `{ ...b, binding: { ...b.binding, owner: host } }` case
   fails. The reassign and string-read rule off: its two cases fail.
-- `egress.ts:571` given a re-owned binding on `bound.stub`: the tree check fails. Failing first,
+- `egress.ts:571` given a re-owned binding on `bound.stub`: the tree check fails.
+- (Round 4.) The guard as it stood at `5502188c3`, its hand-rolled scope walk, run on the new
+  cases: the loop-declared `binding`, the `catch (binding)` and the `for (binding of forged)`
+  cases pass it (so fail as "sees"), and the `for (const { binding, stub } of bounds)` case is
+  refused (a false "parts"). With the checker's resolution all four hold.
+- The `for...of`/`for...in` head left unread as a write: the `for (binding of forged)` case
+  fails. Failing first,
   the tree as it stood failed the stub-parting rule at `callDoor`'s four callers and body and at
   `egress.ts:571` (the pattern's binding on `bound.stub`, the same `Bound`), before `callDoor`
   took a `Bound` and that call used the pattern's `stub`.
@@ -152,27 +160,43 @@ owner), and a binding made or changed outside the binder given to a stub (found 
 `bindPlatformFor(env, host).stub.collectionWrite({ ...b, owner: host })` reached host's visitor
 door with no `caller` written anywhere). The stub-parting half closes the third: whatever a
 source holds, a door is given only the binding its stub came with. Together they leave no path
-but a deliberate cast around the guard, which it does not claim to stop. The stronger form, a
+but a deliberate cast around the guard, which it does not claim to stop. That held only once
+the guard read names as the language does (review 6319249853, below). The stronger form, a
 `Bound` that hides its stub and calls doors itself, would change every one of the doors' 95
 door calls for what the guard now holds; it stays open if the guard proves too loose.
 
 Every stub at `HEAD`:
 
-- `getByName`: `doors/src/binder.ts:182` (`bound`, for the built binding's owner), `:305`
-  (`ownerObject`, `Unbound`); the rest are each Worker's own classes, as its rules state:
+- `getByName`: `doors/src/binder.ts` `bound` (for the built binding's owner) and
+  `ownerObject` (`Unbound`); the rest are each Worker's own classes, as its rules state:
   `codemode/src/index.ts:35` (`CODEMODE`), `sandbox/src/control.ts:614` (`SLOTS`),
   `sandbox/src/index.ts:38` (`SANDBOXES`).
 - The binder functions handing a stub, each through `bound` and so `built`: `bindMcp`,
   `bindApiKey`, `bindDevice`, `bindSandbox`, `bindSync`, `bindDeviceCall`, `bindDeviceSync`,
   `bindDeviceRun`, `bindRun`, `bindOwnerGrant`, `bindTicket` (its `bound`), `bindOwner`,
   `bindPlatformFor`, `bindImport`, `bindInbound`, `bindSignIn`, and `rebound`, now `bound` again.
-- Handing a given stub with a binding built again: `withAccount` (`binder.ts:370`; called at
-  `app.ts:525`, `control.ts:94`, `inbound.ts:256`) and `bindSignOut` (`binder.ts:396`; called at
-  `app.ts:138`). `rebound` is called at `egress.ts:144`.
-- With no binding, `Unbound`: `ownerObject` (`binder.ts:304`; `e2b-hooks.ts:147`, `ring.ts:26`)
-  and `pairCode` (`binder.ts:251`; `device.ts:142`).
+- Handing a given stub with a binding built again: `withAccount` (called at `app.ts:525`,
+  `control.ts:94`, `inbound.ts:256`), `bindSignOut` (called at `app.ts:138`) and `rebound`
+  (called at `egress.ts:144`).
+- With no binding, `Unbound`: `ownerObject` (called at `e2b-hooks.ts:147`, `ring.ts:26`) and
+  `pairCode` (called at `device.ts:142`).
 - `callDoor` (`tools.ts`), now given a `Bound`: `api.ts:52`, `app.ts:225`, `app.ts:530`,
   `mcp.ts:100`.
+
+## Review 6319249853
+
+The review found the stub-parting half resolved a bare `binding` with a scope walk of its own
+that read only parameters and `const`/`let` statements, so a `binding` declared by a loop's
+head or a `catch` clause resolved to an outer `{ binding, stub }` pattern: `for (const binding
+of [{ ...mine.binding, owner: host }]) await stub.collectionWrite(binding, row)` passed, and so
+did `for (binding of forged)` on a `let { binding, stub }`, the write being no assignment
+expression. Researched first (Fact 14): the names resolve now as the language resolves them,
+through the compiler's own checker over the one file (`checked`: no library, no imports, a
+name declared in the file being all the rule asks), with no hand-rolled scope walk left; a
+name whose one declaration is not an element of a `{ binding, stub }` pattern is no pair's.
+Every write to a `binding` or `stub` counts as one: an assignment, a `for...of` or `for...in`
+head, a destructuring target, an increment. The same walk had refused a correct
+`for (const { binding, stub } of bounds)`, now allowed.
 
 ## Found while building (Fact 17)
 

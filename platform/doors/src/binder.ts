@@ -12,15 +12,20 @@
  * request supplies, and only `session.ts` reads it, as the browser presented it: the
  * object checks it against its own session row and the binder never vouches for it.
  *
- * Each function below is one kind of verified credential, and each returns the owner's
- * object by `getByName(owner)` with the binding: no other source names `getByName` or
- * builds a binding, and every binding handed here with a stub is a `built` call
- * (`guards/binder.test.ts`). Each binding is built as one of the
- * contract's kinds, through that kind's parser (`BINDING_PARSERS`), the one the object
- * parses it with: a field the kind lacks is a type error, and a value out of its grammar
- * the parser's `invalid`. What it hands is then held to what its shapes list as handed
- * (`handBinding`). The object checks the owner again against its own name and
- * stored owner, so a bug here reaching the wrong object fails there.
+ * Each `bind*` function but `bindSignOut` binds one kind of verified credential through
+ * `bound` (directly or by another `bind*`): the owner's object by `getByName(owner)`, with the
+ * binding `built` made. The rest bind no credential: `rebound`, `withAccount` and
+ * `bindSignOut` build a given `Bound`'s binding again beside its stub; `ownerObject` and
+ * `pairCode` hand an `Unbound` stub, with no binding; and the others read a credential's
+ * parts (`mcpOrigin`, `ownerOf`, `deviceToken`) or build a socket request from a `Bound`
+ * (`socketRequest`, `deviceSocketRequest`). No other source names `getByName`
+ * or builds a binding, and every binding handed here with a stub is a `built` call
+ * (`guards/binder.test.ts`). Each binding is built as one of the contract's kinds, through
+ * that kind's parser (`BINDING_PARSERS`), the one the object parses it with: a field the
+ * kind lacks is a type error, and a value out of its grammar the parser's `invalid`. What it
+ * hands is then held to what its shapes list as handed (`handBinding`). The object checks
+ * the owner again against its own name and stored owner, so a bug here reaching the wrong
+ * object fails there.
  */
 import {
   type AccountBinding, apiKeyOrigin, type Binding, BINDING_PARSERS, type BindingKind,
