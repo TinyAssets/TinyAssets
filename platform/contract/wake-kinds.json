@@ -98,6 +98,45 @@
       ]
     },
     {
+      "id": "copilot_agent_task",
+      "vendor": "GitHub",
+      "agents": "Copilot cloud agent tasks",
+      "delivery_method": "task_start",
+      "push": {
+        "mechanism": "The agent tasks REST API: POST to the repository's tasks with a user-to-server token (a fine-grained personal access token with Agent tasks read and write on that repository, or a classic or OAuth token), which the owner pastes into TinyAssets, where the gateway seals it. Each POST starts a new task, the wake's line its prompt; the task reaches TinyAssets through the repository's MCP settings, a remote server whose header carries an owner-minted key from a COPILOT_MCP_ Agents secret, and its result comes back as its reply at the door.",
+        "callback": "owner",
+        "url": { "hosts": ["api.github.com"], "path": "^/agents/repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/tasks$" },
+        "secret": "^(?:ghp_|gho_|ghu_|github_pat_)[A-Za-z0-9_]+$",
+        "auth": "bearer",
+        "headers": { "Content-Type": "application/json", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2026-03-10", "User-Agent": "TinyAssets" },
+        "body": { "prompt": "{text}" },
+        "max_body_bytes": null,
+        "token_dead": [401],
+        "events": null
+      },
+      "can": ["tinyassets", "shell", "repo", "browse"],
+      "catch_up": "A Copilot automation on a schedule in the repository, with the TinyAssets MCP tools selected, reads inbox_digest and board_digest.",
+      "vendor_limits": [
+        "Public preview, subject to change. The API reference says starting a task needs Copilot Business or Enterprise; GitHub's changelog of 2026-06-04 says Pro, Pro+ and Max too: a live check settles a personal plan.",
+        "Only user-to-server tokens: personal access tokens (classic ghp_, fine-grained github_pat_), OAuth app tokens (gho_) and GitHub App user tokens (ghu_); never an installation token (ghs_). A 401 is a revoked or expired token: the owner is told, and pastes a new one.",
+        "Every request names a User-Agent; a version no longer supported answers 410 Gone, and 2026-03-10 stays supported at least 24 months after its successor.",
+        "5,000 requests an hour per user; past a primary or secondary limit GitHub answers 403 or 429 with retry-after where present, so a 403 fails the wake with no retry, as every status but 429 does.",
+        "Each task spends the owner's AI credits or premium requests, and each session stops at 59 minutes, so no long run goes to it.",
+        "The repository's MCP servers give it tools only, never resources or prompts, and no remote server that signs in by OAuth: it reaches TinyAssets by a key in a header."
+      ],
+      "citations": [
+        { "url": "https://docs.github.com/en/rest/agent-tasks/agent-tasks", "read": "2026-12-13", "evidence": "V" },
+        { "url": "https://github.blog/changelog/2026-05-13-agent-tasks-rest-api-now-available-for-copilot-pro-pro-and-max/", "read": "2026-12-13", "evidence": "V" },
+        { "url": "https://docs.github.com/en/copilot/how-tos/use-copilot-agents/cloud-agent/use-cloud-agent-via-the-api", "read": "2026-12-13", "evidence": "V" },
+        { "url": "https://docs.github.com/en/copilot/how-tos/use-copilot-agents/cloud-agent/extend-cloud-agent-with-mcp", "read": "2026-12-13", "evidence": "V" },
+        { "url": "https://docs.github.com/en/copilot/concepts/agents/cloud-agent/about-cloud-agent", "read": "2026-12-13", "evidence": "V" },
+        { "url": "https://docs.github.com/en/copilot/how-tos/use-copilot-agents/cloud-agent/create-automations", "read": "2026-12-13", "evidence": "V" },
+        { "url": "https://docs.github.com/en/rest/using-the-rest-api/getting-started-with-the-rest-api", "read": "2026-12-13", "evidence": "V" },
+        { "url": "https://docs.github.com/en/rest/about-the-rest-api/api-versions", "read": "2026-12-13", "evidence": "V" },
+        { "url": "https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api", "read": "2026-12-13", "evidence": "V" }
+      ]
+    },
+    {
       "id": "muse_recurring_task",
       "vendor": "Meta",
       "agents": "Meta Muse",

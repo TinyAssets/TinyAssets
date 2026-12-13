@@ -54,10 +54,10 @@ name the owner's own live key, checked by the router, which alone holds the key 
 broker SHALL take that key's origin from the router and never read the store. An `mcp`
 agent SHALL take its client and family from the caller's verified `outside_origin` and
 SHALL be refused while that is absent. One outside identity SHALL be at most one enabled
-agent. Only `pull` and `mcp_event` delivery SHALL be admitted; `routine_fire` and `webhook`
-SHALL be refused until S9 (they wait for the credential-vault reshape, decided 2026-10-25) and
-`a2a` until its own slice. An `api_key` agent SHALL NOT take `mcp_event`: it cannot
-subscribe to MCP events, so it reads by `pull`.
+agent. The delivery methods admitted SHALL be `pull` and each one a wake record pushes
+(`platform/contract/wake-kinds.json`), which the registry's CHECK spells too, and no other.
+An `api_key` agent SHALL NOT take `mcp_event`: it cannot subscribe to MCP events, so it
+reads by `pull`.
 
 #### Scenario: Another owner's key
 - **WHEN** an owner registers an `api_key` agent naming a key minted by another owner

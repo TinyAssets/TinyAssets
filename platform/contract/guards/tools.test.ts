@@ -16,8 +16,10 @@ import { describe, expect, it } from "vitest";
 
 import profiles from "../profiles.json" with { type: "json" };
 import {
-  CLIENT_PROFILES, DEFAULT_PROFILE, doorTable, profileNames, type Tool, toolNames, toolTable,
+  argsSchema, CLIENT_PROFILES, DEFAULT_PROFILE, doorTable, profileNames, type Tool, toolNames,
+  toolTable,
 } from "../src/doors";
+import { admittedMethods } from "../src/wake-records";
 
 /**
  * The mailbox tools, which a run never holds: its mail is its input, and its
@@ -270,6 +272,16 @@ describe("tool table guard", () => {
     expect(unservedNames(toolTable().map((tool) => tool.name === "board_digest"
       ? { ...tool, description: `${tool.description} Ack with mailbox_ack.` } : tool)))
       .toEqual(["board_digest in run names mailbox_ack"]);
+  });
+
+  it("tells a registering agent every delivery method the wake records admit, and no other",
+     () => {
+    const row = doorTable().find((door) => door.door === "registerPropose")!;
+    const said = String((argsSchema(row.args)["properties"] as
+      Record<string, Record<string, unknown>>)["delivery_method"]!["description"]);
+    const named = said.match(/[a-z]+(?:_[a-z]+)*/g)!
+      .filter((word) => admittedMethods().includes(word) || word.includes("_"));
+    expect([...new Set(named)].sort()).toEqual([...admittedMethods()].sort());
   });
 
   it("serves the digests and code mode, each with its door", () => {

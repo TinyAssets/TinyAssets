@@ -869,9 +869,14 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     newest missed time, after the #106037 probe for Claude's scheduled tasks
     (`untangle/place-unattended`, done: `place-unattended.md`; the probe is a live check its
     due's fallback covers).
-  - [ ] PL8, the Copilot cloud agent as a push main place: the agent tasks API on the
-    owner's OAuth token, sealed, and the repository's MCP settings carrying an owner key,
-    its record researched first (ADR-040 decision 4; `untangle/wake-copilot-agent`).
+  - [x] PL8a, the Copilot cloud agent's record: the agent tasks API on the owner's own token,
+    pasted and sealed, its prompt the wake, and owner migration 51 admitting its delivery
+    method `task_start` (ADR-040 decision 4; `untangle/wake-copilot-agent`, done:
+    `wake-copilot-agent.md`).
+  - [ ] PL8, the Copilot cloud agent's connect steps: the repository's MCP settings carrying
+    an owner key in an Agents secret, filed as an app a key connects (which `apps.json`, made
+    for apps that sign in, cannot say yet), then live, a Pro or Pro+ token starting a task
+    that reaches the door, reads its hand-off and replies (`untangle/wake-copilot-connect`).
   - [ ] PL9, the app: each run's place and state, the devices screen, the overrides and "Move
     to…", the steer before a sandbox opens, the vendors' own connects first and an API key
     second, the one question a key-only owner's connect asks, the waiting run's "this run,

@@ -97,6 +97,27 @@ describe("the doorbell's seal", () => {
     }
     expect(() => doorbellSecret({ kind: "doorbell" })).toThrow("credential_refused");
   });
+
+  it("seals a user's token for a repository's Copilot tasks, never an app's or elsewhere",
+     async () => {
+    const env = ring("k1");
+    const tasks = "https://api.github.com/agents/repos/octo-org/octo.repo/tasks";
+    const user = (secret: string) => ({ record: "copilot_agent_task", url: tasks, secret });
+    for (const secret of ["github_pat_" + "a1_".repeat(30), "ghp_" + "b".repeat(36),
+                          "gho_" + "c".repeat(36), "ghu_" + "d".repeat(36)]) {
+      expect((await sealDoorbell(env, OWNER, SUB, 1, user(secret))).blob).not.toContain(secret);
+    }
+    const token = "github_pat_" + "e".repeat(40);
+    for (const input of [user("ghs_" + "f".repeat(36)), user("ghr_" + "g".repeat(36)),
+                         user("Bearer " + token),
+                         { ...user(token), url: "https://github.com/octo-org/octo.repo" },
+                         { ...user(token), url: tasks.replace("/tasks", "/issues") },
+                         { ...user(token), url: tasks.replace("/agents/repos/", "/agents/") },
+                         { ...user(token), url: tasks.replace("api.github.com", "evil.test") }]) {
+      expect(await code(() => sealDoorbell(env, OWNER, SUB, 1, input)), JSON.stringify(input))
+        .toBe("invalid_request");
+    }
+  });
 });
 
 describe("a ring", () => {
