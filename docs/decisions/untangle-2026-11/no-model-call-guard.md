@@ -170,11 +170,18 @@ so it cannot single out `meter.ts`.
      cast is no second reach (review 6320219535). A package's type is read no deeper than its type
      arguments, since what it holds it holds as its own types. A pair is asked once, and past four
      levels a carrier counts, the side that misses nothing.
-   - **An opt-out** (review 6320219535): an `any`, `unknown` or `never`, written or cast,
-     taken as a type that can open or hands a carrier (`canOpen`, `hands`: a `connect`
-     listener, a `compose` interceptor, a `Dispatcher` parameter, or, review 6320750238, a
-     catch's `(e as typeof fetch)(url)`) counts, carrying or not: `pool.on("connect", h)` for `h:
-     any`, or `h as never`, which fits every type as `any` does. Opting out of typing where a
+   - **An opt-out** (review 6320219535): an opaque value taken as a type that can open or
+     hands a carrier (`canOpen`, `hands`: a `connect` listener, a `compose` interceptor, a
+     `Dispatcher` parameter, or, review 6320750238, a catch's `(e as typeof fetch)(url)`)
+     counts, carrying or not: `pool.on("connect", h)` for `h: any`, or `h as never`, which fits
+     every type as `any` does. Opaque (`opaque`, review 6320894978) is one definition, read on
+     both sides of a conversion: a type with no member, signature or index (`any`, `unknown`,
+     `never`, `{}`, `object`, or a type parameter bound by nothing or by one so), so
+     `((e as object) as typeof fetch)(url)` and an unbound `T` cast so count too; taken as a
+     target, such a type can open nothing, so loses whatever carries. A literal's type says all
+     it holds, so an empty `{}` written in place is none. A `never` counts only where written or
+     cast (`h as never`, `h: never`), not where a call answers it: `accountOf(...) ??
+     fail("closed")`, with `fail(): never`, hands nothing on. Opting out of typing where a
      value opens or a package hands a carrier is a reach. A member opens only where it is a
      function or class: a field a pi-ai `Context` holds, named like a model call, opens nothing, so
      `meter.ts`'s `as unknown as Context` is none, and its options' needless `as never` is
@@ -497,6 +504,24 @@ that can open:
   taint probe misses line 49 (the catch's cast) and line 42's `any` returned as a `Dispatch`.
 - `opening` reads a member named like a model call as one, whatever its type: the tree counts
   `meter.ts`'s `as unknown as Context`.
+
+Review 6320894978's (`no-model-call-guard.mutations14.log`), one definition of opaque, and a
+`never` only where written or cast:
+
+- `send.ts` calls a catch's binding cast to `object`, then to `typeof fetch` (the review's
+  case): 2 reaches, 1 allowed (`object handed on`).
+- `send.ts` answers an `Agent` with `maybe ?? fail("closed")`, `fail(): never` (the review's
+  case): passes. With a `never` counted whatever answers it, it fails, 2 reaches, 1 allowed
+  (`never handed on`), and the taint probe counts line 51.
+- `writtenNever` reads casts only, not a declared `never`: the probe misses line 52.
+- `opaque` without `object`: the probe misses lines 53 and 56 (`T extends object`).
+- `opaque` without a type parameter: the probe misses lines 55 and 56.
+- `opaque` without an object type that has no member, signature or index: the probe misses
+  line 54 (`{}`).
+- `opaque` reads an empty literal's type as `{}`: the reaches probe counts
+  `http.globalAgent.createConnection({})` (line 26).
+- `escapes` reads round 13's opaque sources (`any`, `unknown`, `never`): the probe misses lines
+  53 to 56.
 
 ## Retro-check (Fact 17)
 

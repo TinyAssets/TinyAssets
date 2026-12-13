@@ -54,8 +54,8 @@
  *      (`takenAs`: a package call's own type parameter, for an argument after the first or a
  *      literal written in one, as `Object.assign`'s source; a cast's; a parameter of ours as
  *      declared; else the contextual type of an argument, a return, an initializer, an assignment
- *      or a literal's member) that loses it (`escapes`): one that can open nothing (`any`,
- *      `unknown`, a function type of ours for `dispatch`; a package's type so only where the value
+ *      or a literal's member) that loses it (`escapes`): one that can open nothing (an opaque type,
+ *      `opaque`, a function type of ours for `dispatch`; a package's type so only where the value
  *      itself opens, not a `ServerResponse` taken as a stream), or lacks one of its openers, or
  *      holds it as no opener (an `EventEmitter` or `Object`, for a value that itself opens; a type
  *      parameter with no bound, a type of ours: `{ request(o): Promise<unknown> }` for an undici
@@ -69,10 +69,15 @@
  *      own type flows on (`const p = pool`), a pattern with no type reads it, at `satisfies`, where
  *      it is awaited, or where it is taken as a type of its own package's that declares each of its
  *      openers (a `Dispatcher` parameter, not Electron's `BaseWindow` for a `BrowserWindow`): its
- *      openers are counted where called. And an `any`, `unknown` or `never`, written or cast, taken
- *      as a type that can open or hands a carrier (`canOpen`, `hands`: `pool.on("connect", h)` for
- *      an `h: any`, `pool.compose(h as any)`, a `Dispatcher` parameter, a catch's `(e as typeof
- *      fetch)(url)`): opting out of typing where a value opens or a package hands one is a reach.
+ *      openers are counted where called. And an opaque value (`opaque`, one definition for both
+ *      sides: a type with no member, signature or index, as `any`, `unknown`, `never`, `{}`,
+ *      `object`, or a type parameter bound by nothing or by one so; a literal's type says all it
+ *      holds, so an empty `{}` written in place is none; a `never` only where written or cast, `h
+ *      as never` or `h: never`, not a call's answer, as `maybe ?? fail("closed")`) taken as a type
+ *      that can open or hands a carrier (`canOpen`, `hands`: `pool.on("connect", h)` for an `h:
+ *      any`, `pool.compose(h as any)`, a `Dispatcher` parameter, a catch's `(e as typeof
+ *      fetch)(url)` or `((e as object) as typeof fetch)(url)`): opting out of typing where a value
+ *      opens or a package hands one is a reach.
  *   3. A network value the compiler never typed, allowed nowhere ("type it"): the runtime's
  *      opener on an `any` receiver (`(globalThis as any).fetch`, a page's undeclared
  *      `window.fetch`) or undeclared (a page's `XMLHttpRequest`); a module loaded untyped
@@ -914,6 +919,51 @@ const OPENS = new WeakMap<ts.Type, boolean>();
 const canOpen = (type: ts.Type, at: Compiled): boolean =>
   within(type, OPENS, (each) => opensItself(each, at), at.checker);
 
+/**
+ * Whether `type` says nothing of what a value holds: no member, signature or index (`any`,
+ * `unknown`, `never`, `{}`, `object`, or a type parameter bound by nothing or by one so). Both
+ * sides of a conversion (`escapes`) read it so: a value so is a reach where it is taken as a
+ * type that can open or hands a carrier; a type so can open nothing (`canOpen`), so loses
+ * whatever carries. A literal's type (an empty `{}` written in place) says all it holds.
+ */
+function opaque(type: ts.Type, checker: ts.TypeChecker): boolean {
+  if ((type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Never
+                     | ts.TypeFlags.NonPrimitive)) !== 0) {
+    return true;
+  }
+  if ((type.flags & ts.TypeFlags.TypeParameter) !== 0) {
+    const bound = checker.getBaseConstraintOfType(type);
+    return bound === undefined || bound === type || opaque(bound, checker);
+  }
+  return (type.flags & ts.TypeFlags.Object) !== 0
+    && ((type as ts.ObjectType).objectFlags & ts.ObjectFlags.ObjectLiteral) === 0
+    && checker.getPropertiesOfType(type).length === 0
+    && type.getCallSignatures().length + type.getConstructSignatures().length === 0
+    && checker.getIndexInfosOfType(type).length === 0;
+}
+
+/**
+ * Whether `expression`'s `never` is written: a cast to it (`h as never`) or a name or member
+ * declared so (`(h: never) => ...`), not a call's answer (`maybe ?? fail("closed")`) or a
+ * narrowing's, which hand nothing on.
+ */
+function writtenNever(expression: ts.Expression, checker: ts.TypeChecker): boolean {
+  const node = ts.skipParentheses(expression);
+  if (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) {
+    return (checker.getTypeFromTypeNode(node.type).flags & ts.TypeFlags.Never) !== 0;
+  }
+  if (ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) {
+    return writtenNever(node.expression, checker);
+  }
+  const named = ts.isPropertyAccessExpression(node) ? node.name
+    : ts.isElementAccessExpression(node) ? node.argumentExpression : node;
+  const found = checker.getSymbolAtLocation(named);
+  const symbol = found !== undefined && (found.flags & ts.SymbolFlags.Alias) !== 0
+    ? checker.getAliasedSymbol(found) : found;
+  return symbol !== undefined
+    && (checker.getTypeOfSymbol(symbol).flags & ts.TypeFlags.Never) !== 0;
+}
+
 /** `canOpen` before it looks into what a value holds: a function or an object that opens. */
 function opensItself(type: ts.Type, at: Compiled): boolean {
   const symbol = type.getSymbol();
@@ -942,7 +992,7 @@ const hands = (type: ts.Type, at: Compiled): boolean => within(type, HANDERS, (e
 /**
  * Whether a value of `source` taken as `target` leaves the network's type: where one of its openers
  * could no longer be called but through a cast from a type that carries nothing, so unseen. That is
- * where `target` can open nothing (`canOpen`: `any`, `unknown`, `{}`, a function type of ours for
+ * where `target` can open nothing (`canOpen`: an opaque type, `opaque`, a function type of ours for
  * undici's `dispatch`; a package's type only where `source` itself opens, `opensItself`, as a
  * package's type holds what it holds as its own), lacks a member that opens on `source`, or holds
  * it as one that does not (`Object` or an `EventEmitter`, for a `source` that itself opens: one of
@@ -952,12 +1002,12 @@ const hands = (type: ts.Type, at: Compiled): boolean => within(type, HANDERS, (e
  * it, a type argument or an answer is taken so; or where a function of ours is handed one
  * (`calledBack`). Into a type of its own package's that declares each of its openers (a
  * `Dispatcher` parameter) a value keeps them, found where they are called, and a package's type is
- * read no deeper than its type arguments: what it holds, it holds as its own types. An `any`,
- * `unknown` or `never` leaves wherever it is taken as a type that can open or hands a carrier
- * (`canOpen`, `hands`): opting out of typing where a value opens or a package hands one. Into a
- * union it leaves where any member it fits loses it (any member, where it fits none). A pair is
- * asked once (`asked`), and one nested past `DEEPEST` counts where it carries the network, the side
- * that misses nothing.
+ * read no deeper than its type arguments: what it holds, it holds as its own types. An opaque value
+ * (`opaque`, the same definition) leaves wherever it is taken as a type that can open or hands a
+ * carrier (`canOpen`, `hands`): opting out of typing where a value opens or a package hands one.
+ * Into a union it leaves where any member it fits loses it (any member, where it fits none). A pair
+ * is asked once (`asked`), and one nested past `DEEPEST` counts where it carries the network, the
+ * side that misses nothing.
  */
 function escapes(source: ts.Type, target: ts.Type, at: Compiled,
                  asked = new Map<ts.Type, Set<ts.Type>>(), depth = 0): boolean {
@@ -971,7 +1021,7 @@ function escapes(source: ts.Type, target: ts.Type, at: Compiled,
   if (from.isUnion()) {
     return from.types.some((each) => escapes(each, into, at, asked, depth));
   }
-  if ((from.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Never)) !== 0) {
+  if (opaque(from, checker)) {
     return canOpen(into, at) || hands(into, at);
   }
   const carrying = canOpen(from, at);
@@ -1265,10 +1315,10 @@ const handedOn = (type: ts.Type, checker: ts.TypeChecker): string =>
  * union or intersection it is read on (`declaredBy`), called or handed on; and every expression
  * whose value carries the network where the type it is taken as (`takenAs`) loses it (`escapes`),
  * or a function written in place, or a literal's method, that a caller hands such a value
- * (`calledBack`), taken as its outermost cast is; and every `any`, `unknown` or `never` taken as a
- * type that can open or hands a carrier (`canOpen`, `hands`). A literal carries where a member,
- * element or spread of it does, however deep; a literal or cast counted counts for what is written
- * in it. A binding's fetch is none.
+ * (`calledBack`), taken as its outermost cast is; and every opaque value (`opaque`: a `never` only
+ * where written or cast, `writtenNever`) taken as a type that can open or hands a carrier
+ * (`canOpen`, `hands`). A literal carries where a member, element or spread of it does, however
+ * deep; a literal or cast counted counts for what is written in it. A binding's fetch is none.
  */
 function reaches(files: ReadonlyMap<string, string>, at: Compiled): Hit[] {
   const hits: Hit[] = [];
@@ -1316,7 +1366,8 @@ function reaches(files: ReadonlyMap<string, string>, at: Compiled): Hit[] {
           hits.push({ file: path, line: lineOf(file, expression),
                       what: opener ?? keys.find((key) => key !== null) ?? HANDED });
         } else if (taken !== undefined && (written(expression) ? calledBack(type, taken, at)
-                                                                : escapes(type, taken, at))) {
+          : ((type.flags & ts.TypeFlags.Never) === 0 || writtenNever(expression, checker))
+            && escapes(type, taken, at))) {
           hits.push({ file: path, line: lineOf(file, expression), what: handedOn(type, checker) });
           counted.add(expression);
         }
@@ -1750,6 +1801,13 @@ describe("the no-model-call guard", () => {
         "export const tapped = (base: string) => new Agent().compose(tap(base, \"{}\"));",
         "export const caught = (u: string, body: string) => { try { void u; } catch (e) {",
         "  void (e as typeof fetch)(u, { method: \"POST\", body }); } };",
+        "const fail = (why: string): never => { throw new Error(why); };",
+        "export const closed = (maybe?: Agent): Agent => maybe ?? fail(\"closed\");",
+        "export const declared = (h: never) => pool.on(\"connect\", h);",
+        "export const boxed = (u: string, e: unknown) => ((e as object) as typeof fetch)(u);",
+        "export const blank = (u: string, f: {}) => (f as typeof fetch)(u);",
+        "export const bare = <T>(u: string, f: T) => (f as typeof fetch)(u);",
+        "export const bounded = <T extends object>(u: string, f: T) => (f as typeof fetch)(u);",
       ].join("\n"),
       "gateway/src/probe-taint.ts": [
         take("createModels"),
@@ -1780,7 +1838,9 @@ describe("the no-model-call guard", () => {
       ...at(45, "(dispatch: (o: object, h: object) => boolean) => (o: object, h: object) => " +
                 "boolean handed on"),
       ...at(47, "(dispatch: any) => (o: object, h: object) => boolean handed on"),
-      ...at(49, "unknown handed on"),
+      ...at(49, "unknown handed on"), ...at(52, "never handed on"),
+      ...at(53, "object handed on"), ...at(54, "{} handed on"), ...at(55, "T handed on"),
+      ...at(56, "T handed on"),
       "gateway/src/probe-taint.ts:2: MutableModels handed on",
     ]);
   });
