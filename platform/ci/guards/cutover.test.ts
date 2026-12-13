@@ -1231,12 +1231,13 @@ describe("the cutover's manifest", () => {
   it("finds tests.yml's own edit broken by the reviewer's cases: a need the edit removes, and " +
      "the import leg's command cut inside its matrix", () => {
     const path = ".github/workflows/tests.yml";
-    const found = (change: (names: readonly string[]) => string[]) => {
+    const today = REPO_TREE.text(path)!;
+    const found = (change: (names: readonly string[]) => string[], text = today) => {
       const manifest = structuredClone(MANIFEST);
       const entry = manifest.phases.cutover.entries.find((each) =>
         "edit" in each && each.edit === path) as { names: readonly string[] };
       Object.assign(entry, { names: change(entry.names) });
-      return workflowProblems(manifest, new Map([[path, REPO_TREE.text(path)!]]))
+      return workflowProblems(manifest, new Map([[path, text]]))
         .filter((each) => each.startsWith("cutover: "));
     };
     const says = (...what: string[]) => [`cutover: ${path} less its edit says ${what.join(", ")}`];
@@ -1246,10 +1247,22 @@ describe("the cutover's manifest", () => {
       .toEqual(says(...["select", "required-tests-shard", "affected-tests", "structural-guards",
                         "cutover-dry-run", "cutover-dry-run-checks"]
         .map((need) => `job required-tests needs ${need}, which the edit removes`)));
-    // main's name for the import leg: its command left `-- --shard=1/1`.
-    expect(found((names) => names.map((name) => name === "          - leg: import"
-      ? "npm run test -w import" : name)))
-      .toEqual(says("job platform-tests's strategy.matrix.include[14].command is cut inside it"));
+    // main's name for the import leg: its command left `-- --shard=1/1`. The guard names the
+    // leg by its 1-based place in the text it is given, read here from that text, so a leg
+    // added before it moves nothing: one is, below.
+    const importLeg = (names: readonly string[]) => names.map((name) =>
+      name === "          - leg: import" ? "npm run test -w import" : name);
+    const cutImport = (text: string) => says(
+      `job platform-tests's strategy.matrix.include[${(parse(text) as Data).jobs["platform-tests"]
+        .strategy.matrix.include.findIndex((leg: Data) => leg.leg === "import") + 1}].command ` +
+      "is cut inside it");
+    expect(found(importLeg)).toEqual(cutImport(today));
+    const before = "          - leg: import\n";
+    const added = today.replace(before, "          - leg: added\n" +
+      "            command: npm run test -w added -- --shard=1/1\n" + before);
+    expect(added).not.toBe(today);
+    expect(found(importLeg, added)).toEqual(cutImport(added));
+    expect(cutImport(added)).not.toEqual(cutImport(today));
   });
 
   it("reads each step a cut can reach, by its shell: Python's program only as a `python3 - " +
