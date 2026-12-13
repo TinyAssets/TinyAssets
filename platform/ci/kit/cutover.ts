@@ -131,10 +131,9 @@ export interface Cut {
 /**
  * The tree `of` leaves once `upTo`'s phase is done, from `files` (each file today, by path,
  * with its text): each file that stays, at its path then (a carry-out at its new one), with
- * each move's names taken into its `to` at its `at` and its edits of every phase so far applied
- * (`edited`);
- * what is deleted by then; and each file an edit cuts, by its path, with the text and the names
- * its edits cut it by.
+ * each named move's text put in at its `at` and its edits of every phase so far applied
+ * (`edited`); what is deleted by then; and each file an edit cuts, by its path, with the text
+ * and the names its edits cut it by.
  */
 export function applied(files: ReadonlyMap<string, string>, upTo: Phase = "hold",
                         of: Manifest = MANIFEST): { left: Map<string, string>; gone: string[];
@@ -144,19 +143,13 @@ export function applied(files: ReadonlyMap<string, string>, upTo: Phase = "hold"
   const gone = done.flatMap((entry) => "delete" in entry ? [entry.delete] : []);
   const names = new Map<string, string[]>();
   const carried = new Map<string, string>();
-  const into = new Map<string, (text: string) => string>();
+  const into = new Map<string, (readonly [string | undefined, string])[]>();
   for (const entry of done) {
     if ("edit" in entry) {
       names.set(entry.edit, [...names.get(entry.edit) ?? [], ...entry.names]);
     } else if ("move" in entry && entry.names !== undefined) {
-      const { at = "", to } = entry;
-      const moved = taken(entry.move, files.get(entry.move) ?? "", entry.names);
-      const before = into.get(to) ?? ((text: string) => text);
-      into.set(to, (text) => {
-        const was = before(text);
-        const line = was.lastIndexOf("\n", was.indexOf(at)) + 1;
-        return `${was.slice(0, line)}${moved}${was.slice(line)}`;
-      });
+      into.set(entry.to, [...into.get(entry.to) ?? [],
+        [entry.at, taken(entry.move, files.get(entry.move) ?? "", entry.names)]]);
       names.set(entry.move, [...names.get(entry.move) ?? [], ...entry.names]);
     } else if ("move" in entry && isGone(gone, entry.move)) {
       carried.set(entry.move, entry.to);
@@ -166,7 +159,13 @@ export function applied(files: ReadonlyMap<string, string>, upTo: Phase = "hold"
   const cut = new Map<string, Cut>();
   for (const [path, content] of files) {
     if (carried.has(path) || !isGone(gone, path)) {
-      const text = into.get(path)?.(content) ?? content;
+      const text = (into.get(path) ?? []).reduce((was, [at, moved]) => {
+        if (at === undefined || !was.includes(at)) {
+          throw new Error(`a move into ${path} puts its names in at ${at}, which it does not hold`);
+        }
+        const line = was.lastIndexOf("\n", was.indexOf(at)) + 1;
+        return `${was.slice(0, line)}${moved}${was.slice(line)}`;
+      }, content);
       const named = names.get(path) ?? [];
       if (named.length > 0) {
         cut.set(path, { text, names: named });

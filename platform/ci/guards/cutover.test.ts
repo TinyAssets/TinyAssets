@@ -1448,7 +1448,7 @@ describe("the cutover's manifest", () => {
       { edit: "scripts/q.py", names: ["from old import NO"], what },
       { edit: "scripts/r.py", names: ["from old import NO", "NO,"], what },
       { move: "tinyassets/base.py", to: "scripts/peer.py", names: ["KEYS = (", "def scrub():"],
-        what },
+        at: "from tinyassets.base import scrub", what },
       { edit: "scripts/peer.py", names: ["from tinyassets.base import scrub"], what },
       { edit: "pyproject.toml", names: ["[project]"], what },
       { edit: "a.toml", names: ["= 1"], what });
@@ -1587,6 +1587,10 @@ describe("the cutover's manifest", () => {
     const plain = dryRun([...files.keys()], files, (path) => loads[path] ?? [], unmarked);
     expect([plain.kept, plain.setAside, plain.written.get("platform/held.test.ts")])
       .toEqual([[], [], ""]);
+    // A named move with no line of its `to` to land at fails, never lands at a guess.
+    expect(() => applied(files, "hold", manifestOf(
+      { move: "platform/old/d.ts", to: "platform/kept.ts", names: ["export const D = 4;"], what })))
+      .toThrow("a move into platform/kept.ts puts its names in at undefined");
     // It runs platform-tests' legs, less those of a workspace that goes.
     expect(dryRunLegs([{ leg: "old", command: "npm run test -w old -- --shard=1/1" },
                        { leg: "kept", command: "npm run test:workerd -w kept" }], manifest))
