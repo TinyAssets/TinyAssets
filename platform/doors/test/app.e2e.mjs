@@ -211,6 +211,12 @@ async function keep() {
 
 beforeEach(async () => {
   kept = null;
+  // A test that failed on another site (a sign-in's page) left the page there: back on the
+  // app, so this test's changes are read and put back as any other's. Before the first test
+  // the page is blank, and stays so for the sign-in.
+  if (page.url() !== "about:blank" && !page.url().startsWith(`${ORIGIN}/`)) {
+    await page.goto(`${ORIGIN}/app`);
+  }
   if (await signedIn()) {
     await keep();
   }
@@ -242,22 +248,37 @@ afterEach(async () => {
   }
 });
 
+/** Each test's own cleanup steps, in the order given, by its context (`cleanUp`). */
+const CLEANUPS = new WeakMap();
+
 /**
- * Runs a test's own `cleanup` after it, pass or fail (`t.after`, past the `afterEach`). Its
- * fault fails the test only when the test passed; past a failure it is logged, so the test's
- * own failure is the one told.
+ * Adds `step` to the test's own cleanup, run after it, pass or fail, in one `t.after` (past the
+ * `afterEach`). Every step runs, whichever fails. A fault fails the test only when the test
+ * passed, and then the first is thrown; the rest, and any past a failed test, are logged, so the
+ * test's own failure is the one told.
  */
-function cleanUp(t, cleanup) {
-  t.after(async () => {
-    try {
-      await cleanup();
-    } catch (fault) {
-      if (t.passed) {
-        throw fault;
+function cleanUp(t, step) {
+  if (!CLEANUPS.has(t)) {
+    CLEANUPS.set(t, []);
+    t.after(async () => {
+      const faults = [];
+      for (const each of CLEANUPS.get(t)) {
+        try {
+          await each();
+        } catch (fault) {
+          faults.push(fault);
+        }
       }
-      console.error(`${t.name}: and its cleanup failed: ${fault.stack}`);
-    }
-  });
+      const thrown = t.passed ? faults.shift() : undefined;
+      for (const fault of faults) {
+        console.error(`${t.name}: and its cleanup failed: ${fault.stack}`);
+      }
+      if (thrown !== undefined) {
+        throw thrown;
+      }
+    });
+  }
+  CLEANUPS.get(t).push(step);
 }
 
 /** Removes `path`, a file or a folder with all in it, whatever its etag; refused, it throws. */
@@ -663,7 +684,7 @@ async function startBeyond(known) {
 test("a run no plan can take waits, saying where and why; it moves onto the owner's key for " +
      "this run, or whenever no plan can, at the owner's word", { timeout: 120_000 }, async () => {
   // No plan is signed in yet, and the owner's Groq key is connected but never chosen for
-  // "waiter": its runs wait with the offer.
+  // "waiter": its runs wait with the offer. The key test runs on waiter too, and removes it.
   await page.goto(`${ORIGIN}/app#agents`);
   await page.getByRole("heading", { name: "New agent" }).waitFor();
   const form = page.locator("section", { hasText: "New agent" });
@@ -746,7 +767,9 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
 });
 
 test("a waiting run's moves are the ones its answer lists, and a move says Moved only once the " +
-     "run starts: a start that failed says so in words", { timeout: 120_000 }, async () => {
+     "run starts: a start that failed says so in words", { timeout: 120_000 }, async (t) => {
+  // The agent it makes, its files, goes after it.
+  cleanUp(t, () => removeFile("/workspace/agents/drifter"));
   await page.goto(`${ORIGIN}/app#agents`);
   await page.getByRole("heading", { name: "New agent" }).waitFor();
   const form = page.locator("section", { hasText: "New agent" });
@@ -811,7 +834,9 @@ test("a waiting run's moves are the ones its answer lists, and a move says Moved
 });
 
 test("a run handed to the owner's AI app names that app, and whether its agent has read it",
-     { timeout: 120_000 }, async () => {
+     { timeout: 120_000 }, async (t) => {
+  // The agent it makes, its files, goes after it.
+  cleanUp(t, () => removeFile("/workspace/agents/handed"));
   await page.goto(`${ORIGIN}/app#agents`);
   await page.getByRole("heading", { name: "New agent" }).waitFor();
   const form = page.locator("section", { hasText: "New agent" });
@@ -883,7 +908,9 @@ test("a run handed to the owner's AI app names that app, and whether its agent h
 
 test("a key runs only by the owner's choice, each made apart and written to their policy: the " +
      "fallback switch for every agent, an agent's own fallback and its pin, and the key " +
-     "question's yes", { timeout: 60_000 }, async () => {
+     "question's yes", { timeout: 60_000 }, async (t) => {
+  // "waiter", which the run-waits test made for this one too, goes after it.
+  cleanUp(t, () => removeFile("/workspace/agents/waiter"));
   const EVERY_SAVED = "Saved: your agents use your key whenever no plan can.";
   const NONE_SAVED = "Saved: your agents use your key only when you choose.";
   const metered = async () => (await api("policy")).body.policy.places?.metered;

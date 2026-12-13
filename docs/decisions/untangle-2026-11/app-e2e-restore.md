@@ -45,7 +45,10 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
    later test reads (M10), now goes after its own test.
 3. **The hooks act only while the page holds the owner's session** (`signedIn`), the one `api`
    calls with: none before the first test signs in, none after "a screen still loading never
-   paints over the signed-out view" signs out.
+   paints over the signed-out view" signs out. A test that failed on another site (a sign-in's
+   page) leaves the page there, so the `beforeEach` first goes back to `${ORIGIN}/app` whenever
+   the page is off the doors' origin and not the blank page before the first test; the next
+   test's changes are then read and put back as any other's (M16).
 4. **The inline restores go**, with the `before` reads only they used. The moves test keeps its
    assertion that drifter's run still waits, and the handed-run test (#6082, merged in) its own
    that its run waits; the hook stops both. The no-credit test's unasserted Disconnect click
@@ -61,9 +64,10 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
    as do the mid-test removal of the forged name and the quick answers' "Not mine" clicks, which
    are what their tests check.
 7. **Review 6320958511.** #6080 merged first, its own key's revoke and its files' removal in a
-   `finally` (`cleanOwnRecord`); merged in here, `cleanOwnRecord` kept its files half and the
-   hook revokes its key. "an agent whose agent.json is refused ..." put helper's agent.json and
-   its forged mcp.json back in a `finally` each (both now decision 8's `cleanUp`).
+   `finally` (`cleanOwnRecord`); merged in here, the hook revokes its key, and its files went to
+   `cleanUp` (decision 8), which removed `cleanOwnRecord`. "an agent whose agent.json is refused
+   ..." put helper's agent.json and its forged mcp.json back in a `finally` each, also now
+   `cleanUp`'s.
 8. **Review 6086c.** The files rule held of fewer tests than decision 7 said, and its two
    `finally` blocks told a failed write-back over the test's own failure. Now one helper,
    `cleanUp(t, fn)`, runs a test's own cleanup in `t.after`: its fault fails the test only when
@@ -74,10 +78,20 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
    go, so no `not_found` is accepted), the refused agent's (agent.json written back, mid-test too
    since its next step sends to helper; mcp.json removed), the agent form's (`subscribed`), every
    screen's (`beat.txt`), the mail test's (`versions.md`) and the payload test's (its two files,
-   helper's AGENTS.md written back). The "laptop" API key is the hook's: `keys/list`'s live keys
+   helper's AGENTS.md written back), and since decision 9 the agents the run tests make. The
+   "laptop" API key is the hook's: `keys/list`'s live keys
    join `UNDO`, deleted by `keys/delete` (M18). Files are per test, not the hook's, because
    which files are the story's (helper's) only the test knows. #6080's test now opens the app
    before its first `api` call, so a test failing on another site fails it no more (M16).
+9. **Review 6086d.** The run tests' agents stayed: the moves test now removes `drifter` and the
+   handed-run test `handed`; `waiter`, which the run-waits test makes and the key test runs on
+   too, goes after the key test. A grep of the file for `agents/`, "Make the agent" and every
+   file write finds no other write a test leaves: helper is the story's, the leaked-token test's
+   writes are refused (403 asserted), and the payload test's markup names are refused (400).
+   `cleanUp` keeps each test's steps in one list, run by one `t.after`: every step runs whichever
+   fails, then the first fault is thrown when the test passed, the rest logged (M19); node:test
+   stops a test's `after` hooks at the first that throws, which one `t.after` per step let skip
+   the later steps. The `beforeEach` goes back on the app after an off-site failure (decision 3).
 
 ## Mutations
 
@@ -98,12 +112,14 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
 | M14 | #6080's test expects "Mutated" among the pin's sources (its key connected, not yet disconnected) | the hook without its connections half: 1 fails: 7 | 1 fails: 7 |
 | M15 | the refused agent's test expects its line to end in "mutated" (helper's agent.json broken) | - | 1 fails: 39; its `finally` wrote agent.json back (200 asserted) |
 | M16 | test 6's sign-in page is answered "stuck" by a route, so it fails at its `waitForURL` (5 s) on that site | dc9eb25e8: 2 fail: 6, and 7 (`null.access_token`) | 1 fails: 6 |
+| M16x | M16, and #6080's test then fails after connecting My LLM (M14's mutation); a probe at test 33 finds no My LLM key active | 432b4f7e9: 3 fail: 6, 7, and 33 ("a My LLM key is still active": the `beforeEach` found the page off-site, so nothing was put back) | 2 fail: 6 and 7 |
 | M17 | M15's body failure, and `putBack` writes with etag `""` (the file there, so `conflict`) | dc9eb25e8, its write-back's assert made to fail: 1 fails: 39, telling the write-back's answer, not the body's | 2 fail: 39 telling `'fact' !== 'mutated'`, its cleanup's fault logged; 32 (body passed) telling its cleanup's |
-| M18 | a probe after the payload test: the tests' own files gone, helper's AGENTS.md not the payload, no API key live | dc9eb25e8: 1 fails: 33, `beat.txt` still there | none fail |
+| M18 | a probe after the payload test: the tests' own files and agents gone (`drifter`, `handed`, `waiter` since decision 9), helper's AGENTS.md not the payload, no API key live | dc9eb25e8: 1 fails: 33, `beat.txt` still there | none fail |
+| M19 | the payload test's two file removals fault (their paths made wrong), so its third step, helper's AGENTS.md written back, must still run; a probe at test 33 reads it | 432b4f7e9: 2 fail: 32 (the first removal's fault), and 33 ("helper's AGENTS.md is still the payload") | 1 fails: 32, telling the first removal's fault, the second logged |
 
 Test numbers are this head's, where #6080's test is 7, the moves test 10 and #6082's handed-run
 test 11. M1 to M5 and M8 to M10 ran before either merged in, with two tests fewer; M6+M7's "with
-it" and M11 to M13 ran with #6082 in; M14 and M15 at dc9eb25e8; M16 to M18 at this head. M6 to
+it" and M11 to M13 ran with #6082 in; M14 and M15 at dc9eb25e8; M16 to M19 at this head. M6 to
 M8 read the active connections after each test with a probe copy of the suite (an extra
 `afterEach` logging `connections/list`, run after the hook's). No test reads a stray key, so M8
 and M14 fail none past their own; the probe is M8's proof, as M18 is for the files and the API
@@ -132,9 +148,5 @@ its own. Unmutated: `npm run test:app -w doors` 49 of 49 (`app.e2e.mjs`'s 46 and
   merged first, so this PR merged it in and dropped the cancel, keeping the assertion.
 - [x] ~~#6080 (`untangle/custom-source-app`) puts its new test's `/workspace/sources` removal and
   its key's disconnect in a `finally`, when it merges `origin/main` after this.~~ #6080 merged
-  first with both in a `finally` (`cleanOwnRecord`); this PR merged it in and cut
-  `cleanOwnRecord` to its files half, the hook revoking its key (now `cleanUp`, decision 8).
-- [x] ~~#6080 (`untangle/custom-source-app`) puts its new test's `/workspace/sources` removal in a
-  `finally` when it merges `origin/main` after this; its key's disconnect is the hook's on a
-  failure.~~ #6080 did it before it merged (`cleanOwnRecord`, in a `finally`); its key's
-  revoke there is now the hook's (decision 7).
+  first with both in a `finally` (`cleanOwnRecord`); this PR merged it in, the hook revoking its
+  key and `cleanUp` removing its folder (decisions 7 and 8).
