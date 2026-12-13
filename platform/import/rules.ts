@@ -28,6 +28,10 @@
 
 export type Use = "carry" | "archive" | "drop";
 
+/** The shared root's folder of what owners published, and in it the apps' route bindings. */
+export const PUBLISHED = ".published";
+export const PUBLISHED_APPS = "apps.json";
+
 /** A SQLite store's rule: one for each of its tables, or one for the store whole. */
 export interface StoreRule {
   readonly kind: "store";
@@ -276,7 +280,16 @@ export const SHARED: Level = level([
   [".outside-client-authority.sqlite3", store("drop", "outside clients are made at each " +
                                               "client's first call (#5343)")],
   [".runtime", drop("sign-in and approval sessions: " + CREDENTIALS)],
-  [".published", drop("shared copies of published definitions; there is no commons now")],
+  [PUBLISHED, dir(level([
+    [PUBLISHED_APPS, drop("which owner each published app's slug names (`published_apps.py`): " +
+                          "the survey reads it and holds each owner with one " +
+                          "(`published_app`), since no door serves that app after `routes`")],
+    ["apps.json.tmp", drop("a binding write cut short (`published_apps.py` `_write`): " +
+                           "`apps.json` is the last whole one")],
+    [".tinyassets.db", store("drop", "the commons' published definitions: there is no " +
+                                     "commons now (their links: `untangle/s6-listings`)")],
+    ["published_previews", drop("the commons' cached listing pictures (`public_run.py`)")],
+  ]), "the router-readable copies of what owners published (`storage_accounting.py`)")],
 ], named(".auth.db .hosted-model-auth.db", store("drop", CREDENTIALS)),
    named(".inbound-routing.sqlite3 .remote-ta-receipts.sqlite3 metering.db",
          store("drop", RUNTIME)),
