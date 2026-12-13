@@ -237,10 +237,22 @@ describe("a second owner", () => {
     expect(() => Object.assign(key.binding, { owner: "bob" })).toThrow(TypeError);
   });
 
-  it("is never handed again: a binding re-owned and bound afresh is its new owner's own", () => {
+  it("is never re-owned by a re-binder: each builds again its stub's own binding", () => {
     const alice = bindApiKey(doorsEnv, "0123456789abcdef", { o: "alice", h: "f".repeat(64), c: 1 });
-    const visit = rebound(doorsEnv, { ...alice, binding: { ...alice.binding, owner: "bob" } });
-    expect([visit.binding.owner, visit.binding.caller]).toEqual(["bob", "bob"]);
+    const reowned = { ...alice, binding: { ...alice.binding, owner: "bob", caller: "bob" } };
+    const again = [rebound(doorsEnv, reowned), withAccount(doorsEnv, reowned, { kind: "missing" }),
+                   bindSignOut(doorsEnv, reowned, "grant_1")];
+    expect(again.map(({ binding }) => [binding.owner, binding.caller]))
+      .toEqual(again.map(() => ["alice", "alice"]));
+    // `withAccount` changes the control record alone: none for a record that is missing.
+    expect(again.slice(0, 2).map(({ binding }) => binding))
+      .toEqual([alice.binding, { ...alice.binding, control: null }]);
+    expect(again[2]!.binding).toEqual({ owner: "alice", caller: "alice", origin: null,
+                                        grant: "grant_1" });
+    // A stub the binder did not bind is refused: there is no binding of its own to build again.
+    const forged = { binding: alice.binding,
+                     stub: Object.fromEntries(Object.entries(alice.stub)) as typeof alice.stub };
+    expect(() => rebound(doorsEnv, forged)).toThrow("the binder refuses a stub it did not bind");
   });
 
   it("reaches no door with any binding but its stub's own, whatever its type", async () => {

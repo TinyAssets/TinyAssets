@@ -14,15 +14,19 @@
  *
  * Each `bind*` function binds one kind of verified credential through `bound` (directly or
  * by another `bind*`): the owner's object by `getByName(owner)`, with the binding `built`
- * made. `rebound`, `withAccount` and `bindSignOut` build a given `Bound`'s binding again,
- * through `bound` too, with a fresh stub. The rest bind no credential: `ownerObject` and
+ * made. `rebound`, `withAccount` and `bindSignOut` build again, through `bound` too, the
+ * binding a given `Bound`'s stub was bound with, by the stub's own `Rebinder` and never from
+ * the `Bound`'s `binding` field: `rebound` as it was, `withAccount` with the control record
+ * alone changed, and `bindSignOut` as its owner's sign-out. None changes an owner or a
+ * caller. The rest bind no credential: `ownerObject` and
  * `pairCode` hand an `Unbound` object, with no binding; `mcpOrigin`, `localOrigin`,
  * `installationOf`, `mcpClient`, `ownerOf` and `deviceToken` read a credential's parts; and
  * `socketRequest` and `deviceSocketRequest` build a socket request from a `Bound`. Only
  * `bound` and `ownerObject` name an owner's object, and no other source does
  * (`guards/binder.test.ts`). What they hand holds the rest at run time (`boundStub`): a bound
  * door refuses any binding but the one object `built` made for its stub, so a binding
- * written, spread, cloned, cast or re-owned, or another's, reaches none. Each
+ * written, spread, cloned, cast or re-owned, or another's, reaches none, and no re-binder
+ * builds one again for another owner. Each
  * binding is built as one of the contract's kinds, through that kind's parser
  * (`BINDING_PARSERS`), the one the object parses it with: a field the kind lacks is a type
  * error, and a value out of its grammar the parser's `invalid`. What it hands is then held to
@@ -103,6 +107,42 @@ type Built = Exclude<BindingKind, "none">;
 /** An owner's object at the doors that take no binding (`UNBOUND_DOORS`), and no other. */
 export type Unbound = Pick<Stub, UnboundDoor>;
 
+/**
+ * What a stub the binder bound builds again from its own binding, and nothing else
+ * (`rebound`, `withAccount`, `bindSignOut`): each made inside the binder, so whatever stands
+ * in its place outside can build only what the binder's own exports build.
+ */
+interface Rebinder {
+  readonly again: (env: DoorsEnv) => Bound;
+  readonly account: (env: DoorsEnv, read: ControlRead) => Bound;
+  readonly signOut: (env: DoorsEnv, grantId: string) => Bound;
+}
+
+/** The key a bound stub keeps its `Rebinder` under: a constant only the binder holds. */
+const REBIND = Symbol("the binder's rebinder");
+
+/** `binding`'s `Rebinder`: it again, its control record alone changed, or its sign-out. */
+function rebinders(binding: Binding): Rebinder {
+  return Object.freeze({
+    again: (env: DoorsEnv) => bound(env, bindingKind(binding) as Built, binding as Named<Built>),
+    account: (env: DoorsEnv, read: ControlRead) => {
+      const carried = { ...binding, ...handed(read) };
+      return bound(env, bindingKind(carried) as Built, carried as Named<Built>);
+    },
+    signOut: (env: DoorsEnv, grantId: string) =>
+      bound(env, "account", { owner: binding.owner, origin: null, grant: grantId }),
+  });
+}
+
+/** The `Rebinder` of `given`'s stub; a stub the binder did not bind is refused, loudly. */
+function rebinder({ stub }: Bound): Rebinder {
+  const held = (stub as unknown as { readonly [REBIND]?: Rebinder })[REBIND];
+  if (held === undefined) {
+    throw new Error("the binder refuses a stub it did not bind");
+  }
+  return held;
+}
+
 /** A refused call through a bound stub: loud, and before anything reaches the object. */
 function refused(door: string, owner: string): Promise<never> {
   return Promise.reject(new Error(
@@ -114,10 +154,12 @@ function refused(door: string, owner: string): Promise<never> {
  * each bound door taking `binding` itself and no other object (a spread, a clone, a cast or
  * another owner's binding is another object), and its `fetch` only a request whose binding
  * (`BINDING_HEADER`, as `socketRequest` and `deviceSocketRequest` write it) is that binding's
- * text. The object itself stays in here, so nothing reaches it with another binding.
+ * text. The object itself stays in here, so nothing reaches it with another binding; its
+ * `Rebinder` (`REBIND`) builds its binding again.
  */
 function boundStub(stub: Stub, binding: Binding): BoundStub {
   const call = doorsOf(stub);
+  // An RPC stub's method is called on the stub itself: `call` and `apply` would be RPC names.
   const doors = doorTable().filter(({ door }) => !UNBOUND_DOORS.includes(door))
     .map(({ door }) => [door, (given: unknown, ...rest: unknown[]) => given === binding
       ? call[door]!(given, ...rest) : refused(door, binding.owner)]);
@@ -126,6 +168,7 @@ function boundStub(stub: Stub, binding: Binding): BoundStub {
     ...unbound(call), ...Object.fromEntries(doors),
     fetch: (request: Request) => request.headers.get(BINDING_HEADER) === text
       ? stub.fetch(request) : refused("fetch", binding.owner),
+    [REBIND]: rebinders(binding),
   }) as unknown as BoundStub;
 }
 
@@ -430,12 +473,12 @@ export function bindRun(env: DoorsEnv, owner: string, tokenHash: string, generat
  * tier numbers and its switched-on sign-ins from (`admission.ts`, `signins.ts`). No request
  * names it. A record not read whole (served from the doors' kept copy, or malformed) hands
  * none (`FRESH_ONLY`): the object keeps its own and starts no sign-in. It is built again
- * as the binder builds every binding it hands (`built`), so it stays its kind.
+ * as the binder builds every binding it hands (`built`), so it stays its kind. The binding
+ * is the one `given`'s stub was bound with (`rebinder`), never `given.binding`.
  */
 export function withAccount<B extends AccountBinding | InboundBinding>(
-    env: DoorsEnv, { binding }: Bound<B>, read: ControlRead): Bound<B> {
-  const carried = { ...binding, ...handed(read) };
-  return bound(env, bindingKind(carried) as Built, carried as Named<Built>) as Bound<B>;
+    env: DoorsEnv, given: Bound<B>, read: ControlRead): Bound<B> {
+  return rebinder(given).account(env, read) as Bound<B>;
 }
 
 /** The record a binding carries for `read` (`freshRecord`), or none when it was not fresh. */
@@ -456,9 +499,12 @@ export function bindOwnerGrant(env: DoorsEnv, token: ValidatedAccessToken<unknow
                                  expires_at: token.expiresAt });
 }
 
-/** A sign-out's binding: the owner's, with the grant its presented token unwrapped to. */
-export function bindSignOut(env: DoorsEnv, { binding }: Bound, grantId: string): Bound {
-  return bound(env, "account", { owner: binding.owner, origin: null, grant: grantId });
+/**
+ * A sign-out's binding: the owner `given`'s stub was bound for (`rebinder`), with the grant
+ * its presented token unwrapped to.
+ */
+export function bindSignOut(env: DoorsEnv, given: Bound, grantId: string): Bound {
+  return rebinder(given).signOut(env, grantId);
 }
 
 /**
@@ -494,11 +540,12 @@ export function socketRequest({ binding }: Bound, conversation: string, hash: st
 
 /**
  * The same binding's object again, through a fresh stub: a settle after the object reset
- * (a deploy) reaches its new instance, never the broken stub. It is built again, as every
- * binding the binder hands is, so a binding changed since names its own owner as caller.
+ * (a deploy) reaches its new instance, never the broken stub. The binding is the one
+ * `given`'s stub was bound with (`rebinder`), never `given.binding`, built again as every
+ * binding the binder hands is.
  */
-export function rebound<B extends Binding>(env: DoorsEnv, { binding }: Bound<B>): Bound<B> {
-  return bound(env, bindingKind(binding) as Built, binding as Named<Built>) as Bound<B>;
+export function rebound<B extends Binding>(env: DoorsEnv, given: Bound<B>): Bound<B> {
+  return rebinder(given).again(env) as Bound<B>;
 }
 
 /**

@@ -71,12 +71,19 @@ summarised here.
      no door; its `fetch` takes only a request carrying that binding, as `socketRequest` and
      `deviceSocketRequest` write it. The object itself stays inside, so no cast reaches it. `built`
      freezes every binding, so a write through a wider type throws. `rebound`, `withAccount` and
-     `bindSignOut` build a binding again through `bound`, with a fresh stub, so every stub the
-     doors hold is `bound`'s. `ownerObject` hands a frozen object of the doors that take no
+     `bindSignOut` build again, through `bound` with a fresh stub, the binding the given
+     `Bound`'s stub was bound with, by that stub's own `Rebinder` (a frozen record of closures
+     under a binder-private symbol), never from the `Bound`'s `binding` field: `rebound` as it
+     was, `withAccount` with the control record alone changed, `bindSignOut` as its owner's
+     sign-out. None changes an owner or a caller; a stub without its `Rebinder` is refused
+     (review 6320226740). A stand-in for the `Rebinder` outside the binder can build only what
+     the binder's exports build, since `bound` is private. So every stub the doors hold is
+     `bound`'s. `ownerObject` hands a frozen object of the doors that take no
      binding and nothing else. Tests: `doors/test/binder.test.ts` "reaches no door with any
      binding but its stub's own, whatever its type", "takes at its fetch only a request carrying
-     its stub's own binding", "is never re-owned in place…", "reaches no bound door through the
-     object of a call with no binding". On the wire nothing changes.
+     its stub's own binding", "is never re-owned in place…", "is never re-owned by a re-binder:
+     each builds again its stub's own binding", "reaches no bound door through the object of a
+     call with no binding". On the wire nothing changes.
    - **The guard holds what the binder's hold rests on** (`doors/guards/binder.test.ts`): no
      source but the binder names `getByName`, and in the binder only `bound` and `ownerObject`
      do; no source names `idFromName`, `idFromString` or `newUniqueId`. A bound stub exposes no
@@ -113,6 +120,10 @@ the PR's earlier bodies.
   the object itself: "reaches no bound door through the object of a call with no binding"
   fails. `getByName` let outside the binder: the guard's twelve "sees" cases fail, the
   destructured `{ OWNER: { getByName } }` among them.
+- (Round 8.) `rebound` or `withAccount` building from the given `Bound`'s `binding`, or
+  `bindSignOut` copying its owner from it: "is never re-owned by a re-binder" fails. A bound
+  stub without its `Rebinder`: that test and every test that rebinds fail. The module-state
+  rule's symbol case off: its allow case and the tree check (the binder's `REBIND`) fail.
 
 ## Reviews
 
@@ -131,6 +142,17 @@ the PR's earlier bodies.
   brand types and the `Object.assign` rule went: the run-time check holds every value, whatever
   its type. The header nit (`rebound` grouped with the functions keeping a given
   stub) went with the group: every rebinding goes through `bound`.
+- **6320226740** found the re-binders read the `binding` field of the `Bound` they were given,
+  so `rebound(env, { ...mine, binding: { ...mine.binding, owner: host } })` paired host's
+  object with alice's origin, source, grant and session. Each now builds again its stub's own
+  binding, changing only its own field (decision 2). Found while fixing (Fact 17): the
+  module-state rule refused a `Symbol(...)` constant, a primitive; it allows one now
+  (`ci/kit/module-state.ts`). Every other export that takes a `Bound` was checked:
+  `callDoor` calls the stub's doors, which take its own binding alone, and `socketRequest` and
+  `deviceSocketRequest` build a request the stub's `fetch` takes only when it carries the
+  stub's own binding. The `bind*` functions take a credential their caller verified (a token,
+  a directory entry, an owner a routing token names), never a binding, and each binds that
+  owner as itself.
 
 Every stub at `HEAD`:
 
