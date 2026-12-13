@@ -28,7 +28,7 @@ import { sha256Hex } from "../../contract/src/digest.ts";
 
 import { confinement } from "./confine.ts";
 import { type Ask, DeviceRunner, type Frame, type Told } from "./device.ts";
-import { dataFolder, deviceLayout, deviceSystem } from "./layout.ts";
+import { cacheFolder, dataFolder, deviceLayout, deviceSystem } from "./layout.ts";
 import { exitStopped } from "./stop.ts";
 
 /** The hook program built into this bundle (`build/runner.mjs`, from `hook-entry.ts`). */
@@ -89,7 +89,8 @@ port.on("message", (event: { data: Down }) => {
     handle(message);
     return;
   }
-  const layout = deviceLayout(dataFolder(deviceSystem(), process.env), message.node);
+  const layout = deviceLayout(dataFolder(deviceSystem(), process.env),
+                              cacheFolder(deviceSystem(), process.env), message.node);
   void confinement(deviceSystem(), layout).then((confined) => DeviceRunner.open({
     layout, key: message.key, confinement: confined,
     fetch: (url, init) => net.fetch(url, init),
