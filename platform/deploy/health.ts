@@ -106,7 +106,19 @@ export async function tallies(cloudflare: Cloudflare, account: string, script: s
   return "refused" in answer ? answer : { tallies: talliesOf(answer.result) };
 }
 
-/** `tally`'s share of failed invocations, 0 of none. */
+/** `tally`'s share of failed invocations, 0 of none: for the run's lines, never compared. */
 export function errorRate(tally: Tally): number {
   return tally.invocations === 0 ? 0 : tally.errors / tally.invocations;
+}
+
+/**
+ * Whether `fresh`'s error rate stands more than `margin` whole points above `before`'s, 0 of
+ * none, compared in whole numbers (cross-multiplied, as big integers): in floats a rate exactly
+ * `margin` above reads as more (2 of 100 and 7 of 100: 7.000000000000001 > 7).
+ */
+export function above(fresh: Tally, before: Tally, margin: number): boolean {
+  const [errors, invocations] = before.invocations === 0
+    ? [0n, 1n] : [BigInt(before.errors), BigInt(before.invocations)];
+  return 100n * BigInt(fresh.errors) * invocations
+    > (100n * errors + BigInt(margin) * invocations) * BigInt(fresh.invocations);
 }

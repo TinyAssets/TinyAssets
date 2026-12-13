@@ -1139,11 +1139,12 @@ describe("the deploy kit's facts", () => {
                        { ...ok, shares: [0, 100], soak_s: 30, floor: 10.5 },
                        { ...ok, shares: [0, 100], soak_s: 30, margin_pct: -1 },
                        { ...ok, shares: [0, 100], soak_s: 30, margin_pct: 100 },
-                       { ...ok, shares: [0, 100], soak_s: 30, margin_pct: "5" }]) {
+                       { ...ok, shares: [0, 100], soak_s: 30, margin_pct: "5" },
+                       { ...ok, shares: [0, 100], soak_s: 30, margin_pct: 2.5 }]) {
       expect(() => stagesOf(bad), JSON.stringify(bad)).toThrow("platform.json's stages are no " +
         "shares rising from 0 up to 100 with a soak and a hold of whole seconds above 0, whole " +
         "smoke retries of 0 or more, a floor of whole invocations above 0 and a margin of " +
-        "points from 0 to below 100");
+        "whole points from 0 to below 100");
     }
   });
 
@@ -3619,6 +3620,31 @@ describe("the rollout record and mode rollback", () => {
       expect(serving(noisy)[NAMES["gateway"]!]).toBe(`${gateway}@100`);
       expect(work.plan).toEqual(expect.arrayContaining(splitsRead("gateway", gateway,
         "30 of 150 invocations over its hold (20.0%)", "200 of 1000 (20.0%)")));
+    });
+
+    it("goes on at a split whose new version fails exactly the margin above its version " +
+       "before, and stops at one point more: compared in whole numbers, never in floats",
+       async () => {
+      // 2 of 100 and 2 + margin of 100: in floats 100 * 7 / 100 is 7.000000000000001, which
+      // read as more than 2 + 5.
+      const gateway = MADE_ID(WORKERS.indexOf("gateway") + 1);
+      const most = 2 + STAGES.marginPct;
+      const edge = world({ held: true, logged: fine({ "before-gateway": [98, 2],
+                                                       [gateway]: [100 - most, most] }) });
+      waited(edge);
+      const work = await runMode(edge, "dark", ["--yes"], RUN);
+      expect(serving(edge)[NAMES["gateway"]!]).toBe(`${gateway}@100`);
+      expect(work.plan).toEqual(expect.arrayContaining(splitsRead("gateway", gateway,
+        `${most} of 100 invocations over its hold (${most}.0%)`, "2 of 100 (2.0%)")));
+      const past = world({ held: true, logged: fine({ "before-gateway": [98, 2],
+                                                       [gateway]: [99 - most, most + 1] }) });
+      waited(past);
+      await expect(runMode(past, "dark", ["--yes"], RUN)).rejects.toThrow(
+        `${NAMES["gateway"]} at ${SPLITS[0]}%: ${gateway} failed ${most + 1} of 100 ` +
+        `invocations over its hold (${most + 1}.0%), its version before 2 of 100 (2.0%): more ` +
+        `than ${STAGES.marginPct} points above it`);
+      expect(serving(past)[NAMES["gateway"]!]).toBe(
+        `${gateway}@${SPLITS[0]},before-gateway@${100 - SPLITS[0]!}`);
     });
 
     it("lets errors decide nothing under the floor, saying the smoke or the read-back did",

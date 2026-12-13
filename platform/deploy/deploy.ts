@@ -218,7 +218,7 @@ import {
   STAGES, WORKER_FACTS, WORKERS,
 } from "./facts.ts";
 import { type Before, handedHold, sideAt, TREE } from "./handed.ts";
-import { errorRate, tallies, type Tally, tallyOf } from "./health.ts";
+import { above, errorRate, tallies, type Tally, tallyOf } from "./health.ts";
 import { FILTER_MAX, MINUTES, MINUTES_MAX, workerLogs } from "./logs.ts";
 import {
   BACK_INPUTS, backFrom, type Begin, copyBack, firstNightAfter, KEEP_DAYS, readableAt, recover,
@@ -2285,11 +2285,11 @@ interface AtSplit {
 /**
  * `at`'s errors over its hold, each version's, read from Workers Logs (`tallies`): once its
  * new version answered `floor` invocations, an error rate above its version before's by more
- * than `margin_pct` points throws, `stop` after it; under the floor its errors decide nothing,
- * and the line says what did. A read that fails, refused included, throws: never a pass. So
- * does one counting any version but those two, the only ones a split serves: a version id
- * Workers Logs name otherwise than the upload did would leave the new version's count empty,
- * read as under the floor.
+ * than `margin_pct` points (`above`, in whole numbers) throws, `stop` after it; under the
+ * floor its errors decide nothing, and the line says what did. A read that fails, refused
+ * included, throws: never a pass. So does one counting any version but those two, the only
+ * ones a split serves: a version id Workers Logs name otherwise than the upload did would
+ * leave the new version's count empty, read as under the floor.
  */
 async function healthy(run: Run, did: Reporter["did"],
                        { cloudflare, account }: Pick<Values, "cloudflare" | "account">,
@@ -2323,7 +2323,7 @@ async function healthy(run: Run, did: Reporter["did"],
   const said = `${where}: ${at.id} failed ${fresh.errors} of ${fresh.invocations} invocations ` +
     `over its hold (${rate(fresh)}), its version before ${before.errors} of ${
       before.invocations} (${rate(before)})`;
-  if (100 * errorRate(fresh) > 100 * errorRate(before) + STAGES.marginPct) {
+  if (above(fresh, before, STAGES.marginPct)) {
     throw new Error(`${said}: more than ${STAGES.marginPct} points above it${stop}`);
   }
   did(`${said}: within ${STAGES.marginPct} points`);

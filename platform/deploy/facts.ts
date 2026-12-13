@@ -169,7 +169,8 @@ export interface Stages {
 /**
  * `stages`, as `platform.json` writes them, read: shares rising from 0 or more, the last 100,
  * a soak and a hold of whole seconds above 0, a whole number of smoke retries, 0 or more, a
- * floor of whole invocations above 0, and a margin of points from 0 to below 100. Anything
+ * floor of whole invocations above 0, and a margin of whole points from 0 to below 100, so
+ * the split's compare stays in whole numbers (`health.ts` `above`). Anything
  * else throws.
  */
 export function stagesOf(stages: { readonly shares?: unknown; readonly soak_s?: unknown;
@@ -184,15 +185,16 @@ export function stagesOf(stages: { readonly shares?: unknown; readonly soak_s?: 
       || !shares.every((share, at) => typeof share === "number" && share >= 0
         && (at === 0 || share > shares[at - 1]))
       || !whole(soak, 1) || !whole(retries, 0) || !whole(hold, 1) || !whole(floor, 1)
-      || typeof margin !== "number" || !(margin >= 0 && margin < 100)) {
+      || !whole(margin, 0) || Number(margin) >= 100) {
     throw new Error("platform.json's stages are no shares rising from 0 up to 100 with a soak " +
                     "and a hold of whole seconds above 0, whole smoke retries of 0 or more, a " +
-                    "floor of whole invocations above 0 and a margin of points from 0 to below " +
-                    "100");
+                    "floor of whole invocations above 0 and a margin of whole points from 0 to " +
+                    "below 100");
   }
   return Object.freeze({ shares: Object.freeze([...shares as number[]]),
                          soakMs: Number(soak) * 1000, smokeRetries: Number(retries),
-                         holdMs: Number(hold) * 1000, floor: Number(floor), marginPct: margin });
+                         holdMs: Number(hold) * 1000, floor: Number(floor),
+                         marginPct: Number(margin) });
 }
 
 /**

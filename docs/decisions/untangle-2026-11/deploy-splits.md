@@ -51,6 +51,9 @@ The research came first (Fact 14).
    So does a read counting invocations of any version but the two a split serves, an answer
    out of shape: a version id Workers Logs name otherwise than `versions upload` did would
    leave the new version's count empty, read as under the floor (review 6319573124).
+   The margin is whole points and the compare is in whole numbers (`health.ts` `above`):
+   in floats 2 of 100 before and 7 of 100 new, exactly 5 points, read as more and stopped
+   (review 6319755727).
 3. **Before any change the plan proves the read** (`taken`): the doors' invocations of any
    version over the last hour. Not of the version they serve: before the cutover their only
    invocations are their cron's (every 10 minutes), so a version deployed minutes before had
