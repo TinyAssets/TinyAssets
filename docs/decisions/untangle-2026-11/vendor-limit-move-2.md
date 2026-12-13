@@ -22,6 +22,14 @@ subscription at its own time, and is held only where nothing else can take it.
   policy skips a fire, and pausing a schedule is a separate act (docs.temporal.io/schedule). So
   each fire is decided when it comes, and a fire nothing can take is skipped. The schedule is
   never paused.
+- **The notice store (review 6096b, 2026-12-13).** `Notices` keeps and lets go every owner
+  notice, by type, through `add`, `once`, `refused`, `state`, `outdated` and `saidGone`; and
+  `forgetSandbox` and the newest-1,000 prune, which read no type (`notices.ts`). The owner's
+  sources call them from 16 files, each with its own fixed types; only `runs.ts` names
+  `VENDOR_LIMIT`, through the run host (`launch.ts`), and `saidGone` had no other caller. A
+  call-site guard reads only what is spelled: a type in a variable, an alias, `.call` or
+  `state(type, subject, null)` passed it (review 6096b). A refusal in the store, where every
+  path ends, fails closed whatever the call's spelling.
 
 ## Decided
 
@@ -54,31 +62,54 @@ subscription at its own time, and is held only where nothing else can take it.
    - **Considered: deciding in a unit of its own before admission**, as `caughtUp` is. A source
      gone between the two units would start a scheduled run on the refused plan before its
      reset.
-2. **`#hold` and `#lift` go, and a limit's notice goes one way.** The settle writes no
-   schedule. A notice of a vendor's limit, one an agent, authority, engine and credential
-   (`vendorSubject`), now goes only by `Runs.#letGo`: words told (a batch's or a refused
-   call's settle's, `#limited`) replace the subject's others, and a run served on the
-   source, once settled, lets its holding notice go; but a holding notice goes only where
-   `#atLimit` then lists no limit of that engine and credential at any place. The notice
-   names no place, and a limit is a place's (one sign-in in the sandbox and on the owner's
-   computer may be two accounts, `vendor-limit-move.md` decision 1), so the let-go reads the
-   limit's own rows rather than a second key in the notice's words.
-   - **Two paths had let it go while the limit held a fire** (Fact 8): a run served at
-     another place (review 6096), and an upstream refusal on the same key, whose words
-     replaced the holding notice (review 6096a). Each was its own call of the notices'
-     removers, so the fix is one function they all go through, not a third check, and
-     `guards/vendor-notices.test.ts` holds that no other call removes or replaces a
-     `vendor_limit` notice. An upstream refusal now replaces the holding notice only where
-     no limit of it stands, and is told beside it otherwise; a holding notice told replaces
-     an upstream one.
+2. **`#hold` and `#lift` go, and a limit's notice is kept and let go one way.** The settle
+   writes no schedule. A notice of a vendor's limit, one a subject (`vendorSubject`: an
+   agent, authority, engine and credential), is kept and let go only by the store's
+   `Notices.limitNotice`, which keeps one notice a subject. Every other method of the store
+   refuses the type by throwing (`add`, `once`, `refused`, `state`, `outdated`), so no call
+   reaches one by any spelling. `limitNotice` is reached through one run-host method,
+   `noticeVendorLimit`, which only `Runs.#letGo` calls:
+   - words told (a batch's or a refused call's settle's, `#limited`) are kept, replacing the
+     subject's notice, when they are the holding words, or when `#atLimit` lists no limit of
+     that engine and credential at any place;
+   - a run served on the source, once settled, lets the subject's notice go, holding or
+     upstream, only where `#atLimit` then lists no limit of it at any place.
+   So an upstream notice ("none of its runs is kept off it") is never told while a limit of
+   its subject stands: the owner sees one notice a key, never two that disagree (review
+   6096b). The notice names no place, and a limit is a place's (one sign-in in the sandbox
+   and on the owner's computer may be two accounts, `vendor-limit-move.md` decision 1), so
+   `#letGo` reads the limit's own rows rather than a second key in the notice's words.
+   - **Three paths had let it go, or contradicted it, while the limit held a fire**
+     (Fact 8): a run served at another place (review 6096); an upstream refusal on the same
+     key, whose words replaced the holding notice (review 6096a); and the upstream words then
+     told beside it (review 6096b). A call-site guard could be evaded by a type in a
+     variable, an alias, `.call` or `state(type, subject, null)` (review 6096b), so the
+     refusal is the store's, which fails closed. `guards/vendor-notices.test.ts` now holds
+     only that `limitNotice` and `noticeVendorLimit` are named nowhere but their one caller
+     each.
+   - **Every other remover of a notice, and why it cannot reach a `vendor_limit` one:**
+     - `notices.ts`: `add`, `once`, `refused`, `state` and `outdated` throw on the type
+       before any write; `saidGone`, whose only caller was the let-go, is gone; the private
+       `#keyed` and `#insert` are reached only through those and `limitNotice`.
+     - `launch.ts`: the run host's `noticeOnce`, `noticeBeside` and `noticeState` pass
+       through to `once`, `refused` and `state`, which refuse it; its own calls name fixed
+       types. Its `noticeOutdated` and `noticeSaidGone` are gone.
+     - `definition.ts`: `outdated` and `state` with the instructions notices' fixed types,
+       refused if ever given this one.
+     - `owner-do.ts`, `import.ts` and every other caller: `add`, `once` or `state` with a
+       fixed type of its own, refused if ever given this one.
+     - `client-gone.ts`: `forgetSandbox`, the revoked sandbox's notices of every type. Left:
+       each goes with that sandbox (`revoked-sandbox-notices.md`), its schedules'
+       `VENDOR_HELD` saying why.
+     - The store's prune to the newest `NOTICES_KEPT` (1,000) notices of every type. Left: a
+       holding notice past it goes as any does, and the held schedule's `VENDOR_HELD` still
+       says why.
+     - `restore.ts`: replaces the whole table with the backup's, every type alike.
+     - A frozen migration's `agent_registration` delete (`schema.ts`): a fixed type.
    - **Considered: naming the place in the subject.** It splits one notice an agent, engine
      and credential into one a place, a second key to keep beside `#atLimit`'s.
-   - **Left, each with its reason:** the notice store's own bound (`NOTICES_KEPT`, the
-     newest 1,000 notices of every type: a holding notice past it goes as any does, and the
-     held schedule's `VENDOR_HELD` still says why); and a revoked client's sandbox's notices
-     (`Notices.forgetSandbox`), every one of which goes with that sandbox
-     (`revoked-sandbox-notices.md`), its schedules' `VENDOR_HELD` saying why as well.
-     Neither reads a notice's type.
+   - **Considered: rewording the upstream notice** to stand beside a holding one. Two notices
+     of one key would still say two things of it; one notice a subject says one.
    - The agent-wide let-go was true only while one served run released every schedule.
      Read per source, a run served on Codex ends nothing of Claude's plan's limit, which
      still keeps back the scheduled runs only that plan can take. Letting its notice go then
@@ -86,7 +117,8 @@ subscription at its own time, and is held only where nothing else can take it.
    - Behaviour changed with it: before, an upstream refusal or a served run on another source
      let the agent's schedules go back to a plan still at its limit. Now that plan stays last
      until its own reset or a run served on it, as for every other run (`vendor-limit-move.md`
-     decision 1).
+     decision 1). And a run served with no limit standing now lets an upstream notice go too,
+     since the provider has served it since.
 3. **The words.** The holding notice says where the agent's runs go until the reset or a run
    served on the refused source, scheduled runs among them, and what a schedule does where none
    can: "Where none can when a schedule fires, the fire starts no run before the reset, a
@@ -109,8 +141,9 @@ subscription at its own time, and is held only where nothing else can take it.
 6. **Against the Direction.** Direction 4: the strongest acceptable source ranks first and a
    limited one last. Direction 2: nothing engine-specific. Fact 15: only the vendor's stated
    reset or a run served on the source ends a limit (`#atLimit`), and only the owner's policy
-   admits a key. Fact 8: every held fire keeps `VENDOR_HELD`, and the notice stands while a
-   limit of its engine and credential does, at any place.
+   admits a key. Fact 8: every held fire keeps `VENDOR_HELD`, the notice stands while a
+   limit of its engine and credential does, at any place, and the store throws on any other
+   way to keep or let go a `vendor_limit` notice.
 
 ## What the recorders show
 
@@ -121,17 +154,20 @@ drives a vendor's limit or a schedule's fire.
 
 Found and fixed: the schedules' second decider, which held them at the settle, agent-wide, so
 the place rule never met their fire (one decision, `#pick`'s, read at the fire); the notices'
-agent-wide let-go, tied to that hold, and the notice removers' separate calls, two of which
-let a holding notice go while its limit held a fire (one let-go, `#letGo`, reading
-`#atLimit`'s rows, the one record of the limits, and a guard that no other call removes a
-`vendor_limit` notice); `#pick`'s match of a limit to a source, now one function
-(`limitsOn`) that the hold reads too. Gone: `#hold`, `#lift`, `heldSubject` and
-`VENDOR_BUSY` (each with one reader left, inlined). Left: a run a fire wrote waiting, placed
-at its turn as any waiting run (decision 1, owed below); the notice store's bound and a
-revoked sandbox's notices (decision 2). The diff adds no shim, alias, copied value,
-one-caller parameter, test-only hook, optional binding or special case. The migration's
-literal is the old `VENDOR_HELD` text as it was written, frozen with the migration, not a
-copy that must follow the constant.
+agent-wide let-go, tied to that hold, and the notice removers' separate calls, which let a
+holding notice go, or told an upstream one that contradicted it, while its limit held a fire
+(one store method, `limitNotice`, one notice a subject, reached only from `#letGo`, which reads
+`#atLimit`'s rows, the one record of the limits); `#pick`'s match of a limit to a source, now
+one function (`limitsOn`) that the hold reads too. Gone: `#hold`, `#lift`, `heldSubject`,
+`VENDOR_BUSY` (each with one reader left, inlined), `Notices.saidGone` and the run host's
+`noticeOutdated` and `noticeSaidGone`; the call-site deny-list guard shrinks to holding the one
+method's one caller, the store's refusal closing its evasions. The store's refusal of
+`VENDOR_LIMIT` in its general methods is the one place that type's rule lives, so no caller
+carries a check of its own. Left: a run a fire wrote waiting, placed at its turn as any waiting
+run (decision 1, owed below); the notice store's bound, a revoked sandbox's notices and a
+restore (decision 2). The diff adds no shim, alias, copied value, one-caller parameter,
+test-only hook or optional binding. The migration's literal is the old `VENDOR_HELD` text as it
+was written, frozen with the migration, not a copy that must follow the constant.
 
 ## Owed
 

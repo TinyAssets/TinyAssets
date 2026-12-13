@@ -1391,8 +1391,9 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       expect.stringMatching(/provider was busy/)]);
   });
 
-  it("keeps a key's notice of its limit when a later run on the key is refused by an upstream " +
-     "provider, its fires held still; once no limit of it stands, the upstream one replaces it",
+  it("keeps a key's notice of its limit, and tells none that says nothing is kept off it, when " +
+     "a later run on the key is refused by an upstream provider, its fires held still; once no " +
+     "limit of it stands, the upstream one replaces it, and a limit told again replaces that",
      async () => {
     const [model] = await catalog(ANTHROPIC);
     const r = await gated();
@@ -1427,21 +1428,23 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
     await refused({ state: "failed", limit: "account", reset });
     expect(await vendorNotices()).toEqual([expect.stringMatching(holds)]);
     // The owner's own run, which the pin places on A, refused by an upstream provider: A's
-    // limit stands, so its notice does, the upstream one told beside it, and a fire is held.
+    // limit stands, so its notice does, alone: none says nothing is kept off A while its
+    // fires are held, and a fire is held.
     await refused({ state: "failed", limit: "upstream" });
-    expect(await vendorNotices()).toEqual([expect.stringMatching(/provider was busy/),
-                                           expect.stringMatching(holds)]);
+    expect(await vendorNotices()).toEqual([expect.stringMatching(holds)]);
+    expect(await vendorNotices()).not.toContainEqual(
+      expect.stringMatching(/none of its runs is kept off it/));
     expect(await fired(r)).toEqual([]);
     expect(await r.sql("SELECT last_error FROM run_schedules"))
       .toEqual([{ last_error: VENDOR_HELD }]);
-    // A's own limit told again while it stands: its notice replaces the upstream one.
-    await refused({ state: "failed", limit: "account", reset });
-    expect(await vendorNotices()).toEqual([expect.stringMatching(holds)]);
     // A's reset passed: no limit of it stands, and the next upstream refusal replaces it.
     await r.sql("UPDATE runs SET vendor_reset = ? WHERE vendor_reset IS NOT NULL",
                 Date.now() / 1000 - 1);
     await refused({ state: "failed", limit: "upstream" });
     expect(await vendorNotices()).toEqual([expect.stringMatching(/provider was busy/)]);
+    // A's own limit told again: its notice replaces the upstream one.
+    await refused({ state: "failed", limit: "account", reset: reset + 60 });
+    expect(await vendorNotices()).toEqual([expect.stringMatching(holds)]);
   });
 });
 

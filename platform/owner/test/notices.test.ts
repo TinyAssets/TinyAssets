@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { WriteGate } from "../src/gate";
 import { Notices, NOTICES_KEPT } from "../src/notices";
 import { NOTICE_DETAIL } from "../../contract/src/limits";
+import { VENDOR_LIMIT } from "../../contract/src/run-events";
 import type { OwnerDO } from "../src/owner-do";
 import { MUSE, rig } from "./ledger-support";
 import { failure } from "./support";
@@ -102,5 +103,65 @@ describe("the owner's notices", () => {
     expect((await r.stub.noticeList(r.bind(null))).notices).toEqual([]);
     expect((await failure(() => r.stub.noticeList(r.bind(MUSE)))).message)
       .toBe("only the owner may read its notices");
+  });
+});
+
+describe("a vendor's limit's notices", () => {
+  it("are kept and let go only by limitNotice, one a subject: every other way refuses the type",
+     async () => {
+    const r = await rig();
+    const seen = await runInDurableObject(r.stub, async (_instance: OwnerDO, state) => {
+      const gate = new WriteGate(state.storage);
+      const notices = new Notices(gate.storage);
+      const subject = "main: pi refused a run on its API key";
+      const read = () => notices.list().map(({ type, detail, said }) => [type, detail, said]);
+      // Every other way to a notice refuses the type, whatever it would do.
+      const refusals = [
+        () => notices.add(VENDOR_LIMIT, `${subject} x`, 1),
+        () => notices.once(VENDOR_LIMIT, `${subject} x`, 1),
+        () => notices.refused(VENDOR_LIMIT, `${subject} x`, "said", 1),
+        () => notices.state(VENDOR_LIMIT, subject, null, 1),
+        () => notices.state(VENDOR_LIMIT, subject, `${subject} x`, 1),
+        () => notices.outdated(VENDOR_LIMIT, subject, `${subject} x`),
+      ].map((call) => {
+        try {
+          call();
+          return "kept";
+        } catch (error) {
+          return (error as Error).message;
+        }
+      });
+      const told = (detail: string | null, said: string | null, at: number) =>
+        gate.write(() => notices.limitNotice(subject, detail, said, at));
+      await gate.write(() => notices.add("probe", `${subject} another type`, 1));
+      await told(`${subject} holds`, "2026-12-14T00:00:00.000Z", 2);
+      const holding = read();
+      await told(`${subject} upstream`, null, 3);
+      const replaced = read();
+      await told(null, null, 4);
+      const gone = read();
+      await told(null, null, 5);  // nothing to let go: nothing written
+      const wrong = (() => {
+        try {
+          notices.limitNotice(subject, "another subject's words", null, 6);
+          return "kept";
+        } catch (error) {
+          return (error as Error).message;
+        }
+      })();
+      return { refusals, holding, replaced, gone, after: read(), wrong };
+    });
+    expect(seen.refusals).toEqual(Array(6).fill(
+      `a ${VENDOR_LIMIT} notice is kept and let go only by limitNotice`));
+    expect(seen.holding).toEqual([
+      [VENDOR_LIMIT, "main: pi refused a run on its API key holds", "2026-12-14T00:00:00.000Z"],
+      ["probe", "main: pi refused a run on its API key another type", null]]);
+    expect(seen.replaced).toEqual([
+      [VENDOR_LIMIT, "main: pi refused a run on its API key upstream", null],
+      ["probe", "main: pi refused a run on its API key another type", null]]);
+    expect(seen.gone).toEqual([
+      ["probe", "main: pi refused a run on its API key another type", null]]);
+    expect(seen.after).toEqual(seen.gone);
+    expect(seen.wrong).toBe(`a ${VENDOR_LIMIT} notice's detail does not start with its subject`);
   });
 });

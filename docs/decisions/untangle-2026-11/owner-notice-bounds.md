@@ -125,7 +125,8 @@ need a delete on every way a card ends, in three modules: a hidden link each.
    notice of a holding limit of theirs, whichever engine and credential it names
    (`Notices.saidGone`): none of them holds a schedule then. A hold lets go, the same way,
    every upstream notice of the agent and authority, which says their schedules keep their
-   times.
+   times. Changed by `vendor-limit-move-2.md` (decision 2): one notice a subject, kept and let
+   go only by `Notices.limitNotice`; `saidGone` is gone and `outdated` refuses the type.
 
    A state is read only at its own decision (a run's open or placement, its start, a read of
    the instructions, a connection's models read), each a read when nothing moved: as `once`
@@ -193,8 +194,9 @@ need a delete on every way a card ends, in three modules: a hidden link each.
      reset a later batch states.
      - Changed by `vendor-limit-move-2.md`: `#hold` is gone. Each schedule's fire is held
        only where nothing but the source at its limit can take it, so the words say what a
-       fire does there ("the fire starts no run before the reset"), and the notice goes
-       only by `Runs.#letGo`, once no place's limit of its engine and credential stands.
+       fire does there ("the fire starts no run before the reset"), and the notice is kept
+       and let go only by `Notices.limitNotice`, from `Runs.#letGo`, once no place's limit of
+       its engine and credential stands; the store's other methods refuse the type.
      - The parse (`contract/src/run-events.ts` `resetAt`) took any finite number, and
        `new Date(1e300 * 1000).toISOString()` throws: a VM stating such a reset threw in its
        batch's unit, before this PR too (found here, Fact 17). A reset is now a count of

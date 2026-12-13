@@ -1,103 +1,76 @@
 /**
- * The one let-go of a vendor's limit's notices (`untangle-2026-11/vendor-limit-move-2.md`
- * decision 2): a holding notice goes only where `#atLimit` lists no limit of its engine and
- * credential at any place, and only `Runs.#letGo` reads that. So no other path may remove or
- * replace a `vendor_limit` notice: twice a path that did (a run served at another place, an
- * upstream refusal on the same key) left a fire the limit held without its notice (reviews
- * 6096 and 6096a).
- *
- * In every owner source, a call that removes or replaces notices (`noticeOutdated`,
- * `noticeSaidGone`, and the store's own `outdated` and `saidGone`) of the type `VENDOR_LIMIT`
- * (the constant, or its value spelled) is inside `#letGo`; and in `runs.ts`, whose host calls
- * name the type as their first argument, the host's two are called nowhere else. A tripwire for
- * our own code's mistakes, as the alarm guard is.
+ * The one way to a vendor's limit's notice (`untangle-2026-11/vendor-limit-move-2.md`
+ * decision 2). The store refuses that type on every way but `Notices.limitNotice` (its
+ * `general`, held by `test/notices.test.ts`), so no spelling of another call reaches it. This
+ * guard holds the one way in: `limitNotice` is named only by the run host's
+ * `noticeVendorLimit` (`launch.ts`), and that only by `Runs.#letGo`, which reads whether a
+ * limit stands. A name counts wherever it is written, a reference, a property or a string, so
+ * an alias, a `.call` or an element access is found as a call is.
  */
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { VENDOR_LIMIT } from "../../contract/src/run-events";
 import { parse, reporter, workerSources } from "../../ci/kit/sources";
 
-/** The calls that remove or replace notices: the run host's, and the store's own. */
-const REMOVERS = new Set(["noticeOutdated", "noticeSaidGone", "outdated", "saidGone"]);
-/** The one source whose `#letGo` may make them for a vendor's limit. */
-const LETGO = { file: "owner/src/runs.ts", method: "#letGo" };
+/** Where each name may be written: its definitions and its one caller. */
+const ALLOWED: Readonly<Record<string, readonly { file: string; in: string }[]>> = {
+  limitNotice: [{ file: "owner/src/notices.ts", in: "limitNotice" },
+                { file: "owner/src/launch.ts", in: "notices" },
+                { file: "owner/src/launch.ts", in: "noticeVendorLimit" }],
+  noticeVendorLimit: [{ file: "owner/src/runs.ts", in: "noticeVendorLimit" },
+                      { file: "owner/src/launch.ts", in: "noticeVendorLimit" },
+                      { file: "owner/src/runs.ts", in: "#letGo" }],
+};
 
-/** The name a call calls: a method's or a function's. */
-function callee(call: ts.CallExpression): string | undefined {
-  const { expression } = call;
-  return ts.isPropertyAccessExpression(expression) ? expression.name.text
-    : ts.isIdentifier(expression) ? expression.text : undefined;
-}
-
-/** Whether `node` names the vendor's limit's notice type. */
-function vendorType(node: ts.Expression | undefined): boolean {
-  return node !== undefined && ((ts.isIdentifier(node) && node.text === "VENDOR_LIMIT")
-    || (ts.isStringLiteralLike(node) && node.text === VENDOR_LIMIT));
-}
-
-/** The method `node` is in, by its name as written (`#letGo`), or undefined. */
-function methodOf(node: ts.Node): string | undefined {
+/** The nearest named declaration `node` is in: a method's, an interface's, a property's. */
+function within(node: ts.Node): string | undefined {
   for (let at: ts.Node | undefined = node.parent; at !== undefined; at = at.parent) {
-    if (ts.isMethodDeclaration(at)) {
+    if ((ts.isMethodDeclaration(at) || ts.isMethodSignature(at) || ts.isInterfaceDeclaration(at)
+         || ts.isPropertySignature(at)) && at.name !== undefined) {
       return at.name.getText();
     }
   }
   return undefined;
 }
 
-/** Each call in `file` that removes or replaces a vendor's limit's notices outside `#letGo`. */
-function strays(fileName: string, source: string): { problems: string[]; inLetGo: number } {
+/** Each place in `fileName` that writes one of the names where it may not be. */
+function strays(fileName: string, source: string): string[] {
   const file = parse(fileName, source);
   const problems: string[] = [];
   const report = reporter(file, problems);
-  let inLetGo = 0;
   const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node)) {
-      const name = callee(node);
-      const host = name === "noticeOutdated" || name === "noticeSaidGone";
-      const vendor = name !== undefined && REMOVERS.has(name) && vendorType(node.arguments[0]);
-      const allowed = fileName === LETGO.file && methodOf(node) === LETGO.method;
-      if (vendor && allowed) {
-        inLetGo += 1;
-      } else if (vendor || (fileName === LETGO.file && host && !allowed)) {
-        report(node, `${name} of a vendor's limit's notices outside Runs.#letGo`);
-      }
+    const name = ts.isIdentifier(node) || ts.isPrivateIdentifier(node)
+      || ts.isStringLiteralLike(node) ? node.text : undefined;
+    const allowed = name === undefined || !Object.hasOwn(ALLOWED, name) ? undefined
+      : ALLOWED[name];
+    if (allowed !== undefined
+        && !allowed.some((one) => one.file === fileName && within(node) === one.in)) {
+      report(node, `${name} written outside its one caller`);
     }
     ts.forEachChild(node, visit);
   };
   visit(file);
-  return { problems, inLetGo };
+  return problems;
 }
 
-describe("a vendor's limit's notices", () => {
-  it("are removed or replaced only by Runs.#letGo, which reads whether a limit stands",
+describe("the one way to a vendor's limit's notice", () => {
+  it("is Notices.limitNotice, named by the host's noticeVendorLimit, named by Runs.#letGo",
      () => {
-    const problems: string[] = [];
-    let inLetGo = 0;
-    for (const [fileName, source] of workerSources()) {
-      if (!fileName.startsWith("owner/src/")) {
-        continue;
-      }
-      const found = strays(fileName, source);
-      problems.push(...found.problems);
-      inLetGo += found.inLetGo;
-    }
+    const problems = [...workerSources()]
+      .filter(([fileName]) => fileName.startsWith("owner/src/"))
+      .flatMap(([fileName, source]) => strays(fileName, source));
     expect(problems).toEqual([]);
-    // Both of its ways are there: a notice replaced by the words told, and one let go.
-    expect(inLetGo).toBe(2);
   });
 
-  it("finds a stray: a host call or a store call of the type outside #letGo", () => {
-    const stray = "class Runs {\n  #limited(run) {\n    this.#host.noticeOutdated(VENDOR_LIMIT, " +
-      "s, w);\n  }\n  #letGo(run) {\n    this.#host.noticeSaidGone(VENDOR_LIMIT, s, w);\n  }\n}\n";
-    expect(strays(LETGO.file, stray).problems).toEqual([
-      `${LETGO.file}:3: noticeOutdated of a vendor's limit's notices outside Runs.#letGo`]);
-    const store = `function f(o) {\n  o.notices.saidGone("${VENDOR_LIMIT}", s, w);\n}\n`;
-    expect(strays("owner/src/other.ts", store).problems).toEqual([
-      "owner/src/other.ts:2: saidGone of a vendor's limit's notices outside Runs.#letGo"]);
-    const typed = "class Runs {\n  #other() {\n    this.#host.noticeSaidGone(type, s, w);\n" +
-      "  }\n}\n";
-    expect(strays(LETGO.file, typed).problems).toHaveLength(1);
+  it("finds a stray however it is spelled", () => {
+    const runs = "class Runs {\n  #limited() {\n    const tell = this.#host.noticeVendorLimit;\n" +
+      "  }\n  #other() {\n    this.#host[\"noticeVendorLimit\"](s, null, null);\n  }\n}\n";
+    expect(strays("owner/src/runs.ts", runs)).toEqual([
+      "owner/src/runs.ts:3: noticeVendorLimit written outside its one caller",
+      "owner/src/runs.ts:6: noticeVendorLimit written outside its one caller"]);
+    const other = "function f(o) {\n  o.notices.limitNotice.call(o.notices, s, null, null, 1);\n" +
+      "}\n";
+    expect(strays("owner/src/other.ts", other)).toEqual([
+      "owner/src/other.ts:2: limitNotice written outside its one caller"]);
   });
 });

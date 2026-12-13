@@ -337,16 +337,11 @@ export interface RunHost {
   /** In the unit: the same, with data beside it (`Notices.refused`). */
   noticeBeside(type: string, detail: string, said: string): void;
   /**
-   * In the unit: `type`'s notices whose words start with `subject` let go, but `current`'s
-   * (`Notices.outdated`). For a vendor's limit, only `Runs.#letGo` calls it
-   * (`guards/vendor-notices.test.ts`).
+   * In the unit: the notice of a vendor's limit on `subject` kept as `detail`, `said` beside
+   * it, or let go with none (`Notices.limitNotice`, the one way to that notice). Only
+   * `Runs.#letGo` calls it (`guards/vendor-notices.test.ts`).
    */
-  noticeOutdated(type: string, subject: string, current: string): void;
-  /**
-   * In the unit: `type`'s notices whose words start with `subject` and say `words` after it
-   * let go (`Notices.saidGone`). For a vendor's limit, only `Runs.#letGo` calls it.
-   */
-  noticeSaidGone(type: string, subject: string, words: string): void;
+  noticeVendorLimit(subject: string, detail: string | null, said: string | null): void;
   /** Whose limit `run`'s vendor refused its calls for (`egress.ts` `limitOf`). A read. */
   limitOf(run: string): RunLimit | null;
   /** In the unit: the owner's notice of a state `subject` is in, or null (`Notices.state`). */
@@ -3270,41 +3265,38 @@ export class Runs {
   }
 
   /**
-   * In a unit: the owner told of the vendor's limit on `run`, one notice an agent, engine and
-   * credential, in the words of whose limit its vendor refused its calls for
-   * (`RunHost.limitOf`): an upstream provider's, which holds nothing (`#atLimit`), or a limit
-   * of the source's own, the reset beside the notice once one is stated; the other words
-   * let go as `#letGo` lets them. Its schedules are decided at each fire (`held`).
+   * In a unit: the owner told of the vendor's limit on `run` (`#letGo`), in the words of whose
+   * limit its vendor refused its calls for (`RunHost.limitOf`): an upstream provider's, which
+   * holds nothing (`#atLimit`), or a limit of the source's own, the reset beside the notice
+   * once one is stated. Its schedules are decided at each fire (`held`).
    */
   #limited(run: RunRow, reset: number | null, now: number): void {
     const limit = this.#host.limitOf(run.id);
-    const words = vendorNotice(run, servedRecord(run.source!)!.display_name, limit);
-    this.#letGo(run, now, words);
-    if (limit === "upstream" || reset === null) {
-      this.#host.noticeOnce(VENDOR_LIMIT, words);
-    } else {
-      this.#host.noticeBeside(VENDOR_LIMIT, words, new Date(reset * 1000).toISOString());
-    }
+    this.#letGo(run, now, {
+      words: vendorNotice(run, servedRecord(run.source!)!.display_name, limit),
+      said: limit === "upstream" || reset === null ? null
+        : new Date(reset * 1000).toISOString() });
   }
 
   /**
-   * In a unit: the one way a notice of `run`'s vendor's limit goes (`vendorSubject`'s, an
-   * agent, authority, engine and credential), as `told`'s words replace the others, or, with
-   * none told (a run served on its source), as the limit's end lets its holding notice go.
-   * A holding notice (`VENDOR_HOLDS`) goes only where `#atLimit` lists no limit of that
-   * engine and credential at any place, read from the limit's own rows: a limit is a
-   * place's and the notice names none, so neither a run served elsewhere nor an upstream
-   * refusal leaves a fire the limit holds without its notice (Fact 8). An upstream notice
-   * goes as a holding one is told.
+   * In a unit: the one way the notice of `run`'s vendor's limit is kept or let go
+   * (`RunHost.noticeVendorLimit`), one a `vendorSubject` (an agent, authority, engine and
+   * credential): `told`, its words and what is beside them, kept as that notice, or, with
+   * none told (a run served on its source), the notice let go. A holding notice told
+   * (`VENDOR_HOLDS`) is always kept. Anything else, an upstream refusal's words or a
+   * let-go, is written only where `#atLimit` lists no limit of that engine and credential
+   * at any place, read from the limit's own rows: a limit is a place's and the notice names
+   * none. So neither a run served elsewhere nor an upstream refusal leaves a fire the limit
+   * holds without its notice, and no upstream notice says nothing is kept off a source whose
+   * fires are held (Fact 8).
    */
-  #letGo(run: RunRow, now: number, told: string | null): void {
-    const subject = vendorSubject(run, servedRecord(run.source!)!.display_name);
-    const stands = this.#atLimit(run.agent, run.client, true, now).some((one) =>
-      one.source === run.source && one.credential === run.credential);
-    if (told !== null && (!stands || told.includes(VENDOR_HOLDS))) {
-      this.#host.noticeOutdated(VENDOR_LIMIT, subject, told);
-    } else if (told === null && !stands) {
-      this.#host.noticeSaidGone(VENDOR_LIMIT, subject, VENDOR_HOLDS);
+  #letGo(run: RunRow, now: number,
+         told: { readonly words: string; readonly said: string | null } | null): void {
+    if ((told !== null && told.words.includes(VENDOR_HOLDS))
+        || !this.#atLimit(run.agent, run.client, true, now).some((one) =>
+          one.source === run.source && one.credential === run.credential)) {
+      this.#host.noticeVendorLimit(vendorSubject(run, servedRecord(run.source!)!.display_name),
+                                   told?.words ?? null, told?.said ?? null);
     }
   }
 }

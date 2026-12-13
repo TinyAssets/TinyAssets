@@ -39,9 +39,9 @@ ADR-034 decision 7: on a subscription, "the vendor's own limits apply. A vendor'
    - Changed by `vendor-limit-move-2.md`: no settle moves or stops a schedule. Each fire is
      decided by the place rule (`Runs.held`), and held only where nothing but the source at
      its limit could take the run: a cron's fire is skipped, so it next fires at its first
-     time after the reset; a one-off waits to the reset. The mark stays, and the notice
-     goes only by `Runs.#letGo`, once no place's limit of its engine and credential
-     stands. The bullets below are as built then.
+     time after the reset; a one-off waits to the reset. The mark stays, and the notice is
+     kept and let go only by `Notices.limitNotice`, from `Runs.#letGo`, once no place's limit
+     of its engine and credential stands. The bullets below are as built then.
    - Changed by `vendor-limit-reset.md`: the reset is the run's, the later of its engine's and
      the one its vendor stated at the egress door, and a refused call's settle after the batch
      holds again, so either order holds alike.
