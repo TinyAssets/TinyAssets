@@ -70,7 +70,8 @@ owed rows join that branch, as the user asked: no gate system of our own here.
 
 1. **The table** (`docs/commitments.md`): one row per commitment, with its id, the commitment
    in plain words and its source, its proof, and its state (`proven`, `proven-by-test-only`,
-   or `owed:` naming the branch or `tasks.md` item that owes it). Its sources are `AGENTS.md`'s
+   or `owed:` naming the branch that owes it, which an unticked line of `tasks.md` or a decision
+   log schedules: `window-owed-check.md` decision 4). Its sources are `AGENTS.md`'s
    Direction, the Facts that are product promises (9, 11 and 15), ADR-032 to ADR-040, and
    ADR-040's placement commitments as the `place-` rows. Engineering rules (Facts 1, 2, 4, 5,
    6, 8, 10, 13, 14, 16, 17, and ADR-038's review check) are how we build, not promises, so they
@@ -107,7 +108,8 @@ owed rows join that branch, as the user asked: no gate system of our own here.
 5. **The guard** (`scripts/commitments.py`, run by `scripts/tests/test_commitments.py`): every
    backticked path in a proof is a file, every quoted name after it is in that file, an id is never
    repeated, a `proven` row names its `live:` run, a `proven-by-test-only` row cites a file, and an
-   `owed:` row names a branch or a `tasks.md` item. Each refusal has its own case. A test name is
+   `owed:` row names a branch an unticked line schedules (`window-owed-check.md` decision 4).
+   Each refusal has its own case. A test name is
    cited by a fragment from one source line, since names wrap across lines. A test file an anchored
    manifest edit cuts by hand (`isolation`'s `binder.test.ts`, `busy`'s `memory-counts.test.ts`,
    `erasure`'s `erasure.test.ts`, `kill`'s and `gradual`'s `deploy.test.ts`) is set aside on the dry

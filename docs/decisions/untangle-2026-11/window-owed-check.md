@@ -87,6 +87,9 @@ and either order merges.
   marked `anchors`, which the gate counts until it is exact.
 - #6068 (`untangle/no-model-call-guard`, 8411c3d20) moves `no-model-call` to
   `proven-by-test-only`, citing its guard.
+- #6070 (`untangle/place-app-2`, merged into this branch) proves `place-steer` and `place-app`
+  and adds `place-overrides`, owed to `untangle/place-app-overrides`, an open line of
+  `place-app-2.md`; the table now owes 11 rows.
 - #6034, #5692 and #5343 touch none of the table, the manifest, the parsers, `window.sh` or the
   workflow.
 
