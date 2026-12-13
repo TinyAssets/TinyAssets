@@ -19,7 +19,9 @@
  *   made for it (`test/binder.test.ts` "reaches no door with any binding but its stub's own,
  *   whatever its type"), and the entries hand no object. So these rules are what the binder's
  *   hold rests on: no other source reaches an owner's object, none reaches one by a bare owner
- *   name, and cross-owner traffic is the postmaster's alone (ADR-032 d2; `postmaster.md`).
+ *   name, and no binding the doors hand names a second owner (`built`), so no path between
+ *   owners is left in the doors: cross-owner traffic has no way but the postmaster's, once it
+ *   is built (ADR-032 d2; `postmaster.md`).
  * - Only `session.ts` reads the `Cookie` header, and only `directory.ts` touches the
  *   directory, whose keys hold no cookie or session hash.
  * - Only `connect.ts` reaches the gateway (`GATEWAY`), so a pasted key or an OAuth code

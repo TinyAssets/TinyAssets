@@ -367,8 +367,10 @@ export interface PairClaim {
  * A device's pairing code, as its poll presents it (`device.ts`): a routing-MAC token of the
  * `pair` kind, which only the owner's own object mints, verified here before any object is
  * reached; the owner it names, and its claim: that owner's `devicePairClaim` with the code's
- * secret's hash, which only the object can check against its pairing's row, fixed here. Null
- * for anything else, and for one past its time.
+ * secret's hash, which only the object can check against its pairing's row, fixed here. A
+ * claim grants: once the owner approved the pairing, it makes the presented key that owner's
+ * device (its `devices` row, which a `device` binding later acts by), so nothing but the
+ * code's MAC reaches it. Null for anything else, and for one past its time.
  */
 export function pairCode(env: DoorsEnv, code: unknown):
     { owner: string; claim: (claim: PairClaim) => Promise<DoorAnswer<"devicePairClaim">> } |

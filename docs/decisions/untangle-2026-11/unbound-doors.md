@@ -167,6 +167,22 @@ checkout`.
 
 - The authority E2B's events are billed under came from the route, but no test held it; the
   new `e2b-hooks.test.ts` case does.
+- Review 6092d of #6092 found three comments false while the doors stayed open, left to this
+  branch because it rewrites their lines (main `611d7a8e2`); each now says what this change
+  makes true:
+  - `ownerObject`'s doc (`doors/src/binder.ts`) said it served calls that grant nothing, naming
+    only the ring and E2B; but `pairCode` handed it to `devicePairClaim`, which inserts a
+    `devices` row for the presented `key_id` (`owner/src/devices.ts`) that a `device` binding
+    later acts by. `ownerObject` is gone, and `pairCode`'s doc says a claim grants that row,
+    so only the code's MAC reaches it.
+  - `sandboxRung`'s doc (`owner/src/runs.ts`) said only the doors' consumer reached it, when
+    any doors source could through `ownerObject`; it now says the doors reach it only through
+    `sandboxRungBy`, from a message of the ring queue's batch, and that it answers how many
+    runs were held, which the doors drop.
+  - The guard's header (`doors/guards/binder.test.ts`) said its rules made cross-owner traffic
+    the postmaster's alone; it now says what they and the binder hold: no source but the binder
+    reaches an owner's object, none by a bare name, and no binding names a second owner, so no
+    path between owners is left in the doors and the postmaster's will be the only one.
 - #6092 adds its own test of the three, "reaches each door that takes no binding only as its
   case here", through `ownerObject`; this branch's replaces it when main is merged after #6092
   lands, and the `postmaster` row's proof cell then cites this one (Owed).
