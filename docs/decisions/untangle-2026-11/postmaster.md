@@ -16,8 +16,9 @@ summarised here.
   own (`authority.ts` `filerOf`), its private rows in a key space of its own (`collections.ts`).
   It is the old stack's published-app room carried over (`post-c6-multiplayer`).
 - **Nobody reaches it, and nothing kept it so.** Every binder function wrote `caller` beside
-  `owner`, the same value 17 times; the binder guard held that only `binder.ts` writes a caller,
-  not what it writes. One edit there would have reached another owner's collections directly,
+  `owner`, in 18 places on main before this PR: the owner at fifteen, the platform's caller at
+  two (`bindPlatformFor`, `bindImport`), and at the sign-out the given binding's caller
+  copied; the binder guard held that only `binder.ts` writes a caller, not what it writes. One edit there would have reached another owner's collections directly,
   past any postmaster.
 - **None of the rest crosses owners:** rooms and mail are pairs inside one object; outside agents
   are the owner's own clients; the board is a collection; doorbell wakes ring the owner's own
@@ -86,8 +87,9 @@ summarised here.
      each builds again its stub's own binding", "reaches no bound door through the object of a
      call with no binding". On the wire nothing changes.
    - **The guard holds what the binder's hold rests on** (`doors/guards/binder.test.ts`): no
-     source but the binder names `getByName`, and in the binder only `bound` and `ownerObject`
-     do; no source names `idFromName`, `idFromString` or `newUniqueId`. A bound stub exposes no
+     source but the binder names an owner's object (`OWNER.getByName`; codemode and the sandbox
+     name their own namespaces' objects, `OWN_OBJECTS`), and in the binder only `bound` and
+     `ownerObject` do; no source names `idFromName`, `idFromString` or `newUniqueId`. A bound stub exposes no
      `id`. So the only way to an owner's object is what the binder hands, and a new cross-owner
      path needs a source the guard names, the postmaster's. `callDoor` takes the `Bound`, not a
      stub and a binding apart.
