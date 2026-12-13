@@ -158,8 +158,12 @@ move is the lane's admission of a waiting run, its choice one argument of the ru
   one: once the rule enumerates them (#5905, `untangle/place-unattended`), the app offers them
   as it offers your computer. Done in part (`fix/place-app-nits`): "Move to your AI app", as
   its run's `movable` lists it; naming which one is owed on its own line below.
-- [ ] The app naming which AI app a run is on or moves to, and its hand-off's state
-  (`untangle/place-app-2`, with `place-unattended.md`'s line).
+- [x] ~~The app naming which AI app a run is on or moves to, and its hand-off's state
+  (`untangle/place-app-2`, with `place-unattended.md`'s line).~~ Cut from `place-app-2`
+  (`place-app-2.md`'s Owed); owed anew on the next line.
+- [ ] The app naming which AI app a run is on or moves to, and its hand-off's state, before
+  the window (`untangle/place-app-overrides`, with `place-unattended.md`'s line; owed in
+  `place-app-2.md`).
 - [x] ~~After the cutover: the full overrides UI (an agent's `places`, `default_places`, the
   owner's orders), the vendors' own connects first and an API key second with the one
   question a key-only owner's connect asks, a pin shown apart ("Always use this key for this
@@ -167,9 +171,15 @@ move is the lane's admission of a waiting run, its choice one argument of the ru
   (`tasks.md` PL9's line, `untangle/place-app-2`).~~ Moved before the window by
   `untangle/commitments-table`: ADR-040's Consequences put the placement lanes ahead of the
   cutover, so "after the cutover" was our own cut. On its own line below.
-- [ ] Before the window: the full overrides UI (an agent's `places`, `default_places`, the
+- [x] ~~Before the window: the full overrides UI (an agent's `places`, `default_places`, the
   owner's orders), the vendors' own connects first and an API key second with the one
   question a key-only owner's connect asks, a pin shown apart ("Always use this key for this
   agent"), the fallback switch on its own, and the steer before a sandbox opens (`tasks.md`
   PL9's line, `untangle/place-app-2`; the commitments table's `place-app` and `place-steer`
-  rows, which the window waits on).
+  rows, which the window waits on).~~ Done in `place-app-2.md`: the connects in decision 2's
+  order, the key-only question, the pin shown apart, the fallback switch and the steer (the
+  `place-app` and `place-steer` rows, proven by test). The overrides UI is owed anew on the
+  next line.
+- [ ] Before the window: the full overrides UI (an agent's `places`, `default_places`, the
+  owner's orders) (`tasks.md` PL9's line, `untangle/place-app-overrides`, owed in
+  `place-app-2.md`; the commitments table's `place-overrides` row, which the window waits on).

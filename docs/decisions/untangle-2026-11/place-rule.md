@@ -198,8 +198,8 @@ their check living in the policy document; the ranking's `place`; the starter's 
   presence, and a device run's lease and commands are PL5's (`untangle/device-runner`). Done in
   `device-run.md` (`untangle/device-run`).
 - [x] "Move to…" one run, and the app's offer, pin and fallback switch written to the owner's
-  policy (`untangle/place-app`). Done for one waiting run and the offer (`place-app.md`); the
-  pin shown apart and the fallback switch are owed there (`untangle/place-app-2`).
+  policy (`untangle/place-app`). Done for one waiting run and the offer (`place-app.md`), and
+  the pin shown apart and the fallback switch (`place-app-2.md`).
 - [ ] A subscription at its vendor's limit: the next run goes to another subscription or waits,
   never a key by default (`untangle/vendor-limit-stop`).
   - Its key-side analogue, the next model on the same key, is the vendor's own fallback list
