@@ -1,11 +1,13 @@
 # no-model-call-guard as built (2026-12-13)
 
-`untangle/no-model-call-guard`: a guard that fails when our code, a Worker or a runner, makes
-a model call of its own (ADR-039 2.2: the platform makes no model call of its own; every
-model call is a run of the owner's agent on the owner's source). It is the proof the commitments table's `no-model-call`
-row owes (#6065, `untangle/commitments-table`), whose one test held the gateway's HTTP door
-alone (`platform/gateway/test/entry.test.ts` "serves no model call over fetch: /v1/messages is
-gone with the in-object loop"). Read at main 59d510afc (#6060).
+`untangle/no-model-call-guard`: a guard that fails when our code that runs (a Worker, a
+runner, a computer's app, helper or installer, or a doors page in the owner's browser) makes
+a model call of its own or reaches the network where no table allows it (ADR-039 2.2: the
+platform makes no model call of its own; every model call is a run of the owner's agent on
+the owner's source). It is the proof the commitments table's `no-model-call` row owes
+(#6065, `untangle/commitments-table`), whose one test held the gateway's HTTP door alone
+(`platform/gateway/test/entry.test.ts` "serves no model call over fetch: /v1/messages is gone
+with the in-object loop"). Read at main 59d510afc (#6060).
 
 ## Research (Fact 14), before the build
 
@@ -99,15 +101,36 @@ so it cannot single out `meter.ts`.
    `isTypeAssignableTo`): the runtime's (`fetch`, `globalThis.fetch`, `globalThis[("fetch")]`,
    `self["fetch" as const]`), a package's (Electron's `net.fetch`) or one handed to our code
    as a parameter, property or field (`this.#o.fetch`, `relay.fetch`, an install's `fetch`);
-   each call of a handed fetch counts where it is. An opener is a declaration named by its
-   package and enclosing names (`@types/node:net.connect`, `undici:request`,
-   `electron:Electron.Shell.openExternal`, `@cloudflare/workers-types:WebSocket`), called,
-   constructed or handed on. Not a reach: a function of ours with a body (read where its body
-   is: `trustedFetch`, `sendWith(...)`), a binding's fetch (`Fetcher.fetch`, a service or
+   each call of a handed fetch counts where it is. An opener (review 6319050255; research
+   section 8) is what opens a connection or sends a request, called, constructed or handed
+   on, on whatever value it is reached: made here, handed in, or a package's own (undici's
+   global dispatcher, Node's global agent). So a class counts where its construction connects
+   (a WebSocket, an event stream, undici's `WebSocketStream`, Node's `http.ClientRequest`),
+   and otherwise each function and method that connects or sends: a Worker's socket, a
+   page's `sendBeacon`; Node's `net`, `tls`, `http`, `https`, `http2` and `dgram`
+   (`connect`, `createConnection`, `request`, `get`, `send`: a socket's connect, an agent's
+   `createConnection`, a datagram's send); undici's functions and every dispatcher's
+   `request`, `stream`, `pipeline`, `dispatch`, `connect` and `upgrade`; Electron's request,
+   WebSocket, window load, downloads, browser open, `preconnect` and `checkForUpdates`.
+   `OPENERS` holds each by name within its package or module (`keyOf`), not by a key per
+   class: undici's `Agent`, `ProxyAgent`, `Pool`, `Client` and the rest each redeclare
+   `dispatch` or `connect` under their own class, so a dispatcher undici adds is held too. A
+   dispatcher's construction is none, its methods are: a dispatcher reached with no
+   construction of ours (`getGlobalDispatcher()`, one handed in) is still found, as a handed
+   fetch is. Not a reach: a function of ours with a body (read where its body is:
+   `trustedFetch`, `sendWith(...)`), a binding's fetch (`Fetcher.fetch`, a service or
    Durable Object stub: a Worker of ours), a request handler (it takes a `Request`, not a
-   URL). The name-based rule and its round-1 exceptions in the isolation kit are gone: the kit
-   is main's but for three exports the guard uses (`wrapper`, `unwrapped`, `walk`). The
-   Workers' counts stand but E2B's transport (6: its handed fetch stored, and each call) and
+   URL), and the object of a member read whose value is no function (`WebSocket.CLOSED`; a
+   read that is one, `fetch.call`, hands it on). As decision 2 holds a model call's name, an
+   opener's name the compiler cannot resolve fails, allowed nowhere: the runtime's (`fetch`,
+   `WebSocket`, `EventSource`, `WebSocketStream`, `XMLHttpRequest`, `sendBeacon`) read on an
+   `any` receiver (`(globalThis as any).fetch`, a page's undeclared `window.fetch`) or named
+   where nothing declares it (a page's `XMLHttpRequest`), and in a file that reaches an
+   import of undici, Electron or a Node network module, each `OPENERS` name on an `any`
+   receiver (only there, since the pages' records carry their own `request` and `connect`).
+   The name-based rule and its round-1 exceptions in the isolation kit are gone: the kit is
+   main's but for three exports the guard uses (`wrapper`, `unwrapped`, `walk`). The Workers'
+   counts stand but E2B's transport (6: its handed fetch stored, and each call) and
    `meter.ts` (1: its caller's fetch handed to pi-ai).
 4. **No Worker binds Workers AI**, read from every config, top level and environments, in the
    same guard, so the doors', files' and sandbox's configs are held too.
@@ -126,8 +149,10 @@ so it cannot single out `meter.ts`.
    (`desktop/helper/`), installer (`desktop/install/`) and runner (`desktop/runner/`), and the
    doors' pages in the owner's browser (`doors/app/`: a call they make to our doors would be
    the platform's); and every module those reach by relative specifiers (`contract/src/device.ts`
-   among them), through the kit's `walk`. Not read: a computer's build scripts
-   (`desktop/build/`, a release's, on CI), tests, and what a Worker imports as data
+   among them), through the kit's `walk`. Not read: operator tools, which run neither on a
+   Worker nor on the owner's computer (a computer's build scripts, `desktop/build/`, at a
+   release, on CI; the deploy kit, `deploy/`, from a manual workflow; the cutover's importer,
+   `import/`, run by an operator in the window), tests, and what a Worker imports as data
    (decision 5). `NETWORK_SITES` names each of 37 files' reaches with its reason: the
    Workers' 8, the sandbox runner's 10 (undici's pool under the loader's trust, the decide
    hook, an install's handed fetch, the door and egress probes, the loopback forwarder, the
@@ -136,8 +161,10 @@ so it cannot single out `meter.ts`.
    poll and each relayed fetch) and installer's 3 (an engine's packages, the pinned runtime,
    a release's files and attestation), the app's 7 (its API, sign-in and pairing, pages opened
    in the owner's browser, the window's loads, the link's socket, the helper's local socket)
-   and the doors' 3 pages (calls to the doors' own origin, and `WebSocket.CLOSED` read twice
-   in `api.js`). Compiling and typing all of it takes 21 to 31 s on a loaded four-core host,
+   and the doors' 3 pages (calls to the doors' own origin; `api.js`'s 3 since round 3, its
+   `WebSocket.CLOSED` and `WebSocket.CONNECTING` reads no longer counted). The sandbox
+   runner's egress probe stays at 5: its datagram socket's `send` counts where
+   `createSocket` did. Compiling and typing all of it takes 21 to 31 s on a loaded four-core host,
    past the ci/guards medium budget (4 x 3,883 ms), so the tree test is tagged large
    (`ci/classes.ts`), as the doors' answer reads are, and runs in the sizes leg; the probes
    compile one file each, 1 to 4 s.

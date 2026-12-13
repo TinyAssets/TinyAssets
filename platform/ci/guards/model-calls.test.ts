@@ -11,8 +11,10 @@
  *   owner's browser (`doors/app/`, whose calls to our doors would be the platform's); and every
  *   module those reach by relative specifiers. What a Worker imports as data (its config's
  *   `rules`) is none: the sandbox Worker's is the runner's bundle, built from the runner's
- *   sources, which are read as themselves. A computer's build scripts (`desktop/build/`) run
- *   at a release, on CI, not on the owner's computer.
+ *   sources, which are read as themselves. Operator tools are none, run neither on a Worker
+ *   nor on the owner's computer: a computer's build scripts (`desktop/build/`, at a release,
+ *   on CI), the deploy kit (`deploy/`, from a manual workflow) and the cutover's importer
+ *   (`import/`, run by an operator in the window).
  * - **pi-ai's imports**: each value a file takes of pi-ai, by name (a namespace, default or
  *   `export *` takes every name, `*`). A type import runs nothing.
  * - **Model calls**: each reference to a member that asks a model (`CALLS`: pi-ai's, held to
@@ -28,11 +30,22 @@
  *   `globalThis[("fetch")]`), a package's (Electron's `net.fetch`, undici's) or one handed to
  *   our code as a value (a parameter, a property, a stored field: `this.#o.fetch`), a fetch
  *   being any function that takes a URL's text, answers a `Promise<Response>` and that the
- *   runtime's fetch could stand in for; and each reference to an opener that is no fetch
- *   (`OPENERS`: a WebSocket, a Worker's socket, Node's `net`, `tls`, `http`, `https`, `http2`
- *   and `dgram` openers, undici's, Electron's request, WebSocket, window load and browser
- *   open). A function of ours with a body is read where its body is, a binding's fetch reaches
- *   a Worker or an object of ours, and a type or a store into a field reads nothing.
+ *   runtime's fetch could stand in for; and each opener that is no fetch, called, constructed
+ *   or handed on (`OPENERS`, by name in its package or module): what opens a connection or
+ *   sends a request, on whatever value it is reached. A class whose construction connects (a
+ *   WebSocket, an event stream, Node's `http.ClientRequest`), or else each function or method
+ *   that connects or sends: a Worker's socket, a page's beacon, Node's `net`, `tls`, `http`,
+ *   `https`, `http2` and `dgram` (a socket's `connect`, an agent's `createConnection`, a
+ *   datagram's `send`), undici's functions and every dispatcher's `request`, `stream`,
+ *   `pipeline`, `dispatch`, `connect` and `upgrade` (its global one's too), and Electron's
+ *   request, WebSocket, window load, download, browser open, preconnect and update check. A
+ *   function of ours with a body is read where its body is, a binding's fetch reaches a Worker
+ *   or an object of ours, and a type, a store into a field or a constant read off an opener
+ *   (`WebSocket.CLOSED`) opens nothing. As for a model call, an opener's name the compiler
+ *   cannot resolve fails, allowed nowhere: the runtime's on an `any` receiver
+ *   (`(globalThis as any).fetch`, a page's undeclared `window.fetch`) or undeclared (a page's
+ *   `XMLHttpRequest`), and in a file that reaches an import of a network module, each
+ *   `OPENERS` name on an `any` receiver.
  * - **Workers AI**: no Worker's config binds `ai`, at top level or in an environment.
  *
  * Each finding is allowed in its file with its reason (`PI_IMPORTS`, `CALL_SITES`,
@@ -41,10 +54,11 @@
  * source records is found by where the fetch is, and one spelled in code is the vendor-name
  * guard's (`vendor-names.test.ts`). What it does not see, each a reviewer's: a member read by
  * a computed key (`models[name]()`), a pi-ai object handed to a type of our own and called
- * through it, a fetch or opener reached through an `any` value (`Reflect.get(globalThis, x)`,
- * an untyped page's import), a module named in a string of code a process runs, what a
- * process the runner starts does (the engine, the owner's own), a page's navigation (a link,
- * a form), and an allowed reach retargeted while its count stands.
+ * through it, a fetch or opener reached through an `any` value by a computed key or a call
+ * (`Reflect.get(globalThis, x)`, an untyped page's import), a module named in a string of
+ * code a process runs, what a process the runner starts does (the engine, the owner's own),
+ * a page's navigation (a link, a form), DNS (a lookup asks no model), and an allowed reach
+ * retargeted while its count stands.
  */
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generative-ai.lazy";
@@ -214,9 +228,8 @@ const NETWORK_SITES: readonly Site[] = Object.freeze([
     reason: "the app's link to its owner's object, Electron's WebSocket" },
   { file: "desktop/app/store.ts", count: 1, reason: "the helper's local socket" },
   // The doors' pages, in the owner's browser: each call is to the doors' own origin.
-  { file: "doors/app/api.js", count: 5,
-    reason: "the token exchange, each API call, and the agent's socket: one WebSocket opened, " +
-            "and its constants read twice" },
+  { file: "doors/app/api.js", count: 3,
+    reason: "the token exchange, each API call, and the agent's socket, a WebSocket" },
   { file: "doors/app/connected.js", count: 1, reason: "a connection's OAuth finish" },
   { file: "doors/app/signed-in.js", count: 1, reason: "the token exchange" },
 ]);
@@ -289,10 +302,12 @@ function sources(): ReadonlyMap<string, string> {
 }
 
 /**
- * Whether a module `path` reaches by relative imports in `all`, itself among them, names one
- * of `CALLS`' packages: only there can the compiler resolve a member to that package's own.
+ * Whether a module `path` reaches by relative imports in `all`, itself among them, one whose
+ * text `names` says names a package (one of `CALLS`', or a network module): only there can
+ * the compiler resolve a member to that package's own.
  */
-function reachesCalls(path: string, all: ReadonlyMap<string, string>): boolean {
+function reaching(path: string, all: ReadonlyMap<string, string>,
+                  names: (text: string) => boolean): boolean {
   const seen = new Set<string>();
   const queue = [path];
   while (queue.length > 0) {
@@ -302,7 +317,7 @@ function reachesCalls(path: string, all: ReadonlyMap<string, string>): boolean {
       continue;
     }
     seen.add(at);
-    if ([...CALLS.keys()].some((name) => text.includes(name))) {
+    if (names(text)) {
       return true;
     }
     queue.push(...relativeLoads(at, text, (each) => all.has(each)));
@@ -387,18 +402,18 @@ function taken(files: ReadonlyMap<string, string>, pkg: string): Hit[] {
 
 const NAMES: ReadonlySet<string> = new Set([...CALLS.values()].flat());
 
-/** The node naming a member `NAMES` holds, read from an object, or null. */
-function memberRead(node: ts.Node): ts.Node | null {
-  if (ts.isPropertyAccessExpression(node) && NAMES.has(node.name.text)) {
+/** The node naming a member `names` holds, read from an object, or null. */
+function memberRead(node: ts.Node, names: ReadonlySet<string>): ts.Node | null {
+  if (ts.isPropertyAccessExpression(node) && names.has(node.name.text)) {
     return node.name;
   }
   if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)
-      && NAMES.has(node.argumentExpression.text)) {
+      && names.has(node.argumentExpression.text)) {
     return node.argumentExpression;
   }
   if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
     const key = node.propertyName ?? node.name;
-    if ((ts.isIdentifier(key) || ts.isStringLiteralLike(key)) && NAMES.has(key.text)) {
+    if ((ts.isIdentifier(key) || ts.isStringLiteralLike(key)) && names.has(key.text)) {
       return key;
     }
   }
@@ -499,13 +514,14 @@ function modelCalls(files: ReadonlyMap<string, string>, at: Compiled): Call[] {
     if (!files.has(path)) {
       continue;
     }
-    const reaches = reachesCalls(path, all);
+    const reaches = reaching(path, all,
+                             (text) => [...CALLS.keys()].some((name) => text.includes(name)));
     const visit = (node: ts.Node): void => {
       if (ts.isStringLiteralLike(node) && node.text === SAMPLING) {
         calls.push({ file: path, line: lineOf(file, node), what: SAMPLING, pkg: "sampling",
                      handsFetch: false });
       }
-      const read = memberRead(node);
+      const read = memberRead(node, NAMES);
       if (read !== null) {
         const name = (read as ts.Identifier | ts.StringLiteral).text;
         const receiver = ts.isBindingElement(node) ? node.parent
@@ -530,30 +546,53 @@ function modelCalls(files: ReadonlyMap<string, string>, at: Compiled): Call[] {
   return calls;
 }
 
+/** The runtime's openers that are no fetch, by name: what a page or a Worker opens. */
+const RUNTIME_OPENERS = ["WebSocket", "EventSource", "WebSocketStream", "XMLHttpRequest",
+  "sendBeacon"];
+
+/** What Node's network modules open or send by: a function, or a method on any object. */
+const NODE_OPENERS = ["connect", "createConnection", "request", "get", "send", "ClientRequest"];
+
+/** undici's (and its types' copy in Node): each function, and each dispatcher's method. */
+const UNDICI_OPENERS = ["fetch", "request", "stream", "pipeline", "dispatch", "connect",
+  "upgrade", "WebSocket", "EventSource", "WebSocketStream"];
+
 /**
- * The network's openers that are no fetch, by declaration (`keyOf`): a WebSocket, an event
- * stream, a socket's connect, an HTTP request, a datagram socket, a page's beacon, and a
- * window's load. A fetch needs no row: its type says it (`fetchLike`).
+ * The network's openers that are no fetch, by declaration (`keyOf`): a declaration under a
+ * scope here whose own name is one of the scope's. Each is what opens a connection or sends a
+ * request, matched on whatever value it is reached (made here, handed in, or a package's own:
+ * undici's global dispatcher, Node's global agent): a class whose construction connects (a
+ * WebSocket, an event stream, Node's hand-built request), or else each function and method
+ * that connects or sends (undici's dispatchers, which redeclare `dispatch` or `connect` each
+ * under its own class, Node's sockets and agents, a datagram's send). By name in a scope, so a
+ * dispatcher a package adds is one too. A fetch needs no row: its type says it (`fetchLike`).
  */
-const OPENERS: readonly string[] = Object.freeze([
+const OPENERS: ReadonlyMap<string, readonly string[]> = new Map([
   // The runtime's (a Worker's, a page's, Node's), and a Worker's socket.
-  "@cloudflare/workers-types:WebSocket", "@cloudflare/workers-types:EventSource",
-  "@cloudflare/workers-types:cloudflare:sockets._connect", "@types/node:WebSocket",
-  "@types/node:EventSource",
-  // Node's modules.
-  "@types/node:net.connect", "@types/node:net.createConnection", "@types/node:net.Socket.connect",
-  "@types/node:tls.connect", "@types/node:http.request", "@types/node:http.get",
-  "@types/node:https.request", "@types/node:https.get", "@types/node:http2.connect",
-  "@types/node:dgram.createSocket",
-  // undici's, beside its fetch.
-  "undici:fetch", "undici:request", "undici:stream", "undici:pipeline", "undici:connect",
-  "undici:upgrade", "undici:WebSocket", "undici:EventSource",
-  // Electron's, beside `net.fetch` and a session's fetch.
-  "electron:Electron.Net.request", "electron:Electron.WebSocket",
-  "electron:Electron.BrowserWindow.loadURL", "electron:Electron.WebContents.loadURL",
-  "electron:Electron.WebContents.downloadURL", "electron:Electron.Session.downloadURL",
-  "electron:Electron.Shell.openExternal",
+  ["@cloudflare/workers-types:", [...RUNTIME_OPENERS, "_connect"]],
+  ["@types/node:", RUNTIME_OPENERS],
+  ...["net", "tls", "http", "https", "http2", "dgram"]
+    .map((module) => [`@types/node:${module}.`, NODE_OPENERS] as const),
+  ["undici:", UNDICI_OPENERS],
+  ["undici-types:", UNDICI_OPENERS],
+  // Electron's, beside `net.fetch` and a session's fetch: a request, a window's load, a
+  // download, a page opened in the owner's browser, a connection made ahead, an update check.
+  ["electron:", ["request", "WebSocket", "loadURL", "downloadURL", "createInterruptedDownload",
+                 "openExternal", "preconnect", "checkForUpdates"]],
 ]);
+
+/** Whether `key` (`keyOf`) declares an opener (`OPENERS`). */
+const opens = (key: string): boolean => [...OPENERS].some(([scope, names]) =>
+  key.startsWith(scope)
+  && names.includes(key.slice(Math.max(key.lastIndexOf("."), key.lastIndexOf(":")) + 1)));
+
+/**
+ * An import of a module whose openers the compiler can name (undici, Electron, Node's network
+ * modules): a file that reaches one, by relative imports, and reads an opener's name on a
+ * receiver the compiler cannot resolve fails.
+ */
+const NETWORK_IMPORT = new RegExp("(?:from|import|require)\\s*\\(?\\s*[\"'](?:undici|electron" +
+                                  "|(?:node:)?(?:net|tls|https?|http2|dgram))[\"']");
 
 /**
  * A binding's fetch (a service's, a Durable Object stub's): it reaches a Worker or an object of
@@ -629,6 +668,15 @@ const stored = (node: ts.Node): boolean => ts.isBinaryExpression(node.parent)
   && node.parent.left === node && node.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
 
 /**
+ * Whether `node` is the object of a member read whose value is no function
+ * (`WebSocket.CLOSED`): no reach itself. One that is (`fetch.bind`) hands it on.
+ */
+const readFrom = (node: ts.Node, checker: ts.TypeChecker): boolean =>
+  (ts.isPropertyAccessExpression(node.parent) || ts.isElementAccessExpression(node.parent))
+  && node.parent.expression === node
+  && checker.getTypeAtLocation(node.parent).getCallSignatures().length === 0;
+
+/**
  * Whether `type` is a fetch: a function that takes a URL's text first, answers a
  * `Promise<Response>` (not `any`, nor a promise of `any`: an IPC call is none), and that the
  * runtime's fetch could stand in for.
@@ -685,7 +733,8 @@ function reaches(files: ReadonlyMap<string, string>, at: Compiled): Hit[] {
           || declared(node) ? null : node
         : ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)
             || ts.isCallExpression(node) ? node : null;
-      if (expression !== null && !inType(expression) && !stored(expression)) {
+      if (expression !== null && !inType(expression) && !stored(expression)
+          && !readFrom(expression, checker)) {
         const type = ts.isShorthandPropertyAssignment(expression.parent)
           ? checker.getTypeOfSymbol(checker.getShorthandAssignmentValueSymbol(expression.parent)!)
           : checker.getTypeAtLocation(expression);
@@ -693,8 +742,7 @@ function reaches(files: ReadonlyMap<string, string>, at: Compiled): Hit[] {
         const declarations = (plain.getSymbol() ?? plain.aliasSymbol)?.declarations ?? [];
         const keys = declarations.map(keyOf);
         const runs = plain.getCallSignatures().length + plain.getConstructSignatures().length > 0;
-        const opener = runs ? keys.find((key) => key !== null && OPENERS.includes(key))
-          : undefined;
+        const opener = runs ? keys.find((key) => key !== null && opens(key)) : undefined;
         const fetch = opener === undefined && declarations.length > 0
           && !bound(expression, checker)
           && !declarations.some((each, i) => keys[i] === null && withBody(each))
@@ -704,6 +752,47 @@ function reaches(files: ReadonlyMap<string, string>, at: Compiled): Hit[] {
           hits.push({ file: path, line: lineOf(file, expression),
                       what: opener ?? keys.find((key) => key !== null) ?? HANDED });
         }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(file);
+  }
+  return hits;
+}
+
+/**
+ * Each opener's name in `files` the compiler cannot resolve, which no table allows: the
+ * runtime's (`fetch`, `RUNTIME_OPENERS`) read on an `any` receiver (`(globalThis as any).fetch`,
+ * a page's undeclared `window.fetch`) or named where nothing declares it (a page's
+ * `XMLHttpRequest`); and in a file that reaches an import of a network module
+ * (`NETWORK_IMPORT`), each `OPENERS` name read on an `any` receiver.
+ */
+function unresolvedReaches(files: ReadonlyMap<string, string>, at: Compiled): Hit[] {
+  const hits: Hit[] = [];
+  const all = new Map([...sources(), ...files]);
+  const runtime: ReadonlySet<string> = new Set(["fetch", ...RUNTIME_OPENERS]);
+  const every: ReadonlySet<string> = new Set([...runtime, ...[...OPENERS.values()].flat()]);
+  const { checker } = at;
+  for (const [path, file] of at.files) {
+    if (!files.has(path)) {
+      continue;
+    }
+    let imports: boolean | undefined;
+    const visit = (node: ts.Node): void => {
+      const read = memberRead(node, every);
+      if (read !== null) {
+        const receiver = ts.isBindingElement(node) ? node.parent
+          : (node as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression;
+        if (any(checker.getTypeAtLocation(receiver))
+            && (runtime.has((read as ts.Identifier | ts.StringLiteral).text)
+                || (imports ??= reaching(path, all, (text) => NETWORK_IMPORT.test(text))))) {
+          hits.push({ file: path, line: lineOf(file, read),
+                      what: (read as ts.Identifier | ts.StringLiteral).text });
+        }
+      } else if (ts.isIdentifier(node) && runtime.has(node.text) && !declared(node)
+                 && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node)
+                 && !inType(node) && checker.getSymbolAtLocation(node) === undefined) {
+        hits.push({ file: path, line: lineOf(file, node), what: node.text });
       }
       ts.forEachChild(node, visit);
     };
@@ -760,6 +849,9 @@ function problems(files: ReadonlyMap<string, string>, at: Compiled): string[] {
       .map((line) => `${line}, a model call's name read on a receiver the compiler cannot ` +
                      "resolve: type the receiver"),
     ...siteProblems(reaches(files, at), NETWORK_SITES, "NETWORK_SITES", "reaches of the network"),
+    ...where(unresolvedReaches(files, at))
+      .map((line) => `${line}, a network opener's name the compiler cannot resolve (an \`any\` ` +
+                     "receiver, or nothing declares it): type it"),
   ];
 }
 
@@ -919,6 +1011,18 @@ describe("the no-model-call guard", () => {
         "export const local = async (url: string): Promise<Response> => new Response(url);",
         "export const use = (s: { fetch(r: Request): Promise<Response> }, b: Fetcher) =>",
         "  [local(\"x\"), b.fetch(\"x\"), s.fetch(new Request(\"x\"))];",
+        'import { Agent, getGlobalDispatcher, Pool } from "undici";',
+        'import * as http from "node:http";',
+        'import { createSocket } from "node:dgram";',
+        'import { autoUpdater, session } from "electron";',
+        "export function more(url: string) {",
+        "  void new Agent().request({ origin: url, path: \"/v1/messages\", method: \"POST\" });",
+        "  getGlobalDispatcher().dispatch({ origin: url, path: \"/\", method: \"GET\" }, {});",
+        "  void new Pool(url).connect({ path: \"/\" }); new http.ClientRequest(url);",
+        "  http.globalAgent.createConnection({}); createSocket(\"udp4\").send(\"x\", 53, url);",
+        "  session.defaultSession.preconnect({ url }); autoUpdater.checkForUpdates();",
+        "  void WebSocket.CLOSED; void fetch.call(globalThis, url); navigator.sendBeacon(url);",
+        "}",
       ].join("\n"),
     };
     const files = new Map(Object.entries(overlay));
@@ -935,6 +1039,40 @@ describe("the no-model-call guard", () => {
             "electron:Electron.Net.request"),
       ...at(12, "electron:Electron.Shell.openExternal", HANDED),
       ...at(13, HANDED, runtime, runtime),
+      ...at(23, "undici:Dispatcher.request"), ...at(24, "undici:Dispatcher.dispatch"),
+      ...at(25, "undici:Pool.connect", "@types/node:http.ClientRequest"),
+      ...at(26, "@types/node:http.Agent.createConnection", "@types/node:dgram.Socket.send"),
+      ...at(27, "electron:Electron.Session.preconnect",
+            "electron:Electron.AutoUpdater.checkForUpdates"),
+      ...at(28, runtime, "@cloudflare/workers-types:Navigator.sendBeacon"),
+    ]);
+  });
+
+  it("fails an opener's name the compiler cannot resolve: on an `any` receiver, undeclared, " +
+     "or a module's on an `any` receiver where a network module is imported", () => {
+    const overlay = {
+      "doors/app/probe-blind.js": [
+        "export const page = (url, record) => {",
+        "  window.fetch(url); new XMLHttpRequest(); void record.connect; void record.request;",
+        "};",
+      ].join("\n"),
+      "owner/src/probe-blind.ts": [
+        "export const owner = (url: string, pool: unknown) => {",
+        "  (globalThis as any).fetch(url); const { WebSocket: Socket } = globalThis as any;",
+        "  void (pool as any).request; return Socket;",
+        "};",
+      ].join("\n"),
+      "sandbox/runner/probe-blind.ts": [
+        'import { Agent } from "undici";',
+        "export const runner = (pool: unknown) =>",
+        "  [(pool as any).request, (pool as any)[\"dispatch\"], new Agent()];",
+      ].join("\n"),
+    };
+    const files = new Map(Object.entries(overlay));
+    expect(where(unresolvedReaches(files, compiled(files, overlay)))).toEqual([
+      "doors/app/probe-blind.js:2: fetch", "doors/app/probe-blind.js:2: XMLHttpRequest",
+      "owner/src/probe-blind.ts:2: fetch", "owner/src/probe-blind.ts:2: WebSocket",
+      "sandbox/runner/probe-blind.ts:3: request", "sandbox/runner/probe-blind.ts:3: dispatch",
     ]);
   });
 
