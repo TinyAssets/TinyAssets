@@ -167,10 +167,11 @@ after(async () => {
 });
 
 // What a test changes of the owner's saved state is put back after it, pass or fail, so one
-// failure names one test and no later one: their policy as the test found it, and no run left
-// waiting. A test whose policy later tests build on keeps it (`keepPolicy`). The owner's door
-// is the page's session: none before the first test signs in, nor once one signs out.
-let policyKept = null;
+// failure names one test and no later one: their policy and connections as the test found
+// them, and no run left waiting. A test whose policy or connection later tests build on keeps
+// it (`keep`). The owner's door is the page's session: none before the first test signs in,
+// nor once one signs out.
+let kept = null;
 
 /** Whether the page holds the owner's session, the one `api` calls with. */
 async function signedIn() {
@@ -178,27 +179,39 @@ async function signedIn() {
     && await page.evaluate(() => sessionStorage.getItem("ta.app.tokens") !== null);
 }
 
-/** The owner's policy as it stands now, kept past this test for the tests after it. */
-async function keepPolicy() {
-  policyKept = (await api("policy")).body.policy;
+/** The owner's active connections, by id. */
+async function activeConnections() {
+  const { body: { connections } } = await api("connections/list");
+  return connections.filter((each) => each.status === "active").map((each) => each.connection);
+}
+
+/** The owner's policy and connections as they stand now, kept past this test for later ones. */
+async function keep() {
+  kept = { policy: (await api("policy")).body.policy, connections: await activeConnections() };
 }
 
 beforeEach(async () => {
-  policyKept = null;
+  kept = null;
   if (await signedIn()) {
-    await keepPolicy();
+    await keep();
   }
 });
 
 afterEach(async () => {
-  if (policyKept === null || !await signedIn()) {
+  if (kept === null || !await signedIn()) {
     return;
   }
   const { body: held } = await api("policy");
-  if (!isDeepStrictEqual(held.policy, policyKept)) {
+  if (!isDeepStrictEqual(held.policy, kept.policy)) {
     const back = await api("policy/write", { expected_generation: held.generation,
-                                             policy: policyKept });
+                                             policy: kept.policy });
     assert.equal(back.status, 200, JSON.stringify(back.body));
+  }
+  for (const connection of await activeConnections()) {
+    if (!kept.connections.includes(connection)) {
+      const revoked = await api("connections/revoke", { connection });
+      assert.equal(revoked.status, 200, JSON.stringify(revoked.body));
+    }
   }
   const { body: { runs, next } } = await api("runs");
   assert.equal(next, null, "the owner's runs are more than one page");
@@ -312,6 +325,8 @@ test("the sources screen offers the owner's plans first and keys second, and a k
                              { hasText: "Connected Groq. Use this key when no plan can?" });
   await asked.waitFor();
   await page.locator("table", { hasText: "Groq" }).waitFor();
+  // Later tests run on this key: it stays past this test.
+  await keep();
   await asked.getByRole("button", { name: "Not now" }).click();
   await asked.waitFor({ state: "detached" });
   const { body: held } = await api("policy");
@@ -339,7 +354,6 @@ test("a connected key with no credit says it runs free models only", { timeout: 
   await page.reload();
   const row = page.locator("tr", { hasText: "OpenRouter" });
   await row.getByText("Free models only").waitFor();
-  await row.getByRole("button", { name: "Disconnect" }).click();
 });
 
 test("the connect page clears the fragment before any other script runs, sends no " +
@@ -349,6 +363,8 @@ test("the connect page clears the fragment before any other script runs, sends n
     .getByRole("button", { name: "Sign in to Test OAuth" }).click();
   await page.waitForURL(`${ORIGIN}/app/connected`);
   await page.locator("#status", { hasText: "Connected Test OAuth." }).waitFor();
+  // Later tests find this connection: it stays past this test.
+  await keep();
   const replaced = await page.evaluate(() => window.__replaced);
   assert.equal(replaced.length, 1);
   assert.deepEqual(replaced[0].scripts, [`${ORIGIN}/app/static/connected.js`]);
@@ -379,7 +395,7 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
     ...held.policy, places: { sources: { helper: { source: "groq", connection: groq } } } } });
   assert.equal(pinned.status, 200, JSON.stringify(pinned.body));
   // Later tests run helper on that key: the pin stays past this test.
-  await keepPolicy();
+  await keep();
   await form.getByRole("checkbox", { name: "Read your files" }).check();
   // Every change the making sends, in order: the agent is its agent.json, so that is the
   // last write, after its folder and its AGENTS.md.
