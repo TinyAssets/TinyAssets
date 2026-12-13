@@ -769,7 +769,8 @@ function world(options: WorldOptions = {}) {
                 "cf-worker-event", [{ operator: "count", alias: "invocations" }],
                 ["$workers.scriptVersion.id", "$workers.outcome"]]);
     const service = filter("$metadata.service");
-    events.push(`count ${service}`);
+    const { from, to } = query["timeframe"] as { from: number; to: number };
+    events.push(`count ${service} over ${(to - from) / 1000} s`);
     const held = Object.entries(options.logged ?? {}).filter(([version]) =>
       versions.get(version)?.script === service);
     const status = options.logged === undefined ? 403
@@ -3466,8 +3467,13 @@ describe("the rollout record and mode rollback", () => {
     const read = (worker: string) =>
       `cf GET /accounts/${ACCOUNT}/workers/scripts/${NAMES[worker]}/deployments`;
     /** The run's every wait, in the world's timeline. */
+    /** `w`'s waits logged, its clock moved on by each, as a hold's window reads it. */
     const waited = (w: ReturnType<typeof world>) => {
-      Object.assign(w.io, { sleep: async (ms: number) => { w.events.push(`sleep ${ms}`); } });
+      const { sleep } = w.io;
+      Object.assign(w.io, { sleep: async (ms: number) => {
+        w.events.push(`sleep ${ms}`);
+        await sleep(ms);
+      } });
     };
     const DOORS_AT = WORKERS.indexOf("doors");
     const OWNER_AT = WORKERS.indexOf("owner");
@@ -3497,7 +3503,7 @@ describe("the rollout record and mode rollback", () => {
       expect(SPLITS.length).toBeGreaterThan(0);
       expect(work.plan).toContain(SPLITS_REFUSED);
       expect(new Set(w.events.filter((event) => event.startsWith("count "))))
-        .toEqual(new Set([`count ${DOORS}`]));
+        .toEqual(new Set([`count ${DOORS} over 3600 s`]));
     });
 
     /** Workers Logs holding each held version's and each new one's invocations, all fine. */
@@ -3525,7 +3531,8 @@ describe("the rollout record and mode rollback", () => {
         order(w.events, [`wrangler versions deploy ${id}@0 `, read(worker),
                          ...SPLITS.flatMap((share) => [
                            `wrangler versions deploy ${id}@${share} `, read(worker),
-                           `sleep ${STAGES.holdMs}`, `count ${NAMES[worker]}`]),
+                           `sleep ${STAGES.holdMs}`,
+                           `count ${NAMES[worker]} over ${STAGES.holdMs / 1000} s`]),
                          `wrangler versions deploy ${id}@100 `, read(worker)]);
       }
       expect(work.plan).not.toContain(SPLITS_REFUSED);
@@ -3554,7 +3561,7 @@ describe("the rollout record and mode rollback", () => {
                        ...SPLITS.flatMap((share) => [
                          `wrangler versions deploy ${ours}@${share} `, read("doors"),
                          `sleep ${STAGES.soakMs}`, `node canary.ts --smoke ${ours}`,
-                         `sleep ${STAGES.holdMs}`, `count ${DOORS}`]),
+                         `sleep ${STAGES.holdMs}`, `count ${DOORS} over ${STAGES.holdMs / 1000} s`]),
                        `wrangler versions deploy ${ours}@100 `]);
       expect(work.plan).toEqual(expect.arrayContaining([
         stagedLine("doors", SMOKED, true),
