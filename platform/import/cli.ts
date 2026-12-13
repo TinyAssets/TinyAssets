@@ -9,7 +9,8 @@
  *   per-owner table to `<file>` (0600); exit 0 when the backup is ready to import, 3 when not;
  * - `bundle <work> --tiers <control.json> --exclude <list|-> --out <dir> --private <dir>`
  *   (or `--dry-run`, which writes nothing): the bundles, the digests and billing ids in 0600
- *   files of the private folder, and counts alone on stdout;
+ *   files of the private folder, and counts alone on stdout; exit 3 while it refused an
+ *   owner or held one (`held`, bundle.ts `HELD`);
  *   (`--rehearsal <run>`: each bundle under its rehearsal's name, `rehearsalName`);
  * - `deletions <work> --jobs <folder> --run <id> --check <file> [--rehearsal]`, run by
  *   window.sh's `admit` alone, right before its admit: the current off-host jobs compared
@@ -271,7 +272,10 @@ export function main(argv: readonly string[], mountinfo: () => string,
       rehearsal: option(argv, "--rehearsal"),
     });
     process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
-    return Object.keys(summary.refused).length === 0 ? 0 : 3;
+    // Red while it refused an owner or held one, an excluded owner too, for a link no door
+    // serves after `routes` (`HELD`), so the operator hears of the hold here, not at `close`.
+    return Object.keys(summary.refused).length === 0 && Object.keys(summary.held).length === 0
+      ? 0 : 3;
   }
   throw new Error(`no command ${command}`);
 }

@@ -956,7 +956,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [x] 6. `/mcp` takes an owner-minted key through the `/api` door's key check, and `apps.json`
     and `wake-kinds.json` agree on Muse's two ways in (`untangle/mcp-keys`, done: `mcp-keys.md`;
     its live check owed there).
-  - [ ] 7. S6's app serving, so no published app goes dark at `routes` (`untangle/s6-app-serving`).
+  - [x] ~~7. S6's app serving, so no published app goes dark at `routes`
+    (`untangle/s6-app-serving`).~~ Split by `untangle/s6-app-serving`: the import holds every
+    owner with a published app and the window's close refuses past one, done; the serving,
+    the commons' listings and the deletion status link are owed on `s6-app-serving.md`'s lines.
   - [ ] 9. The package format: the starter's generalized, a folder of agent files plus a manifest,
     published by any owner, installed by copy (`untangle/packages`); then 8, the "New agent" form
     a template picker that writes the agent's files (`untangle/template-picker`).
@@ -1294,7 +1297,8 @@ real data, in step 5 (d3 §P).
   owner's and outside agents' mailboxes.
 - [ ] S6, the app manifest and agent players, with the app's view of mail-started runs and
   agents' chains; the owner app is among the interfaces it lets the owner customize, and its app
-  serving comes before the cutover (Step 5; `founder-answers.md` call 7).
+  serving comes before the cutover (`s6-app-serving.md`'s first owed line,
+  `untangle/s6-app-serving-2`; `founder-answers.md` call 7).
 - [ ] S8, real-time tiers. (S7, the device runner, moved to Step 5's placement block.)
 - [ ] ADR-040 decision 5's engineering target that no placement lane holds: a client's run
   on the client's own main agent (`untangle/place-client-main`).
