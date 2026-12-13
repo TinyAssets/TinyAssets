@@ -160,13 +160,16 @@ export function applied(files: ReadonlyMap<string, string>, upTo: Phase = "hold"
   const cut = new Map<string, Cut>();
   for (const [path, content] of files) {
     if (carried.has(path) || !isGone(gone, path)) {
-      const text = (into.get(path) ?? []).reduce((was, [at, moved]) => {
-        if (at === undefined || !was.includes(at)) {
+      // Each move's line is found in the file as it is today, and the moves put in from the last
+      // line to the first (at one line, in manifest order), so no move reads another's block.
+      const text = (into.get(path) ?? []).map(([at, moved], order) => {
+        if (at === undefined || !content.includes(at)) {
           throw new Error(`a move into ${path} puts its names in at ${at}, which it does not hold`);
         }
-        const line = was.lastIndexOf("\n", was.indexOf(at)) + 1;
-        return `${was.slice(0, line)}${moved}${was.slice(line)}`;
-      }, content);
+        return { line: content.lastIndexOf("\n", content.indexOf(at)) + 1, moved, order };
+      }).sort((a, b) => b.line - a.line || b.order - a.order)
+        .reduce((was, { line, moved }) => `${was.slice(0, line)}${moved}${was.slice(line)}`,
+                content);
       const named = names.get(path) ?? [];
       if (named.length > 0) {
         cut.set(path, { text, names: named });

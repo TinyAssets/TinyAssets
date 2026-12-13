@@ -434,8 +434,9 @@ for Markdown.
   it can compute to call a row stale, and per (b) no static check finds exactness. A PR that
   made names exact would also edit two files for one fact. Rejected.
 - (d) The entry says it. An edit, or a named move, marked `anchors` is not exact yet. The dry
-  run applies every other entry, and leaves an anchored entry's files as they are: it keeps what
-  they load and sets their tests aside, as it did for every edit until now. The mark sits on
+  run applies every other entry, and leaves an anchored entry's own names unapplied (its file
+  still takes its other entries' cuts): it keeps what the entry loads and sets aside a test it
+  cuts, whole, as it did for every edit until now. The mark sits on
   the entry it describes, so making the names exact and dropping the mark is one change in one
   place. The guard's checks still read every name. Chosen.
 
@@ -464,7 +465,9 @@ the window showed up here.
 - `ci/dry-run.ts` writes the tree, removes the deletes and holds the lock to npm.
 - `ci/guards/cutover.test.ts`:
   - the shape takes `anchors` and `at`;
-  - a named move has an `at` that its `to` holds, and nothing else has one;
+  - a named move has an `at` that starts exactly one line of its `to`, and nothing else has
+    one; for a move not marked `anchors`, an applied edit of `to` in the move's phase cuts that
+    whole line (`cutBy`, by the cutter's own reach);
   - `jsonProblems`: an applied JSON edit parses in each phase;
   - the dry run's case: an anchored entry beside applied ones, and the same manifest unmarked.
 - The manifest: names made exact for `package.json`, its lock, `budgets.json` and

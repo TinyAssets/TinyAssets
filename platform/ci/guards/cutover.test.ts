@@ -4,8 +4,10 @@
  * - it is in its shape: three phases, each entry a delete, an edit, a move, a live object or
  *   a keep;
  * - every entry exists: each path, each name an edit or a move takes out of its file, the line
- *   of its `to` a named move puts them in before (`at`, which only such a move has), each
- *   import an edit names, and each live object's name in the file that names it today; no
+ *   of its `to` a named move puts them in before (`at`, which only such a move has: the start of
+ *   exactly one line of `to`, which, for a move not marked `anchors`, an applied edit of `to` in
+ *   the move's phase cuts whole), each import an edit names, and each live object's name in the
+ *   file that names it today; no
  *   delete or edit lies inside a path the manifest deletes, and no file is edited twice in a
  *   phase; a move may (a carry-out, made before the deletes), but never into one;
  * - the tree it leaves, every tracked file with its edits applied (`kit/cutover.ts` `edited`):
@@ -228,15 +230,16 @@ const pathOf = (entry: Entry): string | null =>
     : "move" in entry ? entry.move : "keep" in entry ? entry.keep : null;
 
 /**
- * Whether an edit the dry run applies (`applicable`) of `path`, in `phase` or before, cuts the
- * whole line of `text` that `at` starts, as the cut itself reaches (`reaches`): so the line a
- * named move goes in before is one the edit takes out (the import of the moved names).
+ * Whether an edit the dry run applies (`applicable`) of `path`, in the move's own `phase`, cuts
+ * the whole line of `text` that `at` starts, as the cut itself reaches (`reaches`): so the line
+ * a named move goes in before is one its phase's edit takes out (the import of the moved names),
+ * still there when the move is made (an earlier phase's edit has taken it by then).
  */
 const cutBy = (manifest: Manifest, path: string, text: string, at: number, phase: Phase) => {
   const newline = text.indexOf("\n", at);
   const end = newline === -1 ? text.length : newline + 1;
   return entries(applicable(manifest)).some((each) => "edit" in each.entry
-    && each.entry.edit === path && PHASES.indexOf(each.phase) <= PHASES.indexOf(phase)
+    && each.entry.edit === path && each.phase === phase
     && reaches(path, text, each.entry.names).some(([from, to]) => from <= at && to >= end));
 };
 
@@ -287,7 +290,7 @@ function entryProblems(manifest: Manifest, tree: Tree): string[] {
                         `${entry.at}, which starts no one line of it`);
         } else if (at > -1 && !("anchors" in entry) && !cutBy(manifest, entry.to, text, at, phase)) {
           problems.push(`${phase}: ${entry.move} moves its names into ${entry.to} at ` +
-                        `${entry.at}, which no edit of it by then cuts`);
+                        `${entry.at}, which no edit of it in that phase cuts`);
         }
       }
       if (isGone(gone, entry.to)) {
@@ -1040,11 +1043,20 @@ describe("the cutover's manifest", () => {
       "cutover: platform/b.ts moves its names into platform/f.ts at BETA, which starts no one " +
         "line of it",
       "cutover: platform/b.ts moves its names into platform/f.ts at const y, which no edit of it " +
-        "by then cuts",
+        "in that phase cuts",
       "cutover: platform/b.ts moves its names into platform/g.ts at const z, which no edit of it " +
-        "by then cuts",
+        "in that phase cuts",
       "the queue tinyassets-probe names tinyassets-probe, which platform/b.ts does not hold",
     ]);
+    // An earlier phase's edit has taken the line out before the move is made.
+    const phased: Manifest = { about: what, phases: {
+      routes: { why: what, entries: [{ edit: "platform/g.ts", names: ["const z = 1;"], what }] },
+      cutover: { why: what, entries: [
+        { move: "platform/b.ts", to: "platform/g.ts", names: ["BETA"], at: "const z", what }] },
+      hold: { why: what, entries: [] } } };
+    expect(entryProblems(phased, tree)).toEqual([
+      "cutover: platform/b.ts moves its names into platform/g.ts at const z, which no edit of it " +
+        "in that phase cuts"]);
   });
 
   it("leaves no file that names what goes, its edits applied, and Python that holds together, " +
@@ -1628,6 +1640,16 @@ describe("the cutover's manifest", () => {
     const plain = dryRun([...files.keys()], files, (path) => loads[path] ?? [], unmarked);
     expect([plain.kept, plain.setAside, plain.written.get("platform/held.test.ts")])
       .toEqual([[], [], ""]);
+    // Each move's line is found in the file as it is today, so a block moved in first that holds
+    // the next move's line takes nothing of it.
+    expect(applied(new Map([["platform/t.ts", "// import p\n// import q\nbody\n"],
+                            ["platform/p.ts", "// P block\n// import q\n"],
+                            ["platform/q.ts", "// Q\n"]]), "hold", manifestOf(
+      { move: "platform/p.ts", to: "platform/t.ts", names: ["// P block\n// import q"],
+        at: "// import p", what },
+      { move: "platform/q.ts", to: "platform/t.ts", names: ["// Q"], at: "// import q", what }))
+      .left.get("platform/t.ts"))
+      .toBe("// P block\n// import q\n// import p\n// Q\n// import q\nbody\n");
     // A named move with no line of its `to` to land at fails, never lands at a guess.
     expect(() => applied(files, "hold", manifestOf(
       { move: "platform/old/d.ts", to: "platform/kept.ts", names: ["export const D = 4;"], what })))
