@@ -96,7 +96,7 @@ async function run(catalog: Catalog, upstream: Upstream, apiKey: string, model: 
   const events: AssistantMessageEvent[] = [];
   const stream = models.streamSimple(model, context(), {
     apiKey, maxTokens, maxRetries: 0, fetch: respond,
-  } as never);
+  });
   for await (const event of stream) {
     events.push(event);
   }

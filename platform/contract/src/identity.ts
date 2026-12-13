@@ -4,7 +4,7 @@
  * doors' host and origin; the MCP door's resource; where the upstream sign-in returns the
  * browser; the first-party clients' documents and redirects, which the doors serve: the owner's
  * web app's, which the deploy kit's probe signs in with, and the desktop app's; the first-party
- * resource, where the owner's own app is,
+ * resource, where the owner's own app is and its scripts are served (`STATIC_PREFIX`),
  * whose tokens the doors take for `/app/api/*` and whose pages the owner's object links the
  * owner to (`appPage`, `waitingPage`); the public page that says how to add TinyAssets to
  * each AI app (`APPS_PAGE`); the header every doors answer names its version in; the
@@ -43,6 +43,11 @@ export const DESKTOP_REDIRECT = `${identity.first_party.clients.desktop.redirect
 export const MCP_RESOURCE = `${ORIGIN}${identity.mcp}`;
 /** The first-party resource: the owner's own app, and its tokens' audience. */
 export const APP_RESOURCE = `${ORIGIN}${identity.first_party.resource}`;
+/**
+ * Where the doors serve the owner app's own scripts and style (`doors/src/pages.ts`), and so
+ * the path those scripts import one another by (`ci/kit/answer-reads.ts` `SERVED`).
+ */
+export const STATIC_PREFIX = `${identity.first_party.resource}/static/`;
 /**
  * The public page that says how to add TinyAssets to each AI app (`apps.json`), with this
  * host's MCP door: the doors serve it, and each app's `connect_url` is an anchor of it.
