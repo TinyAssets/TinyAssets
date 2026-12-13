@@ -3,8 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "npm run test:workerd && npm run test:root",
-    "test:workerd": "vitest run --project workerd --project guards --tags-filter=!large",
+    "test": "npm run test:workerd && npm run test:guards && npm run test:root",
+    "test:workerd": "vitest run --project workerd --tags-filter=!large",
+    "test:guards": "vitest run --project guards --tags-filter=!large",
     "test:root": "node root-tests.mjs --tags-filter=!large",
     "test:sizes": "node root-tests.mjs --tags-filter=large"
   },
