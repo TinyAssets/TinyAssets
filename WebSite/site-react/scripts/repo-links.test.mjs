@@ -66,6 +66,8 @@ test("reads a bundle's parts of a link, and cannot read one built in the browser
 test("cannot read a bundle's piece that stops at a folder and goes on with a computed part", () => {
   const goesOn = [
     '"".concat(d,"/tree/main/openspec").concat(tail)',
+    '"".concat(d,"/tree/main/openspec")+tail',
+    '(("/tree/main/openspec")) + tail',
     '"/tree/main/openspec"+tail',
     '"/tree/main/openspec" + tail',
     "`${d}/tree/main/openspec${tail}`",
@@ -89,8 +91,10 @@ test("cannot read a bundle's piece that stops at a folder and goes on with a com
   }
 });
 
-test("reads as whole the joins decision 3 names as what it cannot see, and no more", () => {
+test("reads as whole each example decision 3 gives of a join it cannot see", () => {
   for (const piece of [
+    'a?"/tree/main/openspec":tail',
+    '"/tree/main/openspec"||tail',
     '"".concat(f(d),"/tree/main/openspec",tail)',
     '"".concat(`${d}`,"/tree/main/openspec",tail)',
     `"".concat(d,"${"x".repeat(400)}","/tree/main/openspec",tail)`,

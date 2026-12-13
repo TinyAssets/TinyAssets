@@ -66,12 +66,13 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
    - **What fails loudly (Fact 8):**
      - a link that goes on with a part built in the browser, in exactly these shapes in a
        bundle: a route with no literal path after it, a path ending in `/`, or a string
-       followed by a template's `${` (a bare `$` is part of the path), a `+`, a `.concat(` or
-       a `).concat(`, or by one more argument of the `.concat(` it stands in, when it is that
-       call's first argument (`d.concat("/tree/main/x", tail)`) or the arguments before it
-       hold no call and no template literal (quoted ones read past their escapes), and the
-       `.concat(` starts within 400 characters before it. So `"/tree/main/openspec"` and then
-       a computed tail fails, though main holds `openspec`;
+       followed by a template's `${` (a bare `$` is part of the path), or by any closing
+       parentheses and then a `+` or a `.concat(` (`"".concat(d, "/tree/main/x")+tail`, SWC's
+       output for a template plus a tail), or by one more argument of the `.concat(` it
+       stands in, when it is that call's first argument (`d.concat("/tree/main/x", tail)`) or
+       the arguments before it hold no call and no template literal (quoted ones read past
+       their escapes), and the `.concat(` starts within 400 characters before it. So
+       `"/tree/main/openspec"` and then a computed tail fails, though main holds `openspec`;
      - a ref other than main;
      - a route of the repository it does not read (only `pull/<n>` and
        `releases/download/<tag>/<asset>` name no path);
@@ -79,21 +80,17 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
        others are its packages', such as core-js's licence);
      - a `platform_repo` that is no GitHub repository's URL;
      - an export that links the repository nowhere.
-   - **What it cannot see:** a link the browser builds in any other way. These pass unread:
-     - a route that client code computes itself, which is not in the export;
-     - a `.concat` whose earlier arguments hold a call
-       (`"".concat(f(d), "/tree/main/x", tail)`);
-     - a `.concat` whose earlier arguments hold a template literal (a backquoted `${d}`);
-     - a `.concat` that starts more than 400 characters before the piece, its earlier
-       arguments longer than the window;
-     - a piece handed to a call or an array's `join` (`u(d, "/tree/main/x")`,
-       `[d, "/tree/main/x", tail].join("")`);
-     - a slash-less piece in a `join` (`[d, "tree", "main", tail].join("/")`).
-     An earlier quoted argument with an escaped quote is read past its escapes, so it is
-     caught. No client component builds a repository link today, and the bundles hold none of
-     these. The check's tests read each of them as whole, so the list stays exact.
-     A static matcher chasing every way to join strings is the wrong shape, so these are
-     named here rather than matched.
+   - **What it cannot see:** a route that client code computes itself, which is not in the
+     export, and any other expression a bundle's piece is an operand of. A regex over minified
+     code cannot list every way to join strings, so such a piece is read as whole.
+     - Examples: an operand of `?:` or `||`, a `.concat(` with a call or a template literal
+       among its earlier arguments (`"".concat(f(d), "/tree/main/x", tail)`), a `.concat(`
+       past the 400-character window, a call's argument (`u(d, "/tree/main/x")`), and an
+       array's `join`, slash-less pieces included (`[d, "tree", "main", tail].join("/")`).
+     - The check's tests read each of these examples as whole, which is what the tests pin;
+       only the caught shapes above are a complete list.
+     - No client component builds a repository link today, and the bundles hold no such join
+       of a repository route.
    - **Where it runs:**
      - in the `site` job on every PR (decision 4), on today's tree, after the site's tests;
      - in the dry run's checks job after the manifest is applied (`git rm`/`git mv`, so the

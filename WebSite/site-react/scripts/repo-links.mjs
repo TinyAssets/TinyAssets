@@ -43,18 +43,16 @@ const IN_CONCAT =
 
 /**
  * Whether a bundle's string piece, at `start` to `end` in `text`, goes on with a part the
- * browser computes, in exactly these shapes: a template's `${`; after its closing quote a `+`,
- * a `.concat(` or a `).concat(`; or a further argument of the `.concat(` it stands in, when it
- * is that call's first argument (`d.concat("/tree/main/x", tail)`) or follows arguments that
- * hold no call and no template literal (`"".concat(d, "/tree/main/x", tail)`), and the
- * `.concat(` starts within `WINDOW` characters before it. Other joins pass unread:
- *   - a `.concat` whose earlier arguments hold a call (`"".concat(f(d), "/tree/main/x", tail)`)
- *     or a template literal (a backquoted `${d}` as an earlier argument), or start further
- *     back than `WINDOW` characters;
- *   - a piece handed to a call or an array's `join` (`u(d, "/tree/main/x")`,
- *     `[d, "/tree/main/x", tail].join("")`);
- *   - a slash-less piece in a `join` (`[d, "tree", "main", tail].join("/")`).
- * The bundles hold none of these today.
+ * browser computes. It catches exactly these shapes: a template's `${`; after its closing quote,
+ * any closing parentheses and then a `+` or a `.concat(` (`"".concat(d, "/tree/main/x")+tail`);
+ * or a further argument of the `.concat(` it stands in, when it is that call's first argument
+ * (`d.concat("/tree/main/x", tail)`) or follows arguments that hold no call and no template
+ * literal (`"".concat(d, "/tree/main/x", tail)`), and the `.concat(` starts within `WINDOW`
+ * characters before it. A regex over minified code cannot list every join, so any other
+ * expression the piece is an operand of passes unread: for example an operand of `?:` or `||`,
+ * a `.concat(` with an earlier template-literal argument or a call among its earlier
+ * arguments, one past the `WINDOW`, a call's argument, or an array's `join`. The bundles hold
+ * no such join of a repository route today.
  */
 function continued(text, start, end) {
   if (text.startsWith("${", end)) {
@@ -64,7 +62,7 @@ function continued(text, start, end) {
     return false;
   }
   const after = text.slice(end + 1, end + 40);
-  return /^\s*(?:\+|\)?\s*\.concat\()/.test(after)
+  return /^\s*\)*\s*(?:\+|\.concat\()/.test(after)
     || (/^\s*,/.test(after)
         && IN_CONCAT.test(text.slice(Math.max(0, start - WINDOW), start - 1)));
 }
