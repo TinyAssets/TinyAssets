@@ -7,7 +7,8 @@
  * and the owner's profile, `/workspace/USER.md`, whose directives every agent follows as the
  * owner's standing preferences (the founder, 2026-11-04); and the owner's model ranking,
  * `/workspace/model-ranking.json`, which `auto` ranks the owner's sources by in place of the
- * platform's (founder call 4, 2026-11-21).
+ * platform's (founder call 4, 2026-11-21); and the owner's source records, `/workspace/sources`,
+ * each an endpoint it declares, which say where a pasted key is sent (founder call 5).
  * The founder's rule (2026-11-03):
  * every agent of the owner has full power by default to do what any other can, so the owner,
  * its runs and any agent under a full grant (the default) create, change, move or remove
