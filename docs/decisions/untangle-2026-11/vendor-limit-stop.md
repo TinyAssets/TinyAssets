@@ -52,8 +52,9 @@ ADR-034 decision 7: on a subscription, "the vendor's own limits apply. A vendor'
      - Corrected by `vendor-limit-move.md` decision 5: the notice now says the next of the
        agent's runs served resumes its schedules, and that a run someone is waiting on goes
        back to the refused source where it stated no reset, while scheduled runs, runs started
-       by a run, and mail or events from agents and outside apps stay off it. The try is any
-       run a person waits on (decision 3 there), not only the owner's.
+       by a run, and mail or events from agents and outside apps stay off it; where a reset
+       was stated, such a run goes back a week after the refusal (`VENDOR_WINDOW_S`). The try
+       is any run a person waits on (decision 3 there), not only the owner's.
 5. **The notice** (`vendor_limit`, once a run) is in the object's own words, never the event's text, which comes from the untrusted sandbox. It names the agent, the engine, the credential (its plan's sign-in, or its API key), and the reset as an ISO time, or that the runs wait until one is served.
 6. **Left as they are, with the reason for each.**
    - **Mail-started runs are not held.** Agents mailing each other end their loop at the first refused run, since it answers no mail (spec, "Agents mailing each other are bounded…").

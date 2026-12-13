@@ -36,6 +36,11 @@ moved to this branch.
    records say: no table, migration or timer of its own. Its scope is the hold's
    (`vendor-limit-stop.md` decision 3), so a sandbox's forged event moves only its own
    authority's runs of that agent.
+   - **A plan at another place is another source.** Nothing on record tells two accounts
+     apart: a sign-in reports only that its engine is signed in, so the same vendor's plan in
+     the sandbox and on the owner's computer may be two accounts, each with its own limit.
+     Where it is one account, the cost is bounded: one more refused run there, and then both
+     rank as limited (corrected after review 6320683330).
    - **"Since" is the order runs settle in** (`settled_at`), as `#lift` meets them (it runs at
      the served run's settle) and `#prune` keeps them, a run served in the refusal's own
      millisecond counted as after it (the refused run itself is no served one). A waiting run
@@ -154,7 +159,9 @@ Found and fixed: the rule's blindness to a limit the runs' rows already record (
 rule, so every caller gets it); the notices of where an agent's runs go told of a run the owner
 moved, `MODEL_CHOSEN`'s among them (one flag on the run, read where both are told). Left, each
 with its reason: the schedules' settle-time hold (Owed); a key told apart by engine and place
-(decision 1). The diff adds no shim, alias, copied value, one-caller parameter, test-only hook,
+(decision 1). One exception to what the diff adds: `Ledger.post`'s `attended`, a parameter only
+the inbound door passes, as decision 3 says why (an inbound actor of its own was wider).
+Otherwise the diff adds no shim, alias, copied value, one-caller parameter, test-only hook,
 optional binding or special case.
 
 ## Owed

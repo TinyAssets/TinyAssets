@@ -211,6 +211,11 @@ those ADRs' bodies are not edited: only their Status lines point here.
      start a waiting person's run now. The owner can still hand the run to one with
      "Move to…".
    - **Unattended** means schedules and mail.
+     - Corrected (2026-12-13, `untangle/vendor-limit-move`): "a person waits in the app" and
+       "schedules and mail" are each narrower than the sets the code runs by.
+       `contract/placement.json`'s `about` lists them exactly: attended, a run a person waits
+       on; unattended, schedules, a run's own launches, inbound events and mail the owner did
+       not post.
      - A work item with no `due` goes to a push main agent, then a pull main agent, then the
        device, then the sandbox. A pull agent's hours of delay cost nothing when nothing is
        waiting on the result.
