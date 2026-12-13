@@ -286,7 +286,7 @@ export interface DoorRequests {
   readonly runMove: { readonly run_id: string; readonly place?: string; readonly key?: boolean };
   readonly probeRunMove: { readonly run_id: string };
   readonly runList: { readonly before?: number; readonly limit?: number };
-  readonly agentModel: { readonly agent_id: string };
+  readonly agentModel: { readonly agent_id: string; readonly message?: string };
   readonly signinReport: { readonly signins: readonly unknown[] };
   readonly socketTicket: { readonly conversation_id: string };
   readonly restoreBegin: { readonly namespace: string; readonly gen: string };

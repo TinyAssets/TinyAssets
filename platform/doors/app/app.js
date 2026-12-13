@@ -171,7 +171,7 @@ function runMoves(run, agent, after) {
     await after(moved);
   };
   const saved = (agent) => async () => {
-    await fallback(agent);
+    await writePlaces((places) => fallbackSet(places, agent, true));
     say(agent === null ? w`Saved: your agents use your key whenever no plan can.`
       : w`Saved: ${agent} uses your key whenever no plan can.`);
     await after(null);
@@ -194,18 +194,86 @@ function runMoves(run, agent, after) {
 }
 
 /**
- * A key acceptable for `agent` (null: every agent) whenever no plan can take its run: the
- * owner's policy's `places.metered`, written whole in their session.
+ * The owner's `places` table as `change` makes it from the table held (`{}` when none), written
+ * whole in their session: where their agents run and on what is their policy alone (ADR-040
+ * decisions 2 and 3), and every choice the app offers is one such write.
  */
-async function fallback(agent) {
+async function writePlaces(change) {
   const held = await call("policy");
-  const document_ = held.policy;
-  const places = document_.places ?? {};
-  const metered = places.metered ?? {};
-  await call("policy/write", { expected_generation: held.generation, policy: {
-    ...document_, places: { ...places, metered: agent === null ? { ...metered, fallback: true }
-      : { ...metered,
-          fallback_agents: [...new Set([...metered.fallback_agents ?? [], agent])] } } } });
+  const { places = {}, ...rest } = held.policy;
+  await call("policy/write", { expected_generation: held.generation,
+                               policy: { ...rest, places: change(places) } });
+}
+
+/**
+ * `places` with a key acceptable, or not (`on`), whenever no plan can take a run of `agent`
+ * (`metered.fallback_agents`), or of every agent when `agent` is null (`metered.fallback`).
+ */
+function fallbackSet(places, agent, on) {
+  const { fallback: every, fallback_agents: named = [], ...metered } = places.metered ?? {};
+  const agents = agent === null ? named
+    : [...named.filter((each) => each !== agent), ...on ? [agent] : []];
+  const all = agent === null ? on : every === true;
+  return { ...places, metered: { ...metered, ...all ? { fallback: true } : {},
+                                 ...agents.length > 0 ? { fallback_agents: agents } : {} } };
+}
+
+/** `places` with `agent` pinned to `pin` (a source, and a key's connection), or none (null). */
+function pinSet(places, agent, pin) {
+  const { [agent]: _held, ...others } = places.sources ?? {};
+  return { ...places, sources: pin === null ? others : { ...others, [agent]: pin } };
+}
+
+/**
+ * The steer (ADR-040 decision 5): before a run of `agent` on `text` would open the owner's
+ * sandbox, the same work offered without it, in `box`. The rule's own preview of that input
+ * (`agent/model`, `#pick` as the admission runs it) says whether it would: only a pick of the
+ * sandbox is steered, and the run is placed by its admission alone once the owner chose. Offers
+ * the owner's connected AI apps (the message copied for one), their computer (paired, or turned
+ * on), the work that needs no model, and `sandbox`, the owner's yes. Whether it steered: a
+ * preview refused (an agent.json the admission refuses) steers nothing, its submit says why.
+ */
+async function steered(agent, text, box, sandbox) {
+  const preview = await call("agent/model", { agent_id: agent, message: text })
+    .catch((error) => {
+      if (!(error instanceof Refused)) {
+        throw error;
+      }
+      return null;
+    });
+  if (preview?.attended.place !== "sandbox") {
+    return false;
+  }
+  const [{ apps: known }, { devices: paired }] = await Promise.all([
+    call("tools/agents_list"), call("devices")]);
+  const connected = known.filter((app) => app.id !== null && app.connected);
+  const computers = paired.filter((d) => d.revoked_at === null);
+  const copy = (app) => async () => {
+    await navigator.clipboard.writeText(text);
+    say([w`Copied. Paste it in ${app.name}: its TinyAssets connector reaches your agents' `,
+        w`files and tools.`]);
+  };
+  fill(box, h("div", { class: "steer" },
+    h("p", {}, [w`This would run in your TinyAssets sandbox, which costs. The same work `,
+      w`without it:`]),
+    h("ul", {},
+      connected.length === 0
+        ? h("li", {}, h("a", { href: "#sources" }, w`Connect your AI app`),
+            w`: its own agent runs this on your plan.`)
+        : connected.map((app) => h("li", {},
+          action(w`Copy it for ${app.name}`, copy(app), report, { class: "quiet" }))),
+      computers.length === 0
+        ? h("li", {}, h("a", { href: "#devices" }, w`Pair your computer`),
+            w`: it runs this while it is on.`)
+        : computers.some((d) => d.present) ? null
+          : h("li", {}, w`Turn on your computer, then send it again: it runs there.`),
+      h("li", {}, [w`If it needs no model (reading or changing your files, the board or mail), `,
+        w`do it under Files below or `, h("a", { href: "#rooms" }, w`Rooms and board`),
+        w`, or with your AI app's TinyAssets tools.`])),
+    h("div", { class: "row" },
+      action(w`Run it in my TinyAssets sandbox`, sandbox, report),
+      action(w`Not now`, async () => fill(box), report, { class: "quiet" }))));
+  return true;
 }
 
 /** A run is live (not settled) in these states; `away` is a device's whose computer sleeps. */
@@ -699,10 +767,11 @@ function modelLine(who, preview) {
 
 /**
  * This page's conversation with one agent: its id once started, its live socket, its run, what
- * was said each way, the run's frames, the view showing them, and the next read of the run.
+ * was said each way, the run's frames, the view showing them, the next read of the run, and
+ * whether the owner chose their sandbox for it over the steer's offers.
  * @typedef {{ conversation: string | null, socket: { close(): void, readyState: number } | null,
  *   run: Run | null, said: [string, string | (string | Node | Node[])[]][], frames: object[],
- *   listener: (frame: any) => void,
+ *   listener: (frame: any) => void, sandbox: boolean,
  *   timer?: ReturnType<typeof setTimeout> }} Talk
  */
 /**
@@ -714,7 +783,7 @@ const talks = new Map();
 function talkOf(name) {
   if (!talks.has(name)) {
     talks.set(name, { conversation: null, socket: null, run: null, said: [], frames: [],
-                      listener: () => undefined });
+                      listener: () => undefined, sandbox: false });
   }
   return talks.get(name);
 }
@@ -797,11 +866,20 @@ async function agent(name) {
       settle().catch(report);
     }
   };
+  const steer = h("div", {});
   const send = async () => {
     const text = message.value.trim();
-    if (text === "") {
+    fill(steer);
+    if (text === "" || (!talk.sandbox && await steered(name, text, steer, async () => {
+      talk.sandbox = true;
+      fill(steer);
+      await submit(text);
+    }))) {
       return;
     }
+    await submit(text);
+  };
+  const submit = async (text) => {
     const run = await call("agent/submit", {
       agent_id: name, message: text, client_send_id: randomText(16), wait_ms: 0,
       ...(talk.conversation === null ? {} : { conversation_id: talk.conversation }) });
@@ -845,19 +923,27 @@ async function agent(name) {
     fill(model, modelLine(w`A run you start now`, attended),
          modelLine(w`A run on your schedule, now`, unattended));
   };
+  const source = h("div", {});
+  const showSource = async () => {
+    fill(source, await sourceChoices(name, async () => {
+      await showSource();
+      await showModel();
+    }));
+  };
   // A saved agent.json can change the model its runs are given.
-  const shown = () => Promise.all([listFiles(), showModel()]);
+  const shown = () => Promise.all([listFiles(), showModel(), showSource()]);
 
   paint(turn,
        h("p", {}, h("a", { href: "#agents" }, w`All agents`)),
        h("h1", {}, name),
        model,
+       source,
        h("section", {},
          h("h2", {}, w`Talk`),
          h("p", { class: "muted" }, TALK_NOTE),
          said, field(w`Message`, message),
          h("div", { class: "row" }, action(w`Send`, send, report), cancel),
-         state, moves,
+         steer, state, moves,
          h("h2", {}, w`Live run`),
          frames),
        h("section", {},
@@ -878,6 +964,76 @@ async function agent(name) {
     watch(talk.conversation).catch(report);
   }
   await shown();
+}
+
+/** Whether a source record is a plan: a CLI the owner signs in to with their subscription. */
+function isPlan(record) {
+  return record.connect.includes("cli") && record.credentials.includes(SIGNIN_CREDENTIAL)
+    && record.signin !== null;
+}
+
+/**
+ * The connections that are keys for a model source: those whose source is one of `records`.
+ * An MCP server's key (`connections/connector`) is an `api_key` connection too, its source the
+ * server's host, and serves no model, so it is never shown or offered as a key a run can use.
+ */
+function modelKeys(connections, records) {
+  return connections.filter((c) => records.some((record) => record.id === c.source));
+}
+
+/**
+ * `agent`'s two choices of a source, the owner's policy keyed by its name, shown apart as
+ * ADR-040 decision 2 has them: a pin ("Always use this key for this agent", `places.sources`),
+ * which holds whatever else is connected, and its own fallback ("Use my key whenever no plan
+ * can, for <agent>", `places.metered.fallback_agents`), which lets a key run only when no plan
+ * can. Each saved on its own; `after` draws what they change again.
+ */
+async function sourceChoices(agent, after) {
+  const [{ policy }, { connections }, { sources: records }] = await Promise.all([
+    call("policy"), call("connections/list"), call("sources")]);
+  const places = policy.places ?? {};
+  const pin = places.sources?.[agent] ?? null;
+  const keys = modelKeys(connections.filter((c) => c.status === "active"), records);
+  const plans = records.filter(isPlan);
+  const choices = [
+    ...plans.map((record) => [{ source: record.id },
+                              w`Always use your ${record.display_name} plan for this agent`]),
+    ...keys.map((c) => [{ source: c.source, connection: c.connection },
+                        w`Always use this key for this agent: ${c.display_name}`])];
+  const same = (a, b) => a.source === b.source && a.connection === b.connection;
+  // A pin to a source no longer connected stays the owner's until they change it.
+  if (pin !== null && !choices.some(([each]) => same(each, pin))) {
+    choices.push([pin, w`Pinned to ${pin.source}${pin.connection === undefined ? ""
+      : ` (${pin.connection})`}, which is not connected now`]);
+  }
+  const chosen = h("select", {},
+    h("option", { value: "" }, w`No pin: your strongest plan, and a key only when you let it`),
+    choices.map(([each, words], at) => h("option", {
+      value: String(at), selected: pin !== null && same(each, pin) }, words)));
+  const named = (places.metered?.fallback_agents ?? []).includes(agent);
+  const own = h("input", { type: "checkbox", checked: named });
+  return h("section", {},
+    h("h2", {}, w`Which source it runs on`),
+    field(w`Pin`, chosen, [w`A pin holds whatever else you connect: this agent runs on that `,
+      w`source, or waits for it. A key bills you at its provider.`]),
+    action(w`Set the pin`, async () => {
+      const at = chosen.value === "" ? null : choices[Number(chosen.value)][0];
+      await writePlaces((held) => pinSet(held, agent, at));
+      say(at === null ? w`Saved: ${agent} runs on your strongest plan.`
+        : w`Saved: ${agent} always runs on that source.`);
+      await after();
+    }, report),
+    h("label", {}, own, w` Use my key whenever no plan can, for ${agent}`),
+    h("p", { class: "muted" }, places.metered?.fallback === true
+      ? w`Every agent uses your keys whenever no plan can: you set that under Model sources.`
+      : [w`Only when no plan you connected can take its run, at any place: a key never runs `,
+        w`for it otherwise.`]),
+    action(w`Set the fallback`, async () => {
+      await writePlaces((held) => fallbackSet(held, agent, own.checked));
+      say(own.checked ? w`Saved: ${agent} uses your key whenever no plan can.`
+        : w`Saved: ${agent} uses your key only when you choose.`);
+      await after();
+    }, report, { class: "quiet" }));
 }
 
 /** A file's text in an editor, saved against the etag it was read at. */
@@ -1188,20 +1344,92 @@ function signinPanel(record, present, live) {
   return box;
 }
 
+/**
+ * Decision 2's one question at a key's connect (ADR-040), asked only of an owner none of whose
+ * plans can run one of their agents now while a key could: the rule's own reading,
+ * `key_offered`, in each live agent's preview, so the app works out nothing the rule knows. An
+ * owner who already lets keys run for every agent is not asked. A yes is `metered.fallback`
+ * on; "Not now" stores nothing. `lead` is said before it (the connect's own answer), or alone.
+ */
+async function askKeyOnly(lead) {
+  const [{ policy }, { owner_agents: owned }] = await Promise.all([
+    call("policy"), call("tools/agents_list")]);
+  const previews = policy.places?.metered?.fallback === true ? []
+    : await Promise.all(owned.filter((a) => a.retired_at === null).map((a) =>
+      call("agent/model", { agent_id: a.agent }).catch((error) => {
+        if (!(error instanceof Refused)) {
+          throw error;
+        }
+        return null;
+      })));
+  if (!previews.some((preview) => preview !== null
+      && [preview.attended, preview.unattended].some((one) => one.code === "key_offered"))) {
+    if (lead !== null) {
+      say(lead);
+    }
+    return;
+  }
+  say([lead === null ? null : [lead, w` `], w`Use this key when no plan can?`], "good",
+      action(w`Yes`, async () => {
+        await writePlaces((places) => fallbackSet(places, null, true));
+        say(w`Saved: your agents use your key whenever no plan can.`);
+        await redraw("sources");
+      }, report),
+      action(w`Not now`, async () => fill(notice), report, { class: "quiet" }));
+}
+
+/**
+ * Model sources, in ADR-040 decision 2's order: the owner's plans first (each AI app's own
+ * connect, and each plan's sign-in), then API keys, which bill the owner and run only by their
+ * choice, with the fallback switch on its own. `arg` is `connected` on the way back from a
+ * key's connect on its provider's page (`connected.html`), which asks the key's question.
+ */
 async function sources(arg = null) {
   const turn = turnOf("sources", arg);
-  const [{ sources: records }, { connections }, { signins: live, engines }] = await Promise.all([
-    call("sources"), call("connections/list"), call("signin/list")]);
+  const [{ sources: records }, { connections }, { signins: live, engines }, { apps: known },
+         { policy }] = await Promise.all([
+    call("sources"), call("connections/list"), call("signin/list"), call("tools/agents_list"),
+    call("policy")]);
   const presence = new Map(engines.map((engine) => [engine.engine, engine]));
   const shown = connections.filter((c) => c.status !== "revoked");
-  const connect = (record) => {
+  const keys = modelKeys(shown, records);
+  const servers = shown.filter((c) => !keys.includes(c));
+  const table = (listed) => listed.length === 0
+    ? h("p", { class: "muted" }, w`Nothing connected yet.`)
+    : h("div", { class: "scroll" }, h("table", {},
+      h("thead", {}, h("tr", {}, [w`Source`, w`State`, w`Models`, w`Since`, ""].map((t) =>
+        h("th", {}, t)))),
+      h("tbody", {}, listed.map((c) => h("tr", {},
+        h("td", {}, c.display_name),
+        h("td", {}, c.status, c.pays === false
+          ? h("div", { class: "muted" }, w`Free models only: this key has no credit.`)
+          : null),
+        h("td", {}, String(c.models.length)), h("td", {}, when(c.created_at)),
+        h("td", {}, action(w`Disconnect`, async () => {
+          await call("connections/revoke", { connection: c.connection });
+          say(c.provider_revocable ? w`Disconnected ${c.display_name}.`
+            : w`Disconnected ${c.display_name}. Delete the key at the provider too.`);
+          await redraw("sources");
+        }, report, { class: "danger" })))))));
+  const apps = known.filter((app) => app.id !== null);
+  const plans = records.filter(isPlan);
+  const keyed = records.filter((record) => !isPlan(record)
+    && (["api_key", "oauth"].some((kind) => record.connect.includes(kind))
+        || record.credentials.includes("api_key")))
+    .sort((a, b) => Number(b.suggested) - Number(a.suggested)
+                    || a.display_name.localeCompare(b.display_name));
+  const card = (record, ways) => h("div", { class: "card" }, h("b", {}, record.display_name),
+    record.help_url ? [w` `, h("a", { href: record.help_url, rel: "noreferrer",
+                                      target: "_blank" }, w`Where to get one`)] : null,
+    ways);
+  const keyWays = (record) => {
     const ways = [];
     if (record.connect.includes("api_key")) {
       const key = h("input", { type: "password", autocomplete: "off", placeholder: w`API key` });
       ways.push(h("div", { class: "row" }, key, action(w`Connect with a key`, async () => {
         const view = await call("connections/key", { source: record.id, key: key.value.trim() });
         key.value = "";
-        say(w`Connected ${view.display_name}.`);
+        await askKeyOnly(w`Connected ${view.display_name}.`);
         await redraw("sources");
       }, report)));
     }
@@ -1211,52 +1439,68 @@ async function sources(arg = null) {
         location.assign(url);
       }, report));
     }
-    if (record.connect.includes("cli") && record.credentials.includes(SIGNIN_CREDENTIAL)
-        && record.signin !== null) {
-      ways.push(signinPanel(record, presence.get(record.id) ?? null,
-                            live.find((each) => each.engine === record.id
-                                      && each.authority === "owner") ?? null));
-    }
-    if (record.connect.includes("cli") && record.credentials.includes("api_key")) {
+    if (record.connect.includes("cli")) {
       ways.push(h("p", { class: "muted" }, [w`An engine for your agents: it runs on an API key `,
         w`you connect here.`]));
     }
     return ways;
   };
+  const metered = policy.places?.metered ?? {};
+  const every = h("input", { type: "checkbox", checked: metered.fallback === true });
   paint(turn,
        h("h1", {}, w`Model sources`),
+       h("p", { class: "muted" }, [w`Your plans come first: your agents run on them at no cost `,
+         w`beyond the plan. A key bills you at its provider, and your agents use it only when `,
+         w`you choose.`]),
        h("section", {},
-         h("h2", {}, w`Connected`),
-         shown.length === 0 ? h("p", { class: "muted" }, w`Nothing connected yet.`)
-           : h("div", { class: "scroll" }, h("table", {},
-             h("thead", {}, h("tr", {}, [w`Source`, w`State`, w`Models`, w`Since`, ""].map((t) =>
-               h("th", {}, t)))),
-             h("tbody", {}, shown.map((c) => h("tr", {},
-               h("td", {}, c.display_name),
-               h("td", {}, c.status, c.pays === false
-                 ? h("div", { class: "muted" }, w`Free models only: this key has no credit.`)
-                 : null),
-               h("td", {}, String(c.models.length)), h("td", {}, when(c.created_at)),
-               h("td", {}, action(w`Disconnect`, async () => {
-                 await call("connections/revoke", { connection: c.connection });
-                 say(c.provider_revocable ? w`Disconnected ${c.display_name}.`
-                   : w`Disconnected ${c.display_name}. Delete the key at the provider too.`);
-                 await redraw("sources");
-               }, report, { class: "danger" })))))))),
+         h("h2", {}, w`Your plans`),
+         h("h3", {}, w`Your AI apps`),
+         h("p", { class: "muted" }, [w`Your AI app's own agent takes your agents' work on your `,
+           w`plan, and is the first place they run.`]),
+         h("ul", { class: "apps" }, apps.map((app) => h("li", {}, app.connected
+           ? w`${app.name}: connected`
+           : h("a", { href: app.connect_url, target: "_blank", rel: "noopener noreferrer" },
+               w`Connect ${app.name}`)))),
+         h("h3", {}, w`Sign in with your plan`),
+         h("p", { class: "muted" }, [w`Sign in here to use a plan in your sandbox. On `,
+           h("a", { href: "#devices" }, w`your computer`),
+           w`, sign in to its own app there, and your computer runs it while it is on.`]),
+         plans.map((record) => card(record, signinPanel(record, presence.get(record.id) ?? null,
+           live.find((each) => each.engine === record.id && each.authority === "owner")
+             ?? null)))),
        h("section", {},
-         h("h2", {}, w`Connect`),
-         records.slice().sort((a, b) => Number(b.suggested) - Number(a.suggested)
-                                        || a.display_name.localeCompare(b.display_name))
-           .map((record) => h("div", { class: "card" }, h("b", {}, record.display_name),
-             record.help_url ? [w` `, h("a", { href: record.help_url, rel: "noreferrer",
-                                               target: "_blank" }, w`Where to get one`)] : null,
-             connect(record)))),
+         h("h2", {}, w`API keys`),
+         h("p", { class: "muted" }, [w`A key bills you at its provider. Your agents use it only `,
+           w`when you choose: for one waiting run, whenever no plan can (below), or always for `,
+           w`one agent (the pin on its page).`]),
+         h("h3", {}, w`Connected`),
+         table(keys),
+         h("h3", {}, w`Connect a key`),
+         keyed.map((record) => card(record, keyWays(record))),
+         h("h3", {}, w`When no plan can`),
+         h("label", {}, every, w` Use your key whenever no plan can, for every agent`),
+         h("p", { class: "muted" }, [w`Only when no plan you connected can take a run, at any `,
+           w`place. Each agent's page sets this for that agent alone.`]),
+         (metered.fallback_agents ?? []).length === 0 ? null
+           : h("p", { class: "muted" }, w`Set for these agents alone: `,
+             metered.fallback_agents.map((agent, at) => [at === 0 ? null : w`, `,
+               h("a", { href: `#agents/${encodeURIComponent(agent)}` }, agent)])),
+         action(w`Save`, async () => {
+           await writePlaces((places) => fallbackSet(places, null, every.checked));
+           say(every.checked ? w`Saved: your agents use your key whenever no plan can.`
+             : w`Saved: your agents use your key only when you choose.`);
+           await redraw("sources");
+         }, report)),
        h("section", {},
          h("h2", {}, w`An MCP server's key`),
          h("p", { class: "muted" }, [w`A key for one of your agents' MCP servers, by the server's `,
            w`URL exactly as its mcp.json names it. Its runs reach that server through TinyAssets, `,
-           w`which puts the key in; your agents never see it. Disconnect it above to stop it.`]),
+           w`which puts the key in; your agents never see it. Disconnect it here to stop it.`]),
+         table(servers),
          serverKey()));
+  if (arg === "connected") {
+    await askKeyOnly(null);
+  }
 }
 
 /** The connector door's form: the server's URL, how it takes its key, and the key. */
@@ -1323,7 +1567,6 @@ async function apps(arg = null) {
   const outside = clients.filter((c) => c.source !== "api_key" && c.mode !== "revoked");
   const disconnected = clients.filter((c) => c.source !== "api_key" && c.mode === "revoked");
   const named = (c) => appName(c, known);
-  const unconnected = known.filter((app) => app.id !== null && !app.connected);
   paint(turn,
        h("h1", {}, w`Connected apps`),
        h("section", {},
@@ -1351,12 +1594,8 @@ async function apps(arg = null) {
        h("section", {},
          h("h2", {}, w`Connect another assistant`),
          h("p", { class: "muted" }, [w`Every assistant you connect shares this same workspace: `,
-           w`what you tell one, the others know.`]),
-         unconnected.length === 0
-           ? h("p", { class: "muted" }, w`Every assistant TinyAssets knows is connected.`)
-           : h("ul", { class: "apps" }, unconnected.map((app) => h("li", {},
-             h("a", { href: app.connect_url, target: "_blank", rel: "noopener noreferrer" },
-               w`Connect ${app.name}`))))),
+           w`what you tell one, the others know. Connect one under `,
+           h("a", { href: "#sources" }, w`Model sources`), w`, beside your other plans.`])),
        h("section", {},
          h("h2", {}, w`Apps you connected`),
          outside.length === 0 ? h("p", { class: "muted" }, w`No app is connected.`)
