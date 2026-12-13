@@ -97,7 +97,8 @@ export default function DevelopersPage() {
           <div className="cols cols--2">
             <div>
               <pre>
-                <code>{`git clone ${SITE.repo}.git
+                {/* The URL is its own child, so the export ends it plainly (`check:links`). */}
+                <code>{`git clone ${SITE.repo}.git`}{`
 cd TinyAssets
 python -m venv .venv && . .venv/bin/activate   # Python 3.11+
 pip install -e .
