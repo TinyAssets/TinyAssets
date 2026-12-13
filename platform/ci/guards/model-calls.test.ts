@@ -5,7 +5,8 @@
  *
  * - **The sources** are our code that runs, tests aside: every Worker's bundle (`closure` of
  *   each Worker's `src/`, so a module outside `src/` that a Worker bundles, `sandbox/e2b/`,
- *   is read too); each script in `OUTSIDE`: the sandbox's runner (`sandbox/runner/`), a
+ *   is read too); each module the compiler reads (`KINDS`: TypeScript and JavaScript) in
+ *   `OUTSIDE`: the sandbox's runner (`sandbox/runner/`), a
  *   computer's app, its page and preload (`desktop/app/`), helper, installer and runner
  *   (`desktop/helper/`, `desktop/install/`, `desktop/runner/`), and the doors' pages in the
  *   owner's browser (`doors/app/`, whose calls to our doors would be the platform's); and every
@@ -26,8 +27,8 @@
  *   cannot resolve (`any`, an unresolved import), which no table allows. A call the guard
  *   allows hands pi-ai a `fetch` of ours, so it reaches no network.
  * - **The network**, by the compiler's types. A reach is an expression (a name, a member or
- *   key read, a call, a shorthand property's value; not a type, nor a store into a field)
- *   that is one of three:
+ *   key read, a call, a shorthand property's value, an object or array literal; not a type,
+ *   nor a store into a field) that is one of three:
  *   1. A function that opens, called or handed on. A fetch whose body is not read here (the
  *      runtime's, `globalThis[("fetch")]`, a package's, Electron's `net.fetch`, or one handed
  *      to our code as a value: a parameter, a property, a field, `this.#o.fetch`), a fetch
@@ -42,25 +43,25 @@
  *      every dispatcher's `request`, `stream`, `pipeline`, `dispatch`, `connect` and
  *      `upgrade`, and Electron's request, WebSocket, window load, download, browser open,
  *      preconnect and update check.
- *   2. A conversion: a value whose type carries the network (`carries`: it has a member that
- *      opens, or a pi-ai model call, or holds a value that does as a member, an index, a type
- *      argument or an answer, however deep, an ES private member aside: an undici
- *      dispatcher, a Node socket or agent, Electron's session, the global object, a pi-ai
- *      models object), where it is taken as a type (`takenAs`: a package call's own type
- *      parameter, for an argument after the first or a literal written in one, as
- *      `Object.assign`'s source; a cast's; a parameter of ours as declared; else the
- *      contextual type of an argument, a return, an initializer, an assignment or a literal's
- *      member) that loses it (`escapes`): one that is `any` or `unknown`, or lacks one of its
- *      openers, or holds it as no opener (`{}`, an `EventEmitter`, a type parameter with no
- *      bound, a type of ours: `{ request(o): Promise<unknown> }` for an undici `Agent`); a
- *      type of ours that lacks a member which carries it; a member of a type of ours, a
- *      package type's type argument, or an element, index or answer that loses one in turn,
- *      past four levels any that carries; a union with any member it fits that loses it (any
- *      member, where it fits none); or a callback of ours a package hands one, or a written
- *      function so handed (`calledBack`). None where its own type flows on (`const p =
- *      pool`), a pattern with no type reads it, at `satisfies`, where it is awaited, or
- *      where it is taken as its own package's type (a `Dispatcher` parameter): its openers
- *      are counted where called.
+ *   2. A conversion: a value whose type carries the network (`carries`: it has a member that opens,
+ *      or a pi-ai model call, or holds a value that does as a member, an index, a type argument or
+ *      an answer, however deep, an ES private member aside: an undici dispatcher, a Node socket or
+ *      agent, Electron's session, the global object, a pi-ai models object, a literal written with
+ *      one, `{ a: [{ pool }] }`), where it is taken as a type (`takenAs`: a package call's own type
+ *      parameter, for an argument after the first or a literal written in one, as `Object.assign`'s
+ *      source; a cast's; a parameter of ours as declared; else the contextual type of an argument,
+ *      a return, an initializer, an assignment or a literal's member) that loses it (`escapes`):
+ *      one that is `any` or `unknown`, or lacks one of its openers, or holds it as no opener (`{}`,
+ *      an `EventEmitter`, a type parameter with no bound, a type of ours: `{ request(o):
+ *      Promise<unknown> }` for an undici `Agent`); a type of ours that lacks a member which carries
+ *      it; an index signature that takes such a member as a type that loses it (`Record<string,
+ *      unknown>`); a member of ours, a package type's type argument, or an element, index or answer
+ *      that loses one in turn, past four levels any that carries; a union with any member it fits
+ *      that loses it (any member, where it fits none); or a callback of ours a package hands one,
+ *      or a written function so handed (`calledBack`). None where its own type flows on (`const p =
+ *      pool`), a pattern with no type reads it, at `satisfies`, where it is awaited, or where it is
+ *      taken as its own package's type (a `Dispatcher` parameter): its openers are counted where
+ *      called.
  *   3. A network value the compiler never typed, allowed nowhere ("type it"): the runtime's
  *      opener on an `any` receiver (`(globalThis as any).fetch`, a page's undeclared
  *      `window.fetch`) or undeclared (a page's `XMLHttpRequest`); a module loaded untyped
@@ -70,23 +71,29 @@
  *      name an opener (`globalThis[name]`, `models[name]`) or an `any` a call whose body is
  *      not read answers from one (`Reflect.get(globalThis, name)`); and a binding's fetch
  *      read off a value cast to the binding's type (`(globalThis as unknown as Fetcher).fetch`).
- *   Not a reach: a function of ours with a body (read where its body is), a binding's fetch
- *   (a Worker or an object of ours), and a read of a member that is no function
- *   (`WebSocket.CLOSED`, `agent.closed`).
- * - **Workers AI**: no Worker's config binds `ai`, at top level or in an environment.
+ *   A literal counted so counts for what is written in it. Not a reach: a function of ours
+ *   with a body (read where its body is), a binding's fetch (a Worker or an object of ours:
+ *   no config binds one that is not, `NOT_OURS`), and a read of a member that is no
+ *   function (`WebSocket.CLOSED`, `agent.closed`).
+ * - **Workers AI**: no Worker's config binds `ai`, nor a fetch that is no Worker of ours
+ *   (`NOT_OURS`), at top level or in an environment.
  *
  * Each finding is allowed in its file with its reason (`PI_IMPORTS`, `CALL_SITES`,
  * `NETWORK_SITES`), exactly: one no table names fails with its lines, and so does an entry
  * that no longer holds. A provider's host is named nowhere here: a fetch to one read from the
- * source records is found by where the fetch is, and one spelled in code is the vendor-name
- * guard's (`vendor-names.test.ts`). What it does not see, each a reviewer's: code in a string
- * (`eval`, `new Function`, a module named in code a process runs); what a process the runner
- * starts does (the engine, the owner's own); what a package does with a value its own type
- * keeps; a value a package's own declaration types `any` but a call's answer from a carrier;
- * a type predicate or assertion function of ours that narrows a value to a type it does not
- * fit (a cast the compiler does not mark as one); a page's HTML and navigation (a script or
- * link it loads, a form); DNS (a lookup asks no model); and an allowed reach retargeted while
- * its count stands.
+ * source records is found by where the fetch is, and one spelled in code is the vendor-name guard's
+ * (`vendor-names.test.ts`). The guard holds the rule above; a finding outside it goes to this list,
+ * not into a new rule, unless it is ordinary code a builder of ours would write that the rule
+ * claims to cover. What it does not see, each a reviewer's: code in a string (`eval`, `new
+ * Function`, a module named in code a process runs); a file the compiler does not read (a shell
+ * script: the installer's `tinyassets-install.sh`); what a process the runner starts does (the
+ * engine, the owner's own); each new caller of a function of ours whose body holds an allowed reach
+ * (`trustedFetch`, which `forward.ts` hands on), counted once where its body is; what a package
+ * does with a value its own type keeps; a value a package's own declaration types `any` but a
+ * call's answer from a carrier; a type predicate or assertion function of ours that narrows a value
+ * to a type it does not fit (a cast the compiler does not mark as one); a page's HTML and
+ * navigation (a script or link it loads, a form); DNS (a lookup asks no model); and an allowed
+ * reach retargeted while its count stands.
  */
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generative-ai.lazy";
@@ -627,6 +634,13 @@ const opens = (key: string): boolean => [...OPENERS].some(([scope, names]) =>
 const REQUIRE = "@types/node:module.NodeJS.Require";
 
 /**
+ * The config keys that bind what is no Worker or object of ours: Workers AI (a model call),
+ * and a `Fetcher` whose fetch leaves (Browser Rendering's, a dispatch namespace's Workers for
+ * Platforms, an mTLS certificate's). None is bound, so every binding's fetch is ours.
+ */
+const NOT_OURS = Object.freeze(["ai", "browser", "dispatch_namespaces", "mtls_certificates"]);
+
+/**
  * A binding's fetch (a service's, a Durable Object stub's): it reaches a Worker or an object of
  * ours, whose own reaches are read.
  */
@@ -890,18 +904,18 @@ const hands = (type: ts.Type, at: Compiled): boolean => within(type, HANDERS, (e
       carries(at.checker.getTypeOfSymbol(parameter), at))), at.checker);
 
 /**
- * Whether a value of `source` taken as `target` leaves the network's type: where one of its
- * openers could no longer be called but through a cast from a type that carries nothing, so
- * unseen. That is where `target` lacks a member that opens on `source`, or holds it as one
- * that does not (`any`, `unknown`, `{}`, `Object`, an `EventEmitter`, a type parameter with no
- * bound, our `{ request(o): Promise<unknown> }` for an undici `Agent`); where a type of ours
- * lacks a member that carries it; where a member that carries it, a type argument or an
- * answer is taken so; or where a function of ours is handed one (`calledBack`). Into its own
- * package's type (a `Dispatcher` parameter) a value keeps its openers, found where they are
- * called, and a package's type is read no deeper than its type arguments: what it holds, it
- * holds as its own types. Into a union it leaves where any member it fits loses it (any
- * member, where it fits none). A pair is asked once (`asked`), and one nested past `DEEPEST`
- * counts where it carries the network, the side that misses nothing.
+ * Whether a value of `source` taken as `target` leaves the network's type: where one of its openers
+ * could no longer be called but through a cast from a type that carries nothing, so unseen. That is
+ * where `target` lacks a member that opens on `source`, or holds it as one that does not (`any`,
+ * `unknown`, `{}`, `Object`, an `EventEmitter`, a type parameter with no bound, our `{ request(o):
+ * Promise<unknown> }` for an undici `Agent`); where a type of ours lacks a member that carries it,
+ * or an index signature takes one as a type that loses it; where a member that carries it, a type
+ * argument or an answer is taken so; or where a function of ours is handed one (`calledBack`). Into
+ * its own package's type (a `Dispatcher` parameter) a value keeps its openers, found where they are
+ * called, and a package's type is read no deeper than its type arguments: what it holds, it holds
+ * as its own types. Into a union it leaves where any member it fits loses it (any member, where it
+ * fits none). A pair is asked once (`asked`), and one nested past `DEEPEST` counts where it carries
+ * the network, the side that misses nothing.
  */
 function escapes(source: ts.Type, target: ts.Type, at: Compiled,
                  asked = new Map<ts.Type, Set<ts.Type>>(), depth = 0): boolean {
@@ -944,8 +958,11 @@ function escapes(source: ts.Type, target: ts.Type, at: Compiled,
   if (calledBack(from, into, at, asked, depth)
       || (carrying && readable(from, checker).some((own) => {
         const kept = checker.getPropertyOfType(into, own.name);
+        const slot = kept === undefined ? slotOf(into, own.name, checker) : undefined;
+        const mine = checker.getTypeOfSymbol(own);
         return opening(own, at) ? kept === undefined || !opening(kept, at)
-          : kept === undefined && !package_ && carries(checker.getTypeOfSymbol(own), at);
+          : kept === undefined && (slot !== undefined
+            ? escapes(mine, slot, at, asked, depth + 1) : !package_ && carries(mine, at));
       }))) {
     return true;
   }
@@ -966,6 +983,14 @@ function escapes(source: ts.Type, target: ts.Type, at: Compiled,
     : pairs(inner(from, checker), inner(into, checker))
       || pairs(indexed(from, checker), indexed(into, checker)));
 }
+
+/**
+ * The type `type`'s index signature takes a member named `name` as (`Record<string, unknown>`
+ * takes `pool` as `unknown`), or undefined where none takes it.
+ */
+const slotOf = (type: ts.Type, name: string, checker: ts.TypeChecker): ts.Type | undefined =>
+  (/^\d+$/.test(name) ? checker.getIndexTypeOfType(type, ts.IndexKind.Number) : undefined)
+    ?? checker.getIndexTypeOfType(type, ts.IndexKind.String);
 
 /** How deep `escapes` follows members, type arguments and answers before it counts. */
 const DEEPEST = 4;
@@ -1071,23 +1096,36 @@ function parameterOf(argument: ts.Node, checker: ts.TypeChecker):
 }
 
 /**
- * The type parameter of a package's call's own that takes `expression`, an argument after the
- * first or written in one's literal (an element, a property, a spread), or undefined.
+ * The object and array literals `node` is written in, innermost first, through their members,
+ * elements and spreads, and the outermost node so reached.
  */
-function loosed(expression: ts.Expression, checker: ts.TypeChecker): ts.Type | undefined {
-  let outer: ts.Node = expression;
+function writtenIn(node: ts.Node): { literals: ts.Node[]; outer: ts.Node } {
+  const literals: ts.Node[] = [];
+  let outer = node;
   for (let up = outer.parent; ; up = outer.parent) {
-    if (ts.isShorthandPropertyAssignment(up) || ts.isPropertyAssignment(up)
-        || ts.isSpreadAssignment(up)) {
+    if (ts.isShorthandPropertyAssignment(up) || ts.isSpreadAssignment(up)
+        || (ts.isPropertyAssignment(up) && up.initializer === outer)) {
       outer = up.parent;
-    } else if (ts.isArrayLiteralExpression(up) || ts.isSpreadElement(up)
-               || ts.isParenthesizedExpression(up) || ts.isNonNullExpression(up)) {
+      literals.push(outer);
+    } else if (ts.isArrayLiteralExpression(up)) {
+      outer = up;
+      literals.push(outer);
+    } else if (ts.isSpreadElement(up) || ts.isParenthesizedExpression(up)
+               || ts.isNonNullExpression(up)) {
       outer = up;
     } else {
       break;
     }
   }
-  const argument = parameterOf(outer, checker);
+  return { literals, outer };
+}
+
+/**
+ * The type parameter of a package's call's own that takes `expression`, an argument after the
+ * first or written in one's literal (an element, a property, a spread), or undefined.
+ */
+function loosed(expression: ts.Expression, checker: ts.TypeChecker): ts.Type | undefined {
+  const argument = parameterOf(writtenIn(expression).outer, checker);
   return argument !== undefined && argument.index > 0 && keyOf(argument.declaration) !== null
     && (argument.type.flags & ts.TypeFlags.TypeParameter) !== 0
     && argument.type.getSymbol()?.declarations?.[0]?.parent === argument.declaration
@@ -1126,13 +1164,15 @@ const handedOn = (type: ts.Type, checker: ts.TypeChecker): string =>
 
 /**
  * Each reach of the network in `files`, by the compiler: every expression (a name, a member
- * read, a key read, a shorthand property's value) whose type is a fetch whose body we do not
+ * read, a key read, a shorthand property's value, an object or array literal) whose type is a
+ * fetch whose body we do not
  * read (the runtime's, a package's, or one handed to us as a value: a parameter, a property)
  * or a listed opener (`OPENERS`), by its type or any member of the union or intersection it
  * is read on (`declaredBy`), called or handed on; and every expression whose value
  * carries the network where the type it is taken as (`takenAs`) loses it (`escapes`), or a
  * function written in place, or a literal's method, that a caller hands such a value
- * (`calledBack`). A binding's fetch is none.
+ * (`calledBack`). A literal carries where a member, element or spread of it does, however
+ * deep; one counted so counts for what is written in it. A binding's fetch is none.
  */
 function reaches(files: ReadonlyMap<string, string>, at: Compiled): Hit[] {
   const hits: Hit[] = [];
@@ -1141,6 +1181,7 @@ function reaches(files: ReadonlyMap<string, string>, at: Compiled): Hit[] {
     if (!files.has(path)) {
       continue;
     }
+    const counted = new Set<ts.Node>();
     const visit = (node: ts.Node): void => {
       const expression = ts.isIdentifier(node)
         ? (ts.isPropertyAccessExpression(node.parent) && node.parent.name === node)
@@ -1148,6 +1189,7 @@ function reaches(files: ReadonlyMap<string, string>, at: Compiled): Hit[] {
         : ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)
             || ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isAwaitExpression(node)
             || written(node) || node.kind === ts.SyntaxKind.ThisKeyword
+            || ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node)
           ? node as ts.Expression : null;
       if (expression !== null && !inType(expression) && !stored(expression)
           && !readFrom(expression, checker)) {
@@ -1170,6 +1212,7 @@ function reaches(files: ReadonlyMap<string, string>, at: Compiled): Hit[] {
           && !oursWithBody(expression, checker)
           && fetchLike(type, at);
         const taken = opener !== undefined || fetch || ts.isAwaitExpression(expression.parent)
+          || writtenIn(expression).literals.some((each) => counted.has(each))
           ? undefined : takenAs(expression, checker);
         if (opener !== undefined || fetch) {
           hits.push({ file: path, line: lineOf(file, expression),
@@ -1177,6 +1220,7 @@ function reaches(files: ReadonlyMap<string, string>, at: Compiled): Hit[] {
         } else if (taken !== undefined && (written(expression) ? calledBack(type, taken, at)
                                                                 : escapes(type, taken, at))) {
           hits.push({ file: path, line: lineOf(file, expression), what: handedOn(type, checker) });
+          counted.add(expression);
         }
       }
       ts.forEachChild(node, visit);
@@ -1404,11 +1448,11 @@ describe("the no-model-call guard", () => {
       .map((path) => glob.test(path))).toEqual([true, true, true, false, false, false]);
   });
 
-  it("binds Workers AI in no Worker's config, at top level or in an environment", () => {
+  it("binds Workers AI, or a fetch that is no Worker of ours, in no Worker's config", () => {
     const binding = [...platformConfigs()].flatMap(([worker, config]) =>
       [["", config], ...Object.entries((config as { env?: Record<string, object> }).env ?? {})]
-        .filter(([, scope]) => Object.hasOwn(scope as object, "ai"))
-        .map(([env]) => `${worker}${env === "" ? "" : ` env ${String(env)}`}`));
+        .flatMap(([env, scope]) => NOT_OURS.filter((key) => Object.hasOwn(scope as object, key))
+          .map((key) => `${worker}${env === "" ? "" : ` env ${String(env)}`}: ${key}`)));
     expect(binding).toEqual([]);
   });
 
@@ -1578,6 +1622,11 @@ describe("the no-model-call guard", () => {
         "export const either = () => [viaEither(pool), shut(pool)];",
         "export const joined = () => (pool as Dispatcher & Opener).request(o);",
         "export const stash = (ctx: { id: string }) => { Object.assign(ctx, { pool }); };",
+        "export const bagged = () => viaAny({ pool }, \"x\");",
+        "export const held: unknown = { pool };",
+        "export const deps: Record<string, unknown> = { pool };",
+        "export const deep = (): unknown => ({ a: [{ pool }] });",
+        "export const told = () => console.log(\"x\", { pool });",
       ].join("\n"),
       "gateway/src/probe-taint.ts": [
         take("createModels"),
@@ -1594,7 +1643,10 @@ describe("the no-model-call guard", () => {
       ...at(11, "(origin: URL, targets: any) => undefined handed on"),
       ...at(12, "Agent handed on", "Agent handed on"), ...at(16, "IncomingMessage handed on"),
       ...at(20, "undici:Dispatcher.request"), ...at(22, "Agent handed on"),
-      ...at(23, "undici:Dispatcher.request"), ...at(24, "Agent handed on"),
+      ...at(23, "undici:Dispatcher.request"), ...at(24, "{ pool: Agent; } handed on"),
+      ...at(25, "{ pool: Agent; } handed on"), ...at(26, "{ pool: Agent; } handed on"),
+      ...at(27, "{ pool: Agent; } handed on"),
+      ...at(28, "{ a: { pool: Agent; }[]; } handed on"), ...at(29, "{ pool: Agent; } handed on"),
       "gateway/src/probe-taint.ts:2: MutableModels handed on",
     ]);
   });
