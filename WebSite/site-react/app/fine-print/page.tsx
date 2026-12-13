@@ -12,6 +12,9 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE.origin}/fine-print/` },
 };
 
+/** A canonical surface as the page prints it: its address without the scheme. */
+const shown = (url: string) => url.replace(/^https:\/\//, "");
+
 export default function FinePrintPage() {
   return (
     <>
@@ -163,9 +166,9 @@ export default function FinePrintPage() {
       <section className="section section--tight">
         <div className="container narrow">
           <p className="note">
-            Canonical surfaces: the site is <span className="ev">tinyassets.io</span>, the endpoint is{" "}
-            <span className="ev">tinyassets.io/mcp</span>, the code is{" "}
-            <span className="ev">{SITE.repo}</span>. Anything else is
+            Canonical surfaces: the site is <span className="ev">{shown(SITE.origin)}</span>, the
+            endpoint is <span className="ev">{shown(SITE.mcp)}</span>, the code is{" "}
+            <span className="ev">{shown(SITE.repo)}</span>. Anything else is
             not us. Terms, privacy and disclosures: <Link href="/legal/">legal</Link>.
           </p>
         </div>

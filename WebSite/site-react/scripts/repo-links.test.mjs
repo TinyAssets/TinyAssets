@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { indexHolds, linksIn, problems, repositoryOf } from "./repo-links.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const REPO = "TinyAssets/TinyAssets";
+const URL = `https://github.com/${REPO}`;
+const paths = (text, options) => linksIn(text, REPO, options).links.map((each) =>
+  each.path ?? each.unread ?? "");
+
+test("reads a page's link to main in each form, by its path from the root", () => {
+  const page = [
+    `<a href="${URL}/tree/main/docs/x">`, `${URL}/blob/main/docs/x#part`,
+    `"${URL}/raw/main/docs/x?plain=1"`, `${URL}/edit/main/docs/x ${URL}/commits/main/docs/x`,
+    `${URL}/blame/main/docs/x/`, `http://www.github.com/${REPO}/blob/main/docs/x`,
+    `github.com/${REPO}/tree/main/docs/x.`, `href="//github.com/${REPO}/blob/main/docs/x"`,
+    `https://raw.githubusercontent.com/${REPO}/refs/heads/main/docs/x`,
+    `raw.githubusercontent.com/${REPO}/main/docs/x`, `${URL}/blob/main/a%20b.md`,
+    `${URL}/tree/main`,
+  ].join("\n");
+  assert.deepEqual(paths(page), [...Array(11).fill("docs/x"), "a b.md", ""]);
+});
+
+test("leaves the routes that name no path, and reads no other repository's link", () => {
+  const page = `${URL} ${URL}.git ${URL}/ ${URL}/pull/2728 ` +
+               `${URL}/releases/download/android-latest/app-debug.apk ` +
+               "https://api.github.com/repos/x/y notgithub.com/TinyAssets/TinyAssets/blob/main/z";
+  assert.deepEqual(linksIn(page, REPO).links.map((each) => Object.keys(each).join()),
+                   Array(5).fill("link"));
+});
+
+test("cannot read a ref other than main, a route it does not know, or a route with no ref", () => {
+  for (const [link, why] of [
+    [`${URL}/blob/v1/docs/x`, "it names the ref v1, not main"],
+    [`raw.githubusercontent.com/${REPO}/dev/docs/x`, "it names the ref dev, not main"],
+    [`raw.githubusercontent.com/${REPO}/docs`, "it names no ref and path on the raw host"],
+    [`${URL}/issues/1`, "it is a route of the repository the check does not read"],
+    [`${URL}/wiki/Home`, "it is a route of the repository the check does not read"],
+    [`${URL}/releases`, "it is a route of the repository the check does not read"],
+    [`${URL}/tree`, "its tree route names no ref"],
+  ]) {
+    assert.deepEqual(paths(link), [why], link);
+  }
+});
+
+test("reads a bundle's parts of a link, and cannot read one built in the browser", () => {
+  const bundle = [
+    `d="${URL}",s={desktop:"".concat(d,"/tree/main/desktop-app"),`,
+    `plan:\`\${d}/blob/main/docs/architecture.md\`,base:d},`,
+    'a="".concat(d,"/blob/main/").concat(p),',
+    "b=`${d}/tree/main/${p}`,",
+    `c="${URL}/blob/main/"+p,`,
+    'e="".concat(d,"/blob/main/docs/").concat(p),',
+    `l="https://github.com/zloirock/core-js/blob/v3.38.1/LICENSE"`,
+  ].join("");
+  const built = "it goes on with a part built in the browser";
+  assert.deepEqual(paths(bundle, { bundle: true }),
+                   ["", built, "desktop-app", "docs/architecture.md", built, built, built]);
+  assert.deepEqual(linksIn(bundle, REPO, { bundle: true }).foreign, []);
+});
+
+test("fails each link it cannot read, each path main does not hold, each other repository", () => {
+  const held = (path) => ["", "docs", "docs/x"].includes(path);
+  const files = [
+    ["index.html", `${URL}/blob/main/docs/x ${URL}/blob/main/docs/gone ${URL}/wiki/Home ` +
+                   "github.com/TinyAssets/Old and github.com/someone/else.git"],
+    ["_next/static/chunks/a.js", `"".concat(d,"/tree/main/gone") ${URL}/blob/main/`],
+  ];
+  assert.deepEqual(problems(files, REPO, held), [
+    `index.html: ${URL}/blob/main/docs/gone: main holds no docs/gone`,
+    `index.html: ${URL}/wiki/Home: the check cannot read it: it is a route of the repository ` +
+    "the check does not read",
+    `index.html: names TinyAssets/Old, not platform_repo's ${REPO}`,
+    `index.html: names someone/else, not platform_repo's ${REPO}`,
+    `_next/static/chunks/a.js: ${URL}/blob/main/: the check cannot read it: it goes on with a ` +
+    "part built in the browser",
+    "_next/static/chunks/a.js: /tree/main/gone: main holds no gone",
+  ]);
+  assert.deepEqual(problems([["index.html", `${URL}/blob/main/docs/x`]], REPO, held), []);
+  assert.throws(() => problems([["index.html", "no link"]], REPO, held), /no file links/);
+});
+
+test("holds a path git's index lists, a file or a folder, and nothing else", () => {
+  const held = indexHolds(resolve(here, "../../.."));
+  for (const path of ["", "LICENSE", "WebSite", "WebSite/site-react/package.json"]) {
+    assert.equal(held(path), true, path);
+  }
+  for (const path of ["WebSite/site-react/node_modules", "WebSite/site-react/out", "Web"]) {
+    assert.equal(held(path), false, path);
+  }
+});
+
+test("reads the repository from the legal record, which must be a GitHub repository's URL", () => {
+  const record = JSON.parse(readFileSync(resolve(here, "../lib/legal-info.json"), "utf8"));
+  assert.equal(repositoryOf(record.platform_repo), REPO);
+  for (const bad of ["https://example.com/x", `${URL}/`, `http://github.com/${REPO}`, undefined]) {
+    assert.throws(() => repositoryOf(bad), /not a GitHub repository's URL/, String(bad));
+  }
+});
