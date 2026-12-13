@@ -34,9 +34,9 @@ key.
    strict UTF-8, a byte-order mark dropped, JSON, `ownerRecord`); not there is `not_found`, a
    misfit `invalid` with the check's words. The key door and the list both call it, so a file
    reads the same at both, bytes to record (review 6319378177).
-2. **`sources` lists the owner's records beside the platform's.** `fileList` names each
-   `*.json` file of `SOURCES_DIR` (paged by `next`, which the doors now read: `doors.json` drops
-   it from `unread`), and `ownerSource` reads each, answered with the same public facts plus
+2. **`sources` lists the owner's records beside the platform's.** One `fileList` page names
+   the `*.json` files of `SOURCES_DIR`, and `ownerSource` reads each, answered with the same
+   public facts plus
    `origin`, the one origin it names (`null` on a platform record). A file there that does not
    fit is in `refused`, `{path, why}` (Fact 8: told, never a silent gap), and `owner_dir` says
    where the owner writes them, so the app holds no copy of the path. Which faults are the
@@ -44,6 +44,20 @@ key.
    (`not_directory`, review 6319378177), a file that is no record (`invalid`). No folder
    (`not_found`) is no records, and a file removed between the listing and its read is skipped.
    Every other fault, the store's or the request's, refuses the route as it came.
+   **One page, its rest told** (review 6319520689): the list reads one page (`MAX_LIST`
+   names, cut to one answer), and a non-null `next`, which the doors now read (`doors.json`
+   drops it from `unread`), is told in `refused`: "/workspace/sources holds more files than one
+   listing reads: those after <name> are not read". Each record is one read, a subrequest of
+   the doors' invocation (10,000 by default), so the page keeps the route at most `MAX_LIST` +
+   1 of them and no folder makes it throw; a technical ceiling in `limits-audit.md`. The
+   other shape weighed, one new owner door reading and checking the folder inside the object
+   in one reply, still needs a bound (a reply is one answer, `RESULT_CHARS`, about a dozen
+   whole records or a few hundred listed ones) and adds a door, its row, its handler and its
+   release order, for a folder an owner writes by hand. Each record is checked with the
+   platform's records alone (`ownerRecord`'s `catalogOf` of theirs and it), not with the
+   owner's other records: every owner record is provider `custom`, and `checkedTogether` holds
+   a provider's records to the same vendor fields, so checking them together would refuse two
+   owner endpoints that differ.
 3. **The owner's tick sends the origin.** An owner's record's card, under API keys, "Your own
    endpoints", says where its file sends the key and holds an unticked "Send my key to
    <origin>". The post names `origin` only when ticked; unticked, the door refuses in its own

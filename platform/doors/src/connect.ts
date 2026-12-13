@@ -22,9 +22,10 @@
  *   own secret grammar, then `connectionPrepare`, `GATEWAY.seal`, `GATEWAY.verify` (the setup
  *   check, which lists the models) and `connectionCommit`. A source no platform record has is
  *   the owner's own, an endpoint it declares (founder call 5): its file
- *   (`/workspace/sources/<source>.json`) read through the object, held by the record check
- *   (`ownerRecord`), and its key sealed only to the one origin the owner names (`origin`),
- *   since the file says where the key goes and the owner's own agents may write it.
+ *   (`/workspace/sources/<source>.json`) read by `ownerSource`, the one read of an owner's
+ *   record (its bytes made a record by `ownerRecordBytes`, the record check), and its key
+ *   sealed only to the one origin the owner names (`origin`), since the file says where the
+ *   key goes and the owner's own agents may write it.
  * - `connections/connector` `{url, key, header, scheme, display_name?}`: a key the owner gives
  *   for one of its agents' MCP servers, by the server's URL, and how the server takes it (its
  *   header and scheme, which differ by server: data, never a vendor's code). The same steps as

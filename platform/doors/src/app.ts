@@ -203,7 +203,8 @@ async function fileWrite({ owner: { binding, stub }, body: request }: Served) {
  * read by the key door's own read (`ownerSource`), with the one origin it names, which
  * the app shows for the owner to confirm (a platform record's `origin` is null: its key goes
  * where the platform's record says). A file there that does not fit is `refused`, saying why,
- * and so is the folder when it is a file; `owner_dir` is where the owner writes them.
+ * and so is the folder when it is a file, and the files past one listing of it, which are not
+ * read; `owner_dir` is where the owner writes them.
  */
 async function sourceList({ owner, sources, gate }: Served) {
   const { binding, stub } = owner;
@@ -221,47 +222,47 @@ async function sourceList({ owner, sources, gate }: Served) {
   });
   const listed = sources.ids().map((id) => shown(sources.get(id)!, null));
   const refused: { path: string; why: string }[] = [];
-  let after: string | null = null;
-  do {
-    let page: Awaited<ReturnType<typeof stub.fileList>>;
+  let page: Awaited<ReturnType<typeof stub.fileList>> | null = null;
+  try {
+    // One page of the folder (`MAX_LIST` names, cut to one answer), each record one read, a
+    // subrequest of this invocation (limits-audit.md); the files past it are told, not read.
+    page = await stub.fileList(binding, { dir: SOURCES_DIR, limit: MAX_LIST });
+  } catch (error) {
+    // The folder's own shape is the owner's to fix, told as a file in it is; any other fault
+    // (the store, the request) is refused as it came.
+    const code = refusalOf(error)?.code;
+    if (code === "not_directory") {
+      refused.push({ path: SOURCES_DIR, why: `${SOURCES_DIR} is not a folder` });
+    } else if (code !== "not_found") {
+      throw error;
+    }
+  }
+  for (const entry of (page?.entries ?? []) as { path: string; kind: string }[]) {
+    if (entry.kind !== "file" || !entry.path.endsWith(".json")) {
+      continue;
+    }
+    const id = entry.path.slice(SOURCES_DIR.length + 1, -".json".length);
+    if (!SOURCE_ID.test(id)) {
+      refused.push({ path: entry.path, why: `${entry.path} is not named by a source id` });
+      continue;
+    }
     try {
-      page = await stub.fileList(binding, { dir: SOURCES_DIR, limit: MAX_LIST,
-                                            ...(after === null ? {} : { after }) });
+      const record = await ownerSource(owner, id);
+      listed.push(shown(record, ownerOrigin(record)));
     } catch (error) {
-      // The folder's own shape is the owner's to fix, told as a file in it is; any other fault
-      // (the store, the request) is refused as it came.
-      const code = refusalOf(error)?.code;
-      if (code === "not_directory") {
-        refused.push({ path: SOURCES_DIR, why: `${SOURCES_DIR} is not a folder` });
-      } else if (code !== "not_found") {
+      const refusal = refusalOf(error);
+      if (refusal?.code === "invalid") {
+        refused.push({ path: entry.path, why: refusal.message });
+      } else if (refusal?.code !== "not_found") {
+        // Not found: removed since its folder was read.
         throw error;
       }
-      break;
     }
-    for (const entry of page.entries as { path: string; kind: string }[]) {
-      if (entry.kind !== "file" || !entry.path.endsWith(".json")) {
-        continue;
-      }
-      const id = entry.path.slice(SOURCES_DIR.length + 1, -".json".length);
-      if (!SOURCE_ID.test(id)) {
-        refused.push({ path: entry.path, why: `${entry.path} is not named by a source id` });
-        continue;
-      }
-      try {
-        const record = await ownerSource(owner, id);
-        listed.push(shown(record, ownerOrigin(record)));
-      } catch (error) {
-        const refusal = refusalOf(error);
-        if (refusal?.code === "invalid") {
-          refused.push({ path: entry.path, why: refusal.message });
-        } else if (refusal?.code !== "not_found") {
-          // Not found: removed since its folder was read.
-          throw error;
-        }
-      }
-    }
-    after = page.next;
-  } while (after !== null);
+  }
+  if (page !== null && page.next !== null) {
+    refused.push({ path: SOURCES_DIR, why: `${SOURCES_DIR} holds more files than one listing ` +
+                                           `reads: those after ${page.next} are not read` });
+  }
   return { sources: listed, refused, owner_dir: SOURCES_DIR };
 }
 

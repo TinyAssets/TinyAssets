@@ -467,6 +467,28 @@ describe("the owner app's sources and tools routes", () => {
     expect(connected.status, await connected.clone().text()).toBe(200);
   });
 
+  it("read one listing of the records' folder, and tell the files past it, never thrown",
+     { tags: ["large"] }, async () => {
+    const app = await signInApp({ owner: owner() });
+    const write = async (name: string, text: string) => await answered(await appPost(
+      "files/write", app.access_token, app.session,
+      { path: `/workspace/sources/${name}`, expected_etag: null, text }));
+    await answered(await appPost("tools/file_mkdir", app.access_token, app.session,
+                                 { path: "/workspace/sources", expected_etag: null }));
+    // Names near the longest a name may be, so more files than one answer of the folder holds
+    // (`RESULT_CHARS`) are few to write; a record before them and one after.
+    await write("aa-llm.json", own("aa-llm", "https://llm.example.com"));
+    for (let at = 0; at < 160; at++) {
+      await write(`f${String(at).padStart(3, "0")}${"x".repeat(240)}.txt`, "x");
+    }
+    await write("zz-llm.json", own("zz-llm", "https://llm.example.com"));
+    const { sources, refused } = await sourcesOf(app);
+    expect(sources.filter((s) => s["origin"] !== null).map((s) => s["id"])).toEqual(["aa-llm"]);
+    expect(refused).toEqual([{ path: "/workspace/sources", why: expect.stringMatching(new RegExp(
+      "^/workspace/sources holds more files than one listing reads: those after " +
+      "f[0-9]{3}x+[.]txt are not read$")) }]);
+  });
+
   it("tell a plain file at the records' folder as not a folder, the platform's records still " +
      "listed", async () => {
     const app = await signInApp({ owner: owner() });
