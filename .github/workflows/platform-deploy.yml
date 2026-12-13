@@ -268,8 +268,11 @@ jobs:
     # versions deploys each, read back, 12 x ~4 s typical (bound 12 x 65 s = 13 min, each
     # read-back's 60 s); the doors' soak and smoke at 10% and 50%, 2 x (30 s + a few) typical
     # (bound 2 x 2 x (30 + 150) s = 12 min, one retry each, 5 checks at 30 s); 13 Workers Logs
-    # reads of about a second. About 20 minutes typical, 42 at every bound, so 50, under the
-    # canary keys' hour (contract/src/limits.ts PROBE_KEY_S). The first live run is measured
+    # reads of about a second. About 20 minutes typical. At every bound it passes 50: the
+    # splits' 37 min, plus the 0% and 100% stages' own 12 read-backs at 65 s (13 min) and the
+    # doors' 0% soak and smoke with one retry (6 min), on the rest of the apply, about an
+    # hour. So 50 is set from the typical run, with room for a slow one, under the canary
+    # keys' hour (contract/src/limits.ts PROBE_KEY_S); the first live run measures it
     # (deploy-splits.md, Owed).
     timeout-minutes: 50
     # The platform canary after each mode reads the off-account copy's nights with the job's

@@ -21,8 +21,8 @@ The research came first (Fact 14).
 - The schema's token groups for `telemetry.query` are now five (`cloudflare/api-schemas`, read
   2026-12-13); Workers Observability Read is the least. The kit said "Workers Observability
   Write, the one group" (`untangle/stage-logs`, read 2026-11-23): corrected here, in the
-  checklist and in `vendor-limit-reset.md`'s read. `stage-logs.md`'s owed line still names
-  Write, which still serves; an open owed line is not reworded, and its live check closes it.
+  checklist and in `vendor-limit-reset.md`'s read. `stage-logs.md`'s owed line to add Write is
+  struck, pointing to the host-actions row (decision 6), and its logs dispatch owed anew.
 - The GraphQL field `deploy-stages.md` planned to read (`workersInvocationsAdaptive`) still names
   no version dimension in the docs, and would take a second founder scope, Account Analytics
   Read. Workers Logs name the version, under the scope mode `logs` already owes.
@@ -78,9 +78,12 @@ The research came first (Fact 14).
    6 x 2 x 60 s = 12 min; two more `versions deploy` calls each with their read-backs,
    12 x about 4 s (bound 12 x 65 s = 13 min, a read-back's 60 s); the doors' soak and smoke at
    10% and 50%, 2 x (30 s + a few) (bound 2 x 2 x (30 + 150) s = 12 min, one retry each, five
-   checks at 30 s); 13 count reads of about a second. About 20 minutes typical and 42 at every
-   bound, past 30; 50 stays under the canary keys' hour (`PROBE_KEY_S`, held by
-   `canary.test.ts`).
+   checks at 30 s); 13 count reads of about a second. About 20 minutes typical, past 30 with
+   little room. At every bound it passes 50: the splits' 37 minutes, plus the 0% and 100%
+   stages' own 12 read-backs at 65 s (13 minutes) and the doors' 0% soak and smoke with one
+   retry (6 minutes), on the rest of the apply, about an hour. So 50 is set from the typical
+   run, with room for a slow one, under the canary keys' hour (`PROBE_KEY_S`, held by
+   `canary.test.ts`); the first live run measures it (Owed).
 6. **The founder's scope is a host-actions row** (`docs/host-actions.md`, "Workers Logs read on
    the deploy token"), which blocks nothing (Fact 4) and replaces `stage-logs.md`'s owed
    instruction to add Write for the same act; deleted when this log's live check closes.

@@ -3466,7 +3466,6 @@ describe("the rollout record and mode rollback", () => {
       event.slice("wrangler versions deploy ".length, event.indexOf(" --yes")));
     const read = (worker: string) =>
       `cf GET /accounts/${ACCOUNT}/workers/scripts/${NAMES[worker]}/deployments`;
-    /** The run's every wait, in the world's timeline. */
     /** `w`'s waits logged, its clock moved on by each, as a hold's window reads it. */
     const waited = (w: ReturnType<typeof world>) => {
       const { sleep } = w.io;
@@ -6367,10 +6366,10 @@ const UNSMOKED = (worker: string) => worker === "doors"
 const SPLITS = STAGES.shares.filter((share) => share > 0 && share < 100);
 const SPLIT_SHARES = SPLITS.map((share) => `${share}%`).join(", ");
 
-/** What a plan says when no Worker takes the split stages, the token unable to read health. */
 /** The plan's line once Workers Logs hold the doors' invocations: the splits are taken. */
 const PROBED = `Workers Logs hold invocations of ${DOORS} over the last hour: the split ` +
   "stages' health read, the same query, reads them";
+/** What a plan says when no Worker takes the split stages, the token unable to read health. */
 const SPLITS_REFUSED = `no Worker takes the split stages (${SPLIT_SHARES}) this run: the ` +
   `Cloudflare token lacks ${TELEMETRY_PERMISSION}, which their health read takes (the founder ` +
   `adds it: checklist.md, "Before you run it")`;

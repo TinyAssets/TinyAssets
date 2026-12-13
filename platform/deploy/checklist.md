@@ -190,8 +190,9 @@ It never counts as "absent".
    last hour, by the splits' own query, and a token without it makes the plan say no Worker
    takes the splits this run, which then go from 0% to 100%; none counted (their cron runs
    within every hour) stops the run, since the splits' read would read nothing. The splits
-   lengthen the apply job by about 15 minutes, 12 of them the holds; its timeout is 50
-   (`platform-deploy.yml`, the arithmetic beside it).
+   lengthen the apply job by about 15 minutes, 12 of them the holds, to about 20; its timeout
+   is 50, set from that typical run, not from every bound, which passes it (`platform-deploy.yml`,
+   the arithmetic beside it), and the first live run measures it.
    Before `routes` hands the doors their routes (every `dark` run until
    the cutover, and the cutover's own `routes` run, which hands them over after the Workers)
    no request reaches them, so the plan says each Worker is not smoked and the run goes
