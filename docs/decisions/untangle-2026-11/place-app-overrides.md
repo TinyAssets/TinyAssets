@@ -41,7 +41,9 @@ what is owed.
    rule's own preview above it redraws after each save. An agent's own places replace the
    default places (`mayUse`), and the policy has no list for "every kind": every kind ticked
    while the default places hold fewer is written as today's kinds, the one way to let it run
-   past them, and "Use your default places" is the way back to following them.
+   past them, and "Use your default places" is the way back to following them. While the
+   default places hold fewer kinds, the section says so before the save: "or more to give it
+   places of its own".
 3. **The default places, the orders and `warm_first`, on the Agents screen** (`app.js`
    `placesShown`, "Where your agents run"): the default places as the same checkboxes, "Every
    place" removing them; each kind of work's order (`orderShown`) as the list it is, the
@@ -52,7 +54,9 @@ what is owed.
    "Nothing changed." and writes nothing (`sameKinds`, a list of places being a set), so an
    order or a choice never set follows the platform's, and an agent never set follows the
    default places. Every kind ticked in the default places is no list at all, as "Every
-   place" writes, so a kind of place added later is one an agent may use too. Each is a card
+   place" writes, so a kind of place added later is one an agent may use too: a list of every
+   kind already stored (another client's write) is removed by that save, though it shows the
+   same boxes. Each is a card
    of its own (`cardShown`): a save draws its card alone again, from the policy as it stands
    then, as the agent page's sections do, so another card's unsaved changes stay.
 4. **Every write is `writePlaces`**. Each override's change, the pin's and the every-agent
@@ -94,9 +98,10 @@ on any save, which would pin today's platform orders.
 ## The words
 
 - The agent's section: "Where it runs". With no places of its own: "It may use your default
-  places, set under Agents. Tick fewer to hold it to those." With its own: "Only the places
-  ticked. They stay with the name <agent> if the agent is deleted or renamed, until you change
-  them."
+  places, set under Agents. Tick fewer to hold it to those", and while the default places hold
+  fewer kinds than every one, ", or more to give it places of its own." With its own: "Only the
+  places ticked. They stay with the name <agent> if the agent is deleted or renamed, until you
+  change them."
 - The kinds: "Your AI app's agent, when it starts at once", "Your AI app's agent, at its own
   next pass", "Your computer", "Your TinyAssets sandbox".
 - The Agents screen's section: "Where your agents run"; the orders: "A run you wait for",
@@ -143,6 +148,10 @@ Found in review 6319740847 and fixed here: "Set the default places" unchanged, w
 stored, wrote every kind of today as a list, so a kind added later would be left out; "Set its
 places" unchanged copied the default places into the agent's own, so it no longer followed
 them (decisions 2 and 3).
+
+Found in review 6319967031 and fixed here: a stored list of every kind of today, saved as
+shown, said "Nothing changed." and stayed (decision 3); an agent following default places that
+hold fewer kinds was told only to tick fewer, though ticking more detaches it (decision 2).
 
 ## Owed
 

@@ -834,6 +834,10 @@ test("the default places and the owner's orders are their policy, set on the Age
   assert.deepEqual((await places()).default_places, ["main_push", "main_pull", "device"]);
   await page.goto(`${ORIGIN}/app#agents/helper`);
   await page.locator("main p", { hasText: "A run you start now: waits." }).waitFor();
+  // Following default places that hold fewer kinds, its page says ticking more detaches it.
+  await page.getByText([
+    "It may use your default places, set under Agents. Tick fewer to hold it to those, or ",
+    "more to give it places of its own."].join("")).waitFor();
   await page.goto(`${ORIGIN}/app#agents`);
   await defaults.getByRole("button", { name: "Every place" }).click();
   await page.locator(".message.good", {
@@ -847,6 +851,16 @@ test("the default places and the owner's orders are their policy, set on the Age
     .waitFor();
   assert.deepEqual((await places()).default_places, ["main_push", "main_pull", "sandbox"]);
   await defaults.getByRole("checkbox", { name: PLACE.device }).check();
+  await defaults.getByRole("button", { name: "Set the default places" }).click();
+  await page.locator(".message.good", {
+    hasText: "Saved: an agent with no places of its own may use every place." }).waitFor();
+  assert.equal("default_places" in await places(), false);
+  // Every kind of today stored as a list (another client's write): saved as shown, it goes.
+  const { body: now } = await api("policy");
+  const stored = await api("policy/write", { expected_generation: now.generation, policy: {
+    ...now.policy, places: { ...now.policy.places, default_places: Object.keys(PLACE) } } });
+  assert.equal(stored.status, 200, JSON.stringify(stored.body));
+  await page.reload();
   await defaults.getByRole("button", { name: "Set the default places" }).click();
   await page.locator(".message.good", {
     hasText: "Saved: an agent with no places of its own may use every place." }).waitFor();

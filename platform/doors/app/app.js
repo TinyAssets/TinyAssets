@@ -887,13 +887,14 @@ function defaultsShown(places, facts, saved) {
       // kind of place added later is one an agent may use too.
       action(w`Set the default places`, () => {
         const ticked = defaults.ticked();
-        const every = sameKinds(ticked, facts.kinds);
-        return sameKinds(ticked, places.default_places ?? facts.kinds) ? say(w`Nothing changed.`)
-          : saved((held) => keyedSet(held, "default_places", every ? null : ticked,
-                                     places.default_places ?? null),
-                  every ? w`Saved: an agent with no places of its own may use every place.` : [
-                    w`Saved: an agent with no places of its own runs only at the places `,
-                    w`ticked.`])();
+        const value = sameKinds(ticked, facts.kinds) ? null : ticked;
+        const stored = places.default_places ?? null;
+        return (value === null ? stored === null : stored !== null && sameKinds(value, stored))
+          ? say(w`Nothing changed.`)
+          : saved((held) => keyedSet(held, "default_places", value, stored),
+                  value === null ? w`Saved: an agent with no places of its own may use every place.`
+                    : [w`Saved: an agent with no places of its own runs only at the places `,
+                      w`ticked.`])();
       }, report),
       places.default_places === undefined ? null : action(w`Every place`, saved(
         (held) => keyedSet(held, "default_places", null, places.default_places),
@@ -1284,7 +1285,10 @@ async function placeChoices(agent, places, after) {
   return h("section", {},
     h("h2", {}, w`Where it runs`),
     h("p", { class: "muted" }, own === null
-      ? w`It may use your default places, set under Agents. Tick fewer to hold it to those.`
+      ? [w`It may use your default places, set under Agents. Tick fewer to hold it to those`,
+        // More than the default places is only its own places: it no longer follows them.
+        sameKinds(places.default_places ?? facts.kinds, facts.kinds) ? w`.`
+          : w`, or more to give it places of its own.`]
       : [w`Only the places ticked. They stay with the name ${agent} if the agent is deleted or `,
         w`renamed, until you change them.`]),
     checks.view,
