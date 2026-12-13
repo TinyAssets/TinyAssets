@@ -21,7 +21,7 @@ proven only in pieces" (`founder-answers.md`). Research first (Fact 14), then th
   `tools/call`, or the tool's answer reaching the model. That is the MCP leg the founder
   asked for.
 
-How each record gives a run its door (`core/engine.ts:371`, `runServers`: the door as
+How each record gives a run its door (`core/engine.ts:242`, `runServers`: the door as
 `RUN_DOOR_SERVER`, `tinyassets`, at `urls.mcp`, or `urls.mcp_bare` where the record's template
 sends the run secret as `x-ta-run`; the door's path is `/r/<run>/<secret>/mcp`, `runUrls`), and
 how it names a server's tool (`decide.mcp`):
@@ -136,14 +136,15 @@ hook lets a failed call through.
   §2 measurement shows only that the hook sees a call nested in `exec`, not that an agent
   cannot change it. Approve therefore goes to the run's own door alone. The owner's own doors
   already govern its tools, server-side, whatever the engine.
-- **Claude Code: its decide hook.** It is in `/etc/claude-code/managed-settings.json`, a
-  root-owned file of the sandbox image (`decide.file`), with `allowManagedHooksOnly`. On a
-  device it is the `--managed-settings` policy tier, whose record says every way round it is
-  shown closed (`decide.device.policy.why`, `desktop/test/policy-probe.mjs`). It is an `http`
-  hook with `onFailure: "block"`, and the record says `fails: closed` with no `alterable`. So
-  `ruleNotes` holds a rule at `claude-code` with no `fails_open`. §2 measured that its
-  PreToolUse deny wins over `--allowedTools=mcp__<server>`. So allowing every server's tools
-  there takes no rule away, and it stays per server.
+- **Claude Code: its decide hook.** It is in `/etc/claude-code/managed-settings.json`, a root-owned
+  file of the sandbox image (`decide.file`), with `allowManagedHooksOnly`. On a device the hook
+  holds only `file_write` (`decide.device`), so a run whose owner's rules name tools, which count as
+  every kind (`Actions.ruledKinds`, `device-hooks.md`), is not taken there (`runs.ts` `takes`) and
+  runs in the sandbox, where the managed hook holds. It is an `http` hook with `onFailure: "block"`,
+  and the record says `fails: closed` with no `alterable`. So `ruleNotes` holds a rule at
+  `claude-code` with no `fails_open`. §2 measured that its PreToolUse deny wins over
+  `--allowedTools=mcp__<server>`. So allowing every server's tools there takes no rule away, and it
+  stays per server.
 
 ## 4. The next pair run, and the pin
 
