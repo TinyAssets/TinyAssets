@@ -321,7 +321,7 @@ export function dryRun(tracked: readonly string[], files: ReadonlyMap<string, st
       ? [[entry.move, entry.to] as const] : []);
   const source = new Map(carried.map(([path, to]) => [to, path]));
   const setAside = [...new Set(anchored.flatMap((entry) =>
-    "edit" in entry ? [entry.edit] : "move" in entry ? [entry.move, entry.to] : []))]
+    "edit" in entry ? [entry.edit] : "move" in entry ? [entry.move] : []))]
     .filter((path) => TEST_FILE.test(path) && !isGone(gone, path)).sort();
   const written = new Map([...applied(files, "hold", exact).left].filter(([path, text]) =>
     !setAside.includes(path) && text !== files.get(source.get(path) ?? path)));

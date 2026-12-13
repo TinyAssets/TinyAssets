@@ -233,8 +233,8 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   no entry is anchored, so `kept`, `setAside` and the mark go too
   (untangle/manifest-apply-ci).
 - The routes phase's `stage.` edits are anchored until `untangle/stage-end` takes them out
-  (`stage-host.md`, owed there), with mode `logs` (`stage-logs.md`): applied alone, `deploy/guards/logs.test.ts`
-  and the binder's goldens fail, as they are meant to.
+  (`stage-host.md`, owed there), with mode `logs` (`stage-logs.md`): applied alone,
+  `deploy/guards/logs.test.ts` and the binder's goldens fail, as they are meant to.
 - [ ] The manifest as one file per area under `platform/cutover/`, read as one
   (untangle/manifest-split-files).
 - Founder question (not an owed item): IQ1 and IQ2 on the founder's page (`founder_batch.md`

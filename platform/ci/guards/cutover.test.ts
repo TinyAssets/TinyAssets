@@ -7,9 +7,9 @@
  *   of its `to` a named move puts them in before (`at`, which only such a move has: the start of
  *   exactly one line of `to`, which, for a move not marked `anchors`, an applied edit of `to` in
  *   the move's phase cuts whole), each import an edit names, and each live object's name in the
- *   file that names it today; no
- *   delete or edit lies inside a path the manifest deletes, and no file is edited twice in a
- *   phase; a move may (a carry-out, made before the deletes), but never into one;
+ *   file that names it today; no delete or edit lies inside a path the manifest deletes, and no
+ *   file is edited twice in a phase; a move may (a carry-out, made before the deletes), but
+ *   never into one;
  * - the tree it leaves, every tracked file with its edits applied (`kit/cutover.ts` `edited`):
  *   no file names a path it deletes or imports a Python module it deletes, unless a keep says
  *   why; under `platform/` and `.github/`, none says what is "deleted at the cutover" unedited or
@@ -1617,7 +1617,9 @@ describe("the cutover's manifest", () => {
         what },
       { edit: "platform/held.test.ts", names: ["x"], anchors: true, what },
       { move: "platform/old/f.ts", to: "platform/held.ts", names: ["F"], at: "x", anchors: true,
-        what });
+        what },
+      { move: "platform/src.test.ts", to: "platform/into.test.ts", names: ["G"], at: "y",
+        anchors: true, what });
     const loads: Record<string, string[]> = { "platform/old/a.ts": ["platform/old/c.ts"],
                                               "platform/old/b.ts": ["platform/kept.ts"] };
     const files = new Map([
@@ -1626,7 +1628,8 @@ describe("the cutover's manifest", () => {
       ["tests/test_gone.py", ""], ["platform/kept.ts", ""],
       ["platform/stays.ts", 'import { a } from "./old/a.ts";\nexport const B = 2;\n'],
       ["platform/stays.test.ts", 'it("x");\nit("y");\n'],
-      ["platform/held.ts", "x\n"], ["platform/held.test.ts", "x\n"], ["platform/old/f.ts", "F\n"]]);
+      ["platform/held.ts", "x\n"], ["platform/held.test.ts", "x\n"], ["platform/old/f.ts", "F\n"],
+      ["platform/src.test.ts", "G\n"], ["platform/into.test.ts", "y\n"]]);
     const run = dryRun([...files.keys(), "platform/old/e.ico"], files,
                        (path) => loads[path] ?? [], manifest);
     expect({ ...run, written: Object.fromEntries(run.written) }).toEqual({
@@ -1635,7 +1638,9 @@ describe("the cutover's manifest", () => {
       kept: ["platform/old/b.ts", "platform/old/f.ts"],
       removed: ["platform/old/a.ts", "platform/old/c.ts", "platform/old/d.ts",
                 "tests/test_gone.py", "platform/old/e.ico"],
-      setAside: ["platform/held.test.ts"],
+      // A test an anchored entry cuts: an edit's file, a named move's source; never a move's
+      // `to`, which nothing cuts.
+      setAside: ["platform/held.test.ts", "platform/src.test.ts"],
       // A move's names land in its `to` before the line `at` starts, an import its edit then
       // cuts; an anchored edit writes nothing.
       written: { "platform/stays.ts": "export const D = 4;\nexport const B = 2;\n",
