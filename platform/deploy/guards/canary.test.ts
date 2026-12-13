@@ -700,7 +700,10 @@ describe("the platform canary", () => {
                                   "no row)"],
       // The doors' gate refuses the read (`tool`): the check's own failure, by its code.
       [{ rowsAnswer: 503 }, `${RECEIPT_LINE}; its calls unread (their read failed with code 6)`],
-      [{ receipt: null }, `its receipt unread (run_status answered 404); ${MATCHED}`]];
+      [{ receipt: null }, `its receipt unread (run_status answered 404); ${MATCHED}`],
+      // A succeeded receipt whose result is empty, or blank, fails by that alone.
+      [{ receipt: { ...RECEIPT, result: "" } }, `${RECEIPT_LINE}, its result empty; ${MATCHED}`],
+      [{ receipt: { ...RECEIPT, result: " " } }, `${RECEIPT_LINE}, its result empty; ${MATCHED}`]];
     for (const [change, line] of cases) {
       const p = platform(change);
       expect(ran(await canary(world(p), AUTO))).toEqual([13, `${answered}${line}; its owner's ` +
@@ -710,6 +713,11 @@ describe("the platform canary", () => {
       expect(p.rows.size).toBe(change.calls === "none"
         || (change.removing === undefined && change.rowsAnswer === undefined) ? 0 : 1);
     }
+    // The receipt is the run's word, not converse's: converse said succeeded, the receipt failed.
+    const p = platform({ receipt: { ...RECEIPT, state: "failed" } });
+    expect(ran(await canary(world(p), AUTO))).toEqual([13, "the full run failed: run r1 ended " +
+      `failed, its error none; ${RECEIPT_LINE}; ${MATCHED}; its owner's state unread`]);
+    expect(p.record).toMatchObject({ passed: false, run: { state: "failed" } });
   });
 
   it("cancels a run it stopped waiting on, then reads and removes the row it wrote before the " +

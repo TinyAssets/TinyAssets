@@ -747,7 +747,8 @@ interface FullRun {
   readonly cancel: Json | null;
   /**
    * Its receipt: its `created`, `started` and `settled` times in seconds since the epoch, and
-   * its model `requests` and `tokens`; or why it went unread: run_status's `answered` status,
+   * its model `requests` and `tokens`, and its `result`'s trimmed size in bytes (`resultOf`,
+   * null for none); or why it went unread: run_status's `answered` status,
    * or its read's `failed` code. Null for one recorded as it threw, before its receipt was read.
    */
   readonly receipt: Json | null;
@@ -886,8 +887,8 @@ function fieldsOf(run: Json): Json {
 
 /**
  * A full run's receipt (`FullRun.receipt`) as its line prints it: when it was created, started
- * and settled, each after its creation, and its model requests and tokens; or why it went
- * unread.
+ * and settled, each after its creation, and its model requests and tokens, and `its result
+ * empty` for a result of no bytes; or why it went unread.
  */
 function receiptLine(receipt: Json | null): string {
   const created = receipt?.["created"];
@@ -904,7 +905,8 @@ function receiptLine(receipt: Json | null): string {
       : `${name} ${apart === null ? "?" : `+${apart} s`}`;
   };
   return `created ${instant(created)}, ${after("started")}, ${after("settled")}, ${
-    count(receipt["requests"])} model requests, ${count(receipt["tokens"])} tokens`;
+    count(receipt["requests"])} model requests, ${count(receipt["tokens"])} tokens${
+    receipt["result"] === 0 ? ", its result empty" : ""}`;
 }
 
 /** What a full run's row says of its two calls (`callsOf`), by its code. */
@@ -914,7 +916,7 @@ const ROWS: ReadonlyMap<unknown, string> = new Map([
   ["absent", "no row: no TinyAssets call wrote one"]]);
 
 /**
- * What one call of a full run's read-back answered (`answerOf`), as its line prints it: its
+ * What one call of a full run after its waits answered (`answerOf`), as its line prints it: its
  * status, or its failure's code; a 200 that did nothing says so, as `nothing` names it.
  */
 function answerLine(tool: string, answer: unknown, nothing = ""): string {
@@ -990,7 +992,7 @@ function noResult(error: unknown): Json {
 }
 
 /**
- * One `/api` call with this run's key, as a full run's read-back keeps it: its status and its
+ * One `/api` call with this run's key, as a full run after its waits keeps it: its status and its
  * JSON, or the code of the check's own failure that stopped it (a refusal or an unreachable
  * door: `tool`, `send`). Anything else is the canary's own, and stops it.
  */
@@ -1006,7 +1008,15 @@ async function readWith(world: Keyed, name: string, args: Json):
   }
 }
 
-/** What one read-back call answered, as a record keeps it: its status, or its failure's code. */
+/** A receipt's result as a record keeps it: its trimmed size in bytes, or null for none. */
+function resultOf(result: unknown): number | null {
+  return typeof result === "string" ? Buffer.byteLength(result.trim()) : null;
+}
+
+/**
+ * What one call of a full run after its waits (its cancel or its read-back) answered, as a
+ * record keeps it: its status, or its failure's code.
+ */
 function answerOf(read: { status: number } | number): Json {
   return typeof read === "number" ? { failed: read } : { answered: read.status };
 }
@@ -1058,7 +1068,7 @@ async function readBack(world: Keyed, answered: Json, nonce: string):
     ? read.body! : null;
   const calls = await callsOf(world, nonce);
   const passed = receipt !== null && receipt["state"] === "succeeded"
-    && typeof receipt["result"] === "string" && receipt["result"].trim() !== ""
+    && (resultOf(receipt["result"]) ?? 0) > 0
     && calls["row"] === "matched" && calls["removed"] === true;
   let owner: Json | null = null;
   try {
@@ -1072,7 +1082,8 @@ async function readBack(world: Keyed, answered: Json, nonce: string):
            receipt: receipt !== null ? { created, started: receipt["started_at"] ?? null,
                                          settled: receipt["settled_at"] ?? null,
                                          requests: receipt["requests"] ?? null,
-                                         tokens: receipt["tokens"] ?? null }
+                                         tokens: receipt["tokens"] ?? null,
+                                         result: resultOf(receipt["result"]) }
              : typeof read === "number" ? { failed: read } : { answered: read.status } };
 }
 
