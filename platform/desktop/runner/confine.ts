@@ -3,10 +3,10 @@
  * (`docs/decisions/untangle-2026-11/device-confine.md`; ADR-040 decision 8: "Other local
  * folders are off until granted"). Every process of a run, its CLI and each process it
  * starts, is held to its `Reach`: the owner's synced files (`workspace`, its rule files
- * among them, which stay writable), the run's home and the folders the owner granted it here
- * (`desktop-folders.md`), read and written; the engines, the
- * pinned Node, the run's own `{system}` and the hook program, read and run; the system's own
- * folders, read and run; nothing else of the user's. Its IP network is the user's own
+ * among them, which stay writable), the run's home, its agent's scratch (`device-scratch.md`)
+ * and the folders the owner granted it here (`desktop-folders.md`), read and written; the
+ * engines, the pinned Node, the run's own `{system}` and the hook program, read and run; the
+ * system's own folders, read and run; nothing else of the user's. Its IP network is the user's own
  * machine's, as ADR-040 says, loopback and the local network among it (a stated ceiling); no
  * Unix socket but the system's DNS, and no Mach service but four, so it can ask no
  * unconfined process to read or run anything for it (no `open`, no `osascript`, no Keychain).
@@ -206,14 +206,15 @@ export function engineReads(layout: DeviceLayout): string[] {
 }
 
 /**
- * A run's reach: the owner's synced files, its home and the folders the owner granted it here
- * (`folders.ts` `heldFolders`), read and written; the engines, the pinned Node, its own
- * `{system}` and the hook program (none when it carries no hook), read.
+ * A run's reach: the owner's synced files, its home, its agent's `scratch` (the core's
+ * `scratchOf`) and the folders the owner granted it here (`folders.ts` `heldFolders`), read and
+ * written; the engines, the pinned Node, its own `{system}` and the hook program (none when it
+ * carries no hook), read.
  */
-export function runReach(layout: DeviceLayout, home: string, system: string,
+export function runReach(layout: DeviceLayout, home: string, scratch: string, system: string,
                          program: string | null, folders: readonly string[]): Reach {
   return { read: [...engineReads(layout), system, ...program === null ? [] : [program]],
-           write: [layout.workspace, home], granted: folders };
+           write: [layout.workspace, home, scratch], granted: folders };
 }
 
 /** An engine's own command's reach (a sign-in, a sign-out, a status check): its home alone. */

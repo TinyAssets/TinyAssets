@@ -102,11 +102,13 @@ Each mutation was applied, run against its test, and restored:
 
 ## Owed
 
-- [ ] A device run's scratch: where it clones, installs and builds, never synced or counted
+- [x] A device run's scratch: where it clones, installs and builds, never synced or counted
   (the device's disk is the user's, `device-runner.md`), set as `TA_SCRATCH` as the sandbox's
   is, so `AGENTS.md`'s "In a run, in a sandbox or on their computer ... only in `$TA_SCRATCH`"
   holds in a run on their computer
-  (`untangle/device-scratch`).
+  (`untangle/device-scratch`). Done: in the user's cache folder, set by `invocation` at both
+  places (`device-scratch.md`), its clearing on a low disk owed there to
+  `untangle/device-scratch-clear`.
 
 ## The research, in brief
 
