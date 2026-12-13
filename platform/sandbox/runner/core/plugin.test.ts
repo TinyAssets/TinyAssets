@@ -128,6 +128,11 @@ describe("the skills' plugin", () => {
       .toEqual({ name: "main", version: "1.0.0" });
   });
 
+  it("writes its manifest where its record says", () => {
+    const files = pluginFiles({ ...plugin, manifest: "meta/manifest.json" }, "/s/p", "main", []);
+    expect([...files.keys()]).toEqual(["/s/p/meta/manifest.json"]);
+  });
+
   it("refuses a skill whose frontmatter names hooks, by its manifest's path", () => {
     const bad = join(root, "skills", "bad");
     mkdirSync(bad, { recursive: true });

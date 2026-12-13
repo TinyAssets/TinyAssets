@@ -406,7 +406,10 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
               env: { ...engine.env, ...keyed }, inherit: engine.inherit },
     urls: runUrls(run, secret), mcp_servers: {}, hooks: {} };
   // A fake sign-in in each of the store's secret paths: if any of it reaches a request, a
-  // key run's home carried the sign-in.
+  // key run's home carried the sign-in. Its marker alone, in no engine's file shape: the store
+  // is root's alone, a key run's home takes no secret path from it (`makeHome`), and a turn
+  // whose home holds one fails before its CLI starts (`carried`), so no engine is ever handed
+  // it to parse.
   const store = `${storeDir(SANDBOX)}/${rec.id}`;
   // What the store held before the probe: only what the probe adds (its fake sign-in, its
   // turns' sessions) goes at its end.
@@ -417,10 +420,7 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
     const path = join(store, concrete.endsWith("/") ? `${concrete}probe.json` : concrete);
     if (!existsSync(path)) {
       safeDirs("/", dirname(path), 0o700);
-      safeWrite(store, path, new TextEncoder().encode(JSON.stringify({
-        access_token: marker, refresh_token: marker, id_token: marker,
-        tokens: { access_token: marker, refresh_token: marker },
-        claudeAiOauth: { accessToken: marker, refreshToken: marker } })), 0o600);
+      safeWrite(store, path, new TextEncoder().encode(marker), 0o600);
       seeded.push(path);
     }
   }

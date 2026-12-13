@@ -4,11 +4,11 @@
  * one takes to them, every run alike. Each skill is copied byte for byte, never linked, from the
  * agent's local skill folder (`skillsOf`) into the plugin's `skills/<name>/`: regular files and
  * folders alone, no link followed or copied, so a change to the agent's folder mid-run never
- * reaches the run. Beside them, the manifest the runner writes, naming the plugin and its
- * version and nothing else, so nothing but the skills loads from the folder. A skill whose
- * `SKILL.md` frontmatter holds a top-level key the record refuses (`hooks`: commands the engine
- * would run outside the owner's rules), or frontmatter this strict reading can't read, refuses
- * the run, naming it (`SkillRefused`, `skill_refused`).
+ * reaches the run. Beside them, the manifest the runner writes where the record says, naming
+ * the plugin and its version and nothing else, so nothing but the skills loads from the
+ * folder. A skill whose `SKILL.md` frontmatter holds a top-level key the record refuses
+ * (`hooks`: commands the engine would run outside the owner's rules), or frontmatter this
+ * strict reading can't read, refuses the run, naming it (`SkillRefused`, `skill_refused`).
  */
 import { basename, join } from "node:path";
 
@@ -35,7 +35,7 @@ export function pluginFiles(plugin: NonNullable<DefinitionSkills["plugin"]>, dir
                             agent: string, skills: readonly string[]):
     Map<string, Uint8Array> {
   const files = new Map<string, Uint8Array>();
-  files.set(join(dir, ".claude-plugin", "plugin.json"), new TextEncoder().encode(
+  files.set(join(dir, plugin.manifest), new TextEncoder().encode(
     JSON.stringify({ name: plugin.name.replaceAll("{agent}", agent), version: PLUGIN_VERSION })));
   for (const skill of skills) {
     const name = basename(skill);
