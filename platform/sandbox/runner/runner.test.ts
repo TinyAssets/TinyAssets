@@ -2179,6 +2179,15 @@ describe("the route probe", () => {
     }
     // A fake sign-in was seeded in the stores and is gone again.
     expect(existsSync(box.path("/var/lib/ta/store/codex/.codex/auth.json"))).toBe(false);
+    // Each turn ran with its agent's scratch, made as a run's is, in the area root's alone,
+    // and gone again at the probe's end.
+    for (const engine of ["claude-code", "codex", "gemini", "pi"]) {
+      expect(new Set(box.ran(engine).map((each) => each.env["TA_SCRATCH"])), engine)
+        .toEqual(new Set(["/scratch/route-probe"]));
+    }
+    const area = statSync(box.path("/scratch"));
+    expect([area.uid, area.gid, area.mode & 0o7777]).toEqual([0, 0, 0o755]);
+    expect(existsSync(box.path("/scratch/route-probe"))).toBe(false);
   });
 
   it("judges every request: a resumed turn's call off the door fails, as a first's would",
@@ -2966,9 +2975,11 @@ describe("the scratch area", () => {
       .toBe("a cloned repository");
     const seen = box.ran("codex").at(-1)!;
     expect(seen.env["XDG_CACHE_HOME"]).toBe(`/scratch/${start.agent}/.cache`);
-    // Group ta's, so every run user of the sandbox works in it.
+    // Group ta's, so every run user of the sandbox works in it, in an area root's alone.
     const dir = statSync(box.path(`/scratch/${start.agent}`));
     expect([dir.uid, dir.gid, dir.mode & 0o7777]).toEqual([0, TA_GID, 0o2775]);
+    const area = statSync(box.path("/scratch"));
+    expect([area.uid, area.gid, area.mode & 0o7777]).toEqual([0, 0, 0o755]);
     box.cli("codex", { lines: SHAPES["codex"]!.lines, dumps: ["$TA_SCRATCH/repo/README.md"] });
     await run("codex");
     expect(box.ran("codex").at(-1)!.dumps["$TA_SCRATCH/repo/README.md"])

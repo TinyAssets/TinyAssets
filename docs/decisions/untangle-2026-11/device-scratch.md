@@ -24,7 +24,8 @@ told the owner scratch was missing.
 - **One definition of a run's environment.** `invocation` (`core/engine.ts`) now sets `TMPDIR`
   (the home's `tmp`, `core/engine-env.ts` `homeTmp`, beside `homeDirs` that makes it) and the
   scratch's variables (`SCRATCH_ENV`, moved there from `sandbox/runner/scratch.ts`: `TA_SCRATCH`,
-  `XDG_CACHE_HOME`, `npm_config_cache`, `PIP_CACHE_DIR`), over the runner's own. The sandbox's
+  `XDG_CACHE_HOME`, `npm_config_cache`, `PIP_CACHE_DIR`, filled in `invocation` itself), over the
+  runner's own. The sandbox's
   spawn, its route probe and the device's run lost their own additions; the device's
   `engineHomeEnv` reads the core's `homeTmp`, and its own copy went. A run's hook checks now see
   its CLI's environment at both places (the device's did; the sandbox's start check now does).
@@ -38,10 +39,11 @@ told the owner scratch was missing.
 - **Per agent, kept as a cache.** The device makes the run's agent's scratch (0700, the user's)
   before its CLI, and its reach writes that folder and no other new one (`runReach` takes it).
   It outlives the run, as the sandbox's does.
-- **The sandbox makes its scratch in one place** (`scratch.ts` `madeScratch`: root's at the
-  top, group `ta`'s below), which its run (`scratchFor`) and its route probe call: the probe's
-  turn is a run's, its environment now naming the probe agent's scratch, so the probe makes it
-  and removes it at its end.
+- **The sandbox makes its scratch in one place** (`scratch.ts`): `scratchArea` makes the area
+  (root's, 0755), and `madeScratch` an agent's in it (root's and group `ta`'s, 2775). Its run
+  (`scratchFor`, which needs the area before it prunes) and its route probe call them: the
+  probe's turn is a run's, its environment now naming the probe agent's scratch, so the probe
+  makes it and removes it at its end.
 - **The agent's words.** The `scratch` skill (`scratch@2`) says where scratch is at both places
   and that a sandbox's clearing is told; the starter's manifest says the skill is about a run's
   own scratch folder, which an AI app has none of (still `plugin: false`); starter version 19.
@@ -78,7 +80,9 @@ told the owner scratch was missing.
   writes a clone in `$TA_SCRATCH`, kept after it, and is refused a write beside it.
 - `sandbox/runner/runner.test.ts`: every record's invocation, at the sandbox and at a device's
   layout, carries `TMPDIR` in its home and the scratch's variables at `scratchOf`, over the
-  runner's own; the sandbox's end-to-end run and its scratch-area test, as before.
+  runner's own; the sandbox's end-to-end run, as before; its scratch-area test now pins the
+  area (root's, 0755) beside the agent's folder; and the route probe's test (`large`) pins each
+  turn's `TA_SCRATCH`, the area it made, and its scratch gone at its end.
 
 Each mutation was applied with `sed`, run against its tests, and restored with `sed`:
 
@@ -91,6 +95,8 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
 | `cacheFolder` reads `XDG_DATA_HOME` (`layout.ts`) | `cacheFolder`'s test |
 | the device's scratch under its data folder (`layout.ts`) | the device's scratch test; the layout's real-path test |
 | the sandbox's agent scratch made 0755 (`scratch.ts`) | the sandbox's scratch-area test |
+| the scratch area made 0750 (`scratch.ts` `scratchArea`) | the sandbox's scratch-area test (the run's path); the route probe's test (the probe's path) |
+| the route probe makes no scratch (`probes.ts`) | the route probe's test |
 
 ## Untangle check
 
@@ -107,7 +113,14 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
 - Found: where an agent's scratch is was a sandbox constant (`SCRATCH`) and a string built in
   `scratchFor`. Fixed: `Layout.scratch` and `scratchOf`, the place's data, as homes are.
 - Found: the sandbox made an agent's scratch in `scratchFor` alone, which its route probe needs
-  too now. Fixed: `madeScratch`, called by both.
+  too now. Fixed: `madeScratch`, called by both, and the area made in one place
+  (`scratchArea`, review 6099), which `madeScratch` and `scratchFor` call, so its mode is
+  written once.
+- Found (review 6099): `scratchEnv` was exported for `invocation` alone. Fixed: folded into
+  `invocation`.
+- Left (review 6099): `pruneScratch` spells an agent's folder `join(scratch, agent)`, a second
+  spelling of `scratchOf`; it takes the area's path, not a layout, so it moves with the core's
+  pruning, owed below to `untangle/device-scratch-clear`.
 - Left: the starter guard pins `$TA_SCRATCH` in the skill as text (`owner/guards/starter.test.ts`),
   beside its `/scratch/` check: the owner's guards import no runner code, and the invocation's
   test pins the variable by `SCRATCH_ENV`.
@@ -121,8 +134,9 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
 - [ ] A device's scratch cleared when its disk is low, by the sandbox's rule: `pruneScratch`,
   its index and `scratchCleared` moved into the core, run by the device before each run (least
   recently used first, never a live run's agent, `DeviceRunner#runs`), the owner and agent told
-  as `ta.scratch_cleared`; then the `scratch` skill says it is told at both places
-  (`untangle/device-scratch-clear`).
+  as `ta.scratch_cleared`; pruning takes the place's `Layout` and names each agent's folder by
+  `scratchOf`, never `join(scratch, agent)`; then the `scratch` skill says it is told at both
+  places (`untangle/device-scratch-clear`).
 - [ ] `homeDirs` makes the home's `tmp` by `homeTmp`, so the folder's path is written once,
   landing with the image build it needs: a new recipe, the build and the pin
   (`untangle/home-tmp-image`).

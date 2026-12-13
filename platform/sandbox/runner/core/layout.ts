@@ -50,7 +50,7 @@ export interface Layout {
   /** The sync agent's own folder: the sessions a resume fetches in and a run stages out. */
   readonly sync: string;
   /**
-   * Where each agent's scratch is made, one folder an agent (`session.ts` `scratchOf`), where
+   * Where each agent's scratch is made, one folder an agent (`scratchOf`, below), where
    * its runs clone, install and build: outside `workspace`, so never synced nor counted in the
    * owner's storage, and kept between its runs as a cache. A run is told it (`engine.ts`
    * `SCRATCH_ENV`).

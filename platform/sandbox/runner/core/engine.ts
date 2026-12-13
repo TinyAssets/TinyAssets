@@ -89,12 +89,6 @@ export const SCRATCH_ENV: Readonly<Record<string, string>> = Object.freeze({
   PIP_CACHE_DIR: "{scratch}/.cache/pip",
 });
 
-/** The run's environment additions for its agent's scratch at `dir`. */
-export function scratchEnv(dir: string): Record<string, string> {
-  return Object.fromEntries(Object.entries(SCRATCH_ENV)
-    .map(([name, value]) => [name, value.replaceAll("{scratch}", dir)]));
-}
-
 /** The run's own hooks on `event`, in its system directory; none there, it has none on it. */
 export function hooksFile(event: string): string {
   return `hooks.${event}.json`;
@@ -458,7 +452,10 @@ export function invocation(record: Served, start: StartDoc,
   // Its temporary files in its home, and its working files and its tools' caches in its agent's
   // scratch, at every place alike, over the runner's own.
   env["TMPDIR"] = homeTmp(home);
-  Object.assign(env, scratchEnv(scratchOf(options.layout, start.agent)));
+  const scratch = scratchOf(options.layout, start.agent);
+  for (const [name, value] of Object.entries(SCRATCH_ENV)) {
+    env[name] = value.replaceAll("{scratch}", scratch);
+  }
   const banned = Object.keys(env).find((name) => forbids(forbidden, name));
   if (banned !== undefined) {
     throw new Error(`the run's credential forbids ${banned}`);

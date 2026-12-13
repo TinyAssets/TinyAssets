@@ -119,7 +119,7 @@ import { alive, holderLine, liveHolder, withLock } from "./core/pid-lock";
 import { definitionRefusal, homeEnvFile, projectEnvRefusal, secretAtoms } from "./core/guards";
 import { agentFolder, project, skillsOf } from "./core/project";
 import { diskLow, type DiskLow, diskOf, keepReserve, letGoSessions, low, madeScratch,
-         markUsed, pruneScratch, readIndex, RESERVE_BYTES, scratchCleared,
+         markUsed, pruneScratch, readIndex, RESERVE_BYTES, scratchArea, scratchCleared,
          type ScratchCleared, writeOrRelease } from "./scratch";
 import { credentialShaped, loginArgv, onTerminal, pastedLine, plain, type Prompt,
          prompted, statesHold } from "./core/login";
@@ -1548,9 +1548,8 @@ function liveStarts(start: StartDoc, run: string): StartDoc[] {
  * user, or null.
  */
 function scratchFor(start: StartDoc, live: readonly StartDoc[]): ScratchCleared | null {
-  safeDirs("/", SANDBOX.scratch, 0o755);
   const index = readIndex(SCRATCH_INDEX);
-  const pruned = pruneScratch(SANDBOX.scratch, index, Date.now(),
+  const pruned = pruneScratch(scratchArea(), index, Date.now(),
                               new Set(live.map((each) => each.agent)));
   madeScratch(start.agent);
   writeOrRelease(() => markUsed(index, start.agent, Date.now()), RESERVE);

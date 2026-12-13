@@ -898,7 +898,8 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     on the computer (done in `untangle/device-scratch`, `device-scratch.md`); and the signed
     release, owed in `desktop-release.md` to `untangle/desktop-release-signed`.
     - [ ] A device's scratch cleared when its disk is low, by the sandbox's rule, the owner and
-      agent told (`untangle/device-scratch-clear`, owed in `device-scratch.md`).
+      agent told, the pruning taking the place's `Layout` and naming each agent's folder by
+      `scratchOf` (`untangle/device-scratch-clear`, owed in `device-scratch.md`).
     - [ ] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
       needs (`untangle/home-tmp-image`, owed in `device-scratch.md`).
   - [x] PL7, the vendors' own agents take runs: a run handed to a main agent (attended to a

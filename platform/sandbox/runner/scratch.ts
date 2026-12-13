@@ -50,14 +50,19 @@ export const RESERVE_BYTES = 256 * 1024 * 1024;
  */
 const LOW_WATER_SHARE = 0.1;
 
+/** The scratch area made where it is not, root's alone to change (0755). Its path. */
+export function scratchArea(): string {
+  safeDirs("/", SANDBOX.scratch, 0o755);
+  return SANDBOX.scratch;
+}
+
 /**
- * `agent`'s scratch made where it is not: the area root's, the agent's root's and group `ta`'s
+ * `agent`'s scratch made where it is not, in the area (`scratchArea`): root's and group `ta`'s
  * (setgid, group-writable), so every run user of the sandbox may work in it. Its path.
  */
 export function madeScratch(agent: string): string {
   const dir = scratchOf(SANDBOX, agent);
-  safeDirs("/", SANDBOX.scratch, 0o755);
-  safeDirs(SANDBOX.scratch, dir, 0o2775, { uid: 0, gid: shared() });
+  safeDirs(scratchArea(), dir, 0o2775, { uid: 0, gid: shared() });
   return dir;
 }
 
