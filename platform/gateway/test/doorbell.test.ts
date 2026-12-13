@@ -103,11 +103,13 @@ describe("the doorbell's seal", () => {
     const tasks = "https://api.github.com/agents/repos/octo-org/octo.repo/tasks";
     const user = (secret: string) => ({ record: "copilot_agent_task", url: tasks, secret });
     for (const secret of ["github_pat_" + "a1_".repeat(30), "ghp_" + "b".repeat(36),
-                          "gho_" + "c".repeat(36), "ghu_" + "d".repeat(36)]) {
+                          "gho_" + "c".repeat(36)]) {
       expect((await sealDoorbell(env, OWNER, SUB, 1, user(secret))).blob).not.toContain(secret);
     }
     const token = "github_pat_" + "e".repeat(40);
+    // An app's user token expires in eight hours, so it is refused with the app's own.
     for (const input of [user("ghs_" + "f".repeat(36)), user("ghr_" + "g".repeat(36)),
+                         user("ghu_" + "d".repeat(36)),
                          user("Bearer " + token),
                          { ...user(token), url: "https://github.com/octo-org/octo.repo" },
                          { ...user(token), url: tasks.replace("/tasks", "/issues") },
