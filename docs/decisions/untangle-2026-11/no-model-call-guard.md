@@ -639,6 +639,13 @@ Review 6320492212 (`canOpen`), open PRs at main 94a2d93f8 (#6082 merged): #6087,
 composes a dispatcher or names `dispatch`. #6087 changes the gateway's `forward.ts` and E2B's
 transport, both read, with no count changed.
 
+Review 6321147021 (a generic type read as its bound), open PRs at main 83ce8e494: #6090,
+#6089, #6088, #6086, #6078, #6072, #6069, #6034 and #5692. Each one's non-test diff under
+`platform/` was read for a type parameter, an indexed access by a generic key or a conditional
+type: only #6072 adds any, in the doors' binder (`K extends Built`, `B extends Binding`, over
+bindings, which carry nothing), and the tree test passes on it merged here
+(`no-model-call-guard.retro16.log`).
+
 ## Owed
 
 - [x] The commitments table's `no-model-call` row moved to `proven-by-test-only`, citing
