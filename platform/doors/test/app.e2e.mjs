@@ -281,20 +281,20 @@ test("a connected key with no credit says it runs free models only", { timeout: 
   await card.locator("input[type=password]").fill(`sk-or-free-${randomBytes(8).toString("hex")}`);
   await card.getByRole("button", { name: "Connect with a key" }).click();
   await page.locator(".message.good", { hasText: "Connected OpenRouter" }).waitFor();
-  // The owner's connections lane reads the key's credit at the pass the connect arms, after
-  // the connect has answered, so the screen is read again until the test's own bound. A
-  // reload ends at the page's load, before the screen's own reads draw the table, so each
-  // look waits for the row: a count taken at the load saw no table, and passed only when the
-  // draw beat it (0.2 s to past 50 s on CI, with the credit kept 0.1 s after the connect).
-  const row = page.locator("tr", { hasText: "OpenRouter" });
+  // The owner's connections lane reads the key's credit after the connect has answered: the
+  // test waits for the connection's record to say it (`pays`, which the screen draws), then
+  // draws the screen once. A reload ends at the page's load, before the screen's reads draw
+  // the table, so the row's text is waited for.
+  const pays = async () => (await api("connections/list")).body.connections
+    .find((c) => c.source === "openrouter" && c.status === "active")?.pays;
   const until = Date.now() + 50_000;
-  await row.waitFor();
-  while (await row.getByText("Free models only").count() === 0) {
-    assert.ok(Date.now() < until, "the sources screen says the key runs free models only");
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    await page.reload();
-    await row.waitFor();
+  while (await pays() !== false) {
+    assert.ok(Date.now() < until, "the key's connection says it pays for no model");
+    await new Promise((resolve) => setTimeout(resolve, 100));
   }
+  await page.reload();
+  const row = page.locator("tr", { hasText: "OpenRouter" });
+  await row.getByText("Free models only").waitFor();
   await row.getByRole("button", { name: "Disconnect" }).click();
 });
 
