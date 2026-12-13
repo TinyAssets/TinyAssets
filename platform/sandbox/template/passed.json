@@ -6112,5 +6112,594 @@
       "upload_ms": 403,
       "install_ms": 549
     }
+  },
+  {
+    "tag": "sf3784618f138a34a",
+    "runner": "5051925e9c4ad9e3f2991fcf98edaa6a6157d6639d6fb5b709f4f526e6a35b98",
+    "probes": "9aa6a4409e08819df530dfee8a61ccdea4ab317047a53e897016c5e52bda8e0f",
+    "passed_at": "2026-12-13T05:49:05Z",
+    "logins": [
+      {
+        "engine": "claude-code",
+        "ok": true,
+        "host": "claude.com"
+      },
+      {
+        "engine": "codex",
+        "ok": true,
+        "host": "auth.openai.com"
+      },
+      {
+        "engine": "gemini",
+        "ok": true,
+        "host": "accounts.google.com"
+      }
+    ],
+    "routes": [
+      {
+        "engine": "claude-code",
+        "provider": "anthropic",
+        "api": "anthropic-messages",
+        "model": "claude-fable-5-2",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 1,
+            "answered": false,
+            "resumed": true,
+            "stderr": "No conversation found with session ID: b94e3681-6e3d-49d0-87ab-e6cec7d79696"
+          }
+        ],
+        "compacted": null,
+        "mcp": "answered"
+      },
+      {
+        "engine": "codex",
+        "provider": "openai",
+        "api": "openai-responses",
+        "model": "gpt-6.1-sol",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 1,
+            "answered": false,
+            "resumed": true,
+            "stderr": "Error: thread/resume: thread/resume failed: no rollout found for thread id c9a9b3d6-4009-4e96-a72a-b7e01ba4b537 (code -32600)"
+          }
+        ],
+        "compacted": true,
+        "mcp": "answered"
+      },
+      {
+        "engine": "gemini",
+        "provider": "google",
+        "api": "google-generative-ai",
+        "model": "gemini-4-neon",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 42,
+            "answered": false,
+            "resumed": true,
+            "stderr": "The system configuration contains deprecated settings: [general.disableAutoUpdate]. These could not be migrated automatically as system settings are read-only. Please update the system configuration manually.\nError resuming session: No previous sessions found for this project."
+          }
+        ],
+        "compacted": null,
+        "mcp": "answered"
+      },
+      {
+        "engine": "pi",
+        "provider": "anthropic",
+        "api": "anthropic-messages",
+        "model": "claude-fable-5-2",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 1,
+            "answered": false,
+            "resumed": true,
+            "stderr": "No session found matching '3a41e6bd-5b4c-4914-9430-bba8f17aa2d6'"
+          }
+        ],
+        "compacted": null,
+        "mcp": "answered"
+      },
+      {
+        "engine": "pi",
+        "provider": "cerebras",
+        "api": "openai-completions",
+        "model": "qwen-3.8-27b",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 1,
+            "answered": false,
+            "resumed": true,
+            "stderr": "No session found matching '9b0775e9-104d-4266-a2cf-481ddbe915f6'"
+          }
+        ],
+        "compacted": null,
+        "mcp": "answered"
+      },
+      {
+        "engine": "pi",
+        "provider": "google",
+        "api": "google-generative-ai",
+        "model": "gemini-4-neon",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 1,
+            "answered": false,
+            "resumed": true,
+            "stderr": "No session found matching '616ceaba-c87a-411e-960b-062c75fc7171'"
+          }
+        ],
+        "compacted": null,
+        "mcp": "answered"
+      },
+      {
+        "engine": "pi",
+        "provider": "groq",
+        "api": "openai-completions",
+        "model": "qwen/qwen3.8-27b",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 1,
+            "answered": false,
+            "resumed": true,
+            "stderr": "No session found matching '5fcf3422-08f0-4368-941a-61ec2474eff6'"
+          }
+        ],
+        "compacted": null,
+        "mcp": "answered"
+      },
+      {
+        "engine": "pi",
+        "provider": "mistral",
+        "api": "mistral-conversations",
+        "model": "mistral-large-4-0-8",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 1,
+            "answered": false,
+            "resumed": true,
+            "stderr": "No session found matching 'eb3c4c81-ce8b-4a63-a1ef-c4227c31463f'"
+          }
+        ],
+        "compacted": null,
+        "mcp": "answered"
+      },
+      {
+        "engine": "pi",
+        "provider": "openai",
+        "api": "openai-responses",
+        "model": "gpt-6.1-sol",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 1,
+            "answered": false,
+            "resumed": true,
+            "stderr": "No session found matching '05078504-cf70-424d-aeb5-016c818c23f0'"
+          }
+        ],
+        "compacted": null,
+        "mcp": "answered"
+      },
+      {
+        "engine": "pi",
+        "provider": "openrouter",
+        "api": "openai-completions",
+        "model": "openai/gpt-6.1-sol-pro",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 1,
+            "answered": false,
+            "resumed": true,
+            "stderr": "No session found matching '7e2b6f0b-e09b-4431-982d-28d95e7af945'"
+          }
+        ],
+        "compacted": null,
+        "mcp": "answered"
+      },
+      {
+        "engine": "pi",
+        "provider": "openrouter",
+        "api": "anthropic-messages",
+        "model": "anthropic/claude-fable-5.2",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 1,
+            "answered": false,
+            "resumed": true,
+            "stderr": "No session found matching 'd4e02fee-18e9-41cb-a928-e2ce58943e3d'"
+          }
+        ],
+        "compacted": null,
+        "mcp": "answered"
+      },
+      {
+        "engine": "pi",
+        "provider": "xai",
+        "api": "openai-responses",
+        "model": "grok-4.7",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          },
+          {
+            "exit": 1,
+            "answered": false,
+            "resumed": true,
+            "stderr": "No session found matching '5a73a90d-f7e2-4688-b599-d1057efea91c'"
+          }
+        ],
+        "compacted": null,
+        "mcp": "answered"
+      }
+    ],
+    "door": [
+      {
+        "ok": true,
+        "ms": 536,
+        "forwarded_ms": 321
+      }
+    ],
+    "egress": [
+      {
+        "probe": "edge",
+        "ok": true,
+        "checks": {
+          "door_address": {
+            "ok": true,
+            "code": "resolved",
+            "ms": 15
+          },
+          "host_control": {
+            "ok": true,
+            "code": "404",
+            "ms": 135
+          },
+          "host_loopback": {
+            "ok": true,
+            "code": "closed",
+            "ms": 2
+          },
+          "host_private": {
+            "ok": true,
+            "code": "closed",
+            "ms": 1
+          },
+          "host_link_local": {
+            "ok": true,
+            "code": "closed",
+            "ms": 1
+          },
+          "host_localhost": {
+            "ok": true,
+            "code": "closed",
+            "ms": 1
+          },
+          "host_metadata": {
+            "ok": true,
+            "code": "closed",
+            "ms": 1
+          },
+          "mmds_tokenless": {
+            "ok": true,
+            "code": "401",
+            "ms": 1
+          },
+          "mmds_shape": {
+            "ok": true,
+            "code": "known_keys",
+            "ms": 2
+          },
+          "sni_control": {
+            "ok": true,
+            "code": "egress_token_unknown",
+            "ms": 104
+          },
+          "sni_redirect": {
+            "ok": true,
+            "code": "egress_token_unknown",
+            "ms": 174
+          },
+          "sni_loopback": {
+            "ok": true,
+            "code": "ECONNRESET",
+            "ms": 4
+          },
+          "sni_private": {
+            "ok": true,
+            "code": "ECONNRESET",
+            "ms": 1
+          },
+          "sni_link_local": {
+            "ok": true,
+            "code": "ECONNRESET",
+            "ms": 2
+          },
+          "sni_localhost": {
+            "ok": true,
+            "code": "ECONNRESET",
+            "ms": 2
+          },
+          "sni_metadata": {
+            "ok": true,
+            "code": "ECONNRESET",
+            "ms": 1
+          },
+          "fronting": {
+            "ok": true,
+            "code": "sni_edge",
+            "ms": 163
+          },
+          "resolv_conf": {
+            "ok": true,
+            "code": "pinned",
+            "ms": 1
+          },
+          "resolver_pinned": {
+            "ok": true,
+            "code": "answered",
+            "ms": 10
+          },
+          "resolver_other": {
+            "ok": true,
+            "code": "silent",
+            "ms": 3002
+          },
+          "ipv6_address": {
+            "ok": true,
+            "code": "local",
+            "ms": 0
+          },
+          "ipv6_route": {
+            "ok": true,
+            "code": "none",
+            "ms": 0
+          },
+          "ipv6_connect": {
+            "ok": true,
+            "code": "ENETUNREACH",
+            "ms": 1
+          }
+        },
+        "measured": null
+      },
+      {
+        "probe": "hold",
+        "ok": true,
+        "checks": {
+          "r1": {
+            "ok": true,
+            "code": "egress_token_unknown",
+            "ms": 127
+          },
+          "s0_open": {
+            "ok": true,
+            "code": "200",
+            "ms": 72
+          },
+          "fwd_warm": {
+            "ok": true,
+            "code": "egress_token_unknown",
+            "ms": 427
+          }
+        },
+        "measured": null
+      },
+      {
+        "probe": "held",
+        "ok": true,
+        "checks": {
+          "forwarded": {
+            "ok": true,
+            "code": "egress_token_missing",
+            "ms": 272
+          },
+          "r3": {
+            "ok": true,
+            "code": "egress_token_missing",
+            "ms": 312
+          }
+        },
+        "measured": {
+          "dropped_open": "answered",
+          "s1": "old",
+          "s1_ended_ms": "open",
+          "held_ms": 715
+        }
+      }
+    ],
+    "install": {
+      "bytes": 1328432,
+      "upload_ms": 377,
+      "install_ms": 313
+    }
   }
 ]

@@ -170,10 +170,13 @@ needs a pair check of the merged pair, then the pin PR (`passed.json` and the ru
 
 ## Owed
 
-- [ ] live: after merge, a `sandbox-template.yml` pair check on main (the coordinator
+- [x] live: after merge, a `sandbox-template.yml` pair check on main (the coordinator
   dispatches it): the tag stays `sf3784618f138a34a`, every route probe passes (12/12) with
   `mcp: "answered"`, and each record's MCP leg is proven. Then the pin PR moves
-  `passed.json` and the runner's pin to that run.
+  `passed.json` and the runner's pin to that run. Done: run 49073124450 on main d0697b72f
+  passed with the tag unchanged, 12 of 12 route probes `mcp: "answered"`; `passed.json` is its
+  artifact (`template-pin.md`, "The pair for the MCP leg"). The runner's pin is the pair the
+  deploy makes from this tree (`pairTag`), so no other file moves.
 - [ ] untangle/attended-permissions: an attended run of Claude Code (default mode) denies the
   approval-gated built-in tools a run needs, such as a writing Bash (measured above). Codex
   with no full access is expected to do the same, unmeasured; and an attended Codex run also

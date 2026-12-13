@@ -211,3 +211,14 @@ that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins t
   sandbox at 100% at once, marked `-f5`; the canary's full run then ends `completed`. Done
   (run 49055498074 on main b81cc34f3: the pair passed its standing checks, the sandbox served
   at 100% at once as `-f5`, and the canary's full run passed on pi).
+
+## The pair for the MCP leg (2026-12-13)
+
+The route probe calling each record's MCP door tool (#6057, `probe-mcp-leg.md`) moved the runner
+and the probes, not the image, so the tag stays `sf3784618f138a34a` and a new pair is due.
+`sandbox-template.yml mode=pair` on main d0697b72f at #6057's merge (run 49073124450, job
+150951026145) passed every standing check on the tag with this tree's runner and probes:
+`door-probe` (536 ms, its forwarded leg 321 ms), three logins, the `egress` sandbox's `edge`,
+`hold` and `held`, and all twelve route probes, each with `mcp: "answered"`: the pair
+`tinyassets-sandbox:sf3784618f138a34a-r5051925e9c4ad9e3-p9aa6a4409e08819d`. `passed.json` is
+that run's `passed-json` artifact byte for byte. The pin and `forward.changes` do not move.
