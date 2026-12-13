@@ -46,7 +46,9 @@ merge-queue runners. Research first (Fact 14), read-only: the Actions REST API (
    At speed 1 every budget is what it was.
 3. **The reference and every figure are measured**: `node ci/budgets.mjs` over this PR's
    first CI run (49109885491, at `943e2b10f`, all 25 legs passed), whose reports carry the
-   median round: `budgets-variance.md` item 7's re-measure, done. Its legs read 14.7 to 27.8 ms,
+   median round. One PR run stands in for `budgets-variance.md` item 7's three merge-group
+   runs, since no merge-group run carries the median round until this merges; their re-measure
+   and item 7's second half, the factor, are owed below. Its legs read 14.7 to 27.8 ms,
    so the reference is 22.6 ms (34 before). Figures that grew since 2026-11-15 rose:
    `sandbox/guards` 3,822 to 7,326 ms (`answer-reads.test.ts`), `sandbox/workerd` 192 to 2,678
    (a carry-out test that sat on the floor), `desktop/runner` 500 to 2,507, `deploy/guards`
@@ -71,7 +73,7 @@ Mutations, each run once against `ci/guards/timeouts.test.ts` and restored by se
 |---|---|
 | `reading` returns the least round | fails "read a runner by its rounds' median, ..." |
 | `limit` keeps an unscaled floor | fails "scale the small class's floor with a slow runner ..." |
-| `calibrate` returns the least round, not `reading` | the guard passes: proven under load below |
+| `calibrate` returns the least round, not `reading` | fails "calibrate by the median of its ..." |
 
 Under load: each leg as CI runs it, beside 8 CPU hogs started before it (`hogs.sh`), on the
 build host (4 cores, load average 10 to 38 from other sessions), its calibration as read:
@@ -95,3 +97,10 @@ build host (4 cores, load average 10 to 38 from other sessions), its calibration
   every run. Research which wait is the host's clock (the fake's `/age` against `Date.now`,
   `#pause`'s 705 ms doubling) and move it to a fake clock or an awaited event
   (`untangle/sandbox-look-clock`).
+- [ ] `budgets-variance.md` item 7, whole: re-measure `budgets.json` over the next three
+  merge-group runs after this merges (`live:` three merge-group runs after #6085), then set the
+  factor from their usual runners' own variance (4 now; about 2.2 times measured would cover
+  it). Re-measure again right after the cutover's run: its `budgets.json` edit leaves
+  `ci/guards` at 4,739 ms from the deleted `cutover.test.ts`, with no `test` key, though
+  `Slowest` declares one; nothing reads `test`, and the file is cast, so nothing breaks
+  meanwhile (`untangle/budgets-remeasure`).

@@ -10,11 +10,11 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, inject, it } from "vitest";
+import { describe, expect, inject, it, vi } from "vitest";
 import type { ViteUserConfig } from "vitest/config";
 
 import { classProblem } from "../class-rule";
-import { BUDGETS, budget, CLASS_CHECK, derived, LARGE, limit, medium, type ProjectName,
+import { BUDGETS, budget, calibrate, CLASS_CHECK, derived, LARGE, limit, medium, type ProjectName,
          PROJECTS, reading, RUNNER, SMALL_MS, speedOf } from "../classes";
 import { configProblems, type Extra, project } from "../project";
 import { largeTests, timeoutLiterals, timerWaits } from "../timeouts";
@@ -162,6 +162,19 @@ describe("size classes", () => {
   it("read a runner by its rounds' median, so a slow runner's spare moment reads it slow", () => {
     expect(reading([19, 80, 81, 19, 82])).toBe(80);
     expect(reading([20, 19, 21])).toBe(20);
+  });
+
+  it("calibrate by the median of its timed rounds, its warm-up untimed", () => {
+    // Seven 1 ms rounds and eight 100 ms ones: the least reads 1, the median 100.
+    const ticks = Array.from({ length: 15 },
+                             (_, at) => [at * 1_000, at * 1_000 + (at < 7 ? 1 : 100)]).flat();
+    const now = vi.spyOn(performance, "now").mockImplementation(() => ticks.shift()!);
+    try {
+      expect(calibrate()).toBe(100);
+      expect(now).toHaveBeenCalledTimes(30);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it("hold a usual or faster runner to the measured budget, so a test twice past it fails",
