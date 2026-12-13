@@ -9,7 +9,8 @@ row's state is `proven` (with the `live:` run that proved it), `proven-by-test-o
 decision log schedules, as the table's header says.
 
 Run as a command, it prints each owed row's id, a line each, or, when the table does not hold,
-why, and fails: the window's runner refuses to open while it names a row or fails.
+why, and fails: the window's gate, run by hand to open the window and then by the real census,
+refuses while it names a row or fails.
 
 A file an anchored manifest entry cuts by hand is set aside on the dry run's tree, so a cited
 one is held to that entry's names instead: a cited name it cuts fails on either tree
@@ -83,7 +84,7 @@ def problems(text: str, root: Path) -> list[str]:
     found: list[str] = []
     seen: set[str] = set()
     aside = set_aside(root)
-    lines = scheduled(root)
+    lines: list[str] | None = None
     table = rows(text)
     if not table:
         return ["the table has no rows"]
@@ -115,10 +116,13 @@ def problems(text: str, root: Path) -> list[str]:
         elif not state.startswith("owed:"):
             found.append(f"{ident}: the state {state!r} is not proven, proven-by-test-only "
                          "or owed:")
-        elif not any(re.search(rf"(?<![\w./-]){re.escape(branch)}(?![\w-]|[./]\w)", line)
-                     for branch in _BRANCH_RE.findall(state) for line in lines):
-            found.append(f"{ident}: owed names no branch an open line schedules (an unticked "
-                         "line of tasks.md or a decision log)")
+        else:
+            # Read only when a row is owed: once none is, `tasks.md` and the logs may go.
+            lines = scheduled(root) if lines is None else lines
+            if not any(re.search(rf"(?<![\w./-]){re.escape(branch)}(?![\w-]|[./]\w)", line)
+                       for branch in _BRANCH_RE.findall(state) for line in lines):
+                found.append(f"{ident}: owed names no branch an open line schedules (an "
+                             "unticked line of tasks.md or a decision log)")
     return found
 
 

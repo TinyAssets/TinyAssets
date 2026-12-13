@@ -14,8 +14,8 @@ ADR-040; ADR-040's placement commitments are the `place-` rows.
 - **Kept:** a PR that adds a commitment, or changes what a row promises or how it is proven,
   adds or updates that row in the same PR, and review blocks one that does not (`REVIEW.md`).
 - **The cutover's gate:** the window opens only once no row is `owed` (`tasks.md` §9 step 10):
-  the window's runner refuses to open while `python3 scripts/commitments.py` names a row, or
-  fails because the table does not hold.
+  the window's gate, run by hand to open the window and then by the real census, refuses while
+  `python3 scripts/commitments.py` names a row, or fails because the table does not hold.
 - **Not rows:** Direction 1's measure of "matches and beats" and Direction 7's store and
   directory listings: the founder put missing capabilities after the cutover, whose bar is
   that the shapes exist (the founder's answers of 2026-11-21; `tasks.md` Step 19). Nor

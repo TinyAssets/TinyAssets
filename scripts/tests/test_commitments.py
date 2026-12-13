@@ -49,6 +49,14 @@ def test_a_row_that_does_not_hold_is_named(tmp_path: Path, row: str, problem: st
     assert len(found) == 1 and found[0].startswith(problem), found
 
 
+def test_a_table_owing_nothing_reads_no_plan(tmp_path: Path) -> None:
+    (tmp_path / "t").mkdir()
+    (tmp_path / "t" / "a.test.ts").write_text('it("works", () => {});\n', "utf-8")
+    assert problems(_HEAD + _GOOD + "\n", tmp_path) == []
+    with pytest.raises(FileNotFoundError):
+        problems(_HEAD + _GOOD + "\n| b | B. | none yet | owed: `untangle/b` |\n", tmp_path)
+
+
 def _plan(root: Path) -> None:
     """A tree whose plan and one decision log schedule `untangle/b` and `untangle/d` alone."""
     (root / PLAN).parent.mkdir(parents=True)

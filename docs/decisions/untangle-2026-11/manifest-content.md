@@ -248,7 +248,8 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   (`rules.ts`' edit takes the helper; `owed.ts`' takes `"cutover"` from `GUARDS`), inside
   the window. The window's runner refuses to open while a row is owed
   (`untangle/window-owed-check`). Done there (`window-owed-check.md`): `platform/ci/window.ts`,
-  the founder's hand-run gate that opens the window and the real census's first step, refuses
+  the founder's hand-run gate that opens the window, run again by the real census before any
+  host is reached, refuses
   while `rules.ts` owes the cutover guard a row. The
   site's three rows go before the window (`untangle/site-spec-links`).
 - [x] The window's runner refuses to open while a manifest entry is marked `anchors` too (section 7;

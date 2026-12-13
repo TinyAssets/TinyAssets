@@ -743,10 +743,11 @@ read, so there is nothing to rescan by hand.
 stack is touched, run `node --experimental-strip-types platform/ci/window.ts` on a checkout of
 main: it refuses while a row of `docs/commitments.md` is owed, `ci/guards/rules.ts` owes the
 cutover guard a row, or a manifest entry is marked `anchors`. `python3 scripts/commitments.py`
-names each owed row. From this run until the real census, nothing merges to main: the census
-checks out main and runs the same gate first, before any host is made, as the runner's
-backstop inside the window this run opened. A census refusal means the handback's step 2
-above (no `routes` has run).
+names each owed row. The window may open only when it prints `the window may open: ...`; any
+other output, or none, is a refusal. From this run until the real census, nothing merges to
+main: the census checks out main and runs the same gate first, before any host is made, as
+the runner's backstop inside the window this run opened. A census refusal means the handback's
+step 2 above (no `routes` has run).
 
 **The old stack stops taking requests before the window's backup.** At the real window's
 opening, once Stripe's endpoint is disabled and before the full backup, run

@@ -6,6 +6,9 @@
  * `anchors`, and it prints codes and counts alone.
  */
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -77,6 +80,19 @@ describe("the window's gate", () => {
     } else {
       expect(ran.status).toBe(1);
       expect(ran.stdout).toMatch(refused);
+    }
+  });
+
+  it("runs its body from a checkout reached through a linked directory", () => {
+    const at = mkdtempSync(join(tmpdir(), "window-"));
+    try {
+      symlinkSync(PLATFORM, join(at, "platform"), "dir");
+      const ran = spawnSync("node", ["--experimental-strip-types", "--no-warnings",
+                                    join(at, "platform", "ci", "window.ts")],
+                            { cwd: PLATFORM, encoding: "utf8" });
+      expect(ran.stdout).toMatch(/^(?:the window may open|refused: the window does not open): /);
+    } finally {
+      rmSync(at, { recursive: true, force: true });
     }
   });
 });

@@ -16,6 +16,7 @@
  * it. It reaches nothing live.
  */
 import { spawnSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,7 +50,9 @@ export function refusals(table: Table, owed: readonly Owed[], of: Manifest): str
   return found;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// The module's URL is its real path, and argv[1] keeps a linked directory's: compare real paths,
+// or a run from a linked checkout (macOS `/tmp`) would skip the gate and exit 0.
+if (realpathSync(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
   // Its own words go to its stderr, which is not printed: they name rows and paths.
   const ran = spawnSync("python3", [join(REPO, "scripts", "commitments.py")], { encoding: "utf8" });
   // A guard's rules are loaded by a computed path, as the kit's `ruleLists` loads them; its
