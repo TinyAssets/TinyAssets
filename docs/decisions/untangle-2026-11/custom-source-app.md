@@ -49,12 +49,23 @@ key.
    **A record file is read to `SOURCE_RECORD_MAX`** (256 KiB, `sources/src/catalog.ts`;
    review 6319762180): `ownerRecordFits` (`catalog.ts`), the one check of a record file's size,
    refuses past it, naming the limit, before the bytes are read: the key door after the
-   entry's one read, the list from the listing's own `size` with no read at all. It is twice
-   what a record's models can take (at most 64, `egress-scope.ts` `MODELS_MAX`, each within
-   `MODEL_RECORD_MAX`, 128 KiB), the part that grows with a gateway; the largest bundled record
-   is 20,251 bytes. At one chunk a record, one list draw could read 1,000 x 4 MiB; at this
-   ceiling it reads at most 250 MiB, about 1.5 s of CPU as measured (decode and parse 1.0 ms,
-   the record check 0.5 ms, a record at the ceiling). Capping a draw's total bytes was the
+   entry's one read, the list from the listing's own `size` with no read at all. What grows
+   with a gateway, a record's models and endpoints, is sealed with the key as one blob of at
+   most `CONNECTION_BLOB_MAX` (64 KiB) characters (`gateway/src/keyring.ts`): under 48 KiB of
+   compact JSON in any record that connects. The first reason given, twice a record's models
+   at 64 x `MODEL_RECORD_MAX` (2,048 bytes each, 128 KiB) with endpoints within
+   `EGRESS_JSON_MAX`, was false (review 6320097429): those bound the owner object's compact
+   copies, not the file, and the blob binds first (64 models of 16 tiers are refused at the
+   seal). The largest measured, 24 models of 16 price tiers filling the blob, is a 48 KB file
+   compact, 121 KB at indent 4 and 223 KB at indent 10, the most `JSON.stringify` writes, and
+   connects at indent 10 (`connect.test.ts`). The fields not sealed are the check's short
+   lists. A file past 256 KiB, escaped character by character, padded or indented deeper, is
+   refused naming the limit; the fix is to write it compact. 1 MiB was weighed: it would take
+   only such files, at four times a full draw's cost (about 3.5 s of CPU, the read of a 1 MiB
+   record measured at 3.5 ms, against 1.5 s), so 256 KiB stays. At one chunk a record, one
+   draw could read 1,000 x 4 MiB; at this ceiling it reads at most 250 MiB, about 1.5 s of CPU
+   as measured (decode and parse 1.0 ms, the record check 0.5 ms, a record at the ceiling).
+   The largest bundled record is 20,251 bytes. Capping a draw's total bytes was the
    other shape: it would tell good records as unread behind one large file, where the ceiling
    tells only the large file. Both technical ceilings are in `limits-audit.md`.
 2. **`sources` lists the owner's records beside the platform's.** One `fileList` page names

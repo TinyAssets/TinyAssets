@@ -73,12 +73,16 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
 /**
  * An owner's own source record's file (`/workspace/sources/<id>.json`), in bytes: past it the
  * file is refused before its bytes are read, by the key door and the app's list alike
- * (`ownerRecordFits`). Twice what a record's models can take, the part that grows with a
- * gateway: at most 64 (`contract/src/egress-scope.ts` `MODELS_MAX`), each kept within
- * `MODEL_RECORD_MAX`, 128 KiB; its endpoints are within `EGRESS_JSON_MAX` and its APIs at most
- * 8 URLs, so the rest and a pretty-printed file's whitespace fit. Far under a chunk, so one
- * list of `MAX_LIST` records reads at most 250 MiB (`limits-audit.md`). Kept here, with the
- * records, not in `contract/src/limits.ts`, which the sandbox image's install bundles.
+ * (`ownerRecordFits`). What grows with a gateway, its models and endpoints, is sealed with the
+ * key as one blob of at most `CONNECTION_BLOB_MAX` characters (`gateway/src/keyring.ts`), so
+ * as compact JSON it is under 48 KiB in any record that connects; the largest measured, 24
+ * models of 16 price tiers filling the blob, is a 48 KB file compact, 121 KB at indent 4 and
+ * 223 KB at indent 10, the most `JSON.stringify` writes. The fields not sealed (its name,
+ * engines, model patterns) are the check's short lists. A file past the ceiling (escaped
+ * character by character, padded, or indented deeper) is refused naming the limit; the fix
+ * is to write it compact. Far under a chunk, so one list of `MAX_LIST` records reads at most
+ * 250 MiB, one at a time (`limits-audit.md`). Kept here, with the records, not in
+ * `contract/src/limits.ts`, which the sandbox image's install bundles.
  */
 export const SOURCE_RECORD_MAX = 256 * 1024;
 

@@ -429,6 +429,26 @@ describe("an owner's own record", () => {
     expect((JSON.parse(calls[3]!.args)[1] as { models: unknown[] }).models).toHaveLength(25);
   });
 
+  it("connects the largest record the seal takes, written at indent 10: 24 models of 16 price " +
+     "tiers, its blob near CONNECTION_BLOB_MAX", async () => {
+    const app = await signedIn();
+    const rate = { input: 123.4567, output: 234.5678, cacheRead: 12.34567, cacheWrite: 23.45678 };
+    const models = Array.from({ length: 24 }, (_, at) => ({
+      ...OWN.models[0]!, id: `vendor-${at}/model-name-${at}-instruct`,
+      name: `Vendor Model ${at} Instruct`, reasoning: true, input: ["text", "image"],
+      contextWindow: 99999999, maxTokens: 99999999,
+      cost: { ...rate, tiers: Array.from({ length: 16 }, (_, tier) => ({
+        inputTokensAbove: 10000000 + tier, ...rate })) } }));
+    // At the most indent `JSON.stringify` writes: about 223 KB, within the ceiling.
+    const text = JSON.stringify({ ...OWN, models }, null, 10);
+    expect(new TextEncoder().encode(text).byteLength).toBeGreaterThan(200_000);
+    expect(new TextEncoder().encode(text).byteLength).toBeLessThanOrEqual(SOURCE_RECORD_MAX);
+    await written(app, text);
+    const answer = await post(app, "connections/key",
+                              { source: "my-llm", key: "own-good-tiers", origin: ORIGIN_OWN });
+    expect(answer.status, await answer.clone().text()).toBe(200);
+  });
+
   it("is refused past SOURCE_RECORD_MAX, never read: by the key door in its words, and told in " +
      "the app's list from the listing's size", async () => {
     const app = await signedIn();
