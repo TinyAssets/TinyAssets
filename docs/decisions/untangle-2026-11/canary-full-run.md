@@ -148,7 +148,8 @@ any red.
   read, `converse`'s otherwise. Its `receipt` keeps the times, `requests` and `tokens`.
 - **A run the canary stops waiting on, unsettled, is cancelled first** (`ran`): `run_cancel`
   with its `run_id`, its answer kept as the record's `cancel`, `{answered: status}` or
-  `{failed: code}`; null for a run that settled in its waits, or one recorded as it threw.
+  `{failed: code}`; null for a run that settled in its waits, or one that threw before its
+  cancel answered.
 - **The calls are read back and this run's row removed** (`callsOf`): `collection_get` of the
   private row, its body held to the digest, then, for a row found, `collection_delete` of that
   row on its etag, `private: true`. The record's `calls` is `{row, removed}`: `removed` is
@@ -191,13 +192,16 @@ call of the run writes). Each of these fails on main:
   cancel, that row alone": a run still `running` after its waits is cancelled before its row
   is read; the row it wrote late is removed, and the other canary's row stays; a cancel that
   answers 404 or is refused by the gate (code 6) is printed by its status or code.
+- "keeps the cancel's answer in the record of a run that threw after its cancel": a 200
+  cancel, then the owner-state read's failure thrown, leaves `cancel: {answered: 200}` in the
+  record.
 - "fails a run that answered when its calls left no digest, or its row or its receipt went
   unread or stays, each by its code alone": no row, a guess written without the shell, a row
   whose delete answered 500, was refused by the gate (code 6) or took none, each printed by
   that status or code, the row's read answered 500 or refused by the gate (code 6), and the
   receipt unread, each as code 13 with its line. Mutations dropping the digest check, the
-  removal check, the delete call, the cancel, or the kept `removal`, or moving the cancel after
-  the read, each fail a test.
+  removal check, the delete call, the cancel, the kept `removal` or the cancel kept in a thrown
+  run's record, or moving the cancel after the read, each fail a test.
 - Runs that wait past their waits, or whose move failed, now print their cancel.
 - "prints a held record's fields as codes, counts and times alone, never its text" now forges
   `calls` and `cancel` too (`its calls: ?`, `run_cancel answered ?`), and "holds no record whose

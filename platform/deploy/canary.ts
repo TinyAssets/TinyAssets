@@ -947,9 +947,9 @@ function cancelLine(cancel: Json | null): string {
  * A full run's line, from its record's fields alone, each a code, count or time (`?` for
  * anything else), so no file content reaches the public log: the run as its receipt holds it,
  * a failed one's state, code and its error's size, never its text; what its move onto the key
- * answered; its receipt (`receiptLine`); what its calls left (`callsLine`); and a failed one's
- * owner's state (`stateLine`), which names why it was never placed or failed; and, for a run
- * its canary stopped waiting on, what its cancel answered (`cancelLine`).
+ * answered; for a run its canary stopped waiting on, what its cancel answered (`cancelLine`);
+ * its receipt (`receiptLine`); what its calls left (`callsLine`); and a failed one's owner's
+ * state (`stateLine`), which names why it was never placed or failed.
  */
 function lineOf({ passed, run, move, cancel, receipt, calls, owner }: FullRun): string {
   const moved = move === null ? null : "refused" in move ? `refused (${code(move["refused"])})`
