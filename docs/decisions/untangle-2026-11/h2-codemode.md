@@ -82,8 +82,8 @@ step). Research only: nothing is built here.
    owner meets it until the gates open; every migrated owner meets it at the cutover if nobody
    turned it back. Product default and a founder call: the founder's alone.
 6. **The importer's line.** Writes a policy only while an owner is `pending`, and only from the
-   old stack's backup; a stage account is admitted at its first sign-in, and the backup's
-   policies are real owners', not a probe's setting. Closed.
+   old stack's backup; a stage account is admitted at its first sign-in, after which it writes
+   nothing. Closed.
 
 ## Decided
 
