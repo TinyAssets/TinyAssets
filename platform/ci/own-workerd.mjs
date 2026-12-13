@@ -13,11 +13,13 @@
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
-import { dirname, join } from "node:path";
 
-/** The pinned workerd binary, wrangler's own. */
-export const WORKERD = join(dirname(createRequire(import.meta.url)
-  .resolve("workerd/package.json")), "bin", "workerd");
+/**
+ * The pinned workerd binary, wrangler's own: the platform binary the package names, never its
+ * `bin/workerd` node launcher, which runs the binary as its own child, so killing the leg's
+ * child left the binary serving, orphaned.
+ */
+export const WORKERD = createRequire(import.meta.url)("workerd").default;
 
 /**
  * `count` loopback ports the system hands out free, so two runs of a leg on one host (two
