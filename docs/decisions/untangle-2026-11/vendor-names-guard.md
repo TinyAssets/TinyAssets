@@ -75,6 +75,15 @@ shape per engine would be data nothing reads.
   on. An API id (`anthropic-messages`, `openai-completions`) names a wire protocol, and the
   code that speaks a protocol (the gateway's adapters, the runner's encoders) is keyed by that
   API id, so it is taken out of a spelling before the guard looks for ids.
+- **pi's libraries are not the pi engine.** The platform is built on two packages whose names
+  spell `pi`: `@earendil-works/pi-ai`, the model library the Workers call every model source
+  through, and `@earendil-works/pi-codemode`, the codemode sandbox. Each is named once in
+  `LIBRARIES`, with its reason, and its name, with or without its scope, is taken out of a
+  spelling as an API id is. So what follows it is still read:
+  `@earendil-works/pi-ai/api/anthropic-messages.lazy` passes (an API id), while
+  `@earendil-works/pi-ai/providers/anthropic` spells `anthropic`. Pinning each import in
+  `KEPT` instead was weighed and not taken: 16 imports in 8 files today, and every new import
+  of the library would need a new entry (review 6317860673).
 - **A model id is out of scope.** A model id or family (`gpt-`, `grok-`, `claude-opus-`) is
   the catalog's (pi-ai's), not a record's id: the records name one default model per CLI
   sign-in (`cli.login.model.id`) and no family. Taking those defaults as ids would find only
@@ -85,17 +94,19 @@ shape per engine would be data nothing reads.
   contract, doors, files, gateway, owner, sandbox, sources) and both runners
   (`sandbox/runner/`, `desktop/runner/`). Their tests are left out.
 - **What is read** is what code compares, sends or writes: every string, template and regular
-  expression, and every property's name. Module specifiers are skipped, since each names a
-  dependency (`@earendil-works/pi-ai`). Comments are skipped too: a comment about a vendor
-  describes the world outside, which is what the untangle skill keeps comments for. A
-  binding's name is skipped as well, since the bundle erases it.
+  expression, a module specifier among them, and every property's name. A specifier is read
+  like any other string, so a Worker or runner importing a vendor's SDK (`@anthropic-ai/sdk`,
+  `openai`, `@google/genai`, all resolvable, since pi-ai's dependencies are hoisted) fails;
+  until review 6317860673 every specifier was skipped, and that import passed. Comments are
+  skipped: a comment about a vendor describes the world outside, which is what the untangle
+  skill keeps comments for. A binding's name is skipped as well, since the bundle erases it.
 - **A spelling** is a run of whole words whose letters and digits, in any case, are an id's. A
   word is a run of letters and digits split at its camel-case humps, so a hump may split an id
   anywhere (`claudeAiOauth`, `openRouterKey`, `OpenAIKey`, `xAIKey`, `chatGPTPlan`), while any
   other character may stand only where the id has one (`claude_code` is `claude-code`, `p-i`
   is not `pi`). The longest run from each word is taken, as a pattern's leftmost longest
   match is, so `claude-code` is one finding, not two. `CLAUDE.md` is a spelling of `claude`,
-  and `pi-ai` one of `pi`.
+  and `pi-ai` would be one of `pi`, but is a library's name, taken out above.
 - **The homes** (`HOMES`) are the records' data generated as code: `sources/src/records.ts`
   and `sources/src/locks.ts`. Any finding outside them is either kept for good (`KEPT`, each
   with its count and reason) or owed by its workspace (`OWED`, under its fix). A finding that
@@ -105,12 +116,13 @@ shape per engine would be data nothing reads.
   in either list that no longer holds fails too.
 - **The probes** test the rule itself. One plants an id in each place the guard reads (a
   string, a template, a regular expression, a property's name in an object, an access or a
-  destructuring, an id with its own humps followed by another word) and checks the guard
-  finds each one with its file, line and id. Another passes a comment, a binding's name, a
-  module specifier, an API id (with `anthropic` among the probe's ids, so the strip is what
-  passes it), a word that merely contains an id, an id split by a separator it has not, and
-  every home. A third checks that a finding no one owes fails with its lines, and that a kept
-  or owed entry that no longer holds fails as well.
+  destructuring, an id with its own humps followed by another word, a vendor SDK's import,
+  re-export and dynamic import, and a provider's module under pi-ai) and checks the guard
+  finds each one with its file, line and id. Another passes a comment, a binding's name, an
+  API id (with `anthropic` among the probe's ids, so the strip is what passes it), both
+  libraries' specifiers and pi-ai's bare name, a word that merely contains an id, an id split
+  by a separator it has not, and every home. A third checks that a finding no one owes
+  fails with its lines, and that a kept or owed entry that no longer holds fails as well.
 
 ## Every current hit, and its disposition
 
@@ -123,7 +135,14 @@ shape per engine would be data nothing reads.
 | `sandbox/runner/probes.ts:394` | claude | `claudeAiOauth`, Claude Code's field in the route probe's fake sign-in, written into every engine's secret paths | **fixed**: the marker alone (research above) |
 | `owner/src/schema.ts` ×8 | openrouter | a deployed migration renaming the retired source id `openrouter_user_models_v1` in stored rows, pinned by its digest (`owner/migrations.json`) | kept: history, never edited |
 | `sandbox/runner/egress-probe.ts:92` | google | `metadata.google.internal`, the cloud metadata name that E2B's proxy must never dial | kept: an internal host, not a model source |
-| `sources/src/check.ts:622` | pi | `pi-ai`, the model library, named in the checker's message | kept: the library, not the engine |
+| `sources/src/check.ts:622` | pi | `pi-ai`, the model library, named in the checker's message | passes: a library's name (`LIBRARIES`) |
+| 8 files' imports of `@earendil-works/pi-ai` and `@earendil-works/pi-codemode` | pi | the libraries' module specifiers, read since review 6317860673 | passes: a library's name (`LIBRARIES`) |
+
+Retro-check (Fact 17), at main 144f95eba: the guard's own `findings`, run on the Worker and
+runner sources each open PR touches (#6034, #6057, #6058, #6059, #6061; #5343, #5692, #6054,
+#6055 and #6062 touch none), at its merge base and its head, finds nothing new. #6057's one
+finding is `probes.ts`'s `claudeAiOauth` seed, unchanged from main and removed here, and
+#6057 merges with this branch cleanly (`git merge-tree`).
 
 No `OWED` entry is added. #6057 (`untangle/probe-mcp-leg`) edits `probes.ts`,
 `sources/src/schema.ts`, `check.ts`, `records/claude-code.json` and `sources.test.ts` in

@@ -7,12 +7,13 @@
  *   CLI's binary and the providers its CLI takes a key of. A vendor no record names has no id
  *   the platform could branch on. A record's API id (`apis[].api`, `anthropic-messages`)
  *   names a wire protocol, and the code that speaks a protocol is keyed by its API id, so it
- *   is taken out of a spelling before the ids are looked for.
+ *   is taken out of a spelling before the ids are looked for, as is the name of each of pi's
+ *   libraries the platform is built on (`LIBRARIES`).
  * - **The sources** are every Worker project's `src/` (`workerSources`) and the two runners
  *   (`sandbox/runner/`, `desktop/runner/`), their tests aside. In each, what code compares,
- *   sends or writes: every string, template and regular expression, and every property's
- *   name, but a module specifier (a dependency's name). A comment about a vendor, or a
- *   binding's name, which the bundle erases, is neither.
+ *   sends or writes: every string, template and regular expression, a module specifier among
+ *   them (so a vendor SDK's import is found), and every property's name. A comment about a
+ *   vendor, or a binding's name, which the bundle erases, is neither.
  * - **A spelling** is a run of whole words, in any case, whose letters and digits are an id's,
  *   a word being a run of letters and digits split at its camel-case humps: so a hump may
  *   split an id anywhere (`claudeAiOauth`, `openRouterKey`, `OpenAIKey`), and any other
@@ -40,6 +41,19 @@ const HOMES: ReadonlyMap<string, string> = new Map([
    "each engine's lock by its record's id, written from `locks/` by `npm run generate`"],
 ]);
 
+/**
+ * The libraries the platform is built on whose package names spell the pi engine's id, by
+ * package name, and why each is no engine's code. Each name, with or without its scope, is
+ * taken out of a spelling, so what follows it in a module specifier is still read
+ * (`@earendil-works/pi-ai/providers/anthropic` spells `anthropic`).
+ */
+const LIBRARIES: ReadonlyMap<string, string> = new Map([
+  ["@earendil-works/pi-ai",
+   "the model library the Workers call every model source through, keyed by API id and provider"],
+  ["@earendil-works/pi-codemode",
+   "the codemode sandbox the owner and codemode Workers run model-written code in"],
+]);
+
 /** A finding kept for good, exactly as the guard finds it, and why. */
 interface Kept {
   readonly file: string;
@@ -63,9 +77,6 @@ const KEPT: readonly Kept[] = Object.freeze([
   { file: "platform/sandbox/runner/egress-probe.ts", id: "google", count: 1,
     reason: "`metadata.google.internal`, a cloud's metadata name the egress probe proves " +
             "E2B's proxy never dials: an internal host, not a model source" },
-  { file: "platform/sources/src/check.ts", id: "pi", count: 1,
-    reason: "`pi-ai`, the platform's model library, named in the checker's message: the " +
-            "library, not the pi engine" },
 ]);
 
 /** A source record's fields the guard reads ids from, as its file holds them. */
@@ -196,15 +207,6 @@ function spelledIds(text: string, ids: ReadonlyMap<string, Spelled>): Set<string
   return found;
 }
 
-/** Whether `node` is a module specifier: a dependency's name, in an import or export. */
-function specifier(node: ts.Node): boolean {
-  const parent = node.parent;
-  return ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)
-    || ts.isExternalModuleReference(parent)
-    || (ts.isLiteralTypeNode(parent) && ts.isImportTypeNode(parent.parent))
-    || (ts.isCallExpression(parent) && parent.expression.kind === ts.SyntaxKind.ImportKeyword);
-}
-
 /** Whether the identifier `node` is a property's name, which code reads, sends or writes. */
 function propertyName(node: ts.Identifier | ts.PrivateIdentifier): boolean {
   const parent = node.parent;
@@ -223,7 +225,7 @@ function propertyName(node: ts.Identifier | ts.PrivateIdentifier): boolean {
 function spelled(node: ts.Node): string | null {
   if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node)
       || ts.isTemplateTail(node) || ts.isRegularExpressionLiteral(node)) {
-    return specifier(node) ? null : node.text;
+    return node.text;
   }
   return (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) && propertyName(node)
     ? node.text : null;
@@ -232,8 +234,11 @@ function spelled(node: ts.Node): string | null {
 /** Every spelling of `names.ids` in `files` but a home's, in file and line order. */
 function findings(files: ReadonlyMap<string, string>, names: Names): Hit[] {
   const ids = byLetters(names.ids);
-  const apis = new RegExp(`(?<![A-Za-z0-9-])(?:${names.apis.map(escaped).join("|")})` +
-                          "(?![A-Za-z0-9-])", "g");
+  const libraries = [...LIBRARIES.keys()]
+    .map((name) => escaped(name).replace(/^@[^/]+\//, "(?:$&)?"));
+  const strip = new RegExp("(?<![A-Za-z0-9-])" +
+                           `(?:${[...names.apis.map(escaped), ...libraries].join("|")})` +
+                           "(?![A-Za-z0-9-])", "g");
   const hits: Hit[] = [];
   for (const [file, text] of files) {
     if (HOMES.has(file)) {
@@ -243,7 +248,7 @@ function findings(files: ReadonlyMap<string, string>, names: Names): Hit[] {
     const visit = (node: ts.Node): void => {
       const spelling = spelled(node);
       if (spelling !== null) {
-        const found = spelledIds(spelling.replace(apis, " "), ids);
+        const found = spelledIds(spelling.replace(strip, " "), ids);
         const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
         hits.push(...[...found].map((id) => ({ file, line, id })));
       }
@@ -327,11 +332,12 @@ describe("the vendor-name guard", () => {
   });
 
   const names: Names = { ids: ["claude", "claude-code", "pi", "Claude", "anthropic",
-                               "openrouter", "OpenRouter", "openai", "OpenAI API", "xai"],
+                               "openrouter", "OpenRouter", "openai", "OpenAI API", "xai",
+                               "google"],
                          apis: ["anthropic-messages"] };
 
-  it("finds each id a string, template, pattern or property spells, by file, line and id",
-     () => {
+  it("finds each id a string, template, pattern, module specifier or property spells, by " +
+     "file, line and id", () => {
     const files = new Map([
       ["platform/doors/src/a.ts", [
         'if (engine === "claude-code") { send("CLAUDE.md"); }',
@@ -341,6 +347,11 @@ describe("the vendor-name guard", () => {
         'const keys = { openRouterKey: key, xAIKey: key }; read(file.OpenAIKey, "claude_code");',
       ].join("\n")],
       ["platform/sandbox/runner/b.ts", 'const engines = ["pi"];'],
+      ["platform/gateway/src/c.ts", [
+        'import Anthropic from "@anthropic-ai/sdk"; export { OpenAI } from "openai";',
+        'const genai = await import("@google/genai");',
+        'import { stream } from "@earendil-works/pi-ai/providers/anthropic";',
+      ].join("\n")],
     ]);
     expect(findings(files, names)).toEqual([
       { file: "platform/doors/src/a.ts", line: 1, id: "claude-code" },
@@ -355,15 +366,20 @@ describe("the vendor-name guard", () => {
       { file: "platform/doors/src/a.ts", line: 5, id: "openai" },
       { file: "platform/doors/src/a.ts", line: 5, id: "claude-code" },
       { file: "platform/sandbox/runner/b.ts", line: 1, id: "pi" },
+      { file: "platform/gateway/src/c.ts", line: 1, id: "anthropic" },
+      { file: "platform/gateway/src/c.ts", line: 1, id: "openai" },
+      { file: "platform/gateway/src/c.ts", line: 2, id: "google" },
+      { file: "platform/gateway/src/c.ts", line: 3, id: "anthropic" },
     ]);
   });
 
-  it("passes a comment, a binding's name, a module specifier, an API id, a word an id is " +
-     "part of, an id split by a separator it has not, and the homes", () => {
+  it("passes a comment, a binding's name, an API id, a library's name, a word an id is part " +
+     "of, an id split by a separator it has not, and the homes", () => {
     const files = new Map([
       ["platform/gateway/src/a.ts", [
         "// The claude CLI and pi read this; /* Claude's */",
-        'import { claudeApi } from "@earendil-works/pi-ai/claude";',
+        'import { claudeApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";',
+        'import { Sandbox } from "@earendil-works/pi-codemode/cloudflare"; fail("pi-ai ids");',
         'const claude = load(); const piece = "epic pie"; const api = "anthropic-messages";',
         'const x = { "anthropic-messages": claude, spin: "pip", at: "p-i" };',
       ].join("\n")],
