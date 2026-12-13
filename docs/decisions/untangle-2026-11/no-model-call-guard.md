@@ -263,6 +263,10 @@ Review round 2, open PRs at main 1eb34e9d2: #6067, #6069, #6070 (`doors/app/app.
 #6071, #6072 and #6073. None adds a fetch, an opener or a pi-ai value to a file the guard
 reads (each one's non-test diff, read for them).
 
+Review round 3, open PRs at main 32c9b7f2e: #6069, #6072, #6073, #6074, #6075, #6076 (its
+`doors/app/app.js` adds copy), #6077 and the older three. None adds an opener under round 3's
+rule, an `any` read of an opener's name or a pi-ai value to a file the guard reads.
+
 ## Owed
 
 - [x] The commitments table's `no-model-call` row moved to `proven-by-test-only`, citing
