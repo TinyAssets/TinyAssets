@@ -7,9 +7,10 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, expectTypeOf, it } from "vitest";
 
-import { apiKeyOrigin, PLATFORM_CALLER } from "../../contract/src/binding";
+import { apiKeyOrigin, bindingKind, PLATFORM_CALLER } from "../../contract/src/binding";
 import {
-  bindApiKey, bindInbound, bindMcp, bindOwner, bindPlatformFor, bindSandbox, bindSignIn,
+  bindApiKey, bindDevice, bindImport, bindInbound, bindMcp, bindOwner, bindPlatformFor, bindRun,
+  bindSandbox, bindSignIn, bindSignOut, bindSync,
   type Bound, installationOf, mcpClient, mcpOrigin, ownerOf, rebound, type Unbound,
   withAccount,
 } from "../src/binder";
@@ -203,6 +204,31 @@ describe("a second owner", () => {
     expect(own.map(({ binding }) => [binding.owner, binding.caller]))
       .toEqual(own.map(() => ["alice", "alice"]));
     expect(bindPlatformFor(doorsEnv, "alice").binding.caller).toBe(PLATFORM_CALLER);
+    expect(bindImport(doorsEnv, "alice", "b".repeat(64), { kind: "missing" }).binding.caller)
+      .toBe(PLATFORM_CALLER);
+  });
+
+  it("is never re-owned in place: each kind's binding is frozen, whatever its parser hands", () => {
+    const token = { props: { kind: "app", owner: "alice" }, audience: APP_RESOURCE,
+                    expiresAt: 2_000_000_000, scope: [], userId: "alice", clientId: WEB_CLIENT };
+    const entry = { o: "alice", h: "f".repeat(64), c: 1 };
+    const key = bindApiKey(doorsEnv, "0123456789abcdef", entry);
+    const each = [
+      key, bindOwner(doorsEnv, token, undefined), bindOwner(doorsEnv, token, "s".repeat(43)),
+      bindDevice(doorsEnv, "0123456789abcdef", entry),
+      bindSandbox(doorsEnv, "alice", "c".repeat(64), 1),
+      bindSync(doorsEnv, "alice", "c".repeat(64), "d".repeat(64)),
+      bindRun(doorsEnv, "alice", "c".repeat(64), 1, `run_${"a".repeat(32)}`, {}),
+      bindInbound(doorsEnv, { o: "alice", b: "3".repeat(32), r: 1 }),
+      bindPlatformFor(doorsEnv, "alice"),
+      bindImport(doorsEnv, "alice", "b".repeat(64), { kind: "missing" }),
+      withAccount(key, { kind: "missing" }), rebound(doorsEnv, key), bindSignOut(key, "grant_1"),
+    ];
+    expect(new Set(each.map(({ binding }) => bindingKind(binding))))
+      .toEqual(new Set(["account", "session", "device", "egress", "sync", "run", "inbound",
+                        "reserved", "import"]));
+    expect(each.filter(({ binding }) => !Object.isFrozen(binding))
+      .map(({ binding }) => bindingKind(binding))).toEqual([]);
   });
 
   it("is never handed again: a binding re-owned and bound afresh is its new owner's own", () => {

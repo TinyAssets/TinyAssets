@@ -113,6 +113,13 @@ export type BoundStub = {
       : Stub[D];
 };
 
+/**
+ * A bound stub's doors by name, each taking a binding `built` made and answering `A`: how a
+ * door named at run time is called (`tools.ts` `callDoor`).
+ */
+export type BoundDoors<A> =
+  Record<keyof OwnerDoors & string, (binding: Handed, ...rest: unknown[]) => Promise<A>>;
+
 export interface Bound<B extends Binding = Binding> {
   readonly binding: Handed<B>;
   readonly stub: BoundStub;
@@ -202,12 +209,14 @@ type Named<K extends Built> = Omit<BindingOf<K>, "caller">;
  * `binding` with its caller, as kind `K`'s parser takes it, held to what its shapes list as
  * handed. The caller is derived here alone: the platform's (`PLATFORM_CALLER`) at its two
  * kinds, its owner at every other. So no binding the doors hand names a second owner, whatever
- * a carried binding held: only the postmaster may (ADR-032 d2; `postmaster.md`).
+ * a carried binding held: only the postmaster may (ADR-032 d2; `postmaster.md`). It is frozen
+ * here, whatever its kind's parser hands, so none is re-owned in place: TypeScript holds a
+ * `readonly` field on no assignment through a wider type.
  */
 function built<K extends Built>(kind: K, binding: Named<K>): Handed<BindingOf<K>> {
   const caller = kind === "reserved" || kind === "import" ? PLATFORM_CALLER : named(binding);
-  return handBinding(kind, BINDING_PARSERS[kind]({ ...binding, caller }) as BindingOf<K>) as
-    Handed<BindingOf<K>>;
+  return Object.freeze(handBinding(kind, BINDING_PARSERS[kind]({ ...binding, caller }) as
+    BindingOf<K>)) as Handed<BindingOf<K>>;
 }
 
 /** The owner a binding names, before its kind's parser holds it. */

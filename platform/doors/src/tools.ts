@@ -9,7 +9,7 @@
 import { doorRow, requestFor, takesRequest, takesStop } from "../../contract/src/doors";
 import type { DoorAnswer } from "../../contract/src/owner";
 import type { OwnerDoors } from "../../contract/src/owner-doors";
-import type { Bound } from "./binder";
+import type { Bound, BoundDoors } from "./binder";
 
 /**
  * A door the doors name in code (an owner-surface route's): one of the contract's owner doors
@@ -18,8 +18,8 @@ import type { Bound } from "./binder";
  */
 export type DoorName = keyof OwnerDoors & string;
 
-/** A stub's doors by name, each answering its door's contract answer. */
-type Doors<D extends string> = Record<DoorName, (...args: unknown[]) => Promise<DoorAnswer<D>>>;
+/** A bound stub's doors by name, each answering its door's contract answer. */
+type Doors<D extends string> = BoundDoors<DoorAnswer<D>>;
 
 /**
  * Call the door named `door` on the bound object, its row read first (an unknown name is a

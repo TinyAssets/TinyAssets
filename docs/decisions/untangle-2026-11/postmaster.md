@@ -71,19 +71,31 @@ summarised here.
      bound doors each take a `Handed` binding, whose `fetch` takes only a socket request built
      from one (`SocketRequest`), and whose doors that take no binding are as they were. So a
      binding written, or re-owned by a spread, reaches no door: `doors/test/binder.test.ts`
-     "is never re-owned: a binding spread to another owner reaches no door (a type)". On the
-     wire nothing changes: the binding is the plain object its kind's parser reads.
+     "is never re-owned: a binding spread to another owner reaches no door (a type)". `built`
+     freezes what it hands, so none is re-owned in place either, whatever a wider type lets a
+     source write ("is never re-owned in place", every kind; review 6319570627). On the wire
+     nothing changes: the binding is the plain object its kind's parser reads.
    - **The guard holds what the compiler cannot** (`doors/guards/binder.test.ts`):
      - in the binder, only `bound` (beside the binding `built` made) and `ownerObject` (an
        `Unbound` stub, the doors that take none) name an owner's object;
-     - no cast or type predicate names the brand, a `Bound` or a raw stub but the binder's
-       makers (`built`, the socket requests) or a cast re-typing a `built` or `bound` call's
-       answer (`withAccount`, `rebound`);
-     - no other doors source names the brand;
+     - each of the rest by the type the compiler resolves, not the name written
+       (`brandProblems`, over the doors' source compiled with the typecheck's own options), so
+       an alias, a renamed import, an inline `import()`, a derived type and a generic's `T` are
+       read alike (review 6319570627). A type carries the brand at its top or in a field (a
+       `Bound`'s binding);
+     - no cast or type predicate makes a type that carries it, a raw stub (a bound door taking
+       a binding without it) or a generic's bare `T`, but the binder's makers (`built`, the
+       socket requests) or a cast re-typing a `built` or `bound` call's answer (`withAccount`,
+       `rebound`);
+     - no other doors source declares a value it does not hold (`declare`, an overload, a `!`)
+       or passes a type argument (`request.json<Bound>()`) whose type carries it, nor writes or
+       imports a type that resolves to the brand itself (`Handed`, `SocketRequest`), so no
+       entry's parameter claims one from a caller the compiler does not see;
      - no doors source calls `Object.assign`, whose type keeps the brand.
      With its `getByName` rule (only the binder reaches an owner's object), a new cross-owner
-     path needs a cast, a value typed `any`, or a source the guard names, the postmaster's.
-     `callDoor` takes the `Bound`, not a stub and a binding apart.
+     path needs a value typed `any` or `never`, or a source the guard names, the postmaster's.
+     `callDoor` takes the `Bound`, not a stub and a binding apart, and calls a door by name
+     through the binder's `BoundDoors`, each door taking a `Handed` binding.
    - **The visitor door stays, as the postmaster's delivery door:** a delivery is exactly "this
      owner's object, called as that other owner". Its comments, and the contract's, say only the
      postmaster names one (`contract/src/binding.ts`, `owner/src/door-steps.ts`,
@@ -94,56 +106,35 @@ summarised here.
 4. **Checked against the intent:** ADR-032 d2 (only the edge binds a credential, and only to its
    own owner), d1 (unchanged: no object reaches another), Direction 5 (the direct path closes now,
    so S6 and packages cannot build on it), Direction 6 (the compiler holds it and the guard
-   shrinks to four rules; no Worker without a caller). No founder decision is needed.
+   reads the compiler's types, not the names written; no Worker without a caller). No founder
+   decision is needed.
 
 ## Mutations
 
-Each run once, recorded, restored with `sed`:
+Each run once, recorded, restored with `sed`. Runs on rules a later round cut (rounds 1 to 4:
+the caller-literal, handed-binding, stub-parting and binding-literal rules; round 5's syntactic
+cast and naming rules) are history, kept in the PR's body, and not listed here.
 
 - `built` spreads the carried binding over the derived caller: `doors/test/binder.test.ts`
   "is never named: each binding's caller is its owner, or the platform at its own kinds" fails.
-- The guard's `built` rule off: both new "sees, in doors/src/binder.ts" cases of
-  `doors/guards/binder.test.ts` fail.
-- `bindSandbox` writes `caller: owner` again: the guard's "finds the binder alone binding, in
-  every Worker's source" fails (`binder.ts:261: names a caller outside built`), and so does
-  `npm run typecheck` (TS2353).
-- `built` matched as the nearest function declaration: the nested `function built` case fails.
-- A computed key left unread: both `['caller']` cases and the `['binding']` case fail.
-- The handed-binding rule off: the `bindVisit` case, the local-variable case and the
-  `['binding']` case fail.
+  `bindSandbox` writing `caller: owner` again fails `npm run typecheck` (TS2353).
 - `Unbound` widened to the whole stub: `npm run typecheck` fails on `doors/test/binder.test.ts`'s
   `expectTypeOf<Unbound>().not.toHaveProperty("collectionWrite")`.
-
-- (Round 3.) `rebound` handing its binding back unchanged with a fresh stub: the guard's tree
-  check fails (`binder.ts:437: hands a binding that is no built call`) and so does
-  `doors/test/binder.test.ts` "is never handed again: a binding re-owned and bound afresh is its
-  new owner's own".
-- The handed-binding rule off: the `bindVisit`, old `rebound` and `f({ binding, stub })` cases
-  fail.
-- The stub-parting rule off: its eight "sees" cases fail (another binding, another `Bound`'s,
-  another pattern's, a stub held apart, renamed, a defaulted binding, a bare `stub` parameter).
-- The binding-literal rule off: the `{ ...b, binding: { ...b.binding, owner: host } }` case
-  fails. The reassign and string-read rule off: its two cases fail.
-- `egress.ts:571` given a re-owned binding on `bound.stub`: the tree check fails.
-- (Round 4.) The guard as it stood at `5502188c3`, its hand-rolled scope walk, run on the new
-  cases: the loop-declared `binding`, the `catch (binding)` and the `for (binding of forged)`
-  cases pass it (so fail as "sees"), and the `for (const { binding, stub } of bounds)` case is
-  refused (a false "parts"). With the checker's resolution all four hold.
-- The `for...of`/`for...in` head left unread as a write: the `for (binding of forged)` case
-  fails.
-- (Round 5. The rounds above test rules round 5 cut, the compiler holding what they held.) The
-  brand made structural (`made?: true` for `#made: true`): `npm run typecheck` fails on all four
-  `@ts-expect-error` lines of "is never re-owned", the reviewer's `bindVisit` spread and the
-  `{ binding, ...rest }` shape among them. A bound door's binding left plain in `BoundStub`: the
-  two door calls' lines fail. The reviewer's `bindVisit`, written into `binder.ts`, fails
-  `npm run typecheck` (TS2375).
-- `getByName` let anywhere in the binder: its two "sees" cases fail. Casts unread: the four cast
-  and predicate cases fail. The brand named anywhere: its two naming cases fail.
-  `Object.assign` unread: its case fails.
-- Failing first (round 3),
-  the tree as it stood failed the stub-parting rule at `callDoor`'s four callers and body and at
-  `egress.ts:571` (the pattern's binding on `bound.stub`, the same `Bound`), before `callDoor`
-  took a `Bound` and that call used the pattern's `stub`.
+- (Round 5.) The brand made structural (`made?: true` for `#made: true`): `npm run typecheck`
+  fails on all four `@ts-expect-error` lines of "is never re-owned", the reviewer's `bindVisit`
+  spread and the `{ binding, ...rest }` shape among them. A bound door's binding left plain in
+  `BoundStub`: the two door calls' lines fail. The reviewer's `bindVisit`, written into
+  `binder.ts`, fails `npm run typecheck` (TS2375). `getByName` let anywhere in the binder: its
+  two "sees" cases fail. `Object.assign` unread: its case fails.
+- (Round 6.) `built` freezing nothing: "is never re-owned in place" fails (`bindOwner`'s
+  session binding). The import kind dropped from `built`'s platform kinds: "is never named"
+  (`bindImport`'s caller) and "is never re-owned in place" fail. In the guard's probe
+  (`zz-brand-probe.ts`, compiled beside the doors), each part off loses its own finds: casts
+  (the derived type, the renamed import, the inline import, the generic's `T`, the raw stub),
+  predicates, names, imports, the bare-`T` part, the raw-stub part, the declarations with no
+  value (`declare`, the overload), the type arguments (`forge<Bound>`, `request.json<Bound>`);
+  the brand read at a type's top alone loses every find through a `Bound`'s field. `tools.ts`'s
+  doors typed raw again fails the tree check at `callDoor`'s two casts.
 
 ## Review 6318918127
 
@@ -188,8 +179,7 @@ Every stub at `HEAD`:
   `bindDeviceRun`, `bindRun`, `bindOwnerGrant`, `bindTicket` (its `bound`), `bindOwner`,
   `bindPlatformFor`, `bindImport`, `bindInbound`, `bindSignIn`, and `rebound`, now `bound` again.
 - Handing a given stub with a binding built again: `withAccount` (called at `app.ts:525`,
-  `control.ts:94`, `inbound.ts:256`), `bindSignOut` (called at `app.ts:138`) and `rebound`
-  (called at `egress.ts:144`).
+  `control.ts:94`, `inbound.ts:256`) and `bindSignOut` (called at `app.ts:138`).
 - With no binding, `Unbound`: `ownerObject` (called at `e2b-hooks.ts:147`, `ring.ts:26`) and
   `pairCode` (called at `device.ts:142`).
 - `callDoor` (`tools.ts`), now given a `Bound`: `api.ts:52`, `app.ts:225`, `app.ts:530`,
@@ -228,15 +218,38 @@ It is built (decision 2). No doors source changed but `binder.ts`'s types, and
 `npm run typecheck` was clean at once. The tests that reach an object as a caller they name do
 so through `handed()` (`doors/test/support.ts`).
 
-The guard shrank. It keeps four rules (decision 2). It cut these, each now redundant:
+The guard shrank to four rules (decision 2, before review 6319570627). It cut these, each now redundant:
 - the caller-literal rules (in `built`, and outside the binder);
 - the handed-binding rule;
 - the stub-pairing rule, with its checker, write and string-read parts;
 - the binding-literal rule.
 
-What the compiler leaves is a cast, which the guard refuses where it names the brand, and a
-value typed `any`, which passes every type and is out of scope, as it is for every type in the
-repo.
+What the compiler leaves is a cast, which the guard refused where it named the brand (by its
+resolved type since review 6319570627), and a value typed `any`, which passes every type and is
+out of scope, as it is for every type in the repo.
+
+## Review 6319570627
+
+The review endorsed the brand and found two holes in what the row and the guard claimed:
+- `sessionBinding` handed `{ ...account, session }` unfrozen, and TypeScript does not check
+  `readonly` through a wider type, so a source could re-own a built binding in place. `built`
+  now freezes what it hands, whatever its kind's parser returns; the doors test checks each
+  kind's binding, `bindOwner`'s with a session among them.
+- The cast and naming rules read the names written, so
+  `as Parameters<typeof stub.collectionWrite>[0]`, `import { type Handed as H }`,
+  `as import("./binder").Bound` and a generic `forge<Bound>` whose cast names only `T` all
+  passed. The guard now builds a program over `doors/src` with the typecheck's own options
+  (`ci/kit/answer-reads.ts` `readerProgram`) and decides each by its resolved type
+  (decision 2), with a probe case for each (`zz-brand-probe.ts`, compiled beside the doors).
+
+Found while fixing (Fact 17): a type that only resolves to the brand needs no cast to hold a
+value typed one. A `declare const`, an overload with no body and a type argument
+(`request.json<Bound>()`) each give a value the type unmade, so the guard refuses those too.
+A type named alone holds no value, so the naming rule refuses only the brand itself
+(`Handed`, `SocketRequest`): a parameter typed one, on an entry the runtime calls, would claim
+it from a caller the compiler does not see. `Bound` stays nameable, as every door's handler
+takes one. `tools.ts` named `Handed` to type its doors by name; that type moved into the
+binder (`BoundDoors`).
 
 ## Found while building (Fact 17)
 

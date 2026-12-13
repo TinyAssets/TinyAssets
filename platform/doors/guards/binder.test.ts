@@ -10,12 +10,17 @@
  *   `Unbound` stub, name an owner's object.
  * - The compiler holds the rest (`binder.ts` `Handed`, `BoundStub`): a bound door takes only a
  *   binding `built` made, which a `#private` brand marks, so a binding written or re-owned by
- *   a spread reaches no door (`test/binder.test.ts` "is never re-owned"). The guard refuses
- *   the ways around the brand that need no `any`: a cast to what only the binder makes (its
- *   brand, a `Bound`, a raw stub) but in its makers (`built`, the socket requests) or of a
- *   `built` or `bound` call; a type predicate naming one; any other source naming the brand;
- *   and `Object.assign`, whose type keeps it. So no binding names a second owner:
- *   cross-owner traffic is the postmaster's alone (ADR-032 d2; `postmaster.md`).
+ *   a spread reaches no door (`test/binder.test.ts` "is never re-owned"), and `built` freezes
+ *   it, so none is re-owned in place. The guard refuses the ways around the brand, each by
+ *   the type the compiler resolves, not the names written (`brandProblems`, over the doors'
+ *   source as the typecheck compiles it): a cast or type predicate whose type carries the
+ *   brand (at its top or in a field, a `Bound`'s binding), is a raw stub (a bound door taking
+ *   a binding without it) or a generic's bare `T`, but in the binder's makers (`built`, the
+ *   socket requests) or re-typing a `built` or `bound` call; in any other source, a
+ *   declaration with no value (`declare`, an overload, a `!`) or a type argument whose type
+ *   carries it, and a type or import that resolves to the brand itself; and `Object.assign`,
+ *   whose type keeps it. So no binding names a second owner but by a value typed `any` or
+ *   `never`: cross-owner traffic is the postmaster's alone (ADR-032 d2; `postmaster.md`).
  * - Only `session.ts` reads the `Cookie` header, and only `directory.ts` touches the
  *   directory, whose keys hold no cookie or session hash.
  * - Only `connect.ts` reaches the gateway (`GATEWAY`), so a pasted key or an OAuth code
@@ -27,13 +32,19 @@
  *   import window's bucket and queue (`IMPORT_STAGING`, `IMPORTS`).
  * - Consent is never remembered: no source names `remember` or `isConsentRemembered`.
  *
- * A tripwire for our own code, read from the syntax tree, not proof against deliberate
- * evasion: a value typed `any` passes the brand, as it passes every type.
+ * A tripwire for our own code, not proof against deliberate evasion: a value typed `any` or
+ * `never` passes the brand, as it passes every type.
  */
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
+import { readerProgram } from "../../ci/kit/answer-reads";
 import { ruleLists } from "../../ci/kit/owed";
+import { PLATFORM } from "../../ci/paths";
+import { UNBOUND_DOORS } from "../../contract/src/doors";
 import { envFile, parse, reporter, workerSources } from "../../ci/kit/sources";
 
 import { IMPORT_WINDOW as WINDOW } from "./rules";
@@ -122,50 +133,170 @@ function bare(node: ts.Expression): ts.Expression {
     ? bare(node.expression) : node;
 }
 
-/**
- * What only the binder makes, by type (`binder.ts`): a binding `built` made (`Handed`, its
- * brand `Made`), a socket request built from one, the stub that takes only those, and the
- * raw stub that takes any binding. No other doors source names them.
- */
-const MADE = new Set(["Made", "Handed", "SocketRequest", "BoundStub", "DurableObjectStub"]);
-/** What no cast or type predicate makes but the binder's makers: the made, and a `Bound`. */
-const FORGED = new Set([...MADE, "Bound"]);
 /** The binder's makers: `built`, of `Handed`; the socket requests, of `SocketRequest`. */
 const MAKERS = new Set(["built", "socketRequest", "deviceSocketRequest"]);
 /** The binder's calls whose answer is made already, a cast of which re-types it alone. */
 const MADE_BY = new Set(["built", "bound"]);
 /** The binder's functions that name an owner's object. */
 const NAMERS = new Set(["bound", "ownerObject"]);
+/** How deep in a type's fields its brand is looked for: a `Bound`'s binding is one down. */
+const FIELDS_DEEP = 2;
 
-/** The name a type reference names, its last part. */
-function referred(node: ts.TypeReferenceNode): string {
-  return ts.isIdentifier(node.typeName) ? node.typeName.text : node.typeName.right.text;
+/** Every module of the doors' own source, from `platform/`. */
+function doorsSources(dir = "doors/src"): string[] {
+  return readdirSync(join(PLATFORM, dir), { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? doorsSources(`${dir}/${entry.name}`)
+      : entry.name.endsWith(".ts") ? [`${dir}/${entry.name}`] : []);
 }
 
-/** Whether `type` names, at any depth, what only the binder makes (`FORGED`). */
-function forged(type: ts.Node): boolean {
-  return (ts.isTypeReferenceNode(type) && FORGED.has(referred(type)))
-    || (ts.forEachChild(type, (child) => (forged(child) ? true : undefined)) ?? false);
+/** `Made`'s `#made` in the binder: the brand's one declaration, which the rules read. */
+function brandOf(binder: ts.SourceFile): ts.Declaration {
+  for (const statement of binder.statements) {
+    if (ts.isClassDeclaration(statement) && statement.name?.text === "Made") {
+      const member = statement.members.find((each) => each.name !== undefined
+        && ts.isPrivateIdentifier(each.name) && each.name.text === "#made");
+      if (member !== undefined) {
+        return member;
+      }
+    }
+  }
+  throw new Error(`${BINDER}: no \`Made\` with its \`#made\`, the brand the guard reads`);
 }
 
 /**
- * Whether `node`, a cast or a type predicate, makes what only the binder makes: anywhere but
- * the binder's makers, unless it re-types a `built` or `bound` call's answer.
+ * Each way in `files` (from `platform/`) of `program` around the brand, by the type the
+ * compiler resolves: so an alias, a renamed import, an inline `import()`, an indexed or derived
+ * type and a generic's `T` are read alike. A type carries the brand at its top or in a field
+ * (`FIELDS_DEEP`: a `Bound`'s binding).
+ * - A cast or type predicate may not make a type that carries it, a raw stub (a bound door
+ *   taking a binding without it) or a bare type parameter (a generic's own cast), but in the
+ *   binder's makers or re-typing a `built` or `bound` call's answer.
+ * - Outside the binder, nothing else gives a value such a type unmade: no declaration without
+ *   a value (`declare`, an overload, a `!` field or variable) is typed one, and no call is
+ *   given one as a type argument (`forge<Bound>()`, `request.json<Bound>()`).
+ * - Outside the binder, no type written or imported resolves to the brand itself (`Handed`,
+ *   `SocketRequest`, `Made`, a `Bound`'s binding): so no entry's parameter claims one from a
+ *   caller the compiler does not see.
  */
-function forges(node: ts.AsExpression | ts.TypeAssertion | ts.TypePredicateNode,
-                binder: boolean): boolean {
-  if (node.type === undefined || !forged(node.type)) {
-    return false;
+function brandProblems(program: ts.Program, files: readonly string[]): string[] {
+  const checker = program.getTypeChecker();
+  const binder = program.getSourceFile(join(PLATFORM, BINDER));
+  if (binder === undefined) {
+    throw new Error(`${BINDER} is not in the program the guard reads`);
   }
-  if (!binder) {
-    return true;
+  const brand = brandOf(binder);
+  const owner = program.getSourceFile(join(PLATFORM, "contract/src/owner-doors.ts"));
+  const declared = owner?.statements.find((each): each is ts.InterfaceDeclaration =>
+    ts.isInterfaceDeclaration(each) && each.name.text === "OwnerDoors");
+  if (declared === undefined) {
+    throw new Error("contract/src/owner-doors.ts: no `OwnerDoors`, whose doors the guard reads");
   }
-  if (MAKERS.has(enclosing(node) ?? "")) {
-    return false;
+  const bound = new Set(checker.getPropertiesOfType(checker.getTypeAtLocation(declared))
+    .map((door) => door.name).filter((door) => !UNBOUND_DOORS.includes(door)));
+  /** Whether `type` carries the brand at its top, or in a field `deep` down. */
+  const carries = (type: ts.Type, deep: number): boolean => {
+    if ((type.isUnion() || type.isIntersection())
+        && type.types.some((each) => carries(each, deep))) {
+      return true;
+    }
+    const fields = checker.getPropertiesOfType(type);
+    if (fields.some((field) => field.declarations?.includes(brand) === true)) {
+      return true;
+    }
+    if (deep === 0 || checker.getSignaturesOfType(type, ts.SignatureKind.Call).length > 0) {
+      return false;
+    }
+    return [...fields.map((field) => checker.getTypeOfSymbol(field)),
+            ...checker.getIndexInfosOfType(type).map((index) => index.type)]
+      .some((each) => carries(each, deep - 1));
+  };
+  /** Whether `type` is a stub with a bound door that takes a binding without the brand. */
+  const raw = (type: ts.Type): boolean => checker.getPropertiesOfType(type).some((door) =>
+    bound.has(door.name) && checker.getSignaturesOfType(checker.getTypeOfSymbol(door),
+      ts.SignatureKind.Call).some((call) => {
+      const first = call.getParameters()[0];
+      return first === undefined || !carries(checker.getTypeOfSymbol(first), 0);
+    }));
+  const parameter = (type: ts.Type) => (type.flags & ts.TypeFlags.TypeParameter) !== 0;
+  const problems: string[] = [];
+  for (const path of files) {
+    const file = program.getSourceFile(join(PLATFORM, path));
+    if (file === undefined) {
+      throw new Error(`${path} is not in the program the guard reads`);
+    }
+    const inBinder = path === BINDER;
+    const report = (node: ts.Node, what: string) => {
+      const line = file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1;
+      problems.push(`${path}:${line}: ${what}`);
+    };
+    const visit = (node: ts.Node): void => {
+      const cast = ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)
+        ? node : null;
+      const made = cast === null ? null : bare(cast.expression);
+      if ((cast !== null && !ts.isConstTypeReference(cast.type))
+          || (ts.isTypePredicateNode(node) && node.type !== undefined)) {
+        const target = checker.getTypeFromTypeNode((cast ?? node as ts.TypePredicateNode).type!);
+        const allowed = inBinder && (MAKERS.has(enclosing(node) ?? "")
+          || (made !== null && ts.isCallExpression(made) && ts.isIdentifier(made.expression)
+              && MADE_BY.has(made.expression.text)));
+        if (!allowed && (carries(target, FIELDS_DEEP) || raw(target) || parameter(target))) {
+          report(node, `makes ${checker.typeToString(target)}, which only the binder makes`);
+        }
+      }
+      const unvalued = unvaluedType(node);
+      if (!inBinder && unvalued !== undefined) {
+        const typed = checker.getTypeFromTypeNode(unvalued);
+        if (carries(typed, FIELDS_DEEP)) {
+          report(node, `declares ${checker.typeToString(typed)} with no value, which only ` +
+                 "the binder makes");
+        }
+      }
+      if (!inBinder && ts.isTypeNode(node)) {
+        const named = checker.getTypeFromTypeNode(node);
+        if (carries(named, 0)) {
+          report(node, `names ${checker.typeToString(named)}, which only the binder makes`);
+        }
+      }
+      if (!inBinder && ts.isImportSpecifier(node)) {
+        const alias = checker.getSymbolAtLocation(node.name);
+        const target = alias === undefined ? undefined : checker.getAliasedSymbol(alias);
+        if (target !== undefined && (target.flags & ts.SymbolFlags.Type) !== 0
+            && carries(checker.getDeclaredTypeOfSymbol(target), 0)) {
+          report(node, `imports ${target.name}, which only the binder makes`);
+        }
+      }
+      if (!inBinder && ts.isCallExpression(node)) {
+        for (const argument of node.typeArguments ?? []) {
+          const given = checker.getTypeFromTypeNode(argument);
+          if (carries(given, FIELDS_DEEP)) {
+            report(argument, `passes ${checker.typeToString(given)} as a type argument, ` +
+                   "which only the binder makes");
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(file);
   }
-  const made = ts.isTypePredicateNode(node) ? null : bare(node.expression);
-  return !(made !== null && ts.isCallExpression(made) && ts.isIdentifier(made.expression)
-           && MADE_BY.has(made.expression.text));
+  return [...new Set(problems)];
+}
+
+/**
+ * The type `node` declares with no value to hold it, if it is such a declaration: one in an
+ * ambient context (`declare`), a `!` variable or field, or a signature with no body.
+ */
+function unvaluedType(node: ts.Node): ts.TypeNode | undefined {
+  let ambient = node.getSourceFile().isDeclarationFile;
+  for (let at: ts.Node | undefined = node; !ambient && at !== undefined; at = at.parent) {
+    ambient = ts.canHaveModifiers(at)
+      && ts.getModifiers(at)?.some((each) => each.kind === ts.SyntaxKind.DeclareKeyword) === true;
+  }
+  if (ts.isVariableDeclaration(node) || ts.isPropertyDeclaration(node)) {
+    return ambient || node.exclamationToken !== undefined ? node.type : undefined;
+  }
+  const bodied = ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)
+    || ts.isGetAccessorDeclaration(node);
+  return bodied && (ambient || node.body === undefined) ? node.type : undefined;
 }
 
 /** Each way `source` breaks the binder's rules, as `file:line: what`. */
@@ -223,15 +354,6 @@ export function binderProblems(fileName: string, source: string): string[] {
     if (fileName === BINDER && name === "getByName" && !NAMERS.has(enclosing(node) ?? "")) {
       report(node, "names an owner's object outside bound and ownerObject");
     }
-    if (doors && fileName !== BINDER && ts.isTypeReferenceNode(node)
-        && MADE.has(referred(node))) {
-      report(node, `names ${referred(node)}, which only the binder makes`);
-    }
-    if (doors && (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)
-                  || ts.isTypePredicateNode(node)) && forges(node, fileName === BINDER)) {
-      report(node, "casts to what only the binder makes: only the postmaster names a second " +
-             "owner");
-    }
     if (doors && ts.isPropertyAccessExpression(node) && node.name.text === "assign"
         && node.expression.getText(file) === "Object") {
       report(node, "Object.assign, whose type keeps the binder's brand on what it changes");
@@ -275,18 +397,6 @@ describe("binder guard", () => {
     ["doors/src/binder.ts", "export function bindVisit(env: any, host: string)" +
      " { return env.OWNER.getByName(host); }"],
     ["doors/src/binder.ts", "export const f = (ns: any) => ns.getByName('alice');"],
-    // A cast or a predicate making what only the binder makes, or a source naming its brand.
-    ["doors/src/binder.ts", "export function rebound(env: any, b: any) { return { binding:" +
-     " { ...b.binding, owner: 'h' } as Handed, stub: b.stub }; }"],
-    ["doors/src/binder.ts", "export const f = (b: any) => ({ binding: b, stub: b }) as Bound;"],
-    ["doors/src/app.ts", "export const f = (b: any, host: string) =>" +
-     " ({ ...b, binding: { ...b.binding, owner: host } }) as Bound;"],
-    ["doors/src/app.ts", "export const f = (b: any) => <Handed<AccountBinding>>b;"],
-    ["doors/src/app.ts", "export const f = (b: any): b is Bound => b !== null;"],
-    ["doors/src/app.ts",
-     "export const f = (s: any) => s as unknown as DurableObjectStub<OwnerDoors>;"],
-    ["doors/src/app.ts", "export function f(b: any): Handed { return b; }"],
-    ["doors/src/app.ts", "export type Visit = Parameters<BoundStub['collectionWrite']>[0];"],
     // `Object.assign`, whose type keeps the brand on the binding it changes.
     ["doors/src/app.ts", "export const f = (b: any, host: string) =>" +
      " Object.assign({}, b.binding, { owner: host });"],
@@ -323,21 +433,11 @@ describe("binder guard", () => {
   it.each([
     [CODEMODE_ENTRY,
      "class H { env: any; f(n: string) { return this.env.CODEMODE.getByName(n); } }"],
-    // The binder's makers, and a cast that re-types a `built` or `bound` call's answer.
-    ["doors/src/binder.ts", "function built(k: any, b: any) {" +
-     " return handBinding(k, { ...b, caller: b.owner }) as Handed<BindingOf<any>>; }"],
+    // The binder's two functions that name an owner's object.
     ["doors/src/binder.ts", "function bound(env: any, k: any, b: any) {" +
      " return { binding: built(k, b), stub: env.OWNER.getByName(b.owner) }; }"],
     ["doors/src/binder.ts", "export function ownerObject(env: any, owner: string): Unbound {" +
      " return env.OWNER.getByName(owner); }"],
-    ["doors/src/binder.ts", "export function rebound(env: any, { binding }: any) {" +
-     " return bound(env, bindingKind(binding), binding) as Bound<any>; }"],
-    ["doors/src/binder.ts", "export function withAccount({ binding, stub }: any) {" +
-     " return { binding: built(bindingKind(binding), binding) as Handed<any>, stub }; }"],
-    ["doors/src/binder.ts", "export function socketRequest({ binding }: any): SocketRequest {" +
-     " return new Request('https://x', {}) as SocketRequest; }"],
-    ["doors/src/app.ts", "export const f = (b: Bound) => b.stub.collectionWrite(b.binding, {});"],
-    ["doors/src/oidc.ts", "export const f = (r: unknown, x: string) => r as typeof x;"],
     ["doors/src/session.ts", "export const f = (r: Request) => r.headers.get('Cookie');"],
     ["doors/src/app.ts", "export const h = { 'Set-Cookie': 'x' };"],
     ["doors/src/directory.ts", "export const f = (env: any) => env.DIRECTORY.get('c:control');"],
@@ -348,5 +448,59 @@ describe("binder guard", () => {
     ["doors/src/index.ts", `${QUEUES_IMPORT}export const f = (b: any) => b.queue === QUEUES.IMPORTS;`],
   ])("allows, in %s, %s", (fileName, source) => {
     expect(binderProblems(fileName, source)).toEqual([]);
+  });
+});
+
+/** A probe of the doors, compiled beside them: each way around the brand, by its line. */
+const PROBE = "doors/src/zz-brand-probe.ts";
+const PROBE_LINES = [
+  'import type { OwnerDoors } from "../../contract/src/owner-doors";',
+  'import { bindPlatformFor, type Bound, type Handed as H } from "./binder";',
+  'import type { DoorsEnv } from "./env";',
+  "declare const env: DoorsEnv;",
+  "declare const mine: Bound;",
+  'const { stub } = bindPlatformFor(env, "host");',
+  'const reowned = { ...mine.binding, owner: "host" };',
+  "export const a = reowned as Parameters<typeof stub.collectionWrite>[0];",
+  "export const b = reowned as H;",
+  'export const c = { binding: reowned, stub } as import("./binder").Bound;',
+  "export function forge<T>(value: unknown): T { return value as T; }",
+  "export const d = forge<Bound>({ binding: reowned, stub });",
+  "export const e = (value: unknown): value is Bound => value !== null;",
+  "export const f = stub as unknown as DurableObjectStub<OwnerDoors>;",
+  "export function made(value: unknown): Bound;",
+  "export function made(value: unknown) { return value; }",
+  "export const h = (bound: Bound) => bound.stub.collectionWrite(bound.binding, {} as never);",
+  "export const i = (bound: Bound) => bound.binding.owner as string;",
+  "export const j = (request: Request) => request.json<Bound>();",
+  "export const k = (all: Map<string, Bound>, at: string) => all.get(at) ?? null;",
+  "export const g = (binding: H) => binding.owner;",
+];
+
+/**
+ * The doors' source and the probe, compiled once with the typecheck's own options, by the
+ * first test that asks: a test alone compiles them itself.
+ */
+let compiled: ReturnType<typeof readerProgram> | undefined;
+const doorsProgram = () => compiled ??= readerProgram(
+  doorsSources(), {}, { [PROBE]: `${PROBE_LINES.join("\n")}\n` });
+
+/** What `problems` find in `PROBE`, each as its line and its verb (`8 makes`), in order. */
+const probeFinds = (problems: readonly string[]) => problems
+  .filter((each) => each.startsWith(`${PROBE}:`))
+  .map((each) => each.slice(PROBE.length + 1).replace(/^(\d+): (\w+).*$/, "$1 $2"));
+
+// Large (`ci/classes.ts`): the compiler types the doors' whole source, as the typecheck does.
+describe("the binder's brand", { tags: ["large"] }, () => {
+  it("is made only where the binder makes it, by each type the compiler resolves", () => {
+    expect(brandProblems(doorsProgram(), doorsSources())).toEqual([]);
+  });
+
+  it("finds each way around it in a probe: a renamed import, a declared value, a derived " +
+     "type, an inline import, a generic's T and its type argument, a predicate, a raw stub, " +
+     "an overload, a library's type argument and a name; a door's own call passes", () => {
+    expect(probeFinds(brandProblems(doorsProgram(), [PROBE]))).toEqual([
+      "2 imports", "5 declares", "8 makes", "8 names", "9 makes", "9 names", "10 makes",
+      "11 makes", "12 passes", "13 makes", "14 makes", "15 declares", "19 passes", "21 names"]);
   });
 });
