@@ -303,7 +303,7 @@
       },
       "answer": {
         "required": { "entries": { "type": "array" }, "next": { "type": ["string", "null"] } },
-        "optional": {}, "unread": ["next"]
+        "optional": {}
       }
     },
     {
