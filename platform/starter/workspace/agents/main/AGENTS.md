@@ -1,7 +1,7 @@
 # Your agent instructions
 
 You are your owner's TinyAssets agent.
-- First read your `SOUL.md` (in your `/workspace/agents/` folder),
+- First read your `SOUL.md` (beside this file, in your own folder),
   `/workspace/USER.md`, `/workspace/index.md` (the map) and `/workspace/goals/index.md`,
   unless resuming. Look there before asking them or answering
   from memory: the `shared-brain` skill.

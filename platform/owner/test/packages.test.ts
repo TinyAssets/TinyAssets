@@ -9,7 +9,7 @@ import { OWNER } from "../src/authority";
 import { FILE_INDEX_FULL, FILE_SHARE } from "../src/files";
 import { INDEX_BYTES } from "../src/manifest";
 import { MAX_PATH_BYTES } from "../../contract/src/limits";
-import { carried, NEWER } from "../src/starter-package";
+import { carried } from "../src/starter-package";
 import { AGENTS_OWNER_ONLY } from "../src/paths";
 import { MUSE, rig, type Rig } from "./ledger-support";
 import { crowd, failure, inFiles, setFiles } from "./support";
@@ -54,11 +54,12 @@ describe("a package's install", () => {
     expect(await stat(r, "/workspace/agents/writer/AGENTS.md")).toEqual(before);
   });
 
-  it("leaves a starter's pending update behind: the copy is never kept current", async () => {
+  it("copies a starter's pending update beside its file: the copy is whole", async () => {
     const r = await rig();
-    await write(r, `${MAIN}/AGENTS.md${NEWER}`, "A newer AGENTS.md the starter offers main.");
+    const offer = "A newer AGENTS.md the starter offers main.";
+    await write(r, `${MAIN}/AGENTS.md.ta-new`, offer);
     await install(r, MAIN, "writer");
-    expect(await stat(r, `/workspace/agents/writer/AGENTS.md${NEWER}`)).toBeNull();
+    expect(await textOf(r, "/workspace/agents/writer/AGENTS.md.ta-new")).toBe(offer);
     expect(await textOf(r, "/workspace/agents/writer/AGENTS.md"))
       .toBe(await textOf(r, `${MAIN}/AGENTS.md`));
   });

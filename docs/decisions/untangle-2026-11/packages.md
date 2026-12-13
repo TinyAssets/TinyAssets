@@ -61,8 +61,11 @@ one, and installing it copies it. The format and install by copy come before the
    - no path past `MAX_PATH_BYTES`, which no door could name (`invalid`, before anything is
      written; review 6319582591), held by the one check a rename and a sync's conflict copy
      use too (`files.ts` `rebased`);
-   - a starter's pending update (`<file>.ta-new`) left behind: it offers main the newer
-     version, and the starter never keeps the copy current.
+   - every entry, a starter's pending update (`<file>.ta-new`) beside its file too: the
+     copied `AGENTS.md` carries the `.ta-new` rule, so the copy's agent adopts it only when
+     its owner asks. Review 6319109940 had the copy skip it; review 6319764500 reversed
+     that, since the skip was a special case (`files.ts` importing the volatile
+     `starter-package.ts`) and dropped a file from a copy answered as whole.
    History reads `mkdir` and `write` (no new op, so no migration).
 4. **The whole read is shared.** `Launcher.#whole` and `definitionText` moved to
    `owner/src/whole.ts`, which the admission and the install both call, under the recorded
@@ -86,6 +89,8 @@ one, and installing it copies it. The format and install by copy come before the
   no length check, and `Files.copy` copied that; a move into a longer name could commit a path
   past `MAX_PATH_BYTES` that no door can name. Rename, copy and the sync's conflict copy now
   share one check (`rebased`), each refusing before it writes.
+- Removed (review 6319764500), a special case: the copy skipped `*.ta-new` by the starter's
+  suffix, a stable module importing a volatile one; it copies every entry now.
 - Kept: the app's "New agent" form, until the template picker replaces it (call 8).
 - Added: none of the four kinds. `Files.copy`'s `expected` is the install's check that what it
   copies is what it read; the copy has no other caller yet, and the picker will be one.
@@ -96,4 +101,5 @@ one, and installing it copies it. The format and install by copy come before the
   calling `package_copy`; its UI-only `AGENT_NAME` goes (call 8, `untangle/template-picker`,
   `tasks.md` Step 5, before the window).
 - [ ] A package directory: one owner's published package found and installed by another,
-  through the postmaster, after it lands (`untangle/package-directory`, `tasks.md` Step 19).
+  through the postmaster, after it lands (`untangle/package-directory`; it falls under
+  `tasks.md` Step 19, "the directories").

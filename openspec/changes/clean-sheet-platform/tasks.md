@@ -1282,8 +1282,6 @@ Moved before the window, into lane R (d3 §F3, §G).
     content" line from `storageUsage`'s `deleted_content`, and that a lower figure shortens
     recovery; "last used" on a source card.
   - [ ] An MCP tool for the past runs.
-  - [ ] A package directory: one owner's published package found and installed by another,
-    through the postmaster (`untangle/package-directory`; `packages.md`).
   - [ ] The runner reads a client's grant for its runs' agent definitions, so a full grant's run
     edits them with its CLI's own file tools, not only through the MCP door.
   - [ ] Codex's run secret as a header (`env_http_headers`).
