@@ -99,6 +99,9 @@ lacked.
   fail calls if passed, as `KIDS_MAX`'s row already says of a ring, so they take rows.
 - **The cutover**: `platform/cutover.json` cuts the import's lines from the "Not caps" table
   with the files they name (`contract/src/import-message.ts`, `doors/src/import/index.ts`).
+  The entry is marked `anchors`: the anchored edits of the files that load those two keep them
+  in the dry run, so cutting their lines there failed this guard (the first CI run); it is made
+  exact with those edits.
 - **Comments**: the three source comments that said "40 GiB" say 40,000 MiB
   (`contract/src/file-defaults.ts`, `limits.ts`, `policy-document.ts`).
 
