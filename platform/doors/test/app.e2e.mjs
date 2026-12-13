@@ -827,14 +827,70 @@ test("the default places and the owner's orders are their policy, set on the Age
     .waitFor();
   assert.deepEqual((await places()).order, {});
   assert.deepEqual(await listed(), platformOrders().attended.map((kind) => PLACE[kind]));
-  // The warm place first, a switch on its own.
+  // The warm place first, a switch on its own: TinyAssets' until the owner changes it, and
+  // TinyAssets' again at their word. Saved unchanged, it writes nothing, so it pins nothing.
   const warm = cardOf(where, "The place that ran it last");
   const first = warm.getByRole("checkbox");
-  assert.equal(await first.isChecked(), platformOrders().warm_first);
-  await first.setChecked(!platformOrders().warm_first);
+  const platform = platformOrders().warm_first;
+  assert.equal(await first.isChecked(), platform);
+  const generation = async () => (await api("policy")).body.generation;
+  const unsaved = await generation();
   await warm.getByRole("button", { name: "Save", exact: true }).click();
-  await page.locator(".message.good", { hasText: "Saved." }).waitFor();
-  assert.deepEqual((await places()).order, { warm_first: !platformOrders().warm_first });
+  await page.locator(".message.good", { hasText: "Nothing changed." }).waitFor();
+  assert.equal(await generation(), unsaved);
+  await first.setChecked(!platform);
+  await warm.getByRole("button", { name: "Save", exact: true }).click();
+  await page.locator(".message.good", { hasText: "Saved: that choice is yours now." }).waitFor();
+  assert.deepEqual((await places()).order, { warm_first: !platform });
+  await warm.getByText("Your choice").waitFor();
+  await warm.getByRole("button", { name: "Use TinyAssets' choice" }).click();
+  await page.locator(".message.good", { hasText: "Saved: that choice is TinyAssets' again." })
+    .waitFor();
+  assert.deepEqual((await places()).order, {});
+  assert.equal(await first.isChecked(), platform);
+  const { body: held } = await api("policy");
+  const back = await api("policy/write", { expected_generation: held.generation,
+                                           policy: before.policy });
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+});
+
+test("a place choice saved from a screen drawn before another tab's save refuses, says so " +
+     "and draws what is stored now, replacing nothing", { timeout: 60_000 }, async () => {
+  const { body: before } = await api("policy");
+  const places = async () => (await api("policy")).body.policy.places ?? {};
+  /** What another tab saves meanwhile: `places` changed by `change`, written whole. */
+  const elsewhere = async (change) => {
+    const { body: held } = await api("policy");
+    const written = await api("policy/write", { expected_generation: held.generation, policy: {
+      ...held.policy, places: change(held.policy.places ?? {}) } });
+    assert.equal(written.status, 200, JSON.stringify(written.body));
+  };
+  const refused = page.locator(".message.bad", {
+    hasText: "Not saved: that changed since this page was drawn" });
+  // An order: this screen shows TinyAssets', another tab saves the owner's own.
+  await page.goto(`${ORIGIN}/app#agents`);
+  const where = page.locator("section", { hasText: "Where your agents run" });
+  const attended = cardOf(where, "A run you wait for");
+  await attended.getByText("TinyAssets' order").waitFor();
+  await elsewhere((held) => ({ ...held, order: { attended: ["device", "main_push"] } }));
+  await attended.locator("li", { hasText: PLACE.sandbox })
+    .getByRole("button", { name: "Leave out" }).click();
+  await attended.getByRole("button", { name: "Save this order" }).click();
+  await refused.waitFor();
+  assert.deepEqual((await places()).order, { attended: ["device", "main_push"] });
+  await attended.getByText("Your order").waitFor();
+  assert.deepEqual(await attended.locator("li > span").allInnerTexts(),
+                   [PLACE.device, PLACE.main_push]);
+  // An agent's places: its page shows none of its own, another tab gives it some.
+  await page.goto(`${ORIGIN}/app#agents/helper`);
+  const own = page.locator("section", { hasText: "Where it runs" });
+  await own.getByText("It may use your default places").waitFor();
+  await elsewhere((held) => ({ ...held, agents: { helper: { places: ["device"] } } }));
+  await own.getByRole("checkbox", { name: PLACE.sandbox }).uncheck();
+  await own.getByRole("button", { name: "Set its places" }).click();
+  await refused.waitFor();
+  assert.deepEqual((await places()).agents, { helper: { places: ["device"] } });
+  await own.getByRole("button", { name: "Use your default places" }).waitFor();
   const { body: held } = await api("policy");
   const back = await api("policy/write", { expected_generation: held.generation,
                                            policy: before.policy });

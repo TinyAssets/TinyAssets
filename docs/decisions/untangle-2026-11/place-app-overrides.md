@@ -44,11 +44,19 @@ what is owed.
    place" removing them; each kind of work's order (`orderShown`) as the list it is, the
    owner's or TinyAssets' (marked), each place "Earlier" or "Leave out", each kind left out
    "Add" (before the last place, which is never moved earlier), saved whole as the owner's or
-   put back to TinyAssets'; `warm_first` on its own. Only the order saved is written, so an
-   order never set follows the platform's.
-4. **Every write is `writePlaces`**, each change one `keyedSet` (a key set, or removed for
-   null), so the pin's `pinSet` folds into it.
-5. **Cut**: naming the AI app a run is on, and its hand-off's state, is its own PR,
+   put back to TinyAssets'; `warm_first` on its own, the same way. Only a change is written:
+   the order saved, and `warm_first` only when it differs from what is shown, so an order or
+   a choice never set follows the platform's.
+4. **Every write is `writePlaces`**. Each override's change and the pin's is one `keyedSet` (a
+   key set, or removed for null), so the pin's `pinSet` folds into it; the fallbacks keep their
+   list merge (`fallbackSet`). The places checkboxes and "Add" keep the last place last by one
+   helper, `lastLast`.
+5. **A stale screen saves nothing** (review 6319126511). `writePlaces` reads the policy as it
+   is now, so a save from a screen drawn before another tab's save would replace that save.
+   `keyedSet` takes what the screen drew there and refuses (`Changed`) when the policy holds
+   something else; the app says so and draws the screen again, as a file saves against its
+   etag. One rule for every override and the pin, not a check per control.
+6. **Cut**: naming the AI app a run is on, and its hand-off's state, is its own PR,
    `untangle/place-app-names` (Owed), as `place-app-2.md` named it if this one grew.
 
 **Against the intent.** Direction 3: each override is the plain choice the policy holds (a set
@@ -72,15 +80,24 @@ on any save, which would pin today's platform orders.
 - The Agents screen's section: "Where your agents run"; the orders: "A run you wait for",
   "Schedules and mail", "Schedules and mail with a due time"; an order's state: "TinyAssets'
   order, until you save your own" or "Your order".
-- `warm_first`: "Within one kind of place, prefer the one that ran the conversation last".
+- `warm_first`: "Within one kind of place, prefer the one that ran the conversation last";
+  "TinyAssets' choice, until you save your own" or "Your choice"; "Use TinyAssets' choice".
+- A stale screen's save: "Not saved: that changed since this page was drawn, in another tab or
+  on another device. It is shown again as it stands now."
 
 ## Untangle
 
 Fixed in scope: the sandbox-last rule's kind spelled inline in `checkPlaces`, now `LAST_PLACE`,
 which the app reads from the route instead of a copy; `pinSet`, one of several table writes, now
-the one `keyedSet` every place choice uses. The diff adds no shim, alias, copied value or
-special case: the app draws the policy and the route's facts, and every choice is one policy
-write.
+the one `keyedSet` each override's and the pin's change uses (the fallbacks keep their list
+merge, `fallbackSet`). The diff adds no shim, alias, copied value or special case: the app draws
+the policy and the route's facts, and every choice is one policy write.
+
+Found in review 6319126511 and fixed here: a save from a stale screen replaced another tab's
+save (decision 5); `warm_first` was written on every save, unchanged too, with nothing to put
+it back, so it pinned the platform's choice of the day (decision 3); the places checkboxes
+relied on the route's order to keep the last place last, now `lastLast`, the rule "Add" uses
+(decision 4).
 
 ## Owed
 

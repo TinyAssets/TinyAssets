@@ -213,7 +213,8 @@ function runMoves(run, agent, after) {
 /**
  * The owner's `places` table as `change` makes it from the table held (`{}` when none), written
  * whole in their session: where their agents run and on what is their policy alone (ADR-040
- * decisions 2 and 3), and every choice the app offers is one such write.
+ * decisions 2 and 3), and every choice the app offers is one such write. `change` reads the
+ * table as it is now, so an override's or a pin's refuses what a stale screen drew (`keyedSet`).
  */
 async function writePlaces(change) {
   const held = await call("policy");
@@ -236,20 +237,38 @@ function fallbackSet(places, agent, on) {
 }
 
 /**
- * `table` (`{}` when none) with `key` set to `value`, or left out when `value` is null: each
- * place choice's change, the table it is in written whole (`writePlaces`).
+ * A place choice refused before its write: what the owner's policy holds there now is not what
+ * the screen drew (another tab or device saved since), so nothing is written, and the screen is
+ * drawn again as it stands (`report`).
  */
-function keyedSet(table, key, value) {
-  const { [key]: _held, ...rest } = table ?? {};
+class Changed extends Error {}
+
+/**
+ * `table` (`{}` when none) with `key` set to `value`, or left out when `value` is null, as the
+ * table held at the write (`writePlaces`) has it, against `drawn`, what the screen showed there
+ * (null for nothing): a `Changed` refusal when the two differ, as a file saves against its etag.
+ * Each override's change and the pin's is one; the fallbacks keep their list merge
+ * (`fallbackSet`).
+ */
+function keyedSet(table, key, value, drawn) {
+  const { [key]: held = null, ...rest } = table ?? {};
+  if (JSON.stringify(held) !== JSON.stringify(drawn)) {
+    throw new Changed("the policy changed since this screen was drawn");
+  }
   return value === null ? rest : { ...rest, [key]: value };
 }
 
+/** `kinds` with the place every list keeps last (`last`, the `places` route's) last. */
+function lastLast(kinds, last) {
+  return [...kinds.filter((kind) => kind !== last), ...kinds.includes(last) ? [last] : []];
+}
+
 /**
- * One checkbox per kind of place (`kinds`, the `places` route's, its last place last), ticked
- * as `allowed` holds them (null: every kind); `ticked` reads the ticked kinds in that order.
+ * One checkbox per kind of place (the `places` route's `facts`, its last place last), ticked as
+ * `allowed` holds them (null: every kind); `ticked` reads the ticked kinds in that order.
  */
-function placeChecks(kinds, allowed) {
-  const boxes = kinds.map((kind) => [kind, h("input", {
+function placeChecks(facts, allowed) {
+  const boxes = lastLast(facts.kinds, facts.last).map((kind) => [kind, h("input", {
     type: "checkbox", checked: allowed === null || allowed.includes(kind) })]);
   return { view: h("div", { class: "checks" }, boxes.map(([kind, box]) =>
              h("label", {}, box, w` `, kindWords(kind)))),
@@ -465,6 +484,12 @@ function paint(turn, ...children) {
  */
 function report(error) {
   if (error === STALE) {
+    return;
+  }
+  if (error instanceof Changed) {
+    say([w`Not saved: that changed since this page was drawn, in another tab or on another `,
+      w`device. It is shown again as it stands now.`], "bad");
+    redraw(place().section).catch(report);
     return;
   }
   if (error instanceof Refused && error.message === SESSION_NEEDED) {
@@ -792,9 +817,10 @@ async function agents(arg) {
  * `after` draws them again.
  */
 function placesShown(places, facts, after) {
-  const defaults = placeChecks(facts.kinds, places.default_places ?? null);
+  const defaults = placeChecks(facts, places.default_places ?? null);
   const order = places.order ?? {};
-  const warm = h("input", { type: "checkbox", checked: order.warm_first ?? facts.warm_first });
+  const warmShown = order.warm_first ?? facts.warm_first;
+  const warm = h("input", { type: "checkbox", checked: warmShown });
   const saved = (change, words) => async () => {
     await writePlaces(change);
     say(words);
@@ -811,21 +837,31 @@ function placesShown(places, facts, after) {
       defaults.view,
       h("div", { class: "row" },
         action(w`Set the default places`, saved(
-          (held) => keyedSet(held, "default_places", defaults.ticked()),
+          (held) => keyedSet(held, "default_places", defaults.ticked(),
+                             places.default_places ?? null),
           w`Saved: an agent with no places of its own runs only at the places ticked.`), report),
         places.default_places === undefined ? null : action(w`Every place`, saved(
-          (held) => keyedSet(held, "default_places", null),
+          (held) => keyedSet(held, "default_places", null, places.default_places),
           w`Saved: an agent with no places of its own may use every place.`), report,
           { class: "quiet" }))),
     facts.orders.map(({ name, places: platform }) =>
       orderShown(name, order[name] ?? null, platform, facts, saved)),
     h("div", { class: "card" },
       h("h3", {}, w`The place that ran it last`),
+      h("p", { class: "muted" }, order.warm_first === undefined
+        ? w`TinyAssets' choice, until you save your own` : w`Your choice`),
       h("label", {}, warm, w` Within one kind of place, prefer the one that ran the `,
         w`conversation last`),
-      action(w`Save`, saved(
-        (held) => ({ ...held, order: keyedSet(held.order, "warm_first", warm.checked) }),
-        w`Saved.`), report)));
+      h("div", { class: "row" },
+        // Only a change from what is shown is written: TinyAssets' choice stays its own.
+        action(w`Save`, () => warm.checked === warmShown ? say(w`Nothing changed.`) : saved(
+          (held) => ({ ...held, order: keyedSet(held.order, "warm_first", warm.checked,
+                                                order.warm_first ?? null) }),
+          w`Saved: that choice is yours now.`)(), report),
+        order.warm_first === undefined ? null : action(w`Use TinyAssets' choice`, saved(
+          (held) => ({ ...held, order: keyedSet(held.order, "warm_first", null,
+                                                order.warm_first) }),
+          w`Saved: that choice is TinyAssets' again.`), report, { class: "quiet" }))));
 }
 
 /**
@@ -841,11 +877,6 @@ function orderShown(name, own, platform, facts, saved) {
     list = next;
     draw();
   };
-  const added = (kind) => {
-    const last = list.indexOf(facts.last);
-    return kind === facts.last || last === -1 ? [...list, kind]
-      : [...list.slice(0, last), kind, ...list.slice(last)];
-  };
   const draw = () => fill(box,
     h("ol", {}, list.map((kind, at) => h("li", {}, h("span", {}, kindWords(kind)), w` `,
       at === 0 || kind === facts.last ? null : action(w`Earlier`, set([
@@ -854,7 +885,8 @@ function orderShown(name, own, platform, facts, saved) {
       action(w`Leave out`, set(list.filter((each) => each !== kind)), report,
              { class: "quiet" })))),
     h("div", { class: "row" }, facts.kinds.filter((kind) => !list.includes(kind)).map((kind) =>
-      action([w`Add: `, kindWords(kind)], set(added(kind)), report, { class: "quiet" }))));
+      action([w`Add: `, kindWords(kind)], set(lastLast([...list, kind], facts.last)), report,
+             { class: "quiet" }))));
   draw();
   return h("div", { class: "card" },
     h("h3", {}, ORDER_WORDS[name] ?? name),
@@ -863,10 +895,10 @@ function orderShown(name, own, platform, facts, saved) {
     box,
     h("div", { class: "row" },
       action(w`Save this order`, saved(
-        (held) => ({ ...held, order: keyedSet(held.order, name, list) }),
+        (held) => ({ ...held, order: keyedSet(held.order, name, list, own) }),
         w`Saved: that order is yours now.`), report),
       own === null ? null : action(w`Use TinyAssets' order`, saved(
-        (held) => ({ ...held, order: keyedSet(held.order, name, null) }),
+        (held) => ({ ...held, order: keyedSet(held.order, name, null, own) }),
         w`Saved: that order is TinyAssets' again.`), report, { class: "quiet" })));
 }
 
@@ -1145,7 +1177,8 @@ async function sourceChoices(agent, after) {
       w`source, or waits for it. A key bills you at its provider.`]),
     action(w`Set the pin`, async () => {
       const at = chosen.value === "" ? null : choices[Number(chosen.value)][0];
-      await writePlaces((held) => ({ ...held, sources: keyedSet(held.sources, agent, at) }));
+      await writePlaces((held) => ({ ...held,
+                                     sources: keyedSet(held.sources, agent, at, pin) }));
       say(at === null ? w`Saved: ${agent} runs on your strongest plan.`
         : w`Saved: ${agent} always runs on that source.`);
       await after();
@@ -1171,10 +1204,12 @@ async function sourceChoices(agent, after) {
 async function placeChoices(agent, after) {
   const [{ policy }, facts] = await Promise.all([call("policy"), call("places")]);
   const places = policy.places ?? {};
-  const own = places.agents?.[agent]?.places ?? null;
-  const checks = placeChecks(facts.kinds, own ?? places.default_places ?? null);
+  const drawn = places.agents?.[agent] ?? null;
+  const own = drawn?.places ?? null;
+  const checks = placeChecks(facts, own ?? places.default_places ?? null);
   const saved = (value, words) => async () => {
-    await writePlaces((held) => ({ ...held, agents: keyedSet(held.agents, agent, value()) }));
+    await writePlaces((held) => ({ ...held,
+                                   agents: keyedSet(held.agents, agent, value(), drawn) }));
     say(words);
     await after();
   };
