@@ -584,8 +584,8 @@ describe("a vendor's limit", () => {
       .toBe("main (unattended): its runs now run on your claude-code plan, in your sandbox.");
   });
 
-  it("ends a plan's limit at a run served on it after the refusal, though that run waited in " +
-     "its conversation from before it", async () => {
+  it("ends a plan's limit at a run served on it after the refusal or in its millisecond, though " +
+     "that run waited in its conversation from before it", async () => {
     const r = await gated();
     await claudePlan(r);
     await r.connect("sk-good");
@@ -612,6 +612,9 @@ describe("a vendor's limit", () => {
     const served = await startOf(r.stub, waiting.run_id);
     expect(served).toMatchObject({ engine: "claude-code", credential: "vendor_login" });
     await r.stub.runEvents(runnerBinding(r, served), { frames: [], end: { exit_code: 0 } });
+    // Settled in the refusal's own millisecond, it still counts as after: its seq says nothing.
+    await r.sql("UPDATE runs SET settled_at = (SELECT settled_at FROM runs WHERE id = ?) " +
+                "WHERE id = ?", limited.run, served.run);
     expect(await scheduled(r)).toMatchObject({ engine: "claude-code",
                                                credential: "vendor_login" });
   });

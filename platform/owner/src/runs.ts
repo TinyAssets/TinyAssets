@@ -42,8 +42,9 @@
  *    triggers and a device's arrival) or until what could place it changes (`PLACE_WAITING`,
  *    rung by `placeHeldRung`'s rings; `KEY_OFFERED` when a key could take
  *    it), and the owner is told why and which key could take it. A source the agent's runs met
- *    their vendor's limit on is tried after every other acceptable one, until its reset
- *    (`#atLimit`, ADR-040 decision 2's "A subscription at its limit");
+ *    their vendor's limit on is tried after every other acceptable one, until its stated reset
+ *    or a run served there, for an attended run only while a stated reset stands (`#atLimit`,
+ *    ADR-040 decision 2's "A subscription at its limit");
  * 7. every run is given its model (the agent's on its own engine's plan or a key that lists
  *    it, else its source's strongest by the same ranking), never its engine's own default;
  * 8. the owner's own limits hold (`OWNER_LIMIT`): an API-key run's source and the owner's
@@ -205,7 +206,10 @@ export const LOST_WHY = Object.freeze({
  * policy makes acceptable can run now: it runs on the strongest acceptable one.
  */
 export const PREFERENCE_UNMET = "preference_unmet";
-/** The notice of an agent whose run moved to a source or place its last run was not on. */
+/**
+ * The notice of an agent whose run the rule placed on a source or place the last run it placed
+ * was not on (never a run the owner moved).
+ */
 export const SOURCE_MOVED = "source_moved";
 /** The notice of a run given a model no entry of the ranking ranks. */
 export const MODEL_UNRANKED = "model_unranked";
@@ -1194,8 +1198,9 @@ export class Runs {
    * The sources `agent`'s runs under `client`'s authority met their vendor's limit on (ADR-034
    * decision 7): each engine, credential and place a run settled `vendor_limit` on, with no run
    * of theirs served there since, while the reset its vendor stated is ahead. "Since" is the
-   * order runs settle in, as `#lift` meets them and `#prune` keeps them: a waiting run takes its
-   * `seq` when written, so one served after the refusal may hold a lower one. With no reset
+   * order runs settle in, as `#lift` meets them and `#prune` keeps them, a tie counted as after
+   * (the refused run is no served one): a waiting run takes its `seq` when written, so one served
+   * after the refusal may hold a lower one, and `seq` breaks no tie. With no reset
    * stated, only for an unattended run: the owner's own run is the try that tells whether the
    * limit is cleared (`vendor-limit-stop.md` decision 4), and its success ends it.
    *
@@ -1214,7 +1219,7 @@ export class Runs {
         "(vendor_reset IS NULL AND ? = 1)) AND NOT EXISTS (SELECT 1 FROM runs AS s WHERE " +
         "s.agent = r.agent AND s.client IS r.client AND s.source = r.source AND " +
         "s.credential = r.credential AND s.place = r.place AND s.state = 'succeeded' AND " +
-        "(s.settled_at > r.settled_at OR (s.settled_at = r.settled_at AND s.seq > r.seq)))",
+        "s.settled_at >= r.settled_at)",
       agent, client, VENDOR_LIMIT, now, unattended ? 1 : 0).toArray()
       .filter((row) => {
         const limit = row.credential === "api_key" ? this.#host.limitOf(row.id) : "account";
@@ -1358,12 +1363,13 @@ export class Runs {
     this.#sql.exec("UPDATE conversations SET last_run = ? WHERE id = ?", runId, conversationId);
     let prompt = ask.prompt;
     if (waiting !== null) {
-      // Its turn: its source as chosen now, its kept input taken.
+      // Its turn: its source as chosen now, and whether the owner's move placed it, its kept
+      // input taken.
       this.#sql.exec("UPDATE runs SET state = 'queued', source = ?, credential = ?, place = ?, " +
                        "model = ?, lease_id = ?, epoch = ?, beat_at = ?, held = NULL, " +
-                       "code = NULL WHERE id = ? AND state = 'waiting'",
+                       "code = NULL, moved = ? WHERE id = ? AND state = 'waiting'",
                      chosen.engine, chosen.credential, chosen.place, chosen.model,
-                     lease.lease_id, lease.epoch, now, waiting);
+                     lease.lease_id, lease.epoch, now, turn?.moved ? 1 : 0, waiting);
       const kept = this.#sql.exec<{ prompt: string }>(
         "DELETE FROM run_inputs WHERE run = ? RETURNING prompt", waiting).one().prompt;
       // A mail's run kept its mail's reference: its input is the mail as read again now.
@@ -1395,23 +1401,28 @@ export class Runs {
                      runId, kept, utf8Bytes(kept));
       this.started(runId, now);
     }
+    // Where the agent's runs of this kind go, told of the rule's placements alone: a run the
+    // owner moved ("Move to…", `turn.moved`) is that run, once (ADR-040 decision 2), so it
+    // tells neither notice and is no run the next one is read against.
+    const as = runsOf(ask);
     // A state of the agent's runs of this kind, read at every run: told when its model,
     // source or place moves.
-    const as = runsOf(ask);
-    this.#host.noticeState(MODEL_CHOSEN, as, ask.file.model !== null ? null
-      : `${as} its runs are given ${chosen.model} on ${
-        this.#sourceLabel(chosen.engine, chosen.connection)}, in ${placeWords(chosen.place)}, ${
-        CHOSEN_DETAIL}`);
-    // The agent's runs of this kind moved off the source or place their last placed run had (a
-    // newly connected plan takes every agent with no pin at its next input; a source at its
-    // vendor's limit sends it to another plan, place or a key, `#atLimit`): an event, read
-    // against the last run of the same kind, as `#pick` decides each kind apart. A settled run
-    // keeps no connection, so a move between two keys of one engine is not read as one.
-    const before = this.#sql.exec<{ source: string; credential: CredentialKind;
-                                    place: string }>(
+    if (!turn?.moved) {
+      this.#host.noticeState(MODEL_CHOSEN, as, ask.file.model !== null ? null
+        : `${as} its runs are given ${chosen.model} on ${
+          this.#sourceLabel(chosen.engine, chosen.connection)}, in ${
+          placeWords(chosen.place)}, ${CHOSEN_DETAIL}`);
+    }
+    // The agent's runs of this kind moved off the source or place the last run the rule placed
+    // had (a newly connected plan takes every agent with no pin at its next input; a source at
+    // its vendor's limit sends it to another plan, place or a key, `#atLimit`): an event, read
+    // against the last such run of the same kind, as `#pick` decides each kind apart. A settled
+    // run keeps no connection, so a move between two keys of one engine is not read as one.
+    const before = turn?.moved ? undefined : this.#sql.exec<{
+      source: string; credential: CredentialKind; place: string }>(
       "SELECT source, credential, place FROM runs WHERE agent = ? AND unattended = ? AND " +
-        "client IS ? AND place IS NOT NULL AND id != ? ORDER BY seq DESC LIMIT 1", ask.agent,
-      ask.unattended ? 1 : 0, ask.origin?.client ?? null, runId).toArray()[0];
+        "client IS ? AND place IS NOT NULL AND moved = 0 AND id != ? ORDER BY seq DESC LIMIT 1",
+      ask.agent, ask.unattended ? 1 : 0, ask.origin?.client ?? null, runId).toArray()[0];
     if (before !== undefined && (before.source !== chosen.engine
         || before.credential !== chosen.credential || before.place !== chosen.place)) {
       this.#host.noticeOnce(SOURCE_MOVED, `${as} its runs now run on your ${
@@ -3212,9 +3223,9 @@ function vendorNotice(row: RunRow, engine: string, limit: RunLimit | null): stri
     "time after it. Where it stated none, its repeating schedules wait until one of its runs " +
     "is served again: once the limit or billing is cleared, run it yourself and they resume. " +
     "Until then its other runs go to another plan of yours that can take them, or to a key " +
-    "only where you let one run when no plan can; one you start yourself goes " +
-    "back to the refused one where it stated no reset. A run you start before then may be " +
-    "refused again.";
+    "only where you let one run when no plan can, else to the refused one; one you start " +
+    "yourself goes back to the refused one where it stated no reset. A run you start before " +
+    "then may be refused again.";
 }
 
 /**

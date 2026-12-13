@@ -32,13 +32,14 @@ moved to this branch.
    (`Runs.#atLimit`), never kept apart: for an agent and authority, each engine, credential and
    place a run settled `vendor_limit` on, with no run of theirs served there since, while its
    stated reset is ahead. The reset passing or a served run ends it by what the records say: no
-   table, no migration, no timer. Its scope is the hold's (`vendor-limit-stop.md` decision 3), so
-   a sandbox's forged event moves only its own authority's runs of that agent.
-   - **"Since" is the order runs settle in** (`settled_at`, `seq` the tiebreak), as `#lift`
-     meets them (it runs at the served run's settle) and `#prune` keeps them. A waiting run
+   table, migration or timer of its own. Its scope is the hold's (`vendor-limit-stop.md`
+   decision 3), so a sandbox's forged event moves only its own authority's runs of that agent.
+   - **"Since" is the order runs settle in** (`settled_at`), as `#lift` meets them (it runs at
+     the served run's settle) and `#prune` keeps them, a run served in the refusal's own
+     millisecond counted as after it (the refused run itself is no served one). A waiting run
      takes its `seq` when written and is placed later, so one served after the refusal can hold
-     a lower `seq`: read by `seq`, its success ended the schedules' hold but not this limit
-     (corrected after review 6319073948).
+     a lower `seq`: read by `seq`, its success ended the schedules' hold but not this limit, so
+     `seq` breaks no tie either (corrected after reviews 6319073948 and 6319318893).
    - **A plan's limit is the run row's.** A key's is whose the egress door's receipts say
      (`limitOf`): an upstream provider's holds nothing, as its hold does not. The receipts are
      pruned apart from the runs (`egress.ts` keeps the owner's newest settled ones), so once a
@@ -67,12 +68,25 @@ moved to this branch.
    input is placed again (ADR-040 decision 1: "Only the next input is placed again"). A run that
    met the limit after its tool calls would repeat them, and another engine cannot resume its
    session.
-5. **The owner is told of every move** by `SOURCE_MOVED`, which now compares the source, the
-   credential and the place of the agent's last run of the same kind, not only the engine of a
-   plan (corrected after review 6319073948): "its runs now run on your codex plan, in your
-   sandbox", "… on your claude-code plan, in your computer", "… on your <key> key, in your
-   sandbox". A settled run keeps no connection, so a move between two keys of one engine is not
-   told. The vendor's notice says where the agent's other runs go until the reset.
+5. **The owner is told of every move the rule makes** by `SOURCE_MOVED`, which compares the
+   source, the credential and the place of the last run the rule placed of the same kind, not
+   only the engine of a plan (corrected after review 6319073948): "its runs now run on your
+   codex plan, in your sandbox", "… on your claude-code plan, in your computer", "… on your
+   <key> key, in your sandbox". A settled run keeps no connection, so a move between two keys
+   of one engine is not told. The vendor's notice says where the agent's other runs go until
+   the reset, and that a run nothing else can take goes back to the refused source.
+   - **A run the owner moved is not the rule's** ("Move to…", `Launcher.move`, admitted with
+     `turn.moved`): ADR-040 decision 2's "that run, once". It tells neither `SOURCE_MOVED` nor
+     `MODEL_CHOSEN` (the same state, "told when its model, source or place moves", which it
+     would set to the moved place and the next run back), and the next run is read against the
+     last run the rule placed (corrected after review 6319318893).
+   - **The run row keeps whether a move placed it** (`runs.moved`, migration 51, set at its
+     admit): nothing else records a move ("nothing of the move kept", `runMove`), and the next
+     run's notice needs it. Considered: keeping the rule's last placement apart (the notices'
+     store is the owner's messages, not a record; a table is a migration too, with its own
+     prune); telling only a move a limit makes (the move back still needs the last run the rule
+     placed). A run from before the migration reads as the rule's, which at most tells one move
+     once.
 6. **Against the Direction.** Direction 4's strongest source still ranks within what is
    acceptable; Direction 2: the verdicts and matchers stay records; Fact 15: only the vendor's
    reset or a served run ends a limit, no guessed window; Fact 8: the notices say where runs went.
@@ -92,9 +106,11 @@ No recorder differs: none drives a vendor's limit, and with none on the rows `#a
 ## Untangle
 
 Found and fixed: the rule's blindness to a limit the runs' rows already record (one read in the
-rule, so every caller gets it). Left, each with its reason: the schedules' settle-time hold
-(Owed); a key told apart by engine and place (decision 1). The diff adds no shim, alias, copied
-value, one-caller parameter, test-only hook, optional binding or special case.
+rule, so every caller gets it); the notices of where an agent's runs go told of a run the owner
+moved, `MODEL_CHOSEN`'s among them (one flag on the run, read where both are told). Left, each
+with its reason: the schedules' settle-time hold (Owed); a key told apart by engine and place
+(decision 1). The diff adds no shim, alias, copied value, one-caller parameter, test-only hook,
+optional binding or special case.
 
 ## Owed
 

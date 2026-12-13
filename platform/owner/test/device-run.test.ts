@@ -8,6 +8,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { OPEN_RECORD } from "../../ci/fixtures";
 import { secretOf, sqlIn, until } from "../../ci/workerd";
 import { AGENTS_DIR } from "../../contract/src/paths";
 import { served } from "../../sources/src/served";
@@ -24,7 +25,7 @@ import {
   NOT_DEVICE, NOT_HELPERS_CLAIM, NOT_HELPERS_REPORT, NOT_PROTECTED, notHelpedOn,
   REPORT_STALE,
 } from "../src/devices";
-import { DEVICE_BUSY, SOURCE_MOVED } from "../src/runs";
+import { DEVICE_BUSY, MODEL_CHOSEN, SOURCE_MOVED } from "../src/runs";
 import { QUIT_FRAME } from "../../contract/src/run-events";
 import {
   asRun, attach, cancelled, CLAUDE, deviceToken, helper, keyed, lanePass, launched, paired,
@@ -220,6 +221,46 @@ describe("a plan at its vendor's limit", () => {
     expect((await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === SOURCE_MOVED).map(({ detail }) => detail))
       .toEqual(["main (attended): its runs now run on your claude-code plan, in your computer."]);
+  });
+});
+
+describe("the owner's Move to… of one run", () => {
+  it("tells no move of the agent's runs for the run the owner moved, nor for the next one the " +
+     "rule places where it placed the one before", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, order: { ...places.order, attended: ["device"] },
+      agents: { desk: { places: ["device"] } } }));
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link, { capacity: 1 });
+    const told = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => (notice.type === SOURCE_MOVED || notice.type === MODEL_CHOSEN)
+        && notice.detail.startsWith("main "))
+      .map(({ type, detail }) => [type, detail]);
+    const ended = (run: string) => sqlIn(
+      r.stub, "UPDATE runs SET state = 'unknown', settled_at = ? WHERE id = ?",
+      Date.now() / 1000, run);
+    // Main's runs go to the computer, as the owner's order says.
+    await ended((await placedAt(r, device, link, "main")).run.run_id);
+    const before = await told();
+    // Desk's run takes the computer's room: main's next waits for it.
+    const busy = await placedAt(r, device, link, "desk");
+    const waiting = await submit(r, "main");
+    expect(await status(r, waiting)).toMatchObject({ state: "waiting", code: DEVICE_BUSY,
+                                                     movable: ["sandbox"] });
+    // The owner moves that run to the sandbox, once: placed there, and nothing told.
+    expect(await r.stub.runMove({ ...r.session(), control: OPEN_RECORD },
+                                { run_id: waiting.run_id, place: "sandbox" }))
+      .toMatchObject({ engine: "claude-code", place: "sandbox" });
+    expect(await told()).toEqual(before);
+    await ended(waiting.run_id);
+    await ended(busy.run.run_id);
+    // The next is the rule's again, on the computer: no move back is told either.
+    expect(await submit(r, "main")).toMatchObject({ place: `device:${device}` });
+    expect(await told()).toEqual(before);
   });
 });
 
