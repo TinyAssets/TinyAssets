@@ -171,7 +171,11 @@ d3 §A10), held to the tree by `ci/guards/cutover.test.ts`.
     importer's README, out of the starter (d2 B20).
 - [ ] **Step 10. Backup, census, off-site copy.**
   - Before it opens: `ci/guards/rules.ts` owes the cutover guard nothing (`manifest-content.md`),
-    and no row of `docs/commitments.md` is owed (`commitments-table.md`).
+    no row of `docs/commitments.md` is owed (`commitments-table.md`), and no manifest entry is
+    marked `anchors`. The window's gate (`platform/ci/window.ts`) refuses while any is: the
+    founder's run of it, before Stripe or the old stack is touched, opens the window
+    (`checklist.md`), and the real census runs it first, before any host, as the runner's
+    backstop inside the open window (`window-owed-check.md`).
   - The old platform's billing is turned off as the window opens (off without its Stripe
     secrets); every open Checkout Session completes or expires and its webhook is applied; then
     Stripe's endpoint (`/app/billing/webhook`) is disabled. No paid subscription exists (the
@@ -776,9 +780,11 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     (`i-deletion-withhold.md`).
 - [ ] The site at the cutover, one PR (d3 §C6 F2): the site reads `identity.json`,
   `contract/apps.json` and `profiles.json`; the `/connect` page sent to the doors' (§9); the
-  privacy and account-deletion pages corrected, in the founder's copy; its links to the deleted
-  specs and its old public-read surface gone or rebuilt on a platform door (`founder-answers.md`
-  call 18).
+  privacy and account-deletion pages corrected, in the founder's copy; its old public-read
+  surface gone or rebuilt on a platform door (`founder-answers.md` call 18). Its links to the
+  deleted specs go before the window, in a PR of their own (`untangle/site-spec-links`): they
+  are the cutover guard's owed rows, and the window's gate refuses while one is owed
+  (`window-owed-check.md`).
 - [x] The mark's source is `WebSite/brand/mark.py`; the cutover manifest lists the old copy
   and the retired tray and onboarding exports and checks (d3 §C6 F4, `site-mark.md`).
 - [ ] The live stage's four PRs (d3 §H), in order, as cut in `untangle-2026-11/stage.md`: the
@@ -923,7 +929,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [ ] The manifest's guard checks the tree its edits leave, not their anchors
     (`untangle/manifest-content`, #5725); then its keeps of `ideas/`, `output/`, `templates/`
     and the untangle logs become deletes, and `contract/src/ids.ts` `REHEARSAL_OWNER` an edit
-    (call 18; `untangle/manifest-history`).
+    (call 18; `untangle/manifest-history`). The table's owed rule reads the logs and this file
+    (`scripts/commitments.py` `scheduled`) until no row is owed, so neither becomes a delete
+    before then.
   - [x] 1. The door serves the owner's `AGENTS.md` and skills to the user's own main agent as
     MCP prompts and resources, in place of the fixed client text and the starter paths it
     restates, and each profile names its instructions; research first, which main agents load
@@ -1004,8 +1012,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     by every PR that touches a commitment, checked in review and its cited proofs held to the
     tree, is done (`docs/commitments.md`, `commitments-table.md`); every row proven before the
     window opens is owed on its own line below.
-  - [ ] Every row of `docs/commitments.md` proven before the window opens: the window's runner
-    refuses to open while a row is owed (`untangle/window-owed-check`).
+  - [x] Every row of `docs/commitments.md` proven before the window opens: the window's runner
+    refuses to open while a row is owed (`untangle/window-owed-check`, done:
+    `window-owed-check.md`; each owed row's own branch proves it).
   - [ ] The platform makes no model call of its own, proven: a check that fails when the
     gateway or the owner's object calls a model outside a run's metered call
     (`untangle/no-model-call-guard`, research first; `commitments-table.md`).
@@ -1180,10 +1189,13 @@ Measured on the stage as it runs:
 ### Step 16. The 14-day hold, then manifest phase 3
 
 - [ ] On the founder's word: the droplet, the final backup and `tinyassets-final-backup` with
-  its `deploy/platform.json` entry; mode `handback` and the route records; the live stage's
-  WorkOS redirect URI `https://stage.tinyassets.io/oauth/upstream/callback`; the handles canary's
-  old side; the old proxy Worker `tinyassets-mcp-proxy`, its tunnel, the `mcp.` record and its
-  Access token (list3 P23, P24): the manifest's hold phase.
+  its `deploy/platform.json` entry; the old stack's other backups, any of which may hold owners'
+  data: the Spaces bucket `workflow-backups-jonnyton-sfo3`, the private `tinyassets-backups`
+  repository's releases and the off-region store at `OFFREGION_BACKUP_REMOTE`; mode `handback`
+  and the route records; the live stage's WorkOS redirect URI
+  `https://stage.tinyassets.io/oauth/upstream/callback`; the handles canary's old side; the old
+  proxy Worker `tinyassets-mcp-proxy`, its tunnel, the `mcp.` record and its Access token (list3
+  P23, P24): the manifest's hold phase.
 
 ### After the cutover: fixes for rare failures nothing builds on
 
