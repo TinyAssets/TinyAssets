@@ -35,13 +35,18 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
    through `SITE` as before; its printed path becomes "The platform's specs", and its claim that
    the specs are "written after it works" becomes that they "change with the code", which the
    platform's specs do (each PR edits them).
-2. **One repository URL in `SITE`:** `repo` is the legal record's `platform_repo`, as `contact`
-   is its `contact`, and every repository link in `SITE` is built from it: the URL's ten copies
-   in `site.ts` become the legal record's one.
+2. **One repository URL:** `repo` is the legal record's `platform_repo` (its docstring says so),
+   as `contact` is its `contact`. Every repository link in `SITE` is built from it, and the legal
+   page's licence link from `SITE.repo`, as `layout.tsx`'s is: the URL's eleven copies in the
+   site's sources become the legal record's one. `llms.txt` is static and keeps its own; the fine
+   print shows the repository as text, beside the site's and the endpoint's.
 3. **The guard** (`platform/ci/guards/site-links.test.ts`): every link the site's files make to a
-   path of main, spelled out or from `repo` (`${repo}`, `${SITE.repo}`), names a path git lists in
-   the checkout. It runs on every PR, and in the dry run's ci leg on the manifest's tree, so it
-   holds the site past the cutover, where the cutover guard is deleted.
+   path of main names a path git lists in the checkout. It reads every form the site could write:
+   any of GitHub's routes (`tree`, `blob`, `raw`, `edit`, `commits`), from the repository spelled
+   out, from `repo` in a template (`${repo}`, `${SITE.repo}`) or a concatenation
+   (`SITE.repo + "/blob/main/..."`), and GitHub's raw host (with or without `refs/heads`). It runs
+   on every PR, and in the dry run's ci leg on the manifest's tree, so it holds the site past the
+   cutover, where the cutover guard is deleted.
 4. **`rules.ts` owes nothing**, and the manifest's edit of it is exact: its docstring's last three
    lines, the manifest's guard and the window's gate, are whole lines the edit cuts. The `anchors`
    mark goes, so the gate counts one anchored entry fewer (92). The gate now refuses on
