@@ -1160,7 +1160,7 @@ describe("platform-recorders", () => {
    * Whether process `pid` still runs: its record is there, and is neither a zombie's nor one
    * the kernel has begun ending (`PF_EXITING` in its flags). A killed process closes its files,
    * and so the run's output, before it is a zombie, so a run can end while one it started is
-   * still exiting.
+   * still exiting. A record read as the process is reaped answers ESRCH, so that is gone too.
    */
   function running(pid: number): boolean {
     expect(Number.isInteger(pid) && pid > 0, `a pid, not ${pid}`).toBe(true);
@@ -1169,7 +1169,8 @@ describe("platform-recorders", () => {
         .replace(/^.*\) /s, "").split(" ");
       return state !== "Z" && (Number(flags) & PF_EXITING) === 0;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ESRCH") {
         return false;
       }
       throw error;
