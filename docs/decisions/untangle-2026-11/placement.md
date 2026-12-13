@@ -238,8 +238,9 @@ open work that says "simultaneous runs", or assumes the sandbox or a key first.
 - [ ] A control record already written with 20 keeps it, since a deploy writes the record only
   when none is held: mode `control` sets `sandbox_concurrency_ceiling` to 10 wherever one is
   (`live:` the founder's operator run).
-- [ ] The founder is paged before and at the E2B team's ceiling, and at once when E2B refuses
-  a create for concurrency (`untangle/sandbox-ceiling-alert`).
+- [x] The founder is paged before and at the E2B team's ceiling, and at once when E2B refuses
+  a create for concurrency (`untangle/sandbox-ceiling-alert`). Done by #5867
+  (`sandbox-ceiling-alert.md`; the commitments table's `place-ceiling` row).
 - [ ] TinyAssets submits OpenAI's Sign in with ChatGPT interest form
   (https://openai.com/form/sign-in-with-chatgpt-interest/), asking for hosted use of the
   unmodified Codex CLI on a user's own ChatGPT sign-in (`live:` the founder and the
@@ -270,7 +271,7 @@ open work that says "simultaneous runs", or assumes the sandbox or a key first.
 - [x] `cli.unattended`'s `read_note` has no record using it now that Codex's page was read
   directly; the rewrite by place keeps or deletes it (`untangle/place-shapes`). Deleted.
 - [x] The owner app's sources screen offers each vendor's own connect first and an API key
-  second (`untangle/place-app`). Moved, not built: owed in `place-app.md` after the cutover
+  second (`untangle/place-app`). Moved, not built: owed in `place-app.md` before the window
   (`untangle/place-app-2`).
 
 ## Sources
