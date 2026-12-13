@@ -105,10 +105,15 @@ each, and `:2144` failed once (the move made before the `/age`). Unloaded, `:204
 
 ## Owed
 
-- [ ] `sandbox.test.ts`'s look tests stall to their timeout on CI after a first look that
+- [x] ~~`sandbox.test.ts`'s look tests stall to their timeout on CI after a first look that
   logged: `:1005` (job 151041449215, 5 s) and `:1023` (job 151126660159, 11 s), each in or after
   a look that renews (`:1005`'s first look renews too, so start from after the logged line),
   not shown to be the runtime's race (What read the host's clock, 1): find what the
   renewing look waits on (`quiet-wait`, `renew-wait`, the pause, the resume, the line's hold)
   and fix it before a repeat fails `sandbox/workerd`'s budget, now its 5 s floor
-  (`untangle/sandbox-stall-1005`).
+  (`untangle/sandbox-stall-1005`).~~ No wait in the look is shown to hang: the logged line is a
+  batch flushed at the test's end, and the reports past their timeouts (`:1023` 10.6 s, `:1005`
+  0.9 s) are workerd frozen (whether a wait on Node was under either is owed in
+  `untangle/workerd-node-wait`), in windows that line up with the guards' template files
+  finishing; the guards now run in their own leg, unproven, its proof owed in
+  `sandbox-stall-1005.md` (#6089).

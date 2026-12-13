@@ -353,10 +353,13 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
     test stalled 5.9 s on a usual runner, three fail under load (`untangle/sandbox-look-clock`).~~
     The three under load were the runtime's own looks, now out of the run on the tests' fake
     clock, and `:2048`'s 3 s wait is gone (#6087; `untangle-2026-11/sandbox-look-clock.md`).
-  - [ ] `sandbox.test.ts`'s look tests stall to their timeout on CI ("renews on the last numbers
+  - [x] ~~`sandbox.test.ts`'s look tests stall to their timeout on CI ("renews on the last numbers
     read when the record is malformed", "is armed again when a look fails, before the edge"), not
     shown to be that race: found and fixed before a repeat fails the 5 s floor its budget now
-    is (`untangle/sandbox-stall-1005`).
+    is (`untangle/sandbox-stall-1005`).~~ Workerd froze beside the guards' template files, in
+    both (whether a wait on Node was under either is owed in `untangle/workerd-node-wait`); no
+    wait in the look is shown to hang; the guards run in their own leg, unproven, its proof owed
+    (#6089; `untangle-2026-11/sandbox-stall-1005.md`).
   - [ ] `budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
     the factor set from their usual runners' variance; again right after the cutover, whose
     edit leaves `ci/guards` a deleted test's figure (`untangle/budgets-remeasure`).
