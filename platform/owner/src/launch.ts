@@ -1074,8 +1074,8 @@ export class Launcher implements RunHost {
     // it fires once: a run admitted claims it; a terminal refusal claims it with the refusal
     // kept; a transient refusal claims nothing, and it stays due for the lane's next pass.
     // (A unit keeps what it wrote before a throw, `gate.ts`: so the claim is the admission's
-    // last write, never its first; its record beside it, before the run's sandbox can
-    // report a hold, `Runs.#hold`, that a later record would clear.)
+    // last write, never its first.) In the same unit, before it: held where only a source at
+    // its vendor's limit would take its run (`Runs.held`), by the rule that would place it.
     while (clock() < until) {
       const row = await this.#o.door(() => this.#o.admission.unadmitted() !== null
         ? null : this.runs.due(clock()));
@@ -1089,16 +1089,19 @@ export class Launcher implements RunHost {
       try {
         const read = await this.#laneAgent(row.agent);
         await this.#laneLaunch(read, () => {
-          if (!this.runs.stands(row)) {
-            gone = true;
-            throw new Refusal("no_schedule", NO_SCHEDULE);
-          }
-          return {
+          const asked: Asked = {
             initiator: "schedule", ...scheduleAuthority(row), agent: row.agent,
             conversation: null, request: null,
             tiers: this.#o.admission.numbers(), unattended: true,
             due: row.due_s === null ? null : row.next_at! + row.due_s,
             prompt: row.input, mail: null };
+          if (!this.runs.stands(row) || this.runs.held(row, {
+            ...asked, file: read.file, ranking: read.ranking, hooked: carriesHooks(read.hooks),
+          }, clock())) {
+            gone = true;
+            throw new Refusal("no_schedule", NO_SCHEDULE);
+          }
+          return asked;
         }, null, (run) => {
           this.runs.claim(row, clock());
           this.runs.ran(row.id, run, null);
@@ -1109,7 +1112,7 @@ export class Launcher implements RunHost {
           throw error;  // a transient refusal holds the lane: unclaimed, the schedule stays due
         }
         if (gone) {
-          continue;  // cancelled, or claimed, since it was read: nothing of it fires now
+          continue;  // cancelled, claimed or held since it was read: nothing of it fires now
         }
         await this.#o.door(() => {
           // A repeating schedule keeps its refusal as its last error; a one-off one is gone

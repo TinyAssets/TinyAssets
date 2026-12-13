@@ -1089,6 +1089,16 @@ describe("simultaneous runs", () => {
 });
 
 describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => {
+  /** The lane's pass with every schedule due: the runs it started. */
+  async function fired(r: Gated): Promise<string[]> {
+    const starts = (await recorder(r.stub)).starts.length;
+    await r.sql("UPDATE run_schedules SET next_at = ?", Date.now() / 1000 - 1);
+    await r.stub.fileMkdir(r.bind(), { path: `/workspace/fire-${crypto.randomUUID()}`,
+                                       expected_etag: null });
+    await drainDue(r.stub);
+    return (await recorder(r.stub)).starts.slice(starts).map((start) => start.run);
+  }
+
   it("holds an agent's schedules until the reset its vendor stated at the gateway, where its " +
      "engine states none, whichever of the two lands first", async () => {
     const [model] = await catalog(ANTHROPIC);
@@ -1097,7 +1107,8 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       const connection = await r.connect("sk-good");
       const { start } = await ownerRun(r.stub, r.bind(), { engine: "pi",
                                                            pin: keyPin(connection), scopes: [] });
-      await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
+      await r.stub.agentRun(r.bind(), { agent: "main", input: "brief",
+                                        at: Date.now() / 1000 + 3600 });
       const egress = r.bind({ sandbox: {
         kind: "egress", generation: 1, secret: hashed(secretOf(start)), token: verifyToken(
           env.ROUTING_KEYRING, "egress", egressTokenOf(start.network!.network)!)!.hash } });
@@ -1130,13 +1141,11 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 1 } });
       expect(await r.stub.agentStatus(r.bind(), { run_id: start.run }))
         .toMatchObject({ state: "failed", code: "vendor_limit" });
-      // Its first time at or after the reset: 07:00 UTC on the day of the reset or the next.
-      const [held] = await r.sql("SELECT next_at, last_error FROM run_schedules") as
-        { next_at: number; last_error: string }[];
-      expect(held!.last_error, `settle first: ${settleFirst}`).toBe(VENDOR_HELD);
-      expect(held!.next_at).toBeGreaterThanOrEqual(reset);
-      expect(held!.next_at).toBeLessThan(reset + 86_400);
-      expect(new Date(held!.next_at * 1000).toISOString()).toMatch(/T07:00:00\.000Z$/);
+      // Its one-off schedule fired: the key its agent is pinned to is the one at its limit, so
+      // no run starts, and it waits for the reset, whichever report stated it.
+      expect(await fired(r), `settle first: ${settleFirst}`).toEqual([]);
+      expect(await r.sql("SELECT next_at, last_error FROM run_schedules"))
+        .toEqual([{ next_at: reset, last_error: VENDOR_HELD }]);
       const told = (await r.stub.noticeList(r.bind())).notices
         .filter((notice) => notice.type === "vendor_limit");
       expect(told.map(({ said }) => said)).toEqual([new Date(reset * 1000).toISOString()]);
@@ -1151,8 +1160,8 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
     }
   });
 
-  it("an upstream-refused vendor_limit run holds no schedule and says its provider was busy, " +
-     "whichever of the settle and the batch lands first; account and unknown hold as before",
+  it("an upstream-refused vendor_limit run holds no schedule's fire and says its provider was " +
+     "busy, whichever of the settle and the batch lands first; account and unknown hold it",
      async () => {
     const [model] = await catalog(ANTHROPIC);
     for (const [spend, limit] of [[{ state: "failed", limit: "upstream" }, "upstream"],
@@ -1189,19 +1198,25 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
         // The run fails loudly in every class, and its receipt names the class.
         expect(await r.stub.agentStatus(r.bind(), { run_id: start.run }), what)
           .toMatchObject({ state: "failed", code: "vendor_limit", limit });
-        const [schedule] = await r.sql("SELECT next_at, last_error FROM run_schedules") as
-          { next_at: number | null; last_error: string | null }[];
+        // The settle moves no schedule, in any class: each is decided at its fire.
+        expect(await r.sql("SELECT next_at, last_error FROM run_schedules"), what)
+          .toEqual([{ next_at: due!.next_at, last_error: null }]);
+        const runs = await fired(r);
+        const [schedule] = await r.sql("SELECT last_error FROM run_schedules") as
+          { last_error: string | null }[];
         const told = (await r.stub.noticeList(r.bind())).notices
           .filter((notice) => notice.type === "vendor_limit").map(({ detail }) => detail);
         expect(told, what).toHaveLength(1);
         if (limit === "upstream") {
-          // Its provider's busy pool is no limit of the owner's: the cron keeps its time.
-          expect(schedule, what).toEqual({ next_at: due!.next_at, last_error: null });
+          // Its provider's busy pool is no limit of the owner's: the cron runs at its time.
+          expect(runs, what).toHaveLength(1);
+          expect(schedule, what).toEqual({ last_error: null });
           expect(told[0], what).toMatch(/provider was busy/);
           expect(told[0], what).toMatch(/nothing needs clearing/);
         } else {
-          // No reset stated: the cron waits until a run is served, as before.
-          expect(schedule, what).toEqual({ next_at: null, last_error: VENDOR_HELD });
+          // No reset stated, and nothing else may take it: the fire passes with no run.
+          expect(runs, what).toEqual([]);
+          expect(schedule, what).toEqual({ last_error: VENDOR_HELD });
           expect(told[0], what).toMatch(/for the vendor's own rate limit/);
         }
         const platform = { owner: r.name, caller: PLATFORM_CALLER, origin: null };
@@ -1260,8 +1275,9 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
     }
   });
 
-  it("lets go the notice of a hold a later run lifts, on another engine or credential: " +
-     "served, or refused by an upstream provider", async () => {
+  it("keeps the notice of a plan's limit while a run on another engine or credential is " +
+     "served or refused by an upstream provider, and lets it go at a run served on the plan",
+     async () => {
     const [gpt] = await catalog(OPENAI);
     for (const served of [true, false]) {
       const what = served ? "served" : "upstream";
@@ -1286,8 +1302,7 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
                                     finalError: "429 Rate limit exceeded" } }] });
         await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 1 } });
       };
-      // `main` on Claude's plan: Claude Code reports its window rejected to a stated reset,
-      // which holds the cron to it, and the notice says no scheduled run starts before it.
+      // `main` on Claude's plan: Claude Code reports its window rejected to a stated reset.
       const first = await ownerRun(r.stub, r.bind(), SIGNED_IN);
       await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
       const reset = Math.floor(Date.now() / 1000) + 3 * 86_400;
@@ -1311,19 +1326,25 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
         await refuse(second.start, b, gpt!.id, "/v1/responses",
                      { state: "failed", limit: "upstream" });
       }
-      // The cron is let go, before the reset; the plan's hold's notice, which says no
-      // scheduled run starts before it, goes with it.
-      const [schedule] = await r.sql("SELECT next_at, last_error FROM run_schedules") as
-        { next_at: number; last_error: string | null }[];
-      expect(schedule!.last_error, what).toBeNull();
-      expect(schedule!.next_at, what).toBeLessThan(reset);
+      // Neither ends the plan's limit, so its notice stands; the upstream one is told beside.
+      const plans = /^main: Claude refused a run on its plan's sign-in for the /;
+      expect(await vendorNotices(), what).toEqual(served ? [expect.stringMatching(plans)]
+        : [expect.stringMatching(/provider was busy/), expect.stringMatching(plans)]);
+      // A run served on the plan, the owner's pin now, ends its limit, and lets its notice go,
+      // the other kept.
+      const third = await ownerRun(r.stub, r.bind(), { ...SIGNED_IN,
+                                                       pin: { source: "claude-code" } });
+      expect(third.run, what).toMatchObject({ engine: "claude-code",
+                                              credential: "vendor_login" });
+      await r.stub.runEvents(runnerBinding(r, third.start), { frames: [],
+                                                              end: { exit_code: 0 } });
       expect(await vendorNotices(), what).toEqual(served ? []
         : [expect.stringMatching(/provider was busy/)]);
     }
   });
 
-  it("lets go an upstream notice of the agent once a later run's limit holds its schedules, on " +
-     "another engine or key: only the holding notice is told", async () => {
+  it("keeps an upstream notice of the agent when a later run's limit on another engine or key " +
+     "is told, and moves no schedule", async () => {
     const [gpt] = await catalog(OPENAI);
     const r = await gated();
     const a = await r.connect("sk-good-2", OPENAI, "A");
@@ -1331,9 +1352,11 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
     await defineAgent(r.stub, r.bind(), "main", { engine: "pi", pin: keyPin(a, "openai"),
                                                   scopes: [] });
     await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
+    const schedules = () => r.sql("SELECT next_at, last_error FROM run_schedules");
+    const due = await schedules();
     const vendorNotices = async () => (await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === "vendor_limit").map(({ detail }) => detail);
-    // `main` on key A, refused by an upstream provider: its schedules keep their times.
+    // `main` on key A, refused by an upstream provider: nothing is kept off it.
     const first = (await ownerRun(r.stub, r.bind())).start;
     const egress = r.bind({ sandbox: {
       kind: "egress", generation: 1, secret: hashed(secretOf(first)), token: verifyToken(
@@ -1352,7 +1375,7 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       end: { exit_code: 1 } });
     expect(await vendorNotices()).toEqual([expect.stringMatching(/provider was busy/)]);
     // `main` on key B with Claude Code, whose account window its vendor rejected to a reset:
-    // every schedule of the agent is held, so the upstream notice is no longer true.
+    // a limit of key B's, which says nothing of key A's provider.
     const second = (await ownerRun(r.stub, r.bind(), { engine: "claude-code", pin: keyPin(b),
                                                         scopes: [] })).start;
     const reset = Math.floor(Date.now() / 1000) + 3 * 86_400;
@@ -1362,12 +1385,10 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
         isUsingOverage: false } } },
       { seq: 2, at: 2, event: { type: "result", is_error: true, result: "limit reached" } }],
       end: { exit_code: 1 } });
-    const [schedule] = await r.sql("SELECT next_at, last_error FROM run_schedules") as
-      { next_at: number; last_error: string | null }[];
-    expect(schedule).toMatchObject({ last_error: VENDOR_HELD });
-    expect(schedule!.next_at).toBeGreaterThanOrEqual(reset);
+    expect(await schedules()).toEqual(due);
     expect(await vendorNotices()).toEqual([
-      expect.stringMatching(/^main: Claude refused a run on its API key for the vendor's own /)]);
+      expect.stringMatching(/^main: Claude refused a run on its API key for the vendor's own /),
+      expect.stringMatching(/provider was busy/)]);
   });
 });
 

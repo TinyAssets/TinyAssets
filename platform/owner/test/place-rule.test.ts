@@ -18,7 +18,7 @@ import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { SANDBOX_WAITING, type SandboxStart } from "../../contract/src/sandbox";
 import {
   PLACE_WAITING, PREFERENCE_UNMET, type RunHost, type RunReceipt, Runs, SOURCE_MOVED,
-  VENDOR_WINDOW_S,
+  VENDOR_HELD, VENDOR_WINDOW_S,
 } from "../src/runs";
 import { GRANT_LIMITS } from "../src/grants";
 import { served, signsIn } from "../../sources/src/served";
@@ -612,6 +612,31 @@ describe("a vendor's limit", () => {
                                                credential: "vendor_login" });
     expect((await told(r, SOURCE_MOVED)).at(-1))
       .toBe("main (unattended): its runs now run on your claude-code plan, in your sandbox.");
+  });
+
+  it("holds a schedule's fire off a plan at its limit where no other plan can take it, never on " +
+     "a key by default, and fires it at its time on the key the owner lets run", async () => {
+    const r = await gated();
+    await claudePlan(r);
+    await r.connect("sk-good");
+    await defineAgent(r.stub, r.bind(), "main", { engine: "auto", scopes: [] });
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
+    await refusedOnPlan(r, window(Math.floor(Date.now() / 1000) + 3600));
+    const fire = async () => {
+      const starts = (await recorder(r.stub)).starts.length;
+      await r.sql("UPDATE run_schedules SET next_at = ?", Date.now() / 1000 - 1);
+      await lanePass(r);
+      return (await recorder(r.stub)).starts.slice(starts);
+    };
+    // The key is connected, but the owner lets none run: the fire passes with no run.
+    expect(await fire()).toEqual([]);
+    expect(await r.sql("SELECT last_error FROM run_schedules"))
+      .toEqual([{ last_error: VENDOR_HELD }]);
+    // The owner lets a key run whenever no plan can: the next fire runs on it, at its time.
+    await meteredFallback(r.stub, r.bind());
+    expect(await fire()).toEqual([expect.objectContaining({ agent: "main",
+                                                            credential: "api_key" })]);
+    expect(await r.sql("SELECT last_error FROM run_schedules")).toEqual([{ last_error: null }]);
   });
 
   /** `main` on any engine, its runs free to launch runs, its plan refused with no reset. */

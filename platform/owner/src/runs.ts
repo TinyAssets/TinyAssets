@@ -46,7 +46,8 @@
  *    acceptable one, until its stated reset or a run served there; for a run a person waits on
  *    (the app's, `converse`'s, a `run_start` made outside a run, a mail the owner posted) only
  *    while a stated reset stands, and at most a week after the refusal (`VENDOR_WINDOW_S`)
- *    (`#atLimit`, ADR-040 decision 2's "A subscription at its limit");
+ *    (`#atLimit`, ADR-040 decision 2's "A subscription at its limit"); a schedule's run that
+ *    only such a source would take is held at its fire instead (`held`, ADR-034 decision 7);
  * 7. every run is given its model (the agent's on its own engine's plan or a key that lists
  *    it, else its source's strongest by the same ranking), never its engine's own default;
  * 8. the owner's own limits hold (`OWNER_LIMIT`): an API-key run's source and the owner's
@@ -574,6 +575,24 @@ interface Source {
 type Offered = Omit<Source, "fallbacks"> & { readonly unranked: Candidate | null };
 
 /**
+ * A source an agent's runs met their vendor's limit on (`#atLimit`): its engine, credential
+ * and place, and the reset its vendor stated, if any.
+ */
+type Limit = {
+  readonly source: string;
+  readonly credential: CredentialKind;
+  readonly place: string;
+  readonly reset: number | null;
+};
+
+/** The limits of `limits` on the source `offer` gives at its place. */
+function limitsOn(limits: readonly Limit[],
+                  offer: Pick<Source, "engine" | "credential" | "place">): Limit[] {
+  return limits.filter((one) => one.source === offer.engine
+    && one.credential === offer.credential && one.place === offer.place);
+}
+
+/**
  * The owner's "Move to…" of one waiting run (ADR-040 decision 2: "that run, once"), taken at
  * its turn now (`Launcher.move`): its places only `place`, a place its name may use, when one
  * is named; and with `key`, a connected key acceptable for it once no plan can take it, as a
@@ -881,8 +900,8 @@ export const SESSION_REFUSED = "session_id_refused: the engine named a session i
  */
 export const TOOL_DEFERRED = "tool_deferred";
 /**
- * A schedule's `last_error` while the vendor's limit holds it (`Runs.#hold`), a fixed text, so
- * the hold's lift finds the schedules it held, and the owner reads why one waits.
+ * A schedule's `last_error` once the vendor's limit held its fire (`Runs.held`), a fixed text,
+ * so the owner reads why it waits; its next fire that starts a run clears it (`ran`).
  */
 export const VENDOR_HELD = "vendor_limit: the vendor refused one of this agent's runs for " +
   "its own rate limit, quota or billing; its schedules wait for the vendor";
@@ -1245,9 +1264,10 @@ export class Runs {
    * The sources `agent`'s runs under `client`'s authority met their vendor's limit on (ADR-034
    * decision 7): each engine, credential and place a run settled `vendor_limit` on, with no run
    * of theirs served there since, while the reset its vendor stated is ahead. "Since" is the
-   * order runs settle in, as `#lift` meets them and `#prune` keeps them, a tie counted as after
-   * (the refused run is no served one): a waiting run takes its `seq` when written, so one served
-   * after the refusal may hold a lower one, and `seq` breaks no tie. With no reset
+   * order runs settle in, as a served run's settle meets them and `#prune` keeps them, a tie
+   * counted as after (the refused run is no served one): a waiting run takes its `seq` when
+   * written, so one served after the refusal may hold a lower one, and `seq` breaks no tie.
+   * With no reset
    * stated, only for an unattended run (a schedule's, a run's own launch, an inbound event's,
    * mail the owner did not post): an attended one, a run a person waits on (the app's,
    * `converse`'s, a `run_start` made outside a run, a mail the owner posted), is the try that
@@ -1260,14 +1280,15 @@ export class Runs {
    * provider's holds nothing (`#limited`), and one whose refused calls' receipts are gone
    * (`egress.ts` prunes them apart from the runs) holds nothing either, since nothing then says
    * whose it was; the key is tried again, and its next refusal is on record. A settled run keeps
-   * no connection (its grant goes), so a key is told apart by its engine and place. A read.
+   * no connection (its grant goes), so a key is told apart by its engine and place. Each with
+   * the latest reset its vendor stated, or null. A read.
    */
   #atLimit(agent: string, client: string | null, unattended: boolean, now: number):
-      readonly { source: string; credential: CredentialKind; place: string }[] {
-    return this.#sql.exec<{ id: string; source: string; credential: CredentialKind;
-                            place: string }>(
-      "SELECT id, source, credential, place FROM runs AS r WHERE agent = ? AND client IS ? " +
-        "AND state = 'failed' AND code = ? AND place IS NOT NULL AND (vendor_reset > ? OR " +
+      readonly Limit[] {
+    return this.#sql.exec<Limit & { id: string }>(
+      "SELECT id, source, credential, place, vendor_reset AS reset FROM runs AS r WHERE " +
+        "agent = ? AND client IS ? AND state = 'failed' AND code = ? AND place IS NOT NULL " +
+        "AND (vendor_reset > ? OR " +
         "(vendor_reset IS NULL AND ? = 1)) AND (? = 1 OR settled_at > ?) AND NOT EXISTS " +
         "(SELECT 1 FROM runs AS s WHERE " +
         "s.agent = r.agent AND s.client IS r.client AND s.source = r.source AND " +
@@ -2246,8 +2267,7 @@ export class Runs {
     // else to that source as before (ADR-040 decision 2, "A subscription at its limit").
     const limits = this.#atLimit(agent, ask.origin?.client ?? null, unattended, now);
     const at = (offers: (spot: Spot) => Offered[], limited: boolean) => (spot: Spot) =>
-      offers(spot).filter((offer) => limits.some((one) => one.source === offer.engine
-        && one.credential === offer.credential && one.place === offer.place) === limited);
+      offers(spot).filter((offer) => (limitsOn(limits, offer).length > 0) === limited);
     const placed = (keyPin === null ? first(at(plansAt, false)) : null)
       ?? (metered ? first(at(keysAt, false)) : null)
       ?? (roomless === null && keyPin === null ? first(at(plansAt, true)) : null)
@@ -2650,7 +2670,7 @@ export class Runs {
     // (a refused call's settle may have stated one first), and again where a later batch
     // states the vendor's reset, as a later settle does (`vendorRefused`).
     if (limit !== null && (row.code !== VENDOR_LIMIT || limit.reset !== null)) {
-      this.#limited(row, reset, now);
+      this.#limited(row, reset);
     }
     // A session is the place's that named it: a run elsewhere is told it moved.
     if (session !== null) {
@@ -2666,7 +2686,11 @@ export class Runs {
         this.#host.answer(answer);
       }
       if (!failed) {
-        this.#lift(row, now);  // the vendor served it: its limit has passed
+        // The vendor served it: its source's limit has passed (`#atLimit`), and so has that
+        // limit's notice; another source's stands.
+        this.#host.noticeSaidGone(VENDOR_LIMIT,
+                                  vendorSubject(row, servedRecord(row.source!)!.display_name),
+                                  VENDOR_HOLDS);
       }
       this.settle(runId, settled, failed && limited ? VENDOR_LIMIT : failed && quit ? DEVICE_QUIT
         : end.exit_code !== 0 ? "exit" : error !== null ? "engine_error"
@@ -3176,6 +3200,40 @@ export class Runs {
     return true;
   }
 
+  /**
+   * In a unit: `row`, as `due` read it, held by its vendor's limit (ADR-034 decision 7) where
+   * the place rule would place its run (`ask`, as the lane admits it) only on a source its
+   * agent's runs met that limit on (`#pick` tries such a source after every other acceptable
+   * one, a key only by the owner's policy): a cron's fire claimed with no run, its next one
+   * decided again; a one-off moved to the latest reset its vendor stated, decided again there,
+   * and with none stated it cannot wait for one, so it fires. Each held keeps `VENDOR_HELD`.
+   * False, writing nothing, where it fires: wherever the rule places it, or waiting for room,
+   * as any run. So no run of it starts on that source before the reset, nor, with none
+   * stated, before a run is served there (`#atLimit`), and another plan takes it at its time.
+   */
+  held(row: ScheduleRow, ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin"
+                                   | "tiers" | "conversation" | "hooked" | "due" | "prompt">,
+       now: number): boolean {
+    const picked = this.#pick(ask, ask.tiers, now, null);
+    const on = "code" in picked ? []
+      : limitsOn(this.#atLimit(ask.agent, ask.origin?.client ?? null, ask.unattended, now),
+                 picked);
+    if (on.length === 0) {
+      return false;
+    }
+    if (row.trigger === "cron") {
+      this.claim(row, now);
+    } else {
+      const reset = on.map((one) => one.reset).reduce(latest);
+      if (reset === null) {
+        return false;
+      }
+      this.#sql.exec("UPDATE run_schedules SET next_at = ? WHERE id = ?", reset, row.id);
+    }
+    this.ran(row.id, null, VENDOR_HELD);
+    return true;
+  }
+
   /** In a unit: what came of a schedule's run: the run, or why it was refused. */
   ran(scheduleId: string, run: string | null, error: string | null): void {
     this.#sql.exec("UPDATE run_schedules SET last_run = coalesce(?, last_run), last_error = ? " +
@@ -3205,76 +3263,27 @@ export class Runs {
       this.#sql.exec("UPDATE runs SET vendor_reset = ? WHERE id = ?", reset, runId);
     }
     if (row.code === VENDOR_LIMIT) {
-      this.#limited(row, reset, now);
+      this.#limited(row, reset);
     }
   }
 
   /**
    * In a unit: the owner told of the vendor's limit on `run`, one notice an agent, engine and
    * credential, in the words of whose limit its vendor refused its calls for
-   * (`RunHost.limitOf`), the other words let go. An upstream provider's holds nothing, and
-   * lets go a hold an earlier batch made before its calls' limit settled: the owner can clear
-   * nothing. Any other holds its schedules to the vendor's `reset` (`#hold`), the reset beside
-   * the notice once one is stated.
+   * (`RunHost.limitOf`), the other words let go: an upstream provider's, which holds nothing
+   * (`#atLimit`), or a limit of the source's own, the reset beside the notice once one is
+   * stated. Its schedules are decided at each fire (`held`).
    */
-  #limited(run: RunRow, reset: number | null, now: number): void {
+  #limited(run: RunRow, reset: number | null): void {
     const limit = this.#host.limitOf(run.id);
     const engine = servedRecord(run.source!)!.display_name;
     const words = vendorNotice(run, engine, limit);
     this.#host.noticeOutdated(VENDOR_LIMIT, vendorSubject(run, engine), words);
-    if (limit === "upstream") {
-      this.#lift(run, now);
-      this.#host.noticeOnce(VENDOR_LIMIT, words);
-      return;
-    }
-    this.#hold(run, reset, now);
-    if (reset === null) {
+    if (limit === "upstream" || reset === null) {
       this.#host.noticeOnce(VENDOR_LIMIT, words);
     } else {
       this.#host.noticeBeside(VENDOR_LIMIT, words, new Date(reset * 1000).toISOString());
     }
-  }
-
-  /**
-   * In a unit: the schedules the vendor's limit on `run` holds (ADR-034 decision 7): its
-   * agent's under its own authority, whose sandbox holds the sign-in or key the vendor
-   * refused, each moved to the first time it may fire at or after the vendor's stated `reset`
-   * (seconds), so it resumes as the vendor's window passes. With no reset stated, a cron
-   * stops (no next time) until `#lift`, and a one-shot keeps its time: it cannot repeat.
-   * Every notice of theirs that says their schedules keep their times (an upstream
-   * provider's, whichever engine and credential it names) goes, as `#lift` lets go the
-   * holding ones: it is no longer true.
-   */
-  #hold(run: RunRow, reset: number | null, now: number): void {
-    this.#host.noticeSaidGone(VENDOR_LIMIT, heldSubject(run), VENDOR_BUSY);
-    const after = reset === null ? null : Math.max(now, reset);
-    for (const row of this.#sql.exec<ScheduleRow>(
-      "SELECT * FROM run_schedules WHERE agent = ? AND client IS ?", run.agent, run.client)
-      .toArray()) {
-      const next = row.trigger === "at"
-        ? after === null ? row.next_at : Math.max(row.next_at!, after)
-        : after === null ? null : row.next_at !== null && row.next_at >= after ? row.next_at
-          : nextOccurrence(parseCron(row.cron), after);
-      this.#sql.exec("UPDATE run_schedules SET next_at = ?, last_error = ? WHERE id = ?", next,
-                     VENDOR_HELD, row.id);
-    }
-  }
-
-  /**
-   * In a unit: the schedules `#hold` held for `run`'s agent and authority, let go, since the
-   * vendor served one of its runs: each cron at its next occurrence from `now`, a one-shot at
-   * its time. The notice of every hold of theirs goes with them, whichever engine and
-   * credential it names, since none of them holds a schedule now.
-   */
-  #lift(run: RunRow, now: number): void {
-    for (const row of this.#sql.exec<ScheduleRow>(
-      "SELECT * FROM run_schedules WHERE agent = ? AND client IS ? AND last_error = ?",
-      run.agent, run.client, VENDOR_HELD).toArray()) {
-      this.#sql.exec("UPDATE run_schedules SET next_at = ?, last_error = NULL WHERE id = ?",
-                     row.trigger === "at" ? row.next_at
-                       : nextOccurrence(parseCron(row.cron), now), row.id);
-    }
-    this.#host.noticeSaidGone(VENDOR_LIMIT, heldSubject(run), VENDOR_HOLDS);
   }
 }
 
@@ -3289,58 +3298,46 @@ function latest(one: number | null, other: number | null): number | null {
 /**
  * The owner's notice that the vendor's limit met `row`, in the object's own words (the
  * vendor's own are the run's error, from the untrusted sandbox): which agent, which engine on
- * which credential, and what `#limited` does. Where its vendor said an upstream provider's
- * limit refused it (`limit`), that the provider was busy and nothing waits; else what `#hold`
- * does: with a reset, no schedule fires before it, a repeating one at its first time after it;
- * with none, the repeating ones stop until a run is served; and where its other runs go
- * meanwhile (`#atLimit`). The reset, a time the platform
- * parsed from the VM's report (`resetAt`), is data beside the notice once a batch states it,
- * never its words: one notice an agent, sandbox, engine and credential (`#hold` holds an
- * agent's schedules a sandbox), however many runs and batches meet the limit.
+ * which credential, and what its limit does. Where its vendor said an upstream provider's
+ * limit refused it (`limit`), that the provider was busy and nothing is kept off it; else
+ * where the agent's runs go until the reset or a run served on the refused source
+ * (`#atLimit`), and, where none can take them, what its schedules do (`Runs.held`). The reset,
+ * a time the platform parsed from the VM's report (`resetAt`), is data beside the notice once
+ * a batch states it, never its words: one notice an agent, sandbox, engine and credential,
+ * however many runs and batches meet the limit.
  */
 function vendorNotice(row: RunRow, engine: string, limit: RunLimit | null): string {
   const subject = vendorSubject(row, engine);
   if (limit === "upstream") {
-    return `${subject}${VENDOR_BUSY} a limit of the provider's, not of this key or its ` +
-      "billing, so nothing needs clearing and its schedules keep their times. A run may be " +
-      "refused again while the provider is busy.";
+    return `${subject}: its vendor said the model's provider was busy, a limit of the ` +
+      "provider's, not of this key or its billing, so nothing needs clearing and none of its " +
+      "runs is kept off it. A run may be refused again while the provider is busy.";
   }
-  return `${subject}${VENDOR_HOLDS} Where the vendor stated its reset, it is beside this ` +
-    "notice: none of its scheduled runs starts before it, a repeating one next at its first " +
-    "time after it. Where it stated none, its repeating schedules wait until one of its runs " +
-    "is served again: once the limit or billing is cleared, the next of its runs served " +
-    "resumes them. Until its reset, or until a run is served on the refused one, its other " +
-    "runs go to another plan of yours that can take them, or to a key only where you let one " +
-    "run when no plan can, else to the refused one. A run someone is waiting on goes back " +
-    "to the refused one where it stated no reset, or a week after the refusal; scheduled " +
-    "runs, runs started by a run, and mail or events from agents and outside apps stay off " +
-    "it. A run started before then may be refused again.";
+  return `${subject}${VENDOR_HOLDS} Until its reset, beside this notice where the vendor ` +
+    "stated one, or until a run is served on the refused one, its runs go to another plan of " +
+    "yours that can take them, or to a key only where you let one run when no plan can. " +
+    "Where none can, none of its scheduled runs starts before the reset, a repeating one next " +
+    "at its first time after it; with no reset stated, its repeating schedules wait until a " +
+    "run is served on the refused one, and its other runs go to it. A run someone is waiting " +
+    "on goes back to the refused one where it stated no reset, or a week after the refusal; " +
+    "scheduled runs, runs started by a run, and mail or events from agents and outside apps " +
+    "stay off it. A run started before then may be refused again.";
 }
 
 /**
- * What a `vendorNotice` of a limit that holds says after its subject, and no other's: how
- * `#lift` knows the notices of the holds it lets go.
+ * What a `vendorNotice` of a limit of the source's own says after its subject, and no
+ * other's: how a run served on that source knows the notice its limit's end lets go.
  */
 const VENDOR_HOLDS = " for the vendor's own rate limit, usage limit, quota or billing.";
 
 /**
- * What a `vendorNotice` of an upstream provider's limit says after its subject, and no
- * other's: how `#hold` knows the notices that say its schedules keep their times.
+ * What `vendorNotice`'s words of `row` start with, whatever its limit: its agent and its
+ * authority's sandbox, its engine and its credential.
  */
-const VENDOR_BUSY = ": its vendor said the model's provider was busy,";
-
-/** What `vendorNotice`'s words of `row` start with, whatever its limit: its agent and engine. */
 function vendorSubject(row: RunRow, engine: string): string {
   const on = row.credential === "api_key" ? "its API key" : "its plan's sign-in";
-  return `${heldSubject(row)}${engine} refused a run on ${on}`;
-}
-
-/**
- * What every `vendorNotice` of `row`'s agent and authority starts with, whichever engine and
- * credential it names: whose schedules `#hold` holds.
- */
-function heldSubject(row: RunRow): string {
-  return `${row.agent}${row.client === null ? "" : ` (in ${row.client}'s sandbox)`}: `;
+  return `${row.agent}${row.client === null ? "" : ` (in ${row.client}'s sandbox)`}: ${
+    engine} refused a run on ${on}`;
 }
 
 /** A schedule row's stamp and origin, as the lane admits its run. */

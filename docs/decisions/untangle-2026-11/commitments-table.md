@@ -80,7 +80,8 @@ the runner refuse on the table, `rules.ts` and the manifest too (`window-owed-ch
 2. **What is not a row**, and why, is in the table's header: Direction 1's measure and
    Direction 7's listings, which the founder put after the cutover (shortfall 4, "the cutover's
    bar is that the shapes exist"), and the cutover itself.
-3. **46 rows: 1 `proven`, 37 `proven-by-test-only`, 8 `owed`** (as of
+3. **46 rows: 1 `proven`, 38 `proven-by-test-only`, 7 `owed`** (as of
+   `untangle/vendor-limit-move-2`, which proved `place-limit` by test, after
    `untangle/deploy-splits`, which proved `gradual` by test, after
    `untangle/place-app-overrides`, which proved `place-overrides` by test; `untangle/place-app-2`
    proved `place-steer` and `place-app` and split the overrides into `place-overrides`;
@@ -94,7 +95,7 @@ the runner refuse on the table, `rules.ts` and the manifest too (`window-owed-ch
      `passed.json`) shows every route probe's MCP answer, not a full run on each CLI
      (`engines`). Each names that run and the live check it still owes.
    - `owed`: `packages`, `custom-source`, `postmaster`, `limits`, `app-serving`,
-     `place-copilot`, `place-desktop`, `place-limit`. Each names its branch, and each was
+     `place-copilot`, `place-desktop`. Each names its branch, and each was
      already a `tasks.md` line or an owed line of its own log. `no-model-call` was owed too,
      opened by this PR after review 6318432475 because its one test held the gateway's door
      alone; #6068's guard (`ci/guards/model-calls.test.ts`) proves it now.

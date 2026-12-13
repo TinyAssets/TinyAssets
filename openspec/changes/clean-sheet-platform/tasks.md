@@ -1049,9 +1049,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     place rule tries a source an agent's runs met their vendor's limit on after every other
     acceptable one, a key only by the owner's policy (`vendor-limit-move.md`). A held schedule
     moving too is owed on its own line below.
-  - [ ] A schedule the vendor's limit holds is decided at its fire by the place rule, so it
-    moves to another subscription where one can take it, not only after a run of its agent is
-    served (`untangle/vendor-limit-move-2`, `vendor-limit-move.md`).
+  - [x] ~~A schedule the vendor's limit holds is decided at its fire by the place rule, so it
+    moves to another subscription where one can take it, not only after a run of its agent
+    is served (`untangle/vendor-limit-move-2`, `vendor-limit-move.md`).~~ Done by
+    `untangle/vendor-limit-move-2` (`vendor-limit-move-2.md`); its live check is owed there.
   - [x] The canary's full run asks for a bash call and a TinyAssets tool call and reads the run's
     receipts (`untangle/canary-full-run`, done: `canary-full-run.md`, proven live by stage deploy
     run 49069307961).

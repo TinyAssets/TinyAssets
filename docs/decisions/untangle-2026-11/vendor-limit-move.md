@@ -46,7 +46,8 @@ moved to this branch.
      millisecond counted as after it (the refused run itself is no served one). A waiting run
      takes its `seq` when written and is placed later, so one served after the refusal can hold
      a lower `seq`: read by `seq`, its success ended the schedules' hold but not this limit, so
-     `seq` breaks no tie either (corrected after reviews 6319073948 and 6319318893).
+     `seq` breaks no tie either (corrected after reviews 6319073948 and 6319318893). The
+     schedules' hold is now this limit, read at each fire (`vendor-limit-move-2.md`).
    - **A plan's limit is the run row's.** A key's is whose the egress door's receipts say
      (`limitOf`): an upstream provider's holds nothing, as its hold does not. The receipts are
      pruned apart from the runs (`egress.ts` keeps the owner's newest settled ones), so once a
@@ -107,7 +108,10 @@ moved to this branch.
      - Considered: capping the reset where it is read, for the schedules' hold too (`#hold`).
        A forged reset years off holds the schedules no longer than a forged refusal with no
        reset already does (until a served run of the agent lets them go, `#lift`), so a cap
-       there buys nothing and changes that hold's settled contract.
+       there buys nothing and changes that hold's settled contract. That hold is now the
+       rule's own at each fire, so the week caps it for no schedule: a scheduled run
+       never goes back to a plan at its limit before a stated reset
+       (`vendor-limit-move-2.md`).
 4. **No run is re-run.** The run that met the limit settles `vendor_limit`; its agent's next
    input is placed again (ADR-040 decision 1: "Only the next input is placed again"). A run that
    met the limit after its tool calls would repeat them, and another engine cannot resume its
@@ -151,7 +155,9 @@ A held schedule does not fire before its reset (`#hold`, at the settle that brin
 the rule meets it only after a served run of its agent lets the hold go (`#lift`, on any source),
 which any of its runs the rule moves to another plan now gives. Deciding a held schedule at its
 fire, with the agent's file the lane reads there, changes the hold's settle-time contract and its
-tests, so it is the second cut (Owed).
+tests, so it is the second cut (Owed). Built by `untangle/vendor-limit-move-2`: `#hold` and
+`#lift` are gone, and a schedule's fire is held only where the rule finds nothing else
+(`vendor-limit-move-2.md`).
 
 ## What the recorders show
 
@@ -163,7 +169,8 @@ drives a vendor's limit, and with none on the rows `#atLimit` is empty.
 Found and fixed: the rule's blindness to a limit the runs' rows already record (one read in the
 rule, so every caller gets it); the notices of where an agent's runs go told of a run the owner
 moved, `MODEL_CHOSEN`'s among them (one flag on the run, read where both are told). Left, each
-with its reason: the schedules' settle-time hold (Owed); a key told apart by engine and place
+with its reason: the schedules' settle-time hold (Owed, since built by
+`vendor-limit-move-2.md`); a key told apart by engine and place
 (decision 1). One exception to what the diff adds: `Ledger.post`'s `attended`, a parameter only
 the inbound door passes, as decision 3 says why (an inbound actor of its own was wider).
 Otherwise the diff adds no shim, alias, copied value, one-caller parameter, test-only hook,
@@ -171,9 +178,11 @@ optional binding or special case.
 
 ## Owed
 
-- [ ] A schedule the vendor's limit holds is decided at its fire by the place rule (`#pick` with
-  the agent's file the lane reads), held then only where nothing else can take it, so it moves to
-  another subscription without waiting for a served run (`untangle/vendor-limit-move-2`).
+- [x] ~~A schedule the vendor's limit holds is decided at its fire by the place rule (`#pick`
+  with the agent's file the lane reads), held then only where nothing else can take it, so it
+  moves to another subscription without waiting for a served run
+  (`untangle/vendor-limit-move-2`).~~ Done by `untangle/vendor-limit-move-2`
+  (`vendor-limit-move-2.md`).
 - [ ] live: at the dark redeploy's first run that meets a vendor's limit with another plan
   connected, the agent's next run lands on that plan (`SOURCE_MOVED`). No session here can provoke
   a vendor's limit.

@@ -3958,6 +3958,16 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
       "'{\"t\":\"wide\"}'); END",
   ]),
+  // 53 (`runs.ts`; `untangle-2026-11/vendor-limit-move-2.md`): a schedule the vendor's limit
+  // holds is decided at each fire (`Runs.held`), no longer at the settle that brought the
+  // limit, so every cron that settle's hold stopped or moved (its last error the hold's fixed
+  // text, `VENDOR_HELD` as it was written) is due since it was made, and its next fire decides
+  // it. A one-off one it moved keeps its time, as the fire's hold would move it.
+  Object.freeze([
+    "UPDATE run_schedules SET next_at = created_at WHERE trigger = 'cron' AND last_error = " +
+      "'vendor_limit: the vendor refused one of this agent''s runs for its own rate limit, " +
+      "quota or billing; its schedules wait for the vendor'",
+  ]),
 ]);
 
 /**
@@ -4104,6 +4114,13 @@ const RUNS_MOVED = "adds whether the owner moved a run, which a generation's run
   "hold";
 
 /**
+ * Why no generation from before its migration can be brought forward. Declared before the
+ * cutover, when no owner keeps a generation (`untangle-2026-11/vendor-limit-move-2.md`).
+ */
+const SCHEDULES_HELD = "makes due each repeating schedule the vendor's limit held, which a " +
+  "generation's schedule lines may hold as held";
+
+/**
  * How a generation of an older schema is brought forward across each migration, one entry a
  * migration in `MIGRATIONS`' order (`restore.ts`; `untangle-2026-11/r-restore-schema.md`):
  * null where the migration changes no exported table (`export.ts` `exported`), so each line
@@ -4170,6 +4187,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   CALLS_LIMITED,  // 50
   METHODS_ADMITTED,  // 51
   RUNS_MOVED,  // 52
+  SCHEDULES_HELD,  // 53
 ]);
 
 /**

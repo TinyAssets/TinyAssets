@@ -227,6 +227,51 @@ describe("a plan at its vendor's limit", () => {
   });
 });
 
+describe("a schedule the vendor's limit met", () => {
+  it("fires at its own time on a plan on the owner's computer, not at the vendor's reset, the " +
+     "owner told of the move", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
+    const fire = () => sqlIn(r.stub, "UPDATE run_schedules SET next_at = ?",
+                             Date.now() / 1000 - 1);
+    // Its run on Claude's plan in the sandbox, refused to a reset three days off.
+    await fire();
+    await lanePass(r);
+    const start = await startOf(r.stub, (await recorder(r.stub)).starts.at(-1)!.run);
+    expect(start).toMatchObject({ engine: "claude-code", credential: "vendor_login" });
+    const reset = Math.floor(Date.now() / 1000) + 3 * 86_400;
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [
+      { seq: 1, at: 1, event: { type: "rate_limit_event", session_id: "s", rate_limit_info: {
+        status: "rejected", resetsAt: reset, rateLimitType: "seven_day",
+        isUsingOverage: false } } },
+      { seq: 2, at: 2, event: { type: "result", is_error: true, result: "limit reached" } }],
+      end: { exit_code: 1 } });
+    // Its next time is its own, before the reset.
+    const [{ next_at: due }] = await sqlIn(r.stub, "SELECT next_at FROM run_schedules") as
+      [{ next_at: number }];
+    expect(due).toBeLessThan(reset);
+    // The computer, its own sign-in to the plan: at its time, the schedule's run goes there.
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link, { capacity: 1 });
+    await fire();
+    await lanePass(r);
+    const [scheduled] = (await r.stub.runList(r.bind(), { limit: 1 })).runs;
+    expect(scheduled!.run_id).not.toBe(start.run);
+    await until(() => launched(link).includes(scheduled!.run_id), "the scheduled run's launch");
+    expect(await r.stub.agentStatus(r.bind(), { run_id: scheduled!.run_id }))
+      .toMatchObject({ initiator: "schedule", engine: "claude-code",
+                       place: `device:${device}` });
+    expect(await sqlIn(r.stub, "SELECT last_error FROM run_schedules"))
+      .toEqual([{ last_error: null }]);
+    expect((await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === SOURCE_MOVED).map(({ detail }) => detail))
+      .toEqual(["main (unattended): its runs now run on your claude-code plan, in your " +
+                "computer."]);
+  });
+});
+
 describe("the owner's Move to… of one run", () => {
   it("tells no move of the agent's runs for the run the owner moved, nor for the next one the " +
      "rule places where it placed the one before", async () => {
