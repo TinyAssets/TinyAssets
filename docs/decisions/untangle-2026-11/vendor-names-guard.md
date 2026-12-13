@@ -23,13 +23,13 @@ data (Direction 2). Read at main 144f95eba (#6056).
   and beside its frozen rows (one per API id a record names) it holds the logic every metered
   call runs (`freeCall`, `paidTool`, `fallbackModels`, `aliased`, `tierMultiplier`, the stream
   parser), so the guard reads it as it reads any source (review 6317582596). It spells
-  `anthropic` 4 times and `claude` twice: the Messages API's own header names
+  `anthropic` ×4, `claude-code` ×2 and `claude` ×1: the Messages API's own header names
   (`anthropic-version`, `anthropic-beta`), and two rows keyed by a provider as well as the API
   (the free token count, `free`, and the absent `service_tier`'s default,
-  `default_when_absent`), each with that provider's page (`platform.claude.com`). Those six
-  are in `KEPT`, by count, so any new spelling there fails, naming the file and the id. Since
-  hosts are read (below), the two pages' host is found as `claude-code` ×2 and one page's
-  path (`build-with-claude`) as `claude` ×1, in place of `claude` ×2.
+  `default_when_absent`), each with that provider's page, whose host (`platform.claude.com`,
+  found as `claude-code`, since hosts are read, below) and one page's path
+  (`build-with-claude`) spell the rest. All seven are in `KEPT`, by count, so any new spelling
+  there fails, naming the file and the id.
   Moving the two rows into the Anthropic record instead was weighed and not taken: the sealed
   scope reads them by its source's provider (`egress-scope.ts` `freeCall`,
   `gateway/src/meter.ts`), so the record's rows would have to ride the sealed scope to the
