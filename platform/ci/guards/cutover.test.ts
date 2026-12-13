@@ -288,7 +288,8 @@ function entryProblems(manifest: Manifest, tree: Tree): string[] {
         if (at > -1 && (text.includes(entry.at, at + 1) || (at > 0 && text[at - 1] !== "\n"))) {
           problems.push(`${phase}: ${entry.move} moves its names into ${entry.to} at ` +
                         `${entry.at}, which starts no one line of it`);
-        } else if (at > -1 && !("anchors" in entry) && !cutBy(manifest, entry.to, text, at, phase)) {
+        } else if (at > -1 && !("anchors" in entry)
+                   && !cutBy(manifest, entry.to, text, at, phase)) {
           problems.push(`${phase}: ${entry.move} moves its names into ${entry.to} at ` +
                         `${entry.at}, which no edit of it in that phase cuts`);
         }
@@ -1022,7 +1023,8 @@ describe("the cutover's manifest", () => {
       { move: "platform/a/x.ts", to: "platform/a/y.ts", what },
       { move: "platform/a/x.ts", to: "platform/e.ts", what },
       { edit: "platform/f.ts", names: ["export const BETA = 2;"], what },
-      { move: "platform/b.ts", to: "platform/f.ts", names: ["BETA"], at: "export const BETA", what },
+      { move: "platform/b.ts", to: "platform/f.ts", names: ["BETA"], at: "export const BETA",
+        what },
       { move: "platform/b.ts", to: "platform/f.ts", names: ["BETA"], at: "BETA", what },
       { move: "platform/b.ts", to: "platform/f.ts", names: ["BETA"], at: "const y", what },
       { move: "platform/b.ts", to: "platform/f.ts", names: ["BETA"], at: "const y", anchors: true,

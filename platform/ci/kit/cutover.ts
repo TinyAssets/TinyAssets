@@ -276,8 +276,8 @@ export const TEST_FILE = /\.test\.[cm]?[jt]s$|(?:^|\/)tests\/test_[^/]+\.py$/;
  * to hold without what goes, each edited test run as its edit leaves it. An entry marked
  * `anchors` is the cutover's to rewrite: its names stay unapplied, so what its edit still loads,
  * and the source of an anchored named move, which its `to` still loads, stay (`kept`, with all
- * that loads in turn), and a test it cuts is set aside (`setAside`). A move of a file nothing deletes re-points its importers, which no entry can
- * name, and is not made.
+ * that loads in turn), and a test it cuts is set aside (`setAside`). A move of a file nothing
+ * deletes re-points its importers, which no entry can name, and is not made.
  */
 export interface DryRun {
   /** Each carry-out, from and to, made before the deletes. */
