@@ -10,11 +10,11 @@
  * takes those a run may take as it starts (`runner/folders.ts` `heldFolders`), read and written,
  * kept to them and its own paths (`runner/confine.ts`). A withdrawal holds from the next run: a
  * run going keeps what it started with. One the helper refuses (an older helper that knows no
- * such op) is said in its own words and stands off here (`refused`), so the window never shows
- * a grant its runner does not take.
+ * such op) is said in its own words and stands off here (`refused`): none is in force, and the
+ * window lists the grants kept, each with that refusal and its Withdraw.
  */
-import { realpathSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { app } from "electron";
 
@@ -50,16 +50,38 @@ export function helperRefused(said: string): string {
 }
 
 /**
+ * The app's own files, which it runs unconfined. Packaged, the folder Electron's resources
+ * are in (`process.resourcesPath`): on a Mac its `.app`, whose `Contents/Resources` they are;
+ * elsewhere the app's own folder, whose `resources` they are. Unpackaged, the npm workspace
+ * this file is in (the nearest folder above it whose `package.json` names `workspaces`, as npm
+ * finds it): the app's sources, those of the workspaces it loads, and the hoisted
+ * `node_modules`, the Electron it runs on among them.
+ */
+function appFiles(): string {
+  if (app.isPackaged) {
+    return process.platform === "darwin" ? dirname(dirname(process.resourcesPath))
+      : dirname(process.resourcesPath);
+  }
+  for (let folder = import.meta.dirname; ; folder = dirname(folder)) {
+    const manifest = join(folder, "package.json");
+    if (existsSync(manifest)
+        && "workspaces" in (JSON.parse(readFileSync(manifest, "utf8")) as object)) {
+      return folder;
+    }
+    if (dirname(folder) === folder) {
+      throw new Error(`no npm workspace holds the app at ${import.meta.dirname}`);
+    }
+  }
+}
+
+/**
  * Every runner's own paths on this computer, as the window judges a pick against them: the data
  * folder at `data` (the app's runner's engines among it), the app's pinned Node at `node`, the
- * protected install (its engines and Node among it), and the app's own files, which it runs
- * unconfined: packaged, its `.app` (`Contents/Resources`' bundle); else its tree.
+ * protected install (its engines and Node among it), and the app's own files (`appFiles`).
  */
 export function appOwnPaths(data: string, node: string): OwnPaths {
   const install = systemOf();
-  return ownPaths([data, dirname(node),
-                   app.isPackaged ? dirname(dirname(process.resourcesPath)) : app.getAppPath(),
-                   ...install === null ? [] : [install.root]]);
+  return ownPaths([data, dirname(node), appFiles(), ...install === null ? [] : [install.root]]);
 }
 
 /** Why a folder was not granted: the owner's pick refused, in the window's words. */
@@ -84,10 +106,17 @@ export class Folders extends Setting<string[]> {
                                           { forgotten: FORGOTTEN, refused: REFUSED }), own);
   }
 
+  /**
+   * The owner's grants kept, each withdrawable, with why a run here would go without it now:
+   * its own refusal, else the setting's while it stands off (`refused`), when none is in force.
+   */
   override view(): FoldersView {
-    return { ...super.view(),
-             folders: (this.value ?? []).map((folder) =>
-               ({ folder, said: grantRefused(folder, this.#own) })) };
+    const view = super.view();
+    return { ...view,
+             folders: (this.chosen ?? []).map((folder) =>
+               ({ folder,
+                  said: grantRefused(folder, this.#own) ?? (this.value === null ? view.said
+                    : null) })) };
   }
 
   /**

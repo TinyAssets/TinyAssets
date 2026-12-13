@@ -312,7 +312,7 @@ describe("the protected install's helper, as the app's store reads it", () => {
      });
 
   it("says folders an older helper refuses at the app's connect, before its runner runs, and " +
-     "stands off, the helper handed none", async () => {
+     "stands off, the helper handed none and the grant listed with that refusal", async () => {
        answer = () => ({ ok: true });
        // A helper from before the op: it knows no such request.
        answerFolders = (value) => value === null ? { ok: true }
@@ -323,9 +323,9 @@ describe("the protected install's helper, as the app's store reads it", () => {
          const folders = await grants();
          const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
          const store = await connect(await restart(), folders);
-         expect(folders.view()).toEqual({
-           value: null, kept: true, folders: [],
-           said: foldersRefused("the helper does not know that request") });
+         const refused = foldersRefused("the helper does not know that request");
+         expect(folders.view()).toEqual({ value: null, kept: true, said: refused,
+                                          folders: [{ folder: granted, said: refused }] });
          expect(await heard(5)).toEqual([["status"], ["capacity", null], ["folders", [granted]],
                                          ["folders", null], ["run"]]);
          store!.close();

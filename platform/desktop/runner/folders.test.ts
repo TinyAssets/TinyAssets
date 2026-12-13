@@ -10,8 +10,8 @@
  * kept as each of their settings here is (in a temporary `userData`, the keychain a stand-in for
  * Electron's `safeStorage`, as `capacity.test.ts`), none as no file, each once, a pick refused
  * changing nothing, a withdrawal kept, a kept list that is not one refused and said, and one the
- * protected install's helper refuses said in its words and standing off, kept for the next start
- * and for the next grant, which joins them.
+ * protected install's helper refuses said in its words and standing off, listed with it and
+ * withdrawable, kept for the next start and for the next grant, which joins them.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync,
          writeFileSync } from "node:fs";
@@ -26,7 +26,7 @@ import { grantedFolders } from "../../contract/src/device.ts";
 const SEAL = "test-keychain:";
 const keychain = { available: true };
 /** The app as Electron says it runs: packaged or not, and its tree where not. */
-const electronApp = { isPackaged: false, getAppPath: () => "" };
+const electronApp = { isPackaged: false };
 vi.mock("electron", () => ({
   app: electronApp,
   safeStorage: {
@@ -88,32 +88,58 @@ afterEach(() => {
 const restart = () => Folders.open(file, own);
 
 describe("the window's own paths", () => {
+  const platform = process.platform;
   afterEach(() => {
     electronApp.isPackaged = false;
+    Object.defineProperty(process, "platform", { value: platform, configurable: true });
   });
 
-  it("hold the app's own files, which it runs unconfined: its .app packaged, else its " +
-     "tree", () => {
+  /** The app packaged on `system`, its Electron resources at `resources`. */
+  function packaged(system: string, resources: string): ReturnType<typeof ownPaths> {
+    electronApp.isPackaged = true;
+    Object.defineProperty(process, "platform", { value: system, configurable: true });
+    Object.defineProperty(process, "resourcesPath", { value: resources, configurable: true });
+    return appOwnPaths(data, join(node, "node"));
+  }
+
+  it("hold a packaged Mac app's .app, which it runs unconfined, and no more", () => {
     const bundle = join(disk, "Applications", "TinyAssets.app");
     mkdirSync(join(bundle, "Contents", "Frameworks"), { recursive: true });
     mkdirSync(join(disk, "Applications", "Other.app"));
-    electronApp.isPackaged = true;
-    Object.defineProperty(process, "resourcesPath",
-                          { value: join(bundle, "Contents", "Resources"), configurable: true });
-    const packaged = appOwnPaths(data, join(node, "node"));
+    const own = packaged("darwin", join(bundle, "Contents", "Resources"));
     for (const folder of [join(bundle, "Contents", "Frameworks"), bundle,
                           join(disk, "Applications")]) {
-      expect(grantRefused(folder, packaged)).toBe(OWN);
+      expect(grantRefused(folder, own)).toBe(OWN);
     }
-    expect(grantRefused(join(disk, "Applications", "Other.app"), packaged)).toBeNull();
-    expect(grantRefused(engines, packaged)).toBeNull();
-    expect(grantRefused(node, packaged)).toBe(OWN);
-    expect(grantRefused(join(data, "app"), packaged)).toBe(OWN);
-    const tree = join(disk, "tree");
-    mkdirSync(join(tree, "out"), { recursive: true });
-    electronApp.isPackaged = false;
-    electronApp.getAppPath = () => tree;
-    expect(grantRefused(join(tree, "out"), appOwnPaths(data, join(node, "node")))).toBe(OWN);
+    expect(grantRefused(join(disk, "Applications", "Other.app"), own)).toBeNull();
+    expect(grantRefused(engines, own)).toBeNull();
+    expect(grantRefused(node, own)).toBe(OWN);
+    expect(grantRefused(join(data, "app"), own)).toBe(OWN);
+  });
+
+  it.each(["linux", "win32"])("hold a packaged app's own folder on %s, and not the folder " +
+                             "it is in", (system) => {
+    const folder = join(disk, "opt", "TinyAssets");
+    mkdirSync(join(folder, "resources"), { recursive: true });
+    mkdirSync(join(disk, "opt", "Other"));
+    const own = packaged(system, join(folder, "resources"));
+    expect(grantRefused(folder, own)).toBe(OWN);
+    expect(grantRefused(join(folder, "resources"), own)).toBe(OWN);
+    expect(grantRefused(join(disk, "opt", "Other"), own)).toBeNull();
+  });
+
+  it("hold, unpackaged, the npm workspace the app is in: every workspace's sources and the " +
+     "hoisted node_modules, and not the folder holding it", () => {
+    // This tree's own workspace, whose `package.json` names its workspaces.
+    const workspace = realpathSync.native(join(import.meta.dirname, "..", ".."));
+    expect(Object.keys(JSON.parse(readFileSync(join(workspace, "package.json"), "utf8"))))
+      .toContain("workspaces");
+    const own = appOwnPaths(data, join(node, "node"));
+    for (const folder of [workspace, join(workspace, "desktop"), join(workspace, "sources"),
+                          join(workspace, "contract", "src"), join(workspace, "node_modules")]) {
+      expect(grantRefused(folder, own)).toBe(OWN);
+    }
+    expect(grantRefused(realpathSync.native(join(workspace, "..", "docs")), own)).toBeNull();
   });
 });
 
@@ -239,13 +265,17 @@ describe("the owner's granted folders", () => {
     expect(existsSync(file)).toBe(false);
   });
 
-  it("stands off at the protected install's helper's refusal, said in its words", async () => {
+  it("stands off at the protected install's helper's refusal, said in its words, its grants " +
+     "listed with it, each withdrawable", async () => {
     const folders = await restart();
     await folders.grant(project);
     folders.refused("the helper does not know that request");
-    expect(folders.view()).toEqual({
-      value: null, kept: true, folders: [],
-      said: helperRefused("the helper does not know that request") });
+    const said = helperRefused("the helper does not know that request");
+    expect(folders.view()).toEqual({ value: null, kept: true, said,
+                                     folders: [{ folder: project, said }] });
+    await folders.withdraw(project);
+    expect(folders.view()).toEqual({ value: null, kept: true, said: null, folders: [] });
+    expect((await restart()).value).toBeNull();
   });
 
   it("keeps the grants a helper's refusal stood off: a grant after it joins them", async () => {

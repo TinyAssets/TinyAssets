@@ -29,9 +29,11 @@ the owner's own could be given to their agents on their computer.
   `engineReads`, which a run only reads and each hook check starts), and the protected install.
   So never `/`, `~/Library` or `/Applications`. The window judges against every runner's own
   paths and the app's own files (`app/folders.ts` `appOwnPaths`: the data folder, the app's
-  Node, the protected install, and the app's bundle, its `.app` when packaged, else its tree,
-  which the app runs unconfined), so it refuses at least what a run, judging against its own,
-  leaves out. Each refusal is said in the window's words.
+  Node, the protected install, and the files the app runs unconfined: packaged, the folder
+  Electron's `process.resourcesPath` is in, the `.app` on a Mac and the app's own folder
+  elsewhere; unpackaged, the npm workspace the app is in, found as npm finds it, with every
+  workspace's sources and the hoisted `node_modules`), so it refuses at least what a run,
+  judging against its own, leaves out. Each refusal is said in the window's words.
 - **Kept** as each of the owner's settings on this computer (`app/folders.ts`,
   `Setting<string[]>`, `folders.bin` in the app's data, sealed by the keychain): never under
   `workspace/`, so never synced or counted; none kept as no file. Its shape (none, or absolute
@@ -49,8 +51,9 @@ the owner's own could be given to their agents on their computer.
   install's runner through its helper's `folders` op at each connect and change
   (`app/store.ts`, generalised from the runs at once to both settings by one `#hand(op)`;
   `helper/helper.ts`, held per user, sent down its pipe, `runner/relay.ts`, taken by
-  `runner/helped.ts`). An older helper that refuses the op is said in its words and stands off,
-  so the window never shows a grant its runner does not take; the grants stay kept and come
+  `runner/helped.ts`). An older helper that refuses the op is said in its words and stands off:
+  none is in force, and the window lists the grants kept, each with that refusal and its
+  Withdraw. The grants stay kept and come
   back when the app next starts once the protected copy is updated (`app/setting.ts`), as the
   window now says (and the runs at once's refusal too, which said the same wrong thing). A
   grant meanwhile joins them: a setting keeps the owner's value beside the one in force
@@ -101,6 +104,11 @@ the owner's own could be given to their agents on their computer.
   `Reach.granted`'s promise was Seatbelt's alone, so a new owed line on the Linux launcher's
   branch says how it keeps it (`device-confine.md`); and `app/setting.ts` named only two of
   its settings.
+- The second approving review (6319722105) found three more, fixed here: a header still
+  named `app/main.ts`; the app's own files were right only for a packaged Mac app (unpackaged,
+  `app.getAppPath()` missed the workspaces and `node_modules` the dev app loads; packaged
+  elsewhere, two `dirname`s climbed past the app); and after a helper's refusal the window
+  listed no grant while saying they were kept. The window now lists the kept grants.
 - Gemini CLI 0.66.0 stops at its start on an `--include-directories` part that is no folder
   ("An unexpected critical error occurred: Error: Directory does not exist", probed here with
   `<folder>,missing`), so a granted path holding a comma would fail every Gemini run on that
@@ -120,10 +128,12 @@ the owner's own could be given to their agents on their computer.
   held to the quit, and a helper's refusal standing off; the contract's shape.
 - `runner/folders.test.ts` also: with the data folder outside home, home and a folder holding
   it refused; the data folder, the engines and the Node folder, inside each and holding each,
-  refused; a grant inside a grant taken; the window's own paths holding the packaged `.app`
-  (its `Contents/Frameworks`, itself and the folder holding it refused, a sibling app taken)
-  and, unpackaged, the app's tree; grants a helper's refusal stood off kept, a grant after it
-  joining them, across a restart too.
+  refused; a grant inside a grant taken; the window's own paths holding the packaged Mac
+  `.app` (its `Contents/Frameworks`, itself and the folder holding it refused, a sibling app
+  taken), a packaged Linux or Windows app's own folder (and not the folder it is in) and,
+  unpackaged, this tree's npm workspace (its workspaces' sources and `node_modules`, and not
+  the folder holding it); grants a helper's refusal stood off listed with it and withdrawable,
+  kept, and a grant after it joining them, across a restart too.
 - `runner/device.test.ts`: a Claude Code run takes the granted folder into `TA_REACH`'s
   `granted` and `--add-dir <folder>`, and leaves out a link, a gone folder, the workspace, a
   folder holding the data folder and the pinned Node's folder, each said; a withdrawal and a

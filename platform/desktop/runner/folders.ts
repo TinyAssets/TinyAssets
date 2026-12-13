@@ -4,8 +4,8 @@
  * never synced or counted"): which may be granted, and which of those granted a run takes.
  * The window asks it as the owner picks one (`app/folders.ts`), against TinyAssets' own paths
  * on this computer as the app knows them, and each run asks it again as it starts (`run.ts`),
- * against its own; the app's hold every run's (`app/main.ts`), so the window refuses at least
- * what a run would leave out.
+ * against its own; the app's hold every run's (`app/folders.ts` `appOwnPaths`), so the window
+ * refuses at least what a run would leave out.
  *
  * A grant inside another grant is taken: it reaches nothing its outer grant does not, and a
  * run that swaps it for a link (writing the outer one) gains nothing, since each grant's rule
