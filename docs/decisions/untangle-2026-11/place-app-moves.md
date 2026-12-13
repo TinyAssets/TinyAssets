@@ -31,10 +31,13 @@ research found (Fact 14), the design chosen from it, the words, and what is owed
    placing are one reading, and the rule is unchanged.
 2. **A kind no move would place the run at is not listed** (as before): no button and no
    guessed app (Fact 8). A main place whose sign-in named no app carries `app: null`.
-3. **The app words the move from its item** (`app.js` `runMoves`, `MOVES`): the AI app's
+3. **The app words each move from its item** (`app.js` `runMoves`, `MOVES`): an AI app's
    button by `agentWords`, the words `placeWords` now uses too, so a run's place and its move
-   are named alike. One button for the AI app, the first main kind listed (push before pull),
-   as `place-app.md` decision 4 decided.
+   are named alike. A button per move, the push agent's before the pull agent's; of two
+   worded alike (two agents whose sign-ins named the same app, or none), only the first
+   (`offered`, by the words the owner reads): the owner could not tell them apart (review
+   6101's thread 4906604463, which found one AI app's button hiding a second app the answer
+   named).
 4. **The move still names a kind** (`runMove`'s `place`, unchanged): if what is there changed
    between the read and the click, the move's answer says where it went ("Moved: it runs on
    your <app> agent now.").
@@ -49,8 +52,9 @@ choice.
 **Rejected.** A second list beside `movable` keyed by kind (two lists kept in step); the app
 working out the app from Connected apps (a second guess beside the rule); the move door taking
 a `main:<id>` (a change of `runMove`'s arguments for a race its answer already reports); one
-button per main kind (never the same agent, but two unnamed ones would read as two identical
-buttons).
+button for both main kinds (first built: it hid the pull agent's app when the push agent's
+was another, review 6101); a button per main kind whatever its words (two worded alike would
+read as two identical buttons).
 
 ## The words
 
@@ -59,6 +63,7 @@ buttons).
 | a move to a vendor's own agent with its app | Move to your <app> agent |
 | its app not verified | Move to your <app> agent (its own name, not verified) |
 | no app named | Move to your AI app's agent |
+| two moves worded alike | one button, the push agent's |
 | a computer, the sandbox | Move to your computer, Move to your TinyAssets sandbox (unchanged) |
 
 ## Untangle
@@ -67,6 +72,10 @@ Fixed in scope: `choices` discarding the place `#pick` chose, now carried with i
 vendor's agent's words spelled in `placeWords` alone, now `agentWords`, which the move reads
 too. The diff adds no shim, alias, copied value or special case: one `#pick` per kind names
 and places, and every place is named by the one `#appAt`.
+
+Found in review 6101 (thread 4906604463) and fixed here: one AI app's button for both main
+kinds, so an owner whose push agent's sign-in named Claude and whose pull agent's named Muse
+could not hand the run to Muse (decision 3).
 
 ## Owed
 

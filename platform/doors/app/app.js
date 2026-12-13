@@ -166,16 +166,27 @@ const ORDER_WORDS = Object.freeze({
 const kindWords = (kind) => KIND_WORDS[kind] ?? kind;
 
 /**
- * Each kind of place a run may move to (the door's kinds), as the owner's "Move to…", worded
- * from the move its answer lists (`movable`, `Runs.choices`: the kind, the place the rule
- * would choose given it, and that place's AI app): a vendor's own agent of either kind is
- * their AI app's, named as the answer names it.
+ * Each kind of place a run may move to (the door's kinds), in the order the owner's "Move to…"
+ * offers them, worded from the move its answer lists (`movable`, `Runs.choices`: the kind, the
+ * place the rule would choose given it, and that place's AI app): a vendor's own agent of
+ * either kind, the one that starts at once first, is their AI app's, named as the answer
+ * names it.
  */
 const MOVES = Object.freeze([
   [["main_push", "main_pull"], (move) => [w`Move to `, agentWords(move)]],
   [["device"], () => w`Move to your computer`],
   [["sandbox"], () => w`Move to your TinyAssets sandbox`],
 ]);
+
+/**
+ * The move buttons the owner can tell apart: of two worded alike (two AI apps' agents whose
+ * sign-ins named the same app, or none), the first.
+ * @param {HTMLElement[]} buttons
+ */
+function offered(buttons) {
+  return buttons.filter((button, at) =>
+    buttons.findIndex((other) => other.textContent === button.textContent) === at);
+}
 
 /**
  * What a move's answer says (`runMove`, which refuses a place that cannot take the run, saying
@@ -194,8 +205,8 @@ function movedSaid(moved) {
  * A run's moves and offer, the owner's own choices for that run (ADR-040 decision 2), as its
  * answer carries them (a status, a move or the list; a start's or a Stop's carries none); null
  * when it has none (it runs, waits for its conversation's run, or nothing would take it):
- * - "Move to…" each kind of place a move would place it at now, named where it would hand it
- *   (`movable`);
+ * - "Move to…" each move that would place it now, named where it would hand it (`movable`),
+ *   one of those worded alike;
  * - while a key they connected could run it and nothing lets one (`key_offer`): "this run, or
  *   whenever no plan can?", this run a move onto the key, the other a fallback saved to their
  *   policy, for this agent or for every agent.
@@ -227,11 +238,9 @@ function runMoves(run, agent, places, after) {
                       () => after(null));
   };
   return h("div", { class: "moves" },
-    h("div", { class: "row" }, MOVES.map(([kinds, words]) => {
-      const one = movable.find(({ kind }) => kinds.includes(kind));
-      return one === undefined ? null
-        : action(words(one), move({ place: one.kind }), report, { class: "quiet" });
-    })),
+    h("div", { class: "row" }, offered(MOVES.flatMap(([kinds, words]) =>
+      kinds.flatMap((kind) => movable.filter((one) => one.kind === kind).map((one) =>
+        action(words(one), move({ place: one.kind }), report, { class: "quiet" })))))),
     run.key_offer === true ? [
       h("p", {}, [w`No plan you connected can run this now. Use your key for this run, or `,
         w`whenever no plan can?`]),

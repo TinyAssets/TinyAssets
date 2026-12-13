@@ -89,6 +89,8 @@ chosen from it, the words, and what is owed.
    Stop only. The move's answer says "Moved: it runs <place> now." only once it is `queued`
    or `running`; any other state (a start that failed) in its words (`STATE_WORDS`) with its
    reason in plain words; a refusal says why, as every refusal does.
+   Corrected (2026-12-13, `place-app-moves.md` decision 3): a button per move a vendor's own
+   agent would take, each named by its AI app, of two worded alike only the push agent's.
 5. **The offer** on a run whose answer's `key_offer` holds: "No plan you connected can run
    this now. Use your key for this run, or whenever no plan can?", with "This run" (the
    door, `key`), "Whenever no plan can, for <agent>" (`fallback_agents` gains the name) and
