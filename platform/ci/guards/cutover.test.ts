@@ -25,7 +25,8 @@
  *   and nothing that stays imports it but an import an edit names (held over the tree by
  *   `isolation.test.ts`, its cases here); a Python file that stays the same, by its imports;
  * - its dry run (`ci/dry-run.ts`) makes the tree its cases say, every entry applied but those
- *   marked `anchors`, and `tests.yml`'s `required-tests` needs it on every event.
+ *   marked `anchors` and the moves of files nothing deletes, and `tests.yml`'s `required-tests`
+ *   needs it on every event.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";

@@ -209,7 +209,8 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
 - [x] `scripts/main_red.py`'s junit and quarantine reading (untangle/p6-queue-helpers).
 - [x] ~~The dry run applies every edit (`edited`) and runs the edited tests instead of setting them
   aside. That needs the TS, JSON and Markdown names made exact too (untangle/manifest-apply).~~ Done
-  in part (section 7): the dry run applies every entry but those marked `anchors`, from the guard's
+  in part (section 7): the dry run applies every entry but those marked `anchors` and the moves of
+  files nothing deletes, which re-point their importers (owed on the import line), from the guard's
   own tree (`applied`), and runs each edited test as its edit leaves it; a named move lands `at` a
   line of its `to`; an applied JSON edit must parse; npm's lock is held to npm. The 92 entries whose
   names are not exact yet are marked, and owed anew below by area.
@@ -432,11 +433,11 @@ for TS and the JSON they read, a parse for JSON nothing reads, and review for Ma
   compute to call a row stale, and per (b) no static check finds exactness. A PR that made names
   exact would also edit two files for one fact. Rejected.
 - (d) The entry says it. An edit, or a named move, marked `anchors` is not exact yet. The dry run
-  applies every other entry, and leaves an anchored entry's own names unapplied (its file still
-  takes its other entries' cuts): it keeps what the entry loads and sets aside a test it cuts,
-  whole, as it did for every edit until now. The mark sits on the entry it describes, so making the
-  names exact and dropping the mark is one change in one place. The guard's checks still read every
-  name. Chosen.
+  applies every other entry but a move of a file nothing deletes (owed on the import line), and
+  leaves an anchored entry's own names unapplied (its file still takes its other entries' cuts): it
+  keeps what the entry loads and sets aside a test it cuts, whole, as it did for every edit until
+  now. The mark sits on the entry it describes, so making the names exact and dropping the mark is
+  one change in one place. The guard's checks still read every name. Chosen.
 
 **Found by applying.** This is the item's purpose: breaks that would have shown up first inside the
 window showed up here.
