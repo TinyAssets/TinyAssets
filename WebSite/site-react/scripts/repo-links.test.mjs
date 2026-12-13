@@ -68,31 +68,32 @@ test("reads a page's payload as Next writes it, inline and in its index.txt", ()
 
 /**
  * What the check promises for a link to `docs` followed by `after`, in a value or a `document`.
- * Its own prose rules, written here by hand: a link stops at whitespace, a mark or a `${`. In a
- * value, past the stop the browser drops tabs, CRs and LFs, encodes marks and reads on with any
- * other character; the check ends a value's link at other whitespace, as prose ends a URL there
- * (the browser would encode it), and refuses the link where the browser would add anything but
- * marks before that. A `${` the browser reaches adds its `$`. In a document, closing punctuation
- * at the link's end ends a sentence. Where the link reads as it stops, its path is where the
- * URL standard's parser (Node's `URL`) takes the browser, `%xx` decoded, with no trailing `/`.
+ * Its own prose rules, written here by hand: a link stops at whitespace, a mark or a `${`, and
+ * its path is where the URL standard's parser (Node's `URL`) takes the browser, `%xx` decoded,
+ * with no trailing `/`. In a document, closing punctuation at the link's end ends a sentence. In
+ * a value, the browser reads on past the stop up to other whitespace or the text's end, where the
+ * check ends a value's link as prose ends a URL, less a run of marks, tabs, CRs and LFs before
+ * that end; where that reading's path is not the link's, the link is refused.
  */
 function promised(after, document = false) {
+  const tree = `/${REPO}/tree/main`;
+  const pathOf = (link) => {
+    const { pathname } = new globalThis.URL(`${URL}/tree/main/${link}`);
+    assert.ok(pathname.startsWith(tree), pathname);
+    const path = pathname.slice(tree.length + 1);
+    let decoded = path;
+    try {
+      decoded = decodeURIComponent(path);
+    } catch {}
+    return decoded.replace(/\/+$/, "");
+  };
   const stop = after.search(/[\s"`<>]|\$\{/);
   const written = `docs${stop < 0 ? after : after.slice(0, stop)}`;
-  const added = stop < 0 ? "" : after.slice(stop).split(/[^\S\t\r\n]/)[0].replace(/[\t\r\n]/g, "");
-  if (!document && /[^"`<>]/.test(added)) {
-    return ENDLESS;
+  if (document) {
+    return pathOf(written.replace(/[.,:;!]+$/, ""));
   }
-  const link = document ? written.replace(/[.,:;!]+$/, "") : written;
-  const { pathname } = new globalThis.URL(`${URL}/tree/main/${link}`);
-  const tree = `/${REPO}/tree/main`;
-  assert.ok(pathname.startsWith(tree), pathname);
-  const path = pathname.slice(tree.length + 1);
-  let decoded = path;
-  try {
-    decoded = decodeURIComponent(path);
-  } catch {}
-  return decoded.replace(/\/+$/, "");
+  const browsed = `docs${after}`.split(/[^\S\t\r\n]/)[0].replace(/[\t\r\n"`<>]+$/, "");
+  return pathOf(browsed) === pathOf(written) ? pathOf(written) : ENDLESS;
 }
 
 /**
@@ -121,6 +122,17 @@ test("refuses a value's link to a path where the browser reads on past its end",
   }
   assert.deepEqual(paths('x="/tree/main/docs\\r\\n/gone.md"', BUNDLE), [ENDLESS]);
   assert.deepEqual(paths('x="/tree/main/docs\\"\\n/gone.md"', BUNDLE), [ENDLESS]);
+  // A value's link that stops before its repository's name or route is read on as the browser
+  // reads it: one that then reaches this repository and asks otherwise is refused.
+  for (const value of [`${URL}\n/tree/main/gone.md`, `${URL}/\n/tree/main/gone.md`,
+                       `https://github.com/TinyAssets/\tTinyAssets/blob/main/gone.md`]) {
+    assert.deepEqual(paths(row(0, { href: value }), PAYLOAD), [ENDLESS], JSON.stringify(value));
+  }
+  assert.deepEqual(paths('x="https://github.com/TinyAssets/Tiny\\nAssets/tree/main/x"', BUNDLE),
+                   [ENDLESS]);
+  // Another repository's link asks nothing of this one, however the browser reads it on.
+  assert.deepEqual(paths(row(0, { href: "https://github.com/someone/else/blob/main/a\n/b" }),
+                         PAYLOAD), []);
   for (const [value, read] of [[`${URL}/tree/main/docs\n`, "docs"],
                                [`${URL}/tree/main/docs\n next`, "docs"],
                                [`${URL}/tree/main/docs\r\n`, "docs"],
@@ -243,10 +255,14 @@ test("fails what names GitHub or the repository outside every link it reads", ()
   for (const text of ["notgithub.com/TinyAssets/TinyAssets/blob/main/z", "TinyAssets%2fTinyAssets",
                       "repo: tinyassets/TINYASSETS", "\uff34inyAssets/TinyAssets",
                       `https://codeload.github.com/${REPO}/zip/main`, "git\nhub.com/x",
-                      `https://tinyassets.io/?u=${URL}`]) {
+                      `https://tinyassets.io/?u=${URL}`,
+                      `https://github.com/login?return_to=/${REPO}/tree/main/x`,
+                      `https://github.com/about#${REPO}`]) {
     for (const [code, options] of [[text, { file: "llms.txt" }], [row(0, { a: text }), PAYLOAD],
                                    [`x=${JSON.stringify(text)}`, BUNDLE]]) {
-      assert.ok(paths(code, options).includes(UNSEEN), `${options.file}: ${JSON.stringify(text)}`);
+      const found = paths(code, options);
+      assert.ok(found.length > 0 && found.every((each) => each === UNSEEN),
+                `${options.file}: ${JSON.stringify(text)}: ${found}`);
     }
   }
 });
