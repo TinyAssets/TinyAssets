@@ -107,8 +107,9 @@ the deploy kit's copies and the Workers' configs.
 - [x] ~~Each ceiling's share of the 10 GB room gets its reason (`untangle/fact15-caps`), and a
   guard holds every cap and retention in source to `limits-audit.md` (`untangle/limits-guard`).~~
   Done in part: the shares in `fact15-caps.md`; the guard (`limits-guard.md`) holds every
-  named number in source to `limits-audit.md`, as a cap or no cap, and each row's class to
-  Fact 15's kinds. Not done: the literal caps and three caps of no Fact 15 kind, owed in
+  named number in source and every number in the JSON records to `limits-audit.md`, as a
+  cap or no cap, and each row's class to Fact 15's kinds, or to a branch an unticked owed line
+  owes its fix. Not done: the literal caps and three caps of no Fact 15 kind, owed in
   `limits-guard.md`'s Owed.
 - [x] ~~`tasks.md` Step 5's call-11 line (#5730) is ticked by whichever of
   `untangle/fact15-defaults-2`, `untangle/fact15-caps` and `untangle/limits-guard` lands last,

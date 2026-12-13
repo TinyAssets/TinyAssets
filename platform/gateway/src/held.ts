@@ -50,8 +50,10 @@ export const GATEWAY_POOL_SLOTS = 16;
  * The gateway's calls waiting for slots at once, in each class (larger holds, one-unit
  * holds): the memory a waiter holds. It holds no units and no body (its bytes are read only
  * under units it holds, `readHeld`), only its request's head, which Cloudflare holds to
- * 128 KB: 64 hold at most 8 MiB, inside what the isolate's 128 MB leaves past the pool's
- * 64 MiB and the idle set's 12 MiB. One more is refused `busy` at once.
+ * 128 KB of headers and a 16 KB URL (developers.cloudflare.com/workers/platform/limits/,
+ * read 2026-12-13): a class's 64 hold at most about 9 MiB, both classes about 18 MiB, inside
+ * what the isolate's 128 MB leaves past the pool's 64 MiB and the idle set's 12 MiB. One more
+ * is refused `busy` at once.
  */
 export const GATEWAY_WAITERS = 64;
 /**

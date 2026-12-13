@@ -72,9 +72,11 @@ lacked.
   as no cap or written so the guard can (review 6318768337).
 - **A row** (six cells) ties what its Where cell names: a code span that is a path sets the file
   for the names after it, and each name resolves through that file's imports to where it is
-  defined. A record's name ties each of its number fields. Each tied number must be stated in
-  the row's Value cell in the Where cell's order, each found from where the one before it was,
-  as the audit writes numbers: grouped or plain; a whole or exact binary unit (`4 MiB`,
+  defined. A record's name ties each of its number fields. Each tied number, in the Where
+  cell's order, is the next figure the row's Value cell states after the last one matched, or
+  that same figure again to the same end (a constant's copy in another unit); a figure inside
+  parentheses is an aside the matcher skips (review 6319086036, below). A figure states a
+  number as the audit writes numbers: grouped or plain; a whole or exact binary unit (`4 MiB`,
   `256 Ki units`, `1 PiB`); a time (a name ending `_S`, `_MS`, `_DAYS`, `...S`, `...Ms`) with
   its unit, in any unit it is exact in. A row naming a constant or static whose number the
   guard cannot work out (`Number("9")`) fails "cannot work out its number"; only a name that
@@ -172,8 +174,9 @@ lacked.
 cap the guard did not read: the gateway named neither, so 64 of its calls waited a class and
 one more was refused `busy`, with no row. The default is gone: the pool takes every figure
 from its Worker by name, and the gateway's is `GATEWAY_WAITERS`, 64, a technical ceiling of
-the memory a waiter holds (its request's head, at most Cloudflare's 128 KB, since its body is
-read only under the units it holds: 8 MiB in all, inside what the isolate's 128 MB leaves),
+the memory a waiter holds (its request's head, at most Cloudflare's 128 KB of headers and a
+16 KB URL, since its body is read only under the units it holds: about 9 MiB a class, 18 MiB
+both, inside what the isolate's 128 MB leaves; review 6319086036 added the URL),
 as `OWNER_WAITERS` is the owner's. The rest of the parameter defaults holding a number
 (36 in Worker and runner source, read by a scan) are offsets, modes, statuses and named
 constants' passes, but the validators' `max = 1024`, owed to `untangle/limits-literals`.
@@ -204,9 +207,50 @@ ceiling with its real reason, or nothing), fixed here or owed below:
   when it is ended, and how each engine ends a hook is research first (Fact 14). Owed to
   `untangle/hook-timeout-setting`.
 
+### Value matching, the JSON records and the Summary (review 6319086036)
+
+- **Research (Fact 14): which figure a number may match.** Each tied number was found anywhere
+  after the one before it, so a figure the cell states for another reason stood in for it:
+  `GATEWAY_POOL_SLOTS` set to 4 passed "16 slots of 4 MiB", and `MANIFEST_PARTS` set to 64
+  passed "16,384 objects of 4 MiB (64 GiB)". Two rules hold a number to the next figure: name
+  every figure a cell states (a unit's 4 MiB is `UNIT_BYTES`, but 64 GiB is a product and
+  "1.78 MiB" a quotient, no constant), or treat a figure inside parentheses as an aside the
+  matcher skips. The second fits the audit as written: asides were already in parentheses in
+  most rows, and a derived figure needs no name. Chosen: the next figure outside parentheses,
+  or the last one again to the same end (`EGRESS_DEADLINE_S` and `_MS` both "30 s"; never
+  the `16` of "16 KiB" for `ENDPOINTS_MAX`, which the first prototype let through). Applied
+  across the audit: 22 rows rewritten so each tied figure stands outside parentheses in the
+  Where cell's order (the owner's settings' ranges, `PAGE_BYTES`, `TIMER_MOST_MS`,
+  `ACTION_LIMITS`, `POLICY_LIMITS`, the names row, `SETTLED_WITHIN_S`, `MIN_RATE`,
+  `LEASE_LIVED`, the egress scope's nine, `EDIT_BYTES_MAX`). The guard's tests hold
+  "16 slots of 4 MiB" failing for 4.
+- **Every number in the JSON records is a finding**: each number in `sources/records/*.json`
+  and `contract/*.json` (but `package.json`), by its key path, tied by a row or listed as no
+  cap, as a source constant is; 18 numbers, so landed here (Fact 17), not owed. New rows:
+  Codex's `cli.definition.instructions.max_bytes` 32,768 (vendor limit, Codex's own
+  instructions limit, cited with its read date), Claude Code's 1,048,576 (technical ceiling,
+  the record's `limit.why`), `contract/apps.json` `cuts` (Claude Code keeps 4,096 characters of
+  a server's instructions, a vendor limit), OpenRouter's `fallbacks.most` 3 (vendor limit) and
+  Codex's `cli.login.device.expires` 900 s (the platform's own bound on a browser sign-in on a
+  device, a technical ceiling). Listed as `protocol`: the wake kinds' `verify_error_code` and
+  `token_dead` statuses, OpenRouter's `credit.none_when` and `credit.refused`; the kind's
+  bullet names a vendor's codes a record reads. `OUTSIDE_HOST_WORDS` (words built from
+  `REFUSED_SUFFIXES`) is listed as `shown`. A JSON finding's line is now found key by key,
+  each from the one before it.
+- **The Summary's counts** are held by the guard to the rows it parses (an owed class counts
+  as "none (owed)"), and the audit says so in place of "Counted by a script".
+- **An owed class's branch** is held to an unticked owed line naming it in
+  `docs/decisions/**/*.md`, as `scripts/review_checks.py` reads owed lines (a continuation line
+  is more indented and is no bullet).
+- **`MAX_FORGET`** no longer refuses: `forgetRevoked` forgets the first 100 clients named and
+  answers the rest (`rest`) for the next call, so the row's `page` holds.
+- **`GATEWAY_WAITERS`' reason** counts Cloudflare's 16 KB URL beside its 128 KB of headers
+  (developers.cloudflare.com/workers/platform/limits/, read 2026-12-13): about 9 MiB a class.
+
 ### Mutation runs
 
-Each run once on this branch, then restored with `sed` (file hashes compared before and after).
+Each run once on this branch, then restored (with `sed`, file hashes compared before and after; from
+review 6319086036 by a script writing each file back, `git status` compared).
 Before the audit's fixes the guard failed on main with 390 problems: 28 rows and 362 untied
 numbers (failing first).
 
@@ -224,6 +268,11 @@ numbers (failing first).
 | `sources/records/claude-code.json` `cli.login.expires.s` 600 to 601 (after review 6318960590) | fails: `limits-audit.md:366: sources/records/claude-code.json cli.login.expires.s is 601, which the row's Value cell does not state in the Where cell's order: "600 s"` |
 | `contract/wake-kinds.json` `verify_timeout_ms` 10000 to 20000 | fails: `kinds.0.push.events.verify_timeout_ms is 20000, which the row's Value cell does not state` |
 | `GATEWAY_WAITERS` written `parseInt("64")` | fails: `limits-audit.md:331: gateway/src/held.ts GATEWAY_WAITERS: cannot work out its number` |
+| `GATEWAY_POOL_SLOTS` 16 to 4 (review 6319086036) | fails: `limits-audit.md:332: gateway/src/held.ts GATEWAY_POOL_SLOTS is 4, which is not the next figure the row's Value cell states (its asides in parentheses skipped), in the Where cell's order: "16 slots of 4 MiB"` |
+| `MANIFEST_PARTS` 16,384 to 64 | fails: `limits-audit.md:535: contract/src/limits.ts MANIFEST_PARTS is 64, which is not the next figure ...: "16,384 objects of 4 MiB (64 GiB)"` |
+| `sources/records/codex.json` `max_bytes` 32768 to 1024 | fails: `limits-audit.md:370: sources/records/codex.json cli.definition.instructions.max_bytes is 1024, which is not the next figure ...` |
+| the Summary's vendor limit 18 to 17 | fails: `limits-audit.md:158: the Summary counts vendor limit 17, and the rows hold 18` |
+| `RUN_FALLBACKS`' class owed to `untangle/nobody` | fails: `limits-audit.md:322: untangle/nobody is owed by no unticked owed line: give it one, or class the row` |
 
 The guard's own tests hold the rest: a renamed constant's changed value, a number both tied and
 listed, an entry naming nothing, a row naming a constant through the file that imports it, a
