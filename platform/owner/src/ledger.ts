@@ -159,6 +159,12 @@ export function pairRoom(a: string, b: string): string {
 }
 
 /**
+ * A recipient row's states before its agent read it: queued, rung (`woken`), or held back by
+ * the agent's own wake cap (`held_cap`).
+ */
+const UNREAD: readonly string[] = Object.freeze(["queued", "woken", "held_cap"]);
+
+/**
  * The mail to the owner's own agents that no run has taken: each agent's rows by
  * `recipients_by_state`, an index seek an agent.
  */
@@ -1095,8 +1101,8 @@ export class Ledger {
     ).one();
   }
 
-  /** A registered agent, enabled or not. */
-  #agent(agentId: string): Agent | undefined {
+  /** A registered agent, enabled or not. A read. */
+  agent(agentId: string): Agent | undefined {
     return this.#sql.exec<Agent>(
       "SELECT * FROM outside_agents WHERE agent_id = ?", agentId,
     ).toArray()[0];
@@ -1351,7 +1357,7 @@ export class Ledger {
       if (!ringingMethods().includes(method)) {
         this.#suppress(agentId, "delivery_method", now);
       }
-      return this.#agent(agentId)!;
+      return this.agent(agentId)!;
     });
   }
 
@@ -1382,7 +1388,7 @@ export class Ledger {
     printable(reason, 200, "reason");
     const sql = this.#sql;
     return this.#storage.transactionSync(() => {
-      if (this.#agent(agentId) === undefined) {
+      if (this.agent(agentId) === undefined) {
         throw new Refusal("refused", "agent not found");
       }
       this.#erase(agentId, true);
@@ -1392,7 +1398,7 @@ export class Ledger {
                agentId);
       this.#failSent(agentId, now);
       this.#suppress(agentId, "disabled", now);
-      return this.#agent(agentId)!;
+      return this.agent(agentId)!;
     });
   }
 
@@ -1405,7 +1411,7 @@ export class Ledger {
   remove(agentId: string, now: number = clock()): { agent_id: string; messages: number } {
     const sql = this.#sql;
     return this.#storage.transactionSync(() => {
-      const agent = this.#agent(agentId);
+      const agent = this.agent(agentId);
       if (agent === undefined) {
         throw new Refusal("refused", "agent not found");
       }
@@ -1456,7 +1462,7 @@ export class Ledger {
       ).toArray().length) {
         throw new Refusal("refused", "agent not found");
       }
-      return this.#agent(agentId)!;
+      return this.agent(agentId)!;
     });
   }
 
@@ -2507,17 +2513,33 @@ export class Ledger {
    * now, or gone with its agent; one read stays the reader's.
    */
   withdraw(messageId: string, agentId: string, now: number = clock()): boolean {
-    const state = this.#sql.exec<{ state: string }>(
-      "SELECT state FROM ledger_recipients WHERE message_id = ? AND agent_id = ?", messageId,
-      agentId).toArray()[0]?.state;
-    // Unread: queued, rung (`woken`), or held back by the agent's own wake cap (`held_cap`).
-    const unread = state === undefined || ["queued", "woken", "held_cap"].includes(state);
-    if (state !== undefined && unread) {
+    const state = this.#stateOf(messageId, agentId);
+    const unread = state === undefined || UNREAD.includes(state);
+    if (unread) {
       this.#restate("UPDATE ledger_recipients SET state = 'failed', unacked = 0, changed_at = " +
                       "?, failed_reason = ? WHERE message_id = ? AND agent_id = ?", now,
                     DUE_PASSED, messageId, agentId);
     }
     return unread;
+  }
+
+  /**
+   * Whether the agent `agentId` has read the mail `messageId`, by its recipient row: true once
+   * read or acked; false while unread (`UNREAD`), once failed unread (withdrawn, or never
+   * delivered), or gone with its agent; null once the agent replied to it, the mail answered.
+   * A read.
+   */
+  handoffRead(messageId: string, agentId: string): boolean | null {
+    const state = this.#stateOf(messageId, agentId);
+    return state === "replied" ? null
+      : state !== undefined && state !== "failed" && !UNREAD.includes(state);
+  }
+
+  /** The state of the mail `messageId`'s recipient row for `agentId`, if it has one. A read. */
+  #stateOf(messageId: string, agentId: string): string | undefined {
+    return this.#sql.exec<{ state: string }>(
+      "SELECT state FROM ledger_recipients WHERE message_id = ? AND agent_id = ?", messageId,
+      agentId).toArray()[0]?.state;
   }
 
   /**
@@ -2826,7 +2848,7 @@ export class Ledger {
     const sql = this.#sql;
     return this.#storage.transactionSync(() => {
       const agent = origin === null
-        ? (typeof request.agent_id === "string" ? this.#agent(request.agent_id) : undefined)
+        ? (typeof request.agent_id === "string" ? this.agent(request.agent_id) : undefined)
         : this.subscriber(origin);
       const kind = agent === undefined ? null : kindFor(agent.delivery_method);
       const push = kind?.push ?? null;
@@ -2971,7 +2993,7 @@ export class Ledger {
         "WHERE a.disabled_reason IS NULL AND (c.expires_at IS NULL OR c.expires_at > ?) AND " +
         (board ? "c.board = 1" : "EXISTS (SELECT 1 FROM json_each(c.rooms) WHERE value = ?)") +
         " ORDER BY a.agent_id", ...(board ? [now] : [now, collection]),
-    ).toArray().filter((agent) => rings(this.#agent(agent.agent_id)!));
+    ).toArray().filter((agent) => rings(this.agent(agent.agent_id)!));
   }
 
   /**
@@ -3102,7 +3124,7 @@ export class Ledger {
       if (!this.#admitted()) {
         return { outcome: "held" };
       }
-      const agent = this.#agent(wake.agent_id);
+      const agent = this.agent(wake.agent_id);
       const live = agent !== undefined && rings(agent);
       if (!live || !this.#grants.live(agent.outside_client)) {
         this.#suppress(wake.agent_id, live ? "grant" : "agent", now);
