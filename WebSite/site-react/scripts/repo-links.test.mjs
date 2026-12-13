@@ -63,6 +63,27 @@ test("reads a bundle's parts of a link, and cannot read one built in the browser
   assert.deepEqual(linksIn(bundle, REPO, { bundle: true }).foreign, []);
 });
 
+test("cannot read a bundle's piece that stops at a folder and goes on with a computed part", () => {
+  const goesOn = [
+    '"".concat(d,"/tree/main/openspec").concat(tail)',
+    '"/tree/main/openspec"+tail',
+    '"/tree/main/openspec" + tail',
+    "`${d}/tree/main/openspec${tail}`",
+    '"".concat(d,"/tree/main/openspec",tail)',
+    `"${URL}/tree/main/openspec"+tail`,
+    `"${URL}".concat(tail)`,
+  ];
+  for (const piece of goesOn) {
+    assert.deepEqual(paths(piece, { bundle: true }),
+                     ["it goes on with a part built in the browser"], piece);
+  }
+  for (const [piece, path] of [['"".concat(d,"/tree/main/openspec"),plan:x', "openspec"],
+                               ['s={a:"/tree/main/openspec",b:"/blob/main/LICENSE"}', "openspec"],
+                               [`p=JSON.parse('{"repo":"${URL}"}'),q=1`, ""]]) {
+    assert.equal(paths(piece, { bundle: true })[0], path, piece);
+  }
+});
+
 test("fails each link it cannot read, each path main does not hold, each other repository", () => {
   const held = (path) => ["", "docs", "docs/x"].includes(path);
   const files = [

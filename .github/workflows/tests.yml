@@ -589,8 +589,8 @@ jobs:
     #
     # timeout-minutes is a watchdog, about 6 x the slowest measured time as the platform legs'
     # are, held under the queue's ceiling (`required-tests`' watchdog). The legs job took 29 s
-    # at its slowest and the checks 109 s before they built the site, whose build took 59 s at
-    # most (`site`'s watchdog): about 170 s, so 16 minutes. The dry run's legs, whose slowest
+    # at its slowest and the checks 175 s once they built and checked the site (job
+    # 151085157256, the first such run), so 18 minutes. The dry run's legs, whose slowest
     # took 436 s (owner 2/2, run 45092062586), would pass the ceiling at 6 x, so they have the
     # ceiling less the legs job's. In 300 Tests runs from 2026-11-21 to 2026-11-23
     # (docs/decisions/untangle-2026-11/dry-run-timeout.md).
@@ -642,7 +642,7 @@ jobs:
   cutover-dry-run-checks:
     name: cutover-dry-run-checks
     runs-on: ubuntu-latest
-    timeout-minutes: 16
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
@@ -665,6 +665,14 @@ jobs:
         working-directory: platform
       - run: pip install -r scripts/process-requirements.txt
       - run: python -m pytest --noconftest -q -p no:cacheprovider scripts/tests
+      # The site on its own Node and caches, as `site` and deploy-site-react build it.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: |
+            WebSite/design-system/package-lock.json
+            WebSite/site-react/package-lock.json
       - run: npm ci && npm run build
         working-directory: WebSite/design-system
       - run: npm ci && npm run build && npm run check:links

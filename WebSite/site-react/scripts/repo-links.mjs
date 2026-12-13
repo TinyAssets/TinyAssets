@@ -3,9 +3,11 @@
  * main the tree holds (`git ls-files --cached`). It reads what ships, not how the source spells
  * it: the export prerenders every page, so a page's links are in its HTML and its payload as full
  * URLs however the source built them. A client bundle holds the parts of a link a page builds in
- * the browser, so each route of a ref in one is read as well, and one with no literal path after
- * it fails. So do a route of the repository the check cannot read, a ref other than main, and a
- * GitHub repository other than the legal record's `platform_repo` named in a page or text file.
+ * the browser, so each route of a ref in one is read as well, and one the browser goes on to
+ * complete fails: no literal path after it, or a `${`, `+`, `.concat(` or further `.concat`
+ * argument after its string. So do a route of the repository the check cannot read, a ref other
+ * than main, and a GitHub repository other than the legal record's `platform_repo` named in a
+ * page or text file.
  *
  *   npm run check:links    (after `npm run build`)
  */
@@ -29,6 +31,26 @@ const WRITTEN = new RegExp(String.raw`(?<![\w.-])(?:https?:)?(?://)?(?:www\.)?` 
                            String.raw`/([\w.-]+)/([\w.-]+)(${GOES_ON})`, "g");
 /** In a bundle, a route of a ref standing apart from the host, as a compiled template leaves it. */
 const PART = new RegExp(String.raw`(?<=["'\x60}])/(${TREE.join("|")})/([\w.-]+)(${GOES_ON})`, "g");
+
+/** An open `.concat(` call's arguments, up to the one about to start. */
+const IN_CONCAT = /\.concat\((?:[^()"'\x60]|"[^"]*"|'[^']*')*,\s*$/;
+
+/**
+ * Whether a bundle's string piece, at `start` to `end` in `text`, goes on with a part the
+ * browser computes: a template's `${`, or after its closing quote a `+`, a `.concat(`, or one
+ * more argument of the `.concat(` it stands in (`"".concat(d, "/tree/main/x", tail)`).
+ */
+function continued(text, start, end) {
+  if (text[end] === "$") {
+    return true;
+  }
+  if (!["\"", "'", "\x60"].includes(text[end])) {
+    return false;
+  }
+  const after = text.slice(end + 1, end + 40);
+  return /^\s*(?:\+|\)?\s*\.concat\()/.test(after)
+    || (/^\s*,/.test(after) && IN_CONCAT.test(text.slice(Math.max(0, start - 400), start - 1)));
+}
 
 /** The owner and name of a GitHub repository's URL. */
 export function repositoryOf(url) {
@@ -54,9 +76,10 @@ function bare(path) {
  * names none, or `{ unread }` with why the check cannot hold it to the tree. `rest` is what
  * follows `owner/name` on github.com, or a route and what follows it in a bundle (`raw` false).
  */
-function route(rest, { raw = false, bundle = false } = {}) {
-  if (bundle && (rest.endsWith("/") || rest === "")) {
-    return rest === "" ? {} : { unread: "it goes on with a part built in the browser" };
+function route(rest, { raw = false, bundle = false, goesOn = false } = {}) {
+  if (bundle && (goesOn || rest.endsWith("/") || rest === "")) {
+    return rest === "" && !goesOn ? {}
+      : { unread: "it goes on with a part built in the browser" };
   }
   const path = bare(rest);
   if (raw) {
@@ -86,7 +109,7 @@ export function linksIn(text, repository, { bundle = false } = {}) {
   const links = [];
   const foreign = [];
   const wanted = repository.toLowerCase();
-  const rest = text.replace(WRITTEN, (link, host, owner, name, after) => {
+  const rest = text.replace(WRITTEN, (link, host, owner, name, after, at) => {
     const named = `${owner}/${name.replace(/\.git$/, "")}`;
     if (named.toLowerCase() !== wanted) {
       if (!bundle) {
@@ -94,12 +117,15 @@ export function linksIn(text, repository, { bundle = false } = {}) {
       }
       return " ";
     }
-    links.push({ link, ...route(after, { raw: host !== "github.com", bundle }) });
+    const goesOn = bundle && continued(text, at, at + link.length);
+    links.push({ link, ...route(after, { raw: host !== "github.com", bundle, goesOn }) });
     return " ";
   });
   if (bundle) {
-    for (const [link, kind, ref, after] of rest.matchAll(PART)) {
-      links.push({ link, ...route(`/${kind}/${ref}${after}`, { bundle }) });
+    for (const part of rest.matchAll(PART)) {
+      const [link, kind, ref, after] = part;
+      const goesOn = continued(rest, part.index, part.index + link.length);
+      links.push({ link, ...route(`/${kind}/${ref}${after}`, { bundle, goesOn }) });
     }
   }
   return { links, foreign };

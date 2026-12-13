@@ -64,8 +64,10 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      an object, a spread). In a bundle it also reads each route of a ref that stands apart
      from the host.
    - **What fails loudly (Fact 8):**
-     - a link that goes on with a part built in the browser (a route with no literal path
-       after it, or a path ending in `/`, in a bundle);
+     - a link that goes on with a part built in the browser: in a bundle, a route with no
+       literal path after it, a path ending in `/`, or a string followed by a template's `${`,
+       a `+`, a `.concat(` or one more argument of the `.concat(` it stands in (so
+       `"/tree/main/openspec"` and then a computed tail fails, though main holds `openspec`);
      - a ref other than main;
      - a route of the repository it does not read (only `pull/<n>` and
        `releases/download/<tag>/<asset>` name no path);
@@ -76,9 +78,10 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
    - **What it cannot see:** a route that client code computes itself, which is not in the
      export. No client component builds a repository link today.
    - **Where it runs:**
-     - in the `site` job on every PR (decision 4), on today's tree;
+     - in the `site` job on every PR (decision 4), on today's tree, after the site's tests;
      - in the dry run's checks job after the manifest is applied (`git rm`/`git mv`, so the
-       index is the cutover's tree).
+       index is the cutover's tree): the build and the check, not the site's tests, on the
+       site's Node 20 and caches.
      A link names main, which is today's tree until the cutover merges and the cutover's tree
      after, while a published site keeps linking it until its next deploy, so a link must hold
      in both.
@@ -93,8 +96,8 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      `ci/guards/legs.test.ts` (every event, no condition, `SITE_RESULT` read) and
      `required-checks.test.ts` (the gate needs it, and its watchdog fits).
    - Watchdogs at about 6 x the slowest measured run: `site` 6 minutes, from the deploy's
-     build at 59 s at its slowest; the dry run's checks job 11 to 16 minutes, for its 109 s plus
-     the build.
+     build at 59 s at its slowest; the dry run's checks job 11 to 18 minutes, from its first
+     run with the site, 175 s (job 151085157256). Its chain is 18 + 5, within the queue's 35.
    - The manifest's `tests.yml` edit names neither, so `site` and its needs line stay at the
      cutover, and the dry-run steps go with their job.
 5. **`rules.ts` owes nothing**, and the manifest's edit of it is exact: its docstring's last three
