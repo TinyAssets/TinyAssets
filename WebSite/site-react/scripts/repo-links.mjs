@@ -3,10 +3,11 @@
  * those names a path of main the tree holds (`git ls-files --cached`).
  *
  * The builder: every string of `SITE` that names the repository is allowed, and only those. Each
- * is the repository's URL (or that URL without its scheme), after nothing or a space, followed by
- * nothing, `.git`, `/pull/<n>`, `/releases/download/<tag>/<asset>`, or a route that names a path
- * (`TREE`) on main and a plain path the index holds (`AFTER`). A link's part after the URL is
- * allowed too, as a bundle holds it apart (`"".concat(d, "/tree/main/x")`).
+ * is the repository's URL (or that URL without its scheme), after nothing or `git clone `,
+ * followed by nothing, `.git`, `/pull/<n>`, `/releases/download/<tag>/<asset>`, or a route that
+ * names a path (`TREE`) on main and a plain path the index holds (`AFTER`), and names the
+ * repository once in every spelling. A link's part after the URL is allowed too, as a bundle
+ * holds it apart (`"".concat(d, "/tree/main/x")`).
  *
  * The export: every file is its raw text. An allowed string counts only where it stands exactly
  * between a pair that ends it in any context (`PAIRS`): a quote with the same run of backslashes
@@ -17,7 +18,10 @@
  * browser and GitHub may read it (`spellings`): it fails as a string the builder did not make. So
  * the check reads no URL: it knows the builder's strings and refuses any other. A script's
  * literal naming one that the script joins more onto (`joinedAfter`) fails as built in the
- * browser, and a script that does not parse fails.
+ * browser, and a script that does not parse fails. Markup that runs or rebases its links
+ * (`MOVES`: a `<base>`, `xml:base`, an `on…` handler or a `javascript:` URL) fails outright, as
+ * the export has none. What stays outside the rule: `site-spec-links.md` decision 3's "Where the
+ * rule ends".
  *
  *   npm run check:links    (after `npm run build`)
  */
@@ -66,8 +70,24 @@ const HOST = String.raw`(?<![\w.-])(?:www\.)?(?:github\.com|raw\.githubuserconte
  */
 const needles = (repository) => new RegExp(`${literal(repository.toLowerCase())}|${HOST}|` +
                                            String.raw`(?<![\w-])(?:${TREE.join("|")})[/\\]`, "g");
-/** What the check makes of a text that names the repository outside the builder's strings. */
-const UNMADE = "it names the repository, GitHub or a tree route outside lib/site.ts's strings";
+/**
+ * What the check makes of a text that names the repository outside the builder's strings, and
+ * where a bundled package's own GitHub link goes.
+ */
+const UNMADE = "it names the repository, GitHub or a tree route outside lib/site.ts's strings " +
+  "(a bundled package's own link goes in repo-links.mjs's THIRD_PARTY)";
+/** The files read as markup, for their inline scripts and `MOVES`. */
+const MARKUP = [".html", ".svg", ".xml"];
+/**
+ * Markup that runs or rebases its links, in any spelling: a `<base>` element, `xml:base`, an
+ * event handler's attribute (`on` and letters, then `=`, with no letter, digit, `_` or `-`
+ * before) or a `javascript:` URL, looked for in the text and its spellings, which are
+ * lowercased. The export's markup has none, so each fails outright rather than being read.
+ */
+const MOVES = /<base(?![\w-])|xml:base|(?<![\w-])on[a-z]+\s*=|javascript:/g;
+/** What the check makes of markup that runs or rebases its links. */
+const MOVED = "it runs or rebases a link in markup (a <base>, xml:base, an on… handler or " +
+  "javascript:), which the check does not read";
 /** What the check makes of a script's literal that the script joins more onto. */
 const BUILT = "it goes on with a part built in the browser";
 
@@ -114,18 +134,21 @@ export function builderStrings(lib) {
 
 /**
  * The strings the export may hold that name the repository at `url`: each of `strings` that names
- * it, each link's part after the URL, and `THIRD_PARTY`'s. Each of `strings` is held to `AFTER`
- * and its path to the tree (`held`); what does not hold is in `found`.
+ * it in any spelling, each link's part after the URL, and `THIRD_PARTY`'s. Each of `strings` is
+ * held to the URL after nothing or `git clone `, then `AFTER`, naming the repository once in
+ * every spelling, and its path to the tree (`held`); what does not hold is in `found`.
  */
 export function allowedOf(strings, url, held) {
   const bare = url.replace(/^https:\/\//, "");
   const repository = repositoryOf(url).toLowerCase();
   const found = [];
   const allowed = new Set(THIRD_PARTY);
-  for (const each of strings.filter((text) => text.toLowerCase().includes(repository))) {
-    const at = new RegExp(String.raw`^(?:.*\s)?(?:https://)?${literal(bare)}(.*)$`, "s").exec(each);
+  const names = (text) => spellings(text).map((each) => each.split(repository).length - 1);
+  for (const each of strings.filter((text) => names(text).some((count) => count > 0))) {
+    const at = new RegExp(String.raw`^(?:git clone )?(?:https://)?${literal(bare)}(.*)$`, "s")
+      .exec(each);
     const after = at === null ? null : AFTER.exec(at[1]);
-    if (after === null || each.toLowerCase().split(repository).length !== 2) {
+    if (after === null || names(each).some((count) => count !== 1)) {
       found.push(`lib/site.ts: ${each}: the check cannot read it: it is not the repository's ` +
                  "URL and a route the check reads");
       continue;
@@ -295,7 +318,7 @@ function scriptsOf(file, code) {
   if ([".js", ".mjs"].includes(extname(file))) {
     return [[code, file]];
   }
-  if (![".html", ".svg", ".xml"].includes(extname(file))) {
+  if (!MARKUP.includes(extname(file))) {
     return [];
   }
   return [...code.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
@@ -305,8 +328,9 @@ function scriptsOf(file, code) {
 
 /**
  * How the export's file `file`, holding `code`, fails: each text naming the repository, GitHub
- * or a tree route outside every allowed string between a pair, and each script literal naming
- * one that the script joins more onto. Also how many allowed strings it holds between a pair.
+ * or a tree route outside every allowed string between a pair, each script literal naming one
+ * that the script joins more onto, and, in markup, each of `MOVES` in its text or any spelling.
+ * Also how many allowed strings it holds between a pair.
  */
 export function scan(file, code, allowed, repository) {
   const plain = extname(file) === ".txt" && !file.endsWith("index.txt");
@@ -333,6 +357,13 @@ export function scan(file, code, allowed, repository) {
       const near = unseen.slice(Math.max(0, match.index - 20), match.index + 40);
       found.add(`${file}: …${near}…: ${UNMADE}`);
     }
+  }
+  // The first of the text and its spellings that holds one of `MOVES`, so each is named once.
+  const moved = MARKUP.includes(extname(file))
+    ? [code, ...spellings(code)].find((text) => text.search(MOVES) >= 0) : undefined;
+  for (const match of moved?.matchAll(MOVES) ?? []) {
+    found.add(`${file}: …${moved.slice(Math.max(0, match.index - 20), match.index + 40)}…: ` +
+              MOVED);
   }
   const names = (text) => spellings(text).some((each) => each.search(named) >= 0);
   for (const [script, name] of scriptsOf(file, code)) {

@@ -79,15 +79,17 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
    run as `npm run check:links` after the build).
    - **The builder's strings:** the check loads `SITE` through the site's own TypeScript
      (`builderStrings`; an import from outside `lib/` fails) and takes each of its strings that
-     names the repository. Each is the repository's URL, or that URL without its scheme, after
-     nothing or a space, followed by nothing, `.git`, `/pull/<n>`,
+     names the repository in any spelling. Each is the repository's URL, or that URL without
+     its scheme, after nothing or `git clone `, followed by nothing, `.git`, `/pull/<n>`,
      `/releases/download/<tag>/<asset>`, or a route that names a path (`blob`, `tree`, `raw`,
      `edit`, `commits`, `blame`) on main and a plain path (letters, digits and `-._~`, no `.` or
-     `..` segment) that git's index holds (`git ls-files --cached`). Any other string naming the
-     repository fails as unreadable, and a path main does not hold fails. A link's part after
+     `..` segment) that git's index holds (`git ls-files --cached`), and names the repository
+     once in every spelling (`spellings`, below). Any other string naming the repository fails
+     as unreadable, and a path main does not hold fails. A link's part after
      the URL is allowed too, as the minifier writes it apart (`"".concat(d, "/tree/main/x")`).
-     core-js's two GitHub links, which Next's polyfills bundle, are allowed exactly; its next
-     version fails until they are rewritten.
+     core-js's two GitHub links, which Next's polyfills bundle, are allowed exactly
+     (`THIRD_PARTY`); its next version fails, with a message naming `THIRD_PARTY` as the place
+     for a bundled package's own link.
    - **Where they count (`PAIRS`):** every file of the static export (`out/`) is its raw text. An
      allowed string counts only where it stands exactly between a pair:
      - a quote with the same run of backslashes before it on both sides: an attribute, JSON, a
@@ -123,6 +125,14 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      `.concat(` argument, the object of a `.concat()` with none, or a template's last
      substitution, the join's own value is followed in turn. Any other parent takes the value as
      it is. A script that does not parse fails, as does an export holding no allowed string.
+   - **Markup that runs or rebases its links (`MOVES`):** in a page, an SVG or XML, a `<base>`
+     element, `xml:base`, an event handler's attribute (`on` and letters, then `=`) or a
+     `javascript:` URL fails outright, in the text or any of its spellings, whatever it names.
+     Each runs or resolves a link the pairs cannot see: a handler joins onto an allowed string
+     (`onclick='location="…/tree/main/x"+"/gone.md"'`), and a `<base>` set to one makes a
+     relative link a path of the tree (`<a href="openspec/specs">`). Today's markup has none of
+     the four, so each is refused rather than read. Bundles and payloads are not held to it:
+     React DOM itself holds all four.
    - **Today's export:** 114 files hold 297 allowed strings between a pair, and nothing else
      names the repository, GitHub or a tree route (988 findings with no string allowed); no
      literal naming one is joined after. Of the 297: 147 between plain quotes (135 of `SITE`'s
@@ -138,15 +148,20 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
        (`[d, "/tree/main/x", tail].join("")`);
      - GitHub's routes that name no path are no needles, since the site has pages named like
        some (`/wiki/`, whose chunk is `app/wiki/page-….js`);
-     - a route client code fetches is not in the export.
+     - a route client code fetches is not in the export;
+     - a `<base>`, handler or `javascript:` URL a script makes in the browser is not read
+       (React DOM's own code holds all four), save a literal it joins onto, which
+       `joinedAfter` fails.
    - **Tests:** a model of the pairs written by hand. Every opener and closer of up to two
      characters, over the characters `PAIRS` holds and ten others, around an allowed string in a
      page, a payload and a plain file, must count as the model says (58,081 pairs of sides,
      and every run of up to four backslashes before a quote on each side); so must every ASCII
-     character and five others as either side. Review 6322497658's cases, every earlier round's
-     refused link, every spelling, every join, core-js and the builder's grammar each have a
-     case. Each change to `PAIRS` (each character added to a side, each removed, the quote
-     replaced) fails a test (662 of 662), as does each of the check's mutations (70 of 70).
+     character and five others as either side. Reviews 6322497658's and 6322825977's cases,
+     every earlier round's refused link, every spelling, every join, each of `MOVES` in each
+     markup kind and spelling (and none in a bundle, payload or prose), core-js and the
+     builder's grammar each have a case. Each change to `PAIRS` (each character added to a
+     side, each removed, the quote replaced) fails a test (662 of 662), as does each of the
+     check's mutations (87 of 87).
    - **Where it runs:**
      - in the `site` job on every PR (decision 4), on today's tree, after the site's tests;
      - in the dry run's checks job after the manifest is applied (`git rm`/`git mv`, so the

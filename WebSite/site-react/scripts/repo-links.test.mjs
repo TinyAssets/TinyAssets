@@ -10,7 +10,10 @@ import { PAIRS, allowedOf, builderStrings, indexHolds, problems, repositoryOf, s
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO = "TinyAssets/TinyAssets";
 const URL = `https://github.com/${REPO}`;
-const UNMADE = "it names the repository, GitHub or a tree route outside lib/site.ts's strings";
+const UNMADE = "it names the repository, GitHub or a tree route outside lib/site.ts's strings " +
+  "(a bundled package's own link goes in repo-links.mjs's THIRD_PARTY)";
+const MOVED = "it runs or rebases a link in markup (a <base>, xml:base, an on… handler or " +
+  "javascript:), which the check does not read";
 const BUILT = "it goes on with a part built in the browser";
 /** A builder's strings for the tests, with made-up paths, and the paths main holds of them. */
 const STRINGS = [URL, `github.com/${REPO}`, `git clone ${URL}.git`, `${URL}/tree/main/docs`,
@@ -18,9 +21,10 @@ const STRINGS = [URL, `github.com/${REPO}`, `git clone ${URL}.git`, `${URL}/tree
                  "https://tinyassets.io"];
 const held = (path) => ["docs", "docs/x", "openspec"].includes(path);
 const { allowed } = allowedOf(STRINGS, URL, held);
-/** How `code`, the export's file `file`, fails: `unmade` or `built` for each problem. */
+/** How `code`, the export's file `file`, fails: `unmade`, `built` or `moved` for each problem. */
 const fails = (code, file = "index.html") => [...new Set(scan(file, code, allowed, REPO).found
-  .map((each) => (each.endsWith(UNMADE) ? "unmade" : each.endsWith(BUILT) ? "built" : each)))];
+  .map((each) => (each.endsWith(UNMADE) ? "unmade" : each.endsWith(BUILT) ? "built"
+    : each.endsWith(MOVED) ? "moved" : each)))];
 const BUNDLE = "_next/static/chunks/a.js";
 const PAYLOAD = "developers/index.txt";
 /** A payload row of `value`, as Next writes one. */
@@ -64,7 +68,8 @@ test("holds each builder string to a route the check reads and a path main holds
   assert.deepEqual(allowed.filter((each) => each.startsWith("/")),
                    ["/tree/main/docs", "/blob/main/docs/x", "/tree/main/openspec", "/pull/1"]);
   for (const each of [`${URL}.git`, `${URL}/pull/12`, `${URL}/raw/main/docs/x`,
-                      `${URL}/releases/download/v1/app.apk`, `see ${URL}/blame/main/docs`]) {
+                      `${URL}/releases/download/v1/app.apk`, `git clone ${URL}/blame/main/docs`,
+                      `git clone github.com/${REPO}`]) {
     assert.deepEqual(allowedOf([each], URL, held).found, [], each);
   }
   assert.deepEqual(allowedOf([`${URL}/tree/main/gone`], URL, held).found,
@@ -77,7 +82,16 @@ test("holds each builder string to a route the check reads and a path main holds
                       `https://raw.githubusercontent.com/${REPO}/main/docs`,
                       `http://github.com/${REPO}`, `see:${URL}`, `${URL} and ${URL}/tree/main/docs`,
                       `${URL}/TinyAssets/TinyAssets`,
-                      `https://github.com/tinyassets/tinyassets`]) {
+                      `https://github.com/tinyassets/tinyassets`,
+                      // Review 6322825977: only `git clone ` may come before the URL, and the
+                      // repository is counted in every spelling.
+                      "https://github.com/TinyAssets/TinyAsset%73/tree/main/openspec/specs# " +
+                        "https://github.com/TinyAssets/TinyAssets",
+                      `see ${URL}/blame/main/docs`, `x ${URL}`, `git clone  ${URL}`,
+                      `${URL}/tree/main/docs/TinyAsset%73/TinyAssets`,
+                      `${URL}/tree/main/docs/${REPO}`,
+                      "https://github.com/TinyAssets/TinyAsset%73",
+                      "https://github.com/TinyAssets/TinyAsset\\u0073"]) {
     assert.match(allowedOf([each], URL, held).found.join(), /the check cannot read it/, each);
   }
 });
@@ -145,6 +159,37 @@ test("refuses review 6322497658's routes and attributes the browser reads on", (
     [`<svg><a href='${SAMPLE}<x'/></svg>`, "icon.svg"],
   ]) {
     assert.deepEqual(fails(code, file), ["unmade"], code);
+  }
+});
+
+test("refuses markup that runs or rebases a link, in any spelling, and only markup", () => {
+  // Review 6322825977: a handler's join and a <base> under an allowed string pass the pairs.
+  const onclick = `<a onclick='location="${URL}/tree/main/openspec"+"/gone.md"'>x</a>`;
+  const based = `<base href="${URL}/tree/main/openspec"><a href="specs/gone.md">x</a>`;
+  assert.deepEqual(fails(onclick), ["moved"]);
+  assert.deepEqual(fails(based), ["moved"]);
+  for (const [code, file] of [
+    ['<a href="/x" ONCLICK="go()">x</a>', "index.html"], ['<a/onclick="go()">x</a>', "index.html"],
+    ['<a href="/x"onmouseover=go()>x</a>', "index.html"], ["<a onclick\n=go()>x</a>", "index.html"],
+    ['<svg><a onclick="go()"/></svg>', "icon.svg"], ['<BASE href="/">', "index.html"],
+    ['<a onclick =go()>x</a>', "index.html"], ["<a\nonclick=go()>x</a>", "index.html"],
+    ["<base/>", "index.html"], ['<g xml:base="/x"/>', "icon.svg"], ["<url>xml:base</url>", "a.xml"],
+    ['<a href="javascript:go()">x</a>', "index.html"], ['<a href="JavaScript:go()">x</a>', "a.xml"],
+    ['<a href="java&#x09;script:go()">x</a>', "index.html"],
+    ['<a href="java\nscript:go()">x</a>', "index.html"], ["<p>&lt;base href=x&gt;</p>", "a.html"],
+    ['<script>x="\\u003cbase href=/>"</script>', "index.html"],
+  ]) {
+    assert.deepEqual(fails(code, file), ["moved"], `${file}: ${code}`);
+  }
+  // Not markup: bundles hold all four in React DOM itself, and prose may name them.
+  for (const [code, file] of [
+    ['o.onload=()=>e(),x="xml:base",y="javascript:throw 1",z="<base"', BUNDLE],
+    ["- onclick= and <base> and javascript: are refused\n", "llms.txt"],
+    ['0:["$","base",null,{"onClick":"javascript:"}]\n', PAYLOAD],
+    ['<a href="/x" data-onclick="y" baseline="w">x</a>', "index.html"],
+    ["<p>on = off, a <basement></p>", "index.html"],
+  ]) {
+    assert.deepEqual(fails(code, file), [], `${file}: ${code}`);
   }
 });
 
