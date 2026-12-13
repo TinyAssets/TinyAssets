@@ -1385,10 +1385,75 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
         isUsingOverage: false } } },
       { seq: 2, at: 2, event: { type: "result", is_error: true, result: "limit reached" } }],
       end: { exit_code: 1 } });
+    // No call of key B its vendor refused is on record, so nothing says whose limit it was:
+    // it holds nothing (`#atLimit`), and its notice says so, not that a fire is held.
     expect(await schedules()).toEqual(due);
     expect(await vendorNotices()).toEqual([
-      expect.stringMatching(/^main: Claude refused a run on its API key for the vendor's own /),
+      expect.stringMatching(/^main: Claude refused a run on its API key: its report named a /),
       expect.stringMatching(/provider was busy/)]);
+    expect(await vendorNotices()).not.toContainEqual(
+      expect.stringMatching(/the fire starts no run before the reset/));
+    expect((await r.stub.noticeList(r.bind())).notices
+      .filter(({ type }) => type === "vendor_limit").map(({ said }) => said))
+      .toEqual([null, null]);
+  });
+
+  it("tells of a key's limit only a batch reported, with no refused call on record, in words " +
+     "that keep nothing off it, as its next fire is not held; and keeps the notice that holds " +
+     "while a limit of the key on record stands", async () => {
+    const [model] = await catalog(ANTHROPIC);
+    const r = await gated();
+    const b = await r.connect("sk-good");
+    await defineAgent(r.stub, r.bind(), "main", { engine: "pi", pin: keyPin(b), scopes: [] });
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
+    const reset = Math.floor(Date.now() / 1000) + 3 * 86_400;
+    // A run of `main` on key B whose vendor's limit its batch reports, after a call of it its
+    // vendor refused as `spend` says, or none.
+    const limited = async (spend: Record<string, unknown> | null) => {
+      const { start } = await ownerRun(r.stub, r.bind());
+      if (spend !== null) {
+        const egress = r.bind({ sandbox: {
+          kind: "egress", generation: 1, secret: hashed(secretOf(start)), token: verifyToken(
+            env.ROUTING_KEYRING, "egress", egressTokenOf(start.network!.network)!)!.hash } });
+        const { reservation } = await r.stub.egressOpen(egress, {
+          run: start.run, connection: b, method: "POST", path: "/v1/messages",
+          bytes_hint: 120 }) as { reservation: string };
+        expect(await r.stub.egressReserve(egress, { reservation, model: model!.id, tier: null,
+                                                    fallbacks: [] })).toMatchObject({ ok: true });
+        expect(await r.stub.egressSettle(egress, {
+          reservation, outcome: "complete", status: 429, bytes: 0, spend }))
+          .toEqual({ settled: true });
+      }
+      await r.stub.runEvents(runnerBinding(r, start), { frames: [
+        { seq: 1, at: 1, event: { type: "auto_retry_end", success: false,
+                                  finalError: "429 Rate limit exceeded" } }],
+        end: { exit_code: 1 } });
+    };
+    const told = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter(({ type }) => type === "vendor_limit").map(({ detail, said }) => ({ detail, said }));
+    const holds = /^main: pi refused a run on its API key .*the fire starts no run before /;
+    const unheld = /its report named a limit, .* none of its runs is kept off it/;
+    // No refused call of key B on record: its limit holds nothing, and its notice says so.
+    await limited(null);
+    expect(await told()).toEqual([{ detail: expect.stringMatching(unheld), said: null }]);
+    const [fire] = await fired(r);
+    expect(fire).toBeDefined();
+    expect(await r.sql("SELECT last_error FROM run_schedules")).toEqual([{ last_error: null }]);
+    // The fire's run served on key B, so its place is free again.
+    await r.stub.runEvents(runnerBinding(r, await startOf(r.stub, fire!)),
+                           { frames: [], end: { exit_code: 0 } });
+    // A call of key B its vendor refused for the key's own limit, on record: it holds.
+    await limited({ state: "failed", limit: "account", reset });
+    expect(await told()).toEqual([{ detail: expect.stringMatching(holds),
+                                    said: new Date(reset * 1000).toISOString() }]);
+    // Another run on key B, its limit reported with none on record, while that limit stands:
+    // its words, which hold nothing, are not told, and the fire is held.
+    await limited(null);
+    expect(await told()).toEqual([{ detail: expect.stringMatching(holds),
+                                    said: new Date(reset * 1000).toISOString() }]);
+    expect(await fired(r)).toEqual([]);
+    expect(await r.sql("SELECT last_error FROM run_schedules"))
+      .toEqual([{ last_error: VENDOR_HELD }]);
   });
 
   it("keeps a key's notice of its limit, and tells none that says nothing is kept off it, when " +

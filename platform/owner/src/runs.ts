@@ -1292,10 +1292,7 @@ export class Runs {
         "s.settled_at >= r.settled_at)",
       agent, client, VENDOR_LIMIT, now, unattended ? 1 : 0, unattended ? 1 : 0,
       now - VENDOR_WINDOW_S).toArray()
-      .filter((row) => {
-        const limit = row.credential === "api_key" ? this.#host.limitOf(row.id) : "account";
-        return limit !== null && limit !== "upstream";
-      });
+      .filter((row) => limitHolds(row.credential, this.#host.limitOf(row.id)));
   }
 
   /** How many runs are live at `place` (a device's away ones among them). A read. */
@@ -3265,18 +3262,17 @@ export class Runs {
   }
 
   /**
-   * In a unit: the owner told of the vendor's limit on `run` (`#letGo`), in the words of whose
-   * limit its vendor refused its calls for (`RunHost.limitOf`): an upstream provider's, which
-   * holds nothing (`#atLimit`), or a limit of the source's own, which holds, the reset beside
-   * the notice once one is stated. Its schedules are decided at each fire (`held`).
+   * In a unit: the owner told of the vendor's limit on `run` (`#letGo`), in the words of
+   * whether it holds the source (`limitHolds`, as `#atLimit` reads it) and whose it was
+   * (`RunHost.limitOf`), the reset beside the notice of one that holds once one is stated.
+   * Its schedules are decided at each fire (`held`).
    */
   #limited(run: RunRow, reset: number | null, now: number): void {
     const limit = this.#host.limitOf(run.id);
+    const holds = limitHolds(run.credential, limit);
     this.#letGo(run, now, {
       words: vendorNotice(run, servedRecord(run.source!)!.display_name, limit),
-      said: limit === "upstream" || reset === null ? null
-        : new Date(reset * 1000).toISOString(),
-      holds: limit !== "upstream" });
+      said: !holds || reset === null ? null : new Date(reset * 1000).toISOString(), holds });
   }
 
   /**
@@ -3284,9 +3280,9 @@ export class Runs {
    * (`RunHost.noticeVendorLimit`), one a `vendorSubject` (an agent, authority, engine and
    * credential): `told`, its words and what is beside them, kept as that notice, or, with
    * none told (a run served on its source), the notice let go. A holding notice told (`holds`,
-   * its limit the source's own, never read from its words) is always kept. Anything else, an
-   * upstream refusal's words or a let-go, is written only where `#atLimit` lists no limit of
-   * that engine and credential
+   * `limitHolds`'s, never read from its words) is always kept. Anything else, words of a limit
+   * that holds nothing or a let-go, is written only where `#atLimit` lists no limit of that
+   * engine and credential
    * at any place, read from the limit's own rows: a limit is a place's and the notice names
    * none. So neither a run served elsewhere nor an upstream refusal leaves a fire the limit
    * holds without its notice, and no upstream notice says nothing is kept off a source whose
@@ -3312,19 +3308,38 @@ function latest(one: number | null, other: number | null): number | null {
 }
 
 /**
+ * Whether a vendor's limit on a run with `credential` holds its source (ADR-034 decision 7),
+ * `limit` whose its key's egress door's receipts say it was (`RunHost.limitOf`): a sign-in's
+ * always, its vendor's own; a key's only where they name one of the key's own. An upstream
+ * provider's holds nothing, and with no refused call of the key's on record (a batch's report
+ * alone, or receipts `egress.ts` pruned) nothing says whose it was, so it holds nothing
+ * either: the key is tried again, and its next refusal is on record. The one rule:
+ * `Runs.#atLimit` holds by it, and `#limited` and `vendorNotice` tell by it, so no notice
+ * says a fire is held that is not, or not held that is.
+ */
+function limitHolds(credential: string | null, limit: RunLimit | null): boolean {
+  return credential !== "api_key" || (limit !== null && limit !== "upstream");
+}
+
+/**
  * The owner's notice that the vendor's limit met `row`, in the object's own words (the
  * vendor's own are the run's error, from the untrusted sandbox): which agent, which engine on
- * which credential, and what its limit does. Where its vendor said an upstream provider's
- * limit refused it (`limit`), that the provider was busy and nothing is kept off it; else
- * where the agent's runs go until the reset or a run served on the refused source
- * (`#atLimit`), and, where none can take them, what its schedules do (`Runs.held`). The reset,
- * a time the platform parsed from the VM's report (`resetAt`), is data beside the notice once
- * a batch states it, never its words: one notice an agent, sandbox, engine and credential,
- * however many runs and batches meet the limit.
+ * which credential, and what its limit does. Where it holds nothing (`limitHolds`), that none
+ * of its runs is kept off it, and why: an upstream provider was busy (`limit`), or no refused
+ * call of its key is on record. Else where the agent's runs go until the reset or a run
+ * served on the refused source (`#atLimit`), and, where none can take them, what its
+ * schedules do (`Runs.held`). The reset, a time the platform parsed from the VM's report
+ * (`resetAt`), is data beside the notice once a batch states it, never its words: one notice
+ * an agent, sandbox, engine and credential, however many runs and batches meet the limit.
  */
 function vendorNotice(row: RunRow, engine: string, limit: RunLimit | null): string {
   const subject = vendorSubject(row, engine);
-  if (limit === "upstream") {
+  if (!limitHolds(row.credential, limit) && limit !== "upstream") {
+    return `${subject}: its report named a limit, but no call of its key that its vendor ` +
+      "refused is on record, so nothing says whose limit it was and none of its runs is kept " +
+      "off it. A run may be refused again; its next refused call is kept on record.";
+  }
+  if (!limitHolds(row.credential, limit)) {
     return `${subject}: its vendor said the model's provider was busy, a limit of the ` +
       "provider's, not of this key or its billing, so nothing needs clearing and none of its " +
       "runs is kept off it. A run may be refused again while the provider is busy.";

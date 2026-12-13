@@ -17,23 +17,30 @@ import { parse, reporter, workerSources } from "../../ci/kit/sources";
  * needs' `notices` property, and its one caller.
  */
 const ALLOWED: Readonly<Record<string, readonly { file: string; in: string }[]>> = {
-  limitNotice: [{ file: "owner/src/notices.ts", in: "method Notices.limitNotice" },
-                { file: "owner/src/launch.ts", in: "property LauncherNeeds.notices" },
-                { file: "owner/src/launch.ts", in: "method Launcher.noticeVendorLimit" }],
-  noticeVendorLimit: [{ file: "owner/src/runs.ts", in: "method RunHost.noticeVendorLimit" },
-                      { file: "owner/src/launch.ts", in: "method Launcher.noticeVendorLimit" },
-                      { file: "owner/src/runs.ts", in: "method Runs.#letGo" }],
+  limitNotice: [{ file: "owner/src/notices.ts", in: "MethodDeclaration Notices.limitNotice" },
+                { file: "owner/src/launch.ts", in: "PropertySignature LauncherNeeds.notices" },
+                { file: "owner/src/launch.ts",
+                  in: "MethodDeclaration Launcher.noticeVendorLimit" }],
+  noticeVendorLimit: [{ file: "owner/src/runs.ts",
+                        in: "MethodSignature RunHost.noticeVendorLimit" },
+                      { file: "owner/src/launch.ts",
+                        in: "MethodDeclaration Launcher.noticeVendorLimit" },
+                      { file: "owner/src/runs.ts", in: "MethodDeclaration Runs.#letGo" }],
 };
 
+/** The members a name is placed in, each by its exact syntax kind. */
+const MEMBERS = new Set([ts.SyntaxKind.MethodDeclaration, ts.SyntaxKind.MethodSignature,
+                         ts.SyntaxKind.PropertySignature, ts.SyntaxKind.PropertyDeclaration]);
+
 /**
- * The nearest member `node` is in, as its kind, the class or interface it is of and its name
- * (`method Runs.#letGo`, `property LauncherNeeds.notices`), so a method and a property of one
- * name, or two classes' members, never pass for each other.
+ * The nearest member `node` is in, as its exact syntax kind, the class or interface it is of
+ * and its name (`MethodDeclaration Runs.#letGo`, `PropertySignature LauncherNeeds.notices`),
+ * so a method and a property of one name, an interface's property and a class's (a class
+ * merged with an interface of its name), or two classes' members, never pass for each other.
  */
 function within(node: ts.Node): string | undefined {
   for (let at: ts.Node | undefined = node.parent; at !== undefined; at = at.parent) {
-    const kind = ts.isMethodDeclaration(at) || ts.isMethodSignature(at) ? "method"
-      : ts.isPropertySignature(at) || ts.isPropertyDeclaration(at) ? "property" : undefined;
+    const kind = MEMBERS.has(at.kind) ? ts.SyntaxKind[at.kind] : undefined;
     if (kind !== undefined) {
       const of = at.parent;
       const owner = (ts.isClassDeclaration(of) || ts.isInterfaceDeclaration(of))
@@ -92,5 +99,11 @@ describe("the one way to a vendor's limit's notice", () => {
       "    return this.#o.notices.limitNotice(s, null, null, 1);\n  }\n}\n";
     expect(strays("owner/src/launch.ts", launch)).toEqual([
       "owner/src/launch.ts:6: limitNotice written outside its one caller"]);
+    const merged = "export interface LauncherNeeds {\n" +
+      "  readonly notices: Pick<Notices, \"limitNotice\">;\n}\n" +
+      "export class LauncherNeeds {\n" +
+      "  notices = this.o.notices.limitNotice(s, null, null, 1);\n}\n";
+    expect(strays("owner/src/launch.ts", merged)).toEqual([
+      "owner/src/launch.ts:5: limitNotice written outside its one caller"]);
   });
 });

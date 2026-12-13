@@ -30,6 +30,15 @@ subscription at its own time, and is held only where nothing else can take it.
   call-site guard reads only what is spelled: a type in a variable, an alias, `.call` or
   `state(type, subject, null)` passed it (review 6096b). A refusal in the store, where every
   path ends, fails closed whatever the call's spelling.
+- **Which limits hold (review 6096d, 2026-12-13).** `#atLimit` held a key's limit only where
+  its egress door's receipts name one of the key's own (`limitOf` account or unknown); with
+  no refused call on record (a batch's report alone, as Claude Code's `rate_limit_event`, or
+  receipts pruned) it held nothing. The notice's words and `#limited`'s `holds` and `said`
+  each read only "not upstream", so such a limit was told in the holding words ("the fire
+  starts no run before the reset") while its fires went to the key: the reviewer's path,
+  reproduced by `runs.test.ts`'s Claude Code key with a batch's reset and no receipt. Four
+  copies of one rule, which disagreed for that case; the readers that only report the kind
+  (a run's receipt, the canary's `probeState`) decide nothing.
 
 ## Decided
 
@@ -70,16 +79,21 @@ subscription at its own time, and is held only where nothing else can take it.
    reaches one by any spelling. `limitNotice` is reached through one run-host method,
    `noticeVendorLimit`, which only `Runs.#letGo` calls:
    - words told (a batch's or a refused call's settle's, `#limited`) are kept, replacing the
-     subject's notice, when their limit is the source's own (`#limited` passes the kind,
-     `holds`, as data: no notice's words are read to decide it, review 6096c), or when
-     `#atLimit` lists no limit of that engine and credential at any place;
+     subject's notice, when their limit holds (`#limited` passes it, `holds`, as data: no
+     notice's words are read to decide it, review 6096c), or when `#atLimit` lists no limit
+     of that engine and credential at any place;
    - a run served on the source, once settled, lets the subject's notice go, holding or
      upstream, only where `#atLimit` then lists no limit of it at any place.
-   So an upstream notice ("none of its runs is kept off it") is never told while a limit of
-   its subject stands: the owner sees one notice a key, never two that disagree (review
-   6096b). The notice names no place, and a limit is a place's (one sign-in in the sandbox
-   and on the owner's computer may be two accounts, `vendor-limit-move.md` decision 1), so
-   `#letGo` reads the limit's own rows rather than a second key in the notice's words.
+   So a notice of a limit that holds nothing ("none of its runs is kept off it") is never
+   told while a limit of its subject stands: the owner sees one notice a key, never two that
+   disagree (review 6096b). Whether a limit holds is one function, `limitHolds` (a
+   credential and `limitOf`): a sign-in's always; a key's only where its receipts name one of
+   the key's own, not an upstream provider's and not none. `#atLimit` holds by it, and
+   `#limited`'s `holds` and `said` and `vendorNotice`'s words tell by it, so no notice says
+   a fire is held that is not (review 6096d). The notice names no place, and a limit is a
+   place's (one sign-in in the sandbox and on the owner's computer may be two accounts,
+   `vendor-limit-move.md` decision 1), so `#letGo` reads the limit's own rows rather than a
+   second key in the notice's words.
    - **Three paths had let it go, or contradicted it, while the limit held a fire**
      (Fact 8): a run served at another place (review 6096); an upstream refusal on the same
      key, whose words replaced the holding notice (review 6096a); and the upstream words then
@@ -87,7 +101,9 @@ subscription at its own time, and is held only where nothing else can take it.
      variable, an alias, `.call` or `state(type, subject, null)` (review 6096b), so the
      refusal is the store's, which fails closed. `guards/vendor-notices.test.ts` now holds
      only that `limitNotice` and `noticeVendorLimit` are named nowhere but their one caller
-     each.
+     each, each place named by its member's exact syntax kind, its class or interface and its
+     name, so a method or a class's property of an allowed name does not pass for it
+     (reviews 6096c and 6096d).
    - **Every other remover of a notice, and why it cannot reach a `vendor_limit` one:**
      - `notices.ts`: `add`, `once`, `refused`, `state` and `outdated` throw on the type
        before any write; `saidGone`, whose only caller was the let-go, is gone; the private
@@ -125,7 +141,11 @@ subscription at its own time, and is held only where nothing else can take it.
    can: "Where none can when a schedule fires, the fire starts no run before the reset, a
    repeating one next at its first time after it; with no reset stated, its repeating
    schedules wait until a run is served on the refused one". The upstream notice says "none
-   of its runs is kept off it" for "its schedules keep their times". The sentence
+   of its runs is kept off it" for "its schedules keep their times". A key's limit with no
+   refused call on record has words of its own, which hold nothing as `#atLimit` holds
+   nothing: "its report named a limit, but no call of its key that its vendor refused is on
+   record, so nothing says whose limit it was and none of its runs is kept off it", with no
+   reset beside it. The sentence
    `place-rule.test.ts` holds gains the waiting run: "A run started before then, or a
    waiting one no other can take, may be refused again." Each stays under the notice's
    1,024 characters (`NOTICE_DETAIL`).
@@ -143,8 +163,9 @@ subscription at its own time, and is held only where nothing else can take it.
    limited one last. Direction 2: nothing engine-specific. Fact 15: only the vendor's stated
    reset or a run served on the source ends a limit (`#atLimit`), and only the owner's policy
    admits a key. Fact 8: every held fire keeps `VENDOR_HELD`, the notice stands while a
-   limit of its engine and credential does, at any place, and the store throws on any other
-   way to keep or let go a `vendor_limit` notice.
+   limit of its engine and credential does, at any place, its words say a fire is held only
+   where `limitHolds` holds it, and the store throws on any other way to keep or let go a
+   `vendor_limit` notice.
 
 ## What the recorders show
 
@@ -158,7 +179,9 @@ the place rule never met their fire (one decision, `#pick`'s, read at the fire);
 agent-wide let-go, tied to that hold, and the notice removers' separate calls, which let a
 holding notice go, or told an upstream one that contradicted it, while its limit held a fire
 (one store method, `limitNotice`, one notice a subject, reached only from `#letGo`, which reads
-`#atLimit`'s rows, the one record of the limits); `#pick`'s match of a limit to a source, now
+`#atLimit`'s rows, the one record of the limits); the rule of which limits hold, copied
+into `#atLimit`, `#limited` and the notice's words and disagreeing for a key's limit with no
+refusal on record (one function, `limitHolds`); `#pick`'s match of a limit to a source, now
 one function (`limitsOn`) that the hold reads too. Gone: `#hold`, `#lift`, `heldSubject`,
 `VENDOR_BUSY`, `VENDOR_HOLDS` (each with one reader left, inlined), `Notices.saidGone`, the host's
 `noticeOutdated` and `noticeSaidGone`; the call-site deny-list guard shrinks to holding the one

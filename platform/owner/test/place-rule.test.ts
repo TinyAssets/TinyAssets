@@ -22,10 +22,13 @@ import {
 } from "../src/runs";
 import { GRANT_LIMITS } from "../src/grants";
 import { served, signsIn } from "../../sources/src/served";
-import { gated, type Gated } from "./gateway-support";
+import { ANTHROPIC, catalog, gated, type Gated } from "./gateway-support";
+import { verifyToken } from "../../contract/src/routing-mac";
+import { egressTokenOf } from "../../contract/src/egress";
+import { secretOf } from "../../ci/workerd";
 import { dm, MCP, MUSE, signedIn } from "./ledger-support";
 import {
-  ALL_SCOPES, defineAgent, inboundEvent, keyPin, meteredFallback, ownerFile, ownerPlaces,
+  ALL_SCOPES, defineAgent, hashed, inboundEvent, keyPin, meteredFallback, ownerFile, ownerPlaces,
   ownerRun, ownerWaits, recorder, runBinding, runnerBinding, runnerSandbox, startOf,
 } from "./runs-support";
 import { drainDue, failure, gateFor, signinRecord, spaceOf } from "./support";
@@ -56,6 +59,25 @@ async function claudePlan(r: Gated): Promise<SandboxStart> {
   const { start } = await ownerRun(r.stub, r.bind(), CLAUDE, "claude");
   await claudeSignin(r, start, true);
   return start;
+}
+
+/**
+ * A call of `start`'s run on key `connection` that its vendor refused, as its egress door
+ * settles one: a limit of the key's own on record, so the key's limit holds (`limitHolds`).
+ */
+async function refusedCall(r: Gated, start: SandboxStart, connection: string): Promise<void> {
+  const [model] = await catalog(ANTHROPIC);
+  const egress = r.bind({ sandbox: {
+    kind: "egress", generation: 1, secret: hashed(secretOf(start)), token: verifyToken(
+      env.ROUTING_KEYRING, "egress", egressTokenOf(start.network!.network)!)!.hash } });
+  const { reservation } = await r.stub.egressOpen(egress, {
+    run: start.run, connection, method: "POST", path: "/v1/messages", bytes_hint: 120 }) as
+    { reservation: string };
+  expect(await r.stub.egressReserve(egress, { reservation, model: model!.id, tier: null,
+                                              fallbacks: [] })).toMatchObject({ ok: true });
+  expect(await r.stub.egressSettle(egress, {
+    reservation, outcome: "complete", status: 429, bytes: 0,
+    spend: { state: "failed", limit: "account" } })).toEqual({ settled: true });
 }
 
 /** The owner's notices of `type`, oldest first. */
@@ -497,16 +519,20 @@ describe("a vendor's limit", () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", { engine: "auto", scopes: [] });
     const client = await fullClient(r);
-    await r.connect("sk-good");
+    const key = await r.connect("sk-good");
     await meteredFallback(r.stub, r.bind());
-    // Claude Code's own report of the vendor's rate limit (`sources.test.ts`), no reset.
+    // Claude Code's own report of the vendor's rate limit (`sources.test.ts`), no reset, after
+    // a call of the key its vendor refused, on record: the key's limit holds (`limitHolds`).
     const limited = { seq: 1, at: 1, event: { type: "assistant", message: { content: [] },
                                               error: "rate_limit" } };
     const theirs = await clientRun(r, client, "c-1");
     expect(theirs).toMatchObject({ engine: "claude-code", credential: "api_key" });
-    await r.stub.runEvents(runnerBinding(r, await startOf(r.stub, theirs.run_id)),
+    const theirStart = await startOf(r.stub, theirs.run_id);
+    await refusedCall(r, theirStart, key);
+    await r.stub.runEvents(runnerBinding(r, theirStart),
                            { frames: [limited], end: { exit_code: 1 } });
     const { start } = await ownerRun(r.stub, r.bind());
+    await refusedCall(r, start, key);
     await r.stub.runEvents(runnerBinding(r, start), { frames: [limited], end: { exit_code: 1 } });
     expect((await told(r, "vendor_limit")).map((detail) => detail.split(": ")[0]).sort())
       .toEqual(["main", `main (in ${MUSE.client}'s sandbox)`]);
