@@ -83,7 +83,12 @@ export interface ImageSpec {
    * finds the image's Node on.
    */
   readonly engine_check: { readonly user: string; readonly path: string };
-  /** Where the engines' install and what it reads are staged in the image, gone after. */
+  /**
+   * Where the engines' install and what it reads are staged in the image, gone after. Each
+   * copy is a layer of its own, so the install may run on a copy's layer restored from E2B's
+   * cache: never under `/tmp`, which such a layer does not carry (run 49049745559), but under
+   * `/var/lib`, which a restored layer does (`template-pin.md`).
+   */
   readonly install_dir: string;
   readonly workspace: { readonly dir: string; readonly mode: number };
   /** Each engine the image installs, by what its install reads of its record. */
@@ -118,7 +123,7 @@ export function spec(): ImageSpec {
     runners: { dir: RUNNERS, mode: 0o755 },
     engines_dir: ENGINE_ROOT,
     engine_check: { user: `${POOL_PREFIX}0`, path: `${node.prefix}/bin:/usr/bin:/bin` },
-    install_dir: "/tmp/ta-install",
+    install_dir: "/var/lib/ta-install",
     workspace: { dir: WORKSPACE, mode: 0o2775 },
     engines: [...served().values()].filter(npmInstalled).map(installRecord),
   };
