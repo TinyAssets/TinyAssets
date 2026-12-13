@@ -23,9 +23,9 @@ import {
 import { GRANT_LIMITS } from "../src/grants";
 import { served, signsIn } from "../../sources/src/served";
 import { gated, type Gated } from "./gateway-support";
-import { MCP, MUSE, signedIn } from "./ledger-support";
+import { dm, MCP, MUSE, signedIn } from "./ledger-support";
 import {
-  defineAgent, keyPin, meteredFallback, ownerFile, ownerPlaces, ownerRun, ownerWaits, recorder,
+  ALL_SCOPES, defineAgent, keyPin, meteredFallback, ownerFile, ownerPlaces, ownerRun, ownerWaits, recorder,
   runBinding, runnerBinding, runnerSandbox, startOf,
 } from "./runs-support";
 import { drainDue, failure, gateFor, signinRecord, spaceOf } from "./support";
@@ -510,12 +510,15 @@ describe("a vendor's limit", () => {
     await r.stub.runEvents(runnerBinding(r, start), { frames: [limited], end: { exit_code: 1 } });
     expect((await told(r, "vendor_limit")).map((detail) => detail.split(": ")[0]).sort())
       .toEqual(["main", `main (in ${MUSE.client}'s sandbox)`]);
-    // Each tells where its own attended runs go, the client's as the owner's: none is "yours".
+    // Each tells where the runs someone waits on go, the client's as the owner's: none says
+    // "you start" or "directly", which a person's mail and a run's own launch would belie.
     for (const detail of await told(r, "vendor_limit")) {
-      expect(detail).toContain("one started directly, not by a schedule or mail, goes back to " +
-                               "the refused one where it stated no reset, or a week after the " +
-                               "refusal. A run started before then may be refused again.");
-      expect(detail).not.toMatch(/you start|run it yourself/);
+      expect(detail).toContain("A run someone is waiting on goes back to the refused one where " +
+                               "it stated no reset, or a week after the refusal; scheduled " +
+                               "runs, runs started by a run, and mail from an agent or an " +
+                               "outside app stay off it. A run started before then may be " +
+                               "refused again.");
+      expect(detail).not.toMatch(/you start|run it yourself|directly/);
     }
   });
 
@@ -609,6 +612,44 @@ describe("a vendor's limit", () => {
                                                credential: "vendor_login" });
     expect((await told(r, SOURCE_MOVED)).at(-1))
       .toBe("main (unattended): its runs now run on your claude-code plan, in your sandbox.");
+  });
+
+  /** `main` on any engine, its runs free to launch runs, its plan refused with no reset. */
+  async function refusedNoReset(r: Gated): Promise<void> {
+    await claudePlan(r);
+    await r.connect("sk-good");
+    await meteredFallback(r.stub, r.bind());
+    await defineAgent(r.stub, r.bind(), "main", { engine: "auto", scopes: ALL_SCOPES });
+    await refusedOnPlan(r, billing);
+  }
+
+  it("sends a mail the owner sent back to a plan its vendor stated no reset for, as the try",
+     async () => {
+    const r = await gated();
+    await refusedNoReset(r);
+    // A mail the owner sent is attended (`ledger.ts`): a person waits on its run.
+    const main = (await r.stub.outsideAgents(r.bind())).owner_agents
+      .find((agent) => agent.agent === "main")!;
+    await r.stub.roomPost(r.bind({ control: OPEN_RECORD }), {
+      room_id: dm(main.agent_id), client_message_id: "m-1", body: "a job", parent_id: null });
+    await drainDue(r.stub);
+    expect((await recorder(r.stub)).starts.at(-1))
+      .toMatchObject({ agent: "main", engine: "claude-code", credential: "vendor_login" });
+  });
+
+  it("keeps a run's own launch off a plan its vendor stated no reset for, on the key the owner " +
+     "lets run", async () => {
+    const r = await gated();
+    await refusedNoReset(r);
+    // The owner's own run waits on them: back on the plan, as the try.
+    const parent = await ownerRun(r.stub, r.bind());
+    expect(parent.run).toMatchObject({ engine: "claude-code", credential: "vendor_login" });
+    // That run's own launch (`run_start` from inside a run) has no person at it: the plan
+    // stays off, and the owner's fallback key takes it.
+    const launched = await r.stub.agentRun(runBinding(r, parent.start),
+                                           { agent: "main", input: "brief" });
+    expect(await startOf(r.stub, (launched as RunReceipt).run_id))
+      .toMatchObject({ credential: "api_key" });
   });
 
   it("ends a plan's limit at a run served on it after the refusal or in its millisecond, though " +

@@ -35,17 +35,19 @@
  *    owner's run as its agent's mail, held until it acks it (`handOff`), its reply the run's
  *    result (`replied`), and the mail withdrawn and the run offered on if still unread at its
  *    due (`HANDOFF_S`, or the work's own sooner: `offerOn`). For an unattended run (a
- *    schedule's, a mail's) only a credential its record allows unattended at that place, and
- *    a schedule's run that still waits is its one catch-up (`caughtUp`). No place able to
- *    take it now is never a refusal: the run is written `waiting`, unplaced, held for room
+ *    schedule's, a run's own launch, mail the owner did not send) only a credential its
+ *    record allows unattended at that place, and a schedule's run that still waits is its one
+ *    catch-up (`caughtUp`). No place able to take it now is never a refusal: the run is written
+ *    `waiting`, unplaced, held for room
  *    at a place that would take it (`TIER_SANDBOXES`, `DEVICE_BUSY`, rung by migration 40's
  *    triggers and a device's arrival) or until what could place it changes (`PLACE_WAITING`,
  *    rung by `placeHeldRung`'s rings; `KEY_OFFERED` when a key could take
  *    it), and the owner is told why and which key could take it. A source the agent's runs met
  *    their vendor's limit on is tried after every other acceptable one, until its stated reset
- *    or a run served there; for an attended run (the owner's, or an outside client's in its
- *    own sandbox) only while a stated reset stands, and at most a week after the refusal
- *    (`VENDOR_WINDOW_S`) (`#atLimit`, ADR-040 decision 2's "A subscription at its limit");
+ *    or a run served there; for a run a person waits on (the app's, `converse`'s, a
+ *    `run_start` made outside a run, a mail the owner sent) only while a stated reset stands,
+ *    and at most a week after the refusal (`VENDOR_WINDOW_S`) (`#atLimit`, ADR-040 decision
+ *    2's "A subscription at its limit");
  * 7. every run is given its model (the agent's on its own engine's plan or a key that lists
  *    it, else its source's strongest by the same ranking), never its engine's own default;
  * 8. the owner's own limits hold (`OWNER_LIMIT`): an API-key run's source and the owner's
@@ -1004,13 +1006,12 @@ function refusedOf(event: unknown, cli: CliSpec, agent: string,
 const SYNC_AHEAD_MS = LEASE_TTL_S * 1000;
 
 /**
- * The longest a reset its vendor stated holds an attended run (the owner's, or an outside
- * client's in its own sandbox) off a source at its limit, from the refusal (`#atLimit`): the
- * longest window a vendor states for a plan's limit, a week (Claude's weekly limits "reset
- * every seven days"; Codex's five-hour window, and "weekly limits may also apply"; read
- * 2026-12-13, `limits-audit.md`). The reset is the untrusted VM's
- * report (`run-events.ts` `resetAt`, any `Date`), so one past this is tried again, as a limit
- * with no reset stated is.
+ * The longest a reset its vendor stated holds a run a person waits on (`#atLimit`'s attended
+ * run) off a source at its limit, from the refusal: the longest window a vendor states for a
+ * plan's limit, a week (Claude's weekly limits "reset every seven days"; Codex's five-hour
+ * window, and "weekly limits may also apply"; read 2026-12-13, `limits-audit.md`). The reset
+ * is the untrusted VM's report (`run-events.ts` `resetAt`, any `Date`), so one past this is
+ * tried again, as a limit with no reset stated is.
  */
 export const VENDOR_WINDOW_S = 7 * 86_400;
 
@@ -1217,10 +1218,11 @@ export class Runs {
    * order runs settle in, as `#lift` meets them and `#prune` keeps them, a tie counted as after
    * (the refused run is no served one): a waiting run takes its `seq` when written, so one served
    * after the refusal may hold a lower one, and `seq` breaks no tie. With no reset
-   * stated, only for an unattended run: an attended run (the owner's, or an outside client's
-   * in its own sandbox) is the try that tells whether the limit is cleared
-   * (`vendor-limit-stop.md` decision 4), and its success ends it. A stated reset holds an
-   * attended run at most `VENDOR_WINDOW_S` past the refusal: the reset is the
+   * stated, only for an unattended run (a schedule's, a run's own launch, mail the owner did
+   * not send): an attended one, a run a person waits on (the app's, `converse`'s, a
+   * `run_start` made outside a run, a mail the owner sent), is the try that tells whether the
+   * limit is cleared (`vendor-limit-stop.md` decision 4), and its success ends it. A stated
+   * reset holds an attended run at most `VENDOR_WINDOW_S` past the refusal: the reset is the
    * untrusted VM's report, so one past the longest window a vendor states is no hold of theirs
    * but a try again.
    *
@@ -3248,9 +3250,10 @@ function vendorNotice(row: RunRow, engine: string, limit: RunLimit | null): stri
     "is served again: once the limit or billing is cleared, the next of its runs served " +
     "resumes them. Until its reset, or until a run is served on the refused one, its other " +
     "runs go to another plan of yours that can take them, or to a key only where you let one " +
-    "run when no plan can, else to the refused one; one started " +
-    "directly, not by a schedule or mail, goes back to the refused one where it stated no " +
-    "reset, or a week after the refusal. A run started before then may be refused again.";
+    "run when no plan can, else to the refused one. A run someone is waiting on goes back " +
+    "to the refused one where it stated no reset, or a week after the refusal; scheduled " +
+    "runs, runs started by a run, and mail from an agent or an outside app stay off it. A " +
+    "run started before then may be refused again.";
 }
 
 /**

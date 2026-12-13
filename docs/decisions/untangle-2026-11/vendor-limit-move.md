@@ -31,11 +31,11 @@ moved to this branch.
 1. **A source at its vendor's limit is read from the record the limit already has**
    (`Runs.#atLimit`), never kept apart: for an agent and authority, each engine, credential and
    place a run settled `vendor_limit` on, with no run of theirs served there since, while its
-   stated reset is ahead. The reset passing, a served run or, for an attended run (the owner's,
-   or an outside client's in its own sandbox), a week after the refusal (`VENDOR_WINDOW_S`,
-   decision 3) ends it by what the records say: no table, migration or timer of its own. Its
-   scope is the hold's (`vendor-limit-stop.md` decision 3), so a sandbox's forged event moves
-   only its own authority's runs of that agent.
+   stated reset is ahead. The reset passing, a served run or, for a run a person waits on
+   (decision 3), a week after the refusal (`VENDOR_WINDOW_S`, decision 3) ends it by what the
+   records say: no table, migration or timer of its own. Its scope is the hold's
+   (`vendor-limit-stop.md` decision 3), so a sandbox's forged event moves only its own
+   authority's runs of that agent.
    - **"Since" is the order runs settle in** (`settled_at`), as `#lift` meets them (it runs at
      the served run's settle) and `#prune` keeps them, a run served in the refusal's own
      millisecond counted as after it (the refused run itself is no served one). A waiting run
@@ -63,20 +63,24 @@ moved to this branch.
    before. A place another source would take but that has no room makes the run wait for room
    first. So nothing reaches a key without the owner's choice, and a run nothing else can take
    goes where it went.
-3. **Which runs.** Every unattended run (a schedule's, a mail's). An attended run (the
-   owner's, or an outside client's in its own sandbox, admitted `unattended: false`) only while
-   a stated reset stands: with none, the attended run is the try that tells whether the limit
-   is cleared (`vendor-limit-stop.md` decision 4's "Why the owner runs it"), and its success
-   ends it.
-   - **A stated reset holds an attended run at most a week from the refusal**
+3. **Which runs.** `#atLimit` reads only the run's `unattended`. Every unattended run: a
+   schedule's, a run's own launch (`run_start` from inside a run,
+   `unattended: account.run !== null`) and mail the owner did not send, an agent's or an
+   outside client's (`launch.ts` `unattended: !mail.attended`; `ledger.ts` marks attended only
+   the owner's own post). A run a person waits on (admitted `unattended: false`: the app's,
+   `converse`'s, a `run_start` made outside a run, a mail the owner sent), whoever's authority
+   it runs under, only while a stated reset stands: with none, that run is the try that tells
+   whether the limit is cleared (`vendor-limit-stop.md` decision 4's "Why the owner runs it"),
+   and its success ends it.
+   - **A stated reset holds a run a person waits on at most a week from the refusal**
      (`VENDOR_WINDOW_S`, a `limits-audit.md` row): the reset is the untrusted VM's report, which
      may state any `Date` (`run-events.ts` `resetAt`), so a forged one years off would keep the
-     attended runs off their plan until the owner pinned one, where before this change the next
-     attended run went to the plan and ended the hold. A week is the longest window a vendor
+     runs people wait on off their plan until the owner pinned one, where before this change
+     the next such run went to the plan and ended the hold. A week is the longest window a vendor
      states for a plan's limit (Claude's weekly limits "reset every seven days"; Codex's
-     five-hour window, with "weekly limits may also apply"; read 2026-12-13). Past it an
-     attended run tries the source again, as with no reset stated (corrected after reviews
-     6319639304 and 6320103166).
+     five-hour window, with "weekly limits may also apply"; read 2026-12-13). Past it a run a
+     person waits on tries the source again, as with no reset stated (corrected after reviews
+     6319639304, 6320103166 and 6320300341).
      - Considered: capping the reset where it is read, for the schedules' hold too (`#hold`).
        A forged reset years off holds the schedules no longer than a forged refusal with no
        reset already does (until a served run of the agent lets them go, `#lift`), so a cap
@@ -94,8 +98,11 @@ moved to this branch.
    plan, in your computer", "… on your <key> key, in your sandbox". A settled run keeps no
    connection, so a move between two keys of one engine is not told. The vendor's notice says
    where the agent's other runs go until the reset, a run served on the refused source or, for
-   an attended run (the owner's, or an outside client's in its own sandbox), a week after the
-   refusal (`VENDOR_WINDOW_S`), and that a run nothing else can take goes back to it.
+   a run someone is waiting on, a week after the refusal (`VENDOR_WINDOW_S`), and that a run
+   nothing else can take goes back to it; in words true for every reader, the owner and an
+   outside client alike: "a run someone is waiting on goes back to the refused one", and
+   "scheduled runs, runs started by a run, and mail from an agent or an outside app stay off
+   it".
    - **A run the owner moved is not the rule's** ("Move to…", `Launcher.move`, admitted with
      `turn.moved`): ADR-040 decision 2's "that run, once". It tells neither `SOURCE_MOVED` nor
      `MODEL_CHOSEN` (the same state, "told when its model, source or place moves", which it
@@ -110,8 +117,8 @@ moved to this branch.
      reads as the rule's, which at most tells one move once.
 6. **Against the Direction.** Direction 4's strongest source still ranks within what is
    acceptable; Direction 2: the verdicts and matchers stay records; Fact 15: only the vendor's
-   reset, a served run or, for an attended run (the owner's, or an outside client's in its own
-   sandbox), a week after the refusal ends a limit (`VENDOR_WINDOW_S`, the longest window a
+   reset, a served run or, for a run a person waits on (decision 3), a week after the refusal
+   ends a limit (`VENDOR_WINDOW_S`, the longest window a
    vendor states, a recorded vendor limit with its `limits-audit.md` row), no guessed window;
    Fact 8: the notices say where runs went.
 
@@ -119,9 +126,9 @@ moved to this branch.
 
 A held schedule does not fire before its reset (`#hold`, at the settle that brings the limit), so
 the rule meets it only after a served run of its agent lets the hold go (`#lift`, on any source),
-which a moved mail or attended run now gives. Deciding a held schedule at its fire, with the
-agent's file the lane reads there, changes the hold's settle-time contract and its tests, so it
-is the second cut (Owed).
+which any of its runs the rule moves to another plan now gives. Deciding a held schedule at its
+fire, with the agent's file the lane reads there, changes the hold's settle-time contract and its
+tests, so it is the second cut (Owed).
 
 ## What the recorders show
 
