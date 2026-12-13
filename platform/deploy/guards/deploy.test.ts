@@ -3647,6 +3647,20 @@ describe("the rollout record and mode rollback", () => {
         `${gateway}@${SPLITS[0]},before-gateway@${100 - SPLITS[0]!}`);
     });
 
+    it("reads a version before with no invocations as failing none: the new version at the " +
+       "floor failing one point more than the margin stops", async () => {
+      const gateway = MADE_ID(WORKERS.indexOf("gateway") + 1);
+      const most = STAGES.marginPct + 1;
+      const w = world({ held: true, logged: fine({ "before-gateway": [0, 0],
+                                                    [gateway]: [STAGES.floor - most, most] }) });
+      waited(w);
+      await expect(runMode(w, "dark", ["--yes"], RUN)).rejects.toThrow(
+        `${NAMES["gateway"]} at ${SPLITS[0]}%: ${gateway} failed ${most} of ${STAGES.floor} ` +
+        "invocations over its hold");
+      expect(serving(w)[NAMES["gateway"]!]).toBe(
+        `${gateway}@${SPLITS[0]},before-gateway@${100 - SPLITS[0]!}`);
+    });
+
     it("lets errors decide nothing under the floor, saying the smoke or the read-back did",
        async () => {
       const files = MADE_ID(WORKERS.indexOf("files") + 1);
@@ -3658,6 +3672,19 @@ describe("the rollout record and mode rollback", () => {
         `${NAMES["files"]} at ${share}%: ${STAGES.floor - 1} invocations of ${files} over its ` +
         `hold, under the floor of ${STAGES.floor}, so its errors decide nothing: nothing but ` +
         "its read-back did")));
+    });
+
+    it("stops at a split whose read holds a count not a whole number, naming the rollback, " +
+       "never guessing it", async () => {
+      const codemode = MADE_ID(WORKERS.indexOf("codemode") + 1);
+      const w = world({ held: true, logged: fine({ [codemode]: [92.5, 7.5] }) });
+      waited(w);
+      await expect(runMode(w, "dark", ["--yes"], RUN)).rejects.toThrow(
+        `${NAMES["codemode"]}'s health read at ${SPLITS[0]}% failed (the Workers Logs count ` +
+        `answered out of shape (a count 92.5 of "${codemode}", outcome "ok")): the run stops ` +
+        "here (--mode rollback --record 7001 takes it back)");
+      expect(serving(w)[NAMES["codemode"]!]).toBe(
+        `${codemode}@${SPLITS[0]},before-codemode@${100 - SPLITS[0]!}`);
     });
 
     it("stops at a split whose read counts a version neither serving one, never reading the " +
@@ -3690,7 +3717,9 @@ describe("the rollout record and mode rollback", () => {
       expect(talliesOf({ calculations: [] })).toEqual({});
       for (const bad of [{}, { calculations: [{}] }, { calculations: [{ aggregates: [
         counted("new", "killSwitch", 1)] }] }, { calculations: [{ aggregates: [
-        counted("new", "ok", "1")] }] }, { calculations: [{ aggregates: [{ count: 1 }] }] }]) {
+        counted("new", "ok", "1")] }] }, { calculations: [{ aggregates: [{ count: 1 }] }] },
+        ...[7.5, -1, 2 ** 53].map((count) => ({ calculations: [{ aggregates: [
+          counted("new", "ok", count)] }] }))]) {
         expect(() => talliesOf(bad), JSON.stringify(bad))
           .toThrow("the Workers Logs count answered out of shape");
       }

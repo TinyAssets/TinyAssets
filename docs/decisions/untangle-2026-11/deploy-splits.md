@@ -53,7 +53,9 @@ The research came first (Fact 14).
    leave the new version's count empty, read as under the floor (review 6319573124).
    The margin is whole points and the compare is in whole numbers (`health.ts` `above`):
    in floats 2 of 100 before and 7 of 100 new, exactly 5 points, read as more and stopped
-   (review 6319755727).
+   (review 6319755727). A count not a safe whole number is an answer out of shape, so a
+   sampled count stops the read with the rollback named, and a version before with no
+   invocations reads as 0 of 1 (review 6319906466).
 3. **Before any change the plan proves the read** (`taken`): the doors' invocations of any
    version over the last hour. Not of the version they serve: before the cutover their only
    invocations are their cron's (every 10 minutes), so a version deployed minutes before had

@@ -59,7 +59,8 @@ function countQuery(script: string, from: Date, to: Date): Record<string, unknow
 
 /**
  * The tally of each version a count's `result` lists, by version id. An answer out of shape,
- * or an outcome not in `FAILED`, throws: a count is never guessed.
+ * a count not a safe whole number of 0 or more (`above` compares them as big integers) or an
+ * outcome not in `FAILED` throws: a count is never guessed.
  */
 export function talliesOf(result: unknown): Readonly<Record<string, Tally>> {
   const bad = (why: string) => new Error(`the Workers Logs count answered out of shape (${why})`);
@@ -79,13 +80,15 @@ export function talliesOf(result: unknown): Readonly<Record<string, Tally>> {
       ? (groups as { key?: unknown; value?: unknown }[]).find((one) => one?.key === key)?.value
       : undefined;
     const [version, outcome] = [group(VERSION), group(OUTCOME)];
-    if (typeof count !== "number" || typeof version !== "string" || typeof outcome !== "string"
-        || !Object.hasOwn(FAILED, outcome)) {
-      throw bad(`a count of ${JSON.stringify(version)}, outcome ${JSON.stringify(outcome)}`);
+    if (!Number.isSafeInteger(count) || Number(count) < 0 || typeof version !== "string"
+        || typeof outcome !== "string" || !Object.hasOwn(FAILED, outcome)) {
+      throw bad(`a count ${JSON.stringify(count)} of ${JSON.stringify(version)}, outcome ${
+        JSON.stringify(outcome)}`);
     }
     const tally = tallyOf(tallies, version);
-    tallies[version] = { invocations: tally.invocations + count,
-                         errors: tally.errors + (FAILED[outcome] ? count : 0) };
+    const counted = Number(count);
+    tallies[version] = { invocations: tally.invocations + counted,
+                         errors: tally.errors + (FAILED[outcome] ? counted : 0) };
   }
   return tallies;
 }
