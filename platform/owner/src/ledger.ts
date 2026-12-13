@@ -162,7 +162,7 @@ export function pairRoom(a: string, b: string): string {
  * A recipient row's states before its agent read it: queued, rung (`woken`), or held back by
  * the agent's own wake cap (`held_cap`).
  */
-const UNREAD: readonly string[] = ["queued", "woken", "held_cap"];
+const UNREAD: readonly string[] = Object.freeze(["queued", "woken", "held_cap"]);
 
 /**
  * The mail to the owner's own agents that no run has taken: each agent's rows by
