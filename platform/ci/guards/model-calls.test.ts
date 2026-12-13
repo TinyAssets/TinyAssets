@@ -1130,8 +1130,9 @@ function keyedOpener(node: ts.ElementAccessExpression, at: Compiled): boolean {
  * a page's undeclared `window.fetch`) or named where nothing declares it (a page's
  * `XMLHttpRequest`); a network module (`NETWORK_MODULE`) `require`d as `any`; off a value
  * that carries the network (`carries`), a member read by a key that could name an opener
- * (`keyedOpener`: `globalThis[name]`, `models[name]`) or an `any` a call answers
- * (`Reflect.get(globalThis, name)`); and a binding's fetch (`BINDINGS`) read off a value cast
+ * (`keyedOpener`: `globalThis[name]`, `models[name]`) or an `any` a call whose body is not
+ * read here answers (`Reflect.get(globalThis, name)`; one of ours is read where its body is);
+ * and a binding's fetch (`BINDINGS`) read off a value cast
  * to its type, which could be any global's fetch.
  */
 function unresolvedReaches(files: ReadonlyMap<string, string>, at: Compiled): Hit[] {
@@ -1151,6 +1152,7 @@ function unresolvedReaches(files: ReadonlyMap<string, string>, at: Compiled): Hi
           && any(checker.getTypeAtLocation(node))) {
         hits.push({ file: path, line: lineOf(file, node), what: `require("${argument.text}")` });
       } else if (ts.isCallExpression(node) && any(checker.getTypeAtLocation(node))
+                 && !oursWithBody(node, checker)
                  && node.arguments.some((each) => carries(checker.getTypeAtLocation(each), at))) {
         hits.push({ file: path, line: lineOf(file, node),
                     what: `${node.expression.getText(file)}(…)` });
