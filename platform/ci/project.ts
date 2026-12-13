@@ -19,6 +19,7 @@ import { keyed } from "../contract/src/checks.ts";
 import { CLASS_CHECK, LARGE, medium, type ProjectName, PROJECTS } from "./classes.ts";
 import { installed } from "./deps.ts";
 import { RECORDS } from "./record.ts";
+import { tempFolder } from "./temp.ts";
 import { once, pool } from "./workers.ts";
 
 type Inline = TestProjectInlineConfiguration;
@@ -73,6 +74,7 @@ function options(workspace: string, name: ProjectName, own: Own): Test {
 
 export function project(workspace: string, name: ProjectName, extra: Extra = {}): Inline {
   installed();
+  tempFolder();
   const problem = extraProblem(name, extra);
   if (problem !== null) {
     throw new Error(`${workspace}/${name}: ${problem}`);
