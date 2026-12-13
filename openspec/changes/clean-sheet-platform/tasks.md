@@ -986,6 +986,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [x] A workerd test with the sandbox binding failing, every door but the run doors answering,
     and runs still placed on a main agent or a device (`untangle/sandbox-down-test`;
     `untangle-2026-11/sandbox-down-test.md`).
+  - [ ] A run door's start bounded against a sandbox Worker that hangs, research first: the
+    bound's own reason and number, what the run is at it, and how long workerd holds a hung RPC
+    (`untangle/door-start-bound`; `untangle-2026-11/sandbox-down-test.md`).
 
 ### Step 6. The engines' locks, the one paid template build, the pin PR
 

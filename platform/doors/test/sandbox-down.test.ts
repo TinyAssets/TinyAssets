@@ -6,7 +6,8 @@
  * answers: the owner's app doors, the MCP door, `/api` and `/hooks/inbound`, its files and agents.
  * The run doors answer too, each run the sandbox would take settled `unknown` (`start_lost`,
  * never replayed); and a run is still placed on the owner's own AI app's agent, as mail it
- * reads, or on a paired computer, neither of which reaches the sandbox.
+ * reads, or on a paired computer, neither of which reaches the sandbox. A hosted sign-in begun
+ * while the sandbox was up, then stopped once it is down, is ended and answers its stop.
  */
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -113,6 +114,23 @@ describe("with the sandbox down", () => {
     expect(handed.messages.map((message) => message.body))
       .toEqual([expect.stringContaining((placed as { run_id: string }).run_id)]);
     expect((await recorded(who)).starts).toEqual([]);
+  });
+
+  it("a hosted sign-in begun before the sandbox went down is stopped, none known stopped",
+     async () => {
+    const who = `user_${crypto.randomUUID().replace(/-/g, "")}`;
+    const app = await signInApp({ owner: who });
+    const started = await appPost("signin/start", app.access_token, null,
+                                  { engine: "claude-code" });
+    expect(started.status).toBe(200);
+    const { id } = await started.json<{ id: string }>();
+    await env.SANDBOX_LOG.script(who, { down: true });
+    const cancelled = await appPost("signin/cancel", app.access_token, null, { id });
+    expect([cancelled.status, await cancelled.json()]).toEqual([200, { cancelled: false }]);
+    // Its row is ended whatever the sandbox answered, and the stop was asked of it once.
+    const listed = await appPost("signin/list", app.access_token, null, {});
+    expect((await listed.json<{ signins: unknown[] }>()).signins).toEqual([]);
+    expect((await recorded(who)).signinCancels).toEqual([{ authority: "owner", id }]);
   });
 
   it("a run is still placed on a paired computer, launched down its link", async () => {

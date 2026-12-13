@@ -401,7 +401,8 @@ export interface SigninsDoorNeeds extends Pick<DoorUnits, "door" | "synced">,
   readonly signins: Signins;
   readonly files: Pick<Files, "leaseRenew" | "liveLeases" | "sandboxLease">;
   readonly grants: { live(client: string): boolean };
-  readonly launcher: Pick<Launcher, "landed" | "leaseFreed" | "openLease" | "stopAfter">;
+  readonly launcher: Pick<Launcher, "landed" | "leaseFreed" | "openLease" | "stopAfter"
+                                     | "stopSignin">;
   readonly notices: Pick<Notices, "once">;
   readonly relay: Pick<Relay, "relay" | "settled">;
   readonly runs: Pick<Runs, "reportClientSignin" | "reportSignin" | "signins">;
@@ -482,14 +483,12 @@ export const signinsDoors = Object.freeze({
       // Its CLI may have launched (no answer it can read), or did after its row ended (the
       // owner stopped it, or it was lost, while its start was out): stopped, as a run's is,
       // and its sandbox released after the stop (`landed`).
-      return o.launcher.landed(begun.lease, () => o.sandbox.signinCancel({
-        authority: begun.row.authority, id: begun.row.id }));
+      return o.launcher.landed(begun.lease, () => o.launcher.stopSignin(begun.row));
     });
     if (ended === null) {
       return signinView(begun.row);
     }
-    await ended.stopped?.catch((error: unknown) =>
-      console.error("a sign-in's stop after its start did not reach the sandbox", error));
+    await ended.stopped;
     if (answer.started === true) {
       throw new Refusal("refused", NO_SIGNIN);  // it ended before its start answered
     }
@@ -519,8 +518,7 @@ export const signinsDoors = Object.freeze({
       // before its lease's release.
       const row = done.row;
       return { ...done, frames: r.frames, stopped: !done.stopped ? null
-        : o.launcher.stopAfter(() => o.sandbox.signinCancel({ authority: row.authority,
-                                                              id: row.id })) };
+        : o.launcher.stopAfter(() => o.launcher.stopSignin(row)) };
     });
     // Only what the trusted side kept: each frame's own, checked event.
     const last = frames.at(-1);
@@ -530,7 +528,7 @@ export const signinsDoors = Object.freeze({
     if (ended) {
       o.relay.settled(row.id);  // its tail goes with it
     }
-    await stopped?.catch(() => console.error("a refused sign-in's stop did not reach the sandbox"));
+    await stopped;
     return { accepted: frames.length, ended };
   },
   /**
@@ -560,8 +558,7 @@ export const signinsDoors = Object.freeze({
       const row = o.signins.get(door.check().r["id"]);
       o.signins.end(row.id);
       o.launcher.leaseFreed(row.lease_id, row.epoch);
-      return { row, stopped: o.launcher.stopAfter(() => o.sandbox.signinCancel({
-        authority: row.authority, id: row.id })) };
+      return { row, stopped: o.launcher.stopAfter(() => o.launcher.stopSignin(row)) };
     });
     o.relay.settled(row.id);  // its tail goes with it
     return stopped;
