@@ -117,7 +117,10 @@ The research came first (Fact 14).
   back, in reverse deploy order, by `rollbackAsk`'s rules, in the same apply job. Its own
   change: the apply job holds every line to the plan, and a rollback's lines name versions only
   the failure shows, so the plan must learn to say a rollback it may take. Until then each stop
-  names `--mode rollback --record <run>`.
+  names `--mode rollback --record <run>`. Its first item, from review 6319728856: the test
+  world's `counted` ignores the query's `timeframe`, so each `logged` entry gets a time and only
+  those in `[from, to)` count, and the any-version pre-check test runs with `--yes` through the
+  splits while `older-doors` sits in the hour.
 - [ ] live: once the host-actions row "Workers Logs read on the deploy token" is done, the
   next deploy's plan says "Workers Logs hold invocations of tinyassets-doors over the last
   hour", each held Worker's line names 10% and 50%, and its summary shows each split's counts,
