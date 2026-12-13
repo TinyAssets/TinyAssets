@@ -81,14 +81,16 @@ one, and installing it copies it. The format and install by copy come before the
    installs again under another name, or the owner's agent merges it as it merges a starter
    `.ta-new`. No commitment names updates, so none is owed.
 7. **`agents_list` names the caller's own agent, `you`** (review 6320111140), from
-   `actingAgent`: a run's own, a client's the one its grant names, the owner's connector
-   `main`. The owner's connector is told `AGENTS.md` as raw MCP `instructions`, with no path
+   `actingAgent`: a run's own, a client's the one its grant names (`main` unless the owner
+   names another, so the owner's connector's `main`), the owner's own session `main`. The
+   owner's connector is told `AGENTS.md` as raw MCP `instructions`, with no path
    (`owner/src/definition.ts`, `doors/src/mcp.ts`), and after a copy `/workspace/agents/`
    holds several folders, so "beside this file" pointed nowhere there; before this no tool
    told an agent its name. One fact for every engine and caller, so one definition (Direction
-   2), and the text is never templated per caller. It also gives "your own `agents_list`
-   entry" (`AGENTS.md`, `rooms-and-board`) a referent: yours under `agents` if you
-   registered one, else the `owner_agents` one named `you`. Rejected:
+   2), and the text is never templated per caller. It also lets `AGENTS.md` and
+   `rooms-and-board` say which `room_id` is the owner's room, as `withRooms` answers it
+   (review 6320500344): in a run, the `owner_agents` entry named `you`; as a connection,
+   yours under `agents`, every room null until its `agent_register` is approved. Rejected:
    - naming the `tinyassets://agent/<agent>/SOUL.md` resource: it still needs the name, and
      only a client that surfaces resources shows it, which is why `instructions` exists;
    - neutral wording ("beside this file"): true in a sandbox, nowhere on the connector, and
@@ -109,10 +111,11 @@ one, and installing it copies it. The format and install by copy come before the
   suffix, a stable module importing a volatile one; it copies every entry now.
 - Fixed (review 6320111140), a hidden link: line 4 found `SOUL.md` by where `AGENTS.md`
   sits, which the connector's `instructions` never carry. `agents_list`'s `you` names the
-  folder on every engine, and "your own `agents_list` entry" in `AGENTS.md` and
-  `rooms-and-board` now says which entry (Fact 17).
+  folder on every engine. "Your own `agents_list` entry" in `AGENTS.md` and
+  `rooms-and-board` named no entry; it now says which, and that a connection has no room
+  until its registration is approved (Fact 17; review 6320500344).
 - Found, left as decided: `main`'s `AGENTS.md` sits within 20% of two fixed bounds a guard
-  holds, the 512 characters (510) and the starter's instructions budget (3,218 of 3,276
+  holds, the 512 characters (510) and the starter's instructions budget (3,261 of 3,276
   bytes). Both are fixed copy that never grows with use.
 - Kept: the app's "New agent" form, until the template picker replaces it (call 8).
 - Added: none of the four kinds. `Files.copy`'s `expected` is the install's check that what it
