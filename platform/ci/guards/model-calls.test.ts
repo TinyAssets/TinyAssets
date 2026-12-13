@@ -3,27 +3,38 @@
  * model call is a run of the owner's agent on the owner's source. The one model request that
  * leaves a Worker is a sandbox's own, forwarded by the gateway (`gateway/src/forward.ts`).
  *
- * - **The sources** are every Worker's bundle (`closure` of each Worker's `src/`, so a module
- *   outside `src/` that a Worker bundles, `sandbox/e2b/`, is read too), tests aside, and so is
- *   what a Worker imports as data (its config's `rules`): the sandbox's runner bundle, the run
- *   itself, whose bytes the Worker hands each sandbox.
+ * - **The sources** are our code that runs, tests aside: every Worker's bundle (`closure` of
+ *   each Worker's `src/`, so a module outside `src/` that a Worker bundles, `sandbox/e2b/`,
+ *   is read too), and the runners', the sandbox's (`sandbox/runner/`) and a computer's
+ *   (`desktop/runner/`), as the vendor-name guard reads them. What a Worker imports as data
+ *   (its config's `rules`) is none: the sandbox Worker's is the runner's bundle, built from the
+ *   runner's sources, which are read as themselves.
  * - **pi-ai's imports**: each value a file takes of pi-ai, by name (a namespace, default or
  *   `export *` takes every name, `*`). A type import runs nothing.
  * - **Model calls**: each reference to a member that asks a model (`CALLS`: pi-ai's, held to
  *   the members its objects have; MCP's sampling request), found by name and kept only where
  *   the compiler resolves it to that package's own declaration, so `rules.stream` or the
- *   redaction's `stream` is none; and the sampling request's method spelled. A call the guard
+ *   redaction's `stream` is none; the sampling request's method spelled; and in a file that
+ *   reaches one of those packages, a member of such a name read on a receiver the compiler
+ *   cannot resolve (`any`, an unresolved import), which no table allows. A call the guard
  *   allows hands pi-ai a `fetch` of ours, so it reaches no network.
- * - **The runtime's fetch**: each reach of the global `fetch` (`globalThis.fetch` and an alias
- *   of the global object among them, a member's own `fetch` not; `ci/kit/imports.ts`).
+ * - **The network**: each reach of the runtime's `fetch` or `WebSocket` (`globalThis.fetch`
+ *   and an alias of the global object among them; a member's own or a type not;
+ *   `ci/kit/imports.ts`), each import of a module that opens a connection
+ *   (`cloudflare:sockets`, `undici`, Node's `dgram`, `http`, `http2`, `https`, `net` and
+ *   `tls`), and each name taken of Electron's network (`net`, whose `net.fetch` the computer's
+ *   runner calls, and `session`).
  * - **Workers AI**: no Worker's config binds `ai`, at top level or in an environment.
  *
  * Each finding is allowed in its file with its reason (`PI_IMPORTS`, `CALL_SITES`,
- * `FETCH_SITES`), exactly: one no table names fails with its lines, and so does an entry that
- * no longer holds. A provider's host is named nowhere here: a fetch to one read from the source
- * records is found by where the fetch is, and one spelled in code is the vendor-name guard's
- * (`vendor-names.test.ts`). What it does not see, each a reviewer's: a member read by a
- * computed key (`models[name]()`), and an allowed fetch retargeted while its count stands.
+ * `NETWORK_SITES`), exactly: one no table names fails with its lines, and so does an entry
+ * that no longer holds. A provider's host is named nowhere here: a fetch to one read from the
+ * source records is found by where the fetch is, and one spelled in code is the vendor-name
+ * guard's (`vendor-names.test.ts`). What it does not see, each a reviewer's: a member read by
+ * a computed key (`models[name]()`), a pi-ai object handed to a type of our own and called
+ * through it, a module named in a string of code a process runs, what a process the runner
+ * starts does (the engine, the owner's own), and an allowed reach retargeted while its count
+ * stands.
  */
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generative-ai.lazy";
@@ -31,6 +42,8 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
+import { extname } from "node:path";
+
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
@@ -38,10 +51,14 @@ import { readerProgram } from "../kit/answer-reads";
 import {
   closure, type ImportRules, isolationProblems, relativeLoads, unwrapped, wrapper,
 } from "../kit/imports";
-import { parse, platformConfigs, workerSources } from "../kit/sources";
+import { KINDS, parse, platformConfigs, treeFiles, workerSources } from "../kit/sources";
 import { workerFolders } from "../wrangler";
 
 const PI_AI = "@earendil-works/pi-ai";
+
+/** pi-ai's API adapters the gateway's catalog takes, by name: each a model call's streams. */
+const ADAPTERS: Readonly<Record<string, () => object>> = Object.freeze({
+  anthropicMessagesApi, googleGenerativeAIApi, openAICompletionsApi, openAIResponsesApi });
 
 /** pi-ai's members that ask a model, on a `Models`, a `Provider` or an API's streams. */
 const PI_CALLS: readonly string[] = Object.freeze([
@@ -105,7 +122,7 @@ const CALL_SITES: readonly Site[] = Object.freeze([
             "the gateway already holds; neither reaches a network" },
 ]);
 
-const FETCH_SITES: readonly Site[] = Object.freeze([
+const NETWORK_SITES: readonly Site[] = Object.freeze([
   { file: "doors/src/canary-clock.ts", count: 1, reason: "GitHub's dispatch of the canary" },
   { file: "doors/src/oidc.ts", count: 3,
     reason: "the identity provider's token, keys and revoke endpoints" },
@@ -119,6 +136,36 @@ const FETCH_SITES: readonly Site[] = Object.freeze([
   { file: "gateway/src/oauth.ts", count: 2,
     reason: "a source's OAuth token endpoint, and a PKCE key exchange" },
   { file: "sandbox/e2b/transport.ts", count: 1, reason: "E2B's API" },
+  // The runners: the sandbox's, and a computer's. A run is the owner's engine; these are ours.
+  { file: "sandbox/runner/send.ts", count: 3,
+    reason: "the runner's send to the egress host: undici's pool (`fetch`, `undici`) under the " +
+            "loader's trust, whose CAs `node:tls` sets" },
+  { file: "sandbox/runner/core/decide.ts", count: 2,
+    reason: "the decide hook's calls to the owner's decide door, its tools and an act" },
+  { file: "sandbox/runner/core/install.ts", count: 2,
+    reason: "its parameter `fetch`, declared and called: the fetch it is handed, for a pinned " +
+            "CLI's package from its lock's registry" },
+  { file: "sandbox/runner/door-probe.ts", count: 1,
+    reason: "the probe's MCP `initialize` through the loopback forwarder" },
+  { file: "sandbox/runner/core/forwarder.ts", count: 1,
+    reason: "`node:http`: the loopback forwarder's server, a run's calls on to its doors" },
+  { file: "sandbox/runner/probes.ts", count: 1,
+    reason: "`node:http`: a probe's local server, the CLI's model upstream for the probe" },
+  { file: "sandbox/runner/egress-probe.ts", count: 3,
+    reason: "the egress probe's dials (`node:dgram`, `node:net`, `node:tls`): the pinned " +
+            "resolver, the stage door, and the names E2B must refuse" },
+  { file: "sandbox/runner/runner.ts", count: 1,
+    reason: "`node:net`: the job channel's local socket, and the forwarder's port on loopback" },
+  { file: "desktop/runner/main.ts", count: 1,
+    reason: "Electron's `net`: `net.fetch`, each call to the doors by Chromium's network" },
+  { file: "desktop/runner/link.ts", count: 1,
+    reason: "the device's link to its owner's object, a WebSocket to the doors" },
+  { file: "desktop/runner/run.ts", count: 2,
+    reason: "the decide door's tools and a check at a run's start" },
+  { file: "desktop/runner/confine.ts", count: 1,
+    reason: "`node:net`: a Unix socket in a temporary folder, the confinement's self-check" },
+  { file: "desktop/runner/helped.ts", count: 1,
+    reason: "`node:net`: the pipe to the helper, file descriptor 3" },
 ]);
 
 /** A wrangler module rule's types that import a file as bytes, never run as script. */
@@ -159,6 +206,23 @@ function bundles(): ReadonlyMap<string, string> {
     BUNDLES = found;
   }
   return BUNDLES;
+}
+
+/** The runners' folders, from the repository root: the sandbox's and a computer's. */
+const RUNNERS: readonly string[] = Object.freeze(["platform/sandbox/runner",
+                                                  "platform/desktop/runner"]);
+
+/** Our code that runs, by path from `platform/`: every Worker's bundle and the runners'. */
+let SOURCES: ReadonlyMap<string, string> | null = null;
+function sources(): ReadonlyMap<string, string> {
+  if (SOURCES === null) {
+    const runners = [...treeFiles([...RUNNERS])]
+      .filter(([path]) => extname(path) in KINDS
+                          && !/(?:^|\/)test\/|\.test\.[cm]?[jt]sx?$/.test(path))
+      .map(([path, text]) => [path.slice("platform/".length), text] as const);
+    SOURCES = new Map([...bundles(), ...runners]);
+  }
+  return SOURCES;
 }
 
 /**
@@ -205,8 +269,8 @@ function parsed(path: string, text: string): ts.SourceFile {
 const lineOf = (file: ts.SourceFile, node: ts.Node): number =>
   file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1;
 
-/** Each value `files` take of pi-ai, by name, `*` for every name. */
-function piImports(files: ReadonlyMap<string, string>): Hit[] {
+/** Each value `files` take of the package `pkg`, by name, `*` for every name. */
+function taken(files: ReadonlyMap<string, string>, pkg: string): Hit[] {
   const hits: Hit[] = [];
   for (const [path, text] of files) {
     const file = parsed(path, text);
@@ -216,7 +280,7 @@ function piImports(files: ReadonlyMap<string, string>): Hit[] {
       const specifier = (ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
         && node.moduleSpecifier !== undefined && ts.isStringLiteralLike(node.moduleSpecifier)
         ? node.moduleSpecifier.text : null;
-      if (specifier === PI_AI || specifier?.startsWith(`${PI_AI}/`) === true) {
+      if (specifier === pkg || specifier?.startsWith(`${pkg}/`) === true) {
         if (ts.isImportDeclaration(node)) {
           const clause = node.importClause;
           if (clause === undefined) {
@@ -247,7 +311,7 @@ function piImports(files: ReadonlyMap<string, string>): Hit[] {
                      || (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
         const [loaded] = node.arguments;
         if (loaded !== undefined && ts.isStringLiteralLike(loaded)
-            && (loaded.text === PI_AI || loaded.text.startsWith(`${PI_AI}/`))) {
+            && (loaded.text === pkg || loaded.text.startsWith(`${pkg}/`))) {
           take(node, "*");
         }
       }
@@ -312,15 +376,25 @@ interface Call extends Hit {
 }
 
 /**
+ * A call's `pkg` where the compiler cannot resolve it: its receiver `any` (an unresolved import
+ * among them), or the member undeclared and itself `any` (an index signature's).
+ */
+const UNRESOLVED = "unresolved";
+
+const any = (type: ts.Type): boolean => (type.flags & ts.TypeFlags.Any) !== 0;
+
+/**
  * Each model call in `files`: a member `CALLS` names that the compiler resolves to its
- * package's own declaration, and each spelling of MCP's sampling request. Only the files that
- * read a member of such a name are compiled, `overlay` (paths from `platform/`) read as given.
+ * package's own declaration, one of such a name read on a receiver it cannot resolve
+ * (`UNRESOLVED`), and each spelling of MCP's sampling request. Only the files that read a
+ * member of such a name and reach a `CALLS` package are compiled, `overlay` (paths from
+ * `platform/`) read as given.
  */
 function modelCalls(files: ReadonlyMap<string, string>,
                     overlay: Readonly<Record<string, string>> = {}): Call[] {
   const calls: Call[] = [];
   const candidates: string[] = [];
-  const all = new Map([...bundles(), ...files]);
+  const all = new Map([...sources(), ...files]);
   for (const [path, text] of files) {
     const file = parsed(path, text);
     let read = false;
@@ -351,14 +425,20 @@ function modelCalls(files: ReadonlyMap<string, string>,
     const visit = (node: ts.Node): void => {
       const read = memberRead(node);
       if (read !== null) {
+        const name = (read as ts.Identifier | ts.StringLiteral).text;
+        const receiver = ts.isBindingElement(node) ? node.parent
+          : (node as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression;
         const symbol = ts.isBindingElement(node)
-          ? checker.getTypeAtLocation(node.parent)
-            .getProperty((read as ts.Identifier | ts.StringLiteral).text)
+          ? checker.getTypeAtLocation(receiver).getProperty(name)
           : checker.getSymbolAtLocation(read);
         const pkg = declaringPackage(symbol);
         if (pkg !== null) {
           calls.push({ file: path, line: lineOf(file, read), what: symbol!.name, pkg,
                        handsFetch: handsFetch(read) });
+        } else if (any(checker.getTypeAtLocation(receiver))
+                   || (symbol === undefined && any(checker.getTypeAtLocation(node)))) {
+          calls.push({ file: path, line: lineOf(file, read), what: name, pkg: UNRESOLVED,
+                       handsFetch: false });
         }
       }
       ts.forEachChild(node, visit);
@@ -368,18 +448,36 @@ function modelCalls(files: ReadonlyMap<string, string>,
   return calls;
 }
 
-/** What `isolationProblems` says of a reach of the runtime's fetch. */
-const REACH = "reaches the network by the runtime's fetch";
-const FETCH_RULES: ImportRules = Object.freeze({
-  worker: "", called: "a Worker",
-  banned: Object.freeze([{ pattern: /^fetch$/, global: true, says: REACH }]) });
+/** What `isolationProblems` says of a reach of the network, after what it found. */
+const REACH = "reaches the network";
+const NETWORK_RULES: ImportRules = Object.freeze({
+  worker: "", called: "our code",
+  banned: Object.freeze([
+    { pattern: /^(?:fetch|WebSocket)$/, global: true, says: `%s: ${REACH}` },
+    // Matched by the `node:` spelling, which the kit holds an import's bare one to.
+    { pattern: /^(?:cloudflare:sockets|undici|node:(?:dgram|http|http2|https|net|tls))$/,
+      says: `%s: ${REACH}` },
+  ]) });
 
-/** Each reach of the runtime's `fetch` in `files`. */
-function fetches(files: ReadonlyMap<string, string>): Hit[] {
-  return [...files].flatMap(([path, text]) => isolationProblems(FETCH_RULES, path, text)
+/** Electron's network, by the names a file takes of it (`*` for every name). */
+const ELECTRON_NET: readonly string[] = Object.freeze(["net", "session", "*"]);
+
+/**
+ * Each reach of the network in `files`: the runtime's `fetch` or `WebSocket` (an alias of the
+ * global object, which hides one, among them), a module that opens a connection, and a name
+ * taken of Electron's network.
+ */
+function reaches(files: ReadonlyMap<string, string>): Hit[] {
+  const found = [...files].flatMap(([path, text]) => isolationProblems(NETWORK_RULES, path, text)
     .filter((problem) => problem.endsWith(`: ${REACH}`))
-    .map((problem) => ({ file: path, line: Number(problem.slice(path.length + 1).split(":")[0]),
-                         what: "fetch" })));
+    .map((problem) => {
+      const [line = "", ...what] = problem.slice(path.length + 1, -`: ${REACH}`.length)
+        .split(": ");
+      return { file: path, line: Number(line),
+               what: what.join(": ").replace(/, which hides .*$/, "") };
+    }));
+  return [...found, ...taken(files, "electron").filter((hit) => ELECTRON_NET.includes(hit.what))
+    .map((hit) => ({ ...hit, what: `electron's ${hit.what}` }))];
 }
 
 const where = (hits: readonly Hit[]): string[] =>
@@ -421,12 +519,16 @@ function importProblems(hits: readonly Hit[], allowed: readonly Taken[]): string
 function problems(files: ReadonlyMap<string, string>,
                   overlay: Readonly<Record<string, string>> = {}): string[] {
   const calls = modelCalls(files, overlay);
+  const resolved = calls.filter((call) => call.pkg !== UNRESOLVED);
   return [
-    ...importProblems(piImports(files), PI_IMPORTS),
-    ...siteProblems(calls, CALL_SITES, "CALL_SITES", "model calls"),
-    ...where(calls.filter((call) => call.pkg === PI_AI && !call.handsFetch))
+    ...importProblems(taken(files, PI_AI), PI_IMPORTS),
+    ...siteProblems(resolved, CALL_SITES, "CALL_SITES", "model calls"),
+    ...where(resolved.filter((call) => call.pkg === PI_AI && !call.handsFetch))
       .map((line) => `${line}, called without a fetch of ours: it would reach the network`),
-    ...siteProblems(fetches(files), FETCH_SITES, "FETCH_SITES", "reaches of the runtime's fetch"),
+    ...where(calls.filter((call) => call.pkg === UNRESOLVED))
+      .map((line) => `${line}, a model call's name read on a receiver the compiler cannot ` +
+                     "resolve: type the receiver"),
+    ...siteProblems(reaches(files), NETWORK_SITES, "NETWORK_SITES", "reaches of the network"),
   ];
 }
 
@@ -446,27 +548,29 @@ function members(value: object): string[] {
 }
 
 describe("the no-model-call guard", () => {
-  it("finds a model call, a value of pi-ai and the runtime's fetch in a Worker's bundle only " +
-     "where it is allowed", () => {
-    expect(problems(bundles())).toEqual([]);
+  it("finds a model call, a pi-ai value and a network reach only where a table allows", () => {
+    expect(problems(sources())).toEqual([]);
   });
 
   it("knows every member of pi-ai's models, providers and adapters as a model call or not", () => {
+    const catalog = PI_IMPORTS.find((each) => each.file === "gateway/src/catalog.ts")!;
+    expect(Object.keys(ADAPTERS).sort())
+      .toEqual(catalog.names.filter((name) => name.endsWith("Api")).sort());
     const surface = new Set([
       ...members(createModels({})), ...builtinProviders().flatMap(members),
-      ...[anthropicMessagesApi, googleGenerativeAIApi, openAICompletionsApi, openAIResponsesApi]
-        .flatMap((api) => members(api())),
+      ...Object.values(ADAPTERS).flatMap((api) => members(api())),
     ]);
     const known = [...PI_CALLS, ...PI_NOT_CALLS];
     expect([...surface].filter((name) => !known.includes(name)).sort()).toEqual([]);
     expect(known.filter((name) => !surface.has(name))).toEqual([]);
   });
 
-  it("reads every Worker's bundle, a module outside its src/ among them, and no test nor a " +
-     "file imported as data", () => {
-    const files = [...bundles().keys()];
+  it("reads every Worker's bundle and both runners, a module outside a src/ among them, and " +
+     "no test nor a file imported as data", () => {
+    const files = [...sources().keys()];
     for (const each of ["owner/src/", "gateway/src/", "doors/src/", "codemode/src/",
-                        "files/src/", "sandbox/src/", "sandbox/e2b/"]) {
+                        "files/src/", "sandbox/src/", "sandbox/e2b/", "sandbox/runner/core/",
+                        "desktop/runner/"]) {
       expect(files.some((file) => file.startsWith(each)), each).toBe(true);
     }
     expect(files.filter((file) => /\.test\.|\/test\//.test(file))).toEqual([]);
@@ -501,14 +605,14 @@ describe("the no-model-call guard", () => {
         'export type { Usage } from "@earendil-works/pi-ai";',
       ].join("\n")],
     ]);
-    expect(where(piImports(files))).toEqual([
+    expect(where(taken(files, PI_AI))).toEqual([
       "owner/src/a.ts:1: calculateCost", "owner/src/a.ts:1: createModels",
       "owner/src/a.ts:3: getModels", "owner/src/a.ts:4: *", "owner/src/a.ts:5: complete",
       "owner/src/a.ts:6: *", "owner/src/a.ts:7: *"]);
   });
 
-  it("finds a model call only where the compiler resolves it to pi-ai's or MCP's own member, " +
-     "however it is read, and whether it hands pi-ai a fetch", () => {
+  it("finds a model call where the compiler resolves it to pi-ai's or MCP's own member or " +
+     "cannot resolve its receiver, however it is read, and whether it hands pi-ai a fetch", () => {
     const overlay = {
       "gateway/src/probe-calls.ts": [
         take("createModels"),
@@ -522,6 +626,9 @@ describe("the no-model-call guard", () => {
         "  providerFor(catalog, upstream).streamSimple(model, {} as never, { apiKey: 'k' });",
         "  const { classify } = models; const go = models['stream'];",
         "  models.streamSimple(model, {} as never, { fetch: async () => new Response() });",
+        "  const loose: any = models; await loose.complete(model); const { stream } = loose;",
+        "  const bag: Record<string, any> = {}; bag.classify(model);",
+        "  const info: Record<string, unknown> = {}; void info['stream'];",
         "  redaction([]).stream(new ReadableStream()); return apiRules('x')?.stream;",
         "}",
       ].join("\n"),
@@ -542,32 +649,47 @@ describe("the no-model-call guard", () => {
         "gateway/src/probe-calls.ts:10: classify false",
         "gateway/src/probe-calls.ts:10: stream false",
         "gateway/src/probe-calls.ts:11: streamSimple true",
+        "gateway/src/probe-calls.ts:12: complete false",
+        "gateway/src/probe-calls.ts:12: stream false",
+        "gateway/src/probe-calls.ts:13: classify false",
         "doors/src/probe-sampling.ts:3: createMessage false",
       ]);
+    expect(calls.map((call) => call.pkg)).toEqual([
+      "sampling", PI_AI, PI_AI, PI_AI, PI_AI, PI_AI, UNRESOLVED, UNRESOLVED, UNRESOLVED,
+      "@modelcontextprotocol/"]);
   });
 
-  it("finds each reach of the runtime's fetch, an alias of the global object among them, and " +
-     "no member's own fetch", () => {
+  it("finds each reach of the network: the runtime's fetch or WebSocket, an alias of the " +
+     "global object, a module that connects and Electron's net; no member's own nor a type",
+     () => {
     const files = new Map([
       ["owner/src/a.ts", [
         "await fetch('https://a.example');",
         "const send = globalThis.fetch; const g = globalThis;",
         "await this.files.fetch([]); const handler = { fetch: () => null };",
         "export class W { async fetch() { return null; } }",
+        "new WebSocket('wss://a.example'); let t: WebSocket; type F = typeof fetch;",
+        "import { connect } from 'cloudflare:sockets'; import { request } from 'https';",
+        "import { net as n, app } from 'electron'; import { fetch as f } from 'undici';",
+        "class S extends WebSocket implements Base<WebSocket> {}",
       ].join("\n")],
     ]);
-    expect(where(fetches(files))).toEqual(["owner/src/a.ts:1: fetch", "owner/src/a.ts:2: fetch",
-                                           "owner/src/a.ts:2: fetch"]);
+    expect(where(reaches(files))).toEqual([
+      "owner/src/a.ts:1: fetch", "owner/src/a.ts:2: fetch",
+      "owner/src/a.ts:2: globalThis, an alias of the global object",
+      "owner/src/a.ts:5: WebSocket", "owner/src/a.ts:6: cloudflare:sockets",
+      "owner/src/a.ts:6: node:https", "owner/src/a.ts:7: fetch", "owner/src/a.ts:7: undici",
+      "owner/src/a.ts:8: WebSocket", "owner/src/a.ts:7: electron's net"]);
   });
 
   it("fails a finding no table allows, with its lines, and an entry that no longer holds", () => {
     const hits = [{ file: "owner/src/a.ts", line: 3, what: "fetch" },
                   { file: "gateway/src/oauth.ts", line: 9, what: "fetch" }];
-    expect(siteProblems(hits, FETCH_SITES.filter((each) => each.file.startsWith("gateway/src/o")),
-                        "FETCH_SITES", "reaches")).toEqual([
-      "owner/src/a.ts: 1 reaches, FETCH_SITES allows 0 (name each with its reason, or remove it)",
+    expect(siteProblems(hits, NETWORK_SITES.filter((each) => each.file.startsWith("gateway/src/o")),
+                        "NETWORK_SITES", "reaches")).toEqual([
+      "owner/src/a.ts: 1 reaches, NETWORK_SITES allows 0 (name each with its reason, or remove it)",
       "owner/src/a.ts:3: fetch",
-      "gateway/src/oauth.ts: 1 reaches, FETCH_SITES allows 2 (name each with its reason, or " +
+      "gateway/src/oauth.ts: 1 reaches, NETWORK_SITES allows 2 (name each with its reason, or " +
         "remove it)",
       "gateway/src/oauth.ts:9: fetch",
     ]);

@@ -58,7 +58,9 @@ export interface BannedName {
    * property, a key) and a read of a member of an object that is not the global object
    * (`files.fetch`) are not it; a read of the global object's (`globalThis.fetch`,
    * `(globalThis).fetch`) is, and so is the global object itself anywhere but as the object a
-   * member is read from (`const g = globalThis`), since an alias would hide the read.
+   * member is read from (`const g = globalThis`), since an alias would hide the read. A type
+   * (`ws: WebSocket`, `typeof fetch`) runs nothing and is not it, a class's `extends` is; nor
+   * is text (`type: "fetch"`), but a key read of the global object (`globalThis["fetch"]`).
    */
   readonly global?: boolean;
   readonly says: string;
@@ -121,6 +123,31 @@ function memberName(node: ts.Node, own: ReadonlySet<string>): boolean {
           || ts.isPropertyDeclaration(parent) || ts.isPropertySignature(parent)
           || ts.isPropertyAssignment(parent) || ts.isGetAccessorDeclaration(parent)
           || ts.isSetAccessorDeclaration(parent)) && parent.name === node;
+}
+
+/**
+ * Whether `node` is text that reads no global: a string or a template's part (a message's
+ * `type: "fetch"`), but a key read of the global object (`globalThis["fetch"]`).
+ */
+function textOnly(node: ts.Node, own: ReadonlySet<string>): boolean {
+  const parent = node.parent;
+  return !ts.isIdentifier(node) && !ts.isPrivateIdentifier(node)
+    && !(ts.isElementAccessExpression(parent) && parent.argumentExpression === node
+         && globalObject(parent.expression, own));
+}
+
+/** Whether `node` is in a type, which runs nothing: a class's `extends` runs, so is none. */
+function inType(node: ts.Node): boolean {
+  for (let at = node.parent; at !== undefined; at = at.parent) {
+    if (ts.isExpressionWithTypeArguments(at)) {
+      return !(ts.isHeritageClause(at.parent) && at.parent.token === ts.SyntaxKind.ExtendsKeyword
+               && !ts.isInterfaceDeclaration(at.parent.parent));
+    }
+    if (ts.isTypeNode(at)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -229,7 +256,8 @@ export function isolationProblems(rules: ImportRules, path: string, source: stri
         const match = texts.map((text) => name.pattern.exec(text))
           .find((each) => each !== null) ?? null;
         if (match !== null && !(name.homes ?? []).includes(path)
-            && !(name.global === true && memberName(node, own))) {
+            && !(name.global === true
+                 && (memberName(node, own) || inType(node) || textOnly(node, own)))) {
           report(node, name.says.replace("%s", match[0]));
         } else if (name.global === true && !(name.homes ?? []).includes(path)
                    && globalAlias(node, own)) {
