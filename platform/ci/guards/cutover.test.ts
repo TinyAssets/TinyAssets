@@ -1681,19 +1681,24 @@ describe("the cutover's manifest", () => {
     const manifest = manifestOf({ keep: "docs/decisions", what },
                                 { move: "platform/contract/src/p.ts", to: "platform/owner/src/p.ts",
                                   what });
-    // An import, a constant (owner-bound's form), a dynamic import and a vi.mock, each in its
-    // own spelling; a specifier of a file that stays is left as it is.
+    // An import, a constant (owner-bound's form, and in a template), a dynamic import and a
+    // vi.mock, each in its own spelling; a template it cannot read whole (${), and a specifier
+    // of a file that stays, are left as they are.
     expect(repointed("platform/owner/guards/b.test.ts", [
       'import { P } from "../../contract/src/p.ts";',
       'const P_DOCUMENT = "../../contract/src/p";',
       'const loaded = await import("../../contract/src/p.js");',
       "vi.mock('../../contract/src/p', () => ({}));",
+      "const P_PATH = `../../contract/src/p.ts`;",
+      "const P_AT = `../../contract/src/p${suffix}`;",
       'import { Q } from "../../contract/src/q.ts";',
       "the root's mention: contract/src/p.ts"].join("\n"), manifest)).toBe([
       'import { P } from "../src/p.ts";',
       'const P_DOCUMENT = "../src/p";',
       'const loaded = await import("../src/p.js");',
       "vi.mock('../src/p', () => ({}));",
+      "const P_PATH = `../src/p.ts`;",
+      "const P_AT = `../../contract/src/p${suffix}`;",
       'import { Q } from "../../contract/src/q.ts";',
       "the root's mention: owner/src/p.ts"].join("\n"));
     // The moved file's own, from where it now is.
