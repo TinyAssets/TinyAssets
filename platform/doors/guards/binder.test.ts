@@ -7,7 +7,9 @@
  *   source names another way to an object id (`idFromName`, `idFromString`, `newUniqueId`).
  *   The owner's object names no object at all.
  * - A `Binding` is built only there: no other doors source writes an object literal with
- *   a `caller`.
+ *   a `caller`, and the binder writes one only in `built`, which derives it from the owner
+ *   (the platform's at its two kinds), so no binding the doors hand names a second owner:
+ *   cross-owner traffic is the postmaster's alone (ADR-032 d2; `postmaster.md`).
  * - Only `session.ts` reads the `Cookie` header, and only `directory.ts` touches the
  *   directory, whose keys hold no cookie or session hash.
  * - Only `connect.ts` reaches the gateway (`GATEWAY`), so a pasted key or an OAuth code
@@ -95,6 +97,19 @@ function nameOf(node: ts.Node): string | null {
   return null;
 }
 
+/** The binder's one function that writes a binding's caller, from its owner. */
+const BUILT = "built";
+
+/** The name of the function declaration `node` is in, if any. */
+function enclosing(node: ts.Node): string | null {
+  for (let at = node.parent; at !== undefined; at = at.parent) {
+    if (ts.isFunctionDeclaration(at)) {
+      return at.name?.text ?? null;
+    }
+  }
+  return null;
+}
+
 /** Each way `source` breaks the binder's rules, as `file:line: what`. */
 export function binderProblems(fileName: string, source: string): string[] {
   const file = parse(fileName, source);
@@ -147,9 +162,13 @@ export function binderProblems(fileName: string, source: string): string[] {
         && fileName !== ENV) {
       report(node, "forwards egress outside egress.ts");
     }
-    if (doors && fileName !== BINDER && ts.isObjectLiteralExpression(node)
+    if (doors && ts.isObjectLiteralExpression(node)
         && node.properties.some((p) => p.name !== undefined && nameOf(p.name) === "caller")) {
-      report(node, "builds a binding outside the binder");
+      if (fileName !== BINDER) {
+        report(node, "builds a binding outside the binder");
+      } else if (enclosing(node) !== BUILT) {
+        report(node, `names a caller outside ${BUILT}: only the postmaster names a second owner`);
+      }
     }
     if (doors && ts.isStringLiteralLike(node) && /session|cookie/i.test(node.text)
         && /^[a-z]:/.test(node.text)) {
@@ -187,6 +206,9 @@ describe("binder guard", () => {
     [OWNER_DO, "export const f = (env: any) => env.OWNER.getByName('bob');"],
     ["doors/src/binder.ts", "export const f = (ns: any) => ns.get(ns.idFromName('bob'));"],
     ["doors/src/app.ts", "export const b = { owner: 'a', caller: 'a', origin: null };"],
+    // A caller the binder writes but in `built`, which derives it: a second owner named.
+    ["doors/src/binder.ts", "export const b = { owner: 'a', caller: 'b', origin: null };"],
+    ["doors/src/binder.ts", "export const f = (owner: string) => ({ owner, caller: owner });"],
     ["doors/src/app.ts", "export const f = (r: Request) => r.headers.get('Cookie');"],
     ["doors/src/app.ts", "export const f = (r: Request) => r.headers.get('cookie');"],
     ["doors/src/authorize.ts", "export const f = (o: any) => o.approveConsent(r, h, { remember });"],
@@ -221,7 +243,8 @@ describe("binder guard", () => {
     ["doors/src/binder.ts", "export const f = (ns: any) => ns.getByName('alice');"],
     [CODEMODE_ENTRY,
      "class H { env: any; f(n: string) { return this.env.CODEMODE.getByName(n); } }"],
-    ["doors/src/binder.ts", "export const b = { owner: 'a', caller: 'a', origin: null };"],
+    ["doors/src/binder.ts",
+     "function built(k: any, b: any) { return { ...b, caller: callerOf(k, b.owner) }; }"],
     ["doors/src/session.ts", "export const f = (r: Request) => r.headers.get('Cookie');"],
     ["doors/src/app.ts", "export const h = { 'Set-Cookie': 'x' };"],
     ["doors/src/directory.ts", "export const f = (env: any) => env.DIRECTORY.get('c:control');"],

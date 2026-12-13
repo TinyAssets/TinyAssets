@@ -210,7 +210,7 @@ export const INBOUND_DOOR = "the inbound door takes an inbound event's route alo
 
 /**
  * Who else an account door serves. `visitors`: another owner may call, as itself (the
- * collection doors).
+ * collection doors), named only by the postmaster: the binder names no second owner.
  */
 interface Serves {
   readonly visitors?: boolean;

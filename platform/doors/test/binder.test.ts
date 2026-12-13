@@ -7,9 +7,10 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { apiKeyOrigin } from "../../contract/src/binding";
+import { apiKeyOrigin, PLATFORM_CALLER } from "../../contract/src/binding";
 import {
-  bindApiKey, bindMcp, bindOwner, bindSignIn, installationOf, mcpClient, mcpOrigin, ownerOf,
+  bindApiKey, bindInbound, bindMcp, bindOwner, bindPlatformFor, bindSandbox, bindSignIn,
+  installationOf, mcpClient, mcpOrigin, ownerOf, withAccount,
 } from "../src/binder";
 import type { DoorsEnv } from "../src/env";
 import { APP_RESOURCE, MCP_RESOURCE, WEB_CLIENT } from "../../contract/src/identity";
@@ -181,6 +182,26 @@ describe("the other bindings", () => {
       .toEqual({ owner: "alice", caller: "alice", origin: null, authenticated_at: 5 });
     await expect(bindSignIn(doorsEnv, { issuer: ISSUER, subject: " alice",
                                         authenticated_at: 5 })).rejects.toThrow();
+  });
+});
+
+describe("a second owner", () => {
+  // Only the postmaster names one (ADR-032 d2; `postmaster.md`): every binding the doors hand
+  // is its owner's own, or the platform's at the reserved and import kinds, whatever it carried.
+  it("is never named: each binding's caller is its owner, or the platform at its own kinds",
+     () => {
+    const own = [
+      bindApiKey(doorsEnv, "0123456789abcdef", { o: "alice", h: "f".repeat(64), c: 1 }),
+      bindInbound(doorsEnv, { o: "alice", b: "3".repeat(32), r: 1 }),
+      bindSandbox(doorsEnv, "alice", "c".repeat(64), 1),
+      withAccount({ ...bindApiKey(doorsEnv, "0123456789abcdef",
+                                  { o: "alice", h: "f".repeat(64), c: 1 }),
+                    binding: { owner: "alice", caller: "bob", origin: null } },
+                  { kind: "missing" }),
+    ];
+    expect(own.map(({ binding }) => [binding.owner, binding.caller]))
+      .toEqual(own.map(() => ["alice", "alice"]));
+    expect(bindPlatformFor(doorsEnv, "alice").binding.caller).toBe(PLATFORM_CALLER);
   });
 });
 

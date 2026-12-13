@@ -74,7 +74,8 @@ export const DEVICE_TOKENS = Object.freeze(["device", "device_sync"] as const);
 /**
  * Whose object this is, who is asking and through what: set by the binder from a
  * verified credential, the one binding every door takes. `caller` is the owner's own
- * account, or, at the collection doors alone, another owner visiting (origin null).
+ * account, or, at the collection doors alone, another owner visiting (origin null), which only
+ * the postmaster names (ADR-032 d2): the binder derives every caller from its owner.
  * `origin` is the verified outside client the owner's account acts through (an outside
  * agent), or null. The object takes every sender and reader from here, never from a
  * request field.
@@ -162,9 +163,9 @@ export interface Binding {
 
 /**
  * The owner's own account, acting itself or through a verified outside client (an MCP
- * client or an API key), or another owner visiting; its first-party token's grant, a fresh
- * sign-in's time, the browser's session cookie where one rode the request, and the control
- * record as the binder read it.
+ * client or an API key), or another owner visiting, whom only the postmaster may name;
+ * its first-party token's grant, a fresh sign-in's time, the browser's session cookie where
+ * one rode the request, and the control record as the binder read it.
  */
 export type AccountBinding = Pick<Binding, "owner" | "caller" | "origin" | "source"
   | "authenticated_at" | "session" | "grant" | "expires_at" | "vendor" | "control">;

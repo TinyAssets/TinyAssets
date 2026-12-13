@@ -3,7 +3,8 @@
  * verified credential becomes an owner's object and the `Binding` its doors take.
  *
  * Every field of a binding comes from the credential, never from the request: the owner
- * and caller from the token's grant, the key's directory entry or the verified sign-in;
+ * from the token's grant, the key's directory entry or the verified sign-in, and the caller
+ * from the owner alone, derived once (`built`), so no binding names a second owner;
  * the outside origin and its `source` from the token's client or the key id; and
  * `authenticated_at` from the grant's original sign-in or the key's mint time. A body,
  * query, header or cookie never names any of them. `session` is the one field the
@@ -150,13 +151,23 @@ export function mcpClient(clientId: string): string {
   return sha256Hex(`tinyassets-mcp-client\0${ISSUER}\0${clientId}`);
 }
 
-/** `binding` as kind `K`'s parser takes it, held to what its shapes list as handed. */
-function built<K extends Built>(kind: K, binding: BindingOf<K>): BindingOf<K> {
-  return handBinding(kind, BINDING_PARSERS[kind](binding) as BindingOf<K>);
+/** A binding of kind `K` as a binder function names it: all but its caller (`built`'s). */
+type Named<K extends Built> = Omit<BindingOf<K>, "caller">;
+
+/**
+ * `binding` with its caller, as kind `K`'s parser takes it, held to what its shapes list as
+ * handed. The caller is derived here alone: the platform's (`PLATFORM_CALLER`) at its two
+ * kinds, its owner at every other. So no binding the doors hand names a second owner, whatever
+ * a carried binding held: only the postmaster may (ADR-032 d2; `postmaster.md`).
+ */
+function built<K extends Built>(kind: K, binding: Named<K>): BindingOf<K> {
+  const owner = (binding as { readonly owner: string }).owner;
+  const caller = kind === "reserved" || kind === "import" ? PLATFORM_CALLER : owner;
+  return handBinding(kind, BINDING_PARSERS[kind]({ ...binding, caller }) as BindingOf<K>);
 }
 
 /** `binding` as kind `K`'s parser takes it, with its owner's object. */
-function bound<K extends Built>(env: DoorsEnv, kind: K, binding: BindingOf<K>):
+function bound<K extends Built>(env: DoorsEnv, kind: K, binding: Named<K>):
     Bound<BindingOf<K>> {
   const parsed = built(kind, binding);
   return { binding: parsed, stub: env.OWNER.getByName(parsed.owner) };
@@ -183,7 +194,7 @@ export async function bindMcp(env: DoorsEnv, token: ValidatedAccessToken<unknown
   }
   // The family, the sign-in's time and the vendor as the grant holds them: the parser's.
   return bound(env, "account", {
-    owner, caller: owner,
+    owner,
     origin: { client: props.client, family: props.family! },
     source: { kind: "mcp", ref: token.clientId },
     authenticated_at: props.authenticated_at!, vendor: props.vendor!,
@@ -198,7 +209,7 @@ export async function bindMcp(env: DoorsEnv, token: ValidatedAccessToken<unknown
 export function bindApiKey(env: DoorsEnv, keyId: string, entry: KeyEntry):
     Bound<AccountBinding> {
   return bound(env, "account", {
-    owner: entry.o, caller: entry.o, origin: apiKeyOrigin(keyId),
+    owner: entry.o, origin: apiKeyOrigin(keyId),
     source: { kind: "api_key", ref: keyId }, authenticated_at: entry.c,
   });
 }
@@ -208,7 +219,7 @@ export function bindApiKey(env: DoorsEnv, keyId: string, entry: KeyEntry):
  * owner, on its own account, and the device the key is, whose row the object checks stands.
  */
 export function bindDevice(env: DoorsEnv, keyId: string, entry: KeyEntry): Bound {
-  return bound(env, "device", { owner: entry.o, caller: entry.o, origin: null, device: keyId });
+  return bound(env, "device", { owner: entry.o, origin: null, device: keyId });
 }
 
 /**
@@ -247,7 +258,7 @@ export function pairCode(env: DoorsEnv, code: unknown):
  */
 export function bindSandbox(env: DoorsEnv, owner: string, tokenHash: string,
                             generation: number, presented: Presented = {}): Bound {
-  return bound(env, "egress", { owner, caller: owner, origin: null,
+  return bound(env, "egress", { owner, origin: null,
                                 sandbox: egressToken(tokenHash, generation, presented) });
 }
 
@@ -270,7 +281,7 @@ function egressToken(tokenHash: string, generation: number, presented: Presented
  */
 export function bindSync(env: DoorsEnv, owner: string, tokenHash: string,
                          egressHash: string): Bound {
-  return bound(env, "sync", { owner, caller: owner, origin: null,
+  return bound(env, "sync", { owner, origin: null,
                               sandbox: { kind: "sync", token: tokenHash, egress: egressHash } });
 }
 
@@ -309,20 +320,20 @@ export function deviceToken<K extends "device" | "device_sync">(
 /** A paired device's run's call at the egress doors (its model calls), by its token. */
 export function bindDeviceCall(env: DoorsEnv, owner: string,
                                token: Extract<SandboxToken, { kind: "device" }>): Bound {
-  return bound(env, "egress", { owner, caller: owner, origin: null, sandbox: token });
+  return bound(env, "egress", { owner, origin: null, sandbox: token });
 }
 
 /** A paired device's run's sync, by its token: the sync doors alone take it. */
 export function bindDeviceSync(env: DoorsEnv, owner: string,
                                token: Extract<SandboxToken, { kind: "device_sync" }>): Bound {
-  return bound(env, "sync", { owner, caller: owner, origin: null, sandbox: token });
+  return bound(env, "sync", { owner, origin: null, sandbox: token });
 }
 
 /** A paired device's run's call at its run's doors (MCP, events, decide), by its token. */
 export function bindDeviceRun(env: DoorsEnv, owner: string,
                               token: Extract<SandboxToken, { kind: "device" }>,
                               run: string): Bound {
-  return bound(env, "run", { owner, caller: owner, origin: null, sandbox: token, run });
+  return bound(env, "run", { owner, origin: null, sandbox: token, run });
 }
 
 /**
@@ -333,7 +344,7 @@ export function bindDeviceRun(env: DoorsEnv, owner: string,
  */
 export function bindRun(env: DoorsEnv, owner: string, tokenHash: string, generation: number,
                         run: string, presented: Presented): Bound {
-  return bound(env, "run", { owner, caller: owner, origin: null,
+  return bound(env, "run", { owner, origin: null,
                              sandbox: egressToken(tokenHash, generation, presented), run });
 }
 
@@ -367,14 +378,14 @@ function handed(read: ControlRead): Pick<Binding, "control"> {
 export function bindOwnerGrant(env: DoorsEnv, token: ValidatedAccessToken<unknown>,
                                grantId: string): Bound {
   const owner = appOwner(token);
-  return bound(env, "account", { owner, caller: owner, origin: null, grant: grantId,
+  return bound(env, "account", { owner, origin: null, grant: grantId,
                                  expires_at: token.expiresAt });
 }
 
 /** A sign-out's binding: the owner's, with the grant its presented token unwrapped to. */
 export function bindSignOut({ binding, stub }: Bound, grantId: string): Bound {
-  return { binding: built("account", { owner: binding.owner, caller: binding.caller,
-                                       origin: null, grant: grantId }), stub };
+  return { binding: built("account", { owner: binding.owner, origin: null,
+                                       grant: grantId }), stub };
 }
 
 /**
@@ -389,8 +400,7 @@ export function bindTicket(env: DoorsEnv, ticket: string): { bound: Bound; hash:
   if (parsed === null || parsed.expires === LEASE_LIVED || parsed.expires <= Date.now() / 1000) {
     return null;
   }
-  return { bound: bound(env, "account", { owner: parsed.owner, caller: parsed.owner,
-                                          origin: null }),
+  return { bound: bound(env, "account", { owner: parsed.owner, origin: null }),
            hash: parsed.hash };
 }
 
@@ -424,8 +434,8 @@ export function rebound<B extends Binding>(env: DoorsEnv, { binding }: Bound<B>)
 export function bindOwner(env: DoorsEnv, token: ValidatedAccessToken<unknown>,
                           session: string | undefined): Bound<AccountBinding> {
   const owner = appOwner(token);
-  return session === undefined ? bound(env, "account", { owner, caller: owner, origin: null })
-    : bound(env, "session", { owner, caller: owner, origin: null, session });
+  return session === undefined ? bound(env, "account", { owner, origin: null })
+    : bound(env, "session", { owner, origin: null, session });
 }
 
 /**
@@ -436,7 +446,7 @@ export function bindOwner(env: DoorsEnv, token: ValidatedAccessToken<unknown>,
  * (`operator.ts`), and at the import's doors.
  */
 export function bindPlatformFor(env: DoorsEnv, owner: string): Bound {
-  return bound(env, "reserved", { owner, caller: PLATFORM_CALLER, origin: null });
+  return bound(env, "reserved", { owner, origin: null });
 }
 
 /**
@@ -450,7 +460,7 @@ export function bindPlatformFor(env: DoorsEnv, owner: string): Bound {
  */
 export function bindImport(env: DoorsEnv, owner: string, bundle: string,
                            read: ControlRead): Bound {
-  return bound(env, "import", { owner, caller: PLATFORM_CALLER, origin: null, import: { bundle },
+  return bound(env, "import", { owner, origin: null, import: { bundle },
                                 ...handed(read) });
 }
 
@@ -461,7 +471,7 @@ export function bindImport(env: DoorsEnv, owner: string, bundle: string,
  * (`withAccount`) for the run the mail starts.
  */
 export function bindInbound(env: DoorsEnv, entry: RouteEntry): Bound<InboundBinding> {
-  return bound(env, "inbound", { owner: entry.o, caller: entry.o, origin: null,
+  return bound(env, "inbound", { owner: entry.o, origin: null,
                                  inbound: { binding: entry.b, revision: entry.r } });
 }
 
@@ -472,7 +482,7 @@ export function bindInbound(env: DoorsEnv, entry: RouteEntry): Bound<InboundBind
  */
 export async function bindSignIn(env: DoorsEnv, signIn: SignIn): Promise<Bound> {
   const owner = await ownerOf(env, signIn.issuer, signIn.subject);
-  return bound(env, "account", { owner, caller: owner, origin: null,
+  return bound(env, "account", { owner, origin: null,
                                  authenticated_at: signIn.authenticated_at });
 }
 
