@@ -138,6 +138,11 @@ plumbing. The canary already mints its own key each run (`canary-key.md`).
 
 - [ ] live: H2 on the stage (Step 8 item 1) mints its three keys and revokes them, and its
   revoke row names the object's revoke time in ms.
-- [ ] `untangle/h2-codemode`: research first whether the platform should turn the probe
+- [x] ~~`untangle/h2-codemode`: research first whether the platform should turn the probe
   owners' code mode on itself (the founder's call), or leave it the owner's one setting at the
-  stage's first sign-in, as "Weighed and not built" leaves it.
+  stage's first sign-in, as "Weighed and not built" leaves it.~~ Researched (`h2-codemode.md`):
+  it stays the owner's one setting, turned on by a person signed in as each stage test account.
+  Every path that removes the step widens the platform's line into an owner's policy, adds a
+  special case, or reverses call 10 before H2, and each needs a build and a deploy first.
+  Widening the line or reversing call 10 is the founder's; neither is recommended. No build
+  follows.
