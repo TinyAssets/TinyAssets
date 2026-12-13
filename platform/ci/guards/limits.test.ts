@@ -50,8 +50,8 @@
  *   constant, which are its; so a record is listed by name only where every field it may hold
  *   is of its kind (a table of codes), and its fields by name otherwise.
  * - **The cutover**: the same check runs on the tree the cutover's manifest leaves, its deletes
- *   and edits made, the audit's anchored edit too, each file a move takes to a new home read
- *   there, and its importers, its imports and the audit's mentions of it re-pointed.
+ *   and edits made, the audit's anchored edit too, each moved file at its new path, and every
+ *   source, config and the audit read through the kit's scoped move rule (`repointed`).
  *
  * A finding neither tied nor listed fails, naming its file, line and value; so does a row or an
  * entry that names nothing in source, a tied number no marker names, a named figure that does
@@ -956,6 +956,8 @@ describe("the limits guard", () => {
     const moved = new Map([...moves()].map(([from, to]) =>
       [from.replace(/^platform\//, ""), to.replace(/^platform\//, "")] as const));
     expect([...moved.values()]).toContain("owner/src/policy-document.ts");
+    expect(() => repointed("docs/decisions/untangle-2026-11/limits-guard.md", ""))
+      .toThrow("is under the keep of docs/decisions, left as written");
     const was = new Map([...moved].map(([from, to]) => [to, from]));
     const read: Read = (file) => {
       const text = moved.has(file) ? undefined : code.get(`platform/${was.get(file) ?? file}`);

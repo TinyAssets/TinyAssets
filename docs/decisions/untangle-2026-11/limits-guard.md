@@ -365,6 +365,21 @@ paths itself, and no move in the kit did that: a move re-pointed its importers o
 - **The owed counts** (nit 4904011928): the commitments row and `fact15-defaults.md` name four
   owed caps, `MAX_FORGET`'s `untangle/uncalled-doors-drop` among them.
 
+### The move rule's scope (review 6320239564)
+
+Written as "every other file's" mention, the rule contradicted the manifest's own `keep` of
+`docs/decisions` (history, never edited but its Status line, ADR-039 decision 1): applied, it
+would rewrite the records, `untangle-2026-11-wave-2.md`'s "back to `owner/src/`" and this log's
+own account among them. The rule now reads, in the same words in the kit's `move` doc, its
+`DryRun` doc, the manifest's about and the owed line in `manifest-content.md`: a move of a whole
+file nothing deletes re-points every mention of its path in the files that resolve it
+(`repointed`): its importers' imports and its own, the code and configs that stay, and the
+living docs whose paths a guard holds (the limits audit's Where cells); history under a `keep`,
+`docs/decisions` among them, is left as written. `repointed` refuses a path under a `keep`
+(Fact 8), so the scope lives in the one function the rule names; the cutover check asserts it
+refuses a decision log. The guard's header says the check reads every source, config and the
+audit through that rule, and the manifest's exact edit quotes the header as it now stands.
+
 ### Mutation runs
 
 Each run once on this branch, then restored (with `sed`, file hashes compared before and after; from
@@ -415,6 +430,7 @@ numbers (failing first).
 | `FILE_SETTINGS.client_share.0`'s "0%" written "0" | fails: `limits-audit.md:236: contract/src/policy-document.ts FILE_SETTINGS.client_share.0 is a share: write its figure as a percentage` |
 | `FILE_DEFAULTS.client_share`'s "100%" written "100 %" | passes: `\s?%` is the unit |
 | `KEEP_CEILING`'s "1,000" written "1,000 %" | fails: `limits-audit.md:264: contract/src/file-defaults.ts KEEP_CEILING is no share, so its figure takes no %` |
+| the keep check taken out of `repointed`, a decision log fed to it (review 6320239564) | fails: `expected [Function] to throw an error`, the cutover check's assertion that `repointed` refuses `docs/decisions/untangle-2026-11/limits-guard.md` |
 
 The guard's own tests hold the rest: a renamed constant's changed value, a number both tied and
 listed, an entry naming nothing, a row naming a constant through the file that imports it, a
@@ -450,4 +466,5 @@ method and a private method a row names.
 - [x] The commitments table's `limits` row (#6065, merged during this PR's CI) cites
   `platform/ci/guards/limits.test.ts` "ties every number in Worker and runner source to
   limits-audit.md, as a cap or no cap" for what it holds, and stays `owed` on the four lines
-  above (review 6318768337); `tasks.md` Step 5 item 11 points at this Owed for them.
+  above and on `uncalled-doors.md`'s (`untangle/uncalled-doors-drop`, `MAX_FORGET`; review
+  6318768337); `tasks.md` Step 5 item 11 points at this Owed for them.
