@@ -169,15 +169,12 @@ export function installed(layout: DeviceLayout): string[] {
  * (`device-managed-settings.md` §3, `device-managed-settings.md` §9). It covers only runs on
  * the sign-ins `policy.signin.credentials` names (`tierCovers`).
  */
-export async function policyTier(
-  system: DeviceSystem, layout: DeviceLayout,
-  status: Statuses,
-  there: (path: string) => string | "folder" | null = sourceAt): Promise<string[]> {
+export async function policyTier(system: DeviceSystem, status: Statuses): Promise<string[]> {
   const held: string[] = [];
   for (const rec of served().values()) {
     const decide = rec.cli.decide;
     const policy = "unsupported" in decide ? undefined : decide.device?.policy;
-    if (policy === undefined || !noAdminSource(policy, system, there)) {
+    if (policy === undefined || !noAdminSource(policy, system)) {
       continue;
     }
     let answer: Record<string, unknown> | null = null;
@@ -202,10 +199,10 @@ function unreached(signin: NonNullable<DevicePlacement["policy"]>["signin"],
 }
 
 /** Whether no policy source of the machine's own sets `policy`'s tier aside on `system`. */
-function noAdminSource(policy: NonNullable<DevicePlacement["policy"]>, system: DeviceSystem,
-                       there: (path: string) => string | "folder" | null): boolean {
+function noAdminSource(policy: NonNullable<DevicePlacement["policy"]>,
+                       system: DeviceSystem): boolean {
     return policy.admin_sources[system].every((path) => {
-      const found = there(path);
+      const found = sourceAt(path);
       if (found === null) {
         return true;
       }
@@ -218,17 +215,17 @@ function noAdminSource(policy: NonNullable<DevicePlacement["policy"]>, system: D
     });
 }
 
-/** What stands at `path`: nothing, a folder, or a file's text ("" when it can't be read). */
+/**
+ * What stands at `path`: nothing, a folder, or a file's text ("" when it can't be read or
+ * stat'ed, as under a folder the user can't search).
+ */
 function sourceAt(path: string): string | "folder" | null {
-  const stat = statSync(path, { throwIfNoEntry: false });
-  if (stat === undefined) {
-    return null;
-  }
-  if (stat.isDirectory()) {
-    return "folder";
-  }
   try {
-    return readFileSync(path, "utf8");
+    const stat = statSync(path, { throwIfNoEntry: false });
+    if (stat === undefined) {
+      return null;
+    }
+    return stat.isDirectory() ? "folder" : readFileSync(path, "utf8");
   } catch {
     return "";
   }

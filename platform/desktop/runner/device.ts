@@ -476,7 +476,7 @@ export class DeviceRunner {
     const report: DeviceReport = { epoch, capacity: this.#capacity, signins: found, runs,
                                    installed: here, hooks: true,
                                    parent_tier: this.#o.install !== "proven" ? []
-                                     : await policyTier(deviceSystem(), this.#o.layout, status),
+                                     : await policyTier(deviceSystem(), status),
                                    install: this.#o.install,
                                    confined: this.#o.confinement.state };
     for (let wait = HEARTBEAT_MS / 20; this.#check === epoch; wait = Math.min(wait * 2,

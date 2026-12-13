@@ -722,7 +722,7 @@ export class DeviceRun {
   /** Whether `rec`'s device tier holds here now (`policyTier`), its status checked once. */
   async #tier(rec: Served): Promise<boolean> {
     const { layout, confinement } = this.#place;
-    return (await policyTier(deviceSystem(), layout, statusesOnce(layout, confinement)))
+    return (await policyTier(deviceSystem(), statusesOnce(layout, confinement)))
       .includes(rec.id);
   }
 
