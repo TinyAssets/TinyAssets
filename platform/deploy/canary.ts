@@ -60,24 +60,23 @@
  *   then it reads the run's receipt (`run_status`), then reads the row back and removes that
  *   row alone by its etag, so it passes only when the engine reached both bash and the run's
  *   TinyAssets door (`canary-full-run.md`).
- *   Its line is its receipt's: its run and engine, or for one that failed its state, code
- *   and its error's size (never its text); the move's answer; for one its canary stopped
- *   waiting on, what its cancel answered; when it was created, started and settled and its
- *   model requests and tokens; what its calls left, as codes; and, for one that failed, its
- *   owner's state (`canary.state`), as codes and counts, which name why it was never placed or
- *   failed. The record holds the line's fields, printed as codes, counts and times alone
- *   (`canary-held-record.md`). A full run that ended `vendor_limit` with a reset its vendor
- *   stated, after the run settled and still ahead, waits, never passes: its answer path is
- *   unproven, and its line names the reset from now. Its record is held until that reset
+ *   Its line is its receipt's: its run and engine, or for one that failed its state, code and its
+ *   error's size (never its text); the move's answer; for one its canary stopped waiting on, what
+ *   its cancel answered; when it was created, started and settled, its model requests and tokens,
+ *   and, for one that succeeded, a result empty or none, which fails it; what its calls left, as
+ *   codes; and, for one that failed, its owner's state (`canary.state`), as codes and counts, which
+ *   name why it was never placed or failed. The record holds the line's fields, printed as codes,
+ *   counts and times alone (`canary-held-record.md`). A full run that ended `vendor_limit` with a
+ *   reset its vendor stated, after the run settled and still ahead, waits, never passes: its answer
+ *   path is unproven, and its line names the reset from now. Its record is held until that reset
  *   (within its day), by `--full` too, so no deploy spends a run the vendor refuses before it
- *   (`canary-vendor-wait.md`). A full run its vendor's upstream provider refused
- *   (`limit=upstream`, the class the gateway read from the vendor's own field) waits too, never
- *   passes, and holds nothing: every canary runs one again, until its answer path has been
- *   unproven a day, counted from the first full run since the last that passed (its record's
- *   `unproven_since`); past that one so refused fails (`canary-upstream-wait.md`). Any other,
- *   `limit=unknown` among them, fails. `--full` takes a record it cannot read as none, and
- *   says so; there, and over a record of the wrong shape, nothing bounds an upstream wait, so
- *   an upstream refusal fails.
+ *   (`canary-vendor-wait.md`). A full run its vendor's upstream provider refused (`limit=upstream`,
+ *   the class the gateway read from the vendor's own field) waits too, never passes, and holds
+ *   nothing: every canary runs one again, until its answer path has been unproven a day, counted
+ *   from the first full run since the last that passed (its record's `unproven_since`); past that
+ *   one so refused fails (`canary-upstream-wait.md`). Any other, `limit=unknown` among them, fails.
+ *   `--full` takes a record it cannot read as none, and says so; there, and over a record of the
+ *   wrong shape, nothing bounds an upstream wait, so an upstream refusal fails.
  *
  * `--side` holds the side asked for (exit 8 if the other serves). `--clock` (the workflow's own
  * schedule, the watchdog) checks that the clock dispatched a run in the last 30 minutes.
@@ -1290,7 +1289,8 @@ async function ran(world: Keyed, now: Date, unproven: string | null): Promise<En
     }
     // A run its canary stops waiting on, unsettled, is cancelled: its grant is revoked in the
     // cancel's own unit, and every write of the run checks that grant in the unit it writes in,
-    // so no call of it writes once the cancel answers, and the row read below is its last.
+    // so no call of it writes once the cancel answers 200, and the row read below is its last;
+    // a cancel refused or unanswered revokes nothing, and its line names it.
     if (UNSETTLED.includes(String(run["state"]))) {
       cancel = answerOf(await readWith(world, "run_cancel", { run_id: run["run_id"] }));
     }

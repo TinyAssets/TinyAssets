@@ -186,7 +186,10 @@ interface Waiting {
 const OFFER: Waiting = { state: "waiting", code: "key_offered" };
 const ROOM: Waiting = { state: "waiting", code: "tier_sandboxes" };
 
-/** The full run's receipt beyond its state: why, and its times in seconds since the epoch. */
+/**
+ * The full run's receipt beyond its state: why, its times in seconds since the epoch, and its
+ * model requests and tokens.
+ */
 const CREATED = Date.parse("2026-11-14T09:00:00Z") / 1000;
 const RECEIPT: Json = { code: null, error: null, created_at: CREATED,
                         started_at: CREATED + 12.4, settled_at: CREATED + 61.2, requests: 3,
