@@ -14,10 +14,11 @@
  *
  * **Which routes need the session** is the object's to say: every change to the owner's
  * agent definitions (`OWNER_TREES`: `files/write`, and `file_mkdir`, `file_remove`,
- * `file_rename` and `file_restore` through `tools/<name>`), which the object takes only in
- * the owner's live session on every route alike, since an agent's files are its instructions
- * and authority. The rest (collections, other files, digests, runs, `code`, whose script
- * calls are held the same way) change no agent's authority, so the owner's token suffices,
+ * `file_rename`, `file_restore` and `package_copy` through `tools/<name>`), which the
+ * object takes only in the owner's live session on every route alike, since an agent's files
+ * are its instructions and authority. The rest (collections, other files, digests, runs,
+ * `code`, whose script calls are held the same way) change no agent's authority, so the
+ * owner's token suffices,
  * as it does for a full-mode API key.
  */
 import { keyed } from "../../contract/src/checks";

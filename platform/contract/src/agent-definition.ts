@@ -13,6 +13,9 @@
  * - `hooks.json`: its own hooks (`agentHooks`), each an argv run on an engine-neutral event. A
  *   hook can block a call or add context and nothing else: the format has no way to allow a
  *   call or rewrite its input, so R5's root-owned hook decides every call on every engine.
+ * - `manifest.json`: what makes its folder a package (`agentPackage`, ADR-039 decision 3): its
+ *   name and what it is. A package is an agent's folder that holds one, and installing it
+ *   copies the folder as a new agent (`package_copy`); no engine reads it.
  *
  * An absent `mcp.json` or `hooks.json` is an agent with no servers or no hooks; an absent
  * `agent.json` is no agent (`AGENT_UNDEFINED`). A file that does not fit is refused whole
@@ -36,6 +39,7 @@ export const AGENT_FILES = Object.freeze({
   skills: ".agents/skills",
   mcp: "mcp.json",
   hooks: "hooks.json",
+  package: "manifest.json",
 });
 
 export const AUTO = "auto";
@@ -526,12 +530,43 @@ function hookMatch(value: unknown, name: string, what: string): HookMatch {
   });
 }
 
+// ---- manifest.json ----
+
+/** `manifest.json`: a package's name and what it is, the words a picker shows. */
+export interface AgentPackage {
+  readonly name: string;
+  readonly description: string;
+}
+
+/**
+ * `manifest.json`'s text, checked whole: `{"name": <an agent id>, "description": <text>}`, and
+ * nothing else. No version and no list of files: a copy is never updated from its package, and
+ * the folder's layout is its list.
+ */
+export function agentPackage(text: string): AgentPackage {
+  const name = AGENT_FILES.package;
+  const file = parsed(text, name);
+  if (!keyed(file, ["name", "description"])) {
+    refuse(name, "holds only name and description");
+  }
+  const { name: id, description } = file;
+  if (typeof id !== "string" || !AGENT_ID.test(id)) {
+    refuse(name, "its name is an agent id: letters, digits, dots, dashes and underscores, " +
+                 "starting with a letter or digit, at most 128");
+  }
+  if (typeof description !== "string" || description === "" || !isPrintable(description)) {
+    refuse(name, "its description is printable text, not empty");
+  }
+  return Object.freeze({ name: id as string, description: description as string });
+}
+
 // ---- the definition's files ----
 
 /** The reader of the definition's JSON file `file`, or null for any other name. */
 function readerOf(file: string): ((text: string) => unknown) | null {
   return file === AGENT_FILES.agent ? agentFile : file === AGENT_FILES.mcp ? agentMcp
-    : file === AGENT_FILES.hooks ? agentHooks : null;
+    : file === AGENT_FILES.hooks ? agentHooks : file === AGENT_FILES.package ? agentPackage
+      : null;
 }
 
 /** Which of the definition's JSON files a stored path is, or null for any other path. */

@@ -125,6 +125,9 @@ export interface DoorRequests {
   readonly fileRestore:
     | { readonly path: string; readonly version: number; readonly expected_etag: string | null }
     | { readonly path: string; readonly version: number; readonly expected_etag: string };
+  readonly packageCopy:
+    | { readonly package: string; readonly agent: string }
+    | { readonly package: string; readonly agent: string };
   readonly agentSubmit: {
     readonly message: string;
     readonly client_send_id: string;
@@ -625,6 +628,7 @@ export interface ToolDoors {
   readonly file_remove: "fileRemove";
   readonly file_rename: "fileRename";
   readonly file_restore: "fileRestore";
+  readonly package_copy: "packageCopy";
   readonly converse: "agentSubmit";
   readonly run_start: "agentRun";
   readonly run_status: "agentStatus";

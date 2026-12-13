@@ -63,6 +63,8 @@ export interface DoorRows {
     { readonly module: "files"; readonly caller: "account"; readonly gate: "filing" };
   readonly fileRestore:
     { readonly module: "files"; readonly caller: "account"; readonly gate: "filing" };
+  readonly packageCopy:
+    { readonly module: "packages"; readonly caller: "account"; readonly gate: "units" };
   readonly agentSubmit:
     { readonly module: "runs"; readonly caller: "account"; readonly gate: "units" };
   readonly agentRun:
@@ -538,6 +540,15 @@ export interface DoorMethods<H> {
    */
   fileRestore(binding: Binding, request: RequestIn<H, "fileRestore">):
     Promise<AnswerIn<H, "fileRestore">>;
+  /**
+   * Copy a package as a new agent: its folder, whole, to /workspace/agents/<agent>, then change the
+   * copy as files. A package is an agent's folder (agent.json, AGENTS.md, SOUL.md, skills,
+   * mcp.json, hooks.json) with a manifest.json of its name and description; the owner's main is
+   * one. Nothing is written when an agent of that name exists (exists) or a file of the package
+   * does not read (naming it).
+   */
+  packageCopy(binding: Binding, request: RequestIn<H, "packageCopy">):
+    Promise<AnswerIn<H, "packageCopy">>;
   /**
    * Send a message to one of the owner's agents: a run of its engine in a new conversation, or in
    * one of yours by conversation_id. A retry with the same client_send_id is the same run. Waits up

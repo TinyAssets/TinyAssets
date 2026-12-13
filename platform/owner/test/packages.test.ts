@@ -1,0 +1,117 @@
+/**
+ * A package installed by copy (`src/packages.ts`, ADR-039 decision 3): an agent's folder with a
+ * `manifest.json`, copied whole as a new agent, never over anything, and nothing written for a
+ * package that does not read; and the files plane's copy beneath it (`Files.copy`).
+ */
+import { describe, expect, it } from "vitest";
+
+import { OWNER } from "../src/authority";
+import { carried } from "../src/starter-package";
+import { AGENTS_OWNER_ONLY } from "../src/paths";
+import { MUSE, rig, type Rig } from "./ledger-support";
+import { failure, inFiles } from "./support";
+
+const MAIN = "/workspace/agents/main";
+/** The files of the starter's `main`, the package every owner holds, by name in its folder. */
+const MAIN_FILES = carried().files.filter((file) => file.path.startsWith(`${MAIN}/`))
+  .map((file) => file.path.slice(MAIN.length + 1));
+const MANIFEST = { name: "writer", description: "Drafts the owner's posts." };
+const AGENT = { engine: "auto", scopes: ["read_files"] };
+
+const install = (r: Rig, from: string, agent: string, binding = r.session(null)) =>
+  r.stub.packageCopy(binding, { package: from, agent });
+const textOf = async (r: Rig, path: string) =>
+  (await r.stub.fileText(r.bind(null), { path })).text;
+const stat = async (r: Rig, path: string) =>
+  (await r.stub.fileStat(r.bind(null), { path })).entry;
+const write = (r: Rig, path: string, content: string) =>
+  r.stub.fileWrite(r.session(null), { path, expected_etag: null, content });
+const liveAgents = async (r: Rig) => (await r.stub.outsideAgents(r.bind(null))).owner_agents
+  .filter((agent) => agent.retired_at === null).map((agent) => agent.agent).sort();
+
+describe("a package's install", () => {
+  it("copies the package's folder whole as a new agent, and never over one", async () => {
+    const r = await rig();
+    expect(MAIN_FILES).toContain("manifest.json");
+    const { agent, entry } = await install(r, MAIN, "writer");
+    expect([agent, entry.path, entry.kind]).toEqual(["writer", "/workspace/agents/writer", "dir"]);
+    for (const name of MAIN_FILES) {
+      expect(await textOf(r, `/workspace/agents/writer/${name}`))
+        .toBe(await textOf(r, `${MAIN}/${name}`));
+    }
+    expect(await liveAgents(r)).toEqual(["main", "writer"]);
+    // The copy is the owner's own: changing it leaves the package as it was.
+    await write(r, "/workspace/agents/writer/AGENTS.md", "Write the owner's posts.");
+    expect(await textOf(r, `${MAIN}/AGENTS.md`))
+      .toBe(carried().files.find((file) => file.path === `${MAIN}/AGENTS.md`)!.text);
+    const before = await stat(r, "/workspace/agents/writer/AGENTS.md");
+    expect(await failure(() => install(r, MAIN, "writer")))
+      .toMatchObject({ code: "exists", message: "exists: /workspace/agents/writer is there already" });
+    expect(await stat(r, "/workspace/agents/writer/AGENTS.md")).toEqual(before);
+  });
+
+  it("writes nothing for a folder that is no package, or a file of it that does not read",
+     async () => {
+    const r = await rig();
+    await write(r, "/workspace/notes/a.md", "a");
+    await write(r, "/workspace/pkg/manifest.json", JSON.stringify(MANIFEST));
+    const refused = async (from: string, agent = "x") => {
+      const { code, message } = await failure(() => install(r, from, agent));
+      expect(await stat(r, `/workspace/agents/${agent}`)).toBeNull();
+      return `${code}: ${message}`;
+    };
+    expect(await refused("/workspace/notes/a.md")).toBe("invalid: /workspace/notes/a.md is no " +
+      "folder: a package is an agent's folder holding a manifest.json");
+    expect(await refused("/workspace/notes")).toBe("invalid: /workspace/notes holds no " +
+      "manifest.json: a package is an agent's folder holding its agent.json and a manifest.json");
+    expect(await refused("/workspace/pkg")).toBe("invalid: /workspace/pkg holds no agent.json: " +
+      "a package is an agent's folder holding its agent.json and a manifest.json");
+    await write(r, "/workspace/pkg/agent.json", JSON.stringify(AGENT));
+    expect(await refused("/workspace/pkg", "-x")).toMatch(/^invalid: an agent id is /);
+    await write(r, "/workspace/pkg/hooks.json", "{}");
+    expect(await refused("/workspace/pkg"))
+      .toBe("agent_file_invalid: hooks.json: holds only hooks, an object of hooks by event");
+    await write(r, "/workspace/pkg/hooks.json", JSON.stringify({ hooks: {} }));
+    await write(r, "/workspace/pkg/manifest.json", JSON.stringify({ ...MANIFEST, version: 2 }));
+    expect(await refused("/workspace/pkg"))
+      .toBe("agent_file_invalid: manifest.json: holds only name and description");
+    await write(r, "/workspace/pkg/manifest.json", JSON.stringify(MANIFEST));
+    expect(await install(r, "/workspace/pkg", "x")).toMatchObject({ agent: "x" });
+    expect(await liveAgents(r)).toEqual(["main", "x"]);
+  });
+
+  it("is a write in the owner's trees: a full grant installs, a narrowed one never",
+     async () => {
+    const r = await rig();
+    await r.register(MUSE);
+    const client = r.bind(MUSE);
+    const { entry } = await install(r, MAIN, "helper", client);
+    expect(entry.writer).toBe(`client:${MUSE.client}`);
+    expect((await stat(r, "/workspace/agents/helper/agent.json"))!.writer)
+      .toBe(`client:${MUSE.client}`);
+    const [row] = (await r.stub.grantList(r.bind(null))).clients;
+    await r.stub.grantSet(r.session(null), { client: MUSE.client, source: "mcp", mode: "scoped",
+      scopes: [{ agent: "main", capability: "write_files" }],
+      expected_revision: row!.revision, name: "" });
+    expect((await failure(() => install(r, MAIN, "other", client))).message)
+      .toBe(AGENTS_OWNER_ONLY);
+    expect(await stat(r, "/workspace/agents/other")).toBeNull();
+  });
+});
+
+describe("the files plane's copy", () => {
+  it("copies nothing when a file its caller read changed", async () => {
+    const r = await rig();
+    const copied = (expected: ReadonlyMap<string, string | null>) => inFiles(r.stub,
+      (files, unit) => unit(() => files.copy(MAIN, "/workspace/agents/copy",
+                                             { writer: OWNER, expected })));
+    const read = await inFiles(r.stub, (files) => files.open(`${MAIN}/agent.json`).content_id);
+    expect((await failure(() => copied(new Map([[`${MAIN}/agent.json`, `${read}x`]])))).message)
+      .toBe(`${MAIN}/agent.json changed as it was copied; copy it again`);
+    expect((await failure(() => copied(new Map([[`${MAIN}/absent.json`, read]])))).message)
+      .toBe(`${MAIN}/absent.json changed as it was copied; copy it again`);
+    expect(await stat(r, "/workspace/agents/copy")).toBeNull();
+    expect(await copied(new Map([[`${MAIN}/agent.json`, read], [`${MAIN}/absent.json`, null]])))
+      .toMatchObject({ path: "/workspace/agents/copy", kind: "dir", writer: OWNER });
+  });
+});

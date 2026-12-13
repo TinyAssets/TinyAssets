@@ -205,6 +205,15 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
   fileRestore(binding: Binding, request: DoorRequest<"fileRestore">):
     Promise<DoorAnswer<"fileRestore">>;
   /**
+   * Copy a package as a new agent: its folder, whole, to /workspace/agents/<agent>, then change the
+   * copy as files. A package is an agent's folder (agent.json, AGENTS.md, SOUL.md, skills,
+   * mcp.json, hooks.json) with a manifest.json of its name and description; the owner's main is
+   * one. Nothing is written when an agent of that name exists (exists) or a file of the package
+   * does not read (naming it).
+   */
+  packageCopy(binding: Binding, request: DoorRequest<"packageCopy">):
+    Promise<DoorAnswer<"packageCopy">>;
+  /**
    * Send a message to one of the owner's agents: a run of its engine in a new conversation, or in
    * one of yours by conversation_id. A retry with the same client_send_id is the same run. Waits up
    * to wait_ms for the run to end, then answers the run as it stands: read one not ended yet with

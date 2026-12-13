@@ -2105,6 +2105,48 @@ export class Files {
     });
   }
 
+  /**
+   * Copy the directory `from`, and everything below it, to `to`, where nothing is, in one
+   * transaction: each file the same stored content (no byte read or sent), written as
+   * `writer`'s and held to its quota as any write, so a copy lands whole or not at all, and
+   * never over anything (`exists`). A package's install (`packages.ts`). `expected` holds the
+   * files its caller read to the content id it read (null: none was there): one changed since
+   * is refused `conflict`, nothing copied.
+   */
+  copy(from: unknown, to: unknown, options: { writer: string;
+       expected: ReadonlyMap<string, string | null> }): Entry {
+    const source = storedPath(from);
+    const target = storedPath(to);
+    if (isRoot(target) || within(target, source)) {
+      throw new Refusal("invalid", "a directory is never copied into itself or over a root");
+    }
+    return this.#change(options.writer, (now) => {
+      if (this.#entry(source)?.kind !== "dir") {
+        throw new FileFault("not_directory", "only a directory is copied");
+      }
+      for (const [path, contentId] of options.expected) {
+        if ((this.#entry(path)?.content_id ?? null) !== contentId) {
+          throw new Refusal("conflict", `${path} changed as it was copied; copy it again`);
+        }
+      }
+      if (this.#entry(target) !== undefined) {
+        throw new FileFault("exists", `${target} is there already`);
+      }
+      const made = this.#mkdir(target, "", false, options.writer, now);
+      const below = this.#below(source).sort((a, b) => pathOf(a) < pathOf(b) ? -1 : 1);
+      for (const entry of below) {
+        const path = target + pathOf(entry).slice(source.length);
+        if (entry.kind === "dir") {
+          this.#mkdir(path, "", false, options.writer, now);
+        } else {
+          this.#commit(path, "", entry.content_id!, entry.size, entry.mode, options.writer,
+                       "write", false, now);
+        }
+      }
+      return made;
+    });
+  }
+
   /** Write a kept version's content as the path's next version; nothing rewinds. */
   restore(path: unknown, version: unknown, options: { expected: unknown; writer: string }):
       Entry {
@@ -2914,7 +2956,7 @@ export class Files {
 
 
 /** Who a file change is by, in its history: the owner, or the outside client it came through. */
-function fileWriter(account: Account): string {
+export function fileWriter(account: Account): string {
   return scopeOf(account.origin?.client ?? null);
 }
 
@@ -3262,8 +3304,8 @@ function listed(o: FilesDoorNeeds, { r, readable }: Call):
  * changes nothing there: it is a widening, taken only in the owner's live session and
  * receipted when refused, against a leaked app token.
  */
-function ownersTree(o: FilesDoorNeeds, binding: Binding, account: Account, action: string,
-                    request: unknown, ...paths: unknown[]): void {
+export function ownersTree(o: FilesDoorNeeds, binding: Binding, account: Account, action: string,
+                           request: unknown, ...paths: unknown[]): void {
   if (!paths.some((path) => ownersOnly(storedPath(path)))) {
     return;
   }

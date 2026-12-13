@@ -1,0 +1,4 @@
+{
+  "name": "main",
+  "description": "The TinyAssets default agent: it keeps its owner's knowledge, goals, board and schedule in their files, and works on their goals in every app they use."
+}

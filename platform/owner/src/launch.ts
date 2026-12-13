@@ -38,7 +38,7 @@ import {
 } from "../../contract/src/egress";
 import type { PlacesPolicy, PolicyDocument } from "../../contract/src/policy-document";
 import { LEASE_TTL_S, PLACE_BYTES } from "../../contract/src/limits";
-import { slotted, type SlotPool } from "../../contract/src/slots";
+import { slotted } from "../../contract/src/slots";
 import { Refusal, refusalOf } from "../../contract/src/refusal";
 import { modelApi } from "../../contract/src/egress-scope";
 import { bundledSources } from "../../sources/src/catalog";
@@ -55,9 +55,9 @@ import type { Bodies, Placed, Placing } from "./bodies";
 import type { DoorUnits, ObjectReads } from "./door";
 import type { Egress } from "./egress";
 import { slottedNow } from "./gate";
+import { definitionText, type PoolHold, wholeFile } from "./whole";
 import type { OwnerEnv } from "./env";
 import { type Files, type Lease, type SandboxLease } from "./files";
-import { ADMITTED_FILE_BYTES, ADMITTED_FILE_UNITS, ownerSlots } from "./holds";
 import { type Delivery, type Ledger, type MailAuthority, mailInput } from "./ledger";
 import { nativeId, type Origin } from "../../contract/src/binding";
 import { RANKING } from "../../contract/src/paths";
@@ -123,18 +123,6 @@ export interface AgentRead {
   readonly ranking: Ranking;
   readonly mcp: AgentMcp;
   readonly hooks: AgentHooks;
-}
-
-/** How a read holds the isolate's pool: a door's waits its turn, a lane's takes it now. */
-type PoolHold = <T>(pool: SlotPool, units: number, work: () => Promise<T>) => Promise<T>;
-
-/** `agent`'s definition file `name`, as text: strict UTF-8, or the run is refused. */
-function definitionText(agent: string, name: string, bytes: Uint8Array): string {
-  try {
-    return utf8Decoder("strip").decode(bytes);
-  } catch {
-    throw new Refusal("agent_file_invalid", `${agentPath(agent, name)} is not UTF-8 text`);
-  }
 }
 
 /** The agent's file changed between its read and the admission: the caller tries again. */
@@ -530,22 +518,22 @@ export class Launcher implements RunHost {
   }
 
   async #readAgent(agent: string, hold: PoolHold): Promise<AgentRead> {
-    const read = await this.#whole(agentPath(agent, AGENT_FILES.agent), hold);
+    const read = await wholeFile(this.#o, agentPath(agent, AGENT_FILES.agent), hold);
     if (read === null) {
       throw new Refusal("agent_undefined", AGENT_UNDEFINED);
     }
-    const servers = await this.#whole(agentPath(agent, AGENT_FILES.mcp), hold);
-    const hooks = await this.#whole(agentPath(agent, AGENT_FILES.hooks), hold);
-    return { file: agentFile(definitionText(agent, AGENT_FILES.agent, read.bytes)),
+    const servers = await wholeFile(this.#o, agentPath(agent, AGENT_FILES.mcp), hold);
+    const hooks = await wholeFile(this.#o, agentPath(agent, AGENT_FILES.hooks), hold);
+    return { file: agentFile(definitionText(agentPath(agent, AGENT_FILES.agent), read.bytes)),
              etag: read.etag, ranking: await this.#ranking(hold),
              mcp: servers === null ? { servers: {} }
-               : agentMcp(definitionText(agent, AGENT_FILES.mcp, servers.bytes)),
+               : agentMcp(definitionText(agentPath(agent, AGENT_FILES.mcp), servers.bytes)),
              hooks: agentHooks(hooks === null ? '{"hooks": {}}'
-               : definitionText(agent, AGENT_FILES.hooks, hooks.bytes)) };
+               : definitionText(agentPath(agent, AGENT_FILES.hooks), hooks.bytes)) };
   }
 
   async #ranking(hold: PoolHold): Promise<Ranking> {
-    const read = await this.#whole(RANKING, hold);
+    const read = await wholeFile(this.#o, RANKING, hold);
     if (read === null) {
       return shippedRanking();
     }
@@ -556,26 +544,6 @@ export class Launcher implements RunHost {
       throw new Refusal("invalid", `${RANKING} is not JSON text`);
     }
     return rankingOf(value, RANKING);
-  }
-
-  /**
-   * The owner's file at `path`, read whole, and its etag; null where nothing is. Anything else
-   * there (a folder) refuses the run (`Files.openFile`), never read as no file (Fact 8). A file
-   * past an inline one is read holding the pool's units as `hold` takes them.
-   */
-  async #whole(path: string, hold: PoolHold):
-      Promise<{ bytes: Uint8Array; etag: string } | null> {
-    const content = await this.#o.door(() => this.#o.files.openFile(path));
-    if (content === null) {
-      return null;
-    }
-    if (content.entry.size > ADMITTED_FILE_BYTES) {
-      throw new Refusal("invalid", `${path} is past the ${ADMITTED_FILE_BYTES} bytes a run's ` +
-                        "admission reads whole");
-    }
-    const bytes = content.inline ?? await hold(ownerSlots(), ADMITTED_FILE_UNITS, () =>
-      this.#o.files.range(content.chunks ?? [], 0, content.entry.size));
-    return { bytes, etag: content.entry.etag };
   }
 
   /**

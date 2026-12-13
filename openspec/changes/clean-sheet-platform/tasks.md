@@ -945,9 +945,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     and `wake-kinds.json` agree on Muse's two ways in (`untangle/mcp-keys`, done: `mcp-keys.md`;
     its live check owed there).
   - [ ] 7. S6's app serving, so no published app goes dark at `routes` (`untangle/s6-app-serving`).
-  - [ ] 9. The package format: the starter's generalized, a folder of agent files plus a manifest,
-    published by any owner, installed by copy (`untangle/packages`); then 8, the "New agent" form
-    a template picker that writes the agent's files (`untangle/template-picker`).
+  - [x] 9. The package format: the starter's generalized, a folder of agent files plus a manifest,
+    published by any owner, installed by copy (`untangle/packages`, done: `packages.md`).
+  - [ ] 8. The "New agent" form a template picker over the owner's packages that writes the
+    agent's files through `package_copy` (`untangle/template-picker`).
   - [x] 10. Code mode off by default until H2 passes (§5; `untangle/codemode-off`): the owner's
     switch off by default, `code` withheld and refused saying why (`codemode-off.md`).
   - [ ] 11. Fact 15: each retention an owner setting, off keeping forever, or a ceiling with its
@@ -1253,6 +1254,8 @@ Moved before the window, into lane R (d3 §F3, §G).
     content" line from `storageUsage`'s `deleted_content`, and that a lower figure shortens
     recovery; "last used" on a source card.
   - [ ] An MCP tool for the past runs.
+  - [ ] A package directory: one owner's published package found and installed by another,
+    through the postmaster (`untangle/package-directory`; `packages.md`).
   - [ ] The runner reads a client's grant for its runs' agent definitions, so a full grant's run
     edits them with its CLI's own file tools, not only through the MCP door.
   - [ ] Codex's run secret as a header (`env_http_headers`).

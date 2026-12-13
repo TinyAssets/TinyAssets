@@ -561,6 +561,30 @@
       }
     },
     {
+      "door": "packageCopy", "class": "work", "capability": "write_files",
+      "act": { "name": "workspace.files" },
+      "args": {
+        "owner": {
+          "refused": "invalid package request",
+          "required": { "package": { "type": "string" }, "agent": { "type": "string" } },
+          "optional": {}
+        },
+        "outside": {
+          "refused": "invalid package request",
+          "required": {
+            "package": { "type": "string", "description": "The package's folder in the owner's files: an agent's folder holding a manifest.json, such as /workspace/agents/main" },
+            "agent": { "type": "string", "description": "The new agent's name: letters, digits, dots, dashes and underscores, starting with a letter or digit" }
+          },
+          "optional": {}
+        }
+      },
+      "tool": {
+        "name": "package_copy", "title": "Copy package", "readOnlyHint": false,
+        "destructiveHint": false, "idempotentHint": true, "openWorldHint": false,
+        "description": "Copy a package as a new agent: its folder, whole, to /workspace/agents/<agent>, then change the copy as files. A package is an agent's folder (agent.json, AGENTS.md, SOUL.md, skills, mcp.json, hooks.json) with a manifest.json of its name and description; the owner's main is one. Nothing is written when an agent of that name exists (exists) or a file of the package does not read (naming it)."
+      }
+    },
+    {
       "door": "agentSubmit", "class": "work", "capability": "converse",
       "args": {
         "refused": "invalid run request",
