@@ -170,19 +170,25 @@ so it cannot single out `meter.ts`.
      cast is no second reach (review 6320219535). A package's type is read no deeper than its type
      arguments, since what it holds it holds as its own types. A pair is asked once, and past four
      levels a carrier counts, the side that misses nothing.
-   - **An opt-out** (review 6320219535): an opaque value taken as a type that can open or
-     hands a carrier (`canOpen`, `hands`: a `connect` listener, a `compose` interceptor, a
-     `Dispatcher` parameter, or, review 6320750238, a catch's `(e as typeof fetch)(url)`)
+   - **An opt-out** (review 6320219535): an `any` or a `never` taken as a type that can open
+     or hands a carrier (`canOpen`, `hands`: a `connect` listener, a `compose` interceptor, a
+     `Dispatcher` parameter, or, review 6320750238, a type that opens, as `typeof fetch`)
      counts, carrying or not: `pool.on("connect", h)` for `h: any`, or `h as never`, which fits
-     every type as `any` does. Opaque (`opaque`, review 6320894978) is one definition, read on
-     both sides of a conversion: a type with no member, signature or index (`any`, `unknown`,
-     `never`, `{}`, `object`, or a type parameter bound by nothing or by one so), so
-     `((e as object) as typeof fetch)(url)` and an unbound `T` cast so count too; taken as a
-     target, such a type can open nothing, so loses whatever carries. A literal's type says all
-     it holds, so an empty `{}` written in place is none. A `never` counts only where written or
-     cast (`h as never`, `h: never`), not where a call answers it: `accountOf(...) ??
-     fail("closed")`, with `fail(): never`, hands nothing on. Opting out of typing where a
-     value opens or a package hands a carrier is a reach. A member opens only where it is a
+     every type as `any` does. A `never` counts only where written or cast (`h as never`,
+     `h: never`), not where a call answers it: `accountOf(...) ?? fail("closed")`, with
+     `fail(): never`, hands nothing on (review 6320894978). And a value that carries nothing
+     counts where it is cast down to such a type (`narrows`, review 6320990701's one rule,
+     replacing round 14's list of opaque source types): the type taken fits the value's, and the
+     value's does not fit it, a type parameter read as its bound. The compiler allows that only
+     through a cast, whatever the value's type, so it fails closed: a catch's
+     `(e as typeof fetch)(url)`, and `object`, `{}`, `Object`, `Function`,
+     `{ name: string }` and a `T` cast to `typeof fetch`, each count, with
+     no list of types to keep. An `any` fits every type with no cast, so it stays its own
+     clause; a `never` too. It is asked at the conversion's top, where the value carries
+     nothing: deeper, a function's overloads are paired without their order, so undici's
+     `on` listener of three parameters read as narrowed to one of two (`(pool as Dispatcher &
+     Opener).request(o)` counted). Opting out of typing where a value opens or a package hands
+     a carrier is a reach. A member opens only where it is a
      function or class: a field a pi-ai `Context` holds, named like a model call, opens nothing, so
      `meter.ts`'s `as unknown as Context` is none, and its options' needless `as never` is
      gone, since pi-ai's own options type takes its `fetch`.
@@ -231,6 +237,12 @@ so it cannot single out `meter.ts`.
    a value of ours that holds a carrier in a member, taken as a package's type that can open nothing
    (`Object`, `EventEmitter`: a `class Tap extends EventEmitter { readonly pool = new Agent() }`
    stored in a field typed `EventEmitter`, its pool then read through `as any`; review 6320686598);
+   a member narrowed by a cast of a value that itself carries the network (`x as { pool: Agent;
+   f: typeof fetch }` for an `x: { pool: Agent; f: unknown }`), since a cast is read as narrowing
+   only at its top (review 6320990701); a member hidden by width, a value whose type omits a
+   member a package's type declares optional (one of ours typed `{}` holding a `connect`
+   callback, handed as undici's options), which the compiler allows for any object type without
+   a cast (round 14's opaque `{}` closed it for the empty type alone);
    a value spread into a call's arguments, which the
    compiler takes as no type (`pool.on(...(args as [string, any]))`); a value a package's own
    declaration types `any`, but a
@@ -285,8 +297,8 @@ so it cannot single out `meter.ts`.
    the decide hook, an install's handed fetch, the door and egress probes, the loopback
    forwarder, the job channel, the hook's stdio), the computer's runner's 6 (`net.fetch`
    handed on, the relay's fetch and its socket's lines, the device's handed fetch, the run's
-   doors, the link's socket, the hook's stdio), its helper's 1 (the token's poll, each
-   relayed fetch, and a runner's socket's lines) and installer's 3 (an engine's packages, the
+   doors, the link's socket, the hook's stdio), its helper's 1 (the token's poll and each
+   relayed fetch) and installer's 3 (an engine's packages, the
    pinned runtime, a release's files and attestation), the app's 7 (its API, sign-in and
    pairing, pages opened in the owner's browser, the window's loads and its folder picker's
    parent window, the link's socket, the helper's local socket) and the doors' 3 pages (calls to the
@@ -303,7 +315,11 @@ so it cannot single out `meter.ts`.
    main adds 1: #6079's `dialog.showOpenDialog(asking, options)` in `desktop/app/window.ts`
    hands the asking window to Electron as a `BaseWindow`, which lacks `loadURL`, so it counts
    under the rule as written and `NETWORK_SITES` names it (4 to 5). Round 10's own rules add
-   none. Compiling and
+   none. Round 15's cast rule (decision 3) finds one: the helper's `runner.stdio[3] as Socket`,
+   a child's stdio pipe cast down to a network socket. Nothing opened there (the pipe was a
+   counted site where it was read as lines), so it is a false count in substance, fixed at its
+   source: the pipe is typed as the `Duplex` it is used as, and the helper's count goes from 5
+   to 4. Compiling and
    typing all of it takes 18 to 31 s on a loaded four-core host,
    past the ci/guards medium budget (4 x 3,883 ms), so the tree test is tagged large
    (`ci/classes.ts`), as the doors' answer reads are, and runs in the sizes leg; the probes
@@ -522,6 +538,11 @@ Review 6320894978's (`no-model-call-guard.mutations14.log`), one definition of o
   `http.globalAgent.createConnection({})` (line 26).
 - `escapes` reads round 13's opaque sources (`any`, `unknown`, `never`): the probe misses lines
   53 to 56.
+
+Review 6320990701's (`no-model-call-guard.mutations15.log`), a cast down counted whatever the
+value's type:
+
+MUTATIONS15
 
 ## Retro-check (Fact 17)
 
