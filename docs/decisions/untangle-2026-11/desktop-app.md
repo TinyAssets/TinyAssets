@@ -284,9 +284,9 @@ Left, with reasons:
   grants below, each of which then joins the run's confinement.~~ Done on macOS
   (`untangle/device-confine`, `device-confine.md` §9): the whole `workspace/` and the run's
   home, IP kept and local IPC closed; a computer that cannot be confined takes no runs.
-  Owed there: Linux (`untangle/device-confine-linux`), the confined Claude Code trial with
-  the keychain's measured answer (`untangle/device-confine-trial`), and `live:` the founder's
-  first device run.
+  Owed there: Linux (`untangle/device-confine-linux`) and `live:` the founder's first device
+  run. The confined Claude Code trial, with the keychain's answer asserted, is done
+  (`untangle/device-confine-trial`, `device-confine.md` §10).
 - [ ] Folder grants one at a time, through the system's folder picker, never synced or counted
   (`untangle/desktop-folders`).
 - [x] The release: packaging (Electron Forge or electron-builder, researched there), Electron's

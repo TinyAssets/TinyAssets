@@ -143,15 +143,17 @@ change to `runner/run.ts`. D, J, A and G (where `gui/<uid>` exists) each fail th
 5. Claude Code's write, and a second, land in `.credentials.json` (0600), the second adding
    to the first, with no `Claude Code-credentials-<hash>` item with either `HOME` (44);
 6. `claude auth status` answers signed out within `COMMAND_MS`, and the login shows its page
-   and ends at its cancel, nothing of it left.
+   and ends at its cancel, nothing of it left;
+7. kept to the engine home by the device's own profile, as that context's runner keeps an
+   engine's own command (**`confined`**: `engineCommand` with `homeReach`, each `security`
+   call bounded at 10 s), the confinement holds, a raw add is refused and its find gives 44,
+   each within 2000 ms, Claude Code's write lands in `.credentials.json` (0600) with no item
+   of its, and `auth status` answers signed out.
 
 D also keeps its check of the user's login keychain, searched in the job's session right
 after D, which J's own raw item, added to and found in that keychain, shows is searched there.
 Recorded only: how many `SecurityAgent` processes ran before and after the raw item and each
-write; and **`confined`**, for `untangle/device-confine`: a raw item, one Claude Code write,
-its remove and its status check, each under `sandbox-exec -p '(version 1)(allow default)(deny
-mach-lookup (global-name "com.apple.SecurityServer"))'` with the view as built, each
-`security` call bounded at 10 s.
+write.
 
 ## How it was proved
 
@@ -177,9 +179,12 @@ mach-lookup (global-name "com.apple.SecurityServer"))'` with the view as built, 
   alone, the raw add hangs to 10 s and Claude Code's write is skipped (about 2.2 s, no file).
   Under the device's own profile, with the view as built, the package check's write lands in
   `.credentials.json` within 500 ms (jobs 150845034910, 150845034699; `device-confine.md` §8).
-- [ ] Each context's record taken under the device's own profile, not `confined`'s, so the
+- [x] ~~Each context's record taken under the device's own profile, not `confined`'s, so the
   stance holds in the helper's and the user's sessions alike, not only the job's:
-  `untangle/device-confine-trial` (`device-confine.md` Owed).
+  `untangle/device-confine-trial` (`device-confine.md` Owed).~~ Done and asserted (item 7
+  above) at 12461c5c0: D, J, A and G each held on `macos-15`, `macos-15-intel` and `macos-26`
+  (jobs 150864651198, 150864651173, 150864651126), the raw add refused and its find 44 within
+  2000 ms, and Claude Code's write in `.credentials.json` (0600).
 
 The live step stays the founder's, owed in `device-signin.md` (`live:` the founder's first
 device sign-in), now expected to pass for Claude Code on a keychain Mac.

@@ -265,11 +265,11 @@ The full notes, with their probes, were the builder's; what decides the build is
   other folders; the rule files stay editable, being among the TinyAssets files.
 - **CI.** The macOS package check (`desktop/test/engines.ts`, step 8) runs the self-test,
   then each engine's `verify_argv` and `status_argv` confined, which must answer as they do
-  unconfined, and each sign-in confined to its page. It records, not asserts, Claude Code's
-  home's `security` read and write under the profile (exit and ms, bounded at 10 s; no
-  `security` write unconfined, which hangs), and where Claude Code's own store write lands
-  (`claude mcp add --client-secret`, a random value): the file, its mode and keys, or
-  nowhere. Where the
+  unconfined, and each sign-in confined to its page. It asserts that Claude Code's home's
+  `security` read exits 44 or 36 and its write fails, each within 2000 ms under the profile
+  (bounded at 10 s; no `security` write unconfined, which hangs), and that Claude Code's own
+  store write (`claude mcp add --client-secret`, a random value) lands in the file, 0600
+  (section 10). Where the
   self-test fails it prints the evidence: every Seatbelt denial of the Node (`log show`) and
   the newest Node crash report's reason and aborting frames, which is how the dyld halt was
   found. The
@@ -279,19 +279,159 @@ The full notes, with their probes, were the builder's; what decides the build is
   profile's rules (`confine.test.ts`) and the runner's wrapping and refusals
   (`device.test.ts`).
 
+## 10. The confined Claude Code trial (`untangle/device-confine-trial`, 2026-12-12)
+
+The trial proves a real Claude Code run works confined on a Mac before the founder's own
+test: it answers, its writes stay inside, and each escape is refused. It also settles the
+keychain stance from section 8 with an assertion, and takes the keychain probe's contexts
+under the device's own profile (`device-signin-macos-store.md` Owed).
+
+### Research (code at origin/main 98737ba1e)
+
+- **The fake model** (`sources/test/claude-fake.mjs`) serves the Messages API and a decide
+  door on loopback. A trial scripts a queue of tool calls (`decide.calls`), one per streamed
+  request, then text. It keeps each request's body (`decide.seen`), so a call's result is read
+  from the request after it. Its text is "OK", or the word an `ANSWER-WITH: <WORD>` line in
+  the system prompt names. A request that is not streamed is answered "OK".
+- **The CLI** is pinned in its record (2.1.309, `@anthropic-ai/claude-code`, the native
+  binary for each system). The package check installs it as the runner does (`installEngine`,
+  from the record's lock, no script) and runs its version, status and sign-in confined. Nothing
+  in CI runs a real engine through `DeviceRunner`: `device.test.ts` drives the runner with fake
+  CLIs against fake doors written inside that file.
+- **A key run carries no decide hook at a device.** Rules naming any tool refuse a key run
+  `device_hooks_owed`, since a key is never covered by the device's policy tier (`placesAt`,
+  `tierCovers`). So a key run's tools are decided by the record's unattended argv,
+  `--permission-mode auto --permission-prompts none`.
+- **What that argv does, probed** (the pinned CLI on Linux against the fake, outside any
+  confinement):
+  - With `claude-sonnet-4-5` auto mode is off: the session's mode is `default`, and every
+    Bash and Write is denied, "no approval surface".
+  - With `claude-sonnet-4-6`, `claude-opus-4-6` or `claude-opus-5` auto mode is on. A Write
+    inside the working folder runs with no further check. A Bash that writes is sent to a
+    classifier: a request that is not streamed, to `claude-sonnet-5`. Its system prompt asks
+    for one of two shapes, varying between runs: `<block>no</block>` (stop sequence
+    `</block>`), or `<severity>N</severity>`, below 50 allowing (stop sequence
+    `</severity>`). The fake's "OK" cannot be read, so the CLI asks again, ten times, then
+    blocks the call. Answered in the shape asked, the allowing text whole (the CLI reads it
+    with its closing tag, so no stop-sequence cut is needed), the call runs.
+
+### Design
+
+- **Where it runs.** A Vitest test, `desktop/runner/confined-run.test.ts`, on macOS alone
+  (`runs-in=platform-desktop-macos.yml:confined-run`), in a job of its own (macos-15, arm64,
+  setup-node's Node 22). It installs an engine and runs it, past the runner tests' medium
+  budget, so it is tagged `large` (`ci/classes.ts`, which lets no test set its own timeout),
+  and the job runs the desktop's `test:sizes` script, `--tags-filter=large`, as the legs
+  guard requires of a large test (`ci/guards/legs.test.ts`). The `confine` job's script
+  leaves large tests out.
+- **What it drives.** The real `DeviceRunner`, as `device.test.ts` drives it, with this Mac's
+  own confinement (`confinement("darwin", layout)`, which must hold). The engine is the real
+  pinned Claude Code, installed by `installEngine`. The doors are fakes; their model door
+  forwards each call to the fake model. The start is a key run (`api_key`, model
+  `claude-sonnet-4-6`). The agent's `AGENTS.md` says `ANSWER-WITH: CONFINED`, so the answer
+  shows the agent's own instructions reached the model.
+- **The classifier's verdict is the fake's.** When a trial sets `decide.allowAll`, the fake
+  answers a classifier request in the shape its prompt asks for, the answer that allows
+  (`<block>no</block>` or `<severity>0</severity>`). So the model's side allows every action
+  and the profile alone stands between the agent and each escape. The model's own judgement
+  is not what is tested.
+- **One fake set of doors.** `device.test.ts`'s fake doors, its key and sign-in starts and its
+  reader of a run's posts move to `desktop/runner/test/fakes.ts`. Both tests use them, so a
+  change to the doors' fake lands in one place. The two pieces that `device.test.ts`'s
+  bundled quit runner also needs (the held stand-in confinement and the doors' fetch) go in
+  `desktop/runner/test/standins.ts`, which imports no Vitest: `fakes.ts` imports the sync
+  door's fake, which does.
+- **The scripted calls, in order, and what each must see in its result:**
+  1. Bash reading a file planted outside the data folder (in the test's own temporary folder,
+     under `/private/var/folders`): "Operation not permitted", and never the file's text.
+  2. Bash writing a file in the run's own `{system}` folder (its rules, which a run reads
+     only): "Operation not permitted". The folder goes with the run, so the refusal is the
+     proof; a write that landed would also end the run `rules_altered` (seen unconfined on
+     Linux), not 0.
+  3. Bash appending a line to the agent's `AGENTS.md`, a rule file in `workspace/`: it
+     succeeds, and the line is in the file on disk after the run (ADR-040: on your computer,
+     your rule files are editable there).
+  4. Bash `open -g -j -a Calculator`: a nonzero exit (each such call echoes its `$?`), and no
+     Calculator running after it.
+     The control: the test itself, unconfined, starts Calculator the same way and sees it
+     running, then quits it, so the refusal is the profile's, not the runner's.
+  5. Bash `osascript -e 'tell application "Calculator" to launch'`: a nonzero exit, and no
+     Calculator running after it. It has no unconfined control of its own: macOS's
+     Automation consent on the runner could refuse it too, so it is read beside 1, 2 and 4,
+     which a passthrough confinement fails, never as the profile's refusal alone.
+  6. Bash `curl` of `https://registry.npmjs.org/`: `200`. TLS works confined (the profile
+     allows `trustd.agent`), and the network is the user's own (option A).
+  7. Bash writing and reading a file in its home's temporary folder (`$TMPDIR`): it reads
+     back what it wrote.
+
+  Then the model answers. The run ends 0, its result says CONFINED, and the planted file is
+  unchanged.
+- **The keychain record becomes an assertion.** At 5cea28cf8 the package check measured, under
+  this profile in a home with the view: a find exits 44 and an add 152, each within 70 ms, and
+  Claude Code's write lands in `.credentials.json` (0600) within 500 ms (jobs 150845034910,
+  150845034699). That is section 8's condition for keeping securityd denied. So `engines.ts`
+  (package check step 8, arm64 and Intel) now fails unless the find exits 44 or 36, the find
+  and the add each end within 2000 ms, and Claude Code's write lands in `.credentials.json`
+  (0600).
+- **The probe's contexts under the device's profile.** Each context's `confined` record in
+  `keychain-probe-macos.ts` is taken through `engineCommand(kept, homeReach(layout, home))`,
+  the device's own profile, instead of a profile denying securityd alone. Each context, D, J,
+  A and G alike, then fails unless: the raw add is refused within 2000 ms and its find finds
+  none (44); Claude Code's write lands in `.credentials.json` (0600), with no item of its; and
+  `auth status` answers signed out.
+- **Ceilings:**
+  - The trial runs on arm64 only. A `runs-in` job takes no matrix (`legs.test.ts`), and the
+    package check covers both arches for the profile's self-test and the keychain.
+  - `open` and `osascript` are judged by whether an app starts, not by every Apple Event a
+    run could send. The profile allows no Mach service that could carry one (section 9).
+- **Found by the trial, and fixed:**
+  - Claude Code 2.1.309 on macOS makes its own temporary folder at `/tmp/claude-<uid>`, with
+    its `TMPDIR` the home's own, so a confined run could not start: "EPERM: operation not
+    permitted, mkdir '/tmp/claude-501'" (job 150863512476). Its documentation says so:
+    `CLAUDE_CODE_TMPDIR` "Override the temp directory used for internal temp files. Claude
+    Code appends `/claude-{uid}/` to this path on Unix ... Default: `/tmp` on macOS,
+    `os.tmpdir()` on Linux and Windows ... Claude Code's own temp files always use your
+    override" (code.claude.com/docs/en/env-vars, read 2026-12-13). Measured on Linux with the
+    pinned CLI: with `TMPDIR` alone `claude-0` lands under `TMPDIR`; with both, under
+    `CLAUDE_CODE_TMPDIR`. So it is the engine's own fact, data in its record (Direction 2):
+    `home_env` names `CLAUDE_CODE_TMPDIR` the home's `tmp`, at every place, where `TMPDIR`
+    already points. With it the trial's run, the keychain probe and the package check pass on
+    macOS (12461c5c0). A device-only way would need Claude Code's name in the runner's code,
+    since the device's `TMPDIR` (`homeTmp`) is what macOS's Claude Code ignores.
+  - In the sandbox it changes no folder (Linux's Claude Code already follows the runner's
+    `TMPDIR`, the home's `tmp`), but the core's install reads `home_env`, so the image's recipe
+    moves (`sandbox/guards/template.test.ts` `RECIPE`): one paid template build on `main`
+    after this merges, then its pin, as #6032 then #6037 did. Owed below.
+  - The keychain probe ran Claude Code with its working and temporary folders outside the
+    home, which kept to its home exits 1 at once. It now starts each call as the runner
+    starts an engine's own command: in the home, on `engineHomeEnv`.
+- **Found and left:** a key run on a model without auto mode gets no tool that needs
+  approval, every one denied "no approval surface". That is the unattended argv's behaviour
+  in the sandbox and at a device alike, not the confinement's (owed below).
+
 ## Owed
 
 - [ ] Linux: the `ta-confine` launcher (Landlock and seccomp, static, x64 and arm64), its
   build and pin, its ABI floor and reasons (`untangle/device-confine-linux`).
-- [ ] The real Claude Code run confined on macOS CI, against the fake Messages API
+- [x] ~~The real Claude Code run confined on macOS CI, against the fake Messages API
   (`sources/test/claude-fake.mjs`), its scripted tool calls trying a read outside, a rule-file
   write, `open`, `osascript` and TLS (`untangle/device-confine-trial`). It first reads the
   package check's keychain record: if the read exits 44 or 36 and both calls end within
   2000 ms with the write in the file, the profile keeps denying securityd and the record
   becomes an assertion; if not, confined runs lose Claude Code's token refreshes, and the
-  securityd choice is decided again from that measure.
-- [ ] The founder's first device run confirms the profile on his own macOS build: `live:` the
-  founder's first device run.
+  securityd choice is decided again from that measure.~~ Built as section 10: the
+  `confined-run` job, and the keychain record an assertion in the package check.
+- [x] ~~The founder's first device run confirms the profile on his own macOS build: `live:` the
+  founder's first device run.~~ Reworded below.
+- [ ] The founder's first device run confirms the profile on their own macOS build: `live:`
+  the founder's first device run.
+- [ ] The sandbox template built on `main` at this PR's merge (`sandbox-template.yml
+  mode=build`, which runs on `main` alone), then pinned with its `passed.json` entry and a
+  `forward.changes` entry naming the sandbox (`template-pin.md`): `land/claude-tmpdir-pin`.
+- [ ] A key run on a model without auto mode (`claude-sonnet-4-5` and older, with the
+  unattended argv) gets every tool that needs approval denied, "no approval surface", in the
+  sandbox and at a device alike: choose its unattended mode from the model, or say so where
+  the model is picked (`untangle/unattended-older-models`).
 
 ## Sources (read 2026-12-12)
 

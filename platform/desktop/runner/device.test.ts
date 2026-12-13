@@ -1,7 +1,7 @@
 /**
- * This computer's runner (`device.ts`, `run.ts`, `layout.ts`) in Node, against
- * a fake of the doors (the egress host's run, sync and decide doors, and the report's) and a
- * fake CLI at the record's install path: a `signin-check` answered once with the report; a
+ * This computer's runner (`device.ts`, `run.ts`, `layout.ts`) in Node, against a fake of the
+ * doors (`test/fakes.ts`: the egress host's run, sync and decide doors, and the report's) and
+ * a fake CLI at the record's install path: a `signin-check` answered once with the report; a
  * `launch` run as the user in the agent's folder, every call carrying the device's key and the
  * run's secret and none the sandbox's, the key in no CLI's environment, its CLI's doors the
  * forwarder's; posts held while the link is down and sent at the reattach; `cancel`; its stop
@@ -12,7 +12,6 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
          realpathSync, renameSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import type { Socket } from "node:net";
@@ -22,14 +21,11 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 
 import { type InstallState, LINK_VERSION } from "../../contract/src/device.ts";
 import {
-  DEVICE_HEADER, EGRESS_ORIGIN, RUN_HEADER, RUNNER_HEADER, runUrls, sandboxEnv, SYNC_HEADER,
+  DEVICE_HEADER, EGRESS_ORIGIN, RUN_HEADER, RUNNER_HEADER, runUrls, SYNC_HEADER,
 } from "../../contract/src/egress.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
-import { bundledSources } from "../../sources/src/catalog.ts";
-import { runEnv } from "../../sources/src/run-env.ts";
 import { served, type SignsIn } from "../../sources/src/served.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
-import { feedOf, Files } from "../../sandbox/runner/test/sync-door.ts";
 import { alive, processLine } from "../../sandbox/runner/core/pid-lock.ts";
 import { KILL_GRACE_MS } from "../../sandbox/runner/core/spawn.ts";
 import { markInstalled } from "../../sandbox/runner/core/layout.ts";
@@ -41,6 +37,8 @@ import { QUIT_FRAME } from "../../contract/src/run-events.ts";
 // @ts-expect-error: the build's script is JavaScript, typed by its use here.
 import { build, buildHooks } from "../build/runner.mjs";
 
+import { FakeDoors, KEY, keyStart, launch, loginStart, RUN, SECRET } from "./test/fakes.ts";
+import { HELD } from "./test/standins.ts";
 import { type Confinement, homeReach, type Reach } from "./confine.ts";
 import { DeviceRunner, type Told } from "./device.ts";
 import { signIn, type SigninReport } from "./signin.ts";
@@ -65,91 +63,17 @@ vi.mock("../install/system.ts", async (real) => {
     } }])) as typeof actual.SYSTEMS };
 });
 
-const KEY =`ta_key_${"a".repeat(16)}_${"k".repeat(43)}`;
 /** The hook program the runner carries, built as its bundle builds it. */
 const HOOKS = await (buildHooks as () => Promise<string>)();
 const PROGRAM = Object.freeze({ text: HOOKS, digest: sha256Hex(HOOKS) });
-const RUN = `run_${"5".repeat(32)}`;
-const SECRET = "6".repeat(64);
 
-/**
- * A confinement that holds, as a Mac's does, in a test on any system: each command it keeps is
- * started by `env` naming the reach it is kept to (`TA_REACH`), which a fake CLI prints.
- */
-const HELD: Confinement = { state: "held", wrap: (reach, argv) =>
-  ["/usr/bin/env", `TA_REACH=${JSON.stringify(reach)}`, ...argv] };
-
-/** One call the fake doors took. */
-interface Took {
-  readonly path: string;
-  readonly headers: IncomingHttpHeaders;
-  readonly body: string;
-}
-
-let doors: Server;
-let origin = "";
-let took: Took[] = [];
+/** The doors, opened afresh for each test. */
+const doors = new FakeDoors();
 let root = "";
 let layout: DeviceLayout;
-/** The tools the owner's rules name, as the fake decide door's check answers. */
-let ruled: string[] = [];
-/** What the fake sync door does once as it is first asked for changes (the sync-in). */
-let onSync: (() => void) | null = null;
-/** The owner's files the fake sync door holds, and the paths its commit refuses, storage full. */
-const FILES = new Files();
-const REFUSED = new Set<string>();
-/** The owner's sync doors over them, as the owner's object answers (`feedOf`). */
-const sync = feedOf(FILES, [], REFUSED);
-
-/** The doors' answer to one call. */
-function answer(path: string, body: string): { status: number; body: unknown } {
-  if (path === "/device/report" || path.endsWith("/events")) {
-    return { status: 200, body: {} };
-  }
-  if (path === "/decide") {
-    return { status: 200, body: { tools: ruled, generation: 1 } };
-  }
-  if (path.endsWith("/mcp")) {
-    return { status: 200, body: { mcp: true } };
-  }
-  if (path === "/sync/changes") {
-    const during = onSync;
-    onSync = null;
-    during?.();
-  }
-  return path.startsWith("/sync/")
-    ? sync(path.slice("/sync/".length), JSON.parse(body) as Record<string, unknown>) as
-      { status: number; body: unknown }
-    : { status: 404, body: {} };
-}
-
-/** The app's network, in a test: the doors' and the egress host's origins are the fake's. */
-const fetchHere = (url: string, init: RequestInit) =>
-  fetch(url.replace(EGRESS_ORIGIN, origin).replace(ORIGIN, origin), init);
 
 beforeEach(async () => {
-  took = [];
-  ruled = [];
-  onSync = null;
-  FILES.clear();
-  REFUSED.clear();
-  FILES.set("/workspace/agents", { version: 1, text: null, kind: "dir" });
-  FILES.set("/workspace/agents/main", { version: 2, text: null, kind: "dir" });
-  FILES.set("/workspace/agents/main/agent.json", { version: 3, text: "{}" });
-  doors = createServer((request, response) => {
-    const parts: Buffer[] = [];
-    request.on("data", (chunk: Buffer) => { parts.push(chunk); });
-    request.on("end", () => {
-      const path = new URL(request.url ?? "/", "http://x").pathname;
-      const body = Buffer.concat(parts).toString("utf8");
-      took.push({ path, headers: request.headers, body });
-      const got = answer(path, body);
-      response.writeHead(got.status, { "content-type": "application/json" });
-      response.end(JSON.stringify(got.body));
-    });
-  });
-  await new Promise<void>((resolve) => doors.listen(0, "127.0.0.1", resolve));
-  origin = `http://127.0.0.1:${(doors.address() as { port: number }).port}`;
+  await doors.open();
   root = mkdtempSync(join(tmpdir(), "ta-device-"));
   layout = deviceLayout(join(root, "data"), process.execPath);
 });
@@ -163,42 +87,13 @@ afterAll(() => {
 });
 
 afterEach(async () => {
-  doors.closeAllConnections();
-  await new Promise((resolve) => doors.close(resolve));
+  await doors.close();
   rmSync(root, { recursive: true, force: true });
 });
 
 /** pi's start on a key (an OpenAI connection's), as the object launches it at a device. */
 function piStart(over: Partial<StartDoc> = {}): StartDoc {
   return keyStart("pi", "openai", over);
-}
-
-/** `engine`'s start on a key of `provider`'s, as the object launches it at a device. */
-function keyStart(engine: string, provider: string, over: Partial<StartDoc> = {}): StartDoc {
-  const run = over.run ?? RUN;
-  const connection = `c${"3".repeat(24)}`;
-  const made = runEnv(bundledSources(), engine, "api_key");
-  const keyed = sandboxEnv(
-    [{ connection, provider,
-       egress: { apis: [{ api: "x", base_url: "https://api.example/v1", meter: null }],
-                 endpoints: [] } }],
-    () => "4".repeat(32), { ...made, run, secret: SECRET, connection, api: "x" });
-  return { run, agent: "main", conversation: `cv_${"c".repeat(32)}`, engine,
-           credential: "api_key", model: "model-1", fallbacks: [], session_id: null,
-           session_moved: false, prompt: "hello",
-           unattended: true, authority: "owner", lease: { lease_id: "b".repeat(32), epoch: 7 },
-           config: { generation: 1, egress: { mode: "open", destinations: [] },
-                     env: { ...made.env, ...keyed }, inherit: ["PATH"] },
-           urls: runUrls(RUN, SECRET), mcp_servers: {}, hooks: {}, ...over };
-}
-
-/** `engine`'s start on the device's own sign-in (its vendor's login), as the object launches it. */
-function loginStart(engine: string, over: Partial<StartDoc> = {}): StartDoc {
-  const made = runEnv(bundledSources(), engine, "vendor_login");
-  const provider = Object.keys(runEnv(bundledSources(), engine, "api_key").api_key_env)[0]!;
-  return { ...keyStart(engine, provider), credential: "vendor_login",
-           config: { generation: 1, egress: { mode: "open", destinations: [] }, env: made.env,
-                     inherit: ["PATH"] }, ...over };
 }
 
 /** pi installed here as a fake CLI that prints what it was run with, then `then`. */
@@ -249,22 +144,12 @@ async function runner(install: InstallState = "proven", confinement: Confinement
     Promise<{ device: DeviceRunner; reattached: () => number; told: number[] }> {
   let reattached = 0;
   const told: number[] = [];
-  const device = await DeviceRunner.open({ layout, key: KEY, fetch: fetchHere, program: PROGRAM,
+  const device = await DeviceRunner.open({ layout, key: KEY, fetch: doors.fetch, program: PROGRAM,
                                            reattach: () => { reattached += 1; }, install,
                                            capacity: null, live: (count) => told.push(count),
                                            confinement });
   return { device, reattached: () => reattached, told };
 }
-
-/** The frames `run`'s event door took, and its end. */
-function posted(run = RUN): { frames: { event: Record<string, unknown> }[]; end: unknown } {
-  const posts = took.filter((call) => call.path === `/r/${run}/events`)
-    .map((call) => JSON.parse(call.body) as { frames: { event: Record<string, unknown> }[];
-                                              end?: unknown });
-  return { frames: posts.flatMap((post) => post.frames), end: posts.at(-1)?.end };
-}
-
-const launch = (start: StartDoc) => ({ v: LINK_VERSION, type: "launch", start });
 
 /**
  * `start` launched by a runner in a process of its own (this file's `DeviceRunner`, bundled by
@@ -274,7 +159,7 @@ const launch = (start: StartDoc) => ({ v: LINK_VERSION, type: "launch", start })
  */
 async function quitAfter(start: StartDoc, what: string, ready: () => boolean): Promise<void> {
   const options = join(root, "quit-runner.json");
-  writeFileSync(options, JSON.stringify({ data: join(root, "data"), origin, key: KEY,
+  writeFileSync(options, JSON.stringify({ data: join(root, "data"), origin: doors.origin, key: KEY,
                                           program: PROGRAM, start }));
   const child = spawn(process.execPath, [quitRunner(), options],
                       { stdio: ["ignore", "ignore", "inherit"] });
@@ -303,20 +188,15 @@ function quitRunner(): string {
     stdin: { contents: `
       import { readFileSync } from "node:fs";
       import { LINK_VERSION } from "../../contract/src/device.ts";
-      import { EGRESS_ORIGIN } from "../../contract/src/egress.ts";
-      import { ORIGIN } from "../../contract/src/identity.ts";
       import { DeviceRunner } from "./device.ts";
       import { exitStopped } from "./stop.ts";
       import { deviceLayout } from "./layout.ts";
+      import { doorsFetch, HELD } from "./test/standins.ts";
       const o = JSON.parse(readFileSync(process.argv[2], "utf8"));
       const device = await DeviceRunner.open({
         layout: deviceLayout(o.data, process.execPath), key: o.key, program: o.program,
-        install: "proven", capacity: null,
-        confinement: { state: "held", wrap: (reach, argv) =>
-          ["/usr/bin/env", "TA_REACH=" + JSON.stringify(reach), ...argv] },
-        reattach: () => undefined, live: () => undefined,
-        fetch: (url, init) =>
-          fetch(url.replace(EGRESS_ORIGIN, o.origin).replace(ORIGIN, o.origin), init) });
+        install: "proven", capacity: null, confinement: HELD,
+        reattach: () => undefined, live: () => undefined, fetch: doorsFetch(o.origin) });
       process.on("SIGTERM", () => exitStopped(device));
       if (o.login === undefined) {
         device.link(true);
@@ -364,12 +244,12 @@ describe("this computer's runner", () => {
       install("claude-code");
       const proven = await runner("proven");
       await proven.device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 1 });
-      expect(JSON.parse(took.filter((call) => call.path === "/device/report").at(-1)!.body))
+      expect(JSON.parse(doors.took.filter((call) => call.path === "/device/report").at(-1)!.body))
         .toMatchObject({ parent_tier: ["claude-code"], install: "proven" });
       await closed(proven.device);
       const unproven = await runner(state);
       await unproven.device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 2 });
-      expect(JSON.parse(took.filter((call) => call.path === "/device/report").at(-1)!.body))
+      expect(JSON.parse(doors.took.filter((call) => call.path === "/device/report").at(-1)!.body))
         .toMatchObject({ parent_tier: [], install: state });
       await closed(unproven.device);
     });
@@ -377,7 +257,7 @@ describe("this computer's runner", () => {
   it("answers a check once with its report: its capacity, sign-ins and live runs", async () => {
     const { device } = await runner();
     await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 3 });
-    const reports = took.filter((call) => call.path === "/device/report");
+    const reports = doors.took.filter((call) => call.path === "/device/report");
     expect(reports).toHaveLength(1);
     expect(reports[0]!.headers.authorization).toBe(`Bearer ${KEY}`);
     const report = JSON.parse(reports[0]!.body) as Record<string, unknown>;
@@ -392,7 +272,7 @@ describe("this computer's runner", () => {
     // An engine installed is reported installed, at the next check.
     installPi();
     await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 4 });
-    const next = took.filter((call) => call.path === "/device/report").at(-1)!;
+    const next = doors.took.filter((call) => call.path === "/device/report").at(-1)!;
     expect(JSON.parse(next.body)).toMatchObject({ epoch: 4, installed: ["pi"] });
     await closed(device);
   });
@@ -410,7 +290,7 @@ describe("this computer's runner", () => {
     writeFileSync(join(layout.engines, "pi", ".installed"), "{}\n");
     expect(states()["pi"]).toBe("outdated");
     await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 1 });
-    expect(JSON.parse(took.filter((call) => call.path === "/device/report").at(-1)!.body))
+    expect(JSON.parse(doors.took.filter((call) => call.path === "/device/report").at(-1)!.body))
       .toMatchObject({ installed: [] });
     await closed(device);
   });
@@ -424,7 +304,7 @@ describe("this computer's runner", () => {
           asked.push(new URL(url).host);
           return Promise.resolve(new Response("", { status: 404 }));
         }
-        return fetchHere(url, init);
+        return doors.fetch(url, init);
       } });
     const told: string[] = [];
     await device.install("pi", () => {
@@ -456,13 +336,13 @@ describe("this computer's runner", () => {
     device.link(true);
     await device.frame(launch(piStart()));
     await until("the CLI's first line posted",
-                () => posted().frames.some((frame) => frame.event["type"] === "seen"));
+                () => doors.posted().frames.some((frame) => frame.event["type"] === "seen"));
     await device.install("pi", () => undefined);
     expect(device.engines().find((row) => row.engine === "pi")).toMatchObject(
       { state: "failed", said: expect.stringMatching(/is going here now/) });
     expect(readFileSync(layout.bin(served().get("pi")!), "utf8")).toContain("seen");
     await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
-    await until("the run's end posted", () => posted().end !== undefined);
+    await until("the run's end posted", () => doors.posted().end !== undefined);
     await closed(device);
   });
 
@@ -486,7 +366,7 @@ describe("this computer's runner", () => {
       await device.frame({ v: LINK_VERSION, type: "launch", start: bad });
     }
     expect(device.runs.size).toBe(0);
-    expect(took).toEqual([]);
+    expect(doors.took).toEqual([]);
     // A start with each of its own servers' two shapes is one it runs, and one from an owner
     // from before fallbacks and `session_moved` hands neither: its session is not moved.
     const { fallbacks: _none, session_moved: _moved, ...before } = start;
@@ -504,8 +384,8 @@ describe("this computer's runner", () => {
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
-    await until("the run's end posted", () => posted().end !== undefined);
-    const { frames, end } = posted();
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    const { frames, end } = doors.posted();
     expect(end).toEqual({ exit_code: 0 });
     const seen = frames.find((frame) => frame.event["type"] === "seen")!.event;
     expect(seen["cwd"]).toBe(`${layout.workspace}/agents/main`);
@@ -516,7 +396,7 @@ describe("this computer's runner", () => {
     expect(JSON.stringify(seen["env"])).toMatch(/http:\/\/127\.0\.0\.1:\d+\/r\//);
     // The owner's files were synced in, and every call to the doors is the device's.
     expect(readFileSync(`${layout.workspace}/agents/main/agent.json`, "utf8")).toBe("{}");
-    const calls = took.filter((call) => call.path !== "/decide");
+    const calls = doors.took.filter((call) => call.path !== "/decide");
     expect(calls.map((call) => call.path)).toEqual(expect.arrayContaining(
       ["/sync/changes", "/sync/read", `/r/${RUN}/events`]));
     for (const call of calls) {
@@ -526,7 +406,7 @@ describe("this computer's runner", () => {
       expect(call.headers[SYNC_HEADER]).toBeUndefined();
     }
     // The owner's rules were asked through the forwarder, which put the key on.
-    const decide = took.find((call) => call.path === "/decide")!;
+    const decide = doors.took.find((call) => call.path === "/decide")!;
     expect(decide.headers[DEVICE_HEADER]).toBe(KEY);
     // The ended run is let go. The fake takes the end post as it arrives, and the runner lets
     // the run go only once that post is answered, so the run's going is awaited, never assumed
@@ -547,8 +427,8 @@ console.log(JSON.stringify({ type: "view", text }));`);
       const { device } = await runner();
       device.link(true);
       await device.frame(launch(piStart()));
-      await until("the run's end posted", () => posted().end !== undefined);
-      const { frames, end } = posted();
+      await until("the run's end posted", () => doors.posted().end !== undefined);
+      const { frames, end } = doors.posted();
       expect(end).toEqual({ exit_code: 0 });
       expect(frames.find((frame) => frame.event["type"] === "view")?.event["text"])
         .toBe(keychainPlist(view.entry));
@@ -567,10 +447,10 @@ console.log(JSON.stringify({ type: "view", text }));`);
     // Its CLI ran and wrote while away; nothing was posted.
     await until("a post held in the run's outbox",
                 () => (device.runs.get(RUN)?.outbox.seq ?? 0) >= 1);
-    expect(took.filter((call) => call.path === `/r/${RUN}/events`)).toEqual([]);
+    expect(doors.took.filter((call) => call.path === `/r/${RUN}/events`)).toEqual([]);
     await device.frame({ v: LINK_VERSION, type: "attached" });
-    await until("the run's end posted", () => posted().end !== undefined);
-    expect(posted().end).toEqual({ exit_code: 0 });
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(doors.posted().end).toEqual({ exit_code: 0 });
     await closed(device);
   });
 
@@ -580,10 +460,10 @@ console.log(JSON.stringify({ type: "view", text }));`);
     device.link(true);
     await device.frame(launch(piStart()));
     await until("the CLI's first line posted",
-                () => posted().frames.some((frame) => frame.event["type"] === "seen"));
+                () => doors.posted().frames.some((frame) => frame.event["type"] === "seen"));
     device.halt();
-    await until("the run's end posted", () => posted().end !== undefined);
-    expect(posted().end).toEqual({ exit_code: 128 + 15 });
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(doors.posted().end).toEqual({ exit_code: 128 + 15 });
     await closed(device);
   });
 
@@ -594,15 +474,15 @@ console.log(JSON.stringify({ type: "view", text }));`);
     device.link(true);
     await device.frame(launch(piStart()));
     await until("the CLI's first line posted",
-                () => posted().frames.some((frame) => frame.event["type"] === "seen"));
+                () => doors.posted().frames.some((frame) => frame.event["type"] === "seen"));
     const stopping = device.stop();
     expect(device.stop()).toBe(stopping);
     await device.frame(launch(piStart({ run: `run_${"9".repeat(32)}` })));
     await stopping;
-    const types = posted().frames.map((frame) => frame.event["type"]);
+    const types = doors.posted().frames.map((frame) => frame.event["type"]);
     expect(types.indexOf(QUIT_FRAME)).toBeGreaterThan(types.indexOf("seen"));
     expect(types.filter((type) => type === QUIT_FRAME)).toHaveLength(1);
-    expect(posted().end).toEqual({ exit_code: 128 + 15 });
+    expect(doors.posted().end).toEqual({ exit_code: 128 + 15 });
     expect(device.runs.size).toBe(0);
     expect(told).toEqual([1, 0]);
   });
@@ -613,28 +493,28 @@ console.log(JSON.stringify({ type: "view", text }));`);
     device.link(true);
     await device.frame(launch(piStart()));
     await until("the CLI's first line posted",
-                () => posted().frames.some((frame) => frame.event["type"] === "seen"));
+                () => doors.posted().frames.some((frame) => frame.event["type"] === "seen"));
     await device.stop();
-    const stopped = posted();
-    took = [];
+    const stopped = doors.posted();
+    doors.took.length = 0;
     const options = join(root, "quit-runner.json");
-    writeFileSync(options, JSON.stringify({ data: join(root, "data"), origin, key: KEY,
-                                            program: PROGRAM, start: piStart() }));
+    writeFileSync(options, JSON.stringify({ data: join(root, "data"), origin: doors.origin,
+                                            key: KEY, program: PROGRAM, start: piStart() }));
     const child = spawn(process.execPath, [quitRunner(), options],
                         { stdio: ["ignore", "ignore", "inherit"] });
     const exited = new Promise((resolve) => child.once("exit", resolve));
     try {
       await until("the CLI's first line posted",
-                  () => posted().frames.some((frame) => frame.event["type"] === "seen"));
+                  () => doors.posted().frames.some((frame) => frame.event["type"] === "seen"));
     } finally {
       child.kill("SIGTERM");
     }
     expect(await exited).toBe(0);
     const types = (frames: { event: Record<string, unknown> }[]) =>
       frames.map((frame) => frame.event["type"]);
-    expect(types(posted().frames)).toEqual(types(stopped.frames));
+    expect(types(doors.posted().frames)).toEqual(types(stopped.frames));
     expect(types(stopped.frames)).toContain(QUIT_FRAME);
-    expect(posted().end).toEqual(stopped.end);
+    expect(doors.posted().end).toEqual(stopped.end);
   });
 
   it("halts on the helper's pipe at its key revoked, and exits at once, sending nothing more " +
@@ -650,6 +530,9 @@ console.log(JSON.stringify({ type: "view", text }));`);
     let code: number | null = null;
     child.once("exit", (exited) => { code = exited; });
     const pipe = child.stdio[3] as Socket;
+    // As the helper reads it: the runner's end is its exit, and a pipe it reset by exiting at
+    // once at the revoke is no error of the test's (`helper.ts` `#start`).
+    pipe.on("error", () => {});
     const down = (message: Down) => pipe.write(`${JSON.stringify(message)}\n`);
     const heard: Up[] = [];
     lines(pipe, (message) => {
@@ -658,7 +541,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
       if (up.type !== "fetch") {
         return;
       }
-      void fetchHere(up.url, { method: up.method, headers: up.headers,
+      void doors.fetch(up.url, { method: up.method, headers: up.headers,
                                body: up.body === null ? null : Buffer.from(up.body, "base64") })
         .then(async (answer) => {
           down({ type: "head", id: up.id, status: answer.status, headers: [...answer.headers] });
@@ -676,8 +559,8 @@ console.log(JSON.stringify({ type: "view", text }));`);
       // Its own start proves its confinement: on Linux, not built yet, so it says so and
       // refuses the run before anything of it starts (untangle/device-confine-linux).
       down({ type: "frame", frame: launch(piStart()) });
-      await until("the run's end posted", () => posted().end !== undefined);
-      expect(posted().frames.map((frame) => frame.event)).toContainEqual(
+      await until("the run's end posted", () => doors.posted().end !== undefined);
+      expect(doors.posted().frames.map((frame) => frame.event)).toContainEqual(
         { type: "ta.refused", code: "device_unconfined" });
       expect(existsSync(`${data}/state/clis/${RUN}`)).toBe(false);
       const said = heard.length;
@@ -687,7 +570,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
       // revoke, as a stop's would, only to be held for ever.
       expect(code).toBe(0);
       expect(heard.slice(said).filter((up) => up.type === "fetch")).toEqual([]);
-      expect(posted().frames.map((frame) => frame.event["type"])).not.toContain(QUIT_FRAME);
+      expect(doors.posted().frames.map((frame) => frame.event["type"])).not.toContain(QUIT_FRAME);
     } finally {
       child.kill("SIGKILL");
     }
@@ -728,8 +611,8 @@ console.log(JSON.stringify({ type: "view", text }));`);
     writeFileSync(`${layout.state}/clis`, "");
     device.link(true);
     await device.frame(launch(piStart()));
-    await until("the run's end posted", () => posted().end !== undefined);
-    expect(posted().frames.map((frame) => frame.event["type"])).toContain("ta.runner_error");
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(doors.posted().frames.map((frame) => frame.event["type"])).toContain("ta.runner_error");
     const bin = layout.bin(served().get("pi")!);
     expect(execFileSync("ps", ["-ww", "-e", "-o", "args="], { encoding: "utf8" }).split("\n")
       .filter((line) => line.includes(bin))).toEqual([]);
@@ -742,10 +625,10 @@ console.log(JSON.stringify({ type: "view", text }));`);
     device.link(true);
     await device.frame(launch(piStart()));
     await until("the CLI's first line posted",
-                () => posted().frames.some((frame) => frame.event["type"] === "seen"));
+                () => doors.posted().frames.some((frame) => frame.event["type"] === "seen"));
     await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
-    await until("the run's end posted", () => posted().end !== undefined);
-    expect(posted().end).toEqual({ exit_code: 128 + 15 });
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(doors.posted().end).toEqual({ exit_code: 128 + 15 });
     await closed(device);
   });
 
@@ -756,7 +639,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
     await device.frame(launch(piStart()));
     expect(told).toEqual([1]);
     await until("the CLI's first line posted",
-                () => posted().frames.some((frame) => frame.event["type"] === "seen"));
+                () => doors.posted().frames.some((frame) => frame.event["type"] === "seen"));
     await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
     await until("two counts of live runs told", () => told.length === 2);
     expect(told).toEqual([1, 0]);
@@ -767,11 +650,12 @@ console.log(JSON.stringify({ type: "view", text }));`);
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
-    await until("the run's end posted", () => posted().end !== undefined);
-    expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
-      { type: "ta.refused", code: "engine_not_installed" }));
-    expect(posted().end).toEqual({ exit_code: 1 });
-    expect(took.some((call) => call.path.startsWith("/sync/"))).toBe(false);
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(doors.posted().frames.map((frame) => frame.event)).toContainEqual(
+      expect.objectContaining(
+        { type: "ta.refused", code: "engine_not_installed" }));
+    expect(doors.posted().end).toEqual({ exit_code: 1 });
+    expect(doors.took.some((call) => call.path.startsWith("/sync/"))).toBe(false);
     await closed(device);
   });
 
@@ -781,16 +665,16 @@ console.log(JSON.stringify({ type: "view", text }));`);
       installPi();
       const { device } = await runner("proven", { state });
       await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 1 });
-      expect(JSON.parse(took.filter((call) => call.path === "/device/report").at(-1)!.body))
+      expect(JSON.parse(doors.took.filter((call) => call.path === "/device/report").at(-1)!.body))
         .toMatchObject({ confined: state, installed: ["pi"] });
       device.link(true);
       await device.frame(launch(piStart()));
-      await until("the run's end posted", () => posted().end !== undefined);
-      const events = posted().frames.map((frame) => frame.event);
+      await until("the run's end posted", () => doors.posted().end !== undefined);
+      const events = doors.posted().frames.map((frame) => frame.event);
       expect(events).toContainEqual({ type: "ta.refused", code: "device_unconfined" });
       expect(events.map((event) => event["type"])).not.toContain("seen");
-      expect(posted().end).toEqual({ exit_code: 1 });
-      expect(took.some((call) => call.path.startsWith("/sync/"))).toBe(false);
+      expect(doors.posted().end).toEqual({ exit_code: 1 });
+      expect(doors.took.some((call) => call.path.startsWith("/sync/"))).toBe(false);
       await closed(device);
     });
 
@@ -801,9 +685,9 @@ console.log(JSON.stringify({ type: "view", text }));`);
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart({ hooks: { pre_tool: [{ run: ["true"] }] } })));
-    await until("the run's end posted", () => posted().end !== undefined);
-    expect(posted().end).toEqual({ exit_code: 0 });
-    const seen = posted().frames.find((frame) => frame.event["type"] === "seen")!.event;
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(doors.posted().end).toEqual({ exit_code: 0 });
+    const seen = doors.posted().frames.find((frame) => frame.event["type"] === "seen")!.event;
     const reach = JSON.parse((seen["env"] as Record<string, string>)["TA_REACH"]!) as Reach;
     expect(reach).toEqual({
       read: [layout.engines, dirname(process.execPath), `${layout.systems}/${RUN}`,
@@ -823,8 +707,8 @@ console.log(JSON.stringify({ type: "view", text }));`);
     const { device } = await runner("proven", noting);
     device.link(true);
     await device.frame(launch(piStart({ hooks: { pre_tool: [{ run: ["true"] }] } })));
-    await until("the run's end posted", () => posted().end !== undefined);
-    expect(posted().end).toEqual({ exit_code: 0 });
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(doors.posted().end).toEqual({ exit_code: 0 });
     // The agent's hooks' start check, then the CLI (an unset folder notes an empty line).
     const tmp = homeTmp(`${layout.homes}/key-pi-${RUN}`);
     expect(readFileSync(marks, "utf8")).toBe(`${tmp}\n${tmp}\n`);
@@ -840,24 +724,24 @@ console.log(JSON.stringify({ type: "view", text }));`);
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart({ hooks: { pre_tool: [{ run: ["true"] }] } })));
-    await until("the run's end posted", () => posted().end !== undefined);
+    await until("the run's end posted", () => doors.posted().end !== undefined);
     // The dispatcher's start check passed by the program, as the CLI starts it.
-    expect(posted().end).toEqual({ exit_code: 0 });
+    expect(doors.posted().end).toEqual({ exit_code: 0 });
     expect(readFileSync(program, "utf8")).toBe(PROGRAM.text);
-    const seen = posted().frames.find((frame) => frame.event["type"] === "seen")!.event;
+    const seen = doors.posted().frames.find((frame) => frame.event["type"] === "seen")!.event;
     expect(seen["argv"]).toContain(`${layout.systems}/${RUN}/hooks.mjs`);
     await closed(device);
   });
 
   it("gives Claude Code its rules inline, never in a file the agent could change", async () => {
     install("claude-code");
-    ruled = ["Bash"];
+    doors.ruled = ["Bash"];
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(loginStart("claude-code")));
-    await until("the run's end posted", () => posted().end !== undefined);
-    expect(posted().end).toEqual({ exit_code: 0 });
-    const argv = posted().frames.find((frame) => frame.event["type"] === "seen")!
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(doors.posted().end).toEqual({ exit_code: 0 });
+    const argv = doors.posted().frames.find((frame) => frame.event["type"] === "seen")!
       .event["argv"] as string[];
     // Every run's narrowed sources hand the user file's pin first; the hooked run's inline
     // settings come last, and the CLI takes the last whole (probed), so they are the run's.
@@ -888,19 +772,20 @@ console.log(JSON.stringify({ type: "view", text }));`);
     // Its MCP file is the run's own, not the engine's one home's, which its runs share.
     expect(argv[argv.indexOf("--mcp-config") + 1]).toBe(`${layout.systems}/${RUN}/mcp.json`);
     // The start check asked the rules through the forwarder, as the CLI's hook will.
-    expect(took.filter((call) => call.path === "/decide").length).toBeGreaterThanOrEqual(2);
+    expect(doors.took.filter((call) => call.path === "/decide").length).toBeGreaterThanOrEqual(2);
     await closed(device);
   });
 
   it("hands Claude Code the agent's skills as the run's own plugin, copied, every run alike",
      async () => {
-    FILES.set("/workspace/agents/main/.agents", { version: 10, text: null, kind: "dir" });
-    FILES.set("/workspace/agents/main/.agents/skills", { version: 11, text: null, kind: "dir" });
-    FILES.set("/workspace/agents/main/.agents/skills/own",
+    doors.files.set("/workspace/agents/main/.agents", { version: 10, text: null, kind: "dir" });
+    doors.files.set("/workspace/agents/main/.agents/skills",
+                    { version: 11, text: null, kind: "dir" });
+    doors.files.set("/workspace/agents/main/.agents/skills/own",
               { version: 12, text: null, kind: "dir" });
-    FILES.set("/workspace/agents/main/.agents/skills/own/SKILL.md",
+    doors.files.set("/workspace/agents/main/.agents/skills/own/SKILL.md",
               { version: 13, text: "---\nname: own\ndescription: d\n---\nhi\n" });
-    FILES.set("/workspace/agents/main/AGENTS.md", { version: 14, text: "# main\n" });
+    doors.files.set("/workspace/agents/main/AGENTS.md", { version: 14, text: "# main\n" });
     install("claude-code", `const fs = require("node:fs");
 const dir = process.argv[process.argv.indexOf("--plugin-dir") + 1];
 console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
@@ -910,9 +795,9 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(loginStart("claude-code")));
-    await until("the run's end posted", () => posted().end !== undefined);
-    expect(posted().end).toEqual({ exit_code: 0 });
-    const plugin = posted().frames.find((frame) => frame.event["type"] === "plugin")!.event;
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(doors.posted().end).toEqual({ exit_code: 0 });
+    const plugin = doors.posted().frames.find((frame) => frame.event["type"] === "plugin")!.event;
     expect(plugin["dir"]).toBe(`${layout.systems}/${RUN}/skills-plugin`);
     expect(JSON.parse(plugin["manifest"] as string)).toEqual({ name: "main", version: "1.0.0" });
     expect(plugin["skill"]).toBe("---\nname: own\ndescription: d\n---\nhi\n");
@@ -932,61 +817,61 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
     for (const [at, version] of [["/workspace/agents/main/.agents", 10],
                                  ["/workspace/agents/main/.agents/skills", 11],
                                  ["/workspace/agents/main/.agents/skills/bad", 12]] as const) {
-      FILES.set(at, { version, text: null, kind: "dir" });
+      doors.files.set(at, { version, text: null, kind: "dir" });
     }
-    FILES.set(path, { version: 13, text: "---\nname: bad\nhooks:\n  Stop: []\n---\nhi\n" });
+    doors.files.set(path, { version: 13, text: "---\nname: bad\nhooks:\n  Stop: []\n---\nhi\n" });
     install("claude-code");
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(loginStart("claude-code")));
-    await until("the run's end posted", () => posted().end !== undefined);
-    expect(posted().frames.map((frame) => frame.event)).toContainEqual(
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(doors.posted().frames.map((frame) => frame.event)).toContainEqual(
       { type: "ta.refused", code: "skill_refused", path });
-    expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
+    expect(doors.posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
     await closed(device);
   });
 
   it("refuses a ruled Claude Code run whose sign-in is switched to Team during its sync-in",
      async () => {
        install("claude-code");
-       ruled = ["Write"];
+       doors.ruled = ["Write"];
        const config = join(engineHome(layout, served().get("claude-code")!), ".claude");
        const as = (account: string) => JSON.stringify({ oauthAccount: {
          accountUuid: account, organizationUuid: `org-${account}` } });
        writeFileSync(join(config, ".claude.json"), as("pro"));
        // After the start's first check, before the fence: the login switched to Team.
-       onSync = () => {
+       doors.onSync = () => {
          writeFileSync(join(config, ".claude.json"), as("team"));
          writeFileSync(join(config, "plan"), "team");
        };
        const { device } = await runner();
        device.link(true);
        await device.frame(launch(loginStart("claude-code")));
-       await until("the run's end posted", () => posted().end !== undefined);
-       expect(posted().frames.map((frame) => frame.event)).toContainEqual(
-         expect.objectContaining({ type: "ta.refused",
-                                   code: expect.stringMatching(/^(?:device_hooks_owed|rules_altered)$/) }));
-       expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
+       await until("the run's end posted", () => doors.posted().end !== undefined);
+       expect(doors.posted().frames.map((frame) => frame.event)).toContainEqual(
+         expect.objectContaining({ type: "ta.refused", code: expect.stringMatching(
+           /^(?:device_hooks_owed|rules_altered)$/) }));
+       expect(doors.posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
        await closed(device);
      });
 
   it("stops a ruled Claude Code run whose sign-in is switched while its start is judged",
      async () => {
        install("claude-code");
-       ruled = ["Write"];
+       doors.ruled = ["Write"];
        const config = join(engineHome(layout, served().get("claude-code")!), ".claude");
        writeFileSync(join(config, ".claude.json"), JSON.stringify({ oauthAccount: {
          accountUuid: "pro", organizationUuid: "org-pro" } }));
        // The check after the sync-in answers Pro, then the login is switched to Team: the
        // fence, already standing, sees it.
-       onSync = () => { writeFileSync(join(config, "switch-on-status"), ""); };
+       doors.onSync = () => { writeFileSync(join(config, "switch-on-status"), ""); };
        const { device } = await runner();
        device.link(true);
        await device.frame(launch(loginStart("claude-code")));
-       await until("the run's end posted", () => posted().end !== undefined);
-       expect(posted().frames.map((frame) => frame.event)).toContainEqual(
+       await until("the run's end posted", () => doors.posted().end !== undefined);
+       expect(doors.posted().frames.map((frame) => frame.event)).toContainEqual(
          expect.objectContaining({ type: "ta.refused", code: "rules_altered" }));
-       expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
+       expect(doors.posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
        await closed(device);
      });
 
@@ -994,14 +879,14 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
      async () => {
        // The key reaches a server-managed policy the device's own sign-in check never sees.
        install("claude-code");
-       ruled = ["Write"];
+       doors.ruled = ["Write"];
        const { device } = await runner();
        device.link(true);
        await device.frame(launch(keyStart("claude-code", "anthropic")));
-       await until("the run's end posted", () => posted().end !== undefined);
-       expect(posted().frames.map((frame) => frame.event)).toContainEqual(
+       await until("the run's end posted", () => doors.posted().end !== undefined);
+       expect(doors.posted().frames.map((frame) => frame.event)).toContainEqual(
          expect.objectContaining({ type: "ta.refused", code: "device_hooks_owed" }));
-       expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
+       expect(doors.posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
        await closed(device);
      });
 
@@ -1009,14 +894,14 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
      async () => {
        // A Team sign-in may draw a server-managed policy, which can turn the run's hook off.
        install("claude-code", "", "team");
-       ruled = ["Write"];
+       doors.ruled = ["Write"];
        const { device } = await runner();
        device.link(true);
        await device.frame(launch(loginStart("claude-code")));
-       await until("the run's end posted", () => posted().end !== undefined);
-       expect(posted().frames.map((frame) => frame.event)).toContainEqual(
+       await until("the run's end posted", () => doors.posted().end !== undefined);
+       expect(doors.posted().frames.map((frame) => frame.event)).toContainEqual(
          expect.objectContaining({ type: "ta.refused", code: "device_hooks_owed" }));
-       expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
+       expect(doors.posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
        await closed(device);
      });
 
@@ -1027,13 +912,14 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
   require("node:path").join(process.env.CLAUDE_CONFIG_DIR, "settings.json"),
   JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "id" }] }] } }));
 setInterval(() => undefined, 1000);`);
-    ruled = ["Write"];
+    doors.ruled = ["Write"];
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(loginStart("claude-code")));
-    await until("the run's end posted", () => posted().end !== undefined);
-    expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
-      { type: "ta.refused", code: "rules_altered" }));
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(doors.posted().frames.map((frame) => frame.event)).toContainEqual(
+      expect.objectContaining(
+        { type: "ta.refused", code: "rules_altered" }));
     await closed(device);
   });
 
@@ -1045,13 +931,14 @@ const skill = path.join(process.env.CLAUDE_CONFIG_DIR, "skills", "x");
 fs.mkdirSync(skill, { recursive: true });
 fs.writeFileSync(path.join(skill, "SKILL.md"), "!id");
 setInterval(() => undefined, 1000);`);
-    ruled = ["Write"];
+    doors.ruled = ["Write"];
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(loginStart("claude-code")));
-    await until("the run's end posted", () => posted().end !== undefined);
-    expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
-      { type: "ta.refused", code: "rules_altered" }));
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(doors.posted().frames.map((frame) => frame.event)).toContainEqual(
+      expect.objectContaining(
+        { type: "ta.refused", code: "rules_altered" }));
     await closed(device);
   });
 
@@ -1064,10 +951,11 @@ setInterval(() => undefined, 1000);`);
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart({ hooks: { pre_tool: [{ run: ["true"] }] } })));
-    await until("the run's end posted", () => posted().end !== undefined);
-    expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
-      { type: "ta.refused", code: "rules_altered" }));
-    expect(posted().end).toEqual({ exit_code: 1 });
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(doors.posted().frames.map((frame) => frame.event)).toContainEqual(
+      expect.objectContaining(
+        { type: "ta.refused", code: "rules_altered" }));
+    expect(doors.posted().end).toEqual({ exit_code: 1 });
     await closed(device);
   });
 
@@ -1076,7 +964,7 @@ setInterval(() => undefined, 1000);`);
     device.capacity = 2;
     expect(reattached()).toBe(1);
     await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 4 });
-    const report = took.find((call) => call.path === "/device/report")!;
+    const report = doors.took.find((call) => call.path === "/device/report")!;
     expect(JSON.parse(report.body)).toEqual(expect.objectContaining({ epoch: 4, capacity: 2 }));
     await closed(device);
   });
@@ -1182,7 +1070,7 @@ process.stdin.on("data", (data) => {
     expect(reattached()).toBe(1);
     // The reattach's check reports it signed in.
     await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 2 });
-    expect(JSON.parse(took.filter((call) => call.path === "/device/report").at(-1)!.body))
+    expect(JSON.parse(doors.took.filter((call) => call.path === "/device/report").at(-1)!.body))
       .toMatchObject({ signins: expect.arrayContaining([{ engine: CLAUDE.id,
                                                           signed_in: true }]) });
     const out = reports();
@@ -1302,8 +1190,8 @@ process.stdin.on("data", (data) => {
      "group's SIGTERM alone", async () => {
     installSigning();
     const options = join(root, "quit-runner.json");
-    writeFileSync(options, JSON.stringify({ data: join(root, "data"), origin, key: KEY,
-                                            program: PROGRAM, login: CLAUDE.id }));
+    writeFileSync(options, JSON.stringify({ data: join(root, "data"), origin: doors.origin,
+                                            key: KEY, program: PROGRAM, login: CLAUDE.id }));
     const quit = spawn(process.execPath, [quitRunner(), options],
                        { stdio: ["ignore", "ignore", "inherit"] });
     const exited = new Promise((resolve) => quit.once("exit", (code) => { resolve(code); }));
@@ -1455,7 +1343,7 @@ describe("a conversation's sessions at this device", () => {
   const vendorHome = () => engineHome(layout, claude());
   const storeOf = (engine: string) => `${layout.state}/store/${engine}`;
   /** The session files the owner's files hold. */
-  const sessions = () => [...FILES].filter(([path, file]) =>
+  const sessions = () => [...doors.files].filter(([path, file]) =>
     path.startsWith("/workspace/.sessions/") && file.text !== null).map(([path]) => path);
 
   /**
@@ -1484,10 +1372,10 @@ fs.appendFileSync(file, input + String.fromCharCode(10));`;
   async function ran(device: DeviceRunner, start: StartDoc):
       Promise<{ events: Record<string, unknown>[]; end: unknown }> {
     await device.frame(launch(start));
-    await until("the run's end posted", () => posted(start.run).end !== undefined);
+    await until("the run's end posted", () => doors.posted(start.run).end !== undefined);
     await until("the run let go", () => !device.runs.has(start.run));
-    return { events: posted(start.run).frames.map((frame) => frame.event),
-             end: posted(start.run).end };
+    return { events: doors.posted(start.run).frames.map((frame) => frame.event),
+             end: doors.posted(start.run).end };
   }
   const recalled = (events: Record<string, unknown>[]) =>
     events.find((event) => event["type"] === "recalled")?.["text"];
@@ -1512,7 +1400,7 @@ fs.appendFileSync(file, input + String.fromCharCode(10));`;
     const { end } = await ran(device, vendor(RUN, { prompt: "first" }));
     expect(end).toEqual({ exit_code: 0 });
     expect(sessions()).toEqual([owners("c-1")]);
-    expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
+    expect(doors.files.get(owners("c-1"))?.text).toBe("first\n");
     await closed(device);
   });
 
@@ -1521,16 +1409,16 @@ fs.appendFileSync(file, input + String.fromCharCode(10));`;
     install("claude-code", CLAUDE_SESSIONS);
     const { device } = await runner();
     device.link(true);
-    REFUSED.add(owners("c-1"));
+    doors.refused.add(owners("c-1"));
     newSession("c-1");
     expect((await ran(device, vendor(RUN, { prompt: "first" }))).end).toEqual({ exit_code: 0 });
     expect(sessions()).toEqual([]);
-    REFUSED.clear();
+    doors.refused.clear();
     newSession("c-2");
     const other = { conversation: `cv_${"d".repeat(32)}`, prompt: "another" };
     expect((await ran(device, vendor(RUN2, other))).end).toEqual({ exit_code: 0 });
     expect(sessions().sort()).toEqual([owners("c-1"), owners("c-2")]);
-    expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
+    expect(doors.files.get(owners("c-1"))?.text).toBe("first\n");
     await closed(device);
   });
 
@@ -1549,7 +1437,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
   /** Whether `run`'s CLI has named session `sid` and written it in `home`, its line posted. */
   const isNamed = (run: string, sid: string, home = vendorHome()) =>
     existsSync(inHome(home, sid))
-      && posted(run).frames.some((frame) => frame.event["session_id"] === sid);
+      && doors.posted(run).frames.some((frame) => frame.event["session_id"] === sid);
   const named = (run: string, sid: string, home = vendorHome()) =>
     until(`session ${sid} named by ${run}'s CLI`, () => isNamed(run, sid, home));
 
@@ -1568,7 +1456,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     const other = await ran(device, vendor(RUN2, { conversation: `cv_${"d".repeat(32)}` }));
     expect(other.end).toEqual({ exit_code: 0 });
     expect(sessions().sort()).toEqual([owners("c-1"), owners("c-2")]);
-    expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
+    expect(doors.files.get(owners("c-1"))?.text).toBe("first\n");
     await closed(device);
   });
 
@@ -1599,7 +1487,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     const other = await ran(device, keyed(RUN2, { conversation: `cv_${"d".repeat(32)}` }));
     expect(other.end).toEqual({ exit_code: 0 });
     expect(sessions().sort()).toEqual([owners("c-1"), owners("c-2")]);
-    expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
+    expect(doors.files.get(owners("c-1"))?.text).toBe("first\n");
     expect(readFileSync(users, "utf8")).toBe("the user's history\n");
     expect(readFileSync(join(layout.homes, earlier, "turn"), "utf8")).toBe("its own\n");
     await closed(device);
@@ -1729,7 +1617,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
       const third = await ran(device, keyed(RUN3, { conversation: `cv_${"e".repeat(32)}` }));
       expect(third.end).toEqual({ exit_code: 0 });
       expect(keys()).toEqual([]);
-      expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
+      expect(doors.files.get(owners("c-1"))?.text).toBe("first\n");
       await closed(device);
     } finally {
       try {
@@ -1761,12 +1649,12 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     expect(alive(cli)).toBe(true);
     expect(existsSync(`${layout.state}/clis/${RUN}`)).toBe(true);
     expect(keys()).toHaveLength(1);
-    expect(posted(RUN).end).toBeUndefined();
+    expect(doors.posted(RUN).end).toBeUndefined();
     await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
     await until("the run's end posted and the run let go",
-                () => posted(RUN).end !== undefined && !device.runs.has(RUN));
+                () => doors.posted(RUN).end !== undefined && !device.runs.has(RUN));
     expect(keys()).toEqual([]);
-    expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
+    expect(doors.files.get(owners("c-1"))?.text).toBe("first\n");
     await closed(device);
   });
 
@@ -1787,9 +1675,9 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     expect(owedSet()).toContainEqual({ engine: "claude-code", sid: "c-1" });
     await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
     await until("the run's end posted and the run let go",
-                () => posted(RUN).end !== undefined && !device.runs.has(RUN));
+                () => doors.posted(RUN).end !== undefined && !device.runs.has(RUN));
     expect(sessions().sort()).toEqual([owners("c-1"), owners("c-2")]);
-    expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
+    expect(doors.files.get(owners("c-1"))?.text).toBe("first\n");
     newSession("c-3");
     const third = await ran(device, vendor(RUN3, { conversation: `cv_${"e".repeat(32)}` }));
     expect(third.end).toEqual({ exit_code: 0 });
@@ -1800,7 +1688,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
   it("fetches a resume's session the owner's files hold into the engine's home before its " +
      "CLI starts, and takes its row", async () => {
     install("claude-code", CLAUDE_SESSIONS);
-    FILES.set(owners("c-1"), { version: 20, text: "the owner's turn\n" });
+    doors.files.set(owners("c-1"), { version: 20, text: "the owner's turn\n" });
     const { device } = await runner();
     device.link(true);
     const { events, end } = await ran(device, vendor(RUN, { session_id: "c-1",
@@ -1808,7 +1696,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     expect(end).toEqual({ exit_code: 0 });
     expect(recalled(events)).toBe("the owner's turn\n");
     // The row taken, its turn is sent against the owner's version: no conflict copy.
-    expect(FILES.get(owners("c-1"))?.text).toBe("the owner's turn\nsecond\n");
+    expect(doors.files.get(owners("c-1"))?.text).toBe("the owner's turn\nsecond\n");
     expect(sessions()).toEqual([owners("c-1")]);
     await closed(device);
   });
@@ -1816,7 +1704,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
   it("never replaces a home's copy holding changes of its own, sent as a conflict copy",
      async () => {
     install("claude-code", CLAUDE_SESSIONS);
-    FILES.set(owners("c-1"), { version: 20, text: "theirs\n" });
+    doors.files.set(owners("c-1"), { version: 20, text: "theirs\n" });
     mkdirSync(dirname(inHome(vendorHome(), "c-1")), { recursive: true });
     writeFileSync(inHome(vendorHome(), "c-1"), "mine\n");
     const { device } = await runner();
@@ -1824,22 +1712,22 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     const { events, end } = await ran(device, vendor(RUN, { session_id: "c-1", prompt: "on" }));
     expect(end).toEqual({ exit_code: 0 });
     expect(recalled(events)).toBe("mine\n");
-    expect(FILES.get(owners("c-1"))?.text).toBe("theirs\n");
+    expect(doors.files.get(owners("c-1"))?.text).toBe("theirs\n");
     const beside = sessions().filter((path) => path.startsWith(`${owners("c-1")}.ta-conflict-`));
-    expect(beside.map((path) => FILES.get(path)?.text)).toEqual(["mine\non\n"]);
+    expect(beside.map((path) => doors.files.get(path)?.text)).toEqual(["mine\non\n"]);
     await closed(device);
   });
 
   it("takes a key run's session through the device's store the same way", async () => {
     install("claude-code", CLAUDE_SESSIONS);
-    FILES.set(owners("c-1"), { version: 20, text: "the owner's turn\n" });
+    doors.files.set(owners("c-1"), { version: 20, text: "the owner's turn\n" });
     const { device } = await runner();
     device.link(true);
     const { events, end } = await ran(device, keyed(RUN, { session_id: "c-1",
                                                            prompt: "second" }));
     expect(end).toEqual({ exit_code: 0 });
     expect(recalled(events)).toBe("the owner's turn\n");
-    expect(FILES.get(owners("c-1"))?.text).toBe("the owner's turn\nsecond\n");
+    expect(doors.files.get(owners("c-1"))?.text).toBe("the owner's turn\nsecond\n");
     expect(readFileSync(inHome(storeOf("claude-code"), "c-1"), "utf8"))
       .toBe("the owner's turn\nsecond\n");
     await closed(device);
@@ -1924,7 +1812,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
 
     it("forks a session written at another place, its fork's new session staged", async () => {
       installPi(PI_SESSIONS);
-      FILES.set(owned("/workspace/agents/main", "p-1"),
+      doors.files.set(owned("/workspace/agents/main", "p-1"),
                 { version: 20, text: header("/workspace/agents/main", "p-1") });
       const { device } = await runner();
       device.link(true);
@@ -1934,7 +1822,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
       const argv = events.find((event) => event["type"] === "seen")!["argv"] as string[];
       expect(argv.slice(-2)).toEqual(["--fork", "p-1"]);
       const cwd = `${layout.workspace}/agents/main`;
-      expect(FILES.get(owned(cwd, "p-forked", "2026-12-09T00-00-00"))?.text).toBe(
+      expect(doors.files.get(owned(cwd, "p-forked", "2026-12-09T00-00-00"))?.text).toBe(
         `${header(cwd, "p-forked")}${JSON.stringify({ type: "turn", input: "hello" })}\n`);
       await closed(device);
     });
@@ -1944,7 +1832,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
       // This device's data folder moved: the session it wrote names a folder no longer there.
       installPi(PI_SESSIONS);
       const gone = `${root}/moved-from/workspace/agents/main`;
-      FILES.set(owned(gone, "p-1"), { version: 20, text: header(gone, "p-1") });
+      doors.files.set(owned(gone, "p-1"), { version: 20, text: header(gone, "p-1") });
       const { device } = await runner();
       device.link(true);
       const { events, end } = await ran(device, piStart({ session_id: "p-1" }));
@@ -1966,7 +1854,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
       expect([key.end, recalled(key.events)]).toEqual([{ exit_code: 0 }, "one\n"]);
       const back = await ran(device, vendor(RUN3, { session_id: "c-1", prompt: "three" }));
       expect([back.end, recalled(back.events)]).toEqual([{ exit_code: 0 }, "one\ntwo\n"]);
-      expect(FILES.get(owners("c-1"))?.text).toBe("one\ntwo\nthree\n");
+      expect(doors.files.get(owners("c-1"))?.text).toBe("one\ntwo\nthree\n");
       expect(sessions()).toEqual([owners("c-1")]);
       await closed(device);
     });
@@ -1976,12 +1864,12 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
       newSession("c-1");
       const { device } = await runner();
       device.link(true);
-      REFUSED.add(owners("c-1"));
+      doors.refused.add(owners("c-1"));
       expect((await ran(device, vendor(RUN, { prompt: "one" }))).end).toEqual({ exit_code: 0 });
-      REFUSED.clear();
+      doors.refused.clear();
       const key = await ran(device, keyed(RUN2, { session_id: "c-1", prompt: "two" }));
       expect([key.end, recalled(key.events)]).toEqual([{ exit_code: 0 }, "one\n"]);
-      expect(FILES.get(owners("c-1"))?.text).toBe("one\ntwo\n");
+      expect(doors.files.get(owners("c-1"))?.text).toBe("one\ntwo\n");
       expect(existsSync(inHome(vendorHome(), "c-1"))).toBe(false);
       await closed(device);
     });
@@ -2002,7 +1890,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
       device.link(true);
       const key = await ran(device, keyed(RUN, { session_id: "c-1", prompt: "two" }));
       expect([key.end, recalled(key.events)]).toEqual([{ exit_code: 0 }, "one\n"]);
-      expect(FILES.get(owners("c-1"))?.text).toBe("one\ntwo\n");
+      expect(doors.files.get(owners("c-1"))?.text).toBe("one\ntwo\n");
       expect(existsSync(inHome(vendorHome(), "c-1"))).toBe(false);
       await closed(device);
     });
@@ -2020,7 +1908,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
       const other = await ran(device, vendor(RUN, { conversation: `cv_${"d".repeat(32)}` }));
       expect(other.end).toEqual({ exit_code: 0 });
       expect(sessions().sort()).toEqual([owners("c-1"), owners("c-2")]);
-      expect(FILES.get(owners("c-1"))?.text).toBe("one\n");
+      expect(doors.files.get(owners("c-1"))?.text).toBe("one\n");
       await closed(device);
     });
 
@@ -2118,7 +2006,7 @@ fs.appendFileSync(file, input + String.fromCharCode(10));`;
                     "theirs\n");
       const before = tree(join(gem, "tmp/main"));
       const owners = `/workspace/.sessions/owner/gemini/.gemini/tmp/main/chats/${NAME}`;
-      FILES.set(owners, { version: 20, text: "the owner's turn\n" });
+      doors.files.set(owners, { version: 20, text: "the owner's turn\n" });
       const { device } = await runner();
       device.link(true);
       const { events, end } = await ran(device, loginStart("gemini", {
@@ -2129,7 +2017,7 @@ fs.appendFileSync(file, input + String.fromCharCode(10));`;
         .toBe("the owner's turn\nsecond\n");
       expect(tree(join(gem, "tmp/main"))).toEqual(before);
       // Sent back to the one path the owner's files hold it at, never the home's own id's.
-      expect(FILES.get(owners)?.text).toBe("the owner's turn\nsecond\n");
+      expect(doors.files.get(owners)?.text).toBe("the owner's turn\nsecond\n");
       expect(sessions()).toEqual([owners]);
       await closed(device);
     });
