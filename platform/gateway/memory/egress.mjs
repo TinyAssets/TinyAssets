@@ -27,17 +27,16 @@
 // Run: `npm run test:memory -w gateway`. Exits non-zero on any failed check, printing every
 // figure.
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
 import { installed } from "../../ci/deps.ts";
 import { keyring as newKeyring } from "../../ci/fixtures.ts";
-import { capnpModules, freePorts, ownWorkerd, WORKERD } from "../../ci/own-workerd.mjs";
+import { capnpModules, freePorts, legFolder, ownWorkerd, WORKERD } from "../../ci/own-workerd.mjs";
 import { bundle, workerConfig } from "../../ci/workers.ts";
 import { CHUNK_BYTES, SLOT_WAIT_MS } from "../../contract/src/limits.ts";
 
@@ -168,7 +167,7 @@ function requested(port, at, { method = "GET", headers = {}, body: sent } = {}) 
 const [DOORS_PORT, LEG, DRIVER, INSPECT] = await freePorts(4);
 const rows = [];
 const problems = [];
-const work = mkdtempSync(join(tmpdir(), "egress-memory-"));
+const work = legFolder("egress-memory-");
 const { build } = require("esbuild");
 await build({ entryPoints: [join(GATEWAY, "memory", "leg-workers.ts")], bundle: true,
               format: "esm", platform: "neutral", target: "es2022",

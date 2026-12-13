@@ -19,6 +19,7 @@ import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 
 import { keyring as newKeyring, OPEN, writeControl } from "../../ci/fixtures.ts";
 import { PLATFORM } from "../../ci/paths.ts";
+import { tempFolder } from "../../ci/temp.ts";
 import { auxiliary, fake, pool, workerConfig } from "../../ci/workers.ts";
 import { DESKTOP_CLIENT, ORIGIN, WEB_CLIENT } from "../../contract/src/identity.ts";
 import { AUTHKIT } from "./fake-providers.ts";
@@ -64,8 +65,15 @@ export default {
 };
 `;
 
-/** The doors in workerd, every door open, with `who` the owner the identity provider signs in. */
+/**
+ * The doors in workerd, every door open, with `who` the owner the identity provider signs in.
+ * Their storage, Miniflare's under `os.tmpdir()`, and their bundles are in the run's temp
+ * folder, chosen first (`ci/temp.ts` `tempFolder`): in memory on Linux unless the test's caller
+ * named one, so no door's write waits on the runner's disk
+ * (`docs/decisions/untangle-2026-11/legs-storage-memory.md`).
+ */
 export async function startDoors(who) {
+  tempFolder();
   const gateway = workerConfig(join(PLATFORM, "gateway"));
   const providers = fake(join(DOORS, "test", "fake-providers.ts"));
   const sandbox = fake(join(PLATFORM, "ci", "fake-sandbox.ts"));

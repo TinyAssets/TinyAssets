@@ -363,10 +363,13 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
   - [ ] `budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
     the factor set from their usual runners' variance; again right after the cutover, whose
     edit leaves `ci/guards` a deleted test's figure (`untangle/budgets-remeasure`).
-  - [ ] The memory legs and the doors' browser test keep workerd's storage on the runner's
+  - [x] ~~The memory legs and the doors' browser test keep workerd's storage on the runner's
     disk, which their time bounds (the memory legs' scaled by CPU alone, the browser test's
     fixed) do not cover, as the Vitest runs' did until `untangle/ci-runner-drift`
-    (`untangle-2026-11/ci-runner-drift.md`) put theirs in memory (`untangle/legs-storage-memory`).
+    (`untangle-2026-11/ci-runner-drift.md`) put theirs in memory (`untangle/legs-storage-memory`).~~
+    Their storage is in the run's temp folder, chosen first (`legFolder()`, `startDoors()`),
+    so in memory on Linux; no bound changed (`untangle/legs-storage-memory`;
+    `untangle-2026-11/legs-storage-memory.md`).
 
 ### Step 1. Now: B25, T0b, E2
 
@@ -1038,8 +1041,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     kinds. The postmaster Worker, its outbox and its delivery door are owed by that log's Owed
     line, with their first sender, whenever that lands (`untangle/postmaster-worker`); S6's
     visitors, the one sender that may come before the window, hold it through the
-    `app-serving` row, and the `postmaster` row waits instead on the doors that take no
-    binding (`untangle/unbound-doors`, `postmaster.md` decision 3).
+    `app-serving` row. The doors that take no binding are each reached only through what names
+    their owner for it (`untangle/unbound-doors`, `unbound-doors.md`), so the `postmaster` row
+    is `proven-by-test-only` (`postmaster.md` decision 3).
   - [x] 17. Kimi's record, lock, template install, probes and plan lines dropped, with the
     sign-in regions and the resume in a working directory only it used
     (`untangle/drop-kimi`; `untangle-2026-11/drop-kimi.md` says what brings it back).

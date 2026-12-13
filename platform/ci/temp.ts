@@ -9,8 +9,11 @@
  * (`docs/decisions/untangle-2026-11/ci-runner-drift.md`). Each project's config chooses it
  * (`project.ts`), and so does `sandbox/root-tests.mjs`, before its sweep, its preflight and its
  * boxes' Node, which it asks of the folder through `runsPrograms` (its preflight mounts a tmpfs
- * of its own there, and checks nothing of the folder). macOS and Windows mount no memory folder
- * by default, and keep theirs.
+ * of its own there, and checks nothing of the folder). Each workerd outside Vitest has its
+ * storage's home made where it is chosen: a memory leg's folder (`own-workerd.mjs`
+ * `legFolder`) and the end-to-end tests' doors (`doors/test/e2e-doors.mjs` `startDoors`)
+ * (`untangle-2026-11/legs-storage-memory.md`). A second call keeps the first's choice, as the
+ * folder is then named. macOS and Windows mount no memory folder by default, and keep theirs.
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, statfsSync, writeFileSync } from "node:fs";

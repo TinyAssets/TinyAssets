@@ -3781,9 +3781,11 @@ export const runsDoors = Object.freeze({
   /**
    * The platform's line rang this owner (slice S; `sandbox/src/slots.ts`, through the doors
    * Worker's ring consumer): a sandbox freed, so each run waiting for one starts again
-   * through its whole admission, oldest first. It takes no binding: it carries nothing,
-   * reads nothing and grants nothing, and only the doors' consumer, which binds `OWNER`,
-   * reaches it. With no run waiting the owner leaves the line, so the next owner is rung.
+   * through its whole admission, oldest first (`held = 'line'` cleared). It takes no binding
+   * and grants nothing, and answers how many were held: the doors reach it only through the
+   * binder's `sandboxRungBy`, from a message of the ring queue's batch, which only the sandbox
+   * Worker puts, and drop that answer. With no run waiting the owner leaves the line, so the
+   * next owner is rung.
    * An erased or erasing owner does nothing (its erasure takes it out of the line).
    */
   async sandboxRung(o: RunsDoorNeeds, door: Door<undefined, "none">):
