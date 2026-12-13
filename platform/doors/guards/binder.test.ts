@@ -7,9 +7,12 @@
  *   source names another way to an object id (`idFromName`, `idFromString`, `newUniqueId`).
  *   The owner's object names no object at all.
  * - A `Binding` is built only there: no other doors source writes an object literal with
- *   a `caller`, and the binder writes one only in `built`, which derives it from the owner
- *   (the platform's at its two kinds), so no binding the doors hand names a second owner:
- *   cross-owner traffic is the postmaster's alone (ADR-032 d2; `postmaster.md`).
+ *   a `caller`. The binder writes one only in its top-level `built`, which derives it (its
+ *   owner's, or the platform's at its two kinds), and every `binding` it hands with a `stub`
+ *   is a `built` call or a given `Bound`'s, passed on unchanged; the stub it hands with no
+ *   binding serves only the doors that take none (`Unbound`, a type). So no binding the doors
+ *   hand names a second owner: cross-owner traffic is the postmaster's alone (ADR-032 d2;
+ *   `postmaster.md`).
  * - Only `session.ts` reads the `Cookie` header, and only `directory.ts` touches the
  *   directory, whose keys hold no cookie or session hash.
  * - Only `connect.ts` reaches the gateway (`GATEWAY`), so a pasted key or an OAuth code
@@ -94,20 +97,53 @@ function nameOf(node: ts.Node): string | null {
   if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node) || ts.isStringLiteralLike(node)) {
     return node.text;
   }
+  if (ts.isComputedPropertyName(node) && ts.isStringLiteralLike(node.expression)) {
+    return node.expression.text;
+  }
   return null;
 }
 
 /** The binder's one function that writes a binding's caller, from its owner. */
 const BUILT = "built";
 
-/** The name of the function declaration `node` is in, if any. */
-function enclosing(node: ts.Node): string | null {
-  for (let at = node.parent; at !== undefined; at = at.parent) {
-    if (ts.isFunctionDeclaration(at)) {
-      return at.name?.text ?? null;
-    }
+/** Whether `node` is in the binder's top-level function declaration `built`. */
+function inBuilt(node: ts.Node): boolean {
+  let at = node;
+  while (at.parent !== undefined && !ts.isSourceFile(at.parent)) {
+    at = at.parent;
   }
-  return null;
+  return ts.isFunctionDeclaration(at) && at.name?.text === BUILT;
+}
+
+/** `node` with its `as`, `satisfies`, `!` and parentheses taken off. */
+function bare(node: ts.Expression): ts.Expression {
+  return ts.isAsExpression(node) || ts.isSatisfiesExpression(node)
+    || ts.isNonNullExpression(node) || ts.isParenthesizedExpression(node)
+    ? bare(node.expression) : node;
+}
+
+/**
+ * Whether the `binding` an object literal's property hands is one the binder may hand: a
+ * `built(...)` call, or the `binding` of a `Bound` its function was given, by name, unchanged.
+ */
+function handable(property: ts.ObjectLiteralElementLike): boolean {
+  const value = ts.isShorthandPropertyAssignment(property) ? property.name
+    : ts.isPropertyAssignment(property) ? bare(property.initializer) : null;
+  if (value !== null && ts.isCallExpression(value) && ts.isIdentifier(value.expression)
+      && value.expression.text === BUILT) {
+    return true;
+  }
+  if (value === null || !ts.isIdentifier(value)) {
+    return false;
+  }
+  let fn: ts.Node | undefined = property.parent;
+  while (fn !== undefined && !ts.isFunctionLike(fn)) {
+    fn = fn.parent;
+  }
+  return fn !== undefined && (fn as ts.SignatureDeclaration).parameters.some((parameter) =>
+    ts.isObjectBindingPattern(parameter.name) && parameter.name.elements.some((element) =>
+      ts.isIdentifier(element.name) && element.name.text === value.text
+      && nameOf(element.propertyName ?? element.name) === "binding"));
 }
 
 /** Each way `source` breaks the binder's rules, as `file:line: what`. */
@@ -166,8 +202,18 @@ export function binderProblems(fileName: string, source: string): string[] {
         && node.properties.some((p) => p.name !== undefined && nameOf(p.name) === "caller")) {
       if (fileName !== BINDER) {
         report(node, "builds a binding outside the binder");
-      } else if (enclosing(node) !== BUILT) {
+      } else if (!inBuilt(node)) {
         report(node, `names a caller outside ${BUILT}: only the postmaster names a second owner`);
+      }
+    }
+    if (fileName === BINDER && ts.isObjectLiteralExpression(node)
+        && node.properties.some((p) => p.name !== undefined && nameOf(p.name) === "stub")) {
+      for (const property of node.properties) {
+        if (property.name !== undefined && nameOf(property.name) === "binding"
+            && !handable(property)) {
+          report(property, `hands a binding that is no ${BUILT} call nor a given one unchanged: ` +
+                 "only the postmaster names a second owner");
+        }
       }
     }
     if (doors && ts.isStringLiteralLike(node) && /session|cookie/i.test(node.text)
@@ -209,6 +255,17 @@ describe("binder guard", () => {
     // A caller the binder writes but in `built`, which derives it: a second owner named.
     ["doors/src/binder.ts", "export const b = { owner: 'a', caller: 'b', origin: null };"],
     ["doors/src/binder.ts", "export const f = (owner: string) => ({ owner, caller: owner });"],
+    ["doors/src/binder.ts", "export const b = { ['caller']: 'b' };"],
+    ["doors/src/app.ts", "export const b = { owner: 'a', ['caller']: 'b' };"],
+    ["doors/src/binder.ts",
+     "export function f(o: string) { function built() { return { owner: o, caller: 'b' }; } }"],
+    // A binding handed that is neither a `built` call nor a given one: a visit, written plainly.
+    ["doors/src/binder.ts", "export function bindVisit(env: any, { binding }: any, host: string)" +
+     " { return { binding: { ...binding, owner: host }, stub: env.OWNER.getByName(host) }; }"],
+    ["doors/src/binder.ts",
+     "export function f(b: any, stub: any) " +
+     "{ const binding = { ...b }; return { binding, stub }; }"],
+    ["doors/src/binder.ts", "export const f = (b: any, stub: any) => ({ ['binding']: b, stub });"],
     ["doors/src/app.ts", "export const f = (r: Request) => r.headers.get('Cookie');"],
     ["doors/src/app.ts", "export const f = (r: Request) => r.headers.get('cookie');"],
     ["doors/src/authorize.ts", "export const f = (o: any) => o.approveConsent(r, h, { remember });"],
@@ -245,6 +302,10 @@ describe("binder guard", () => {
      "class H { env: any; f(n: string) { return this.env.CODEMODE.getByName(n); } }"],
     ["doors/src/binder.ts",
      "function built(k: any, b: any) { return { ...b, caller: callerOf(k, b.owner) }; }"],
+    ["doors/src/binder.ts",
+     "export const f = (b: any, stub: any) => ({ binding: built('account', b) as any, stub });"],
+    ["doors/src/binder.ts", "export function rebound(env: any, { binding }: any) " +
+     "{ return { binding, stub: env.OWNER.getByName(binding.owner) }; }"],
     ["doors/src/session.ts", "export const f = (r: Request) => r.headers.get('Cookie');"],
     ["doors/src/app.ts", "export const h = { 'Set-Cookie': 'x' };"],
     ["doors/src/directory.ts", "export const f = (env: any) => env.DIRECTORY.get('c:control');"],

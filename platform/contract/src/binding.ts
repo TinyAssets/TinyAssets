@@ -75,7 +75,8 @@ export const DEVICE_TOKENS = Object.freeze(["device", "device_sync"] as const);
  * Whose object this is, who is asking and through what: set by the binder from a
  * verified credential, the one binding every door takes. `caller` is the owner's own
  * account, or, at the collection doors alone, another owner visiting (origin null), which only
- * the postmaster names (ADR-032 d2): the binder derives every caller from its owner.
+ * the postmaster names (ADR-032 d2): the binder derives every caller, its owner's, or the
+ * platform's at its two kinds.
  * `origin` is the verified outside client the owner's account acts through (an outside
  * agent), or null. The object takes every sender and reader from here, never from a
  * request field.

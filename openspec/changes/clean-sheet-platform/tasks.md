@@ -945,11 +945,11 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     and `wake-kinds.json` agree on Muse's two ways in (`untangle/mcp-keys`, done: `mcp-keys.md`;
     its live check owed there).
   - [ ] 7. S6's app serving, so no published app goes dark at `routes` (`untangle/s6-app-serving`);
-    its visiting players reach the publisher only through the postmaster (16b).
+    its visiting players reach the publisher only through the postmaster (`postmaster.md`).
   - [ ] 9. The package format: the starter's generalized, a folder of agent files plus a manifest,
-    published by any owner, installed by copy, another owner's through the postmaster (16b)
-    (`untangle/packages`); then 8, the "New agent" form a template picker that writes the
-    agent's files (`untangle/template-picker`).
+    published by any owner, installed by copy, another owner's through the postmaster
+    (`postmaster.md`) (`untangle/packages`); then 8, the "New agent" form a template picker
+    that writes the agent's files (`untangle/template-picker`).
   - [x] 10. Code mode off by default until H2 passes (§5; `untangle/codemode-off`): the owner's
     switch off by default, `code` withheld and refused saying why (`codemode-off.md`).
   - [ ] 11. Fact 15: each retention an owner setting, off keeping forever, or a ceiling with its
@@ -972,11 +972,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [ ] 15b. The split stages: a percentage, the canary the promote gate, and a rollback mode but
     across a Durable Object migration (`untangle/deploy-splits`, `deploy-stages.md`).
   - [x] ~~16. The postmaster for cross-owner traffic, researched first (`untangle/postmaster`).~~
-    Split by `untangle/postmaster` (`postmaster.md`): researched, and the one direct path closed,
-    the binder deriving every caller from its owner, guarded; the Worker is owed on 16b.
-  - [ ] 16b. The postmaster Worker, the senders' outbox and its delivery door, built with its
-    first sender, S6's visiting players or a package from another owner, whichever lands first
-    (`untangle/postmaster-worker`, `postmaster.md`).
+    Split by `untangle/postmaster` (`postmaster.md`): researched, and the one direct path closed
+    and guarded, every caller derived in the binder, its owner's, or the platform's at its two
+    kinds. The postmaster Worker, its outbox and its delivery door are owed by that log's Owed
+    line, with their first sender (`untangle/postmaster-worker`).
   - [x] 17. Kimi's record, lock, template install, probes and plan lines dropped, with the
     sign-in regions and the resume in a working directory only it used
     (`untangle/drop-kimi`; `untangle-2026-11/drop-kimi.md` says what brings it back).
@@ -1280,9 +1279,10 @@ Each needs its research first (Fact 14; list3 P49). The data shapes among them a
 real data, in step 5 (d3 §P).
 
 - [ ] S4, rooms and status: group rooms of three or more (the owner, main agents and TinyAssets
-  agents, one post waking each member it addresses, another owner's through the postmaster),
-  on step 5's rooms table, re-deriving `maxRooms` and the one-recipient-a-message bound
-  (`shapes.md`); `inbox_digest` over the owner's and outside agents' mailboxes.
+  agents, one post waking each member it addresses, another owner's through the postmaster,
+  `postmaster.md`), on step 5's rooms table, re-deriving `maxRooms` and the
+  one-recipient-a-message bound (`shapes.md`); `inbox_digest` over the owner's and outside
+  agents' mailboxes.
 - [ ] S6, the app manifest and agent players, with the app's view of mail-started runs and
   agents' chains; the owner app is among the interfaces it lets the owner customize, and its app
   serving comes before the cutover (Step 5; `founder-answers.md` call 7).

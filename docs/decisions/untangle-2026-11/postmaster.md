@@ -63,8 +63,18 @@ summarised here.
      reserved and import kinds, its owner at every other, over whatever a carried binding held
      (`withAccount`). No binder function writes a caller any more, so the 17 copies go and no
      binding the doors hand names a second owner.
-   - **The guard** (`doors/guards/binder.test.ts`): `binder.ts` writes a `caller` only in `built`,
-     its refusal naming the postmaster as the one place a second owner may be named. With the
+   - **Every binding that reaches an owner's object went through `built`**, one rule in three
+     parts (review 6318918127, below):
+     - `binder.ts` writes a `caller` (a computed key read too) only in its top-level `built`
+       (`doors/guards/binder.test.ts`);
+     - every `binding` the binder hands with a `stub` is a `built(...)` call or a given `Bound`'s,
+       passed on unchanged (`rebound`, `withAccount`, `bindSignOut`), so a binding re-owned by a
+       spread (`{ ...binding, owner: host }`) fails it;
+     - the stub the binder hands with no binding (`ownerObject`, `pairCode`) is typed `Unbound`,
+       the doors that take no binding alone (`UNBOUND_DOORS`, now typed `UnboundDoor`), so no
+       other binding reaches an object through it.
+     Outside the binder, a binding changed by a spread still goes to its own owner's stub, which
+     refuses another owner's name (ADR-032 d2), and a `caller` written fails the guard. With the
      guard's `getByName` rule (the binder alone reaches an owner's object), a new cross-owner path
      can come only from a new source the guard names, which is the postmaster's.
    - **The visitor door stays, as the postmaster's delivery door:** a delivery is exactly "this
@@ -90,12 +100,34 @@ Each run once, recorded, restored with `sed`:
 - `bindSandbox` writes `caller: owner` again: the guard's "finds the binder alone binding, in
   every Worker's source" fails (`binder.ts:261: names a caller outside built`), and so does
   `npm run typecheck` (TS2353).
+- `built` matched as the nearest function declaration: the nested `function built` case fails.
+- A computed key left unread: both `['caller']` cases and the `['binding']` case fail.
+- The handed-binding rule off: the `bindVisit` case, the local-variable case and the
+  `['binding']` case fail.
+- `Unbound` widened to the whole stub: `npm run typecheck` fails on `doors/test/binder.test.ts`'s
+  `expectTypeOf<Unbound>().not.toHaveProperty("collectionWrite")`.
+
+## Review 6318918127
+
+The review found the guard held only a literal `caller`: a binder function handing
+`{ binding: { ...binding, owner: host }, stub: env.OWNER.getByName(host) }`, a computed
+`{ ["caller"]: x }` and a nested `function built` all passed. Researched first (Fact 14): a
+type-level guarantee alone would not close them. A brand on the built binding's type survives a
+spread, since TypeScript keeps a symbol-keyed property through `{ ...b }`; a class with a private
+field would make the binding a class instance, which crosses RPC by structured clone as a plain
+object, so the object could not hold it either. So the guard's one rule became "every binding
+that reaches an owner's object went through `built`" (decision 2), with the one part a type does
+close, `Unbound`, a type. Found while fixing (Fact 17): `ownerObject`'s stub took every door, so
+any doors source could call a bound door on another owner's object with a binding of its own
+making; `Unbound` closes it.
 
 ## Found while building (Fact 17)
 
 - The visitor door's direct reach is what S6 (`untangle/s6-app-serving`), packages
   (`untangle/packages`) and S4's group rooms would have built on. Their `tasks.md` lines now say
   their cross-owner traffic goes through the postmaster.
+- `tasks.md`'s item 16 is ticked, the Worker owed by this log's Owed line alone; items 7 and 9
+  and S4 point here.
 - No open PR touches the binder or its guard. #6067 to #6071 edit other rows of
   `docs/commitments.md` and other lines of `tasks.md`; the `postmaster` row stays owed, so
   `commitments-table.md` decision 3's counts do not move.

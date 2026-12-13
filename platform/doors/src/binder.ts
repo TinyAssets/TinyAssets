@@ -3,8 +3,9 @@
  * verified credential becomes an owner's object and the `Binding` its doors take.
  *
  * Every field of a binding comes from the credential, never from the request: the owner
- * from the token's grant, the key's directory entry or the verified sign-in, and the caller
- * from the owner alone, derived once (`built`), so no binding names a second owner;
+ * from the token's grant, the key's directory entry or the verified sign-in, and the caller,
+ * derived once (`built`), its owner's, or the platform's at its two kinds, so no binding names
+ * a second owner;
  * the outside origin and its `source` from the token's client or the key id; and
  * `authenticated_at` from the grant's original sign-in or the key's mint time. A body,
  * query, header or cookie never names any of them. `session` is the one field the
@@ -13,7 +14,8 @@
  *
  * Each function below is one kind of verified credential, and each returns the owner's
  * object by `getByName(owner)` with the binding: no other source names `getByName` or
- * builds a binding (`guards/binder.test.ts`). Each binding is built as one of the
+ * builds a binding, and every binding handed here is a `built` call or a given one passed on
+ * unchanged (`guards/binder.test.ts`). Each binding is built as one of the
  * contract's kinds, through that kind's parser (`BINDING_PARSERS`), the one the object
  * parses it with: a field the kind lacks is a type error, and a value out of its grammar
  * the parser's `invalid`. What it hands is then held to what its shapes list as handed
@@ -30,6 +32,7 @@ import { FOREIGN_OWNER, reservedOwner } from "../../contract/src/ids";
 
 import type { ValidatedAccessToken } from "@cloudflare/workers-oauth-provider";
 
+import type { UnboundDoor } from "../../contract/src/doors";
 import type { OwnerDoors } from "../../contract/src/owner-doors";
 import {
   BINDING_HEADER, CONVERSATION_HEADER, SOCKET_URL, TICKET_HEADER,
@@ -79,6 +82,9 @@ export interface Bound<B extends Binding = Binding> {
 
 /** The kinds the binder builds: all but `none`, which the doors that take no binding take. */
 type Built = Exclude<BindingKind, "none">;
+
+/** An owner's object at the doors that take no binding (`UNBOUND_DOORS`), and no other. */
+export type Unbound = Pick<DurableObjectStub<OwnerDoors>, UnboundDoor>;
 
 /**
  * The outside identity an MCP client resolves to: `client` from the issuer and its
@@ -161,16 +167,19 @@ type Named<K extends Built> = Omit<BindingOf<K>, "caller">;
  * a carried binding held: only the postmaster may (ADR-032 d2; `postmaster.md`).
  */
 function built<K extends Built>(kind: K, binding: Named<K>): BindingOf<K> {
-  const owner = (binding as { readonly owner: string }).owner;
-  const caller = kind === "reserved" || kind === "import" ? PLATFORM_CALLER : owner;
+  const caller = kind === "reserved" || kind === "import" ? PLATFORM_CALLER : named(binding);
   return handBinding(kind, BINDING_PARSERS[kind]({ ...binding, caller }) as BindingOf<K>);
+}
+
+/** The owner a binding names, before its kind's parser holds it. */
+function named(binding: Named<Built>): string {
+  return (binding as { readonly owner: string }).owner;
 }
 
 /** `binding` as kind `K`'s parser takes it, with its owner's object. */
 function bound<K extends Built>(env: DoorsEnv, kind: K, binding: Named<K>):
     Bound<BindingOf<K>> {
-  const parsed = built(kind, binding);
-  return { binding: parsed, stub: env.OWNER.getByName(parsed.owner) };
+  return { binding: built(kind, binding), stub: env.OWNER.getByName(named(binding)) };
 }
 
 /**
@@ -240,7 +249,7 @@ export function deviceSocketRequest({ binding }: Bound): Request {
  * anything else, and for one past its time.
  */
 export function pairCode(env: DoorsEnv, code: unknown):
-    { stub: DurableObjectStub<OwnerDoors>; owner: string; hash: string } | "expired" | null {
+    { stub: Unbound; owner: string; hash: string } | "expired" | null {
   const parsed = verifyToken(env.ROUTING_KEYRING, "pair", code);
   if (parsed === null || parsed.expires === LEASE_LIVED) {
     return null;
@@ -289,9 +298,10 @@ export function bindSync(env: DoorsEnv, owner: string, tokenHash: string,
  * The owner's object for a call that carries no binding, since it grants nothing: the
  * sandbox line's ring (`ring.ts`), whose `sandboxRung` starts its waiting runs again, and a
  * verified E2B lifecycle event (`e2b-hooks.ts`), whose `sandboxBilled` records the sandbox
- * time E2B billed.
+ * time E2B billed. It serves the doors that take no binding alone, so no binding reaches an
+ * owner's object but a `Bound`'s, built here.
  */
-export function ownerObject(env: DoorsEnv, owner: string): DurableObjectStub<OwnerDoors> {
+export function ownerObject(env: DoorsEnv, owner: string): Unbound {
   return env.OWNER.getByName(principal(owner));
 }
 

@@ -5,12 +5,12 @@
  */
 
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, expectTypeOf, it } from "vitest";
 
 import { apiKeyOrigin, PLATFORM_CALLER } from "../../contract/src/binding";
 import {
   bindApiKey, bindInbound, bindMcp, bindOwner, bindPlatformFor, bindSandbox, bindSignIn,
-  installationOf, mcpClient, mcpOrigin, ownerOf, withAccount,
+  installationOf, mcpClient, mcpOrigin, ownerOf, type Unbound, withAccount,
 } from "../src/binder";
 import type { DoorsEnv } from "../src/env";
 import { APP_RESOURCE, MCP_RESOURCE, WEB_CLIENT } from "../../contract/src/identity";
@@ -202,6 +202,11 @@ describe("a second owner", () => {
     expect(own.map(({ binding }) => [binding.owner, binding.caller]))
       .toEqual(own.map(() => ["alice", "alice"]));
     expect(bindPlatformFor(doorsEnv, "alice").binding.caller).toBe(PLATFORM_CALLER);
+  });
+
+  it("reaches no bound door through the stub of a call with no binding (a type)", () => {
+    expectTypeOf<Unbound>().toHaveProperty("sandboxRung");
+    expectTypeOf<Unbound>().not.toHaveProperty("collectionWrite");
   });
 });
 
