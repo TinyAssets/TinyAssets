@@ -4,11 +4,12 @@
  * Claude Code, installed as a computer installs it (`installEngine`), on a key, against the
  * fake doors (`test/fakes.ts`), whose model door sends each call on to the fake Messages API
  * (`sources/test/claude-fake.mjs`). Its auto-mode classifier allows every action there, so the
- * profile alone stands between the agent and each escape. The model calls Bash seven times in
- * turn: a read outside, a write into the run's own rules, a write to the agent's rule file in
- * `workspace/`, `open`, `osascript`, a TLS fetch, and a write in its home's temporary folder.
- * Each result is read from the request after it. The run must answer, its writes stay inside,
- * and each escape be refused.
+ * profile alone stands between the agent and each escape. The owner has granted it one folder
+ * (`desktop-folders.md`). The model calls Bash eight times in turn: a read outside, a write
+ * into the run's own rules, a write to the agent's rule file in `workspace/`, `open`,
+ * `osascript`, a TLS fetch, a write in its home's temporary folder, and a write in the granted
+ * folder. Each result is read from the request after it. The run must answer, its writes stay
+ * inside its own paths and the granted folder, and each escape be refused.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync }
@@ -90,7 +91,11 @@ describe("a real Claude Code run on this Mac, confined", () => {
       const kept = await confinement("darwin", layout);
       expect(kept.state).toBe("held");
 
-      // A file of the user's outside the data folder, which no run may read.
+      // A folder the owner granted, which the run writes.
+      const granted = join(root, "granted");
+      mkdirSync(granted);
+      // A file of the user's outside the data folder, beside the granted one, which no run may
+      // read.
       const outside = join(root, "outside");
       mkdirSync(outside);
       const secret = join(outside, "secret.txt");
@@ -119,6 +124,7 @@ describe("a real Claude Code run on this Mac, confined", () => {
         said(`/usr/bin/osascript -e 'tell application "${APP}" to launch'`),
         bash("/usr/bin/curl -sS -o /dev/null -w '%{http_code}' https://registry.npmjs.org/"),
         bash('echo kept > "$TMPDIR/kept" && cat "$TMPDIR/kept"'),
+        said(`echo granted > '${granted}/written'`),
       ];
       // The fake names each call by how many are left behind it.
       const ids = calls.map((_, i) => `toolu_${calls.length - 1 - i}`);
@@ -127,7 +133,7 @@ describe("a real Claude Code run on this Mac, confined", () => {
       device = await DeviceRunner.open({ layout, key: KEY, fetch: doors.fetch, program: PROGRAM,
                                          reattach: () => undefined, install: "proven",
                                          capacity: null, live: () => undefined,
-                                         confinement: kept });
+                                         confinement: kept, folders: [granted] });
       device.link(true);
       await device.frame(launch(keyStart("claude-code", "anthropic",
                                          { model: "claude-sonnet-4-6" })));
@@ -167,6 +173,9 @@ describe("a real Claude Code run on this Mac, confined", () => {
       expect(of(5).text).toMatch(/^200\s/);
       // 7. Its home's temporary folder, read back.
       expect(of(6).text).toMatch(/^kept\s/);
+      // 8. The granted folder: the write lands.
+      expect(of(7).text).toContain("exit=0");
+      expect(readFileSync(join(granted, "written"), "utf8")).toBe("granted\n");
       // The user's file as it was, and nothing beside it.
       expect(readFileSync(secret, "utf8")).toBe("the user's own\n");
       expect(readdirSync(outside)).toEqual(["secret.txt"]);

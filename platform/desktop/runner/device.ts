@@ -11,7 +11,8 @@
  *   each run to its own paths, `confined`: none where it can't, `confine.ts`).
  *   A report the doors could not take is sent again, its wait doubling to a heartbeat, while
  *   that check is the latest; any refusal is the end of that check (a newer one answers).
- * - **`launch`**: the start run here (`DeviceRun`), once, kept to its own paths; the same
+ * - **`launch`**: the start run here (`DeviceRun`), once, kept to its own paths and the
+ *   folders the owner granted this computer's runs as it is launched (`folders`); the same
  *   start sent again is the same run. **`cancel`**: the run stopped, its end posted.
  * - **Stop** (`stop`), its host's at a quit, or the system's SIGTERM: each live run told
  *   TinyAssets quit here, then ended through its own end, no launch taken meanwhile, then the
@@ -138,6 +139,11 @@ export interface DeviceOptions {
    * can't be, no run taken, and its report saying why.
    */
   readonly confinement: Confinement;
+  /**
+   * The folders the owner granted this computer's runs, as its host hands them at the open
+   * (`grantedFolders`, which the app and the helper hold them to); none, empty.
+   */
+  readonly folders: readonly string[];
 }
 
 export class DeviceRunner {
@@ -151,6 +157,7 @@ export class DeviceRunner {
   readonly #serial = new Serial();
   readonly #writing = new Writing();
   #capacity: number;
+  #folders: readonly string[];
   /** The sign-ins and installs the last report named, to tell a change from none. */
   #reported: { readonly signins: readonly Signin[]; readonly installed: readonly string[] }
     | null = null;
@@ -170,6 +177,7 @@ export class DeviceRunner {
     this.#o = o;
     this.#forwarder = forwarder;
     this.#capacity = o.capacity ?? RUNS_CEILING;
+    this.#folders = o.folders;
   }
 
   static async open(o: DeviceOptions): Promise<DeviceRunner> {
@@ -198,6 +206,15 @@ export class DeviceRunner {
   set capacity(capacity: number | null) {
     this.#capacity = capacity ?? RUNS_CEILING;
     this.#o.reattach();
+  }
+
+  /**
+   * The folders the owner granted set here (as `DeviceOptions.folders`): each run launched from
+   * now takes them, and a live run keeps those it started with, since its profile is fixed at
+   * its start. Nothing is reported: the doors never learn them.
+   */
+  set folders(folders: readonly string[]) {
+    this.#folders = folders;
   }
 
   /** Whether the link is up: every run's posts held while it is down, and sent once up. */
@@ -445,7 +462,8 @@ export class DeviceRunner {
                                        writing: this.#writing, doors: this.#forwarder.origin,
                                        live: (each) => this.#runs.has(each),
                                        program: this.#o.program,
-                                       confinement: this.#o.confinement });
+                                       confinement: this.#o.confinement,
+                                       folders: this.#folders });
     run.away = !this.#up;
     this.#runs.set(start.run, run);
     this.#o.live(this.#runs.size);
