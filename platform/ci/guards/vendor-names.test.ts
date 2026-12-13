@@ -9,10 +9,10 @@
  *   suffix of it of two labels or more (`api.x.ai`, `us-east-1.api.x.ai`, `.googleapis.com`;
  *   `hostId`). The guard finds only what the records name or hold: a branch on a vendor or
  *   model family no record names, or on a host merely beside a recorded one
- *   (`x.googleapis.com`), passes, and is the reviewer's to find. A record's API id (`apis[].api`, `anthropic-messages`) names a
- *   wire protocol, and the code that speaks a protocol is keyed by its API id, so it is taken
- *   out of a spelling before the ids are looked for, as is the name of each of pi's libraries
- *   the platform is built on (`LIBRARIES`).
+ *   (`x.googleapis.com`), passes, and is the reviewer's to find. A record's API id
+ *   (`apis[].api`, `anthropic-messages`) names a wire protocol, and the code that speaks a
+ *   protocol is keyed by its API id, so it is taken out of a spelling before the ids are looked
+ *   for, as is the name of each of pi's libraries the platform is built on (`LIBRARIES`).
  * - **The sources** are every Worker project's `src/` (`workerSources`) and the two runners
  *   (`sandbox/runner/`, `desktop/runner/`), their tests aside. In each, what code compares,
  *   sends or writes: every string, template and regular expression, a module specifier among
