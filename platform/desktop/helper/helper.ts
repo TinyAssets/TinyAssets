@@ -28,10 +28,10 @@
  *   anything but the proven runner.
  *
  * Its requests, one JSON object a line, each answered by one with the same `id`:
- * `status` (the install, the pairing without its key, the runner, its link, and how many runs
- * it holds, `runs`, so the app keeps this computer awake for them); `claim` (the device code
- * of a pairing the app asked with this helper's key, which the helper polls itself until it
- * is answered, a new one ending the one under way); `cancel` (the claim under way ended);
+ * `status` (the install as last proven, the pairing without its key, the runner, its link, and
+ * how many runs it holds, `runs`, so the app keeps this computer awake for them); `claim` (the
+ * device code of a pairing the app asked with this helper's key, which the helper polls itself
+ * until it is answered, a new one ending the one under way); `cancel` (the claim under way ended);
  * `forget`; `run` (this connection is the user's session: their runner runs while it stays
  * open, and is stopped once it closes, its runs ended as at a quit, `#stop`); `reattach`;
  * `capacity` (the owner's runs at once, which their app keeps: null for off, else held to
@@ -122,6 +122,10 @@ export interface HelperStatus {
   readonly helper_key: string;
   /** Its fingerprint, which the owner matches on the approval page (`helperFingerprint`). */
   readonly fingerprint: string;
+  /**
+   * The install's last proof (`Helper#proof`), taken for a status only before any is kept: the
+   * app reads status at its own pace for the link's state (`app/store.ts` `HelperLink`).
+   */
   readonly install: Proof;
   readonly paired: Omit<HeldDevice, "device_key"> | null;
   readonly runner: boolean;
@@ -243,6 +247,14 @@ export class Helper {
   readonly #users = new Map<number, User>();
   /** Stopping for good (`close`): no runner is started again. */
   #closing = false;
+  /**
+   * The install's last proof (`#prove`): taken at each runner's start, or at the first status
+   * before one. Only root changes what it found, and the installer restarts the helper after
+   * an install (`install/install.ts`, bar `--no-unit`), so it stands until the next runner's
+   * start. A change root makes without that restart shows only then: the window's install
+   * line is the last proof, not a fresh one (`device-helper-status.md`).
+   */
+  #proof: Proof | null = null;
 
   constructor(o: HelperOptions) {
     this.#o = o;
@@ -296,11 +308,12 @@ export class Helper {
     this.#users.clear();
   }
 
-  /** The install's proof, each engine's entry hashed too. */
-  prove(): Proof {
+  /** The install's proof taken now, each engine's entry hashed too, and kept (`#proof`). */
+  #prove(): Proof {
     const hashed = [...served().values()]
       .map((rec) => this.#engineEntry(rec)).filter((rel): rel is string => rel !== null);
-    return proveInstall(this.#o.root, { ...this.#o.proof, hashed });
+    this.#proof = proveInstall(this.#o.root, { ...this.#o.proof, hashed });
+    return this.#proof;
   }
 
   /** The path in the install of `rec`'s CLI entry, if it is installed there. */
@@ -480,12 +493,15 @@ export class Helper {
       : typeof error === "string" ? error : "the claim was refused" };
   }
 
-  /** What `uid`'s client is told: the install, the pairing without its key, the runner. */
+  /**
+   * What `uid`'s client is told: the install as last proven, the pairing without its key, the
+   * runner.
+   */
   status(uid: number): HelperStatus {
     const user = this.#users.get(uid);
     const held = this.held(uid);
     return { helper_key: this.helperKey(), fingerprint: helperFingerprint(this.helperKey())!,
-             install: this.prove(),
+             install: this.#proof ?? this.#prove(),
              paired: held === null ? null : { device_id: held.device_id, name: held.name,
                                               claimed_at: held.claimed_at },
              runner: user?.runner !== null && user?.runner !== undefined,
@@ -518,7 +534,7 @@ export class Helper {
     if (user.runner !== null) {
       return null;
     }
-    const proof = this.prove();
+    const proof = this.#prove();
     if (proof.state !== "proven") {
       return `the protected install is ${proof.state}: ${proof.why}`;
     }
