@@ -32,8 +32,10 @@ scripts beside it in `untangle/sandbox-stall-1005/`.
    `guards/template-workflow.test.ts` build with esbuild, python and `wrangler deploy --dry-run`
    in Node beside the workerd tests. Job 151041449215: stall 11:07:49.2 to 54.8, template-workflow
    reported 11:07:55.0. Job 151126660159: reported 15:40:57.12, stall from 15:40:57.4. Job
-   150784885011: reported 20:23:50.59, stall from 20:23:51.6. These are the only workerd stalls
-   in the last 100 failed runs (31 of them "Tests").
+   150784885011: reported 20:23:50.59, stall from 20:23:51.6. These are the only sandbox workerd
+   stalls in the last 100 failed runs (31 of them "Tests"), and the only three of the 26 failed
+   `sandbox` legs among the 1,479 that finished from 2026-12-08 23:22 to 2026-12-13 16:00 whose
+   log says "Test timed out in".
 5. **A workerd test can also wait on Vitest's Node process.** Stopping the main Node process
    for 15 s mid-run left one test waiting to its timeout with the timer on time (14,018 ms
    against 14,000), and the test after it failed on what the first left running. A probe of the
@@ -63,10 +65,11 @@ more beside two fsync writers: no failure, slowest 1,074 ms); the CI log's pipe 
    each `npm run` part. The template builds then run on another runner, never beside the
    workerd tests. **Unproven**: chosen from finding 4's correlation, not from a reproduced
    cause, and finding 6 says workerd freezes without the guards too; its proof, and what undoes
-   it, are owed below. Weighed: ordering the projects in one run (Vitest's `groupOrder`), which
-   `project()` does not let one workspace add, for one workspace's need; two commands in one
-   leg, which a leg's exactly-its-command rule refuses; the template files in a project of their
-   own, a special case by file. The cost is one more matrix job's setup, in parallel; no budget
+   it (this item's every part, `test` and `tests.yml`'s comment with them), are owed below.
+   Weighed: ordering the projects in one run (Vitest's `groupOrder`), which `project()` does not
+   let one workspace add, for one workspace's need; two commands in one leg, which a leg's
+   exactly-its-command rule refuses; the template files in a project of their own, a special
+   case by file. The cost is one more matrix job's setup, in parallel; no budget
    moves (`budgets.json` keys by project).
 2. **The cutover guard reads the import leg's place.** Its case for `tests.yml`'s edit named
    the leg as `include[14]`, which the new leg moved to 15. The guard reports a list item by its
@@ -74,23 +77,29 @@ more beside two fsync writers: no failure, slowest 1,074 ms); the CI log's pipe 
    case now reads that place from the same text, and a leg added before `import` is its
    mutation.
 3. **Nothing changes in the look.** No wait in it is shown to hang (findings 1 and 2), so none
-   gets a deadline or a named failure here.
+   gets a deadline or a named failure here; `:1005` may be finding 5's wait on Node, owed in
+   `untangle/workerd-node-wait`.
 
 ## Owed
 
-- [ ] live: no workerd stall (a test reported past its timeout, or neighbours 10 to 100 times
-  their usual time) in the next 1,500 `sandbox` legs (`platform-tests` and `cutover-dry-run`,
-  any event) of runs that have the split, which a `sandbox-guards` job in the run marks. The
-  window is sized from finding 4: three stalls in about 1,479 finished `sandbox` legs (752
-  "Tests" runs of 811 from 2026-12-08 23:22 to 2026-12-13 16:00; 22 runs' jobs unread), one in
-  about 490. Without the split 1,500 legs would expect about 3.0 stalls, and see none about 5%
-  of the time (e^-3), where ten merge-group runs' 20 legs would show one only about 4% of the
-  time. At about 315 legs a day that is about five days. A stall in that window means the
-  guards were not what froze workerd: the split goes (`test:workerd` back to `--project workerd
-  --project guards`, `test:guards` and the `sandbox-guards` leg removed; the cutover case reads
-  its index, so it needs nothing), and the next step is the runner's memory and CPU steal
-  recorded beside the sandbox and doors legs, whose freezes (finding 6) that would cover too
-  (`untangle/sandbox-stall-1005`).
+- [ ] live: no sandbox workerd test reported past its timeout in the next 1,500 `sandbox` legs
+  (`platform-tests` and `cutover-dry-run`, any event) of runs that have the split, which a
+  `sandbox-guards` job in the run marks. Counted as the base rate was: list the "Tests" runs
+  since the merge (`repos/TinyAssets/TinyAssets/actions/workflows/tests.yml/runs?created=>=<t>`
+  through `gh api`), their jobs (`actions/runs/<id>/jobs?filter=latest`), keep the runs with a `sandbox-guards`
+  job, count their finished jobs named `… (sandbox, …)` to 1,500, and read each failed one's
+  log (`actions/jobs/<id>/logs`) for Vitest's "Test timed out in". The base rate (finding 4):
+  three such legs in about 1,479 finished (752 "Tests" runs of 811 from 2026-12-08 23:22 to
+  2026-12-13 16:00, 22 runs' jobs unread; each of the 26 failed legs' logs read), one in about
+  490. Without the split 1,500 legs would expect about 3.0, and see none about 5% of the time
+  (e^-3), where ten merge-group runs' 20 legs would show one only about 4% of the time. At
+  about 315 legs a day that is about five days. One in that window means the guards were not
+  what froze workerd, and the split goes: `test:workerd` back to `--project workerd --project
+  guards`, `test` back to `npm run test:workerd && npm run test:root`, `test:guards` and the
+  `sandbox-guards` leg removed, and `tests.yml`'s comment back to "split in two" (the cutover
+  case reads its index, so it needs nothing). The next step is then the runner's memory and
+  CPU steal recorded beside the sandbox and doors legs, whose freezes (finding 6) that would
+  cover too (`untangle/sandbox-stall-1005`).
 - [ ] A workerd test waits on Vitest's main Node process (finding 5: a 15 s stop of it held one
   test to its timeout, the timer on time); find the await that reaches Node and end the
   dependence, or name it where a busy Node side stalls a test (`untangle/workerd-node-wait`).

@@ -117,8 +117,9 @@ build host (4 cores, load average 10 to 38 from other sessions), its calibration
   `AHEAD_MS` 0, beside 8 CPU hogs or with the test's second look run at the moment the
   runtime's retry came due. Find what the renewing look waits on (`quiet-wait`, `renew-wait`,
   the pause, the resume, the line's hold) and fix it before a repeat fails `sandbox/workerd`'s
-  budget, now its 5 s floor (`untangle/sandbox-stall-1005`).~~ No wait in the look hangs: the
-  stalls are workerd frozen beside the guards' template files, which now run in their own leg,
+  budget, now its 5 s floor (`untangle/sandbox-stall-1005`).~~ No wait in the look is shown to
+  hang (`:1005` may be a workerd test's wait on Node, owed in `untangle/workerd-node-wait`):
+  the stalls are workerd frozen beside the guards' template files, which now run in their own leg,
   unproven, its proof owed in `untangle-2026-11/sandbox-stall-1005.md` (#6089).
 - [ ] `budgets-variance.md` item 7, whole: re-measure `budgets.json` over the next three
   merge-group runs after this merges (`live:` three merge-group runs after #6085), then set the
