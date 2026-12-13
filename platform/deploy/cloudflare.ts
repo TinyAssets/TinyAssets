@@ -18,13 +18,14 @@ type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 const CF_API = "https://api.cloudflare.com/client/v4";
 /**
- * The permission a Workers Logs query takes, by the API's name and the dashboard's: the one
- * group `x-api-token-group` gives `telemetry.query` in Cloudflare's OpenAPI schema
- * (`cloudflare/api-schemas`, read 2026-11-23); Workers Scripts and Account Analytics Read are
- * not among them.
+ * The permission a Workers Logs query takes, by the API's name and the dashboard's: the least
+ * of the groups `x-api-token-group` gives `telemetry.query` in Cloudflare's OpenAPI schema
+ * (`cloudflare/api-schemas`, read 2026-12-13: Observability Write and Read, Workers Metadata
+ * Read-Only, Workers Observability Write and Read); Workers Scripts and Account Analytics
+ * Read are not among them.
  */
 export const TELEMETRY_PERMISSION =
-  "Workers Observability Write (the dashboard's Account, Workers Observability, Edit)";
+  "Workers Observability Read (the dashboard's Account, Workers Observability, Read)";
 /**
  * Cloudflare's error code for a Worker version its versions API does not hold, "The requested
  * Worker version could not be found": its answer to wrangler's read of a version wrangler had
@@ -468,24 +469,26 @@ export class Cloudflare {
 
   /**
    * The account's Workers Observability telemetry query (`POST .../workers/observability/
-   * telemetry/query`), its `query` the body Cloudflare's `telemetry.query` takes: its result.
-   * It reads only. A refusal names the one permission group Cloudflare's OpenAPI schema gives
-   * it (`TELEMETRY_PERMISSION`); any other failure throws as every call does.
+   * telemetry/query`), its `query` the body Cloudflare's `telemetry.query` takes: its result,
+   * or, refused, why, naming the least permission Cloudflare's OpenAPI schema gives it
+   * (`TELEMETRY_PERMISSION`), which each caller acts on as its own. It reads only. Any other
+   * failure throws as every call does.
    */
-  async telemetry(account: string, query: unknown): Promise<unknown> {
+  async telemetry(account: string, query: unknown):
+      Promise<{ readonly result: unknown } | { readonly refused: string }> {
     const path = `/accounts/${account}/workers/observability/telemetry/query`;
     const answer = await this.#call(path, { method: "POST", body: JSON.stringify(query),
                                             headers: { "Content-Type": "application/json" } });
     if (answer.status === 401 || answer.status === 403) {
-      throw new Error(`the Workers Logs query was refused (${answer.status}, ${codes(answer)}): ` +
-                      `the Cloudflare token lacks ${TELEMETRY_PERMISSION}, the one permission ` +
-                      "the query takes; the founder adds it to the token");
+      return { refused: `the Workers Logs query was refused (${answer.status}, ${
+        codes(answer)}): the Cloudflare token lacks ${TELEMETRY_PERMISSION}, the least ` +
+        "permission the query takes; the founder adds it to the token" };
     }
     const body = envelope(answer);
     if (answer.status !== 200 || body.success !== true) {
       throw new Error(`the Workers Logs query failed (${answer.status}, ${codes(answer)})`);
     }
-    return body.result;
+    return { result: body.result };
   }
 
   /**
