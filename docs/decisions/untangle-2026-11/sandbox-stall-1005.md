@@ -81,7 +81,7 @@ more beside two fsync writers: no failure, slowest 1,074 ms); the CI log's pipe 
    mutation.
 3. **Nothing changes in the look.** No wait in it is shown to hang (findings 1 and 2), so none
    gets a deadline or a named failure here. `:1005` and `:1023` are freezes by their lateness
-   (finding 5); whether a wait on Node was under either, or under `:707`, is owed in
+   (findings 2 and 5); whether a wait on Node was under either, or under `:707`, is owed in
    `untangle/workerd-node-wait`.
 
 ## Owed
@@ -95,8 +95,8 @@ more beside two fsync writers: no failure, slowest 1,074 ms); the CI log's pipe 
     with a `sandbox-guards` job, count their finished (success or failure) jobs named
     `… (sandbox, …)` to 1,500, and read each failed one's log (`actions/jobs/<id>/logs`) for
     Vitest's "Test timed out in" or "Hook timed out in" (a freeze in `sandbox.test.ts`'s async
-    `beforeEach` or `afterEach`, which await the objects, shows as the second, as the doors
-    freezes on #6089's own CI did).
+    `beforeEach` or `afterEach`, which await the objects, shows as the second, as doors'
+    workerd timeouts on #6089's own CI did, in `platform-recorders` job 151172004505).
   - **The base rate** (finding 4): three such legs in 1,569 finished, one in about 523, all
     three "Test timed out in"; no failed leg's log carries "Hook timed out in". The
     "Tests" runs created 2026-12-08 23:22 to 2026-12-13 16:00 are 811: 775 with a finished
@@ -106,16 +106,17 @@ more beside two fsync writers: no failure, slowest 1,074 ms); the CI log's pipe 
     none about 6% of the time (e^-2.87), where ten merge-group runs' 20 legs would show one only
     about 4% of the time. At about 334 legs a day the window is about four and a half days.
   - **What one decides**: the split did not stop the sandbox's timeouts, of either shape. Both
-    shapes lined up with the guards finishing (finding 4: `:707`, 63 ms late, fits the wait on
-    Node; `:1005`, 0.9 s, and `:1023`, 10.6 s, are freezes), and the guards ran in the same
-    Vitest run as the workerd tests, whose main Node process the workerd tests can wait on
-    (finding 5). So the split was the fix chosen for both, and any timeout in the window
-    undoes it. Its lateness then says where the next step goes: within 100 ms of its timeout
-    fits a wait on Node (the probes: 9 to 18 ms), or a freeze that ended before the timer
-    fired, and goes to `untangle/workerd-node-wait`; later is workerd's timer running late, a
-    freeze (perhaps during a wait on Node, as `:1005` may have been), and goes to the runner's
-    memory and CPU steal recorded beside the sandbox and doors legs, which would cover finding
-    6's freezes too. A hook timeout is read the same way.
+    shapes lined up with the guards finishing (finding 4; by lateness, findings 2 and 5:
+    `:707`, 63 ms late, fits the wait on Node; `:1005`, 0.9 s, and `:1023`, 10.6 s, are
+    freezes), and the guards ran in the same Vitest run as the workerd tests, whose main Node
+    process the workerd tests can wait on (finding 5). So the split was the fix chosen for
+    both, and any timeout in the window undoes it. Its lateness then says where the next step
+    goes: within 100 ms of its timeout fits a wait on Node (an on-time timer: 9 to 18 ms late
+    in findings 2 and 5), or a freeze that ended before the timer fired, and goes to
+    `untangle/workerd-node-wait`; later is workerd's timer running late, a freeze (perhaps
+    during a wait on Node, as `:1005` may have been), and goes to the runner's memory and CPU
+    steal recorded beside the sandbox and doors legs, which would cover finding 6's freezes
+    too. A hook timeout is read the same way.
   - **The undo**: `test:workerd` back to `--project workerd --project guards`; `test` back to
     `npm run test:workerd && npm run test:root`; `test:guards` and the `sandbox-guards` leg
     removed; `tests.yml`'s comment back to "split in two"; the struck lines that say the guards
