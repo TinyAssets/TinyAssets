@@ -249,6 +249,44 @@ Fixed:
     change event. The CLI can't arm settings in that time. Its fetch is a network request, and
     a principal change during it discards the result ("Remote settings: Cache was reset
     (login/logout) during this fetch; discarding its result").
+### 10. The admin sources under test (`untangle/device-policy-there`), read 2026-12-13
+
+Today `policyTier` (`desktop/runner/signins.ts:172`) takes `there`, which reads what stands at
+a path, and defaults it to `sourceAt` (`:222`, a stat and a read). Its two callers
+(`run.ts:725`, `device.ts:479`) never pass it. Only `device.test.ts:2276` and `:2307` do, with
+a table keyed by the record's paths. So the test never runs `sourceAt`: its folder case, its
+missing case and its read failure are untested. Its `layout` parameter (`:173`) is read
+nowhere. The same record paths are fenced by `fencedPaths` (`run.ts:908`). The paths live
+under `/etc` and `/Library`, which a test can't write.
+
+Three ways a test can reach the sources:
+
+1. **A machine root the record's paths resolve under**, a `DeviceLayout` field set once in
+   `deviceLayout` (`layout.ts:73`) and read by `policyTier` and `fencedPaths`. Production
+   would always pass `/`, so only tests would vary it. That is config for a thing that never
+   varies, the same test hook under a layout name, and every caller of `deviceLayout` would
+   carry it. Rejected.
+2. **A fake filesystem**: a `vi.mock("node:fs")` that answers the record's paths. Production
+   stays unchanged, but the fake replaces exactly the calls under test (`statSync` with
+   `throwIfNoEntry`, `isDirectory`, `readFileSync`). That copies Node's behaviour and leaves
+   `sourceAt` untested, as now. Rejected.
+3. **The record, with a base the test sets**: the test serves the real records with Claude
+   Code's `admin_sources` re-rooted under its own temp folder. It does this with a `vi.mock` of
+   `served.ts` that passes everything else through, as `signins.test.ts` already does for
+   `layout.ts`'s `deviceSystem`. The seam is `served()`, the one read every reader of the
+   record makes, production included. The paths stay the record's own: the test maps each
+   path of each system, so a path added to the record is covered. The real `sourceAt` reads
+   real files, folders and a source that can't be read. **Chosen.**
+
+Built: `there` and the unused `layout` parameter go. The tier's tests move to `signins.test.ts`
+(the module's own) so that `device.test.ts` keeps the record's real paths for its fence tests.
+The real reads found a bug the stub hid. `sourceAt` called `statSync` outside its `try`, so a
+source it can't stat threw out of `policyTier`. That happens with a root-only
+`/etc/claude-code` read by the user (EACCES) or a link loop (ELOOP), and the device's report
+and the run's tier check then failed. The docstring and §7 say such a source sets the tier
+aside. Now it does: the stat is inside the `try`. A link loop tests this on any host, root
+included.
+
 ## The design this points to, and the founder's choice if it comes to that
 
 1. **Probe the parent tier first.** If `--managed-settings` holds the three switches at 2.1.309,
@@ -293,11 +331,14 @@ Fixed:
   runner among them), by one OS prompt, and what the app says when it is declined:
   `untangle/device-managed-settings`. Split out, and owed on the next line.
 - The root-owned install is owed once, in `device-hooks.md` (`untangle/device-root-install`).
-- [ ] `policyTier`'s `there` parameter (`desktop/runner/signins.ts`) is set only by its tests,
+- [x] ~~`policyTier`'s `there` parameter (`desktop/runner/signins.ts`) is set only by its tests,
   which stub the admin sources through it (found in #6045's review). The tests reach the
   sources another way (the paths are the record's, under `/etc` and `/Library`, which a test
   can't write), chosen by its research, and the parameter goes
-  (`untangle/device-policy-there`).
+  (`untangle/device-policy-there`).~~ The parameter goes, with the unused `layout` one. The
+  tests serve the record with its admin sources rooted under their own folder and read real
+  files there (§10). Those reads found that a source the runner can't stat threw out of
+  `policyTier`; it now sets the tier aside.
 
 ## Sources
 

@@ -2,29 +2,49 @@
  * An engine home's keychain view (`homeKeychain`, `device-signin-macos-store.md`), on any host:
  * the system table's data, and the preferences a home's making writes. What `security` and
  * each CLI then do with them is the keychain probe's (`test/keychain-probe-macos.ts`, CI's
- * macOS runners).
+ * macOS runners). And the policy tier (`policyTier`), read from real files at the record's
+ * own admin sources, which the records served here root under each test's folder
+ * (`device-managed-settings.md` §10).
  */
 import {
   mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { served } from "../../sources/src/served.ts";
+import { type Served, served } from "../../sources/src/served.ts";
 import { keychainPlist, SYSTEMS } from "../install/system.ts";
 
-/** The system the runner takes itself to be on. */
-const stand = vi.hoisted(() => ({ system: "darwin" as "darwin" | "linux" }));
+/** The system the runner takes itself to be on, and the folder the machine's paths are under. */
+const stand = vi.hoisted(() => ({ system: "darwin" as "darwin" | "linux", machine: "" }));
 
 vi.mock("./layout.ts", async (real) => ({
   ...await real<typeof import("./layout.ts")>(),
   deviceSystem: () => stand.system,
 }));
 
+// Every served record as it is, its tier's admin sources under `stand.machine`.
+vi.mock("../../sources/src/served.ts", async (real) => {
+  const actual = await real<typeof import("../../sources/src/served.ts")>();
+  const rooted = (rec: Served): Served => {
+    const decide = rec.cli.decide;
+    const device = "unsupported" in decide ? undefined : decide.device;
+    if (device?.policy === undefined) {
+      return rec;
+    }
+    const under = (paths: readonly string[]) => paths.map((path) => `${stand.machine}${path}`);
+    const { darwin, linux } = device.policy.admin_sources;
+    return { ...rec, cli: { ...rec.cli, decide: { ...decide, device: { ...device, policy: {
+      ...device.policy, admin_sources: { darwin: under(darwin), linux: under(linux) } } } } } };
+  };
+  return { ...actual,
+           served: () => new Map([...actual.served()].map(([id, rec]) => [id, rooted(rec)])) };
+});
+
 const { deviceLayout } = await import("./layout.ts");
-const { engineHome } = await import("./signins.ts");
+const { engineHome, policyTier } = await import("./signins.ts");
 
 const CLAUDE = served().get("claude-code")!;
 const VIEW = SYSTEMS.darwin.homeKeychain!;
@@ -35,6 +55,7 @@ let dir = "";
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "ta-signins-"));
   stand.system = "darwin";
+  stand.machine = dir;
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
@@ -92,5 +113,69 @@ describe("an engine home's keychain view", () => {
     const layout = deviceLayout(join(dir, "data"), process.execPath);
     const home = engineHome(layout, CLAUDE);
     expect(statSync(join(home, "Library"), { throwIfNoEntry: false })).toBeUndefined();
+  });
+});
+
+describe("the policy tier", () => {
+  // The status check's answer, as `claude auth status` gives it for a claude.ai login.
+  const PRO = { loggedIn: true, authMethod: "claude.ai", subscriptionType: "pro" };
+  const tier = (status: Record<string, unknown> | null = PRO) =>
+    policyTier(stand.system, () => Promise.resolve(status));
+  /** The record's admin sources on the runner's system, each under the test's folder. */
+  const sources = () => {
+    const decide = served().get("claude-code")!.cli.decide;
+    const paths = "unsupported" in decide ? [] : decide.device?.policy?.admin_sources[stand.system];
+    expect(paths?.length).toBeGreaterThan(0);
+    expect(paths!.every((path) => path.startsWith(`${dir}/`))).toBe(true);
+    return paths!;
+  };
+  /** A file of `text`, a folder, or a link to itself that no read gets through, at `path`. */
+  const put = (path: string, what: string | { folder: true } | { loop: true }) => {
+    mkdirSync(dirname(path), { recursive: true });
+    if (typeof what === "string") {
+      writeFileSync(path, what);
+    } else if ("folder" in what) {
+      mkdirSync(path);
+    } else {
+      symlinkSync(path, path);
+    }
+  };
+
+  it("holds where no policy source of the machine's own stands", async () => {
+    for (const system of ["linux", "darwin"] as const) {
+      stand.system = system;
+      expect(await tier(), system).toEqual(["claude-code"]);
+    }
+  });
+
+  it("holds beside a source that says it merges, and nowhere else: fail safe", async () => {
+    const MERGES = JSON.stringify({ parentSettingsBehavior: "merge" });
+    for (const system of ["linux", "darwin"] as const) {
+      stand.system = system;
+      for (const path of sources()) {
+        for (const [what, held] of [[MERGES, ["claude-code"]], ["{}", []], ["", []],
+                                    ["not json", []], [{ folder: true }, []],
+                                    [{ loop: true }, []]] as const) {
+          put(path, what);
+          expect(await tier(), `${path}: ${JSON.stringify(what)}`).toEqual(held);
+          rmSync(path, { recursive: true });
+        }
+      }
+    }
+  });
+
+  it("holds only for a sign-in no server-managed policy reaches: fail safe", async () => {
+    stand.system = "linux";
+    expect(await tier({ ...PRO, subscriptionType: "max" })).toEqual(["claude-code"]);
+    for (const status of [{ ...PRO, subscriptionType: "team" },
+                          { ...PRO, subscriptionType: "enterprise" },
+                          { ...PRO, subscriptionType: null }, { loggedIn: true },
+                          { ...PRO, subscriptionType: ["pro"] },
+                          { ...PRO, apiKeySource: "ANTHROPIC_API_KEY" },
+                          { ...PRO, authMethod: "console" }, { ...PRO, loggedIn: false }, null]) {
+      expect(await tier(status), JSON.stringify(status)).toEqual([]);
+    }
+    // A status check that throws is not held, and fails no report.
+    expect(await policyTier("linux", () => Promise.reject(new Error("no spawn")))).toEqual([]);
   });
 });

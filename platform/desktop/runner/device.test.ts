@@ -45,7 +45,7 @@ import { signIn, type SigninReport } from "./signin.ts";
 import { Fence } from "./fence.ts";
 import { launchStart } from "./start.ts";
 import { fencedPaths, whoIn } from "./run.ts";
-import { engineHome, homeTmp, policyTier } from "./signins.ts";
+import { engineHome, homeTmp } from "./signins.ts";
 import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
 import { type Call, type Down, KEY_STAND_IN, lines, relayedFetch, type Up } from "./relay.ts";
 import { deviceCall } from "../helper/helper.ts";
@@ -2262,50 +2262,6 @@ describe("the fence", () => {
     mkdirSync(join(root, "agents"));
     await until("the fence's word of a change", () => told.now);
     fence.close();
-  });
-});
-
-describe("the policy tier's report", () => {
-  const MANAGED = "/etc/claude-code/managed-settings.json";
-  const at = (found: Record<string, string | "folder">) => (path: string) => found[path] ?? null;
-  // The status check's answer, as `claude auth status` gives it for a claude.ai login.
-  const PRO = { loggedIn: true, authMethod: "claude.ai", subscriptionType: "pro" };
-  const signedAs = (status: Record<string, unknown> | null) => () => Promise.resolve(status);
-  const tier = (system: "linux" | "darwin", found: Record<string, string | "folder">,
-                status: Record<string, unknown> | null = PRO) =>
-    policyTier(system, {} as DeviceLayout, signedAs(status), at(found));
-
-  it("holds where no policy source of the machine's own sets it aside", async () => {
-    expect(await tier("linux", {})).toEqual(["claude-code"]);
-  });
-
-  it("holds beside a source that says it merges, and nowhere else: fail safe", async () => {
-    expect(await tier("linux", { [MANAGED]: JSON.stringify(
-      { parentSettingsBehavior: "merge" }) })).toEqual(["claude-code"]);
-    for (const found of [{ [MANAGED]: "{}" }, { [MANAGED]: "" }, { [MANAGED]: "not json" },
-                         { "/etc/claude-code/managed-settings.d": "folder" as const },
-                         { "/etc/claude-code/.claude": "folder" as const }]) {
-      expect(await tier("linux", found), JSON.stringify(found)).toEqual([]);
-    }
-    for (const path of ["/Library/Managed Preferences/com.anthropic.claudecode.plist",
-                        "/Library/Application Support/ClaudeCode/.claude"]) {
-      expect(await tier("darwin", { [path]: "folder" }), path).toEqual([]);
-    }
-  });
-
-  it("holds only for a sign-in no server-managed policy reaches: fail safe", async () => {
-    expect(await tier("linux", {}, { ...PRO, subscriptionType: "max" })).toEqual(["claude-code"]);
-    for (const status of [{ ...PRO, subscriptionType: "team" },
-                          { ...PRO, subscriptionType: "enterprise" },
-                          { ...PRO, subscriptionType: null }, { loggedIn: true },
-                          { ...PRO, subscriptionType: ["pro"] },
-                          { ...PRO, apiKeySource: "ANTHROPIC_API_KEY" },
-                          { ...PRO, authMethod: "console" }, { ...PRO, loggedIn: false }, null]) {
-      expect(await tier("linux", {}, status), JSON.stringify(status)).toEqual([]);
-    }
-    // A status check that throws is not held, and fails no report.
-    expect(await policyTier("linux", {} as DeviceLayout,
-                            () => Promise.reject(new Error("no spawn")), at({}))).toEqual([]);
   });
 });
 
