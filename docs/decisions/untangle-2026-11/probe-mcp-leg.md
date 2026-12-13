@@ -14,8 +14,8 @@ proven only in pieces" (`founder-answers.md`). Research first (Fact 14), then th
   notification (202) and refuses a standing `GET` (405). `routeVerdict` (:81) requires the
   CLI's `tools/list` (`mcpListed`, :118), on the run's door's two paths (`urls.mcp` and
   `urls.mcp_bare`, probes.ts:561).
-- **Every pin since shows it.** Run 47937474384 and the current pin `sf3784618f138a34a`
-  (`passed.json`) record all 12 routes with `mcp: true`.
+- **Every pin since shows it.** Run 47937474384 and the tag `sf3784618f138a34a`'s first pair
+  (run 49052680945) record all 12 routes with `mcp: true`.
 - **What no pin proves is a call.** The scripted model only ever answers text, so no CLI
   ever calls the door's tool, and no pin shows a model's tool call reaching the door's
   `tools/call`, or the tool's answer reaching the model. That is the MCP leg the founder
@@ -159,8 +159,8 @@ install bundle does take `sources/src/schema.ts` (through `core/engine-env.ts` a
 comment, which esbuild erases (it keeps no comment but its file-path markers, and `build/bundle.mjs`
 sets `legalComments: "none"`), so its bytes stay, and the tag does not move. The runner bundle
 carries the records, and the probes bundle carries the probe, so both digests move. The next deploy
-needs a pair check of the merged pair, then the pin PR (`passed.json` and the runner's pin), as
-`template-pin.md` built it.
+needs a pair check of the merged pair, then the pin PR (`passed.json`; the runner's pair is
+`pairTag`'s from the tree), as `template-pin.md` built it.
 
 ## Found while building
 
@@ -170,13 +170,13 @@ needs a pair check of the merged pair, then the pin PR (`passed.json` and the ru
 
 ## Owed
 
-- [x] live: after merge, a `sandbox-template.yml` pair check on main (the coordinator
+- [x] ~~live: after merge, a `sandbox-template.yml` pair check on main (the coordinator
   dispatches it): the tag stays `sf3784618f138a34a`, every route probe passes (12/12) with
   `mcp: "answered"`, and each record's MCP leg is proven. Then the pin PR moves
-  `passed.json` and the runner's pin to that run. Done: run 49073124450 on main d0697b72f
-  passed with the tag unchanged, 12 of 12 route probes `mcp: "answered"`; `passed.json` is its
-  artifact (`template-pin.md`, "The pair for the MCP leg"). The runner's pin is the pair the
-  deploy makes from this tree (`pairTag`), so no other file moves.
+  `passed.json` and the runner's pin to that run.~~ Run 49073124450 on main d0697b72f passed
+  with the tag unchanged, 12 of 12 route probes `mcp: "answered"`, and `passed.json` is its
+  artifact (`template-pin.md`, "The pair for the MCP leg"). There is no runner's pin to move:
+  the deploy makes the pair from the tree (`pairTag`).
 - [ ] untangle/attended-permissions: an attended run of Claude Code (default mode) denies the
   approval-gated built-in tools a run needs, such as a writing Bash (measured above). Codex
   with no full access is expected to do the same, unmeasured; and an attended Codex run also
