@@ -4,7 +4,7 @@
  * A test's timeout is its class's, never a number beside the test
  * (`guards/timeouts.test.ts` refuses one):
  * - **medium** is every project's own class: its `testTimeout` (and `hookTimeout`, never under
- *   Vitest's own 10 s on the budgets' runners, since a report measures no hook) is
+ *   Vitest's own 10 s on the budgets' runners, since a report measures no `beforeAll`) is
  *   the factor times the slowest test that project's measurement (`budgets.json`) found, never
  *   under Vitest's own 5 s (the small class: pure logic, one process), times the runner's
  *   speed, rounded up to the second. A test slow enough to need more is a large test.
@@ -149,7 +149,7 @@ export function budget(project: string): number {
 
 /**
  * Vitest's default hook timeout: a hook's floor on the budgets' runners, since a report
- * measures no hook.
+ * measures no `beforeAll` (a test's duration includes its `beforeEach`).
  */
 const HOOK_FLOOR_MS = 10_000;
 

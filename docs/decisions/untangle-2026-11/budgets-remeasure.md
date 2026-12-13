@@ -116,20 +116,21 @@ five-times runner's whole leg fits. The queue's check timeout is 35
 
 The old figures came from November's owner shards (290, 251 and 280 s); the sandbox's runner
 legs and the desktop app are the slowest now. At 30 a five-times runner's whole leg fits up to
-360 s: these three legs at 5 x would take 28.6 to 31.5 minutes, the ceiling's own cost, which
-`dry-run-timeout.md` weighed against a margin for runner waits. `tests.yml`'s gate comment
+360 s: these three legs at 5 x would take 28.6 to 31.5 minutes. That is the ceiling's own
+cost, which `dry-run-timeout.md` item 1 accepts ("Where 6 x would be past the ceiling, the job
+is at the ceiling"), as its items 3 and 4 already do at 3.7 x and 3.5 x. `tests.yml`'s gate comment
 (the legs' 29 and the gate's 5 left a minute) and `vitest-config-hides.md` now read 30 and
 none; `dry-run-timeout.md` item 6, `budgets-variance.md` item 5 and `budgets-ci-2.md` item 4
 are corrected.
 
 ## Proof
 
-Mutations, each run once against `ci/guards/budgets.test.ts` (`npx vitest run --root ci
-guards/budgets.test.ts`) and restored by sed:
+Mutations, each run once (`npx vitest run --root ci guards/<test>`) and restored by sed:
 
-| Mutation | Result |
-|---|---|
-| `sandbox/workerd`'s `measured` back to main's by-hand note | fails "holds budgets.json to one measurement" |
+| Mutation | Test | Result |
+|---|---|---|
+| `sandbox/workerd`'s `measured` to main's note | `budgets.test.ts` | fails "one measurement" |
+| `platform-sizes`' watchdog 30 to 31 | `required-checks.test.ts` | 2 fail: a 36-minute chain |
 
 The figures and the factor are data, with no test of their values (one would restate the file);
 their proof is the reads above, by `budgets.mjs`'s `measured` and `derive` and `classes.ts`'s
