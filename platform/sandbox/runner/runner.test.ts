@@ -40,7 +40,8 @@ import { DOORS } from "./forward";
 import { asText, dispatcherArgv, dispatcherCommand, fill, invocation } from "./core/engine";
 import { dispatch } from "./core/hooks";
 import { lineEvent } from "./core/frames";
-import { fromSchema, mcpReply, outsideConnects, reply, routeVerdict, underPrefix } from "./route";
+import { fromSchema, mcpLeg, mcpReply, outsideConnects, PROBE_TOOL, reply, routeVerdict,
+         underPrefix } from "./route";
 import { SCRATCH_ENV } from "./scratch";
 import { CARRY_FILE, COMMAND, HOOK_COMMANDS, hookProgram, inboxCode, JOB_FILES, LOADER,
          PROTOCOL, RUNNERS, type StartDoc } from "./protocol";
@@ -68,6 +69,43 @@ function listed(engine: string) {
   }[engine]! as [string, Record<string, string>];
   return { url, headers: { "content-type": "application/json", ...headers },
            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) };
+}
+
+/** Each CLI's own name of the run's door's probe tool, as its record names an MCP tool. */
+const PROBE_NAMES: Readonly<Record<string, string>> = {
+  "claude-code": "mcp__tinyassets__probe_ping", codex: "mcp__tinyassets__probe_ping",
+  gemini: "mcp_tinyassets_probe_ping", pi: "mcp__tinyassets__probe_ping" };
+
+/** A fake CLI's model request. */
+interface ModelAsk {
+  readonly url: string;
+  readonly body?: string;
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+/**
+ * A turn on the run's MCP door as a CLI makes one where its record hands the door over: its
+ * tools listed, its `models` requests; the door's tool called when a model's answer asked for
+ * it by the CLI's own name of it, then the model asked again with the tool's answer (`{last}`).
+ */
+function door(engine: string, ...models: readonly ModelAsk[]) {
+  const list = listed(engine);
+  return [list, ...models, { ...list, when: PROBE_NAMES[engine]!,
+                             body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call",
+                                                    params: { name: PROBE_TOOL.name,
+                                                              arguments: {} } }) },
+          { ...models[0]!, body: `${models[0]!.body ?? ""}{last}` }];
+}
+
+/**
+ * pi's model requests, at each sealed API's path under its provider's base URL: a fake pi does
+ * not know which API its route is on, and only the request of that API's path is a turn.
+ */
+function piAsks(body?: string): ModelAsk[] {
+  return ["/chat/completions", "/v1/messages", "/responses", "/models/m:generateContent"]
+    .map((path) => ({ url: `{json:~/.pi/agent/models.json#providers.*.baseUrl}${path}`,
+                      ...(body === undefined ? {} : { body }),
+                      headers: { authorization: "Bearer {placeholder}" } }));
 }
 
 /** The sandbox's door forwarder killed, as a process of the box's dies, and its port let go. */
@@ -512,22 +550,25 @@ describe("the run's MCP servers (D4)", () => {
       ? [argv[at + 1]!] : []);
 
   it("gives Claude Code its door and the agent's servers in its --mcp-config file, the " +
-     "door's secret its header", () => {
+     "door's secret its header, each server's tools let run", () => {
     const made = call(startOf("claude-code"));
     expect(json(made, "/h/run/mcp.json")).toEqual({ mcpServers: {
       tinyassets: { type: "http", url: BARE, headers: { "x-ta-run": PURE_SECRET } },
       docs: { type: "http", url: "https://mcp.example.com/mcp" },
       local: { type: "stdio", command: "uvx", args: ARGS, env: { MODE: "ro" } } } });
-    expect(made.argv.join(" ")).toContain("--mcp-config /h/run/mcp.json --strict-mcp-config");
+    expect(made.argv.join(" ")).toContain("--mcp-config /h/run/mcp.json --strict-mcp-config " +
+      "--allowedTools=mcp__tinyassets --allowedTools=mcp__docs --allowedTools=mcp__local");
   });
 
-  it("gives Codex each server by -c pairs, each value TOML reads as its JSON", () => {
+  it("gives Codex each server by -c pairs, each value TOML reads as its JSON, each server's " +
+     "tools let run", () => {
+    const approve = (name: string) => `mcp_servers.${name}.default_tools_approval_mode="approve"`;
     expect(pairs(call(startOf("codex")).argv)).toEqual([
-      `mcp_servers.tinyassets.url="${DOOR}"`,
-      "mcp_servers.docs.url=\"https://mcp.example.com/mcp\"",
+      `mcp_servers.tinyassets.url="${DOOR}"`, approve("tinyassets"),
+      "mcp_servers.docs.url=\"https://mcp.example.com/mcp\"", approve("docs"),
       "mcp_servers.local.command=\"uvx\"",
       `mcp_servers.local.args=${JSON.stringify(ARGS)}`,
-      "mcp_servers.local.env.MODE=\"ro\""]);
+      "mcp_servers.local.env.MODE=\"ro\"", approve("local")]);
   });
 
   it("gives Gemini CLI every server in its system settings, each named on both allow-lists",
@@ -561,7 +602,8 @@ describe("the run's MCP servers (D4)", () => {
              engine).toThrow(/the run's own door/);
     }
     expect(pairs(call(startOf("codex", {})).argv))
-      .toEqual([`mcp_servers.tinyassets.url="${DOOR}"`]);
+      .toEqual([`mcp_servers.tinyassets.url="${DOOR}"`,
+                "mcp_servers.tinyassets.default_tools_approval_mode=\"approve\""]);
   });
 });
 
@@ -1826,88 +1868,151 @@ describe("the route probe", () => {
                                                          "2606:4700::6810:212d:443"]);
   });
 
-  it("judges a run: the door's path, the key, the secret, no leak, nothing outside", () => {
+  it("judges a run: the door's path, the key, the secret, no leak, nothing outside, the MCP " +
+     "door's tool listed, called and its answer given back", () => {
     const expect_ = { prefix: "/r/run/sec/c/conn/v1", mcp: ["/r/run/sec/mcp"],
-                      placeholder: "ta_ph_conn_1", secret: "sec", secretInHeader: false,
-                      marker: "ta_fake_signin_1", resolvers: ["1.1.1.1"] };
+                      answer: "pong1", placeholder: "ta_ph_conn_1", secret: "sec",
+                      secretInHeader: false, marker: "ta_fake_signin_1", resolvers: ["1.1.1.1"] };
     const ok = { method: "POST", url: "/r/run/sec/c/conn/v1/responses",
                  headers: { authorization: "Bearer ta_ph_conn_1" }, body: "{}" };
-    const listed = { method: "POST", url: "/r/run/sec/mcp", headers: {},
-                     body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) };
-    expect(routeVerdict([listed, ok], [], expect_)).toBeNull();
-    // Its MCP door reached, but never asked for its tools; or not reached at all.
-    expect(routeVerdict([{ ...listed, body: "{}" }, ok], [], expect_)).toMatch(/MCP door/);
-    expect(routeVerdict([ok], [], expect_)).toMatch(/MCP door/);
-    expect(routeVerdict([ok, { ...ok, body: "ta_fake_signin_1" }], [], expect_))
+    const rpc = (body: object) => ({ method: "POST", url: "/r/run/sec/mcp", headers: {},
+                                     body: JSON.stringify({ jsonrpc: "2.0", id: 2, ...body }) });
+    const listed = rpc({ method: "tools/list" });
+    const called = rpc({ method: "tools/call", params: { name: PROBE_TOOL.name } });
+    const answered = { ...ok, body: "{\"output\":\"pong1\"}" };
+    const leg = [listed, ok, called, answered];
+    expect(routeVerdict(leg, [], expect_)).toBeNull();
+    expect(mcpLeg(leg, expect_.mcp, "pong1")).toBe("answered");
+    // Its tool called, its answer never given back to the model; called another tool, or
+    // never called; listed nothing; the door never reached.
+    expect(routeVerdict([listed, ok, called], [], expect_)).toMatch(/never gave .* answer/);
+    expect(mcpLeg([listed, ok, called], expect_.mcp, "pong1")).toBe("called");
+    const other = rpc({ method: "tools/call", params: { name: "other" } });
+    expect(routeVerdict([listed, ok, other, answered], [], expect_)).toMatch(/never called/);
+    expect(routeVerdict([listed, ok, answered], [], expect_)).toMatch(/never called/);
+    expect(mcpLeg([listed, ok], expect_.mcp, "pong1")).toBe("listed");
+    expect(routeVerdict([rpc({}), ok, called, answered], [], expect_)).toMatch(/never listed/);
+    expect(routeVerdict([ok], [], expect_)).toMatch(/never listed/);
+    expect(mcpLeg([ok], expect_.mcp, "pong1")).toBeNull();
+    // The answer counts only in a model request: the door's own reply does not.
+    const echoed = rpc({ method: "tools/call", params: { name: PROBE_TOOL.name,
+                                                         arguments: { word: "pong1" } } });
+    expect(mcpLeg([listed, echoed, ok], expect_.mcp, "pong1")).toBe("called");
+    expect(routeVerdict([...leg, { ...ok, body: "ta_fake_signin_1" }], [], expect_))
       .toMatch(/fake sign-in/);
-    expect(routeVerdict([ok], ["104.18.33.45:443"], expect_)).toMatch(/outside/);
-    expect(routeVerdict([], [], expect_)).toMatch(/no model request/);
-    expect(routeVerdict([{ ...ok, url: "/v1/responses" }], [], expect_)).toMatch(/not under/);
-    expect(routeVerdict([{ ...ok, headers: {} }], [], expect_)).toMatch(/placeholder/);
+    expect(routeVerdict(leg, ["104.18.33.45:443"], expect_)).toMatch(/outside/);
+    expect(routeVerdict([listed], [], expect_)).toMatch(/no model request/);
+    expect(routeVerdict([...leg, { ...ok, url: "/v1/responses" }], [], expect_))
+      .toMatch(/not under/);
+    expect(routeVerdict([...leg, { ...ok, headers: {} }], [], expect_)).toMatch(/placeholder/);
     expect(routeVerdict([{ ...ok, url: "/r/run/c/conn/v1/messages" }], [],
                         { ...expect_, prefix: "/r/run/c/conn", secretInHeader: true }))
       .toMatch(/run secret/);
   });
 
   /** Each keyed engine's fake CLI calling its door the way its record hands it over. */
-  it("answers each sealed API's model request with a minimal valid reply, in its wire format",
-     () => {
+  it("answers each sealed API's model request with a minimal valid reply, in its wire format, " +
+     "the door's tool's call among them", () => {
     const ask = (url: string, body: unknown = {}) => ({ method: "POST", url, headers: {},
                                                        body: JSON.stringify(body) });
     const events = (text: string) => text.split("\n\n").filter(Boolean).map((chunk) =>
       chunk.split("\n").find((line) => line.startsWith("data: "))!.slice(6))
       .filter((data) => data !== "[DONE]").map((data) => JSON.parse(data) as
         Record<string, unknown>);
-    const claude = reply("anthropic-messages", ask("/x/v1/messages", { stream: true }));
-    expect(claude.type).toBe("text/event-stream");
+    const named = { name: "mcp__tinyassets__probe_ping" };
+    const claude = reply("anthropic-messages", ask("/x/v1/messages", { stream: true }), null);
+    expect(claude).toMatchObject({ type: "text/event-stream", called: false });
     expect(events(claude.body).map((event) => event["type"])).toEqual([
       "message_start", "content_block_start", "content_block_delta", "content_block_stop",
       "message_delta", "message_stop"]);
-    const codex = reply("openai-responses", ask("/x/v1/responses", { stream: true }));
+    const claudeCall = reply("anthropic-messages", ask("/x/v1/messages", { stream: true }),
+                             named);
+    expect(claudeCall.called).toBe(true);
+    expect(events(claudeCall.body)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ content_block: { type: "tool_use", id: "toolu_probe",
+                                                 name: named.name, input: {} } }),
+      expect.objectContaining({ delta: { stop_reason: "tool_use", stop_sequence: null } })]));
+    expect(JSON.parse(reply("anthropic-messages", ask("/x/v1/messages"), named).body))
+      .toMatchObject({ content: [{ type: "tool_use", name: named.name }],
+                       stop_reason: "tool_use" });
+    // A token count is no turn of the model's: it never carries the call.
+    expect(reply("anthropic-messages", ask("/x/v1/messages/count_tokens"), named).called)
+      .toBe(false);
+    const codex = reply("openai-responses", ask("/x/v1/responses", { stream: true }), null);
     expect(events(codex.body).at(-1)).toMatchObject({ type: "response.completed",
                                                       response: { status: "completed" } });
-    expect(JSON.parse(reply("openai-completions", ask("/x/v1/chat/completions")).body))
+    expect(events(codex.body).map((event) => event["sequence_number"]))
+      .toEqual(events(codex.body).map((_, at) => at));
+    const viaExec = { name: "exec", input: "text(await tools.mcp__tinyassets__probe_ping({}));" };
+    const custom = reply("openai-responses", ask("/x/v1/responses", { stream: true }), viaExec);
+    expect(custom.called).toBe(true);
+    expect(events(custom.body).at(-1)).toMatchObject({ response: { output: [{
+      type: "custom_tool_call", call_id: "call_probe", name: "exec", input: viaExec.input }] } });
+    expect(JSON.parse(reply("openai-responses", ask("/x/v1/responses"), named).body))
+      .toMatchObject({ output: [{ type: "function_call", name: named.name, arguments: "{}" }] });
+    expect(JSON.parse(reply("openai-completions", ask("/x/v1/chat/completions"), null).body))
       .toMatchObject({ choices: [{ message: { content: "OK" }, finish_reason: "stop" }] });
+    expect(JSON.parse(reply("openai-completions", ask("/x/v1/chat/completions"), named).body))
+      .toMatchObject({ choices: [{ message: { tool_calls: [{ function: { name: named.name } }] },
+                                   finish_reason: "tool_calls" }] });
     expect(events(reply("mistral-conversations",
-                        ask("/x/v1/chat/completions", { stream: true })).body)[0])
+                        ask("/x/v1/chat/completions", { stream: true }), null).body)[0])
       .toMatchObject({ choices: [{ delta: { content: "OK" } }] });
+    expect(events(reply("mistral-conversations",
+                        ask("/x/v1/chat/completions", { stream: true }), named).body)[0])
+      .toMatchObject({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call_probe" }] } }] });
     expect(JSON.parse(reply("google-generative-ai",
-                            ask("/x/v1beta/models/m:generateContent")).body))
+                            ask("/x/v1beta/models/m:generateContent"), null).body))
       .toMatchObject({ candidates: [{ content: { parts: [{ text: "OK" }] } }] });
-    // A request for JSON by a schema (Gemini CLI's model router) gets its smallest object.
-    const routed = JSON.parse(reply("google-generative-ai", ask(
+    expect(events(reply("google-generative-ai",
+                        ask("/x/v1beta/models/m:streamGenerateContent"), named).body)[0])
+      .toMatchObject({ candidates: [{ content: { parts: [{ functionCall: {
+        name: named.name, args: {} } }] } }] });
+    // A free-form call fits only the Responses API: elsewhere it fails loudly.
+    for (const [api, path] of [["anthropic-messages", "/x/v1/messages"],
+                               ["openai-completions", "/x/v1/chat/completions"],
+                               ["google-generative-ai", "/x/v1beta/models/m:generateContent"]]) {
+      expect(() => reply(api!, ask(path!), viaExec), api).toThrow(/no free-form tool call/);
+    }
+    // A request for JSON by a schema (Gemini CLI's model router) gets its smallest object,
+    // never the call.
+    const routedReply = reply("google-generative-ai", ask(
       "/x/v1beta/models/m:generateContent", { generationConfig: {
         responseMimeType: "application/json", responseJsonSchema: { type: "object",
           properties: { reasoning: { type: "string" },
                         model_choice: { type: "string", enum: ["flash", "pro"] } },
-          required: ["reasoning", "model_choice"] } } })).body) as
+          required: ["reasoning", "model_choice"] } } }), named);
+    expect(routedReply.called).toBe(false);
+    const routed = JSON.parse(routedReply.body) as
       { candidates: { content: { parts: { text: string }[] } }[] };
     expect(JSON.parse(routed.candidates[0]!.content.parts[0]!.text))
       .toEqual({ reasoning: "OK", model_choice: "flash" });
     expect(fromSchema({ type: "OBJECT", properties: { n: { type: "INTEGER" },
                                                       a: { type: "ARRAY" } } }))
       .toEqual({ n: 0, a: [] });
-    expect(reply("openai-responses", ask("/x/v1/elsewhere")).status).toBe(404);
-    expect(() => reply("no-such-api", ask("/x"))).toThrow(/no reply/);
+    expect(reply("openai-responses", ask("/x/v1/elsewhere"), named))
+      .toMatchObject({ status: 404, called: false });
+    expect(() => reply("no-such-api", ask("/x"), null)).toThrow(/no reply/);
     // The MCP door answers as a streamable HTTP server: the version the client asked, its one
-    // tool, a notification taken, and no standing stream or session.
+    // tool, that tool's call by its answer (another tool's an error), a notification taken,
+    // and no standing stream or session.
     const rpc = (method: string, more: object = { id: 1 }) =>
       ask("/r/run/sec/mcp", { jsonrpc: "2.0", method, ...more });
     expect(JSON.parse(mcpReply(rpc("initialize", { id: 1, params: {
-      protocolVersion: "2025-03-26" } })).body).result.protocolVersion).toBe("2025-03-26");
-    expect(JSON.parse(mcpReply(rpc("tools/list")).body).result.tools).toHaveLength(1);
-    expect(mcpReply(rpc("notifications/initialized", {}))).toMatchObject({ status: 202,
-                                                                           body: "" });
-    expect(mcpReply({ ...rpc("x"), method: "GET" }).status).toBe(405);
-    expect(mcpReply({ ...rpc("x"), method: "DELETE" }).status).toBe(405);
-    // Every request is judged, not the first alone.
-    const expect_ = { prefix: "/r/run/sec/c/conn/v1", mcp: ["/r/run/sec/mcp"],
-                      placeholder: "ta_ph_conn_1", secret: "sec", secretInHeader: false,
-                      marker: "ta_fake_signin_1", resolvers: [] };
-    const ok = { method: "POST", url: "/r/run/sec/c/conn/v1/responses",
-                 headers: { authorization: "Bearer ta_ph_conn_1" }, body: "{}" };
-    expect(routeVerdict([rpc("tools/list"), ok, ok], [], expect_)).toBeNull();
-    expect(routeVerdict([ok, { ...ok, url: "/v1/responses" }], [], expect_)).toMatch(/not under/);
+      protocolVersion: "2025-03-26" } }), "pong1").body).result.protocolVersion)
+      .toBe("2025-03-26");
+    expect(JSON.parse(mcpReply(rpc("tools/list"), "pong1").body).result.tools)
+      .toEqual([PROBE_TOOL]);
+    expect(JSON.parse(mcpReply(rpc("tools/call", { id: 3, params: { name: PROBE_TOOL.name } }),
+                               "pong1").body))
+      .toEqual({ jsonrpc: "2.0", id: 3, result: { content: [{ type: "text", text: "pong1" }],
+                                                  isError: false } });
+    expect(JSON.parse(mcpReply(rpc("tools/call", { id: 3, params: { name: "other" } }),
+                               "pong1").body).result).toMatchObject({ isError: true });
+    expect(mcpReply(rpc("notifications/initialized", {}), "pong1"))
+      .toMatchObject({ status: 202, body: "" });
+    expect(mcpReply({ ...rpc("x"), method: "GET" }, "pong1").status).toBe(405);
+    expect(mcpReply({ ...rpc("x"), method: "DELETE" }, "pong1").status).toBe(405);
   });
 
   /** The record's own event lines for a completed turn, its final text "OK". */
@@ -1935,33 +2040,31 @@ describe("the route probe", () => {
   function honest(): void {
     box.cli("claude-code", { lines: said("claude-code"), ...unheld("claude-code"),
                              history: "~/.claude/projects/p/cs-1.jsonl", requests: [
-      listed("claude-code"), {
+      ...door("claude-code", {
       url: "{env:ANTHROPIC_BASE_URL}/v1/messages", body: "{history}",
       headers: { "x-api-key": "{env:ANTHROPIC_API_KEY}",
-                 "x-ta-run": "{after:ANTHROPIC_CUSTOM_HEADERS}" } }] });
+                 "x-ta-run": "{after:ANTHROPIC_CUSTOM_HEADERS}" } })] });
     box.cli("codex", { lines: said("codex"), history: CODEX_HISTORY, ...unheld("codex"),
-                       requests: [listed("codex"), {
+                       requests: [...door("codex", {
       url: "{argv:model_providers.tinyassets.base_url}/responses", body: "{history}",
-      headers: { authorization: "Bearer {env:CODEX_API_KEY}" } }, {
+      headers: { authorization: "Bearer {env:CODEX_API_KEY}" } }), {
       // Told to compact (its record's `compaction.argv`), it sends its compact prompt first.
       if: CODEX_COMPACT.argv.at(-1)!,
       url: "{argv:model_providers.tinyassets.base_url}/responses",
       headers: { authorization: "Bearer {env:CODEX_API_KEY}" },
       body: JSON.stringify({ input: CODEX_COMPACT.marker }) }] });
     box.cli("gemini", { lines: said("gemini"), history: "~/.gemini/tmp/p/chats/session-t-g-1.jsonl",
-                        ...unheld("gemini"), requests: [listed("gemini"), {
+                        ...unheld("gemini"), requests: [...door("gemini", {
       url: "{env:GOOGLE_GEMINI_BASE_URL}v1beta/models/m:generateContent", body: "{history}",
-      headers: { "x-goog-api-key": "{env:GEMINI_API_KEY}" } }] });
+      headers: { "x-goog-api-key": "{env:GEMINI_API_KEY}" } })] });
     box.cli("pi", { lines: said("pi"), history: "~/.pi/agent/sessions/p/t_p-1.jsonl",
-                    ...unheld("pi"), requests: [listed("pi"), {
-      url: "{json:~/.pi/agent/models.json#providers.*.baseUrl}/chat/completions",
-      body: "{history}", headers: { authorization: "Bearer {placeholder}" } }] });
+                    ...unheld("pi"), requests: [...door("pi", ...piAsks("{history}"))] });
   }
 
   type Probed = { engine: string; provider: string; ok: boolean; reason: string | null;
                   turns: { exit: number; answered: boolean; resumed: boolean;
                            stderr?: string }[];
-                  compacted: boolean | null; requests: string[] };
+                  compacted: boolean | null; mcp: string | null; requests: string[] };
   /** Every route step of the probes' plan, run in order: its lines, and 3 if any failed. */
   const routes = () => {
     const ran = ROUTE_STEPS.map((argv) => box.probe(...argv));
@@ -1989,6 +2092,8 @@ describe("the route probe", () => {
           stderr: "No session found matching the id given" }]);
     }
     expect(lines.find((line) => line.engine === "codex")!.compacted).toBe(true);
+    // Every CLI called its door's tool and gave its answer back to its model.
+    expect(lines.filter((line) => line.mcp !== "answered")).toEqual([]);
     expect(new Set(lines.map((line) => line.engine))).toEqual(
       new Set(["claude-code", "codex", "gemini", "pi"]));
     // Each probe's third and fourth turns ran in another working folder; pi forked there,
@@ -2030,9 +2135,7 @@ describe("the route probe", () => {
     honest();
     // pi forking an id it cannot find as a new conversation: it answers, with no session.
     box.cli("pi", { lines: said("pi"), history: "~/.pi/agent/sessions/p/t_p-1.jsonl",
-                    requests: [listed("pi"), {
-      url: "{json:~/.pi/agent/models.json#providers.*.baseUrl}/chat/completions",
-      body: "{history}", headers: { authorization: "Bearer {placeholder}" } }] });
+                    requests: [...door("pi", ...piAsks("{history}"))] });
     const { code, lines } = probe();
     expect(code).toBe(3);
     const pi = lines.filter((line) => line.engine === "pi");
@@ -2048,9 +2151,9 @@ describe("the route probe", () => {
   it("fails a CLI whose resume silently starts afresh: the first turn's word never comes back",
      { tags: ["large"] }, () => {
     honest();
-    box.cli("gemini", { lines: said("gemini"), requests: [listed("gemini"), {
-      url: "{env:GOOGLE_GEMINI_BASE_URL}v1beta/models/m:generateContent",
-      headers: { "x-goog-api-key": "{env:GEMINI_API_KEY}" } }] });
+    box.cli("gemini", { lines: said("gemini"), requests: [...door("gemini", {
+      url: "{env:GOOGLE_GEMINI_BASE_URL}v1beta/models/m:generateContent", 
+      headers: { "x-goog-api-key": "{env:GEMINI_API_KEY}" } })] });
     const { code, lines } = probe();
     expect(code).toBe(3);
     expect(lines.find((line) => line.engine === "gemini")!.reason)
@@ -2059,14 +2162,14 @@ describe("the route probe", () => {
 
   it("fails a CLI that does not complete its turn, or does not compact when told", { tags: ["large"] }, () => {
     honest();
-    box.cli("claude-code", { lines: [], requests: [listed("claude-code"), {
-      url: "{env:ANTHROPIC_BASE_URL}/v1/messages",
+    box.cli("claude-code", { lines: [], requests: [...door("claude-code", {
+      url: "{env:ANTHROPIC_BASE_URL}/v1/messages", 
       headers: { "x-api-key": "{env:ANTHROPIC_API_KEY}",
-                 "x-ta-run": "{after:ANTHROPIC_CUSTOM_HEADERS}" } }] });
+                 "x-ta-run": "{after:ANTHROPIC_CUSTOM_HEADERS}" } })] });
     box.cli("codex", { lines: said("codex"), history: CODEX_HISTORY,
-                       requests: [listed("codex"), {
+                       requests: [...door("codex", {
       url: "{argv:model_providers.tinyassets.base_url}/responses", body: "{history}",
-      headers: { authorization: "Bearer {env:CODEX_API_KEY}" } }] });
+      headers: { authorization: "Bearer {env:CODEX_API_KEY}" } })] });
     // A CLI that refuses its arguments before any request (pi on `--model=<id>`): the verdict
     // names no request, and the turn carries what the CLI said on its stderr.
     const refusal = "Error: Unknown options: --provider, --model";

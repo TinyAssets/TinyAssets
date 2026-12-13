@@ -353,6 +353,9 @@ export interface Definition {
  * - `argv`: what makes the engine read them (`{mcp_config}` is `file`); `argv_each`, what each
  *   server adds, `{name}` its name.
  * - `trust`: why the engine runs them with no prompt, and loads no other.
+ * - `via`: where the engine takes no direct call of a server's tool by its name (`decide.mcp`),
+ *   the engine's own tool a model calls instead, free-form, with `input` (`{tool}` the tool's
+ *   name). The route probe calls the run's door's tool this way.
  */
 export interface Mcp {
   readonly servers: string;
@@ -370,6 +373,7 @@ export interface Mcp {
   readonly argv: readonly string[];
   readonly argv_each?: readonly string[];
   readonly trust: string;
+  readonly via?: { readonly tool: string; readonly input: string };
 }
 
 /** A tool filter: joined into `{tools}`, one argv per tool (`{tool}`), or a file's key. */

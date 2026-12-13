@@ -338,15 +338,21 @@
       "servers": "mcp_servers",
       "flag": "-c",
       "http": {
-        "url": "{url}"
+        "url": "{url}",
+        "default_tools_approval_mode": "approve"
       },
       "stdio": {
         "command": "{command}",
         "args": "{args}",
-        "env": "{env}"
+        "env": "{env}",
+        "default_tools_approval_mode": "approve"
       },
       "argv": [],
-      "trust": "A server given by -c is the run's own config, read without a project-trust prompt in exec mode."
+      "trust": "A server given by -c is the run's own config, read without a project-trust prompt in exec mode. Its tools ask approval, which exec's never policy denies unless the run has full access; default_tools_approval_mode approve runs them (probed on 0.166.0, probe-mcp-leg.md), and the decide hook still refuses what an owner's rule does.",
+      "via": {
+        "tool": "exec",
+        "input": "text(JSON.stringify(await tools.{tool}({})));"
+      }
     },
     "decide": {
       "file": "/etc/codex/requirements.toml",

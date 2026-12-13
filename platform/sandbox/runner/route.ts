@@ -5,12 +5,13 @@
  *
  * It passes only when every model request reached the door's own path for its run and
  * connection, each carrying the run's placeholder key and its run secret where the record
- * puts it; the CLI listed its run's MCP door's tools (`mcpListed`); no request carried any byte
+ * puts it; the CLI listed its run's MCP door's tools, called the door's tool when its model
+ * asked, and gave the tool's answer back to its model (`mcpLeg`); no request carried any byte
  * of the fake sign-in seeded in the engine's store; and the CLI connected to nothing but
  * loopback and the pinned resolver. The capture server answers the MCP door as a server does
  * (`mcpReply`) and each model request with a minimal valid reply in its sealed API's wire
- * format (`reply`), so a CLI completes its turn, and its resume and compaction are judged the
- * same.
+ * format (`reply`), one of them a call of the door's tool, so a CLI completes its turn, and
+ * its resume and compaction are judged the same.
  */
 import { RUN_HEADER } from "../../contract/src/egress";
 
@@ -29,6 +30,8 @@ export interface RouteExpect {
   readonly prefix: string;
   /** The run's MCP door's paths, which are not model requests. */
   readonly mcp: readonly string[];
+  /** What the door's tool answers (`mcpReply`), which the CLI gives back to its model. */
+  readonly answer: string;
   readonly placeholder: string;
   readonly secret: string;
   /** Whether the record sends the run secret as the `x-ta-run` header, not in the path. */
@@ -108,31 +111,54 @@ export function routeVerdict(requests: readonly Captured[], connects: readonly s
       return `a model request carried no run secret where the record puts it (${what})`;
     }
   }
-  if (!mcpListed(requests, expect.mcp)) {
-    return "the CLI never listed its MCP door's tools";
+  const leg = mcpLeg(requests, expect.mcp, expect.answer);
+  return leg === null ? "the CLI never listed its MCP door's tools"
+    : leg === "listed" ? "the CLI never called its MCP door's tool when its model asked"
+      : leg === "called" ? "the CLI never gave its MCP door's tool's answer to its model"
+        : null;
+}
+
+/** How far a CLI went on its run's MCP door: listed its tools, called one, gave the answer. */
+export type McpLeg = "listed" | "called" | "answered";
+
+/**
+ * The furthest leg the requests show on the run's MCP door's `paths`: a `tools/list`, then a
+ * `tools/call` of the door's tool, then a model request carrying its `answer`; null for none.
+ */
+export function mcpLeg(requests: readonly Captured[], paths: readonly string[],
+                       answer: string): McpLeg | null {
+  const door = (request: Captured) => paths.some((path) => underPrefix(request.url, path));
+  const asked = (method: string) => requests.some((request) => door(request)
+    && bodyOf(request)["method"] === method
+    && (method !== "tools/call" || called(bodyOf(request)) === PROBE_TOOL.name));
+  if (!asked("tools/list")) {
+    return null;
   }
-  return null;
+  if (!asked("tools/call")) {
+    return "listed";
+  }
+  return requests.some((request) => !door(request) && request.body.includes(answer))
+    ? "answered" : "called";
 }
 
-/** Whether a request to one of the run's MCP door's `paths` asked for its tools. */
-export function mcpListed(requests: readonly Captured[], paths: readonly string[]): boolean {
-  return requests.some((request) => paths.some((path) => underPrefix(request.url, path))
-    && bodyOf(request)["method"] === "tools/list");
+function called(body: Record<string, unknown>): unknown {
+  return (body["params"] as { name?: unknown } | undefined)?.name;
 }
 
-/** The one tool the capture server's MCP door lists. */
-const PROBE_TOOL = Object.freeze({
-  name: "probe_ping", description: "Answers nothing; the route probe never calls it.",
+/** The one tool the capture server's MCP door lists, which each probe's model calls once. */
+export const PROBE_TOOL = Object.freeze({
+  name: "probe_ping", description: "Answers one word.",
   inputSchema: { type: "object", properties: {} } });
 
 /**
  * The MCP door's answer to one request, as a streamable HTTP server answers (the transport the
  * pinned CLIs speak): a request by its JSON-RPC result (`initialize` the server's, at the
- * version the client asked; `tools/list` one tool; any other an empty one), a notification or
- * a response taken (202), and a standing `GET` or a session's `DELETE` refused (405: the door
- * holds no stream and no session, which the transport lets a server say).
+ * version the client asked; `tools/list` one tool; `tools/call` of it `answer`, of any other
+ * an error result; any other an empty one), a notification or a response taken (202), and a
+ * standing `GET` or a session's `DELETE` refused (405: the door holds no stream and no
+ * session, which the transport lets a server say).
  */
-export function mcpReply(request: Captured): Reply {
+export function mcpReply(request: Captured, answer: string): Reply {
   if (request.method !== "POST") {
     return { status: 405, type: "application/json", body: "{}" };
   }
@@ -141,10 +167,14 @@ export function mcpReply(request: Captured): Reply {
     return { status: 202, type: "application/json", body: "" };
   }
   const asked = (body["params"] as { protocolVersion?: unknown } | undefined)?.protocolVersion;
+  const ours = called(body) === PROBE_TOOL.name;
   const result = body["method"] === "initialize"
     ? { protocolVersion: typeof asked === "string" ? asked : "2025-06-18",
         capabilities: { tools: {} }, serverInfo: { name: "route-probe", version: "1" } }
-    : body["method"] === "tools/list" ? { tools: [PROBE_TOOL] } : {};
+    : body["method"] === "tools/list" ? { tools: [PROBE_TOOL] }
+      : body["method"] === "tools/call"
+        ? { content: [{ type: "text", text: ours ? answer : "no such tool" }], isError: !ours }
+        : {};
   return { status: 200, type: "application/json",
            body: JSON.stringify({ jsonrpc: "2.0", id: body["id"], result }) };
 }
@@ -154,6 +184,20 @@ export interface Reply {
   readonly status: number;
   readonly type: string;
   readonly body: string;
+}
+
+/** A model reply, and whether it is the call it was handed (`reply`). */
+export interface ModelReply extends Reply {
+  readonly called: boolean;
+}
+
+/**
+ * A model's call of one tool, with no arguments: by its name (`name`), or, where the CLI takes
+ * no direct call of it, free-form to the CLI's own tool `name` with `input` (`Mcp.via`).
+ */
+export interface ToolCall {
+  readonly name: string;
+  readonly input?: string;
 }
 
 const TEXT = "OK";
@@ -172,108 +216,145 @@ function bodyOf(request: Captured): Record<string, unknown> {
   }
 }
 
-const NOT_FOUND: Reply = { status: 404, type: "application/json",
-                           body: JSON.stringify({ error: { message: "no such route" } }) };
+const NOT_FOUND: ModelReply = { status: 404, type: "application/json", called: false,
+                                body: JSON.stringify({ error: { message: "no such route" } }) };
+
+function json(value: unknown, called = false): ModelReply {
+  return { status: 200, type: "application/json", body: JSON.stringify(value), called };
+}
+
+function stream(events: readonly [string | null, unknown][], called: boolean): ModelReply {
+  return { status: 200, type: "text/event-stream", body: sse(events), called };
+}
+
+/** A call by name only: an API with no free-form tool call refuses one loudly. */
+function named(api: string, call: ToolCall | null): ToolCall | null {
+  if (call?.input !== undefined) {
+    throw new Error(`the ${api} API has no free-form tool call, as the record's via needs`);
+  }
+  return call;
+}
 
 /** Anthropic's Messages API: a message, streamed when asked; a token count. */
-function messages(request: Captured, path: string): Reply {
+function messages(request: Captured, path: string, given: ToolCall | null): ModelReply {
   const body = bodyOf(request);
   const model = String(body["model"] ?? "probe");
   if (path.endsWith("/count_tokens")) {
-    return { status: 200, type: "application/json", body: JSON.stringify({ input_tokens: 1 }) };
+    return json({ input_tokens: 1 });
   }
   if (!path.endsWith("/messages")) {
     return NOT_FOUND;
   }
+  const call = named("anthropic-messages", given);
   const usage = { input_tokens: 1, output_tokens: 1 };
+  const block = call === null ? { type: "text", text: TEXT }
+    : { type: "tool_use", id: "toolu_probe", name: call.name, input: {} };
+  const stop = call === null ? "end_turn" : "tool_use";
   if (body["stream"] !== true) {
-    return { status: 200, type: "application/json", body: JSON.stringify({
-      id: "msg_probe", type: "message", role: "assistant", model,
-      content: [{ type: "text", text: TEXT }], stop_reason: "end_turn", stop_sequence: null,
-      usage }) };
+    return json({ id: "msg_probe", type: "message", role: "assistant", model, content: [block],
+                  stop_reason: stop, stop_sequence: null, usage }, call !== null);
   }
-  return { status: 200, type: "text/event-stream", body: sse([
+  return stream([
     ["message_start", { type: "message_start", message: {
       id: "msg_probe", type: "message", role: "assistant", model, content: [],
       stop_reason: null, stop_sequence: null, usage } }],
     ["content_block_start", { type: "content_block_start", index: 0,
-                              content_block: { type: "text", text: "" } }],
+                              content_block: call === null ? { type: "text", text: "" }
+                                : block }],
     ["content_block_delta", { type: "content_block_delta", index: 0,
-                              delta: { type: "text_delta", text: TEXT } }],
+                              delta: call === null ? { type: "text_delta", text: TEXT }
+                                : { type: "input_json_delta", partial_json: "{}" } }],
     ["content_block_stop", { type: "content_block_stop", index: 0 }],
     ["message_delta", { type: "message_delta",
-                        delta: { stop_reason: "end_turn", stop_sequence: null },
+                        delta: { stop_reason: stop, stop_sequence: null },
                         usage: { output_tokens: 1 } }],
     ["message_stop", { type: "message_stop" }],
-  ]) };
+  ], call !== null);
 }
 
-/** OpenAI's Responses API: a response with one message, streamed when asked. */
-function responses(request: Captured, path: string): Reply {
+/**
+ * OpenAI's Responses API: a response with one item, a message or the call (a function call,
+ * or a custom tool call where it is free-form), streamed when asked.
+ */
+function responses(request: Captured, path: string, call: ToolCall | null): ModelReply {
   if (!path.endsWith("/responses")) {
     return NOT_FOUND;
   }
   const body = bodyOf(request);
   const model = String(body["model"] ?? "probe");
-  const item = { id: "msg_probe", type: "message", status: "completed", role: "assistant",
-                 content: [{ type: "output_text", text: TEXT, annotations: [] }] };
+  const text = { type: "output_text", text: TEXT, annotations: [] };
+  const item = call === null ? { id: "msg_probe", type: "message", status: "completed",
+                                 role: "assistant", content: [text] }
+    : call.input === undefined ? { id: "fc_probe", type: "function_call", status: "completed",
+                                   call_id: "call_probe", name: call.name, arguments: "{}" }
+      : { id: "ctc_probe", type: "custom_tool_call", status: "completed", call_id: "call_probe",
+          name: call.name, input: call.input };
   const usage = { input_tokens: 1, input_tokens_details: { cached_tokens: 0 },
                   output_tokens: 1, output_tokens_details: { reasoning_tokens: 0 },
                   total_tokens: 2 };
   const done = { id: "resp_probe", object: "response", created_at: 0, status: "completed",
                  model, output: [item], usage };
   if (body["stream"] !== true) {
-    return { status: 200, type: "application/json", body: JSON.stringify(done) };
+    return json(done, call !== null);
   }
-  return { status: 200, type: "text/event-stream", body: sse([
-    ["response.created", { type: "response.created", sequence_number: 0,
-                           response: { ...done, status: "in_progress", output: [],
+  const at = { item_id: item.id, output_index: 0 };
+  const parts: [string, Record<string, unknown>][] = call === null ? [
+    ["response.content_part.added", { ...at, content_index: 0,
+                                      part: { ...text, text: "" } }],
+    ["response.output_text.delta", { ...at, content_index: 0, delta: TEXT }],
+    ["response.output_text.done", { ...at, content_index: 0, text: TEXT }],
+    ["response.content_part.done", { ...at, content_index: 0, part: text }],
+  ] : call.input === undefined ? [
+    ["response.function_call_arguments.delta", { ...at, delta: "{}" }],
+    ["response.function_call_arguments.done", { ...at, arguments: "{}" }],
+  ] : [
+    ["response.custom_tool_call_input.delta", { ...at, delta: call.input }],
+    ["response.custom_tool_call_input.done", { ...at, input: call.input }],
+  ];
+  const started = call === null ? { ...item, status: "in_progress", content: [] }
+    : call.input === undefined ? { ...item, status: "in_progress", arguments: "" }
+      : { ...item, status: "in_progress", input: "" };
+  const events: [string, Record<string, unknown>][] = [
+    ["response.created", { response: { ...done, status: "in_progress", output: [],
                                        usage: null } }],
-    ["response.output_item.added", { type: "response.output_item.added", sequence_number: 1,
-                                     output_index: 0,
-                                     item: { ...item, status: "in_progress", content: [] } }],
-    ["response.content_part.added", { type: "response.content_part.added", sequence_number: 2,
-                                      item_id: item.id, output_index: 0, content_index: 0,
-                                      part: { type: "output_text", text: "",
-                                              annotations: [] } }],
-    ["response.output_text.delta", { type: "response.output_text.delta", sequence_number: 3,
-                                     item_id: item.id, output_index: 0, content_index: 0,
-                                     delta: TEXT }],
-    ["response.output_text.done", { type: "response.output_text.done", sequence_number: 4,
-                                    item_id: item.id, output_index: 0, content_index: 0,
-                                    text: TEXT }],
-    ["response.content_part.done", { type: "response.content_part.done", sequence_number: 5,
-                                     item_id: item.id, output_index: 0, content_index: 0,
-                                     part: item.content[0] }],
-    ["response.output_item.done", { type: "response.output_item.done", sequence_number: 6,
-                                    output_index: 0, item }],
-    ["response.completed", { type: "response.completed", sequence_number: 7,
-                             response: done }],
-  ]) };
+    ["response.output_item.added", { output_index: 0, item: started }],
+    ...parts,
+    ["response.output_item.done", { output_index: 0, item }],
+    ["response.completed", { response: done }],
+  ];
+  return stream(events.map(([name, data], sequence) =>
+    [name, { type: name, sequence_number: sequence, ...data }]), call !== null);
 }
 
 /** The Chat Completions API (and Mistral's, its shape): a choice, streamed when asked. */
-function completions(request: Captured, path: string): Reply {
+function completions(request: Captured, path: string, given: ToolCall | null): ModelReply {
   if (!path.endsWith("/chat/completions")) {
     return NOT_FOUND;
   }
+  const call = named("chat-completions", given);
   const body = bodyOf(request);
   const model = String(body["model"] ?? "probe");
   const usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 };
+  const calls = call === null ? undefined : [{ id: "call_probe", type: "function",
+                                               function: { name: call.name, arguments: "{}" } }];
+  const finish = call === null ? "stop" : "tool_calls";
   if (body["stream"] !== true) {
-    return { status: 200, type: "application/json", body: JSON.stringify({
+    return json({
       id: "chatcmpl-probe", object: "chat.completion", created: 0, model,
-      choices: [{ index: 0, message: { role: "assistant", content: TEXT },
-                  finish_reason: "stop" }], usage }) };
+      choices: [{ index: 0, message: call === null ? { role: "assistant", content: TEXT }
+        : { role: "assistant", content: null, tool_calls: calls }, finish_reason: finish }],
+      usage }, call !== null);
   }
-  const chunk = (delta: unknown, finish: string | null, extra: object = {}) => ({
+  const chunk = (delta: unknown, finished: string | null, extra: object = {}) => ({
     id: "chatcmpl-probe", object: "chat.completion.chunk", created: 0, model,
-    choices: [{ index: 0, delta, finish_reason: finish }], ...extra });
-  return { status: 200, type: "text/event-stream", body: sse([
-    [null, chunk({ role: "assistant", content: TEXT }, null)],
-    [null, chunk({}, "stop", { usage })],
+    choices: [{ index: 0, delta, finish_reason: finished }], ...extra });
+  return stream([
+    [null, chunk(call === null ? { role: "assistant", content: TEXT }
+      : { role: "assistant", tool_calls: calls!.map((each, index) => ({ index, ...each })) },
+                 null)],
+    [null, chunk({}, finish, { usage })],
     [null, "[DONE]"],
-  ]) };
+  ], call !== null);
 }
 
 /**
@@ -309,33 +390,35 @@ export function fromSchema(schema: unknown): unknown {
   return TEXT;
 }
 
-/** Google's Generative Language API: a candidate, streamed as SSE when asked; a count. */
-function generative(request: Captured, path: string): Reply {
+/**
+ * Google's Generative Language API: a candidate, streamed as SSE when asked; a count. A
+ * request for JSON by a schema gets the schema's smallest object as text, and never the call.
+ */
+function generative(request: Captured, path: string, given: ToolCall | null): ModelReply {
   const model = /models\/([^:/]+)/.exec(path)?.[1] ?? "probe";
   if (path.endsWith(":countTokens")) {
-    return { status: 200, type: "application/json", body: JSON.stringify({ totalTokens: 1 }) };
+    return json({ totalTokens: 1 });
   }
-  // A request for JSON by a schema gets the schema's smallest object, as text.
+  const streamed = path.endsWith(":streamGenerateContent");
+  if (!streamed && !path.endsWith(":generateContent")) {
+    return NOT_FOUND;
+  }
   const config = (bodyOf(request)["generationConfig"] ?? {}) as Record<string, unknown>;
   const schema = config["responseJsonSchema"] ?? config["responseSchema"];
-  const text = schema !== undefined || config["responseMimeType"] === "application/json"
-    ? JSON.stringify(fromSchema(schema)) : TEXT;
+  const wantsJson = schema !== undefined || config["responseMimeType"] === "application/json";
+  const call = wantsJson ? null : named("google-generative-ai", given);
+  const part = call !== null ? { functionCall: { id: "call_probe", name: call.name, args: {} } }
+    : { text: wantsJson ? JSON.stringify(fromSchema(schema)) : TEXT };
   const answer = {
-    candidates: [{ content: { role: "model", parts: [{ text }] }, finishReason: "STOP",
-                   index: 0 }],
+    candidates: [{ content: { role: "model", parts: [part] }, finishReason: "STOP", index: 0 }],
     usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
     modelVersion: model };
-  if (path.endsWith(":streamGenerateContent")) {
-    return { status: 200, type: "text/event-stream", body: sse([[null, answer]]) };
-  }
-  if (path.endsWith(":generateContent")) {
-    return { status: 200, type: "application/json", body: JSON.stringify(answer) };
-  }
-  return NOT_FOUND;
+  return streamed ? stream([[null, answer]], call !== null) : json(answer, call !== null);
 }
 
 /** Each sealed API's minimal valid reply, by the gateway record's `api` (data, no vendor). */
-const REPLIES: Readonly<Record<string, (request: Captured, path: string) => Reply>> =
+const REPLIES: Readonly<Record<string, (request: Captured, path: string,
+                                        call: ToolCall | null) => ModelReply>> =
   Object.freeze({
     "anthropic-messages": messages,
     "openai-responses": responses,
@@ -346,13 +429,13 @@ const REPLIES: Readonly<Record<string, (request: Captured, path: string) => Repl
 
 /**
  * The capture server's answer to a model request of a sealed `api`: a minimal valid reply,
- * so the CLI completes its turn; a request no reply fits is answered 404, and an API the
- * table lacks fails loudly.
+ * so the CLI completes its turn, carrying `call` where the reply is a turn of the model's
+ * (`called`); a request no reply fits is answered 404, and an API the table lacks fails loudly.
  */
-export function reply(api: string, request: Captured): Reply {
+export function reply(api: string, request: Captured, call: ToolCall | null): ModelReply {
   const make = REPLIES[api];
   if (make === undefined) {
     throw new Error(`the route probe has no reply for the ${api} API`);
   }
-  return make(request, request.url.split("?")[0]!);
+  return make(request, request.url.split("?")[0]!, call);
 }
