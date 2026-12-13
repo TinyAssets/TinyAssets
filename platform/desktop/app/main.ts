@@ -15,6 +15,8 @@ import { dirname, join } from "node:path";
 
 import { app, dialog } from "electron";
 
+import { systemOf } from "../install/system.ts";
+import { ownPaths } from "../runner/folders.ts";
 import { dataFolder, deviceSystem } from "../runner/layout.ts";
 import { Owner } from "./account.ts";
 import { KeepAwake } from "./awake.ts";
@@ -88,7 +90,11 @@ if (!app.requestSingleInstanceLock()) {
     .then(async () => {
       const owner = await Owner.open(join(userData, "signin.bin"));
       const capacity = await RunsAtOnce.open(join(userData, "capacity.bin"));
-      const folders = await Folders.open(join(userData, "folders.bin"), data);
+      // Every runner's own paths here: the data folder (the app's runner's engines among it),
+      // the app's pinned Node, and the protected install, its engines and Node among it.
+      const install = systemOf();
+      const folders = await Folders.open(join(userData, "folders.bin"), ownPaths(
+        [data, dirname(runner.node), ...install === null ? [] : [install.root]]));
       const { store, helper, replacing } = await deviceStore(join(userData, "device.bin"),
                                                              capacity, folders);
       const pairing = await Pairing.open(store, owner, replacing);

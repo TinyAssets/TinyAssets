@@ -39,7 +39,7 @@ import { build, buildHooks } from "../build/runner.mjs";
 
 import { FakeDoors, KEY, keyStart, launch, loginStart, RUN, SECRET } from "./test/fakes.ts";
 import { HELD } from "./test/standins.ts";
-import { type Confinement, homeReach, type Reach } from "./confine.ts";
+import { type Confinement, homeReach, type Reach, seatbelt } from "./confine.ts";
 import { DeviceRunner, type Told } from "./device.ts";
 import { signIn, type SigninReport } from "./signin.ts";
 import { Fence } from "./fence.ts";
@@ -694,18 +694,21 @@ console.log(JSON.stringify({ type: "view", text }));`);
     expect(reach).toEqual({
       read: [layout.engines, dirname(process.execPath), `${layout.systems}/${RUN}`,
              layout.hookProgram(PROGRAM.digest)],
-      write: [layout.workspace, `${layout.homes}/key-pi-${RUN}`] });
+      write: [layout.workspace, `${layout.homes}/key-pi-${RUN}`], granted: [] });
     await closed(device);
   });
 
   it("takes each folder the owner granted into a run, written, and hands it to the engine as " +
-     "its record says; one gone, a link, or holding TinyAssets' own files left out and said",
+     "its record says; one gone, a link, or holding TinyAssets' own files or the pinned Node " +
+     "left out and said",
      async () => {
     install("claude-code");
     const project = join(root, "project");
     mkdirSync(project);
     symlinkSync(project, join(root, "linked"));
-    const granted = [project, join(root, "linked"), join(root, "gone"), layout.workspace, root];
+    const node = realpathSync.native(dirname(process.execPath));
+    const granted = [project, join(root, "linked"), join(root, "gone"), layout.workspace, root,
+                     node];
     const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { device } = await runner("proven", HELD, granted);
     device.link(true);
@@ -714,8 +717,9 @@ console.log(JSON.stringify({ type: "view", text }));`);
     expect(doors.posted().end).toEqual({ exit_code: 0 });
     const seen = doors.posted().frames.find((frame) => frame.event["type"] === "seen")!.event;
     const reach = JSON.parse((seen["env"] as Record<string, string>)["TA_REACH"]!) as Reach;
-    expect(reach.write).toEqual([layout.workspace, engineHome(layout, served().get("claude-code")!),
-                                 project]);
+    expect(reach.write).toEqual([layout.workspace,
+                                 engineHome(layout, served().get("claude-code")!)]);
+    expect(reach.granted).toEqual([project]);
     const argv = seen["argv"] as string[];
     expect(argv.filter((arg, at) => arg === "--add-dir" || argv[at - 1] === "--add-dir"))
       .toEqual(["--add-dir", project]);
@@ -723,7 +727,8 @@ console.log(JSON.stringify({ type: "view", text }));`);
     for (const [folder, why] of [[join(root, "linked"), `It is a link to ${project}`],
                                  [join(root, "gone"), "It is not on this computer now."],
                                  [layout.workspace, "It holds TinyAssets' own files"],
-                                 [root, "It holds TinyAssets' own files"]] as const) {
+                                 [root, "It holds TinyAssets' own files"],
+                                 [node, "It holds TinyAssets' own files"]] as const) {
       expect(lines.some((line) => line.startsWith(
         `a run here goes without the granted folder ${folder}: ${why}`))).toBe(true);
     }
@@ -744,7 +749,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
     await until("the run's end posted", () => doors.posted().end !== undefined);
     const seen = doors.posted().frames.find((frame) => frame.event["type"] === "seen")!.event;
     const reach = JSON.parse((seen["env"] as Record<string, string>)["TA_REACH"]!) as Reach;
-    expect(reach.write).not.toContain(project);
+    expect(reach.granted).not.toContain(project);
     expect(seen["argv"]).not.toContain("--add-dir");
     // Granted again: the next run takes it.
     const run = `run_${"6".repeat(32)}`;
@@ -753,9 +758,43 @@ console.log(JSON.stringify({ type: "view", text }));`);
     await until("the next run's end posted", () => doors.posted(run).end !== undefined);
     expect(doors.posted(run).end).toEqual({ exit_code: 0 });
     const next = doors.posted(run).frames.find((frame) => frame.event["type"] === "seen")!.event;
-    expect((JSON.parse((next["env"] as Record<string, string>)["TA_REACH"]!) as Reach).write)
+    expect((JSON.parse((next["env"] as Record<string, string>)["TA_REACH"]!) as Reach).granted)
       .toContain(project);
     expect(next["argv"]).toContain("--add-dir");
+    await closed(device);
+  });
+
+  it("writes each granted folder as its run checked it: one swapped for a link to TinyAssets' " +
+     "data folder after the check leads the confinement nowhere", async () => {
+    install("claude-code");
+    const project = join(root, "project");
+    mkdirSync(project);
+    // A confinement that, at the first command it keeps with the folder granted (so checked
+    // by then), swaps it for a link to the data folder, then notes the arguments Seatbelt
+    // would be given for each command so kept.
+    const data = realpathSync.native(layout.root);
+    const wrapped: string[][] = [];
+    const swapping: Confinement = { state: "held", wrap: (reach, argv) => {
+      if (reach.granted.includes(project)) {
+        if (wrapped.length === 0) {
+          rmSync(project, { recursive: true });
+          symlinkSync(layout.root, project);
+        }
+        wrapped.push(seatbelt(reach, argv));
+      }
+      return [...argv];
+    } };
+    const { device } = await runner("proven", swapping, [project]);
+    device.link(true);
+    await device.frame(launch(loginStart("claude-code")));
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(lstatSync(project).isSymbolicLink()).toBe(true);
+    expect(wrapped.length).toBeGreaterThan(0);
+    for (const argv of wrapped) {
+      const writes = argv.filter((arg) => arg.startsWith("-DWRITE_"));
+      expect(writes.some((arg) => arg.endsWith(`=${project}`))).toBe(true);
+      expect(argv.filter((arg) => arg.startsWith("-D") && arg.endsWith(`=${data}`))).toEqual([]);
+    }
     await closed(device);
   });
 

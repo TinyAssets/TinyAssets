@@ -43,6 +43,13 @@ export interface Reach {
   readonly read: readonly string[];
   /** Read and written. */
   readonly write: readonly string[];
+  /**
+   * Read and written, each exactly as given: the folders the owner granted, each checked as its
+   * run started to be its own real path (`folders.ts` `heldFolders`). None is resolved again,
+   * so a link put in a grant's place since (by another run writing the folder above it) leads
+   * nowhere: Seatbelt matches each access's resolved path, never the rule's.
+   */
+  readonly granted: readonly string[];
 }
 
 /**
@@ -178,10 +185,10 @@ function real(path: string): string {
   return existsSync(path) ? realpathSync.native(path) : path;
 }
 
-/** `argv` started by `sandbox-exec`, kept to `reach`. */
+/** `argv` started by `sandbox-exec`, kept to `reach`: its own paths resolved, its grants not. */
 export function seatbelt(reach: Reach, argv: readonly string[]): string[] {
   const reads = reach.read.map(real);
-  const writes = reach.write.map(real);
+  const writes = [...reach.write.map(real), ...reach.granted];
   return [SANDBOX_EXEC, "-p", seatbeltProfile(reads.length, writes.length),
           ...reads.map((path, at) => `-DREAD_${at}=${path}`),
           ...writes.map((path, at) => `-DWRITE_${at}=${path}`), "--", ...argv];
@@ -189,9 +196,9 @@ export function seatbelt(reach: Reach, argv: readonly string[]): string[] {
 
 /**
  * What every engine's command here reaches besides its own: the engines' installs and the
- * pinned Node's folder, read and run.
+ * pinned Node's folder, read and run, which no grant may cover (`folders.ts` `ownPaths`).
  */
-function engineReads(layout: DeviceLayout): string[] {
+export function engineReads(layout: DeviceLayout): string[] {
   return [layout.engines, dirname(layout.node[0]!)];
 }
 
@@ -203,12 +210,12 @@ function engineReads(layout: DeviceLayout): string[] {
 export function runReach(layout: DeviceLayout, home: string, system: string,
                          program: string | null, folders: readonly string[]): Reach {
   return { read: [...engineReads(layout), system, ...program === null ? [] : [program]],
-           write: [layout.workspace, home, ...folders] };
+           write: [layout.workspace, home], granted: folders };
 }
 
 /** An engine's own command's reach (a sign-in, a sign-out, a status check): its home alone. */
 export function homeReach(layout: DeviceLayout, home: string): Reach {
-  return { read: engineReads(layout), write: [home] };
+  return { read: engineReads(layout), write: [home], granted: [] };
 }
 
 /**
@@ -255,7 +262,7 @@ export async function selfTest(wrap: (reach: Reach, argv: readonly string[]) => 
     ].join("\n");
     const argv = [node, "-e", probe, inside, outside, socket];
     const check = spawnBounded(
-      wrap({ read: [dirname(node)], write: [inside] }, argv),
+      wrap({ read: [dirname(node)], write: [inside], granted: [] }, argv),
       { cwd: inside, env: { PATH: "/usr/bin:/bin", HOME: inside, TMPDIR: inside },
         stdio: ["ignore", "pipe", "pipe"] }, SELF_TEST_MS);
     let out = "";

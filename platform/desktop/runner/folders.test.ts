@@ -1,13 +1,15 @@
 /**
  * The folders the owner grants this computer's runs (`runner/folders.ts`, `app/folders.ts`): a
- * grant is a folder there now, by its own real path, apart from TinyAssets' own data folder,
- * its path holding no character an engine's CLI splits its folders at (Gemini's comma),
- * checked as the owner picks it and again as each run starts, so one gone, swapped for a link,
- * or moved into the data folder since is left out of that run and said; the owner's grants kept
- * as each of their settings here is (in a temporary `userData`, the keychain a stand-in for
+ * grant is a folder there now, by its own real path; neither the user's home folder nor one
+ * holding it, wherever TinyAssets' data is; none of TinyAssets' own folders (its data, the
+ * engines' installs, the pinned Node's folder), inside one, nor holding one; its path holding no
+ * character an engine's CLI splits its folders at (Gemini's comma); a grant inside another
+ * taken; checked as the owner picks it and again as each run starts, so one gone, swapped for a
+ * link, or moved into TinyAssets' own since is left out of that run and said; the owner's grants
+ * kept as each of their settings here is (in a temporary `userData`, the keychain a stand-in for
  * Electron's `safeStorage`, as `capacity.test.ts`), none as no file, each once, a pick refused
  * changing nothing, a withdrawal kept, a kept list that is not one refused and said, and one the
- * protected install's helper refuses said in its words and standing off.
+ * protected install's helper refuses said in its words and standing off, kept for the next start.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync,
          writeFileSync } from "node:fs";
@@ -37,52 +39,76 @@ vi.mock("electron", () => ({
   },
 }));
 
-const { grantRefused, heldFolders } = await import("./folders.ts");
+const { grantRefused, heldFolders, ownPaths } = await import("./folders.ts");
 const { Folders, FORGOTTEN, GrantRefused, helperRefused, REFUSED } =
   await import("../app/folders.ts");
 
-/** A temporary folder of the test's: the owner's folders, and TinyAssets' data among them. */
+/** The words of a refusal of TinyAssets' own folders, and of the home folder. */
+const OWN = "It holds TinyAssets' own files on this computer, which no run may change.";
+const HOME = "It is your home folder, or holds it: grant a folder inside it instead.";
+
+/** A temporary folder of the test's, standing for the computer's disk. */
+let disk = "";
+/** The user's home folder there, which TinyAssets' data is outside (as `XDG_DATA_HOME` may). */
 let home = "";
 /** TinyAssets' own data folder on this computer (`runner/layout.ts` `dataFolder`). */
 let data = "";
-/** A folder of the owner's, apart from the data folder. */
+/** The engines' installs and the pinned Node's folder, outside both. */
+let engines = "";
+let node = "";
+/** A folder of the owner's, in their home. */
 let project = "";
 let file = "";
+/** TinyAssets' own paths, as the app and a run judge a grant against them. */
+let own: ReturnType<typeof ownPaths>;
 beforeEach(() => {
   keychain.available = true;
-  home = realpathSync.native(mkdtempSync(join(tmpdir(), "ta-folders-")));
-  data = join(home, "TinyAssets");
+  disk = realpathSync.native(mkdtempSync(join(tmpdir(), "ta-folders-")));
+  home = join(disk, "home");
+  data = join(disk, "data", "TinyAssets");
+  engines = join(disk, "install", "engines");
+  node = join(disk, "install", "node", "bin");
   project = join(home, "project");
-  mkdirSync(join(data, "app"), { recursive: true });
-  mkdirSync(project);
+  for (const folder of [join(data, "app"), engines, node, project]) {
+    mkdirSync(folder, { recursive: true });
+  }
   file = join(data, "app", "folders.bin");
+  own = ownPaths([data, engines, node], home);
 });
 afterEach(() => {
-  rmSync(home, { recursive: true, force: true });
+  rmSync(disk, { recursive: true, force: true });
 });
 
 /** The app started again: the owner's grants as it reads them back. */
-const restart = () => Folders.open(file, data);
+const restart = () => Folders.open(file, own);
 
 describe("a folder a run may take", () => {
-  it("is a folder there now, by its own real path, apart from TinyAssets' own data", () => {
+  it("is a folder there now, by its own real path, apart from the home folder and " +
+     "TinyAssets' own", () => {
     symlinkSync(project, join(home, "linked"));
     writeFileSync(join(home, "a-file"), "");
-    mkdirSync(join(home, "TinyAssets-other"));
-    expect(grantRefused(project, data)).toBeNull();
+    mkdirSync(join(disk, "data", "TinyAssets-other"));
+    mkdirSync(join(project, "inner"));
+    expect(grantRefused(project, own)).toBeNull();
+    // A grant inside another is taken: it reaches nothing more.
+    expect(grantRefused(join(project, "inner"), own)).toBeNull();
     // A sibling whose name only starts as the data folder's is not inside it.
-    expect(grantRefused(join(home, "TinyAssets-other"), data)).toBeNull();
-    expect(grantRefused(join(home, "gone"), data)).toBe("It is not on this computer now.");
-    expect(grantRefused(join(home, "a-file"), data)).toBe("It is not a folder.");
-    expect(grantRefused(join(home, "linked"), data))
+    expect(grantRefused(join(disk, "data", "TinyAssets-other"), own)).toBeNull();
+    expect(grantRefused(join(home, "gone"), own)).toBe("It is not on this computer now.");
+    expect(grantRefused(join(home, "a-file"), own)).toBe("It is not a folder.");
+    expect(grantRefused(join(home, "linked"), own))
       .toBe(`It is a link to ${project}: grant that folder itself instead.`);
-    const own = "It holds TinyAssets' own files on this computer, which no run reaches.";
-    expect(grantRefused(data, data)).toBe(own);
-    expect(grantRefused(join(data, "app"), data)).toBe(own);
-    expect(grantRefused(home, data)).toBe(own);
+    // The home folder, and every folder holding it, though TinyAssets' data is outside it.
+    expect(grantRefused(home, own)).toBe(HOME);
+    expect(grantRefused(disk, own)).toBe(HOME);
+    // TinyAssets' data, the engines and the pinned Node: each, inside each, and holding each.
+    for (const folder of [data, join(data, "app"), join(disk, "data"), engines, node,
+                          join(disk, "install"), join(disk, "install", "node")]) {
+      expect(grantRefused(folder, own)).toBe(OWN);
+    }
     // A comma, which Gemini CLI reads as a list of folders and refuses to start on.
     mkdirSync(join(home, "a,b"));
-    expect(grantRefused(join(home, "a,b"), data)).toBe("Its path holds \",\", which Gemini " +
+    expect(grantRefused(join(home, "a,b"), own)).toBe("Its path holds \",\", which Gemini " +
       "reads as a list of folders: rename it, or grant a folder inside it.");
   });
 
@@ -90,18 +116,17 @@ describe("a folder a run may take", () => {
      () => {
     const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const later = join(home, "later");
-    expect(heldFolders([project, later, join(data, "app")], data)).toEqual([project]);
+    expect(heldFolders([project, later, join(data, "app")], own)).toEqual([project]);
     expect(said.mock.calls.map(([line]) => line)).toEqual([
       `a run here goes without the granted folder ${later}: It is not on this computer now.`,
-      `a run here goes without the granted folder ${join(data, "app")}: It holds ` +
-      "TinyAssets' own files on this computer, which no run reaches."]);
+      `a run here goes without the granted folder ${join(data, "app")}: ${OWN}`]);
     // Made since the grant: the next run takes it.
     mkdirSync(later);
-    expect(heldFolders([project, later], data)).toEqual([project, later]);
+    expect(heldFolders([project, later], own)).toEqual([project, later]);
     // Swapped for a link since: left out again.
     rmSync(later, { recursive: true });
     symlinkSync(project, later);
-    expect(heldFolders([later], data)).toEqual([]);
+    expect(heldFolders([later], own)).toEqual([]);
     said.mockRestore();
   });
 });
@@ -142,24 +167,21 @@ describe("the owner's granted folders", () => {
     expect([again.value, existsSync(file)]).toEqual([null, false]);
   });
 
-  it.each([["gone", "It is not on this computer now."],
-           ["TinyAssets", "It holds TinyAssets' own files on this computer, which no run " +
-            "reaches."],
-           ["TinyAssets/app", "It holds TinyAssets' own files on this computer, which no run " +
-            "reaches."],
-           [".", "It holds TinyAssets' own files on this computer, which no run reaches."]])(
+  it.each([["home/gone", "It is not on this computer now."],
+           ["data/TinyAssets", OWN], ["data/TinyAssets/app", OWN], ["install", OWN],
+           ["home", HOME], [".", HOME]])(
     "refuses a pick of %s, its words said, and nothing changes", async (picked, why) => {
       const folders = await restart();
       await folders.grant(project);
       let told = 0;
       folders.on("changed", () => { told += 1; });
-      const refused = folders.grant(join(home, picked));
+      const refused = folders.grant(join(disk, picked));
       await expect(refused).rejects.toThrow(GrantRefused);
       await expect(refused).rejects.toThrow(why);
       expect([folders.value, told]).toEqual([[project], 0]);
     });
 
-  it.each(["\"/a\"","[\"relative\"]", "[\"/a\",\"/a\"]", "three", ""])(
+  it.each(["\"/a\"", "[\"relative\"]", "[\"/a\",\"/a\"]", "three", ""])(
     "refuses a kept %j at the start, says so, and grants none", async (kept) => {
       writeFileSync(file, `${SEAL}${kept}`);
       const folders = await restart();

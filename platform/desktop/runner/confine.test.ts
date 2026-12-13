@@ -107,8 +107,8 @@ describe("a command kept to its reach", () => {
     symlinkSync(join(dir, "real"), join(dir, "link"));
     // macOS's temporary folder is itself under a link (`/var`): the real path is past both.
     const real = realpathSync.native(join(dir, "real"));
-    const argv = seatbelt({ read: [join(dir, "link"), "/not/there"], write: [real] },
-                          ["/bin/echo", "hi"]);
+    const argv = seatbelt({ read: [join(dir, "link"), "/not/there"], write: [real],
+                            granted: [] }, ["/bin/echo", "hi"]);
     expect(argv[0]).toBe(SANDBOX_EXEC);
     expect(SANDBOX_EXEC).toBe("/usr/bin/sandbox-exec");
     expect(argv.slice(1, 2)).toEqual(["-p"]);
@@ -123,15 +123,28 @@ describe("a command kept to its reach", () => {
     const system = `${layout.systems}/run_1`;
     expect(runReach(layout, home, system, "/p/hooks.cjs", [])).toEqual({
       read: [layout.engines, dirname(process.execPath), system, "/p/hooks.cjs"],
-      write: [layout.workspace, home] });
+      write: [layout.workspace, home], granted: [] });
     expect(runReach(layout, home, system, null, ["/Users/me/project", "/Volumes/Disk/x"]))
       .toEqual({ read: [layout.engines, dirname(process.execPath), system],
-                 write: [layout.workspace, home, "/Users/me/project", "/Volumes/Disk/x"] });
+                 write: [layout.workspace, home],
+                 granted: ["/Users/me/project", "/Volumes/Disk/x"] });
     expect(runReach(layout, home, system, null, []).read).toEqual(
       [layout.engines, dirname(process.execPath), system]);
     // An engine's own command (its sign-in, sign-out, status) writes its home alone.
     expect(homeReach(layout, home)).toEqual(
-      { read: [layout.engines, dirname(process.execPath)], write: [home] });
+      { read: [layout.engines, dirname(process.execPath)], write: [home], granted: [] });
+  });
+
+  it("writes each granted folder exactly as its run checked it, never resolved again: one " +
+     "swapped since for a link leads nowhere", () => {
+    mkdirSync(join(dir, "data"), { recursive: true });
+    const data = realpathSync.native(join(dir, "data"));
+    const granted = join(realpathSync.native(dir), "granted");
+    // Checked as the run started, then swapped by another run for a link to TinyAssets' data.
+    symlinkSync(data, granted);
+    const argv = seatbelt({ read: [], write: [], granted: [granted] }, ["/bin/echo"]);
+    expect(argv).toContain(`-DWRITE_0=${granted}`);
+    expect(argv.some((arg) => arg.includes(data))).toBe(false);
   });
 });
 

@@ -81,6 +81,7 @@ const { FORGOTTEN, helperRefused, REFUSED, RunsAtOnce } = await import("../app/c
 const { HelperGone, HelperSilent, HelperStore, START_MS } = await import("../app/store.ts");
 const { KeepAwake } = await import("../app/awake.ts");
 const { Folders, helperRefused: foldersRefused } = await import("../app/folders.ts");
+const { ownPaths } = await import("./folders.ts");
 const { retryIn } = await import("./link.ts");
 const { served } = await import("../../sources/src/served.ts");
 
@@ -98,7 +99,7 @@ afterEach(() => {
 /** The app started again on the same `userData`: its runs at once as it reads it back. */
 const restart = () => RunsAtOnce.open(file);
 /** The folders the owner grants, as the app reads them back on the same `userData`. */
-const grants = () => Folders.open(join(userData, "folders.bin"), userData);
+const grants = () => Folders.open(join(userData, "folders.bin"), ownPaths([userData]));
 
 describe("the owner's runs at once", () => {
   it("is off where none is kept, so each runner is handed no limit", async () => {

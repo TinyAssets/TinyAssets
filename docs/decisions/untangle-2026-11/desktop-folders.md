@@ -20,11 +20,17 @@ the owner's own could be given to their agents on their computer.
   `createDirectory`); the page sends no path, so neither it nor an agent can grant one
   (`app/window.ts` `answerFolders`). The pick is granted by its real path, once.
 - **What may be granted** (`runner/folders.ts` `grantRefused`, asked by the window at the pick
-  and by each run as it starts, against the same data folder): a folder there now, named by its
-  own real path, that is neither TinyAssets' data folder (`runner/layout.ts` `dataFolder`),
-  inside it, nor holding it. So never the home folder, `~/Library` or `/`, which hold it, and
-  never an engine's sign-in, the runner's state or the app's settings. Each refusal is said in
-  the window's words.
+  and by each run as it starts, each against TinyAssets' own paths, `OwnPaths`): a folder there
+  now, named by its own real path; not the user's home folder nor one holding it, on every
+  system, wherever the data folder is (it holds their keys and their shell's startup files, as
+  Cowork warns [CW1]); and none of TinyAssets' own folders, inside one, nor holding one: the
+  data folder (`runner/layout.ts` `dataFolder`: every engine's sign-in, the runner's state, the
+  app's settings), the engines' installs and the pinned Node's folder (`confine.ts`
+  `engineReads`, which a run only reads and each hook check starts), and the protected install.
+  So never `/`, `~/Library` or `/Applications`. The window judges against every runner's own
+  paths (`app/main.ts`: the data folder, the app's Node, the protected install), so it refuses
+  at least what a run, judging against its own, leaves out. Each refusal is said in the
+  window's words.
 - **Kept** as each of the owner's settings on this computer (`app/folders.ts`,
   `Setting<string[]>`, `folders.bin` in the app's data, sealed by the keychain): never under
   `workspace/`, so never synced or counted; none kept as no file. Its shape (none, or absolute
@@ -43,14 +49,19 @@ the owner's own could be given to their agents on their computer.
   (`app/store.ts`, generalised from the runs at once to both settings by one `#hand(op)`;
   `helper/helper.ts`, held per user, sent down its pipe, `runner/relay.ts`, taken by
   `runner/helped.ts`). An older helper that refuses the op is said in its words and stands off,
-  so the window never shows a grant its runner does not take.
+  so the window never shows a grant its runner does not take; the grants stay kept and come
+  back when the app next starts once the protected copy is updated (`app/setting.ts`), as the
+  window now says (and the runs at once's refusal too, which said the same wrong thing).
 - **Read at each launch.** The runner hands each run the grants as they stand
   (`runner/device.ts`, the `folders` setter); the run checks each again (`heldFolders`) and
   leaves out, said in the runner's log, one gone, swapped for a link, or moved into the data
   folder since. Each held folder joins the run's reach, written (`runReach`, the one place a
-  run's reach is made, so the CLI and each hook check alike), and goes to the CLI as record
-  data: `cli.folders`, required on every engine record, `argv_each` (a flag and `{folder}`, one
-  argument or two, nothing else) or a `reason` (`sources/src/check.ts` `foldersSpec`;
+  run's reach is made, so the CLI and each hook check alike), as `Reach.granted`: the path its
+  run checked, which Seatbelt's rule takes as it is, never resolved again (`confine.ts`
+  `seatbelt`), so a grant swapped for a link between the check and a spawn leads nowhere.
+  Each also goes to the CLI as record data: `cli.folders`, required on every engine record,
+  `argv_each` (a flag then exactly `{folder}`, or the one argument `-flag={folder}`, nothing
+  else) or a `reason` (`sources/src/check.ts` `foldersSpec`;
   `sandbox/runner/core/engine.ts` `invocation`'s new `folders` option, none in a sandbox).
   Claude Code and Codex take `--add-dir`, Gemini `--include-directories`; pi has no such flag,
   and its tools reach any path the confinement lets them. A record's `split` names a
@@ -61,8 +72,26 @@ the owner's own could be given to their agents on their computer.
 
 - A withdrawal does not stop a live run: Seatbelt cannot change a running process's profile,
   and a run stopped mid-write is worse than one that finishes. The window says so.
-- `argv_each` is held to a flag and `{folder}`, last: four free arguments per grant (the first
-  draft) would let a record edit ride any flag on each grant.
+- `argv_each` is held to a flag then exactly `{folder}`, or one `-flag={folder}`: four free
+  arguments per grant (the first draft) would let a record edit ride any flag on each grant, and
+  review found the looser "a flag and `{folder}`, last" still took
+  `["--yolo", "--include-directories={folder}"]`.
+- Review found the rule re-resolved each grant at each spawn (`reach.write.map(real)`), after
+  the hook checks and status commands that follow the check, so another run writing a parent
+  grant could swap a granted folder for a link to the data folder and the rule would follow it.
+  Grants are now their own `Reach.granted`, passed literally: each is a real path when checked,
+  and Seatbelt matches each access's resolved path, never the rule's.
+- **A grant inside another grant is allowed.** With each rule the literal checked path, a
+  nested grant reaches nothing its outer grant does not; a run that swaps it for a link (by
+  writing the outer one) reaches nothing more, since Seatbelt resolves the access, not the
+  rule; and the next run's check leaves the link out. Refusing nesting would cost the owner a
+  real case (a project granted, then a second one inside a granted parent kept apart in the
+  list) and close no reach.
+- Review found the home folder refused only because it held the data folder, so with
+  `XDG_DATA_HOME` outside it `~` could be granted, and that a grant could cover the engines or
+  the pinned Node, which every run's hook checks start (granting `/Applications` would let a
+  run rewrite them). Both are refused now in the one `grantRefused`, with the same `within`
+  test, on every system.
 - Gemini CLI 0.66.0 stops at its start on an `--include-directories` part that is no folder
   ("An unexpected critical error occurred: Error: Directory does not exist", probed here with
   `<folder>,missing`), so a granted path holding a comma would fail every Gemini run on that
@@ -80,18 +109,24 @@ the owner's own could be given to their agents on their computer.
   file, a link picked granted as its folder, a gone folder said, each refused pick changing
   nothing, a kept list that is not one refused, a keychain's failure forgotten, no keychain
   held to the quit, and a helper's refusal standing off; the contract's shape.
+- `runner/folders.test.ts` also: with the data folder outside home, home and a folder holding
+  it refused; the data folder, the engines and the Node folder, inside each and holding each,
+  refused; a grant inside a grant taken.
 - `runner/device.test.ts`: a Claude Code run takes the granted folder into `TA_REACH`'s
-  `write` and `--add-dir <folder>`, and leaves out a link, a gone folder, the workspace and a
-  folder holding the data folder, each said; a withdrawal and a grant each hold from the next
-  run.
+  `granted` and `--add-dir <folder>`, and leaves out a link, a gone folder, the workspace, a
+  folder holding the data folder and the pinned Node's folder, each said; a withdrawal and a
+  grant each hold from the next run; a granted folder swapped for a link to the data folder
+  after the run's check is still the literal path in the Seatbelt arguments, and the data
+  folder in none. `runner/confine.test.ts`: `seatbelt` writes a grant that is a link as given.
 - `runner/host.test.ts`, `runner/capacity.test.ts`, `runner/helper.test.ts`: each road hands
   the folders at open (or connect) and at each change, none as none; an older helper's refusal
   is said and stands off; the helper takes only the contract's shape.
 - `sandbox/runner/runner.test.ts`: every record's folder arguments, each once and in order, and
   none in a sandbox. `sources/guards/sources-attacks.test.ts`: a record with no `folders`, a
-  flag with no folder, the folder twice, first, bare, with another flag, in another argv, both
-  forms at once, an `http` cite, a reason with no cite, a `split` that is a letter, two
-  characters or beside a reason, each refused.
+  flag with no folder, the folder twice, first, bare, with another flag before or after it,
+  with text before it, held in a second flag, one argument not `-flag={folder}`, in another
+  argv, both forms at once, an `http` cite, a reason with no cite, a `split` that is a letter,
+  two characters or beside a reason, each refused.
 - `test/window.e2e.mjs` (CI): a pick cancelled, one in TinyAssets' data refused and said, one
   granted, kept across a restart, handed to the runner, and withdrawn.
 - Each mutation was run once against its test and failed it (the PR body holds the table).

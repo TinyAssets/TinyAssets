@@ -80,8 +80,8 @@ import {
   type SyncReport, tookSessions,
 } from "../../sandbox/runner/core/sync.ts";
 
-import { type Confinement, type Reach, runReach } from "./confine.ts";
-import { heldFolders } from "./folders.ts";
+import { type Confinement, engineReads, type Reach, runReach } from "./confine.ts";
+import { heldFolders, ownPaths } from "./folders.ts";
 import { Fence } from "./fence.ts";
 import { type DeviceLayout, type DeviceSystem, deviceSystem, engineHomeName } from "./layout.ts";
 import { engineHome, homeKeychain, homeTmp, policyTier, statusesOnce } from "./signins.ts";
@@ -761,7 +761,8 @@ export class DeviceRun {
     const system = systemOf(layout, this.start.run);
     safeDirs("/", system, 0o700);
     const program = hook === undefined ? null : this.#program();
-    const folders = heldFolders(this.#place.folders, layout.root);
+    const folders = heldFolders(this.#place.folders,
+                                ownPaths([layout.root, ...engineReads(layout)]));
     const made = this.#invoked(() => invocation(rec, relocated(this.start, this.#place.doors),
                                                 process.env, {
       layout, home, sessions: sessionHomes(layout, rec)[this.#kind()].dir, system, folders,

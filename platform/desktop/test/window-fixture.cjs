@@ -61,9 +61,10 @@ async function settings(bundle) {
   const { RunsAtOnce } = await import("../app/capacity.ts");
   const { RunnerHost } = await import("../app/runner-host.ts");
   const { Folders } = await import("../app/folders.ts");
+  const { ownPaths } = await import("../runner/folders.ts");
   const runs = await RunsAtOnce.open(join(app.getPath("userData"), "capacity.bin"));
   const folders = await Folders.open(join(app.getPath("userData"), "folders.bin"),
-                                     app.getPath("userData"));
+                                     ownPaths([app.getPath("userData")]));
   const link = Object.assign(new EventEmitter(), { state: { kind: "online" },
                                                    reattach: () => undefined });
   const pairing = Object.assign(new EventEmitter(), { key: "a-test-key", link, paired: true });

@@ -467,7 +467,7 @@ test("a folder is granted only as the owner picks it, one TinyAssets' own data h
     // Said above every section, as each failure of the owner's acts is.
     await shows((await launched.firstWindow()).locator("#main"),
                 `${own} was not granted. It holds TinyAssets' own files on this computer, ` +
-                "which no run reaches.");
+                "which no run may change.");
     await picking(launched, GRANTED);
     await grant();
     await shows(section, GRANTED);

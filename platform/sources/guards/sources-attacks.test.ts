@@ -180,6 +180,14 @@ describe("granted folders", () => {
     ["a bare folder, no flag", cli((s) => { at(s, "folders")["argv_each"] = ["{folder}"]; })],
     ["another flag riding each grant", cli((s) => {
       at(s, "folders")["argv_each"] = ["--add-dir", "{folder}", "--yolo"]; })],
+    ["another flag before a flag holding the folder", cli((s) => {
+      at(s, "folders")["argv_each"] = ["--yolo", "--include-directories={folder}"]; }, gemini)],
+    ["a flag and more text before the folder", cli((s) => {
+      at(s, "folders")["argv_each"] = ["--add-dir", "x{folder}"]; })],
+    ["a flag holding the folder in a second argument", cli((s) => {
+      at(s, "folders")["argv_each"] = ["--add-dir", "--x={folder}"]; })],
+    ["one argument with the folder not after '='", cli((s) => {
+      at(s, "folders")["argv_each"] = ["--yolo {folder}"]; })],
     ["the folder in the unattended arguments", cli((s) => {
       s["unattended_argv"] = ["--add-dir", "{folder}"]; })],
     ["both a reason and arguments", cli((s) => { at(s, "folders")["reason"] = "none"; })],

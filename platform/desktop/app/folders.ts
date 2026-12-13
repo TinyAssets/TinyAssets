@@ -16,7 +16,7 @@
 import { realpathSync } from "node:fs";
 
 import { grantedFolders } from "../../contract/src/device.ts";
-import { grantRefused } from "../runner/folders.ts";
+import { grantRefused, type OwnPaths } from "../runner/folders.ts";
 import { type Read, Setting, type SettingView } from "./setting.ts";
 
 /** Each folder granted, and why a run here would go without it now (null: it takes it). */
@@ -41,7 +41,8 @@ export const REFUSED = "The folders granted on this computer, as it kept them, a
 /** What the window says of folders the protected install's helper refused, with its reason. */
 export function helperRefused(said: string): string {
   return "The protected copy of TinyAssets on this computer refused the folders you granted " +
-    `(${said}), so no run here takes them now. Grant them again once it is updated.`;
+    `(${said}), so no run here takes them now. They are kept, and come back when TinyAssets ` +
+    "next starts once the protected copy is updated.";
 }
 
 /** Why a folder was not granted: the owner's pick refused, in the window's words. */
@@ -50,27 +51,26 @@ export class GrantRefused extends Error {
 }
 
 export class Folders extends Setting<string[]> {
-  readonly #root: string;
+  readonly #own: OwnPaths;
 
-  private constructor(read: Read<string[]>, root: string) {
+  private constructor(read: Read<string[]>, own: OwnPaths) {
     super(read);
-    this.#root = root;
+    this.#own = own;
   }
 
   /**
-   * The owner's grants kept at `file`, judged against TinyAssets' data folder at `root` on this
-   * computer (`runner/layout.ts` `dataFolder`): none where none is kept, or none can be.
+   * The owner's grants kept at `file`, judged against TinyAssets' own paths on this computer
+   * (`own`, `runner/folders.ts` `ownPaths`): none where none is kept, or none can be.
    */
-  static async open(file: string, root: string): Promise<Folders> {
+  static async open(file: string, own: OwnPaths): Promise<Folders> {
     return new Folders(await Setting.read(file, grantedFolders,
-                                          { forgotten: FORGOTTEN, refused: REFUSED }),
-                       realpathSync.native(root));
+                                          { forgotten: FORGOTTEN, refused: REFUSED }), own);
   }
 
   override view(): FoldersView {
     return { ...super.view(),
              folders: (this.value ?? []).map((folder) =>
-               ({ folder, said: grantRefused(folder, this.#root) })) };
+               ({ folder, said: grantRefused(folder, this.#own) })) };
   }
 
   /**
@@ -85,7 +85,7 @@ export class Folders extends Setting<string[]> {
     } catch {
       throw new GrantRefused("It is not on this computer now.");
     }
-    const refused = grantRefused(folder, this.#root);
+    const refused = grantRefused(folder, this.#own);
     if (refused !== null) {
       throw new GrantRefused(refused);
     }

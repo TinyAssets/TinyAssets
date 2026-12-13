@@ -1877,11 +1877,14 @@ function foldersSpec(check: ReturnType<typeof checker>, value: unknown, argv: Ar
     return Object.freeze({ reason: check.text(fields["reason"], REASON, `${what}.reason`),
                            ...cited });
   }
-  // A flag and the folder, or the two in one argument: nothing else rides each grant.
+  // A flag, then exactly the folder; or the two in one argument, `-flag={folder}`: nothing
+  // else rides each grant.
   const each = argv(fields["argv_each"], `${what}.argv_each`, 2);
-  if (each.join(" ").split("{folder}").length !== 2 || !each.at(-1)!.endsWith("{folder}")
-      || !each[0]!.startsWith("-")) {
-    check.fail(`${what}.argv_each is a flag and {folder}, the folder's path, once, last`);
+  const flag = "--?[A-Za-z0-9][A-Za-z0-9-]*";
+  if (each.length === 1 ? !new RegExp(`^${flag}=\\{folder\\}$`).test(each[0]!)
+    : !new RegExp(`^${flag}$`).test(each[0]!) || each[1] !== "{folder}") {
+    check.fail(`${what}.argv_each is a flag then {folder}, the folder's path, or the two in ` +
+               "one argument, -flag={folder}");
   }
   const split = fields["split"];
   if (split !== undefined && (typeof split !== "string" || !/^[,;:]$/.test(split))) {
