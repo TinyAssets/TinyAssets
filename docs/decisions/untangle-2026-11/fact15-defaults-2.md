@@ -133,4 +133,4 @@ when either is gone) and on the engine's session, which this change keeps.
   under pressure and fetched by a resume; Codex's second copy cannot arise in a sandbox.
 - [x] ~~`tasks.md` Step 5's call-11 line stays for `untangle/limits-guard`, which lands after
   this.~~ `untangle/limits-guard` landed after this; the line stays open for its owed lines,
-  each with its branch (`limits-guard.md`, Owed; `fact15-defaults.md`).
+  each with its branch (`limits-guard.md`, Owed).

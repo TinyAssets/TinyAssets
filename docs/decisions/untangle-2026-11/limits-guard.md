@@ -85,6 +85,19 @@ lacked.
   that bounds nothing a user does. A kind is a bullet of the "Not listed" list that starts
   `**kind**:`, and only those. A record's name there covers its fields, but those that only
   rename a constant, which settle with it (`REFUSALS`' `retryAfterS: STORAGE_BUSY_RETRY_S`).
+- **JSON rows** (review 6318960590): a row naming a JSON file was skipped whole, so its
+  numbers went unchecked and a row naming files that do not exist passed
+  (`sources/{codex,gemini}.json`). Now a path's `{a,b}` is expanded, each name then held for
+  each file in turn; in a JSON file a name is a key path at any depth, and each number under
+  it is held to the Value cell in order, its unit read from its key (`_s`, `_ms`, a record's
+  `s`). The wake kinds' rows state each kind's body bound and name the three `events` keys;
+  the sign-in rows name `sources/records/`.
+- **`Number("9")`, unlisted** (review 6318960590): a `Number`, `parseInt` or `parseFloat`
+  call on a string literal is a finding of no value too, as a literal the guard cannot work
+  out is.
+- **A record listed as no cap** covers fields added later, so a record is listed by name only
+  where every field it may hold is of its kind (a table of codes, a layout's parts); the
+  audit's Not caps intro and the guard's header say so (review 6318960590).
 - **Fails**: a finding neither tied nor listed (file, line, value, or that it cannot be
   worked out); a row or entry naming what is not in source; a constant a row names that cannot
   be worked out; a value its row does not state in order; a number both tied and listed; a
@@ -149,6 +162,21 @@ lacked.
   15, technical ceiling 192, none owed 3). Before this change the rows were 215, not the 212
   stated (186 technical ceilings, not 183).
 - 292 names listed as no cap, by kind (a record's name covers its fields).
+- `GATEWAY_WAITERS` a new row (above): 226 rows, 193 technical ceilings.
+- `MAX_INTENT_CHUNKS`' and `INTENT_TTL_S`' reasons say 40,000 MiB, and the upload at 1 MB/s
+  41,943 s, about 11 hours 39 minutes.
+
+### `GATEWAY_WAITERS` (review 6318960590)
+
+`isolatePool`'s default parameters (`waiters = 4 * capacity, smallWaiters = waiters`) were a
+cap the guard did not read: the gateway named neither, so 64 of its calls waited a class and
+one more was refused `busy`, with no row. The default is gone: the pool takes every figure
+from its Worker by name, and the gateway's is `GATEWAY_WAITERS`, 64, a technical ceiling of
+the memory a waiter holds (its request's head, at most Cloudflare's 128 KB, since its body is
+read only under the units it holds: 8 MiB in all, inside what the isolate's 128 MB leaves),
+as `OWNER_WAITERS` is the owner's. The rest of the parameter defaults holding a number
+(36 in Worker and runner source, read by a scan) are offsets, modes, statuses and named
+constants' passes, but the validators' `max = 1024`, owed to `untangle/limits-literals`.
 
 ### The five caps no platform fact stood behind (review 6318768337)
 
@@ -193,6 +221,9 @@ numbers (failing first).
 | `const MUTANT_PICK = Date.now() > 0 ? 7 : 9;` added to `owner/src/relay.ts` | fails: `platform/owner/src/relay.ts:480: MUTANT_PICK holds a number the guard cannot work out` |
 | row 276's Value cell `60 s; 30 s; 3` (its names `STORAGE_BUSY_RETRY_S`, `ARCHIVE_RETRY_S`, `ARCHIVE_FAILS_TOLD`) | fails: `ARCHIVE_RETRY_S is 60, which the row's Value cell does not state in the Where cell's order` |
 | row 276's class `default` | fails: `the class "default" is none of the audit's classes (tier, owner setting, vendor limit, technical ceiling, no rate limit), nor "none (owed to `<branch>`)"` |
+| `sources/records/claude-code.json` `cli.login.expires.s` 600 to 601 (after review 6318960590) | fails: `limits-audit.md:366: sources/records/claude-code.json cli.login.expires.s is 601, which the row's Value cell does not state in the Where cell's order: "600 s"` |
+| `contract/wake-kinds.json` `verify_timeout_ms` 10000 to 20000 | fails: `kinds.0.push.events.verify_timeout_ms is 20000, which the row's Value cell does not state` |
+| `GATEWAY_WAITERS` written `parseInt("64")` | fails: `limits-audit.md:331: gateway/src/held.ts GATEWAY_WAITERS: cannot work out its number` |
 
 The guard's own tests hold the rest: a renamed constant's changed value, a number both tied and
 listed, an entry naming nothing, a row naming a constant through the file that imports it, a
@@ -200,8 +231,10 @@ method and a private method a row names.
 
 ## Owed
 
-- [ ] `untangle/limits-literals`: name each caller-facing literal cap as a module constant, so
-  this guard ties it: `doors/src/inbound.ts` (a challenge's 1,024, an identity's and an event
+- [ ] `untangle/limits-literals`: name each caller-facing literal cap, in a call, a comparison
+  or a parameter's default (which the guard reads none of), as a module constant, so this
+  guard ties it: the validators' `text(max = 1024)` defaults (`contract/src/checks.ts`,
+  `contract/src/apps.ts`), `doors/src/inbound.ts` (a challenge's 1,024, an identity's and an event
   id's 256), `contract/src/run-events.ts` (a session id's 256), `owner/src/relay.ts` and
   `owner/src/tickets.ts` (128), `owner/src/export.ts` (128), `contract/src/binding.ts` (512),
   `contract/src/inbound-proof.ts` (32, 4,096), `contract/src/device.ts` (32),
@@ -224,4 +257,4 @@ method and a private method a row names.
 - [x] The commitments table's `limits` row (#6065, merged during this PR's CI) cites
   `platform/ci/guards/limits.test.ts` "ties every number in Worker and runner source to
   limits-audit.md, as a cap or no cap" for what it holds, and stays `owed` on the four lines
-  above (review 6318768337); `tasks.md` Step 5 item 11 owes them as unticked lines.
+  above (review 6318768337); `tasks.md` Step 5 item 11 points at this Owed for them.

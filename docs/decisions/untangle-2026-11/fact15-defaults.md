@@ -108,11 +108,9 @@ the deploy kit's copies and the Workers' configs.
   guard holds every cap and retention in source to `limits-audit.md` (`untangle/limits-guard`).~~
   Done in part: the shares in `fact15-caps.md`; the guard (`limits-guard.md`) holds every
   named number in source to `limits-audit.md`, as a cap or no cap, and each row's class to
-  Fact 15's kinds. Not done: the literal caps and three caps of no Fact 15 kind, owed below.
+  Fact 15's kinds. Not done: the literal caps and three caps of no Fact 15 kind, owed in
+  `limits-guard.md`'s Owed.
 - [x] ~~`tasks.md` Step 5's call-11 line (#5730) is ticked by whichever of
   `untangle/fact15-defaults-2`, `untangle/fact15-caps` and `untangle/limits-guard` lands last,
-  since it names all three.~~ All three landed; the line stays open for the owed line below.
-- [ ] Each literal cap in source named so the guard holds it (`untangle/limits-literals`), and
-  the three caps of no Fact 15 kind yet fixed (`untangle/inbound-agent-width`,
-  `untangle/fallbacks-vendor-limit`, `untangle/hook-timeout-setting`), each a `tasks.md` Step 5
-  item 11 line; the last of them ticks the call-11 line (#5730).
+  since it names all three.~~ All three landed; `tasks.md` Step 5 item 11 now points at
+  `limits-guard.md`'s Owed for the rest, owing nothing anew here.
