@@ -140,8 +140,10 @@ logs. #5714 and #5722 are editing `cutover.json` now. Owed, below.
   - `secrets-expiry-check.yml`, `.gitignore`, both `cloudflare.md` copies, two `docs/ops`
     files, `executable-gates.md` (#5713's new sentence), `canary_handles.json` and
     `pre-commit`.
-- **The guard's own files go with it.** A delete of `python_names.py`, plus edits of
-  `owed.ts` and `ci/guards/rules.ts`, take out the `cutover` guard's name and helper.
+- **The guard's own files go with it.** A delete of `python_names.py`; `owed.ts`' edit takes
+  out the `cutover` guard's name, and `ci/guards/rules.ts`' its docstring's three lines on the
+  manifest's guard and the window's gate (`cutover.json`; its helper went with its rows in
+  `site-spec-links.md`).
 - **A file fixed now:** `sandbox-template.yml`'s comment cited the deleted
   `tests/test_workflow_production_environment.py`. It now cites its platform home,
   `ci/guards/environment.test.ts` (b24-dry-run item 6).

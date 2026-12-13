@@ -783,8 +783,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   privacy and account-deletion pages corrected, in the founder's copy; its old public-read
   surface gone or rebuilt on a platform door (`founder-answers.md` call 18); the developers
   page's handle table and Python source path, the old stack's, rewritten. Its links to the
-  deleted specs went before the window, so the window's gate can open, and a ci guard holds
-  every site link into this repository to the tree (`untangle/site-spec-links`, done:
+  deleted specs went before the window, so the window's gate can open, and a ci guard holds the
+  site's links to main, written out or built on a `SITE` or `legal` string, to the tree, and
+  every repository it names to `platform_repo` (`untangle/site-spec-links`, done:
   `site-spec-links.md`).
 - [x] The mark's source is `WebSite/brand/mark.py`; the cutover manifest lists the old copy
   and the retired tray and onboarding exports and checks (d3 §C6 F4, `site-mark.md`).
