@@ -167,10 +167,10 @@ after(async () => {
 });
 
 // What a test changes of the owner's saved state is put back after it, pass or fail, so one
-// failure names one test and no later one: their policy and connections as the test found
-// them, and no run left waiting. A test whose policy or connection later tests build on keeps
-// it (`keep`). The owner's door is the page's session: none before the first test signs in,
-// nor once one signs out.
+// failure names one test and no later one: their policy, connections, computers and pairings
+// as the test found them, and no run left waiting. A test whose policy or connection later
+// tests build on keeps it (`keep`). The owner's door is the page's session: none before the
+// first test signs in, nor once one signs out.
 let kept = null;
 
 /** Whether the page holds the owner's session, the one `api` calls with. */
@@ -179,15 +179,28 @@ async function signedIn() {
     && await page.evaluate(() => sessionStorage.getItem("ta.app.tokens") !== null);
 }
 
-/** The owner's active connections, by id. */
-async function activeConnections() {
+/** How each kind of the owner's held things is undone, by its id (`held`). */
+const UNDO = {
+  connections: (connection) => api("connections/revoke", { connection }),
+  devices: (device_id) => api("devices/revoke", { device_id }),
+  pairings: (user_code) => api("devices/answer", { user_code, approve: false }),
+};
+
+/** The owner's active connections, paired computers and waiting pairings, each by its id. */
+async function held() {
   const { body: { connections } } = await api("connections/list");
-  return connections.filter((each) => each.status === "active").map((each) => each.connection);
+  const { body: { devices, pairings } } = await api("devices");
+  return {
+    connections: connections.filter((each) => each.status === "active")
+      .map((each) => each.connection),
+    devices: devices.map((each) => each.device_id),
+    pairings: pairings.map((each) => each.user_code),
+  };
 }
 
-/** The owner's policy and connections as they stand now, kept past this test for later ones. */
+/** The owner's policy and held things as they stand now, kept past this test for later ones. */
 async function keep() {
-  kept = { policy: (await api("policy")).body.policy, connections: await activeConnections() };
+  kept = { policy: (await api("policy")).body.policy, ...await held() };
 }
 
 beforeEach(async () => {
@@ -201,16 +214,17 @@ afterEach(async () => {
   if (kept === null || !await signedIn()) {
     return;
   }
-  const { body: held } = await api("policy");
-  if (!isDeepStrictEqual(held.policy, kept.policy)) {
-    const back = await api("policy/write", { expected_generation: held.generation,
+  const { body: stored } = await api("policy");
+  if (!isDeepStrictEqual(stored.policy, kept.policy)) {
+    const back = await api("policy/write", { expected_generation: stored.generation,
                                              policy: kept.policy });
     assert.equal(back.status, 200, JSON.stringify(back.body));
   }
-  for (const connection of await activeConnections()) {
-    if (!kept.connections.includes(connection)) {
-      const revoked = await api("connections/revoke", { connection });
-      assert.equal(revoked.status, 200, JSON.stringify(revoked.body));
+  const now = await held();
+  for (const [kind, undo] of Object.entries(UNDO)) {
+    for (const id of now[kind].filter((each) => !kept[kind].includes(each))) {
+      const undone = await undo(id);
+      assert.equal(undone.status, 200, `${kind} ${id}: ${JSON.stringify(undone.body)}`);
     }
   }
   const { body: { runs, next } } = await api("runs");
@@ -1807,9 +1821,6 @@ test("a protected copy's pairing says so and what it replaces, and its claim rem
   const listed = page.locator("li", { hasText: "Laptop" });
   await listed.getByText("not seen yet").waitFor();
   assert.equal(await listed.count(), 1);
-  await listed.getByRole("button", { name: "Remove" }).click();
-  await listed.getByRole("button", { name: "Remove it" }).click();
-  await page.getByText("No computer is paired.").waitFor();
 });
 
 // -- Attacks on the app, kept as tests -----------------------------------------------------
@@ -1911,11 +1922,6 @@ test("a computer pairs by the code it shows, approved on its screen, and is remo
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ device_code: stacked.body.device_code }) });
   assert.equal(claimed2.status, 200);
-  await page.goto(`${ORIGIN}/app#devices`);
-  const listed = page.locator("li", { hasText: "laptop" });
-  await listed.getByRole("button", { name: "Remove" }).click();
-  await listed.getByRole("button", { name: "Remove it" }).click();
-  await page.getByText("No computer is paired.").waitFor();
 });
 
 /** One owner-surface call from the page itself: its token, and its cookie. */
