@@ -349,8 +349,14 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
   scale. The calibration reads its median round, every budget scales with it, and the
   reference and the figures are measured from CI's reports (`untangle/ci-timeouts`;
   `untangle-2026-11/ci-timeouts.md`).
-  - [ ] `sandbox.test.ts`'s look before the runtime ceiling waits on the host's clock: one
-    test stalled 5.9 s on a usual runner, three fail under load (`untangle/sandbox-look-clock`).
+  - [x] ~~`sandbox.test.ts`'s look before the runtime ceiling waits on the host's clock: one
+    test stalled 5.9 s on a usual runner, three fail under load (`untangle/sandbox-look-clock`).~~
+    The three under load were the runtime's own looks, now out of the run on the tests' fake
+    clock, and `:2048`'s 3 s wait is gone (#6087; `untangle-2026-11/sandbox-look-clock.md`).
+  - [ ] `sandbox.test.ts`'s look tests stall to their timeout on CI ("renews on the last numbers
+    read when the record is malformed", "is armed again when a look fails, before the edge"), not
+    shown to be that race: found and fixed before a repeat fails the 5 s floor its budget now
+    is (`untangle/sandbox-stall-1005`).
   - [ ] `budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
     the factor set from their usual runners' variance; again right after the cutover, whose
     edit leaves `ci/guards` a deleted test's figure (`untangle/budgets-remeasure`).

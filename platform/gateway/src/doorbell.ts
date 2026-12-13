@@ -38,7 +38,7 @@ import {
   ringRequest, type Sealed,
 } from "../../contract/src/gateway";
 import { boundedJson } from "./answer";
-import { timeout } from "./deadline";
+import { timeout } from "../../contract/src/deadline";
 import { type KeyringEnv, openValue, resealValue, sealValue, wakeBinding } from "./keyring";
 
 /** What a doorbell blob holds: where it goes, how it is sent, and its secret. */
