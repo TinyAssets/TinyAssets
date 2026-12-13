@@ -1,9 +1,8 @@
 /**
  * Wake kinds as data (Direction 2: engine differences are data).
  *
- * Each vendor's way to wake its main agent is one record of `wake-kinds.json`: ChatGPT's
- * MCP Events, Claude's scheduled-task `/fire`, Grok Bot's webhook routines, and Muse,
- * which has no documented push. One sender serves every record: the object builds each
+ * Each vendor's way to wake its main agent is one record of `wake-kinds.json`, a vendor that
+ * documents no push among them. One sender serves every record: the object builds each
  * wake's headers and body from its record (`doorbellRequest`), and the gateway, which alone
  * holds the sealed secret, adds the record's auth and makes the send
  * (`gateway/src/doorbell.ts`). No code here, in the object or in the gateway names a vendor.
@@ -301,8 +300,8 @@ export function checkKinds(value: unknown): readonly WakeKind[] {
 }
 
 /**
- * The bundled records (`wake-kinds.json`), checked whole at each read (four records; a
- * module keeps no state of its own at top level).
+ * The bundled records (`wake-kinds.json`), checked whole at each read (a handful of records;
+ * a module keeps no state of its own at top level).
  */
 export function wakeKinds(): readonly WakeKind[] {
   return checkKinds(raw);
@@ -350,6 +349,20 @@ export function ringingMethods(kinds: readonly WakeKind[] = wakeKinds()): string
  */
 export function admittedMethods(kinds: readonly WakeKind[] = wakeKinds()): string[] {
   return ["pull", ...ringingMethods(kinds)];
+}
+
+/**
+ * The admitted methods as a registering agent is told them: `pull`, then each push with its
+ * record's vendor. `agent_register`'s description spells it as `{DELIVERY_METHODS}`, filled
+ * where the tools are served (`doors.ts` `toolTable`), so a record added or removed changes it.
+ */
+export function methodsSaid(kinds: readonly WakeKind[] = wakeKinds()): string {
+  const [pull, ...pushes] = admittedMethods(kinds);
+  const named = pushes.map((method) =>
+    `${method} (${kinds.find((kind) => kind.delivery_method === method)!.vendor})`);
+  const said = `${pull} (it reads on its own schedule)`;
+  return named.length === 0 ? said : `${said}, or its app's push: ` +
+    (named.length === 1 ? named[0] : `${named.slice(0, -1).join(", ")} or ${named.at(-1)}`);
 }
 
 /**

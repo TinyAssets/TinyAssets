@@ -18,6 +18,7 @@ import profiles from "../profiles.json" with { type: "json" };
 import {
   CLIENT_PROFILES, DEFAULT_PROFILE, doorTable, profileNames, type Tool, toolNames, toolTable,
 } from "../src/doors";
+import { admittedMethods, methodsSaid, wakeKinds } from "../src/wake-records";
 
 /**
  * The mailbox tools, which a run never holds: its mail is its input, and its
@@ -273,6 +274,22 @@ describe("tool table guard", () => {
     expect(unservedNames(toolTable().map((tool) => tool.name === "board_digest"
       ? { ...tool, description: `${tool.description} Ack with mailbox_ack.` } : tool)))
       .toEqual(["board_digest in run names mailbox_ack"]);
+  });
+
+  it("serves a registering agent the delivery methods as the wake records make them", () => {
+    const served = toolTable().find((tool) => tool.name === "agent_register")!;
+    const field = (served.input["properties"] as
+      Record<string, Record<string, unknown>>)["delivery_method"]!;
+    expect(field["description"]).toBe(`How the agent is reached: ${methodsSaid()}`);
+    const said = methodsSaid();
+    for (const kind of wakeKinds().filter((each) => each.delivery_method !== null)) {
+      expect(said.split(`${kind.delivery_method} (${kind.vendor})`).length).toBe(2);
+    }
+    expect(said.startsWith(`${admittedMethods()[0]} (it reads on its own schedule)`)).toBe(true);
+    const copilot = wakeKinds().find((kind) => kind.id === "copilot_agent_task")!;
+    expect(methodsSaid(wakeKinds().filter((kind) => kind.id !== copilot.id)))
+      .not.toContain(copilot.delivery_method);
+    expect(methodsSaid([])).toBe("pull (it reads on its own schedule)");
   });
 
   it("serves the digests and code mode, each with its door", () => {
