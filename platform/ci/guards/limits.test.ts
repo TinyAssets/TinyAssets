@@ -44,6 +44,12 @@
  *   (the bullets of its first list, Fact 15's kinds and no rate limit), or `none (owed to ...)`
  *   naming, in backticks, the branch that owes its fix, which an unticked owed line in
  *   `docs/decisions/` names, in backticks or not (`owedBranches`).
+ * - **Every row** ties a number (a constant, field or JSON key path the guard checks); or is
+ *   owed, opening its Where cell `a literal, owed its name: ` (`LITERAL_HEAD`), each file the
+ *   cell names named in backticks on an unticked owed line of `untangle/limits-literals`; or
+ *   declares its bound no number in our source, opening its Where cell `none in source
+ *   (<kind>, <what>): `, a kind of `NONE_IN_SOURCE` with what it names. A row that declares
+ *   either but ties a number fails, and so does a declaration that does not read so.
  * - **No cap**: the audit's "Not caps" table lists, by file, each number that bounds nothing a
  *   user does, under one of the "Not listed" kinds (a bullet starting `**kind**:`). A record's
  *   name there covers its fields, those added later too, but those that only rename a
@@ -57,10 +63,9 @@
  * entry naming a constant, field or key its file does not hold, a tied number no marker names,
  * a named figure that does not read its number, a marker naming nothing tied or standing before
  * no figure, a class the audit does not define, an owed branch no owed line names, and a number
- * both tied and listed. A row whose Where cell names no constant or key path, only prose, ties
- * nothing and is read for nothing but its class (`limits-guard.md`, rows that tie nothing).
- * The audit keeps no count of its rows or names: each would be a copy of the table the guard
- * reads.
+ * both tied and listed, and a row that ties no number and declares neither an owed literal
+ * nor a bound none in source. The audit keeps no count of its rows or names: each would be a
+ * copy of the table the guard reads.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join, posix } from "node:path";
@@ -457,6 +462,9 @@ interface Row {
   readonly names: readonly (readonly [string, string])[];
   /** Each constant-like name with no file before it. */
   readonly loose: readonly string[];
+  /** Its Where cell, and every file it names. */
+  readonly where: string;
+  readonly files: readonly string[];
 }
 
 /** One entry of the "Not caps" table: a file, the names in it that are no cap, and why. */
@@ -481,6 +489,26 @@ const BULLET = /^- \*\*([a-z][a-z ]*)\*\*/;
 
 /** A row's class when what it holds is no Fact 15 kind yet: the branch that fixes it. */
 const OWED_CLASS = /^none \(owed to `((?:untangle|fix|process)\/[\w./-]+)`\)$/;
+
+/**
+ * The kinds of a bound that is no number in our source, each with what its row names: a row
+ * opens its Where cell `none in source (<kind>, <what>): `. The audit points here.
+ */
+const NONE_IN_SOURCE: Readonly<Record<string, string>> = Object.freeze({
+  vendor: "a vendor's own bound, the vendor named",
+  measured: "a figure measured, what it was measured on",
+  standard: "a standard's bound, the standard named",
+  behaviour: "a behaviour that holds no number: a queue, an off default",
+});
+const NONE_HEAD = /^none in source\b/;
+const NONE_DECLARED = /^none in source \(([a-z]+), ([^()]*[^\s()][^()]*)\): \S/;
+
+/**
+ * A row whose bound is a literal owed its name opens its Where cell so, and the owed line of
+ * `LITERALS` names each file the cell names.
+ */
+const LITERAL_HEAD = /^a literal, owed its name: /;
+const LITERALS = "untangle/limits-literals";
 
 /** A code span that is a path: a file a row's names are in. */
 const PATH = /^[\w.{},-]+(?:\/[\w.{},-]+)*\.(?:[cm]?[jt]sx?|jsonc?|toml|py|md)$/;
@@ -507,17 +535,20 @@ function readAudit(text: string): Audit {
     } else if (cells.length === 6) {
       const names: (readonly [string, string])[] = [];
       const loose: string[] = [];
+      const every: string[] = [];
       let files: readonly string[] = [];
       for (const span of spans(cells[0]!)) {
         if (PATH.test(span)) {
           files = expand(span);
+          every.push(...files);
         } else if (NAME.test(span) && files.length > 0) {
           names.push(...files.map((file) => [file, span] as const));
         } else if (/^[A-Z][A-Z0-9_]*(?:\.\w+)?$/.test(span)) {
           loose.push(span);
         }
       }
-      rows.push({ line: i + 1, value: cells[1]!, cls: cells[4]!, names, loose });
+      rows.push({ line: i + 1, value: cells[1]!, cls: cells[4]!, names, loose,
+                  where: cells[0]!, files: every });
     }
   });
   const start = lines.findIndex((line) => line.startsWith("Not listed"));
@@ -532,7 +563,7 @@ function readAudit(text: string): Audit {
 }
 
 /** A unit a named figure may write: a time, a binary size, or a share. */
-type Kind = "time" | "binary" | "share";
+type Kind = "time" | "binary" | "decimal" | "share";
 
 /** Each unit a named figure may write: its spelling, its size (a time's in ms), its kind. */
 const UNITS: readonly (readonly [RegExp, number, Kind])[] = [
@@ -540,7 +571,8 @@ const UNITS: readonly (readonly [RegExp, number, Kind])[] = [
   [/^(?:minutes?|min)$/, 60_000, "time"], [/^hours?$/, 3_600_000, "time"],
   [/^days?$/, 86_400_000, "time"], [/^weeks?$/, 604_800_000, "time"],
   [/^KiB?$/, 2 ** 10, "binary"], [/^MiB?$/, 2 ** 20, "binary"], [/^GiB?$/, 2 ** 30, "binary"],
-  [/^TiB?$/, 2 ** 40, "binary"], [/^PiB?$/, 2 ** 50, "binary"], [/^%$/, 1, "share"],
+  [/^TiB?$/, 2 ** 40, "binary"], [/^PiB?$/, 2 ** 50, "binary"], [/^GB$/, 1e9, "decimal"],
+  [/^%$/, 1, "share"],
 ];
 
 /** The unit `spelled` writes, or undefined for none of them. */
@@ -620,7 +652,8 @@ function expected(name: string, value: number, unit: string | null, round: numbe
                   declared: string | null): string {
   const own = unitOf(name);
   const said = unitNamed(declared);
-  if (declared !== null && (said === undefined || said[2] === "binary" || own !== null)) {
+  if (declared !== null && (said === undefined || said[2] === "binary"
+                           || said[2] === "decimal" || own !== null)) {
     throw new Error(`${name}: @${declared} declares ` + (own === null
       ? "no time unit or share" : "a unit its name already says"));
   }
@@ -657,7 +690,8 @@ function plainly(name: string, value: number): string {
  * owed class's branch held to `owed`, the branches unticked owed lines name.
  */
 function problems(found: readonly Finding[], audit: Audit, modules: Modules,
-                  configs: ReadonlySet<string>, owed: ReadonlySet<string>): string[] {
+                  configs: ReadonlySet<string>,
+                  owed: ReadonlyMap<string, ReadonlySet<string>>): string[] {
   const at = (line: number) => `${AUDIT_PATH}:${line}`;
   const key = (file: string, name: string) => `${file}\n${name}`;
   const byKey = new Map(found.map((each) => [key(each.file, each.name), each]));
@@ -695,6 +729,7 @@ function problems(found: readonly Finding[], audit: Audit, modules: Modules,
   const resolve = (file: string, name: string, listing = false): Finding[] =>
     resolveGroups(file, name, listing).flat();
   for (const row of audit.rows) {
+    const before = out.length;
     /** Each number the row ties, with the constants it only renames: one figure names them. */
     const groups: Finding[][] = [];
     out.push(...row.loose.map((name) => `${at(row.line)}: names ${name} before any file`));
@@ -803,6 +838,25 @@ function problems(found: readonly Finding[], audit: Audit, modules: Modules,
       out.push(`${at(row.line)}: ${branch} is owed by no unticked owed line: give it one, or ` +
                "class the row");
     }
+    // Every row ties a number, is owed, or declares none in source.
+    const declared = NONE_DECLARED.exec(row.where);
+    const literal = LITERAL_HEAD.test(row.where);
+    const unowed = row.files.filter((file) => !owed.get(LITERALS)?.has(file));
+    const ties = unique.map((group) => `${group[0]!.file} ${group[0]!.name}`).join(", ");
+    if (NONE_HEAD.test(row.where) && (declared === null || !(declared[1]! in NONE_IN_SOURCE))) {
+      out.push(`${at(row.line)}: its declaration reads no "none in source (<kind>, <what>): ", ` +
+               `a kind of ${Object.keys(NONE_IN_SOURCE).join(", ")}`);
+    } else if ((declared !== null || literal) && unique.length > 0) {
+      out.push(`${at(row.line)}: declares ${literal ? "a literal owed its name" : "none in " +
+               "source"}, but ties ${ties}`);
+    } else if (literal && (row.files.length === 0 || unowed.length > 0)) {
+      out.push(`${at(row.line)}: declares a literal owed its name, but the ${LITERALS} owed ` +
+               `line names no ${unowed.join(", ") || "file of it"}`);
+    } else if (declared === null && !literal && unique.length === 0 && out.length === before) {
+      out.push(`${at(row.line)}: ties no number: name its constant or key path, or declare ` +
+               `"a literal, owed its name: " (its file on the ${LITERALS} owed line) or ` +
+               "\"none in source (<kind>, <what>): \"");
+    }
   }
   const listed = new Set<string>();
   for (const entry of audit.notCaps) {
@@ -889,10 +943,11 @@ function jsonFiles(files: ReadonlyMap<string, string>,
 
 /**
  * The branches each unticked owed line of a decision file names (`review_checks.py`
- * `owed_items`: a `- [ ]` item with its wrapped lines).
+ * `owed_items`: a `- [ ]` item with its wrapped lines), each with the code spans its items
+ * name (the files a literal cap is owed in).
  */
-function owedBranches(decisions: Iterable<string>): Set<string> {
-  const branches = new Set<string>();
+function owedBranches(decisions: Iterable<string>): Map<string, Set<string>> {
+  const items: { branches: string[]; spans: string[] }[] = [];
   for (const text of decisions) {
     let open: number | null = null;
     for (const line of text.split("\n")) {
@@ -901,10 +956,21 @@ function owedBranches(decisions: Iterable<string>): Set<string> {
       open = item !== null ? (item[2] === " " ? item[1]!.length : null)
         : open !== null && line.trim() !== "" && indent > open
           && !/^\s*(?:[-*+]|\d+[.)])\s/.test(line) ? open : null;
-      for (const each of open === null ? [] : line.matchAll(
-        /(?<![\w/-])((?:untangle|fix|process)\/[\w./-]*\w)/g)) {
-        branches.add(each[1]!);
+      if (open === null) {
+        continue;
       }
+      if (item !== null) {
+        items.push({ branches: [], spans: [] });
+      }
+      items.at(-1)!.branches.push(...[...line.matchAll(
+        /(?<![\w/-])((?:untangle|fix|process)\/[\w./-]*\w)/g)].map((each) => each[1]!));
+      items.at(-1)!.spans.push(...spans(line));
+    }
+  }
+  const branches = new Map<string, Set<string>>();
+  for (const { branches: named, spans: held } of items) {
+    for (const branch of named) {
+      branches.set(branch, new Set([...branches.get(branch) ?? [], ...held]));
     }
   }
   return branches;
@@ -917,7 +983,7 @@ function owedBranches(decisions: Iterable<string>): Set<string> {
 function check(files: ReadonlyMap<string, string>, configText: ReadonlyMap<string, string>,
                text: string, read: Read = () => null,
                json: ReadonlyMap<string, string> = new Map(),
-               owed: ReadonlySet<string> = new Set()): string[] {
+               owed: ReadonlyMap<string, ReadonlySet<string>> = new Map()): string[] {
   const modules = new Modules((file) => files.get(file) ?? json.get(file) ?? read(file));
   const found = [...sourceFindings([...files.keys()], modules), ...configFindings(configText),
                  ...jsonFindings(json)];
@@ -942,8 +1008,13 @@ describe("the limits guard", () => {
   it("takes the branches only unticked owed lines name, in backticks or not", () => {
     const text = ["- [ ] a (`untangle/one`) and", "  untangle/two.", "- [x] (untangle/done)",
                   "- [ ] see `.agents/skills/untangle/SKILL.md`, fix/three"].join("\n");
-    expect([...owedBranches([text])].sort())
+    expect([...owedBranches([text]).keys()].sort())
       .toEqual(["fix/three", "untangle/one", "untangle/two"]);
+    // Each branch with the code spans its items name: the files a literal cap is owed in.
+    expect([...owedBranches([["- [ ] `untangle/limits-literals`: `owner/src/a.ts` (64),",
+                              "  `owner/src/b.ts` (8).", "- [x] `untangle/limits-literals`: " +
+                              "`owner/src/c.ts`"].join("\n")]).get("untangle/limits-literals")!])
+      .toEqual(["untangle/limits-literals", "owner/src/a.ts", "owner/src/b.ts"]);
   });
 
   it("ties them on the tree the cutover leaves: its deletes and edits made, the audit's " +
@@ -1073,6 +1144,7 @@ describe("the limits guard", () => {
       ["SET.retention_days.1", 1, "<!--SET.retention_days.1-->1 day."],
       ["SHARE", 100, "<!--SHARE-->100 %"],
       ["OPEN", 16_000, "<!--OPEN-->16,000, then"],
+      ["tiers.paid.storage_bytes", 250e9, "<!--tiers.paid.storage_bytes-->250 GB"],
     ];
     expect(yes.filter(([name, value, cell]) => !reads(name, value, cell))).toEqual([]);
     const no: readonly (readonly [string, number, string])[] = [
@@ -1090,6 +1162,8 @@ describe("the limits guard", () => {
       ["FILE.client_share", 50, "<!--FILE.client_share@%-->50%"],
       ["WAKE.batchWindowS.low", 0, "<!--WAKE.batchWindowS.low-->0"],
       ["WAKE.batchWindowS.high", 9, "<!--WAKE.batchWindowS.high@s-->9 s"],
+      ["tiers.free.storage_bytes", 25e9, "<!--tiers.free.storage_bytes-->25 GiB"],
+      ["COUNT", 25, "<!--COUNT@GB-->25 GB"],
     ];
     expect(no.filter(([name, value, cell]) => reads(name, value, cell))).toEqual([]);
   });
@@ -1141,8 +1215,8 @@ describe("the limits guard", () => {
     ], ["| `owner/src/a.ts` | `RETRY_S` | timing |",
         "| `owner/src/a.ts` | `CODES` | protocol |",
         "| `owner/src/b.ts` | `GONE_LATER` | timing |"]);
-    expect(check(files, config, text, readJson, json, new Set(["untangle/a-most"])))
-      .toEqual([]);
+    expect(check(files, config, text, readJson, json,
+                 new Map([["untangle/a-most", new Set<string>()]]))).toEqual([]);
   });
 
   it("fails a new number in no row, a changed value (renamed too), a tied number its Value " +
@@ -1229,5 +1303,42 @@ describe("the limits guard", () => {
       unworked("owner/src/c.ts:4", "MAX_X"),
       untied("owner/wrangler.jsonc:1", "limits.subrequests", 1000),
     ]);
+  });
+  it("holds every row to a number it ties, its files on the literals' owed line, or a bound " +
+     "it declares none in source, by a kind the guard defines", () => {
+    const owned = new Map([["owner/src/m.ts", [
+      "export const OPEN = 7;", "export class M { fitted() { return 0; } }"].join("\n")],
+                           ["owner/src/k.ts", "export class K { fitted() { return 0; } }"]]);
+    const text = audit([
+      row("`owner/src/m.ts` `OPEN`", "<!--OPEN-->7"),
+      row("a literal, owed its name: `owner/src/m.ts` in `fitted`", "1,024"),
+      row("none in source (vendor, Cloudflare): an object overloaded", "1,000 a second"),
+      row("none in source (behaviour, a queue): `owner/src/m.ts` `fitted`", "one"),
+      row("a literal, owed its name: `owner/src/n.ts`", "64"),
+      row("`owner/src/k.ts` `fitted`", "one"),
+      row("`owner/src/m.ts` a literal in `fitted`", "1,024"),
+      row("none in source (guess, a hunch): a bound", "1"),
+      row("none in source: a bound", "1"),
+      row("none in source (vendor, Cloudflare): `owner/src/m.ts` `OPEN`", "<!--OPEN-->7"),
+    ], []);
+    const owed = new Map([["untangle/limits-literals", new Set(["owner/src/m.ts"])]]);
+    const at = (line: number) => `${AUDIT_PATH}:${line}`;
+    const tiesNone = (line: number) => `${at(line)}: ties no number: name its constant or key ` +
+      "path, or declare \"a literal, owed its name: \" (its file on the " +
+      "untangle/limits-literals owed line) or \"none in source (<kind>, <what>): \"";
+    const misread = (line: number) => `${at(line)}: its declaration reads no "none in source ` +
+      "(<kind>, <what>): \", a kind of vendor, measured, standard, behaviour";
+    const unowed = (line: number, file: string) => `${at(line)}: declares a literal owed its ` +
+      `name, but the untangle/limits-literals owed line names no ${file}`;
+    expect(check(owned, new Map(), text, () => null, new Map(), owed)
+      .filter((each) => each.startsWith(AUDIT_PATH))).toEqual([
+      // A file the owed line does not name; a row naming only a method; a row in a file the
+      // owed line names that does not declare its literal owed.
+      unowed(13, "owner/src/n.ts"), tiesNone(14), tiesNone(15), misread(16), misread(17),
+      `${at(18)}: declares none in source, but ties owner/src/m.ts OPEN`,
+    ]);
+    // With no owed line, the literal's row is owed by none.
+    expect(check(owned, new Map(), text, () => null, new Map())
+      .filter((each) => each.startsWith(AUDIT_PATH))[0]).toBe(unowed(10, "owner/src/m.ts"));
   });
 });

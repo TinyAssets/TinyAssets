@@ -18,7 +18,7 @@ import { keyed, object, whole } from "./checks.ts";
 import { sha256Hex } from "./digest.ts";
 import { actDoors, toolNames } from "./doors.ts";
 import { type FileDefaults, KEEP_CEILING } from "./file-defaults.ts";
-import { CHUNK_BYTES, MAX_INTENT_CHUNKS } from "./limits.ts";
+import { CHUNK_BYTES, HOST_MAX, MAX_INTENT_CHUNKS } from "./limits.ts";
 import { Refusal } from "./refusal.ts";
 import { CONNECTION_ID } from "./ids.ts";
 import { checkPlaces, type OrderName, ORDERS, type PlaceKind } from "./placement.ts";
@@ -56,7 +56,7 @@ export function checkDestination(entry: unknown): void {
   if (host.includes(":") || host.startsWith("[")) {
     throw new Refusal("egress_ip_literal", EGRESS_IP_LITERAL);
   }
-  if (!host || host.length > 253 || !host.split(".").every((label) => LABEL.test(label))) {
+  if (!host || host.length > HOST_MAX || !host.split(".").every((label) => LABEL.test(label))) {
     throw new Refusal("invalid", "invalid egress destination");
   }
   // The host as a URL reads it: any spelling of an IPv4 address (decimal, hex, octal,

@@ -416,36 +416,43 @@ SDK's default request timeout, Claude Code's per-request timer, ChatGPT's connec
 `contract/src/limits.ts` says. It is now `timing`, named in the audit's timing kind; the
 audit keeps no counts, so none moves.
 
-### Rows that tie nothing (review 6320579608)
+### Every row ties a number, is owed, or declares none in source (review 6320579608)
 
-A row whose Where cell names a file and then prose, no constant or key path, ties nothing,
-and the guard reads nothing of it: the review found `doors/src/config.ts` consent freshness,
-600 s, false (no such bound there; the 600 s is `SIGN_IN_MAX_AGE_S`, applied at
-`doors/src/authorize.ts`, already tied by its row). The rows written so, each checked:
+A row whose Where cell named a file and then prose, no constant or key path, tied nothing, and
+the guard read nothing of it: the review found `doors/src/config.ts` consent freshness, 600 s,
+false (no such bound there; the 600 s is `SIGN_IN_MAX_AGE_S`, applied at
+`doors/src/authorize.ts`, already tied by its row). Fixed with one rule of three exits, the
+coordinator's decision on the research: every six-cell row ties a number (a constant, field or
+JSON key path the guard checks); or is owed, its Where cell opening `a literal, owed its name: `
+and each file it names on the `untangle/limits-literals` owed line; or declares its bound no
+number in our source, its Where cell opening `none in source (<kind>, <what>): `, by a kind of
+the guard's `NONE_IN_SOURCE` (vendor, measured, standard, behaviour), which the audit points
+to rather than copies. A row that declares either but ties a number fails, and so does a
+declaration that does not read so. The owed exit takes a declaration as well as the file: a
+mutation found that matching the file alone passed the live-run queue's row, whose
+`owner/src/runs.ts` the owed line names for another literal (an error's 256). Each row
+written in prose, checked:
 - **Folded and deleted:** the consent's freshness into `SIGN_IN_MAX_AGE_S`' row; "a declared
   model record ... as the owner's" into `PRICE_MAX`' row, of the same file and constants.
-- **Corrected:** the host's 253 is a literal in `contract/src/policy-document.ts` and
-  `contract/src/wake-records.ts`, not `owner/src/network.ts`; already on the
-  `untangle/limits-literals` owed line, which the row now cites.
 - **Named and tied:** `EGRESS_BODY_MAX` in the metered call's, the `/api` and owner-surface
   bodies' and the inbound event's rows; `RUNS_CEILING` in the run pool's; `FRAME_UNITS_MAX` in
-  the failed CLI's stderr's; `EXPORTS_OPEN` in the backup generations'. Each now fails on a
-  wrong figure.
-- **True, still tying nothing** (held to their sources by hand): the tiers' and the
-  sandbox ceilings' figures, which `deploy/control.json` holds (`tiers`,
-  `sandbox_runtime_ceiling_s`, `sandbox_concurrency_ceiling`; the storage figures are decimal
-  GB, a unit the guard does not render); the open uploads' bytes and the garbage past the
-  storage figure (that figure itself); one live run a conversation (a queue, no number); code
-  mode's default (off, no number); the E2B disk (measured on the template); the OAuth
-  provider's metadata fetch and a Durable Object's soft limit (the vendors', no number of
-  ours); a data key's 2^32 seals (NIST's, no counter in source).
+  the failed CLI's stderr's; `EXPORTS_OPEN` in the backup generations'. The host's 253, a
+  literal in `contract/src/policy-document.ts` and `contract/src/wake-records.ts` (not
+  `owner/src/network.ts`, as the row said), is now `contract/src/limits.ts` `HOST_MAX` in both,
+  tied by its row and off the owed line: owed by its file, the row would have failed the
+  cutover check, which reads it at `owner/src/policy-document.ts`.
+- **Tied by key path in the dark record, `deploy/control.json`:** the tiers' sandboxes and
+  storage (`tiers.free.sandboxes`, `tiers.paid.storage_bytes`, ...), the sandbox ceilings
+  (`sandbox_runtime_ceiling_s`, `sandbox_concurrency_ceiling`), and the storage figure where
+  the open uploads' bytes and the garbage past it name it. The storage figures are decimal GB,
+  so the guard renders `GB` (10^9 bytes).
+- **None in source:** one live run a conversation (behaviour, a queue); code mode's default
+  (behaviour, an off default); the E2B disk (measured, on our E2B template); the OAuth
+  provider's metadata fetch (vendor, Cloudflare's `@cloudflare/workers-oauth-provider`) and a
+  Durable Object's soft limit (vendor, Cloudflare); a data key's 2^32 seals (standard, NIST SP
+  800-38D).
 
-The review asked the guard to fail any row that ties no number unless its bound is a literal
-on the `untangle/limits-literals` line. The research found that one rule does not close the
-class: the last group can neither name a number of ours nor stand on that line truthfully, so
-the guard would need a second exit (a bound outside our source, or one with no number), or
-those rows would leave the six-cell table for prose. Per Fact 14 that choice is reported before
-it is built; the guard's header says what a row naming no constant does today.
+No row is owed today; the guard's test holds the exit.
 
 `POLL_MAX` (`doors/src/device.ts`, 4 KiB) was listed as `derived` but derives from nothing: it
 has its own technical-ceiling row, as `AUTHORIZE_BODY_MAX` has.
@@ -505,6 +512,14 @@ numbers (failing first).
 | the backtick dropped from `repointed`'s quote class (review 6320479407) | fails: the cutover guard's test, `- const P_PATH = \`../src/p.ts\`;` / `+ const P_PATH = \`../../owner/src/p.ts\`;`: the literal left to the root-path pass |
 | the template refusal taken out of `repointed` (review 6320579608) | fails: the cutover guard's test, `expected [Function] to throw an error` |
 | `FRAME_UNITS_MAX`' stderr row written "16 Ki units"; the `/api` body's "8 MiB" (review 6320579608) | fails: `FRAME_UNITS_MAX is 32768, so its figure reads 32 Ki, not 16`; `EGRESS_BODY_MAX is 16777216, so its figure reads 16 MiB, not 8` |
+| the rule taken out of the guard (the decision on 4904751489) | fails: the guard's test: rows 14 and 15 no longer fail `ties no number` |
+| the owed exit's file match dropped (the decision on 4904751489) | fails: the guard's test: row 13's file, which the owed line does not name, passes |
+| the owed exit taken on the file alone, without its declaration (the decision on 4904751489) | fails: 30 problems on the tree, rows tying numbers in files the owed line names read as owed |
+| row 239 without its key paths (the decision on 4904751489) | fails: `limits-audit.md:242: ties no number: name its constant or key path, or declare ...` |
+| the Durable Object row's kind written `guess` (the decision on 4904751489) | fails: `its declaration reads no "none in source (<kind>, <what>): ", a kind of vendor, measured, standard, behaviour` |
+| the live-run queue's declaration taken out (the decision on 4904751489) | fails: `limits-audit.md:372: ties no number: ...` |
+| the decimal GB unit taken out (the decision on 4904751489) | fails: `deploy/control.json tiers.free.storage_bytes is 25000000000, so its figure reads 25,000,000,000, not 25` |
+| the free tier's storage written "2.5 GB" (the decision on 4904751489) | fails: `... so its figure reads 25 GB, not 2.5` |
 
 The guard's own tests hold the rest: a renamed constant's changed value, a number both tied and
 listed, an entry naming nothing, a row naming a constant through the file that imports it, a
@@ -519,7 +534,6 @@ method and a private method a row names.
   id's 256), `contract/src/run-events.ts` (a session id's 256), `owner/src/relay.ts` and
   `owner/src/tickets.ts` (128), `owner/src/export.ts` (128), `contract/src/binding.ts` (512),
   `contract/src/inbound-proof.ts` (32, 4,096), `contract/src/device.ts` (32),
-  `contract/src/policy-document.ts` and `contract/src/wake-records.ts` (a host's 253),
   `owner/src/inbound.ts` (an event id's 256 code points and an event time's
   `999_999_999_999`, `inbound.ts:356`; a proof secret's least 16, `:166`),
   `sources/src/ranking.ts` (256), the validators' widths (`text`, `printable`, `plain`,

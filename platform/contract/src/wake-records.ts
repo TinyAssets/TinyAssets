@@ -41,6 +41,7 @@ import { type Can, canList } from "./can.ts";
 import { keyed, whole } from "./checks.ts";
 import { outsideHost } from "./egress-scope.ts";
 import { ZONE } from "./identity.ts";
+import { HOST_MAX } from "./limits.ts";
 import { Refusal } from "./refusal.ts";
 import raw from "../wake-kinds.json" with { type: "json" };
 
@@ -98,7 +99,7 @@ const PLACEHOLDERS: readonly string[] = Object.freeze(["{wake}", "{text}", "{eve
                                                       "{timestamp}", "{subscription_id}"]);
 const ID = /^[a-z][a-z0-9_]{0,63}$/;
 const HEADER = /^[A-Za-z0-9-]{1,64}$/;
-const HOST = /^[a-z0-9.-]{1,253}$/;
+const HOST = /^[a-z0-9.-]+$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const EVENT_NAME = /^[a-z][a-z0-9_.]{0,63}$/;
 const KEYS = Object.freeze(["agents", "can", "catch_up", "citations", "delivery_method", "id",
@@ -199,7 +200,8 @@ function push(value: unknown, what: string): Push | null {
   const p = record(value, PUSH_KEYS, what);
   const url = record(p["url"], ["hosts", "path"], `${what}.url`);
   const hosts = url["hosts"] === null ? null : strings(url["hosts"], `${what}.url.hosts`);
-  if (hosts !== null && (!hosts.length || !hosts.every((host) => HOST.test(host)))) {
+  if (hosts !== null && (!hosts.length
+                         || !hosts.every((host) => HOST.test(host) && host.length <= HOST_MAX))) {
     throw new Error(`wake kinds: ${what}.url.hosts are not host names`);
   }
   const path = url["path"] === null ? null : text(url["path"], `${what}.url.path`);
@@ -392,7 +394,7 @@ export function callbackUrl(push: Push, value: unknown): string {
                       "a callback is https on port 443, with no credentials or fragment");
   }
   const host = url.hostname;  // the parser's: any spelling of an IPv4 address comes back dotted
-  if (host.includes(":") || host.startsWith("[") || host.length > 253 || IPV4.test(host)
+  if (host.includes(":") || host.startsWith("[") || host.length > HOST_MAX || IPV4.test(host)
       || !host.split(".").every((label) => LABEL.test(label))) {
     throw new Refusal("invalid", "a callback is a DNS name, never an IP literal");
   }
