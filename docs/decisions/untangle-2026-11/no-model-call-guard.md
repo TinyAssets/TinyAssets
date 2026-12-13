@@ -97,7 +97,8 @@ so it cannot single out `meter.ts`.
    fetch whose body is not read here, called or handed on, a listed opener (`OPENERS`), or a
    value that carries one converted to a type that loses it (below). A cast or `satisfies` is
    read where it is taken, since its own type is what goes on (`viaAny(pool as Dispatcher)`;
-   `pool as any` counts once, at `pool`; review 6320109502). A fetch is any function that takes a URL's text first,
+   `pool as any` counts once, at `pool`; review 6320109502). A fetch is any function that
+   takes a URL's text first,
    answers a `Promise<Response>` (not `any`, nor a promise of `any`: Electron's
    `ipcRenderer.invoke`) and that the runtime's fetch could stand in for (TypeScript's
    `isTypeAssignableTo`): the runtime's (`fetch`, `globalThis.fetch`, `globalThis[("fetch")]`,
