@@ -1,0 +1,87 @@
+# sandbox-look-clock as built (2026-12-13)
+
+`untangle/sandbox-look-clock`: `ci-timeouts.md`'s owed line, that the sandbox Worker's tests of
+the look hang or fail on the host's clock. Research first (Fact 14):
+`/home/user/ta-work/untangle/sandbox-look-clock.research.md` on the build host. Lines below
+are at 5e06ed312.
+
+## What read the host's clock
+
+1. **The runtime fired the looks the code armed, beside the test's own.** `#arm` arms the
+   alarm at once while a slot is owed, a move is due or a row releases or renews, and a refused
+   resume 480 ms on (`control.ts` `#arm`, `#needAt`, `#later`). The tests run each look by hand
+   (`runDurableObjectAlarm`, which runs an alarm only if one is still scheduled), and the
+   runtime ran the same alarm by the host's clock whenever it came due, at a moment the host's
+   load chose. `:2144` was reproduced here (one of three runs beside 8 CPU hogs): `madeFrom`'s
+   `move_after = 0` armed a look at once, and the runtime moved the sandbox before the test's
+   `/age` put the client's window ten seconds off. `:1148` (read "paused" after its last look),
+   `:1177` (a third give-back) and `:1207` (a second slot held) are the same race in
+   `ci-timeouts`' loaded logs. `:1005`'s 5 s timeout in job 151041449215 was not reproduced
+   (twelve loaded runs); it is in the same describe, but its cause is not proven.
+2. **The fake E2B read the host's clock on its own.** It runs in its own isolate and stamped
+   `startedAt: Date.now()` (`fake-e2b.ts:259`, `:323`, `:480`), which the Worker read against
+   its own `Date.now()`: "2 s before the edge" (`sandbox.test.ts:974`) held only if the host
+   ran the steps between inside 2 s.
+3. **A move's carry-out was cut by the runtime's own timer.** `fetchUntil` cut each call with
+   `AbortSignal.timeout` (`transport.ts:68-73`), which no test drives, so `:2048` waited the
+   carry-out's whole 3 s share in every run.
+4. `#pause`'s 705 ms doubling sleeps on `setTimeout` already, and no test reaches it (`busy`
+   is scripted once, for a release, which pauses once): nothing to move.
+
+## Decided
+
+1. **The tests' clock is a fake `Date`, still, a day ahead of the host's** (`sandbox.test.ts`
+   `AHEAD_MS`, installed in `beforeEach`, off in `afterEach`). The objects run in the test's
+   isolate and read it, so every alarm they arm is a day past the host's clock: the runtime
+   fires none in the run, every look is the test's, and time passes only as a test moves it.
+2. **The fake E2B keeps the test's clock**: `/reset` hands it the test's `Date.now()`, which
+   stamps every window's start (`fake.now`); `/age` moves one window as before.
+3. **The Worker's deadlines run on `setTimeout`**: `fetchUntil` takes `timeout()`, which moves
+   from `gateway/src/deadline.ts` to `contract/src/deadline.ts`, the gateway's three callers
+   with it, so the platform has one timeout a test's fake timers drive, not two. `:2048` fakes
+   `setTimeout` and advances the carry-out's share (`CARRY_OUT_MS`, as the design states it).
+   A live sandbox is cut at the same deadline, with the same `TimeoutError`.
+4. **Each wait for a look the runtime might take is gone**: "or the runtime ran it already",
+   "whichever look takes it" and the polls for an alarm the runtime might be running read the
+   alarm at once (`toBe(Date.now())`) and the record after the test's look. The pages test moves
+   the day on the suite's clock. The fake's `born` 404 stays, for a look a test leaves running
+   (one cut at its timeout).
+Weighed: a clock binding on the object (a test-only binding); deleting alarms after each test
+(#6042 tried it: a running look re-arms); waiting for whichever look ran (the special case
+decision 4 removes); a raised timeout, retry or quarantine (not fixes).
+
+## Proof
+
+Mutations, each run once against `sandbox/test/sandbox.test.ts` and restored by sed:
+
+| Mutation | Result |
+|---|---|
+| `AHEAD_MS` 0: the tests' clock is the host's | 5 fail, unloaded (list below) |
+| the fake's reset keeps the host's clock | 17 fail, "does nothing before the window" first |
+| `fetchUntil` back on `AbortSignal.timeout` | `:2048` slows back to 3,091 ms, passing |
+
+With `AHEAD_MS` 0 the runtime runs each look armed at once before the test reads it: "pauses on
+release once the runner has no live job ...", "reaps an idle sandbox whose release's pause did
+not land ...", "arms the look at once while a slot is owed ...", "runs a job living on a runner
+speaking protocol 14 ..." and "kills no sandbox a start made in place of a gone one ...".
+
+Under load: `npm run test:workerd -w sandbox` (the whole leg) beside 8 CPU hogs started before
+it (`ci-timeouts`' `hogs.sh`), on the build host (4 cores, load average 12 to 27 from other
+sessions), three runs each, alternated, the calibration as read:
+
+| Run | Calibration | Result | `:2048` | Slowest in `sandbox.test.ts` |
+|---|---|---|---|---|
+| main 1 | 37.9 ms | 193 passed | 3,452 ms | 3,452 ms (`:2048`) |
+| main 2 | 85.7 ms | 193 passed | 3,312 ms | 3,312 ms (`:2048`) |
+| main 3 | 160.6 ms | 193 passed | 3,446 ms | 3,446 ms (`:2048`) |
+| this 1 | 98.2 ms | 193 passed | 586 ms | 2,219 ms (`:464`, KV down) |
+| this 2 | 154.1 ms | 193 passed | 567 ms | 1,286 ms (`:2144`) |
+| this 3 | 224.1 ms | 193 passed | 440 ms | 2,052 ms (`:1113`) |
+
+Main also ran `sandbox.test.ts` alone beside the hogs three times: `:2048` 3,723 to 3,758 ms
+each, and `:2144` failed once (the move made before the `/age`). Unloaded, `:2048` went from
+3,127 ms to 109 ms and the file's slowest test from 3,127 ms to 221 ms.
+
+## Owed
+
+Nothing: the owed line in `ci-timeouts.md` is ticked.

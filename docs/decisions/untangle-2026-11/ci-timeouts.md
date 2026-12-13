@@ -97,12 +97,15 @@ build host (4 cores, load average 10 to 38 from other sessions), its calibration
 
 ## Owed
 
-- [ ] `sandbox.test.ts`'s look before the runtime ceiling hangs on real time: `:1005` ran
+- [x] `sandbox.test.ts`'s look before the runtime ceiling hangs on real time: `:1005` ran
   5,893 ms on a usual runner (job 151041449215), `:1148`, `:1177` and `:1207` failed their
   assertions beside 8 CPU hogs, `:2144` once on the loaded host, and `:2048` takes 3,055 ms of
   every run. Research which wait is the host's clock (the fake's `/age` against `Date.now`,
   `#pause`'s 705 ms doubling) and move it to a fake clock or an awaited event
-  (`untangle/sandbox-look-clock`).
+  (`untangle/sandbox-look-clock`). Done (`untangle-2026-11/sandbox-look-clock.md`): the
+  runtime fired the looks the code armed beside the test's own; the tests' clock now runs a day
+  ahead of the host's, the fake E2B keeps it, and the Worker's deadlines run on `setTimeout`,
+  so `:2048` advances its share (3,055 ms to about 100).
 - [ ] `budgets-variance.md` item 7, whole: re-measure `budgets.json` over the next three
   merge-group runs after this merges (`live:` three merge-group runs after #6085), then set the
   factor from their usual runners' own variance (4 now; about 2.2 times measured would cover

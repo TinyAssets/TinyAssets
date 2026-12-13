@@ -63,7 +63,7 @@ import { sealedValues } from "../../sources/src/check";
 import {
   gatewaySlots, heldDeadlineMs, Hold, raced, weighedBody, weightSlots,
 } from "./held";
-import { timeout } from "./deadline";
+import { timeout } from "../../contract/src/deadline";
 import { redaction } from "./redact";
 import { RESEALED_HEADER } from "../../contract/src/egress";
 import {
