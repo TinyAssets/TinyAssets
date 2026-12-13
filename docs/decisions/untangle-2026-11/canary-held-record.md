@@ -24,6 +24,8 @@ This PR closes 1 and 3. Case 2 stays as it is on main (below).
   run and a held one alike, every field through `code`, `count`, `since` or `instant`: `?` for
   anything that is not a code, a number or a time. Nothing from the file can carry a newline,
   `::` or free text into the line. One printer, so the held line is the fresh line.
+  - Changed by `canary-full-run.md`: the record also keeps what the run's calls left (`calls`)
+    and what its cancel answered (`cancel`), each as codes, statuses and counts.
 - **A record of the wrong shape fails as code 13 with a fixed line**: `heldOf` holds the text
   to JSON, `at` a time, `passed` a boolean, `run` an object, and `move`, `receipt` and `owner`
   each an object or null. Its line names the file's path and that `--full` writes a new one,
@@ -33,6 +35,8 @@ This PR closes 1 and 3. Case 2 stays as it is on main (below).
   old shape is kept, which would be a shim for one record.
   - Changed by `canary-vendor-wait.md`: `--full` reads it, holds only a wait for its vendor's
     stated reset, and runs over anything else, a bad record too.
+  - Changed by `canary-full-run.md`: `heldOf` also holds `calls` and `cancel` each an object or
+    null, so a record without them is of the wrong shape.
 - **A record is held only within the day after its `at`, never before it** (`0 <= now - at`):
   a record from the future is not held, and the full run runs and writes over it. So no record
   of the right shape holds the canary past a day.

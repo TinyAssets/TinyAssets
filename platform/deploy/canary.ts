@@ -60,11 +60,12 @@
  *   then it reads the run's receipt (`run_status`), then reads the row back and removes that
  *   row alone by its etag, so it passes only when the engine reached both bash and the run's
  *   TinyAssets door (`canary-full-run.md`).
- *   Its line is its receipt's: its state, code and its error's size (never its text), the
- *   move's answer, when it was created, started and settled and its model requests and tokens;
- *   what its calls left, as codes; and, for one that failed, its owner's state
- *   (`canary.state`), as codes and counts, which name why it was never placed or failed. The
- *   record holds the line's fields, printed as codes, counts and times alone
+ *   Its line is its receipt's: its run and engine, or for one that failed its state, code
+ *   and its error's size (never its text); the move's answer; for one its canary stopped
+ *   waiting on, what its cancel answered; when it was created, started and settled and its
+ *   model requests and tokens; what its calls left, as codes; and, for one that failed, its
+ *   owner's state (`canary.state`), as codes and counts, which name why it was never placed or
+ *   failed. The record holds the line's fields, printed as codes, counts and times alone
  *   (`canary-held-record.md`). A full run that ended `vendor_limit` with a reset its vendor
  *   stated, after the run settled and still ahead, waits, never passes: its answer path is
  *   unproven, and its line names the reset from now. Its record is held until that reset
