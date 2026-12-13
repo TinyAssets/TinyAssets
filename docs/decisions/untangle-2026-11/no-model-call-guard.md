@@ -492,10 +492,11 @@ under `platform/` was read for a literal or cast holding a network value, an `an
 `mtls_certificates`, and each that merges cleanly was merged here uncommitted and the tree test
 run on it (`no-model-call-guard.retro10.log`): #6080, #6078, #6075, #6074, #6072 (its
 binder's `stub as unknown as BoundStub`, a Durable Object stub, which carries nothing), #6069
-and #6034 pass. #6082, #6077 and #5692 conflict with main: #6082's `Agent` is our type,
-#6077 changes the deploy kit, which is not read, and #5692 the starter's files. None binds
-those keys. Round 5's line read #6079's `dialog.showOpenDialog(asking, options)` as keeping
-its type; merged into main, it counts, and this PR names it (decision 6).
+and #6034 pass. #6082 and #5692 conflict with main: #6082's `Agent` is our type, and
+#5692 changes the starter's files. #6077 merged after (main 224ccdc05): it changes the deploy
+kit, which is not read, and the guard passes on the merge. None binds those keys. Round 5's line
+read #6079's `dialog.showOpenDialog(asking, options)` as keeping its type; merged into main, it
+counts, and this PR names it (decision 6).
 
 ## Owed
 
