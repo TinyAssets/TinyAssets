@@ -739,6 +739,7 @@ test("an agent's places are the owner's policy keyed by its name, set on its pag
   const preview = page.locator("main p", { hasText: "A run you start now:" });
   await preview.filter({ hasText: "in your TinyAssets sandbox" }).waitFor();
   // No places of its own and no default: every place is ticked.
+  await where.getByRole("checkbox", { name: PLACE.sandbox }).waitFor();
   assert.deepEqual(await where.getByRole("checkbox").evaluateAll((all) =>
     all.map((box) => [box.parentElement.innerText.trim(), box.checked])),
                    Object.values(PLACE).map((words) => [words, true]));

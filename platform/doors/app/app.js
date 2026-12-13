@@ -188,10 +188,10 @@ function runMoves(run, agent, after) {
     await after(moved);
   };
   const saved = (agent) => async () => {
-    await writePlaces((places) => fallbackSet(places, agent, true));
-    say(agent === null ? w`Saved: your agents use your key whenever no plan can.`
-      : w`Saved: ${agent} uses your key whenever no plan can.`);
-    await after(null);
+    await writePlaces((places) => fallbackSet(places, agent, true),
+                      agent === null ? w`Saved: your agents use your key whenever no plan can.`
+                        : w`Saved: ${agent} uses your key whenever no plan can.`,
+                      () => after(null));
   };
   return h("div", { class: "moves" },
     h("div", { class: "row" }, MOVES.map(([kinds, words]) => {
@@ -212,15 +212,31 @@ function runMoves(run, agent, after) {
 
 /**
  * The owner's `places` table as `change` makes it from the table held (`{}` when none), written
- * whole in their session: where their agents run and on what is their policy alone (ADR-040
- * decisions 2 and 3), and every choice the app offers is one such write. `change` reads the
- * table as it is now, so an override's or a pin's refuses what a stale screen drew (`keyedSet`).
+ * whole in their session, then `words` said and the screen drawn again (`after`): where their
+ * agents run and on what is their policy alone (ADR-040 decisions 2 and 3), and every choice the
+ * app offers is one such write. `change` reads the table as it is now, so an override's or a
+ * pin's refuses what a stale screen drew (`keyedSet`): then nothing is written, the owner is told,
+ * and the screen is drawn again as it stands.
  */
-async function writePlaces(change) {
+async function writePlaces(change, words, after) {
   const held = await call("policy");
   const { places = {}, ...rest } = held.policy;
+  let changed;
+  try {
+    changed = change(places);
+  } catch (error) {
+    if (!(error instanceof Changed)) {
+      throw error;
+    }
+    say([w`Not saved: that changed since this page was drawn, in another tab or on another `,
+      w`device. It is shown again as it stands now.`], "bad");
+    await after();
+    return;
+  }
   await call("policy/write", { expected_generation: held.generation,
-                               policy: { ...rest, places: change(places) } });
+                               policy: { ...rest, places: changed } });
+  say(words);
+  await after();
 }
 
 /**
@@ -238,8 +254,7 @@ function fallbackSet(places, agent, on) {
 
 /**
  * A place choice refused before its write: what the owner's policy holds there now is not what
- * the screen drew (another tab or device saved since), so nothing is written, and the screen is
- * drawn again as it stands (`report`).
+ * the screen drew (another tab or device saved since), so nothing is written (`writePlaces`).
  */
 class Changed extends Error {}
 
@@ -484,12 +499,6 @@ function paint(turn, ...children) {
  */
 function report(error) {
   if (error === STALE) {
-    return;
-  }
-  if (error instanceof Changed) {
-    say([w`Not saved: that changed since this page was drawn, in another tab or on another `,
-      w`device. It is shown again as it stands now.`], "bad");
-    redraw(place().section).catch(report);
     return;
   }
   if (error instanceof Refused && error.message === SESSION_NEEDED) {
@@ -821,11 +830,7 @@ function placesShown(places, facts, after) {
   const order = places.order ?? {};
   const warmShown = order.warm_first ?? facts.warm_first;
   const warm = h("input", { type: "checkbox", checked: warmShown });
-  const saved = (change, words) => async () => {
-    await writePlaces(change);
-    say(words);
-    await after();
-  };
+  const saved = (change, words) => () => writePlaces(change, words, after);
   return h("section", {},
     h("h2", {}, w`Where your agents run`),
     h("p", { class: "muted" }, [w`A run goes to the first place in its order that can take it, `,
@@ -1177,11 +1182,9 @@ async function sourceChoices(agent, after) {
       w`source, or waits for it. A key bills you at its provider.`]),
     action(w`Set the pin`, async () => {
       const at = chosen.value === "" ? null : choices[Number(chosen.value)][0];
-      await writePlaces((held) => ({ ...held,
-                                     sources: keyedSet(held.sources, agent, at, pin) }));
-      say(at === null ? w`Saved: ${agent} runs on your strongest plan.`
-        : w`Saved: ${agent} always runs on that source.`);
-      await after();
+      await writePlaces((held) => ({ ...held, sources: keyedSet(held.sources, agent, at, pin) }),
+                        at === null ? w`Saved: ${agent} runs on your strongest plan.`
+                          : w`Saved: ${agent} always runs on that source.`, after);
     }, report),
     h("label", {}, own, w` Use my key whenever no plan can, for ${agent}`),
     h("p", { class: "muted" }, places.metered?.fallback === true
@@ -1189,10 +1192,9 @@ async function sourceChoices(agent, after) {
       : [w`Only when no plan you connected can take its run, at any place: a key never runs `,
         w`for it otherwise.`]),
     action(w`Set the fallback`, async () => {
-      await writePlaces((held) => fallbackSet(held, agent, own.checked));
-      say(own.checked ? w`Saved: ${agent} uses your key whenever no plan can.`
-        : w`Saved: ${agent} uses your key only when you choose.`);
-      await after();
+      await writePlaces((held) => fallbackSet(held, agent, own.checked),
+                        own.checked ? w`Saved: ${agent} uses your key whenever no plan can.`
+                          : w`Saved: ${agent} uses your key only when you choose.`, after);
     }, report, { class: "quiet" }));
 }
 
@@ -1207,12 +1209,8 @@ async function placeChoices(agent, after) {
   const drawn = places.agents?.[agent] ?? null;
   const own = drawn?.places ?? null;
   const checks = placeChecks(facts, own ?? places.default_places ?? null);
-  const saved = (value, words) => async () => {
-    await writePlaces((held) => ({ ...held,
-                                   agents: keyedSet(held.agents, agent, value(), drawn) }));
-    say(words);
-    await after();
-  };
+  const saved = (value, words) => () => writePlaces(
+    (held) => ({ ...held, agents: keyedSet(held.agents, agent, value(), drawn) }), words, after);
   return h("section", {},
     h("h2", {}, w`Where it runs`),
     h("p", { class: "muted" }, own === null
@@ -1562,9 +1560,9 @@ async function askKeyOnly(lead) {
   }
   say([lead === null ? null : [lead, w` `], w`Use this key when no plan can?`], "good",
       action(w`Yes`, async () => {
-        await writePlaces((places) => fallbackSet(places, null, true));
-        say(w`Saved: your agents use your key whenever no plan can.`);
-        await redraw("sources");
+        await writePlaces((places) => fallbackSet(places, null, true),
+                          w`Saved: your agents use your key whenever no plan can.`,
+                          () => redraw("sources"));
       }, report),
       action(w`Not now`, async () => fill(notice), report, { class: "quiet" }));
 }
@@ -1677,10 +1675,10 @@ async function sources(arg = null) {
              metered.fallback_agents.map((agent, at) => [at === 0 ? null : w`, `,
                h("a", { href: `#agents/${encodeURIComponent(agent)}` }, agent)])),
          action(w`Save`, async () => {
-           await writePlaces((places) => fallbackSet(places, null, every.checked));
-           say(every.checked ? w`Saved: your agents use your key whenever no plan can.`
-             : w`Saved: your agents use your key only when you choose.`);
-           await redraw("sources");
+           await writePlaces((places) => fallbackSet(places, null, every.checked),
+             every.checked ? w`Saved: your agents use your key whenever no plan can.`
+               : w`Saved: your agents use your key only when you choose.`,
+             () => redraw("sources"));
          }, report)),
        h("section", {},
          h("h2", {}, w`An MCP server's key`),

@@ -54,8 +54,9 @@ what is owed.
 5. **A stale screen saves nothing** (review 6319126511). `writePlaces` reads the policy as it
    is now, so a save from a screen drawn before another tab's save would replace that save.
    `keyedSet` takes what the screen drew there and refuses (`Changed`) when the policy holds
-   something else; the app says so and draws the screen again, as a file saves against its
-   etag. One rule for every override and the pin, not a check per control.
+   something else; `writePlaces` then writes nothing, says so and draws the screen again, as a
+   file saves against its etag. One rule for every override and the pin, not a check per
+   control; every place write now says its words and redraws through `writePlaces`.
 6. **Cut**: naming the AI app a run is on, and its hand-off's state, is its own PR,
    `untangle/place-app-names` (Owed), as `place-app-2.md` named it if this one grew.
 
