@@ -181,4 +181,4 @@ owed rows join that branch, as the user asked: no gate system of our own here.
   reading the rows by `scripts/commitments.py`'s `rows` (`untangle/window-owed-check`).
 - [x] A check that fails when the gateway or the owner's object makes a model call of its
   own, outside a run's metered call, so `no-model-call` is proven
-  (`untangle/no-model-call-guard`, done by #6068: `no-model-call-guard.md`).
+  (`untangle/no-model-call-guard`, research first). Done by #6068.
