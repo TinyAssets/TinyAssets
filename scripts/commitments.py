@@ -69,7 +69,11 @@ def set_aside(root: Path) -> dict[str, list[str]]:
 
 
 def scheduled(root: Path) -> list[str]:
-    """Each unticked line's text, of `tasks.md` and of every decision log, in the tree at `root`."""
+    """Each unticked line's text, of `tasks.md` and of every decision log, in the tree at `root`.
+
+    The table's owed rule reads these files until no row is owed, so neither `tasks.md` (a keep
+    pending IQ2) nor the logs (`untangle/manifest-history`) may become a delete before then.
+    """
     return [text for _, ticked, text in owed_items((root / PLAN).read_text("utf-8"))
             if not ticked] + [text for *_, text in open_items(root)]
 

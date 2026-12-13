@@ -180,7 +180,8 @@ owed rows join that branch, as the user asked: no gate system of our own here.
 - [x] The window's runner refuses to open while a row of `docs/commitments.md` is owed,
   reading the rows by `scripts/commitments.py`'s `rows` (`untangle/window-owed-check`). Done
   there (`window-owed-check.md`): `python3 scripts/commitments.py` names each owed row by `rows`,
-  or fails when the table does not hold, and the real census's gate refuses on either.
+  or fails when the table does not hold, and the window's gate (run by hand to open the window,
+  then by the real census) refuses on either.
 - [ ] A check that fails when the gateway or the owner's object makes a model call of its
   own, outside a run's metered call, so `no-model-call` is proven
   (`untangle/no-model-call-guard`, research first).

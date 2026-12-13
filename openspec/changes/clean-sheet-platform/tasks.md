@@ -173,8 +173,9 @@ d3 §A10), held to the tree by `ci/guards/cutover.test.ts`.
   - Before it opens: `ci/guards/rules.ts` owes the cutover guard nothing (`manifest-content.md`),
     no row of `docs/commitments.md` is owed (`commitments-table.md`), and no manifest entry is
     marked `anchors`. The window's gate (`platform/ci/window.ts`) refuses while any is: the
-    founder runs it before Stripe or the old stack is touched (`checklist.md`), and the real
-    census runs it first, before any host (`window-owed-check.md`).
+    founder's run of it, before Stripe or the old stack is touched, opens the window
+    (`checklist.md`), and the real census runs it first, before any host, as the runner's
+    backstop inside the open window (`window-owed-check.md`).
   - The old platform's billing is turned off as the window opens (off without its Stripe
     secrets); every open Checkout Session completes or expires and its webhook is applied; then
     Stripe's endpoint (`/app/billing/webhook`) is disabled. No paid subscription exists (the
@@ -926,7 +927,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [ ] The manifest's guard checks the tree its edits leave, not their anchors
     (`untangle/manifest-content`, #5725); then its keeps of `ideas/`, `output/`, `templates/`
     and the untangle logs become deletes, and `contract/src/ids.ts` `REHEARSAL_OWNER` an edit
-    (call 18; `untangle/manifest-history`).
+    (call 18; `untangle/manifest-history`). The table's owed rule reads the logs and this file
+    (`scripts/commitments.py` `scheduled`) until no row is owed, so neither becomes a delete
+    before then.
   - [x] 1. The door serves the owner's `AGENTS.md` and skills to the user's own main agent as
     MCP prompts and resources, in place of the fixed client text and the starter paths it
     restates, and each profile names its instructions; research first, which main agents load

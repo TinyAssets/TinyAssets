@@ -240,13 +240,16 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   (untangle/manifest-split-files).
 - Founder question (not an owed item): IQ1 and IQ2 on the founder's page (`founder_batch.md`
   item 13). Each history keep is then confirmed or made a delete; a keep of history names what
-  goes for good, so only the founder's answer ends it.
+  goes for good, so only the founder's answer ends it. The table's owed rule reads `tasks.md`
+  and the decision logs (`scripts/commitments.py` `scheduled`) until no row of
+  `docs/commitments.md` is owed, so neither becomes a delete before then.
 - [x] The window opens only once `ci/guards/rules.ts` owes the cutover guard nothing
   (tasks.md §9 step 10). Until then only the deletion PR's own checks fail on a row left
   (`rules.ts`' edit takes the helper; `owed.ts`' takes `"cutover"` from `GUARDS`), inside
   the window. The window's runner refuses to open while a row is owed
-  (`untangle/window-owed-check`). Done there (`window-owed-check.md`): the real census's first
-  step, `platform/ci/window.ts`, refuses while `rules.ts` owes the cutover guard a row. The
+  (`untangle/window-owed-check`). Done there (`window-owed-check.md`): `platform/ci/window.ts`,
+  the founder's hand-run gate that opens the window and the real census's first step, refuses
+  while `rules.ts` owes the cutover guard a row. The
   site's three rows go before the window (`untangle/site-spec-links`).
 - [x] The window's runner refuses to open while a manifest entry is marked `anchors` too (section 7;
   untangle/window-owed-check). Done there: the same gate refuses while the kit's `anchored`

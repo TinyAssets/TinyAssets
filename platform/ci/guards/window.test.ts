@@ -1,9 +1,9 @@
 /**
- * The window's gate (`ci/window.ts`), which the real window's census runs before anything is made,
- * copied or routed (`import-window.yml`): it refuses while a row of `docs/commitments.md` is owed
- * or the table does not hold (`scripts/commitments.py`), while `ci/guards/rules.ts` owes the
- * cutover guard a row, and while a manifest entry is marked `anchors`, and it prints codes and
- * counts alone.
+ * The window's gate (`ci/window.ts`), run by hand before the window opens and again by the real
+ * census before anything is made, copied or routed (`import-window.yml`): it refuses while a row
+ * of `docs/commitments.md` is owed or the table does not hold (`scripts/commitments.py`), while
+ * `ci/guards/rules.ts` owes the cutover guard a row, and while a manifest entry is marked
+ * `anchors`, and it prints codes and counts alone.
  */
 import { spawnSync } from "node:child_process";
 

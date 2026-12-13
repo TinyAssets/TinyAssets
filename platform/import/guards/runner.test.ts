@@ -323,7 +323,7 @@ describe("the window's gate, before the real census reaches a host", () => {
   const steps = WORKFLOW.jobs.window.steps as { name?: string; if?: string; run?: string;
                                                 uses?: string; env?: Record<string, string> }[];
   const at = steps.findIndex((each) => each.name ===
-    "Refuse to open the window while a row is owed or an entry anchored");
+    "Hold the real census while a row is owed or an entry anchored");
 
   it("runs ci/window.ts on the checkout, no secret, before any step that reaches a host", () => {
     expect(at).toBeGreaterThan(steps.findIndex((each) => each.uses === "actions/checkout@v4"));
@@ -335,7 +335,7 @@ describe("the window's gate, before the real census reaches a host", () => {
     expect(steps[at]!.env).toBeUndefined();
   });
 
-  it("holds the real window's census alone, the step that opens the window", () => {
+  it("holds the real window's census alone, the runner's backstop inside the open window", () => {
     expect(steps[at]!.if).toBe("inputs.mode == 'census' && inputs.rehearsal == false");
   });
 });

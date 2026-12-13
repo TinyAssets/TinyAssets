@@ -187,13 +187,15 @@ jobs:
         with:
           node-version-file: platform/.node-version
 
-      - name: Refuse to open the window while a row is owed or an entry anchored
-        # The real window's census opens the window (tasks.md §9 step 10): before any host is made
-        # or reached, platform/ci/window.ts refuses while a row of docs/commitments.md is owed or
-        # the table does not hold, ci/guards/rules.ts owes the cutover guard a row, or a manifest
-        # entry is marked anchors, printing codes and counts alone. The later modes run inside the
-        # open window and are not held: a gate that shut midway would strand it, the old stack
-        # stopped. A rehearsal is not held: it runs before every row is proven.
+      - name: Hold the real census while a row is owed or an entry anchored
+        # The founder's hand-run gate opens the window (deploy/checklist.md, before Stripe or the
+        # old stack is touched); this is the runner's backstop inside the open window (tasks.md §9
+        # step 10): before any host is made or reached, platform/ci/window.ts refuses while a row
+        # of docs/commitments.md is owed or the table does not hold, ci/guards/rules.ts owes the
+        # cutover guard a row, or a manifest entry is marked anchors, printing codes and counts
+        # alone. A refusal here means the handback's step 2 (the checklist). The later modes are
+        # not held: a gate that shut after the census would strand the window. A rehearsal is not
+        # held: it runs before every row is proven.
         if: inputs.mode == 'census' && inputs.rehearsal == false
         run: node --experimental-strip-types --no-warnings platform/ci/window.ts
 

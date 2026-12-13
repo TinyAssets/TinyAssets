@@ -7,16 +7,20 @@ owed, while `ci/guards/rules.ts` owes the cutover guard a row, or while a manife
 
 ## Research
 
-- **When the window opens.** The real window's census (`import-window.yml` with `rehearsal`
-  false): step 10's first runner act. Its steps before any write are the dispatch's refusal
+- **When the window opens.** By hand: `checklist.md` disables Stripe's endpoint, stops the old
+  stack and takes the full backup before the census, so the founder's run of the gate, before
+  any of those, opens the window (decision 6). The real census (`import-window.yml` with
+  `rehearsal` false) is step 10's first runner act, inside the open window, and its gate is the
+  runner's backstop. Its steps before any write are the dispatch's refusal
   (inputs and secrets alone, no checkout), the checkout, the hosts' listing (read-only), setup-node,
   the bundle and the SSH key, all on the runner; the first write is `host.py ensure`'s Droplet and
   reserved IP. `window.sh` runs on that host, after the write, with no table or manifest in its
   stage. The deploy kit is not on the window's path until `routes`, inside it. So the refusal is
   a workflow step after checkout, before the hosts' listing.
 - **Only the real census.** Rehearsals run before every row is proven, by design. The later real
-  modes run inside the open window: a gate there could strand it midway, the old stack already
-  stopped, and `clean` must never be refused.
+  modes run after it: a gate there could strand the window midway, and `clean` must never be
+  refused. A census refusal strands nothing: no `routes` has run, so it is the handback's step 2,
+  the old stack's restart.
 - **Three lists, one reader each.** The table's is Python (`commitments.py` `rows`); the cutover
   guard's owed rows are TypeScript data (`ci/guards/rules.ts` `OWED`); the anchored entries are the
   kit's (`ci/kit/cutover.ts`). So the gate is a ci script beside the dry run, reading the two TS
@@ -47,14 +51,21 @@ owed, while `ci/guards/rules.ts` owes the cutover guard a row, or while a manife
    in an unticked line of `tasks.md` or of a decision log. The lines are `review_checks.py`'s
    `owed_items`; the decision logs' walk is its new `open_items`, which `--owed` now uses too. The
    `tasks.md`-only form goes (no row used it, and no line can be checked against it). The table's
-   State line says so.
+   State line says so. Since the rule reads `tasks.md` and the logs until no row is owed, neither
+   may become a delete before then: `scheduled`'s docstring, IQ2's line in `manifest-content.md`
+   and `untangle/manifest-history`'s in `tasks.md` say so (thread 4903122406).
 5. **`anchored`** is exported from the kit, the one definition the dry run and the gate share.
 6. **The founder's order:** `checklist.md` runs the gate before Stripe or the old stack is
-   touched, since those come before the census and no runner step precedes them.
+   touched, since those come before the census and no runner step precedes them; that run opens
+   the window. Nothing merges to main from it until the census, which checks out main, and a
+   census refusal is the handback's step 2 (thread 4903122394).
 7. **The `erasure` row** (thread 4902918268) promises erasure within the recovery window
    (`complete_at`, `RECOVERY_WINDOW_S`), the off-account copy included (`KEEP_DAYS`, derived from
    that window). Its new proof, `offsite.test.ts`'s bucket test, failed with `KEEP_DAYS` raised past
-   the window and with the window cut under the keep (both mutations here, restored).
+   the window and with the window cut under the keep (both mutations here, restored). The copy's
+   part holds while a night passes at least once in every `HIDE_NIGHTS` (seven), so the row says
+   so, cites the sync's hide test, and names the canary's `watch` (alarming past two nights,
+   `OVERDUE_MS`) as its live check (thread 4903122401).
 
 ## Found while building (Fact 17)
 

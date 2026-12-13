@@ -9,10 +9,11 @@
  *
  *   node --experimental-strip-types platform/ci/window.ts
  *
- * `import-window.yml` runs it in the real window's census, the step that opens the window, before
- * any host is made or reached; the founder runs it before the old stack stops
- * (`deploy/checklist.md`). The window's log may be public, so it prints one line of codes and
- * counts, and where to read what blocks it. It reaches nothing live.
+ * The founder runs it by hand before Stripe or the old stack is touched, and that run opens the
+ * window (`deploy/checklist.md`); `import-window.yml` runs it again in the real window's census,
+ * before any host is made or reached, the runner's backstop inside the open window. The window's
+ * log may be public, so it prints one line of codes and counts, and where to read what blocks
+ * it. It reaches nothing live.
  */
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
