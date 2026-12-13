@@ -948,7 +948,10 @@ function opaque(type: ts.Type, checker: ts.TypeChecker): boolean {
  * narrowing's, which hand nothing on.
  */
 function writtenNever(expression: ts.Expression, checker: ts.TypeChecker): boolean {
-  const node = ts.skipParentheses(expression);
+  let node = expression;
+  while (ts.isParenthesizedExpression(node)) {
+    node = node.expression;
+  }
   if (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) {
     return (checker.getTypeFromTypeNode(node.type).flags & ts.TypeFlags.Never) !== 0;
   }
