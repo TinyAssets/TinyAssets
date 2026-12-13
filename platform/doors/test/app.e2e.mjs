@@ -12,6 +12,8 @@
 // PLAYWRIGHT_BROWSERS_PATH): with either missing the run fails, never skips.
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { statfsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
@@ -19,6 +21,7 @@ import { isDeepStrictEqual } from "node:util";
 import { chromium } from "playwright";
 
 import { installed } from "../../ci/deps.ts";
+import { callersFolder, TMPFS } from "../../ci/temp.ts";
 import { EGRESS_HOST, EGRESS_ORIGIN } from "../../contract/src/egress.ts";
 import { CANARY_ONLY, MAINTENANCE } from "../../contract/src/control.ts";
 import {
@@ -34,6 +37,8 @@ import { HAND_OFF_HOSTS, startDoors } from "./e2e-doors.mjs";
 import { AUTHKIT } from "./fake-providers.ts";
 
 installed();
+/** The temp folder the test's caller named, if any, read before `startDoors` chooses one. */
+const CALLERS = callersFolder(process.env);
 const UPSTREAM = AUTHKIT.OWNER_ISSUER;
 const SOURCE_AUTH = "https://auth.test";
 const WHO = `user_${randomBytes(16).toString("hex")}`;
@@ -349,6 +354,13 @@ async function report(start, body) {
   assert.equal(answer.status, 200, await answer.clone().text());
   return answer.json();
 }
+
+test("keeps the doors' storage in memory on Linux, unless the test's caller named a temp folder",
+     () => {
+  // Miniflare keeps every binding's storage under `os.tmpdir()`, which `startDoors` chose.
+  assert.ok(process.platform !== "linux" || CALLERS !== undefined
+            || statfsSync(tmpdir()).type === TMPFS, tmpdir());
+});
 
 test("the owner signs in: the code leaves the address bar first, and a session is kept",
      { timeout: 120_000 }, async () => {
