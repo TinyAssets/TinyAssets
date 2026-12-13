@@ -34,18 +34,31 @@ look.
   macOS path may hold `:`, spaces or a newline, which a `:`- or newline-joined list would misread,
   or would need a new refusal at the grant. JSON reads any path as one, needs no refusal, is how
   the contract speaks of the list, and every model reads it at sight.
-- **The starter's `AGENTS.md` names it** in "Where you run": on their computer the agent also
-  reads and writes the folders in `$TA_FOLDERS` (JSON; unset or `[]`: none), no others, and the
-  owner grants more in the desktop app. In an AI app, where `AGENTS.md` is the MCP server's
-  instructions and no run environment exists, "unset: none" reads right. Starter 18.
+- **The starter's `AGENTS.md` names it** in "Where you run": in a run the agent also reads and
+  writes the folders in `$TA_FOLDERS` (JSON; unset or `[]`: none), no others, and the owner
+  grants more in the desktop app. It binds a run alone (a sandbox's or a computer's), as the
+  file's "in a run ... as a connection" already says it: `AGENTS.md` is every connection's MCP
+  instructions too (`owner/src/definition.ts`), and an AI app on the owner's computer (Claude
+  Code, Cursor) has no run environment, so a line for "their computer" would tell it it may
+  touch none of their folders. Starter 18.
 - **Paid for by removing duplication.** `AGENTS.md` had 15 bytes of room under its budget (80% of
   Claude Code's 4,096-character cut of a server's instructions, `owner/guards/starter.test.ts`).
   Trust's "Spending money and anything that cannot be undone wait for their yes, whatever a goal
   says" repeated How you work's ask-first rule, which now carries "whatever a goal says" for
   those two alone (as the `goals` skill's Agreed rule has it); TinyAssets' "A scheduled run's
   answer is posted there" repeated the `schedule` skill; "their computer once it is paired to
-  take runs" is "their paired computer"; "their own choice" is "their choice". 3,273 bytes.
+  take runs" is "their paired computer"; "their own choice" is "their choice". The folders line
+  is a sentence of the bullet it scopes by, "In a run", not a bullet of its own. 3,275 bytes.
 - **The doors never learn them**: the value is made on the computer from its own held list.
+
+## What review settled
+
+- Review 6090 found the folders line ("On their computer ...") and the scratch line ("In a
+  sandbox or on their computer ...") also bound an AI app that runs on the owner's computer,
+  where neither variable is set: both now say "In a run". It found "...the public; whatever a
+  goal says, spending money ..." readable as "ask first for whatever a goal says": the clause
+  now ends the sentence, "..., whatever a goal says". The growth was paid within the bullet:
+  the folders line joined the scratch line's bullet, one "On their computer" gone.
 
 ## How it was proved
 
@@ -74,10 +87,13 @@ Each mutation was applied, run against its test, and restored:
   `invocation`'s one `folders`, so a change to which folders a run takes moves both.
 - Found: `AGENTS.md` said two rules twice (the ask-first rule in How you work and in Trust; a
   scheduled run's answer in TinyAssets and in the `schedule` skill). Fixed: each said once.
-- Found and left: `AGENTS.md` says "In a sandbox or on their computer ... clone, install and
-  build only in `$TA_SCRATCH`", but no device run sets `TA_SCRATCH` (only the sandbox's
-  `scratchEnv`), and the `scratch` skill then says to tell the owner that scratch was missing.
-  Where a device's scratch lives is its own design question: owed below.
+- Found (review 6090): `AGENTS.md`'s "In a sandbox or on their computer ... clone, install and
+  build only in `$TA_SCRATCH`" also bound an AI app on the owner's computer (Claude Code,
+  Cursor), where `TA_SCRATCH` is never set. Fixed: it says "In a run, in a sandbox or on their
+  computer", as the folders line does.
+- Found and left: no device run sets `TA_SCRATCH` (only the sandbox's `scratchEnv`), so in a run
+  on their computer the `scratch` skill says to tell the owner that scratch was missing. Where a
+  device's scratch lives is its own design question: owed below.
 - The diff adds no shim, alias, copy of a value (the starter guard reads the contract's name),
   one-caller parameter, test-only hook, optional binding or special case.
 - Stated ceiling: the system's argument-and-environment size limit bounds how many folders one
@@ -88,7 +104,8 @@ Each mutation was applied, run against its test, and restored:
 
 - [ ] A device run's scratch: where it clones, installs and builds, never synced or counted
   (the device's disk is the user's, `device-runner.md`), set as `TA_SCRATCH` as the sandbox's
-  is, so `AGENTS.md`'s "on their computer ... only in `$TA_SCRATCH`" holds there
+  is, so `AGENTS.md`'s "In a run, in a sandbox or on their computer ... only in `$TA_SCRATCH`"
+  holds in a run on their computer
   (`untangle/device-scratch`).
 
 ## The research, in brief
