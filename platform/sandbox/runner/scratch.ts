@@ -2,13 +2,13 @@
  * The sandbox's scratch area and its disk (the scratch-versus-storage design, 2026-11-03):
  * where an agent clones, installs and builds, apart from the owner's files.
  *
- * - **Scratch** is `/scratch/<agent>`, one directory an agent, root's at the top and group
- *   `ta`'s below (setgid, group-writable, as `/workspace`), so every run user of the sandbox
- *   may work in it. It is never synced and never counted in the owner's storage: it is
- *   bounded only by the sandbox's own disk, a vendor limit (E2B's per plan, the same on every
- *   tier). It is kept between runs in the paused sandbox as a cache. A run's engine is told
- *   where it is (`TA_SCRATCH`, and the MCP door's instructions), and its tools' caches go
- *   there (`SCRATCH_ENV`).
+ * - **Scratch** is `/scratch/<agent>` (`SANDBOX.scratch`, the core's `scratchOf`), one
+ *   directory an agent, root's at the top and group `ta`'s below (setgid, group-writable, as
+ *   `/workspace`), so every run user of the sandbox may work in it (`madeScratch`). It is
+ *   never synced and never counted in the owner's storage: it is bounded only by the sandbox's
+ *   own disk, a vendor limit (E2B's per plan, the same on every tier). It is kept between runs
+ *   in the paused sandbox as a cache. A run's engine is told where it is, and its tools'
+ *   caches go there, by the run's one environment (`core/engine.ts` `SCRATCH_ENV`).
  * - **Pressure.** Before a run starts, the disk's free space is read (`statfs`). Below the
  *   low water (a tenth of the disk, past the runner's reserve), the least recently used
  *   agents' scratch goes first, never a live run's agent, until the free space is back above
@@ -28,7 +28,11 @@ import { closeSync, existsSync, mkdirSync, openSync, readdirSync, renameSync, rm
          statfsSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-export const SCRATCH = "/scratch";
+import { scratchOf } from "./core/layout";
+import { safeDirs } from "./core/fsafe";
+import { SANDBOX } from "./sandbox";
+import { shared } from "./users";
+
 /**
  * The runner's own room on the disk: its run state and the sessions staged for sync-out at a
  * run's end. A technical ceiling: what a run stages is the sessions the owner's files do not
@@ -46,18 +50,15 @@ export const RESERVE_BYTES = 256 * 1024 * 1024;
  */
 const LOW_WATER_SHARE = 0.1;
 
-/** The tools' caches, pointed into an agent's scratch (their own names, as data). */
-export const SCRATCH_ENV: Readonly<Record<string, string>> = Object.freeze({
-  TA_SCRATCH: "{scratch}",
-  XDG_CACHE_HOME: "{scratch}/.cache",
-  npm_config_cache: "{scratch}/.cache/npm",
-  PIP_CACHE_DIR: "{scratch}/.cache/pip",
-});
-
-/** The run's environment additions for `agent`'s scratch at `dir`. */
-export function scratchEnv(dir: string): Record<string, string> {
-  return Object.fromEntries(Object.entries(SCRATCH_ENV)
-    .map(([name, value]) => [name, value.replaceAll("{scratch}", dir)]));
+/**
+ * `agent`'s scratch made where it is not: the area root's, the agent's root's and group `ta`'s
+ * (setgid, group-writable), so every run user of the sandbox may work in it. Its path.
+ */
+export function madeScratch(agent: string): string {
+  const dir = scratchOf(SANDBOX, agent);
+  safeDirs("/", SANDBOX.scratch, 0o755);
+  safeDirs(SANDBOX.scratch, dir, 0o2775, { uid: 0, gid: shared() });
+  return dir;
 }
 
 export interface Disk {

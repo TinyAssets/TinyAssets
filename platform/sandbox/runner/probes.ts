@@ -57,7 +57,7 @@ import { EGRESS_COMMAND, egressCommand, NARROWED_NETWORK, OPEN_NETWORK } from ".
 import { DOORS, openForwarder } from "./forward";
 import { remove, safeDirs, safeWrite } from "./core/fsafe";
 import { loginArgv, onTerminal, plain, type Prompt, prompted } from "./core/login";
-import type { Layout } from "./core/layout";
+import { type Layout, scratchOf } from "./core/layout";
 import { agentFolder, skillsOf } from "./core/project";
 import { engineEnv } from "./core/engine-env";
 import { homeOf, record, sortedWalk, storeDir, systemOf } from "./core/session";
@@ -67,6 +67,7 @@ import { type Captured, mcpLeg, mcpReply, outsideConnects, PROBE_TOOL, reply, ty
          routeVerdict, type ToolCall } from "./route";
 import { giveTree, loginFiles, withRunUser } from "./run-user";
 import { binPath, SANDBOX, TERMINAL } from "./sandbox";
+import { madeScratch } from "./scratch";
 import { asUser, shared } from "./users";
 
 /**
@@ -457,7 +458,7 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
         const argv = [call.argv[0]!, ...extra, ...call.argv.slice(1)];
         const probe = spawnBounded(["strace", "-f", "-qq", "-e", "trace=connect", "-o", trace,
                                     "--", ...asUser(as, [shared()], argv)], {
-          cwd: call.cwd, env: { ...call.env, TMPDIR: join(home, "tmp") },
+          cwd: call.cwd, env: call.env,
           stdio: [call.stdin === null ? "ignore" : "pipe", "pipe", "pipe"] }, ROUTE_PROBE_MS);
         const { child } = probe;
         let session: string | null = null;
@@ -508,6 +509,8 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
       writeFileSync(`${dir}/agent.json`, JSON.stringify({ engine: rec.id, scopes: [] }));
       writeFileSync(`${dir}/AGENTS.md`, "# Route probe\n\nReply with the word OK.\n");
     }
+    // Its agent's scratch, which its environment names, made as a run's is.
+    madeScratch(first.agent);
     const one = await turn(first, false, [], SANDBOX);
     turns.push(one);
     if (one.exit !== 0 || !one.answered) {
@@ -575,6 +578,7 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
   } finally {
     remove(agentDir(SANDBOX));
     remove(ELSEWHERE.workspace);
+    remove(scratchOf(SANDBOX, first.agent));
     for (const rel of existsSync(store) ? sortedWalk(store) : []) {
       if (!had.has(rel)) {
         remove(join(store, rel));  // the probe's own sessions and its fake sign-in

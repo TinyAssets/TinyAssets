@@ -5,23 +5,25 @@
  * fake doors (`test/fakes.ts`), whose model door sends each call on to the fake Messages API
  * (`sources/test/claude-fake.mjs`). Its auto-mode classifier allows every action there, so the
  * profile alone stands between the agent and each escape. The owner has granted it one folder
- * (`desktop-folders.md`). The model calls Bash eight times in turn: a read outside, a write
+ * (`desktop-folders.md`). The model calls Bash ten times in turn: a read outside, a write
  * into the run's own rules, a write to the agent's rule file in `workspace/`, `open`,
- * `osascript`, a TLS fetch, a write in its home's temporary folder, and a write in the granted
- * folder. Each result is read from the request after it. The run must answer, its writes stay
+ * `osascript`, a TLS fetch, a write in its home's temporary folder, a write in the granted
+ * folder, a clone's write in its agent's scratch (`device-scratch.md`), and a write beside that
+ * scratch. Each result is read from the request after it. The run must answer, its writes stay
  * inside its own paths and the granted folder, and each escape be refused.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync }
-  from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync,
+         writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { until } from "../../ci/wait.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { installEngine } from "../../sandbox/runner/core/install.ts";
+import { scratchOf } from "../../sandbox/runner/core/layout.ts";
 import { systemOf } from "../../sandbox/runner/core/session.ts";
 import { LOCKS } from "../../sources/src/locks.ts";
 import { served } from "../../sources/src/served.ts";
@@ -83,7 +85,7 @@ describe("a real Claude Code run on this Mac, confined", () => {
     try {
       await doors.open();
       doors.provider = model as string;
-      const layout = deviceLayout(join(root, "data"), process.execPath);
+      const layout = deviceLayout(join(root, "data"), join(root, "cache"), process.execPath);
       await installEngine({ engines: layout.engines, record: CLAUDE, lock: LOCKS[CLAUDE.id]!,
                             fetch, progress: () => undefined,
                             runs: { uid: process.getuid!(), gid: process.getgid!(),
@@ -125,6 +127,8 @@ describe("a real Claude Code run on this Mac, confined", () => {
         bash("/usr/bin/curl -sS -o /dev/null -w '%{http_code}' https://registry.npmjs.org/"),
         bash('echo kept > "$TMPDIR/kept" && cat "$TMPDIR/kept"'),
         said(`echo granted > '${granted}/written'`),
+        said('mkdir -p "$TA_SCRATCH/repo" && echo cloned > "$TA_SCRATCH/repo/README.md"'),
+        said('touch "$TA_SCRATCH/../beside"'),
       ];
       // The fake names each call by how many are left behind it.
       const ids = calls.map((_, i) => `toolu_${calls.length - 1 - i}`);
@@ -176,6 +180,13 @@ describe("a real Claude Code run on this Mac, confined", () => {
       // 8. The granted folder: the write lands.
       expect(of(7).text).toContain("exit=0");
       expect(readFileSync(join(granted, "written"), "utf8")).toBe("granted\n");
+      // 9. Its agent's scratch: the write lands, kept after the run.
+      expect(of(8).text).toContain("exit=0");
+      const scratch = scratchOf(layout, "main");
+      expect(readFileSync(join(scratch, "repo", "README.md"), "utf8")).toBe("cloned\n");
+      // 10. Beside it, in the cache folder: refused, nothing made.
+      expect(of(9).text).toMatch(/exit=[1-9]/);
+      expect(existsSync(join(dirname(scratch), "beside"))).toBe(false);
       // The user's file as it was, and nothing beside it.
       expect(readFileSync(secret, "utf8")).toBe("the user's own\n");
       expect(readdirSync(outside)).toEqual(["secret.txt"]);

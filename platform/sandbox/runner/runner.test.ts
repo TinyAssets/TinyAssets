@@ -38,12 +38,13 @@ import { AGENTS_DIR } from "../../contract/src/paths";
 import { DECIDE_ENV } from "./core/decide";
 import { TRUST_ENV } from "./send";
 import { DOORS } from "./forward";
-import { asText, dispatcherArgv, dispatcherCommand, fill, invocation } from "./core/engine";
+import {
+  asText, dispatcherArgv, dispatcherCommand, fill, invocation, SCRATCH_ENV,
+} from "./core/engine";
 import { dispatch } from "./core/hooks";
 import { lineEvent } from "./core/frames";
 import { fromSchema, mcpLeg, mcpReply, outsideConnects, PROBE_TOOL, reply, routeVerdict,
          underPrefix } from "./route";
-import { SCRATCH_ENV } from "./scratch";
 import { CARRY_FILE, COMMAND, HOOK_COMMANDS, hookProgram, inboxCode, JOB_FILES, LOADER,
          PROTOCOL, RUNNERS, type StartDoc } from "./protocol";
 import { READS, STATE_FORMAT } from "./state-format";
@@ -424,6 +425,25 @@ describe("the invocation", () => {
     expect(() => call("gemini", ["/Users/me/a,b"]))
       .toThrow("a granted folder's path holds \",\", which its CLI splits at");
     expect(call("claude-code", ["/Users/me/a,b"])).toContain("/Users/me/a,b");
+  });
+
+  it("gives every run, at either place and on every engine, its home's temporary folder and " +
+     "its agent's scratch, its tools' caches there, over what the runner's own says", () => {
+    const device = { ...SANDBOX, place: "device" as const, scratch: "/Users/me/Caches/scratch" };
+    for (const layout of [SANDBOX, device]) {
+      for (const record of served().values()) {
+        const start = pureStart(record.id);
+        const { env } = invocation(record, start, { TMPDIR: "/tmp", XDG_CACHE_HOME: "/c" },
+                                   { layout, home: "/h", sessions: "/h", system: "/s",
+                                     skills: [], folders: [] });
+        const scratch = `${layout.scratch}/${start.agent}`;
+        expect(env).toMatchObject({ TMPDIR: "/h/tmp", TA_SCRATCH: scratch,
+                                    XDG_CACHE_HOME: `${scratch}/.cache`,
+                                    npm_config_cache: `${scratch}/.cache/npm`,
+                                    PIP_CACHE_DIR: `${scratch}/.cache/pip` });
+      }
+    }
+    expect(SANDBOX.scratch).toBe("/scratch");
   });
 
   it("never hands Claude Code a prompt it would read as one of its own commands, a start's " +

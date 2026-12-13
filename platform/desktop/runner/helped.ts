@@ -23,7 +23,7 @@ import { sha256Hex } from "../../contract/src/digest.ts";
 
 import { confinement } from "./confine.ts";
 import { DeviceRunner } from "./device.ts";
-import { dataFolder, deviceLayout, deviceSystem } from "./layout.ts";
+import { cacheFolder, dataFolder, deviceLayout, deviceSystem } from "./layout.ts";
 import { type Down, KEY_STAND_IN, lines, relayedFetch, type Up } from "./relay.ts";
 import { exitStopped } from "./stop.ts";
 
@@ -76,7 +76,8 @@ process.on("SIGTERM", () => exitStopped(opened));
 /** The runner, opened at the device's layout, its install's state as the helper proved it. */
 async function open(o: Extract<Down, { type: "open" }>): Promise<DeviceRunner> {
   // Its hooks run on the Node it runs on: the install's, which the helper starts it by.
-  const layout = deviceLayout(dataFolder(deviceSystem(), process.env), process.execPath,
+  const layout = deviceLayout(dataFolder(deviceSystem(), process.env),
+                              cacheFolder(deviceSystem(), process.env), process.execPath,
                               o.engines);
   opened = await DeviceRunner.open({
     layout, key: KEY_STAND_IN, fetch: relay.fetch,

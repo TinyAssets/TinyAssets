@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { diskLow, diskOf, keepReserve, letGoSessions, markUsed, pruneScratch, readIndex,
-         RESERVE_BYTES, scratchCleared, scratchEnv, writeOrRelease } from "./scratch";
+         RESERVE_BYTES, scratchCleared, writeOrRelease } from "./scratch";
 import { disk } from "./test/harness";
 
 const DAY = 86_400_000;
@@ -123,11 +123,6 @@ describe("what the agent and the user are told", () => {
     expect(scratchCleared({ evicted: [], freed_bytes: 0,
                             disk: { free_bytes: 1, total_bytes: 1, free_inodes: 1,
                                     total_inodes: 1 } })).toBeNull();
-  });
-
-  it("points the run's caches into its scratch", () => {
-    expect(scratchEnv("/scratch/main")).toMatchObject({ TA_SCRATCH: "/scratch/main",
-                                                        XDG_CACHE_HOME: "/scratch/main/.cache" });
   });
 });
 

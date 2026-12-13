@@ -17,7 +17,7 @@ import { COMMAND_MS } from "../../sandbox/runner/protocol.ts";
 import { safeDirs, safeRead, safeWrite } from "../../sandbox/runner/core/fsafe.ts";
 import { installedAt } from "../../sandbox/runner/core/layout.ts";
 import { statesHold } from "../../sandbox/runner/core/login.ts";
-import { engineEnv, homeDirs } from "../../sandbox/runner/core/engine-env.ts";
+import { engineEnv, homeDirs, homeTmp } from "../../sandbox/runner/core/engine-env.ts";
 import { homeOf } from "../../sandbox/runner/core/session.ts";
 import { spawnBounded } from "../../sandbox/runner/core/spawn.ts";
 
@@ -41,14 +41,6 @@ export function engineHome(layout: DeviceLayout, rec: Served): string {
   homeDirs(home, rec);
   homeKeychain(home);
   return home;
-}
-
-/**
- * An engine home's own temporary folder, which the core's `homeDirs` makes: each of its
- * commands' `TMPDIR` here, a run's and an engine's own command's alike.
- */
-export function homeTmp(home: string): string {
-  return join(home, "tmp");
 }
 
 /**

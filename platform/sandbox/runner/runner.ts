@@ -118,9 +118,9 @@ import { remove, safeDirs, safePieces, safeRead, safeWrite, walkFiles } from "./
 import { alive, holderLine, liveHolder, withLock } from "./core/pid-lock";
 import { definitionRefusal, homeEnvFile, projectEnvRefusal, secretAtoms } from "./core/guards";
 import { agentFolder, project, skillsOf } from "./core/project";
-import { diskLow, type DiskLow, diskOf, keepReserve, letGoSessions, low, markUsed,
-         pruneScratch, readIndex, RESERVE_BYTES, SCRATCH, scratchCleared, type ScratchCleared,
-         scratchEnv, writeOrRelease } from "./scratch";
+import { diskLow, type DiskLow, diskOf, keepReserve, letGoSessions, low, madeScratch,
+         markUsed, pruneScratch, readIndex, RESERVE_BYTES, scratchCleared,
+         type ScratchCleared, writeOrRelease } from "./scratch";
 import { credentialShaped, loginArgv, onTerminal, pastedLine, plain, type Prompt,
          prompted, statesHold } from "./core/login";
 import {
@@ -600,7 +600,7 @@ function lockSudo(): void {
  * (a node is no file root runs or reads as code; a link's own mode means nothing).
  */
 const WRITABLE: readonly string[] = Object.freeze(["/proc", "/sys", WORKSPACE, SANDBOX.homes,
-                                                   SYNC_HOME, SCRATCH]);
+                                                   SYNC_HOME, SANDBOX.scratch]);
 /**
  * Every path another user may write made root's alone, then checked: anything left fails
  * `prepare` loudly. E2B's base image boots with root's own programs world-writable
@@ -1547,17 +1547,15 @@ function liveStarts(start: StartDoc, run: string): StartDoc[] {
  * agent), and the agent's marked used now. What went, in plain words for the agent and the
  * user, or null.
  */
-function scratchFor(start: StartDoc, live: readonly StartDoc[]):
-    { dir: string; notice: ScratchCleared | null } {
-  const dir = `${SCRATCH}/${start.agent}`;
-  safeDirs("/", SCRATCH, 0o755);
+function scratchFor(start: StartDoc, live: readonly StartDoc[]): ScratchCleared | null {
+  safeDirs("/", SANDBOX.scratch, 0o755);
   const index = readIndex(SCRATCH_INDEX);
-  const pruned = pruneScratch(SCRATCH, index, Date.now(),
+  const pruned = pruneScratch(SANDBOX.scratch, index, Date.now(),
                               new Set(live.map((each) => each.agent)));
-  safeDirs(SCRATCH, dir, 0o2775, { uid: 0, gid: shared() });
+  madeScratch(start.agent);
   writeOrRelease(() => markUsed(index, start.agent, Date.now()), RESERVE);
   keepReserve(RESERVE);
-  return { dir, notice: scratchCleared(pruned) };
+  return scratchCleared(pruned);
 }
 
 /**
@@ -1700,9 +1698,9 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
       throw new Error(`the agent ${start.agent} has no definition in the sandbox`);
     }
     const live = liveStarts(start, run);
-    const scratch = scratchFor(start, live);
-    if (scratch.notice !== null) {
-      outbox.push(scratch.notice);
+    const cleared = scratchFor(start, live);
+    if (cleared !== null) {
+      outbox.push(cleared);
     }
     const pressed = await sessionsRoom(start, run, known);
     if (pressed !== null) {
@@ -1780,8 +1778,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
           await forwarderUp();
           process.umask(0o002);
           const cliRun = spawnBounded(asUser(as, [shared()], call.argv), {
-            cwd: call.cwd, env: { ...call.env, TMPDIR: join(home, "tmp"),
-                                  ...scratchEnv(scratch.dir) },
+            cwd: call.cwd, env: call.env,
             stdio: [call.stdin === null ? "ignore" : "pipe", "pipe", "pipe"] },
           Number.POSITIVE_INFINITY);
           const { child } = cliRun;
