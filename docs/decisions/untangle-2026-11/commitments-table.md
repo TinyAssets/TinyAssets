@@ -108,10 +108,11 @@ owed rows join that branch, as the user asked: no gate system of our own here.
 - `tasks.md` Step 5's items 2 (`untangle/agent-hooks`) and 6 (`untangle/mcp-keys`) read open,
   though `agent-hooks.md` and `mcp-keys.md` are as built, with only live checks owed. Both are
   ticked, each naming its log.
-- `place-app.md` puts the app's steer before a sandbox opens after the cutover, but ADR-040
-  decision 5 is a placement commitment, and the founder's gate holds every row before the
-  window. The `place-steer` row stays owed, so the window waits until it is built or the
-  founder strikes the row. The table records the conflict and settles nothing.
+- `place-app.md` put the app's steer before a sandbox opens after the cutover. That was our
+  own cut, not the founder's, and ADR-040 decision 5 is a placement commitment that the
+  founder's gate holds before the window. So the steer moves before the window, in
+  `place-app.md`'s owed lines and `tasks.md` PL9, and the `place-steer` row stays owed until
+  `untangle/place-app-2` builds it.
 
 ## Retro-check (Fact 17)
 

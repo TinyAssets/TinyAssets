@@ -875,8 +875,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     fallback switch, each written to the owner's policy; `test:app` (`untangle/place-app`: its
     minimal cut before the founder's try is built, each run's place and state, the devices
     screen, "Move to…" a waiting run and the waiting run's offer, `place-app.md`; "Move to" a
-    vendor's own agent in `fix/place-app-nits`; the rest after the cutover,
-    `untangle/place-app-2`, owed there).
+    vendor's own agent in `fix/place-app-nits`; the steer before a sandbox opens before the
+    window, as `docs/commitments.md`'s `place-steer` row holds it, and the rest after the
+    cutover, `untangle/place-app-2`, owed there).
 - [ ] The data shapes already known to be wrong, fixed before real data, as decided in d3 §P
   (list3 P48), each in its own lane PR:
   - rooms and room members with opaque ids, in lane O after T1c and before S4: built in
