@@ -179,7 +179,7 @@ so it cannot single out `meter.ts`.
      `fail(): never`, hands nothing on (review 6320894978). And a value that carries nothing
      counts where it is cast down to such a type (`narrows`, review 6320990701's one rule,
      replacing round 14's list of opaque source types): the type taken fits the value's, and the
-     value's does not fit it, a type parameter read as its bound. The compiler allows that only
+     value's does not fit it, a generic type read as its bound (`boundOf`). The compiler allows that only
      through a cast, whatever the value's type, so it fails closed: a catch's
      `(e as typeof fetch)(url)`, and `object`, `{}`, `Object`, `Function`,
      `{ name: string }` and a `T` cast to `typeof fetch`, each count, with
@@ -199,10 +199,20 @@ so it cannot single out `meter.ts`.
    So `send.ts`'s `pool` handed to a function typed by our interface, or `any`, returned as
    that type, stored into such a field, handed to `(p: Dispatcher | { close() })`, or
    assigned into a context by `Object.assign`, is one reach. A generic type's use is walked
-   as its declaration and arguments, so the walks end. This one rule replaces round 3's
+   as its declaration and arguments, so the walks end. A generic type itself (a type
+   parameter, an indexed access, a conditional: `generic`) is read as its bound, the
+   compiler's base constraint (`boundOf`), by every test of a type: what can open or hand
+   (`canOpen`, `hands`, both through `within`), narrow (`narrows`) or take (`escapes`) a value
+   typed `P extends Dispatcher`, `P["pool"]` or `Deps[K]` is what its bound can (review
+   6321147021: `within` walked only unions, intersections and objects, so such a value never
+   carried, and `<P extends Dispatcher>(pool: P) => viaAny(pool)`, `(pool as any).request(o)`
+   or `console.log("x", { pool })` in the generic counted nothing; a carrier cast to an
+   indexed access, `pool as P["f"]`, counted nothing either, since `escapes` read only a type
+   parameter taken as its bound). This one rule replaces round 3's
    partial ones. The handed fetch stays, since a function handed on is the same value. The
    `any` file scope goes: an `any` holding a carrier now comes from a counted conversion or
-   an untyped load, so a module opener's name on `any` is a record's field (`card.request`).
+   an untyped load, a carrier typed by a generic included, so a module opener's name on `any`
+   is a record's field (`card.request`).
    Not a reach: a function of ours with a body (read where its body is: `trustedFetch`,
    `sendWith(...)`), a binding's fetch (`Fetcher.fetch`, a service or Durable Object stub: a
    Worker of ours; decision 4 holds that no config binds a `Fetcher` that is not) read off a
@@ -319,7 +329,8 @@ so it cannot single out `meter.ts`.
    a child's stdio pipe cast down to a network socket. Nothing opened there (the pipe was a
    counted site where it was read as lines), so it is a false count in substance, fixed at its
    source: the pipe is typed as the `Duplex` it is used as, and the helper's count goes from 5
-   to 4. Compiling and
+   to 4. Round 16's generic reading (decision 3) adds none: the tree test passes with every
+   count as it was. Compiling and
    typing all of it takes 18 to 31 s on a loaded four-core host,
    past the ci/guards medium budget (4 x 3,883 ms), so the tree test is tagged large
    (`ci/classes.ts`), as the doors' answer reads are, and runs in the sizes leg; the probes
@@ -552,6 +563,29 @@ value's type:
 - `narrows` reads a type parameter as itself, not its bound: the probe misses lines 55 and 56.
 - The helper casts its runner's stdio pipe to net's `Socket` again: 6 reaches, 4 allowed
   (`Readable | Writable handed on` at the cast, `Socket handed on` where it is read as lines).
+
+Review 6321147021's (`no-model-call-guard.mutations16.log`), a generic type read as its bound
+(`boundOf`) by every test of a type:
+
+- M129: a new `core/relay.ts` generic hands its `P extends Dispatcher` to a function of ours
+  whose parameter is `any`, which sends `/v1/messages`; `send.ts` calls it with its pool (the
+  review's case): fails, `relay.ts` 1 reach, 0 allowed (`P handed on`).
+- M130: `send.ts` casts a `P extends Agent` `as any` and calls `request` (the review's case):
+  2 reaches, 1 allowed (`P handed on`).
+- M131: `send.ts` logs `{ p }` for a `P extends Agent` (the review's case): 2 reaches, 1
+  allowed (`{ p: P; } handed on`).
+- M132: `send.ts` hands a `D["pool"]` to a function written in place taking `any`: fails,
+  `D["pool"] handed on`, and the written call's `any` answer counts as "type it".
+- M133: `within` walks a generic type as itself, not its bound (the fix removed): the taint
+  probe misses lines 60 to 67.
+- M134: `escapes` reads only a type parameter taken as its bound: the probe misses line 68
+  (`pool as P["f"]`).
+- M135: `narrows` reads only a type parameter as its bound (round 15's line): the probe misses
+  line 72 (an unbound `T`'s `T[K]` cast down). Line 70 (`P["f"]` cast down, its bound `object`)
+  stays counted: the compiler reads an indexed access by its constraint itself.
+- M136: `generic` is a type parameter alone: the probe misses lines 63, 65, 67, 68 and 72.
+
+The tree test passes on the head with every count as it was (the baseline of that log).
 
 ## Retro-check (Fact 17)
 
