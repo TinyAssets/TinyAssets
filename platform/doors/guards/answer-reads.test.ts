@@ -12,7 +12,9 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { type AnswerRead, answerReads, readerProgram, unanswered } from "../../ci/kit/answer-reads";
+import {
+  type AnswerRead, answerReads, readerProgram, SERVED, unanswered,
+} from "../../ci/kit/answer-reads";
 import { PLATFORM } from "../../ci/paths";
 import { doorTable } from "../../contract/src/doors";
 import { STATIC, STATIC_PREFIX } from "../src/pages";
@@ -29,8 +31,6 @@ const READERS = Object.freeze([
   ...sources("doors/src"),
   ...Object.keys(STATIC).filter((name) => name.endsWith(".js")).map((name) => `doors/app/${name}`),
 ]);
-/** The app's scripts import one another by the path the doors serve them at. */
-const SERVED = Object.freeze({ [`${STATIC_PREFIX}*`]: ["doors/app/*"] });
 const TEST_ANSWERS = "doors/test/answers.ts#TestAnswers";
 const OWNER = "owner/src/owner-do.ts#OwnerDO";
 
@@ -112,6 +112,10 @@ describe("the owner's answers the doors read", { tags: ["large"] }, () => {
     expect(table.filter((each) => !read.includes(each)), "declared, not read").toEqual([]);
     expect(undeclared.map(({ door, field, at }) => `${at}: ${door}.${field}`)).toEqual([]);
     expect(unheld).toEqual([]);
+  });
+
+  it("are read from the app's scripts by the path the doors serve them at", () => {
+    expect(SERVED).toEqual({ [`${STATIC_PREFIX}*`]: ["doors/app/*"] });
   });
 
   it("past what the doors read, are typed by the doors' tests as the owner answers them", () => {

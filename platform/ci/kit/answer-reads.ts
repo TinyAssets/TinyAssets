@@ -46,6 +46,14 @@ export interface AnswerReads {
   readonly unheld: readonly string[];
 }
 
+/**
+ * Where the owner app's scripts import one another from (`paths`): the path the doors serve
+ * them at (`doors/src/pages.ts` `STATIC_PREFIX`, which the doors' guard holds this to), by the
+ * folder they are in.
+ */
+export const SERVED: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({ "/app/static/*": ["doors/app/*"] });
+
 /** The modules the answers' types are declared in, from `platform/`. */
 const ANSWER_TYPES = Object.freeze(["contract/src/requests.ts", "contract/src/owner.ts"]);
 
