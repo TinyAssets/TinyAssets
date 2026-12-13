@@ -214,13 +214,13 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   its edit leaves it; a named move lands `at` a line of its `to`; an applied JSON edit must
   parse; npm's lock is held to npm. The 92 entries whose names are not exact yet are marked,
   and owed anew below by area.
-- [ ] The import window's anchored entries made exact: the edits in `contract/`, `owner/`,
-  `doors/` and `deploy/`, their guards' import cases among them, but `contract/guards/rules.ts`
-  and `deploy/guards/literals.test.ts`, which the ci line below takes (the `IMPORT_*`, `import`
-  and `discard` names, the two `doors.json` regenerated from their sources), the named move of
-  `SUSPENSIONS`, and the contract's three moves into `owner/`, which the dry run does not make:
-  their importers' new paths are no removal, so no entry can name them yet. Research first, per area
-  (untangle/manifest-apply-import).
+- [ ] The import window's anchored entries made exact: the edits in `contract/`, `owner/`, `doors/`
+  and `deploy/`, their guards' import cases among them, but `contract/guards/rules.ts` and
+  `deploy/guards/literals.test.ts`, which the ci line below takes, and `deploy/checklist.md`, which
+  the docs line takes (the `IMPORT_*`, `import` and `discard` names, the two `doors.json`
+  regenerated from their sources), the named move of `SUSPENSIONS`, and the contract's three moves
+  into `owner/`, which the dry run does not make: their importers' new paths are no removal, so no
+  entry can name them yet. Research first, per area (untangle/manifest-apply-import).
 - [ ] The hold's anchored entries made exact: `deploy.ts`' routes, `h2` and handback code,
   `cloudflare.ts`, `canary.ts`, `alarm.ts`, `handed.ts`, `platform.json`, their tests and
   `scripts/canary_handles.json` (untangle/manifest-apply-hold).
@@ -233,7 +233,7 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   no entry is anchored, so `kept`, `setAside` and the mark go too
   (untangle/manifest-apply-ci).
 - The routes phase's `stage.` edits are anchored until `untangle/stage-end` takes them out
-  with mode `logs` (`stage-logs.md`, owed there): applied alone, `deploy/guards/logs.test.ts`
+  (`stage-host.md`, owed there), with mode `logs` (`stage-logs.md`): applied alone, `deploy/guards/logs.test.ts`
   and the binder's goldens fail, as they are meant to.
 - [ ] The manifest as one file per area under `platform/cutover/`, read as one
   (untangle/manifest-split-files).

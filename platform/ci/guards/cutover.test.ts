@@ -279,6 +279,9 @@ function entryProblems(manifest: Manifest, tree: Tree): string[] {
       }
     } else if ("move" in entry) {
       holds(entry.move, entry.names ?? [], `the move of ${entry.move}`);
+      if ("anchors" in entry && entry.names === undefined) {
+        problems.push(`${phase}: ${entry.move} is marked anchors, but a carry-out names nothing`);
+      }
       if ((entry.names === undefined) !== (entry.at === undefined)) {
         problems.push(`${phase}: ${entry.move} moves names into ${entry.to} only at a line of it`);
       } else if (entry.at !== undefined && tree.exists(entry.to)) {
@@ -1031,6 +1034,7 @@ describe("the cutover's manifest", () => {
         what },
       { edit: "platform/g.ts", names: ["const z = 1;"], anchors: true, what },
       { move: "platform/b.ts", to: "platform/g.ts", names: ["BETA"], at: "const z", what },
+      { move: "platform/b.ts", to: "platform/h.ts", anchors: true, what },
       { live: "queue", name: "tinyassets-probe", in: "platform/b.ts", what }), tree)).toEqual([
       "cutover: platform/gone.ts is not there",
       "the edit of platform/b.ts names GAMMA, which platform/b.ts does not hold",
@@ -1048,6 +1052,7 @@ describe("the cutover's manifest", () => {
         "in that phase cuts",
       "cutover: platform/b.ts moves its names into platform/g.ts at const z, which no edit of it " +
         "in that phase cuts",
+      "cutover: platform/b.ts is marked anchors, but a carry-out names nothing",
       "the queue tinyassets-probe names tinyassets-probe, which platform/b.ts does not hold",
     ]);
     // An earlier phase's edit has taken the line out before the move is made.
