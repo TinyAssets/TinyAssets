@@ -10,14 +10,15 @@ import { beforeEach, describe, expect, expectTypeOf, it } from "vitest";
 import { apiKeyOrigin, PLATFORM_CALLER } from "../../contract/src/binding";
 import {
   bindApiKey, bindInbound, bindMcp, bindOwner, bindPlatformFor, bindSandbox, bindSignIn,
-  installationOf, mcpClient, mcpOrigin, ownerOf, rebound, type Unbound, withAccount,
+  type Bound, installationOf, mcpClient, mcpOrigin, ownerOf, rebound, type Unbound,
+  withAccount,
 } from "../src/binder";
 import type { DoorsEnv } from "../src/env";
 import { APP_RESOURCE, MCP_RESOURCE, WEB_CLIENT } from "../../contract/src/identity";
 import { mintKeyFor } from "./keys";
 import {
   appPost, call, connect, doorsEnv, legacyPost, OPEN, ownDoor, reached, registerClient, rpcBody,
-  serveFirstPartyDocument, setControl, unseen, url, answerOf,
+  serveFirstPartyDocument, setControl, unseen, url, answerOf, handed,
 } from "./support";
 
 /** The owner issuer, as the suite's config names it. */
@@ -196,7 +197,7 @@ describe("a second owner", () => {
       bindSandbox(doorsEnv, "alice", "c".repeat(64), 1),
       withAccount({ ...bindApiKey(doorsEnv, "0123456789abcdef",
                                   { o: "alice", h: "f".repeat(64), c: 1 }),
-                    binding: { owner: "alice", caller: "bob", origin: null } },
+                    binding: handed({ owner: "alice", caller: "bob", origin: null }) },
                   { kind: "missing" }),
     ];
     expect(own.map(({ binding }) => [binding.owner, binding.caller]))
@@ -206,8 +207,28 @@ describe("a second owner", () => {
 
   it("is never handed again: a binding re-owned and bound afresh is its new owner's own", () => {
     const alice = bindApiKey(doorsEnv, "0123456789abcdef", { o: "alice", h: "f".repeat(64), c: 1 });
-    const visit = rebound(doorsEnv, { ...alice, binding: { ...alice.binding, owner: "bob" } });
+    const visit = rebound(doorsEnv,
+                          { ...alice, binding: handed({ ...alice.binding, owner: "bob" }) });
     expect([visit.binding.owner, visit.binding.caller]).toEqual(["bob", "bob"]);
+  });
+
+  it("is never re-owned: a binding spread to another owner reaches no door (a type)", () => {
+    // Never called: what fails here is the compiler, the binder's own binding is its alone.
+    const visit = (env: DoorsEnv, mine: Bound, host: string, row: never): Bound[] => {
+      const platform = bindPlatformFor(env, host);
+      // @ts-expect-error a spread drops what only the binder's `built` makes
+      const reowned: Bound = { ...platform, binding: { ...mine.binding, owner: host } };
+      const { binding, ...rest } = platform;
+      // @ts-expect-error nor a binding beside a spread of the rest
+      const beside: Bound = { binding: { ...binding, caller: mine.binding.owner }, ...rest };
+      // @ts-expect-error nor does a door take one
+      void rest.stub.collectionWrite({ ...mine.binding, owner: host }, row);
+      const written = { owner: host, caller: mine.binding.owner, origin: null };
+      // @ts-expect-error nor an object literal, whatever caller it names
+      void rest.stub.collectionWrite(written, row);
+      return [reowned, beside];
+    };
+    expectTypeOf(visit).toBeFunction();
   });
 
   it("reaches no bound door through the stub of a call with no binding (a type)", () => {

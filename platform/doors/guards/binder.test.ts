@@ -6,21 +6,15 @@
  *   (`OWN_OBJECTS`, its `guards/rules.ts`: a source and the namespaces it names), and no
  *   source names another way to an object id (`idFromName`, `idFromString`, `newUniqueId`).
  *   The owner's object names no object at all.
- * - A `Binding` is built only there: no other doors source writes an object literal with
- *   a `caller`. The binder writes one only in its top-level `built`, which derives it (its
- *   owner's, or the platform's at its two kinds), and every `binding` it hands with a `stub`
- *   is a `built` call, a given one built again (`rebound`, `withAccount`, `bindSignOut`);
- *   the stub it hands with no binding serves only the doors that take none (`Unbound`, a
- *   type).
- * - A stub is never parted from the binding it came with: each mention of one, in every doors
- *   source, calls a door with its own binding (`P.stub.door(P.binding)`, or `stub` and
- *   `binding` declared in one pattern, each name resolved by the compiler's checker, so a
- *   loop's or a `catch` clause's own `binding` is no pair's), calls a door that takes none,
- *   fetches a socket request built from its `Bound`, or hands the `Bound` on whole; and no
- *   source but the binder writes a `binding` or `stub` field, and none writes a `binding` or
- *   `stub` again (an assignment, a loop's head, a destructuring target) or reads one by a
- *   string. So every
- *   binding a door is given is one `built` made, and no binding names a second owner:
+ * - In the binder, only `bound`, beside the binding `built` made, and `ownerObject`, an
+ *   `Unbound` stub, name an owner's object.
+ * - The compiler holds the rest (`binder.ts` `Handed`, `BoundStub`): a bound door takes only a
+ *   binding `built` made, which a `#private` brand marks, so a binding written or re-owned by
+ *   a spread reaches no door (`test/binder.test.ts` "is never re-owned"). The guard refuses
+ *   the ways around the brand that need no `any`: a cast to what only the binder makes (its
+ *   brand, a `Bound`, a raw stub) but in its makers (`built`, the socket requests) or of a
+ *   `built` or `bound` call; a type predicate naming one; any other source naming the brand;
+ *   and `Object.assign`, whose type keeps it. So no binding names a second owner:
  *   cross-owner traffic is the postmaster's alone (ADR-032 d2; `postmaster.md`).
  * - Only `session.ts` reads the `Cookie` header, and only `directory.ts` touches the
  *   directory, whose keys hold no cookie or session hash.
@@ -34,15 +28,13 @@
  * - Consent is never remembered: no source names `remember` or `isConsentRemembered`.
  *
  * A tripwire for our own code, read from the syntax tree, not proof against deliberate
- * evasion.
+ * evasion: a value typed `any` passes the brand, as it passes every type.
  */
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { ruleLists } from "../../ci/kit/owed";
 import { envFile, parse, reporter, workerSources } from "../../ci/kit/sources";
-
-import { UNBOUND_DOORS } from "../../contract/src/doors";
 
 import { IMPORT_WINDOW as WINDOW } from "./rules";
 
@@ -114,16 +106,13 @@ function nameOf(node: ts.Node): string | null {
   return null;
 }
 
-/** The binder's one function that writes a binding's caller, from its owner. */
-const BUILT = "built";
-
-/** Whether `node` is in the binder's top-level function declaration `built`. */
-function inBuilt(node: ts.Node): boolean {
+/** The binder's top-level function that `node` is in, by name; null outside any. */
+function enclosing(node: ts.Node): string | null {
   let at = node;
   while (at.parent !== undefined && !ts.isSourceFile(at.parent)) {
     at = at.parent;
   }
-  return ts.isFunctionDeclaration(at) && at.name?.text === BUILT;
+  return ts.isFunctionDeclaration(at) ? at.name?.text ?? null : null;
 }
 
 /** `node` with its `as`, `satisfies`, `!` and parentheses taken off. */
@@ -133,185 +122,55 @@ function bare(node: ts.Expression): ts.Expression {
     ? bare(node.expression) : node;
 }
 
-/** The socket requests a stub's `fetch` takes, each built from the `Bound` it names first. */
-const SOCKET_REQUESTS = new Set(["socketRequest", "deviceSocketRequest"]);
-/** A `Bound`'s two fields, which no doors source parts. */
-const PAIR = new Set(["binding", "stub"]);
+/**
+ * What only the binder makes, by type (`binder.ts`): a binding `built` made (`Handed`, its
+ * brand `Made`), a socket request built from one, the stub that takes only those, and the
+ * raw stub that takes any binding. No other doors source names them.
+ */
+const MADE = new Set(["Made", "Handed", "SocketRequest", "BoundStub", "DurableObjectStub"]);
+/** What no cast or type predicate makes but the binder's makers: the made, and a `Bound`. */
+const FORGED = new Set([...MADE, "Bound"]);
+/** The binder's makers: `built`, of `Handed`; the socket requests, of `SocketRequest`. */
+const MAKERS = new Set(["built", "socketRequest", "deviceSocketRequest"]);
+/** The binder's calls whose answer is made already, a cast of which re-types it alone. */
+const MADE_BY = new Set(["built", "bound"]);
+/** The binder's functions that name an owner's object. */
+const NAMERS = new Set(["bound", "ownerObject"]);
 
-/** `node` with each parent that wraps it in `as`, `satisfies`, `!` or parentheses. */
-function wrapped(node: ts.Node): ts.Node {
-  const at = node.parent;
-  return (ts.isAsExpression(at) || ts.isSatisfiesExpression(at) || ts.isNonNullExpression(at)
-    || ts.isParenthesizedExpression(at)) && at.expression === node ? wrapped(at) : node;
+/** The name a type reference names, its last part. */
+function referred(node: ts.TypeReferenceNode): string {
+  return ts.isIdentifier(node.typeName) ? node.typeName.text : node.typeName.right.text;
+}
+
+/** Whether `type` names, at any depth, what only the binder makes (`FORGED`). */
+function forged(type: ts.Node): boolean {
+  return (ts.isTypeReferenceNode(type) && FORGED.has(referred(type)))
+    || (ts.forEachChild(type, (child) => (forged(child) ? true : undefined)) ?? false);
 }
 
 /**
- * `source` as the one file of a program of its own, its names resolved by the compiler's own
- * checker, as the language resolves them (a loop's head, a `catch` clause, a shadowing block),
- * with no library and no imports read: a name declared in the file is all the rule asks of it.
+ * Whether `node`, a cast or a type predicate, makes what only the binder makes: anywhere but
+ * the binder's makers, unless it re-types a `built` or `bound` call's answer.
  */
-function checked(fileName: string, source: string):
-    { file: ts.SourceFile; checker: ts.TypeChecker } {
-  const file = parse(fileName, source);
-  const options: ts.CompilerOptions = { noLib: true, noResolve: true, types: [], allowJs: true };
-  const host = ts.createCompilerHost(options);
-  host.getSourceFile = (name) => (name.endsWith(fileName) ? file : undefined);
-  host.fileExists = (name) => name.endsWith(fileName);
-  host.readFile = (name) => (name.endsWith(fileName) ? source : undefined);
-  const program = ts.createProgram([fileName], options, host);
-  if (program.getSourceFile(fileName) !== file) {
-    throw new Error(`${fileName}: the checker's program does not hold the file it was given`);
-  }
-  return { file, checker: program.getTypeChecker() };
-}
-
-/** Whether `pattern` takes `binding` and `stub` both, each as itself, with no default. */
-function pairs(pattern: ts.ObjectBindingPattern): boolean {
-  const plain = (name: string) => pattern.elements.some((element) =>
-    element.propertyName === undefined && element.initializer === undefined
-    && element.dotDotDotToken === undefined && ts.isIdentifier(element.name)
-    && element.name.text === name);
-  return plain("binding") && plain("stub");
-}
-
-/**
- * The `Bound` that a mention of `binding` or `stub` came in: the text `P` of `P.binding` or
- * `P.stub`, or the pattern a bare one was declared in beside the other, as the checker
- * resolves the name; null for any other (a loop's or a `catch` clause's own, a parameter).
- */
-function pairOf(node: ts.Expression, checker: ts.TypeChecker): ts.Node | string | null {
-  const at = bare(node);
-  if (ts.isPropertyAccessExpression(at) && PAIR.has(at.name.text)) {
-    return at.expression.getText();
-  }
-  if (!ts.isIdentifier(at) || !PAIR.has(at.text)) {
-    return null;
-  }
-  const symbol = ts.isShorthandPropertyAssignment(at.parent) && at.parent.name === at
-    ? checker.getShorthandAssignmentValueSymbol(at.parent) : checker.getSymbolAtLocation(at);
-  const [declaration, ...more] = symbol?.declarations ?? [];
-  return declaration !== undefined && more.length === 0 && ts.isBindingElement(declaration)
-    && ts.isObjectBindingPattern(declaration.parent) && pairs(declaration.parent)
-    ? declaration.parent : null;
-}
-
-/**
- * Whether a stub, `ref` (a bare `stub` or `P.stub`), only calls one of its doors with its own
- * binding: `ref.<door>(binding)` or `ref[door](binding)`, a door that takes none
- * (`UNBOUND_DOORS`), or `ref.fetch(socketRequest(P, ...))`.
- */
-function calledPaired(ref: ts.Expression, checker: ts.TypeChecker): boolean {
-  const pair = pairOf(ref, checker);
-  const base = wrapped(ref);
-  const callee = base.parent;
-  if (pair === null
-      || !(ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee))
-      || callee.expression !== base || !ts.isCallExpression(callee.parent)
-      || callee.parent.expression !== callee) {
+function forges(node: ts.AsExpression | ts.TypeAssertion | ts.TypePredicateNode,
+                binder: boolean): boolean {
+  if (node.type === undefined || !forged(node.type)) {
     return false;
   }
-  const door = ts.isPropertyAccessExpression(callee) ? callee.name.text : null;
-  const first = callee.parent.arguments[0];
-  if (door !== null && UNBOUND_DOORS.includes(door)) {
+  if (!binder) {
     return true;
   }
-  if (first === undefined) {
+  if (MAKERS.has(enclosing(node) ?? "")) {
     return false;
   }
-  const given = bare(first);
-  if (door === "fetch") {
-    return ts.isCallExpression(given) && ts.isIdentifier(given.expression)
-      && SOCKET_REQUESTS.has(given.expression.text) && given.arguments[0] !== undefined
-      && bare(given.arguments[0]).getText() === pair;
-  }
-  const name = ts.isPropertyAccessExpression(given) ? given.name.text
-    : ts.isIdentifier(given) ? given.text : null;
-  return name === "binding" && pairOf(given, checker) === pair;
-}
-
-/** Whether `literal` hands on a `Bound` whole, `{ binding, stub }`, from one pattern. */
-function handedWhole(literal: ts.ObjectLiteralExpression, checker: ts.TypeChecker): boolean {
-  const shorthand = (name: string) => literal.properties.find((property) =>
-    ts.isShorthandPropertyAssignment(property) && property.name.text === name) as
-    ts.ShorthandPropertyAssignment | undefined;
-  const binding = shorthand("binding");
-  const stub = shorthand("stub");
-  const named = literal.properties.filter((property) =>
-    property.name !== undefined && PAIR.has(nameOf(property.name) ?? ""));
-  return binding !== undefined && stub !== undefined && named.length === 2
-    && pairOf(binding.name, checker) !== null
-    && pairOf(binding.name, checker) === pairOf(stub.name, checker);
-}
-
-/**
- * Whether this mention of `stub` parts a stub from the binding it came with: it may only call
- * a door with that binding (`calledPaired`), be destructured beside it, or be handed on whole
- * (`handedWhole`); the binder alone makes one, beside a `built` binding (`handable`) or with
- * none (`Unbound`). A type's field, or a type read from a stub (`typeof stub.fileRead`), holds
- * nothing.
- */
-function parts(node: ts.Identifier, binder: boolean, checker: ts.TypeChecker): boolean {
-  const at = node.parent;
-  if (ts.isPropertySignature(at) || ts.isQualifiedName(at) || ts.isTypeQueryNode(at)) {
-    return false;
-  }
-  if (ts.isPropertyAccessExpression(at) && at.name === node) {
-    return !calledPaired(at, checker);
-  }
-  if (ts.isBindingElement(at)) {
-    return at.propertyName !== undefined || !ts.isObjectBindingPattern(at.parent)
-      || !pairs(at.parent);
-  }
-  if (ts.isShorthandPropertyAssignment(at)) {
-    return !binder && !handedWhole(at.parent, checker);
-  }
-  if (ts.isPropertyAssignment(at) && at.name === node) {
-    return !binder;
-  }
-  return !calledPaired(node, checker);
-}
-
-/**
- * Whether `node` is written: an assignment's target (`binding = ...`, `P.stub ??= ...`), a
- * `for...of` or `for...in` head's (`for (binding of ...)`), an increment's, or a part of a
- * destructuring target (`({ binding } = ...)`, `[stub] = ...`).
- */
-function written(node: ts.Node): boolean {
-  const at = node.parent;
-  if (ts.isParenthesizedExpression(at) || ts.isNonNullExpression(at) || ts.isAsExpression(at)
-      || ts.isSatisfiesExpression(at) || ts.isArrayLiteralExpression(at)
-      || ts.isSpreadElement(at) || ts.isSpreadAssignment(at)
-      || ts.isShorthandPropertyAssignment(at)) {
-    return written(at);
-  }
-  if (ts.isPropertyAssignment(at)) {
-    return at.initializer === node && written(at);
-  }
-  if (ts.isObjectLiteralExpression(at)) {
-    return written(at);
-  }
-  if (ts.isBinaryExpression(at)) {
-    return at.left === node && at.operatorToken.kind >= ts.SyntaxKind.FirstAssignment
-      && at.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
-  }
-  if (ts.isForOfStatement(at) || ts.isForInStatement(at)) {
-    return at.initializer === node;
-  }
-  return (ts.isPrefixUnaryExpression(at) || ts.isPostfixUnaryExpression(at))
-    && (at.operator === ts.SyntaxKind.PlusPlusToken
-        || at.operator === ts.SyntaxKind.MinusMinusToken);
-}
-
-/** Whether the `binding` an object literal's property hands is a `built(...)` call. */
-function handable(property: ts.ObjectLiteralElementLike): boolean {
-  const value = ts.isPropertyAssignment(property) ? bare(property.initializer) : null;
-  return value !== null && ts.isCallExpression(value) && ts.isIdentifier(value.expression)
-    && value.expression.text === BUILT;
+  const made = ts.isTypePredicateNode(node) ? null : bare(node.expression);
+  return !(made !== null && ts.isCallExpression(made) && ts.isIdentifier(made.expression)
+           && MADE_BY.has(made.expression.text));
 }
 
 /** Each way `source` breaks the binder's rules, as `file:line: what`. */
 export function binderProblems(fileName: string, source: string): string[] {
-  const { file, checker } = checked(fileName, source);
+  const file = parse(fileName, source);
   const problems: string[] = [];
   const report = reporter(file, problems);
   const doors = fileName.startsWith("doors/src/");
@@ -361,41 +220,21 @@ export function binderProblems(fileName: string, source: string): string[] {
         && fileName !== ENV) {
       report(node, "forwards egress outside egress.ts");
     }
-    if (doors && ts.isObjectLiteralExpression(node)
-        && node.properties.some((p) => p.name !== undefined && nameOf(p.name) === "caller")) {
-      if (fileName !== BINDER) {
-        report(node, "builds a binding outside the binder");
-      } else if (!inBuilt(node)) {
-        report(node, `names a caller outside ${BUILT}: only the postmaster names a second owner`);
-      }
+    if (fileName === BINDER && name === "getByName" && !NAMERS.has(enclosing(node) ?? "")) {
+      report(node, "names an owner's object outside bound and ownerObject");
     }
-    if (doors && ts.isIdentifier(node) && node.text === "stub"
-        && parts(node, fileName === BINDER, checker)) {
-      report(node, "parts a stub from the binding it came with: only the postmaster names a " +
-             "second owner");
+    if (doors && fileName !== BINDER && ts.isTypeReferenceNode(node)
+        && MADE.has(referred(node))) {
+      report(node, `names ${referred(node)}, which only the binder makes`);
     }
-    if (doors && fileName !== BINDER && ts.isObjectLiteralExpression(node)
-        && node.properties.some((p) => p.name !== undefined && nameOf(p.name) === "binding")
-        && !handedWhole(node, checker)) {
-      report(node, "hands a binding outside the binder: only the postmaster names a second owner");
+    if (doors && (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)
+                  || ts.isTypePredicateNode(node)) && forges(node, fileName === BINDER)) {
+      report(node, "casts to what only the binder makes: only the postmaster names a second " +
+             "owner");
     }
-    if (doors && ((ts.isIdentifier(node) && PAIR.has(node.text)
-                   && written(ts.isPropertyAccessExpression(node.parent)
-                              && node.parent.name === node ? node.parent : node))
-        || (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)
-            && PAIR.has(node.argumentExpression.text)))) {
-      report(node, "rewrites or reads a Bound's field around the rule: only the postmaster " +
-             "names a second owner");
-    }
-    if (fileName === BINDER && ts.isObjectLiteralExpression(node)
-        && node.properties.some((p) => p.name !== undefined && nameOf(p.name) === "stub")) {
-      for (const property of node.properties) {
-        if (property.name !== undefined && nameOf(property.name) === "binding"
-            && !handable(property)) {
-          report(property, `hands a binding that is no ${BUILT} call: ` +
-                 "only the postmaster names a second owner");
-        }
-      }
+    if (doors && ts.isPropertyAccessExpression(node) && node.name.text === "assign"
+        && node.expression.getText(file) === "Object") {
+      report(node, "Object.assign, whose type keeps the binder's brand on what it changes");
     }
     if (doors && ts.isStringLiteralLike(node) && /session|cookie/i.test(node.text)
         && /^[a-z]:/.test(node.text)) {
@@ -432,64 +271,25 @@ describe("binder guard", () => {
     [OWNER_DO, "export const f = (env: any) => env.STORES.getByName('x');"],
     [OWNER_DO, "export const f = (env: any) => env.OWNER.getByName('bob');"],
     ["doors/src/binder.ts", "export const f = (ns: any) => ns.get(ns.idFromName('bob'));"],
-    ["doors/src/app.ts", "export const b = { owner: 'a', caller: 'a', origin: null };"],
-    // A caller the binder writes but in `built`, which derives it: a second owner named.
-    ["doors/src/binder.ts", "export const b = { owner: 'a', caller: 'b', origin: null };"],
-    ["doors/src/binder.ts", "export const f = (owner: string) => ({ owner, caller: owner });"],
-    ["doors/src/binder.ts", "export const b = { ['caller']: 'b' };"],
-    ["doors/src/app.ts", "export const b = { owner: 'a', ['caller']: 'b' };"],
-    ["doors/src/binder.ts",
-     "export function f(o: string) { function built() { return { owner: o, caller: 'b' }; } }"],
-    // A binding handed that is neither a `built` call nor a given one: a visit, written plainly.
-    ["doors/src/binder.ts", "export function bindVisit(env: any, { binding }: any, host: string)" +
-     " { return { binding: { ...binding, owner: host }, stub: env.OWNER.getByName(host) }; }"],
-    ["doors/src/binder.ts",
-     "export function f(b: any, stub: any) " +
-     "{ const binding = { ...b }; return { binding, stub }; }"],
-    ["doors/src/binder.ts", "export const f = (b: any, stub: any) => ({ ['binding']: b, stub });"],
-    // A given binding handed on with a fresh stub: the stub follows whatever owner it names.
-    ["doors/src/binder.ts", "export function rebound(env: any, { binding }: any) " +
-     "{ return { binding, stub: env.OWNER.getByName(binding.owner) }; }"],
-    ["doors/src/binder.ts",
-     "export function f({ binding, stub }: any) { return { binding, stub }; }"],
-    // A stub parted from the binding it came with: a door given another, the stub held apart.
-    ["doors/src/app.ts", "export const f = (env: any, b: any) => bindPlatformFor(env, 'host')" +
-     ".stub.collectionWrite({ ...b, owner: 'host' }, {});"],
-    ["doors/src/app.ts", "export const f = ({ binding, stub }: any) =>" +
-     " stub.collectionWrite({ ...binding, owner: 'host' }, {});"],
+    // An owner's object named in the binder but beside a built binding (`bound`) or `Unbound`.
+    ["doors/src/binder.ts", "export function bindVisit(env: any, host: string)" +
+     " { return env.OWNER.getByName(host); }"],
+    ["doors/src/binder.ts", "export const f = (ns: any) => ns.getByName('alice');"],
+    // A cast or a predicate making what only the binder makes, or a source naming its brand.
+    ["doors/src/binder.ts", "export function rebound(env: any, b: any) { return { binding:" +
+     " { ...b.binding, owner: 'h' } as Handed, stub: b.stub }; }"],
+    ["doors/src/binder.ts", "export const f = (b: any) => ({ binding: b, stub: b }) as Bound;"],
+    ["doors/src/app.ts", "export const f = (b: any, host: string) =>" +
+     " ({ ...b, binding: { ...b.binding, owner: host } }) as Bound;"],
+    ["doors/src/app.ts", "export const f = (b: any) => <Handed<AccountBinding>>b;"],
+    ["doors/src/app.ts", "export const f = (b: any): b is Bound => b !== null;"],
     ["doors/src/app.ts",
-     "export const f = ({ stub }: any, { binding }: any) => stub.collectionWrite(binding, {});"],
-    ["doors/src/app.ts",
-     "export const f = (a: any, b: any) => a.stub.collectionWrite(b.binding, {});"],
-    ["doors/src/app.ts", "export const f = (b: any) =>" +
-     " { const s = b.stub; return s.collectionWrite(b.binding, {}); };"],
-    ["doors/src/app.ts",
-     "export const f = ({ binding, stub: s }: any) => s.collectionWrite(binding, {});"],
-    ["doors/src/app.ts",
-     "export const f = ({ binding = b, stub }: any) => stub.collectionWrite(binding, {});"],
-    ["doors/src/app.ts", "export function f({ binding, stub }: any, host: string) {" +
-     " binding = { ...binding, owner: host }; return stub.collectionWrite(binding, {}); }"],
-    ["doors/src/app.ts",
-     "export const f = (b: any) => b['stub'].collectionWrite(b['binding'], {});"],
-    ["doors/src/app.ts", "export const f = (env: any, b: any, host: string) =>" +
-     " mintKey(env, { ...b, binding: { ...b.binding, owner: host } }, {});"],
-    ["doors/src/app.ts", "export const f = (b: any, x: any, s: any) =>" +
-     " callDoor({ binding: x, stub: b.stub }, 'collectionWrite', {}, s);"],
-    ["doors/src/tools.ts", "export const f = (stub: any, binding: any) => stub.fileStat(binding);"],
-    // A name the language resolves to a nearer declaration, or a pair's binding written again.
-    ["doors/src/app.ts", "export async function visit(env: DoorsEnv, mine: Bound, host: string," +
-     " row: unknown) { const { binding, stub } = bindPlatformFor(env, host);" +
-     " for (const binding of [{ ...mine.binding, owner: host }]) {" +
-     " await stub.collectionWrite(binding, row); } }"],
-    ["doors/src/app.ts", "export async function f(b: any, forged: any) {" +
-     " const { binding, stub } = b; try { throw forged; }" +
-     " catch (binding) { await stub.collectionWrite(binding, {}); } }"],
-    ["doors/src/app.ts", "export async function f(env: any, forged: any[]) {" +
-     " let { binding, stub } = bindPlatformFor(env, 'h');" +
-     " for (binding of forged) { await stub.collectionWrite(binding, {}); } }"],
-    ["doors/src/app.ts", "export async function f(b: any, forged: any) {" +
-     " let { binding, stub } = b; ({ binding } = forged);" +
-     " await stub.collectionWrite(binding, {}); }"],
+     "export const f = (s: any) => s as unknown as DurableObjectStub<OwnerDoors>;"],
+    ["doors/src/app.ts", "export function f(b: any): Handed { return b; }"],
+    ["doors/src/app.ts", "export type Visit = Parameters<BoundStub['collectionWrite']>[0];"],
+    // `Object.assign`, whose type keeps the brand on the binding it changes.
+    ["doors/src/app.ts", "export const f = (b: any, host: string) =>" +
+     " Object.assign({}, b.binding, { owner: host });"],
     ["doors/src/app.ts", "export const f = (r: Request) => r.headers.get('Cookie');"],
     ["doors/src/app.ts", "export const f = (r: Request) => r.headers.get('cookie');"],
     ["doors/src/authorize.ts", "export const f = (o: any) => o.approveConsent(r, h, { remember });"],
@@ -521,35 +321,23 @@ describe("binder guard", () => {
   });
 
   it.each([
-    ["doors/src/binder.ts", "export const f = (ns: any) => ns.getByName('alice');"],
     [CODEMODE_ENTRY,
      "class H { env: any; f(n: string) { return this.env.CODEMODE.getByName(n); } }"],
-    ["doors/src/binder.ts",
-     "function built(k: any, b: any) { return { ...b, caller: callerOf(k, b.owner) }; }"],
-    ["doors/src/binder.ts", "export const f = (env: any, b: any) =>" +
-     " ({ binding: built('account', b) as any, stub: env.OWNER.getByName(b.owner) });"],
+    // The binder's makers, and a cast that re-types a `built` or `bound` call's answer.
+    ["doors/src/binder.ts", "function built(k: any, b: any) {" +
+     " return handBinding(k, { ...b, caller: b.owner }) as Handed<BindingOf<any>>; }"],
+    ["doors/src/binder.ts", "function bound(env: any, k: any, b: any) {" +
+     " return { binding: built(k, b), stub: env.OWNER.getByName(b.owner) }; }"],
+    ["doors/src/binder.ts", "export function ownerObject(env: any, owner: string): Unbound {" +
+     " return env.OWNER.getByName(owner); }"],
+    ["doors/src/binder.ts", "export function rebound(env: any, { binding }: any) {" +
+     " return bound(env, bindingKind(binding), binding) as Bound<any>; }"],
     ["doors/src/binder.ts", "export function withAccount({ binding, stub }: any) {" +
-     " return { binding: built(bindingKind(binding), binding), stub }; }"],
-    ["doors/src/app.ts",
-     "export const f = ({ binding, stub }: any) => stub.collectionWrite(binding, {});"],
-    ["doors/src/app.ts",
-     "export const f = (bound: any) => bound.stub.collectionWrite(bound.binding, {});"],
-    ["doors/src/app.ts",
-     "export const f = ({ binding, stub }: any, name: string) => stub[name](binding, {});"],
-    ["doors/src/app.ts", "export const f = (code: any) => code.stub.devicePairClaim({});"],
-    ["doors/src/app.ts", "export const f = (held: any) =>" +
-     " held.bound.stub.fetch(socketRequest(held.bound, 'c', 'h'));"],
-    ["doors/src/app.ts", "export const f = ({ binding, stub }: any, s: any) =>" +
-     " callDoor({ binding, stub }, 'fileStat', {}, s);"],
-    ["doors/src/tools.ts", "export const f = ({ binding, stub }: any) =>" +
-     " (stub as any)[row.door as any](binding);"],
-    ["doors/src/connect.ts",
-     "export let read: Awaited<ReturnType<typeof stub.fileRead>> | null = null;"],
-    ["doors/src/app.ts", "export async function f(bounds: any[]) {" +
-     " for (const { binding, stub } of bounds) { await stub.collectionWrite(binding, {}); } }"],
-    ["doors/src/binder.ts", "export function rebound(env: any, { binding }: any) { return {" +
-     " binding: built(bindingKind(binding), binding)," +
-     " stub: env.OWNER.getByName(binding.owner) }; }"],
+     " return { binding: built(bindingKind(binding), binding) as Handed<any>, stub }; }"],
+    ["doors/src/binder.ts", "export function socketRequest({ binding }: any): SocketRequest {" +
+     " return new Request('https://x', {}) as SocketRequest; }"],
+    ["doors/src/app.ts", "export const f = (b: Bound) => b.stub.collectionWrite(b.binding, {});"],
+    ["doors/src/oidc.ts", "export const f = (r: unknown, x: string) => r as typeof x;"],
     ["doors/src/session.ts", "export const f = (r: Request) => r.headers.get('Cookie');"],
     ["doors/src/app.ts", "export const h = { 'Set-Cookie': 'x' };"],
     ["doors/src/directory.ts", "export const f = (env: any) => env.DIRECTORY.get('c:control');"],

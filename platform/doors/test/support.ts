@@ -23,6 +23,7 @@ import { serve } from "../src/doors";
 import doors from "../src/index";
 import { authorizationServer } from "../src/oauth";
 import { callDoor, type DoorName } from "../src/tools";
+import type { Handed } from "../src/binder";
 import { asTested, type TestAnswer } from "./answers";
 import type { Sources } from "../../sources/src/schema";
 import { signInCode } from "./fake-providers";
@@ -445,6 +446,14 @@ export function ownBinding(owner: string): Binding {
 }
 
 /**
+ * `binding` as though the binder made it: a test reaches an object as any caller it names,
+ * which no Worker's source can (`Handed`, `guards/binder.test.ts`).
+ */
+export function handed<B extends Binding>(binding: B): Handed<B> {
+  return binding as Handed<B>;
+}
+
+/**
  * `owner`'s door `door` called with its own binding (`ownBinding`), as the doors call a table
  * door (`callDoor`): its answer, as these tests read it (`TestAnswer`), or its refusal.
  * Awaited here, so a refusal is this promise's alone: a test that asserted on the stub's own
@@ -453,7 +462,7 @@ export function ownBinding(owner: string): Binding {
 export async function ownDoor<D extends DoorName>(owner: string, door: D,
                                                   request?: unknown): Promise<TestAnswer<D>> {
   return asTested(door, await callDoor({ stub: doorsEnv.OWNER.getByName(owner),
-                                         binding: ownBinding(owner) }, door,
+                                         binding: handed(ownBinding(owner)) }, door,
                                        request, new AbortController().signal));
 }
 
@@ -524,7 +533,7 @@ export async function registerAgent(tokens: Tokens, owner: string,
   const stub = doorsEnv.OWNER.getByName(owner);
   const { session } = await stub.sessionOpen({ ...ownBinding(owner),
                                                authenticated_at: now() - 5 });
-  const registered = await callDoor({ stub, binding: { ...ownBinding(owner), session } },
+  const registered = await callDoor({ stub, binding: handed({ ...ownBinding(owner), session }) },
                                     "registerAgent",
                                     { card_id: filed.card_id, digest: filed.digest },
                                     new AbortController().signal);
