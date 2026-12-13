@@ -47,7 +47,7 @@ Read-only: the Actions API (every Tests run from 13:58Z to 14:31Z, 41 ci and doo
    pool's storage, and the tests' own temp folders, are then in memory; what the tests do is
    CPU and memory, which the calibration reads. macOS and Windows mount no memory folder by
    default, and keep theirs (their runs are the desktop's and the sandbox runner's Node tests).
-   The largest storage a leg writes is the owner sizes shard 2/3's, 1,171 MiB at its peak.
+   The largest a leg writes is the owner sizes shard 3/3's, 1,194 MiB at its peak, in memory.
 2. **What is and is not scaled is said where it is decided**: `classes.ts`'s header and
    `calibrate`'s, `ci-timeouts.md` "What it does" 2 and `budgets-variance.md` item 1, each
    corrected. Not scaled: a disk (taken out of the tests' path instead), and a CPU slowdown
