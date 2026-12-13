@@ -17,14 +17,15 @@
  * repository unseen nor bring another's link into it; in a document, closing punctuation after a
  * link ends the sentence, and in a value it is part of the path. A backstop fails whatever names
  * GitHub or the repository outside every GitHub link read through its path (its query and
- * fragment are the backstop's), spelled as the browser and GitHub may read it (`spelled`). A link
- * that runs to the end of a script's literal fails when the script joins more after it
- * (`joinedAfter`). A value's GitHub link is also read again as the browser reads on past its stop
- * (`browsed`): up to other whitespace or its text's end, as prose ends a URL there, where the
- * parser drops tabs, CRs and LFs and encodes marks, less a run of marks and those dropped
- * characters before that end. Where that reading asks this repository's tree for other than the
- * link does, the check refuses the link (`ENDLESS`), wherever it stopped, before or after the
- * repository's name and route; a reading of another repository, or of none, asks nothing. A link
+ * fragment are the backstop's), spelled as the browser and GitHub may read it (`spelled`). Each
+ * GitHub link is also read as the browser reads on past where it stopped, to where it ends
+ * (`readTo`): only characters on an allowlist end a link short of its text's end (in a document,
+ * a quote, `<`, `>`, a space or a line feed; in a value, a space), and the parser drops the tabs,
+ * CRs and LFs on the way and encodes the rest. A link the browser reads to its script literal's
+ * end, where the script joins more after it (`joinedAfter`), fails as built in the browser. One
+ * whose reading asks this repository's tree for other than the link does fails as unreadable
+ * (`ENDLESS`), wherever it stopped: after its path, before its route, or inside its
+ * repository's name; a reading of another repository, or of none, asks nothing. A link
  * also fails that leaves the repository, names no ref, a ref other than main, or a route other than
  * `TREE`'s and `ELSEWHERE`'s, or a GitHub repository other than the legal record's `platform_repo`
  * named outside a script's literal; and so does a file it cannot decode.
@@ -56,23 +57,25 @@ const ROUTES = [...TREE, "pull", "pulls", "releases", "wiki", "issues", "actions
                 "activity", "contributors"];
 /**
  * The characters the check reads a link's text by, besides whitespace and what the URL
- * standard's parser reads in a path (`reached`). The ends of a link: marks, characters the browser
+ * standard's parser reads in a path (`reached`). Where a link stops: marks, characters the browser
  * percent-encodes into a path, which a page or a value also uses to end a URL (an attribute's
- * quote, a tag); and a template's substitution, `${`. `DROPPED`: the whitespace the browser
- * drops from a URL, reading on past it. `CLOSING`: the punctuation that ends a sentence after a
- * URL in a document. The tests read the same sets.
+ * quote, a tag); and a template's substitution, `${`. Where a link ends, the only characters
+ * the check lets end it short of its text's end (`readTo`), each with its reason: in a
+ * document, the quote and `<` and `>` an HTML parser ends an attribute's value or a tag at, and
+ * the space and the line feed a reader ends a URL in prose at (GFM's autolinks end at
+ * whitespace); in a value, the space alone, as prose ends a URL. `CLOSING`: the punctuation that
+ * ends a sentence after a URL in a document. The tests read the same sets.
  */
-export const CHARACTERS = { MARKS: '"`<>', SUBSTITUTION: "${", DROPPED: "\t\r\n",
-                            CLOSING: ".,:;!" };
+export const CHARACTERS = { MARKS: '"`<>', SUBSTITUTION: "${", CLOSING: ".,:;!",
+                            DOCUMENT_ENDS: '"<> \n', VALUE_ENDS: " " };
 /** `text` as a regular expression's source that matches it literally, in a class or out. */
 const literal = (text) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, String.raw`\$&`);
 const MARKS = literal(CHARACTERS.MARKS);
 const SUBSTITUTION = literal(CHARACTERS.SUBSTITUTION);
-const DROPPED = literal(CHARACTERS.DROPPED);
 /**
  * What a URL goes on with in a decoded text: everything up to the whitespace, mark or `${` that
- * ends it. Any other character is read as part of the path and held to the tree. In a value, a
- * link the browser reads on past to ask otherwise (`browsed`) is refused.
+ * stops it. Any other character is read as part of the path and held to the tree. Where it
+ * stops short of a character that ends it (`readTo`), the browser reads on.
  */
 const GOES_ON = String.raw`(?:(?!${SUBSTITUTION})[^\s${MARKS}])*`;
 /** GitHub's hosts of a repository and its tree, as the URL standard's parser writes them. */
@@ -97,17 +100,19 @@ const ROUTE_WORD = String.raw`(?:${ROUTES.join("|")})(?![\w.-])`;
 const PART = new RegExp(`^(?=/|${ROUTE_WORD}/)/?${ROUTE_WORD}${GOES_ON}`);
 /** What the check makes of a bundle's link the browser goes on to complete. */
 const BUILT = { unread: "it goes on with a part built in the browser" };
-/** A run of marks and `DROPPED` characters at a text's end. */
-const TRAILING = new RegExp(`[${DROPPED}${MARKS}]+$`);
+/** The characters that end a link short of its text's end, in a document and in a value. */
+const ENDS = { document: new RegExp(`[${literal(CHARACTERS.DOCUMENT_ENDS)}]`),
+               value: new RegExp(`[${literal(CHARACTERS.VALUE_ENDS)}]`) };
 /**
- * What the browser reads of a value's link that starts `text`: on past the end `GOES_ON` stops
- * at, up to other whitespace or the text's end, where the check ends a value's link as prose ends
- * a URL (the browser would encode it); the URL standard's parser drops the tabs, CRs and LFs in
- * it and encodes its marks. A run of marks and dropped characters before that end adds only
- * marks, and ends the link as it stops.
+ * Where the browser reads a link that starts `text` to: past wherever `GOES_ON` stopped, up to
+ * the first character that ends a link in a `document` or a value (`ENDS`), or the text's end.
+ * The URL standard's parser drops the tabs, CRs and LFs on the way and encodes the rest.
  */
-const browsed = (text) => text.split(/[^\S\t\r\n]/)[0].replace(TRAILING, "");
-/** What the check makes of a value's link the browser reads on to ask otherwise. */
+function readTo(text, document) {
+  const end = text.search(document ? ENDS.document : ENDS.value);
+  return end < 0 ? text : text.slice(0, end);
+}
+/** What the check makes of a link the browser reads on to ask otherwise. */
 const ENDLESS = { unread: "the check cannot read where it ends" };
 
 const { SyntaxKind } = ts;
@@ -227,7 +232,7 @@ function jsonTexts(code, file) {
  * A value's texts. A value that is itself a JSON text, as a page's JSON-LD is in its payload
  * (`{` or `[` first, after whitespace, and it parses), is read as its strings, each in turn; so
  * the syntax is guessed from the content. Any other value, a JSON-looking one that does not
- * parse among them, is one text, read by the strict rule (`browsed`), so a misparse fails.
+ * parse among them, is one text, read by the strict rule (`readTo`), so a misparse fails.
  */
 function valueTexts(each) {
   let json;
@@ -413,8 +418,8 @@ function route(path, { raw = false } = {}) {
  * Each link the export's file `file`, holding `code`, makes into `repository` (owner/name), as
  * `{ link, path }` or `{ link, unread }`, and each other GitHub repository it names outside a
  * script's literal (`foreign`): a script's others are its packages' own (a licence's link). A
- * link running to the end of a script's literal the script joins more after (`joinedAfter`)
- * fails as built in the browser.
+ * GitHub link the browser reads to the end of a script's literal the script joins more after
+ * (`joinedAfter`) fails as built in the browser, whichever repository it names.
  */
 export function linksIn(code, repository, { file = "index.html" } = {}) {
   const links = [];
@@ -430,8 +435,10 @@ export function linksIn(code, repository, { file = "index.html" } = {}) {
      * Reads `match`, a link the browser reaches at `at(text)`: the repository it names is the one
      * the parser takes it to, read with its host and path in one parse, and it is written as the
      * repository's where its URL through its path names it. A link to another host is left to the
-     * backstop, and so are a GitHub link's query and fragment. A value's link the browser reads
-     * on to ask otherwise of this repository (`browsed`) is refused.
+     * backstop, and so are a GitHub link's query and fragment. The browser reads a GitHub link on
+     * to where it ends (`readTo`): one it reads to its literal's end, where the script joins more
+     * after, is built in the browser; one it reads on to ask otherwise of this repository is
+     * refused.
      */
     const reads = (match, at) => {
       const [link] = match;
@@ -442,13 +449,14 @@ export function linksIn(code, repository, { file = "index.html" } = {}) {
       const through = link.search(/[?#]/) < 0 ? link.length : link.search(/[?#]/);
       read.push([match.index, match.index + through]);
       const asked = asking(reading);
-      if (!document && JSON.stringify(asking(reached(at(browsed(piece.slice(match.index))))))
-          !== JSON.stringify(asked)) {
+      const reach = readTo(piece.slice(match.index), document);
+      if (literal !== undefined && match.index + reach.length === piece.length
+          && joinedAfter(literal)) {
+        links.push({ link, ...BUILT });
+      } else if (JSON.stringify(asking(reached(at(reach), document))) !== JSON.stringify(asked)) {
         links.push({ link, ...ENDLESS });
       } else if (reading.named?.toLowerCase() === wanted) {
-        const end = match.index + link.length;
-        links.push({ link, ...(literal !== undefined && end === piece.length
-          && joinedAfter(literal) ? BUILT : asked) });
+        links.push({ link, ...asked });
       } else if (spelled(at(link.slice(0, through))).includes(wanted)) {
         links.push({ link, unread: "it leaves the repository" });
       } else if (reading.named !== undefined && literal === undefined) {

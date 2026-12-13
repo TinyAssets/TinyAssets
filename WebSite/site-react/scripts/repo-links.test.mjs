@@ -70,15 +70,16 @@ test("reads a page's payload as Next writes it, inline and in its index.txt", ()
  * What the check promises for a link to `docs` followed by `after`, in a value or a `document`.
  * Its own prose rules, written here by hand: a link stops at whitespace, a mark or a `${`, and
  * its path is where the URL standard's parser (Node's `URL`) takes the browser, `%xx` decoded,
- * with no trailing `/`. In a document, closing punctuation at the link's end ends a sentence. In
- * a value, the browser reads on past the stop up to other whitespace or the text's end, where the
- * check ends a value's link as prose ends a URL, less a run of marks, tabs, CRs and LFs before
- * that end; where that reading's path is not the link's, the link is refused.
+ * with no trailing `/`. The browser reads the link on to where it ends: in a document, a quote,
+ * `<`, `>`, a space or a line feed; in a value, a space; or the text's end. Where that reading's
+ * path is not the link's, the link is refused. In a document, closing punctuation at the end of
+ * either ends a sentence.
  */
 function promised(after, document = false) {
   const tree = `/${REPO}/tree/main`;
   const pathOf = (link) => {
-    const { pathname } = new globalThis.URL(`${URL}/tree/main/${link}`);
+    const { pathname } = new globalThis.URL(`${URL}/tree/main/${document
+      ? link.replace(/[.,:;!]+$/, "") : link}`);
     assert.ok(pathname.startsWith(tree), pathname);
     const path = pathname.slice(tree.length + 1);
     let decoded = path;
@@ -89,25 +90,26 @@ function promised(after, document = false) {
   };
   const stop = after.search(/[\s"`<>]|\$\{/);
   const written = `docs${stop < 0 ? after : after.slice(0, stop)}`;
-  if (document) {
-    return pathOf(written.replace(/[.,:;!]+$/, ""));
-  }
-  const browsed = `docs${after}`.split(/[^\S\t\r\n]/)[0].replace(/[\t\r\n"`<>]+$/, "");
-  return pathOf(browsed) === pathOf(written) ? pathOf(written) : ENDLESS;
+  const end = after.search(document ? /["<> \n]/ : / /);
+  const read = `docs${end < 0 ? after : after.slice(0, end)}`;
+  return pathOf(read) === pathOf(written) ? pathOf(written) : ENDLESS;
 }
 
 /**
  * The URL standard's own characters in a path (url.spec.whatwg.org): its separators and dot
  * segments (`/`, `\`, `.`), what ends a path (`?`, `#`), its escape (`%`), its path
  * percent-encode set (space, `"`, `#`, `<`, `>`, `?`, backtick, `{`, `}`), and the C0 controls,
- * which it also strips from a URL's ends (here U+0001; tab, CR and LF are `DROPPED`).
+ * which it also strips from a URL's ends (here U+0001), and tab, CR and LF, which it drops
+ * anywhere.
  */
-const PARSER = "/\\.?#% \"<>`{}\u0001";
+const PARSER = "/\\.?#% \"<>`{}\t\r\n\u0001";
 /**
  * Every character the check (`CHARACTERS`) or the parser reads a link's path by, other
- * whitespace (a no-break space) and one other character (`x`).
+ * whitespace (a no-break space), whitespace that is also a C0 control, which the parser
+ * strips from a URL's ends (a line tabulation), and one other character (`x`).
  */
-const ALPHABET = [...new Set([...Object.values(CHARACTERS).join(""), ...PARSER, "\u00a0", "x"])];
+const ALPHABET = [...new Set([...Object.values(CHARACTERS).join(""), ...PARSER, "\u00a0", "\v",
+                                "x"])];
 /** A character no candidate is, standing for "more" around a candidate. */
 const MORE = "\ue001";
 /** How the check reads a link to `docs` and `after`, in a value and in a document. */
@@ -130,6 +132,12 @@ test("refuses a value's link to a path where the browser reads on past its end",
   }
   assert.deepEqual(paths('x="https://github.com/TinyAssets/Tiny\\nAssets/tree/main/x"', BUNDLE),
                    [ENDLESS]);
+  // Only an ASCII space ends a value's link short of its text's end: a zero-width no-break
+  // space is no word break, and the browser reads on past it (review 6321843352).
+  for (const end of ["\ufeff", "\u00a0", "\u2028", '"', '""', '" ', "\u3000"]) {
+    const value = `${URL}/tree/main/docs${end}/gone.md`;
+    assert.deepEqual(paths(row(0, { href: value }), PAYLOAD), [ENDLESS], JSON.stringify(end));
+  }
   // Another repository's link asks nothing of this one, however the browser reads it on.
   assert.deepEqual(paths(row(0, { href: "https://github.com/someone/else/blob/main/a\n/b" }),
                          PAYLOAD), []);
@@ -330,6 +338,14 @@ test("fails a bundle's link that runs to its text's end when the bundle joins mo
     '"".concat(d,"/wiki/").concat(page)',
     '"tree/main/openspec"+tail',
     '"".concat(d,"/").concat("tree/",r,"/x")',
+    // A link the browser reads on to its literal's end, past a tab, CR, LF or mark, goes on
+    // into what the bundle joins after it (review 6321843352).
+    '"".concat(d,"/tree/main/openspec\\n").concat(tail)',
+    "`${d}/tree/main/openspec\n${tail}`",
+    `"${URL}/tree/main/openspec\\n"+tail`,
+    '"/tree/main/openspec\\t\\r"+tail',
+    '"/tree/main/openspec\\""+tail',
+    '"https://github.com/TinyAssets/"+"Tiny"+"Assets/tree/main/x"',
   ];
   for (const piece of joined) {
     assert.deepEqual(paths(piece, BUNDLE),

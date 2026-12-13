@@ -115,11 +115,11 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      host the parser maps to GitHub's only through a form this spelling does not undo, written
      with no `//` (an IP address, which GitHub does not serve a repository at), and an owner or
      name GitHub might fold that NFKC and case do not, are not read. A link with `//` gets the
-     parser's own mapping. What a value's link stops before, which the browser reads on with
-     (a tab, CR or LF before the repository's name or route), is not left to the spelling,
-     which sees only the half after the stop: the value's link is read again as the browser
-     reads it, below. In a document a link ends where prose does; a page's markup holds its
-     server-rendered hrefs, which its payload holds too, as values.
+     parser's own mapping. What a link stops before and the browser reads on with (a tab, CR
+     or LF before the repository's name or route) is not left to the spelling, which sees only
+     the half after the stop: every GitHub link is read on to where it ends, below. A
+     document's link ends at a line feed, where a reader ends a URL in prose; a page's markup
+     holds its server-rendered hrefs, which its payload holds too, as values.
    - **One decoding step, then a refusal where it cannot read an end (`textsOf`, reviews
      6320726985 and 6320797007, and the review of `5d1f11698`):** every file is first decoded by
      its syntax, so no escape is left in what is read and no rule holds an exception for one:
@@ -147,38 +147,61 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      its payload's `docs\\new.md`, reads as `docs/new.md`, and a bundle's
      `{path: "tree\\main\\x"}` as the route `tree/main/x`. A clone command's `.git\ncd` in a
      payload is a newline once decoded, so the link ends at `.git`.
-   - **A value's link is read again as the browser reads it, and refused where that asks
-     otherwise (`browsed`, review 6321632533):** past where a link stops, the browser drops
-     every tab, CR and LF from a URL and reads on, percent-encodes the marks (`"`, `<`, `>`,
-     backtick) into the path, and reads on with every other character (a value's `${` is plain
-     text). So for each GitHub link in a value the check reads the browser's link too: from the
-     link's start up to other whitespace (any but tab, CR and LF) or the text's end, where the
-     check ends a value's link as prose ends a URL, less a run of marks, tabs, CRs and LFs
-     before that end, through the same parser. Where that reading asks this repository's tree
-     for other than the link does (another path, route or ref, or anything where the link asked
-     nothing), the link fails as "the check cannot read where it ends"; a reading of another
-     repository, or of none, asks nothing. One comparison holds every place a link can stop:
-     after its path (`docs\n/gone.md`, `docs"\n/gone.md`, `docs${x}/gone.md`), before its
-     route (`TinyAssets\n/tree/main/gone.md`, `TinyAssets/\n/tree/main/gone.md`) and inside its
-     repository's name (`TinyAssets/\tTinyAssets/…`, `TinyAssets/Tiny\nAssets/…` in a bundle),
-     each refused. The rule it replaces, `READS_ON`, refused only a link that already named a
-     path, so a link stopping before its route read as the repository's root and the backstop
-     saw only the half after the stop. A link the browser reads on to the same ask reads as it
-     stops: the clone command's `.git\ncd` reads `TinyAssets.gitcd`, another repository, as the
-     link's root asks nothing; `docs\n?x` and `docs\n/` read as `docs`. Where a link stops
-     (`GOES_ON`, from `MARKS` and `SUBSTITUTION`) and what the browser's reading drops before
-     its end (from `MARKS` and `DROPPED`) share the marks, so no end is written twice; the
-     whitespace differs by design, since other whitespace ends a link as it ends prose.
+   - **A link is read on to where it ends, and only an allowlist ends it (`readTo`, reviews
+     6321632533 and 6321843352):** past where a link stops, the browser drops every tab, CR
+     and LF from a URL and reads on, and percent-encodes every other character into the path
+     (a value's `${` is plain text). So the check reads each GitHub link on as the browser
+     does, from its start to where it ends: its text's end, or the first character that the
+     check lets end a link short of it, an allowlist and nothing else (`DOCUMENT_ENDS`,
+     `VALUE_ENDS`), each with its reason:
+     - in a document (a page's markup, a plain file): a quote, `<` and `>`, which end an
+       attribute's value or a tag for an HTML parser, and a space and a line feed, which end
+       a URL in prose for a reader (GFM's autolinks end at whitespace). On today's export the
+       GitHub links read in documents end at a quote (40), a line feed (3: `llms.txt`'s lines
+       and the clone command in the developers page's markup) and `<` (1);
+     - in a value: a space alone, as prose ends a URL. On today's export the GitHub links read
+       in values run to their text's end (239 in pages and payloads, 11 in bundles, none
+       joined after), save the clone command's two, which stop at a line feed and read on to
+       another repository (below).
+     A tab, CR, LF (in a value), a mark, a no-break or zero-width space (U+FEFF, which
+     JavaScript's `\s` counts as whitespace though no prose breaks words with it) or any other
+     character is no end: the browser reads on past it. Then:
+     - a link the browser reads to its script literal's end, where the script joins more
+       after it (`joinedAfter`), fails as built in the browser, whichever repository it
+       names: `"".concat(d,"/tree/main/openspec\n").concat(tail)`, a template broken across
+       lines before its `${tail}`, `"…/tree/main/openspec\n"+tail` and
+       `"/tree/main/openspec\""+tail` each fail so, as do the parts of
+       `"https://github.com/TinyAssets/"+"Tiny"+"Assets/…"`. The text's end is a link's end
+       only where nothing is joined after it;
+     - a link whose reading asks this repository's tree for other than the link does (another
+       path, route or ref, or anything where the link asked nothing) fails as "the check
+       cannot read where it ends", wherever it stopped: after its path (`docs\n/gone.md`,
+       `docs"/gone.md`, `docs${x}/gone.md`, `docs\ufeff/gone.md`), before its route
+       (`TinyAssets\n/tree/main/gone.md`) or inside its repository's name
+       (`TinyAssets/\tTinyAssets/…`). A reading of another repository, or of none, asks
+       nothing;
+     - a link the browser reads on to the same ask reads as it stops: the clone command's
+       `.git\ncd` reads `TinyAssets.gitcd`, another repository, as the link's root asks
+       nothing; a value's `docs\n` at its text's end, where the parser drops the LF, and
+       `docs\n?x` read as `docs`.
+     The rule replaces `READS_ON` and then a reading that ran to "other whitespace" less a run
+     of marks before the text's end: each named the characters that end a link, and each
+     missed one (a join after the text's end, U+FEFF). An allowlist fails closed: a character
+     the check has no reason to end a link at is read on. Adding any one character to either
+     set fails a test (`/home/user/ta-work/untangle/site-links-ends-mutations.py`), save a
+     backslash, which the decoding makes `/` before any link is read.
    - **A reference model holds the rules (reviews 6321122691 and 6321190514):** a test writes
-     the check's own prose rules by hand (where a link stops, where the browser's reading of a
-     value's link ends, a document's closing punctuation) and takes both paths from the URL
-     standard's parser, Node's `URL`. Every end of up to four characters after a link to
+     the check's own prose rules by hand (where a link stops, the characters that end it in a
+     document and in a value, a document's closing punctuation) and takes both paths from the
+     URL standard's parser, Node's `URL`. Every end of up to four characters after a link to
      `docs`, in a value and in a document, must read as the model does. Its alphabet is derived,
-     not chosen: every character of the check's exported sets (`CHARACTERS`: marks, `${`, tab,
-     CR, LF and closing punctuation), the parser's own path characters (`/`, `\`, `.`, `?`,
-     `#`, `%`, its path percent-encode set and a C0 control, which it strips from a URL's
-     ends), a no-break space for other whitespace, and `x` for every other character: 24
-     characters, over 346,201 ends, in 3.5 s. A second test guards the alphabet: every ASCII
+     not chosen: every character of the check's exported sets (`CHARACTERS`: marks, `${`,
+     closing punctuation and both sets of ends), the parser's own path characters (`/`, `\`,
+     `.`, `?`, `#`, `%`, its path percent-encode set, a C0 control, which it strips from a URL's
+     ends, and tab, CR and LF, which it drops), a no-break space for other whitespace, a line
+     tabulation for whitespace the parser strips from a URL's ends (the guard found it reading
+     as no other character once the ends were an allowlist), and `x` for every other character:
+     25 characters, over 406,901 ends, in 9.3 s. A second test guards the alphabet: every ASCII
      character, and a no-break space, U+2028, U+FEFF and `é`, must read in six places as the
      model says and as some character of the alphabet does, so a character the check comes to
      read differently fails until the alphabet and the model hold it. Climbing out of a
@@ -224,8 +247,10 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
        - so `"".concat(d, "/tree/main/openspec", tail)` and
          `"".concat(d, "/tree/main/openspec")+tail` fail, though main holds `openspec`, while
          `"".concat(d, "/tree/main/x")` reads as `x` and `"".concat(d, "/tree/main")` as the
-         root. A link that ends before its text does (at a space, say) is whole whatever
-         follows the text;
+         root. A link that ends before its text does, at a space, is whole whatever follows
+         the text; one that stops before its text's end at anything else (a tab, CR, LF or
+         mark) and that the browser reads on to the text's end fails as built in the browser
+         when the script joins more after it (above);
      - a file it cannot decode: a script that does not parse, JSON that does not parse, or a
        payload row that does not (no hex id and `:`, or a `T` row longer than the payload);
      - a value's link the browser reads on past its stop to ask otherwise of the tree
@@ -254,12 +279,12 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
        literals; each row escape left in them reads as a `/` and more in the path (`\n` as
        `/n`), so a link there reads as the browser's or fails, and `index.txt` is still read
        as rows. Neither passes silently;
-     - in a value, a link followed by other whitespace, or by only marks, tabs, CRs and LFs
-       before other whitespace or the text's end (`docs /gone.md`, `docs" next`, `docs""`,
-       `docs\n`), reads as it stops, though the browser would encode the whitespace or marks
-       and read on: values are often prose, which ends a URL there, and refusing there would
-       fail them. A value's link the browser reads on to another repository, or to the same
-       ask, reads as it stops (the clone command's `.git\ncd`, `docs\n?x`);
+     - in a value, a link followed by a space (`docs /gone.md`) reads as it stops, though the
+       browser would encode the space and read on: values are often prose, which ends a URL
+       at a space, and refusing there would fail them. That space is the only character a
+       value's link ends at short of its text's end. A value's link the browser reads on to
+       another repository, or to the same ask, reads as it stops (the clone command's
+       `.git\ncd`, `docs\n?x`);
      - in a document, closing punctuation at a link's end reads as the end of a sentence, not
        the path, though the browser would follow it. No link on today's export ends in closing
        punctuation, in a document or a value;
@@ -269,11 +294,11 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      - a link with no scheme is read only where it spells a GitHub host as such; any other
        spelling with no `//` (`github%2Ecom/…`, a full-width host) is left to the backstop,
        which fails it, rather than read as a link a page's browser would not follow;
-     - a page's markup and a plain file are read as documents, where whitespace and a quote end
-       a link as they end prose. A server-rendered href also stands in its page's payload,
-       where the value rule reads it (`` href={`${SITE.repo}/tree/main/docs\n/gone.md`} ``
-       reads as `docs` in the markup and is refused in the payload); `llms.txt` is written by
-       hand.
+     - a page's markup and a plain file are read as documents, where a quote, `<`, `>`, a
+       space and a line feed end a link. A server-rendered href also stands in its page's
+       payload, where the value rule reads it
+       (`` href={`${SITE.repo}/tree/main/docs\n/gone.md`} `` reads as `docs` in the markup
+       and is refused in the payload); `llms.txt` is written by hand.
      A route client code fetches is not in the export, and a bundle's comments are not read,
      as no page shows them. No client component builds a repository link today.
    - **Where it runs:**
