@@ -227,11 +227,12 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
 - [ ] Markdown and the other unparsed files made exact: the docs, skills and READMEs, the brand
   receipt (regenerated, not cut), `.gitattributes`, `.gitignore`, `pre-commit` and
   `canary_secret_keys.txt` (untangle/manifest-apply-docs).
-- [ ] The ci workspace's own anchored edits (`owed.ts`, `rules.ts`, `layers.ts`, `imports.ts`,
-  `environment.test.ts`, `isolation.test.ts`, `legs.test.ts`, `contract/guards/rules.ts`,
-  `literals.test.ts`), last: `rules.ts`' edit takes the helper its owed rows call. With them, once
-  `untangle/stage-end` has taken out the routes phase's three `stage.` edits (below), no entry is
-  anchored, so `kept`, `setAside` and the mark go too (untangle/manifest-apply-ci).
+- [ ] The ci workspace's anchored edits, and the two guards that read the manifest (`owed.ts`,
+  `rules.ts`, `layers.ts`, `imports.ts`, `environment.test.ts`, `isolation.test.ts`, `legs.test.ts`,
+  `contract/guards/rules.ts`, `literals.test.ts`), last: `rules.ts`' edit takes the helper its owed
+  rows call. With them, once `untangle/stage-end` has taken out the routes phase's three `stage.`
+  edits (below), no entry is anchored, so `kept`, `setAside` and the mark go too
+  (untangle/manifest-apply-ci).
 - The routes phase's `stage.` edits are anchored until `untangle/stage-end` takes them out
   (`stage-host.md`, owed there), with mode `logs` (`stage-logs.md`): applied alone,
   `deploy/guards/logs.test.ts` and the binder's goldens fail, as they are meant to.
@@ -469,7 +470,8 @@ window showed up here.
   - `jsonProblems`: an applied JSON edit parses in each phase;
   - the dry run's case: an anchored entry beside applied ones, and the same manifest unmarked.
 - The manifest: names made exact for `package.json`, its lock, `budgets.json` and
-  `brand-parity.test.mjs`; `at` on both named moves; 92 entries marked. The dry run now applies
-  27 files' edits: the Python, TOML and YAML ones, six Markdown edits in four files and those four.
+  `brand-parity.test.mjs`; `at` on both named moves; 92 entries marked. The dry run now applies 28
+  files' edits: ten Python, nine YAML, `pyproject.toml`, six Markdown edits in four files and those
+  four (27 written: the hold deletes `restart-daemon.yml` after its edit).
 - Proof, on a copy of this tree made the dry run's tree: the typecheck, `pytest scripts/tests` (454,
   the two edited tests among them), and the ci, contract, deploy and doors legs. CI runs every leg.

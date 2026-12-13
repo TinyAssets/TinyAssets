@@ -1107,7 +1107,7 @@ jobs:
           DRY_RUN_CHECKS_RESULT: ${{ needs.cutover-dry-run-checks.result }}
         run: |
           if [ "$DRY_RUN_RESULT" != success ] || [ "$DRY_RUN_CHECKS_RESULT" != success ]; then
-            echo "::error::The cutover dry run did not pass (cutover-dry-run=$DRY_RUN_RESULT, cutover-dry-run-checks=$DRY_RUN_CHECKS_RESULT): something that stays needs what the manifest (platform/cutover.json) deletes. Fix it or declare it there, then rerun Tests."
+            echo "::error::The cutover dry run did not pass (cutover-dry-run=$DRY_RUN_RESULT, cutover-dry-run-checks=$DRY_RUN_CHECKS_RESULT): something that stays needs what the manifest (platform/cutover.json) deletes (fix it or declare it there), or an applied edit leaves its file broken or the lock not npm's (make the entry's names exact, or mark it anchors). Then rerun Tests."
             exit 1
           fi
 

@@ -60,7 +60,8 @@ function apply(): string[] {
                        "--no-fund"], { cwd: PLATFORM, stdio: "inherit" });
   if (readFileSync(LOCK, "utf8") !== lock) {
     throw new Error("platform/package-lock.json as its edit leaves it is not npm's: its edit " +
-                    "names each entry `npm install --package-lock-only` drops");
+                    "must cut exactly what `npm install --package-lock-only` drops, no more and " +
+                    "no less: compare it with npm's output above");
   }
   return [`carried out: ${run.carried.map(([from, to]) => `${from} to ${to}`).join(", ")}`,
           `edited: ${[...run.written.keys()].join(", ")}`,
