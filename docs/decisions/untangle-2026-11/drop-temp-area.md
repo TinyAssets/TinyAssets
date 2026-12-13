@@ -70,6 +70,6 @@ retention with it.
   baseline is frozen text that still makes the table before migration 24 drops it.
 - **Reintroduction:** a table brought back needs a new migration, which the owner-bound and
   limits-audit guards' "covers every table", the lock pin and the export shape already fail
-  (mutation run). A constant like `TEMP_TTL_S` brought back with no caller has no natural guard
-  here: holding every cap and retention in source to `limits-audit.md` is
-  `untangle/limits-guard`'s, owed in `fact15-defaults.md`.
+  (mutation run). A constant like `TEMP_TTL_S` brought back with no caller fails the limits
+  guard (`platform/ci/guards/limits.test.ts`, `limits-guard.md`): a number in no row of
+  `limits-audit.md` and listed as no cap under none of its kinds.

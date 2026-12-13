@@ -174,7 +174,7 @@ export const MAX_DEVICES = 100;
  */
 export const MAX_PAIRINGS = 16;
 
-/** Chunks one upload intent may hold: a 40 GiB file, policy's highest `max_file_bytes`. */
+/** Chunks one upload intent may hold: a 40,000 MiB file, policy's highest `max_file_bytes`. */
 export const MAX_INTENT_CHUNKS = 10_000;
 
 /**

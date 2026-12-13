@@ -104,8 +104,9 @@ the deploy kit's copies and the Workers' configs.
 - [x] The lives of requests held for the owner (`CARD_TTL_S` 7 days, `ACTION_LIMITS.cardTtlS`
   30 days and `approvalTtlS` a day, `POLICY_LIMITS.proposalTtlS` 90 days) each go into one of
   Fact 15's kinds (`untangle/fact15-caps`).
-- [ ] Each ceiling's share of the 10 GB room gets its reason (`untangle/fact15-caps`), and a
+- [x] Each ceiling's share of the 10 GB room gets its reason (`untangle/fact15-caps`), and a
   guard holds every cap and retention in source to `limits-audit.md` (`untangle/limits-guard`).
-- [ ] `tasks.md` Step 5's call-11 line (#5730) is ticked by whichever of
+  Done: the shares in `fact15-caps.md`, the guard in `limits-guard.md`.
+- [x] `tasks.md` Step 5's call-11 line (#5730) is ticked by whichever of
   `untangle/fact15-defaults-2`, `untangle/fact15-caps` and `untangle/limits-guard` lands last,
-  since it names all three.
+  since it names all three. Ticked by `untangle/limits-guard`, the last (`limits-guard.md`).

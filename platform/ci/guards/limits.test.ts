@@ -1,0 +1,662 @@
+/**
+ * The limits guard (Fact 15; the founder's call 11 of 2026-11-21: "every cap in code is tied
+ * to `limits-audit.md` by a guard"): every number Worker and runner source names is a row of
+ * the audit, its value stated there, or listed in the audit as no cap, of one of its "Not
+ * listed" kinds. The audit is the one list (`openspec/changes/clean-sheet-platform/
+ * limits-audit.md`); this guard keeps none of its own.
+ *
+ * - **The findings** are every module constant whose value is a number, and every number field
+ *   of a module record (`EGRESS_LIMITS.open`), in each Worker project's `src/` and the two
+ *   runners (`sandbox/runner/`, `desktop/runner/`), their tests aside, as the vendor-name guard
+ *   reads; and each key of a Worker config's `limits`. A value is worked out from the syntax
+ *   tree: literals, arithmetic, `Math`'s rounding and bounds, and other constants, imports
+ *   followed. A constant or field that only renames another (`archiveBytes: SEGMENT_MIN_BYTES`)
+ *   is that one's: tied or listed where that one is, and a row or entry naming it names that one
+ *   too. A number spelled only as a literal in a call or a comparison is no finding: those
+ *   spellings are mostly shapes, statuses and ids, so a cap among them is the reviewer's to find
+ *   until it is named (`limits-guard.md`, Owed).
+ * - **A row** of the audit's tables (a line of six cells) ties what its Where cell names: each
+ *   code span that is a path sets the file for the names after it, and each name is resolved in
+ *   that file, through its imports to where it is defined. A name of a record ties each of its
+ *   number fields. Each tied number must be stated in the row's Value cell (`states`); a name
+ *   that is no number must still be in its file (a method a row names), or the row is stale.
+ * - **No cap**: the audit's "Not caps" table lists, by file, each number that bounds nothing a
+ *   user does, under one of the "Not listed" kinds (a bullet starting `**kind**:`). A record's
+ *   name there covers its fields.
+ *
+ * A finding neither tied nor listed fails, naming its file, line and value; so does a row or an
+ * entry that names nothing in source, a value its row does not state, and a number both tied
+ * and listed.
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { extname, join, posix } from "node:path";
+
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+
+import { configFiles, KINDS, parse, treeFiles, workerSources } from "../kit/sources";
+import { PLATFORM, REPO } from "../paths";
+import { parseWrangler } from "../wrangler";
+
+const AUDIT_PATH = "openspec/changes/clean-sheet-platform/limits-audit.md";
+
+/** A file's text by its path from `platform/`, or null where there is none. */
+type Read = (file: string) => string | null;
+
+/** One number source names: where, by what name, and its value. */
+interface Finding {
+  readonly file: string;
+  readonly name: string;
+  readonly value: number;
+  readonly line: number;
+  /** Where the constant it only renames is defined (`archiveBytes: SEGMENT_MIN_BYTES`). */
+  readonly of?: readonly [string, string] | undefined;
+}
+
+/** What the guard reads of one module: its constants, its imports and every name in it. */
+interface Module {
+  readonly source: ts.SourceFile;
+  readonly constants: ReadonlyMap<string, ts.Expression>;
+  /** Each imported or re-exported name, by its local name: the module and its own name. */
+  readonly imports: ReadonlyMap<string, readonly [string, string]>;
+  /** Every identifier, private name and string in it: what a row may name that is no number. */
+  readonly names: ReadonlySet<string>;
+}
+
+/** `expression` without the wrappers that change no value (`as`, `!`, `Object.freeze`). */
+function bare(expression: ts.Expression): ts.Expression {
+  let at = expression;
+  while (ts.isAsExpression(at) || ts.isSatisfiesExpression(at) || ts.isParenthesizedExpression(at)
+         || ts.isNonNullExpression(at) || ts.isTypeAssertionExpression(at)) {
+    at = at.expression;
+  }
+  if (ts.isCallExpression(at) && at.expression.getText() === "Object.freeze"
+      && at.arguments.length === 1) {
+    return bare(at.arguments[0]!);
+  }
+  return at;
+}
+
+/** `Math`'s functions a constant may take a value through. */
+const MATH: Readonly<Record<string, (...values: number[]) => number>> = Object.freeze({
+  floor: Math.floor, ceil: Math.ceil, round: Math.round, trunc: Math.trunc, min: Math.min,
+  max: Math.max,
+});
+
+/** The modules `read` holds, parsed once each, and the values of their constants. */
+class Modules {
+  readonly #read: Read;
+  readonly #parsed = new Map<string, Module | null>();
+
+  constructor(read: Read) {
+    this.#read = read;
+  }
+
+  /** The module at `file`, by its path from `platform/`, or null where there is none. */
+  module(file: string): Module | null {
+    if (!this.#parsed.has(file)) {
+      const text = extname(file) in KINDS ? this.#read(file) : null;
+      this.#parsed.set(file, text === null ? null : this.#parse(file, text));
+    }
+    return this.#parsed.get(file)!;
+  }
+
+  #parse(file: string, text: string): Module {
+    const source = parse(file, text);
+    const constants = new Map<string, ts.Expression>();
+    const imports = new Map<string, readonly [string, string]>();
+    for (const statement of source.statements) {
+      if (ts.isVariableStatement(statement)
+          && (statement.declarationList.flags & ts.NodeFlags.Const) !== 0) {
+        for (const each of statement.declarationList.declarations) {
+          if (ts.isIdentifier(each.name) && each.initializer !== undefined) {
+            constants.set(each.name.text, each.initializer);
+          }
+        }
+      }
+      const from = (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement))
+        && statement.moduleSpecifier !== undefined && ts.isStringLiteral(statement.moduleSpecifier)
+        ? this.#resolve(file, statement.moduleSpecifier.text) : null;
+      const named = ts.isImportDeclaration(statement) ? statement.importClause?.namedBindings
+        : ts.isExportDeclaration(statement) ? statement.exportClause : undefined;
+      if (from !== null && named !== undefined
+          && (ts.isNamedImports(named) || ts.isNamedExports(named))) {
+        for (const element of named.elements) {
+          imports.set(element.name.text, [from, (element.propertyName ?? element.name).text]);
+        }
+      }
+    }
+    const names = new Set<string>();
+    const visit = (node: ts.Node): void => {
+      if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node) || ts.isStringLiteral(node)) {
+        names.add(node.text);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    return { source, constants, imports, names };
+  }
+
+  /** The module a relative specifier in `file` names, or null for a package's. */
+  #resolve(file: string, specifier: string): string | null {
+    if (!specifier.startsWith(".")) {
+      return null;
+    }
+    const base = posix.normalize(posix.join(posix.dirname(file), specifier));
+    return [base, base.replace(/\.js$/, ".ts"), `${base}.ts`, `${base}/index.ts`]
+      .find((each) => extname(each) in KINDS && this.#read(each) !== null) ?? null;
+  }
+
+  /** Where `name`, as `file` sees it, is defined: its module and its initializer. */
+  defined(file: string, name: string): readonly [string, ts.Expression] | null {
+    const origin = this.origin(file, name);
+    return origin === null ? null : [origin[0], this.module(origin[0])!.constants.get(origin[1])!];
+  }
+
+  /** Where `name`, as `file` sees it, is defined: its module and its own name there. */
+  origin(file: string, name: string, depth = 0): readonly [string, string] | null {
+    const module = depth > 32 ? null : this.module(file);
+    if (module === null || module.constants.has(name)) {
+      return module === null ? null : [file, name];
+    }
+    const imported = module.imports.get(name);
+    return imported === undefined ? null : this.origin(imported[0], imported[1], depth + 1);
+  }
+
+  /** The constant `expression` in `file` only renames (`SEGMENT_MIN_BYTES`, `SLICE.ms`). */
+  renames(file: string, expression: ts.Expression): readonly [string, string] | undefined {
+    const at = bare(expression);
+    const [head, field] = ts.isIdentifier(at) ? [at.text, null]
+      : ts.isPropertyAccessExpression(at) && ts.isIdentifier(at.expression)
+        && at.expression.text !== "Number" ? [at.expression.text, at.name.text] : [null, null];
+    const origin = head === null ? null : this.origin(file, head);
+    return origin === null ? undefined
+      : [origin[0], field === null ? origin[1] : `${origin[1]}.${field}`];
+  }
+
+  /** The number `expression` in `file` is, or undefined where it is none the guard can read. */
+  value(file: string, expression: ts.Expression, depth = 0): number | undefined {
+    const at = bare(expression);
+    if (depth > 64) {
+      return undefined;
+    }
+    if (ts.isNumericLiteral(at)) {
+      return Number(at.text.replaceAll("_", ""));
+    }
+    if (ts.isPrefixUnaryExpression(at)) {
+      const operand = this.value(file, at.operand, depth + 1);
+      return operand === undefined ? undefined
+        : at.operator === ts.SyntaxKind.MinusToken ? -operand
+        : at.operator === ts.SyntaxKind.PlusToken ? operand : undefined;
+    }
+    if (ts.isBinaryExpression(at)) {
+      const left = this.value(file, at.left, depth + 1);
+      const right = this.value(file, at.right, depth + 1);
+      return left === undefined || right === undefined ? undefined
+        : arithmetic(at.operatorToken.kind, left, right);
+    }
+    if (ts.isIdentifier(at)) {
+      const found = this.defined(file, at.text);
+      return found === null ? undefined : this.value(found[0], found[1], depth + 1);
+    }
+    if (ts.isPropertyAccessExpression(at) && ts.isIdentifier(at.expression)) {
+      if (at.expression.text === "Number" && at.name.text === "MAX_SAFE_INTEGER") {
+        return Number.MAX_SAFE_INTEGER;
+      }
+      const found = this.defined(file, at.expression.text);
+      const field = found === null ? undefined : fieldsOf(found[1]).get(at.name.text);
+      return field === undefined ? undefined : this.value(found![0], field, depth + 1);
+    }
+    if (ts.isCallExpression(at) && ts.isPropertyAccessExpression(at.expression)
+        && ts.isIdentifier(at.expression.expression) && at.expression.expression.text === "Math"
+        && Object.hasOwn(MATH, at.expression.name.text)) {
+      const values = at.arguments.map((each) => this.value(file, each, depth + 1));
+      return values.every((each) => each !== undefined)
+        ? MATH[at.expression.name.text]!(...values) : undefined;
+    }
+    return undefined;
+  }
+}
+
+function arithmetic(operator: ts.SyntaxKind, left: number, right: number): number | undefined {
+  switch (operator) {
+    case ts.SyntaxKind.PlusToken: return left + right;
+    case ts.SyntaxKind.MinusToken: return left - right;
+    case ts.SyntaxKind.AsteriskToken: return left * right;
+    case ts.SyntaxKind.SlashToken: return left / right;
+    case ts.SyntaxKind.PercentToken: return left % right;
+    case ts.SyntaxKind.AsteriskAsteriskToken: return left ** right;
+    default: return undefined;
+  }
+}
+
+/** A record's fields by name (`{ open: 16_000 }`), or none where `initializer` is no record. */
+function fieldsOf(initializer: ts.Expression): Map<string, ts.Expression> {
+  const record = bare(initializer);
+  if (!ts.isObjectLiteralExpression(record)) {
+    return new Map();
+  }
+  return new Map(record.properties.flatMap((property) =>
+    ts.isPropertyAssignment(property)
+      && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
+      ? [[property.name.text, property.initializer] as const] : []));
+}
+
+/** Every number `files` name as module constants or module records' fields, in file order. */
+function sourceFindings(files: readonly string[], modules: Modules): Finding[] {
+  return [...files].sort().flatMap((file) => {
+    const module = modules.module(file)!;
+    const line = (node: ts.Node) =>
+      module.source.getLineAndCharacterOfPosition(node.getStart(module.source)).line + 1;
+    return [...module.constants].flatMap(([name, initializer]): Finding[] => {
+      const value = modules.value(file, initializer);
+      if (value !== undefined) {
+        return [{ file, name, value, line: line(initializer),
+                  of: modules.renames(file, initializer) }];
+      }
+      return [...fieldsOf(initializer)].flatMap(([field, expression]) => {
+        const each = modules.value(file, expression);
+        return each === undefined ? []
+          : [{ file, name: `${name}.${field}`, value: each, line: line(expression),
+               of: modules.renames(file, expression) }];
+      });
+    });
+  });
+}
+
+/** Each key of each config's `limits`, by the config's path from `platform/`. */
+function configFindings(configs: ReadonlyMap<string, string>): Finding[] {
+  return [...configs].flatMap(([file, text]) => {
+    const limits = parseWrangler(text, file)["limits"];
+    const line = text.split("\n").findIndex((each) => /"?limits"?\s*[:=]/.test(each)) + 1;
+    return typeof limits === "object" && limits !== null
+      ? Object.entries(limits).map(([key, value]) => {
+        if (typeof value !== "number") {
+          throw new Error(`${file}: limits.${key} is no number: ${JSON.stringify(value)}`);
+        }
+        return { file, name: `limits.${key}`, value, line };
+      }) : [];
+  });
+}
+
+/** One row of the audit's tables: its line, its Where cell's names and its Value cell. */
+interface Row {
+  readonly line: number;
+  readonly value: string;
+  /** Each name with the file named before it. */
+  readonly names: readonly (readonly [string, string])[];
+  /** Each constant-like name with no file before it. */
+  readonly loose: readonly string[];
+}
+
+/** One entry of the "Not caps" table: a file, the names in it that are no cap, and why. */
+interface NotCap {
+  readonly line: number;
+  readonly file: string;
+  readonly names: readonly string[];
+  readonly kind: string;
+}
+
+interface Audit {
+  readonly rows: readonly Row[];
+  readonly notCaps: readonly NotCap[];
+  /** The "Not listed" kinds: each bullet under the line `Not listed` that starts `**kind**:`. */
+  readonly kinds: ReadonlySet<string>;
+}
+
+/** A code span that is a path: a file a row's names are in. */
+const PATH = /^[\w.{},-]+(?:\/[\w.{},-]+)*\.(?:[cm]?[jt]sx?|jsonc?|toml|py|md)$/;
+/** A code span that names a constant, a record's field, a method or a config key. */
+const NAME = /^#?[A-Za-z_]\w*(?:\.\w+)*$/;
+const spans = (cell: string): string[] => [...cell.matchAll(/`([^`]+)`/g)].map((each) => each[1]!);
+
+/** The audit's rows, its "Not caps" entries and its "Not listed" kinds, as its text holds them. */
+function readAudit(text: string): Audit {
+  const lines = text.split("\n");
+  const rows: Row[] = [];
+  const notCaps: NotCap[] = [];
+  let section = "";
+  lines.forEach((line, i) => {
+    section = /^## /.test(line) ? line.slice(3).trim() : section;
+    if (!line.startsWith("| ") || !line.endsWith(" |") || /^\| (?:Where|File) \|/.test(line)) {
+      return;
+    }
+    const cells = line.slice(2, -2).split(" | ");
+    if (section === "Not caps" && cells.length === 3) {
+      const [file, names, kind] = cells as [string, string, string];
+      notCaps.push({ line: i + 1, file: spans(file).join(" "), names: spans(names),
+                     kind: kind.trim() });
+    } else if (cells.length === 6) {
+      const names: (readonly [string, string])[] = [];
+      const loose: string[] = [];
+      let file: string | null = null;
+      for (const span of spans(cells[0]!)) {
+        if (PATH.test(span)) {
+          file = span;
+        } else if (NAME.test(span) && file !== null) {
+          names.push([file, span]);
+        } else if (/^[A-Z][A-Z0-9_]*(?:\.\w+)?$/.test(span)) {
+          loose.push(span);
+        }
+      }
+      rows.push({ line: i + 1, value: cells[1]!, names, loose });
+    }
+  });
+  const start = lines.findIndex((line) => line.startsWith("Not listed"));
+  const end = lines.findIndex((line, i) => i > start && line.trim() === "");
+  const kinds = new Set(start < 0 ? [] : lines.slice(start + 1, end < 0 ? undefined : end)
+    .flatMap((line) => /^- \*\*([a-z]+)\*\*: /.exec(line)?.[1] ?? []));
+  return { rows, notCaps, kinds };
+}
+
+/** A number as the audit writes it: grouped (`16,000`) or plain, at a number's edges. */
+function written(value: number): string {
+  const forms = Number.isInteger(value) ? [value]
+    : [value, Math.round(value * 100) / 100, Math.round(value * 10) / 10];
+  const texts = forms.flatMap((each) => [each.toLocaleString("en-US", {
+    maximumFractionDigits: 6 }), String(each)]);
+  return `(?<![\\w.,])(?:${[...new Set(texts)].map((each) => each.replace(/[.$]/g, "\\$&"))
+    .join("|")})(?![.,]?\\d)`;
+}
+
+/** Whether `value` is whole or exact to a hundredth, a form the audit states as it is. */
+const exact = (value: number): boolean =>
+  Number.isFinite(value) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
+
+/** The unit of `name`'s value, in ms, by its last part: seconds, milliseconds, days, or none. */
+function unitOf(name: string): number | null {
+  const last = name.split(".").at(-1)!;
+  return /(?:_S|[a-z]S)$/.test(last) ? 1_000 : /(?:_MS|[a-z]Ms|_ms)$/.test(last) ? 1
+    : /(?:_DAYS|[a-z]Days)$/.test(last) ? 86_400_000 : null;
+}
+
+/** Each unit of time the audit writes, in whole ms (a value converts exactly), and its spelling. */
+const TIMES: readonly (readonly [number, string])[] = [
+  [1, "ms"], [1_000, "(?:s|seconds?)"], [60_000, "(?:minutes?|min)"], [3_600_000, "hours?"],
+  [86_400_000, "days?"], [604_800_000, "weeks?"],
+];
+
+/** Each binary unit, and its prefix as the audit writes it (`KiB`, `Ki units`). */
+const BINARY: readonly (readonly [number, string])[] = [
+  [2 ** 10, "Ki"], [2 ** 20, "Mi"], [2 ** 30, "Gi"], [2 ** 40, "Ti"],
+];
+
+/**
+ * Whether `cell` states `value`, `name`'s: a time (`_S`, `_MS`, `_DAYS`, `...S`, `...Ms`) in any
+ * unit it is exact in (`86,400 s`, `24 hours`); any other number grouped or plain, or in any
+ * binary unit it is exact in (`4 MiB`, `1.5 MiB`, `256 Ki units`). A fraction may be rounded to
+ * a hundredth.
+ */
+function states(name: string, value: number, cell: string): boolean {
+  const unit = unitOf(name);
+  const close = (each: number) => exact(each) || !Number.isInteger(value);
+  const forms = unit !== null
+    ? TIMES.flatMap(([ms, spelled]) => {
+      const each = value * unit / ms;
+      return close(each) ? [`${written(each)}\\s*${spelled}\\b`] : [];
+    })
+    : [written(value), ...BINARY.flatMap(([bytes, prefix]) => {
+      const each = value / bytes;
+      return (each >= 1 || !Number.isInteger(value)) && close(each)
+        ? [`${written(each)}\\s*${prefix}B?\\b`] : [];
+    })];
+  return forms.some((form) => new RegExp(form).test(cell));
+}
+
+/** Every way `findings` and `audit` disagree, `modules` resolving what the rows name. */
+function problems(found: readonly Finding[], audit: Audit, modules: Modules,
+                  configs: ReadonlySet<string>): string[] {
+  const at = (line: number) => `${AUDIT_PATH}:${line}`;
+  const key = (file: string, name: string) => `${file}\n${name}`;
+  const byKey = new Map(found.map((each) => [key(each.file, each.name), each]));
+  const tied = new Map<string, number>();
+  const out: string[] = [];
+  /** The constants `each` renames, in turn (`maxRequest: CARD_REQUEST_MAX`). */
+  const renamed = (each: Finding, depth = 0): Finding[] => {
+    const next = each.of === undefined || depth > 32 ? undefined : byKey.get(key(...each.of));
+    return next === undefined ? [] : [next, ...renamed(next, depth + 1)];
+  };
+  /**
+   * What `name` in `file` resolves to: the findings it names, from where they are defined, and
+   * each constant one of them only renames.
+   */
+  const resolve = (file: string, name: string): Finding[] => {
+    const head = name.split(".")[0]!;
+    const home = configs.has(file) ? file : modules.defined(file, head)?.[0] ?? file;
+    const one = byKey.get(key(home, name));
+    const hits = one !== undefined ? [one]
+      : found.filter((each) => each.file === home && each.name.startsWith(`${name}.`));
+    return hits.flatMap((each) => [each, ...renamed(each)]);
+  };
+  for (const row of audit.rows) {
+    out.push(...row.loose.map((name) => `${at(row.line)}: names ${name} before any file`));
+    for (const [file, name] of row.names) {
+      const script = extname(file) in KINDS;
+      if (!script && !configs.has(file)) {
+        continue;
+      }
+      if (script && modules.module(file) === null) {
+        out.push(`${at(row.line)}: ${file} is no file`);
+        continue;
+      }
+      const hits = resolve(file, name);
+      if (hits.length === 0) {
+        const last = name.split(".").at(-1)!;
+        if (configs.has(file) || !modules.module(file)!.names.has(last)) {
+          out.push(`${at(row.line)}: ${file} names no ${name}: correct or delete the row`);
+        }
+      }
+      for (const hit of hits) {
+        tied.set(key(hit.file, hit.name), row.line);
+        if (!states(hit.name, hit.value, row.value)) {
+          out.push(`${at(row.line)}: ${hit.file} ${hit.name} is ${hit.value}, which the row's ` +
+                   `Value cell does not state: "${row.value}"`);
+        }
+      }
+    }
+  }
+  const listed = new Set<string>();
+  for (const entry of audit.notCaps) {
+    if (!audit.kinds.has(entry.kind)) {
+      out.push(`${at(entry.line)}: "${entry.kind}" is none of the "Not listed" kinds ` +
+               `(${[...audit.kinds].join(", ")})`);
+    }
+    for (const name of entry.names) {
+      const hits = resolve(entry.file, name);
+      if (hits.length === 0) {
+        out.push(`${at(entry.line)}: ${entry.file} ${name} is no number in source: delete it`);
+      }
+      for (const hit of hits) {
+        const row = tied.get(key(hit.file, hit.name));
+        if (row !== undefined) {
+          out.push(`${at(entry.line)}: ${hit.file} ${hit.name} is a cap (line ${row}) and ` +
+                   "no cap: one or the other");
+        }
+        listed.add(key(hit.file, hit.name));
+      }
+    }
+  }
+  /** Whether `each` is tied or listed, or only renames a constant that is. */
+  const settled = (each: Finding | undefined, depth = 0): boolean =>
+    each !== undefined && depth < 32 && (tied.has(key(each.file, each.name))
+      || listed.has(key(each.file, each.name))
+      || (each.of !== undefined && settled(byKey.get(key(...each.of)), depth + 1)));
+  for (const each of found) {
+    if (!settled(each)) {
+      out.push(`platform/${each.file}:${each.line}: ${each.name} is ${each.value}, in no row ` +
+               "of the limits audit and not listed as no cap: give it its row, class and " +
+               "reason, or list it under its \"Not listed\" kind");
+    }
+  }
+  return out;
+}
+
+/** Every Worker's and runner's source but its tests, by path from `platform/`. */
+function sources(): Map<string, string> {
+  const runners = [...treeFiles(["platform/sandbox/runner", "platform/desktop/runner"])]
+    .filter(([path]) => extname(path) in KINDS
+                        && !/(?:^|\/)test\/|\.test\.[cm]?[jt]sx?$/.test(path))
+    .map(([path, text]) => [path.replace(/^platform\//, ""), text] as const);
+  return new Map([...workerSources(), ...runners]);
+}
+
+/** Each Worker config, by its path from `platform/`. */
+function configs(): Map<string, string> {
+  return new Map(configFiles(PLATFORM)
+    .map((path) => [path, readFileSync(join(PLATFORM, path), "utf8")] as const));
+}
+
+/** The guard over `files`, `configText` and the audit's `text`, reading others by `read`. */
+function check(files: ReadonlyMap<string, string>, configText: ReadonlyMap<string, string>,
+               text: string, read: Read = () => null): string[] {
+  const modules = new Modules((file) => files.get(file) ?? read(file));
+  const found = [...sourceFindings([...files.keys()], modules), ...configFindings(configText)];
+  return problems(found, readAudit(text), modules, new Set(configText.keys()));
+}
+
+const fromDisk: Read = (file) => {
+  const path = join(PLATFORM, file);
+  return existsSync(path) ? readFileSync(path, "utf8") : null;
+};
+
+describe("the limits guard", () => {
+  it("ties every number in Worker and runner source to limits-audit.md, as a cap or no cap",
+     () => {
+    expect(check(sources(), configs(), readFileSync(join(REPO, AUDIT_PATH), "utf8"), fromDisk))
+      .toEqual([]);
+  });
+
+  it("reads the Workers' and both runners' sources, no test, and the configs' limits", () => {
+    const files = [...sources().keys()];
+    for (const each of ["owner/src/", "gateway/src/", "contract/src/", "doors/src/",
+                        "sandbox/runner/", "desktop/runner/"]) {
+      expect(files.some((file) => file.startsWith(each)), each).toBe(true);
+    }
+    expect(files.filter((file) => /\.test\.|\/test\//.test(file))).toEqual([]);
+    expect(configFindings(configs()).map((each) => `${each.file} ${each.name}`))
+      .toEqual(expect.arrayContaining(["codemode/wrangler.jsonc limits.cpu_ms",
+                                       "owner/wrangler.jsonc limits.subrequests"]));
+  });
+
+  it("works out each constant's value: arithmetic, Math, records, and imports followed", () => {
+    const files = new Map([
+      ["contract/src/a.ts", [
+        "export const UNIT = 4 * 1024 ** 2;",
+        "export const LIMITS = Object.freeze({ most: 2 * UNIT, name: \"x\",",
+        "                                      wait: Math.min(5, 9) });",
+        "export { LATER as SOON } from \"./b\";",
+      ].join("\n")],
+      ["contract/src/b.ts", "export const LATER = 1_000 - 1;"],
+      ["owner/src/c.ts", [
+        "import { LIMITS, SOON, UNIT } from \"../../contract/src/a\";",
+        "const HALF = UNIT / 2; const MOST = LIMITS.most + SOON; const NAME = \"z\";",
+        "const CODES = { ok: 0, no: -3 } as const; const OF = Number.MAX_SAFE_INTEGER;",
+        "function local() { const INNER = 5; return INNER; }",
+      ].join("\n")],
+    ]);
+    const modules = new Modules((file) => files.get(file) ?? null);
+    expect(sourceFindings([...files.keys()], modules).map((each) =>
+      `${each.file} ${each.name} ${each.value}`)).toEqual([
+      "contract/src/a.ts UNIT 4194304",
+      "contract/src/a.ts LIMITS.most 8388608",
+      "contract/src/a.ts LIMITS.wait 5",
+      "contract/src/b.ts LATER 999",
+      "owner/src/c.ts HALF 2097152",
+      "owner/src/c.ts MOST 8389607",
+      "owner/src/c.ts CODES.ok 0",
+      "owner/src/c.ts CODES.no -3",
+      "owner/src/c.ts OF 9007199254740991",
+    ]);
+  });
+
+  it("reads a value as the audit states it: grouped or plain, binary units, any exact time",
+     () => {
+    const yes: readonly (readonly [string, number, string])[] = [
+      ["OPEN", 16_000, "16,000"], ["ROWS", 1_000, "1000 rows"], ["BYTES", 4 * 2 ** 20, "4 MiB"],
+      ["IMAGE_MAX", 1.5 * 2 ** 20, "1.5 MiB"], ["TAIL_UNITS", 4 * 2 ** 20, "4 Mi UTF-16 units"],
+      ["TTL_S", 86_400, "86,400 s"], ["TTL_S", 86_400, "a day: 1 day"],
+      ["DEADLINE_MS", 86_400_000, "24 hours"], ["KEEP_DAYS", 30, "30 days"],
+      ["LIMITS.flowTtlS", 600, "600 s"], ["LIMITS.leaseMs", 60_000, "60 s"],
+      ["COST", 2.25, "2.25 a byte"], ["RATE", 186_413.51, "about 0.18 MiB/s"],
+      ["MOST", 2 ** 31 - 1, "2,147,483,647 ms"], ["NONE_S", 0, "0 s"],
+    ];
+    expect(yes.filter(([name, value, cell]) => !states(name, value, cell))).toEqual([]);
+    const no: readonly (readonly [string, number, string])[] = [
+      ["OPEN", 16_000, "16,001"], ["OPEN", 16, "16,000"], ["OPEN", 96, "4,096"],
+      ["BYTES", 40_000 * 2 ** 20, "40 GiB"], ["TTL_S", 30, "30 minutes"],
+      ["TTL_S", 30, "30"], ["DEADLINE_MS", 1_000, "1,000 s"], ["COUNT", 3, "3.5"],
+    ];
+    expect(no.filter(([name, value, cell]) => states(name, value, cell))).toEqual([]);
+  });
+
+  const files = new Map([
+    ["owner/src/a.ts", [
+      "export const OPEN = 16_000; const TICKET_S = 30; const RETRY_S = 60;",
+      "const CODES = { ok: 0, no: 3 }; const ADDED = 64; export const SPARE = 9;",
+      "export class A { fitted() { return OPEN; } #kept() { return 0; } }",
+    ].join("\n")],
+    ["owner/src/b.ts", [
+      "import { ADDED, OPEN, SPARE } from \"./a\"; const GONE_LATER = 1;",
+      "const ALSO = { open: OPEN }; const MORE = ADDED;",
+      "const LIMIT = { most: SPARE };",
+    ].join("\n")],
+  ]);
+  const config = new Map([["owner/wrangler.jsonc", "{ \"limits\": { \"subrequests\": 1000 } }"]]);
+  const audit = (rows: readonly string[], notCaps: readonly string[]) => [
+    "- **tier**: a class, no kind.", "", "Not listed:", "- **timing**: internal timings.",
+    "- **protocol**: codes.", "",
+    "| Where | Value | Bounds | A user hits | Class | Reason |", "|---|---|---|---|---|---|",
+    ...rows, "", "## Not caps", "", "| File | Not caps | Kind |", "|---|---|---|", ...notCaps,
+  ].join("\n");
+  const row = (where: string, value: string) => `| ${where} | ${value} | x | x | x | x |`;
+
+  it("passes each number tied by its row or listed as no cap, a method a row names, a row " +
+     "naming a constant through the file that imports it, and what only renames one", () => {
+    const text = audit([
+      row("`owner/src/b.ts` `OPEN`; `owner/src/a.ts` `fitted`, `#kept`", "16,000"),
+      row("`owner/src/a.ts` `TICKET_S`, `ADDED`", "30 s; 64"),
+      row("`owner/wrangler.jsonc` `limits.subrequests`", "1,000"),
+      row("`owner/src/b.ts` `LIMIT`", "9"),
+    ], ["| `owner/src/a.ts` | `RETRY_S` | timing |",
+        "| `owner/src/a.ts` | `CODES` | protocol |",
+        "| `owner/src/b.ts` | `GONE_LATER` | timing |"]);
+    expect(check(files, config, text)).toEqual([]);
+  });
+
+  it("fails a new number in no row, a changed value (renamed too), a row or entry naming what " +
+     "left its file, a number both tied and listed, and a kind the audit does not define", () => {
+    const text = audit([
+      row("`owner/src/a.ts` `OPEN`, `TICKET_S`", "16,000; 60 s"),
+      row("`owner/src/a.ts` `FLOW_S`", "600 s"),
+      row("`owner/src/z.ts` `MOST`", "8"),
+      row("`owner/wrangler.jsonc` `limits.cpu_ms`", "300,000 ms"),
+      row("`RUNS_CEILING`", "1,000"),
+      row("`owner/src/b.ts` `LIMIT`", "8"),
+    ], ["| `owner/src/a.ts` | `RETRY_S`, `OPEN`, `DROPPED_S` | timing |",
+        "| `owner/src/a.ts` | `CODES` | codes |"]);
+    const at = (line: number) => `${AUDIT_PATH}:${line}`;
+    expect(check(files, config, text)).toEqual([
+      `${at(9)}: owner/src/a.ts TICKET_S is 30, which the row's Value cell does not state: ` +
+        "\"16,000; 60 s\"",
+      `${at(10)}: owner/src/a.ts names no FLOW_S: correct or delete the row`,
+      `${at(11)}: owner/src/z.ts is no file`,
+      `${at(12)}: owner/wrangler.jsonc names no limits.cpu_ms: correct or delete the row`,
+      `${at(13)}: names RUNS_CEILING before any file`,
+      `${at(14)}: owner/src/b.ts LIMIT.most is 9, which the row's Value cell does not state: "8"`,
+      `${at(14)}: owner/src/a.ts SPARE is 9, which the row's Value cell does not state: "8"`,
+      `${at(20)}: owner/src/a.ts OPEN is a cap (line 9) and no cap: one or the other`,
+      `${at(20)}: owner/src/a.ts DROPPED_S is no number in source: delete it`,
+      `${at(21)}: "codes" is none of the "Not listed" kinds (timing, protocol)`,
+      "platform/owner/src/a.ts:2: ADDED is 64, in no row of the limits audit and not listed " +
+        "as no cap: give it its row, class and reason, or list it under its \"Not listed\" kind",
+      "platform/owner/src/b.ts:1: GONE_LATER is 1, in no row of the limits audit and not " +
+        "listed as no cap: give it its row, class and reason, or list it under its " +
+        "\"Not listed\" kind",
+      "platform/owner/src/b.ts:2: MORE is 64, in no row of the limits audit and not listed as " +
+        "no cap: give it its row, class and reason, or list it under its \"Not listed\" kind",
+      "platform/owner/wrangler.jsonc:1: limits.subrequests is 1000, in no row of the limits " +
+        "audit and not listed as no cap: give it its row, class and reason, or list it under " +
+        "its \"Not listed\" kind",
+    ]);
+  });
+});

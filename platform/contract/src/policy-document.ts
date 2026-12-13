@@ -175,7 +175,7 @@ function checkActions(actions: unknown): void {
  * never the platform's own bookkeeping (indexes, receipts, counters). It is the tier's storage
  * (the control record's, `admission.ts`), never a number of ours, which the owner may set
  * lower and no higher (`fileLimits`). A file is at most `max_file_bytes`,
- * off at `MAX_INTENT_CHUNKS` chunks (40 GiB), the most one upload intent holds.
+ * off at `MAX_INTENT_CHUNKS` chunks (40,000 MiB), the most one upload intent holds.
  *
  * Retention, each setting off until the owner sets it, and each binding alone as set:
  * `keep_versions` is how many of a live path's newest versions are always kept (off: its
