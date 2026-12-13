@@ -54,6 +54,7 @@ import {
 } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
+import type { Duplex } from "node:stream";
 
 import {
   claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, devicePoll, helperFingerprint,
@@ -559,7 +560,7 @@ export class Helper {
       uid, gid, cwd: home, env: runnerEnv(user.account, runtime),
       stdio: ["ignore", "inherit", "inherit", "pipe"] });
     user.runner = runner;
-    const pipe = runner.stdio[3] as Socket;
+    const pipe = runner.stdio[3] as Duplex;
     const down = (message: Down) => pipe.write(`${JSON.stringify(message)}\n`);
     user.down = down;
     down({ type: "open", claimed_at: held.claimed_at, install,
