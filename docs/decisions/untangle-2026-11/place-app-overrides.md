@@ -155,7 +155,10 @@ hold fewer kinds was told only to tick fewer, though ticking more detaches it (d
 
 ## Owed
 
-- [ ] The app naming which AI app a run is on or moves to, and its hand-off's state: the run's
+- [x] ~~The app naming which AI app a run is on or moves to, and its hand-off's state: the run's
   answer (its receipt and the run list) carrying its main place's app, by its wake record or
   its client's vendor, never the name its app chose, and whether its hand-off was read, from
-  the mailbox's own record (`untangle/place-app-names`).
+  the mailbox's own record (`untangle/place-app-names`).~~ Done in part in
+  `place-app-names.md`: the AI app a run is on, by its client's vendor alone, and whether its
+  hand-off was read; naming the app a move hands a run to is owed anew there
+  (`untangle/place-app-moves`).
