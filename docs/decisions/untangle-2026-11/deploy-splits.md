@@ -48,6 +48,8 @@ The research came first (Fact 14).
    `--mode rollback --record <run>`, as a failed smoke does. Under the floor its errors decide
    nothing and the line says so: the smoke decided for the doors, the read-back alone for a
    bound Worker. A read that fails, refused included, stops the run: never a pass (Fact 8).
+   (Corrected by `untangle/deploy-splits-rollback`, `deploy-splits-rollback.md`: a failed
+   read or smoke now takes the run back in the same apply job, then stops it.)
    So does a read counting invocations of any version but the two a split serves, an answer
    out of shape: a version id Workers Logs name otherwise than `versions upload` did would
    leave the new version's count empty, read as under the floor (review 6319573124).
@@ -109,7 +111,8 @@ The research came first (Fact 14).
 8. **A rollback from a split** is mode `rollback` as it stands: real requests reached the new
    version and objects Cloudflare assigned it may have migrated, so only a stop at 0% is taken
    back whatever it carries (`rollbackAsk`, unchanged; the new test proves the migrating owner
-   stops it). `checklist.md` says so.
+   stops it). `checklist.md` says so. (Since `untangle/deploy-splits-rollback`, these rules
+   are `rollbackOf`'s, which mode `rollback` and a failed gate's rollback both call.)
 
 ## Left, each with its reason
 
@@ -123,14 +126,15 @@ The research came first (Fact 14).
 
 ## Owed
 
-- [ ] `untangle/deploy-splits-rollback`: a split's failed health read or smoke takes the run
+- [x] `untangle/deploy-splits-rollback`: a split's failed health read or smoke takes the run
   back, in reverse deploy order, by `rollbackAsk`'s rules, in the same apply job. Its own
   change: the apply job holds every line to the plan, and a rollback's lines name versions only
   the failure shows, so the plan must learn to say a rollback it may take. Until then each stop
   names `--mode rollback --record <run>`. Its first item, from review 6319728856: the test
   world's `counted` ignores the query's `timeframe`, so each `logged` entry gets a time and only
   those in `[from, to)` count, and the any-version pre-check test runs with `--yes` through the
-  splits while `older-doors` sits in the hour.
+  splits while `older-doors` sits in the hour. Done in `untangle/deploy-splits-rollback`
+  (`deploy-splits-rollback.md`), at 0% too.
 - [ ] live: once the host-actions row "Workers Logs read on the deploy token" is done, the
   next deploy's plan says "Workers Logs hold invocations of tinyassets-doors over the last
   hour", each held Worker's line names 10% and 50%, and its summary shows each split's counts,
