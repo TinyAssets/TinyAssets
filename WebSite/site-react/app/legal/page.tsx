@@ -158,7 +158,7 @@ export default function LegalPage() {
           <ul>
             <li>
               <strong>Platform code</strong> (engine, MCP gateway, tray, connectors):{" "}
-              <a href={`${SITE.repo}/blob/main/LICENSE`} target="_blank" rel="noreferrer">
+              <a href={SITE.license} target="_blank" rel="noreferrer">
                 MIT
               </a>
               . Fork it, run it, sell services on it. Attribution required.

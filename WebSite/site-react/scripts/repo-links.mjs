@@ -1,37 +1,29 @@
 /**
- * The links the site's static export (`out/`) makes into this repository each name a path of main
- * the tree holds (`git ls-files --cached`). It reads what ships, not how the source spells it: the
- * export prerenders every page, so a page's links are in its HTML and its payload as full URLs
- * however the source built them, and a client bundle holds the parts of a link a page builds in
- * the browser.
+ * The site links into this repository only with the strings `lib/site.ts` makes, and each of
+ * those names a path of main the tree holds (`git ls-files --cached`).
  *
- * Each file is decoded by the reader its extension names (`READERS`), the one place a file's kind
- * is decided: a page's or an SVG's markup, raw, with its scripts' literals, JSON-LD and payload
- * rows as values; a bundle's literals; a payload's rows; a JSON file's strings; a plain file as it
- * is. A value holding a JSON text is read as its strings. A file no reader names fails where it
- * names GitHub or the repository, and so does a file that does not decode.
+ * The builder: every string of `SITE` that names the repository is allowed, and only those. Each
+ * is the repository's URL (or that URL without its scheme), after nothing or a space, followed by
+ * nothing, `.git`, `/pull/<n>`, `/releases/download/<tag>/<asset>`, or a route that names a path
+ * (`TREE`) on main and a plain path the index holds (`AFTER`). A link's part after the URL is
+ * allowed too, as a bundle holds it apart (`"".concat(d, "/tree/main/x")`).
  *
- * Links are found broadly: any authority after `//`, or a GitHub host with no scheme, in any case,
- * and a route of the repository standing apart from the host, as a bundle joins one
- * (`"tree/main/x"`). One strict rule holds every GitHub link, whatever repository it names: it
- * holds only letters, digits and `CHARACTERS.LINK`, and ends exactly at an end of its kind of text
- * (`CHARACTERS.ENDS`) or at its text's end. A link that stops anywhere else fails as unreadable
- * (`ENDLESS`): the check reads what is plain and refuses the rest, rather than model how a browser
- * reads on. A script's literal whose link runs to its end, where the script joins more after it
- * (`joinedAfter`), fails as built in the browser. A link that holds is read where the URL
- * standard's parser takes it (`reached`): GitHub's host, `.` and `..` resolved, no query or
- * fragment, and the repository it names is the first two segments of that path. A link into this
- * repository fails that names no ref, a ref other than main, a route other than `TREE`'s and
- * `ELSEWHERE`'s, or a path main does not hold; one written as this repository's that the parser
- * takes elsewhere leaves it; another repository named outside a script's literal fails. A
- * backstop fails whatever names GitHub or the repository outside every GitHub link's path,
- * spelled as the browser and GitHub may read it (`spelled`).
+ * The export: every file is its raw text. An allowed string counts only where it stands exactly
+ * between a pair that ends it in any context (`PAIRS`): a quote with the same run of backslashes
+ * before it on both sides; a tag's `>` and `<`; and in a plain text file, a line's start or a
+ * space and a line feed, a space or the file's end. Each opener stands right before the string,
+ * so where it delimits nothing, the value starts with it and does not reach GitHub. Whatever is
+ * left must not name the repository, a GitHub host or a route that names a path, spelled as the
+ * browser and GitHub may read it (`spellings`): it fails as a string the builder did not make. So
+ * the check reads no URL: it knows the builder's strings and refuses any other. A script's
+ * literal naming one that the script joins more onto (`joinedAfter`) fails as built in the
+ * browser, and a script that does not parse fails.
  *
  *   npm run check:links    (after `npm run build`)
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { basename, dirname, extname, join, relative, resolve } from "node:path";
+import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
@@ -40,67 +32,166 @@ const siteRoot = resolve(here, "..");
 
 /** A repository's routes that name a ref, then a path of the tree at it. */
 const TREE = ["blob", "tree", "raw", "edit", "commits", "blame"];
-/** Its routes that name no path of the tree, which the check leaves alone. */
-const ELSEWHERE = [/^\/pull\/\d+$/, /^\/releases\/download\/[^/]+\/[^/]+$/];
 /**
- * GitHub's routes of a repository, the segment after `owner/name`. A text that starts with one
- * beside a `/` is read as a route of the repository, so the site names none of its own pages
- * so.
+ * What may follow the repository's URL in a string the builder makes, to the string's end:
+ * nothing, `.git`, a pull request, a release's asset, or a route of `TREE` on main and a plain
+ * path (letters, digits and `-._~`, segment after segment, none of them `.` or `..`).
  */
-const ROUTES = [...TREE, "pull", "pulls", "releases", "wiki", "issues", "actions", "compare",
-                "commit", "discussions", "projects", "security", "pulse", "graphs", "network",
-                "settings", "tags", "branches", "archive", "labels", "milestones", "find",
-                "search", "forks", "stargazers", "watchers", "deployments", "packages",
-                "activity", "contributors"];
+const SEGMENT = String.raw`(?!\.\.?(?:/|$))[\w.~-]+`;
+const AFTER = new RegExp(String.raw`^(?:|\.git|/pull/\d+|/releases/download/[\w.~-]+/[\w.~-]+` +
+                         String.raw`|/(?:${TREE.join("|")})/main/((?:${SEGMENT}/)*${SEGMENT}))$`);
 /**
- * The characters the check reads a link by. `LINK`: the only characters a GitHub link may hold
- * besides ASCII letters and digits: the URL standard's other unreserved characters (`-._~`), the
- * path's `/`, and `?`, `#` and `=` for a query or fragment (`?plain=1`, `#readme`), which the
- * parser drops from the path. Out are `%` (no `%xx`), `&` (every entity, in raw markup), `\`, `:`
- * and `@` past the scheme (a port, a user), every other mark, whitespace, control and non-ASCII
- * character. `ENDS`: the only characters a GitHub link may end at short of its text's end, per
- * kind of text (`textsOf`): in markup, a link a `"` opens is an attribute's value, which an HTML
- * parser ends only at its closing `"` (`quoted`), and any other is an element's text, which ends
- * at a tag's `<` (`markup`); in a plain file, a space or a line feed, where prose ends a URL
- * (`text`); in a value, none (`value`). `MARKS`: where the finder stops a link of any host,
- * besides whitespace (`GOES_ON`). The tests read the same sets.
+ * Where an allowed string counts besides between quotes (`quote`): the character right before it
+ * (`before`) and right after it (`after`), of markup's element text (`tag`), in any file, and of
+ * prose (`plain`), in a `.txt` file other than a payload (`index.txt`), whose start and end count
+ * too.
  */
-export const CHARACTERS = { LINK: "-._~/?#=", MARKS: '"`<>',
-                            ENDS: { quoted: '"', markup: "<", text: " \n", value: "" } };
-/** `text` as a regular expression's source that matches it literally, in a class or out. */
+export const PAIRS = { quote: '"', tag: { before: ">", after: "<" },
+                       plain: { before: " \n", after: " \n" } };
+/**
+ * Two GitHub links of a package the export bundles (core-js, in Next's polyfills), allowed
+ * exactly, between the same pairs. Its next version fails until its links are written here.
+ */
+const THIRD_PARTY = ["https://github.com/zloirock/core-js/blob/v3.38.1/LICENSE",
+                     "https://github.com/zloirock/core-js"];
+
+/** `text` as a regular expression's source that matches it literally. */
 const literal = (text) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, String.raw`\$&`);
-/** A GitHub link's own characters, from where its scheme and `//` leave off: the strict rule. */
-const PLAIN = new RegExp(`^[A-Za-z0-9${literal(CHARACTERS.LINK)}]*`);
-/** What a URL of any host goes on with, for finding it: everything up to whitespace or a mark. */
-const GOES_ON = String.raw`[^\s${literal(CHARACTERS.MARKS)}]*`;
-/** GitHub's hosts of a repository and its tree, as the URL standard's parser writes them. */
-const HOSTS = ["github.com", "www.github.com", "raw.githubusercontent.com"];
-const RAW = "raw.githubusercontent.com";
-/** One of `HOSTS` standing as a host in a text: no letter, digit, `.` or `-` either side. */
-const HOST = String.raw`(?<![\w.-])(?:${HOSTS.map(literal).join("|")})(?![\w-])`;
+/** A GitHub host of a repository and its tree, standing as a host: no letter, `.` or `-` beside. */
+const HOST = String.raw`(?<![\w.-])(?:www\.)?(?:github\.com|raw\.githubusercontent\.com)(?![\w-])`;
 /**
- * A link written out, found broadly: any authority after `//`, with or without a scheme, in any
- * case; and a GitHub host with no scheme, in any case. Another host's link keeps what follows its
- * authority, a GitHub URL in its query among it, for the backstop (`unseen`).
+ * What a text outside the allowed strings must not name, in any of its spellings: the repository
+ * (`owner/name`), a GitHub host, or a route that names a path, a route word with a `/` or `\`
+ * after it and no letter, digit, `_` or `-` before it (`"/./tree/x"`, `"tree/main/x"`).
  */
-const WRITTEN = new RegExp(String.raw`(?<![\w.+-])(?:(?:https?:)?//|(?=${HOST}))${GOES_ON}`, "gi");
-/** Where a written link's scheme and `//` leave off. */
-const LEAD = /^(?:(?:https?:)?\/\/)?/i;
+const needles = (repository) => new RegExp(`${literal(repository.toLowerCase())}|${HOST}|` +
+                                           String.raw`(?<![\w-])(?:${TREE.join("|")})[/\\]`, "g");
+/** What the check makes of a text that names the repository outside the builder's strings. */
+const UNMADE = "it names the repository, GitHub or a tree route outside lib/site.ts's strings";
+/** What the check makes of a script's literal that the script joins more onto. */
+const BUILT = "it goes on with a part built in the browser";
+
+/** The owner and name of a GitHub repository's URL. */
+export function repositoryOf(url) {
+  const named = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)$/.exec(url ?? "")?.[1];
+  if (named === undefined) {
+    throw new Error(`platform_repo is not a GitHub repository's URL: ${url}`);
+  }
+  return named;
+}
+
 /**
- * A route of the repository standing apart from the host: a text's first segment, after an
- * optional `/` or `\`, is a route with a `/` or `\` before or after it (`"/tree/main/x"`,
- * `"/tree"`, `"tree/main/x"`, `"tree\\main"`, which the strict rule refuses). A bare route word
- * (`"search"`, `"find"`, `"blob"`) is a value the bundles use otherwise. A page's markup and a
- * plain file are one text each, which starts with no route.
+ * Every string `SITE` holds, at any depth, as `site.ts` in the folder `lib` makes it (the site's
+ * `lib/`, or a test's probe). The site's own TypeScript transpiles it, and each module of `lib`
+ * it imports, to run here; a JSON module is read as it is. An import from outside fails loudly.
  */
-const ROUTE_WORD = String.raw`(?:${ROUTES.join("|")})(?![\w.-])`;
-const PART = new RegExp(String.raw`^(?=[/\\]|${ROUTE_WORD}[/\\])[/\\]?${ROUTE_WORD}${GOES_ON}`);
-/** What the check makes of a bundle's link the browser goes on to complete. */
-const BUILT = { unread: "it goes on with a part built in the browser" };
-/** What the check makes of a GitHub link that stops short of an end of its kind of text. */
-const ENDLESS = { unread: "the check cannot read where it ends" };
-/** Why a file no reader names fails where it names GitHub or the repository. */
-const NO_READER = "there is no reader for this kind of file";
+export function builderStrings(lib) {
+  const loaded = new Map();
+  const load = (name) => {
+    const file = join(lib, name);
+    if (!name.startsWith("./") || relative(lib, file).includes("/")) {
+      throw new Error(`lib/site.ts imports ${name}, outside lib/: the check cannot load it`);
+    }
+    if (!loaded.has(file)) {
+      if (name.endsWith(".json")) {
+        loaded.set(file, JSON.parse(readFileSync(file, "utf8")));
+      } else {
+        const module = { exports: {} };
+        loaded.set(file, module.exports);
+        const { outputText } = ts.transpileModule(readFileSync(`${file}.ts`, "utf8"), {
+          compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
+                             esModuleInterop: true } });
+        new Function("exports", "require", "module", outputText)(module.exports, load, module);
+        loaded.set(file, module.exports);
+      }
+    }
+    return loaded.get(file);
+  };
+  const strings = (value) => (typeof value === "string" ? [value]
+    : value !== null && typeof value === "object" ? Object.values(value).flatMap(strings) : []);
+  return strings(load("./site").SITE);
+}
+
+/**
+ * The strings the export may hold that name the repository at `url`: each of `strings` that names
+ * it, each link's part after the URL, and `THIRD_PARTY`'s. Each of `strings` is held to `AFTER`
+ * and its path to the tree (`held`); what does not hold is in `found`.
+ */
+export function allowedOf(strings, url, held) {
+  const bare = url.replace(/^https:\/\//, "");
+  const repository = repositoryOf(url).toLowerCase();
+  const found = [];
+  const allowed = new Set(THIRD_PARTY);
+  for (const each of strings.filter((text) => text.toLowerCase().includes(repository))) {
+    const at = new RegExp(String.raw`^(?:.*\s)?(?:https://)?${literal(bare)}(.*)$`, "s").exec(each);
+    const after = at === null ? null : AFTER.exec(at[1]);
+    if (after === null || each.toLowerCase().split(repository).length !== 2) {
+      found.push(`lib/site.ts: ${each}: the check cannot read it: it is not the repository's ` +
+                 "URL and a route the check reads");
+      continue;
+    }
+    if (after[1] !== undefined && !held(after[1])) {
+      found.push(`lib/site.ts: ${each}: main holds no ${after[1]}`);
+    }
+    allowed.add(each);
+    if (each.startsWith(url) && at[1] !== "") {
+      allowed.add(at[1]);
+    }
+  }
+  return { allowed: [...allowed], found };
+}
+
+/** Whether the allowed string at `[at, end)` of `text` stands between a pair (`PAIRS`). */
+function paired(text, at, end, plain) {
+  let open = at - 1;
+  if (open >= 0 && text[open] === PAIRS.quote) {
+    while (open > 0 && text[open - 1] === "\\") open -= 1;
+    return text.startsWith(text.slice(open, at), end);
+  }
+  /** Whether `text[index]` is one of `chars`; before the text's start or past its end, `edge`. */
+  const side = (chars, index, edge) => (index >= 0 && index < text.length
+    ? chars.includes(text[index]) : edge);
+  return (side(PAIRS.tag.before, at - 1, false) && side(PAIRS.tag.after, end, false))
+    || (plain && side(PAIRS.plain.before, at - 1, true) && side(PAIRS.plain.after, end, true));
+}
+
+const ENTITY = /&(?:#(\d+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos));/gi;
+const NAMED = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const entity = (_, decimal, hex, name) => (name ? NAMED[name.toLowerCase()]
+  : String.fromCodePoint(decimal ? Number(decimal) : Number.parseInt(hex, 16)));
+/** A script's or JSON's escape: of a code point, a line feed, tab or CR, or a mark. */
+const ESCAPE = /\\(?:u\{([\da-f]+)\}|u([\da-f]{4})|x([\da-f]{2})|([ntr])|([\\/"'`]))/gi;
+const CONTROLS = { n: "\n", t: "\t", r: "\r" };
+const escape = (_, braced, unicode, hex, control, mark) => mark
+  ?? (control ? CONTROLS[control.toLowerCase()]
+    : String.fromCodePoint(Number.parseInt(braced ?? unicode ?? hex, 16)));
+/** `text` with its `%xx` decoded, or as it is where they do not decode. */
+function decoded(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+/**
+ * `text` as the browser and GitHub may read a name, host or route in it, once for each depth of
+ * script and JSON escapes it holds (none decoded, one level, an escape escaped decoded twice, and
+ * on while any is left), since a text may be read at any of them: each with markup's entities
+ * decoded (numeric ones and the five React writes), tabs, CRs and LFs dropped (the URL standard
+ * drops them anywhere), `%xx` decoded, NFKC-normalized, the default-ignorable characters UTS 46
+ * maps to nothing dropped, the ideographic full stops it maps to `.` made dots, and lowercased.
+ */
+export function spellings(text) {
+  const depths = [text];
+  for (let next = text.replace(ESCAPE, escape); next !== depths.at(-1);
+    next = next.replace(ESCAPE, escape)) {
+    depths.push(next);
+  }
+  return depths.map((each) => each.replace(ENTITY, entity).replace(/[\t\r\n]/g, "")
+    .replace(/(?:%[\da-f]{2})+/gi, decoded)
+    .normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}/gu, "")
+    .replace(/[。｡]/g, ".").toLowerCase());
+}
 
 const { SyntaxKind } = ts;
 /** The operators that join more onto their left operand. */
@@ -112,7 +203,7 @@ const PASSES = new Set([SyntaxKind.BarBarToken, SyntaxKind.AmpersandAmpersandTok
 const isConcat = (node) => ts.isPropertyAccessExpression(node) && node.name.text === "concat";
 
 /**
- * Whether a bundle joins more after the text of `literal`: a string literal, a template with no
+ * Whether a script joins more after the text of `literal`: a string literal, a template with no
  * substitution, or a template's head, middle or tail. A head or middle is followed by its `${`.
  * Otherwise the literal's value (a tail's template's) is followed up through what passes it on:
  * parentheses, a `?:` branch, an operand of `||`, `&&` or `??`, and the comma's last operand.
@@ -199,308 +290,74 @@ function literalsOf(code, file) {
   return texts;
 }
 
-/** A JSON value's strings: each string, and each object's keys, which a page may render. */
-const stringsOf = (value) => (typeof value === "string" ? [{ text: value }]
-  : Array.isArray(value) ? value.flatMap(stringsOf)
-    : value !== null && typeof value === "object"
-      ? Object.entries(value).flatMap(([key, each]) => [{ text: key }, ...stringsOf(each)])
-      : []);
-
-/** The strings of a JSON text, failing loudly on one that does not parse. */
-function jsonTexts(code, file) {
-  try {
-    return stringsOf(JSON.parse(code));
-  } catch (error) {
-    throw new Error(`${file}: its JSON does not parse: ${error.message}`);
+/** A file's scripts: a bundle (`.js`, `.mjs`) whole, and markup's inline scripts but JSON. */
+function scriptsOf(file, code) {
+  if ([".js", ".mjs"].includes(extname(file))) {
+    return [[code, file]];
   }
+  if (![".html", ".svg", ".xml"].includes(extname(file))) {
+    return [];
+  }
+  return [...code.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+    .filter(([, attributes]) => !/\btype\s*=\s*["']?[^"'\s>]*json/i.test(attributes))
+    .map(([, , body], at) => [body, `${file} script ${at + 1}`]);
 }
 
 /**
- * A value's texts. A value that is itself a JSON text, as a page's JSON-LD is in its payload
- * (`{` or `[` first, after whitespace, and it parses), is read as its strings, each in turn; so
- * the syntax is guessed from the content. Any other value, a JSON-looking one that does not
- * parse among them, is one text, which the strict rule reads, so a misparse fails.
+ * How the export's file `file`, holding `code`, fails: each text naming the repository, GitHub
+ * or a tree route outside every allowed string between a pair, and each script literal naming
+ * one that the script joins more onto. Also how many allowed strings it holds between a pair.
  */
-function valueTexts(each) {
-  let json;
-  try {
-    json = /^\s*[{[]/.test(each.text) ? JSON.parse(each.text) : undefined;
-  } catch {
-    json = undefined;
-  }
-  return json === undefined ? [each] : stringsOf(json).flatMap(valueTexts);
-}
-
-/**
- * The texts of a React payload, Next's rows (`index.txt`, and a page's inline payload): each row
- * is a hex id, `:`, then a `T` row's length in bytes, `,` and its raw text, or a row's tag
- * letters and JSON, up to its newline. A row that does not parse fails loudly.
- */
-function rowTexts(payload, file) {
-  const bytes = Buffer.from(payload, "utf8");
-  const texts = [];
-  for (let at = 0; at < bytes.length;) {
-    const [head, id, length] = /^([0-9a-f]*):(?:T([0-9a-f]+),)?/
-      .exec(bytes.toString("latin1", at, at + 32)) ?? [];
-    const start = at + (head?.length ?? 0);
-    const end = length !== undefined ? start + Number.parseInt(length, 16)
-      : bytes.includes(0x0a, start) ? bytes.indexOf(0x0a, start) : bytes.length;
-    if (head === undefined || end > bytes.length) {
-      throw new Error(`${file}: a payload row does not parse at byte ${at}`);
-    }
-    const text = bytes.toString("utf8", start, end);
-    texts.push(...(length !== undefined ? [{ text }]
-      : jsonTexts(text.replace(/^[A-Z]*/, ""), `${file} row ${id}`)));
-    at = length !== undefined ? end : end + 1;
-  }
-  return texts;
-}
-
-/** Whether a page's script literal is a string of its payload: `self.__next_f.push([1, s])`. */
-function isPayload(literal) {
-  const [kind, text, ...more] = ts.isArrayLiteralExpression(literal.parent)
-    ? literal.parent.elements : [];
-  return text === literal && kind.getText() === "1" && more.length === 0
-    && ts.isCallExpression(literal.parent.parent)
-    && literal.parent.parent.expression.getText() === "self.__next_f.push";
-}
-
-const SCRIPT = /(<script\b([^>]*)>)([\s\S]*?)<\/script>/gi;
-
-/**
- * A page's or other markup's texts: its markup, raw, with its scripts' bodies cut out, and as
- * values each JSON-LD script's strings, each other script's literals, and its payload strings
- * joined and read as rows. No entity is decoded: an HTML parser ends an attribute's value before
- * it decodes one, so the strict rule reads the raw markup, where `&` ends no link.
- */
-function pageTexts(code, file) {
-  const texts = [{ text: code.replace(SCRIPT, "$1</script>"), kind: "markup" }];
-  let payload = "";
-  for (const [, , attributes, body] of code.matchAll(SCRIPT)) {
-    if (/\btype="application\/ld\+json"/i.test(attributes)) {
-      texts.push(...jsonTexts(body, file));
-      continue;
-    }
-    for (const literal of literalsOf(body, `${file}.js`)) {
-      if (isPayload(literal)) {
-        payload += literal.text;
-      } else {
-        texts.push({ text: literal.text, literal });
+export function scan(file, code, allowed, repository) {
+  const plain = extname(file) === ".txt" && !file.endsWith("index.txt");
+  const covered = [];
+  for (const each of allowed) {
+    for (let at = code.indexOf(each); at >= 0; at = code.indexOf(each, at + 1)) {
+      if (paired(code, at, at + each.length, plain)) {
+        covered.push([at, at + each.length]);
       }
     }
   }
-  return [...texts, ...rowTexts(payload, file)];
-}
-
-/** A script's literals, each with its text, as a bundle holds them. */
-const bundleTexts = (code, file) => literalsOf(code, file)
-  .map((literal) => ({ text: literal.text, literal }));
-/** A file the export holds that is no text: an image or a font. */
-const NOT_TEXT = [".png", ".ico", ".jpg", ".jpeg", ".gif", ".webp", ".woff", ".woff2"];
-/**
- * The reader of each kind of file the export holds, by its extension: markup (`.html`, `.svg`,
- * `.xml`, `pageTexts`), a bundle (`.js`, `.mjs`), JSON (`.json`, `.webmanifest`), and a plain
- * file (`.txt`, one text of the kind `text`), save a page's payload, `index.txt` by name; an
- * image or a font holds no text. Any other extension, or none, has no reader.
- */
-const READERS = {
-  ".html": pageTexts, ".svg": pageTexts, ".xml": pageTexts, ".js": bundleTexts,
-  ".mjs": bundleTexts, ".json": jsonTexts, ".webmanifest": jsonTexts,
-  ".txt": (code, file) => (basename(file) === "index.txt" ? rowTexts(code, file)
-    : [{ text: code, kind: "text" }]),
-  ...Object.fromEntries(NOT_TEXT.map((each) => [each, () => []])),
-};
-
-/**
- * The texts `code`, the export's file `file`, holds, each decoded by its syntax and of its
- * `kind`, decided here alone, by the reader its extension names (`READERS`): a page's markup is
- * of the kind `markup` and a plain file of the kind `text`; every other text is a `value`, a
- * script's literal comes with its node (`literal`), and a value holding a JSON text is read as
- * its strings (`valueTexts`). A file no reader names is one text of the kind `unread`, which only
- * the backstop reads.
- */
-function textsOf(file, code) {
-  const reader = READERS[extname(file)];
-  if (reader === undefined) {
-    return [{ text: code, kind: "unread" }];
+  covered.sort(([a], [b]) => a - b);
+  let left = "";
+  let from = 0;
+  for (const [at, end] of covered) {
+    left += `${code.slice(from, Math.max(from, at))} `;
+    from = Math.max(from, end);
   }
-  return reader(code, file).flatMap((each) => (each.kind ? [each] : valueTexts(each)))
-    .map((each) => ({ kind: "value", ...each }));
-}
-
-/** The owner and name of a GitHub repository's URL. */
-export function repositoryOf(url) {
-  const named = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)$/.exec(url ?? "")?.[1];
-  if (named === undefined) {
-    throw new Error(`platform_repo is not a GitHub repository's URL: ${url}`);
-  }
-  return named;
-}
-
-/** `text` with its `%xx` decoded, or as it is where they do not decode. */
-function decoded(text) {
-  try {
-    return decodeURIComponent(text);
-  } catch {
-    return text;
-  }
-}
-
-/**
- * Where the link `text` takes the browser, as the URL standard's parser reads it in one parse
- * (`https:` where it names no scheme; its host lowercased; no query or fragment; `.` and `..`
- * resolved): GitHub's `host` (undefined for any other, or where the parser refuses it), the
- * repository, the first two segments of its path (`named`, `owner/name`, undefined where there
- * are not two), and the rest of the path after them (`path`).
- */
-function reached(text) {
-  let url;
-  try {
-    url = new URL(text, "https://site.invalid");
-  } catch {
-    return {};
-  }
-  if (!HOSTS.includes(url.host)) {
-    return {};
-  }
-  const [, owner, name, ...rest] = url.pathname.split("/");
-  return { host: url.host, named: owner && name ? `${owner}/${name.replace(/\.git$/, "")}`
-             : undefined, path: rest.map((each) => `/${each}`).join("") };
-}
-
-const ENTITY = /&(?:#(\d+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos));/gi;
-const NAMED = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-const entity = (_, decimal, hex, name) => (name ? NAMED[name.toLowerCase()]
-  : String.fromCodePoint(decimal ? Number(decimal) : Number.parseInt(hex, 16)));
-/**
- * `text` as the browser and GitHub may read a name or host in it, for the backstop: markup's
- * entities decoded (numeric ones and the five React writes), tabs, CRs and LFs dropped (the URL
- * standard drops them anywhere), `%xx` decoded, NFKC-normalized, the default-ignorable characters
- * UTS 46 maps to nothing dropped, the ideographic full stops it maps to `.` made dots, and
- * lowercased (a host's case, and GitHub's for owner and name).
- */
-const spelled = (text) => text.replace(ENTITY, entity).replace(/[\t\r\n]/g, "")
-  .replace(/(?:%[\da-f]{2})+/gi, decoded)
-  .normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}/gu, "")
-  .replace(/[\u3002\uff61]/g, ".").toLowerCase();
-/** The backstop's reason, for a text that names GitHub or the repository outside every link. */
-const UNSEEN = "it names GitHub or the repository outside any link the check reads";
-
-/**
- * What a link into the repository asks of the tree: `{ path }` of main, `{}` for a route that
- * names none, or `{ unread }` with why the check cannot hold it to the tree. `path` is the path
- * after `owner/name`, on github.com or on the raw host (`raw`).
- */
-function route(path, { raw = false } = {}) {
-  if (raw) {
-    const at = /^\/(?:refs\/heads\/)?([^/]+)\/(.+)$/.exec(path);
-    return at === null ? { unread: "it names no ref and path on the raw host" }
-      : at[1] !== "main" ? { unread: `it names the ref ${at[1]}, not main` } : { path: at[2] };
-  }
-  if (path === "" || path === "/") {
-    return {};
-  }
-  const at = /^\/([a-z]+)(?:\/([^/]*)(?:\/(.*))?)?$/.exec(path);
-  if (at !== null && TREE.includes(at[1])) {
-    return !at[2] ? { unread: `its ${at[1]} route names no ref` }
-      : at[2] !== "main" ? { unread: `it names the ref ${at[2]}, not main` }
-        : { path: (at[3] ?? "").replace(/\/+$/, "") };
-  }
-  return ELSEWHERE.some((each) => each.test(path)) ? {}
-    : { unread: "it is a route of the repository the check does not read" };
-}
-
-/**
- * Each link the export's file `file`, holding `code`, makes into `repository` (owner/name), as
- * `{ link, path }` or `{ link, unread }`, and each other GitHub repository it names outside a
- * script's literal (`foreign`): a script's others are its packages' own (a licence's link). Every
- * GitHub link is held to the strict rule first, whichever repository it names.
- */
-export function linksIn(code, repository, { file = "index.html" } = {}) {
-  const links = [];
-  const foreign = [];
-  const wanted = repository.toLowerCase();
-  const names = new RegExp(`${HOST}|${literal(wanted)}`, "g");
-  for (const { text: piece, literal, kind } of textsOf(file, code)) {
-    const read = [];
-    /**
-     * Reads `match`, found at its text's `match.index`, whose own characters start `lead` after
-     * it, as a link the browser reaches at `at(text)`. Of a GitHub link only its plain run is read
-     * (`PLAIN`): the repository it names is the one the parser takes it to, read with its host and
-     * path in one parse, and it is written as the repository's where its URL through its path
-     * names it. A link to another host is left to the backstop, and so are a GitHub link's query
-     * and fragment. A GitHub link must end where its run does, at its text's end or an end of its
-     * kind of text, or it fails as unreadable; one that runs to its literal's end, where the
-     * script joins more after, is built in the browser.
-     */
-    const reads = (match, at, lead) => {
-      const [link] = match;
-      const start = match.index + lead;
-      const run = piece.slice(match.index, start) + PLAIN.exec(piece.slice(start))[0];
-      const next = piece[match.index + run.length];
-      const reading = reached(at(run));
-      if (reading.host === undefined) {
-        return;
-      }
-      const through = link.search(/[?#]/) < 0 ? link.length : link.search(/[?#]/);
-      read.push([match.index, match.index + through]);
-      const ends = kind === "markup" && piece[match.index - 1] === '"' ? CHARACTERS.ENDS.quoted
-        : CHARACTERS.ENDS[kind];
-      if (next === undefined && literal !== undefined && joinedAfter(literal)) {
-        links.push({ link, ...BUILT });
-      } else if (next !== undefined && !ends.includes(next)) {
-        links.push({ link, ...ENDLESS });
-      } else if (reading.named?.toLowerCase() === wanted) {
-        links.push({ link, ...route(reading.path, { raw: reading.host === RAW }) });
-      } else if (spelled(at(link.slice(0, through))).includes(wanted)) {
-        links.push({ link, unread: "it leaves the repository" });
-      } else if (reading.named !== undefined && literal === undefined) {
-        foreign.push(reading.named);
-      }
-    };
-    if (kind !== "unread") {
-      for (const match of piece.matchAll(WRITTEN)) {
-        reads(match, (text) => (/^(?:https?:)?\/\//i.test(text) ? text : `//${text}`),
-              LEAD.exec(match[0])[0].length);
-      }
-      const part = PART.exec(piece);
-      if (part !== null) {
-        reads(part, (text) => `https://github.com/${repository}/${text.replace(/^\//, "")}`, 0);
-      }
-    }
-    // The backstop: what names GitHub or the repository outside the GitHub links read fails.
-    const unseen = spelled(read.reduceRight((text, [from, to]) =>
-      `${text.slice(0, from)} ${text.slice(to)}`, piece));
-    for (const [name] of unseen.matchAll(names)) {
-      links.push({ link: name, unread: kind === "unread" ? NO_READER : UNSEEN });
+  left += code.slice(from);
+  const named = needles(repository);
+  const found = new Set();
+  for (const unseen of spellings(left)) {
+    for (const match of unseen.matchAll(named)) {
+      const near = unseen.slice(Math.max(0, match.index - 20), match.index + 40);
+      found.add(`${file}: …${near}…: ${UNMADE}`);
     }
   }
-  return { links, foreign };
+  const names = (text) => spellings(text).some((each) => each.search(named) >= 0);
+  for (const [script, name] of scriptsOf(file, code)) {
+    for (const each of literalsOf(script, name)) {
+      if (names(each.text) && joinedAfter(each)) {
+        found.add(`${file}: ${each.text.slice(0, 100)}: ${BUILT}`);
+      }
+    }
+  }
+  return { found: [...found], held: covered.length };
 }
 
 /**
- * How `files` (path, text) fail the check: each link it cannot read, each path of main the tree
- * does not hold (`held`), each other repository a page names. Throws when no file links the
- * repository at all, which an export that lost its pages would pass.
+ * How `files` (path, text) fail the check, given the allowed strings. Throws when no file holds
+ * an allowed string between a pair, which an export that lost its pages would pass.
  */
-export function problems(files, repository, held) {
+export function problems(files, allowed, repository) {
   const found = [];
-  let read = 0;
+  let held = 0;
   for (const [file, text] of files) {
-    const { links, foreign } = linksIn(text, repository, { file });
-    read += links.length;
-    for (const each of links) {
-      if (each.unread !== undefined) {
-        found.push(`${file}: ${each.link}: the check cannot read it: ${each.unread}`);
-      } else if (each.path !== undefined && !held(each.path)) {
-        found.push(`${file}: ${each.link}: main holds no ${each.path}`);
-      }
-    }
-    for (const named of foreign) {
-      found.push(`${file}: names ${named}, not platform_repo's ${repository}`);
-    }
+    const each = scan(file, text, allowed, repository);
+    found.push(...each.found);
+    held += each.held;
   }
-  if (read === 0) {
+  if (held === 0) {
     throw new Error(`no file links ${repository}: is this the site's export?`);
   }
   return found;
@@ -531,16 +388,19 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!existsSync(join(out, "index.html"))) {
     throw new Error(`${out} holds no export: run npm run build first`);
   }
-  const record = JSON.parse(readFileSync(join(siteRoot, "lib", "legal-info.json"), "utf8"));
-  const repository = repositoryOf(record.platform_repo);
+  const url = JSON.parse(readFileSync(join(siteRoot, "lib", "legal-info.json"), "utf8"))
+    .platform_repo;
+  const repository = repositoryOf(url);
   const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: siteRoot,
                                                                        encoding: "utf8" }).trim();
+  const strings = builderStrings(join(siteRoot, "lib"));
+  const { allowed, found } = allowedOf(strings, url, indexHolds(root));
   const files = filesBelow(out).map((file) => [relative(out, file), readFileSync(file, "utf8")]);
-  const found = problems(files, repository, indexHolds(root));
+  found.push(...problems(files, allowed, repository));
   if (found.length > 0) {
     process.stderr.write(`${found.join("\n")}\n`);
     process.exit(1);
   }
-  process.stdout.write(`${files.length} files of the export: every link into ${repository} ` +
-                       "names a path main holds\n");
+  process.stdout.write(`${files.length} files of the export: every text naming ${repository} ` +
+                       `is one of the ${allowed.length} allowed strings, each held\n`);
 }

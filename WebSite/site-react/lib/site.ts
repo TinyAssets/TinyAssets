@@ -2,18 +2,29 @@ import { legal } from "./legal";
 
 /** The source repository, as the legal record names it. */
 const repo = legal.platform_repo;
+const origin = "https://tinyassets.io";
+const mcp = "https://tinyassets.io/mcp";
+/** A canonical surface as a page prints it: its address without the scheme. */
+const shown = (url: string) => url.replace(/^https:\/\//, "");
 
 /**
  * Canonical public addresses the site links to. One list, so a moved surface
- * is a one-line change and the copy never drifts from the real URLs.
+ * is a one-line change and the copy never drifts from the real URLs. It makes
+ * every string the site ships that names the repository, and `check:links`
+ * allows those strings and no other, each printed whole as its own child.
  */
 export const SITE = {
-  origin: "https://tinyassets.io",
+  origin,
   /** The web app: sign in, connect a model you already use, talk to your agent. */
   app: "https://tinyassets.io/app",
   /** The one public MCP endpoint (Claude.ai / ChatGPT connector URL). */
-  mcp: "https://tinyassets.io/mcp",
+  mcp,
   repo,
+  /** The fine print's canonical surfaces, each without its scheme. */
+  surfaces: { site: shown(origin), endpoint: shown(mcp), code: shown(repo) },
+  /** The developers page's first line of setup. */
+  clone: `git clone ${repo}.git`,
+  license: `${repo}/blob/main/LICENSE`,
   /**
    * The Android app: Google Play's opt-in page for the closed test. This is the
    * only install path the site offers people -- a Play install keeps updating.

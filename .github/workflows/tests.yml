@@ -223,9 +223,10 @@ jobs:
           scripts/tests
 
   # The public site (WebSite/site-react), built as deploy-site-react.yml builds it, on its
-  # Node: its tests, its static export, then every link the export makes into this repository
-  # held to the tree (`npm run check:links`, scripts/repo-links.mjs), so a link to a path main
-  # no longer holds fails the pull request that moves the path or writes the link. Required
+  # Node: its tests, its static export, then the export's texts naming this repository held to
+  # the strings lib/site.ts makes, each held to the tree (`npm run check:links`,
+  # scripts/repo-links.mjs), so a link to a path main no longer holds, or one the site's builder
+  # did not make, fails the pull request that moves the path or writes the link. Required
   # through `required-tests`' needs; nothing here deploys.
   #
   # timeout-minutes is a watchdog, as the platform legs' are: about 6 x the slowest measured

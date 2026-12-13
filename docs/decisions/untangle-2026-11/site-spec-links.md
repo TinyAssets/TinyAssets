@@ -44,12 +44,14 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
     `"".concat(d, "…")` (`layout-*.js`: `desktopSource`, `specs`, `connectorSpec`,
     `designSystem`, `plan`, `agents`). A rule failing every `.concat(` argument would fail all
     six, so a join's last operand is whole when the join's own value is.
-- **A strict rule, not a model of the browser (Fact 14, review 6322209546):** each of three
-  rounds found one more way the browser reads a link on past where the check's model said it
-  ended (a join after a trailing LF, U+FEFF, an `href`'s LF or space, an entity decoded before
-  the end was found, an SVG read as prose). So the check stops modelling it: a GitHub link must
-  read plainly over a small alphabet to an end of its kind of text, found in the raw text, or
-  it fails. Today's export reads plainly but for the clone command, fixed at its source.
+- **The builder's strings, not a reading of URLs (Fact 14, review 6322497658):** reading where
+  a link starts and ends in any text stayed one state short of the browser (a value's LF, an
+  entity decoded first, an SVG read as prose, a route after a dot segment, `<` in an unquoted
+  attribute). The site already builds every repository link in `lib/site.ts`. A survey of the
+  export found every mention of the repository, GitHub or a tree route inside an exact
+  occurrence of one of its strings, or of a bundle's part of one, between quotes, a tag's `>`
+  and `<`, or prose's whitespace, save core-js's two links and three strings pages built
+  themselves, which move into `SITE`. So the check allows those strings and refuses the rest.
 - **Market leaders** check what the build writes, against the tree:
   - Docusaurus: "The broken links detection is only available for a production build", and "By
     default, it throws an error, to ensure you never ship any broken link"
@@ -66,129 +68,85 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
    through `SITE` as before; its printed path becomes "The platform's specs", and its claim that
    the specs are "written after it works" becomes that they "change with the code", which the
    platform's specs do (each PR edits them).
-2. **One repository URL:** `repo` is the legal record's `platform_repo` (its docstring says so),
-   as `contact` is its `contact`. Every repository link in `SITE` is built from it, and the legal
-   page's licence link and the fine print's repository from `SITE.repo`, as `layout.tsx`'s link
-   is: the URL's twelve copies in the site's sources become the legal record's one. `llms.txt` is
-   static and keeps its two; the check holds them to the record (decision 3). The fine print
-   prints its three canonical surfaces alike from `SITE`, each without its scheme.
-3. **The check reads what ships** (`WebSite/site-react/scripts/repo-links.mjs`, run as `npm run
-   check:links` after the build). It reads every file of the static export (`out/`).
-   - **What must hold:** each link into `platform_repo` (read from `lib/legal-info.json`) names
-     main and a path git's index holds (`git ls-files --cached`), on a route that names a path
-     (`tree`, `blob`, `raw`, `edit`, `commits`, `blame`, or the raw host with or without
-     `refs/heads`). The two routes that name no path (`pull/<n>`,
-     `releases/download/<tag>/<asset>`) are left alone; any other route, no ref or another ref
-     fails. A link written as this repository's that the parser takes elsewhere
-     (`…/TinyAssets/../name/…`) fails as leaving it. Another GitHub repository named outside a
-     script's literal fails; a script's others are its packages' (core-js's licence).
-   - **One reader per kind of file, by extension (`READERS`, in `textsOf`):**
-     - markup (`.html`, `.svg`, `.xml`): its markup raw, no entity decoded, with its scripts'
-       bodies cut out; each JSON-LD script's strings, each other script's literals, and its
-       inline payload (`self.__next_f.push([1, s])`, joined and read as rows) as values;
-     - a bundle (`.js`, `.mjs`): its string literals and template texts, as TypeScript (the
-       site's devDependency) decodes them;
-     - a payload (`index.txt`, by name): Next's rows, each a hex id and `:`, then a `T` row's
-       length in bytes and its text, or the row's tag letters and JSON up to its newline;
-     - JSON (`.json`, `.webmanifest`): every string and every object's key, which a page may
-       render;
-     - a plain file (`.txt`): as it is;
-     - an image or a font (`.png`, `.ico` and the like): no text.
-     A value that is itself a JSON text (`{` or `[` first, and it parses) is read as its
-     strings, so the layout's JSON-LD in the payload is read. Any other extension, or none, has
-     no reader: the file fails where it names GitHub or the repository, spelled as the backstop
-     spells (today CSS, `CNAME`, `.nojekyll` and `.well-known/openai-apps-challenge`, which name
-     neither). A script, JSON or payload row that does not parse fails.
-   - **Links are found broadly:** any authority after `//`, with or without `http:` or `https:`,
-     and a GitHub host (`github.com`, `www.github.com`, `raw.githubusercontent.com`) written
-     with no scheme, in any case, up to whitespace or a mark (`"`, a backtick, `<`, `>`); and a
-     route standing apart from the host, as a bundle joins one: a value whose first segment,
-     after an optional `/` or `\`, is one of GitHub's repository routes (`ROUTES`) with a `/` or
-     `\` beside it (`"".concat(d, "/tree/main/x")`, `{path: "tree/main/x"}` rendered as
-     `` `${SITE.repo}/${doc.path}` ``). A bare route word (`"search"`) is no link, and the site
-     names none of its own pages as a route.
-   - **One strict rule holds every GitHub link (`PLAIN`, `CHARACTERS`):** a link whose host the
-     URL standard's parser makes GitHub's, whatever repository it names, holds past its scheme
-     and `//` only ASCII letters, digits and `-._~/?#=` (`CHARACTERS.LINK`), and ends where
-     they do: at its text's end, or at an end of its kind of text (`CHARACTERS.ENDS`):
-     - markup: a link a `"` opens is an attribute's value, which an HTML parser ends only at
-       its closing `"`; any other link in markup is an element's text, which ends only at a
-       tag's `<`;
-     - a plain file: a space or a line feed, where prose ends a URL;
-     - a value: nothing short of its text's end.
-     A link that stops anywhere else fails as "the check cannot read where it ends": an entity
-     (`&quot;`, `&#60;`), `%xx`, a backslash, a port or a user (`:`, `@`), any other mark,
-     whitespace, control or non-ASCII character, closing `,` or `)`, wherever it stands and
-     whatever follows. The ends are found in the raw text, before anything is decoded. The check
-     does not model how a browser reads on past a stop: it reads what is plain and refuses the
-     rest. A `.` is the path's, so `See …/docs/x.` fails as `main holds no docs/x.`. Every
-     GitHub link is held, not this organisation's alone: a link that stops inside its owner
-     (`github.com/Tiny`, a line feed, `Assets/TinyAssets/…`) names no repository of this
-     organisation, while the browser reads it on into this one.
-   - **Built in the browser (`joinedAfter`):** a script's literal whose GitHub link runs to its
-     end, where the script joins more after it, fails as built in the browser, whichever
-     repository it names. A template's head or middle is followed by its `${`. Otherwise the
-     literal's value (a tail's template's) is followed up through parentheses, a `?:` branch,
-     an operand of `||`, `&&` or `??`, and the comma's last operand. More is joined after it
-     when it is the left operand of `+` or `+=`, the object of a `.concat(` call with
+2. **One repository URL, one builder:** `repo` is the legal record's `platform_repo` (its
+   docstring says so), as `contact` is its `contact`. `SITE` makes every string the site prints
+   that names the repository: its links, the licence link (`license`, for the legal page and
+   `layout.tsx`), the developers page's clone command (`clone`, printed whole as its own child)
+   and the fine print's three canonical surfaces, each without its scheme (`surfaces`). The URL's
+   twelve copies in the site's sources become the legal record's one. `llms.txt` is static and
+   keeps its two, which must equal strings `SITE` makes (decision 3).
+3. **The check allows only the builder's strings** (`WebSite/site-react/scripts/repo-links.mjs`,
+   run as `npm run check:links` after the build).
+   - **The builder's strings:** the check loads `SITE` through the site's own TypeScript
+     (`builderStrings`; an import from outside `lib/` fails) and takes each of its strings that
+     names the repository. Each is the repository's URL, or that URL without its scheme, after
+     nothing or a space, followed by nothing, `.git`, `/pull/<n>`,
+     `/releases/download/<tag>/<asset>`, or a route that names a path (`blob`, `tree`, `raw`,
+     `edit`, `commits`, `blame`) on main and a plain path (letters, digits and `-._~`, no `.` or
+     `..` segment) that git's index holds (`git ls-files --cached`). Any other string naming the
+     repository fails as unreadable, and a path main does not hold fails. A link's part after
+     the URL is allowed too, as the minifier writes it apart (`"".concat(d, "/tree/main/x")`).
+     core-js's two GitHub links, which Next's polyfills bundle, are allowed exactly; its next
+     version fails until they are rewritten.
+   - **Where they count (`PAIRS`):** every file of the static export (`out/`) is its raw text. An
+     allowed string counts only where it stands exactly between a pair:
+     - a quote with the same run of backslashes before it on both sides: an attribute, JSON, a
+       script's string, and the inline payload's `\"…\"` and its JSON-LD's `\\\"…\\\"`;
+     - a tag's `>` before it and `<` after it: an element's text, which React writes whole for a
+       child of its own and ends with `<!-- -->` before the next;
+     - in a plain text file (`.txt`, but a payload's `index.txt`), the file's start, a space or a
+       line feed before it, and a line feed, a space or the file's end after it.
+     Each opener stands right before the string, so where it delimits nothing (a single-quoted
+     or unquoted attribute, a script's single-quoted string), the value starts with it and does
+     not reach GitHub. Whitespace counts only in prose: the URL parser strips a leading space and
+     drops an LF inside.
+   - **Nothing else names the repository:** outside those occurrences no file names the
+     repository (`owner/name`), a GitHub host (`github.com`, `www.github.com`,
+     `raw.githubusercontent.com`, standing as a host) or a route that names a path (one of those
+     six words, with a `/` or `\` after it and no letter, digit, `_` or `-` before it). Each is
+     looked for in every spelling the browser and GitHub may give it (`spellings`): at each
+     depth of script and JSON escapes (none, one, and on while any is left), with markup's
+     entities decoded (numeric ones and the five React writes), tabs, CRs and LFs dropped,
+     `%xx` decoded, NFKC, default-ignorable characters dropped, ideographic full stops made dots,
+     and lowercased. What is found fails as named "outside lib/site.ts's strings". So the check
+     reads no URL: a dot segment, whitespace, an entity, `%xx`, a backslash, a port or a user, a
+     quote of another kind, an owner split across texts or a route standing apart is no allowed
+     string between a pair, and fails.
+   - **Built in the browser (`joinedAfter`):** a script's literal (a bundle's, or one of markup's
+     inline scripts but JSON) that names one of those, and that the script joins more onto,
+     fails, whichever repository it names. A template's head or middle is followed by its `${`.
+     Otherwise the literal's value (a tail's template's) is followed up through parentheses, a
+     `?:` branch, an operand of `||`, `&&` or `??`, and the comma's last operand. More is joined
+     after it when it is the left operand of `+` or `+=`, the object of a `.concat(` call with
      arguments, a `.concat(` argument other than the last, or a template's substitution with
      text or another substitution after it. As the right operand of `+` or `+=`, the last
      `.concat(` argument, the object of a `.concat()` with none, or a template's last
      substitution, the join's own value is followed in turn. Any other parent takes the value as
-     it is, so the text is whole: `"".concat(d, "/tree/main/x")` reads as `x`, while
-     `"".concat(d, "/tree/main/openspec", tail)` fails though main holds `openspec`, as does a
-     ref joined on (`"".concat(d, "/tree/").concat(r, "/x")`).
-   - **A plain link is read where the parser takes it (`reached`):** in one parse, GitHub's host
-     (its case mapped), `.` and `..` resolved (`docs/gone/../x` reads as `docs/x`), no query or
-     fragment. The repository is the first two segments of that path, compared without case,
-     and the rest is held to the tree, so a `..` neither leaves the repository unseen nor
-     brings another's link in unread: another repository's
-     `github.com/vercel/next.js/../../TinyAssets/TinyAssets/blob/main/gone.md` is held to the
-     tree.
-   - **A backstop (`spelled`, `UNSEEN`):** whatever is left of a text once each GitHub link is
-     set aside through its path (its query and fragment stay) fails where it names a GitHub
-     host (as a host, not `api.github.com`) or the repository, spelled as the browser and
-     GitHub may read it: markup's entities decoded (numeric ones and the five React writes),
-     tabs, CRs and LFs dropped, `%xx` decoded, NFKC, default-ignorable characters dropped,
-     ideographic full stops made dots, lowercased. So `github%2Ecom/…`, `git\nhub.com/…`, a
-     full-width host, `github&#46;com/…` in markup, `codeload.github.com/TinyAssets/TinyAssets/…`,
-     another host's `?u=https://github.com/TinyAssets/TinyAssets` and GitHub's own
-     `login?return_to=/TinyAssets/TinyAssets/…` each fail.
-   - **Today's export:** 114 files; 294 links read (284 in pages and payloads, 10 in bundles),
-     9 of them route texts in the bundles; none refused, each held; the backstop finds nothing.
-     Its 296 GitHub links (core-js's two licence literals besides) end at an attribute's
-     closing `"` (40), an element's `<` (2: the fine print's repository and the developers
-     page's clone command), a line feed in `llms.txt` (2), and their text's end (250 values and
-     the 2 literals, none joined after). The clone command's URL shared its string with its
-     next line, so it stopped at that line feed; the developers page writes it as its own
-     child, which React ends with `<!-- -->` in the markup and as its own string in the
-     payload.
+     it is. A script that does not parse fails, as does an export holding no allowed string.
+   - **Today's export:** 114 files hold 297 allowed strings between a pair, and nothing else
+     names the repository, GitHub or a tree route (988 findings with no string allowed); no
+     literal naming one is joined after. Of the 297: 147 between plain quotes (135 of `SITE`'s
+     strings, 10 of the layout bundle's parts after the URL, core-js's 2), 92 between `\"`, 54
+     between `\\\"`, 2 between `>` and `<` (the fine print's surface and the clone command) and
+     2 in `llms.txt` between a space and a line feed.
    - **Where the rule ends:**
-     - it reads literals and the joins the bundle's syntax writes. A value handed to a
-       function, put in an array, stored in a variable or made an object's property is taken as
-       it is: `u(d, "/tree/main/x")` and `[d, "/tree/main/x", tail].join("")` read as `x`; all
-       six of today's links are property values (`s={specs:"".concat(d, "/tree/main/…")}`), so a
-       client's `SITE.specs + "/" + slug` reads as the specs folder; a route whose kind is in no
-       text (`d + "/" + kind + "/main/x"`), or stands alone with no `/` beside it
-       (`[d, "tree", "main", x].join("/")`), is not read;
-     - the decoding knows Next's payload: its row format and the push that carries it inline.
-       A change to the row format fails, as a row that does not parse. A renamed `__next_f`
-       leaves its strings as script literals, whose row escapes then refuse a link;
-     - the backstop does not read a host the parser maps to GitHub's only through a form its
-       spelling does not undo, written with no `//` (an IP address, at which GitHub serves no
-       repository), an owner or name GitHub might fold that NFKC and case do not, or a named
-       entity other than React's five;
-     - a route client code fetches is not in the export, and a bundle's comments are not read,
-       as no page shows them.
-   - **Tests:** a reference model writes the rule by hand, its alphabet and each kind's ends, and
-     takes the path from Node's `URL`. Every end of up to four characters, over an alphabet
-     derived from `CHARACTERS` and three characters outside it (`x`, `&`, `\`), after a link to
-     `docs` in a payload value, an attribute, an element's text and a plain file, must read as
-     the model does (88,741 ends); every ASCII character and five others, in six places,
-     must read as the model says and as one of that alphabet's. Each change to
-     `CHARACTERS.LINK` or `CHARACTERS.ENDS`, each character added and each removed, fails a test
-     (323 of 323: a character of the alphabet is no candidate for an end, since a link's run
-     takes it).
+     - a part joined in the browser onto the URL that names no route of the six
+       (`d + "/wiki"`, `d + "/" + kind + "/main/x"`, `[d, "tree", "main", x].join("/")`) is not
+       read: no one text spells a path of the tree;
+     - `joinedAfter` reads the joins the syntax writes: a value handed to a function, put in an
+       array, stored in a variable or made an object's property is taken as it is
+       (`[d, "/tree/main/x", tail].join("")`);
+     - GitHub's routes that name no path are no needles, since the site has pages named like
+       some (`/wiki/`, whose chunk is `app/wiki/page-….js`);
+     - a route client code fetches is not in the export.
+   - **Tests:** a model of the pairs written by hand. Every opener and closer of up to two
+     characters, over the characters `PAIRS` holds and ten others, around an allowed string in a
+     page, a payload and a plain file, must count as the model says (58,081 pairs of sides,
+     and every run of up to four backslashes before a quote on each side); so must every ASCII
+     character and five others as either side. Review 6322497658's cases, every earlier round's
+     refused link, every spelling, every join, core-js and the builder's grammar each have a
+     case. Each change to `PAIRS` (each character added to a side, each removed, the quote
+     replaced) fails a test (662 of 662), as does each of the check's mutations (70 of 70).
    - **Where it runs:**
      - in the `site` job on every PR (decision 4), on today's tree, after the site's tests;
      - in the dry run's checks job after the manifest is applied (`git rm`/`git mv`, so the
@@ -197,9 +155,6 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      A link names main, which is today's tree until the cutover merges and the cutover's tree
      after, while a published site keeps linking it until its next deploy, so a link must hold
      in both.
-   - **The source-text guard, its refusal cases and its mutations are gone:** nothing it did is
-     left that the export cannot show. `site.ts` writes its `repo` field as the shorthand
-     again.
 4. **The site's tests and build run on every PR** (`untangle/site-leg`, brought forward because
    the check needs the export):
    - Job `site` in `tests.yml` builds as `deploy-site-react` does, on its Node 20: the design
