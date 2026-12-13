@@ -90,7 +90,7 @@ function declaredNames(file: ts.SourceFile): ReadonlySet<string> {
 }
 
 /** Whether `node` wraps one expression and only changes its type or grouping. */
-function wrapper(node: ts.Node): node is ts.ParenthesizedExpression | ts.AsExpression
+export function wrapper(node: ts.Node): node is ts.ParenthesizedExpression | ts.AsExpression
     | ts.NonNullExpression | ts.TypeAssertion | ts.SatisfiesExpression {
   return ts.isParenthesizedExpression(node) || ts.isAsExpression(node)
     || ts.isNonNullExpression(node) || ts.isTypeAssertionExpression(node)
@@ -98,7 +98,7 @@ function wrapper(node: ts.Node): node is ts.ParenthesizedExpression | ts.AsExpre
 }
 
 /** `node` with its wrappers taken off. */
-function unwrapped(node: ts.Expression): ts.Expression {
+export function unwrapped(node: ts.Expression): ts.Expression {
   return wrapper(node) ? unwrapped(node.expression) : node;
 }
 
