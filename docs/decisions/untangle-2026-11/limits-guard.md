@@ -88,9 +88,10 @@ lacked.
   numbers went unchecked and a row naming files that do not exist passed
   (`sources/{codex,gemini}.json`). Now a path's `{a,b}` is expanded, each name then held for
   each file in turn; in a JSON file a name is a key path at any depth, and each number under
-  it is held to the Value cell in order, its unit read from its key (`_s`, `_ms`, a record's
-  `s`). The wake kinds' rows state each kind's body bound and name the three `events` keys;
-  the sign-in rows name `sources/records/`.
+  it is a tied number like any other, named at its figure by its key path, its unit read from
+  the nearest part of that path that says one (`_s`, `_ms`, a record's `s`). The wake kinds'
+  rows state each kind's body bound and name the three `events` keys; the sign-in rows name
+  `sources/records/`.
 - **`Number("9")`, unlisted** (review 6318960590): a `Number`, `parseInt` or `parseFloat`
   call on a string literal is a finding of no value too, as a literal the guard cannot work
   out is.
@@ -98,9 +99,14 @@ lacked.
   where every field it may hold is of its kind (a table of codes, a layout's parts); the
   audit's Not caps intro and the guard's header say so (review 6318960590).
 - **Fails**: a finding neither tied nor listed (file, line, value, or that it cannot be
-  worked out); a row or entry naming what is not in source; a constant a row names that cannot
-  be worked out; a value its row does not state in order; a number both tied and listed; a
-  class or kind the audit does not define; a name before any file.
+  worked out); a row or entry naming what is not in source, a dotted name whose record has no
+  such field among them; a constant a row names that cannot be worked out; a tied number no
+  marker names; a marker naming no number the row ties, or one in two files without its file's
+  name, or standing before no figure; a named figure that does not read its number; a figure
+  in a unit its number does not take (a time in no time unit, a number that says none in one,
+  a percentage for what is no share); a marker declaring a unit its name says, or one that is
+  neither a time nor a share; a number both tied and listed; a class or kind the audit does not
+  define; an owed branch no unticked owed line names; a name before any file.
 
 ### Decisions
 
@@ -124,7 +130,8 @@ lacked.
   with the files they name (`contract/src/import-message.ts`, `doors/src/import/index.ts`).
   The entry is marked `anchors`: the anchored edits of the files that load those two keep them
   in the dry run, so cutting their lines there failed this guard (the first CI run); it is made
-  exact with those edits.
+  exact with those edits. The dry run cannot show the audit as the cutover leaves it, so the
+  guard checks that tree too (review 6319759329, below).
 - **Comments**: the three source comments that said "40 GiB" say 40,000 MiB
   (`contract/src/file-defaults.ts`, `limits.ts`, `policy-document.ts`).
 - **What reading nested records, lists and statics found** (review 6318768337): the owner's
@@ -157,9 +164,9 @@ lacked.
   `MAX_PAIRINGS`, `LISTING_ANSWER_MAX`, `CARRY_MAX_BYTES`, `CONTROL_TEXT_MAX` (technical
   ceilings), `WHSEC`, `RING_MAX` (vendor limits); `HOOK_TIMEOUT_S`, `INBOUND_AGENT_MAX`,
   `RUN_FALLBACKS` (`none (owed to` its branch `)`, below).
-- The Summary recounted: before this change the rows were 215, not the 212 it stated (186
-  technical ceilings, not 183). The guard now holds its counts (each class, all rows, and the
-  names listed as no cap), so this log states none of its own.
+- The Summary's counts were wrong: before this change the rows were 215, not the 212 it
+  stated (186 technical ceilings, not 183). Review 6319759329 dropped the counts, each a copy
+  of the tables the guard reads, so neither the audit nor this log keeps one.
 - Every name that bounds nothing a user does listed as no cap, by kind (a record's name covers
   its fields).
 - `GATEWAY_WAITERS` a new row (above).
@@ -181,8 +188,11 @@ constants' passes, but the validators' `max = 1024`, owed to `untangle/limits-li
 
 ### The five caps no platform fact stood behind (review 6318768337)
 
-Each an engineering call under Fact 15 (an owner setting off by default, a recorded technical
-ceiling with its real reason, or nothing), fixed here or owed below:
+**Decided, not a founder question** (review 6319759329): Fact 4 makes this the agent's call (an
+engineering decision inside the agreed work: no spending, nothing irreversible or outward),
+and Fact 15 already answers it: no cap stands outside its kinds. So each is removed, made a
+recorded technical ceiling with its reason, or owed to a branch that makes it an owner setting
+or removes it. That is what this change does:
 - `doors/src/events.ts` `CACHED_CENTER_MAX`, 512: nothing. The command center an old client
   cached is stored nowhere, only kept in the subscription's id, and `MCP_BODY_MAX` holds the
   request, so the bound and its row are gone; a center of any length is taken
@@ -236,8 +246,8 @@ ceiling with its real reason, or nothing), fixed here or owed below:
   bullet names a vendor's codes a record reads. `OUTSIDE_HOST_WORDS` (words built from
   `REFUSED_SUFFIXES`) is listed as `shown`. A JSON finding's line is now found key by key,
   each from the one before it.
-- **The Summary's counts** are held by the guard to the rows it parses (an owed class counts
-  as "none (owed)"), and the audit says so in place of "Counted by a script".
+- **The Summary's counts** were held by the guard to the rows it parses (dropped by review
+  6319759329, below).
 - **An owed class's branch** is held to an unticked owed line naming it in
   `docs/decisions/**/*.md`, as `scripts/review_checks.py` reads owed lines (a continuation line
   is more indented and is no bullet).
@@ -268,10 +278,10 @@ Fact 14 the guard's shape was researched again before more patching
   where both read its figure exactly, and a name in two of the row's files is told apart by
   its file's name (`codex.json:cli.login.expires.s`). A figure no marker names ties nothing.
 - **The audit converted**: a one-off script placed each marker at the span the old matcher took
-  at this head, and the new rule then checked every placement. Three markers declare a unit
-  their name does not say (`WAKE_SETTINGS.batchWindowS.high@s`, `CRON_MIN_GAP_MIN@minutes`,
-  `DAYS_KEPT@days`), and one a rounding (`MIN_RATE ~2`, "about 0.18 MiB/s"). The list's
-  intro says how a figure is named.
+  at this head, and the new rule then checked every placement. Three markers declared a unit
+  their name did not say (`WAKE_SETTINGS.batchWindowS.high@s`, `CRON_MIN_GAP_MIN@minutes`,
+  `DAYS_KEPT@days`; the first is the name's own since review 6319759329), and one a rounding
+  (`MIN_RATE ~2`, "about 0.18 MiB/s"). The list's intro says how a figure is named.
 - **Deleted record fields**: a dotted name whose head is a record must name a field it holds
   (`EGRESS_LIMITS.open` deleted fails its row). The fallback, a name the file spells
   anywhere, is kept for an undotted name that is no constant (a method).
@@ -292,8 +302,39 @@ Fact 14 the guard's shape was researched again before more patching
   forget change of review 6319086036 is undone. The bound is a row owed to
   `untangle/uncalled-doors-drop`, going with its door. That owed line names its branch bare,
   and an open owed line is never reworded, so the guard reads a branch in backticks or not.
-- **The counts**: the Summary's `no cap` count is the guard's too, so the log and the PR body
-  cite the Summary in place of counts of their own.
+- **The counts**: a `no cap` count was added to the Summary and held (dropped by review
+  6319759329, below).
+
+### The tree the cutover leaves (review 6319759329)
+
+Research (Fact 14) before the fix: `limits-guard.research.md` section 7.
+
+- **The Summary's counts dropped.** The cutover's anchored edit cuts the import's 12 names from
+  the Not caps table, and nothing could change the `no cap` count beside it, so the guard
+  failed on the tree the cutover leaves. Each count (each class, the total, `no cap`) was a copy
+  of what the guard reads from the tables; none says anything else. One place: the counts are
+  gone, the guard checks the rows and entries themselves, and the Summary says why it keeps
+  none. That also ends the nit that a missing Summary turned the count check off.
+- **The moved files.** The manifest moves `contract/src/policy-document.ts`,
+  `file-defaults.ts` and `content.ts` into `owner/src/`, and 22 of the audit's Where cells name
+  the first two. The manifest cannot name the fix beside the move: an edit cuts names and
+  writes nothing, and a second entry naming the audit's mentions would copy each move's paths
+  (`manifest-content.md`: "their importers' new paths are no removal, so no entry can name
+  them yet"). So the move is the one copy: it re-points what names its path (as it re-points
+  its importers, `b24-dry-run.md`), and the guard's cutover check derives that from it.
+- **The check** (`afterCutover`): the audit with every edit applied, the anchored one too (it
+  cuts whole table rows, exact as text), and each mention of a moved file's path re-pointed;
+  the code, configs and JSON as the dry run applies them (an anchored edit of code anchors text
+  the cutover rewrites by hand, so it stays unapplied there), each moved file read at its new
+  path, its imports resolved from where it was. The guard's `check` runs on that, beside
+  today's tree, so CI shows the post-cutover state.
+- **The figures** (nit 4904011921): a figure ends at neither a digit nor a separator before one
+  (`16,0000` and `1,2345` are no figure); a percentage is a share's alone (a name that says
+  `share`, or the marker's `@%`, as `FILE_DEFAULTS.owner_reserve@%`); a `file:` name matches a
+  whole part of the path; a name's unit is its nearest part that says one, so
+  `WAKE_SETTINGS.batchWindowS.low` is a time and reads `0 s`, and `.high` needs no `@s`.
+- **The owed counts** (nit 4904011928): the commitments row and `fact15-defaults.md` name four
+  owed caps, `MAX_FORGET`'s `untangle/uncalled-doors-drop` among them.
 
 ### Mutation runs
 
@@ -330,6 +371,13 @@ numbers (failing first).
 | `MAX_SKEW_S`' marker taken off its figure | fails: `limits-audit.md:422: contract/src/inbound-proof.ts MAX_SKEW_S is 300, a figure the Value cell names nowhere: write it there as <!--MAX_SKEW_S-->300 s` |
 | the Summary's `no cap` 300 to 299 | fails: `limits-audit.md:162: the Summary counts no cap 299, and the rows hold 300` |
 | `SOCKET_TICKET_S`' "30 s" written "30" | fails: `limits-audit.md:384: contract/src/socket-shape.ts SOCKET_TICKET_S is a time: write its figure in a time unit (ms, s, minutes, hours, days)` |
+| the cutover check without the moves' re-pointing (review 6319759329) | fails: 91 problems, first `limits-audit.md:231: contract/src/policy-document.ts is no file` |
+| the manifest's audit edit without the `CHECK_ROWS` line | fails: `limits-audit.md:599: contract/src/import-message.ts CHECK_ROWS is no number in source: delete it` |
+| `WAKE_SETTINGS.batchWindowS.low`'s "0 s" written "0" | fails: `limits-audit.md:288: owner/src/ledger.ts WAKE_SETTINGS.batchWindowS.low is a time: write its figure in a time unit (ms, s, minutes, hours, days)` |
+| `FILE_DEFAULTS.owner_reserve`'s `@%` taken off | fails: `limits-audit.md:237: contract/src/file-defaults.ts FILE_DEFAULTS.owner_reserve is no share, so its figure takes no %, or its marker declares it one (`@%`)` |
+| `GATEWAY_POOL_SLOTS`' "16" written "16,0000" | fails: `limits-audit.md:334: <!--GATEWAY_POOL_SLOTS--> stands before no figure`, and `GATEWAY_POOL_SLOTS is 16, a figure the Value cell names nowhere` |
+| `@s` put back on `WAKE_SETTINGS.batchWindowS.high` | fails: `limits-audit.md:288: owner/src/ledger.ts WAKE_SETTINGS.batchWindowS.high: @s declares a unit its name already says` |
+| `codex.json:cli.login.expires.s` written `odex.json:cli.login.expires.s` | fails: `limits-audit.md:369: <!--odex.json:cli.login.expires.s--> names no number the row's Where cell ties`, and `codex.json cli.login.expires.s is 900, a figure the Value cell names nowhere` |
 
 The guard's own tests hold the rest: a renamed constant's changed value, a number both tied and
 listed, an entry naming nothing, a row naming a constant through the file that imports it, a
@@ -345,6 +393,8 @@ method and a private method a row names.
   `owner/src/tickets.ts` (128), `owner/src/export.ts` (128), `contract/src/binding.ts` (512),
   `contract/src/inbound-proof.ts` (32, 4,096), `contract/src/device.ts` (32),
   `contract/src/policy-document.ts` and `contract/src/wake-records.ts` (a host's 253),
+  `owner/src/inbound.ts` (an event id's 256 code points and an event time's
+  `999_999_999_999`, `inbound.ts:356`; a proof secret's least 16, `:166`),
   `sources/src/ranking.ts` (256), the validators' widths (`text`, `printable`, `plain`,
   `.strings`), and the truncations `owner/src/ledger.ts` (a display name's 80),
   `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64),

@@ -33,30 +33,33 @@
  * - **Named figures**: each tied number is named, in the row's Value cell, by a marker just
  *   before its figure (`<!--GATEWAY_POOL_SLOTS-->16 slots`, hidden where the audit is
  *   rendered), and the figure must read the number exactly (`expected`): grouped, in the unit
- *   it writes, a time (`unitOf`, or the marker's `@minutes`) in a time unit and nothing else
- *   in one, rounded only where the marker says (`~2`). A marker may name more than one
- *   constant where each reads that same figure, and a name that is in two of the row's files
- *   is told apart by its file's name (`b.json:push.max_s`). No figure is searched for, so a
- *   figure the cell states for another reason never stands in for a constant, and a figure no
- *   marker names ties nothing. A constant or static whose number the guard cannot work out
- *   fails (`Number("9")`). Its Class cell is one of the audit's classes (the bullets of its
- *   first list, Fact 15's kinds and no rate limit), or `none (owed to ...)` naming, in
- *   backticks, the branch that owes its fix, which an unticked owed line in `docs/decisions/`
- *   names, in backticks or not (`owedBranches`).
- * - **The Summary**: each `- **class**: N` bullet under the audit's "## Summary" counts the
- *   rows of its class (an owed class's as "none (owed)"), `total` every row, and `no cap` the
- *   names the Not caps table lists.
+ *   it writes, ending at a non-digit; a time (`unitOf`, or the marker's `@minutes`) in a time
+ *   unit and nothing else in one; a percentage for a share alone (by its name, or `@%`);
+ *   rounded only where the marker says (`~2`). A marker may name more than one constant
+ *   where each reads that same figure, and a name that is in two of the row's files is told
+ *   apart by its file's name, a whole part of its path (`b.json:push.max_s`). No figure is
+ *   searched for, so a figure the cell states for another reason never stands in for a
+ *   constant, and a figure no marker names ties nothing. A constant or static whose number the
+ *   guard cannot work out fails (`Number("9")`). Its Class cell is one of the audit's classes
+ *   (the bullets of its first list, Fact 15's kinds and no rate limit), or `none (owed to ...)`
+ *   naming, in backticks, the branch that owes its fix, which an unticked owed line in
+ *   `docs/decisions/` names, in backticks or not (`owedBranches`).
  * - **No cap**: the audit's "Not caps" table lists, by file, each number that bounds nothing a
  *   user does, under one of the "Not listed" kinds (a bullet starting `**kind**:`). A record's
  *   name there covers its fields, those added later too, but those that only rename a
  *   constant, which are its; so a record is listed by name only where every field it may hold
  *   is of its kind (a table of codes), and its fields by name otherwise.
+ * - **The cutover**: the same check runs on the tree the cutover's manifest leaves
+ *   (`afterCutover`), its deletes and edits made, the audit's anchored edit too, each file a
+ *   move takes to a new home read there and each mention of its path in the audit re-pointed,
+ *   as the move re-points what names it.
  *
  * A finding neither tied nor listed fails, naming its file, line and value; so does a row or an
  * entry that names nothing in source, a tied number no marker names, a named figure that does
  * not read its number, a marker naming nothing tied or standing before no figure, a class the
- * audit does not define, an owed branch no owed line names, a Summary count the rows do not
- * hold, and a number both tied and listed.
+ * audit does not define, an owed branch no owed line names, and a number both tied and
+ * listed. The audit keeps no count of its rows or names: each would be a copy of the table the
+ * guard reads.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join, posix } from "node:path";
@@ -64,6 +67,7 @@ import { extname, join, posix } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
+import { applicable, applied, MANIFEST, PHASES } from "../kit/cutover";
 import { configFiles, KINDS, parse, treeFiles, workerSources } from "../kit/sources";
 import { PLATFORM, REPO } from "../paths";
 import { parseWrangler } from "../wrangler";
@@ -119,13 +123,21 @@ const MATH: Readonly<Record<string, (...values: number[]) => number>> = Object.f
   max: Math.max,
 });
 
-/** The modules `read` holds, parsed once each, and the values of their constants. */
+/**
+ * The modules `read` holds, parsed once each, and the values of their constants; each file
+ * `moved` names (its path to its new one) is read at its new path, an import of it or in it
+ * resolved as the move re-points it.
+ */
 class Modules {
   readonly #read: Read;
+  readonly #moved: ReadonlyMap<string, string>;
+  readonly #was: ReadonlyMap<string, string>;
   readonly #parsed = new Map<string, Module | null>();
 
-  constructor(read: Read) {
+  constructor(read: Read, moved: ReadonlyMap<string, string> = new Map()) {
     this.#read = read;
+    this.#moved = moved;
+    this.#was = new Map([...moved].map(([from, to]) => [to, from]));
   }
 
   /** The text at `file`, by its path from `platform/`, or null where there is none. */
@@ -195,8 +207,10 @@ class Modules {
     if (!specifier.startsWith(".")) {
       return null;
     }
-    const base = posix.normalize(posix.join(posix.dirname(file), specifier));
+    const base = posix.normalize(posix.join(posix.dirname(this.#was.get(file) ?? file),
+                                            specifier));
     return [base, base.replace(/\.js$/, ".ts"), `${base}.ts`, `${base}/index.ts`]
+      .map((each) => this.#moved.get(each) ?? each)
       .find((each) => extname(each) in KINDS && this.#read(each) !== null) ?? null;
   }
 
@@ -469,13 +483,6 @@ interface Audit {
   readonly classes: ReadonlySet<string>;
   /** The "Not listed" kinds: each bullet under the line `Not listed` that starts `**kind**:`. */
   readonly kinds: ReadonlySet<string>;
-  /**
-   * The Summary's count of each class, of all rows (`total`) and of the names listed as no cap
-   * (`no cap`), by its line.
-   */
-  readonly summary: ReadonlyMap<string, readonly [number, number]>;
-  /** The Summary's heading, by its line. */
-  readonly summaryLine: number;
 }
 
 /** A class or kind bullet: `- **technical ceiling**: ...`. */
@@ -530,50 +537,62 @@ function readAudit(text: string): Audit {
   const last = lines.findIndex((line, i) => i > first && line.trim() === "");
   const classes = new Set(first < 0 ? [] : lines.slice(first, last < 0 ? undefined : last)
     .flatMap((line) => BULLET.exec(line)?.[1] ?? []));
-  const summary = new Map<string, readonly [number, number]>();
-  const top = lines.indexOf("## Summary");
-  for (let i = top + 1; top >= 0 && i < lines.length && !lines[i]!.startsWith("## "); i++) {
-    const bullet = /^- \*\*(.+)\*\*: (\d+)$/.exec(lines[i]!);
-    if (bullet !== null) {
-      summary.set(bullet[1]!, [i + 1, Number(bullet[2])]);
+  return { rows, notCaps, classes, kinds };
+}
+
+/** A unit a named figure may write: a time, a binary size, or a share. */
+type Kind = "time" | "binary" | "share";
+
+/** Each unit a named figure may write: its spelling, its size (a time's in ms), its kind. */
+const UNITS: readonly (readonly [RegExp, number, Kind])[] = [
+  [/^ms$/, 1, "time"], [/^(?:s|seconds?)$/, 1_000, "time"],
+  [/^(?:minutes?|min)$/, 60_000, "time"], [/^hours?$/, 3_600_000, "time"],
+  [/^days?$/, 86_400_000, "time"], [/^weeks?$/, 604_800_000, "time"],
+  [/^KiB?$/, 2 ** 10, "binary"], [/^MiB?$/, 2 ** 20, "binary"], [/^GiB?$/, 2 ** 30, "binary"],
+  [/^TiB?$/, 2 ** 40, "binary"], [/^PiB?$/, 2 ** 50, "binary"], [/^%$/, 1, "share"],
+];
+
+/** The unit `spelled` writes, or undefined for none of them. */
+const unitNamed = (spelled: string | null) =>
+  spelled === null ? undefined : UNITS.find(([unit]) => unit.test(spelled));
+
+/**
+ * The unit `name` says, by the nearest of its parts, from the last, that says one (so
+ * `batchWindowS.low` and `retention_days.0` are times): seconds (`_S`, `...S`, a JSON key's
+ * `_s`, `s`, `_seconds`), milliseconds (`_MS`, `...Ms`, `_ms`, `ms`), days, or a share (`_SHARE`,
+ * `...Share`, `_share`, in percent); or null, where a marker may declare one (`@minutes`, `@%`).
+ */
+function unitOf(name: string): string | null {
+  for (const part of name.split(".").reverse()) {
+    const unit = /^(?:ms|.*(?:_MS|[a-z]Ms|_ms))$/.test(part) ? "ms"
+      : /^(?:s|.*(?:_S|[a-z]S|_s|_seconds|[a-z]Seconds))$/.test(part) ? "s"
+      : /(?:_DAYS|[a-z]Days|_days)$/.test(part) ? "days"
+      : /^(?:share|SHARE|.*(?:_SHARE|[a-z]Share|_share))$/.test(part) ? "%" : null;
+    if (unit !== null) {
+      return unit;
     }
   }
-  return { rows, notCaps, classes, kinds, summary, summaryLine: top + 1 };
+  return null;
 }
 
 /**
- * The unit of `name`'s value, in ms, by its last part that is no index: seconds (`_S`, `...S`,
- * a JSON key's `_s`, `s` or `_seconds`), milliseconds (`_MS`, `...Ms`, `_ms`, `ms`), days, or
- * none, where a marker declares it (`@minutes`).
+ * A figure's number: grouped (`16,384`) or not, ending at neither a digit nor a separator before
+ * one, so `16,0000` and `1,2345` are no figure.
  */
-function unitOf(name: string): number | null {
-  const last = name.split(".").findLast((part) => !/^\d+$/.test(part)) ?? "";
-  return /^(?:ms|.*(?:_MS|[a-z]Ms|_ms))$/.test(last) ? 1
-    : /^(?:s|.*(?:_S|[a-z]S|_s|_seconds|[a-z]Seconds))$/.test(last) ? 1_000
-    : /(?:_DAYS|[a-z]Days|_days)$/.test(last) ? 86_400_000 : null;
-}
-
-/** Each unit a named figure may write: its spelling, its size, and whether it is a time. */
-const UNITS: readonly (readonly [RegExp, number, boolean])[] = [
-  [/^ms$/, 1, true], [/^(?:s|seconds?)$/, 1_000, true], [/^(?:minutes?|min)$/, 60_000, true],
-  [/^hours?$/, 3_600_000, true], [/^days?$/, 86_400_000, true], [/^weeks?$/, 604_800_000, true],
-  [/^KiB?$/, 2 ** 10, false], [/^MiB?$/, 2 ** 20, false], [/^GiB?$/, 2 ** 30, false],
-  [/^TiB?$/, 2 ** 40, false], [/^PiB?$/, 2 ** 50, false], [/^%$/, 1, false],
-];
+const NUMBER = "-?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?(?!\\d|[,.]\\d)";
 
 /**
  * A named figure: its marker (`<!--NAME-->`, hidden where the audit is rendered), then the
- * figure just after it, grouped (`16,384`) or not, and the word after it, a unit or none.
+ * figure just after it, and the word after it, a unit or none.
  */
-const FIGURE = new RegExp("<!--\\s*([^>]*?)\\s*-->(-?\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|" +
-  "-?\\d+(?:\\.\\d+)?)(?:(%)|\\s?([A-Za-z]+)\\b)?", "g");
+const FIGURE = new RegExp(`<!--\\s*([^>]*?)\\s*-->(${NUMBER})(?:(%)|\\s?([A-Za-z]+)\\b)?`, "g");
 
 /** A marker that stands before no figure. */
-const BARE = /<!--\s*([^>]*?)\s*-->(?!-?\d)/g;
+const BARE = new RegExp(`<!--\\s*([^>]*?)\\s*-->(?!${NUMBER})`, "g");
 
 /**
- * One figure a Value cell names: the names (each with the time unit its marker declares, for a
- * name that declares none: `DAYS_KEPT@days`), a declared rounding, the figure and its unit.
+ * One figure a Value cell names: the names (each with the unit its marker declares, for a name
+ * that says none: `DAYS_KEPT@days`), a declared rounding, the figure and its unit.
  */
 interface Named {
   readonly names: readonly string[];
@@ -587,8 +606,7 @@ function named(cell: string): { figures: Named[]; bare: string[] } {
   const figures = [...cell.matchAll(FIGURE)].map((match) => {
     const words = match[1]!.split(/\s+/);
     const round = /^~(\d)$/.exec(words.at(-1)!);
-    const unit = match[3] ?? (UNITS.some(([spelled]) => spelled.test(match[4] ?? ""))
-      ? match[4]! : null);
+    const unit = match[3] ?? (unitNamed(match[4] ?? null) === undefined ? null : match[4]!);
     return { names: round === null ? words : words.slice(0, -1),
              round: round === null ? null : Number(round[1]), figure: match[2]!, unit };
   });
@@ -603,37 +621,40 @@ function render(value: number, round: number | null): string {
 
 /**
  * What a figure in `unit` reads for `value`, `name`'s; it throws where it cannot: a time
- * (`unitOf`) is written in a time unit, and nothing else is; any other number bare, in a
- * binary unit (`4 MiB`, `4 Mi`) or as a percentage.
+ * (`unitOf`, or its marker's `declared` unit) is written in a time unit, and nothing else is; a
+ * percentage is a share's alone; any other number is bare or in a binary unit (`4 MiB`, `4 Mi`).
  */
 function expected(name: string, value: number, unit: string | null, round: number | null,
                   declared: string | null): string {
   const own = unitOf(name);
-  const said = declared === null ? null
-    : UNITS.find(([spelled, , time]) => time && spelled.test(declared))?.[1];
-  if (said === undefined || (said !== null && own !== null)) {
-    throw new Error(`${name}: @${declared} declares ` + (said === undefined ? "no time unit"
-      : "a unit its name already says"));
+  const said = unitNamed(declared);
+  if (declared !== null && (said === undefined || said[2] === "binary" || own !== null)) {
+    throw new Error(`${name}: @${declared} declares ` + (own === null
+      ? "no time unit or share" : "a unit its name already says"));
   }
-  const base = own ?? said;
-  const [, size, time] = UNITS.find(([spelled]) => unit !== null && spelled.test(unit))
-    ?? [null, 1, false];
-  if (base !== null && !time) {
+  const [, base, kind] = unitNamed(own) ?? said ?? [null, 1, null];
+  const [, size, written] = unitNamed(unit) ?? [null, 1, null];
+  if (kind === "time" && written !== "time") {
     throw new Error(`${name} is a time: write its figure in a time unit (ms, s, minutes, ` +
                     "hours, days)");
   }
-  if (base === null && time) {
+  if (kind !== "time" && written === "time") {
     throw new Error(`${name} says no time unit, so its figure takes none, or its marker ` +
                     "declares one (`@minutes`)");
   }
-  return render(value * (base ?? 1) / size, round);
+  if (kind !== "share" && written === "share") {
+    throw new Error(`${name} is no share, so its figure takes no %, or its marker declares ` +
+                    "it one (`@%`)");
+  }
+  return render(value * (kind === "time" ? base : 1) / size, round);
 }
 
 /** How `value`, `name`'s, is written where no unit is chosen: s or ms for a time, else bare. */
 function plainly(name: string, value: number): string {
-  const base = unitOf(name);
-  return base === null ? render(value, null) : base === 1 ? `${render(value, null)} ms`
-    : `${render(value * base / 1_000, null)} s`;
+  const unit = unitOf(name);
+  const [, base, kind] = unitNamed(unit) ?? [null, 1, null];
+  return kind === "share" ? `${render(value, null)}%` : kind !== "time" ? render(value, null)
+    : base === 1 ? `${render(value, null)} ms` : `${render(value * base / 1_000, null)} s`;
 }
 
 /**
@@ -745,7 +766,8 @@ function problems(found: readonly Finding[], audit: Audit, modules: Modules,
         const [qualifier, name] = label.includes(":") ? label.split(":", 2) as [string, string]
           : [null, label];
         const matches = unique.filter((group) => group.some((member) => member.name === name
-          && (qualifier === null || member.file.endsWith(qualifier))));
+          && (qualifier === null || member.file === qualifier
+              || member.file.endsWith(`/${qualifier}`))));
         if (matches.length !== 1) {
           out.push(`${at(row.line)}: <!--${written}--> names ` + (matches.length === 0
             ? "no number the row's Where cell ties"
@@ -785,23 +807,6 @@ function problems(found: readonly Finding[], audit: Audit, modules: Modules,
     } else if (branch !== undefined && !owed.has(branch)) {
       out.push(`${at(row.line)}: ${branch} is owed by no unticked owed line: give it one, or ` +
                "class the row");
-    }
-  }
-  const counts = new Map<string, number>([
-    ["total", audit.rows.length],
-    ["no cap", audit.notCaps.reduce((sum, entry) => sum + entry.names.length, 0)],
-  ]);
-  for (const row of audit.rows) {
-    const cls = OWED_CLASS.test(row.cls) ? "none (owed)" : row.cls;
-    counts.set(cls, (counts.get(cls) ?? 0) + 1);
-  }
-  for (const cls of audit.summary.size === 0 ? []
-    : new Set([...counts.keys(), ...audit.summary.keys()])) {
-    if (counts.get(cls) !== audit.summary.get(cls)?.[1]) {
-      out.push(`${at(audit.summary.get(cls)?.[0] ?? audit.summaryLine)}: the Summary counts ` +
-               `${cls} ` +
-               `${audit.summary.get(cls)?.[1] ?? "nowhere"}, and the rows hold ` +
-               `${counts.get(cls) ?? 0}`);
     }
   }
   const listed = new Set<string>();
@@ -863,11 +868,14 @@ function configs(): Map<string, string> {
 }
 
 /**
- * Each JSON file the guard reads, by its path from `platform/`: the sources' records, the
- * contract's, and every one a file of `files` imports (a Worker's or runner's), but the
- * engines' lock files and the migrations' records.
+ * Each JSON file the guard reads, by its path from `platform/`, with its text by `read`: the
+ * sources' records, the contract's, and every one a file of `files` imports (a Worker's or
+ * runner's; a file `moved` names, from its old path), but the engines' lock files and the
+ * migrations' records.
  */
-function jsonFiles(files: ReadonlyMap<string, string>): Map<string, string> {
+function jsonFiles(files: ReadonlyMap<string, string>, read: Read = fromDisk,
+                   moved: ReadonlyMap<string, string> = new Map()): Map<string, string> {
+  const was = new Map([...moved].map(([from, to]) => [to, from]));
   const records = [...treeFiles(["platform/sources/records", "platform/contract"])]
     .filter(([path]) => /^platform\/(?:sources\/records|contract)\/[^/]+\.json$/.test(path)
                         && !path.endsWith("/package.json"))
@@ -877,11 +885,12 @@ function jsonFiles(files: ReadonlyMap<string, string>): Map<string, string> {
       || ts.isExportDeclaration(statement)) && statement.moduleSpecifier !== undefined
       && ts.isStringLiteral(statement.moduleSpecifier)
       && statement.moduleSpecifier.text.endsWith(".json")
-      ? [posix.normalize(posix.join(posix.dirname(file), statement.moduleSpecifier.text))]
+      ? [posix.normalize(posix.join(posix.dirname(was.get(file) ?? file),
+                                    statement.moduleSpecifier.text))]
       : []))
     .filter((path) => !/(?:^|\/)(?:locks|migrations)\/|(?:^|\/)migrations\.json$/.test(path));
   return new Map([...new Set([...records, ...imported])].sort()
-    .map((path) => [path, readFileSync(join(PLATFORM, path), "utf8")] as const));
+    .flatMap((path) => { const text = read(path); return text === null ? [] : [[path, text]]; }));
 }
 
 /**
@@ -909,16 +918,47 @@ function owedBranches(decisions: Iterable<string>): Set<string> {
 
 /**
  * The guard over `files`, `configText`, the JSON `json` and the audit's `text`, reading
- * others by `read`, each owed class's branch held to `owed`.
+ * others by `read`, each owed class's branch held to `owed`, and each file `moved` names at
+ * its new path (`Modules`).
  */
 function check(files: ReadonlyMap<string, string>, configText: ReadonlyMap<string, string>,
                text: string, read: Read = () => null,
                json: ReadonlyMap<string, string> = new Map(),
-               owed: ReadonlySet<string> = new Set()): string[] {
-  const modules = new Modules((file) => files.get(file) ?? json.get(file) ?? read(file));
+               owed: ReadonlySet<string> = new Set(),
+               moved: ReadonlyMap<string, string> = new Map()): string[] {
+  const modules = new Modules((file) => files.get(file) ?? json.get(file) ?? read(file),
+                              moved);
   const found = [...sourceFindings([...files.keys()], modules), ...configFindings(configText),
                  ...jsonFindings(json)];
   return problems(found, readAudit(text), modules, new Set(configText.keys()), owed);
+}
+
+/**
+ * The guard's inputs as the cutover leaves them (`ci/kit/cutover.ts`): the audit with every edit
+ * applied, anchored ones too (its edits cut whole table rows, exact as text), and each mention
+ * of a file a move takes to a new home re-pointed there, as the move re-points what names it;
+ * the code, configs and JSON as the dry run applies them (an anchored edit of code anchors text
+ * the cutover rewrites by hand, so it stays unapplied), each moved file at its new path.
+ */
+function afterCutover(): { files: Map<string, string>; configText: Map<string, string>;
+                           text: string; read: Read; moved: Map<string, string> } {
+  const tree = treeFiles(["platform", AUDIT_PATH]);
+  const code = applied(tree, "hold", applicable()).left;
+  const moved = new Map(PHASES.flatMap((phase) => MANIFEST.phases[phase].entries)
+    .flatMap((entry) => "move" in entry && entry.names === undefined && code.has(entry.move)
+      ? [[entry.move.replace(/^platform\//, ""), entry.to.replace(/^platform\//, "")] as const]
+      : []));
+  const was = new Map([...moved].map(([from, to]) => [to, from]));
+  const read: Read = (file) => moved.has(file) ? null
+    : code.get(`platform/${was.get(file) ?? file}`) ?? null;
+  const left = (paths: Iterable<string>) => new Map([...paths].flatMap((path) => {
+    const text = read(moved.get(path) ?? path);
+    return text === null ? [] : [[moved.get(path) ?? path, text] as const];
+  }));
+  const text = [...moved].reduce((audit, [from, to]) => audit.replaceAll(from, to),
+    applied(new Map([[AUDIT_PATH, tree.get(AUDIT_PATH)!]]), "hold").left.get(AUDIT_PATH)!);
+  return { files: left(sources().keys()), configText: left(configs().keys()), text, read,
+           moved };
 }
 
 const fromDisk: Read = (file) => {
@@ -941,6 +981,18 @@ describe("the limits guard", () => {
                   "- [ ] see `.agents/skills/untangle/SKILL.md`, fix/three"].join("\n");
     expect([...owedBranches([text])].sort())
       .toEqual(["fix/three", "untangle/one", "untangle/two"]);
+  });
+
+  it("ties them on the tree the cutover leaves: its edits and deletes made, the audit's " +
+     "anchored edit too, each moved file at its new path and the audit's mentions re-pointed",
+     () => {
+    const decisions = [...treeFiles(["docs/decisions"])]
+      .filter(([path]) => path.endsWith(".md")).map(([, text]) => text);
+    const { files, configText, text, read, moved } = afterCutover();
+    expect([...moved.values()]).toContain("owner/src/policy-document.ts");
+    expect(files.has("contract/src/import-message.ts")).toBe(false);
+    expect(check(files, configText, text, read, jsonFiles(files, read, moved),
+                 owedBranches(decisions), moved)).toEqual([]);
   });
 
   it("reads the Workers' and both runners' sources, no test, the configs' limits, the JSON " +
@@ -1004,8 +1056,10 @@ describe("the limits guard", () => {
     ]);
   });
 
-  it("reads a named figure exactly: grouped, in a binary unit, a time in any time unit, a " +
-     "rounding only where declared, a unit a marker declares for a name that says none", () => {
+  it("reads a named figure exactly: grouped and ending at a non-digit, in a binary unit, a " +
+     "time (by its nearest part that says one) in any time unit, a percentage for a share " +
+     "alone, a rounding only where declared, a unit a marker declares for a name that says " +
+     "none", () => {
     /** Whether `cell`'s first named figure reads `value`, `name`'s, exactly. */
     const reads = (name: string, value: number, cell: string): boolean => {
       const [figure] = named(cell).figures;
@@ -1030,6 +1084,11 @@ describe("the limits guard", () => {
       ["cli.login.expires.s", 600, "<!--cli.login.expires.s-->10 minutes"],
       ["profile.max_skew_seconds", 300, "<!--profile.max_skew_seconds-->300 s"],
       ["GAP_MIN", 1, "<!--GAP_MIN@minutes-->1 minute"], ["SHARE", 100, "<!--SHARE-->100%"],
+      ["FILE.client_share", 50, "<!--FILE.client_share-->50%"],
+      ["FILE.owner_reserve", 0, "<!--FILE.owner_reserve@%-->0%"],
+      ["WAKE.batchWindowS.low", 0, "<!--WAKE.batchWindowS.low-->0 s"],
+      ["SET.retention_days.1", 1, "<!--SET.retention_days.1-->1 day."],
+      ["OPEN", 16_000, "<!--OPEN-->16,000, then"],
     ];
     expect(yes.filter(([name, value, cell]) => !reads(name, value, cell))).toEqual([]);
     const no: readonly (readonly [string, number, string])[] = [
@@ -1040,6 +1099,12 @@ describe("the limits guard", () => {
       ["RATE", 186_413.51, "<!--RATE-->0.18 MiB/s"], ["SLOTS", 4, "<!--SLOTS-->16 slots of 4 MiB"],
       ["PARTS", 64, "<!--PARTS-->4,096 (64 GiB)"], ["TTL_S", 60, "<!--TTL_S@minutes-->1 minute"],
       ["GAP_MIN", 1, "<!--GAP_MIN@slots-->1 minute"], ["OPEN", 16_000, "16,000"],
+      ["OPEN", 16_000, "<!--OPEN-->16,0000"], ["OPEN", 1_234, "<!--OPEN-->1,2345"],
+      ["OPEN", 1, "<!--OPEN-->1,2345"], ["OPEN", 16, "<!--OPEN-->16.5.1"],
+      ["COUNT", 100, "<!--COUNT-->100%"], ["OPEN", 1_024, "<!--OPEN@MiB-->1 MiB"],
+      ["FILE.client_share", 50, "<!--FILE.client_share@%-->50%"],
+      ["WAKE.batchWindowS.low", 0, "<!--WAKE.batchWindowS.low-->0"],
+      ["WAKE.batchWindowS.high", 9, "<!--WAKE.batchWindowS.high@s-->9 s"],
     ];
     expect(no.filter(([name, value, cell]) => reads(name, value, cell))).toEqual([]);
   });
@@ -1058,13 +1123,11 @@ describe("the limits guard", () => {
     ].join("\n")],
   ]);
   const config = new Map([["owner/wrangler.jsonc", "{ \"limits\": { \"subrequests\": 1000 } }"]]);
-  const audit = (rows: readonly string[], notCaps: readonly string[],
-                 summary: readonly string[]) => [
+  const audit = (rows: readonly string[], notCaps: readonly string[]) => [
     "- **tier**: a class, no kind.", "", "Not listed:", "- **timing**: internal timings.",
     "- **protocol**: codes.", "",
     "| Where | Value | Bounds | A user hits | Class | Reason |", "|---|---|---|---|---|---|",
     ...rows, "", "## Not caps", "", "| File | Not caps | Kind |", "|---|---|---|", ...notCaps,
-    "", "## Summary", "", ...summary,
   ].join("\n");
   /** JSON records a row may name: each kind's `max_s`, at any depth. */
   const json = new Map([
@@ -1079,7 +1142,7 @@ describe("the limits guard", () => {
   it("passes each number tied by its row and named at its figure, or listed as no cap: a " +
      "method a row names, a row naming a constant through the file that imports it, a " +
      "class's static, an owed class with its owed line, each JSON number by a braced path " +
-     "(a file's name telling two apart), what only renames one, and the Summary's counts",
+     "(a file's name telling two apart), and what only renames one",
      () => {
     const text = audit([
       row("`owner/src/b.ts` `OPEN`; `owner/src/a.ts` `fitted`, `#kept`", "<!--OPEN-->16,000"),
@@ -1092,8 +1155,7 @@ describe("the limits guard", () => {
           "<!--kinds.1.push.max_s-->20 s, <!--b.json:push.max_s-->30 s"),
     ], ["| `owner/src/a.ts` | `RETRY_S` | timing |",
         "| `owner/src/a.ts` | `CODES` | protocol |",
-        "| `owner/src/b.ts` | `GONE_LATER` | timing |"],
-    ["- **tier**: 5", "- **none (owed)**: 1", "- **total**: 6", "- **no cap**: 3"]);
+        "| `owner/src/b.ts` | `GONE_LATER` | timing |"]);
     expect(check(files, config, text, readJson, json, new Set(["untangle/a-most"])))
       .toEqual([]);
   });
@@ -1104,8 +1166,8 @@ describe("the limits guard", () => {
      "a time unit on a number that says none, a constant or static it cannot work out " +
      "(`Number(\"9\")` listed or not), a JSON key's number, tied or not, a row or entry naming " +
      "what left its file (a record's field too), a number both tied and listed, a class or " +
-     "kind the audit does not define, a branch owed by no owed line, and a Summary count the " +
-     "rows do not hold", () => {
+     "kind the audit does not define, a branch owed by no owed line, and a file's name that " +
+     "is no whole part of the path it tells apart", () => {
     const unread = new Map([...files, ["owner/src/c.ts", [
       "const PARSED = Number(\"9\"); const PICKED = Math.random() > 0.5 ? 7 : 9;",
       "const NAMES = [\"a\", \"b\"]; const WIDE = NAMES.length * 3; " +
@@ -1133,9 +1195,9 @@ describe("the limits guard", () => {
       row("`owner/src/c.ts` `MORE_S`", "<!--MORE_S-->20 s; <!--NOPE-->3; <!--MORE_S--> later"),
       row("`owner/src/c.ts` `PLAIN`", "<!--PLAIN-->5 s"),
       row("`owner/src/b.ts` `ALSO.gone`", "1"),
+      row("`owner/b.json` `push.max_s`", "<!--wner/b.json:push.max_s-->30 s"),
     ], ["| `owner/src/a.ts` | `RETRY_S`, `OPEN`, `DROPPED_S` | timing |",
-        "| `owner/src/a.ts` | `CODES` | codes |"],
-    ["- **tier**: 99", "- **total**: 17"]);
+        "| `owner/src/a.ts` | `CODES` | codes |"]);
     const at = (line: number) => `${AUDIT_PATH}:${line}`;
     const untied = (where: string, name: string, value: number) =>
       `platform/${where}: ${name} is ${value}, in no row of the limits audit and not listed as ` +
@@ -1167,13 +1229,12 @@ describe("the limits guard", () => {
       `${at(24)}: owner/src/c.ts PLAIN says no time unit, so its figure takes none, or its ` +
         "marker declares one (`@minutes`)",
       `${at(25)}: owner/src/b.ts names no ALSO.gone: correct or delete the row`,
-      `${at(34)}: the Summary counts no cap nowhere, and the rows hold 4`,
-      `${at(36)}: the Summary counts tier 99, and the rows hold 15`,
-      `${at(34)}: the Summary counts x nowhere, and the rows hold 1`,
-      `${at(34)}: the Summary counts none (owed) nowhere, and the rows hold 1`,
-      `${at(31)}: owner/src/a.ts OPEN is a cap (line 9) and no cap: one or the other`,
-      `${at(31)}: owner/src/a.ts DROPPED_S is no number in source: delete it`,
-      `${at(32)}: "codes" is none of the "Not listed" kinds (timing, protocol)`,
+      `${at(26)}: <!--wner/b.json:push.max_s--> names no number the row's Where cell ties`,
+      `${at(26)}: owner/b.json push.max_s is 30, a figure the Value cell names nowhere: ` +
+        "write it there as <!--push.max_s-->30 s",
+      `${at(32)}: owner/src/a.ts OPEN is a cap (line 9) and no cap: one or the other`,
+      `${at(32)}: owner/src/a.ts DROPPED_S is no number in source: delete it`,
+      `${at(33)}: "codes" is none of the "Not listed" kinds (timing, protocol)`,
       untied("owner/src/a.ts:2", "ADDED", 64),
       untied("owner/src/a.ts:3", "A.MOST", 5),
       untied("owner/src/b.ts:1", "GONE_LATER", 1),
@@ -1182,7 +1243,6 @@ describe("the limits guard", () => {
       unworked("owner/src/c.ts:2", "WIDE"),
       unworked("owner/src/c.ts:4", "MAX_X"),
       untied("owner/wrangler.jsonc:1", "limits.subrequests", 1000),
-      untied("owner/b.json:1", "push.max_s", 30),
     ]);
   });
 });
