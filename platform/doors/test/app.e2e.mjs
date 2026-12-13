@@ -903,7 +903,8 @@ test("a place choice saved from a screen drawn before another tab's save refuses
   await own.getByRole("button", { name: "Use your default places" }).waitFor();
   // Its fallback: drawn off, another tab turns it on.
   const source = page.locator("section", { hasText: "Which source it runs on" });
-  const mine = source.getByRole("checkbox", { name: "Use my key whenever no plan can, for helper" });
+  const mine = source.getByRole("checkbox", {
+    name: "Use my key whenever no plan can, for helper" });
   assert.equal(await mine.isChecked(), false);
   await elsewhere((held) => ({ ...held, metered: { ...held.metered,
                                                    fallback_agents: ["helper"] } }));
