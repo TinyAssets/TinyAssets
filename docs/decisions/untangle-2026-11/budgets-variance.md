@@ -42,6 +42,8 @@ The runner-variance rule that #5640's review left (`budgets-ci-3.md` item 4): a 
    - `platform-checks`: memory took 251 s, so 26 minutes (12 before).
 
    In the 300 runs read, no job was cancelled at its watchdog except #5635's slow runner. So the longer bound costs a hang's report minutes, not a false red.
+   - Corrected by `dry-run-timeout.md` (a chain of watchdogs is held to the queue's check
+     timeout) and `budgets-remeasure.md`: all three are 30, that ceiling, where 6 x is more.
 6. **Proof.** Each test fails under its own mutation:
    - **A slow runner passes a test within its scaled budget.** `timeouts.test.ts`: #5635's 10,370 ms admission-caller guard passes at a 4-times speed, and would fail at 1. Mutation: `limit` drops the speed.
    - **A usual or faster runner keeps the measured budget, so a test twice past it fails.** `timeouts.test.ts`. Mutation: `speedOf` loses its floor of 1.

@@ -97,13 +97,30 @@ already refuses for a call. The cutover's edit (`cutover.json`) cuts a `test` li
 block, never a `measured`, so it holds after the cutover too. `classes.ts`'s header names
 `budgets.json`'s factor, where it said `FACTOR`, and the runs' sets, where it said one run's.
 
-## Watchdogs: left
+## Watchdogs: 30, the ceiling (29, 26 and 28 before)
 
-The slowest jobs in the four runs: `platform-tests` 345 s of 29 minutes (20%),
-`platform-checks` 343 s of 26 (22%), `platform-sizes` 378 s of 28 (22%). None is within 20% of
-its bound and no owed line names this branch for them, so they stay. Their own 6 x rule would
-give about 35, 35 and 38 minutes, though: a five-times runner on the sandbox's sizes leg (5 x
-378 s, 31.5 minutes) would meet `platform-sizes`' watchdog. Owed below.
+The rule, as `dry-run-timeout.md` item 1 (2026-11-23) last set it: "each required check's job
+reports, by its chain of watchdogs, within the queue's check timeout"; under it, "about 6 x the
+slowest measured time. Where 6 x would be past the ceiling, the job is at the ceiling." The 6 x
+is `budgets-variance.md` item 5's, which replaced `budgets-ci-2.md` item 4's 3 x so that a
+five-times runner's whole leg fits. The queue's check timeout is 35
+(`docs/ops/merge-queue-ruleset.json`); each of these jobs has no `needs`, and `required-tests`
+(5) needs it, so the ceiling is 30. Each figure lives once, its job's `timeout-minutes` in
+`tests.yml`; `required-checks.test.ts` holds the chains to the ceiling.
+
+| Job | Slowest in the three runs | 6 x | Set |
+|---|---|---|---|
+| `platform-tests` | 345 s, the sandbox's runner, 49158478547 | 35 | 29 to 30 |
+| `platform-checks` | 343 s, the desktop app, 49151118460 | 35 | 26 to 30 |
+| `platform-sizes` | 378 s, the sandbox's runner, 49151118460 | 38 | 28 to 30 |
+
+The old figures came from November's owner shards (290, 251 and 280 s); the sandbox's runner
+legs and the desktop app are the slowest now. At 30 a five-times runner's whole leg fits up to
+360 s: these three legs at 5 x would take 28.6 to 31.5 minutes, the ceiling's own cost, which
+`dry-run-timeout.md` weighed against a margin for runner waits. `tests.yml`'s gate comment
+(the legs' 29 and the gate's 5 left a minute) and `vitest-config-hides.md` now read 30 and
+none; `dry-run-timeout.md` item 6, `budgets-variance.md` item 5 and `budgets-ci-2.md` item 4
+are corrected.
 
 ## Proof
 
@@ -124,7 +141,3 @@ their proof is the reads above, by `budgets.mjs`'s `measured` and `derive` and `
   `ci/guards` at 4,943 ms from the deleted `cutover.test.ts`, with no `test` key, though
   `Slowest` declares one; nothing reads `test`, and the file is cast, so nothing breaks
   meanwhile (`untangle/budgets-after-cutover`).
-- [ ] The watchdogs to their own rule, about 6 x the slowest job in three merge-group runs:
-  `platform-tests` (345 s), `platform-checks` (343 s) and `platform-sizes` (378 s) give about
-  35, 35 and 38 minutes against 29, 26 and 28, so a five-times runner on the slowest leg meets
-  its watchdog (`untangle/watchdogs-remeasure`).

@@ -15,3 +15,6 @@
    - `platform-tests`: the owner leg's 348 s gives 18 minutes, up from 15.
    - `platform-checks`: the memory leg's 233 s gives 12 minutes, up from 8.
    - The last two cited a run of 2026-11-05 or an install-time read. They're re-derived from the same three runs, since the fix is known and lives in the same file.
+   - Corrected by `budgets-variance.md` item 5 (the rule is about 6 x, to cover a slow
+     runner), `dry-run-timeout.md` item 1 (never past the queue's check timeout through the
+     chain) and `budgets-remeasure.md` (all three 30).
