@@ -45,18 +45,25 @@ what is owed.
    owner's or TinyAssets' (marked), each place "Earlier" or "Leave out", each kind left out
    "Add" (before the last place, which is never moved earlier), saved whole as the owner's or
    put back to TinyAssets'; `warm_first` on its own, the same way. Only a change is written:
-   the order saved, and `warm_first` only when it differs from what is shown, so an order or
-   a choice never set follows the platform's.
-4. **Every write is `writePlaces`**. Each override's change and the pin's is one `keyedSet` (a
-   key set, or removed for null), so the pin's `pinSet` folds into it; the fallbacks keep their
-   list merge (`fallbackSet`). The places checkboxes and "Add" keep the last place last by one
-   helper, `lastLast`.
+   an order or `warm_first` saved as it is shown says "Nothing changed." and writes nothing,
+   so an order or a choice never set follows the platform's. Each is a card of its own
+   (`cardShown`): a save draws its card alone again, from the policy as it stands then, as the
+   agent page's sections do, so another card's unsaved changes stay.
+4. **Every write is `writePlaces`**. Each override's change, the pin's and the every-agent
+   fallback's (`metered.fallback`, `everySet`) is one `keyedSet` (a key set, or removed for
+   null), so the pin's `pinSet` folds into it; an agent's fallback keeps its list merge
+   (`fallbackSet`, `metered.fallback_agents` merged by the name). The places checkboxes and
+   "Add" keep the last place last by one helper, `lastLast`.
 5. **A stale screen saves nothing** (review 6319126511). `writePlaces` reads the policy as it
    is now, so a save from a screen drawn before another tab's save would replace that save.
    `keyedSet` takes what the screen drew there and refuses (`Changed`) when the policy holds
    something else; `writePlaces` then writes nothing, says so and draws the screen again, as a
-   file saves against its etag. One rule for every override and the pin, not a check per
-   control; every place write now says its words and redraws through `writePlaces`.
+   file saves against its etag. One rule (`unchanged`) for every place write, not a check per
+   control: `keyedSet` for the overrides, the pin and the every-agent fallback, and
+   `fallbackSet` for an agent's, against whether the screen drew it in the list (review
+   6319306768). A waiting run's key offer saves against "off", what its offer stands on, and
+   the key-only question against what it read. Every place write says its words and redraws
+   through `writePlaces`.
 6. **Cut**: naming the AI app a run is on, and its hand-off's state, is its own PR,
    `untangle/place-app-names` (Owed), as `place-app-2.md` named it if this one grew.
 
@@ -83,6 +90,7 @@ on any save, which would pin today's platform orders.
   order, until you save your own" or "Your order".
 - `warm_first`: "Within one kind of place, prefer the one that ran the conversation last";
   "TinyAssets' choice, until you save your own" or "Your choice"; "Use TinyAssets' choice".
+- An order or `warm_first` saved as it is shown: "Nothing changed."
 - A stale screen's save: "Not saved: that changed since this page was drawn, in another tab or
   on another device. It is shown again as it stands now."
 
@@ -99,6 +107,12 @@ save (decision 5); `warm_first` was written on every save, unchanged too, with n
 it back, so it pinned the platform's choice of the day (decision 3); the places checkboxes
 relied on the route's order to keep the last place last, now `lastLast`, the rule "Add" uses
 (decision 4).
+
+Found in review 6319306768 and fixed here: "Save this order" unchanged wrote the platform's
+order as the owner's and pinned it (decision 3); every Agents-screen save redrew the whole
+screen and dropped other cards' unsaved changes (decision 3, `cardShown`); the fallbacks wrote
+what a stale screen drew, the every-agent switch and, found beside it, an agent's own
+(decisions 4 and 5); the doors spec's owner routes lacked `places`.
 
 ## Owed
 

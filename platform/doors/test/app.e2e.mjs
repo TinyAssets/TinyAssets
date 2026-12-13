@@ -800,6 +800,12 @@ test("the default places and the owner's orders are their policy, set on the Age
   };
   await attended.getByText("TinyAssets' order").waitFor();
   assert.deepEqual(await listed(), platformOrders().attended.map((kind) => PLACE[kind]));
+  // Saved unchanged, TinyAssets' order writes nothing, so it pins nothing.
+  const generation = async () => (await api("policy")).body.generation;
+  const unsaved = await generation();
+  await attended.getByRole("button", { name: "Save this order" }).click();
+  await page.locator(".message.good", { hasText: "Nothing changed." }).waitFor();
+  assert.equal(await generation(), unsaved);
   // The last place is never moved earlier, and a place added goes before it.
   assert.equal(await attended.locator("li", { hasText: PLACE.sandbox })
     .getByRole("button", { name: "Earlier" }).count(), 0);
@@ -834,16 +840,19 @@ test("the default places and the owner's orders are their policy, set on the Age
   const first = warm.getByRole("checkbox");
   const platform = platformOrders().warm_first;
   assert.equal(await first.isChecked(), platform);
-  const generation = async () => (await api("policy")).body.generation;
-  const unsaved = await generation();
+  const unchanged = await generation();
   await warm.getByRole("button", { name: "Save", exact: true }).click();
   await page.locator(".message.good", { hasText: "Nothing changed." }).waitFor();
-  assert.equal(await generation(), unsaved);
+  assert.equal(await generation(), unchanged);
+  // A save draws its own card alone again: an order changed and not saved stays as it was.
+  await step("Earlier", "device");
+  const moved = await listed();
   await first.setChecked(!platform);
   await warm.getByRole("button", { name: "Save", exact: true }).click();
   await page.locator(".message.good", { hasText: "Saved: that choice is yours now." }).waitFor();
   assert.deepEqual((await places()).order, { warm_first: !platform });
   await warm.getByText("Your choice").waitFor();
+  assert.deepEqual(await listed(), moved);
   await warm.getByRole("button", { name: "Use TinyAssets' choice" }).click();
   await page.locator(".message.good", { hasText: "Saved: that choice is TinyAssets' again." })
     .waitFor();
@@ -892,6 +901,28 @@ test("a place choice saved from a screen drawn before another tab's save refuses
   await refused.waitFor();
   assert.deepEqual((await places()).agents, { helper: { places: ["device"] } });
   await own.getByRole("button", { name: "Use your default places" }).waitFor();
+  // Its fallback: drawn off, another tab turns it on.
+  const source = page.locator("section", { hasText: "Which source it runs on" });
+  const mine = source.getByRole("checkbox", { name: "Use my key whenever no plan can, for helper" });
+  assert.equal(await mine.isChecked(), false);
+  await elsewhere((held) => ({ ...held, metered: { ...held.metered,
+                                                   fallback_agents: ["helper"] } }));
+  await source.getByRole("button", { name: "Set the fallback" }).click();
+  await refused.waitFor();
+  assert.deepEqual((await places()).metered.fallback_agents, ["helper"]);
+  await mine.and(page.locator(":checked")).waitFor();
+  // Every agent's fallback: the sources screen draws it off, another tab turns it on.
+  await page.goto(`${ORIGIN}/app#sources`);
+  const keys = page.locator("section", { hasText: "When no plan can" });
+  const every = keys.getByRole("checkbox", {
+    name: "Use your key whenever no plan can, for every agent" });
+  await every.waitFor();
+  assert.equal(await every.isChecked(), false);
+  await elsewhere((held) => ({ ...held, metered: { ...held.metered, fallback: true } }));
+  await keys.getByRole("button", { name: "Save", exact: true }).click();
+  await refused.waitFor();
+  assert.equal((await places()).metered.fallback, true);
+  await every.and(page.locator(":checked")).waitFor();
   const { body: held } = await api("policy");
   const back = await api("policy/write", { expected_generation: held.generation,
                                            policy: before.policy });
