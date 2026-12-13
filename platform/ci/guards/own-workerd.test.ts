@@ -6,7 +6,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import {
-  existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
+  existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -186,6 +186,59 @@ try { own.check(); console.log("measured"); } catch (error) { console.log(error.
         .map((at) => text.slice(at, text.indexOf("\n", at)));
       expect([name, outside.filter((line) => !line.includes("/json/list"))])
         .toEqual([name, []]);
+    }
+  });
+
+  it("runs workerd itself, so a leg's end leaves no workerd behind (no launcher between)",
+     async () => {
+    // `workerd/bin/workerd` is a node launcher that starts the binary as its own child: a leg
+    // that killed the launcher left the binary serving, orphaned, holding its ports and the
+    // leg's output pipe (an `npm test -w owner | tail` waited on it for good).
+    const { WORKERD } = await import(OWN) as { WORKERD: string };
+    const dir = mkdtempSync(join(tmpdir(), "memory-leg-"));
+    dirs.push(dir);
+    const config = join(dir, "config.capnp");
+    writeFileSync(join(dir, "w.mjs"), "export default { fetch() { return new Response(); } };");
+    writeFileSync(config, `using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (
+  services = [ (name = "main", worker = (modules = [ (name = "w.mjs", esModule = embed "w.mjs") ],
+                                         compatibilityDate = "2026-10-23")) ],
+  sockets = [ (name = "http", address = "127.0.0.1:0", http = (), service = "main") ],
+);`);
+    const path = join(dir, "leg.mjs");
+    writeFileSync(path, `import { ownWorkerd, WORKERD } from ${JSON.stringify(OWN)};
+const own = ownWorkerd(WORKERD, ["serve", ${JSON.stringify(config)}]);
+console.log(own.child.pid);
+setInterval(() => {}, 1000);
+`);
+    /** Every process serving this test's config, by its executable's name. */
+    const serving = () => readdirSync("/proc").filter((pid) => /^\d+$/.test(pid))
+      .flatMap((pid) => {
+        try {
+          return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(config)
+            ? [{ pid: Number(pid), workerd: readlinkSync(`/proc/${pid}/exe`) !== process.execPath }]
+            : [];
+        } catch {
+          return [];
+        }
+      });
+    const run = spawn(process.execPath, [path], { stdio: ["ignore", "pipe", "pipe"] });
+    started.push(run.pid!);
+    const child = await new Promise<number>((resolve) => {
+      run.stdout.once("data", (data: Buffer) => resolve(Number(String(data).trim())));
+    });
+    started.push(child);
+    for (let n = 0; n < 100 && !serving().some((each) => each.workerd); n++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const before = serving();
+    started.push(...before.map((each) => each.pid));
+    expect(before.filter((each) => each.workerd).map((each) => each.pid)).toEqual([child]);
+    expect(WORKERD).not.toMatch(/node_modules[/\\]workerd[/\\]bin/);
+    run.kill("SIGTERM");
+    expect(await new Promise((resolve) => run.once("exit", resolve))).toBe(143);
+    for (const each of before) {
+      expect([each.pid, await goneSoon(each.pid)]).toEqual([each.pid, true]);
     }
   });
 
