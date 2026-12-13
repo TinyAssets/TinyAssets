@@ -355,6 +355,7 @@ PUBLIC_ROUTE = re.compile(
 PUBLIC_ROOTS = frozenset({"/", "/mcp", "/api", "/hooks/inbound", "/app"})
 DOC_HOMES = (
     "docs/architecture.md",
+    "docs/commitments.md",
     "docs/host-actions.md",
     "docs/retiring/",
     "docs/decisions/",
