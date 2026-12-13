@@ -850,7 +850,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     steer of ADR-040 decision 5. It merges `untangle/strongest-ranking` (call 4: the same
     function and ranking file), after `untangle/main-agent-definition` (`untangle/place-rule`,
     done: `place-rule.md`; the main places' hand-off, `due` and each wake record's `can` are
-    PL7's, "Move to…" PL9's, a limit reached `untangle/vendor-limit-stop`'s).
+    PL7's, "Move to…" PL9's, a limit reached `untangle/vendor-limit-move`'s).
   - [x] PL3, the runner split into its core (invocation, projection, sync, frames, the session
     store) and the sandbox shell (root, users, `lockDown`, envd), recorders equal, after #5857
     (`untangle/runner-core`, done: `runner-core.md`).
@@ -1018,10 +1018,17 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     import's `archive` items an export download for the hold, never in the workspace
     (`untangle/import-export-download`); the shells' old desktop sign-in return and copy, in the
     cutover (`untangle/shells-cutover`).
-  - [ ] ADR-034.7: a vendor's rate-limit or billing event, matched by each record as data, holds
+  - [x] ~~ADR-034.7: a vendor's rate-limit or billing event, matched by each record as data, holds
     the agent's schedules and leaves one notice with the vendor's own message; a run waits or
     moves to another subscription, never to a metered source by default (ADR-040 decision 2;
-    `untangle/vendor-limit-stop`).
+    `untangle/vendor-limit-stop`).~~ Split by `untangle/vendor-limit-move`: the hold and the
+    notice are done (`vendor-limit-stop.md`, `vendor-limit-reset.md`), and so is the move: the
+    place rule tries a source an agent's runs met their vendor's limit on after every other
+    acceptable one, a key only by the owner's policy (`vendor-limit-move.md`). A held schedule
+    moving too is owed on its own line below.
+  - [ ] A schedule the vendor's limit holds is decided at its fire by the place rule, so it
+    moves to another subscription where one can take it, not only after a run of its agent is
+    served (`untangle/vendor-limit-move-2`, `vendor-limit-move.md`).
   - [x] The canary's full run asks for a bash call and a TinyAssets tool call and reads the run's
     receipts (`untangle/canary-full-run`, done: `canary-full-run.md`, proven live by stage deploy
     run 49069307961).

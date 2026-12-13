@@ -209,7 +209,8 @@ before the ceiling (`tasks.md` questions 6 and 7).
 - **Vanished:** Step 20's S7. N8 now points at PL4 to PL6.
 - **Extended:** `untangle/sandbox-down-test` (runs still placed on a main agent or a device),
   `untangle/commitments-table` (the placement commitments), `untangle/vendor-limit-stop`
-  (the vendor's own message; wait, or another subscription), and Step 8's live stage (item
+  (the vendor's own message; wait, or another subscription, the move built by
+  `untangle/vendor-limit-move`), and Step 8's live stage (item
   7b).
 - **Answered:** founder question 1 (Codex and Gemini sign-ins).
 - **Unchanged:** #5857 and its protocol land first. The canary keeps the sandbox: zero hosts

@@ -25,8 +25,8 @@ import { SAID_BESIDE as BESIDE } from "../src/notices";
 import { gated, type Gated } from "./gateway-support";
 import { MCP, MUSE, registerOn, rig, signedIn, dm } from "./ledger-support";
 import {
-  ALL_SCOPES, defineAgent, keyPin, OPEN_RECORD, ownerFile, ownerRun, recorder, runBinding,
-  runnerBinding, startOf, TIERS, whileOut,
+  ALL_SCOPES, defineAgent, inboundEvent, keyPin, OPEN_RECORD, ownerFile, ownerRun, recorder,
+  runBinding, runnerBinding, startOf, TIERS, whileOut,
 } from "./runs-support";
 import { clock } from "../src/clock";
 import { LANE_PASS_S, LANE_RETRY_S } from "../src/schedule";
@@ -689,7 +689,7 @@ describe("a run and the mailbox", () => {
 
 describe("attendance", () => {
   it("is the mail's: the owner's own mail runs on a source that runs attended only, another " +
-     "agent's mail does not", async () => {
+     "agent's mail and an inbound event's do not", async () => {
     const r = await gated();
     // Codex's sign-in switched on in the control record, which the lane reads itself.
     await writeControl(env.CONTROL, { ...OPEN, signins: { codex: true } });
@@ -720,6 +720,15 @@ describe("attendance", () => {
                                                      code: PLACE_WAITING }]);
     expect(await r.sql("SELECT state FROM ledger_recipients WHERE message_id = ?",
                        asked.message_id)).not.toEqual([{ state: "failed" }]);
+    // A bound app's event takes the owner's seat in coder's room, but no person sent it: its
+    // run waits for a place that may run it unattended too.
+    await inboundEvent(r, "coder", "evt-1");
+    await drainDue(r.stub);
+    expect((await starts(r)).length).toBe(3);
+    expect(await r.sql("SELECT state, place, code FROM runs WHERE agent = 'coder' AND " +
+                       "unattended = 1 ORDER BY seq")).toEqual([
+      { state: "waiting", place: null, code: PLACE_WAITING },
+      { state: "waiting", place: null, code: PLACE_WAITING }]);
   });
 });
 
