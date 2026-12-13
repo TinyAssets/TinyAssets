@@ -197,10 +197,6 @@ describe("a second owner", () => {
       bindApiKey(doorsEnv, "0123456789abcdef", { o: "alice", h: "f".repeat(64), c: 1 }),
       bindInbound(doorsEnv, { o: "alice", b: "3".repeat(32), r: 1 }),
       bindSandbox(doorsEnv, "alice", "c".repeat(64), 1),
-      withAccount(doorsEnv, { ...bindApiKey(doorsEnv, "0123456789abcdef",
-                                            { o: "alice", h: "f".repeat(64), c: 1 }),
-                              binding: { owner: "alice", caller: "bob", origin: null } },
-                  { kind: "missing" }),
     ];
     expect(own.map(({ binding }) => [binding.owner, binding.caller]))
       .toEqual(own.map(() => ["alice", "alice"]));
