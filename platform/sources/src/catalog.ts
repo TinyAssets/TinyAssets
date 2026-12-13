@@ -6,7 +6,8 @@
  * record needs no hand-added import.
  */
 import { object } from "../../contract/src/checks.ts";
-import { SOURCE_ID } from "../../contract/src/text.ts";
+import { sourceFile } from "../../contract/src/paths.ts";
+import { SOURCE_ID, utf8Decoder } from "../../contract/src/text.ts";
 
 import { checkedTogether, sourceRecord } from "./check.ts";
 import { RECORDS } from "./records.ts";
@@ -47,15 +48,21 @@ export function bundledSources(): Sources {
  * The owner's own record of source `id` (founder call 5), as its file (`contract/src/paths.ts`
  * `sourceFile`) holds it: held by the same record check and catalog rules as the platform's
  * (`catalogOf` over theirs and it, so its id is none of theirs), and to what an owner's record
- * is: marked uncurated, and a declared endpoint (provider `custom`, with its own models), which
- * a pasted key connects (`doors/src/connect.ts`; no OAuth flow serves one, and the catalog
- * refuses an uncurated one beside a key exchange). A `SourceRecordError` saying why otherwise,
- * never a record half-read.
+ * is: marked uncurated, a declared endpoint (provider `custom`, with its own models), and
+ * connected by a pasted key alone (`doors/src/connect.ts`): no OAuth flow serves one, so its
+ * `connect` is fixed, and it has no `oauth` block, which no other limit bounds. Refused before
+ * the catalog's rules, whose mix-up rule refuses an uncurated client only beside a key
+ * exchange. A `SourceRecordError` saying why otherwise, never a record half-read.
  */
 export function ownerRecord(id: string, value: unknown): SourceRecord {
-  if (!object(value) || value["id"] !== id) {
+  if (!SOURCE_ID.test(id) || !object(value) || value["id"] !== id) {
     throw new SourceRecordError(`source record ${JSON.stringify(id)}: its file holds no record ` +
                                 "of its id");
+  }
+  if (value["oauth"] !== undefined
+      || (Array.isArray(value["connect"]) && value["connect"].includes("oauth"))) {
+    throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record ` +
+                                "connects by a pasted key alone, with no oauth");
   }
   const record = catalogOf([...RECORDS, value]).get(id)!;
   if (record.curated !== false) {
@@ -67,6 +74,59 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
                                 "declared endpoint, its provider custom, with its own models");
   }
   return record;
+}
+
+/**
+ * An owner's own source record's file (`/workspace/sources/<id>.json`), in bytes: past it the
+ * file is refused before its bytes are read, by the key door and the app's list alike
+ * (`ownerRecordFits`). What grows with a gateway, its models and endpoints, is sealed with the
+ * key as one blob of at most `CONNECTION_BLOB_MAX` characters (`gateway/src/keyring.ts`), so
+ * as compact JSON it is under 48 KiB in any record that connects; the largest measured, 24
+ * models of 16 price tiers filling the blob, is a 48 KB file compact, 121 KB at indent 4 and
+ * 223 KB at indent 10, the most `JSON.stringify` writes. The fields not sealed are each
+ * bounded by the check: its id (64 characters), name (128), `connect` and `curated` (a
+ * pasted key, uncurated: `ownerRecord`), `suggested`, `help_url`, `not_interactive` (16
+ * patterns of 200), `credit` (its url, statuses, `none_when` tests, `free` patterns of 200
+ * and page), `listing`, `routers` (8 of 32 patterns), `fallbacks`, `limit_reset` and
+ * `limit_class`, each URL and cited page at most `URL_MAX` (2,048, the gateway's), and
+ * `engines` empty (no CLI record runs on a custom key).
+ * At their widest, every pattern and limit value of `"` and a backslash (two characters each
+ * in JSON), the name of lone surrogates (six each, `\ud800`) and each number of 25 characters,
+ * they are 159,988 bytes compact, and the whole record beside models filling the blob 207,998
+ * (`sources/guards/sources-attacks.test.ts` takes it, and refuses one more of each), so any
+ * record that connects is under the ceiling written compact. A file past it (escaped
+ * character by character, padded, or indented deeper) is refused naming the limit; the fix
+ * is to write it compact. Far under a chunk, so one list of `MAX_LIST` records reads at most
+ * 250 MiB, one at a time (`limits-audit.md`). Kept here, with the records, not in
+ * `contract/src/limits.ts`, which the sandbox image's install bundles.
+ */
+export const SOURCE_RECORD_MAX = 256 * 1024;
+
+/**
+ * Whether the owner's record file of source `id`, `size` bytes, is read at all: past
+ * `SOURCE_RECORD_MAX` a `SourceRecordError` naming that limit, before its bytes are read. The
+ * one check of a record file's size, for the key door and the app's list alike.
+ */
+export function ownerRecordFits(id: string, size: number): void {
+  if (size > SOURCE_RECORD_MAX) {
+    throw new SourceRecordError(`${sourceFile(id)} is ${size} bytes, past ${SOURCE_RECORD_MAX}, ` +
+                                "the most an owner's record file is read");
+  }
+}
+
+/**
+ * The owner's own record of source `id` from its file's whole bytes (`ownerRecord`): UTF-8
+ * JSON text, a leading byte-order mark dropped as a parser reads a document. A
+ * `SourceRecordError` saying why otherwise.
+ */
+export function ownerRecordBytes(id: string, bytes: Uint8Array): SourceRecord {
+  let value: unknown;
+  try {
+    value = JSON.parse(utf8Decoder("strip").decode(bytes));
+  } catch {
+    throw new SourceRecordError(`${sourceFile(id)} is not JSON text`);
+  }
+  return ownerRecord(id, value);
 }
 
 /** The one origin an uncurated record sends its key to (`check.ts` holds it to one). */
