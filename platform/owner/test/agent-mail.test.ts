@@ -306,7 +306,7 @@ describe("mail to an agent", () => {
     const main = await identity(r, "main");
     const ping = await ownerMail(r, dm(main.agent_id), "what is 2 + 2?");
     expect(ping.recipients).toEqual([main.agent_id]);
-    // The post rang the lane: the run starts on the mail, unattended, as the owner's.
+    // The post rang the lane: the run starts on the mail, as the owner's.
     await drainDue(r.stub);
     const first = await newest(r);
     // A person sent it: the run is attended.
