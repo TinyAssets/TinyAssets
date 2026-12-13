@@ -311,7 +311,8 @@ describe("a second owner", () => {
   it("reaches each door that takes no binding only as its case here, so a new one fails until " +
      "it has its own", async () => {
     // Every door a doors source reaches by a bare owner name (`ownerObject`), each answered
-    // to a caller holding nothing that door takes. A door added to `UNBOUND_DOORS` fails `tsc`
+    // on an owner with nothing pending: a code hash no pairing holds, a stale event refused by
+    // its window, no run held on the line. A door added to `UNBOUND_DOORS` fails `tsc`
     // here (`Record<UnboundDoor, ...>`) and the keys below, so a new way into an owner's
     // object with no binding is never taken in silence (ADR-032 d2; `postmaster.md`).
     const object = ownerObject(doorsEnv, owner());

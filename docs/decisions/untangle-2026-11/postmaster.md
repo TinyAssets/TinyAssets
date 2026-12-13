@@ -261,9 +261,10 @@ driver), and the doors' tests that call `doorsEnv.OWNER.getByName`.
 - [ ] The postmaster Worker, the senders' outbox and the delivery door's final shape (decision
   1), built with its first sender, whenever that lands, its branch moving the `postmaster`
   row's proof to the Worker's tests: S6's visiting players (`s6-app-serving.md`'s
-  `untangle/s6-app-serving-2` line, before the window, which the `app-serving` row holds) or a
+  `untangle/s6-app-serving-2` line, before the window, which the `app-serving` row holds), a
   package installed from another owner (`packages.md`'s `untangle/package-directory` line,
-  after the cutover), whichever lands first (`untangle/postmaster-worker`).
+  after the cutover) or S4's group rooms (`tasks.md` Step 20), whichever lands first
+  (`untangle/postmaster-worker`).
 - [ ] Each door that takes no binding (`devicePairClaim`, `sandboxBilled`, `sandboxRung`)
   reached only through the credential its caller verified (the sandbox line's ring, E2B's
   sealed route, the device code's MAC), never a bare owner name, so that no doors source
