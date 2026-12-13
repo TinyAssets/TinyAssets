@@ -250,7 +250,9 @@ export class Helper {
   /**
    * The install's last proof (`#prove`): taken at each runner's start, or at the first status
    * before one. Only root changes what it found, and the installer restarts the helper after
-   * each install (`install/install.ts`), so it stands until the next runner's start.
+   * an install (`install/install.ts`, bar `--no-unit`), so it stands until the next runner's
+   * start. A change root makes without that restart shows only then: the window's install
+   * line is the last proof, not a fresh one (`device-helper-status.md`).
    */
   #proof: Proof | null = null;
 

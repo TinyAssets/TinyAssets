@@ -6,8 +6,9 @@ install proof. Researched first as its own step (Fact 14), then built on `main` 
 
 ## Verdict
 
-The proof is a fact about the install, which only root changes, and every install restarts
-the helper. So the helper keeps its last proof and `status` answers that one. A proof is taken
+The proof is a fact about the install, which only root changes, and the installer restarts
+the helper after an install (except under `--no-unit`, which installs no service). So the
+helper keeps its last proof and `status` answers that one. A proof is taken
 afresh only at a runner's start (the gate it already was, unchanged), or at the first `status`
 before any start. The 2 s poll stays, and reads only what the helper already holds in memory:
 the link, the runs, the engines and the last sign-in report. The window's install line now
@@ -80,8 +81,8 @@ the proof must be fresh is a runner's start.
 ## Designs weighed
 
 1. **Kept proof, taken afresh at each runner's start (chosen).** The proof stands until the
-   install could have changed. That happens only when root acts, and an install restarts the
-   helper anyway. A runner's start is the gate and proves afresh, as it did. `status` reads the
+   install could have changed. That happens only when root acts, and the installer restarts
+   the helper anyway (bar `--no-unit`; "What the build settled" names the window's lag). A runner's start is the gate and proves afresh, as it did. `status` reads the
    kept proof and proves only when none is kept yet. This adds no new op, field, timer or
    watcher.
 2. **Two ops: a cheap link status and an expensive `proof` for the window.** The app would still
@@ -105,7 +106,8 @@ the proof must be fresh is a runner's start.
   (`device.json`).
 - The full proof only when the install could have changed or when asked: at each runner's start,
   which is each `run` ask (the app's attach, a reattach after the helper restarts, a new
-  pairing). An install restarts the helper, and the app reattaches and asks `run`.
+  pairing). The installer restarts the helper (bar `--no-unit`), and the app reattaches and
+  asks `run`.
 - One place for each concern: the proof's freshness rule lives in `Helper#prove`'s callers alone
   (`#start` always proves; `status` reads `#proof`). The app's store is unchanged.
 
@@ -121,7 +123,16 @@ the proof must be fresh is a runner's start.
   the window at the next runner's start (the app opened again), the same moment the helper
   would start a runner. Before this change the window flipped to `proven` within 2 s while the
   helper still started nothing until that same moment: a state the system didn't hold. A SIP
-  change needs a reboot, and an install restarts the helper, so neither waits.
+  change needs a reboot, and the installer restarts the helper, so neither waits.
+- **The other direction: a stale `proven`.** Root can change the install while the helper
+  runs without restarting it: removing `/opt/tinyassets` by hand, a package tool overwriting
+  a file, `sysctl kernel.yama.ptrace_scope=0`, or the installer run with `--no-unit`
+  (`install/main.ts` sets `service: false`, so `install.ts` restarts nothing). Before this
+  change the window turned `tampered`, `missing` or `unprotected` within 2 s; now it says
+  `proven` until the next runner's start, which proves afresh and refuses. A runner already
+  started keeps running either way, as before. Only root can do any of these, and only the
+  window reads the kept proof (`#start` proves afresh; the report vouches with the proof its
+  start took), so the window's `proven` is the last proof's, not a fresh fact.
 
 ## How it was proved
 
