@@ -120,9 +120,9 @@ summarised here.
    the device code's MAC, which `pairCode` already checks), never a bare owner name,
    researched first. That lands before the cutover with no sender, so the window's gate waits
    on work that gets built whatever the census counts. As first built, the row was owed on
-   the Worker, which no sender may call before the cutover (review 6091b): the census may count
-   no published app (`s6-app-serving.md` decision 4), and the package directory follows the
-   cutover (`packages.md` decision 5).
+   the Worker, which no sender is sure to call before the cutover (review 6091b): the census
+   may count no published app (`s6-app-serving.md` decision 4), and the package directory
+   follows the cutover (`packages.md` decision 5).
    The Worker rides its first sender's own line (Owed below), whose branch moves the row's
    proof to the Worker's tests. If S6's visiting players come before the cutover, the window
    waits for the Worker through the `app-serving` row, owed on `untangle/s6-app-serving-2`,
@@ -194,7 +194,7 @@ the PR's earlier bodies.
   a directory entry, an owner a routing token names), never a binding, and each binds that
   owner as itself.
 - **6091b** (pre-existing, on #6091) found that decision 3 held the window's gate on a Worker
-  that no sender before the cutover may call: the census may count no published app, and the
+  that no sender is sure to call before the cutover: the census may count no published app, and the
   package directory follows the cutover. Researched again (`untangle/postmaster-no-sender`):
   S6's visitors, the one sender that may come before the window, already hold it through
   `app-serving`, so the Worker rides its first sender's line (Owed), and the row no longer
@@ -247,14 +247,15 @@ driver), and the doors' tests that call `doorsEnv.OWNER.getByName`.
 - No open PR touches the binder or its guard. #6067 to #6071 edit other rows of
   `docs/commitments.md` and other lines of `tasks.md`; the `postmaster` row stays owed, so
   `commitments-table.md` decision 3's counts do not move. (Review 6091b moved the row's wait off
-  the Worker, to `untangle/unbound-doors`, decision 3; it stays owed, and the counts stand.)
+  the Worker, and review 428fef6a1 of #6092 put it on `untangle/unbound-doors` (decision 3);
+  it stays owed, and the counts stand.)
 
 ## Owed
 
 - [x] ~~The postmaster Worker, the senders' outbox and the delivery door's final shape (decision
   1), built with its first sender, S6's visiting players or a package installed from another
   owner, whichever lands first, before the cutover (`untangle/postmaster-worker`).~~ Reworded
-  below: no sender may land before the cutover, so the Worker rides its first sender's line,
+  below: no sender is sure to land before the cutover, so the Worker rides its first sender's line,
   whenever that lands, and the `postmaster` row waits instead on the doors that take no
   binding (decision 3; review 6091b, `untangle/postmaster-no-sender`).
 - [ ] The postmaster Worker, the senders' outbox and the delivery door's final shape (decision
