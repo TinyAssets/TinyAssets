@@ -110,8 +110,8 @@ Read at `origin/main` `4e6d1ac7a`:
   census's table gets `stored`, `index_bytes` and `index_writes` for each owner with a tier
   (`stored` the object's too since `untangle/census-stored-usage`, below), and its report
   `fit.most_index_bytes` and `refusals`: the operator's words for each limit refusal it
-  found (`limitWords`), naming the measure, the ceiling and the owner's fix. The table names
-  the owner. `survey.ts` adds the code `over_file_index`.
+  found (`refusalWords`, which was `limitWords`), naming the measure, the ceiling and the
+  owner's fix. The table names the owner. `survey.ts` adds the code `over_file_index`.
 - **The guard that it is the object's, not a copy.** The importer's layer
   (`ci/kit/layers.ts`) may take from the owner's `src` only `Files` and `FILE_INDEX_FULL`,
   `Bodies`, `Collections`, `MIGRATIONS`, `INDEX_BYTES`, `OWNER`, `OwnerStorage`
