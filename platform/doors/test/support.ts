@@ -27,6 +27,7 @@ import { asTested, type TestAnswer } from "./answers";
 import type { Sources } from "../../sources/src/schema";
 import { signInCode } from "./fake-providers";
 import { NAVIGATE } from "../../contract/src/navigation";
+import { served } from "../../sources/src/served";
 
 
 /**
@@ -109,6 +110,22 @@ export function url(path: string): string {
 /** The control record, as the founder's admin path writes it; null removes it. */
 export async function setControl(value: unknown): Promise<void> {
   await writeControl(env.CONTROL, value);
+}
+
+/** A call of `/api`'s tool `tool` with the key `key`, through the doors serving `environment`. */
+export function api(key: string, tool: string, body: unknown, environment?: DoorsEnv):
+    Promise<Response> {
+  return call(new Request(url(`/api/tools/${tool}`), {
+    method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }), environment);
+}
+
+/** An event to a capability URL: its id, its bytes, and its own time (by default, now). */
+export function hookEvent(hookUrl: string, id: string, body = "{\"x\":1}",
+                          headers: Record<string, string> = {}, at: number = now()): Request {
+  return new Request(hookUrl, { method: "POST", body, headers: {
+    "Idempotency-Key": id, "X-Event-Timestamp": String(at), ...headers } });
 }
 
 /** A browser's cookies, by name, kept from each response's `Set-Cookie`. */
@@ -523,4 +540,46 @@ export async function unseen(owner: string): Promise<void> {
 /** Whether the doors called `owner`'s object since the last look: what crossed its gate. */
 export async function reached(owner: string): Promise<boolean> {
   return (await env.OWNER_GATE.seen(owner)).length > 0;
+}
+
+/** A frame the doors sent down a device's socket. */
+export type Frame = { readonly type: string } & Record<string, unknown>;
+
+/**
+ * A computer of `app`'s owner paired, attached and reported at its attach (`/device/report`),
+ * so it is a place: no plan signed in on it, every engine installed, hooks carried and its shell
+ * held. Its id, its key, and the frames its socket is sent, as they come.
+ */
+export async function reportedDevice(app: { access_token: string; session: string }) {
+  const asked = await (await appPost("devices/pair", app.access_token, null,
+                                     { name: "Desk", os: "linux" }))
+    .json<{ device_code: string; user_code: string }>();
+  const answered = await appPost("devices/answer", app.access_token, app.session,
+                                 { user_code: asked.user_code, approve: true });
+  if (answered.status !== 200) {
+    throw new Error(`the pairing's approval: ${answered.status} ${await answered.text()}`);
+  }
+  const claimed = await (await call(new Request(url("/device/token"), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ device_code: asked.device_code }) })))
+    .json<{ device_key: string; device_id: string }>();
+  const upgraded = await call(new Request(url("/device"), { headers: {
+    Upgrade: "websocket", Authorization: `Bearer ${claimed.device_key}` } }));
+  const ws = upgraded.webSocket!;
+  const frames: Frame[] = [];
+  ws.accept();
+  ws.addEventListener("message", (event) => frames.push(JSON.parse(String(event.data))));
+  await until(() => frames.length >= 2, "the attached and signin-check frames");
+  const reported = await call(new Request(url("/device/report"), {
+    method: "POST", headers: { Authorization: `Bearer ${claimed.device_key}`,
+                               "Content-Type": "application/json" },
+    body: JSON.stringify({ epoch: frames[1]!["epoch"], capacity: 2, signins: [], runs: [],
+                           installed: [...served().keys()], hooks: true,
+                           confined: "held" }) }));
+  const body = await reported.text();
+  const answer = reported.status === 200 ? JSON.parse(body) as Record<string, unknown> : {};
+  if (Object.keys(answer).length !== 2 || answer["runs"] !== 0 || answer["cancelled"] !== 0) {
+    throw new Error(`the device's report: ${reported.status} ${body}`);
+  }
+  return { device: claimed.device_id, key: claimed.device_key, frames };
 }

@@ -988,9 +988,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     deleted, so every caller passes one (`untangle/owner-test-seams`) (`verifier-shapes.md`).
   - [ ] The verifiers' other smaller shape fixes: `Mcp.unsupported` deleted
     (`untangle/no-unsupported-mcp`); a guard against a vendor or engine id in Worker or
-    runner source outside the records' data (`untangle/vendor-names-guard`); a workerd test with
-    the sandbox binding failing, every door but the run doors answering, and runs still placed
-    on a main agent or a device (`untangle/sandbox-down-test`).
+    runner source outside the records' data (`untangle/vendor-names-guard`).
+  - [x] A workerd test with the sandbox binding failing, every door but the run doors answering,
+    and runs still placed on a main agent or a device (`untangle/sandbox-down-test`;
+    `untangle-2026-11/sandbox-down-test.md`).
   - [x] The verifiers' smaller shape fix: a purged schedule lane coming back with no door or
     wake, researched first (`untangle/lane-purge`; `untangle-2026-11/lane-purge.md`: the
     object's Lifecycle never seals, so a memory-limit strike backs a lane's job off and never
