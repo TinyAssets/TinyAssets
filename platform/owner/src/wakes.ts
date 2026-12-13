@@ -33,7 +33,9 @@ import { type Lane, LANE_CALL_MS } from "./schedule";
 import {
   type Change, doorbellRequest, type WakeContent,
 } from "../../contract/src/wake-kinds";
-import type { Resealed, RingAnswer, RingRequest } from "../../contract/src/gateway";
+import {
+  type Resealed, resealedOf, type RingAnswer, type RingRequest,
+} from "../../contract/src/gateway";
 import type { Swept } from "../../contract/src/owner";
 import { kindNamed } from "../../contract/src/wake-records";
 
@@ -249,6 +251,11 @@ export class Doorbell implements WakeSender, Lane {
         swept.push({ active: null, under: null, resealed: false });
         continue;
       }
+      // Every answer is held to its shape before its kid is read, as a connection's is: a
+      // misshapen one is the gateway's bug and fails the sweep (`resealedOf`).
+      if (resealedOf(answer, held.version) === null) {
+        throw new Refusal("invalid", "invalid resealed credential");
+      }
       const kept = answer.kid !== held.kid
         && await write(() => ledger.resealed(held.subscription_id, held, answer));
       swept.push({ active: answer.kid, under: answer.kid === held.kid || kept ? answer.kid : null,
@@ -380,8 +387,14 @@ export class Doorbell implements WakeSender, Lane {
         continue;  // never sent: its blob or URL no longer passes
       }
       if (rung.resealed !== undefined) {
-        const resealed = rung.resealed;
-        await write(() => ledger.resealed(callback.subscription_id, callback, resealed));
+        // A misshapen reseal is the gateway's bug, said aloud and never stored; the wake's
+        // answer still counts, as a connection's egress settle still settles (`resealedOf`).
+        const resealed = resealedOf(rung.resealed, callback.version);
+        if (resealed === null) {
+          console.error("a resealed blob a doorbell ring handed back was malformed");
+        } else {
+          await write(() => ledger.resealed(callback.subscription_id, callback, resealed));
+        }
       }
       const status = rung.status;
       await write(() => ledger.answered(callback.subscription_id, wake, status));

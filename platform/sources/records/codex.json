@@ -345,8 +345,15 @@
         "args": "{args}",
         "env": "{env}"
       },
+      "door": {
+        "default_tools_approval_mode": "approve"
+      },
       "argv": [],
-      "trust": "A server given by -c is the run's own config, read without a project-trust prompt in exec mode."
+      "trust": "A server given by -c is the run's own config, read without a project-trust prompt in exec mode. Its tools ask approval, which exec's never policy denies unless the run has full access; default_tools_approval_mode approve runs them (probed on 0.166.0, probe-mcp-leg.md), given to the run's own door alone, whose tools the owner's own doors already govern: the decide hook holds no owner's rule at Codex (decide.alterable, fails open), so the agent's own servers keep Codex's default and are asked.",
+      "via": {
+        "tool": "exec",
+        "input": "text(JSON.stringify(await tools.{tool}({})));"
+      }
     },
     "decide": {
       "file": "/etc/codex/requirements.toml",

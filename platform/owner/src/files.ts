@@ -2441,7 +2441,7 @@ export class Files {
    * removes its contents first), so a sync never deletes what the API wrote below it.
    */
   syncCommit(request: { lease_id: unknown; epoch: unknown; ops: unknown }, held: Readable | null,
-             fullGrant: (client: string) => boolean = () => false):
+             fullGrant: (client: string) => boolean):
       { outcomes: SyncOutcome[] } {
     const ops = request.ops;
     if (!Array.isArray(ops) || ops.length === 0 || ops.length > MAX_SYNC_OPS) {

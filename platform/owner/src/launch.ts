@@ -480,10 +480,7 @@ export class Launcher implements RunHost {
     for (const row of signins) {
       this.#o.signins.end(row.id);
       this.leaseFreed(row.lease_id, row.epoch);
-      void this.stopAfter(() => this.#o.sandbox.signinCancel({ authority: row.authority,
-                                                                id: row.id }))
-        .catch(() => console.error("a revoked client's sign-in's cancel did not reach the " +
-                                   "sandbox"));
+      void this.stopAfter(() => this.stopSignin(row));
       this.#o.relay.settled(row.id);
     }
     if (signins.length > 0) {
@@ -841,6 +838,21 @@ export class Launcher implements RunHost {
   #wake(run: string): void {
     for (const done of [...(this.#waiters.get(run) ?? [])]) {
       queueMicrotask(done);
+    }
+  }
+
+  /**
+   * Stop a sign-in's CLI in its sandbox: whether one was live there to stop. Its row is ended
+   * already, so its runner's next post is refused; a stop that does not reach the sandbox is
+   * logged, and answers that none was stopped.
+   */
+  async stopSignin(row: { readonly authority: string; readonly id: string }):
+      Promise<{ cancelled: boolean }> {
+    try {
+      return await this.#o.sandbox.signinCancel({ authority: row.authority, id: row.id });
+    } catch (error) {
+      console.error("a sign-in's stop did not reach the sandbox", error);
+      return { cancelled: false };
     }
   }
 
@@ -1351,9 +1363,7 @@ export class Launcher implements RunHost {
       this.leaseFreed(lease.lease_id, lease.epoch);
       this.stop(runs);
       for (const row of signins) {
-        void this.stopAfter(() => this.#o.sandbox.signinCancel({ authority: row.authority,
-                                                                 id: row.id }))
-          .catch(() => console.error("a stopped sign-in's cancel did not reach the sandbox"));
+        void this.stopAfter(() => this.stopSignin(row));
       }
       const sandboxOf = lease.authority === OWNER ? "your own sandbox"
         : `client ${lease.authority}'s sandbox`;
