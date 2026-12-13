@@ -136,8 +136,7 @@ describe("the owner surface", () => {
     const alice = owner();
     const tokens = await connect(await registerClient(), { owner: alice });
     await unseen(alice);
-    const response = await appPost("keys", tokens.access_token, COOKIE,
-                                   { name: "k", scopes: [] });
+    const response = await appPost("keys", tokens.access_token, COOKIE, { name: "k" });
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual(
       { error: "an outside credential never reaches the owner's surface" });
@@ -159,14 +158,14 @@ describe("the owner surface", () => {
       code: new URL(redirectTo).searchParams.get("code")!, redirect_uri: client.redirectUri,
       client_id: client.clientId, code_verifier: verifier });
     const { access_token } = await exchanged.json<{ access_token: string }>();
-    const response = await appPost("keys", access_token, COOKIE, { name: "k", scopes: [] });
+    const response = await appPost("keys", access_token, COOKIE, { name: "k" });
     expect(response.status).toBe(403);
     expect(await reached(alice)).toBe(false);
   });
 
   it("refuses an API key 403", async () => {
     const response = await appPost("keys", `ta_key_${"0".repeat(16)}_${"a".repeat(43)}`, COOKIE,
-                                   { name: "k", scopes: [] });
+                                   { name: "k" });
     expect(response.status).toBe(403);
   });
 
@@ -181,13 +180,11 @@ describe("the owner surface", () => {
     const restore = serveFirstPartyDocument();
     try {
       const app = await signInApp({ owner: owner() });
-      const scopes = [{ agent: "main", capability: "read_collections" }];
       const crossSite = await appPost("keys", app.access_token, app.session,
-                                      { name: "laptop", scopes }, { "Sec-Fetch-Site": "cross-site" });
+                                      { name: "laptop" }, { "Sec-Fetch-Site": "cross-site" });
       expect(crossSite.status).toBe(403);
       expect(await crossSite.json()).toEqual({ error: "interactive owner session required" });
-      const minted = await appPost("keys", app.access_token, app.session,
-                                   { name: "laptop", scopes });
+      const minted = await appPost("keys", app.access_token, app.session, { name: "laptop" });
       expect(minted.status).toBe(200);
     } finally {
       restore();

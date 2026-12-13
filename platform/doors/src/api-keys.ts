@@ -9,10 +9,11 @@
  *
  * - **Mint**, from the owner's browser in session: the object's `keyMint`, one unit that
  *   counts the live keys strictly (`MAX_KEYS`, the owner-set clients' own bound), sets the
- *   grant (the key's own origin, source `api_key`, revision 0; full unless the mint names
- *   scopes, when the key's agent is registered with it, where its scopes act), and writes
- *   the key's row; then the directory entry, then the secret, once. A refused mint writes
- *   no entry; an entry that fails to write leaves a grant the owner can revoke.
+ *   grant (the key's own origin, source `api_key`, revision 0, full), and writes the key's
+ *   row; then the directory entry, then the secret, once. A key is narrowed after, as any
+ *   connected app's grant (`grants/set`), so a mint naming scopes is refused (`KEY_FULL`).
+ *   A refused mint writes no entry; an entry that fails to write leaves a grant the owner
+ *   can revoke.
  * - **Use** (`presentedKey`, the one check of both doors a key opens, `/api` and `/mcp`):
  *   the `Authorization: Bearer` header alone, never a query or a cookie; parse, read the
  *   entry, compare hashes, then the kill switch. A wrong key is `401` before any object is
@@ -33,7 +34,7 @@
 import { newKey, parseKey, secretHash } from "../../contract/src/api-key";
 import { HEX16 } from "../../contract/src/ids";
 import { KEY_NAME_MAX } from "../../contract/src/limits";
-import { Refusal } from "../../contract/src/refusal";
+import { KEY_FULL, Refusal } from "../../contract/src/refusal";
 
 import { bindApiKey, type Bound } from "./binder";
 import { type AccountBinding, apiKeyOrigin } from "../../contract/src/binding";
@@ -101,28 +102,27 @@ interface Minted {
   readonly key_id: string;
   readonly name: string;
   readonly created_at: number;
-  readonly scopes: unknown;
 }
 
 /**
- * Mint a key for the bound owner: the object's mint (its row, its grant, the count), then the
- * directory entry, then the secret once.
+ * Mint a full key for the bound owner: the object's mint (its row, its grant, the count), then
+ * the directory entry, then the secret once. The body's `scopes` is absent, or none as the app
+ * sends it; the object still requires the field, which these doors hand empty.
  */
 export async function mintKey(env: DoorsEnv, { binding, stub }: Bound, request: unknown):
     Promise<Minted> {
-  const { name, scopes } = (request ?? {}) as { name?: unknown; scopes?: unknown };
+  const { name, scopes = [] } = (request ?? {}) as { name?: unknown; scopes?: unknown };
   if (typeof name !== "string" || name.trim() === "") {
     throw new Refusal("invalid", `key name required (at most ${KEY_NAME_MAX} characters)`);
   }
-  if (!Array.isArray(scopes)) {
-    throw new Refusal("invalid", "a key's scopes are a list: none for a full key");
+  if (!Array.isArray(scopes) || scopes.length > 0) {
+    throw new Refusal("invalid", KEY_FULL);
   }
   const minted = newKey();
-  const row = await stub.keyMint(binding, { key_id: minted.keyId, name, scopes });
+  const row = await stub.keyMint(binding, { key_id: minted.keyId, name, scopes: [] });
   await putKey(env, minted.keyId,
                { o: binding.owner, h: minted.hash, c: row.created_at });
-  return { key: minted.key, key_id: minted.keyId, name: row.name, created_at: row.created_at,
-           scopes: row.scopes };
+  return { key: minted.key, key_id: minted.keyId, name: row.name, created_at: row.created_at };
 }
 
 /**

@@ -410,11 +410,7 @@ export interface DoorAnswers {
     readonly revision: number;
   };
   readonly grantForget: { readonly forgotten: boolean };
-  readonly keyMint: {
-    readonly name: string;
-    readonly created_at: number;
-    readonly scopes: readonly (string | number | boolean | object | null)[];
-  };
+  readonly keyMint: { readonly name: string; readonly created_at: number };
   readonly keyList: { readonly keys: readonly (string | number | boolean | object | null)[] };
   readonly probeKeyMint: {
     readonly key_id: string;
@@ -575,6 +571,7 @@ export interface UnreadAnswers {
   readonly fileList: { readonly next: string | null };
   readonly agentSubmit: { readonly result: string | null };
   readonly agentCancel: { readonly result?: string | null } & object;
+  readonly keyMint: { readonly scopes: readonly (string | number | boolean | object | null)[] };
   readonly toolProfile: { readonly profile: string };
   readonly fileRead: {
     readonly chunks?: readonly (string | number | boolean | object | null)[];

@@ -30,6 +30,7 @@ import {
   ownDoor, registerClient, rpcBody, serveFirstPartyDocument, setControl, signInApp, type Tokens,
   unseen, url,
 } from "./support";
+import { narrowedKey } from "./keys";
 
 function owner(): string {
   return `user_${crypto.randomUUID().replace(/-/g, "")}`;
@@ -175,7 +176,7 @@ describe("the MCP door's tool profiles", () => {
     const o = await signedIn();
     const tokens = await connect(await registerClient("Custom"), { owner: o.who });
     const { key } = await (await appPost("keys", o.app.access_token, o.app.session, {
-      name: "laptop", scopes: [] })).json<{ key: string }>();
+      name: "laptop" })).json<{ key: string }>();
     const path = "/workspace/agents/main/AGENTS.md";
     const unserved = async () => (await ownDoor(o.who, "noticeList")).notices
       .filter((notice) => notice.type === "instructions_unserved")
@@ -328,9 +329,7 @@ describe("the MCP door's tool profiles", () => {
 describe("a key's tool profiles", () => {
   it("holds a key to its grant's profile", async () => {
     const o = await signedIn();
-    const minted = await appPost("keys", o.app.access_token, o.app.session, {
-      name: "laptop", scopes: [{ agent: "main", capability: "read_collections" }] });
-    const { key, key_id } = await minted.json<{ key: string; key_id: string }>();
+    const { key, key_id } = await narrowedKey(o.app, "laptop");
     const api = (tool: string, body: unknown) => call(new Request(url(`/api/tools/${tool}`), {
       method: "POST", body: JSON.stringify(body),
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" } }));
@@ -357,8 +356,7 @@ describe("a key's tool profiles", () => {
   it("stops a key's script once its request is aborted", async () => {
     const o = await signedIn();
     await o.policy(true);
-    const minted = await appPost("keys", o.app.access_token, o.app.session, {
-      name: "laptop", scopes: [{ agent: "main", capability: "read_collections" }] });
+    const minted = await appPost("keys", o.app.access_token, o.app.session, { name: "laptop" });
     const { key } = await minted.json<{ key: string }>();
     const ran = (signal: AbortSignal) => call(new Request(url("/api/tools/code"), {
       method: "POST", body: JSON.stringify({ script: FIFTY_CALLS }), signal,
