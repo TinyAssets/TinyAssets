@@ -415,11 +415,12 @@ under the device's own profile (`device-signin-macos-store.md` Owed).
 ## Owed
 
 - [ ] Linux: the `ta-confine` launcher (Landlock and seccomp, static, x64 and arm64), its
-  build and pin, its ABI floor and reasons (`untangle/device-confine-linux`). Each granted
-  folder (`confine.ts` `Reach.granted`, the contract every wrapper keeps) is opened with
-  `O_PATH|O_NOFOLLOW` on every component (`openat2`'s `RESOLVE_NO_SYMLINKS`) for its
-  Landlock rule, and a link anywhere in it is refused, so the rule is the folder its run
-  checked, never where a link put in its place points.
+  build and pin, its ABI floor and reasons (`untangle/device-confine-linux`).
+- [ ] Linux: the launcher opens each granted folder (`confine.ts` `Reach.granted`, the
+  contract every wrapper keeps) with `O_PATH|O_NOFOLLOW` on every component (`openat2`'s
+  `RESOLVE_NO_SYMLINKS`) for its Landlock rule, and refuses a link anywhere in it, so the
+  rule is the folder its run checked, never where a link put in its place points
+  (`untangle/device-confine-linux`).
 - [x] ~~The real Claude Code run confined on macOS CI, against the fake Messages API
   (`sources/test/claude-fake.mjs`), its scripted tool calls trying a read outside, a rule-file
   write, `open`, `osascript` and TLS (`untangle/device-confine-trial`). It first reads the
