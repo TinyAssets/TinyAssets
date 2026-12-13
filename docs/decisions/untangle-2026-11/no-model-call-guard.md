@@ -229,6 +229,26 @@ nothing for this guard).
   `ipcRenderer.invoke` fail.
 - The guard reads the Workers' bundles alone: each `OUTSIDE` entry no longer holds.
 
+Review round 3's (`no-model-call-guard.mutations4.log`), openers by name and unresolved ones:
+
+- The sandbox runner's `send.ts` calls its undici `Agent`'s `request` (the review's case): 2
+  reaches, 1 allowed (`undici:Dispatcher.request`).
+- `send.ts` dispatches through `getGlobalDispatcher()`, constructed nowhere of ours: 2
+  reaches, 1 allowed (`undici:Dispatcher.dispatch`).
+- The sandbox runner's `core/engine.ts` builds Node's `http.ClientRequest` (the review's
+  case), or opens a socket through `https.globalAgent.createConnection`: 1 reach each.
+- The app's `main.ts` checks for updates and preconnects: 2 reaches, 0 allowed.
+- A page reads `WebSocket.OPEN`: passes, a constant is no reach.
+- The guard counts a constant read off an opener: `api.js`'s 5 against 3.
+- The owner's `money.ts` fetches through `(globalThis as any).fetch` (the review's nit), and
+  a page opens an `XMLHttpRequest` and fetches off its undeclared `window`: each fails, a
+  network opener's name the compiler cannot resolve.
+- `send.ts`, which imports undici, reads `request` on an `any` receiver: fails the same way.
+- The guard holds the module names on every `any` receiver: the app page's records
+  (`card.request`, `record.connect`, 9 reads in `doors/app/app.js`) fail.
+- The guard leaves `dispatch` out of undici's names: the network probe misses
+  `getGlobalDispatcher().dispatch`.
+
 ## Retro-check (Fact 17)
 
 Open PRs at 59d510afc: #6065 (the commitments table: docs and scripts), #6034
