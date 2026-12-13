@@ -126,7 +126,8 @@ answered.
 - [ ] A hand-off window per kind of main place, if pull agents' passes prove longer than
   `HANDOFF_S` (`untangle/place-handoff-window`, after the live checks above).
 - [ ] Mail carries a `due` as schedules do (`untangle/place-mail-due`).
-- [ ] The app shows a main place by the agent's name and the hand-off's state (`untangle/place-app`).
+- [ ] The app shows a main place by the agent's name and the hand-off's state
+  (`untangle/place-app-overrides`, owed in `place-app-2.md`).
 
 ## Sources
 

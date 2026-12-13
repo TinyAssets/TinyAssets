@@ -158,10 +158,14 @@ move is the lane's admission of a waiting run, its choice one argument of the ru
   one: once the rule enumerates them (#5905, `untangle/place-unattended`), the app offers them
   as it offers your computer. Done in part (`fix/place-app-nits`): "Move to your AI app", as
   its run's `movable` lists it; naming which one is owed on its own line below.
-- [ ] The app naming which AI app a run is on or moves to, and its hand-off's state
-  (`untangle/place-app-2`, with `place-unattended.md`'s line).
-- [ ] After the cutover: the full overrides UI (an agent's `places`, `default_places`, the
+- [ ] The app naming which AI app a run is on or moves to, and its hand-off's state, before
+  the window (`untangle/place-app-overrides`, with `place-unattended.md`'s line; owed in
+  `place-app-2.md`).
+- [x] ~~After the cutover: the full overrides UI (an agent's `places`, `default_places`, the
   owner's orders), the vendors' own connects first and an API key second with the one
   question a key-only owner's connect asks, a pin shown apart ("Always use this key for this
   agent"), the fallback switch on its own, and the steer before a sandbox opens
-  (`tasks.md` PL9's line, `untangle/place-app-2`).
+  (`tasks.md` PL9's line, `untangle/place-app-2`).~~ Brought before the window (ADR-040's
+  Consequences). Done in `place-app-2.md`: the steer, the connects in decision 2's order, the
+  key-only question, the pin shown apart and the fallback switch. Owed anew: the overrides UI,
+  before the window (`untangle/place-app-overrides`, owed in `place-app-2.md`).
