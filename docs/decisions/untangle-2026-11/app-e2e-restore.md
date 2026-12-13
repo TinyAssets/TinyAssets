@@ -51,7 +51,8 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
    paints over the signed-out view" signs out. A test that ended on another site (a sign-in's
    page) leaves the page there, so the `afterEach` first goes back to `${ORIGIN}/app` whenever
    the page is off the doors' origin and not the blank page before the first test: that test's
-   own changes are put back, and the next `beforeEach` keeps none of them (M16x).
+   own changes are put back, and the next `beforeEach` keeps none of them (M21; M16x proves
+   only the earlier placement, in the `beforeEach`).
 4. **The inline restores go**, with the `before` reads only they used. The moves test keeps its
    assertion that drifter's run still waits, and the handed-run test (#6082, merged in) its own
    that its run waits; the hook stops both. The no-credit test's unasserted Disconnect click
@@ -101,11 +102,18 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
    takes its test and runs `restore()`: a fault fails a test that passed, and past a failed one
    it is logged, as `cleanUp` does (M20). The off-site `goto` moved from the `beforeEach` to the
    start of `restore()`, so a test that wrote state and ended on another site has its own
-   changes put back. The no-credit test's poll had its own 50 s deadline inside a 60 s budget,
-   after a wait of up to 30 s: it now polls until its budget ends (`t.signal`), as the mail
-   test's poll also stops on it, so a timed-out body reloads no page a later test is on. The
+   changes put back (M21). The no-credit test's poll had its own 50 s deadline inside a 60 s
+   budget, after a wait of up to 30 s: it now polls until its budget ends (`t.signal`), as the
+   mail test's poll also stops on it (decision 11 moved both checks after each read). The
    malformed-hash and framing tests (33, 34) had 30 s budgets, no more than one Playwright
    wait; now 60 s, as the rest.
+11. **Review 6086f.** Both polls checked `t.signal` before each read, so a read that answered
+   after the budget ended could still leave the loop, and the body went on to reload or click
+   on the page the hooks and the next test use. Each poll now checks the signal after each read,
+   so a body past its budget leaves only by throwing (M22). A step added to `cleanUp` once the
+   test's budget ended or its cleanup began would never run (the mail test's versions.md, made
+   after its hooks): `cleanUp` now throws instead, so the body stops before writing what the
+   step undoes (M23).
 
 ## Mutations
 
@@ -131,25 +139,30 @@ owes the nit, so this PR ticks none and adds none. Tests only; no behaviour chan
 | M18 | a probe after the payload test: the tests' own files and agents gone (`drifter`, `handed`, `waiter` since decision 9), helper's AGENTS.md not the payload, no API key live | dc9eb25e8: 1 fails: 33, `beat.txt` still there | none fail |
 | M19 | the payload test's two file removals fault (their paths made wrong), so its third step, helper's AGENTS.md written back, must still run; a probe at test 33 reads it | 432b4f7e9: 2 fail: 32 (the first removal's fault), and 33 ("helper's AGENTS.md is still the payload") | 1 fails: 32, telling the first removal's fault, the second logged |
 | M20 | "the default places ..." fails with its places written (M1's mutation), and the hook's policy write-back sends a stale generation, so it is refused | 34a00f3b7: 8 fail (9, 12, 14, 15, 16, 20, 21, 32); 15 tells only its body, and its refused write-back is told nowhere | the same 8 fail; 15's refused write-back is logged under its name ("policy generation changed") |
+| M21 | #6080's test connects My LLM, then ends failing on auth.test's 404 page; a probe at test 33 finds no My LLM key active | the `goto` put back in the `beforeEach`: 3 fail: 7, 33 ("a My LLM key is still active"), and 46 (the mutation's own request to `auth.test/elsewhere`) | 2 fail: 7, and 46 (that request) |
+| M22 | test 5's first read answers `false` 61 s after it starts, past its 60 s budget; a probe before its reload says whether the body went on | cdcd2f5e3: 5 times out, and the probe prints: the body reloaded the page past its budget | 5 times out; no probe line: the body threw after the read |
+| M23 | the mail test sleeps 125 s, past its 120 s budget, just before its `cleanUp` step; a probe after the step says whether the body went on to make versions.md | cdcd2f5e3: 25 times out, and the probe prints: the step was added, never to run, and the body went on | 25 times out; no probe line: `cleanUp` threw |
 
 Test numbers are this head's, where #6080's test is 7, the moves test 10 and #6082's handed-run
 test 11. M1 to M5 and M8 to M10 ran before either merged in, with two tests fewer; M6+M7's "with
 it" and M11 to M13 ran with #6082 in; M14 and M15 at dc9eb25e8; M16 at 8d5c6d99f; M16x and
 M17 to M19 at the fix 13ba96716 (their "without" at 432b4f7e9 or dc9eb25e8, as each says); M20
-at this head. M6 to M8 read the active connections after each test with a probe copy of the
-suite (an extra `afterEach` logging `connections/list`, run after the hook's). No test reads a
-stray key, so M8 and M14 fail none past their own; the probe is M8's proof, as M18 is for the
-files and the API key. No test removes a fallback while its run waits, so the runs-first order
-has no mutation of its own. Unmutated: `npm run test:app -w doors` 49 of 49 (`app.e2e.mjs`'s 46 and
-`follow.test.mjs`'s 3).
+at the fix d8ca7c60e; M21 to M23 at the fix 97f50bb86. M6 to M8 read the active connections
+after each test with a probe copy of the suite (an extra `afterEach` logging `connections/list`,
+run after the hook's). No test reads a stray key, so M8 and M14 fail none past their own; the
+probe is M8's proof, as M18 is for the files and the API key. No test removes a fallback while
+its run waits, so the runs-first order has no mutation of its own. node:test counts a timed-out
+test as cancelled, not failed, so M22 and M23 read `# fail 0` beside their `not ok`. Unmutated:
+`npm run test:app -w doors` 49 of 49 (`app.e2e.mjs`'s 46 and `follow.test.mjs`'s 3).
 
 ## Left, and why
 
 - A timed-out test's body is abandoned by node:test, not stopped, so it could still act after
   the hooks run. Each budget is 60 s or more, past any one Playwright wait (30 s), so a stuck
   step throws first; tests 33 and 34 had 30 s and now have 60 s. The two polls that could
-  outlast a budget (the no-credit test's, the mail test's) stop on `t.signal`. A test whose
-  many steps together outrun its budget could still act late; none comes near it today.
+  outlast a budget (the no-credit test's, the mail test's) check `t.signal` after each read and
+  throw past it, and a `cleanUp` step added past it throws. A test whose many steps together
+  outrun its budget could still take one more step late; none comes near it today.
 - Files are story state most tests keep (helper and its files), so the hook does not hold them;
   a test that writes files for itself alone removes them, or writes them back, in `cleanUp`.
   Policy, connections, API keys, computers, pairings and waiting runs are the hook's.
