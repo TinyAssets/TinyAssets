@@ -73,18 +73,28 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      names a path of main (`tree`, `blob`, `raw`, `edit`, `commits`, `blame`, or the raw host
      with or without `refs/heads`) names a path git's index holds (`git ls-files --cached`). A
      link is read however it is written: with or without a scheme or `www.`, and with any
-     query, fragment or `%xx`. It ends only at whitespace, `"`, a backtick, `<`, `>`, `${`, or
-     a backslash that starts an escape (`\"`, `\\`, `\n`, `\u`), since the export's pages and
-     payloads hold their links in JS and JSON strings and a URL holds no raw backslash (the
-     browser reads one as `/`). Every other character, `docs/a(1).md`'s brackets or a `'`,
-     `,` or `;`, is part of the path held to the tree (review 6320687609).
+     query, fragment or `%xx`. It ends only at whitespace, `"`, a backtick, `<`, `>` or `${`.
+     Every other character, `docs/a(1).md`'s brackets or a `'`, `,` or `;`, is part of the path
+     held to the tree (review 6320687609), and so is a backslash, which the browser reads as
+     `/` (review 6320726985). The one exception is a still-escaped text: the export's pages,
+     payloads and text files hold their links in JS and JSON strings, so there a backslash
+     that starts an escape (`\"`, `\\`, `\n`, `\u`) ends the link. A bundle's text is
+     TypeScript's decoded value, so `"/tree/main/docs\\new.md"` reads as `docs\new.md`.
    - **Why it reads them all:** the export prerenders every page, so a page's links stand there
      as full URLs whatever the source forwarded them through (an import of the record, a prop,
      an object, a spread). A bundle is parsed with the site's own TypeScript, and each of its
-     string literals and template texts is read: the repository written out, and a text that
-     starts with one of GitHub's repository routes (`ROUTES`: `TREE`'s, `pull`, `releases`,
-     `wiki`, `issues` and the rest), with or without a ref, as a compiled template leaves it.
-     So the site names none of its own pages as one of them in a bundle.
+     string literals and template texts is read: the repository written out, and a text whose
+     first segment, after an optional `/`, is one of GitHub's repository routes (`ROUTES`:
+     `TREE`'s, `pull`, `releases`, `wiki`, `issues` and the rest) with a `/` before or after
+     it, with or without a ref. That is how a compiled template leaves a route
+     (`"".concat(d, "/tree/main/x")`), and how a value the browser joins after a `/` holds one
+     (`{path: "tree/main/x"}` rendered as `` `${SITE.repo}/${doc.path}` ``, review
+     6320726985). Each is read alike: it fails when the bundle joins more after it, and is
+     otherwise held to the tree as a route. So the site names none of its own pages so in a
+     bundle. On today's export the rule accepts 9 of the bundles' 8,532 texts, all with their
+     `/`, and each holds; the 12 bare route words (`"search"` seven times, `"find"`, `"blob"`
+     twice each, `"activity"`) are values such as an input's type, and would each fail falsely
+     if read.
    - **What fails loudly (Fact 8):**
      - a bundle's link that runs to the end of its text when the bundle joins more after that
        text (`joinedAfter`):
@@ -119,7 +129,8 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      - `u(d, "/tree/main/x")` and `[d, "/tree/main/x", tail].join("")` read as `x`;
      - all six of today's links are property values (`s={specs:"".concat(d, "/tree/main/…")}`),
        so a client's `SITE.specs + "/" + slug` reads as the specs folder;
-     - a route whose kind is in no text (`d + "/" + kind + "/main/x"`) is not read.
+     - a route whose kind is in no text (`d + "/" + kind + "/main/x"`), or stands alone with
+       no `/` beside it (`[d, "tree", "main", x].join("/")`), is not read.
      A route client code fetches is not in the export, and a bundle's comments are not read,
      as no page shows them. No client component builds a repository link today.
    - **Where it runs:**

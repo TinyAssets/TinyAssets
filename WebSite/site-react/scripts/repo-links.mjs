@@ -4,9 +4,11 @@
  * it: the export prerenders every page, so a page's links are in its HTML and its payload as full
  * URLs however the source built them. A client bundle holds the parts of a link a page builds in
  * the browser, so it is parsed (the site's own TypeScript), and each of its string literals and
- * template texts is read for a link: the repository written out, or a text that starts with one
- * of GitHub's repository routes (`ROUTES`), with or without a ref, as a compiled template leaves
- * it (`"".concat(d, "/tree/main/x")`). A link that runs to the end of its text fails when the
+ * template texts is read for a link: the repository written out, or a text whose first segment,
+ * after an optional `/`, is one of GitHub's repository routes (`ROUTES`) with a `/` before or
+ * after it, with or without a ref, as a compiled template leaves it (`"".concat(d,
+ * "/tree/main/x")`) or as a value joined on after a `/` (`"tree/main/x"`). A bare route word
+ * (`"search"`) is no link. A link that runs to the end of its text fails when the
  * bundle joins more after that text (`joinedAfter`). So does each link it reads that names no
  * ref, a ref other than main, or a route other than `TREE`'s and `ELSEWHERE`'s, a GitHub
  * repository other than the legal record's `platform_repo` named in a page or text file, and a
@@ -29,7 +31,8 @@ const TREE = ["blob", "tree", "raw", "edit", "commits", "blame"];
 const ELSEWHERE = [/^\/pull\/\d+$/, /^\/releases\/download\/[^/]+\/[^/]+$/];
 /**
  * GitHub's routes of a repository, the segment after `owner/name`. A bundle's text that starts
- * with one is read as a route of the repository, so the site names none of its own pages so.
+ * with one beside a `/` is read as a route of the repository, so the site names none of its own
+ * pages so.
  */
 const ROUTES = [...TREE, "pull", "pulls", "releases", "wiki", "issues", "actions", "compare",
                 "commit", "discussions", "projects", "security", "pulse", "graphs", "network",
@@ -37,19 +40,27 @@ const ROUTES = [...TREE, "pull", "pulls", "releases", "wiki", "issues", "actions
                 "search", "forks", "stargazers", "watchers", "deployments", "packages",
                 "activity", "contributors"];
 /**
- * What a URL goes on with: everything up to the whitespace, `"`, backtick, `<`, `>` or `${`
- * that ends it, or a backslash that starts an escape (`\"`, `\\`, `\n`, `\u`). The export's
- * pages and payloads hold their links inside JS and JSON strings, and a URL holds no raw
- * backslash of its own (the browser reads one as `/`). Any other character is read as part of
- * the path and held to the tree.
+ * What a URL goes on with in a text: everything up to the whitespace, `"`, backtick, `<`, `>` or
+ * `${` that ends it. Any other character is read as part of the path and held to the tree, a
+ * backslash too (the browser reads one as `/`), except where the text is still `escaped`: the
+ * export's pages, payloads and text files hold their links inside JS and JSON strings, so there
+ * a backslash that starts an escape (`\"`, `\\`, `\n`, `\u`) ends the link. A bundle's text is
+ * TypeScript's decoded value, so every backslash in it is the path's.
  */
-const GOES_ON = String.raw`(?:[^\s"\x60<>$\\]|\$(?!\{)|\\(?!["'\x60\\nrtux]))*`;
+const goesOn = (escaped) => String.raw`(?:[^\s"\x60<>$\\]|\$(?!\{)|\\` +
+  (escaped ? String.raw`(?!["'\x60\\nrtux])` : "") + ")*";
 /** A GitHub repository written out, with or without a scheme or `www.`, and what follows it. */
-const WRITTEN = new RegExp(String.raw`(?<![\w.-])(?:https?:)?(?://)?(?:www\.)?` +
-                           String.raw`(github\.com|raw\.githubusercontent\.com)` +
-                           String.raw`/([\w.-]+)/([\w.-]+)(${GOES_ON})`, "g");
-/** A route of the repository at the start of a bundle's text, as a compiled template leaves it. */
-const PART = new RegExp(String.raw`^/(${ROUTES.join("|")})(?![\w.-])(${GOES_ON})`);
+const written = (escaped) => new RegExp(String.raw`(?<![\w.-])(?:https?:)?(?://)?(?:www\.)?` +
+                                        String.raw`(github\.com|raw\.githubusercontent\.com)` +
+                                        String.raw`/([\w.-]+)/([\w.-]+)(${goesOn(escaped)})`, "g");
+const WRITTEN = { escaped: written(true), decoded: written(false) };
+/**
+ * A route of the repository as a bundle's text names it: its first segment, after an optional
+ * `/`, is a route with a `/` before or after it (`"/tree/main/x"`, `"/tree"`, `"tree/main/x"`).
+ * A bare route word (`"search"`, `"find"`, `"blob"`) is a value the bundle uses otherwise.
+ */
+const ROUTE_WORD = String.raw`(?:${ROUTES.join("|")})(?![\w.-])`;
+const PART = new RegExp(`^(?=/|${ROUTE_WORD}/)/?(${ROUTE_WORD})(${goesOn(false)})`);
 /** What the check makes of a bundle's link the browser goes on to complete. */
 const BUILT = { unread: "it goes on with a part built in the browser" };
 
@@ -209,7 +220,7 @@ export function linksIn(text, repository, { bundle = false, file = "bundle.js" }
   const read = (piece, literal) => {
     const built = (match) => literal !== undefined
       && match.index + match[0].length === piece.length && joinedAfter(literal);
-    for (const match of piece.matchAll(WRITTEN)) {
+    for (const match of piece.matchAll(literal === undefined ? WRITTEN.escaped : WRITTEN.decoded)) {
       const [link, host, owner, name, after] = match;
       const named = `${owner}/${name.replace(/\.git$/, "")}`;
       if (named.toLowerCase() !== wanted) {

@@ -108,6 +108,8 @@ test("fails a bundle's link that runs to its text's end when the bundle joins mo
     '"".concat(d,"/tree/").concat(r,"/openspec/specs")',
     "`${d}/tree/${r}/x`",
     '"".concat(d,"/wiki/").concat(page)',
+    '"tree/main/openspec"+tail',
+    '"".concat(d,"/").concat("tree/",r,"/x")',
   ];
   for (const piece of joined) {
     assert.deepEqual(paths(piece, { bundle: true }),
@@ -147,10 +149,32 @@ test("cannot read a bundle's route with no ref, or of a kind it does not read", 
     ['"".concat(d,"/tree")', "its tree route names no ref"],
     ['x="/tree/"', "its tree route names no ref"],
     ['x="/blob"', "its blob route names no ref"],
+    ['x="tree/"', "its tree route names no ref"],
+    ['x={path:"wiki/Home"}', unknown],
   ]) {
     assert.deepEqual(paths(piece, { bundle: true }), [why], piece);
   }
-  assert.deepEqual(paths('x="/treehouse",y="/wikis",z="/developers"', { bundle: true }), []);
+  assert.deepEqual(paths('x="/treehouse",y="/wikis",z="/developers",w="treehouse/x"',
+                         { bundle: true }), []);
+});
+
+test("reads a bundle's route with no slash before it, and no bare route word", () => {
+  assert.deepEqual(paths('s=[{label:"Specs",path:"tree/main/openspec/specs"}],' +
+                         'h="".concat(d,"/").concat(e.path)', { bundle: true }),
+                   ["openspec/specs"]);
+  assert.deepEqual(paths('x="search",y="find",z="blob",w="issues",v="tree?x"', { bundle: true }),
+                   []);
+});
+
+test("reads every backslash of a bundle's text into the path, which TypeScript decoded", () => {
+  for (const [piece, path] of [
+    ['x="/tree/main/docs\\\\new.md"', "docs\\new.md"],
+    ['x="/tree/main/docs\\"x"', "docs"],
+    [`x="${URL}/blob/main/docs\\\\nx"`, "docs\\nx"],
+    ['x="/tree/main/docs\\nx"', "docs"],
+  ]) {
+    assert.deepEqual(paths(piece, { bundle: true }), [path], piece);
+  }
 });
 
 test("fails loudly on a bundle that does not parse", () => {
@@ -164,6 +188,7 @@ test("fails each link it cannot read, each path main does not hold, each other r
     ["index.html", `${URL}/blob/main/docs/x ${URL}/blob/main/docs/gone ${URL}/wiki/Home ` +
                    "github.com/TinyAssets/Old and github.com/someone/else.git"],
     ["_next/static/chunks/a.js", `x="".concat(d,"/tree/main/gone"),y="${URL}/blob/main/"+p`],
+    ["_next/static/chunks/b.js", 's=[{path:"tree/main/openspec/specs"},{a:"blob/main/gone.md"}]'],
   ];
   assert.deepEqual(problems(files, REPO, held), [
     `index.html: ${URL}/blob/main/docs/gone: main holds no docs/gone`,
@@ -174,6 +199,8 @@ test("fails each link it cannot read, each path main does not hold, each other r
     "_next/static/chunks/a.js: /tree/main/gone: main holds no gone",
     `_next/static/chunks/a.js: ${URL}/blob/main/: the check cannot read it: it goes on with a ` +
     "part built in the browser",
+    "_next/static/chunks/b.js: tree/main/openspec/specs: main holds no openspec/specs",
+    "_next/static/chunks/b.js: blob/main/gone.md: main holds no gone.md",
   ]);
   assert.deepEqual(problems([["index.html", `${URL}/blob/main/docs/x`]], REPO, held), []);
   assert.throws(() => problems([["index.html", "no link"]], REPO, held), /no file links/);
