@@ -525,15 +525,27 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
   await report(second, { frames: [], end: { exit_code: 0 } });
   await page.locator("main p.muted", { hasText: /^Done in your TinyAssets sandbox, with / })
     .waitFor();
+  // The page draws what the offer saved: the agent's fallback ticked, and set again from here,
+  // not refused as another tab's change.
+  const source = page.locator("section", { hasText: "Which source it runs on" });
+  const mine = source.getByRole("checkbox", {
+    name: "Use my key whenever no plan can, for waiter" });
+  await mine.and(page.locator(":checked")).waitFor({ timeout: 10_000 });
+  await mine.uncheck();
+  await source.getByRole("button", { name: "Set the fallback" }).click();
+  await page.locator(".message.good", {
+    hasText: "Saved: waiter uses your key only when you choose." }).waitFor();
+  assert.equal((await api("policy")).body.policy.places.metered?.fallback_agents, undefined);
   // Past runs says each run's state and place in words.
   await page.goto(`${ORIGIN}/app#history`);
   const row = page.locator("tr", { hasText: "waiter" }).first();
   await row.getByText("in your TinyAssets sandbox").waitFor();
   await row.getByText("Done").waitFor();
   // The fallback is the owner's to take back; later tests start from none.
-  const { places: { metered: _metered, ...places } } = held.policy;
-  const back = await api("policy/write", { expected_generation: held.generation,
-                                           policy: { ...held.policy, places } });
+  const { body: now } = await api("policy");
+  const { places: { metered: _metered, ...places } } = now.policy;
+  const back = await api("policy/write", { expected_generation: now.generation,
+                                           policy: { ...now.policy, places } });
   assert.equal(back.status, 200, JSON.stringify(back.body));
 });
 

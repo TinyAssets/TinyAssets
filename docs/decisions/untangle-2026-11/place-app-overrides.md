@@ -62,7 +62,8 @@ what is owed.
    control: `keyedSet` for the overrides, the pin and the every-agent fallback, and
    `fallbackSet` for an agent's, against whether the screen drew it in the list (review
    6319306768). A waiting run's key offer saves against "off", what its offer stands on, and
-   the key-only question against what it read. Every place write says its words and redraws
+   the key-only question against what it read; on an agent's page the offer's save draws its
+   source and model sections again, as their own saves do (review 6319415632). Every place write says its words and redraws
    through `writePlaces`.
 6. **Cut**: naming the AI app a run is on, and its hand-off's state, is its own PR,
    `untangle/place-app-names` (Owed), as `place-app-2.md` named it if this one grew.
@@ -113,6 +114,11 @@ order as the owner's and pinned it (decision 3); every Agents-screen save redrew
 screen and dropped other cards' unsaved changes (decision 3, `cardShown`); the fallbacks wrote
 what a stale screen drew, the every-agent switch and, found beside it, an agent's own
 (decisions 4 and 5); the doors spec's owner routes lacked `places`.
+
+Found in review 6319415632 and fixed here: on an agent's page, a waiting run's key offer saved
+the agent's fallback but left its source section as drawn, so setting the fallback there next
+was refused as another tab's change (decision 5); `writePlaces`' comment still said only an
+override's or a pin's save refuses a stale screen.
 
 ## Owed
 

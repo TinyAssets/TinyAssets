@@ -216,9 +216,9 @@ function runMoves(run, agent, after) {
  * The owner's `places` table as `change` makes it from the table held (`{}` when none), written
  * whole in their session, then `words` said and the screen drawn again (`after`): where their
  * agents run and on what is their policy alone (ADR-040 decisions 2 and 3), and every choice the
- * app offers is one such write. `change` reads the table as it is now, so an override's or a
- * pin's refuses what a stale screen drew (`keyedSet`): then nothing is written, the owner is told,
- * and the screen is drawn again as it stands.
+ * app offers is one such write. `change` reads the table as it is now, and every place write
+ * refuses what a stale screen drew (`unchanged`): then nothing is written, the owner is told, and
+ * the screen is drawn again as it stands.
  */
 async function writePlaces(change, words, after) {
   const held = await call("policy");
@@ -1010,6 +1010,10 @@ async function agent(name) {
       fill(moves, run === null ? null : runMoves(run, name, async (moved) => {
         if (moved !== null) {
           talk.run = moved;
+        } else {
+          // The offer's yes is the owner's policy: the sections that draw it, as their own saves.
+          await showSource();
+          await showModel();
         }
         await settle();
       }));
