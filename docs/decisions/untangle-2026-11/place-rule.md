@@ -52,7 +52,7 @@ found before each mechanism was built (Fact 14), the design chosen from it, and 
 - **`due`, "Move to…", a limit reached.** No schedule or mail carries a `due` yet (PL7 writes
   it). "Move to…" one run is a door and the app's (PL9). A subscription at its vendor's limit
   is a record the run settles with (`vendor_limit`); placing around it is
-  `untangle/vendor-limit-stop`'s, as `placement.md` §7 extended it.
+  `untangle/vendor-limit-move`'s, as `placement.md` §7 extended it.
 - **The starter.** Its `AGENTS.md` had 589 bytes left under the instructions budget
   (`main-agent-definition.md`). Decision 5's steer fits in 422 of them (3,109 of 3,276 bytes).
 
@@ -200,8 +200,10 @@ their check living in the policy document; the ranking's `place`; the starter's 
 - [x] "Move to…" one run, and the app's offer, pin and fallback switch written to the owner's
   policy (`untangle/place-app`). Done for one waiting run and the offer (`place-app.md`), and
   the pin shown apart and the fallback switch (`place-app-2.md`).
-- [ ] A subscription at its vendor's limit: the next run goes to another subscription or waits,
-  never a key by default (`untangle/vendor-limit-stop`).
+- [x] ~~A subscription at its vendor's limit: the next run goes to another subscription or waits,
+  never a key by default (`untangle/vendor-limit-stop`).~~ Done by `untangle/vendor-limit-move`
+  (`vendor-limit-move.md`); a held schedule decided at its fire is owed there
+  (`untangle/vendor-limit-move-2`).
   - Its key-side analogue, the next model on the same key, is the vendor's own fallback list
     (ADR-040 decision 2, `model-fallbacks.md`, `untangle/model-fallbacks-2`).
 - [x] `warm_first` is read once a kind holds more than one place for a run

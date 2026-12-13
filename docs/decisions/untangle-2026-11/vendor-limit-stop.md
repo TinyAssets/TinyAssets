@@ -49,6 +49,13 @@ ADR-034 decision 7: on a subscription, "the vendor's own limits apply. A vendor'
    - **A scheduled run's record of its admission** (`Runs.ran`) is written in the admission's own unit (`launch.ts`), before its sandbox can report: written after, it cleared the mark of a hold the run's first batch had made, and a cron held with no reset then never resumed (review, 2026-11-21).
    - **A deferred stop outranks the limit on the row** (`TOOL_DEFERRED` before `VENDOR_LIMIT`): a run that met a limit, got past it and then deferred settles `tool_deferred`, so its card is no reply (review, 2026-11-21).
    - **Why the owner runs it:** with no reset, nothing guesses a back-off window. A guessed retry is the storm the ADR forbids, and a guessed number is a limit Fact 15 does not allow. So the notice tells the owner to run the agent once the limit or billing is cleared.
+     - Corrected by `vendor-limit-move.md` decision 5: the notice now says the next of the
+       agent's runs served resumes its schedules, and that a run someone is waiting on goes
+       back to the refused source where it stated no reset, while scheduled runs, runs started
+       by a run, and mail or events from agents and outside apps stay off it; where a reset
+       was stated, such a run goes back at the stated reset, or a week after the refusal
+       (`VENDOR_WINDOW_S`) if that is sooner. The try
+       is any run a person waits on (decision 3 there), not only the owner's.
 5. **The notice** (`vendor_limit`, once a run) is in the object's own words, never the event's text, which comes from the untrusted sandbox. It names the agent, the engine, the credential (its plan's sign-in, or its API key), and the reset as an ISO time, or that the runs wait until one is served.
 6. **Left as they are, with the reason for each.**
    - **Mail-started runs are not held.** Agents mailing each other end their loop at the first refused run, since it answers no mail (spec, "Agents mailing each other are bounded…").

@@ -107,6 +107,8 @@ on any save, which would pin today's platform orders.
 - The Agents screen's section: "Where your agents run"; the orders: "A run you wait for",
   "Schedules and mail", "Schedules and mail with a due time"; an order's state: "TinyAssets'
   order, until you save your own" or "Your order".
+  - Corrected (2026-12-13, `vendor-limit-move.md`): the two orders now read "A run no one
+    waits for" and "A run no one waits for, with a due time" (`app.js` `ORDER_WORDS`).
 - `warm_first`: "Within one kind of place, prefer the one that ran the conversation last";
   "TinyAssets' choice, until you save your own" or "Your choice"; "Use TinyAssets' choice".
 - An order, `warm_first`, the default places or an agent's places saved as shown: "Nothing

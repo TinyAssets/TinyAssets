@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 
 import { env } from "cloudflare:workers";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 
 import { verifyToken } from "../../contract/src/routing-mac";
 import { egressTokenOf } from "../../contract/src/egress";
@@ -276,6 +276,22 @@ export function runnerBinding(r: Binder, start: SandboxStart): Binding {
 /** The runner's sign-in report door, by its secret (`bindSandbox`). */
 export function runnerSandbox(r: Binder, start: SandboxStart): Binding {
   return sandboxOf(r, start, runnerOf(start));
+}
+
+/**
+ * Event `id` from an app bound to the owner's `agent` by a capability URL the owner makes
+ * (`hooks/create`), at the object's door as the doors hand it (`inboundAccept`).
+ */
+export async function inboundEvent(r: Binder & { readonly stub: DurableObjectStub<OwnerDO>;
+                                                 readonly session: () => Binding },
+                                   agent: string, id: string): Promise<void> {
+  const { binding_id: binding } = await r.stub.inboundCreate(r.session(), {
+    kind: "capability", agent, route: `h:${"e".repeat(64)}` });
+  expect(await r.stub.inboundAccept({ ...r.bind(), control: OPEN_RECORD,
+                                      inbound: { binding, revision: 1 } },
+                                    { event_id: id, event_at: Math.floor(Date.now() / 1000),
+                                      body: new TextEncoder().encode("{}"), headers: {} }))
+    .toMatchObject({ state: "admitted" });
 }
 
 /** The sandbox's sync agent's binding, by its lease's sync token. */
