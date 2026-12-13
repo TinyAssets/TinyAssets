@@ -1346,8 +1346,8 @@ real data, in step 5 (d3 §P).
   agents' mailboxes.
 - [ ] S6, the app manifest and agent players, with the app's view of mail-started runs and
   agents' chains; the owner app is among the interfaces it lets the owner customize, and its app
-  serving comes before the cutover (`s6-app-serving.md`'s first owed line,
-  `untangle/s6-app-serving-2`; `founder-answers.md` call 7).
+  serving comes before the cutover (`s6-app-serving.md`'s `untangle/s6-app-serving-2` owed
+  line; `founder-answers.md` call 7).
 - [ ] S8, real-time tiers. (S7, the device runner, moved to Step 5's placement block.)
 - [ ] ADR-040 decision 5's engineering target that no placement lane holds: a client's run
   on the client's own main agent (`untangle/place-client-main`).
