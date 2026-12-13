@@ -1681,16 +1681,14 @@ describe("the cutover's manifest", () => {
     const manifest = manifestOf({ keep: "docs/decisions", what },
                                 { move: "platform/contract/src/p.ts", to: "platform/owner/src/p.ts",
                                   what });
-    // An import, a constant (owner-bound's form, and in a template), a dynamic import and a
-    // vi.mock, each in its own spelling; a template it cannot read whole (${), and a specifier
-    // of a file that stays, are left as they are.
+    // An import, a constant (owner-bound's form, and in backticks), a dynamic import and a
+    // vi.mock, each in its own spelling; a specifier of a file that stays is left as it is.
     expect(repointed("platform/owner/guards/b.test.ts", [
       'import { P } from "../../contract/src/p.ts";',
       'const P_DOCUMENT = "../../contract/src/p";',
       'const loaded = await import("../../contract/src/p.js");',
       "vi.mock('../../contract/src/p', () => ({}));",
       "const P_PATH = `../../contract/src/p.ts`;",
-      "const P_AT = `../../contract/src/p${suffix}`;",
       'import { Q } from "../../contract/src/q.ts";',
       "the root's mention: contract/src/p.ts"].join("\n"), manifest)).toBe([
       'import { P } from "../src/p.ts";',
@@ -1698,12 +1696,19 @@ describe("the cutover's manifest", () => {
       'const loaded = await import("../src/p.js");',
       "vi.mock('../src/p', () => ({}));",
       "const P_PATH = `../src/p.ts`;",
-      "const P_AT = `../../contract/src/p${suffix}`;",
       'import { Q } from "../../contract/src/q.ts";',
       "the root's mention: owner/src/p.ts"].join("\n"));
     // The moved file's own, from where it now is.
     expect(repointed("platform/owner/src/p.ts", 'import { L } from "./limits.ts";', manifest))
       .toBe('import { L } from "../../contract/src/limits.ts";');
+    // A template it cannot re-point, whose fixed head resolves into a moved path, is refused;
+    // one whose head resolves into none is left as written.
+    expect(() => repointed("platform/owner/guards/b.test.ts",
+                           "const P_AT = `../../contract/src/p${suffix}`;", manifest))
+      .toThrow("holds the template `../../contract/src/p${...}`, which may name " +
+               "platform/contract/src/p.ts");
+    expect(repointed("platform/owner/guards/b.test.ts", "const Q = `../../contract/src/q${x}`;",
+                     manifest)).toBe("const Q = `../../contract/src/q${x}`;");
     expect(() => repointed("docs/decisions/x.md", "contract/src/p.ts", manifest))
       .toThrow("docs/decisions/x.md is under the keep of docs/decisions, left as written");
   });

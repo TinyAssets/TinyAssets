@@ -248,7 +248,10 @@ export function moves(of: Manifest = MANIFEST): Map<string, string> {
  * to a moved file, with its extension or without, and each of a moved file's own, from where the
  * file now is, each spelled as it was (no extension, `.ts` or `.js`); and every other mention of
  * a moved path, from the repository root or from `platform/`. It refuses a path under a `keep`
- * (history, `docs/decisions` among them), left as written.
+ * (history, `docs/decisions` among them), left as written; and a template literal it cannot
+ * re-point, whose fixed head before `${` resolves, from where the file was, into a moved path,
+ * or any such template of a moved file's own, so the cutover is told rather than left a dead
+ * path.
  */
 export function repointed(path: string, text: string, of: Manifest = MANIFEST): string {
   const keep = PHASES.flatMap((phase) => of.phases[phase].entries)
@@ -260,6 +263,15 @@ export function repointed(path: string, text: string, of: Manifest = MANIFEST): 
   const moved = moves(of);
   const was = new Map([...moved].map(([from, to]) => [to, from]));
   const own = was.has(path);
+  for (const [, head] of text.matchAll(/`(\.\.?\/[^`$\\\n]*)\$\{/g)) {
+    const at = posix.join(posix.dirname(was.get(path) ?? path), head!);
+    const into = [...moved.keys()].find((each) => each.startsWith(at));
+    if (own || into !== undefined) {
+      throw new Error(`${path} holds the template \`${head}\${...}\`, which may name ` +
+                      `${into ?? "a path its move breaks"}: a move re-points no template, so ` +
+                      "name the file whole");
+    }
+  }
   const imports = text.replace(/(["'`])(\.\.?\/[^"'`$\\\n]*)\1/g,
                                (literal, quote: string, specifier: string) => {
     const target = posix.join(posix.dirname(was.get(path) ?? path), specifier);

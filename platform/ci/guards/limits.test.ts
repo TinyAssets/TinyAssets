@@ -54,11 +54,13 @@
  *   source, config and the audit read through the kit's scoped move rule (`repointed`).
  *
  * A finding neither tied nor listed fails, naming its file, line and value; so does a row or an
- * entry that names nothing in source, a tied number no marker names, a named figure that does
- * not read its number, a marker naming nothing tied or standing before no figure, a class the
- * audit does not define, an owed branch no owed line names, and a number both tied and
- * listed. The audit keeps no count of its rows or names: each would be a copy of the table the
- * guard reads.
+ * entry naming a constant, field or key its file does not hold, a tied number no marker names,
+ * a named figure that does not read its number, a marker naming nothing tied or standing before
+ * no figure, a class the audit does not define, an owed branch no owed line names, and a number
+ * both tied and listed. A row whose Where cell names no constant or key path, only prose, ties
+ * nothing and is read for nothing but its class (`limits-guard.md`, rows that tie nothing).
+ * The audit keeps no count of its rows or names: each would be a copy of the table the guard
+ * reads.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join, posix } from "node:path";

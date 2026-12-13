@@ -169,7 +169,7 @@ lacked.
   of the tables the guard reads, so neither the audit nor this log keeps one.
 - Every name that bounds nothing a user does listed as no cap, by kind (a record's name covers
   its fields).
-- `GATEWAY_WAITERS` a new row (above).
+- `GATEWAY_WAITERS` a new row (below).
 - `MAX_INTENT_CHUNKS`' and `INTENT_TTL_S`' reasons say 40,000 MiB, and the upload at 1 MB/s
   41,943 s, about 11 hours 39 minutes.
 
@@ -390,8 +390,11 @@ literal that starts `./` or `../` and resolves, from where its file was, to a mo
 the extension or without, spelled as it was (no extension stays none, `.js` stays `.js`), and
 each of a moved file's own; any other specifier is left as it is. The cutover guard's test
 holds the constant, a dynamic import, a `vi.mock`, a staying file's specifier and the keep,
-and from review 6320479407 a constant in backticks, re-pointed, and a template with `${`,
-left as written.
+and from review 6320479407 a constant in backticks, re-pointed. A template whose fixed head
+before `${` resolves into a moved path, or any such template of a moved file's own, it
+refuses (review 6320579608), as it refuses a keep: no move can re-point it, so the cutover
+is told rather than left a dead path. One whose head resolves into no moved path is left as
+written. No file that stays holds such a template today.
 
 Run over the real tree's files for the three moves (1,532 files, the `keep`s and what the
 cutover deletes left out), the new rule against the one before:
@@ -412,6 +415,40 @@ derives it: it is the shortest a client is known to wait for one tool call's ans
 SDK's default request timeout, Claude Code's per-request timer, ChatGPT's connectors), as
 `contract/src/limits.ts` says. It is now `timing`, named in the audit's timing kind; the
 audit keeps no counts, so none moves.
+
+### Rows that tie nothing (review 6320579608)
+
+A row whose Where cell names a file and then prose, no constant or key path, ties nothing,
+and the guard reads nothing of it: the review found `doors/src/config.ts` consent freshness,
+600 s, false (no such bound there; the 600 s is `SIGN_IN_MAX_AGE_S`, applied at
+`doors/src/authorize.ts`, already tied by its row). The rows written so, each checked:
+- **Folded and deleted:** the consent's freshness into `SIGN_IN_MAX_AGE_S`' row; "a declared
+  model record ... as the owner's" into `PRICE_MAX`' row, of the same file and constants.
+- **Corrected:** the host's 253 is a literal in `contract/src/policy-document.ts` and
+  `contract/src/wake-records.ts`, not `owner/src/network.ts`; already on the
+  `untangle/limits-literals` owed line, which the row now cites.
+- **Named and tied:** `EGRESS_BODY_MAX` in the metered call's, the `/api` and owner-surface
+  bodies' and the inbound event's rows; `RUNS_CEILING` in the run pool's; `FRAME_UNITS_MAX` in
+  the failed CLI's stderr's; `EXPORTS_OPEN` in the backup generations'. Each now fails on a
+  wrong figure.
+- **True, still tying nothing** (held to their sources by hand): the tiers' and the
+  sandbox ceilings' figures, which `deploy/control.json` holds (`tiers`,
+  `sandbox_runtime_ceiling_s`, `sandbox_concurrency_ceiling`; the storage figures are decimal
+  GB, a unit the guard does not render); the open uploads' bytes and the garbage past the
+  storage figure (that figure itself); one live run a conversation (a queue, no number); code
+  mode's default (off, no number); the E2B disk (measured on the template); the OAuth
+  provider's metadata fetch and a Durable Object's soft limit (the vendors', no number of
+  ours); a data key's 2^32 seals (NIST's, no counter in source).
+
+The review asked the guard to fail any row that ties no number unless its bound is a literal
+on the `untangle/limits-literals` line. The research found that one rule does not close the
+class: the last group can neither name a number of ours nor stand on that line truthfully, so
+the guard would need a second exit (a bound outside our source, or one with no number), or
+those rows would leave the six-cell table for prose. Per Fact 14 that choice is reported before
+it is built; the guard's header says what a row naming no constant does today.
+
+`POLL_MAX` (`doors/src/device.ts`, 4 KiB) was listed as `derived` but derives from nothing: it
+has its own technical-ceiling row, as `AUTHORIZE_BODY_MAX` has.
 
 ### Mutation runs
 
@@ -466,6 +503,8 @@ numbers (failing first).
 | the keep check taken out of `repointed`, a decision log fed to it (review 6320239564) | fails: `expected [Function] to throw an error`, the cutover check's assertion that `repointed` refuses `docs/decisions/untangle-2026-11/limits-guard.md` |
 | `repointed` held to `from` clauses again (review 6320352831) | fails: the cutover guard's test, `expected 'import { P } from "../src/p.ts";\ncon…' to be 'import { P } from "../src/p.ts";\ncon…'`: the constant, the dynamic import and the `vi.mock` left at their old paths |
 | the backtick dropped from `repointed`'s quote class (review 6320479407) | fails: the cutover guard's test, `- const P_PATH = \`../src/p.ts\`;` / `+ const P_PATH = \`../../owner/src/p.ts\`;`: the literal left to the root-path pass |
+| the template refusal taken out of `repointed` (review 6320579608) | fails: the cutover guard's test, `expected [Function] to throw an error` |
+| `FRAME_UNITS_MAX`' stderr row written "16 Ki units"; the `/api` body's "8 MiB" (review 6320579608) | fails: `FRAME_UNITS_MAX is 32768, so its figure reads 32 Ki, not 16`; `EGRESS_BODY_MAX is 16777216, so its figure reads 16 MiB, not 8` |
 
 The guard's own tests hold the rest: a renamed constant's changed value, a number both tied and
 listed, an entry naming nothing, a row naming a constant through the file that imports it, a
