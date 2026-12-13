@@ -60,27 +60,28 @@
  *      `unknown`, `{}`, `object`, a function type of ours for `dispatch`; a package's type so only
  *      where the value itself opens, not a `ServerResponse` taken as a stream), or lacks one of its
  *      openers, or holds it as no opener (an `EventEmitter` or `Object`, for a value that itself
- *      opens; a type parameter with no bound, a type of ours: `{ request(o): Promise<unknown> }`
- *      for an undici `Agent`); a type of ours that lacks a member which carries it; an index
- *      signature that takes such a member as a type that loses it (`Record<string, unknown>`); a
- *      member of ours, a package type's type argument, or an element, index or answer that loses
- *      one in turn, past four levels any that carries; a union with any member it fits that loses
- *      it (any member, where it fits none); or a callback of ours a package hands one, or a written
- *      function so handed (`calledBack`, a rest parameter taking each from its place on), one
- *      wrapped in casts taken as its outermost cast is (`castOuter`), so its own parameters are
- *      read. None where its own type flows on (`const p = pool`), a pattern with no type reads it,
- *      at `satisfies`, where it is awaited, or where it is taken as a type of its own package's
- *      that declares each of its openers (a `Dispatcher` parameter, not Electron's `BaseWindow` for
- *      a `BrowserWindow`): its openers are counted where called. And, carrying or not, a value
- *      taken as a type that can open or hands a carrier (`canOpen`, `hands`) without the compiler's
- *      check: an `any`, or a `never` written or cast (`h as never`, `h: never`; not a call's
- *      answer, as `maybe ?? fail("closed")`), each of which fits every type (`pool.on("connect",
- *      h)` for an `h: any`, `pool.compose(h as any)`); or a value that carries nothing cast down to
- *      one (`narrows`: the type taken fits the value's and the value's does not fit it, a generic
- *      type read as its bound), which the compiler allows only through a cast, whatever the
- *      value's type: a catch's `(e as typeof fetch)(url)`, or the same through `object`, `{}`,
- *      `Object`, `Function`, `{ name: string }` or a `T`. Opting out of typing where a value opens
- *      or a package hands one is a reach.
+ *      opens; a generic type (`generic`) with no bound, a type of ours: `{ request(o):
+ *      Promise<unknown> }` for an undici `Agent`); a type of ours that lacks a member which carries
+ *      it; an index signature that takes such a member as a type that loses it (`Record<string,
+ *      unknown>`); a member of ours, a package type's type argument, or an element, index or answer
+ *      that loses one in turn, past four levels any that carries; a union with any member it fits
+ *      that loses it (any member, where it fits none); or a callback of ours a package hands one,
+ *      or a written function so handed (`calledBack`, a rest parameter taking each from its place
+ *      on), one wrapped in casts taken as its outermost cast is (`castOuter`), so its own
+ *      parameters are read. None where its own type flows on (`const p = pool`), a pattern with no
+ *      type reads it, at `satisfies`, where it is awaited, or where it is taken as a type of its
+ *      own package's that declares each of its openers (a `Dispatcher` parameter, not Electron's
+ *      `BaseWindow` for a `BrowserWindow`): its openers are counted where called. And, carrying or
+ *      not, a value taken as a type that can open or hands a carrier (`canOpen`, `hands`) without
+ *      the compiler's check: an `any`, or a `never` written or cast (`h as never`, `h: never`; not
+ *      a call's answer, as `maybe ?? fail("closed")`), each of which fits every type
+ *      (`pool.on("connect", h)` for an `h: any`, `pool.compose(h as any)`); or a value that carries
+ *      nothing cast down to one (`narrows`: the value's type as written does not fit the type
+ *      taken, a `T` kept as `T | Agent` being no cast, and the type taken fits the value's read as
+ *      its bound), which the compiler allows only through a cast, whatever the value's type: a
+ *      catch's `(e as typeof fetch)(url)`, or the same through `object`, `{}`, `Object`,
+ *      `Function`, `{ name: string }` or a `T`. Opting out of typing where a value opens or a
+ *      package hands one is a reach.
  *   3. A network value the compiler never typed, allowed nowhere ("type it"): the runtime's
  *      opener on an `any` receiver (`(globalThis as any).fetch`, a page's undeclared
  *      `window.fetch`) or undeclared (a page's `XMLHttpRequest`); a module loaded untyped
@@ -841,11 +842,13 @@ function opening(member: ts.Symbol, at: Compiled): boolean {
 }
 
 /**
- * `type` without `null` and `undefined`, where it is a union: the compiler's own answer for a
- * type parameter is the intersection `T & {}`, which would hold `T` again.
+ * `type` without `null` and `undefined`, where it is a union with no generic member (`generic`):
+ * the compiler's own answer for a generic is the intersection `T & {}`, which a `T` does not fit
+ * (`T | Agent` would lose the `T` a value of it fits), so such a union is read as written, its
+ * `null` or `undefined` member opening nothing.
  */
 const defined = (type: ts.Type, checker: ts.TypeChecker): ts.Type =>
-  type.isUnion() ? checker.getNonNullableType(type) : type;
+  type.isUnion() && !type.types.some(generic) ? checker.getNonNullableType(type) : type;
 
 /**
  * Whether `type` is generic: a type parameter (`P extends Dispatcher`), an indexed access
@@ -953,17 +956,17 @@ const canOpen = (type: ts.Type, at: Compiled): boolean =>
   within(type, OPENS, (each) => opensItself(each, at), at.checker);
 
 /**
- * Whether a value of `source` taken as `target` is narrowed unchecked, a cast down: `target` fits
- * `source` and `source` does not fit `target` (`unknown`, `object`, `{}`, `Object`, `Function` or
- * `{ name: string }` cast to `typeof fetch`), a generic type read as its bound (`boundOf`; one
- * with none, a `T` or a `T[K]` of an unbound `T`, as `unknown`). The compiler lets no value narrow
- * so but through a cast, so this is where a value the guard was not shown comes back as one that
- * opens.
+ * Whether a value of `source` taken as `target` is narrowed unchecked, a cast down: `source` does
+ * not fit `target` as written (a value the compiler takes with no cast is narrowed by nothing: a
+ * `T` kept as `T | Agent`), and `target` fits `source` read as its bound (`boundOf`; one with
+ * none, a `T` or a `T[K]` of an unbound `T`, as `unknown`): `unknown`, `object`, `{}`, `Object`,
+ * `Function` or `{ name: string }` cast to `typeof fetch`. The compiler lets no value narrow so but
+ * through a cast, so this is where a value the guard was not shown comes back as one that opens.
  */
 function narrows(source: ts.Type, target: ts.Type, checker: ts.TypeChecker): boolean {
   const from = boundOf(source, checker);
-  return from === undefined
-    || (checker.isTypeAssignableTo(target, from) && !checker.isTypeAssignableTo(from, target));
+  return !checker.isTypeAssignableTo(source, target)
+    && (from === undefined || checker.isTypeAssignableTo(target, from));
 }
 
 /**
@@ -1023,7 +1026,7 @@ const hands = (type: ts.Type, at: Compiled): boolean => within(type, HANDERS, (e
  * ours for undici's `dispatch`; a package's type only where `source` itself opens, `opensItself`,
  * as a package's type holds what it holds as its own), lacks a member that opens on `source`, or
  * holds it as one that does not (`Object` or an `EventEmitter`, for a `source` that itself opens:
- * one of ours that holds a carrier only in a member is not seen so; a type parameter with no bound,
+ * one of ours that holds a carrier only in a member is not seen so; a generic type with no bound,
  * our `{ request(o): Promise<unknown> }` for an undici `Agent`); where a type of ours lacks a
  * member that carries it, or an index signature takes one as a type that loses it; where a member
  * that carries it, a type argument or an answer is taken so; or where a function of ours is handed
@@ -1856,6 +1859,7 @@ describe("the no-model-call guard", () => {
         "  (f as typeof fetch)(u);",
         "export const picked = <T, K extends keyof T>(u: string, t: T, k: K) =>",
         "  (t[k] as typeof fetch)(u);",
+        "export const slotted = <T>(x: T) => { const slot: T | Agent = x; return slot; };",
       ].join("\n"),
       "gateway/src/probe-taint.ts": [
         take("createModels"),

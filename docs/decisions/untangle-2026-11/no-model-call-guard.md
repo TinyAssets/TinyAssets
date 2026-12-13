@@ -155,21 +155,22 @@ so it cannot single out `meter.ts`.
      `dispatch`), where it is ours, or where the value itself opens (`opensItself`) if it is a
      package's, since a package's type holds what it holds as its own (a `ServerResponse`
      taken as a stream is none); or it lacks one of the value's openers, or holds it as no
-     opener (an `EventEmitter` or `Object`, for a value that itself opens; a type parameter with no
-     bound, a type of ours: `{ request(o): Promise<unknown> }` for an undici `Agent`); or it is ours
-     and lacks a member that carries one; or its index signature takes such a member as a type that
-     loses it (`Record<string, unknown>` takes `pool` as `unknown`: `slotOf`); or a member of ours,
-     a package type's type argument, or an element, index or answer loses one in turn; or it is a
-     union with any member the value fits that loses one (every member, where it fits none: a callee
-     may narrow to any it fits); or it is a type parameter whose bound loses one; or a package hands
-     a carrier to a callback of ours, or to a function written in place, whose parameter loses it
-     (`calledBack`), a rest parameter taking each value from its place on (`(...a: any[]) => void`
-     takes a `Dispatcher[]` as `any`). A function written in place and cast is taken as its
-     outermost cast is (`castOuter`), so its own parameters are read and the hit names it:
-     `pool.on("connect", ((o, t) => ...) as any)` is `(o: any, t: any) => any handed on`, and the
-     cast is no second reach (review 6320219535). A package's type is read no deeper than its type
-     arguments, since what it holds it holds as its own types. A pair is asked once, and past four
-     levels a carrier counts, the side that misses nothing.
+     opener (an `EventEmitter` or `Object`, for a value that itself opens; a generic type
+     (`generic`) with no bound, a type of ours: `{ request(o): Promise<unknown> }` for an undici
+     `Agent`); or it is ours and lacks a member that carries one; or its index signature takes such
+     a member as a type that loses it (`Record<string, unknown>` takes `pool` as `unknown`:
+     `slotOf`); or a member of ours, a package type's type argument, or an element, index or answer
+     loses one in turn; or it is a union with any member the value fits that loses one (every
+     member, where it fits none: a callee may narrow to any it fits); or it is a generic type
+     (`generic`) whose bound loses one; or a package hands a carrier to a callback of ours, or to a
+     function written in place, whose parameter loses it (`calledBack`), a rest parameter taking
+     each value from its place on (`(...a: any[]) => void` takes a `Dispatcher[]` as `any`). A
+     function written in place and cast is taken as its outermost cast is (`castOuter`), so its own
+     parameters are read and the hit names it: `pool.on("connect", ((o, t) => ...) as any)` is `(o:
+     any, t: any) => any handed on`, and the cast is no second reach (review 6320219535). A
+     package's type is read no deeper than its type arguments, since what it holds it holds as its
+     own types. A pair is asked once, and past four levels a carrier counts, the side that misses
+     nothing.
    - **An opt-out** (review 6320219535): an `any` or a `never` taken as a type that can open
      or hands a carrier (`canOpen`, `hands`: a `connect` listener, a `compose` interceptor, a
      `Dispatcher` parameter, or, review 6320750238, a type that opens, as `typeof fetch`)
@@ -178,8 +179,9 @@ so it cannot single out `meter.ts`.
      `h: never`), not where a call answers it: `accountOf(...) ?? fail("closed")`, with
      `fail(): never`, hands nothing on (review 6320894978). And a value that carries nothing
      counts where it is cast down to such a type (`narrows`, review 6320990701's one rule,
-     replacing round 14's list of opaque source types): the type taken fits the value's, and the
-     value's does not fit it, a generic type read as its bound (`boundOf`). The compiler allows that only
+     replacing round 14's list of opaque source types): the value's type as written does not fit
+     the type taken (a `T` kept as `T | Agent` is no cast, review 6321262833), and the type taken
+     fits the value's read as its bound (`boundOf`). The compiler allows that only
      through a cast, whatever the value's type, so it fails closed: a catch's
      `(e as typeof fetch)(url)`, and `object`, `{}`, `Object`, `Function`,
      `{ name: string }` and a `T` cast to `typeof fetch`, each count, with
