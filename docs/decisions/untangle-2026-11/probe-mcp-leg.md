@@ -158,9 +158,9 @@ install bundle does take `sources/src/schema.ts` (through `core/engine-env.ts` a
 `sources/src/run-env.ts`), but what this PR changes there is an interface's two fields and their doc
 comment, which esbuild erases (it keeps no comment but its file-path markers, and `build/bundle.mjs`
 sets `legalComments: "none"`), so its bytes stay, and the tag does not move. The runner bundle
-carries the records, and the probes bundle carries the probe, so both digests move. The next deploy
-needs a pair check of the merged pair, then the pin PR (`passed.json`; the runner's pair is
-`pairTag`'s from the tree), as `template-pin.md` built it.
+carries the records, and the probes bundle carries the probe, so both digests move. So the merged
+pair took a pair check, run 49073124450, and this PR pins it (`passed.json`; the runner's pair is
+`pairTag`'s from the tree), as `template-pin.md` built it (Owed, below).
 
 ## Found while building
 
