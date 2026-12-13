@@ -361,9 +361,15 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
     `untangle-2026-11/workerd-node-wait.md`); no
     wait in the look is shown to hang; the guards run in their own leg, unproven, its proof owed
     (#6089; `untangle-2026-11/sandbox-stall-1005.md`).
-  - [ ] `budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
+  - [x] ~~`budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
     the factor set from their usual runners' variance; again right after the cutover, whose
-    edit leaves `ci/guards` a deleted test's figure (`untangle/budgets-remeasure`).
+    edit leaves `ci/guards` a deleted test's figure (`untangle/budgets-remeasure`).~~ Every
+    figure re-measured from three merge-group runs and the factor 4 to 2.75; a guard holds the
+    file to one measurement; `platform-tests`, `platform-checks` and `platform-sizes`' watchdogs
+    are 30, the queue's ceiling, where 6 x their slowest is more
+    (`untangle-2026-11/budgets-remeasure.md`).
+  - [ ] `budgets.json` re-measured right after the cutover's run, whose edit leaves `ci/guards`
+    a deleted test's figure (`untangle/budgets-after-cutover`).
   - [x] ~~The memory legs and the doors' browser test keep workerd's storage on the runner's
     disk, which their time bounds (the memory legs' scaled by CPU alone, the browser test's
     fixed) do not cover, as the Vitest runs' did until `untangle/ci-runner-drift`
@@ -895,8 +901,14 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     `untangle/desktop-pairing`, `desktop-pairing.md`); keep-awake by the owner's setting
     (done in `untangle/desktop-keep-awake`, `desktop-keep-awake.md`); folder grants one at a
     time (done in `untangle/desktop-folders`, `desktop-folders.md`, and the agent's being told
-    which it has in `untangle/desktop-folders-told`, `desktop-folders-told.md`); and the signed
+    which it has in `untangle/desktop-folders-told`, `desktop-folders-told.md`); a run's scratch
+    on the computer (done in `untangle/device-scratch`, `device-scratch.md`); and the signed
     release, owed in `desktop-release.md` to `untangle/desktop-release-signed`.
+    - [ ] A device's scratch cleared when its disk is low, by the sandbox's rule, the owner and
+      agent told, the pruning taking the place's `Layout` and naming each agent's folder by
+      `scratchOf` (`untangle/device-scratch-clear`, owed in `device-scratch.md`).
+    - [ ] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
+      needs (`untangle/home-tmp-image`, owed in `device-scratch.md`).
   - [x] PL7, the vendors' own agents take runs: a run handed to a main agent (attended to a
     push one, schedules and mail to the owner's own agents by the unattended orders) as mail
     held until it acks, its reply the run's result, each wake record's `can`, `due`, an unread

@@ -127,10 +127,14 @@ build host (4 cores, load average 10 to 38 from other sessions), its calibration
   `workerd-node-wait.md`), beside the
   guards' template files, which now run in their own leg, unproven, its proof owed in
   `untangle-2026-11/sandbox-stall-1005.md` (#6089).
-- [ ] `budgets-variance.md` item 7, whole: re-measure `budgets.json` over the next three
+- [x] ~~`budgets-variance.md` item 7, whole: re-measure `budgets.json` over the next three
   merge-group runs after this merges (`live:` three merge-group runs after #6085), then set the
   factor from their usual runners' own variance (4 now; about 2.2 times measured would cover
   it). Re-measure again right after the cutover's run: its `budgets.json` edit leaves
   `ci/guards` at 4,739 ms from the deleted `cutover.test.ts`, with no `test` key, though
   `Slowest` declares one; nothing reads `test`, and the file is cast, so nothing breaks
-  meanwhile (`untangle/budgets-remeasure`).
+  meanwhile (`untangle/budgets-remeasure`).~~ Done in part
+  (`untangle-2026-11/budgets-remeasure.md`): one `node ci/budgets.mjs` call over merge-group
+  runs 49151118460, 49156156727 and 49158478547 re-measured every figure (reference 21.37 ms),
+  and the factor is 2.75, 2.2 with a fifth to spare. The re-measure after the cutover's run
+  is owed anew there (`untangle/budgets-after-cutover`).
