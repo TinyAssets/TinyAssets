@@ -52,6 +52,8 @@ in 5000ms"; in job 150789115023 "starts nothing when no sandbox numbers were eve
   (`desktop/runner/capacity.test.ts:236`'s `until` and its two inline 5 s loops,
   `device.test.ts:246`'s `until` at 10 s) use the shared deadline (`ci/deadline.ts`) instead of
   their own `Date.now()` budgets. Done (#6046).
-- [ ] process/budgets-remeasure: re-measure the sandbox/workerd medium budget with
+- [x] process/budgets-remeasure: re-measure the sandbox/workerd medium budget with
   `node ci/budgets.mjs` (`ci/budgets.json` records a slowest test of 192 ms; the carry-out test
-  takes about 3 s on CI).
+  takes about 3 s on CI). Done (#6085): `node ci/budgets.mjs` over CI run 49109885491
+  re-measured every figure, sandbox/workerd 192 to 2,678 ms; the merge-group re-measure left
+  is owed in `ci-timeouts.md` (`untangle/budgets-remeasure`).
