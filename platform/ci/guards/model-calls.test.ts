@@ -13,7 +13,8 @@
  *   `rules`) is none: the sandbox Worker's is the runner's bundle, built from the runner's
  *   sources, which are read as themselves. Operator tools are none, run neither on a Worker
  *   nor on the owner's computer: a computer's build scripts (`desktop/build/`, at a release,
- *   on CI), the deploy kit (`deploy/`, from a manual workflow) and the cutover's importer
+ *   on CI) but one an `OUTSIDE` script reaches (`runner.mjs`, which the installer's release
+ *   builder imports), the deploy kit (`deploy/`, from a manual workflow) and the cutover's importer
  *   (`import/`, run by an operator in the window).
  * - **pi-ai's imports**: each value a file takes of pi-ai, by name (a namespace, default or
  *   `export *` takes every name, `*`). A type import runs nothing.
@@ -1229,7 +1230,7 @@ function untypedLoad(node: ts.Node, checker: ts.TypeChecker): string | null {
   const answer = checker.getTypeAtLocation(node);
   return loads && specifier !== undefined && (!ts.isStringLiteralLike(specifier)
     || any(dynamic ? checker.getAwaitedType(answer) ?? answer : answer))
-    ? `${dynamic ? "import" : node.expression.getText()}(${specifier.getText()})` : null;
+    ? `${node.expression.getText()}(${specifier.getText()})` : null;
 }
 
 /**
