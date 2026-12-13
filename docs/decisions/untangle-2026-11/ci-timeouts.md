@@ -49,13 +49,19 @@ merge-queue runners. Research first (Fact 14), read-only: the Actions REST API (
    median round. One PR run stands in for `budgets-variance.md` item 7's three merge-group
    runs, since no merge-group run carries the median round until this merges; their re-measure
    and item 7's second half, the factor, are owed below. Its legs read 14.7 to 27.8 ms,
-   so the reference is 22.6 ms (34 before). Figures that grew since 2026-11-15 rose:
-   `sandbox/guards` 3,822 to 7,326 ms (`answer-reads.test.ts`), `sandbox/workerd` 192 to 2,678
-   (a carry-out test that sat on the floor), `desktop/runner` 500 to 2,507, `deploy/guards`
-   383 to 2,000, `ci/guards`, `contract/guards`, `gateway/workerd` and `owner/guards` by 10 to
-   25%; `import/guards`, `sandbox/runner` and `ci/workerd` fell. At speed 1 the doors' budget
-   stays 14 s. The re-measure names `ci/guards/cutover.test.ts` as the ci guards' slowest, a
-   file the cutover deletes, so `cutover.json`'s `budgets.json` edit now cuts that line too.
+   so the reference is 22.6 ms (34 before). Every figure moved (ms, before to after). Rose:
+   `sandbox/guards` 3,822 to 7,326 (`answer-reads.test.ts`), `sandbox/workerd` 192 to 2,678
+   (a carry-out test that sat on the floor), `desktop/runner` 500 to 2,507 and `desktop/guards`
+   100 to 401 (both estimates before), `deploy/guards` 383 to 2,000, `sources/guards` 231 to
+   571, `large` 62,004 to 70,375, `ci/guards` 3,883 to 4,739, `contract/guards` 4,643 to 5,503,
+   `owner/guards` 2,461 to 2,996, `gateway/workerd` 4,139 to 4,687, `gateway/guards` 564 to
+   653, `owner/workerd` 21,334 to 21,571, `files/guards` 1,227 to 1,238, `codemode/guards` 93
+   to 96, `starter/guards` 5 to 6. Fell: `import/guards` 9,694 to 8,427, `sandbox/runner`
+   11,563 to 10,892, `ci/workerd` 1,033 to 205, `codemode/workerd` 972 to 829, `doors/guards`
+   1,858 to 1,771, `files/workerd` 212 to 192, `doors/workerd` 3,388 to 3,382. At speed 1 the
+   doors' budget stays 14 s. The re-measure names `ci/guards/cutover.test.ts` as the ci
+   guards' slowest, a file the cutover deletes, so `cutover.json`'s `budgets.json` edit now
+   cuts that line too.
 Weighed: a higher factor or floor (a 5-times runner needs about 20 times, losing what 4 times
 catches on every usual run: `budgets-variance.md` item 3); a smaller pool (the slow runners
 are slow from `npm ci` on, before a test; fewer workers slow every leg); the workload on all
