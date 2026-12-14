@@ -250,6 +250,29 @@ async function source(): Promise<{ o: Owner; gen: Generated; ns: string; rows: s
 }
 
 describe("a restore", () => {
+  it("leaves a lost owner empty when recording the restore fails, so begin can retry", async () => {
+    const o = await owner();
+    const gen = await generate(o.stub);
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const asked = { namespace: space!["ns"] as string, gen: gen.gen };
+    const stub = await lose(o);
+    const binding = platform(o.name);
+    await sqlIn(stub, "CREATE TRIGGER fail_restore_begin BEFORE INSERT ON owner_restore " +
+                      "BEGIN SELECT RAISE(ABORT, 'restore record interrupted'); END");
+    const error = await runInDurableObject(stub, (instance: OwnerDO) =>
+      instance.restoreBegin(binding, asked).then(() => null, (err: unknown) => String(err)));
+    expect(error).toContain("restore record interrupted");
+    await sqlIn(stub, "DROP TRIGGER fail_restore_begin");
+    expect(await sqlIn(stub, "SELECT ns IS NULL AS empty, data_key IS NULL AS unkeyed " +
+                             "FROM file_space")).toEqual([{ empty: 1, unkeyed: 1 }]);
+    expect(await sqlIn(stub, "SELECT step FROM owner_restore")).toEqual([]);
+    const begin = () => stub.restoreBegin(binding, asked);
+    expect(await begin()).toEqual({ step: "index", done: false });
+    expect(await begin()).toEqual({ step: "index", done: false });
+    expect(await sqlIn(stub, "SELECT ns, gen, step FROM owner_restore"))
+      .toEqual([{ ns: asked.namespace, gen: gen.gen, step: "index" }]);
+  });
+
   it("reads a production-shaped owner back into its own object, every table and counter as " +
      "at E, every chunk read back, nothing put to R2 and no row in an answer", async () => {
     const { o, gen, ns, rows, counters, usage } = await source();
