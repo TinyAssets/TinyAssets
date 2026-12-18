@@ -10,27 +10,31 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import { TIERS, writeControl } from "../../ci/fixtures";
+import type { Vendor } from "../../contract/src/apps";
 import { nativeId } from "../../contract/src/binding";
 import type { Binding } from "../../contract/src/binding";
+import { PLACE_BYTES } from "../../contract/src/limits";
 import { DUE_PASSED, RESERVED_MESSAGE_ID } from "../src/ledger";
-import { HANDOFF_MISSES, type RunReceipt } from "../src/runs";
+import { HANDOFF_MISSES, MODEL_CHOSEN, type RunReceipt } from "../src/runs";
 import { gated, type Gated } from "./gateway-support";
 import { dm, MCP, MUSE, signedIn, subscription } from "./ledger-support";
 import {
   ALL_SCOPES, defineAgent, OPEN_RECORD, ownerPlaces, ownerRun, ownerWaits, runBinding,
 } from "./runs-support";
-import { drainDue, failure } from "./support";
+import { drainDue, failure, storesOn } from "./support";
 
 /** Claude Code on the owner's plan, which no sandbox here has signed in. */
 const MAIN = Object.freeze({ engine: "claude-code", scopes: ALL_SCOPES });
 
 /**
  * The owner's Muse: admitted, its grant full (so it is the owner's `main`, as a grant is until
- * the owner names another), and registered as a pull agent, or by `method`. Its binding, and
- * its agent id.
+ * the owner names another), and registered as a pull agent, or by `method`; its sign-in named
+ * `vendor`, or none. Its binding, and its agent id.
  */
-async function ownMuse(r: Gated, method = "pull"): Promise<{ client: Binding; agent: string }> {
-  const admitted = r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn() });
+async function ownMuse(r: Gated, method = "pull", vendor: Vendor | null = null):
+    Promise<{ client: Binding; agent: string }> {
+  const admitted = r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn(),
+                            ...vendor === null ? {} : { vendor } });
   await r.stub.outsideAgents(admitted);
   const { revision } = (await r.stub.grantList(r.bind())).clients
     .find((entry) => entry.client === MUSE.client)!;
@@ -166,15 +170,84 @@ describe("a run handed to the owner's own AI app's agent", () => {
       .toEqual([{ state: "replied", failed_reason: null }]);
   });
 
+  it("is named by its AI app, its client's vendor, and says whether that agent has read it",
+     async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    // Muse's sign-in named it by its own name, which no host verified.
+    const muse = await ownMuse(r, "pull", { id: "muse", verified: false });
+    const named = { place: `main:${muse.agent}`, app: "Meta Muse", app_verified: false };
+    expect((await r.stub.agentModel(r.bind(), { agent_id: "main" })).unattended)
+      .toMatchObject(named);
+    const run = await scheduled(r, "the morning brief");
+    const listed = async () => (await r.stub.runList(r.bind(), {})).runs[0];
+    expect(run).toMatchObject({ ...named, handoff_read: false });
+    expect(await listed()).toMatchObject({ ...named, handoff_read: false });
+    // The owner's notice of where its runs go names the app, never the agent's id.
+    const chosen = (await r.stub.noticeList(r.bind())).notices
+      .filter(({ type }) => type === MODEL_CHOSEN).map(({ detail }) => detail);
+    expect(chosen).toEqual([expect.stringContaining(
+      "in your Meta Muse agent (its own name, not verified)")]);
+    expect(chosen.join()).not.toContain(muse.agent);
+    // Muse reads it at its own pass: read, and not answered yet.
+    const [handed] = (await r.stub.mailboxRead(muse.client, { limit: 10 })).messages;
+    expect(await status(r, run)).toMatchObject({ ...named, handoff_read: true });
+    expect(await listed()).toMatchObject({ ...named, handoff_read: true });
+    // Answered: no hand-off stands from its reply on, before the lane's pass settles the run.
+    // The reply's alarm is held in the same turn, so no pass settles it before it is read.
+    await r.in(async (instance, state) => {
+      await instance.roomPost(muse.client, { room_id: handed!.room_id, body: "Nothing due.",
+                                             client_message_id: "done",
+                                             parent_id: handed!.message_id });
+      await state.storage.deleteAlarm();
+    });
+    expect(await status(r, run)).toMatchObject({ ...named, state: "running", handoff_read: null });
+    expect(await listed()).toMatchObject({ ...named, state: "running", handoff_read: null });
+    // The run settles, still on Muse, once the lane's pass runs.
+    await r.in((_instance, state) => state.storage.setAlarm(Date.now()));
+    await lanePass(r);
+    expect(await status(r, run)).toMatchObject({ ...named, state: "succeeded",
+                                                 handoff_read: null });
+  });
+
+  it("is named by its client's sign-in alone, never by the delivery method it registered",
+     async () => {
+    // A verified Claude sign-in that registered ChatGPT's own delivery method is Claude.
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    const claude = await ownMuse(r, "mcp_event", { id: "claude", verified: true });
+    expect(await scheduled(r, "brief")).toMatchObject({
+      place: `main:${claude.agent}`, app: "Claude", app_verified: true, handoff_read: false });
+    // A client whose sign-in named no app, registered with Grok's, is no app.
+    const r2 = await gated();
+    await defineAgent(r2.stub, r2.bind(), "main", MAIN);
+    const custom = await ownMuse(r2, "webhook");
+    const run = await scheduled(r2, "brief", "main", { due_s: 600 });
+    expect(run).toMatchObject({ place: `main:${custom.agent}`, app: null, app_verified: null,
+                                handoff_read: false });
+    // Offered on, unread, to the sandbox: a run at any other place names no app.
+    await dueNow(r2, run);
+    expect(await status(r2, run)).toMatchObject({ place: "sandbox", app: null,
+                                                  app_verified: null, handoff_read: null });
+  });
+
   it("is settled at once by the owner's Stop, its unread hand-off withdrawn", async () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", MAIN);
     const muse = await ownMuse(r);
     const run = await scheduled(r, "never mind");
     expect(run.place).toBe(`main:${muse.agent}`);
+    const handed = String((await r.sql("SELECT handed FROM run_offers WHERE run = ?",
+                                       run.run_id))[0]!["handed"]);
     await r.stub.agentCancel(r.bind(), { run_id: run.run_id });
     expect(await status(r, run)).toMatchObject({ state: "failed", code: "cancelled" });
     expect((await r.stub.mailboxRead(muse.client, { limit: 10 })).messages).toEqual([]);
+    // Withdrawn unread, the hand-off reads as never read, and is withdrawn once only.
+    expect(await r.in((_i, state) => {
+      const { ledger, gate } = storesOn(state);
+      return gate.write(() => [ledger.handoffRead(handed, muse.agent),
+                               ledger.withdraw(handed, muse.agent)]);
+    })).toEqual([false, false]);
   });
 
   it("read, then stopped, is settled unknown, and a reply after the Stop runs nothing",
@@ -237,6 +310,24 @@ describe("a run handed to the owner's own AI app's agent", () => {
       message: "now, please", client_send_id: "now-1" });
     expect(run.place).toBe("sandbox");
   });
+
+  it("is previewed only for an input it can take: one past an inline body is previewed at the " +
+     "next place, as its admission would place it (the app's steer, place-app-2.md)",
+     async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    const muse = await ownMuse(r);
+    const preview = async (message?: string) => (await r.stub.agentModel(r.bind(), {
+      agent_id: "main", ...message === undefined ? {} : { message } })).unattended;
+    expect(await preview()).toMatchObject({ place: `main:${muse.agent}` });
+    expect(await preview("a short brief")).toMatchObject({ place: `main:${muse.agent}` });
+    const long = "b".repeat(PLACE_BYTES);
+    expect(await preview(long)).toMatchObject({ place: "sandbox" });
+    expect(await scheduled(r, long)).toMatchObject({ place: "sandbox" });
+    expect((await failure(() => r.stub.agentModel(r.bind(), { agent_id: "main",
+                                                              message: "" }))).code)
+      .toBe("invalid");
+  });
 });
 
 describe("the owner's AI app as a waiting run's move (place-app.md)", () => {
@@ -262,12 +353,34 @@ describe("the owner's AI app as a waiting run's move (place-app.md)", () => {
                                                         place: "main_pull" }))).code)
       .toBe("run_not_movable");
     // Attended work, with no due, that no attended order hands to a pull-only agent: Muse is
-    // listed, and the move hands it over.
+    // listed, at the place the move would hand it to, and its sign-in named no app, so none is
+    // named; the move hands it over there.
     const attended = await ownerWaits(r.stub, r.bind(), "main");
-    expect(await status(r, attended)).toMatchObject({ state: "waiting",
-                                                      movable: ["main_pull"] });
+    expect(await status(r, attended)).toMatchObject({ state: "waiting", movable: [
+      { kind: "main_pull", place: `main:${muse.agent}`, app: null, app_verified: null }] });
     expect(await r.stub.runMove(owner, { run_id: attended.run_id, place: "main_pull" }))
       .toMatchObject({ state: "running", place: `main:${muse.agent}`, movable: [] });
+  });
+
+  it("names the AI app the move would hand the run to, by its client's vendor, in every answer " +
+     "the owner moves runs from", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    // A verified Claude sign-in that registered Grok's own delivery method is Claude.
+    const claude = await ownMuse(r, "webhook", { id: "claude", verified: true });
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, agents: { main: { places: ["device", "main_pull"] } } }));
+    const attended = await ownerWaits(r.stub, r.bind(), "main");
+    const moves = [{ kind: "main_pull", place: `main:${claude.agent}`, app: "Claude",
+                     app_verified: true }];
+    expect(await status(r, attended)).toMatchObject({ state: "waiting", movable: moves });
+    expect((await r.stub.runList(r.bind(), {})).runs.find((run) =>
+      run.run_id === attended.run_id)).toMatchObject({ movable: moves });
+    // The move hands it to that agent, as the button named it.
+    expect(await r.stub.runMove({ ...r.session(), control: OPEN_RECORD },
+                                { run_id: attended.run_id, place: "main_pull" }))
+      .toMatchObject({ state: "running", place: `main:${claude.agent}`, app: "Claude",
+                       movable: [] });
   });
 });
 

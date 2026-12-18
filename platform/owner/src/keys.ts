@@ -6,19 +6,14 @@
  * id, its name, its mint time and its last use, and when it was revoked.
  *
  * - **Mint** (`OwnerDO.keyMint`): the key's grant (`Grants.set`, source `api_key`, revision
- *   0; full, as an MCP client's first call records one, unless the mint names scopes), a
- *   scoped key's agent (below) and this row in one unit, the live keys counted in that unit,
- *   so two concurrent mints cannot pass the count by one. The count is the owner's set clients' own bound
- *   (`GRANT_LIMITS.maxOwnerClients`, the 10 GB's share: each key's grant is an owner-set
- *   client), held equal by a test.
- * - **A scoped key's agent**: a key minted naming scopes is registered in the mint's unit, so
- *   its mailbox and rooms are there from the start, by the one rule every agent registers by
- *   (`Ledger.register`): the key's own origin and source, the key's name as its display name,
- *   and `pull` delivery. The owner minting it in session is the owner's approval,
- *   as applying a client's card is. A refused registration refuses the mint. A full key's
- *   grant holds everywhere, so it registers none: a mailbox is its own ask, the card the key
- *   files (`agent_register`), as for an MCP client's full grant. A key's agent goes with its
- *   key's revoke (`grants.ts`).
+ *   0; full, as an MCP client's first call records one) and this row in one unit, the live keys
+ *   counted in that unit, so two concurrent mints cannot pass the count by one. The count is the
+ *   owner's set clients' own bound (`GRANT_LIMITS.maxOwnerClients`, the 10 GB's share: each
+ *   key's grant is an owner-set client), held equal by a test. A key is narrowed after, as any
+ *   client's grant (`grantSet`), and its agent is the card it files (`agent_register`), as an
+ *   MCP client's is; a key's agent goes with its key's revoke (`grants.ts`). A mint naming
+ *   scopes is refused (`KEY_FULL`): only the doors' version before still hands a caller's on,
+ *   and the refusal goes with the field (`untangle-2026-11/key-agent-change.md`, Owed).
  * - **The platform canary's keys** (`probeKeyMint`, `grants.ts`): a full key the platform
  *   mints for a canary owner through the operator channel, named `PROBE_KEY_NAME`, which the
  *   owner's own mint refuses, and retired by a later one once `PROBE_KEY_S` old
@@ -33,7 +28,7 @@
  */
 import { HEX16 } from "../../contract/src/ids";
 import { KEY_NAME_MAX, MAX_KEYS } from "../../contract/src/limits";
-import { Refusal } from "../../contract/src/refusal";
+import { KEY_FULL, Refusal } from "../../contract/src/refusal";
 import type { OwnerStorage } from "./gate";
 import { codePoints } from "../../contract/src/text";
 import type { Scope } from "./authority";
@@ -171,60 +166,48 @@ export class Keys {
   }
 }
 
-/** A key's mint (`keyMint`): its id, name and scopes. */
+/** A key's mint (`keyMint`): its id and name; `scopes` none, as the doors hand it. */
 export interface KeyMintRequest {
   readonly key_id: string;
   readonly name: string;
-  readonly scopes: unknown;
+  readonly scopes: readonly unknown[];
 }
 
 // -- THE DOORS: the `keys` rows' handlers (`owner/doors.json`) ------------------------------------
 
-/** What the `keys` doors reach: the keys, and the grant and a scoped key's agent a mint sets. */
+/** What the `keys` doors reach: the keys, and the grant a mint sets. */
 export interface KeysDoorNeeds extends Pick<ObjectReads, "storage"> {
   readonly keys: Keys;
   readonly grants: {
     set(session: LiveSession, change: { readonly client: string; readonly source: "api_key";
-                                        readonly mode: "full" | "scoped";
-                                        readonly scopes: unknown;
+                                        readonly mode: "full"; readonly scopes: readonly [];
                                         readonly expected_revision: 0; readonly name: string },
-        now: number): { readonly mode: string; readonly scopes: Scope[];
-                        readonly revision: number };
-  };
-  readonly ledger: {
-    register(origin: { client: string; family: string }, source: unknown,
-             request: { display_name: unknown; delivery_method: unknown }, now: number):
-        unknown;
+        now: number): { readonly scopes: Scope[]; readonly revision: number };
   };
 }
 
 export const keysDoors = Object.freeze({
   /**
-   * Mint an API key's record and its grant, in the owner's session, in one unit: the live
-   * keys counted there (`MAX_KEYS`, strict), the grant set (source `api_key`, revision 0;
-   * scoped when it names scopes, else full), a scoped key's agent registered, and the key's
-   * row. The binder then writes the key's
-   * directory entry and shows its secret once (`doors/src/api-keys.ts`); the object never
-   * sees the secret.
+   * Mint an API key's record and its full grant, in the owner's session, in one unit: the live
+   * keys counted there (`MAX_KEYS`, strict), the grant set (source `api_key`, revision 0), and
+   * the key's row. The binder then writes the key's directory entry and shows its secret once
+   * (`doors/src/api-keys.ts`); the object never sees the secret.
    */
-  keyMint(o: KeysDoorNeeds, { session, r }: Call<KeyMintRequest, "session">):
+  keyMint(o: KeysDoorNeeds, { session, r, request }: Call<KeyMintRequest, "session">):
       ApiKey & { scopes: Scope[]; revision: number } {
+    if (request.scopes.length > 0) {
+      throw new Refusal("invalid", KEY_FULL);
+    }
     const key = keyId(r["key_id"]);
     const name = keyName(r["name"]);
     const now = Math.floor(clock());  // whole seconds: the directory entry's mint time
-    // A grant names scopes exactly when it is scoped (`Grants.set`); with none it is full.
-    const mode = Array.isArray(r["scopes"]) && r["scopes"].length > 0 ? "scoped" : "full";
     return o.storage.transactionSync(() => {
       const origin = apiKeyOrigin(key);
       const row = o.keys.add(session, key, origin.client, name, now);
       const set = o.grants.set(session, {
-        client: origin.client, source: "api_key", mode, scopes: r["scopes"],
+        client: origin.client, source: "api_key", mode: "full", scopes: [],
         expected_revision: 0, name,
       }, now);
-      if (set.mode === "scoped") {
-        o.ledger.register(origin, { kind: "api_key", ref: key },
-                          { display_name: name, delivery_method: "pull" }, now);
-      }
       return { ...row, scopes: set.scopes, revision: set.revision };
     });
   },

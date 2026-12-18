@@ -14,15 +14,21 @@
  *
  * **Which routes need the session** is the object's to say: every change to the owner's
  * agent definitions (`OWNER_TREES`: `files/write`, and `file_mkdir`, `file_remove`,
- * `file_rename` and `file_restore` through `tools/<name>`), which the object takes only in
- * the owner's live session on every route alike, since an agent's files are its instructions
- * and authority. The rest (collections, other files, digests, runs, `code`, whose script
- * calls are held the same way) change no agent's authority, so the owner's token suffices,
+ * `file_rename`, `file_restore` and `package_copy` through `tools/<name>`), which the
+ * object takes only in the owner's live session on every route alike, since an agent's files
+ * are its instructions and authority. The rest (collections, other files, digests, runs,
+ * `code`, whose script calls are held the same way) change no agent's authority, so the
+ * owner's token suffices,
  * as it does for a full-mode API key.
  */
 import { keyed } from "../../contract/src/checks";
-import { EGRESS_BODY_MAX } from "../../contract/src/limits";
-import { utf8Decoder } from "../../contract/src/text";
+import { CHUNK_BYTES, EGRESS_BODY_MAX, MAX_LIST } from "../../contract/src/limits";
+import {
+  AGENT_FILES, folderPackage, PACKAGE_FILE_MAX, type PackageEntry, packageRead,
+} from "../../contract/src/agent-definition";
+import { AGENTS_DIR, SOURCES_DIR } from "../../contract/src/paths";
+import { refusalOf } from "../../contract/src/refusal";
+import { MAIN_AGENT, SOURCE_ID, utf8Decoder } from "../../contract/src/text";
 import { answerJson } from "./answers";
 import {
   type Bound, bindOwner, bindOwnerGrant, bindSignOut, bindTicket, socketRequest, withAccount,
@@ -37,22 +43,23 @@ import type { ToolDoors } from "../../contract/src/requests";
 import { ownerRead } from "./control";
 import { deleteOwnKey, mintKey, revokeKey } from "./api-keys";
 import { pairDevice, revokeDevice } from "./device";
-import { CONNECT_ROUTES, DOORBELL_VERSION, sealDoorbell } from "./connect";
+import { CONNECT_ROUTES, DOORBELL_VERSION, ownerSource, sealDoorbell } from "./connect";
 import { eraseOwner } from "./erase";
-import { streamUpload } from "./file-bytes";
+import { streamUpload, wholeFile } from "./file-bytes";
 import { HOOK_ROUTES } from "./inbound";
 import { revokeClient } from "./revoke";
 import { authorizationServer } from "./oauth";
 import { answer, bearer, failure, Headed, jsonObject, mediaType, NO_STORE } from "./kit";
 import { clearedCookie, OWNER_SURFACE, sessionCookie, sessionOf } from "./session";
-import type { Sources } from "../../sources/src/schema";
+import { ownerOrigin, ownerRecordFits } from "../../sources/src/catalog";
+import { type SourceRecord, SourceRecordError, type Sources } from "../../sources/src/schema";
 import { signinsOn } from "../../sources/src/signin";
 import { answered, asJson } from "./refused";
 import { toolTable } from "../../contract/src/doors";
 import { callDoor, type DoorName } from "./tools";
 import type { ValidatedAccessToken } from "@cloudflare/workers-oauth-provider";
 
-import { CAPABILITY_WORDS, RUN_CAPABILITIES } from "../../contract/src/capabilities";
+import { LAST_PLACE, ORDERS, PLACE_KINDS, platformOrders } from "../../contract/src/placement";
 import { SOCKET_FAILED, TICKET_REFUSED } from "../../contract/src/socket-shape";
 import { callbackSecret, callbackUrl, kindNamed, wakeKinds } from "../../contract/src/wake-records";
 import { follows, subscriptionId } from "../../contract/src/wake-kinds";
@@ -135,7 +142,7 @@ async function signOut({ env, owner: { binding, stub }, presented: token }: Serv
     throw new Error("a validated first-party token unwraps to its owner's grant");
   }
   // The device's sockets first, cookie or not: none outlives its grant's revoke.
-  const ending = bindSignOut({ binding, stub }, presented.grantId);
+  const ending = bindSignOut(env, { binding, stub }, presented.grantId);
   await ending.stub.socketsEnd(ending.binding);
   const closed = binding.session === undefined ? { closed: 0 } : await stub.sessionClose(binding);
   await oauth.revokeGrant(presented.grantId, binding.owner);
@@ -162,17 +169,17 @@ async function grantSet({ owner: { binding, stub }, body: request }: Served) {
   return stub.grantSet(binding, request);
 }
 
-/** `files/read` `{path}`: one file as UTF-8 text, or why it is not shown as text. */
-async function fileRead({ owner: { binding, stub }, body: request }: Served) {
+/** `files/read` `{path}`: one file as UTF-8 text (`wholeFile`), or why it is not shown so. */
+async function fileRead({ owner, body: request }: Served) {
   if (!keyed(request, ["path"])) {
     return failure(400, "a read names the file's path");
   }
-  const { entry, inline } = await stub.fileRead(binding, { path: request["path"] as string });
-  if (inline === undefined) {
+  const { entry, bytes } = await wholeFile(owner, request["path"] as string, CHUNK_BYTES);
+  if (bytes === null) {
     return { entry, text: null, why: "larger than one chunk" };
   }
   try {
-    return { entry, text: utf8Decoder("strip").decode(inline) };
+    return { entry, text: utf8Decoder("strip").decode(bytes) };
   } catch {
     return { entry, text: null, why: "not UTF-8 text" };
   }
@@ -194,26 +201,132 @@ async function fileWrite({ owner: { binding, stub }, body: request }: Served) {
 
 /**
  * `sources`: what the app shows of each record, so its connect screen is the records' data;
- * nothing sealed, no endpoint, no argv. A sign-in shows as offered only on a record read fresh,
- * as the owner's object starts one (`FRESH_ONLY`; none on a missing record, `signinsOn`).
+ * nothing sealed, no argv. A sign-in shows as offered only on a record read fresh, as the
+ * owner's object starts one (`FRESH_ONLY`; none on a missing record, `signinsOn`). Beside the
+ * platform's records, the owner's own (founder call 5): each `*.json` file of `SOURCES_DIR`,
+ * read by the key door's own read (`ownerSource`), with the one origin it names, which
+ * the app shows for the owner to confirm (a platform record's `origin` is null: its key goes
+ * where the platform's record says). A file there that does not fit is `refused`, saying why,
+ * and so is the folder when it is a file, and the files past one listing of it, which are not
+ * read; `owner_dir` is where the owner writes them.
  */
-function sourceList(sources: Sources, gate: ControlRead) {
+async function sourceList({ owner, sources, gate }: Served) {
+  const { binding, stub } = owner;
   const switchedOn = signinsOn(sources, gate.kind === "read" ? gate.control : null);
-  return {
-    sources: sources.ids().map((id) => {
-      const record = sources.get(id)!;
-      return {
-        id, display_name: record.display_name, help_url: record.help_url ?? null,
-        suggested: record.suggested, connect: record.connect,
-        engines: record.engines ?? [], credentials: record.cli?.credential ?? [],
-        signin: record.cli?.login === undefined ? null : {
-          // Whether the platform offers it in the sandbox (the control record's switch, or the
-          // verdict), and the verdicts on the vendor's terms at each place, cited.
-          enabled: switchedOn.includes(id),
-          use: record.cli.login.use },
-      };
-    }),
-  };
+  const shown = (record: SourceRecord, origin: string | null) => ({
+    id: record.id, display_name: record.display_name, help_url: record.help_url ?? null,
+    suggested: record.suggested, connect: record.connect,
+    engines: record.engines ?? [], credentials: record.cli?.credential ?? [],
+    signin: record.cli?.login === undefined ? null : {
+      // Whether the platform offers it in the sandbox (the control record's switch, or the
+      // verdict), and the verdicts on the vendor's terms at each place, cited.
+      enabled: switchedOn.includes(record.id),
+      use: record.cli.login.use },
+    origin,
+  });
+  const listed = sources.ids().map((id) => shown(sources.get(id)!, null));
+  const refused: { path: string; why: string }[] = [];
+  let page: Awaited<ReturnType<typeof stub.fileList>> | null = null;
+  try {
+    // One page of the folder (`MAX_LIST` names, cut to one answer), each record one read, a
+    // subrequest of this invocation (limits-audit.md); the files past it are told, not read.
+    page = await stub.fileList(binding, { dir: SOURCES_DIR, limit: MAX_LIST });
+  } catch (error) {
+    // The folder's own shape is the owner's to fix, told as a file in it is; any other fault
+    // (the store, the request) is refused as it came.
+    const code = refusalOf(error)?.code;
+    if (code === "not_directory") {
+      refused.push({ path: SOURCES_DIR, why: `${SOURCES_DIR} is not a folder` });
+    } else if (code !== "not_found") {
+      throw error;
+    }
+  }
+  for (const entry of (page?.entries ?? []) as { path: string; kind: string; size: number }[]) {
+    if (entry.kind !== "file" || !entry.path.endsWith(".json")) {
+      continue;
+    }
+    const id = entry.path.slice(SOURCES_DIR.length + 1, -".json".length);
+    if (!SOURCE_ID.test(id)) {
+      refused.push({ path: entry.path, why: `${entry.path} is not named by a source id` });
+      continue;
+    }
+    try {
+      // Its size from the listing: a file past `SOURCE_RECORD_MAX` is told, never read.
+      ownerRecordFits(id, entry.size);
+      const record = await ownerSource(owner, id);
+      listed.push(shown(record, ownerOrigin(record)));
+    } catch (error) {
+      if (error instanceof SourceRecordError) {
+        refused.push({ path: entry.path, why: error.message });
+        continue;
+      }
+      const refusal = refusalOf(error);
+      if (refusal?.code === "invalid") {
+        refused.push({ path: entry.path, why: refusal.message });
+      } else if (refusal?.code !== "not_found") {
+        // Not found: removed since its folder was read.
+        throw error;
+      }
+    }
+  }
+  if (page !== null && page.next !== null) {
+    refused.push({ path: SOURCES_DIR, why: `${SOURCES_DIR} holds more files than one listing ` +
+                                           `reads: those after ${page.next} are not read` });
+  }
+  return { sources: listed, refused, owner_dir: SOURCES_DIR };
+}
+
+/**
+ * `packages`: the owner's packages, the New agent picker's choices (founder call 8), each a
+ * folder of `AGENTS_DIR` by its path and its description, `MAIN_AGENT`'s first: a package by
+ * the install's own rule (`folderPackage`), read from each folder's `agent.json` entry (no
+ * bytes) and its `manifest.json`, whose bytes are unread past `PACKAGE_FILE_MAX`. A folder
+ * whose manifest is no file is no package; one the rule refuses otherwise is `refused` in its
+ * words, by its folder; so are the folders past one listing, as `sources` tells its own (the two
+ * routes' `limits-audit.md` rows). With no agents' folder there is no package. Picking one is
+ * `tools/package_copy`, the one way an agent is made.
+ */
+async function packageList({ owner }: Served) {
+  const { binding, stub } = owner;
+  const packages: { package: string; description: string }[] = [];
+  const refused: { path: string; why: string }[] = [];
+  let page: Awaited<ReturnType<typeof stub.fileList>>;
+  try {
+    page = await stub.fileList(binding, { dir: AGENTS_DIR, limit: MAX_LIST });
+  } catch (error) {
+    if (refusalOf(error)?.code === "not_found") {
+      return { packages, refused };
+    }
+    throw error;
+  }
+  for (const { path: folder } of page.entries as { path: string }[]) {
+    const entry = async (name: string) =>
+      (await stub.fileStat(binding, { path: `${folder}/${name}` })).entry as PackageEntry | null;
+    try {
+      const manifest = await entry(AGENT_FILES.package);
+      const read = packageRead(manifest)
+        ? await wholeFile(owner, `${folder}/${AGENT_FILES.package}`, PACKAGE_FILE_MAX) : null;
+      const { description } = folderPackage(folder, {
+        agent: await entry(AGENT_FILES.agent),
+        manifest: read === null ? manifest : { kind: "file", size: read.size },
+        bytes: read?.bytes ?? null });
+      packages.push({ package: folder, description });
+    } catch (error) {
+      const refusal = refusalOf(error);
+      if (refusal?.code === "invalid" || refusal?.code === "agent_file_invalid") {
+        refused.push({ path: folder, why: refusal.message });
+      } else if (refusal?.code !== "not_found") {
+        throw error;
+      }
+    }
+  }
+  if (page.next !== null) {
+    refused.push({ path: AGENTS_DIR, why: `${AGENTS_DIR} holds more folders than one listing ` +
+                                          `reads: those after ${page.next} are not read` });
+  }
+  const main = `${AGENTS_DIR}/${MAIN_AGENT}`;
+  return { packages: [...packages.filter((p) => p.package === main),
+                      ...packages.filter((p) => p.package !== main)], refused };
 }
 
 /** `tools/<name>`: one tool of the table, called by the owner as itself. */
@@ -222,7 +335,7 @@ const ownerTool: Route = async ({ owner: { binding, stub }, body, rest: name, re
   if (tool === undefined) {
     return failure(404, "no such tool");
   }
-  return answerJson(tool.name, await callDoor(stub, binding, tool.door, body, request.signal));
+  return answerJson(tool.name, await callDoor({ binding, stub }, tool.door, body, request.signal));
 };
 
 /**
@@ -298,7 +411,18 @@ async function doorbell({ env, owner: { binding, stub }, body: request }: Served
 /** `agent/doorbell/kinds`: the wake kinds the owner pastes a URL and token for. */
 function doorbellKinds() {
   return { kinds: wakeKinds().filter((kind) => kind.push?.callback === "owner")
-    .map(({ id, vendor, agents }) => ({ id, vendor, agents })) };
+    .map(({ id, agents }) => ({ id, agents })) };
+}
+
+/**
+ * `places`: what the owner's overrides start from and are held to (ADR-040 decision 3): the
+ * kinds of place, the kind every list keeps last, and the platform's own orders by the kind
+ * of work and `warm_first` (`contract/placement.json`), which hold until the owner sets theirs.
+ */
+function placesFacts() {
+  const platform = platformOrders();
+  return { kinds: PLACE_KINDS, last: LAST_PLACE, warm_first: platform.warm_first,
+           orders: ORDERS.map((name) => ({ name, places: platform[name] })) };
 }
 
 /**
@@ -357,7 +481,7 @@ function routes() {
     "files/upload/": { stage: "bytes" },
     "tools/": { serve: ownerTool },
     "agent/socket-ticket": { serve: socketTicket },
-    "sources": { body: "empty", serve: async ({ sources, gate }) => sourceList(sources, gate) },
+    "sources": { body: "empty", serve: sourceList },
     "export": { serve: exportStream },
     "export/chunks": { door: "exportChunks" },
     "export/end": { door: "exportEnd" },
@@ -369,6 +493,7 @@ function routes() {
     "mail/chain": { door: "mailChain" },
     "agent/wake-limits": { door: "policyWakeLimits" },
     "agent/doorbell/kinds": { body: "empty", serve: async () => doorbellKinds() },
+    "places": { body: "empty", serve: async () => placesFacts() },
     "account": { body: "empty", serve: account },
     "notices": { door: "noticeList", body: "empty" },
     "policy": { door: "policyRead", body: "empty" },
@@ -384,8 +509,7 @@ function routes() {
     "registrations/decline": { door: "registerDecline" },
     "grants": { door: "grantList", body: "empty" },
     "grants/set": { serve: grantSet },
-    "capabilities": { body: "empty", serve: async () => ({
-      capabilities: RUN_CAPABILITIES.map((id) => ({ id, words: CAPABILITY_WORDS[id] })) }) },
+    "packages": { body: "empty", serve: packageList },
     "tools": { body: "empty", serve: async () => ({
       tools: toolTable().map(({ name, title }) => ({ name, title })) }) },
     "files/read": { serve: fileRead },
@@ -522,12 +646,12 @@ async function surface(request: Request, env: DoorsEnv, sources: Sources):
   }
   const unread = bindOwner(env, token, session);
   const gate = await ownerRead(env, unread.binding.owner);
-  const owner = withAccount(unread, gate);
+  const owner = withAccount(env, unread, gate);
   if (route.body === "empty" && !keyed(parsed, [])) {
     return failure(400, NO_FIELDS);
   }
   if ("door" in route) {
-    return answer(200, await callDoor(owner.stub, owner.binding, route.door, parsed,
+    return answer(200, await callDoor(owner, route.door, parsed,
                                       request.signal));
   }
   const served = await route.serve({ env, owner, body: parsed, presented: presented!, token,

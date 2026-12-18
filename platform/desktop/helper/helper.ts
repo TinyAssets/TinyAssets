@@ -28,14 +28,22 @@
  *   anything but the proven runner.
  *
  * Its requests, one JSON object a line, each answered by one with the same `id`:
- * `status` (the install, the pairing without its key, the runner, its link, and how many runs
- * it holds, `runs`, so the app keeps this computer awake for them); `claim` (the device code
- * of a pairing the app asked with this helper's key, which the helper polls itself until it
- * is answered, a new one ending the one under way); `cancel` (the claim under way ended);
+ * `status` (the install as last proven, the pairing without its key, the runner, its link, and
+ * how many runs it holds, `runs`, so the app keeps this computer awake for them); `claim` (the
+ * device code of a pairing the app asked with this helper's key, which the helper polls itself
+ * until it is answered, a new one ending the one under way); `cancel` (the claim under way ended);
  * `forget`; `run` (this connection is the user's session: their runner runs while it stays
  * open, and is stopped once it closes, its runs ended as at a quit, `#stop`); `reattach`;
  * `capacity` (the owner's runs at once, which their app keeps: null for off, else held to
- * `runsAtOnce`, and handed to their runner at each start and at once while one runs).
+ * `runsAtOnce`, and handed to their runner at each start and at once while one runs);
+ * `folders` (the folders of their computer they granted its runs, which their app keeps: null
+ * for none, else held to `grantedFolders`, and handed to their runner as `capacity` is); and the
+ * owner's asks of an engine's sign-in, `login`, `code`, `cancel-login` and `logout`, each sent
+ * down the pipe of the asking socket's own user's runner alone, rebuilt of its typed fields
+ * (`signinAsk`), and refused while none runs. That runner's reports of a sign-in (`signin`) and
+ * its engines' rows (`engines`) come up its pipe, and `status` says the last of each, none
+ * while none runs. The helper never touches a vendor's credential: the runner signs in as the
+ * user, in its own context (`docs/decisions/untangle-2026-11/device-install-helper-signin.md`).
  */
 import { Buffer } from "node:buffer";
 import { type ChildProcess, spawn } from "node:child_process";
@@ -46,18 +54,18 @@ import {
 } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
+import type { Duplex } from "node:stream";
 
 import {
-  claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, helperFingerprint, type InstallState,
-  PAIR_INTERVAL_S,
-  PAIR_S, PAIR_STATES, REPORT_SIGNATURE_HEADER, reportMessage, runCount, runsAtOnce,
-  SLOW_DOWN_S,
+  claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, devicePoll, helperFingerprint,
+  grantedFolders, type InstallState, PAIR_STATES, REPORT_SIGNATURE_HEADER, reportMessage, runCount,
+  runsAtOnce,
 } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, egressDoor } from "../../contract/src/egress.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
 import { heldTokenHash } from "../../contract/src/routing-mac.ts";
-import { type Served, served } from "../../sources/src/served.ts";
+import { type Served, served, servedRecord } from "../../sources/src/served.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
 
 import { runnerPath } from "../install/env.ts";
@@ -80,6 +88,12 @@ export function runnerEnv(account: Account, runtime: string): Record<string, str
   return { HOME: account.home, USER: account.name, LOGNAME: account.name,
            PATH: runnerPath(runtime), LANG: "C.UTF-8" };
 }
+
+/** The owner's asks of a sign-in, as the pipe takes them down (`relay.ts`). */
+type SigninAsk = Extract<Down, { type: "login" | "code" | "cancel-login" | "logout" }>;
+/** Each engine's row, and a sign-in's report, as the runner says them up the pipe. */
+type EngineRows = Extract<Up, { type: "engines" }>["engines"];
+type SigninReport = Omit<Extract<Up, { type: "signin" }>, "type">;
 
 /** A device as the app was handed it at pairing (`app/pairing.ts` `Device`). */
 export interface HeldDevice {
@@ -112,12 +126,20 @@ export interface HelperStatus {
   readonly helper_key: string;
   /** Its fingerprint, which the owner matches on the approval page (`helperFingerprint`). */
   readonly fingerprint: string;
+  /**
+   * The install's last proof (`Helper#proof`), taken for a status only before any is kept: the
+   * app reads status at its own pace for the link's state (`app/store.ts` `HelperLink`).
+   */
   readonly install: Proof;
   readonly paired: Omit<HeldDevice, "device_key"> | null;
   readonly runner: boolean;
   readonly link: unknown;
   /** How many runs their runner holds now, as it last said (`runs`); 0 while none runs. */
   readonly runs: number;
+  /** Each engine as their runner last said it (`engines`); null while none runs. */
+  readonly engines: EngineRows | null;
+  /** The last report of a sign-in or sign-out their runner said (`signin`); null before one. */
+  readonly signin: SigninReport | null;
 }
 
 /** One user's served state. */
@@ -129,17 +151,20 @@ interface User {
   /** The runner's link, which the helper holds, and where it stands for the app. */
   deviceLink: Link | null;
   link: unknown;
-  /**
-   * Their claims' count: each claim polls while it is the latest, so a new claim or a cancel
-   * ends the one under way (`#claim`).
-   */
-  claims: number;
+  /** The claim under way, which a new claim or a cancel ends (`#claim`); else null. */
+  claim: AbortController | null;
   /** The owner's runs at once, as their app last handed it (`capacity`); null for off. */
   capacity: number | null;
+  /** The folders the owner granted, as their app last handed them (`folders`); none, empty. */
+  folders: readonly string[];
   /** The way down their runner's pipe, while one runs. */
   down: ((message: Down) => void) | null;
   /** How many runs their runner holds now, as it last said; 0 while none runs. */
   runs: number;
+  /** Each engine as their runner last said it; null while none runs. */
+  engines: EngineRows | null;
+  /** The last report of a sign-in or sign-out their runner said; null before one. */
+  signin: SigninReport | null;
   /** Their runner's exit, resolved once it exits; resolved while none runs. */
   exited: Promise<void>;
   /** When their runner was asked to stop (`#stop`), until it exits; else null. */
@@ -156,11 +181,9 @@ interface Ask {
   readonly interval?: unknown;
   readonly expires_in?: unknown;
   readonly capacity?: unknown;
-}
-
-/** Whether `value` is a whole number of seconds, 1 or more. */
-function whole(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+  readonly folders?: unknown;
+  readonly engine?: unknown;
+  readonly code?: unknown;
 }
 
 /** Whether `value` is a device as pairing hands one. */
@@ -169,6 +192,28 @@ function heldDevice(value: unknown): value is HeldDevice {
   return typeof d === "object" && d !== null && typeof d.device_key === "string"
     && d.device_key !== "" && typeof d.device_id === "string" && typeof d.name === "string"
     && typeof d.claimed_at === "number";
+}
+
+/**
+ * A client's ask of a sign-in as the helper sends it down: rebuilt of its own fields alone, the
+ * engine a record's id and a code text (the runner holds each to its record, `DeviceRunner`);
+ * null for any other.
+ */
+function signinAsk(ask: Ask): SigninAsk | null {
+  const engine = typeof ask.engine === "string" && servedRecord(ask.engine) !== undefined
+    ? ask.engine : null;
+  switch (ask.op) {
+    case "cancel-login":
+      return { type: "cancel-login" };
+    case "login":
+    case "logout":
+      return engine === null ? null : { type: ask.op, engine };
+    case "code":
+      return engine === null || typeof ask.code !== "string" ? null
+        : { type: "code", engine, code: ask.code };
+    default:
+      return null;
+  }
 }
 
 /**
@@ -209,6 +254,14 @@ export class Helper {
   readonly #users = new Map<number, User>();
   /** Stopping for good (`close`): no runner is started again. */
   #closing = false;
+  /**
+   * The install's last proof (`#prove`): taken at each runner's start, or at the first status
+   * before one. Only root changes what it found, and the installer restarts the helper after
+   * an install (`install/install.ts`, bar `--no-unit`), so it stands until the next runner's
+   * start. A change root makes without that restart shows only then: the window's install
+   * line is the last proof, not a fresh one (`device-helper-status.md`).
+   */
+  #proof: Proof | null = null;
 
   constructor(o: HelperOptions) {
     this.#o = o;
@@ -262,11 +315,12 @@ export class Helper {
     this.#users.clear();
   }
 
-  /** The install's proof, each engine's entry hashed too. */
-  prove(): Proof {
+  /** The install's proof taken now, each engine's entry hashed too, and kept (`#proof`). */
+  #prove(): Proof {
     const hashed = [...served().values()]
       .map((rec) => this.#engineEntry(rec)).filter((rel): rel is string => rel !== null);
-    return proveInstall(this.#o.root, { ...this.#o.proof, hashed });
+    this.#proof = proveInstall(this.#o.root, { ...this.#o.proof, hashed });
+    return this.#proof;
   }
 
   /** The path in the install of `rec`'s CLI entry, if it is installed there. */
@@ -304,9 +358,9 @@ export class Helper {
     chownSync(path, account.uid, account.gid);
     chmodSync(path, 0o600);
     this.#users.set(account.uid, { account, server, runner: null, session: null,
-                                   deviceLink: null, link: null, claims: 0, capacity: null,
-                                   down: null, runs: 0, exited: Promise.resolve(),
-                                   stopping: null });
+                                   deviceLink: null, link: null, claim: null, capacity: null,
+                                   folders: [], down: null, runs: 0, engines: null, signin: null,
+                                   exited: Promise.resolve(), stopping: null });
   }
 
   #client(uid: number, socket: Socket): void {
@@ -352,7 +406,7 @@ export class Helper {
         return this.#claim(user, ask);
       case "cancel":
         // The claim under way polls no more: a late approval of its pairing claims nothing.
-        user.claims++;
+        user.claim?.abort();
         return { ok: true };
       case "forget":
         void this.#stop(user);
@@ -374,6 +428,30 @@ export class Helper {
         }
         user.down?.({ type: "capacity", capacity: user.capacity });
         return { ok: true };
+      case "folders":
+        try {
+          user.folders = grantedFolders(ask.folders) ?? [];
+        } catch (error) {
+          return { ok: false, said: (error as Error).message };
+        }
+        user.down?.({ type: "folders", folders: user.folders });
+        return { ok: true };
+      case "login":
+      case "code":
+      case "cancel-login":
+      case "logout": {
+        // This socket's own user's runner alone: no ask names whose runner it is.
+        const down = signinAsk(ask);
+        if (down === null) {
+          return { ok: false, said: "a sign-in's ask names an engine this computer knows, " +
+                                    "and a code is text" };
+        }
+        if (user.down === null) {
+          return { ok: false, said: "no runner of yours runs here now" };
+        }
+        user.down(down);
+        return { ok: true };
+      }
       default:
         return { ok: false, said: "the helper does not know that request" };
     }
@@ -381,9 +459,9 @@ export class Helper {
 
   /**
    * The pairing of `ask.device_code`, which the app asked with this helper's key, claimed by
-   * the helper itself: polled at its interval (RFC 8628 §3.5, slower at each `slow_down`, twice
-   * as slow at a poll that fails), each poll with its proof over the pairing's code hash, until
-   * it is answered. Its key is kept here alone; the client is told the device, or why not.
+   * the helper itself: polled at the app's `interval` and `expires_in` (`devicePoll`), each poll
+   * with its proof over the pairing's code hash, until it is answered. Its key is kept here
+   * alone; the client is told the device, or why not.
    *
    * One at a time: a new claim, or a `cancel`, ends the one under way before its next poll, so
    * the pairing it was polling is polled no more, and an approval of it that comes later
@@ -396,60 +474,54 @@ export class Helper {
     if (hash === null) {
       return { ok: false, said: "a claim names its pairing's device code" };
     }
-    const mine = ++user.claims;
-    const ended = { ok: false, said: "the claim was cancelled, or another took its place" };
+    user.claim?.abort();
+    const claim = new AbortController();
+    user.claim = claim;
     const body = JSON.stringify({ device_code: code, proof: this.#sign(claimMessage(hash)) });
-    let interval = whole(ask.interval) ? Math.max(1, ask.interval) : PAIR_INTERVAL_S;
-    const lapses = Date.now() + (whole(ask.expires_in) ? ask.expires_in : PAIR_S) * 1000;
-    for (;;) {
-      await new Promise((resolve) => setTimeout(resolve, interval * 1000));
-      if (user.claims !== mine) {
-        return ended;
-      }
-      if (Date.now() >= lapses) {
-        return { ok: false, said: "the code lapsed before it was approved" };
-      }
-      let answer: Record<string, unknown> | null;
-      try {
+    let answer: Record<string, unknown>;
+    try {
+      answer = await devicePoll(`user ${user.account.uid}'s`, ask, async () => {
         const polled = await (this.#o.fetch ?? fetch)(`${ORIGIN}${DEVICE_TOKEN_PATH}`, {
           method: "POST", body, redirect: "manual",
           headers: { "Content-Type": "application/json" } });
-        answer = await polled.json() as Record<string, unknown>;
-      } catch {
-        interval *= 2;
-        continue;
+        return (await polled.json() as Record<string, unknown> | null) ?? {};
+      }, claim.signal);
+    } catch {
+      return { ok: false, said: "the claim was cancelled, or another took its place" };
+    } finally {
+      if (user.claim === claim) {
+        user.claim = null;
       }
-      const { device_key: key, device_id: id, name, error } = answer ?? {};
-      if (typeof key === "string" && typeof id === "string" && typeof name === "string") {
-        const device = { device_key: key, device_id: id, name, claimed_at: Date.now() };
-        this.#keep(user.account, device);
-        if (user.session !== null) {
-          void this.#stop(user);
-          this.#start(user);
-        }
-        return { ok: true, paired: { device_id: id, name, claimed_at: device.claimed_at } };
-      }
-      if (error === PAIR_STATES.pending) {
-        continue;
-      }
-      if (error === PAIR_STATES.slow) {
-        interval += SLOW_DOWN_S;
-        continue;
-      }
-      return { ok: false, said: typeof error === "string" ? error : "the claim was refused" };
     }
+    const { device_key: key, device_id: id, name, error } = answer;
+    if (typeof key === "string" && typeof id === "string" && typeof name === "string") {
+      const device = { device_key: key, device_id: id, name, claimed_at: Date.now() };
+      this.#keep(user.account, device);
+      if (user.session !== null) {
+        void this.#stop(user);
+        this.#start(user);
+      }
+      return { ok: true, paired: { device_id: id, name, claimed_at: device.claimed_at } };
+    }
+    return { ok: false, said: error === PAIR_STATES.expired
+      ? "the code lapsed before it was approved"
+      : typeof error === "string" ? error : "the claim was refused" };
   }
 
-  /** What `uid`'s client is told: the install, the pairing without its key, the runner. */
+  /**
+   * What `uid`'s client is told: the install as last proven, the pairing without its key, the
+   * runner.
+   */
   status(uid: number): HelperStatus {
     const user = this.#users.get(uid);
     const held = this.held(uid);
     return { helper_key: this.helperKey(), fingerprint: helperFingerprint(this.helperKey())!,
-             install: this.prove(),
+             install: this.#proof ?? this.#prove(),
              paired: held === null ? null : { device_id: held.device_id, name: held.name,
                                               claimed_at: held.claimed_at },
              runner: user?.runner !== null && user?.runner !== undefined,
-             link: user?.link ?? null, runs: user?.runs ?? 0 };
+             link: user?.link ?? null, runs: user?.runs ?? 0, engines: user?.engines ?? null,
+             signin: user?.signin ?? null };
   }
 
   #keep(account: Account, device: HeldDevice): void {
@@ -477,7 +549,7 @@ export class Helper {
     if (user.runner !== null) {
       return null;
     }
-    const proof = this.prove();
+    const proof = this.#prove();
     if (proof.state !== "proven") {
       return `the protected install is ${proof.state}: ${proof.why}`;
     }
@@ -488,11 +560,12 @@ export class Helper {
       uid, gid, cwd: home, env: runnerEnv(user.account, runtime),
       stdio: ["ignore", "inherit", "inherit", "pipe"] });
     user.runner = runner;
-    const pipe = runner.stdio[3] as Socket;
+    const pipe = runner.stdio[3] as Duplex;
     const down = (message: Down) => pipe.write(`${JSON.stringify(message)}\n`);
     user.down = down;
     down({ type: "open", claimed_at: held.claimed_at, install,
-           engines: join(this.#o.root, "engines"), capacity: user.capacity });
+           engines: join(this.#o.root, "engines"), capacity: user.capacity,
+           folders: user.folders });
     lines(pipe, (heard) => {
       const message = heard as Up;
       if (message.type === "ready" && user.runner === runner && user.deviceLink === null) {
@@ -514,6 +587,11 @@ export class Helper {
         user.deviceLink?.reattach();
       } else if (message.type === "runs" && user.runner === runner && runCount(message.live)) {
         user.runs = message.live;
+      } else if (message.type === "engines" && user.runner === runner) {
+        user.engines = message.engines;
+      } else if (message.type === "signin" && user.runner === runner) {
+        const { type: _, ...report } = message;
+        user.signin = report;
       } else if (message.type === "fetch") {
         void this.#send(message, held, install, down);
       }
@@ -536,6 +614,8 @@ export class Helper {
       user.down = null;
       user.link = null;
       user.runs = 0;
+      user.engines = null;
+      user.signin = null;
       resolve();
       if (asked !== null && user.session !== null && !this.#closing && !revoked) {
         this.#start(user);

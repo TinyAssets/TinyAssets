@@ -3,7 +3,7 @@
  * in session as grant-then-entry, use bound to the key's origin and mint time, a wrong
  * key never reaching an object, and the revoke and delete orders.
  */
-import { NOT_AN_AGENT, Refusal, refusalOf } from "../../contract/src/refusal";
+import { KEY_FULL, NOT_AN_AGENT, Refusal, refusalOf } from "../../contract/src/refusal";
 import { BUSY, slotBusy } from "../../contract/src/slots";
 
 import { env } from "cloudflare:workers";
@@ -17,22 +17,13 @@ import type { DoorsEnv } from "../src/env";
 import { DEFAULT_PROFILE, profileNames } from "../../contract/src/doors";
 import { APPS_PAGE, ORIGIN } from "../../contract/src/identity";
 import {
-  appPost, call, connect, doorsEnv, grantsOf, legacyPost, OPEN, ownDoor, reached, refuseOnce,
+  api, appPost, call, connect, doorsEnv, grantsOf, legacyPost, OPEN, ownDoor, reached, refuseOnce,
   registerClient, serveFirstPartyDocument, setControl, signInApp, TIERS, url,
 } from "./support";
-
-const SCOPES = [{ agent: "main", capability: "read_collections" }];
+import { narrowedKey } from "./keys";
 
 function owner(): string {
   return `user_${crypto.randomUUID().replace(/-/g, "")}`;
-}
-
-function api(key: string, tool: string, body: unknown, environment?: DoorsEnv):
-    Promise<Response> {
-  return call(new Request(url(`/api/tools/${tool}`), {
-    method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  }), environment);
 }
 
 interface Owner {
@@ -50,12 +41,12 @@ async function signedIn(): Promise<Owner> {
 async function mint(o: Owner, environment?: DoorsEnv):
     Promise<{ key: string; key_id: string; created_at: number }> {
   const response = environment === undefined
-    ? await appPost("keys", o.token, o.session, { name: "laptop", scopes: SCOPES })
+    ? await appPost("keys", o.token, o.session, { name: "laptop" })
     : await call(new Request(url("/app/api/keys"), {
       method: "POST", headers: { "Content-Type": "application/json", Origin: ORIGIN,
                                  Authorization: `Bearer ${o.token}`,
                                  Cookie: `__Host-ta-owner=${o.session}` },
-      body: JSON.stringify({ name: "laptop", scopes: SCOPES }) }), environment);
+      body: JSON.stringify({ name: "laptop" }) }), environment);
   if (response.status !== 200) {
     throw new Error(`mint: ${response.status} ${await response.text()}`);
   }
@@ -208,15 +199,15 @@ describe("the key format", () => {
     const response = await api(imported, "agents_list", {});
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      agents: [expect.objectContaining({ source_ref: key_id })], owner_agents: [],
-      apps: expect.any(Array), connect_page: APPS_PAGE });
+      agents: [], owner_agents: [expect.objectContaining({ agent: "main" })],
+      apps: expect.any(Array), connect_page: APPS_PAGE, you: "main" });
   });
 });
 
 describe("a mint", () => {
   it("needs the owner's session", async () => {
     const o = await signedIn();
-    const response = await appPost("keys", o.token, null, { name: "laptop", scopes: SCOPES });
+    const response = await appPost("keys", o.token, null, { name: "laptop" });
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ error: "interactive owner session required" });
     expect(await grantsOf(o.owner)).toEqual([]);
@@ -226,13 +217,13 @@ describe("a mint", () => {
     const o = await signedIn();
     const { key, key_id, created_at } = await mint(o);
     expect(await grantRow(o.owner, key_id)).toEqual([
-      { source: "api_key", mode: "scoped", revoked_at: null }]);
+      { source: "api_key", mode: "full", revoked_at: null }]);
     expect(await env.DIRECTORY.get(`k:${key_id}`, { type: "json" })).toEqual({
       o: o.owner, h: sha256Hex(parseKey(key)!.secret), c: created_at });
   });
 
-  it("naming no scopes, makes a full key, as an MCP client's: it writes and reads the " +
-     "owner's files", async () => {
+  it("naming none, as the app's body does, makes a full key, as an MCP client's: it writes " +
+     "and reads the owner's files", async () => {
     const o = await signedIn();
     const { key, key_id } = await (await appPost("keys", o.token, o.session,
                                                  { name: "canary", scopes: [] })).json<
@@ -245,41 +236,34 @@ describe("a mint", () => {
     expect(await (await api(key, "file_read", { path })).json()).toMatchObject({ text: "beat" });
   });
 
-  it("naming scopes, makes a key whose agent is registered at its mint, in the space its " +
-     "scopes name: it writes and reads its mailbox at once, and goes with its revoke",
+  it("refuses one naming scopes, writing no grant and no entry: a key is narrowed after",
      async () => {
-    const o = await signedIn();
-    const { key, key_id } = await (await appPost("keys", o.token, o.session, { name: "laptop",
-      scopes: ["read_files", "write_files", "read_collections"].map((capability) =>
-        ({ agent: "main", capability })) })).json<
-      { key: string; key_id: string }>();
-    expect((await api(key, "file_write", { path: "/workspace/beat.txt", expected_etag: "",
-                                           content: "beat" })).status).toBe(200);
-    expect((await api(key, "mailbox_read", { limit: 5 })).status).toBe(200);
-    const agents = async () => (await (await appPost("tools/agents_list", o.token, o.session,
-                                                     {})).json<{ agents: {
-      outside_client: string; display_name: string;
-      source: string; delivery_method: string }[] }>()).agents
-      .filter((agent) => agent.outside_client === apiKeyOrigin(key_id).client);
-    expect(await agents()).toEqual([expect.objectContaining({
-      display_name: "laptop", source: "api_key",
-      delivery_method: "pull" })]);
-    expect((await appPost("grants/revoke", o.token, null,
-                          { client: apiKeyOrigin(key_id).client })).status).toBe(200);
-    expect(await agents()).toEqual([]);
-  });
-
-  it("writes no entry when the grant is refused", async () => {
     const o = await signedIn();
     let puts = 0;
     const counted = directoryWith({ put: async () => { puts++; } });
-    const response = await call(new Request(url("/app/api/keys"), {
-      method: "POST", headers: { "Content-Type": "application/json", Origin: ORIGIN,
-                                 Authorization: `Bearer ${o.token}`,
-                                 Cookie: `__Host-ta-owner=${o.session}` },
-      body: JSON.stringify({ name: "laptop", scopes: [{ agent: "main" }] }) }), counted);
-    expect(response.status).toBe(400);
+    for (const scopes of [[{ agent: "main", capability: "read_collections" }], "all"]) {
+      const response = await call(new Request(url("/app/api/keys"), {
+        method: "POST", headers: { "Content-Type": "application/json", Origin: ORIGIN,
+                                   Authorization: `Bearer ${o.token}`,
+                                   Cookie: `__Host-ta-owner=${o.session}` },
+        body: JSON.stringify({ name: "laptop", scopes }) }), counted);
+      expect([response.status, await response.json()]).toEqual([400, { error: KEY_FULL }]);
+    }
     expect(puts).toBe(0);
+    expect(await grantsOf(o.owner)).toEqual([]);
+  });
+
+  it("is narrowed after as any connected app's: its card applied and its grant set, it reads " +
+     "its mailbox and is refused what its grant does not name", async () => {
+    const o = await signedIn();
+    const { key, key_id } = await narrowedKey({ access_token: o.token, session: o.session },
+                                              "laptop");
+    expect(await grantRow(o.owner, key_id)).toEqual([
+      { source: "api_key", mode: "scoped", revoked_at: null }]);
+    expect((await api(key, "mailbox_read", { limit: 5 })).status).toBe(200);
+    const write = await api(key, "file_write", { path: "/workspace/beat.txt",
+                                                 expected_etag: "", content: "beat" });
+    expect(write.status).toBe(403);
   });
 
   it("leaves a revocable grant when the entry fails to write", async () => {
@@ -287,13 +271,13 @@ describe("a mint", () => {
     const failing = directoryWith({ put: async () => { throw new Error("KV down"); } });
     await expect(mint(o, failing)).rejects.toThrow("KV down");
     expect((await grantsOf(o.owner)).map(({ source, mode }) => ({ source, mode })))
-      .toEqual([{ source: "api_key", mode: "scoped" }]);
+      .toEqual([{ source: "api_key", mode: "full" }]);
   });
 
   it("refuses a name that is blank or over 80 characters", async () => {
     const o = await signedIn();
     for (const name of ["  ", "x".repeat(81), 7]) {
-      const response = await appPost("keys", o.token, o.session, { name, scopes: SCOPES });
+      const response = await appPost("keys", o.token, o.session, { name });
       expect(response.status).toBe(400);
     }
   });
@@ -312,7 +296,7 @@ describe("a mint", () => {
                                  Origin: ORIGIN,
                                  Authorization: `Bearer ${o.token}`,
                                  Cookie: `__Host-ta-owner=${o.session}` },
-      body: JSON.stringify({ name: "one more", scopes: SCOPES }) }), counted);
+      body: JSON.stringify({ name: "one more" }) }), counted);
     expect(over.status).toBe(403);
     expect(await over.json()).toEqual({ error: "no more keys for this owner" });
     expect(puts).toBe(0);
@@ -513,7 +497,7 @@ describe("a key's own agent", () => {
      "filing again changes its delivery, and it goes with the key's revoke", async () => {
     const o = await signedIn();
     const { key, key_id } = await (await appPost("keys", o.token, o.session,
-                                                 { name: "muse", scopes: [] })).json<
+                                                 { name: "muse" })).json<
       { key: string; key_id: string }>();
     const refused = await api(key, "mailbox_read", { limit: 5 });
     expect([refused.status, await refused.json()]).toEqual([403, { error: NOT_AN_AGENT }]);

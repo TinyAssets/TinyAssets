@@ -526,3 +526,12 @@ export const ERASING = "this owner is being erased";
 export const NOT_AN_AGENT = "this connection has no enabled agent: a mailbox and its rooms " +
   "need one, and a narrowed grant whose agent the owner disabled holds nothing; file one with " +
   "agent_register, for the owner to approve";
+
+/**
+ * What a key's mint answers one naming scopes: a key is minted full, and narrowed after as any
+ * connected app's grant is (`grants/set`). The doors answer it to their caller
+ * (`doors/src/api-keys.ts`), the owner to the doors' version before, which handed a caller's
+ * scopes on (`owner/src/keys.ts`).
+ */
+export const KEY_FULL = "a key is minted full: narrow what it may do afterwards, as any " +
+  "connected app's, with grants/set";

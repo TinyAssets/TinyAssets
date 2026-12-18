@@ -2,11 +2,17 @@
  * The protected install's helper (`helper/helper.ts`) as this test's own user, at a socket in
  * a temporary folder: its `capacity` request takes the owner's runs at once only as the app
  * holds it, off or a whole number from 1 to `RUNS_CEILING`, and refuses any other, saying
- * why; and its status says how many runs its runner holds, none while none runs. That its
- * runner is opened with it, and that the count is its runner's word, are the root trial's
+ * why; its `folders` request takes the folders the owner grants only as the app holds them,
+ * none or absolute paths, each once, and refuses any other, saying why; its status says how
+ * many runs its runner holds, and that runner's engines and last
+ * sign-in report, none while none runs; and an owner's sign-in ask names an engine this
+ * computer knows (a code, text), or is refused, and is refused while no runner of theirs runs;
+ * and its status says the install's last proof, taken afresh at a runner's start, not at a
+ * status. That its runner is opened with it, that the count, the rows and the report are its runner's
+ * word, and that each ask reaches the asking user's own runner alone, are the root trials'
  * (`test/root-trials.ts`), since only root starts one from a proven install.
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -63,9 +69,55 @@ describe("the helper's runs at once", () => {
     });
 });
 
+describe("the helper's granted folders", () => {
+  it.each([null, [], ["/Users/me/project"], ["/Users/me/project", "/Volumes/Disk/x"]])(
+    "takes %j", async (folders) => {
+      expect(await ask({ op: "folders", folders })).toEqual({ id: 1, ok: true });
+    });
+
+  it.each([["relative"], ["/a", "/a"], ["/a\0b"], [1], "/a", undefined])(
+    "refuses %j, saying why", async (folders) => {
+      expect(await ask({ op: "folders", folders })).toEqual({
+        id: 1, ok: false, said: "the granted folders are none, or absolute paths, each once" });
+    });
+});
+
 describe("the helper's status", () => {
   it("says how many runs its runner holds: none while none runs", async () => {
     const said = await ask({ op: "status" });
-    expect(said).toMatchObject({ id: 1, ok: true, status: { runner: false, runs: 0 } });
+    expect(said).toMatchObject({ id: 1, ok: true, status: { runner: false, runs: 0,
+                                                            engines: null, signin: null } });
   });
+
+  it("says the install's last proof, taken afresh at a runner's start, not at a status",
+     async () => {
+       const install = async () =>
+         ((await ask({ op: "status" }))["status"] as { install: { state: string } }).install.state;
+       expect(await install()).toBe("missing");
+       // An install appears, in a folder not root's alone: proven now, it would be `tampered`.
+       mkdirSync(join(dir, "root"));
+       expect(await install()).toBe("missing");
+       writeFileSync(join(dir, "state", "users", String(UID), "device.json"), JSON.stringify(
+         { device_key: "a-test-key", device_id: "dev_test", name: "test", claimed_at: 1 }));
+       expect(await ask({ op: "run" })).toMatchObject({ ok: false,
+                                                        said: expect.stringMatching(/tampered/) });
+       expect(await install()).toBe("tampered");
+     });
+});
+
+describe("the helper's sign-in asks", () => {
+  it.each([{ op: "login", engine: "claude-code" }, { op: "logout", engine: "codex" },
+           { op: "code", engine: "claude-code", code: "a-test-code" }, { op: "cancel-login" }])(
+    "refuses $op while no runner of the user's runs", async (request) => {
+      expect(await ask(request)).toEqual({ id: 1, ok: false,
+                                           said: "no runner of yours runs here now" });
+    });
+
+  it.each([{ op: "login" }, { op: "login", engine: "no-such-engine" }, { op: "logout", engine: 3 },
+           { op: "code", engine: "claude-code" }, { op: "code", engine: "claude-code", code: 7 }])(
+    "refuses %o, saying why", async (request) => {
+      expect(await ask(request)).toEqual({
+        id: 1, ok: false,
+        said: "a sign-in's ask names an engine this computer knows, and a code is text" });
+    });
 });

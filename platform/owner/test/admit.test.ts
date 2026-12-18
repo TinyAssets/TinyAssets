@@ -15,6 +15,7 @@ import { NO_ERASURE } from "../src/erasure";
 import { BREAKER_FAILURES, Inbound, INSTALL_PROOF } from "../src/inbound";
 import { profile, proves } from "../../contract/src/inbound-proof";
 import { PROBE_KEY_NAME, TOO_MANY_KEYS } from "../src/keys";
+import { KEY_FULL } from "../../contract/src/refusal";
 import { INBOUND_AGENT_MAX, MAX_KEYS, PROBE_KEY_S } from "../../contract/src/limits";
 import { GRANT_LIMITS } from "../src/grants";
 import { LEDGER_LIMITS } from "../src/ledger";
@@ -143,6 +144,25 @@ describe("the key store", () => {
         expect(keys.idOf(client)).toBeNull();
       });
     });
+  });
+});
+
+describe("a key's mint", () => {
+  it("mints a full key, with no agent, and refuses one naming scopes, which only the doors' " +
+     "version before hands on, writing nothing", async () => {
+    const r = await rig();
+    const scopes = [{ agent: "main", capability: "read_collections" }];
+    const refused = await failure(() => r.stub.keyMint(r.session(null), {
+      key_id: "1".repeat(16), name: "narrow", scopes }));
+    expect([refused.code, refused.message]).toEqual(["invalid", KEY_FULL]);
+    expect((await r.stub.keyList(r.bind(null))).keys).toEqual([]);
+    expect((await r.stub.grantList(r.bind(null))).clients).toEqual([]);
+    expect(await r.stub.keyMint(r.session(null), { key_id: "2".repeat(16), name: "full",
+                                                   scopes: [] }))
+      .toMatchObject({ name: "full", scopes: [] });
+    expect((await r.stub.grantList(r.bind(null))).clients).toEqual([expect.objectContaining({
+      client: apiKeyOrigin("2".repeat(16)).client, source: "api_key", mode: "full" })]);
+    expect(await sqlIn(r.stub, "SELECT agent_id FROM outside_agents")).toEqual([]);
   });
 });
 

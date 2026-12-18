@@ -211,6 +211,12 @@ those ADRs' bodies are not edited: only their Status lines point here.
      start a waiting person's run now. The owner can still hand the run to one with
      "Move to…".
    - **Unattended** means schedules and mail.
+     - Corrected (2026-12-13, `untangle/vendor-limit-move`): "a person waits in the app" and
+       "schedules and mail" differ from the sets the code runs by (mail the owner posted runs
+       attended; a run's own launches run unattended).
+       `contract/placement.json`'s `about` lists them exactly: attended, a run a person waits
+       on; unattended, schedules, a run's own launches, inbound events and mail the owner did
+       not post.
      - A work item with no `due` goes to a push main agent, then a pull main agent, then the
        device, then the sandbox. A pull agent's hours of delay cost nothing when nothing is
        waiting on the result.
@@ -514,7 +520,7 @@ those ADRs' bodies are not edited: only their Status lines point here.
   - The founder keeps Hobby for now (2026-11-28): "we will need a way of knowing when we hit
     this limit so we can upgrade then". So the control record's ceiling is 10, and the
     founder is paged at 80% and 100% of it, and at once when E2B refuses a create for
-    concurrency (`tasks.md` Step 5, `untangle/sandbox-ceiling-alert`). Raising the plan is
+    concurrency (built by #5867). Raising the plan is
     then the founder's spending call.
 - **The decision changes if** a vendor changes a page a verdict cites, or E2B's ceilings
   change.

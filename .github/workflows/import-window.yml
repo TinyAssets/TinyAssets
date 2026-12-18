@@ -183,14 +183,26 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: platform/.node-version
+
+      - name: Hold the real census while a row is owed or an entry anchored
+        # The founder's hand-run gate opens the window (deploy/checklist.md, before Stripe or the
+        # old stack is touched); this is the runner's backstop inside the open window (tasks.md §9
+        # step 10): before any host is made or reached, platform/ci/window.ts refuses while a row
+        # of docs/commitments.md is owed or the table does not hold, ci/guards/rules.ts owes the
+        # cutover guard a row, or a manifest entry is marked anchors, printing codes and counts
+        # alone. A refusal here means the handback's step 2 (the checklist). The later modes are
+        # not held: a gate that shut after the census would strand the window. A rehearsal is not
+        # held: it runs before every row is proven.
+        if: inputs.mode == 'census' && inputs.rehearsal == false
+        run: node --experimental-strip-types --no-warnings platform/ci/window.ts
+
       - name: Name every import host and its age
         env:
           DO_TOKEN: ${{ secrets.IMPORT_DO_TOKEN }}
         run: python3 platform/import/host.py hosts --summary "${GITHUB_STEP_SUMMARY}"
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: platform/.node-version
 
       - name: Bundle the job
         working-directory: platform

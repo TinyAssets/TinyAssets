@@ -6,12 +6,11 @@
 // built, migrated and served, by the memory leg (`memory/leg.mjs`), which holds it within
 // `OWNER_BASELINE_BYTES`; the doors' and files' pools (PR 3b, PR 4) measure theirs the same
 // way. Run by hand: `node memory/baselines.mjs`.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { PLATFORM } from "../../ci/paths.ts";
-import { capnpModules, freePorts, ownWorkerd, WORKERD } from "../../ci/own-workerd.mjs";
+import { capnpModules, freePorts, legFolder, ownWorkerd, WORKERD } from "../../ci/own-workerd.mjs";
 import { bundle, workerConfig } from "../../ci/workers.ts";
 
 const MIB = 1024 * 1024;
@@ -20,7 +19,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const figures = {};
 for (const name of ["doors", "files"]) {
   const [port, inspector] = await freePorts(2);
-  const out = mkdtempSync(join(tmpdir(), `baseline-${name}-`));
+  const out = legFolder(`baseline-${name}-`);
   try {
     const built = await bundle(join(PLATFORM, name), out);
     writeFileSync(join(out, "rest.js"), `import * as bundle from "./index.js";

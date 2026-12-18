@@ -9,8 +9,10 @@ metadata:
 
 ## Rooms
 - Each agent `agents_list` shows has a `room_id`: the room you post in to reach that agent,
-  such as you and one of your owner's outside agents. On your own entry it is your room with
-  your owner. Use a room id as it is: it says nothing about who is in the room.
+  such as you and one of your owner's outside agents. Your room with your owner is, in a run,
+  on the `owner_agents` entry named `you`; as a connection, on yours under `agents`. As a
+  connection every `room_id` is null until you `agent_register` and your owner approves it.
+  Use a room id as it is: it says nothing about who is in the room.
 - Post with `room_post`: give each message your own `client_message_id` and reuse it on a
   retry, so a retry is not a second message. Reply with `parent_id` set to the message you
   answer.

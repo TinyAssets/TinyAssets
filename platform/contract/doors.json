@@ -111,7 +111,7 @@
       "tool": {
         "name": "agents_list", "title": "List agents", "readOnlyHint": true,
         "destructiveHint": false, "idempotentHint": true, "openWorldHint": false,
-        "description": "List the agents registered for this connection, the owner's own agents, each with the room_id it is reached in (null until the owner approves this connection's agent registration), and which of the owner's AI apps are connected to TinyAssets, each one not connected with its connect_url, its place on the connect page; and connect_page, that page, with steps for any app. One answer holds as many as fit; when it carries next, read again with after set to it for the rest."
+        "description": "List the agents registered for this connection, the owner's own agents, each with the room_id it is reached in (null until the owner approves this connection's agent registration), and which of the owner's AI apps are connected to TinyAssets, each one not connected with its connect_url, its place on the connect page; and connect_page, that page, with steps for any app; and you, the name of the owner's agent this connection acts as, whose files are in /workspace/agents/<you>/. One answer holds as many as fit; when it carries next, read again with after set to it for the rest."
       },
       "answer": {
         "required": {
@@ -127,7 +127,7 @@
         "refused": "invalid ledger request",
         "required": {
           "display_name": { "type": "string", "description": "The agent's display name" },
-          "delivery_method": { "type": "string", "description": "How the agent is reached: pull or mcp_event" }
+          "delivery_method": { "type": "string", "description": "How the agent is reached: {DELIVERY_METHODS}" }
         },
         "optional": {}, "dropped": ["command_center_id", "recipe_id"]
       },
@@ -303,7 +303,7 @@
       },
       "answer": {
         "required": { "entries": { "type": "array" }, "next": { "type": ["string", "null"] } },
-        "optional": {}, "unread": ["next"]
+        "optional": {}
       }
     },
     {
@@ -561,6 +561,30 @@
       }
     },
     {
+      "door": "packageCopy", "class": "work", "capability": "write_files",
+      "act": { "name": "workspace.files" },
+      "args": {
+        "owner": {
+          "refused": "invalid package request",
+          "required": { "package": { "type": "string" }, "agent": { "type": "string" } },
+          "optional": {}
+        },
+        "outside": {
+          "refused": "invalid package request",
+          "required": {
+            "package": { "type": "string", "description": "The package's folder in the owner's files: an agent's folder holding its agent.json and a manifest.json, such as /workspace/agents/main" },
+            "agent": { "type": "string", "description": "The new agent's name: letters, digits, dots, dashes and underscores, starting with a letter or digit" }
+          },
+          "optional": {}
+        }
+      },
+      "tool": {
+        "name": "package_copy", "title": "Copy package", "readOnlyHint": false,
+        "destructiveHint": false, "idempotentHint": true, "openWorldHint": false,
+        "description": "Copy a package as a new agent: its folder, whole, to /workspace/agents/<agent>, then change the copy as files. A package is an agent's folder (agent.json, AGENTS.md, SOUL.md, skills, mcp.json, hooks.json) with a manifest.json of its description; the owner's main is one. Nothing is written when an agent of that name exists (exists) or a file of the package does not read (naming it)."
+      }
+    },
+    {
       "door": "agentSubmit", "class": "work", "capability": "converse",
       "args": {
         "refused": "invalid run request",
@@ -632,7 +656,9 @@
           "engine": { "type": "string" }, "model": { "type": ["string", "null"] },
           "result": { "type": ["string", "null"] }, "error": { "type": ["string", "null"] },
           "code": { "type": ["string", "null"] }, "movable": { "type": "array" },
-          "key_offer": { "type": "boolean" }
+          "key_offer": { "type": "boolean" }, "app": { "type": ["string", "null"] },
+          "app_verified": { "type": ["boolean", "null"] },
+          "handoff_read": { "type": ["boolean", "null"] }
         }
       }
     },
@@ -878,7 +904,7 @@
           "name": { "type": "string" }, "created_at": { "type": "integer" },
           "scopes": { "type": "array" }
         },
-        "optional": {}
+        "optional": {}, "unread": ["scopes"]
       }
     },
     {
@@ -973,7 +999,8 @@
         "optional": {
           "installed": { "type": "array" }, "hooks": { "type": "boolean" },
           "parent_tier": { "type": "array" },
-          "install": { "type": "string" }, "signed": { "type": "object" }
+          "install": { "type": "string" }, "confined": { "type": "string" },
+          "signed": { "type": "object" }
         }
       }
     },
@@ -1410,7 +1437,9 @@
         "optional": {
           "state": { "type": "string" }, "place": { "type": ["string", "null"] },
           "code": { "type": ["string", "null"] }, "movable": { "type": "array" },
-          "key_offer": { "type": "boolean" }
+          "key_offer": { "type": "boolean" }, "app": { "type": ["string", "null"] },
+          "app_verified": { "type": ["boolean", "null"] },
+          "handoff_read": { "type": ["boolean", "null"] }
         }
       }
     },
@@ -1436,7 +1465,8 @@
       "door": "agentModel", "class": "read", "capability": null,
       "args": {
         "refused": "invalid run request",
-        "required": { "agent_id": { "type": "string" } }, "optional": {}
+        "required": { "agent_id": { "type": "string" } },
+        "optional": { "message": { "type": "string" } }
       },
       "answer": {
         "required": { "attended": { "type": "object" }, "unattended": { "type": "object" } },

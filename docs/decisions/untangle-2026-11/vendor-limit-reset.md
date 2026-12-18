@@ -290,7 +290,7 @@ line makes it visible, as `logDropped` does for a header its rules lack.
   reason. `answeredReset` returns the reset and its reason together (`ResetRead`); the depth is
   read by `valueAtPath` itself, prefix by prefix, so it follows the one answer-path rule.
 - **How it is read:** the deploy kit's `logs` mode (`inputs[mode]=logs`, `worker=gateway`,
-  `filter=read its reset`) once the founder adds Workers Observability Write to the deploy
+  `filter=read its reset`) once the founder adds Workers Observability Read to the deploy
   token (`platform/deploy/checklist.md`, mode `logs`; run 48090022672 is still refused, 403);
   meanwhile, in the Cloudflare dashboard's Workers Logs for the gateway. What it then says:
   `path reached 2 of 4` on OpenRouter's refusal means it states no reset (the founder's credits

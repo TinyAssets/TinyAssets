@@ -102,19 +102,30 @@
       "to": [
         "*:free"
       ],
+      "alone": false,
       "cite": "https://openrouter.ai/openrouter/free"
     },
     {
       "models": [
         "auto",
         "openrouter/auto",
-        "openrouter/auto-beta",
+        "openrouter/auto-beta"
+      ],
+      "to": [
+        "*"
+      ],
+      "alone": true,
+      "cite": "https://openrouter.ai/docs/guides/routing/routers/auto-router"
+    },
+    {
+      "models": [
         "openrouter/auto-code"
       ],
       "to": [
         "*"
       ],
-      "cite": "https://openrouter.ai/docs/guides/routing/routers/auto-router"
+      "alone": false,
+      "cite": "https://openrouter.ai/docs/guides/routing/routers/auto-code"
     },
     {
       "models": [
@@ -123,6 +134,7 @@
       "to": [
         "*"
       ],
+      "alone": false,
       "cite": "https://openrouter.ai/docs/guides/routing/routers/pareto-router"
     }
   ],
@@ -130,6 +142,7 @@
     "path": [
       "models"
     ],
+    "most": 3,
     "cite": "https://openrouter.ai/docs/guides/routing/model-fallbacks"
   },
   "limit_reset": {

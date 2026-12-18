@@ -18,6 +18,7 @@ import profiles from "../profiles.json" with { type: "json" };
 import {
   CLIENT_PROFILES, DEFAULT_PROFILE, doorTable, profileNames, type Tool, toolNames, toolTable,
 } from "../src/doors";
+import { admittedMethods, methodsSaid, wakeKinds } from "../src/wake-records";
 
 /**
  * The mailbox tools, which a run never holds: its mail is its input, and its
@@ -46,21 +47,24 @@ const DISPATCH: readonly string[] = Object.freeze(["method", "operation", "tool"
                                                    "action", "command"]);
 /**
  * Writes that destroy or send nothing: an ack, a filed card, a proposal, a new directory,
- * text added after a file's bytes (never a byte already there changed). A post is no such
+ * text added after a file's bytes (never a byte already there changed), a package copied as a
+ * new agent where nothing was. A post is no such
  * write: it cannot be taken back, and mail to one of the owner's own agents starts its run,
  * as a converse does, whose shell may change any of the owner's files.
  */
 const ADDITIVE: readonly string[] = Object.freeze(["mailboxAck", "registerPropose",
-                                                   "policyPropose", "fileMkdir", "fileAppend"]);
+                                                   "policyPropose", "fileMkdir", "fileAppend",
+                                                   "packageCopy"]);
 /**
  * Writes that repeat to the same end: an ack through a sequence, a directory made once, a
  * run's cancel (a second ends nothing), a message resent with its client's id (the same
- * message, or the same run), a clear, and every change held to an etag (a second is a
- * conflict, which changes nothing).
+ * message, or the same run), a clear, every change held to an etag (a second is a
+ * conflict, which changes nothing), and a package's install (a second is refused `exists`).
  */
 const IDEMPOTENT_WRITES: readonly string[] = Object.freeze(["mailboxAck", "fileMkdir",
   "agentCancel", "roomPost", "agentSubmit", "collectionWrite", "collectionDelete",
-  "collectionClear", "fileWrite", "fileEdit", "fileRemove", "fileRename", "fileRestore"]);
+  "collectionClear", "fileWrite", "fileEdit", "fileRemove", "fileRename", "fileRestore",
+  "packageCopy"]);
 /**
  * The outside-callable reads with no scope of their own: an identity's own agents, and its
  * own runs' receipts.
@@ -270,6 +274,22 @@ describe("tool table guard", () => {
     expect(unservedNames(toolTable().map((tool) => tool.name === "board_digest"
       ? { ...tool, description: `${tool.description} Ack with mailbox_ack.` } : tool)))
       .toEqual(["board_digest in run names mailbox_ack"]);
+  });
+
+  it("serves a registering agent the delivery methods as the wake records make them", () => {
+    const served = toolTable().find((tool) => tool.name === "agent_register")!;
+    const field = (served.input["properties"] as
+      Record<string, Record<string, unknown>>)["delivery_method"]!;
+    expect(field["description"]).toBe(`How the agent is reached: ${methodsSaid()}`);
+    const said = methodsSaid();
+    for (const kind of wakeKinds().filter((each) => each.delivery_method !== null)) {
+      expect(said.split(`${kind.delivery_method} (${kind.vendor})`).length).toBe(2);
+    }
+    expect(said.startsWith(`${admittedMethods()[0]} (it reads on its own schedule)`)).toBe(true);
+    const copilot = wakeKinds().find((kind) => kind.id === "copilot_agent_task")!;
+    expect(methodsSaid(wakeKinds().filter((kind) => kind.id !== copilot.id)))
+      .not.toContain(copilot.delivery_method);
+    expect(methodsSaid([])).toBe("pull (it reads on its own schedule)");
   });
 
   it("serves the digests and code mode, each with its door", () => {

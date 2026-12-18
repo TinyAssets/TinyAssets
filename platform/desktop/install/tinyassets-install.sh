@@ -22,10 +22,13 @@
 #
 # Every command runs on a clean environment (`c`): of the caller's variables, only who asked
 # and the network's way out pass, so nothing a `sudo -E` carries (TAR_OPTIONS, XZ_DEFAULTS,
-# NODE_OPTIONS, curl's or npm's settings) reaches a command root runs. The shell itself reads
-# no file or function from the caller's environment, as it is not interactive. Its PATH is the
-# system's own folders, never `/usr/local`, which Homebrew gives a Mac's user to write.
+# NODE_OPTIONS, curl's settings) reaches a command root runs. The shell itself reads no file
+# or function from the caller's environment, as it is not interactive. Its PATH is the
+# system's own folders, never `/usr/local`, which Homebrew gives a Mac's user to write. Its
+# umask is its own too: sudo keeps a caller's stricter one (077 would make the unpacked Node,
+# and so the install's runtime, the user's runner could not run).
 set -eu
+umask 022
 base='@BASE@'
 system_path=/usr/sbin:/usr/bin:/sbin:/bin
 unset lang
@@ -67,9 +70,8 @@ case "$(c uname -s)-$(c uname -m)" in
   *) echo "release @VERSION@ has no Node for $(c uname -m)" >&2; exit 1 ;;
 esac
 
-# A folder of its own in the state, which the build account may pass through to the unpacked
-# Node but neither list nor write. The state's owner and mode are read by POSIX's own `ls -n`
-# and `find -perm`, which Linux's and macOS's tools both speak.
+# A folder of its own in the state, root's alone. The state's owner and mode are read by
+# POSIX's own `ls -n` and `find -perm`, which Linux's and macOS's tools both speak.
 c mkdir -p "$state"
 if [ "$(c ls -ldn "$state" | c awk '{ print $3 }')" != 0 ] \
    || [ -n "$(c find "$state" -prune \( -perm -020 -o -perm -002 \) -print)" ]; then
@@ -78,7 +80,7 @@ if [ "$(c ls -ldn "$state" | c awk '{ print $3 }')" != 0 ] \
 fi
 work=$(c mktemp -d "$state/fetch.XXXXXX")
 trap 'c rm -rf "$work"' EXIT
-c chmod 0711 "$work"
+c chmod 0700 "$work"
 
 if [ ! -x /usr/bin/curl ]; then
   echo "curl is not installed, so nothing can be fetched: install curl, then run this again" >&2
@@ -120,5 +122,9 @@ fetched "$base/installer.mjs" "$work/installer.mjs" '@INSTALLER_SIZE@'
 checked "$work/installer.mjs" '@INSTALLER_SIZE@' '@INSTALLER_SHA256@' "installer.mjs"
 c mkdir "$work/node"
 c tar -xJf "$work/node.tar.xz" -C "$work/node" --strip-components=1 --no-same-owner
-c "$work/node/bin/node" "$work/installer.mjs" --release "$base" --version '@VERSION@' \
-  --node "$work/node" --node-tarball "$work/node.tar.xz" "$@"
+# Node's own fetch honours the network's proxy only when asked (`--use-env-proxy`, from Node
+# 22.21.0), as curl does by itself: the release's files and the engines' packages are fetched
+# by it. Its notice that the proxy's agent is experimental is not the user's to read.
+c "$work/node/bin/node" --use-env-proxy --disable-warning=UNDICI-EHPA "$work/installer.mjs" \
+  --release "$base" \
+  --version '@VERSION@' --node "$work/node" --node-tarball "$work/node.tar.xz" "$@"

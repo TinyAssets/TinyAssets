@@ -17,9 +17,9 @@
 // removed from either end. A window closed quits the app while it is unpaired, and only hides
 // while paired, the app and its link running on until a second launch shows it again
 // (`untangle/desktop-keep-awake`). Its quit asks its runner to stop and waits for it, the runner
-// exiting 0 by its `stop` inside `END_MS`, a utility process's network still answering while
-// the quit is held (`untangle/desktop-quit-settles`). The test answers in the doors' place only
-// a poll's `slow_down` and a lapsed code, each once. Electron runs with no display
+// exiting 0 by its `stop`, not killed at `END_MS`, a utility process's network still answering
+// while the quit is held (`untangle/desktop-quit-settles`). The test answers in the doors'
+// place only a poll's `slow_down` and a lapsed code, each once. Electron runs with no display
 // (`--ozone-platform=headless`) and without Chromium's OS sandbox (`--no-sandbox`), which a CI
 // runner's user namespaces and a root user refuse; the window's own renderer sandbox
 // (`sandbox: true`) is unchanged.
@@ -44,7 +44,7 @@ import { _electron as electron } from "playwright";
 import { installed } from "../../ci/deps.ts";
 import { PLATFORM } from "../../ci/paths.ts";
 import { workerConfig } from "../../ci/workers.ts";
-import { DEVICE_TOKEN_PATH, KEY_SETTLED_S } from "../../contract/src/device.ts";
+import { DEVICE_TOKEN_PATH, KEY_SETTLED_S, PAIR_INTERVAL_S } from "../../contract/src/device.ts";
 import {
   APP_RESOURCE, DESKTOP_CLIENT, HOST, ORIGIN,
 } from "../../contract/src/identity.ts";
@@ -54,7 +54,6 @@ import { runnerAt } from "../app/runner-bundle.ts";
 import { buildHooks } from "../build/runner.mjs";
 import { NODE_RELEASE } from "../install/runtime.ts";
 import { dataFolder } from "../runner/layout.ts";
-import { END_MS } from "../runner/stop.ts";
 
 installed();
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -526,7 +525,10 @@ describe("on a computer with a keychain", () => {
     await row.getByRole("button", { name: button }).click();
   }
 
-  /** The doors' poll answered `slow_down` once in their place, each poll's time recorded. */
+  /**
+   * The doors' poll answered `slow_down` once in their place; each poll's answer recorded, its
+   * `error`, or null for the device's key.
+   */
   async function slowedOnce() {
     await app.evaluate(({ net }, path) => {
       globalThis.doorsFetch ??= net.fetch;
@@ -536,12 +538,13 @@ describe("on a computer with a keychain", () => {
         if (new URL(url).pathname !== path) {
           return real(url, init);
         }
-        globalThis.polls.push(Date.now());
-        return globalThis.polls.length === 1
-          ? Response.json({ error: "slow_down" }, { status: 400 }) : real(url, init);
+        const answer = globalThis.polls.length === 0
+          ? Response.json({ error: "slow_down" }, { status: 400 }) : await real(url, init);
+        globalThis.polls.push((await answer.clone().json()).error ?? null);
+        return answer;
       };
     }, DEVICE_TOKEN_PATH);
-    return { polls: () => app.evaluate(() => globalThis.polls) };
+    return { answers: () => app.evaluate(() => globalThis.polls) };
   }
 
   /** This computer paired end to end, the owner approving it in their own app. */
@@ -566,7 +569,7 @@ describe("on a computer with a keychain", () => {
     await tab.getByRole("link", { name: "Your computers" }).waitFor();
 
     const poll = await slowedOnce();
-    const askedAt = Date.now();
+    const before = said.length;
     const { asked, code } = await askToPair();
     assert.equal(`${asked.origin}${asked.pathname}${asked.hash}`,
                  `${APP_RESOURCE}#devices/${code}`);
@@ -582,10 +585,20 @@ describe("on a computer with a keychain", () => {
     assert.match(main, /which installs once from TinyAssets' signed release, with an /);
     assert.match(main, /So runs with rules or hooks go to your sandbox, and runs with neither /);
     assert.doesNotMatch(main, /Here your rules hold/);
-    // RFC 8628 §3.5: the first poll waits its interval, and a `slow_down` adds 5 s to it.
-    const [first, second] = await poll.polls();
-    assert.ok(first - askedAt >= 5_000, `the first poll waited ${first - askedAt} ms`);
-    assert.ok(second - first >= 10_000, `the poll after slow_down waited ${second - first} ms`);
+    // RFC 8628 §3.5, read from the app's record of each wait it chose, never from a clock:
+    // the first poll waits the interval the doors asked, and a `slow_down` adds 5 s to it. The
+    // app's lines are the only witness of those first two waits: the doors judge a poll only
+    // against one before it (`owner/src/devices.ts` `claim`), and the first is answered here.
+    // From the third on, their rule, `slow_down` to a poll sooner than its interval, holds too.
+    const answers = await poll.answers();
+    const WAIT = /this computer's pairing polls the doors in (\d+) s/g;
+    // Each of this pairing's waits said: counted only past what was said before it.
+    await hear(new RegExp(`^[\\s\\S]{${before}}([\\s\\S]*?${WAIT.source}){${answers.length}}`),
+               5_000);
+    const waits = [...said.slice(before).matchAll(WAIT)].map(([, seconds]) => Number(seconds));
+    assert.deepEqual({ answers, waits }, {
+      answers: ["slow_down", ...answers.slice(1, -1).map(() => "authorization_pending"), null],
+      waits: [PAIR_INTERVAL_S, ...answers.slice(1).map(() => PAIR_INTERVAL_S + 5)] });
     await doorsAnswer(app, {});
 
     // The key is in the keychain's seal, and in no other file of the app's.
@@ -694,16 +707,16 @@ process.parentPort.once("message", async ({ data }) => {
       }
     });
     assert.equal(await exited, 0);
-    // The runner asked by its `stop`, not killed (143), and gone well inside its bound.
+    // The runner asked by its `stop` and gone by it: the app's own record of its end
+    // (`runner-host.ts` `#end`) says `exit 0`, where one it killed at `END_MS` says `exit null`.
     const quit = said.slice(start);
-    const stopped = /this computer's runner stopped (\d+) ms after it was asked \(exit (\S+)\)/;
-    const [, ms, code] = quit.match(stopped) ?? [];
+    const stopped = /this computer's runner stopped \d+ ms after it was asked \(exit (\S+)\)/;
+    const [, code] = quit.match(stopped) ?? [];
     // What the quit measured, said in CI's log whether it passes or not.
     console.log(quit.split("\n").filter((line) => /runner stopped|the quit's|will-quit held/
       .test(line)).join("\n"));
     assert.match(quit, /the app's own will-quit held the quit: true/);
     assert.equal(code, "0", quit);
-    assert.ok(Number(ms) < END_MS, `the runner stopped ${ms} ms after it was asked`);
     assert.match(quit, /the quit's network, from a utility process while it was held: status 200/);
     ({ app, page } = await launch(kept, port, keychain));
     assert.match(await shown("Online:", page), new RegExp(`Paired as ${NAME}\\.`));

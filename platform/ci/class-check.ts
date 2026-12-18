@@ -4,11 +4,13 @@
  * `--silent`) drops it, whatever the test's syntax: a function passed by name, options from
  * a variable or a spread, `test.extend`, an alias. Each test also carries its runner's
  * calibration in its meta, which a JSON report keeps, so `budgets.mjs` measures each test as
- * the budgets' runners would.
+ * the budgets' runners would. It also sets the test's deadline (`deadline.ts`), which its
+ * waits end by.
  */
-import { beforeEach, inject } from "vitest";
+import { afterEach, beforeEach, inject } from "vitest";
 
 import { classProblem, type ClassTimeouts } from "./class-rule";
+import { setDeadline } from "./deadline";
 
 declare module "vitest" {
   export interface ProvidedContext {
@@ -27,4 +29,9 @@ beforeEach((context) => {
     throw new Error(problem);
   }
   context.task.meta.calibration_ms = want.runner.calibration_ms;
+  setDeadline(performance.now() + context.task.timeout);
+});
+
+afterEach(() => {
+  setDeadline(Number.NaN);
 });

@@ -98,14 +98,38 @@ function inWords(code) {
 }
 
 /**
- * Where a run is, in the owner's words (`runs.place`): never a computer's name, which the
- * computer chose, nor a vendor's own agent's, which its app chose.
+ * A vendor's own agent in the owner's words: never its own name, which its app chose; by its
+ * AI app, as an answer names it (`app`, `apps.json`'s, its sign-in's own name when not
+ * verified, as Connected apps says), else as their AI app's.
+ * @param {{ app: string | null, app_verified: boolean | null }} named
  */
-function placeWords(place) {
+function agentWords({ app, app_verified: verified }) {
+  return app === null ? w`your AI app's agent`
+    : [w`your ${app} agent`, verified ? null : w` (its own name, not verified)`];
+}
+
+/**
+ * Where a run is or would be, in the owner's words (its answer's `place`): never a computer's
+ * name, which the computer chose; a vendor's own agent by its AI app (`agentWords`).
+ * @param {{ place: string | null, app: string | null, app_verified: boolean | null }} placed
+ */
+function placeWords(placed) {
+  const { place } = placed;
   return place === null ? w`not started yet`
     : place === "sandbox" ? w`in your TinyAssets sandbox`
       : place.startsWith("device:") ? w`on your computer`
-        : place.startsWith("main:") ? w`on your AI app's agent` : place;
+        : place.startsWith("main:") ? [w`on `, agentWords(placed)]
+          : place;
+}
+
+/**
+ * Whether the vendor's own agent a run is handed to has read it, in the owner's words, while
+ * its answer says (`handoff_read`); null when no hand-off stands.
+ * @param {{ handoff_read: boolean | null }} run
+ */
+function handOffWords({ handoff_read: read }) {
+  return read === null ? null : read ? w`; it has read it, and not answered yet`
+    : w`; it has not read it yet`;
 }
 
 /** How a run stands, in the owner's words, by its state (`RunState`). */
@@ -120,18 +144,49 @@ const STATE_WORDS = Object.freeze({
  */
 function runLine(run) {
   return [STATE_WORDS[run.state] ?? run.state, run.place === null ? null
-    : w` ${placeWords(run.place)}, with ${run.engine}${run.model ? w` (${run.model})` : ""}`];
+    : w` ${placeWords(run)}, with ${run.engine}${run.model ? w` (${run.model})` : ""}`,
+    handOffWords(run)];
 }
 
+/** Each kind of place (`places`' `kinds`) in the owner's words; any other is shown as it came. */
+const KIND_WORDS = Object.freeze({
+  main_push: w`Your AI app's agent, when it starts at once`,
+  main_pull: w`Your AI app's agent, at its own next pass`,
+  device: w`Your computer`,
+  sandbox: w`Your TinyAssets sandbox`,
+});
+
+/** Each kind of work an order is for (`places`' `orders`), in the owner's words. */
+const ORDER_WORDS = Object.freeze({
+  attended: w`A run you wait for`,
+  unattended: w`A run no one waits for`,
+  unattended_due: w`A run no one waits for, with a due time`,
+});
+
+const kindWords = (kind) => KIND_WORDS[kind] ?? kind;
+
 /**
- * Each place a run may move to (its answer's `movable`, the door's kinds), as the owner's
- * "Move to…": a vendor's own agent of either kind is their AI app.
+ * Each kind of place a run may move to (the door's kinds), in the order the owner's "Move to…"
+ * offers them, worded from the move its answer lists (`movable`, `Runs.choices`: the kind, the
+ * place the rule would choose given it, and that place's AI app): a vendor's own agent of
+ * either kind, the one that starts at once first, is their AI app's, named as the answer
+ * names it.
  */
 const MOVES = Object.freeze([
-  [["main_push", "main_pull"], w`Move to your AI app`],
-  [["device"], w`Move to your computer`],
-  [["sandbox"], w`Move to your TinyAssets sandbox`],
+  [["main_push", "main_pull"], (move) => [w`Move to `, agentWords(move)]],
+  [["device"], () => w`Move to your computer`],
+  [["sandbox"], () => w`Move to your TinyAssets sandbox`],
 ]);
+
+/**
+ * The move buttons the owner can tell apart: of two worded alike (two AI apps' agents whose
+ * sign-ins named the same app, or none), the first.
+ * @param {HTMLElement[]} buttons
+ */
+function offered(buttons) {
+  return buttons.filter((button, at) =>
+    buttons.findIndex((other) => other.textContent === button.textContent) === at);
+}
 
 /**
  * What a move's answer says (`runMove`, which refuses a place that cannot take the run, saying
@@ -142,7 +197,7 @@ const MOVES = Object.freeze([
 function movedSaid(moved) {
   const why = runWhy(moved);
   return moved.state === "queued" || moved.state === "running"
-    ? [[w`Moved: it runs `, placeWords(moved.place), w` now.`], "good"]
+    ? [[w`Moved: it runs `, placeWords(moved), w` now.`], "good"]
     : [[STATE_WORDS[moved.state] ?? moved.state, why === null ? null : [w`: `, why]], "bad"];
 }
 
@@ -150,7 +205,8 @@ function movedSaid(moved) {
  * A run's moves and offer, the owner's own choices for that run (ADR-040 decision 2), as its
  * answer carries them (a status, a move or the list; a start's or a Stop's carries none); null
  * when it has none (it runs, waits for its conversation's run, or nothing would take it):
- * - "Move to…" each place a move would place it at now (`movable`);
+ * - "Move to…" each move that would place it now, named where it would hand it (`movable`),
+ *   one of those worded alike;
  * - while a key they connected could run it and nothing lets one (`key_offer`): "this run, or
  *   whenever no plan can?", this run a move onto the key, the other a fallback saved to their
  *   policy, for this agent or for every agent.
@@ -158,9 +214,10 @@ function movedSaid(moved) {
  * or null once a fallback was saved.
  * @param {Run} run
  * @param {string} agent
+ * @param {object} places the owner's `places` table as the screen read it
  * @param {(moved: Run | null) => Promise<unknown>} after
  */
-function runMoves(run, agent, after) {
+function runMoves(run, agent, places, after) {
   const movable = run.movable ?? [];
   if (movable.length === 0 && run.key_offer !== true) {
     return null;
@@ -170,42 +227,181 @@ function runMoves(run, agent, after) {
     say(...movedSaid(moved));
     await after(moved);
   };
+  // The offer saves against the screen's own read, and offers only what that read does not
+  // hold yet: a save of this screen's never reads as another tab's.
+  const { fallback = null, fallback_agents: named = [] } = places.metered ?? {};
   const saved = (agent) => async () => {
-    await fallback(agent);
-    say(agent === null ? w`Saved: your agents use your key whenever no plan can.`
-      : w`Saved: ${agent} uses your key whenever no plan can.`);
-    await after(null);
+    await writePlaces((held) => agent === null ? everySet(held, true, fallback)
+                        : fallbackSet(held, agent, true, named.includes(agent)),
+                      agent === null ? w`Saved: your agents use your key whenever no plan can.`
+                        : w`Saved: ${agent} uses your key whenever no plan can.`,
+                      () => after(null));
   };
   return h("div", { class: "moves" },
-    h("div", { class: "row" }, MOVES.map(([kinds, words]) => {
-      const place = kinds.find((kind) => movable.includes(kind));
-      return place === undefined ? null
-        : action(words, move({ place }), report, { class: "quiet" });
-    })),
+    h("div", { class: "row" }, offered(MOVES.flatMap(([kinds, words]) =>
+      kinds.flatMap((kind) => movable.filter((one) => one.kind === kind).map((one) =>
+        action(words(one), move({ place: one.kind }), report, { class: "quiet" })))))),
     run.key_offer === true ? [
       h("p", {}, [w`No plan you connected can run this now. Use your key for this run, or `,
         w`whenever no plan can?`]),
       h("div", { class: "row" },
         action(w`This run`, move({ key: true }), report),
-        action(w`Whenever no plan can, for ${agent}`, saved(agent), report,
-               { class: "quiet" }),
-        action(w`Whenever no plan can, for every agent`, saved(null), report,
-               { class: "quiet" }))] : null);
+        fallback === true || named.includes(agent) ? null
+          : action(w`Whenever no plan can, for ${agent}`, saved(agent), report,
+                   { class: "quiet" }),
+        fallback === true ? null
+          : action(w`Whenever no plan can, for every agent`, saved(null), report,
+                   { class: "quiet" }))] : null);
 }
 
 /**
- * A key acceptable for `agent` (null: every agent) whenever no plan can take its run: the
- * owner's policy's `places.metered`, written whole in their session.
+ * The owner's `places` table as `change` makes it from the table held (`{}` when none), written
+ * whole in their session, then the screen drawn again (`after`) and `words` said: where their
+ * agents run and on what is their policy alone (ADR-040 decisions 2 and 3), and every choice the
+ * app offers is one such write. `change` reads the table as it is now, and every place write
+ * refuses what a stale screen drew (`unchanged`): then nothing is written, the owner is told, and
+ * the screen is drawn again as it stands.
  */
-async function fallback(agent) {
+async function writePlaces(change, words, after) {
   const held = await call("policy");
-  const document_ = held.policy;
-  const places = document_.places ?? {};
-  const metered = places.metered ?? {};
-  await call("policy/write", { expected_generation: held.generation, policy: {
-    ...document_, places: { ...places, metered: agent === null ? { ...metered, fallback: true }
-      : { ...metered,
-          fallback_agents: [...new Set([...metered.fallback_agents ?? [], agent])] } } } });
+  const { places = {}, ...rest } = held.policy;
+  let changed;
+  try {
+    changed = change(places);
+  } catch (error) {
+    if (!(error instanceof Changed)) {
+      throw error;
+    }
+    await after();
+    say([w`Not saved: that changed since this page was drawn, in another tab or on another `,
+      w`device. It is shown again as it stands now.`], "bad");
+    return;
+  }
+  await call("policy/write", { expected_generation: held.generation,
+                               policy: { ...rest, places: changed } });
+  await after();
+  say(words);
+}
+
+/**
+ * `places` with a key acceptable, or not (`on`), whenever no plan can take a run of `agent`
+ * (`metered.fallback_agents`, a list merged by the name), against whether the screen drew it
+ * there (`drawn`), as `keyedSet` saves.
+ */
+function fallbackSet(places, agent, on, drawn) {
+  const { fallback_agents: named = [], ...metered } = places.metered ?? {};
+  unchanged(named.includes(agent), drawn);
+  const agents = [...named.filter((each) => each !== agent), ...on ? [agent] : []];
+  return { ...places, metered: { ...metered,
+                                 ...agents.length > 0 ? { fallback_agents: agents } : {} } };
+}
+
+/**
+ * `places` with a key acceptable, or not (`on`), whenever no plan can take a run of any agent
+ * (`metered.fallback`), against what the screen drew there (`drawn`, null for off).
+ */
+function everySet(places, on, drawn) {
+  return { ...places, metered: keyedSet(places.metered, "fallback", on ? true : null, drawn) };
+}
+
+/**
+ * A place choice refused before its write: what the owner's policy holds there now is not what
+ * the screen drew (another tab or device saved since), so nothing is written (`writePlaces`).
+ */
+class Changed extends Error {}
+
+/** A `Changed` refusal unless what the policy holds (`held`) is what the screen drew (`drawn`). */
+function unchanged(held, drawn) {
+  if (JSON.stringify(held) !== JSON.stringify(drawn)) {
+    throw new Changed("the policy changed since this screen was drawn");
+  }
+}
+
+/**
+ * `table` (`{}` when none) with `key` set to `value`, or left out when `value` is null, as the
+ * table held at the write (`writePlaces`) has it, against `drawn`, what the screen showed there
+ * (null for nothing): a `Changed` refusal when the two differ, as a file saves against its etag.
+ * Each override's change, the pin's and the every-agent fallback's (`everySet`) is one; an
+ * agent's fallback keeps its list merge (`fallbackSet`), refused by the same rule (`unchanged`).
+ */
+function keyedSet(table, key, value, drawn) {
+  const { [key]: held = null, ...rest } = table ?? {};
+  unchanged(held, drawn);
+  return value === null ? rest : { ...rest, [key]: value };
+}
+
+/** Whether two lists of places name the same kinds: a list of places is a set. */
+function sameKinds(a, b) {
+  return a.length === b.length && a.every((kind) => b.includes(kind));
+}
+
+/** `kinds` with the place every list keeps last (`last`, the `places` route's) last. */
+function lastLast(kinds, last) {
+  return [...kinds.filter((kind) => kind !== last), ...kinds.includes(last) ? [last] : []];
+}
+
+/**
+ * One checkbox per kind of place (the `places` route's `facts`, its last place last), ticked as
+ * `allowed` holds them (null: every kind); `ticked` reads the ticked kinds in that order.
+ */
+function placeChecks(facts, allowed) {
+  const boxes = lastLast(facts.kinds, facts.last).map((kind) => [kind, h("input", {
+    type: "checkbox", checked: allowed === null || allowed.includes(kind) })]);
+  return { view: h("div", { class: "checks" }, boxes.map(([kind, box]) =>
+             h("label", {}, box, w` `, kindWords(kind)))),
+           ticked: () => boxes.filter(([, box]) => box.checked).map(([kind]) => kind) };
+}
+
+/**
+ * The steer (ADR-040 decision 5): before a run of `agent` on `text` would open the owner's
+ * sandbox, the same work offered without it, in `box`. The rule's own preview of that input
+ * (`agent/model`, `#pick` as the admission runs it) says whether it would: only a pick of the
+ * sandbox is steered, and the run is placed by its admission alone once the owner chose. Offers
+ * the owner's connected AI apps (the message copied for one), their computer (paired, or turned
+ * on), the work that needs no model, and `sandbox`, the owner's yes. Whether it steered: a
+ * preview refused (an agent.json the admission refuses) steers nothing, its submit says why.
+ */
+async function steered(agent, text, box, sandbox) {
+  const preview = await call("agent/model", { agent_id: agent, message: text })
+    .catch((error) => {
+      if (!(error instanceof Refused)) {
+        throw error;
+      }
+      return null;
+    });
+  if (preview?.attended.place !== "sandbox") {
+    return false;
+  }
+  const [{ apps: known }, { devices: paired }] = await Promise.all([
+    call("tools/agents_list"), call("devices")]);
+  const connected = known.filter((app) => app.id !== null && app.connected);
+  const computers = paired.filter((d) => d.revoked_at === null);
+  const copy = (app) => async () => {
+    await navigator.clipboard.writeText(text);
+    say([w`Copied. Paste it in ${app.name}: its TinyAssets connector reaches your agents' `,
+        w`files and tools.`]);
+  };
+  fill(box, h("div", { class: "steer" },
+    h("p", {}, [w`This would run in your TinyAssets sandbox, which costs. The same work `,
+      w`without it:`]),
+    h("ul", {},
+      connected.length === 0
+        ? h("li", {}, h("a", { href: "#sources" }, w`Connect your AI app`),
+            w`: its own agent runs this on your plan.`)
+        : connected.map((app) => h("li", {},
+          action(w`Copy it for ${app.name}`, copy(app), report, { class: "quiet" }))),
+      computers.length === 0
+        ? h("li", {}, h("a", { href: "#devices" }, w`Pair your computer`),
+            w`: it runs this while it is on.`)
+        : computers.some((d) => d.present) ? null
+          : h("li", {}, w`Turn on your computer, then send it again: it runs there.`),
+      h("li", {}, [w`If it needs no model (reading or changing your files, the board or mail), `,
+        w`do it under Files below or `, h("a", { href: "#rooms" }, w`Rooms and board`),
+        w`, or with your AI app's TinyAssets tools.`])),
+    h("div", { class: "row" },
+      action(w`Run it in my TinyAssets sandbox`, sandbox, report),
+      action(w`Not now`, async () => fill(box), report, { class: "quiet" }))));
+  return true;
 }
 
 /** A run is live (not settled) in these states; `away` is a device's whose computer sleeps. */
@@ -609,7 +805,6 @@ async function waitingOne(cardId) {
 
 // -- Agents ---------------------------------------------------------------------------
 
-const AGENT_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const agentDir = (name) => `/workspace/agents/${name}`;
 
 async function ensureDir(path) {
@@ -619,12 +814,31 @@ async function ensureDir(path) {
   }
 }
 
-async function writeNew(path, text) {
-  // "" only creates: a file already there is a conflict, never overwritten.
-  const written = await call("files/write", { path, expected_etag: "", text });
-  if (!("entry" in written)) {
-    throw new Error(`${path} is already there`);
+/**
+ * New agent (founder call 8): a pick of the owner's packages as the `packages` route lists
+ * them, main first and chosen, and a name; making it is `tools/package_copy`, the one write.
+ * The name is the platform's rule alone, shown as its refusal (`report`).
+ */
+function newAgent({ packages, refused }) {
+  const notRead = refused.length === 0 ? null : h("ul", {}, refused.map(({ path, why }) =>
+    h("li", {}, w`Not read: `, path, w`: `, why)));
+  if (packages.length === 0) {
+    return [h("p", { class: "muted" }, [w`You have no package to copy. A package is an agent's `,
+      w`folder holding its agent.json and a manifest.json that says what it is.`]), notRead];
   }
+  const choices = packages.map(({ package: folder, description }, at) =>
+    h("label", {},
+      h("input", { type: "radio", name: "package", value: folder, checked: at === 0 }),
+      h("b", {}, folder.slice(folder.lastIndexOf("/") + 1)), w` `, h("small", {}, description)));
+  const name = h("input", { type: "text", autocomplete: "off" });
+  const create = async () => {
+    const { agent: made } = await call("tools/package_copy", {
+      package: choices.map((c) => c.firstChild).find((c) => c.checked).value,
+      agent: name.value });
+    location.hash = `#agents/${encodeURIComponent(made)}`;
+  };
+  return [h("div", { class: "checks" }, choices), notRead, field(w`Name`, name),
+          action(w`Make the agent`, create, report)];
 }
 
 async function agents(arg) {
@@ -632,37 +846,10 @@ async function agents(arg) {
   if (arg !== null) {
     return agent(arg);
   }
-  const [{ owner_agents: owned }, { sources }, { capabilities }] =
-    await Promise.all([call("tools/agents_list"), call("sources"), call("capabilities")]);
+  const [{ owner_agents: owned }, listed, { policy }, facts] =
+    await Promise.all([call("tools/agents_list"), call("packages"), call("policy"),
+                       call("places")]);
   const live = owned.filter((a) => a.retired_at === null);
-  // An engine runs on its record's credentials: a subscription's only while its sign-in is
-  // switched on. Which source an agent runs on is the owner's own pin, never its file's.
-  const engines = sources.filter((record) => record.credentials.some((kind) =>
-    kind !== SIGNIN_CREDENTIAL || record.signin?.enabled === true));
-  const name = h("input", { type: "text", placeholder: w`main`, autocomplete: "off" });
-  const engine = h("select", {}, h("option", { value: "auto" },
-    w`Your strongest connected source`), engines.map((s) => h("option", { value: s.id },
-    s.display_name)));
-  // What a run may hold, as the object lists it; none is chosen for the owner.
-  const checks = capabilities.map((c) =>
-    h("label", {}, h("input", { type: "checkbox", value: c.id }), c.words));
-  const create = async () => {
-    const chosen = name.value.trim();
-    if (!AGENT_NAME.test(chosen)) {
-      throw new Error([w`An agent's name is lowercase letters, digits, - and _, starting `,
-                      w`with a letter or digit.`]);
-    }
-    const file = { engine: engine.value,
-                   scopes: checks.map((c) => c.firstChild).filter((c) => c.checked)
-                     .map((c) => c.value) };
-    // The agent is its agent.json, so that file is written last, in one write: until it
-    // lands there is no agent, and a failure before it leaves only a folder and its notes.
-    await call("tools/file_mkdir", { path: agentDir(chosen), expected_etag: null });
-    await writeNew(`${agentDir(chosen)}/AGENTS.md`,
-                   `# ${chosen}\n\nWrite this agent's instructions here.\n`);
-    await writeNew(`${agentDir(chosen)}/agent.json`, `${JSON.stringify(file, null, 2)}\n`);
-    location.hash = `#agents/${encodeURIComponent(chosen)}`;
-  };
   paint(turn,
        h("h1", {}, w`Agents`),
        h("section", {},
@@ -670,17 +857,134 @@ async function agents(arg) {
            : h("ul", {}, live.map((a) =>
              h("li", {}, h("a", { href: `#agents/${encodeURIComponent(a.agent)}` }, a.agent),
                h("small", {}, w`Since ${when(a.created_at)}`))))),
+       placesShown(policy.places ?? {}, facts),
        h("section", {},
          h("h2", {}, w`New agent`),
-         h("p", { class: "muted" }, [w`An agent is a folder of files: its agent.json and its `,
-           w`AGENTS.md. This writes both; you change them later as files.`]),
-         field(w`Name`, name),
-         field(w`Engine`, engine, [w`What runs the agent: a provider's own app in your sandbox. `,
-           w`Each run is given the strongest model it can run on what you connected, shown on `,
-           w`the run's line; name a model in its agent.json to pin one.`]),
-         h("div", { class: "field" }, h("span", {}, w`What its runs may do`),
-           h("div", { class: "checks" }, checks)),
-         action(w`Make the agent`, create, report)));
+         h("p", { class: "muted" }, [w`An agent is a folder of files. A new one is a copy of `,
+           w`a package, an agent's folder holding its agent.json and a manifest.json, such `,
+           w`as your main: its files whole, its engine and what its runs may do among them. `,
+           w`You change the copy later as files.`]),
+         newAgent(listed)));
+}
+
+/**
+ * Where the owner's agents run (ADR-040 decision 3), each the owner's policy, saved on its own:
+ * the default places (`defaultsShown`), each kind of work's order (`orderShown`), and
+ * `warm_first` (`warmShown`). Each is a card of its own (`cardShown`), so a save draws its card
+ * alone again and another card's unsaved changes stay. `facts` is the `places` route's answer.
+ */
+function placesShown(places, facts) {
+  return h("section", {},
+    h("h2", {}, w`Where your agents run`),
+    h("p", { class: "muted" }, [w`A run goes to the first place in its order that can take it, `,
+      w`among the places its agent may use. Your TinyAssets sandbox costs, so it is only ever `,
+      w`last, and you can leave it out.`]),
+    cardShown(places, (held, saved) => defaultsShown(held, facts, saved)),
+    facts.orders.map(({ name, places: platform }) => cardShown(places, (held, saved) =>
+      orderShown(name, held.order?.[name] ?? null, platform, facts, saved))),
+    cardShown(places, (held, saved) => warmShown(held.order ?? {}, facts, saved)));
+}
+
+/**
+ * One card of `placesShown`, drawn by `card` from the owner's `places` table and given `saved`:
+ * each of its saves is one `writePlaces`, after which this card alone is drawn again from the
+ * table as it stands then, as the agent page's sections are (`showWhere`).
+ */
+function cardShown(places, card) {
+  const box = h("div", {});
+  const show = (held) => fill(box, card(held, (change, words) => () =>
+    writePlaces(change, words, async () => show((await call("policy")).policy.places ?? {}))));
+  show(places);
+  return box;
+}
+
+/** The default places (`places.default_places`) of an agent with no places of its own. */
+function defaultsShown(places, facts, saved) {
+  const defaults = placeChecks(facts, places.default_places ?? null);
+  return h("div", { class: "card" },
+    h("h3", {}, w`Default places`),
+    h("p", { class: "muted" }, w`Where an agent with no places of its own may run.`),
+    defaults.view,
+    h("div", { class: "row" },
+      // Only a change from what is shown is written, and every kind is no list at all, so a
+      // kind of place added later is one an agent may use too.
+      action(w`Set the default places`, () => {
+        const ticked = defaults.ticked();
+        const value = sameKinds(ticked, facts.kinds) ? null : ticked;
+        const stored = places.default_places ?? null;
+        return (value === null ? stored === null : stored !== null && sameKinds(value, stored))
+          ? say(w`Nothing changed.`)
+          : saved((held) => keyedSet(held, "default_places", value, stored),
+                  value === null ? w`Saved: an agent with no places of its own may use every place.`
+                    : [w`Saved: an agent with no places of its own runs only at the places `,
+                      w`ticked.`])();
+      }, report),
+      places.default_places === undefined ? null : action(w`Every place`, saved(
+        (held) => keyedSet(held, "default_places", null, places.default_places),
+        w`Saved: an agent with no places of its own may use every place.`), report,
+        { class: "quiet" })));
+}
+
+/** `warm_first` within one kind of place: the owner's (`order.warm_first`), else the platform's. */
+function warmShown(order, facts, saved) {
+  const shown = order.warm_first ?? facts.warm_first;
+  const warm = h("input", { type: "checkbox", checked: shown });
+  return h("div", { class: "card" },
+    h("h3", {}, w`The place that ran it last`),
+    h("p", { class: "muted" }, order.warm_first === undefined
+      ? w`TinyAssets' choice, until you save your own` : w`Your choice`),
+    h("label", {}, warm, w` Within one kind of place, prefer the one that ran the `,
+      w`conversation last`),
+    h("div", { class: "row" },
+      // Only a change from what is shown is written: TinyAssets' choice stays its own.
+      action(w`Save`, () => warm.checked === shown ? say(w`Nothing changed.`) : saved(
+        (held) => ({ ...held, order: keyedSet(held.order, "warm_first", warm.checked,
+                                              order.warm_first ?? null) }),
+        w`Saved: that choice is yours now.`)(), report),
+      order.warm_first === undefined ? null : action(w`Use TinyAssets' choice`, saved(
+        (held) => ({ ...held, order: keyedSet(held.order, "warm_first", null,
+                                              order.warm_first) }),
+        w`Saved: that choice is TinyAssets' again.`), report, { class: "quiet" })));
+}
+
+/**
+ * One kind of work's order (`name`): the owner's (`own`), else the platform's (`platform`),
+ * drawn as the list it is, changed here and saved whole as the owner's (`saved`), or put back
+ * to the platform's. The place every list keeps last (`facts.last`) is never moved earlier,
+ * and a place added goes before it.
+ */
+function orderShown(name, own, platform, facts, saved) {
+  let list = [...own ?? platform];
+  const box = h("div", {});
+  const set = (next) => () => {
+    list = next;
+    draw();
+  };
+  const draw = () => fill(box,
+    h("ol", {}, list.map((kind, at) => h("li", {}, h("span", {}, kindWords(kind)), w` `,
+      at === 0 || kind === facts.last ? null : action(w`Earlier`, set([
+        ...list.slice(0, at - 1), kind, list[at - 1], ...list.slice(at + 1)]), report,
+        { class: "quiet" }),
+      action(w`Leave out`, set(list.filter((each) => each !== kind)), report,
+             { class: "quiet" })))),
+    h("div", { class: "row" }, facts.kinds.filter((kind) => !list.includes(kind)).map((kind) =>
+      action([w`Add: `, kindWords(kind)], set(lastLast([...list, kind], facts.last)), report,
+             { class: "quiet" }))));
+  draw();
+  return h("div", { class: "card" },
+    h("h3", {}, ORDER_WORDS[name] ?? name),
+    h("p", { class: "muted" }, own === null ? w`TinyAssets' order, until you save your own`
+      : w`Your order`),
+    box,
+    h("div", { class: "row" },
+      // Only a change from what is shown is written: TinyAssets' order stays its own.
+      action(w`Save this order`, () => JSON.stringify(list) === JSON.stringify(own ?? platform)
+        ? say(w`Nothing changed.`) : saved(
+          (held) => ({ ...held, order: keyedSet(held.order, name, list, own) }),
+          w`Saved: that order is yours now.`)(), report),
+      own === null ? null : action(w`Use TinyAssets' order`, saved(
+        (held) => ({ ...held, order: keyedSet(held.order, name, null, own) }),
+        w`Saved: that order is TinyAssets' again.`), report, { class: "quiet" })));
 }
 
 /**
@@ -694,15 +998,16 @@ function modelLine(who, preview) {
     ? [w`${who}: refused: `, factsShown([preview.refused])]
     : "waits" in preview ? [w`${who}: waits. `, factsShown([preview.waits])]
       : w`${who}: ${preview.engine} (${preview.model}) on ${preview.source}, ${
-        placeWords(preview.place)}.`);
+        placeWords(preview)}.`);
 }
 
 /**
  * This page's conversation with one agent: its id once started, its live socket, its run, what
- * was said each way, the run's frames, the view showing them, and the next read of the run.
+ * was said each way, the run's frames, the view showing them, the next read of the run, and
+ * whether the owner chose their sandbox for it over the steer's offers.
  * @typedef {{ conversation: string | null, socket: { close(): void, readyState: number } | null,
  *   run: Run | null, said: [string, string | (string | Node | Node[])[]][], frames: object[],
- *   listener: (frame: any) => void,
+ *   listener: (frame: any) => void, sandbox: boolean,
  *   timer?: ReturnType<typeof setTimeout> }} Talk
  */
 /**
@@ -714,7 +1019,7 @@ const talks = new Map();
 function talkOf(name) {
   if (!talks.has(name)) {
     talks.set(name, { conversation: null, socket: null, run: null, said: [], frames: [],
-                      listener: () => undefined });
+                      listener: () => undefined, sandbox: false });
   }
   return talks.get(name);
 }
@@ -729,6 +1034,9 @@ async function agent(name) {
   const moves = h("div", {});
   // The run and state its moves were drawn for: a read that finds them so redraws nothing.
   let movesFor = null;
+  // The owner's `places` table as this page last read it (none until its first read), which
+  // its run's moves draw from: each section's read renews it and draws them again.
+  let places = null;
   const cancel = h("span", {});
   const message = h("textarea", { placeholder: w`Say something to ${name}` });
 
@@ -744,12 +1052,17 @@ async function agent(name) {
       : JSON.stringify([run.run_id, run.state, run.code, run.movable, run.key_offer]);
     if (now !== movesFor) {
       movesFor = now;
-      fill(moves, run === null ? null : runMoves(run, name, async (moved) => {
-        if (moved !== null) {
-          talk.run = moved;
-        }
-        await settle();
-      }));
+      fill(moves, run === null || places === null ? null
+        : runMoves(run, name, places, async (moved) => {
+          if (moved !== null) {
+            talk.run = moved;
+          } else {
+            // The offer's yes is the owner's policy: the sections that draw it, as their saves.
+            await showSource();
+            await showModel();
+          }
+          await settle();
+        }));
     }
     const live = run !== null && LIVE_STATES.includes(run.state);
     fill(cancel, live ? action(w`Stop this run`, async () => {
@@ -797,11 +1110,20 @@ async function agent(name) {
       settle().catch(report);
     }
   };
+  const steer = h("div", {});
   const send = async () => {
     const text = message.value.trim();
-    if (text === "") {
+    fill(steer);
+    if (text === "" || (!talk.sandbox && await steered(name, text, steer, async () => {
+      talk.sandbox = true;
+      fill(steer);
+      await submit(text);
+    }))) {
       return;
     }
+    await submit(text);
+  };
+  const submit = async (text) => {
     const run = await call("agent/submit", {
       agent_id: name, message: text, client_send_id: randomText(16), wait_ms: 0,
       ...(talk.conversation === null ? {} : { conversation_id: talk.conversation }) });
@@ -845,19 +1167,41 @@ async function agent(name) {
     fill(model, modelLine(w`A run you start now`, attended),
          modelLine(w`A run on your schedule, now`, unattended));
   };
+  const readPlaces = async () => {
+    places = (await call("policy")).policy.places ?? {};
+    movesFor = null;
+    showRun();
+    return places;
+  };
+  const source = h("div", {});
+  const showSource = async () => {
+    fill(source, await sourceChoices(name, await readPlaces(), async () => {
+      await showSource();
+      await showModel();
+    }));
+  };
+  const where = h("div", {});
+  const showWhere = async () => {
+    fill(where, await placeChoices(name, await readPlaces(), async () => {
+      await showWhere();
+      await showModel();
+    }));
+  };
   // A saved agent.json can change the model its runs are given.
-  const shown = () => Promise.all([listFiles(), showModel()]);
+  const shown = () => Promise.all([listFiles(), showModel(), showSource(), showWhere()]);
 
   paint(turn,
        h("p", {}, h("a", { href: "#agents" }, w`All agents`)),
        h("h1", {}, name),
        model,
+       source,
+       where,
        h("section", {},
          h("h2", {}, w`Talk`),
          h("p", { class: "muted" }, TALK_NOTE),
          said, field(w`Message`, message),
          h("div", { class: "row" }, action(w`Send`, send, report), cancel),
-         state, moves,
+         steer, state, moves,
          h("h2", {}, w`Live run`),
          frames),
        h("section", {},
@@ -878,6 +1222,109 @@ async function agent(name) {
     watch(talk.conversation).catch(report);
   }
   await shown();
+}
+
+/** Whether a source record is a plan: a CLI the owner signs in to with their subscription. */
+function isPlan(record) {
+  return record.connect.includes("cli") && record.credentials.includes(SIGNIN_CREDENTIAL)
+    && record.signin !== null;
+}
+
+/**
+ * The connections that are keys for a model source, as each says (`model_key`): an MCP server's
+ * key (`connections/connector`) serves no model, so it is never shown or offered as a key a run
+ * can use.
+ */
+function modelKeys(connections) {
+  return connections.filter((c) => c.model_key);
+}
+
+/**
+ * `agent`'s two choices of a source, the owner's policy keyed by its name, shown apart as
+ * ADR-040 decision 2 has them: a pin ("Always use this key for this agent", `places.sources`),
+ * which holds whatever else is connected, and its own fallback ("Use my key whenever no plan
+ * can, for <agent>", `places.metered.fallback_agents`), which lets a key run only when no plan
+ * can. Each saved on its own, drawn from `places`, the owner's table as the page read it;
+ * `after` draws what they change again.
+ */
+async function sourceChoices(agent, places, after) {
+  const [{ connections }, { sources: records }] = await Promise.all([
+    call("connections/list"), call("sources")]);
+  const pin = places.sources?.[agent] ?? null;
+  const keys = modelKeys(connections.filter((c) => c.status === "active"));
+  const plans = records.filter(isPlan);
+  const choices = [
+    ...plans.map((record) => [{ source: record.id },
+                              w`Always use your ${record.display_name} plan for this agent`]),
+    ...keys.map((c) => [{ source: c.source, connection: c.connection },
+                        w`Always use this key for this agent: ${c.display_name}`])];
+  const same = (a, b) => a.source === b.source && a.connection === b.connection;
+  // A pin to a source no longer connected stays the owner's until they change it.
+  if (pin !== null && !choices.some(([each]) => same(each, pin))) {
+    choices.push([pin, w`Pinned to ${pin.source}${pin.connection === undefined ? ""
+      : ` (${pin.connection})`}, which is not connected now`]);
+  }
+  const chosen = h("select", {},
+    h("option", { value: "" }, w`No pin: your strongest plan, and a key only when you let it`),
+    choices.map(([each, words], at) => h("option", {
+      value: String(at), selected: pin !== null && same(each, pin) }, words)));
+  const named = (places.metered?.fallback_agents ?? []).includes(agent);
+  const own = h("input", { type: "checkbox", checked: named });
+  return h("section", {},
+    h("h2", {}, w`Which source it runs on`),
+    field(w`Pin`, chosen, [w`A pin holds whatever else you connect: this agent runs on that `,
+      w`source, or waits for it. A key bills you at its provider.`]),
+    action(w`Set the pin`, async () => {
+      const at = chosen.value === "" ? null : choices[Number(chosen.value)][0];
+      await writePlaces((held) => ({ ...held, sources: keyedSet(held.sources, agent, at, pin) }),
+                        at === null ? w`Saved: ${agent} runs on your strongest plan.`
+                          : w`Saved: ${agent} always runs on that source.`, after);
+    }, report),
+    h("label", {}, own, w` Use my key whenever no plan can, for ${agent}`),
+    h("p", { class: "muted" }, places.metered?.fallback === true
+      ? w`Every agent uses your keys whenever no plan can: you set that under Model sources.`
+      : [w`Only when no plan you connected can take its run, at any place: a key never runs `,
+        w`for it otherwise.`]),
+    action(w`Set the fallback`, async () => {
+      await writePlaces((held) => fallbackSet(held, agent, own.checked, named),
+                        own.checked ? w`Saved: ${agent} uses your key whenever no plan can.`
+                          : w`Saved: ${agent} uses your key only when you choose.`, after);
+    }, report, { class: "quiet" }));
+}
+
+/**
+ * Where `agent` may run, the owner's policy keyed by its name (ADR-040 decision 3): its own
+ * places (`places.agents.<name>.places`), which stay with the name through a delete or a rename
+ * until the owner changes them, else the owner's default places, drawn from `places`, the
+ * owner's table as the page read it. `after` draws what they change.
+ */
+async function placeChoices(agent, places, after) {
+  const facts = await call("places");
+  const drawn = places.agents?.[agent] ?? null;
+  const own = drawn?.places ?? null;
+  const checks = placeChecks(facts, own ?? places.default_places ?? null);
+  const saved = (value, words) => () => writePlaces(
+    (held) => ({ ...held, agents: keyedSet(held.agents, agent, value(), drawn) }), words, after);
+  return h("section", {},
+    h("h2", {}, w`Where it runs`),
+    h("p", { class: "muted" }, own === null
+      ? [w`It may use your default places, set under Agents. Tick fewer to hold it to those`,
+        // More than the default places is only its own places: it no longer follows them.
+        sameKinds(places.default_places ?? facts.kinds, facts.kinds) ? w`.`
+          : w`, or more to give it places of its own.`]
+      : [w`Only the places ticked. They stay with the name ${agent} if the agent is deleted or `,
+        w`renamed, until you change them.`]),
+    checks.view,
+    h("div", { class: "row" },
+      // Only a change from what is shown is written: an agent following the default places
+      // keeps following them.
+      action(w`Set its places`, () => sameKinds(checks.ticked(),
+                                                own ?? places.default_places ?? facts.kinds)
+        ? say(w`Nothing changed.`)
+        : saved(() => ({ places: checks.ticked() }),
+                w`Saved: ${agent} runs only at the places ticked.`)(), report),
+      own === null ? null : action(w`Use your default places`, saved(() => null,
+        w`Saved: ${agent} uses your default places.`), report, { class: "quiet" })));
 }
 
 /** A file's text in an editor, saved against the etag it was read at. */
@@ -1188,20 +1635,103 @@ function signinPanel(record, present, live) {
   return box;
 }
 
+/**
+ * Decision 2's one question at a key's connect (ADR-040), asked only of an owner none of whose
+ * plans can run one of their agents now while a key could: the rule's own reading,
+ * `key_offered`, in each live agent's preview, so the app works out nothing the rule knows. An
+ * owner who already lets keys run for every agent is not asked. A yes is `metered.fallback`
+ * on; "Not now" stores nothing. `lead` is said before it (the connect's own answer), or alone.
+ */
+async function askKeyOnly(lead) {
+  const [{ policy }, { owner_agents: owned }] = await Promise.all([
+    call("policy"), call("tools/agents_list")]);
+  const previews = policy.places?.metered?.fallback === true ? []
+    : await Promise.all(owned.filter((a) => a.retired_at === null).map((a) =>
+      call("agent/model", { agent_id: a.agent }).catch((error) => {
+        if (!(error instanceof Refused)) {
+          throw error;
+        }
+        return null;
+      })));
+  if (!previews.some((preview) => preview !== null
+      && [preview.attended, preview.unattended].some((one) => one.code === "key_offered"))) {
+    if (lead !== null) {
+      say(lead);
+    }
+    return;
+  }
+  say([lead === null ? null : [lead, w` `], w`Use this key when no plan can?`], "good",
+      action(w`Yes`, async () => {
+        await writePlaces((places) => everySet(places, true,
+                                               policy.places?.metered?.fallback ?? null),
+                          w`Saved: your agents use your key whenever no plan can.`,
+                          () => redraw("sources"));
+      }, report),
+      action(w`Not now`, async () => fill(notice), report, { class: "quiet" }));
+}
+
+/**
+ * Model sources, in ADR-040 decision 2's order: the owner's plans first (each AI app's own
+ * connect, and each plan's sign-in), then API keys, which bill the owner and run only by their
+ * choice, with the fallback switch on its own. `arg` is `connected` on the way back from a
+ * key's connect on its provider's page (`connected.html`), which asks the key's question.
+ */
 async function sources(arg = null) {
   const turn = turnOf("sources", arg);
-  const [{ sources: records }, { connections }, { signins: live, engines }] = await Promise.all([
-    call("sources"), call("connections/list"), call("signin/list")]);
+  const [{ sources: records, refused, owner_dir: ownerDir }, { connections },
+         { signins: live, engines }, { apps: known }, { policy }] = await Promise.all([
+    call("sources"), call("connections/list"), call("signin/list"), call("tools/agents_list"),
+    call("policy")]);
   const presence = new Map(engines.map((engine) => [engine.engine, engine]));
   const shown = connections.filter((c) => c.status !== "revoked");
-  const connect = (record) => {
+  const keys = modelKeys(shown);
+  const servers = shown.filter((c) => !keys.includes(c));
+  const table = (listed) => listed.length === 0
+    ? h("p", { class: "muted" }, w`Nothing connected yet.`)
+    : h("div", { class: "scroll" }, h("table", {},
+      h("thead", {}, h("tr", {}, [w`Source`, w`State`, w`Models`, w`Since`, ""].map((t) =>
+        h("th", {}, t)))),
+      h("tbody", {}, listed.map((c) => h("tr", {},
+        h("td", {}, c.display_name),
+        h("td", {}, c.status, c.pays === false
+          ? h("div", { class: "muted" }, w`Free models only: this key has no credit.`)
+          : null),
+        h("td", {}, String(c.models.length)), h("td", {}, when(c.created_at)),
+        h("td", {}, action(w`Disconnect`, async () => {
+          await call("connections/revoke", { connection: c.connection });
+          say(c.provider_revocable ? w`Disconnected ${c.display_name}.`
+            : w`Disconnected ${c.display_name}. Delete the key at the provider too.`);
+          await redraw("sources");
+        }, report, { class: "danger" })))))));
+  const apps = known.filter((app) => app.id !== null);
+  const plans = records.filter(isPlan);
+  const keyed = records.filter((record) => !isPlan(record) && record.origin === null
+    && (["api_key", "oauth"].some((kind) => record.connect.includes(kind))
+        || record.credentials.includes("api_key")))
+    .sort((a, b) => Number(b.suggested) - Number(a.suggested)
+                    || a.display_name.localeCompare(b.display_name));
+  const owned = records.filter((record) => record.origin !== null);
+  const card = (record, ways) => h("div", { class: "card" }, h("b", {}, record.display_name),
+    record.help_url ? [w` `, h("a", { href: record.help_url, rel: "noreferrer",
+                                      target: "_blank" }, w`Where to get one`)] : null,
+    ways);
+  const keyWays = (record) => {
     const ways = [];
     if (record.connect.includes("api_key")) {
       const key = h("input", { type: "password", autocomplete: "off", placeholder: w`API key` });
+      // The owner's own record: its file names where the key goes, and the owner's agents can
+      // write it, so only the owner's tick sends that origin; unticked, the door refuses.
+      const confirm = record.origin === null ? null : h("input", { type: "checkbox" });
+      if (confirm !== null) {
+        ways.push(h("p", { class: "muted" }, w`Its file sends the key to ${record.origin}.`),
+                  h("label", {}, confirm, w` Send my key to ${record.origin}`));
+      }
       ways.push(h("div", { class: "row" }, key, action(w`Connect with a key`, async () => {
-        const view = await call("connections/key", { source: record.id, key: key.value.trim() });
+        const view = await call("connections/key", {
+          source: record.id, key: key.value.trim(),
+          ...(confirm?.checked === true ? { origin: record.origin } : {}) });
         key.value = "";
-        say(w`Connected ${view.display_name}.`);
+        await askKeyOnly(w`Connected ${view.display_name}.`);
         await redraw("sources");
       }, report)));
     }
@@ -1211,52 +1741,76 @@ async function sources(arg = null) {
         location.assign(url);
       }, report));
     }
-    if (record.connect.includes("cli") && record.credentials.includes(SIGNIN_CREDENTIAL)
-        && record.signin !== null) {
-      ways.push(signinPanel(record, presence.get(record.id) ?? null,
-                            live.find((each) => each.engine === record.id
-                                      && each.authority === "owner") ?? null));
-    }
-    if (record.connect.includes("cli") && record.credentials.includes("api_key")) {
+    if (record.connect.includes("cli")) {
       ways.push(h("p", { class: "muted" }, [w`An engine for your agents: it runs on an API key `,
         w`you connect here.`]));
     }
     return ways;
   };
+  const metered = policy.places?.metered ?? {};
+  const every = h("input", { type: "checkbox", checked: metered.fallback === true });
   paint(turn,
        h("h1", {}, w`Model sources`),
+       h("p", { class: "muted" }, [w`Your plans come first: your agents run on them at no cost `,
+         w`beyond the plan. A key bills you at its provider, and your agents use it only when `,
+         w`you choose.`]),
        h("section", {},
-         h("h2", {}, w`Connected`),
-         shown.length === 0 ? h("p", { class: "muted" }, w`Nothing connected yet.`)
-           : h("div", { class: "scroll" }, h("table", {},
-             h("thead", {}, h("tr", {}, [w`Source`, w`State`, w`Models`, w`Since`, ""].map((t) =>
-               h("th", {}, t)))),
-             h("tbody", {}, shown.map((c) => h("tr", {},
-               h("td", {}, c.display_name),
-               h("td", {}, c.status, c.pays === false
-                 ? h("div", { class: "muted" }, w`Free models only: this key has no credit.`)
-                 : null),
-               h("td", {}, String(c.models.length)), h("td", {}, when(c.created_at)),
-               h("td", {}, action(w`Disconnect`, async () => {
-                 await call("connections/revoke", { connection: c.connection });
-                 say(c.provider_revocable ? w`Disconnected ${c.display_name}.`
-                   : w`Disconnected ${c.display_name}. Delete the key at the provider too.`);
-                 await redraw("sources");
-               }, report, { class: "danger" })))))))),
+         h("h2", {}, w`Your plans`),
+         h("h3", {}, w`Your AI apps`),
+         h("p", { class: "muted" }, [w`Your AI app's own agent takes your agents' work on your `,
+           w`plan, and is the first place they run.`]),
+         h("ul", { class: "apps" }, apps.map((app) => h("li", {}, app.connected
+           ? w`${app.name}: connected`
+           : h("a", { href: app.connect_url, target: "_blank", rel: "noopener noreferrer" },
+               w`Connect ${app.name}`)))),
+         h("h3", {}, w`Sign in with your plan`),
+         h("p", { class: "muted" }, [w`Sign in here to use a plan in your sandbox. On `,
+           h("a", { href: "#devices" }, w`your computer`),
+           w`, sign in to its own app there, and your computer runs it while it is on.`]),
+         plans.map((record) => card(record, signinPanel(record, presence.get(record.id) ?? null,
+           live.find((each) => each.engine === record.id && each.authority === "owner")
+             ?? null)))),
        h("section", {},
-         h("h2", {}, w`Connect`),
-         records.slice().sort((a, b) => Number(b.suggested) - Number(a.suggested)
-                                        || a.display_name.localeCompare(b.display_name))
-           .map((record) => h("div", { class: "card" }, h("b", {}, record.display_name),
-             record.help_url ? [w` `, h("a", { href: record.help_url, rel: "noreferrer",
-                                               target: "_blank" }, w`Where to get one`)] : null,
-             connect(record)))),
+         h("h2", {}, w`API keys`),
+         h("p", { class: "muted" }, [w`A key bills you at its provider. Your agents use it only `,
+           w`when you choose: for one waiting run, whenever no plan can (below), or always for `,
+           w`one agent (the pin on its page).`]),
+         h("h3", {}, w`Connected`),
+         table(keys),
+         h("h3", {}, w`Connect a key`),
+         keyed.map((record) => card(record, keyWays(record))),
+         h("h3", {}, w`Your own endpoints`),
+         h("p", { class: "muted" }, [w`An endpoint you declare, one record a file named by its `,
+           w`id, in `, h("a", { href: `#data/${encodeURIComponent(ownerDir)}` }, ownerDir),
+           w`. Your agents can write those files too, so you confirm where each key goes.`]),
+         owned.map((record) => card(record, keyWays(record))),
+         refused.length === 0 ? null : h("ul", {}, refused.map(({ path, why }) =>
+           h("li", {}, w`Not read: `, path, w`: `, why))),
+         h("h3", {}, w`When no plan can`),
+         h("label", {}, every, w` Use your key whenever no plan can, for every agent`),
+         h("p", { class: "muted" }, [w`Only when no plan you connected can take a run, at any `,
+           w`place. Each agent's page sets this for that agent alone.`]),
+         (metered.fallback_agents ?? []).length === 0 ? null
+           : h("p", { class: "muted" }, w`Set for these agents alone: `,
+             metered.fallback_agents.map((agent, at) => [at === 0 ? null : w`, `,
+               h("a", { href: `#agents/${encodeURIComponent(agent)}` }, agent)])),
+         action(w`Save`, async () => {
+           await writePlaces((places) => everySet(places, every.checked,
+                                                  metered.fallback ?? null),
+             every.checked ? w`Saved: your agents use your key whenever no plan can.`
+               : w`Saved: your agents use your key only when you choose.`,
+             () => redraw("sources"));
+         }, report)),
        h("section", {},
          h("h2", {}, w`An MCP server's key`),
          h("p", { class: "muted" }, [w`A key for one of your agents' MCP servers, by the server's `,
            w`URL exactly as its mcp.json names it. Its runs reach that server through TinyAssets, `,
-           w`which puts the key in; your agents never see it. Disconnect it above to stop it.`]),
+           w`which puts the key in; your agents never see it. Disconnect it here to stop it.`]),
+         table(servers),
          serverKey()));
+  if (arg === "connected") {
+    await askKeyOnly(null);
+  }
 }
 
 /** The connector door's form: the server's URL, how it takes its key, and the key. */
@@ -1323,7 +1877,6 @@ async function apps(arg = null) {
   const outside = clients.filter((c) => c.source !== "api_key" && c.mode !== "revoked");
   const disconnected = clients.filter((c) => c.source !== "api_key" && c.mode === "revoked");
   const named = (c) => appName(c, known);
-  const unconnected = known.filter((app) => app.id !== null && !app.connected);
   paint(turn,
        h("h1", {}, w`Connected apps`),
        h("section", {},
@@ -1351,12 +1904,8 @@ async function apps(arg = null) {
        h("section", {},
          h("h2", {}, w`Connect another assistant`),
          h("p", { class: "muted" }, [w`Every assistant you connect shares this same workspace: `,
-           w`what you tell one, the others know.`]),
-         unconnected.length === 0
-           ? h("p", { class: "muted" }, w`Every assistant TinyAssets knows is connected.`)
-           : h("ul", { class: "apps" }, unconnected.map((app) => h("li", {},
-             h("a", { href: app.connect_url, target: "_blank", rel: "noopener noreferrer" },
-               w`Connect ${app.name}`))))),
+           w`what you tell one, the others know. Connect one under `,
+           h("a", { href: "#sources" }, w`Model sources`), w`, beside your other plans.`])),
        h("section", {},
          h("h2", {}, w`Apps you connected`),
          outside.length === 0 ? h("p", { class: "muted" }, w`No app is connected.`)
@@ -1458,6 +2007,17 @@ const INSTALL_SAID = Object.freeze({
 });
 
 /**
+ * Why a computer takes no runs, by its report's `confined` (`ConfinedState`): only one that
+ * keeps each run to its own folders takes any (`device-confine.md`).
+ */
+const CONFINED_SAID = Object.freeze({
+  seatbelt_missing: w`This Mac has no sandbox-exec, which keeps a run to its own folders.`,
+  profile_failed: w`When TinyAssets started there, its check that a run stays in its own folders failed.`,
+  launcher_missing: w`TinyAssets can't keep a run to its own folders on Linux yet.`,
+  runner_outdated: w`Its TinyAssets is older than runs kept to their own folders: update it.`,
+});
+
+/**
  * The owner's paired computers and the pairings waiting for an answer. A pairing is the
  * desktop app's, and its code is shown here beside what it named itself, so the owner pairs
  * only the computer in front of them (RFC 8628 §5.4). `arg` is the code the desktop app's link
@@ -1475,8 +2035,11 @@ async function devices(arg = null) {
   paint(turn,
        h("h1", {}, w`Your computers`),
        h("p", { class: "muted" }, [w`A paired computer runs your agents with the apps and `,
-         w`sign-ins on it, while it is on. On your computer, your rule files are editable by `,
-         w`you and by what runs there. Everything else works with none paired.`]),
+         w`sign-ins on it, while it is on. A run there reaches your TinyAssets files, its `,
+         w`engine's own folder, the folders you grant it in the TinyAssets app on that `,
+         w`computer, and the network, and none of your other folders. Your rule `,
+         w`files are among your TinyAssets files, so you and what runs there can edit them. `,
+         w`Everything else works with none paired.`]),
        h("section", {},
          h("h2", {}, w`Waiting for you`),
          pairings.length === 0 ? h("p", { class: "muted" }, w`No computer is asking to pair.`)
@@ -1529,6 +2092,9 @@ async function devices(arg = null) {
                : d.install !== null
                  ? h("small", {}, [INSTALL_SAID[d.install] ?? INSTALL_SAID.missing,
                                    w` So runs with rules or hooks go to your sandbox. `]) : null,
+             d.confined !== null && d.confined !== "held"
+               ? h("small", {}, [CONFINED_SAID[d.confined] ?? CONFINED_SAID.runner_outdated,
+                                 w` So it takes no runs: they go to your sandbox. `]) : null,
              confirmed(w`Remove`, [w`Remove ${d.name}? What it is running now stops, and it `,
                          w`must pair again to come back.`], w`Remove it`, async () => {
                await call("devices/revoke", { device_id: d.device_id });
@@ -1590,7 +2156,8 @@ async function chain(box, messageId, after = 0) {
 async function history(arg) {
   const turn = turnOf("history", arg);
   const before = arg === null ? undefined : Number(arg);
-  const { runs, next } = await call("runs", before === undefined ? {} : { before });
+  const [{ runs, next }, { policy }] = await Promise.all([
+    call("runs", before === undefined ? {} : { before }), call("policy")]);
   const mail = h("div", {});
   paint(turn,
        h("h1", {}, w`Past runs`),
@@ -1605,8 +2172,9 @@ async function history(arg) {
                              run.agent)),
                h("td", {}, STATE_WORDS[run.state] ?? run.state,
                  run.code === null ? null : [w`: `, inWords(run.code)],
-                 runMoves(run, run.agent, () => redraw("history", arg))),
-               h("td", {}, placeWords(run.place)),
+                 runMoves(run, run.agent, policy.places ?? {},
+                          () => redraw("history", arg))),
+               h("td", {}, placeWords(run), handOffWords(run)),
                h("td", {}, run.engine),
                h("td", {}, run.started_at === null ? w`—` : when(run.started_at)),
                h("td", {}, run.settled_at === null ? w`—` : when(run.settled_at)),

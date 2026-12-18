@@ -10,13 +10,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { DEVICE_HEADER, EGRESS_ORIGIN, RUN_HEADER } from "../../contract/src/egress";
 import type { SandboxStart } from "../../contract/src/sandbox";
-import { served } from "../../sources/src/served";
 import { secretOf, until } from "../../ci/workerd";
 import doors from "../src/index";
 import { EGRESS_CHUNKS } from "./fake-providers";
 import {
-  appPost, call, defineMain, doorsEnv, OPEN, ownDoor, rpcBody, serveFirstPartyDocument,
-  setControl, signInApp, url,
+  appPost, call, defineMain, doorsEnv, OPEN, ownDoor, reportedDevice, rpcBody,
+  serveFirstPartyDocument, setControl, signInApp,
 } from "./support";
 
 const COMPLETIONS = "/openai/v1/chat/completions";
@@ -31,8 +30,6 @@ beforeEach(async () => {
 afterEach(() => {
   restore();
 });
-
-type Frame = { readonly type: string } & Record<string, unknown>;
 
 /**
  * An owner with a Groq key it lets run whenever no plan can, its `main` agent on pi, and a
@@ -52,36 +49,15 @@ async function deviceRun() {
     { expected_generation: generation, policy: { ...policy, places: {
       metered: { fallback: true }, agents: { main: { places: ["device"] } } } } });
   await defineMain(owner, app, { engine: "pi", scopes: [] });
-  const asked = await (await appPost("devices/pair", app.access_token, null,
-                                     { name: "Desk", os: "linux" }))
-    .json<{ device_code: string; user_code: string }>();
-  expect((await appPost("devices/answer", app.access_token, app.session,
-                        { user_code: asked.user_code, approve: true })).status).toBe(200);
-  const claimed = await (await call(new Request(url("/device/token"), {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ device_code: asked.device_code }) })))
-    .json<{ device_key: string; device_id: string }>();
-  const upgraded = await call(new Request(url("/device"), { headers: {
-    Upgrade: "websocket", Authorization: `Bearer ${claimed.device_key}` } }));
-  const ws = upgraded.webSocket!;
-  const frames: Frame[] = [];
-  ws.accept();
-  ws.addEventListener("message", (event) => frames.push(JSON.parse(String(event.data))));
-  await until(() => frames.length >= 2, "the attached and signin-check frames");
-  const reported = await call(new Request(url("/device/report"), {
-    method: "POST", headers: { Authorization: `Bearer ${claimed.device_key}`,
-                               "Content-Type": "application/json" },
-    body: JSON.stringify({ epoch: frames[1]!["epoch"], capacity: 2, signins: [], runs: [],
-                           installed: [...served().keys()], hooks: true }) }));
-  expect([reported.status, await reported.json()]).toEqual([200, { runs: 0, cancelled: 0 }]);
+  const { device, key, frames } = await reportedDevice(app);
   const submitted = await (await appPost("agent/submit", app.access_token, null,
                                          { message: "go", client_send_id: "s-1" }))
     .json<{ run_id: string; place: string }>();
-  expect(submitted.place).toBe(`device:${claimed.device_id}`);
+  expect(submitted.place).toBe(`device:${device}`);
   await until(() => frames.some((frame) => frame.type === "launch"), "the launch frame");
   const start = frames.find((frame) => frame.type === "launch")!["start"] as SandboxStart;
-  return { owner, app, connection, model: models[0]!, key: claimed.device_key,
-           device: claimed.device_id, run: submitted.run_id, secret: secretOf(start), start };
+  return { owner, app, connection, model: models[0]!, key, device, run: submitted.run_id,
+           secret: secretOf(start), start };
 }
 
 type Box = Awaited<ReturnType<typeof deviceRun>>;

@@ -8,6 +8,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { OPEN_RECORD } from "../../ci/fixtures";
 import { secretOf, sqlIn, until } from "../../ci/workerd";
 import { AGENTS_DIR } from "../../contract/src/paths";
 import { served } from "../../sources/src/served";
@@ -24,7 +25,7 @@ import {
   NOT_DEVICE, NOT_HELPERS_CLAIM, NOT_HELPERS_REPORT, NOT_PROTECTED, notHelpedOn,
   REPORT_STALE,
 } from "../src/devices";
-import { DEVICE_BUSY } from "../src/runs";
+import { DEVICE_BUSY, MODEL_CHOSEN, SOURCE_MOVED } from "../src/runs";
 import { QUIT_FRAME } from "../../contract/src/run-events";
 import {
   asRun, attach, cancelled, CLAUDE, deviceToken, helper, keyed, lanePass, launched, paired,
@@ -120,7 +121,7 @@ describe("a paired device as a place", () => {
   });
 
   it("prefers the computer holding the conversation's warm session, unless the owner's " +
-     "order says not to", async () => {
+     "order says not to, and tells no move between two of the owner's computers", async () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", CLAUDE);
     const a = await paired(r, "A");
@@ -144,6 +145,9 @@ describe("a paired device as a place", () => {
     await ownerPlaces(r.stub, r.bind(), (places) => ({ ...places,
                                                      order: { warm_first: false } }));
     expect((await submit(r, "main", run.conversation_id)).place).toBe(`device:${a}`);
+    // Each was "your computer" to the owner: no move of main's runs is told.
+    expect((await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === SOURCE_MOVED)).toEqual([]);
   });
 
   it("holds a run for room at a full computer, and starts it there once a run there ends",
@@ -176,6 +180,90 @@ describe("a paired device as a place", () => {
       .toEqual([{ held: null }]);
     await lanePass(r);
     await until(() => launched(link).includes(second.run_id), "the second run's launch");
+  });
+});
+
+describe("a plan at its vendor's limit", () => {
+  it("moves the agent's unattended run to a plan on the owner's computer, waiting for room " +
+     "there before going back to the refused one", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
+    await ownerPlaces(r.stub, r.bind(), (places) => ({ ...places,
+                                                     agents: { desk: { places: ["device"] } } }));
+    // Claude's plan in the sandbox refuses main's run, no reset stated.
+    const { run, start } = await ownerRun(r.stub, r.bind());
+    expect(run).toMatchObject({ engine: "claude-code", place: "sandbox" });
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [
+      { seq: 1, at: 1, event: { type: "assistant", message: { content: [] },
+                                error: "billing_error" } }], end: { exit_code: 1 } });
+    // The computer, its own sign-in to the plan, room for one run, which desk's takes.
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link, { capacity: 1 });
+    const busy = await placedAt(r, device, link, "desk");
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "brief",
+                                      at: Date.now() / 1000 + 3600 });
+    await sqlIn(r.stub, "UPDATE run_schedules SET next_at = ?", Date.now() / 1000 - 1);
+    await lanePass(r);
+    const [scheduled] = (await r.stub.runList(r.bind(), { limit: 1 })).runs;
+    expect(await r.stub.agentStatus(r.bind(), { run_id: scheduled!.run_id }))
+      .toMatchObject({ agent: "main", initiator: "schedule", state: "waiting",
+                       code: DEVICE_BUSY });
+    // Desk's run ends: main's starts on the computer's sign-in.
+    await sqlIn(r.stub, "UPDATE runs SET state = 'unknown', settled_at = ? WHERE id = ?",
+                Date.now() / 1000, busy.run.run_id);
+    await lanePass(r);
+    await until(() => launched(link).includes(scheduled!.run_id), "the scheduled run's launch");
+    expect(await r.stub.agentStatus(r.bind(), { run_id: scheduled!.run_id }))
+      .toMatchObject({ engine: "claude-code", place: `device:${device}` });
+    // Its owner's own next run moves there too, the same plan at another place: told.
+    await sqlIn(r.stub, "UPDATE runs SET state = 'unknown', settled_at = ? WHERE id = ?",
+                Date.now() / 1000, scheduled!.run_id);
+    expect(await submit(r, "main")).toMatchObject({ place: `device:${device}` });
+    expect((await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === SOURCE_MOVED).map(({ detail }) => detail))
+      .toEqual(["main (attended): its runs now run on your claude-code plan, in your computer."]);
+  });
+});
+
+describe("the owner's Move to… of one run", () => {
+  it("tells no move of the agent's runs for the run the owner moved, nor for the next one the " +
+     "rule places where it placed the one before", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, order: { ...places.order, attended: ["device"] },
+      agents: { desk: { places: ["device"] } } }));
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link, { capacity: 1 });
+    const told = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => (notice.type === SOURCE_MOVED || notice.type === MODEL_CHOSEN)
+        && notice.detail.startsWith("main "))
+      .map(({ type, detail }) => [type, detail]);
+    const ended = (run: string) => sqlIn(
+      r.stub, "UPDATE runs SET state = 'unknown', settled_at = ? WHERE id = ?",
+      Date.now() / 1000, run);
+    // Main's runs go to the computer, as the owner's order says.
+    await ended((await placedAt(r, device, link, "main")).run.run_id);
+    const before = await told();
+    // Desk's run takes the computer's room: main's next waits for it.
+    const busy = await placedAt(r, device, link, "desk");
+    const waiting = await submit(r, "main");
+    expect(await status(r, waiting)).toMatchObject({ state: "waiting", code: DEVICE_BUSY,
+      movable: [{ kind: "sandbox", place: "sandbox", app: null, app_verified: null }] });
+    // The owner moves that run to the sandbox, once: placed there, and nothing told.
+    expect(await r.stub.runMove({ ...r.session(), control: OPEN_RECORD },
+                                { run_id: waiting.run_id, place: "sandbox" }))
+      .toMatchObject({ engine: "claude-code", place: "sandbox" });
+    expect(await told()).toEqual(before);
+    await ended(waiting.run_id);
+    await ended(busy.run.run_id);
+    // The next is the rule's again, on the computer: no move back is told either.
+    expect(await submit(r, "main")).toMatchObject({ place: `device:${device}` });
+    expect(await told()).toEqual(before);
   });
 });
 
@@ -492,7 +580,7 @@ describe("what a device takes, as its report says", () => {
     await until(() => launched(link).includes(run.run_id), "the key run's launch");
   });
 
-  /** A computer's report as the doors before hand it: neither `installed` nor `hooks`. */
+  /** A computer's report as the doors before hand it: no `installed`, `hooks` or `confined`. */
   async function oldReport(r: Gated, planned: boolean) {
     // A runner of the doors before: the app's own, no helper holding it.
     const device = await paired(r, "Desk", true);
@@ -504,30 +592,54 @@ describe("what a device takes, as its report says", () => {
     return { device, link };
   }
 
-  it("reads a report of the doors before as carrying no hooks: a hooked run goes on to the " +
-     "sandbox, an unhooked one on its plan stays", async () => {
+  it("reads a report of the doors before as keeping no run to its own paths: every run goes " +
+     "on to the sandbox, hooked or not, on a plan or a key", async () => {
     const r = await gated();
+    await r.connect("sk-good");
+    await meteredFallback(r.stub, r.bind());
     await defineAgent(r.stub, r.bind(), "main", CLAUDE);
     await defineAgent(r.stub, r.bind(), "plain", CLAUDE);
+    await defineAgent(r.stub, r.bind(), "keyed", { engine: "pi", scopes: [] });
     await ownerFile(r.stub, r.bind(), `${AGENTS_DIR}/main/hooks.json`, JSON.stringify({
       hooks: { session_start: [{ run: ["./hooks/note.sh"] }] } }));
     const { device, link } = await oldReport(r, true);
     expect(await submit(r, "main")).toMatchObject({ place: "sandbox" });
-    // A CLI signed in there is surely installed there.
-    const plain = await submit(r, "plain");
-    expect(plain).toMatchObject({ place: `device:${device}`, credential: "vendor_login" });
-    expect(launched(link)).toEqual([plain.run_id]);
+    expect(await submit(r, "plain")).toMatchObject({ place: "sandbox" });
+    expect(await submit(r, "keyed")).toMatchObject({ place: "sandbox", credential: "api_key" });
+    expect(launched(link)).toEqual([]);
+    expect((await r.stub.deviceList(r.bind())).devices)
+      .toMatchObject([{ device_id: device, confined: "runner_outdated" }]);
   });
 
-  it("reads a report of the doors before as installing no key engine: a key run goes on to " +
-     "the sandbox", async () => {
+  it.each(["launcher_missing", "seatbelt_missing", "profile_failed"] as const)(
+    "sends every run to the sandbox from a computer that can't keep one to its own paths (%s), " +
+    "and lists it saying why", async (confined) => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+      const device = await paired(r);
+      const link = await attach(r, device);
+      await report(r, device, link, { confined });
+      expect(await submit(r, "main")).toMatchObject({ place: "sandbox" });
+      expect(launched(link)).toEqual([]);
+      expect((await r.stub.deviceList(r.bind())).devices)
+        .toMatchObject([{ device_id: device, confined }]);
+      // The same computer, its next start proving its confinement, takes the next run.
+      const again = await attach(r, device);
+      await report(r, device, again, { confined: "held" });
+      const run = await submit(r, "main");
+      expect(run).toMatchObject({ place: `device:${device}` });
+      await until(() => launched(again).includes(run.run_id), "the confined computer's launch");
+    });
+
+  it("refuses a report whose confinement is none it may say", async () => {
     const r = await gated();
-    await r.connect("sk-good");
-    await meteredFallback(r.stub, r.bind());
-    await defineAgent(r.stub, r.bind(), "main", { engine: "pi", scopes: [] });
-    const { link } = await oldReport(r, false);
-    expect(await submit(r, "main")).toMatchObject({ place: "sandbox", credential: "api_key" });
-    expect(launched(link)).toEqual([]);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    for (const confined of ["yes", true, "HELD", ""]) {
+      expect((await failure(() => report(r, device, link, { confined } as never))).message,
+             JSON.stringify(confined))
+        .toMatch(/keeps runs to their own paths|confined is a string/);
+    }
   });
 
   for (const [where, tier, held, install] of [

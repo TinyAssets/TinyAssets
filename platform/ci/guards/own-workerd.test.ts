@@ -6,7 +6,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import {
-  existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
+  existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,6 +32,16 @@ console.log(own.child.pid);
 ${rest}
 `);
   return path;
+}
+
+/** Every memory leg, by its path from the platform: each workspace's `memory/*.mjs`. */
+function legs(): string[] {
+  const found = readdirSync(PLATFORM).filter((ws) => existsSync(join(PLATFORM, ws, "memory")))
+    .flatMap((ws) => readdirSync(join(PLATFORM, ws, "memory"))
+      .filter((file) => file.endsWith(".mjs")).map((file) => join(ws, "memory", file)));
+  expect(found).toEqual(expect.arrayContaining([join("gateway", "memory", "egress.mjs"),
+                                                join("owner", "memory", "leg.mjs")]));
+  return found;
 }
 
 /** Each `const name = (async) (...) => {` helper in `text`, with its braced body. */
@@ -159,13 +169,9 @@ try { own.check(); console.log("measured"); } catch (error) { console.log(error.
     // A helper is a `const name = (async) (...) => {...}` whose body requests a leg port
     // (`fetch(`, or `requested(`: a request with its own host, the egress leg's); each must
     // call `own.check()`. The inspector's polling loop is not one: it runs before the leg has
-    // a target, and the check follows it. Every workspace's `memory/*.mjs` is a leg.
-    const legs = readdirSync(PLATFORM).filter((ws) => existsSync(join(PLATFORM, ws, "memory")))
-      .flatMap((ws) => readdirSync(join(PLATFORM, ws, "memory"))
-        .filter((file) => file.endsWith(".mjs")).map((file) => join(ws, "memory", file)));
-    expect(legs).toContain(join("gateway", "memory", "egress.mjs"));
+    // a target, and the check follows it.
     const REQUEST = /(?<![\w.]|function )(?:fetch|requested)\((?!\))/g;
-    for (const name of legs) {
+    for (const name of legs()) {
       const text = readFileSync(join(PLATFORM, name), "utf8");
       const helpers = helpersOf(text);
       const requesting = helpers.filter((helper) => helper.body.search(REQUEST) >= 0);
@@ -189,6 +195,59 @@ try { own.check(); console.log("measured"); } catch (error) { console.log(error.
     }
   });
 
+  it("runs workerd itself, so a leg's end leaves no workerd behind (no launcher between)",
+     async () => {
+    // `workerd/bin/workerd` is a node launcher that starts the binary as its own child: a leg
+    // that killed the launcher left the binary serving, orphaned, holding its ports and the
+    // leg's output pipe (an `npm test -w owner | tail` waited on it for good).
+    const { WORKERD } = await import(OWN) as { WORKERD: string };
+    const dir = mkdtempSync(join(tmpdir(), "memory-leg-"));
+    dirs.push(dir);
+    const config = join(dir, "config.capnp");
+    writeFileSync(join(dir, "w.mjs"), "export default { fetch() { return new Response(); } };");
+    writeFileSync(config, `using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (
+  services = [ (name = "main", worker = (modules = [ (name = "w.mjs", esModule = embed "w.mjs") ],
+                                         compatibilityDate = "2026-10-23")) ],
+  sockets = [ (name = "http", address = "127.0.0.1:0", http = (), service = "main") ],
+);`);
+    const path = join(dir, "leg.mjs");
+    writeFileSync(path, `import { ownWorkerd, WORKERD } from ${JSON.stringify(OWN)};
+const own = ownWorkerd(WORKERD, ["serve", ${JSON.stringify(config)}]);
+console.log(own.child.pid);
+setInterval(() => {}, 1000);
+`);
+    /** Every process serving this test's config, by its executable's name. */
+    const serving = () => readdirSync("/proc").filter((pid) => /^\d+$/.test(pid))
+      .flatMap((pid) => {
+        try {
+          return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(config)
+            ? [{ pid: Number(pid), workerd: readlinkSync(`/proc/${pid}/exe`) !== process.execPath }]
+            : [];
+        } catch {
+          return [];
+        }
+      });
+    const run = spawn(process.execPath, [path], { stdio: ["ignore", "pipe", "pipe"] });
+    started.push(run.pid!);
+    const child = await new Promise<number>((resolve) => {
+      run.stdout.once("data", (data: Buffer) => resolve(Number(String(data).trim())));
+    });
+    started.push(child);
+    for (let n = 0; n < 100 && !serving().some((each) => each.workerd); n++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const before = serving();
+    started.push(...before.map((each) => each.pid));
+    expect(before.filter((each) => each.workerd).map((each) => each.pid)).toEqual([child]);
+    expect(WORKERD).not.toMatch(/node_modules[/\\]workerd[/\\]bin/);
+    run.kill("SIGTERM");
+    expect(await new Promise((resolve) => run.once("exit", resolve))).toBe(143);
+    for (const each of before) {
+      expect([each.pid, await goneSoon(each.pid)]).toEqual([each.pid, true]);
+    }
+  });
+
   it("leaves no child behind when the leg crashes", async () => {
     const run = spawn(process.execPath, [leg("setInterval(() => {}, 1000)", `
 await new Promise((resolve) => own.child.once("spawn", resolve));
@@ -201,5 +260,49 @@ throw new Error("the leg broke");`)], { stdio: ["ignore", "pipe", "pipe"] });
     const status = await new Promise<number | null>((resolve) => run.once("exit", resolve));
     expect(status).toBe(1);
     expect(await goneSoon(pid)).toBe(true);
+  });
+
+  it("makes a leg's folder in the run's temp folder, chosen first, which its workerd inherits",
+     () => {
+    // In memory on Linux unless the leg's caller named one (`temp.ts` `tempFolder`): the folder
+    // holds the workerd's storage, and the workerd keeps its SQLite's temp files in `TMPDIR`.
+    const dir = mkdtempSync(join(tmpdir(), "memory-leg-"));
+    dirs.push(dir);
+    const seen = join(dir, "seen");
+    const child = `const fs = require("node:fs");
+fs.writeFileSync(${JSON.stringify(`${seen}.part`)}, require("node:os").tmpdir());
+fs.renameSync(${JSON.stringify(`${seen}.part`)}, ${JSON.stringify(seen)});
+setInterval(() => {}, 1000);`;
+    const path = join(dir, "leg.mjs");
+    writeFileSync(path, `import { existsSync, readFileSync, rmSync } from "node:fs";
+import { legFolder, ownWorkerd } from ${JSON.stringify(OWN)};
+const work = legFolder("memory-leg-");
+rmSync(work, { recursive: true });
+const own = ownWorkerd(process.execPath, ["-e", ${JSON.stringify(child)}]);
+while (!existsSync(${JSON.stringify(seen)})) {
+  await new Promise((resolve) => setTimeout(resolve, 20));
+}
+own.stop();
+console.log(JSON.stringify({ work, inherited: readFileSync(${JSON.stringify(seen)}, "utf8") }));
+`);
+    const unnamed = Object.fromEntries(Object.entries(process.env)
+      .filter(([name]) => !["TMPDIR", "TMP", "TEMP"].includes(name)));
+    for (const [env, folder] of [[unnamed, "/dev/shm"], [{ ...unnamed, TMPDIR: dir }, dir]]) {
+      rmSync(seen, { force: true });
+      const done = spawnSync(process.execPath, [path], { encoding: "utf8", timeout: 10_000,
+                                                          env: env as NodeJS.ProcessEnv });
+      expect(done.status, done.stderr).toBe(0);
+      const { work, inherited } = JSON.parse(done.stdout) as { work: string; inherited: string };
+      expect([work.startsWith(join(folder as string, "memory-leg-")), inherited])
+        .toEqual([true, folder]);
+    }
+  });
+
+  it("has every leg make its folder with legFolder, none its own in the temp folder", () => {
+    for (const name of legs()) {
+      const text = readFileSync(join(PLATFORM, name), "utf8");
+      expect([name, text.includes("legFolder("), /\btmpdir\(|\bmkdtemp/.test(text)])
+        .toEqual([name, true, false]);
+    }
   });
 });

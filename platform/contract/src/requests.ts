@@ -125,6 +125,9 @@ export interface DoorRequests {
   readonly fileRestore:
     | { readonly path: string; readonly version: number; readonly expected_etag: string | null }
     | { readonly path: string; readonly version: number; readonly expected_etag: string };
+  readonly packageCopy:
+    | { readonly package: string; readonly agent: string }
+    | { readonly package: string; readonly agent: string };
   readonly agentSubmit: {
     readonly message: string;
     readonly client_send_id: string;
@@ -196,6 +199,7 @@ export interface DoorRequests {
     readonly hooks?: boolean;
     readonly parent_tier?: readonly unknown[];
     readonly install?: string;
+    readonly confined?: string;
     readonly signed?: Readonly<Record<string, unknown>>;
   };
   readonly ownerErase: { readonly confirm: string };
@@ -282,7 +286,7 @@ export interface DoorRequests {
   readonly runMove: { readonly run_id: string; readonly place?: string; readonly key?: boolean };
   readonly probeRunMove: { readonly run_id: string };
   readonly runList: { readonly before?: number; readonly limit?: number };
-  readonly agentModel: { readonly agent_id: string };
+  readonly agentModel: { readonly agent_id: string; readonly message?: string };
   readonly signinReport: { readonly signins: readonly unknown[] };
   readonly socketTicket: { readonly conversation_id: string };
   readonly restoreBegin: { readonly namespace: string; readonly gen: string };
@@ -343,7 +347,10 @@ export interface DoorAnswers {
     readonly apps: readonly (string | number | boolean | object | null)[];
   };
   readonly fileStat: { readonly entry: object | null };
-  readonly fileList: { readonly entries: readonly (string | number | boolean | object | null)[] };
+  readonly fileList: {
+    readonly entries: readonly (string | number | boolean | object | null)[];
+    readonly next: string | null;
+  };
   readonly fileWrite: { readonly entry?: object } & object;
   readonly fileHistory: {
     readonly changes: readonly (string | number | boolean | object | null)[];
@@ -373,6 +380,9 @@ export interface DoorAnswers {
     readonly code?: string | null;
     readonly movable?: readonly (string | number | boolean | object | null)[];
     readonly key_offer?: boolean;
+    readonly app?: string | null;
+    readonly app_verified?: boolean | null;
+    readonly handoff_read?: boolean | null;
   } & object;
   readonly agentCancel: {
     readonly run_id?: string;
@@ -409,11 +419,7 @@ export interface DoorAnswers {
     readonly revision: number;
   };
   readonly grantForget: { readonly forgotten: boolean };
-  readonly keyMint: {
-    readonly name: string;
-    readonly created_at: number;
-    readonly scopes: readonly (string | number | boolean | object | null)[];
-  };
+  readonly keyMint: { readonly name: string; readonly created_at: number };
   readonly keyList: { readonly keys: readonly (string | number | boolean | object | null)[] };
   readonly probeKeyMint: {
     readonly key_id: string;
@@ -525,6 +531,9 @@ export interface DoorAnswers {
     readonly code?: string | null;
     readonly movable?: readonly (string | number | boolean | object | null)[];
     readonly key_offer?: boolean;
+    readonly app?: string | null;
+    readonly app_verified?: boolean | null;
+    readonly handoff_read?: boolean | null;
   } & object;
   readonly runList: {
     readonly runs: readonly (string | number | boolean | object | null)[];
@@ -571,9 +580,9 @@ export interface DoorAnswers {
 
 /** The answer fields the owner still answers, the doors reading them no more (`unread`). */
 export interface UnreadAnswers {
-  readonly fileList: { readonly next: string | null };
   readonly agentSubmit: { readonly result: string | null };
   readonly agentCancel: { readonly result?: string | null } & object;
+  readonly keyMint: { readonly scopes: readonly (string | number | boolean | object | null)[] };
   readonly toolProfile: { readonly profile: string };
   readonly fileRead: {
     readonly chunks?: readonly (string | number | boolean | object | null)[];
@@ -627,6 +636,7 @@ export interface ToolDoors {
   readonly file_remove: "fileRemove";
   readonly file_rename: "fileRename";
   readonly file_restore: "fileRestore";
+  readonly package_copy: "packageCopy";
   readonly converse: "agentSubmit";
   readonly run_start: "agentRun";
   readonly run_status: "agentStatus";

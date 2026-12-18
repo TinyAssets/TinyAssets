@@ -5,11 +5,22 @@
  * `../runner.ts`; the device's, PL5) composes it and hands it one of these, so no core module
  * names a directory of its own. The sandbox's is `../sandbox.ts` `SANDBOX`.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { EnginePlace } from "../../../contract/src/sandbox";
+import type { CliSpec } from "../../../sources/src/schema";
 import type { Served } from "../../../sources/src/served";
+
+// Spelled with its `.ts`: the desktop's scripts load this module in Node as it is
+// (`desktop/guards/node.test.ts`).
+import { safeWrite } from "./fsafe.ts";
+
+/** What of a record says where its CLI is installed, and which install it is. */
+export interface Installs {
+  readonly id: string;
+  readonly cli: Pick<CliSpec, "install">;
+}
 
 export interface Layout {
   /**
@@ -38,6 +49,13 @@ export interface Layout {
   readonly ruleOwner: number;
   /** The sync agent's own folder: the sessions a resume fetches in and a run stages out. */
   readonly sync: string;
+  /**
+   * Where each agent's scratch is made, one folder an agent (`scratchOf`, below), where
+   * its runs clone, install and build: outside `workspace`, so never synced nor counted in the
+   * owner's storage, and kept between its runs as a cache. A run is told it (`engine.ts`
+   * `SCRATCH_ENV`).
+   */
+  readonly scratch: string;
   /** The engine's CLI, as this place has it. */
   readonly bin: (record: Served) => string;
   /** The hook program of the runner of `digest`, which a run's hook files start. */
@@ -59,12 +77,17 @@ export interface Layout {
   readonly doorsPort: number;
 }
 
+/** `agent`'s scratch at the place (`Layout.scratch`), which each of its runs works in. */
+export function scratchOf(layout: Layout, agent: string): string {
+  return `${layout.scratch}/${agent}`;
+}
+
 /**
  * An engine's CLI as a place installs its record's pinned package under `root`, one folder
  * an engine (`<root>/<id>`): an npm package's `bin` in its `node_modules/.bin`, any other's in
  * its `bin`. The sandbox's template and the device's install both lay it out so.
  */
-export function engineBin(root: string, record: Served): string {
+export function engineBin(root: string, record: Installs): string {
   const install = record.cli.install;
   return install.manager === "npm"
     ? `${root}/${record.id}/node_modules/.bin/${install.bin}`
@@ -73,23 +96,23 @@ export function engineBin(root: string, record: Served): string {
 
 /**
  * The mark of an engine's install, in its folder (`<root>/<id>/.installed`): the record's whole
- * install, written last by every install of its lock (`install.ts` `installEngine`, the
- * protected installer's), so an install of another pin, or a half one, is not this record's.
+ * install, written last by every install of its lock (`install.ts` `installEngine`), so an
+ * install of another pin, or a half one, is not this record's.
  */
 const MARKER = ".installed";
 
 /** The marker's text: the record's whole install, so any change to it is another install. */
-function markerOf(record: Served): string {
+function markerOf(record: Installs): string {
   return `${JSON.stringify(record.cli.install)}\n`;
 }
 
 /** The marker of `record`'s install written in `dir`, its engine's folder, last of all. */
-export function markInstalled(dir: string, record: Served): void {
-  writeFileSync(join(dir, MARKER), markerOf(record), { mode: 0o644 });
+export function markInstalled(dir: string, record: Installs): void {
+  safeWrite(dir, join(dir, MARKER), new TextEncoder().encode(markerOf(record)), 0o644);
 }
 
 /** Whether `record`'s CLI is installed under `engines` as its record pins it now. */
-export function installedAt(engines: string, record: Served): boolean {
+export function installedAt(engines: string, record: Installs): boolean {
   try {
     return readFileSync(join(engines, record.id, MARKER), "utf8") === markerOf(record);
   } catch {

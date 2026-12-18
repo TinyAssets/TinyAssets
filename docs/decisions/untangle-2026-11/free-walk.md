@@ -39,6 +39,14 @@ pattern (`*:free`), so `auto` never offered it to a free key.
   - One rule beside the price bound, not a check in `#pick`: `#pick` hands it the owner's caps
     (`RunHost.caps`, now with `run_tokens`), the same caps the door reserves against, so what
     it admits is what the door would hold, and a change to either hold lands in one function.
+  - (Corrected by `token-hold-per-call.md`, review 6278793690 of #6026, thread 4871497804:
+    `#pick` read the cap once, at the start, and `#reserve` at every call, so a cap set while
+    the run lived refused its next call. The token half moved to `#reserve`, which under a set
+    `run_tokens` holds no fallback wider than the named model and hands back those it held,
+    the only ones the gateway sends. `heldAtMost` is the charge bound alone, reading no cap,
+    and `RunHost.caps` lost `run_tokens`. The pick fills its slots with the mates no wider than
+    the chosen first, then the wider, listed in `auto`'s order, so a cap set at the start
+    leaves a call its narrow mates, review 6314494457.)
   - One whose price is not known is never handed.
 - **It moved to the door.** The bound must price as the door prices, and the door prices by
   pi-ai's `calculateCost` (`money.ts` `priced`), which the source records' layer may not import
@@ -71,13 +79,18 @@ pattern (`*:free`), so `auto` never offered it to a free key.
   every gemma, `inclusionai`, `liquid` and four `nvidia` ids are served, the router is that
   last one. Ordering routers last would drop it every time, and naming it last as a special
   case is the kind of rule the walk was built without, so it stays in `auto`'s order.
+  (Corrected by `free-walk-400.md`: the walk's length is the vendor's, OpenRouter's 3, its
+  record's `fallbacks.most`. A list of 7 was refused 400 on stage's first call; with 3 the
+  router is handed only where at most 2 free ids sort before it.)
 - **On a paying key nothing changes:** it was already pickable there (`pickable` reads
   `credit.free` only when the key pays for nothing). Priced 0 and unscored, it sorts after
   every priced model, and is never held or priced as a paid one.
 - Whether OpenRouter takes a router id inside a `models` list is not documented
   (`/docs/guides/routing/model-fallbacks` restricts no id; the auto router's page says only
   "Don't combine `openrouter/auto` with another router model in the same request"). The live
-  line below shows it.
+  line below shows it. (Corrected by `free-walk-400.md`: it is documented for this router, in
+  the free router playground cookbook: "To keep a request free, list only `openrouter/free`
+  or `:free` models in `models`.")
 
 ## Decided past the research
 
@@ -85,7 +98,8 @@ pattern (`*:free`), so `auto` never offered it to a free key.
   head bounded the charge alone, so under an owner's `run_tokens` cap a wider free mate raised
   the input held past the cap and the call was refused `run_tokens`, where main ran it. The
   window bound is back only where that cap is set: the owner's cap then limits what `auto`
-  chose, never a fallback the platform added.
+  chose, never a fallback the platform added. (Moved to each call by `token-hold-per-call.md`,
+  review 6278793690: the bound at the pick missed a cap set mid-run.)
 - The bound is checked against one model the chosen is priced by at a time, as before, not
   against the most of them, so it may refuse a fallback the most of a router's routes would
   cover. It never admits one that raises the hold.
@@ -96,6 +110,7 @@ pattern (`*:free`), so `auto` never offered it to a free key.
   restated, by hand, what `egressPrice` computes. Fixed: the bound calls `egressPrice`.
 - **A hold the bound did not know:** the window bound was the token hold's, kept for every
   owner. Fixed: it holds where the token cap is set, read from the caps the door reads.
+  (Read once at the pick; `token-hold-per-call.md` reads it at each call, in the door.)
 - **Drift:** `model-fallbacks.md` and `fallback-reserve.md` stated the window and cap bounds,
   and `model-fallbacks.md` and `router-metering.md` placed or deferred the bound and
   `openrouter/free`. Corrected in place.
@@ -107,13 +122,17 @@ pattern (`*:free`), so `auto` never offered it to a free key.
   with a 262k window admits a free mate of 1M and a larger cap, and refuses a priced one of 1M;
   a longer window at a cheaper input and a larger cap are admitted. On main all three refused.
   Under a `run_tokens` cap the wider free mate is refused and a narrower one admitted.
+  (`token-hold-per-call.md` dropped that last case: the bound reads no cap.)
 - `owner/test/egress.test.ts` "reserves, under the owner's token cap, an auto run's call on a
   free key whose wider free mates the cap would refuse, ...": with `run_tokens` 500000, a
   262k chosen model is handed only its 200k mate, not its 1M one, and its call is reserved.
-  On the first head it was handed both and refused `run_tokens`.
+  On the first head it was handed both and refused `run_tokens`. (Now "holds an auto run's
+  call on a free key under the owner's token cap set at its start, ...": handed both, its
+  call reserved holding only the 200k mate, `token-hold-per-call.md`.)
 - `owner/test/runs.test.ts` "gives an auto run on a key that pays for nothing the rest of the
   free models ...": its free models now have the live mixed windows and caps; the free key
-  hands all 7 mates, the paying key every free one. On main it hands fewer.
+  hands all 7 mates, the paying key every free one. On main it hands fewer. (Corrected by
+  `free-walk-400.md`: it now hands as many as the vendor takes, OpenRouter's 3.)
 - `owner/test/runs.test.ts` "picks on a key that pays for nothing only a model ...": a free key
   is handed `openrouter/free` as a fallback. `sources/guards/ranking.test.ts` "serves a key
   that pays for nothing ...": `openrouter/free` is pickable on such a key, and every pickable
@@ -121,4 +140,6 @@ pattern (`*:free`), so `auto` never offered it to a free key.
 
 ## Owed
 
-- [ ] live: the next stage deploy's full run passes, or its refusals name a longer walk
+- [x] ~~live: the next stage deploy's full run passes, or its refusals name a longer walk~~
+  Deploy 48539643867 (job 149131298091) refused the first call `400x1`, `limit=unknown`: the
+  7-long `models` OpenRouter takes no more than 3 of. Owed anew in `free-walk-400.md`.

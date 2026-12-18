@@ -88,6 +88,17 @@ describe("E2B's lifecycle webhook", () => {
     ]);
   });
 
+  it("bills the authority its sealed route names, never one the event carries", async () => {
+    const who = await admitted();
+    const client = "c".repeat(64);
+    const billed = await event(who, { authority: "owner" });
+    const route = await sealRoute(env.ROUTING_KEYRING, { owner: who, authority: client });
+    billed.event_data.sandbox_metadata.ta_route = route;
+    expect(await (await deliver(JSON.stringify(billed))).json()).toEqual({ counted: true });
+    expect((await env.OWNER_GATE.seen(who)).filter((each) => each.method === "sandboxBilled")
+      .map((each) => (each.args as [{ authority: string }])[0].authority)).toEqual([client]);
+  });
+
   it("counts one execution once, though a pause and a later kill both carry it",
      async () => {
     const who = await admitted();

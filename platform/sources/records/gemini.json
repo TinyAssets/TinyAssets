@@ -16,7 +16,6 @@
         "{bin}",
         "--version"
       ],
-      "lifecycle_scripts": true,
       "inert_scripts": [
         {
           "package": "node_modules/@github/keytar",
@@ -350,6 +349,15 @@
       "--approval-mode",
       "yolo"
     ],
+    "folders": {
+      "argv_each": [
+        "--include-directories",
+        "{folder}"
+      ],
+      "split": ",",
+      "cite": "https://github.com/google-gemini/gemini-cli/blob/v0.66.0/packages/cli/src/config/config.ts",
+      "read": "2026-12-13"
+    },
     "home_env": {
       "GEMINI_CLI_HOME": "{home}"
     },

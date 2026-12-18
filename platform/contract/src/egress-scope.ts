@@ -135,7 +135,12 @@ const PATHS_MAX = 64;
 const MODELS_MAX = 64;
 /** The most APIs one source may name: more than the gateway runs (`api-rules.ts`). */
 const APIS_MAX = 8;
-const URL_MAX = 2048;
+/**
+ * The longest URL a source record names, in characters: every URL the gateway checks
+ * (`httpsUrl`, `readUrl`) and every page a record cites (`sources/src/check.ts` `https`), so
+ * no field of a record, sealed or not, grows without bound.
+ */
+export const URL_MAX = 2048;
 
 /** Whether `host` (as the URL parser gives it) is an IP literal rather than a name. */
 function ipLiteral(host: string): boolean {
@@ -143,11 +148,41 @@ function ipLiteral(host: string): boolean {
 }
 
 /**
- * An `https:` URL with a hostname (not an IP literal, no trailing dot), no user info and
- * no fragment, written in its canonical form: exactly as the URL parser writes it back
- * (`href`), but for a bare origin, which may leave off the root's `/`. So an empty `?` or
- * `#`, an upper-case host or a dot segment never reaches a seal, and what is sealed is
- * what every later parse reads.
+ * Names an outside URL never reaches, whatever DNS says: local and internal names
+ * (`localhost`, `.local`, `.internal`, `.arpa`). `workers.dev` is an outside host like any
+ * other: no Worker of ours answers there (each sets `workers_dev: false`, held by its config
+ * guard), and an owner's own MCP server often does. Our own zone is a callback's refusal
+ * (`wake-records.ts`), not this one's: the sandbox's runner and probes carry this module and
+ * never the doors' identity (`sandbox/guards/template.test.ts`), and a URL sealed there takes
+ * the owner's own key to our public doors, as any client of theirs could.
+ */
+const REFUSED_SUFFIXES: readonly string[] = Object.freeze([
+  "localhost", "local", "internal", "arpa",
+]);
+
+/** `outsideHost`'s rule in words, built from `REFUSED_SUFFIXES`, for a refusal to say why. */
+export const OUTSIDE_HOST_WORDS = "a public host name (no IP address, no single label, and " +
+  `none at or under ${REFUSED_SUFFIXES.slice(0, -1).join(", ")} or ${REFUSED_SUFFIXES.at(-1)})`;
+
+/**
+ * Whether `host` is one an outside URL may name: no single label and none of
+ * `REFUSED_SUFFIXES`, for every URL a credential is sealed to (`httpsUrl`) and a wake's
+ * callback (`wake-records.ts`) alike. An address a public name resolves to is the platform's
+ * to refuse: the gateway fetches strictly publicly (`gateway/wrangler.jsonc`), and E2B filters
+ * the sandbox's CIDRs (`policy-document.ts` `EGRESS_IP_LITERAL`).
+ */
+export function outsideHost(host: string): boolean {
+  const name = host.toLowerCase().replace(/[.]$/, "");
+  return name.includes(".")
+    && !REFUSED_SUFFIXES.some((suffix) => name === suffix || name.endsWith(`.${suffix}`));
+}
+
+/**
+ * An `https:` URL with a hostname (not an IP literal, no trailing dot, an outside one by
+ * `outsideHost`), no user info and no fragment, written in its canonical form: exactly as the
+ * URL parser writes it back (`href`), but for a bare origin, which may leave off the root's
+ * `/`. So an empty `?` or `#`, an upper-case host or a dot segment never reaches a seal, and
+ * what is sealed is what every later parse reads.
  */
 function httpsUrl(value: unknown, query = false): URL {
   if (typeof value !== "string" || value.length > URL_MAX) {
@@ -162,7 +197,7 @@ function httpsUrl(value: unknown, query = false): URL {
   const canonical = url.href === value || (url.pathname === "/" && url.href === `${value}/`);
   if (!canonical || url.protocol !== "https:" || url.username !== "" || url.password !== ""
       || value.includes("#") || (value.includes("?") && (!query || url.search === ""))
-      || ipLiteral(url.hostname)
+      || ipLiteral(url.hostname) || !outsideHost(url.hostname)
       || url.hostname.endsWith(".") || ENCODED.test(url.pathname)) {
     throw new Refusal("invalid_source");
   }
@@ -548,12 +583,12 @@ export function answerPath(value: unknown): readonly string[] {
 }
 
 /**
- * A read's URL: an `https:` URL written as the URL parser writes it, with no query or
- * fragment. The gateway sends it only where the sealed endpoints allow a `GET` (`allows`),
- * so it reaches nothing a sandbox's read could not.
+ * A read's URL: an `https:` URL of at most `URL_MAX` characters, written as the URL parser
+ * writes it, with no query or fragment. The gateway sends it only where the sealed
+ * endpoints allow a `GET` (`allows`), so it reaches nothing a sandbox's read could not.
  */
 function readUrl(value: unknown): string {
-  if (typeof value !== "string") {
+  if (typeof value !== "string" || value.length > URL_MAX) {
     throw new Refusal("invalid_request");
   }
   let url: URL;

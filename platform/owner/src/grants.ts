@@ -78,7 +78,7 @@ import { PROBE_KEY_S, SCOPES_JSON_MAX } from "../../contract/src/limits";
 import type { OwnerStorage } from "./gate";
 import { appList, connectUrl, type Vendor } from "../../contract/src/apps";
 import { CLIENT_PROFILES, DEFAULT_PROFILE, type ProfileName } from "../../contract/src/doors";
-import { type ConnectedApp, type Grant, MAIN_AGENT, may, type Scope } from "./authority";
+import { type ConnectedApp, type Grant, may, type Scope } from "./authority";
 import { RUN_CAPABILITIES } from "../../contract/src/capabilities";
 import type { DoorRequests } from "../../contract/src/requests";
 import type { Source } from "../../contract/src/binding";
@@ -86,7 +86,7 @@ import { keyed } from "../../contract/src/checks";
 import { canonical } from "../../contract/src/canonical";
 import { policyDigest } from "../../contract/src/policy-document";
 import type { Policy } from "./policy";
-import { agentId, codePoints, utf8Bytes } from "../../contract/src/text";
+import { agentId, codePoints, MAIN_AGENT, utf8Bytes } from "../../contract/src/text";
 import {
   type Call, type LiveSession, type ObjectReads, type PlatformLine, proven, widened,
 } from "./door";
@@ -403,6 +403,15 @@ export class Grants {
                     connect_url: null });
     }
     return listed;
+  }
+
+  /**
+   * Which of `apps.json`'s vendors a client is, as its sign-in knew it, and whether its CIMD
+   * host verified it; null when its sign-in named none. A read.
+   */
+  vendor(client: string): Vendor | null {
+    const row = this.#row(client);
+    return row?.vendor == null ? null : { id: row.vendor, verified: row.vendor_verified === 1 };
   }
 
   /** The name the owner gave a client's grant ("" when none, or no row). A read. */

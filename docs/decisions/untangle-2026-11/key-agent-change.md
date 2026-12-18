@@ -146,13 +146,139 @@ gone, whether `keyMint` keeps `scopes`, and so whether `centerOf`'s "name one ..
   for every asker; nothing shows a key differently, as nothing shows a vendor differently.
 - A scoped key still has its agent made at its mint (`scoped-key-agent.md` 1), and a key
   card for it re-registers that same agent where its scopes act. Both go to one path with
-  `untangle/key-mint-full` (decided 5).
+  `untangle/key-mint-full` (decided 5); corrected: it built that, below.
 
 ## Owed
 
-- [ ] `untangle/key-mint-full`: `keyMint` mints full keys only: the owner refuses a non-empty
+- [x] ~~`untangle/key-mint-full`: `keyMint` mints full keys only: the owner refuses a non-empty
   `scopes` for one deploy, the doors send none, the doors' scoped-key tests and the wire
   recorder's key narrow by `grants/set`, and the mint's scoped branch (its agent and its
-  `centerOf` call) goes; then the field is dropped and taken out.
+  `centerOf` call) goes; then the field is dropped and taken out.~~ The first deploy's slice
+  is built by `untangle/key-mint-full` (below; its `centerOf` call had gone with #5923); the
+  field's drop is owed below as `untangle/key-mint-field-drop`, after the next deploy.
 - [ ] live: once the stage serves no doors version before this one, take out
   `registerAgent`'s `outside` form (`contract/doors.json`) and its request type.
+
+## untangle/key-mint-full research (2026-12-13)
+
+Decided 5's owed item, at `a68227b48`, as its own step (Fact 14). The mint's `centerOf` call
+is already gone: #5923 (`ledger-shape.md`) dropped the place, so the scoped branch is now the
+mint-time registration alone.
+
+- **Every writer and reader of `scopes` on the mint path.**
+  - `doors/app/app.js:1438`: the app's one mint, `{ name, scopes: [] }`.
+  - `doors/src/api-keys.ts:113-121`: the doors read the body's `scopes`, refuse a non-list,
+    and hand it to `keyMint` as it came; `:104`, `:125` read the answer's `scopes` and give it
+    to the caller. Its header (`:10-15`) says a mint naming scopes registers the key's agent.
+  - `contract/doors.json:867-881`: `keyMint`'s request requires `scopes` (array), and its
+    answer requires `scopes` (array); `contract/requests.ts:175-179`, `:413-417` are their
+    generated types.
+  - `owner/src/keys.ts:174-179` (`KeyMintRequest.scopes`), `:183-199` (`KeysDoorNeeds`: the
+    grant's `mode` and `scopes`, and `ledger` for the scoped branch alone), `:210-229`
+    (`keyMint`: `mode` from the scopes, `Grants.set` with them, and when scoped
+    `Ledger.register` of the key's own agent; the answer's `scopes` the set's). Its header
+    (`:8-21`) describes the scoped key's agent. `owner/src/grants.ts:167` names the mint as a
+    second asker of a grant's set.
+- **What a scoped key is still minted for, and how each narrows by `grants/set` instead.**
+  No product path (the app sends `[]`; the canary's keys are `probeKeyMint`'s, full; the
+  stage's old scoped `TA_PROBE_KEY` keeps the grant and agent it has, since only the mint
+  changes). Tests:
+  - `doors/test/keys.ts:7-8` `mintKeyFor` (binder, mcp, connect, control, hardening, export):
+    its users read both halves of the scoped mint, the narrowed grant (`mcp.test.ts`: a
+    file read refused) and the key's agent (`agents_list` answering `source_ref: key_id`). It
+    becomes a full mint, the key's card filed on its own call and applied on Home's route,
+    then `grants/set` to the same pair: the one path any connected app takes.
+  - `doors/test/record/wire.record.ts:35`, `:69`: the recorder's key, every tool called with
+    it. It takes the same helper, so its lines stay the same (a key with no agent would
+    change every mailbox tool's line).
+  - `doors/test/profiles.test.ts:331`, `:360`: the first reads the key's agent
+    (`source_ref`), so it takes the helper; the second's scopes are incidental.
+  - `doors/test/api-keys.test.ts`: `mint` (`:50-63`) and the name test's scopes are
+    incidental; "naming scopes, makes a key whose agent is registered at its mint" (`:248`)
+    and "writes no entry when the grant is refused" (`:274`) become one refusal test; the
+    grant rows read `scoped` (`:229`, `:290`) read `full`; a narrowing test holds `grants/set`
+    on a key's grant.
+  - Incidental scopes, sent as none: `doors-live.test.ts:179`, `:404`, `:426`, `:734`;
+    `session.test.ts:184-190`; `control.test.ts:292`, `:353`; `hardening.test.ts:670-676`;
+    `binder.test.ts:290-292`.
+  - `owner/test/restore.test.ts:370` mints scoped for the key's agent alone: the key's card
+    filed and applied instead. `owner/test/record/rv.record.ts:211-233` already narrows by
+    `grantSet` and files its key's card: nothing moves.
+- **The deploy order and what crosses it.** The doors bind the owner, so the owner deploys
+  first and a rollback takes the doors back first (`deploy/facts.ts` `WORKERS`,
+  `deploy/handed.ts`).
+  - New owner, doors before (the window, or the doors rolled back): the doors before hand
+    the caller's `scopes`; the app before sends `[]`, a full key as now; a caller naming
+    scopes is refused by the owner, loudly, never a full key minted silently (decided 5's
+    hazard). The refusal is a mint the owner refuses, which the doors before already answer
+    with its words and write no entry for (`api-keys.test.ts` "answers a mint the owner
+    refuses").
+  - New doors, new owner: the doors refuse a body naming scopes before the owner, and hand
+    `scopes: []`, the one value the owner takes. They take a body with `scopes` absent or
+    `[]`: absent is the field drop's app, so its rollback lands on doors that take it, and
+    `[]` is an open page of the app before.
+  - The request's `scopes` stays required this deploy: the doors before always hand it.
+    The answer's `scopes` is marked `unread` (`handed.ts`: a field the doors read no more is
+    first marked so), since the new doors read it no more, and the owner answers it as
+    before (always `[]`). No `forward.changes` entry: nothing written or handed is one a
+    version before cannot read, and the app is unchanged (`[]` still), so an open page of it
+    meets either doors.
+- **The second deploy** (`untangle/key-mint-field-drop`, once the stage serves no doors
+  version before this one): `keyMint`'s request moves `scopes` to `dropped` (the doors of
+  this change hand only `[]`, so taking and leaving it out mints exactly what they asked),
+  its answer's `scopes` goes, the owner's refusal and `KeyMintRequest.scopes` go, the doors
+  hand none, and the app sends `{ name }`. Then a `live:` wait takes `scopes` out of
+  `dropped` once the stage serves no doors version before that.
+- **The slice this PR builds**: the first deploy's. The owner refuses a non-empty `scopes`
+  and sets every key's grant full; the scoped branch (its agent, and `ledger` from
+  `KeysDoorNeeds`) goes; the doors refuse a body naming scopes and hand `[]`; the answer's
+  `scopes` is `unread`; the tests and the recorder narrow by `grants/set`. One refusal's
+  words, shared by the doors and the owner (`contract/src/refusal.ts`), so the two cannot
+  drift; the owner's goes with the field.
+
+## untangle/key-mint-full as built (2026-12-13)
+
+The research's slice, as chosen above.
+
+- **One way to narrow a key, and one way to give it an agent**, each the one every connected
+  app takes: `grants/set`, and the card it files.
+  - `owner/src/keys.ts` `keyMint` sets every key's grant full, with no agent; `ledger` leaves
+    `KeysDoorNeeds`. A mint naming scopes is refused (`KEY_FULL`, `contract/src/refusal.ts`),
+    so the doors' version before, which hands a caller's scopes on, never mints a full key
+    for a caller who asked a narrowed one.
+  - `doors/src/api-keys.ts` `mintKey` takes a body with `scopes` absent or none (the app's
+    `[]`, unchanged so an open page meets either doors), refuses any other with the same
+    words, hands the object `scopes: []`, and reads no `scopes` from its answer, which
+    `contract/doors.json` marks `unread`; its own answer drops the field, which only tests
+    read.
+  - The owner-object spec's grant sentence says a key is narrowed afterwards and a mint naming
+    scopes is refused.
+- **Tests.**
+  - `doors/test/keys.ts` `narrowedKey`: a full mint, the key's card filed on its own call and
+    applied on Home's route, then `grants/set` to `read_collections`. `mintKeyFor` and the
+    wire recorder take it, so their keys hold what the scoped mint gave them (an agent, a
+    narrowed grant) and the recorder prints the same lines; `profiles.test.ts`' key profile
+    test takes it for the key's agent.
+  - `api-keys.test.ts`: "naming scopes, makes a key whose agent is registered at its mint" and
+    "writes no entry when the grant is refused" are one test, a mint naming scopes (a list,
+    or not one) refused with `KEY_FULL`, no grant and no entry written; a second holds a key
+    narrowed after its mint (its card applied, its grant set) to reading its mailbox and
+    refused a write. The grant rows read `full`; the imported entry's call is held by the
+    owner's own agents, the key having none.
+  - `owner/test/admit.test.ts` "a key's mint": a full mint registers no agent, and one naming
+    scopes is refused, writing nothing. `owner/test/restore.test.ts` registers the key's agent
+    in the object, as it registers Muse's.
+  - Incidental scopes in the doors' tests are sent as none (`{ name }`, the field drop's body).
+- **Deploy order.** No `forward.changes` entry: the owner deploys first, and its refusal is a
+  mint refused, which the doors before answer with its words and write no entry for; the
+  doors after hand only `[]`; the answer's `scopes` is still answered.
+
+### Owed
+
+- [ ] `untangle/key-mint-field-drop`, after the next deploy (the stage serves no doors version
+  before this one): `keyMint`'s request moves `scopes` to `dropped` and its answer's `scopes`
+  goes (`contract/doors.json`); the owner's `KEY_FULL` refusal and `KeyMintRequest.scopes`
+  go; the doors hand none; the app sends `{ name }`; the doors keep refusing a body naming
+  scopes, so no caller is minted a full key it did not ask for.
+- [ ] live: once the stage serves no doors version before `untangle/key-mint-field-drop`,
+  take `scopes` out of `keyMint`'s `dropped`.

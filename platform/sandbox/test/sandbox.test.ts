@@ -23,6 +23,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OPEN_GATES, writeControl } from "../../ci/fixtures";
+import { madeOf, migratedAfresh, polled } from "../../ci/workerd";
 import {
   closedNetwork, EGRESS_HOST, egressTokenOf, GENERATION_HEADER, generationOf, runUrls,
   signinUrls, withEgressToken, withGeneration,
@@ -30,7 +31,9 @@ import {
 import { agentHooks } from "../../contract/src/agent-definition";
 import { sha256Hex } from "../../contract/src/digest";
 import { LEASE_TTL_S, RUN_FALLBACKS } from "../../contract/src/limits";
-import { MIGRATION_CHANGED, migrate, migrationDigest } from "../../contract/src/migrate";
+import {
+  type Migration, MIGRATION_CHANGED, migrate, migrationDigest, type MigrationLock,
+} from "../../contract/src/migrate";
 import { refusalOf } from "../../contract/src/refusal";
 import { CARRY_FILE, inboxCode, inboxDoc, INBOX, INCOMING, LEASE_FILE, PROTOCOL,
          SPEAKS } from "../runner/protocol";
@@ -38,6 +41,8 @@ import { shapeProblems, spokenShape } from "../runner/test/state-shape";
 import Sandbox from "../src/index";
 import { runnerBytes, runnerDigest } from "../src/runner-bytes";
 import { CONTROL_MIGRATIONS, SLOTS_MIGRATIONS } from "../src/schema";
+import CONTROL_LOCK from "../migrations/SandboxControl.json" with { type: "json" };
+import SLOTS_LOCK from "../migrations/SandboxSlots.json" with { type: "json" };
 import { SLOTS } from "../src/slots";
 import type { SandboxStart } from "../../contract/src/sandbox";
 
@@ -72,6 +77,19 @@ async function e2b(path: string, body?: unknown): Promise<Record<string, unknown
   return response.json();
 }
 
+/** The fake E2B begun afresh, its clock the test's. */
+async function reset(): Promise<void> {
+  await e2b("/reset", { now: Date.now() });
+}
+
+/**
+ * How far the tests' clock runs ahead of the host's. The objects run in the test's isolate and
+ * read its fake `Date`, but the runtime fires an alarm by the host's clock: a look the code arms
+ * at once, or a retry's back-off on, lies a day past the host's clock, so every look in a test
+ * is the one the test runs (`runDurableObjectAlarm`), and time passes only as the test moves it.
+ */
+const AHEAD_MS = 24 * 3600_000;
+
 interface Seen {
   sandboxes: { id: string; state: string; timeout: number; network: { allowOut: string[] };
                template: string; metadata: Record<string, string>; secure: boolean;
@@ -88,17 +106,12 @@ const seen = async (): Promise<Seen> => await e2b("/state") as unknown as Seen;
 
 /** What the fake saw, once `found` holds of it: a call another request makes, awaited. */
 async function seenOnce(found: (state: Seen) => boolean, what: string): Promise<Seen> {
-  const until = Date.now() + 5_000;
-  for (;;) {
-    const state = await seen();
-    if (found(state)) {
-      return state;
-    }
-    if (Date.now() > until) {
-      throw new Error(`the fake never saw ${what}`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 20));
+  const last = await polled(seen, found);
+  if (!found(last)) {
+    throw new Error(`the fake never saw ${what} (it saw ${last.pages.length} pages, ` +
+                    `${last.rings.length} rings and ${last.commands.length} commands)`);
   }
+  return last;
 }
 
 /**
@@ -206,6 +219,8 @@ const RENEWING_MS = 700;
 const PAUSE_MAX_MS = 705;
 /** The renewal's edge as the design states it: that wait, then the longest pause. */
 const RENEW_EDGE_MS = RENEWING_MS + PAUSE_MAX_MS;
+/** A move's `carry-out`, its own share of the move's bound, as the design states it. */
+const CARRY_OUT_MS = 3_000;
 
 /**
  * What `act` armed, against the delay the code means: an alarm `delay` on from the moment
@@ -224,11 +239,15 @@ async function armedAfter(act: () => Promise<unknown>, read: () => Promise<numbe
 }
 
 beforeEach(async () => {
-  await e2b("/reset", {});
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + AHEAD_MS });
+  await reset();
   await control({ ...OPEN, ...NUMBERS });
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
+  // A look of this test's owners that runs on into the next test meets the fake's next reset
+  // (`fake-e2b.ts` `born`), so nothing of it lands in that test's record.
   for (const who of made.splice(0)) {
     await slots().leave(who);
   }
@@ -397,7 +416,7 @@ describe("a start", () => {
     expect(await stub(who).start(joining("5"))).toEqual({ started: true });
     expect(await steps()).toEqual(["prepare", "prepare", "launch", "launch"]);
     // A resume's `prepare` fails the same way, and the next start prepares it first.
-    await e2b("/reset", {});
+    await reset();
     await e2b("/script", { signin: { "claude-code": 0 }, state: { live: 0, quiet: true } });
     const resumed = owner();
     expect(await stub(resumed).start(start())).toEqual({ started: true });
@@ -504,6 +523,16 @@ describe("a start", () => {
     expect(state.sandboxes[0]!.network.allowOut).toEqual(
       expect.arrayContaining(["accounts.google.com", "claude.ai"]));
     expect(state.commands.at(-1)!.argv.slice(1)).toEqual(["launch", second]);
+  });
+
+  it("leaves no call in the next test's record from a look still running after it", async () => {
+    await e2b("/script", { signin: { "claude-code": 0 } });
+    const who = owner();
+    expect(await stub(who).start(start())).toEqual({ started: true });
+    // The next test begins (its reset), and this owner's look still runs.
+    await reset();
+    await runDurableObjectAlarm(stub(who));
+    expect((await seen()).calls).toEqual([]);
   });
 
   it("answers sandbox_lost when a joining run finds no sandbox to run in", async () => {
@@ -768,20 +797,15 @@ describe("the founder's pages of the room", () => {
     // A line of its own, read directly: the day passes on the fake clock.
     const line = env.LINE.getByName(crypto.randomUUID());
     const full = { taken: 9, ceiling: 9, refused: false };
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      await Promise.all(Array.from({ length: 8 }, () => line.read(full)));
-      await seenOnce((state) => pagesAt(state, 9).length === 1, "the page at the ceiling");
-      await line.read(full);
-      vi.setSystemTime(Date.now() + 24 * 3600_000);
-      await line.read(full);
-      // A last page at another ceiling, sent after every read above on the one queue.
-      await line.read({ taken: 10, ceiling: 10, refused: false });
-      const state = await seenOnce((each) => pagesAt(each, 10).length === 1, "the last page");
-      expect(pagesAt(state, 9).map((page) => page.title)).toEqual([FULL, FULL]);
-    } finally {
-      vi.useRealTimers();
-    }
+    await Promise.all(Array.from({ length: 8 }, () => line.read(full)));
+    await seenOnce((state) => pagesAt(state, 9).length === 1, "the page at the ceiling");
+    await line.read(full);
+    vi.setSystemTime(Date.now() + 24 * 3600_000);
+    await line.read(full);
+    // A last page at another ceiling, sent after every read above on the one queue.
+    await line.read({ taken: 10, ceiling: 10, refused: false });
+    const state = await seenOnce((each) => pagesAt(each, 10).length === 1, "the last page");
+    expect(pagesAt(state, 9).map((page) => page.title)).toEqual([FULL, FULL]);
   });
 
   it.each([["80% of it", 13, NEAR], ["all of it", 17, FULL]] as const)(
@@ -834,15 +858,11 @@ describe("cancel and release", () => {
     expect(await releasing()).toBe(0);
     expect(await stub(who).release({ lease_id: second.lease_id })).toEqual({ paused: false });
     expect(await releasing()).toBe(1);
-    // Its job ended: a look pauses it. That look may be the runtime's own, since the release
-    // armed it at once: running already when the test forces the alarm (which then finds none
-    // to run), and maybe having read the job still live, so backing off to its retry. So the
-    // pause is waited for, whichever look takes it.
+    // Its job ended: the look the release armed at once pauses it.
+    expect(await alarmOf(who)).toBe(Date.now());
     await e2b("/script", { state: { live: 0, quiet: true } });
     await runDurableObjectAlarm(stub(who));
-    const pauses = (await seenOnce((state) => state.calls.some((call) =>
-      call.path.endsWith("/pause")), "the release's pause"))
-      .calls.filter((call) => call.path.endsWith("/pause"));
+    const pauses = (await seen()).calls.filter((call) => call.path.endsWith("/pause"));
     expect(pauses).toHaveLength(1);
     expect(pauses[0]!.body).toEqual({ memory: true });
     expect((await seen()).sandboxes[0]!.state).toBe("paused");
@@ -874,12 +894,10 @@ describe("cancel and release", () => {
     const who = owner();
     await stub(who).start(start());
     expect(await stub(who).release({ lease_id: LEASE.lease_id })).toEqual({ paused: false });
-    // The look comes back at once, not at the renewal window (or the runtime ran it already).
-    const at = await alarmOf(who);
-    expect(at === null || at < Date.now() + 5_000).toBe(true);
-    // The look is due at once: the runtime may run it before the test does.
+    // The look comes back at once, not at the renewal window.
+    expect(await alarmOf(who)).toBe(Date.now());
     await runDurableObjectAlarm(stub(who));
-    await seenOnce((state) => state.sandboxes[0]!.state === "paused", "the sandbox paused");
+    expect((await seen()).sandboxes[0]!.state).toBe("paused");
     expect(await alarmOf(who)).toBeNull();
   });
 });
@@ -1259,12 +1277,10 @@ describe("the look before the runtime ceiling", () => {
     await heldThenGone(who);
     // The release finds the sandbox gone: forgotten, its slot owed, and no row left to look at.
     expect(await stub(who).release({ lease_id: LEASE.lease_id })).toEqual({ paused: false });
-    // The look armed at once takes it to the line, with no one running the alarm by hand.
-    const until = Date.now() + 5_000;
-    while (await reserved() > 0) {
-      expect(Date.now()).toBeLessThan(until);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    // The look armed at once takes it to the line.
+    expect(await alarmOf(who)).toBe(Date.now());
+    await runDurableObjectAlarm(stub(who));
+    expect(await reserved()).toBe(0);
   });
 
   it("gives back every slot owed before an erasure deletes the object's storage", async () => {
@@ -1536,15 +1552,11 @@ describe("the runner, by digest", () => {
         expect(answer).toBe("sandbox_runner_protocol");
         expect(commands).toEqual([["state", old]]);
         // Resumed, so its row says it runs, and the look is armed for it: at once (its
-        // resume's give-back owed), so the runtime may be running it, which arms it again.
+        // resume's give-back owed).
         expect((await seen()).sandboxes[0]!.state).toBe("running");
         expect(await runInDurableObject(stub(who), (_instance, state) =>
           state.storage.sql.exec("SELECT paused FROM sandboxes").one().paused)).toBe(0);
-        const until = Date.now() + 5_000;
-        while (await alarmOf(who) === null) {
-          expect(Date.now()).toBeLessThan(until);
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
+        expect(await alarmOf(who)).toBe(Date.now());
       }
     });
   }
@@ -1644,10 +1656,10 @@ describe("the runner, by digest", () => {
       // heartbeat lapsed, releases the lease: the look, armed at once, kills it by its id.
       await e2b("/pause", { id });
       expect(await stub(who).release({ lease_id: LEASE.lease_id })).toEqual({ paused: true });
-      const at = await alarmOf(who);
-      expect(at === null || at <= Date.now()).toBe(true);  // or the runtime ran it already
+      expect(await alarmOf(who)).toBe(Date.now());
       await runDurableObjectAlarm(stub(who));
-      const killed = await seenOnce((state) => state.sandboxes.length === 0, "the sandbox killed");
+      const killed = await seen();
+      expect(killed.sandboxes).toEqual([]);
       expect(killed.calls.filter((call) => call.method === "DELETE").map((call) => call.path))
         .toEqual([`/sandboxes/${id}`]);
       expect(await rowOf(who)).toEqual([]);
@@ -1692,10 +1704,8 @@ describe("the runner, by digest", () => {
     await e2b("/pause", { id: made });
     await e2b("/script", { down: 0 });
     await runDurableObjectAlarm(stub(who));
-    // Resumed, its run going on, or the runtime's own alarm is resuming it.
-    const after = await seenOnce((state) => state.sandboxes.length !== 1
-      || state.sandboxes[0]!.state === "running", "the new sandbox looked at");
-    expect(after.sandboxes.map((box) => [box.id, box.state])).toEqual([[made, "running"]]);
+    // Resumed, its run going on.
+    expect((await seen()).sandboxes.map((box) => [box.id, box.state])).toEqual([[made, "running"]]);
   });
 
   it("asks a paused sandbox's runner before its runs go on, and kills one it does not speak",
@@ -2042,6 +2052,8 @@ describe("a template move", () => {
   });
 
   it("counts a carry-out past its own share as a failed try", async () => {
+    // The Worker's deadlines run on the test's timers, so its share passes as the test says.
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: Date.now() });
     const who = owner();
     const old = await madeFrom(who, OLD);
     await e2b("/script", { hold: "carry-out" });
@@ -2049,6 +2061,7 @@ describe("a template move", () => {
     await seenOnce((state) => state.held.includes("carry-out"), "the move's carry-out held");
     // Held past its share: the Worker's call is cut there, and the try ends short, its finish
     // dropping the archive while the carry-out is still held.
+    vi.advanceTimersByTime(CARRY_OUT_MS);
     await seenOnce((state) => state.commands.some((command) => command.sandbox === old
       && command.argv[1] === "carry-drop"), "the finish's carry-drop");
     await e2b("/release", {});
@@ -2339,7 +2352,7 @@ describe("the schema", () => {
       expect(kept(state)).toEqual(digests(CONTROL_MIGRATIONS));
       const edited = [[...CONTROL_MIGRATIONS[0]!, "CREATE TABLE probe (n INTEGER)"],
                       ...CONTROL_MIGRATIONS.slice(1)];
-      expect(() => migrate(state.storage, edited)).toThrow(MIGRATION_CHANGED);
+      expect(() => migrate(state.storage, edited, CONTROL_LOCK)).toThrow(MIGRATION_CHANGED);
     });
     const line = env.LINE.getByName(SLOTS);
     await line.turn("nobody");
@@ -2351,6 +2364,24 @@ describe("the schema", () => {
     await runInDurableObject(stub(who), (_instance, state) => {
       expect(kept(state)).toEqual(digests(CONTROL_MIGRATIONS));
     });
+  });
+
+  it("is each object's born at its lock as one of migration 1 is migrated: the same schema in " +
+     "rowid order, rows, sequence, version and digests", async () => {
+    // Both in one object, so nothing its start writes tells them apart (`madeOf`).
+    const same = (state: DurableObjectState, migrations: readonly Migration[],
+                  lock: MigrationLock) => {
+      migratedAfresh(state.storage, migrations, lock);
+      const born = madeOf(state.storage.sql);
+      expect(born.rows["schema_digests"]).toHaveLength(migrations.length);
+      migratedAfresh(state.storage, migrations.slice(0, 1), { deployed: [], born: [] });
+      expect(migrate(state.storage, migrations, lock)).toBe(migrations.length);
+      expect(madeOf(state.storage.sql)).toEqual(born);
+    };
+    await runInDurableObject(stub(owner()), (_instance, state) =>
+      same(state, CONTROL_MIGRATIONS, CONTROL_LOCK));
+    await runInDurableObject(env.LINE.getByName(`line-${crypto.randomUUID()}`),
+                             (_instance, state) => same(state, SLOTS_MIGRATIONS, SLOTS_LOCK));
   });
 });
 

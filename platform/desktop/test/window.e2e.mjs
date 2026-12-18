@@ -5,21 +5,27 @@
 // and each engine's install as it stands, with its Install button (`untangle/device-install`),
 // and its vendor sign-in, with Sign in, the sign-in page's button, the paste box and Sign out
 // (`untangle/device-signin`), which the app shows only for its real records: their installs
-// and sign-ins are the package check's (`engines.mjs`). The page and preload are the app's;
-// the view is the test's (`window-fixture.cjs`). Last, the owner's runs at once
+// and sign-ins are the package check's (`engines.mjs`); and the same sign-in on the protected
+// copy's runner, with no Install (`untangle/device-install-helper-signin`). The page and
+// preload are the app's; the view is the test's (`window-fixture.cjs`). Last, the owner's runs at once
 // (`untangle/device-capacity`), which the app's paired window alone shows: set in the window,
 // kept in the app's data across a restart, and shown and handed to the runner each time, by
 // the app's own setting (`app/capacity.ts`, on the test keychain, `keychain.cjs`) and runner
 // host (`app/runner-host.ts`), its runner a stand-in that writes down each message it gets;
 // and the owner's keep awake (`untangle/desktop-keep-awake`) the same way (`app/awake.ts`),
 // its words, and the system's hold (`powerSaveBlocker`, recorded by the fixture) asked only
-// while it is on and the stand-in says a run is going, let go at the last one's end; and its
+// while it is on and the stand-in says a run is going, let go at the last one's end; the
+// folders the owner grants (`untangle/desktop-folders`, `app/folders.ts`), each picked in the
+// system's folder picker (the fixture's stand-in), one TinyAssets' own data holds refused and
+// said, kept across a restart, handed to the runner at each change and withdrawn; and its
 // Quit TinyAssets, the app's own quit (`app/lifecycle.ts`), asking first while a run is going.
 //
 // Run: `npm run test:app` in platform/desktop.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
@@ -37,7 +43,8 @@ const USER_DATA = mkdtempSync(join(tmpdir(), "ta-window-"));
 const ENV = Object.fromEntries(Object.entries(process.env)
   .filter(([name]) => !/proxy|^NODE_OPTIONS$/i.test(name)));
 const KEY = { fingerprint: "ABCD-EFGH-IJKL-MNOP", file: helperFingerprintFile("linux") };
-const SIGNED_IN = { kind: "signed-in", kept: true, said: null, account: null, runs: null };
+const SIGNED_IN = { kind: "signed-in", kept: true, said: null, account: null, runs: null,
+                    installs: true };
 
 let app;
 let page;
@@ -139,8 +146,11 @@ async function asked(count) {
   return (await asks()).slice(0, count);
 }
 
-/** The Engines section once it shows `mark`, painted on `engines` and the `signin` report. */
-async function engineSection(engines, signin, mark) {
+/**
+ * The Engines section once it shows `mark`, painted on `engines` and the `signin` report, the
+ * app's own runner's unless `installs` is false (the protected copy's helper's).
+ */
+async function engineSection(engines, signin, mark, installs = true) {
   await app.evaluate(({ BrowserWindow }, view) => {
     globalThis.view = view;
     globalThis.asks = [];
@@ -148,7 +158,7 @@ async function engineSection(engines, signin, mark) {
   }, { ...SIGNED_IN, device: { state: "pairing", user_code: "WXYZ-7890",
                                verification_uri: "https://tinyassets.io/device",
                                protectedKey: null },
-       engines, signin });
+       engines, signin, installs });
   const section = page.locator("section", { hasText: mark });
   await section.waitFor();
   return section;
@@ -216,6 +226,18 @@ test("a sign-in that ended short says how, and offers Sign in again", async () =
                1);
 });
 
+test("the protected copy's runner's engines offer the same sign-in, and no Install", async () => {
+  const section = await engineSection(
+    [{ ...CLAUDE, signed_in: false },
+     { engine: "codex", name: "Codex", version: "0.166.0", state: "outdated", signed_in: false },
+     { engine: "pi", name: "pi", version: "0.3.0", state: "missing", signed_in: null }],
+    null, "Not signed in to Claude Code here.", false);
+  assert.match(await section.innerText(), /pi Not installed here\./);
+  assert.equal(await section.getByRole("button", { name: /^(Install|Update) / }).count(), 0);
+  await section.getByRole("button", { name: "Sign in to Claude Code" }).dispatchEvent("click");
+  assert.deepEqual(await asked(1), [["engine-login", "claude-code"]]);
+});
+
 test("an engine installed as its record pins it shows its version, with no button", async () => {
   await app.evaluate(({ BrowserWindow }, view) => {
     globalThis.view = view;
@@ -234,6 +256,9 @@ const RUNS_DATA = mkdtempSync(join(tmpdir(), "ta-window-runs-"));
 /** The keep-awake launches' own `userData`, kept across their restart. */
 const AWAKE_DATA = mkdtempSync(join(tmpdir(), "ta-window-awake-"));
 const QUIT_DATA = mkdtempSync(join(tmpdir(), "ta-window-quit-"));
+/** The folders launches' own `userData`, kept across their restart, and the folder granted. */
+const FOLDERS_DATA = mkdtempSync(join(tmpdir(), "ta-window-folders-"));
+const GRANTED = realpathSync(mkdtempSync(join(tmpdir(), "ta-window-granted-")));
 const RUNNER = mkdtempSync(join(tmpdir(), "ta-window-runner-"));
 /** Each message the stand-in runner got, a line each. */
 const SAW = join(RUNNER, "saw.jsonl");
@@ -256,7 +281,7 @@ process.parentPort.on("message", (event) => {
 writeFileSync(`${STAND_IN}.sha256`,
               createHash("sha256").update(readFileSync(STAND_IN)).digest("hex"));
 after(() => {
-  for (const dir of [RUNS_DATA, AWAKE_DATA, QUIT_DATA, RUNNER]) {
+  for (const dir of [RUNS_DATA, AWAKE_DATA, QUIT_DATA, FOLDERS_DATA, GRANTED, RUNNER]) {
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -368,7 +393,7 @@ async function blocked(launched, count) {
 
 /** The runner says it holds `live` runs, as it says it at a launch or an end. */
 const holding = (launched, live) => launched.evaluate((_electron, count) =>
-  globalThis.host.ask({ type: "runs", live: count }), live);
+  globalThis.host.askRunner({ type: "runs", live: count }), live);
 
 const OFF = "Keep this computer awake: Off. It may sleep on its own during a run, and the run " +
   "waits until it wakes.";
@@ -411,6 +436,56 @@ test("keep awake is off by default, turned on in the window and kept across a re
     await shows(section, OFF);
     assert.deepEqual(await blocked(launched, 2), [["start", "prevent-app-suspension"],
                                                   ["stop"]]);
+  } finally {
+    await launched.close();
+  }
+});
+
+/** The owner's pick in the system's folder picker, as the fixture's stand-in answers it. */
+const picking = (launched, folder) => launched.evaluate((_electron, picked) => {
+  globalThis.picked = picked;
+}, folder);
+const folders = (granted) => (message) => message.type === "folders"
+  && JSON.stringify(message.folders) === JSON.stringify(granted);
+
+test("a folder is granted only as the owner picks it, one TinyAssets' own data holds refused " +
+     "and said, kept across a restart, handed to the runner at each change, and withdrawn",
+     async () => {
+  let { launched, section } = await runsWindow(FOLDERS_DATA);
+  try {
+    await shows(section, "Folders granted to your agents here: none.");
+    await shows(section, "they are never synced to TinyAssets or counted in your storage.");
+    const grant = () => section.getByRole("button", { name: "Grant a folder…" })
+      .dispatchEvent("click");
+    // Cancelled in the picker: nothing granted.
+    await grant();
+    // TinyAssets' own data: refused, its words said, and nothing granted.
+    const own = join(realpathSync(FOLDERS_DATA), "own");
+    mkdirSync(own);
+    await picking(launched, own);
+    await grant();
+    // Said above every section, as each failure of the owner's acts is.
+    await shows((await launched.firstWindow()).locator("#main"),
+                `${own} was not granted. It holds TinyAssets' own files on this computer, ` +
+                "which no run may change.");
+    await picking(launched, GRANTED);
+    await grant();
+    await shows(section, GRANTED);
+    await handed(folders([GRANTED]));
+    assert.deepEqual(await launched.evaluate(() => globalThis.asks),
+                     [["pick"], ["pick"], ["pick"]]);
+  } finally {
+    await launched.close();
+  }
+  rmSync(SAW, { force: true });
+  ({ launched, section } = await runsWindow(FOLDERS_DATA));
+  try {
+    await shows(section, GRANTED);
+    await handed((message) => message.type === "open"
+      && JSON.stringify(message.folders) === JSON.stringify([GRANTED]));
+    await section.getByRole("button", { name: "Withdraw" }).dispatchEvent("click");
+    await shows(section, "Folders granted to your agents here: none.");
+    await handed(folders([]));
   } finally {
     await launched.close();
   }

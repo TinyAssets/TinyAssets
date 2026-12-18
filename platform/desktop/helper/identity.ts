@@ -15,8 +15,10 @@
 import {
   createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject,
 } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync }
-  from "node:fs";
+import {
+  chmodSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync,
+  unlinkSync, writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { HELPER_FINGERPRINT_NAME, helperFingerprint } from "../../contract/src/device.ts";
@@ -33,22 +35,72 @@ export function stateFolder(state: string): void {
 /**
  * The helper's own key under `state`: read, or made there at its first use, 0600; its
  * fingerprint written beside it, 0644, each time, so the file always says the key in use.
+ * A made key is linked in, never renamed over: of two processes making it at once, the first
+ * link wins and both read that key, so the fingerprint shown is the one every process holds.
+ * What a killed process's write left is removed first (`removeLeftovers`).
  */
 export function helperIdentity(state: string): KeyObject {
   stateFolder(state);
+  removeLeftovers(state);
   const file = join(state, IDENTITY_FILE);
   if (!existsSync(file)) {
     const made = generateKeyPairSync("ed25519").privateKey;
-    writeFileSync(`${file}.next`, made.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
-    renameSync(`${file}.next`, file);
+    const next = nextOf(file);
+    writeFileSync(next, made.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
+    try {
+      linkSync(next, file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    } finally {
+      unlinkSync(next);
+    }
   }
   chmodSync(file, 0o600);
   const identity = createPrivateKey(readFileSync(file));
   const shown = join(state, HELPER_FINGERPRINT_NAME);
-  writeFileSync(`${shown}.next`, `${helperFingerprint(publicKeyOf(identity))}\n`, { mode: 0o644 });
-  chmodSync(`${shown}.next`, 0o644);
-  renameSync(`${shown}.next`, shown);
+  const next = nextOf(shown);
+  writeFileSync(next, `${helperFingerprint(publicKeyOf(identity))}\n`, { mode: 0o644 });
+  chmodSync(next, 0o644);
+  renameSync(next, shown);
   return identity;
+}
+
+/**
+ * A file's own temporary name for this process. The installer and the helper it starts each
+ * call `helperIdentity` at once, so a shared name is renamed away under the other's write.
+ */
+function nextOf(file: string): string {
+  return `${file}.${process.pid}.next`;
+}
+
+/**
+ * The temporary files a process killed mid-write left under `state`: each `<pid>.next` once its
+ * process is gone, so a live process's write is never cut, and the `.next` with no pid an older
+ * install wrote, which nothing writes any more. One whose pid another running process took
+ * since stays until that process is gone too; one with this process's own pid is a dead
+ * process's, since this runs before this process writes any.
+ */
+function removeLeftovers(state: string): void {
+  const files = [IDENTITY_FILE, HELPER_FINGERPRINT_NAME].map((file) => file.replaceAll(".", "[.]"));
+  const leftover = new RegExp(`^(?:${files.join("|")})(?:[.]([0-9]+))?[.]next$`);
+  for (const name of readdirSync(state)) {
+    const match = name.match(leftover);
+    const pid = match?.[1] === undefined ? undefined : Number(match[1]);
+    if (match === null || (pid !== undefined && pid !== process.pid && running(pid))) {
+      continue;
+    }
+    rmSync(join(state, name), { force: true });
+  }
+}
+
+/** Whether a process holds `pid`: one root may not signal still runs (`EPERM`). */
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
 }
 
 /** The public half of `identity`, as a pairing names it: its 32 bytes in base64url. */

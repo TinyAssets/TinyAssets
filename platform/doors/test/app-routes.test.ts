@@ -13,9 +13,13 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { until } from "../../ci/workerd";
-import { RUN_CAPABILITIES } from "../../contract/src/capabilities";
+import { PACKAGE_MANIFEST_MAX } from "../../contract/src/agent-definition";
 import { APP_RESOURCE, APPS_PAGE, DESKTOP_CLIENT, waitingPage } from "../../contract/src/identity";
 import { NAVIGATE } from "../../contract/src/navigation";
+import { INLINE_BYTES } from "../../contract/src/limits";
+import {
+  checkPlaces, LAST_PLACE, ORDERS, PLACE_KINDS, platformOrders, SANDBOX_NOT_LAST,
+} from "../../contract/src/placement";
 import { NOT_AN_AGENT } from "../../contract/src/refusal";
 import { wakeKinds } from "../../contract/src/wake-records";
 import { mcpOrigin } from "../src/binder";
@@ -250,14 +254,17 @@ describe("the owner surface's answers", () => {
     }
   });
 
-  it("list the capabilities in plain words, from the object's own list", async () => {
+  it("list the kinds of place, the platform's orders and the place every order keeps last, " +
+     "the contract's own", async () => {
     const app = await signInApp({ owner: owner() });
-    const { capabilities } = await answered(await appPost("capabilities", app.access_token,
-                                                          null, {})) as
-      { capabilities: { id: string; words: string }[] };
-    // The agent form shows a run's capabilities whole.
-    expect(capabilities.map((c) => c.id)).toEqual([...RUN_CAPABILITIES]);
-    expect(capabilities.every((c) => c.words.length > 0)).toBe(true);
+    const places = await answered(await appPost("places", app.access_token, null, {}));
+    const platform = platformOrders();
+    expect(places).toEqual({
+      kinds: [...PLACE_KINDS], last: LAST_PLACE, warm_first: platform.warm_first,
+      orders: ORDERS.map((name) => ({ name, places: [...platform[name]] })) });
+    // The place the route says is last is the one the policy's check keeps last.
+    expect(() => checkPlaces([LAST_PLACE, ...PLACE_KINDS.filter((k) => k !== LAST_PLACE)]))
+      .toThrow(SANDBOX_NOT_LAST);
   });
 });
 
@@ -266,10 +273,10 @@ describe("the owner app's wake-up kinds", () => {
     const app = await signInApp({ owner: owner() });
     const { kinds } = await answered(await appPost("agent/doorbell/kinds", app.access_token,
                                                    null, {})) as
-      { kinds: { id: string; vendor: string; agents: string }[] };
+      { kinds: { id: string; agents: string }[] };
     const pasted = wakeKinds().filter((kind) => kind.push?.callback === "owner");
     expect(pasted.length).toBeGreaterThan(0);
-    expect(kinds).toEqual(pasted.map(({ id, vendor, agents }) => ({ id, vendor, agents })));
+    expect(kinds).toEqual(pasted.map(({ id, agents }) => ({ id, agents })));
     expect(kinds.map((kind) => kind.id)).not.toContain("chatgpt_mcp_events");
   });
 });
@@ -384,6 +391,94 @@ describe("the owner app's file routes", () => {
   });
 });
 
+describe("the owner app's packages route", () => {
+  /** A signed-in owner once the starter seeded its `main`, and a write in its session. */
+  async function seeded() {
+    const who = owner();
+    const app = await signInApp({ owner: who });
+    await until(async () => (await ownDoor(who, "starterReceipts")).version > 0,
+                "the starter's seed");
+    const write = async (path: string, text: string) => await answered(await appPost(
+      "files/write", app.access_token, app.session, { path, expected_etag: null, text }));
+    return { app, write };
+  }
+
+  /** The `packages` route's answer to `app`. */
+  async function packagesOf(app: { access_token: string }) {
+    return await answered(await appPost("packages", app.access_token, null, {})) as {
+      packages: { package: string; description: string }[];
+      refused: { path: string; why: string }[] };
+  }
+
+  it("list the owner's packages, main first, each by its folder and its manifest's words, " +
+     "and say why a folder with a manifest is no package, in the install's own words",
+     async () => {
+    const { app, write } = await seeded();
+    const manifest = (description: string) => JSON.stringify({ description });
+    const at = manifest("Wide.").padEnd(PACKAGE_MANIFEST_MAX, " ");
+    const agent = JSON.stringify({ engine: "auto", scopes: [] });
+    const is = "a package is an agent's folder holding its agent.json and a manifest.json";
+    for (const folder of ["a-writer", "broken", "marked", "past"]) {
+      await write(`/workspace/agents/${folder}/agent.json`, agent);
+    }
+    await write("/workspace/agents/a-writer/manifest.json", manifest("Drafts the owner's posts."));
+    await write("/workspace/agents/broken/manifest.json", "{");
+    // A manifest and no agent.json: the install refuses it, so the list does, in its words.
+    await write("/workspace/agents/draft/manifest.json", manifest("Not yet an agent."));
+    await write("/workspace/agents/notes/AGENTS.md", "No manifest: no package.");
+    await write("/workspace/agents/notes/agent.json", agent);
+    await write("/workspace/agents/README.md", "A file beside the folders: no package.");
+    // A byte-order mark is no part of the text the reader is given, as the install reads it.
+    await write("/workspace/agents/marked/manifest.json", `\ufeff${at}`);
+    await write("/workspace/agents/past/manifest.json", `\ufeff${at} `);
+    // A folder named manifest.json is no manifest file: no package, as the install says.
+    await write("/workspace/agents/odd/manifest.json/inside.md", "A folder, not a manifest.");
+    await write("/workspace/agents/odd/agent.json", agent);
+    const main = JSON.parse((await answered(await appPost("files/read", app.access_token, null,
+      { path: "/workspace/agents/main/manifest.json" })))["text"] as string) as
+      { description: string };
+    const { packages, refused } = await packagesOf(app);
+    expect(packages).toEqual([
+      { package: "/workspace/agents/main", description: main.description },
+      { package: "/workspace/agents/a-writer", description: "Drafts the owner's posts." },
+      { package: "/workspace/agents/marked", description: "Wide." }]);
+    expect(refused).toEqual([
+      { path: "/workspace/agents/broken", why: expect.stringMatching(/^manifest\.json: /) },
+      { path: "/workspace/agents/draft",
+        why: `/workspace/agents/draft holds no agent.json: ${is}` },
+      { path: "/workspace/agents/past",
+        why: `manifest.json: is past ${PACKAGE_MANIFEST_MAX} bytes, the most a manifest holds` }]);
+  });
+
+  it("answer no package where the owner keeps no agents' folder", async () => {
+    const { app } = await seeded();
+    await answered(await appPost("tools/file_remove", app.access_token, app.session,
+      { path: "/workspace/agents", expected_etag: null, recursive: true }));
+    expect(await packagesOf(app)).toEqual({ packages: [], refused: [] });
+  });
+
+  it("read one listing of the agents' folder, and tell the folders past it, never thrown",
+     { tags: ["large"] }, async () => {
+    const { app, write } = await seeded();
+    const manifest = JSON.stringify({ description: "After the listing." });
+    // Names near the longest a name may be, so more folders than one answer of the folder
+    // holds (`RESULT_CHARS`) are few to make; a package after them.
+    for (let at = 0; at < 160; at++) {
+      await answered(await appPost("tools/file_mkdir", app.access_token, app.session, {
+        path: `/workspace/agents/p${String(at).padStart(3, "0")}${"x".repeat(240)}`,
+        expected_etag: null }));
+    }
+    await write("/workspace/agents/zz-writer/manifest.json", manifest);
+    await write("/workspace/agents/zz-writer/agent.json",
+                JSON.stringify({ engine: "auto", scopes: [] }));
+    const { packages, refused } = await packagesOf(app);
+    expect(packages.map((p) => p.package)).toEqual(["/workspace/agents/main"]);
+    expect(refused).toEqual([{ path: "/workspace/agents", why: expect.stringMatching(new RegExp(
+      "^/workspace/agents holds more folders than one listing reads: those after " +
+      "p[0-9]{3}x+ are not read$")) }]);
+  });
+});
+
 describe("the owner app's sources and tools routes", () => {
   it("list each record's public facts and nothing sealed or run", async () => {
     const app = await signInApp({ owner: owner() });
@@ -394,12 +489,131 @@ describe("the owner app's sources and tools routes", () => {
     expect(sources.map((s) => s["id"])).toEqual(expect.arrayContaining([...bundled.ids()]));
     for (const shown of sources) {
       expect(Object.keys(shown).sort()).toEqual(["connect", "credentials", "display_name",
-                                                 "engines", "help_url", "id", "signin",
-                                                 "suggested"]);
+                                                 "engines", "help_url", "id", "origin",
+                                                 "signin", "suggested"]);
+      expect(shown["origin"]).toBeNull();
     }
     const claude = sources.find((s) => s["id"] === "claude-code")!;
     expect(claude["credentials"]).toEqual(["vendor_login", "api_key"]);
     expect(JSON.stringify(sources)).not.toMatch(/authorization_endpoint|argv|client_id/);
+  });
+
+  /** An owner's record of `id` whose key goes to `origin`, of `count` models, as its text. */
+  const own = (id: string, origin: string, count = 1) => JSON.stringify({
+    id, display_name: `Mine ${id}`, connect: ["api_key"], curated: false, provider: "custom",
+    apis: [{ api: "openai-completions", base_url: `${origin}/v1` }],
+    auth: { header: "authorization", scheme: "Bearer" }, verify_url: `${origin}/v1/models`,
+    endpoints: [{ origin, paths: ["/v1/chat/completions", "/v1/models"],
+                  methods: ["POST", "GET"] }],
+    engines: [],
+    models: Array.from({ length: count }, (_, at) => ({
+      id: `m${at + 1}`, name: `M${at + 1}`, reasoning: false, input: ["text"],
+      contextWindow: 128000, maxTokens: 8192,
+      cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } })) });
+
+  /** The `sources` route's answer to `app`. */
+  async function sourcesOf(app: { access_token: string }) {
+    return await answered(await appPost("sources", app.access_token, null, {})) as {
+      sources: Record<string, unknown>[]; refused: { path: string; why: string }[];
+      owner_dir: string };
+  }
+
+  it("list the owner's own records beside the platform's, each with the origin it names, " +
+     "and say why a file there does not fit", async () => {
+    const app = await signInApp({ owner: owner() });
+    const listed = () => sourcesOf(app);
+    // No folder yet: no records of the owner's, and nothing refused.
+    expect((await listed())).toMatchObject({ refused: [], owner_dir: "/workspace/sources" });
+    const files: [string, string][] = [
+      ["my-llm.json", own("my-llm", "https://llm.example.com")],
+      ["groq.json", own("groq", "https://llm.example.com")],
+      ["broken.json", "{"],
+      ["notes.md", "not a record"]];
+    await answered(await appPost("tools/file_mkdir", app.access_token, app.session,
+                                 { path: "/workspace/sources", expected_etag: null }));
+    for (const [name, text] of files) {
+      await answered(await appPost("files/write", app.access_token, app.session,
+                                   { path: `/workspace/sources/${name}`, expected_etag: null,
+                                     text }));
+    }
+    const { sources, refused } = await listed();
+    expect(sources.filter((s) => s["origin"] !== null)).toEqual([{
+      id: "my-llm", display_name: "Mine my-llm", help_url: null, suggested: false,
+      connect: ["api_key"], engines: [], credentials: [], signin: null,
+      origin: "https://llm.example.com" }]);
+    // The platform's own record of that id is listed once, as the platform's.
+    expect(sources.filter((s) => s["id"] === "groq").map((s) => s["origin"])).toEqual([null]);
+    expect(refused).toEqual([
+      { path: "/workspace/sources/broken.json", why: expect.stringMatching(/not JSON/) },
+      { path: "/workspace/sources/groq.json", why: expect.stringMatching(/groq/) }]);
+  });
+
+  it("read a record by the key door's own read: one written with a byte-order mark is listed " +
+     "and connects", async () => {
+    const app = await signInApp({ owner: owner() });
+    await answered(await appPost("tools/file_mkdir", app.access_token, app.session,
+                                 { path: "/workspace/sources", expected_etag: null }));
+    await answered(await appPost("files/write", app.access_token, app.session, {
+      path: "/workspace/sources/my-llm.json", expected_etag: null,
+      text: `${String.fromCodePoint(0xfeff)}${own("my-llm", "https://llm.example.com")}` }));
+    const { sources, refused } = await sourcesOf(app);
+    expect(sources.filter((s) => s["origin"] !== null).map((s) => s["id"])).toEqual(["my-llm"]);
+    expect(refused).toEqual([]);
+    const connected = await appPost("connections/key", app.access_token, app.session,
+      { source: "my-llm", key: "own-good-bom", origin: "https://llm.example.com" });
+    expect(connected.status, await connected.clone().text()).toBe(200);
+  });
+
+  it("list a record past what the object keeps inline, a gateway's 25 models, read whole",
+     async () => {
+    const app = await signInApp({ owner: owner() });
+    const text = own("wide-llm", "https://llm.example.com", 25);
+    expect(new TextEncoder().encode(text).byteLength).toBeGreaterThan(INLINE_BYTES);
+    await answered(await appPost("tools/file_mkdir", app.access_token, app.session,
+                                 { path: "/workspace/sources", expected_etag: null }));
+    await answered(await appPost("files/write", app.access_token, app.session,
+      { path: "/workspace/sources/wide-llm.json", expected_etag: null, text }));
+    const { sources, refused } = await sourcesOf(app);
+    expect(sources.filter((s) => s["origin"] !== null).map((s) => s["id"])).toEqual(["wide-llm"]);
+    expect(refused).toEqual([]);
+    expect((await answered(await appPost("files/read", app.access_token, null,
+      { path: "/workspace/sources/wide-llm.json" })))["text"]).toBe(text);
+  });
+
+  it("read one listing of the records' folder, and tell the files past it, never thrown",
+     { tags: ["large"] }, async () => {
+    const app = await signInApp({ owner: owner() });
+    const write = async (name: string, text: string) => await answered(await appPost(
+      "files/write", app.access_token, app.session,
+      { path: `/workspace/sources/${name}`, expected_etag: null, text }));
+    await answered(await appPost("tools/file_mkdir", app.access_token, app.session,
+                                 { path: "/workspace/sources", expected_etag: null }));
+    // Names near the longest a name may be, so more files than one answer of the folder holds
+    // (`RESULT_CHARS`) are few to write; a record before them and one after.
+    await write("aa-llm.json", own("aa-llm", "https://llm.example.com"));
+    for (let at = 0; at < 160; at++) {
+      await write(`f${String(at).padStart(3, "0")}${"x".repeat(240)}.txt`, "x");
+    }
+    await write("zz-llm.json", own("zz-llm", "https://llm.example.com"));
+    const { sources, refused } = await sourcesOf(app);
+    expect(sources.filter((s) => s["origin"] !== null).map((s) => s["id"])).toEqual(["aa-llm"]);
+    expect(refused).toEqual([{ path: "/workspace/sources", why: expect.stringMatching(new RegExp(
+      "^/workspace/sources holds more files than one listing reads: those after " +
+      "f[0-9]{3}x+[.]txt are not read$")) }]);
+  });
+
+  it("tell a plain file at the records' folder as not a folder, the platform's records still " +
+     "listed", async () => {
+    const app = await signInApp({ owner: owner() });
+    await answered(await appPost("files/write", app.access_token, app.session,
+                                 { path: "/workspace/sources", expected_etag: null,
+                                   text: "not a folder" }));
+    const { sources, refused } = await sourcesOf(app);
+    expect(sources.map((s) => s["id"]))
+      .toEqual(expect.arrayContaining([...bundledSources().ids()]));
+    expect(sources.filter((s) => s["origin"] !== null)).toEqual([]);
+    expect(refused).toEqual([{ path: "/workspace/sources",
+                               why: "/workspace/sources is not a folder" }]);
   });
 
   it("call a table tool as the owner itself, and no name the table lacks", async () => {
@@ -407,7 +621,7 @@ describe("the owner app's sources and tools routes", () => {
     // The list waits for the new owner's seed, so the starter's main is there.
     const listed = await answered(await appPost("tools/agents_list", app.access_token, null, {}));
     expect(listed).toEqual({ agents: [], owner_agents: expect.any(Array), apps: expect.any(Array),
-                             connect_page: APPS_PAGE });
+                             connect_page: APPS_PAGE, you: "main" });
     expect((listed["owner_agents"] as { agent: string }[]).map((a) => a.agent)).toEqual(["main"]);
     expect(await answered(await appPost("tools/inbox_digest", app.access_token, null,
                                         { limit: 10 })))

@@ -5,10 +5,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  AGENT_FILES, agentFile, agentHooks, agentMcp, agentPath, checkDefinitionFile,
-  definitionFileOf, definitionWidening, HOOK_EVENTS, skillUnion,
+  AGENT_FILES, agentFile, agentHooks, agentMcp, agentPackage, agentPath, checkDefinitionFile,
+  definitionFileOf, definitionText, definitionWidening, folderPackage, HOOK_EVENTS,
+  PACKAGE_FILE_MAX, PACKAGE_MANIFEST_MAX, type PackageHeld, packageRead, skillUnion,
 } from "../src/agent-definition";
 import { Refusal } from "../src/refusal";
+import { utf8Bytes } from "../src/text";
 
 type Json = Record<string, unknown>;
 
@@ -192,8 +194,92 @@ describe("hooks.json", () => {
   });
 });
 
+describe("manifest.json", () => {
+  it("says what a package is, which its folder names, and widens nothing", () => {
+    const manifest = { description: "Drafts and edits the owner's posts." };
+    expect(agentPackage(JSON.stringify(manifest))).toEqual(manifest);
+    expect(definitionWidening(AGENT_FILES.package, null, JSON.stringify(manifest))).toBeNull();
+  });
+
+  it.each([
+    ["no description", {}],
+    ["an empty description", { description: "" }],
+    ["a description with a control character", { description: "a\u0007b" }],
+    ["a name, which its folder is", { name: "writer", description: "x" }],
+    ["a version, which nothing reads", { description: "x", version: 2 }],
+    ["a list of files, which the folder is", { description: "x", files: [] }],
+    ["not JSON", "{"],
+  ])("refuses %s", (_what, value) => {
+    expect(refusal(agentPackage, value)).toMatch(/^manifest\.json: /);
+  });
+
+  it("is at most PACKAGE_MANIFEST_MAX bytes, which a description of Agent Skills' most fits " +
+     "written at its widest, and says so from a size alone", () => {
+    // 1,024 characters, Agent Skills' most, each written as a six-byte escape.
+    const widest = `{"description": "${"\\u00e9".repeat(1024)}"}`;
+    expect(utf8Bytes(widest)).toBeLessThanOrEqual(PACKAGE_MANIFEST_MAX);
+    expect(agentPackage(widest)).toEqual({ description: "é".repeat(1024) });
+    const manifest = { description: "Drafts and edits the owner's posts." };
+    const said = `manifest.json: is past ${PACKAGE_MANIFEST_MAX} bytes, the most a manifest holds`;
+    expect(agentPackage(JSON.stringify(manifest).padEnd(PACKAGE_MANIFEST_MAX, " ")))
+      .toEqual(manifest);
+    expect(refusal(agentPackage, JSON.stringify(manifest).padEnd(PACKAGE_MANIFEST_MAX + 1, " ")))
+      .toBe(said);
+    // Its bytes are read to PACKAGE_FILE_MAX, a byte-order mark's more; past it, its size says.
+    const unread = (size: number): PackageHeld =>
+      ({ agent: { kind: "file", size: 1 }, manifest: { kind: "file", size }, bytes: null });
+    expect([PACKAGE_FILE_MAX, PACKAGE_FILE_MAX + 1]
+      .map((size) => packageRead(unread(size).manifest))).toEqual([true, false]);
+    expect(refusal(() => folderPackage("/workspace/agents/w", unread(PACKAGE_FILE_MAX + 1)), ""))
+      .toBe(said);
+    expect(() => folderPackage("/workspace/agents/w", unread(PACKAGE_FILE_MAX)))
+      .toThrow("/workspace/agents/w's manifest.json is within its bound and was not read");
+  });
+
+  it("makes a folder a package by one rule, in one set of words: a manifest.json file, which " +
+     "a folder without is no package, an agent.json file, and a manifest its reader takes", () => {
+    const folder = "/workspace/agents/writer";
+    const text = JSON.stringify({ description: "Drafts the owner's posts." });
+    const file = { kind: "file", size: utf8Bytes(text) };
+    const bytes = new TextEncoder().encode(text);
+    const told = (held: PackageHeld): string => {
+      try {
+        return folderPackage(folder, held).description;
+      } catch (error) {
+        expect(error).toBeInstanceOf(Refusal);
+        return `${(error as Refusal).code}: ${(error as Refusal).message}`;
+      }
+    };
+    const is = "a package is an agent's folder holding its agent.json and a manifest.json";
+    const dir = { kind: "dir", size: 0 };
+    expect([
+      told({ agent: file, manifest: file, bytes }),
+      told({ agent: file, manifest: null, bytes: null }),
+      told({ agent: file, manifest: dir, bytes: null }),
+      told({ agent: null, manifest: file, bytes }),
+      told({ agent: dir, manifest: file, bytes }),
+    ]).toEqual([
+      "Drafts the owner's posts.",
+      `not_found: ${folder} holds no manifest.json: ${is}`,
+      `not_found: ${folder} holds no manifest.json: ${is}`,
+      `invalid: ${folder} holds no agent.json: ${is}`,
+      `invalid: ${folder} holds no agent.json: ${is}`,
+    ]);
+    expect(told({ agent: file, manifest: file, bytes: new Uint8Array([0x7b]) }))
+      .toMatch(/^agent_file_invalid: manifest\.json: /);
+  });
+
+  it("is read as strict UTF-8, a byte-order mark dropped, or refused naming its path", () => {
+    const path = "/workspace/agents/writer/manifest.json";
+    expect(definitionText(path, new TextEncoder().encode("﻿{}"))).toBe("{}");
+    expect(refusal(() => definitionText(path, new Uint8Array([0x7b, 0xff])), ""))
+      .toBe(`${path} is not UTF-8 text`);
+  });
+});
+
 describe("the definition's files", () => {
   it("are an agent's own JSON files, directly in its directory", () => {
+    expect(definitionFileOf(agentPath("main", AGENT_FILES.package))).toBe("manifest.json");
     expect(definitionFileOf(agentPath("main", AGENT_FILES.mcp))).toBe("mcp.json");
     expect(definitionFileOf("/workspace/agents/writer.v2/hooks.json")).toBe("hooks.json");
     expect(definitionFileOf("/workspace/agents/main/agent.json")).toBe("agent.json");

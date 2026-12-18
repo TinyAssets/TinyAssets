@@ -4,20 +4,17 @@
  * data, one entry a system: the installer, the helper and the proof run the same code on each,
  * and read only here how the system does a thing.
  *
- * - **Linux** (slice 1): `/opt/tinyassets`, the helper a systemd system service, the build
- *   account made by `useradd` and run by `setpriv` in a PID namespace of its own (`unshare`),
- *   and Yama's ptrace scope the protection a start needs.
+ * - **Linux** (slice 1): `/opt/tinyassets`, the helper a systemd system service, and Yama's
+ *   ptrace scope the protection a start needs.
  * - **macOS** (slice 2's dev path, before any Apple signing): `/Library/Application Support/
  *   TinyAssets`, the helper a legacy launch daemon (`/Library/LaunchDaemons`, loaded by
  *   `launchctl bootstrap system`), since `SMAppService` needs a signed app with a Team ID; the
- *   build account made by `dscl` and run by Node's own `uid`/`gid`, with no PID namespace, so
- *   whatever its scripts leave running is killed after (`sweepBuildAccount`); the release's
- *   Node re-signed ad hoc with the hardened runtime and without `get-task-allow`, so no process
- *   of the user's may attach to the runner while SIP holds; and no ACL may grant a write the
- *   mode bits don't show.
+ *   release's Node re-signed ad hoc with the hardened runtime and without `get-task-allow`, so
+ *   no process of the user's may attach to the runner while SIP holds; and no ACL may grant a
+ *   write the mode bits don't show.
  */
 import { spawnSync } from "node:child_process";
-import { readFileSync, readlinkSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { HELPER_STATES } from "../../contract/src/device.ts";
@@ -25,14 +22,10 @@ import type { Terminal } from "../../sandbox/runner/core/login.ts";
 
 import { networkEnv, SYSTEM_PATH } from "./env.ts";
 
-/** An account's ids. */
-export interface Ids {
+/** A user the helper serves and the install checks its engines as: uid, gid, home and name. */
+export interface Account {
   readonly uid: number;
   readonly gid: number;
-}
-
-/** A user the helper serves: their uid and gid, home and name. */
-export interface Account extends Ids {
   readonly home: string;
   readonly name: string;
 }
@@ -74,26 +67,6 @@ export interface InstallSystem {
   /** The command printing `uid`'s account as a line of the password file. */
   readonly passwd: (uid: number) => readonly string[];
   /**
-   * The commands making the build account `name` whole, a system account of its own, from
-   * wherever it stands: none where it is, all of them where a first making was cut short.
-   */
-  readonly makeAccount: (name: string) => readonly (readonly string[])[];
-  /**
-   * How a command runs as the build account: the argv put before it, and the ids Node's spawn
-   * drops to itself where no tool does (macOS has no `setpriv`).
-   */
-  readonly asAccount: (account: Ids) => { readonly before: readonly string[];
-                                          readonly ids: Ids | null };
-  /**
-   * The command ending what the system itself keeps running for an account once it has run
-   * anything, which would start it again if only killed (macOS's launchd starts `distnoted` and
-   * its like for each uid, in its `user/<uid>` domain); null where the system keeps nothing.
-   * It fails when the account has nothing of the kind.
-   */
-  readonly endSession: ((uid: number) => readonly string[]) | null;
-  /** Where the open descriptor `fd` of this process leads, as the kernel resolved its open. */
-  readonly openedPath: (fd: number) => string;
-  /**
    * The command that signs the install's runtime at `path` so it holds the protection a start
    * checks (`unprotected`), its entitlements at `entitlements`; null where none is needed.
    */
@@ -119,6 +92,26 @@ export interface InstallSystem {
    * macOS (its own synopsis, `script [-q] [file [command ...]]`).
    */
   readonly terminal: Terminal;
+  /**
+   * The keychain view every engine home a device makes gets (`homeKeychain`;
+   * `device-signin-macos-store.md`), or null where a home needs none: the home's own keychain
+   * preferences (`path`, under the home: the file the Security framework reads for the user's
+   * domain, by `HOME`), naming `entry`, a keychain the user cannot write, its default and its
+   * whole search list (`keychainPlist`, the file's one maker). So a CLI run with `HOME` that home
+   * finds no item and has its write refused at once, and keeps its sign-in in its own file
+   * store, as under the helper's daemon.
+   */
+  readonly homeKeychain: { readonly path: string; readonly entry: KeychainEntry } | null;
+}
+
+/**
+ * A keychain as an entry of the Security framework's preferences (`DLDBListCFPref.cpp`): its
+ * path, its storage module's GUID and that module's subservice type.
+ */
+export interface KeychainEntry {
+  readonly DbName: string;
+  readonly GUID: string;
+  readonly SubserviceType: number;
 }
 
 /** The helper's launch daemon's label (macOS). */
@@ -266,20 +259,6 @@ const LINUX: InstallSystem = {
             ["systemctl", "restart", "tinyassets-helper.service"]],
   },
   passwd: (uid) => ["getent", "passwd", String(uid)],
-  // `useradd` writes the account whole or not at all.
-  makeAccount: (name) => spawnSync("id", ["-u", name], { env: rootEnv() }).status === 0 ? []
-    : [["useradd", "--system", "--user-group", "--no-create-home", "--home-dir", "/nonexistent",
-        "--shell", "/usr/sbin/nologin", name]],
-  // A PID namespace of its own (`unshare`), so when it ends every process it started ends with
-  // it; no other groups and no way to gain privilege (`setpriv`).
-  asAccount: (account) => ({
-    before: ["unshare", "--pid", "--fork", "--kill-child", "--mount-proc", "setpriv",
-             `--reuid=${account.uid}`, `--regid=${account.gid}`, "--clear-groups",
-             "--no-new-privs"],
-    ids: null }),
-  // A system account has no login session, and the PID namespace ended all it ran.
-  endSession: null,
-  openedPath: (fd) => readlinkSync(`/proc/self/fd/${fd}`),
   signRuntime: null,
   clearAcls: null,
   aclWriter: () => null,
@@ -294,7 +273,33 @@ const LINUX: InstallSystem = {
       "the user's could read or change the runner's memory";
   },
   terminal: "util-linux",
+  homeKeychain: null,
 };
+
+/**
+ * macOS's System keychain, which every user reads and none but root writes, as the entry
+ * `security list-keychains -s` writes for it: the Apple file CSP/DL module's GUID, a CSP and DL
+ * (6). Set as a default by `security default-keychain -s`, it is refused, since the user does
+ * not own it (`StorageManager.cpp` `keychainOwnerPermissionsValidForDomain`); read from the
+ * file, it is honoured. The keychain probe holds this entry to the one `security` writes.
+ */
+const SYSTEM_KEYCHAIN: KeychainEntry = Object.freeze({
+  DbName: "/Library/Keychains/System.keychain", GUID: "{87191ca3-0fc9-11d4-849a-000502b52122}",
+  SubserviceType: 6 });
+
+/**
+ * Keychain preferences naming `entry` the default keychain and the whole search list: the file
+ * a device writes in each home (`homeKeychain`), made from the entry alone, so the entry the
+ * probe holds to `security`'s is the one written.
+ */
+export function keychainPlist(entry: KeychainEntry): string {
+  const dict = ["\t\t<dict>", "\t\t\t<key>DbName</key>", `\t\t\t<string>${entry.DbName}</string>`,
+                "\t\t\t<key>GUID</key>", `\t\t\t<string>${entry.GUID}</string>`,
+                "\t\t\t<key>SubserviceType</key>",
+                `\t\t\t<integer>${entry.SubserviceType}</integer>`, "\t\t</dict>"];
+  return plist(["DLDBSearchList", "DefaultKeychain"].flatMap((key) =>
+    [`\t<key>${key}</key>`, "\t<array>", ...dict, "\t</array>"]));
+}
 
 const MACOS: InstallSystem = {
   os: DEVICE_OS["darwin"]!,
@@ -313,37 +318,6 @@ const MACOS: InstallSystem = {
     start: [["launchctl", "bootstrap", "system", `/Library/LaunchDaemons/${DAEMON_LABEL}.plist`]],
   },
   passwd: (uid) => ["id", "-P", String(uid)],
-  // Each `dscl -create` sets what it names, so all of them run every time, on the id the
-  // account or its group already has (`accountId`): an account a cut-short making left half
-  // made (an id but no shell, password or group) is made whole.
-  makeAccount: (name) => {
-    const id = accountId(name, dsclId(`/Users/${name}`, "UniqueID"),
-                         dsclId(`/Groups/${name}`, "PrimaryGroupID")) ?? freeSystemId();
-    return [
-      ["dscl", ".", "-create", `/Groups/${name}`],
-      ["dscl", ".", "-create", `/Groups/${name}`, "PrimaryGroupID", String(id)],
-      ["dscl", ".", "-create", `/Groups/${name}`, "Password", "*"],
-      ["dscl", ".", "-create", `/Users/${name}`],
-      ["dscl", ".", "-create", `/Users/${name}`, "UniqueID", String(id)],
-      ["dscl", ".", "-create", `/Users/${name}`, "PrimaryGroupID", String(id)],
-      ["dscl", ".", "-create", `/Users/${name}`, "UserShell", "/usr/bin/false"],
-      ["dscl", ".", "-create", `/Users/${name}`, "NFSHomeDirectory", "/var/empty"],
-      ["dscl", ".", "-create", `/Users/${name}`, "Password", "*"],
-      ["dscl", ".", "-create", `/Users/${name}`, "IsHidden", "1"],
-    ];
-  },
-  // Node's spawn drops to the ids itself, its supplementary groups cleared (libuv's
-  // `setgroups(0)`); macOS has no PID namespace, so `sweepBuildAccount` ends what is left.
-  asAccount: (account) => ({ before: [], ids: account }),
-  endSession: (uid) => ["launchctl", "bootout", `user/${uid}`],
-  openedPath: (fd) => {
-    const listed = ran(["lsof", "-a", "-p", String(process.pid), "-d", String(fd), "-Fn"]).out;
-    const named = listed.match(/^n(.+)$/m)?.[1];
-    if (named === undefined) {
-      throw new Error(`lsof names no path for descriptor ${fd}`);
-    }
-    return named;
-  },
   // `--sign` before `--options`, or the options are ignored silently (codesign(1)).
   signRuntime: (path, entitlements) => ["codesign", "--sign", "-", "--force", "--options",
                                         "runtime", "--entitlements", entitlements, path],
@@ -363,6 +337,7 @@ const MACOS: InstallSystem = {
                        ran(["codesign", "--display", "--entitlements", "-", "--xml", runtime]).out);
   },
   terminal: "bsd",
+  homeKeychain: { path: "Library/Preferences/com.apple.security.plist", entry: SYSTEM_KEYCHAIN },
 };
 
 /** Every system the protected install installs on, by Node's name for it. */
@@ -381,47 +356,6 @@ export function installSystem(platform: string = process.platform): InstallSyste
                     "(untangle/device-windows)");
   }
   return system;
-}
-
-/**
- * The one id a macOS account `name` and its group are made on, from the user's `UniqueID` and
- * the group's `PrimaryGroupID` as they stand: the one either has, as a making cut short left
- * it, or null where neither has one yet. Refused when both have one and they differ, which no
- * making of the install's leaves: someone else's account, whose records it does not renumber.
- */
-export function accountId(name: string, user: number | null, group: number | null):
-    number | null {
-  if (user !== null && group !== null && user !== group) {
-    throw new Error(`the ${name} user's UniqueID (${user}) and its group's PrimaryGroupID ` +
-      `(${group}) differ, so this install did not make them and will not renumber them: ` +
-      `delete both (dscl . -delete /Users/${name}, then /Groups/${name}) or give them one id, ` +
-      "then install again");
-  }
-  return user ?? group;
-}
-
-/** The id `key` of the record at `path` (`dscl . -read`), or null where it has none. */
-function dsclId(path: string, key: string): number | null {
-  const read = spawnSync("dscl", [".", "-read", path, key], { encoding: "utf8", env: rootEnv() });
-  const id = read.status === 0 ? Number(read.stdout.match(/^\S+:\s*(\d+)\s*$/m)?.[1]) : NaN;
-  return Number.isInteger(id) ? id : null;
-}
-
-/**
- * The lowest id from 400 to 499 that no account and no group holds on this Mac: a system
- * account's (below 500, so no login window shows it), for the build account and its group.
- */
-function freeSystemId(): number {
-  const held = new Set([...ran(["dscl", ".", "-list", "/Users", "UniqueID"]).out.split("\n"),
-                        ...ran(["dscl", ".", "-list", "/Groups", "PrimaryGroupID"]).out
-                          .split("\n")]
-    .map((line) => Number(line.trim().split(/\s+/).at(-1))));
-  for (let id = 400; id < 500; id++) {
-    if (!held.has(id)) {
-      return id;
-    }
-  }
-  throw new Error("no system account id from 400 to 499 is free on this Mac");
 }
 
 /**

@@ -7,19 +7,23 @@
  * sends it on with the key put in, only if it is one of the device's own calls (`helper.ts`
  * `deviceCall`), so no process of the user's ever reads the key.
  *
- * - down: `open` first (with the owner's runs at once, null for off), then the link's
- *   `frame`s and `link` states, the owner's runs at once as they set it again (`capacity`),
- *   each call's answer (`head`, its body's `chunk`s, `end`; or `fail`), and at the end `stop`,
- *   its runs ended, then its exit (`stop.ts` `exitStopped`), each of its calls still answered
- *   until then;
+ * - down: `open` first (with the owner's runs at once, null for off, and the folders they
+ *   granted, none empty), then the link's `frame`s and `link` states, the owner's runs at once
+ *   as they set it again (`capacity`), the folders as they grant or withdraw one (`folders`),
+ *   the owner's asks of a sign-in here (`SigninAsk`: `login`, `code`, `cancel-login`,
+ *   `logout`), each call's answer (`head`, its body's `chunk`s, `end`; or `fail`), and at the
+ *   end `stop`, its runs ended, then its exit (`stop.ts` `exitStopped`), each of its calls
+ *   still answered until then;
  * - up: `ready` once the runner is open, `reattach`, how many runs it holds at each launch and
- *   each end (`runs`), and each `fetch`.
+ *   each end (`runs`), each engine as the window shows it (`engines`) once open and at each
+ *   sign-in's or sign-out's end, each report of one (`signin`), and each `fetch`.
  */
 import type { Readable } from "node:stream";
 
 import type { InstallState } from "../../contract/src/device.ts";
 import type { Fetch } from "../../sandbox/runner/core/send.ts";
 
+import type { SigninAsk, Told } from "./device.ts";
 import type { Frame, LinkState } from "./link.ts";
 
 /** What the runner puts where the device's key goes; the helper puts the key in its place. */
@@ -28,9 +32,12 @@ export const KEY_STAND_IN = "ta_key_held_by_the_helper";
 /** What the helper says down the pipe. */
 export type Down =
   | { readonly type: "open"; readonly claimed_at: number; readonly install: InstallState;
-      readonly engines: string; readonly capacity: number | null }
+      readonly engines: string; readonly capacity: number | null;
+      readonly folders: readonly string[] }
   | { readonly type: "capacity"; readonly capacity: number | null }
+  | { readonly type: "folders"; readonly folders: readonly string[] }
   | { readonly type: "stop" }
+  | SigninAsk
   | { readonly type: "frame"; readonly frame: Frame }
   | { readonly type: "link"; readonly state: LinkState }
   | { readonly type: "head"; readonly id: number; readonly status: number;
@@ -55,6 +62,7 @@ export type Up =
   | { readonly type: "ready" }
   | { readonly type: "reattach" }
   | { readonly type: "runs"; readonly live: number }
+  | Told
   | Call;
 
 /** Each whole line of `stream`, parsed, to `heard`; a line that is not JSON ends it. */

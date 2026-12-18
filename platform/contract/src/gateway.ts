@@ -24,7 +24,10 @@ import { hand, taken } from "./handed.ts";
 import type {
   CreditRead, EgressScope, ListedModel, ListingRead, ServiceSource, Source,
 } from "./egress-scope.ts";
-import { METERED_COST_MAX, RESET_LATEST_S } from "./limits.ts";
+import { KID, parseBlob } from "./envelope.ts";
+import {
+  CONNECTION_BLOB_MAX, METERED_COST_MAX, RESET_LATEST_S, RUN_FALLBACKS,
+} from "./limits.ts";
 import type { ModelRecord } from "./model-record.ts";
 import { Refusal } from "./refusal.ts";
 import { AUTH_HEADER } from "./wake-records.ts";
@@ -38,6 +41,22 @@ export interface Sealed {
 /** A credential resealed under the active kid, at the next version, for the object to store. */
 export interface Resealed extends Sealed {
   readonly version: number;
+}
+
+/**
+ * A reseal as the gateway hands it (`resealed`) for the blob it was handed at `version`: its
+ * keys, a kid, the next version (the gateway always reseals at the one after it was handed,
+ * `gateway/src/keyring.ts` `resealWith`), and a blob sealed under that kid; null for one of
+ * another shape, the gateway's bug. The owner's one check of a reseal, for each of its
+ * readers: a connection's egress settle, models read and sweep, and a doorbell's ring and
+ * sweep.
+ */
+export function resealedOf(value: unknown, version: number): Resealed | null {
+  return keyed(value, ...taken("resealed"))
+      && typeof value["kid"] === "string" && KID.test(value["kid"])
+      && value["version"] === version + 1
+      && parseBlob(value["blob"], CONNECTION_BLOB_MAX)?.kid === value["kid"]
+    ? value as unknown as Resealed : null;
 }
 
 /** What the browser's callback brought back, and the flow's PKCE verifier. */
@@ -79,7 +98,9 @@ export interface Verified {
  * the model and tier (its tier option's value, or null) it was reserved for, and whether
  * that model is a router that may route to a priced model (`routed`): one its vendor bills as
  * the model it routes each call to, so the call is priced by the model its answer says served
- * it, never the router's own listed price (`sources/src/routers.ts`).
+ * it, never the router's own listed price (`sources/src/routers.ts`); and the fallbacks it
+ * was reserved for (`fallbacks`), of those the call listed, in its order, the only ones the
+ * gateway sends.
  */
 export interface Metering {
   readonly max_output_tokens: number;
@@ -87,6 +108,8 @@ export interface Metering {
   readonly model: string;
   readonly tier: string | null;
   readonly routed: boolean;
+  /** Null from an owner's version before, which reserved the call for every one listed. */
+  readonly fallbacks: readonly string[] | null;
 }
 
 /** A model id or a tier option's value, as a call names it and a reservation holds it. */
@@ -101,15 +124,19 @@ export function metering(value: unknown): Metering {
   if (!keyed(value, ...taken("metering"))
       || !whole(value["input_bytes"], 1) || !whole(value["max_output_tokens"], 1)
       || !named(value["model"]) || (value["tier"] !== null && !named(value["tier"]))
-      || (value["routed"] !== undefined && typeof value["routed"] !== "boolean")) {
+      || (value["routed"] !== undefined && typeof value["routed"] !== "boolean")
+      || (value["fallbacks"] !== undefined && !(Array.isArray(value["fallbacks"])
+        && value["fallbacks"].length <= RUN_FALLBACKS && value["fallbacks"].every(named)))) {
     throw new Refusal("internal");
   }
-  // `routed` is handed `always` (`handed.json`): an owner's version before hands none, and
-  // reserved no router but at its listed price.
+  // `routed` and `fallbacks` are handed `always` (`handed.json`): an owner's version before
+  // hands neither, and reserved no router but at its listed price, and every fallback listed.
   return Object.freeze({ input_bytes: value["input_bytes"],
                          max_output_tokens: value["max_output_tokens"], model: value["model"],
                          tier: value["tier"] as string | null,
-                         routed: value["routed"] === true });
+                         routed: value["routed"] === true,
+                         fallbacks: value["fallbacks"] === undefined ? null
+                           : Object.freeze([...value["fallbacks"] as string[]]) });
 }
 
 /** How a metered call ended, as the owner's object settles it. */

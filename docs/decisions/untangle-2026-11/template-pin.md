@@ -136,3 +136,89 @@ due. `sandbox-template.yml mode=pair` on main 743c4f4f3 at #6020's merge (run 48
 `egress` sandbox's `edge`, `hold` and `held` among them (`held_ms` 672): the pair
 `tinyassets-sandbox:s17d0baa06d4a3de1-r990e216b0d6db929-p7c7f8a4a7abaa8bd`. `passed.json` is
 that run's `passed-json` artifact byte for byte. The pin and `forward.changes` do not move.
+
+## The pin to s8de6e430d45a5232 (2026-12-12)
+
+Every engine is installed by the core (#6032, `engine-install-one.md`), so the image's tag
+moved. `sandbox-template.yml mode=build` on main 8ebbf09de (run 49019052933) built
+`tinyassets-sandbox:s8de6e430d45a5232`, each engine installed and run as `ta-run-0`, and passed
+every standing check: `door-probe` (706 ms, its forwarded leg 392 ms), three logins, the
+`egress` sandbox's `edge`, `hold` and `held`, and all twelve route probes, each answered and
+resumed. The pair is `tinyassets-sandbox:s8de6e430d45a5232-r3b00fde5f6d5ade7-pd22a01a503fcbdd4`.
+`passed.json` is that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins
+the tag; `platform.json` `forward.changes` gains the fifth entry, naming the sandbox (`-f4`).
+
+- [x] live: the next stage deploy runs its pair check on s8de6e430d45a5232 and deploys the
+  sandbox at 100% at once, marked `-f4`; the canary's full run then ends `completed`. Done
+  (run 49035968664: the pair passed its standing checks, the sandbox served at 100% at once as
+  `-f4`, and the canary's full run passed on pi).
+
+## The install's staging off `/tmp` (2026-12-13)
+
+Claude Code's own temporary folder joined its record's `home_env` (#6047, `device-confine.md`
+§10). The core's install reads `home_env`, so the image moved. `sandbox-template.yml
+mode=build` on main 6c9582304 (run 49049745559, job 150875679197) failed at `[builder 11/13]`:
+`Error: Cannot find module '/tmp/ta-install/install-engines.mjs'`.
+
+**What the log shows.** Steps 1 to 5 were `CACHED` from #6032's build, step 5 being `COPY
+install-engines.mjs /tmp/ta-install/install-engines.mjs`, whose bundle had not changed. Step 6
+(`engines.json`, which holds the records' `home_env`) and every step after it ran fresh, on
+step 5's layer restored from the cache. At step 11, the file step 5 had copied into `/tmp` was
+not there. What the cached steps 2 to 4 left outside `/tmp` was: the Node under
+`/usr/local` (step 2) ran the install and failed only to find its module. #6032's build
+passed because it cached nothing, so steps 5 to 11 ran on one machine without a restore.
+
+**What E2B says.** Each layer command (`.copy()`, `.run_cmd()`) makes a layer, cached by its
+command and inputs and reused when they match "any previous build". A copy's files are cached
+by their content (docs.e2b.dev/template/caching, read 2026-12-13). E2B documents nothing about
+`/tmp` in a restored layer, and the build host's mount of it is not ours to read. The base
+image is Debian (`e2bdev/base`, its history read from the registry). There `/tmp` may be a
+tmpfs or cleaned at each boot. The Filesystem Hierarchy Standard leaves it so ("Programs must
+not assume that any files or directories in `/tmp` are preserved between invocations"), and
+promises that `/var/lib` keeps its files across reboots.
+
+**The fix.** The install's staging folder moves to `/var/lib/ta-install` (`image.ts`
+`install_dir`). It is still removed by the step that runs the install, so the image keeps
+none of it. Nothing else in the recipe stages across layers: step 2 fetches, checks, unpacks
+and removes Node's tarball in `/tmp` within its one command, and the loader is copied to its
+own path. The recipe moves (`template.test.ts` `RECIPE`), and with it the tag, to
+`tinyassets-sandbox:sf3784618f138a34a`. Steps 1 to 4 stay cached; steps 5 to 13 build fresh.
+
+A build runs from `main` alone, so the pin follows it in a PR of its own:
+
+- [x] ~~`sandbox-template.yml mode=build` on main at this fix's merge builds
+  `sf3784618f138a34a` and passes its standing checks; its `passed-json` artifact, byte for
+  byte, then the pin in `sandbox/wrangler.jsonc` and a sixth `forward.changes` entry naming
+  the sandbox: `land/template-pin-claude-tmpdir`.~~ Built and pinned: "The pin to
+  sf3784618f138a34a" below. The entry is the seventh in `forward.changes` and the fifth
+  naming the sandbox, so the sandbox's mark is `-f5` (`facts.ts` `forwardCounts` counts the
+  changes naming each Worker).
+
+## The pin to sf3784618f138a34a (2026-12-13)
+
+Claude Code's temp folder moved into its home (`CLAUDE_CODE_TMPDIR`, #6047,
+`device-confine.md`) and the install's staging moved off `/tmp` (#6048, above), so the
+image's tag moved. `sandbox-template.yml mode=build` on main 6a78f7e41 (run 49052680945)
+built `tinyassets-sandbox:sf3784618f138a34a`, steps 1 to 4 cached and the rest fresh, and
+passed every standing check: `door-probe` (554 ms, its forwarded leg 306 ms), three logins,
+the `egress` sandbox's `edge`, `hold` and `held` (`held_ms` 714), and all twelve route
+probes, each ok. The pair is
+`tinyassets-sandbox:sf3784618f138a34a-r610e257e6bbe5c39-pf99caf47238b3ed8`. `passed.json` is
+that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins the tag;
+`platform.json` `forward.changes` gains its seventh entry, the fifth naming the sandbox (`-f5`).
+
+- [x] live: the next stage deploy runs its pair check on sf3784618f138a34a and deploys the
+  sandbox at 100% at once, marked `-f5`; the canary's full run then ends `completed`. Done
+  (run 49055498074 on main b81cc34f3: the pair passed its standing checks, the sandbox served
+  at 100% at once as `-f5`, and the canary's full run passed on pi).
+
+## The pair for the MCP leg (2026-12-13)
+
+The route probe calling each record's MCP door tool (#6057, `probe-mcp-leg.md`) moved the runner
+and the probes, not the image, so the tag stays `sf3784618f138a34a` and a new pair is due.
+`sandbox-template.yml mode=pair` on main d0697b72f at #6057's merge (run 49073124450, job
+150951026145) passed every standing check on the tag with this tree's runner and probes:
+`door-probe` (536 ms, its forwarded leg 321 ms), three logins, the `egress` sandbox's `edge`,
+`hold` and `held`, and all twelve route probes, each with `mcp: "answered"`: the pair
+`tinyassets-sandbox:sf3784618f138a34a-r5051925e9c4ad9e3-p9aa6a4409e08819d`. `passed.json` is
+that run's `passed-json` artifact byte for byte. The pin and `forward.changes` do not move.

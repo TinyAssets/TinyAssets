@@ -35,7 +35,12 @@ pick rule that keeps a run's list from raising its holds; the door no longer dep
 (Corrected by `free-walk.md`: the rule is now `owner/src/egress.ts` `heldAtMost`. It keeps
 both holds that may bind: the charge, by the door's own `egressPrice`, and, only under the
 owner's `run_tokens` cap, the input held at the longest window listed, so a fallback is then
-no wider than the chosen. With no token cap, a free mate of any window is handed.)
+no wider than the chosen. With no token cap, a free mate of any window is handed.
+Corrected again by `token-hold-per-call.md`, review 6278793690 of #6026: the token half is the
+door's, at each call. Under a set `run_tokens` the reserve holds no fallback wider than the
+named model, and the gateway sends only the fallbacks the reservation held (`metering`
+`fallbacks`), so the call is no longer reserved over every model it lists: over those held.
+`heldAtMost` keeps the charge alone.)
 
 **Refused before any reserve, at the gateway** (nothing charged): a fallback path holding
 anything but a list or null, or an entry that is neither a model id nor an object holding only
@@ -43,7 +48,9 @@ anything but a list or null, or an entry that is neither a model id nor an objec
 carrying its own output cap would pass the clamp); an id that is no model name
 (`unknown_model`); more than `RUN_FALLBACKS` (`unmetered`). That one recorded ceiling bounds
 the reserve's work and the handed shape: no API's rules carry a cap of their own, the vendor
-holds its own smaller one (the Messages API's 3), and the owner never hands more.
+holds its own smaller one (the Messages API's 3), and the owner never hands more. (Corrected by
+`free-walk-400.md`: OpenRouter's `models` holds 3 too; its record says so, `fallbacks.most`,
+and the owner hands no more than that. The gateway's ceiling is still `RUN_FALLBACKS`.)
 
 ## As built
 

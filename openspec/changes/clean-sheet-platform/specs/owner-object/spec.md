@@ -478,7 +478,7 @@ A run's held call SHALL be bound to the run's conversation: the owner's yes SHAL
 - **THEN** the run settles `succeeded` with the code `tool_deferred`, and nothing is posted to the owner's room
 
 ### Requirement: Every outside call is admitted against its client's grant
-The object SHALL admit each call from an outside client against that client's grant before any door acts: an MCP client's first verified call records it `full`, an API key's mint writes it `full` too unless the mint names scopes (a scoped key's agent registered in the same unit, where its scopes act, and removed with its key's revoke), an API key with no grant is refused, a revoked client is refused, and after a revoke only a sign-in made after it is admitted. Only the owner in its session SHALL change a grant; the owner's account MAY revoke one without a session. The platform's reserved caller SHALL make one grant alone: its canary's own full key (`probeKeyMint`), named as no owner may name a key, which the doors ask only for an owner the control record names a canary owner, retiring in the same unit, as a revoke, that owner's canary keys `PROBE_KEY_S` old; and it MAY revoke one of those keys now (`probeKeyRevoke`), as the owner's revoke does, and no other key.
+The object SHALL admit each call from an outside client against that client's grant before any door acts: an MCP client's first verified call records it `full`, an API key's mint writes it `full` too (a key is narrowed afterwards as any client's grant is, and a mint naming scopes is refused), an API key with no grant is refused, a revoked client is refused, and after a revoke only a sign-in made after it is admitted. Only the owner in its session SHALL change a grant; the owner's account MAY revoke one without a session. The platform's reserved caller SHALL make one grant alone: its canary's own full key (`probeKeyMint`), named as no owner may name a key, which the doors ask only for an owner the control record names a canary owner, retiring in the same unit, as a revoke, that owner's canary keys `PROBE_KEY_S` old; and it MAY revoke one of those keys now (`probeKeyRevoke`), as the owner's revoke does, and no other key.
 
 #### Scenario: A grant revoked and granted again
 - **WHEN** the owner revokes a client's grant and then grants it `full` again
@@ -511,7 +511,7 @@ An MCP client's grant row SHALL keep the vendor its sign-in named (`vendor`, an 
 - **THEN** `agents_list.apps` shows Claude connected and verified, Muse and the others not connected, each with its connect_url
 
 ### Requirement: A grant names its tool profile
-Each outside client's grant SHALL name its tool profile (`contract/profiles.json`): `custom` until the owner names `directory` in its session; a free row SHALL name `custom`. The object SHALL answer a caller's tools (`toolProfile`): a run's, the `run` profile; a client's, its grant's, where `custom` is the owner's policy's `tools.custom` (distinct names of the MCP door's tools), or every tool when the policy names none; `code` only while the owner's policy has `codemode.on`, its default. Code mode SHALL be no capability: the profile and the switch are the owner's choice of it.
+Each outside client's grant SHALL name its tool profile (`contract/profiles.json`): `custom` until the owner names `directory` in its session; a free row SHALL name `custom`. The object SHALL answer a caller's tools (`toolProfile`): a run's, the `run` profile; a client's, its grant's, where `custom` is the owner's policy's `tools.custom` (distinct names of the MCP door's tools), or every tool when the policy names none; `code` only while the owner's policy has `codemode.on`, off by default until H2 passes. Code mode SHALL be no capability: the profile and the switch are the owner's choice of it.
 
 #### Scenario: A new client
 - **WHEN** an MCP client's first verified call records its grant
@@ -1262,6 +1262,34 @@ A run (ADR-034 decision 4) SHALL be admitted in one gate unit, each refusal a fi
 - **THEN** every run of the owner's joins its live sandbox, and the client's waits
   `tier_sandboxes`, never refused, until the owner's sandbox frees or the platform sets the
   owner's tier `paid`
+
+### Requirement: A run's answer names the AI app it is on, and whether its hand-off was read
+Every run answer (status, start, Stop, move and the list) SHALL carry `app`, the AI app of the
+vendor's own agent the run is at: its client's vendor from its sign-in, by `apps.json`'s name,
+never its delivery method or a name it chose; null elsewhere; and `app_verified`, whether its
+CIMD host verified it, null whenever `app` is. It SHALL carry `handoff_read`, whether that agent
+read the run's handed input, by its recipient row, while live and not yet replied to; else null.
+A placed preview (`agentModel`) SHALL carry both `app` and `app_verified` alike, and so SHALL each
+move the owner's answers list (`movable`): its kind, the place the run's own rule would choose
+given that move, and that place's app, so a move names where it hands the run; a kind no move
+would place the run at is not listed, never named by a guess.
+
+#### Scenario: A run handed to the owner's Muse
+- **WHEN** a run is handed to the owner's Muse, a pull agent whose client's sign-in named Muse
+  by its own name
+- **THEN** its answers say `app` "Meta Muse", `app_verified` false, and `handoff_read` false,
+  then true once Muse read its mailbox, and null from its reply on, before the run settles
+
+#### Scenario: A delivery method names no app
+- **WHEN** a verified Claude sign-in registers ChatGPT's `mcp_event`, and a client whose sign-in
+  named no app registers Grok's `webhook`
+- **THEN** a run handed to the first says `app` "Claude", and one handed to the second `app` null
+
+#### Scenario: A waiting run's move names the app it hands the run to
+- **WHEN** a run of the owner's waits, and a move to a pull agent would hand it to the owner's
+  agent whose verified sign-in named Claude
+- **THEN** its status and the run list list that move as `main_pull` at that agent's place,
+  `app` "Claude", `app_verified` true, and the app's button says "Move to your Claude agent"
 
 ### Requirement: An input to a busy conversation waits its turn
 One engine session runs one invocation at a time, so an input to a conversation whose run is live, or that has inputs waiting already, SHALL never be refused for it: it SHALL be written a `waiting` run, unplaced (its source and place chosen at its turn), its input kept beside it (`run_inputs`), and started by the `runs` lane, in the order the inputs came, once the run before it settles, admitted whole again then. A retry of its request SHALL be the same run. The waiting inputs SHALL be bounded together by a technical ceiling of the owner database's budget (`QUEUE_ROWS`, `QUEUE_BYTES`), one more refused `run_inputs_full`. A waiting run SHALL hold no slot, grant or lease; a cancel SHALL settle it `failed` (`cancelled`) at once; one whose turn is refused (its agent disabled, its grant moved) SHALL settle `failed` with that refusal, the owner told by a notice.

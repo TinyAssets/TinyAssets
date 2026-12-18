@@ -226,8 +226,9 @@ jobs:
   # runtime or in Node. Required through `required-tests`' needs; nothing here deploys.
   # One leg a workspace, in parallel. A matrix job's result is every leg's, so one red leg
   # fails `required-tests`. Every workspace in `platform/package.json` has its leg, the
-  # sandbox's `test` split in two (workerd and guards; the runner as root), the owner's
-  # and the gateway's (each suite here, each memory leg in `platform-checks`), and the
+  # sandbox's `test` split in three (workerd, guards and the runner as root: the guards'
+  # template builds never beside the workerd tests, untangle-2026-11/sandbox-stall-1005.md),
+  # the owner's and the gateway's (each suite here, each memory leg in `platform-checks`), and the
   # desktop app's (its guards here, its end-to-end test in `platform-checks`). Each test's
   # budget is its size class's, one a project (platform/ci/classes.ts); the legs leave the
   # large class out (`--tags-filter=!large`), which `platform-sizes` runs. Each leg names
@@ -241,14 +242,15 @@ jobs:
   # timeout-minutes is a watchdog, never a design figure: about 6 x the slowest leg's
   # measured time, since a runner up to five times slower than usual scales every test's
   # budget (platform/ci/classes.ts) and its leg takes that much longer, with a fifth to
-  # spare, and a job's watchdog is fixed before its first step measures the runner. The
-  # owner's shard 2/2 took 4m50s of job in merge-group run 43761103673, the slowest in runs
-  # 43759409585, 43759511841, 43761103673 and 43762132768
-  # (docs/decisions/untangle-2026-11/budgets-variance.md).
+  # spare, and a job's watchdog is fixed before its first step measures the runner
+  # (docs/decisions/untangle-2026-11/budgets-variance.md); never past the queue's check
+  # timeout less `required-tests`' 5, so 30, where 6 x is more (dry-run-timeout.md). The
+  # sandbox's runner leg took 5m45s of job in merge-group run 49158478547, the slowest in
+  # runs 49151118460, 49156156727 and 49158478547: 6 x is 35, so 30 (budgets-remeasure.md).
   platform-tests:
     name: platform-tests
     runs-on: ubuntu-latest
-    timeout-minutes: 29
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -269,6 +271,8 @@ jobs:
             command: npm run test:guards -w desktop -- --shard=1/1
           - leg: sandbox
             command: npm run test:workerd -w sandbox -- --shard=1/1
+          - leg: sandbox-guards
+            command: npm run test:guards -w sandbox -- --shard=1/1
           - leg: runner
             command: npm run test:root -w sandbox -- --shard=1/1
           - leg: ci
@@ -317,13 +321,13 @@ jobs:
   # the runner's passwordless `sudo`, in a mount namespace of their own). Required through
   # `required-tests`' needs.
   #
-  # timeout-minutes is a watchdog: about 6 x the slowest leg's measured time, as
-  # `platform-tests`' (the owner's memory, 4m11s of job in merge-group run 43759511841, the
-  # slowest in runs 43759409585, 43759511841, 43761103673 and 43762132768).
+  # timeout-minutes is a watchdog: about 6 x the slowest leg's measured time, at most 30, as
+  # `platform-tests`' (the desktop app, 5m43s of job in merge-group run 49151118460, the
+  # slowest in runs 49151118460, 49156156727 and 49158478547: 6 x is 35, so 30).
   platform-checks:
     name: platform-checks
     runs-on: ubuntu-latest
-    timeout-minutes: 26
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -359,13 +363,13 @@ jobs:
   # queue and the hourly run hold main to it. Every workspace with a large test has its
   # `test:sizes` here, every shard, `1/1` when whole (platform/ci/guards/legs.test.ts).
   #
-  # timeout-minutes is a watchdog: about 6 x the slowest shard's measured time, as
-  # `platform-tests`' (the owner's shard 3/3, 4m40s of job in merge-group run 43759511841,
-  # the slowest in runs 43759409585, 43759511841, 43761103673 and 43762132768).
+  # timeout-minutes is a watchdog: about 6 x the slowest shard's measured time, at most 30,
+  # as `platform-tests`' (the sandbox's runner, 6m18s of job in merge-group run 49151118460,
+  # the slowest in runs 49151118460, 49156156727 and 49158478547: 6 x is 38, so 30).
   platform-sizes:
     name: platform-sizes
     runs-on: ubuntu-latest
-    timeout-minutes: 28
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -445,14 +449,19 @@ jobs:
   # change to compare. Each shard records its part of base and head at once. Required through
   # `required-tests`' needs; held by platform/ci/guards/legs.test.ts.
   #
-  # The count: past 7 minutes a shard, it rises before the watchdog moves. Six puts the
-  # slowest shard under the run's slowest other leg at the cost of two shards' setup, about
-  # 150 runner-seconds a run (docs/decisions/untangle-2026-11/recorder-shards.md).
+  # The count: past 7 minutes a shard, it rises before the watchdog moves
+  # (docs/decisions/untangle-2026-11/recorder-shards.md). At six, 223 of 482 shards took
+  # over 7 minutes, from 2026-12-08 to 2026-12-10; nine is the least count whose slowest
+  # shard, about 386 s by that model with dealt shards' max over mean of 1.30, is under it
+  # (measured at nine: a max of 388 s), for about 240 runner-seconds a run more
+  # (docs/decisions/untangle-2026-11/recorder-hang.md).
   #
   # timeout-minutes is a watchdog: the queue's ceiling (`required-tests`' watchdog), since
   # about 6 x the slowest shard, as `platform-tests`', would be past it. The slowest shard
   # took 513 s (merge-group run 44924361778), in 300 Tests runs from 2026-11-21 to
-  # 2026-11-23 (docs/decisions/untangle-2026-11/dry-run-timeout.md).
+  # 2026-11-23 (docs/decisions/untangle-2026-11/dry-run-timeout.md). The check ends its own
+  # runs 4 minutes inside it, each one not done failed as timed out with its log
+  # (platform/ci/record.ts WATCHDOG_MINUTES, held equal to this by legs.test.ts).
   platform-recorders:
     name: platform-recorders
     runs-on: ubuntu-latest
@@ -463,18 +472,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
+        shard: [1/9, 2/9, 3/9, 4/9, 5/9, 6/9, 7/9, 8/9, 9/9]
+    # The token reads the body in its own step, by the runner's own `gh`, so no code from the
+    # checkout runs with it, and it reaches nothing after: the check prints its runs' logs to
+    # this public log, and no credential is in their environment or in the checkout's git config.
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           filter: blob:none
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: platform/.node-version
           cache: npm
           cache-dependency-path: platform/package-lock.json
-      - name: Compare the recorders' shard, base against head, with the body's declaration
+      - name: Read the PR's body and the base it is compared against
+        id: body
         env:
           EVENT: ${{ github.event_name }}
           EVENT_PR: ${{ github.event.pull_request.number }}
@@ -482,36 +496,66 @@ jobs:
           GROUP_REF: ${{ github.event.merge_group.head_ref }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-          SHARD: ${{ matrix.shard }}
+        # The merge group's PR is read from its ref as scripts/review_checks.py `queued_pr`
+        # reads it, and the body is asked again after a 5xx answer as its `_gh_read` asks:
+        # bash copies, held equal to the originals by platform/ci/guards/legs.test.ts.
         run: |
           set -euo pipefail
           if [ "$EVENT" = pull_request ]; then
             BASE="$(git rev-parse HEAD^1)"; PR="$EVENT_PR"
           elif [ "$EVENT" = merge_group ]; then
-            BASE="$GROUP_BASE"
-            PR="$(python3 -c 'import sys; from scripts.review_checks import queued_pr; print(queued_pr(sys.argv[1]) or "")' "$GROUP_REF")"
+            BASE="$GROUP_BASE"; PR=""
+            QUEUED='^(refs/heads/)?gh-readonly-queue/[^/]+/pr-([1-9][0-9]*)-[0-9a-f]{40}$'
+            if [[ "$GROUP_REF" =~ $QUEUED ]]; then PR="${BASH_REMATCH[2]}"; fi
           else
             echo "A $EVENT run compares no change."
+            echo "compare=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if ! [[ "$PR" =~ ^[1-9][0-9]{0,8}$ ]]; then
             echo "::error::no pull request for this run ($EVENT)"
             exit 1
           fi
-          python3 scripts/review_checks.py --gh-read "repos/$REPO/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/body.md"
+          if ! [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::no base commit for this run ($EVENT)"
+            exit 1
+          fi
+          for wait in 5 10 0; do
+            if timeout 120 gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' \
+                > "$RUNNER_TEMP/body.md" 2> "$RUNNER_TEMP/body.err"; then
+              break
+            fi
+            cat "$RUNNER_TEMP/body.err" >&2
+            if [ "$wait" = 0 ] || ! grep -q 'HTTP 5[0-9][0-9]' "$RUNNER_TEMP/body.err"; then
+              exit 1
+            fi
+            sleep "$wait"
+          done
+          echo "compare=true" >> "$GITHUB_OUTPUT"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+      - name: Compare the recorders' shard, base against head, with the body's declaration
+        env:
+          COMPARE: ${{ steps.body.outputs.compare }}
+          BASE: ${{ steps.body.outputs.base }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          if [ "$COMPARE" = false ]; then
+            exit 0
+          fi
           npm --prefix platform run record:check -- "$BASE" "$SHARD" "$RUNNER_TEMP/body.md"
 
   cutover-dry-run-legs:
     # The cutover's dry run (untangle B24, d3 §A10; tasks.md §10 step 5): the manifest
     # (platform/cutover.json) applied to this run's own checkout by platform/ci/dry-run.ts, its
-    # carry-outs and deletes made, what an edit still loads kept and the tests it edits set aside,
-    # then every platform-tests leg (`cutover-dry-run-legs` derives them from this file, less the
-    # workspaces it deletes), the typecheck and the process leg run on that tree. Green when
-    # nothing that stays, and is no edit, needs what goes. The tree is never pushed, no job holds
-    # a secret, and nothing live is reached. Required through `required-tests`' needs, as the
-    # platform legs are, on every event: strict status checks are off, so the merge group is
-    # the one run of a PR merged onto the main it lands on
-    # (docs/decisions/untangle-2026-11/dry-run-queue.md). Deleted at the cutover with dry-run.ts.
+    # carry-outs, edits, named moves and deletes made but an entry marked `anchors` (whose loads it
+    # keeps and whose tests it sets aside), then every platform-tests leg (`cutover-dry-run-legs`
+    # derives them from this file, less the workspaces it deletes), the typecheck and the process
+    # leg run on that tree. Green when what stays holds without what goes, each edited test as its
+    # edit leaves it. The tree is never pushed, no job holds a secret, and nothing live is reached.
+    # Required through `required-tests`' needs, as the platform legs are, on every event: strict
+    # status checks are off, so the merge group is the one run of a PR merged onto the main it lands
+    # on (docs/decisions/untangle-2026-11/dry-run-queue.md). Deleted at the cutover with dry-run.ts.
     #
     # timeout-minutes is a watchdog, about 6 x the slowest measured time as the platform legs'
     # are, held under the queue's ceiling (`required-tests`' watchdog). The legs job took 29 s
@@ -1067,7 +1111,7 @@ jobs:
           DRY_RUN_CHECKS_RESULT: ${{ needs.cutover-dry-run-checks.result }}
         run: |
           if [ "$DRY_RUN_RESULT" != success ] || [ "$DRY_RUN_CHECKS_RESULT" != success ]; then
-            echo "::error::The cutover dry run did not pass (cutover-dry-run=$DRY_RUN_RESULT, cutover-dry-run-checks=$DRY_RUN_CHECKS_RESULT): something that stays needs what the manifest (platform/cutover.json) deletes. Fix it or declare it there, then rerun Tests."
+            echo "::error::The cutover dry run did not pass (cutover-dry-run=$DRY_RUN_RESULT, cutover-dry-run-checks=$DRY_RUN_CHECKS_RESULT): something that stays needs what the manifest (platform/cutover.json) deletes (fix it or declare it there), or an applied edit leaves its file broken or the lock not npm's (make the entry's names exact, or mark it anchors). Then rerun Tests."
             exit 1
           fi
 
@@ -1174,8 +1218,8 @@ jobs:
       # Whether every platform test ran, read from what ran (platform/ci/coverage.ts): this
       # run's platform-tests and platform-sizes reports against every tracked test file, each
       # test passed in a leg of its class. Steps of the gate, not a job of its own: the queue's
-      # check timeout (35) holds the legs' watchdog (29) and this job's (5) with one minute to
-      # spare, no room for a job between them (platform/ci/guards/required-checks.test.ts).
+      # check timeout (35) holds the legs' watchdog (30) and this job's (5) exactly, no room
+      # for a job between them (platform/ci/guards/required-checks.test.ts).
       # Last, so they run only once every step above passed, the legs' among them. They add
       # about 15 s: the install, as in each leg, and half a second of check. Held by
       # platform/ci/guards/legs.test.ts (ranGateProblems).

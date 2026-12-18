@@ -16,7 +16,8 @@ way out, and it loses the owner's sign-ins.
 From `runner/state-format.ts`, `runner/session.ts`, `runner/sync.ts`, `runner/scratch.ts` and the
 template recipe (`template/image.py`):
 
-- **The image**: Node, the engines (`/opt/ta/engines/<id>`, `npm ci` from each lock), the users,
+- **The image**: Node, the engines (`/opt/ta/engines/<id>`, from each lock by the core's
+  install since `engine-install-one.md`), the users,
   the loader. Made once by the template build and read-only to every run. This is what a move
   must replace.
 - **The engines' stores** (`/var/lib/ta/store/<engine>`, root's alone) and their generations

@@ -4,9 +4,9 @@
  *
  * - The agent registry (`outside_agents`): one outside identity is at most one enabled
  *   agent. It registers only from the verified origin the binder passes, as an `api_key`
- *   or an `mcp` source; delivery is `pull` or `mcp_event`. Its wake limits are owner
- *   policy, set by the owner alone and never by a registration. The owner may delete an
- *   agent, which purges its mail and wakes.
+ *   or an `mcp` source; delivery is `pull` or a method a wake record pushes
+ *   (`admittedMethods`). Its wake limits are owner policy, set by the owner alone and never
+ *   by a registration. The owner may delete an agent, which purges its mail and wakes.
  * - ROOM_POST: the sender is the binder's origin (none means the owner; a run, its own
  *   agent), never a field. The room is a pair's (below). A resend with the same client
  *   message id and body hash returns the original; another hash is a `conflict`. One transaction
@@ -76,7 +76,8 @@
  * that has to wait for the inputs' queue holds it at `held_cap` until the queue has room.
  * The mail's authority (an outside client's grant at its generation, from the post's
  * verified binding or the posting run's stamp) is kept with it, and bounds that run; so is
- * whether a person sent it (`attended`: the owner's own call), which the run inherits.
+ * whether a person sent it (`attended`: the owner's own call, not an inbound event's), which
+ * the run inherits.
  *
  * The wake rule: a post wakes only the members it addresses. A deliberate post addresses
  * the room's other member; a run's result addresses only the person or outside client whose
@@ -103,7 +104,7 @@ import {
 } from "../../contract/src/ids";
 import { Buffer } from "node:buffer";
 
-import { filerOf, may, NOT_GRANTED, OWNER, scopeOf } from "./authority";
+import { actingAgent, filerOf, may, NOT_GRANTED, OWNER, scopeOf } from "./authority";
 import {
   type Adopt, adopted, bodyOffset, inlineWindow, PAGE_BYTES, type Placed,
   READ_TRIES, type Window,
@@ -157,6 +158,12 @@ function membersKey(a: string, b: string): string {
 export function pairRoom(a: string, b: string): string {
   return "rm_" + sha256Hex(`tinyassets-room\0${membersKey(a, b)}`).slice(0, 32);
 }
+
+/**
+ * A recipient row's states before its agent read it: queued, rung (`woken`), or held back by
+ * the agent's own wake cap (`held_cap`).
+ */
+const UNREAD: readonly string[] = Object.freeze(["queued", "woken", "held_cap"]);
 
 /**
  * The mail to the owner's own agents that no run has taken: each agent's rows by
@@ -476,7 +483,10 @@ export interface Delivery {
   /** A placed body (ADR-035) this read was not handed: the door reads it and asks again. */
   readonly content_id: string | null;
   readonly authority: MailAuthority | null;
-  /** Whether a person sent it (the owner's own call): the run it starts is attended. */
+  /**
+   * Whether a person sent it (the owner's own call, not an inbound event's): the run it
+   * starts is attended.
+   */
   readonly attended: boolean;
   /** The mail it replies to, or null: a run's hand-off, when it is that run's reply. */
   readonly parent: string | null;
@@ -1095,8 +1105,8 @@ export class Ledger {
     ).one();
   }
 
-  /** A registered agent, enabled or not. */
-  #agent(agentId: string): Agent | undefined {
+  /** A registered agent, enabled or not. A read. */
+  agent(agentId: string): Agent | undefined {
     return this.#sql.exec<Agent>(
       "SELECT * FROM outside_agents WHERE agent_id = ?", agentId,
     ).toArray()[0];
@@ -1351,7 +1361,7 @@ export class Ledger {
       if (!ringingMethods().includes(method)) {
         this.#suppress(agentId, "delivery_method", now);
       }
-      return this.#agent(agentId)!;
+      return this.agent(agentId)!;
     });
   }
 
@@ -1382,7 +1392,7 @@ export class Ledger {
     printable(reason, 200, "reason");
     const sql = this.#sql;
     return this.#storage.transactionSync(() => {
-      if (this.#agent(agentId) === undefined) {
+      if (this.agent(agentId) === undefined) {
         throw new Refusal("refused", "agent not found");
       }
       this.#erase(agentId, true);
@@ -1392,7 +1402,7 @@ export class Ledger {
                agentId);
       this.#failSent(agentId, now);
       this.#suppress(agentId, "disabled", now);
-      return this.#agent(agentId)!;
+      return this.agent(agentId)!;
     });
   }
 
@@ -1405,7 +1415,7 @@ export class Ledger {
   remove(agentId: string, now: number = clock()): { agent_id: string; messages: number } {
     const sql = this.#sql;
     return this.#storage.transactionSync(() => {
-      const agent = this.#agent(agentId);
+      const agent = this.agent(agentId);
       if (agent === undefined) {
         throw new Refusal("refused", "agent not found");
       }
@@ -1456,7 +1466,7 @@ export class Ledger {
       ).toArray().length) {
         throw new Refusal("refused", "agent not found");
       }
-      return this.#agent(agentId)!;
+      return this.agent(agentId)!;
     });
   }
 
@@ -1468,7 +1478,7 @@ export class Ledger {
     return this.#self(origin);
   }
 
-  /** The id an actor posts and reads as, or refused: an outside identity not one agent. */
+  /** The id an actor posts and reads as, or refused: an outside identity with no enabled agent. */
   #self(actor: Actor): string {
     const me = this.#identity(actor);
     if (me === null) {
@@ -1479,7 +1489,7 @@ export class Ledger {
 
   /**
    * The id an actor posts and reads as: the owner, its own agent's, or an outside identity's
-   * one enabled agent (null when it has none, or more). A read.
+   * agent while enabled (null when it has none: the registry holds one per identity). A read.
    */
   #identity(actor: Actor): string | null {
     if (actor === null) {
@@ -1488,11 +1498,10 @@ export class Ledger {
     if (isNative(actor)) {
       return nativeId(actor.native);
     }
-    const rows = this.#sql.exec<{ agent_id: string }>(
+    return this.#sql.exec<{ agent_id: string }>(
       "SELECT agent_id FROM outside_agents WHERE outside_client = ? AND outside_family = ? " +
         "AND disabled_reason IS NULL", actor.client, actor.family,
-    ).toArray();
-    return rows.length === 1 ? rows[0]!.agent_id : null;
+    ).toArray()[0]?.agent_id ?? null;
   }
 
   /**
@@ -1579,8 +1588,8 @@ export class Ledger {
 
   /**
    * Each agent with the room `actor` posts in to reach it, or, on the actor's own entry, its
-   * room with the owner; null for an outside identity that is not one enabled agent, which
-   * posts nowhere. A read.
+   * room with the owner; null for an outside identity with no enabled agent, which posts
+   * nowhere. A read.
    */
   withRooms<A extends { readonly agent_id: string }>(actor: Actor, agents: readonly A[]):
       Roomed<A>[] {
@@ -1720,12 +1729,14 @@ export class Ledger {
    * Post `body` in a pair's room. A body past `PLACE_BYTES` comes `placed` (ADR-035, the
    * door's `Bodies.begin`): its content is adopted in this unit, in its writer's files scope
    * (`filer`: the owner's, an outside client's, or a visiting owner's), and the body's row
-   * names it. A resend's original is answered without it.
+   * names it. A resend's original is answered without it. Whether a person sent it
+   * (`attended`) is whether the owner posts, unless the poster says no person did: an inbound
+   * event takes the owner's seat in the room, but a bound app sent it (`inbound.ts`).
    */
   post(origin: Actor, roomId: unknown, clientMessageId: unknown, body: unknown,
        parentId: unknown, now: number = clock(), authority: MailAuthority | null = null,
-       placed: Placed | null = null, filer = OWNER, archived: ArchivedMail | null = null):
-      Posted {
+       placed: Placed | null = null, filer = OWNER, archived: ArchivedMail | null = null,
+       attended = origin === null): Posted {
     checkMessage(body);
     const sql = this.#sql;
     return this.#storage.transactionSync(() => {
@@ -1757,7 +1768,7 @@ export class Ledger {
         sender_kind: kind, sender_id: sender, client_message_id: cmid, body_sha256: sha,
         parent_id: parentKey, chain_root: parent?.chain_root ?? messageId, chain_depth: depth,
         created_at: now, body_bytes: size, unacked: 0, authority: kept,
-        attended: origin === null ? 1 : 0, line_bytes: 0,
+        attended: attended ? 1 : 0, line_bytes: 0,
         reply_s: parent === undefined ? null : round3(now - parent.created_at) };
       const lineBytes = mailLineBytes(message, {
         message_id: messageId, room_id: room, body, created_at: now, body_bytes: size,
@@ -2507,17 +2518,33 @@ export class Ledger {
    * now, or gone with its agent; one read stays the reader's.
    */
   withdraw(messageId: string, agentId: string, now: number = clock()): boolean {
-    const state = this.#sql.exec<{ state: string }>(
-      "SELECT state FROM ledger_recipients WHERE message_id = ? AND agent_id = ?", messageId,
-      agentId).toArray()[0]?.state;
-    // Unread: queued, rung (`woken`), or held back by the agent's own wake cap (`held_cap`).
-    const unread = state === undefined || ["queued", "woken", "held_cap"].includes(state);
-    if (state !== undefined && unread) {
+    const state = this.#stateOf(messageId, agentId);
+    const unread = state === undefined || UNREAD.includes(state);
+    if (unread) {
       this.#restate("UPDATE ledger_recipients SET state = 'failed', unacked = 0, changed_at = " +
                       "?, failed_reason = ? WHERE message_id = ? AND agent_id = ?", now,
                     DUE_PASSED, messageId, agentId);
     }
     return unread;
+  }
+
+  /**
+   * Whether the agent `agentId` has read the mail `messageId`, by its recipient row: true once
+   * read or acked; false while unread (`UNREAD`), once failed unread (withdrawn, or never
+   * delivered), or gone with its agent; null once the agent replied to it, the mail answered.
+   * A read.
+   */
+  handoffRead(messageId: string, agentId: string): boolean | null {
+    const state = this.#stateOf(messageId, agentId);
+    return state === "replied" ? null
+      : state !== undefined && state !== "failed" && !UNREAD.includes(state);
+  }
+
+  /** The state of the mail `messageId`'s recipient row for `agentId`, if it has one. A read. */
+  #stateOf(messageId: string, agentId: string): string | undefined {
+    return this.#sql.exec<{ state: string }>(
+      "SELECT state FROM ledger_recipients WHERE message_id = ? AND agent_id = ?", messageId,
+      agentId).toArray()[0]?.state;
   }
 
   /**
@@ -2826,7 +2853,7 @@ export class Ledger {
     const sql = this.#sql;
     return this.#storage.transactionSync(() => {
       const agent = origin === null
-        ? (typeof request.agent_id === "string" ? this.#agent(request.agent_id) : undefined)
+        ? (typeof request.agent_id === "string" ? this.agent(request.agent_id) : undefined)
         : this.subscriber(origin);
       const kind = agent === undefined ? null : kindFor(agent.delivery_method);
       const push = kind?.push ?? null;
@@ -2971,7 +2998,7 @@ export class Ledger {
         "WHERE a.disabled_reason IS NULL AND (c.expires_at IS NULL OR c.expires_at > ?) AND " +
         (board ? "c.board = 1" : "EXISTS (SELECT 1 FROM json_each(c.rooms) WHERE value = ?)") +
         " ORDER BY a.agent_id", ...(board ? [now] : [now, collection]),
-    ).toArray().filter((agent) => rings(this.#agent(agent.agent_id)!));
+    ).toArray().filter((agent) => rings(this.agent(agent.agent_id)!));
   }
 
   /**
@@ -3102,7 +3129,7 @@ export class Ledger {
       if (!this.#admitted()) {
         return { outcome: "held" };
       }
-      const agent = this.#agent(wake.agent_id);
+      const agent = this.agent(wake.agent_id);
       const live = agent !== undefined && rings(agent);
       if (!live || !this.#grants.live(agent.outside_client)) {
         this.#suppress(wake.agent_id, live ? "grant" : "agent", now);
@@ -3388,7 +3415,7 @@ export interface LedgerDoorNeeds extends Pick<DoorUnits, "door" | "sync">,
 /** The agents a caller sees, a page of them (`outsideAgents`). */
 function agentsListed(o: LedgerDoorNeeds, { account, r }: Call):
     { agents: Roomed<Agent>[]; owner_agents: Roomed<NativeAgent>[]; apps: ConnectedApp[];
-      connect_page: string; next?: string } {
+      connect_page: string; you: string; next?: string } {
   const own = account.origin === null && account.run === null;
   let natives = o.ledger.natives(own);
   const grant = account.grant;
@@ -3401,11 +3428,11 @@ function agentsListed(o: LedgerDoorNeeds, { account, r }: Call):
   // app that is not connected yet.
   const after = (r["after"] ?? null) as string | null;
   // Each agent's `room_id`: the room the caller reaches it in (`room_post`), named before its
-  // first post. An outside identity that is not one enabled agent has no room to list.
+  // first post. An outside identity with no enabled agent has no room to list.
   const actor = actorOf(account);
   return agentsPage({ agents: o.ledger.withRooms(actor, o.ledger.agents(account.origin)),
                       owner_agents: o.ledger.withRooms(actor, natives),
-                      apps: o.grants.apps() }, after);
+                      apps: o.grants.apps() }, after, actingAgent(account));
 }
 
 /**
@@ -3604,7 +3631,8 @@ export const ledgerDoors = Object.freeze({
    */
   async outsideAgents(o: LedgerDoorNeeds, door: Door<AgentsRequest>):
       Promise<{ agents: Roomed<Agent>[]; owner_agents: Roomed<NativeAgent>[];
-                apps: ConnectedApp[]; connect_page: string; next?: string }> {
+                apps: ConnectedApp[]; connect_page: string; you: string;
+                next?: string }> {
     return o.door(() => agentsListed(o, door.check()));
   },
   /**

@@ -12,7 +12,6 @@
       "version": "2.1.309",
       "integrity": "sha512-+lBYZRuXOJpiKJcRv/CK7gF+5UFNWyJE7hSxkgGUKDZOWgANl9MAabfTkrJk183Tp3B0Nv4xF/DU1t0BaKXOPw==",
       "bin": "claude",
-      "lifecycle_scripts": true,
       "verify_argv": [
         "{bin}",
         "--version"
@@ -298,6 +297,7 @@
             "--plugin-dir",
             "{system}/skills-plugin"
           ],
+          "manifest": ".claude-plugin/plugin.json",
           "name": "{agent}",
           "refuses": [
             "hooks"
@@ -379,7 +379,10 @@
         "{mcp_config}",
         "--strict-mcp-config"
       ],
-      "trust": "A non-bare -p run loads its --mcp-config without folder trust; --strict-mcp-config ignores every other server. Neither is restored on resume, so both go on every run."
+      "argv_each": [
+        "--allowedTools=mcp__{name}"
+      ],
+      "trust": "A non-bare -p run loads its --mcp-config without folder trust; --strict-mcp-config ignores every other server. Its tools ask permission, which a -p run denies (auto mode blocked them where its classifier got no answer); --allowedTools=mcp__<server> runs them (probed on 2.1.309, probe-mcp-leg.md), and the decide hook's deny still holds. None is restored on resume, so all go on every run."
     },
     "decide": {
       "file": "/etc/claude-code/managed-settings.json",
@@ -506,8 +509,17 @@
       "--permission-prompts",
       "none"
     ],
+    "folders": {
+      "argv_each": [
+        "--add-dir",
+        "{folder}"
+      ],
+      "cite": "https://code.claude.com/docs/en/permissions",
+      "read": "2026-12-13"
+    },
     "home_env": {
-      "CLAUDE_CONFIG_DIR": "{home}/.claude"
+      "CLAUDE_CONFIG_DIR": "{home}/.claude",
+      "CLAUDE_CODE_TMPDIR": "{home}/tmp"
     },
     "files": {
       "{home}/.claude/settings.json": "{\"cleanupPeriodDays\": 100000000}",

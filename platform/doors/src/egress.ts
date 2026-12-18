@@ -29,7 +29,7 @@
  *    credential (the placeholder with them) stripped and the sealed one injected. A refused
  *    reserve is answered with the object's own code and receipt. The provider's answer
  *    streams back as it comes, but for the gateway's own headers (`x-ta-resealed`, which goes
- *    to the settle).
+ *    to the settle; one that does not parse is the gateway's bug, and fails the call).
  * 4. **Settle** (`egressSettle`), once, on every end, after any reserve the door sent, with
  *    the bytes this door streamed and the gateway's metered outcome, from the gateway's
  *    answer whenever it comes (`spendOf`: `unknown` unless the answer completed or was a
@@ -66,13 +66,13 @@ import { type EgressCode, faultOf, Refusal, refusalOf } from "../../contract/src
 
 import {
   type Bound, bindDeviceCall, bindDeviceRun, bindDeviceSync, bindRun, bindSandbox, bindSync,
-  deviceToken, type Presented, rebound,
+  deviceToken, type Presented, rebound, sandboxTokenOf,
 } from "./binder";
 import { verifiedOf } from "./api-keys";
 import type { DoorsEnv } from "./env";
 import { ownerRead } from "./control";
 import { answer, jsonObject } from "./kit";
-import { LEASE_LIVED, verifyToken } from "../../contract/src/routing-mac";
+import { LEASE_LIVED } from "../../contract/src/routing-mac";
 import { serveMcp } from "./mcp";
 import { answered, asEgress, asEgressFault } from "./refused";
 
@@ -156,7 +156,7 @@ async function sandboxToken(request: Request, env: DoorsEnv): Promise<Sandbox> {
   if (token === null || token === "") {
     throw refused("egress_token_missing");
   }
-  const parsed = verifyToken(env.ROUTING_KEYRING, "egress", token);
+  const parsed = sandboxTokenOf(env, "egress", token);
   if (parsed === null) {
     throw refused("egress_token_unknown");
   }
@@ -414,7 +414,7 @@ async function syncBound(request: Request, env: DoorsEnv): Promise<Bound> {
   if (token === null || token === "") {
     throw refused("sync_token_missing");
   }
-  const parsed = verifyToken(env.ROUTING_KEYRING, "sync", token);
+  const parsed = sandboxTokenOf(env, "sync", token);
   if (parsed === null) {
     throw refused("sync_token_unknown");
   }
@@ -568,7 +568,7 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
       // A call the door stopped is never reserved: nothing will be sent for it.
       return Promise.resolve({ refused: `egress_${stopped}` });
     }
-    const asked = bound.stub.egressReserve(binding, hand("egress_reserve", {
+    const asked = stub.egressReserve(binding, hand("egress_reserve", {
       reservation, model: call.model, tier: call.tier, fallbacks: call.fallbacks }))
       .then((reserved): Reservation => {
         if (reserved.ok) {
@@ -660,7 +660,12 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
   try {
     resealed = reseal === null ? undefined : JSON.parse(reseal);
   } catch {
-    resealed = undefined;  // the gateway's own header, malformed: nothing to keep
+    // The gateway's own header, malformed: its bug, so the call fails as the gateway did, and
+    // the log names the header (never its value) for whoever fixes the gateway.
+    console.error(`egress: the gateway's ${RESEALED_HEADER} header does not parse`);
+    response.body?.cancel().catch(() => undefined);
+    await finish("failed");
+    throw refused("egress_gateway_failed");
   }
   if (response.body === null) {
     await finish("complete");

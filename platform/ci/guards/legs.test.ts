@@ -30,17 +30,24 @@
  * A leg's `timeout-minutes` is a watchdog derived from its measured time, recorded beside it
  * in `tests.yml`. No figure is pinned here: a time limit is never a design input.
  */
-import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, matchesGlob } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { keyed } from "../../contract/src/checks";
 import { ELSEWHERE, REPORTING } from "../coverage";
 import { packagesOf } from "../kit/imports";
-import { dealt, declared, problems as recordProblems, RECORDED, shardOf } from "../record";
+import {
+  DEADLINE_MINUTES, dealt, declared, installs, type Outcome, problems as recordProblems,
+  ran as recordRan, compare as recordCompare, RECORDED, shardOf, type Stopped, TAIL_LINES,
+  WATCHDOG_MINUTES,
+} from "../record";
 import { type PlatformGuard, platformGuards } from "../timeouts";
 import { PLATFORM, REPO } from "../paths";
 import { type Data, json, workflow, workflowNames } from "../workflows";
@@ -874,6 +881,115 @@ describe("platform guards", () => {
 describe("platform-recorders", () => {
   const CHECK = "npm --prefix platform run record:check -- " +
     '"$BASE" "$SHARD" "$RUNNER_TEMP/body.md"';
+  /** The platform's checkout, keeping no credential in the tree's git config. */
+  const CHECKOUT = { ...SETUP[0], with: { ...SETUP[0]!.with, "persist-credentials": false } };
+  /** What in a step's script runs code from the checkout, which the body's read must not. */
+  const CHECKOUT_CODE = new RegExp("\\b(?:python3?|node|npm|npx|make|bash|sh|source)\\b|" +
+    "\\.{1,2}/|\\b(?:scripts|platform)/|GITHUB_WORKSPACE|(?:^|[;&|])\\s*\\.\\s", "m");
+  const SHA = "0123456789abcdef0123456789abcdef01234567";
+  const QUEUED = `gh-readonly-queue/main/pr-6029-${SHA}`;
+
+  /**
+   * `script`, a step's, run by bash as the runner runs it, in a directory that holds no
+   * checkout, with `gh` (giving `answers` in turn), `sleep` and `npm` stood in for: what it did.
+   */
+  function stepRun(script: string, env: Record<string, string>, answers: string[] = []) {
+    const dir = mkdtempSync(join(tmpdir(), "recorders-step-"));
+    try {
+      const stub = (name: string, text: string) => {
+        writeFileSync(join(dir, name), `#!/usr/bin/env bash\n${text}\n`);
+        chmodSync(join(dir, name), 0o755);
+      };
+      writeFileSync(join(dir, "gh.answers"), answers.join("\n") + "\n");
+      stub("gh", 'echo "$*" >> "$STUB/gh.calls"; n=$(wc -l < "$STUB/gh.calls"); ' +
+                 'answer=$(sed -n "${n}p" "$STUB/gh.answers"); ' +
+                 'if [ "$answer" = ok ]; then echo "the body"; ' +
+                 'else echo "gh: an error (HTTP $answer)" >&2; exit 1; fi');
+      stub("sleep", 'echo "$1" >> "$STUB/slept"');
+      stub("npm", 'echo "$*" >> "$STUB/npm.calls"');
+      writeFileSync(join(dir, "step.sh"), script);
+      const { status } = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail",
+                                            "step.sh"], {
+        cwd: dir, encoding: "utf8",
+        env: { PATH: `${dir}:${process.env["PATH"]}`, STUB: dir, RUNNER_TEMP: dir,
+               GITHUB_OUTPUT: join(dir, "output"), REPO: "o/r", ...env },
+      });
+      const of = (name: string) => existsSync(join(dir, name))
+        ? readFileSync(join(dir, name), "utf8") : "";
+      return { status, output: of("output"), body: of("body.md"), gh: of("gh.calls"),
+               slept: of("slept"), npm: of("npm.calls") };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  /**
+   * The body's read's bash copies of review_checks.py's merge-group ref pattern and its
+   * read's retries, each against its original: the read runs no checkout code with the token.
+   */
+  function copiesProblems(read: string, review: string): string[] {
+    const one = (text: string, pattern: RegExp) => pattern.exec(text)?.[1];
+    const original = {
+      queued: one(review, /^_QUEUE_REF_RE = re\.compile\(\s*r"([^"]+)"\s*\)$/m)
+        ?.replaceAll("(?:", "("),
+      waits: one(review, /^_GH_READ_WAITS = \(([0-9, ]+)\)$/m)?.split(", ").concat("0").join(" "),
+      retried: one(review, /^_GH_READ_RETRIED = r"([^"]+)"$/m)?.replaceAll("\\d", "[0-9]"),
+      seconds: one(review, /^_GH_READ_SECONDS = ([0-9]+)$/m),
+    };
+    const copy = {
+      queued: one(read, /^ *QUEUED='([^']+)'$/m),
+      waits: one(read, /^ *for wait in ([0-9 ]+); do$/m),
+      retried: one(read, /grep -q '([^']+)'/),
+      seconds: one(read, /timeout ([0-9]+) gh api/),
+    };
+    return Object.values(original).every(Boolean) && isDeepStrictEqual(copy, original) ? []
+      : ["platform-recorders' body read repeats review_checks.py's merge-group ref pattern " +
+         `and read retries: ${JSON.stringify(copy)}, not ${JSON.stringify(original)}`];
+  }
+
+  /** Each way the body's read or the comparison could pass a shard it did not compare. */
+  function stepsProblems(read: string, compare: string): string[] {
+    const found: string[] = [];
+    const outputs = (text: string) => Object.fromEntries(text.split("\n").filter(Boolean)
+      .map((line) => [line.slice(0, line.indexOf("=")).toUpperCase(),
+            line.slice(line.indexOf("=") + 1)]));
+    const compared = (env: Record<string, string>) =>
+      stepRun(compare, { COMPARE: "", BASE: "", SHARD: "2/9", ...env });
+    const group = (base: string, ref: string, answers: string[]) =>
+      stepRun(read, { EVENT: "merge_group", GROUP_BASE: base, GROUP_REF: ref }, answers);
+    const passed = group(SHA, `refs/heads/${QUEUED}`, ["ok"]);
+    const check = compared(outputs(passed.output)).npm;
+    if (passed.status !== 0 || passed.output !== `compare=true\nbase=${SHA}\n` ||
+        passed.body !== "the body\n" ||
+        passed.gh !== 'api repos/o/r/pulls/6029 --jq .body // ""\n' ||
+        !check.startsWith(`--prefix platform run record:check -- ${SHA} 2/9 `)) {
+      found.push("platform-recorders reads a merge group's PR's body and compares its base");
+    }
+    const retried = group(SHA, QUEUED, ["502", "503", "ok"]);
+    if (retried.status !== 0 || retried.slept !== "5\n10\n" ||
+        group(SHA, QUEUED, ["404", "ok"]).status === 0 ||
+        group(SHA, QUEUED, ["502", "502", "502", "ok"]).status === 0) {
+      found.push("platform-recorders asks for the body again after a 5xx answer, twice, " +
+                 "as review_checks.py's _gh_read does, and fails on any other");
+    }
+    for (const [base, ref] of [["", QUEUED], ["abc", QUEUED], [SHA, ""],
+                               [SHA, `gh-readonly-queue/main/pr-0-${SHA}`],
+                               [SHA, `x/${QUEUED}`]] as const) {
+      if (group(base, ref, ["ok"]).status === 0) {
+        found.push(`platform-recorders passes a merge group with base '${base}', ref '${ref}'`);
+      }
+    }
+    const other = stepRun(read, { EVENT: "push" });
+    if (other.status !== 0 || other.output !== "compare=false\n" || other.gh !== "" ||
+        compared(outputs(other.output)).npm !== "") {
+      found.push("platform-recorders compares no change on an event that is not a PR's");
+    }
+    if (compared({}).npm === "") {
+      found.push("platform-recorders passes a shard the body's read set no base for: the " +
+                 "check, given none, fails");
+    }
+    return found;
+  }
 
   /** Each way the job could compare less than every recorder, base against head, whole. */
   function recordersProblems(job: Data): string[] {
@@ -884,8 +1000,9 @@ describe("platform-recorders", () => {
                  Object.keys(job ?? {}).sort().join(", "));
     }
     if (job?.name !== "platform-recorders" || job?.["runs-on"] !== "ubuntu-latest" ||
-        !Number.isInteger(job?.["timeout-minutes"])) {
-      found.push("platform-recorders is one job of that name, on the plain runner, watched");
+        job?.["timeout-minutes"] !== WATCHDOG_MINUTES) {
+      found.push("platform-recorders is one job of that name, on the plain runner, watched " +
+                 "by the watchdog its check's deadline is under (record.ts WATCHDOG_MINUTES)");
     }
     if (JSON.stringify(job?.permissions) !==
         JSON.stringify({ contents: "read", "pull-requests": "read" })) {
@@ -901,15 +1018,27 @@ describe("platform-recorders", () => {
       found.push(`platform-recorders runs every shard of one count once: ${shards.join(", ")}`);
     }
     const steps: Data[] = job?.steps ?? [];
-    const compare = steps[2] ?? {};
-    if (steps.length !== 3 ||
-        JSON.stringify(steps.slice(0, 2)) !== JSON.stringify(SETUP.slice(0, 2)) ||
-        compare.env?.SHARD !== "${{ matrix.shard }}" ||
+    const [checkout, node, body, compare] = [0, 1, 2, 3].map((at) => steps[at] ?? {});
+    if (steps.length !== 4 || !isDeepStrictEqual(checkout, CHECKOUT) ||
+        !isDeepStrictEqual(node, SETUP[1]) ||
+        body.id !== "body" || !keyed(body, ["name", "id", "env", "run"]) ||
+        !isDeepStrictEqual(compare.env, { COMPARE: "${{ steps.body.outputs.compare }}",
+                                          BASE: "${{ steps.body.outputs.base }}",
+                                          SHARD: "${{ matrix.shard }}" }) ||
         String(compare.run).trimEnd().split("\n").at(-1) !== CHECK ||
         !keyed(compare, ["name", "env", "run"])) {
-      found.push("platform-recorders' steps are checkout, setup-node and the comparison, " +
-                 `which ends in the check, whole: ${CHECK}`);
+      found.push("platform-recorders' steps are a checkout that keeps no credential, " +
+                 "setup-node, the body's read, the one step the token reaches, and the " +
+                 "comparison, whose environment holds no credential, since the check prints " +
+                 `its runs' logs; it ends in the check, whole: ${CHECK}`);
     }
+    if (CHECKOUT_CODE.test(String(body.run))) {
+      found.push("platform-recorders' body read runs no code from the checkout, which would " +
+                 "hold the token");
+    }
+    found.push(...stepsProblems(String(body.run), String(compare.run)));
+    found.push(...copiesProblems(String(body.run),
+                                 readFileSync(join(REPO, "scripts", "review_checks.py"), "utf8")));
     if (json("package.json").scripts["record:check"] !== "node ci/record.ts check") {
       found.push("record:check is not ci/record.ts's check");
     }
@@ -928,16 +1057,50 @@ describe("platform-recorders", () => {
     "a shard excluded": (job) => {
       job.strategy.matrix.exclude = [{ shard: job.strategy.matrix.shard[0] }];
     },
-    "the check swallowed": (job) => { job.steps[2].run += " || true"; },
-    "the check's step skipped": (job) => { job.steps[2].if = "false"; },
-    "the check's step allowed to fail": (job) => { job.steps[2]["continue-on-error"] = true; },
-    "a shell that runs nothing": (job) => { job.steps[2].shell = "true {0}"; },
+    "the check swallowed": (job) => { job.steps[3].run += " || true"; },
+    "the check's step skipped": (job) => { job.steps[3].if = "false"; },
+    "the check's step allowed to fail": (job) => { job.steps[3]["continue-on-error"] = true; },
+    "a shell that runs nothing": (job) => { job.steps[3].shell = "true {0}"; },
     "a default shell that runs nothing": (job) => { job.defaults = { run: { shell: "true {0}" } }; },
     "another shard's check": (job) => {
-      job.steps[2].env.SHARD = job.strategy.matrix.shard[0];
+      job.steps[3].env.SHARD = job.strategy.matrix.shard[0];
     },
     "a step after the check": (job) => { job.steps.push({ run: "true" }); },
     "a write permission": (job) => { job.permissions.contents = "write"; },
+    "the token in the check's environment": (job) => {
+      job.steps[3].env.GH_TOKEN = "${{ github.token }}";
+    },
+    "a secret in the check's environment": (job) => {
+      job.steps[3].env.NPM_TOKEN = "${{ secrets.NPM_TOKEN }}";
+    },
+    "the checkout keeping its credentials": (job) => {
+      delete job.steps[0].with["persist-credentials"];
+    },
+    "the body read in the check's step": (job) => { job.steps.splice(2, 1); },
+    "a watchdog the check's deadline is not under": (job) => {
+      job["timeout-minutes"] = DEADLINE_MINUTES;
+    },
+    "a checkout script in the body's read, its failure ignored": (job) => {
+      job.steps[2].run = `python3 scripts/review_checks.py --owed || true\n${job.steps[2].run}`;
+    },
+    "an empty base that passes": (job) => {
+      job.steps[3].run = job.steps[3].run.replace('[ "$COMPARE" = false ]', '[ -z "$BASE" ]');
+    },
+    "the base not checked": (job) => {
+      job.steps[2].run = job.steps[2].run.replace("{40}$ ]]; then", "{40}$ ]] && false; then");
+    },
+    "a run not a PR's that leaves the comparison on": (job) => {
+      job.steps[2].run = job.steps[2].run.replace('echo "compare=false"', "true");
+    },
+    "the merge-group ref pattern changed in the copy alone": (job) => {
+      job.steps[2].run = job.steps[2].run.replace("queue/[^/]+/pr-", "queue/[^/]*/pr-");
+    },
+    "the read's time changed in the copy alone": (job) => {
+      job.steps[2].run = job.steps[2].run.replace("timeout 120 gh api", "timeout 60 gh api");
+    },
+    "a 5xx answer not asked again": (job) => {
+      job.steps[2].run = job.steps[2].run.replace("for wait in 5 10 0", "for wait in 0");
+    },
   };
   for (const [name, mutate] of Object.entries(mutations)) {
     it(`catches the mutation: ${name}`, () => {
@@ -951,11 +1114,256 @@ describe("platform-recorders", () => {
     expect(recordProblems(["rpc", "rv"], [], declared("Recorders-Differ: rpc, rv -- a door")))
       .toEqual([]);
     expect(recordProblems(["wire"], [], declared("Recorders-Differ: rpc\r\n"))).toHaveLength(1);
-    expect(recordProblems([], ["head owner"], declared("Recorders-Differ: rv"))).toHaveLength(1);
+    expect(recordProblems([], [{ run: "head owner", outcome: "timed out" }],
+                          declared("Recorders-Differ: rv"))).toHaveLength(1);
     expect(recordProblems(["tools"], [], declared("> Recorders-Differ: tools"))).toHaveLength(1);
+    expect(recordProblems([], [], new Set(), "interrupted"))
+      .toEqual(["the check interrupted, so it compared no recorder"]);
     for (const body of ["Recorders-Differ: rcp", "Recorders-Differ:",
                         "Recorders-Differ: rpc\nRecorders-Differ: rv"]) {
       expect(() => declared(body), body).toThrow();
+    }
+  });
+
+  /**
+   * `script` run by `ran`: how it ended, every line it printed, and what `ran` printed to the
+   * job's output. The check stops it, as its deadline does, once it prints a line `stopAt`
+   * names.
+   */
+  async function runOf(script: string, stopAt?: string):
+      Promise<{ outcome: Outcome | null; printed: string[]; shown: string }> {
+    const dir = mkdtempSync(join(tmpdir(), "ran-"));
+    const stop = new AbortController();
+    const shown: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((text) => { shown.push(text); });
+    try {
+      const printed: string[] = [];
+      const outcome = await recordRan("a script's run", [process.execPath, "-e", script], dir,
+                                      join(dir, "run.log"), stop.signal, (text) => {
+        printed.push(text);
+        if (stopAt !== undefined && text.startsWith(stopAt)) {
+          stop.abort("timed out" satisfies Stopped);
+        }
+        return false;
+      });
+      return { outcome, printed, shown: shown.join("\n") };
+    } finally {
+      log.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  /** The flag Linux sets on a process once it has begun to exit (`include/linux/sched.h`). */
+  const PF_EXITING = 0x4;
+
+  /**
+   * Whether process `pid` still runs: its record is there, and is neither a zombie's nor one
+   * the kernel has begun ending (`PF_EXITING` in its flags). A killed process closes its files,
+   * and so the run's output, before it is a zombie, so a run can end while one it started is
+   * still exiting. A record read as the process is reaped answers ESRCH, so that is gone too.
+   */
+  function running(pid: number): boolean {
+    expect(Number.isInteger(pid) && pid > 0, `a pid, not ${pid}`).toBe(true);
+    try {
+      const [state, , , , , , flags] = readFileSync(`/proc/${pid}/stat`, "utf8")
+        .replace(/^.*\) /s, "").split(" ");
+      return state !== "Z" && (Number(flags) & PF_EXITING) === 0;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ESRCH") {
+        return false;
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * A script that prints to its log, starts a child that holds its output open, prints the
+   * child's pid, then runs `then`.
+   */
+  const parent = (then: string) =>
+    "console.error('started'); " +
+    "const child = require('node:child_process').spawn(process.execPath, " +
+    "['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' }); " +
+    `console.log('child ' + child.pid); ${then}`;
+  const pidOf = (printed: string[]) => Number(printed.find((text) => text.startsWith("child "))
+    ?.slice("child ".length));
+
+  it("prints a failed run's log to the job's output, its last lines when long", async () => {
+    const { outcome, shown } = await runOf(
+      "for (let i = 0; i < 1000; i++) console.error('line ' + i); process.exitCode = 3");
+    expect(outcome).toBe("failed");
+    expect(shown).toContain("::group::a script's run failed");
+    expect(shown).toContain(`its last ${TAIL_LINES} lines, ${1000 - TAIL_LINES} cut`);
+    expect(shown).toContain("line 999");
+    expect(shown).toContain(`line ${1000 - TAIL_LINES}\n`);
+    expect(shown).not.toContain(`line ${999 - TAIL_LINES}\n`);
+    expect((await runOf("console.error('quiet')")).shown).toBe("");
+  });
+
+  it("shows a failed run's log line that reads as a workflow command as text", async () => {
+    const { shown } = await runOf("console.error('::error::planted'); process.exitCode = 1");
+    const lines = shown.split("\n");
+    const token = /^::stop-commands::(.+)$/.exec(lines.find((text) =>
+      text.startsWith("::stop-commands::")) ?? "")?.[1];
+    expect(token).toMatch(/^[0-9a-f-]{36}$/);
+    const at = (text: string) => lines.indexOf(text);
+    expect(at(`::stop-commands::${token}`)).toBeGreaterThan(-1);
+    expect(at("::error::planted")).toBeGreaterThan(at(`::stop-commands::${token}`));
+    expect(at(`::${token}::`)).toBeGreaterThan(at("::error::planted"));
+  });
+
+  it("installs every side to its end, and names each install that failed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "installs-"));
+    try {
+      const side = (label: string) => {
+        const platform = join(dir, label);
+        const out = join(dir, `${label}-rec`);
+        mkdirSync(platform);
+        mkdirSync(out);
+        writeFileSync(join(platform, ".npmrc"), "audit=false\nfund=false\nupdate-notifier=false\n");
+        return { platform, out, label };
+      };
+      // `a` has no lockfile, so its `npm ci` fails at once; `b`'s ends only once `a`'s log
+      // holds its failure.
+      const [a, b] = [side("a"), side("b")];
+      writeFileSync(join(a.platform, "package.json"),
+                    JSON.stringify({ name: "a", version: "1.0.0" }));
+      writeFileSync(join(b.platform, "wait.js"),
+                    "const fs = require('node:fs'); const timer = setInterval(() => { " +
+                    "if (fs.existsSync(process.argv[2]) && " +
+                    "fs.readFileSync(process.argv[2], 'utf8').includes('npm error')) { " +
+                    "clearInterval(timer); fs.writeFileSync('finished', ''); } }, 50);");
+      writeFileSync(join(b.platform, "package.json"), JSON.stringify({
+        name: "b", version: "1.0.0",
+        scripts: { preinstall: `node wait.js ${JSON.stringify(join(a.out, "install.log"))}` } }));
+      writeFileSync(join(b.platform, "package-lock.json"), JSON.stringify({
+        name: "b", version: "1.0.0", lockfileVersion: 3, requires: true,
+        packages: { "": { name: "b", version: "1.0.0" } } }));
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      try {
+        expect(await installs([a, b], new AbortController().signal))
+          .toEqual(["the a tree's npm ci failed"]);
+      } finally {
+        log.mockRestore();
+      }
+      expect(existsSync(join(b.platform, "finished"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("kills a run at its deadline with all it started, and prints its log as timed out",
+     async () => {
+    const { outcome, printed, shown } = await runOf(parent("setInterval(() => {}, 1000)"),
+                                                    "child ");
+    expect(outcome).toBe("timed out");
+    expect(shown).toContain("::group::a script's run timed out");
+    expect(shown).toContain("started");
+    expect(running(pidOf(printed))).toBe(false);
+  });
+
+  it("ends a run when it exits, with what it started that still holds its output", async () => {
+    const { outcome, printed } = await runOf(parent("child.unref()"));
+    expect(outcome).toBe("passed");
+    expect(running(pidOf(printed))).toBe(false);
+  });
+
+  it("takes a second SIGINT, as npm sends one, until the check has removed what it made",
+     async () => {
+    // The check's work, as `record:check` runs it under `stopping`: it stops on the first
+    // SIGINT, then removes what it made only once the test has sent the second.
+    const child = spawn(process.execPath, ["--input-type=module", "-e",
+      `import { stopping } from ${JSON.stringify(join(PLATFORM, "ci", "record.ts"))}; ` +
+      "import { createInterface } from 'node:readline'; " +
+      "const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator](); " +
+      "await stopping(60_000, async (stop) => { try { console.log('ready'); " +
+      "await new Promise((done) => stop.addEventListener('abort', done)); " +
+      "console.log('stopping'); await lines.next(); " +
+      "} finally { console.log('removed, ' + stop.reason); } });"],
+      { stdio: ["pipe", "pipe", "inherit"] });
+    let printed = "";
+    let closed = false;
+    let look = () => {};
+    const ended = new Promise<[number | null, string | null]>((done) => {
+      child.on("close", (code, signal) => {
+        closed = true;
+        look();
+        done([code, signal]);
+      });
+    });
+    child.stdout.on("data", (chunk: Buffer) => {
+      printed += chunk.toString();
+      look();
+    });
+    // A child already ended reads no more; how it ended is what the test checks.
+    child.stdin.on("error", () => {});
+    const seen = (text: string) => new Promise<void>((done) => {
+      look = () => (printed.includes(text) || closed) && done();
+      look();
+    });
+    await seen("ready");
+    child.kill("SIGINT");
+    await seen("stopping");
+    child.kill("SIGINT");
+    child.stdin.end("removed\n");
+    expect(await ended).toEqual([0, null]);
+    expect(printed).toContain("removed, interrupted");
+  });
+
+  it("starts and compares nothing once the check stops, naming only the runs it cut off",
+     async () => {
+    const dir = mkdtempSync(join(tmpdir(), "record-"));
+    const shown: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((text) => { shown.push(text); });
+    try {
+      const stopped = new AbortController();
+      stopped.abort("timed out" satisfies Stopped);
+      expect(await recordRan("a run", [process.execPath, "-e", ""], dir, join(dir, "run.log"),
+                             stopped.signal)).toBeNull();
+      expect(existsSync(join(dir, "run.log"))).toBe(false);
+      // Each side's vitest lists one test and runs it, but its doors run never ends.
+      const sides = ["base", "head"].map((label) => {
+        const platform = join(dir, label);
+        for (const folder of ["doors", "owner", "node_modules/.bin", "out"]) {
+          mkdirSync(join(platform, folder), { recursive: true });
+        }
+        writeFileSync(join(platform, "package.json"), JSON.stringify({ name: label }));
+        writeFileSync(join(platform, "node_modules/.bin/vitest"), [
+          "#!/usr/bin/env node",
+          "const fs = require('node:fs'); const path = require('node:path');",
+          "const step = `${path.basename(process.cwd())} ${process.argv[2]}`;",
+          "fs.appendFileSync(path.join(process.cwd(), '..', 'started'), step + '\\n');",
+          "if (step === 'doors run') { setInterval(() => {}, 1000); }",
+          "else if (process.argv[2] === 'list') {",
+          "  const json = process.argv.find((arg) => arg.startsWith('--json='));",
+          "  fs.writeFileSync(json.slice('--json='.length), JSON.stringify([{ name: 'a door' }]));",
+          "}",
+        ].join("\n"));
+        chmodSync(join(platform, "node_modules/.bin/vitest"), 0o755);
+        return { platform, out: join(platform, "out"), label };
+      });
+      const started = (side: { platform: string }) => existsSync(join(side.platform, "started"))
+        ? readFileSync(join(side.platform, "started"), "utf8") : "";
+      const stop = new AbortController();
+      const watchers = sides.map((side) => watch(side.platform, () => {
+        if (sides.every((each) => started(each).includes("doors run"))) {
+          stop.abort("timed out" satisfies Stopped);
+        }
+      }));
+      try {
+        expect(await recordCompare(sides[0]!, sides[1]!, shardOf("1/1"), new Set(), stop.signal))
+          .toEqual(["the base doors recorders' run timed out (its log is above)",
+                    "the head doors recorders' run timed out (its log is above)",
+                    "the check timed out, so it compared no recorder"]);
+      } finally {
+        watchers.forEach((watcher) => watcher.close());
+      }
+      expect(sides.map(started)).toEqual(["doors list\ndoors run\n", "doors list\ndoors run\n"]);
+      expect(shown.filter((text) => /\b(?:owner|rpc|rv)\b/.test(text))).toEqual([]);
+    } finally {
+      log.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

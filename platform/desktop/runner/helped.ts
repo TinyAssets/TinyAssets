@@ -6,6 +6,12 @@
  * with the key put in where it put `KEY_STAND_IN`. So no process of the user's, this one
  * included, reads the key.
  *
+ * The owner's asks of an engine's sign-in come down the same pipe, which the helper takes only
+ * at the user's own socket, and each report of one goes up, with each engine's row: it signs
+ * in exactly as the app's own runner does, in its own context, the CLI keeping its sign-in in
+ * its own store in the engine's home (`docs/decisions/untangle-2026-11/
+ * device-install-helper-signin.md`).
+ *
  * The helper's network is its own Node's (`fetch`, `WebSocket`): not the owner's system proxy,
  * which the app's Chromium would apply (owed with the macOS slice, where the helper meets it
  * first).
@@ -15,8 +21,9 @@ import { Socket } from "node:net";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
 
+import { confinement } from "./confine.ts";
 import { DeviceRunner } from "./device.ts";
-import { dataFolder, deviceLayout, deviceSystem } from "./layout.ts";
+import { cacheFolder, dataFolder, deviceLayout, deviceSystem } from "./layout.ts";
 import { type Down, KEY_STAND_IN, lines, relayedFetch, type Up } from "./relay.ts";
 import { exitStopped } from "./stop.ts";
 
@@ -69,18 +76,22 @@ process.on("SIGTERM", () => exitStopped(opened));
 /** The runner, opened at the device's layout, its install's state as the helper proved it. */
 async function open(o: Extract<Down, { type: "open" }>): Promise<DeviceRunner> {
   // Its hooks run on the Node it runs on: the install's, which the helper starts it by.
-  const layout = deviceLayout(dataFolder(deviceSystem(), process.env), process.execPath,
+  const layout = deviceLayout(dataFolder(deviceSystem(), process.env),
+                              cacheFolder(deviceSystem(), process.env), process.execPath,
                               o.engines);
   opened = await DeviceRunner.open({
     layout, key: KEY_STAND_IN, fetch: relay.fetch,
+    confinement: await confinement(deviceSystem(), layout),
     reattach: () => up({ type: "reattach" }),
     live: (count) => up({ type: "runs", live: count }),
     capacity: o.capacity,
+    folders: o.folders,
     program: { text: TA_HOOK_PROGRAM, digest: sha256Hex(TA_HOOK_PROGRAM) },
     install: o.install,
   });
   // The helper opens the link once this can take its frames.
   up({ type: "ready" });
+  up({ type: "engines", engines: opened.engines() });
   return opened;
 }
 
@@ -99,6 +110,10 @@ lines(pipe, (heard) => {
     void runner?.then((opened) => {
       opened.capacity = message.capacity;
     });
+  } else if (message.type === "folders") {
+    void runner?.then((opened) => {
+      opened.folders = message.folders;
+    });
   } else if (message.type === "link") {
     void runner?.then((opened) => {
       opened.link(message.state.kind === "online");
@@ -108,6 +123,9 @@ lines(pipe, (heard) => {
     });
   } else if (message.type === "stop") {
     exitStopped(opened);
+  } else if (message.type === "login" || message.type === "code"
+             || message.type === "cancel-login" || message.type === "logout") {
+    void runner?.then((opened) => opened.ask(message, up));
   } else {
     relay.down(message);
   }

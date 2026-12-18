@@ -40,7 +40,7 @@ import type { EgressCode } from "../../contract/src/refusal";
 import type { NetworkDocument } from "../../contract/src/sandbox";
 
 import { failureOf } from "./core/failure";
-import { spawnBounded } from "./core/session";
+import { spawnBounded } from "./core/spawn";
 import type { Forwarder } from "./core/forwarder";
 import { DOOR_ANSWER, HEARTBEAT, initialize, NOT_A_TOKEN, type OpenForwarder, PROBE_URLS,
          probeForwarder } from "./door-probe";

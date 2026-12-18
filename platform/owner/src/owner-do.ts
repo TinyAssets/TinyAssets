@@ -174,7 +174,7 @@ import {
 } from "./erasure";
 import { fileLimits, modelSettings, Policy, policyDoors } from "./policy";
 import { Registrations, registrationsDoors } from "./registrations";
-import { Schedule } from "./schedule";
+import { LIFECYCLE, Schedule } from "./schedule";
 import { ABILITY_TREES, AGENTS_DIR, within } from "../../contract/src/paths";
 import { Launcher } from "./launch";
 import { Egress, egressDoors } from "./egress";
@@ -187,11 +187,13 @@ import type { UnreadAnswers } from "../../contract/src/requests";
 import { pinned, refuseRestoring, restoreDoors, restoreNamespace, restoring } from "./restore";
 import { Sessions, sessionsDoors } from "./sessions";
 import { Signins, signinsDoors } from "./signins";
+import { packagesDoors } from "./packages";
 import { Starter, starterDoors } from "./starter";
 import { carried } from "./starter-package";
 import { migrate } from "../../contract/src/migrate";
 import { Archive } from "./archive";
 import { MIGRATIONS } from "./schema";
+import LOCK from "../migrations.json" with { type: "json" };
 import { Backups } from "./backup";
 import { OpenExports } from "./open-exports";
 import { ChangeLog } from "./changelog";
@@ -209,7 +211,7 @@ export const INBOUND_DOOR = "the inbound door takes an inbound event's route alo
 
 /**
  * Who else an account door serves. `visitors`: another owner may call, as itself (the
- * collection doors).
+ * collection doors), named only by the postmaster: the binder names no second owner.
  */
 interface Serves {
   readonly visitors?: boolean;
@@ -431,7 +433,8 @@ const HANDLERS = Object.freeze({
   egress: egressDoors, erasure: erasureDoors,
   export: exportDoors, files: filesDoors, grants: grantsDoors, import: importDoors,
   inbound: inboundDoors, keys: keysDoors, ledger: ledgerDoors, notices: noticesDoors,
-  policy: policyDoors, registrations: registrationsDoors, relay: relayDoors,
+  packages: packagesDoors, policy: policyDoors, registrations: registrationsDoors,
+  relay: relayDoors,
   restore: restoreDoors, runs: runsDoors, "sandbox-time": sandboxTimeDoors,
   sessions: sessionsDoors, signins: signinsDoors, starter: starterDoors,
 }) satisfies { readonly [M in Module]: DoorsOf<M, Parts> };
@@ -675,7 +678,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       runs: this.#launcher, manifest: this.#backups, sandbox: this.#sandboxTime,
       archive: this.#archive, starter: this.#starter,
     }, write, () => wiped(storage.sql) || erasing(storage) || restoring(storage));
-    const lifecycle = new Lifecycle<OwnerEnv>(this);
+    const lifecycle = new Lifecycle<OwnerEnv>(this, LIFECYCLE);
     this.#erasure = new Erasure({
       storage, write, lifecycle,
       // Every run ended: its streams, its sockets, and its CLI through the sandbox.
@@ -762,7 +765,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       if (this.#tombstone) {
         return;  // an erased owner: nothing is made here again
       }
-      await write(() => migrate(storage, MIGRATIONS));
+      await write(() => migrate(storage, MIGRATIONS, LOCK));
       // This code may be a new deploy's: its records and orders (`objectStarted`), and its
       // models read's code and source records, which a connection's blob is brought forward
       // to (`readCodeMoved`).

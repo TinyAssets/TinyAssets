@@ -16,7 +16,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONNECT_CALLBACK, CONNECTED_PAGE } from "../src/config";
 import { base64url } from "../../contract/src/envelope";
 import { ORIGIN } from "../../contract/src/identity";
-import { EGRESS_BODY_MAX } from "../../contract/src/limits";
+import {
+  CONNECTION_BLOB_MAX, EGRESS_BODY_MAX, INLINE_BYTES, MODEL_RECORD_MAX,
+} from "../../contract/src/limits";
+import { SOURCE_RECORD_MAX } from "../../sources/src/catalog";
 import type { DoorsEnv } from "../src/env";
 import { connectCookie } from "../src/session";
 import { mintKeyFor } from "./keys";
@@ -114,6 +117,13 @@ async function connectionRows(app: App):
     connections: { status: string; provider_revoke_pending: boolean }[] }>();
   return listed.connections.map(({ status, provider_revoke_pending }) =>
     ({ status, provider_revoke_pending }));
+}
+
+/** Whether the app lists each of the owner's connections as a model key, by its source. */
+async function modelKeysBySource(app: App): Promise<Record<string, boolean>> {
+  const listed = await (await post(app, "connections/list", {})).json<{
+    connections: { source: string; model_key: boolean }[] }>();
+  return Object.fromEntries(listed.connections.map((row) => [row.source, row.model_key]));
 }
 
 async function noticeTypes(owner: string): Promise<string[]> {
@@ -257,10 +267,10 @@ describe("a pasted key", () => {
     ["a connection", { source: "groq", key: "gsk-good-1", connection: "c0123456789abcdef01234567" }, 400],
     ["a version", { source: "groq", key: "gsk-good-1", version: 2 }, 400],
     ["a display name that is not text", { source: "groq", key: "gsk-good-1", display_name: 1 }, 400],
-    ["an unknown source", { source: "nope", key: "gsk-good-1" }, 404],
     ["a source that is not text", { source: ["groq"], key: "gsk-good-1" }, 404],
     ["a prototype's name", { source: "__proto__", key: "gsk-good-1" }, 404],
-    ["another prototype name", { source: "constructor", key: "gsk-good-1" }, 404],
+    ["an origin for a platform record", { source: "groq", key: "gsk-good-1",
+                                          origin: "https://api.groq.com" }, 400],
     ["a source with no key", { source: "test_oauth", key: "gsk-good-1" }, 400],
     ["a vendor CLI", { source: "claude-code", key: "gsk-good-1" }, 400],
   ])("is refused, before any object call, with %s", async (_what, body, status) => {
@@ -330,6 +340,8 @@ describe("a connector's key", () => {
                     methods: ["POST", "GET", "DELETE"] }] });
     expect(await received()).toEqual([]);
     await keptFromObject(app.owner, [key], calls, text);
+    // It serves no model: never listed as a model key.
+    expect(await modelKeysBySource(app)).toEqual({ "mcp.example.com": false });
   });
 
   it.each([
@@ -339,6 +351,7 @@ describe("a connector's key", () => {
     ["a URL not as a parser writes it", { url: "https://MCP.example.com/mcp/" }],
     // A URL parser takes it; the egress table's own rule (`checkDestination`) does not.
     ["a host label ending in a hyphen", { url: "https://mcp-.example.com/mcp/" }],
+    ["an internal name", { url: "https://metadata.google.internal/mcp/" }],
     ["a header no header name", { header: "X Api Key" }],
     ["a key with a space", { key: "sk with space" }],
   ])("is refused for %s, before any object call", async (_what, change) => {
@@ -349,6 +362,165 @@ describe("a connector's key", () => {
                                 scheme: "Bearer", ...change }, environment);
     expect(answer.status).toBe(400);
     expect(methods(calls)).toEqual([]);
+  });
+});
+
+describe("an owner's own record", () => {
+  const ORIGIN_OWN = "https://llm.example.com";
+  const OWN = Object.freeze({
+    id: "my-llm", display_name: "My LLM", connect: ["api_key"], curated: false,
+    provider: "custom", apis: [{ api: "openai-completions", base_url: `${ORIGIN_OWN}/v1` }],
+    auth: { header: "authorization", scheme: "Bearer" }, verify_url: `${ORIGIN_OWN}/v1/models`,
+    endpoints: [{ origin: ORIGIN_OWN, paths: ["/v1/chat/completions"], methods: ["POST"] },
+                { origin: ORIGIN_OWN, paths: ["/v1/models"], methods: ["GET"] }],
+    engines: [],
+    models: [{ id: "m1", name: "M1", reasoning: false, input: ["text"], contextWindow: 128000,
+               maxTokens: 8192, cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }] });
+  const INTERNAL = JSON.parse(JSON.stringify(OWN).replaceAll("llm.example.com",
+                                                             "metadata.google.internal"));
+
+  /** The owner's file of `record` (JSON, or text as it is), written in its app's session. */
+  async function written(app: App, record: unknown): Promise<void> {
+    const answer = await post(app, "files/write", {
+      path: "/workspace/sources/my-llm.json", expected_etag: null,
+      text: typeof record === "string" ? record : JSON.stringify(record) });
+    expect(answer.status, await answer.clone().text()).toBe(200);
+  }
+
+  it("is read from its file, held by the record check, and sealed to the one origin the " +
+     "owner names", async () => {
+    const app = await signedIn();
+    await written(app, OWN);
+    const key = `own-good-${crypto.randomUUID()}`;
+    const { environment, calls } = spied();
+    const answer = await post(app, "connections/key",
+                              { source: "my-llm", key, origin: ORIGIN_OWN }, environment);
+    const text = await answer.text();
+    expect(answer.status, text).toBe(200);
+    expect(JSON.parse(text)).toMatchObject({ source: "my-llm", kind: "api_key",
+                                             provider: "custom", status: "active",
+                                             display_name: "My LLM" });
+    expect(methods(calls)).toEqual(["fileRead", "connectionPrepare", "connectionCommit"]);
+    const { egress, models } = JSON.parse(calls[2]!.args)[1] as {
+      egress: { endpoints: { origin: string }[] }; models: { id: string }[] };
+    expect(egress.endpoints.map((entry) => entry.origin)).toEqual([ORIGIN_OWN, ORIGIN_OWN]);
+    expect(models.map((model) => model.id)).toEqual(["m1"]);
+    const sent = await received();
+    expect(sent.map((request) => `${request.method} ${request.url}`))
+      .toEqual([`GET ${ORIGIN_OWN}/v1/models`]);
+    expect(sent[0]!.headers["authorization"]).toBe(`Bearer ${key}`);
+    await keptFromObject(app.owner, [key], calls, text);
+    expect(await modelKeysBySource(app)).toEqual({ "my-llm": true });
+  });
+
+  it("is read whole past what the object keeps inline: a gateway's 25 models, by its one chunk",
+     async () => {
+    const app = await signedIn();
+    const models = Array.from({ length: 25 }, (_, at) => ({ ...OWN.models[0]!, id: `m${at}`,
+                                                            name: `Model ${at}` }));
+    const text = JSON.stringify({ ...OWN, models });
+    expect(new TextEncoder().encode(text).byteLength).toBeGreaterThan(INLINE_BYTES);
+    await written(app, text);
+    const { environment, calls } = spied();
+    const answer = await post(app, "connections/key",
+                              { source: "my-llm", key: "own-good-wide", origin: ORIGIN_OWN },
+                              environment);
+    expect(answer.status, await answer.clone().text()).toBe(200);
+    expect(methods(calls))
+      .toEqual(["fileRead", "fileReadChunks", "connectionPrepare", "connectionCommit"]);
+    expect((JSON.parse(calls[3]!.args)[1] as { models: unknown[] }).models).toHaveLength(25);
+  });
+
+  it("connects the largest record the seal takes, written at indent 10: 24 models of 16 price " +
+     "tiers, its blob near CONNECTION_BLOB_MAX", async () => {
+    const app = await signedIn();
+    const rate = { input: 123.4567, output: 234.5678, cacheRead: 12.34567, cacheWrite: 23.45678 };
+    const models = Array.from({ length: 24 }, (_, at) => ({
+      ...OWN.models[0]!, id: `vendor-${at}/model-name-${at}-instruct`,
+      name: `Vendor Model ${at} Instruct`, reasoning: true, input: ["text", "image"],
+      contextWindow: 99999999, maxTokens: 99999999,
+      cost: { ...rate, tiers: Array.from({ length: 16 }, (_, tier) => ({
+        inputTokensAbove: 10000000 + tier, ...rate })) } }));
+    // At the most indent `JSON.stringify` writes: about 223 KB, within the ceiling.
+    const text = JSON.stringify({ ...OWN, models }, null, 10);
+    expect(new TextEncoder().encode(text).byteLength).toBeGreaterThan(200_000);
+    expect(new TextEncoder().encode(text).byteLength).toBeLessThanOrEqual(SOURCE_RECORD_MAX);
+    await written(app, text);
+    const { environment, calls } = spied();
+    const answer = await post(app, "connections/key",
+                              { source: "my-llm", key: "own-good-tiers", origin: ORIGIN_OWN },
+                              environment);
+    expect(answer.status, await answer.clone().text()).toBe(200);
+    // The seal is what bounds it: its blob within a model's room (`MODEL_RECORD_MAX`) of the
+    // ceiling, where a 25th model's sealed text (about 2,650 characters) does not fit; a
+    // credential that sealed less, so a larger record connecting, fails here.
+    const commit = calls.find((made) => made.method === "connectionCommit")!;
+    const { blob } = JSON.parse(commit.args)[1] as { blob: string };
+    expect(blob.length).toBeLessThanOrEqual(CONNECTION_BLOB_MAX);
+    expect(blob.length).toBeGreaterThan(CONNECTION_BLOB_MAX - MODEL_RECORD_MAX);
+  });
+
+  it("is refused past SOURCE_RECORD_MAX, never read: by the key door in its words, and told in " +
+     "the app's list from the listing's size", async () => {
+    const app = await signedIn();
+    const text = JSON.stringify({ ...OWN, help_url: "x".repeat(SOURCE_RECORD_MAX) });
+    const size = new TextEncoder().encode(text).byteLength;
+    await written(app, text);
+    const why = `/workspace/sources/my-llm.json is ${size} bytes, past ${SOURCE_RECORD_MAX}, ` +
+                "the most an owner's record file is read";
+    const door = spied();
+    const answer = await post(app, "connections/key",
+                              { source: "my-llm", key: "own-good-past", origin: ORIGIN_OWN },
+                              door.environment);
+    expect(answer.status).toBe(400);
+    expect(await answer.json()).toEqual({ error: why });
+    // The entry alone: its bytes, past inline, are never read.
+    expect(methods(door.calls)).toEqual(["fileRead"]);
+    const list = spied();
+    const listed = await post(app, "sources", {}, list.environment);
+    expect(listed.status).toBe(200);
+    expect(((await listed.json()) as { refused: unknown[] }).refused)
+      .toEqual([{ path: "/workspace/sources/my-llm.json", why }]);
+    expect(methods(list.calls).filter((method) => method.startsWith("file")))
+      .toEqual(["fileList"]);
+  });
+
+  it.each([
+    ["no file", null, {}, 404, /no such model source/],
+    ["a file that is not JSON", "{", {}, 400, /not JSON/],
+    ["a record the check refuses", { ...OWN, models: [] }, {}, 400, /gateway's own check/],
+    ["no curated mark", { ...OWN, curated: undefined }, {}, 400, /curated: false/],
+    ["another id than its file's", { ...OWN, id: "your-llm" }, {}, 400, /its id/],
+    ["an internal host", INTERNAL, { origin: "https://metadata.google.internal" }, 400,
+     /gateway's own check/],
+    ["no origin", OWN, { origin: undefined }, 400, /names its origin/],
+    ["another origin", OWN, { origin: "https://evil.example.com" }, 400, /llm\.example\.com/],
+  ])("is refused, saying why, with %s, and its key reaches nothing", async (
+    _what, file, change, status, why) => {
+    const app = await signedIn();
+    if (file !== null) {
+      await written(app, file);
+    }
+    const { environment, calls } = spied();
+    const answer = await post(app, "connections/key",
+                              { source: "my-llm", key: "own-good-1", origin: ORIGIN_OWN,
+                                ...change }, environment);
+    const text = await answer.text();
+    expect(answer.status, text).toBe(status);
+    expect(text).toMatch(why);
+    expect(methods(calls)).toEqual(["fileRead"]);
+    expect(await received()).toEqual([]);
+    expect(await connectionRows(app)).toEqual([]);
+  });
+
+  it("is never read for a name no source id can be", async () => {
+    const app = await signedIn();
+    for (const source of ["__proto__", "Groq"]) {
+      const { environment, calls } = spied();
+      expect((await post(app, "connections/key", { source, key: "own-good-1" }, environment))
+        .status).toBe(404);
+      expect(calls).toEqual([]);
+    }
   });
 });
 

@@ -3,8 +3,8 @@
 // no identity token, and the root trials'. It builds the release's bundles with a Sigstore
 // trusted root built into each (`TA_TRUSTED_ROOT`: the committed public-good one,
 // `sigstore-trusted-root.json`), which the installer, and the helper's updates, verify the
-// next release's attestation against (`verify.ts`), and writes beside them each engine's lock,
-// the manifest (`release.json`) naming every file, and the fresh-download installer. It
+// next release's attestation against (`verify.ts`), and writes beside them the manifest
+// (`release.json`) naming every file, and the fresh-download installer. It
 // attests nothing: the workflow checks what it wrote (`check-release.mjs`) and attests it in a
 // job of its own, which loads no build tool, so no code of esbuild's runs where the job's
 // identity token can be minted.
@@ -15,8 +15,7 @@
 // a whole number in digits, as the release's tag spells it. The trials alone name another
 // trusted root, base and Node base (`--trusted-root`, `--base`, `--node-base`); the release
 // workflow names none (`ci/guards/release-signing.test.ts`).
-import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync }
-  from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -24,12 +23,11 @@ import { HELPER_STATES } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { build } from "../build/runner.mjs";
 import { COMMITTED_ROOT, NOT_PUBLISHED, Unpublished } from "./check-release.mjs";
-import { INSTALLER_SCRIPT, lockFiles, RELEASE_JSON, releaseBase } from "./release.ts";
+import { INSTALLER_SCRIPT, RELEASE_JSON, releaseBase } from "./release.ts";
 import { NODE_RELEASE, nodeTarballs } from "./runtime.ts";
 import { SYSTEMS } from "./system.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const platform = join(here, "..", "..");
 
 /** The bundles a release carries, each by its entry. */
 const BUNDLED = Object.freeze({
@@ -45,7 +43,7 @@ const VERSION = /^[1-9][0-9]*$/;
  * The release `version` (as given: `10`, never `010`, `1e1` or ` 10`, since the workflow tags
  * the release with it as given), built into `out`: its bundles, `trustedRoot` (a Sigstore
  * trusted root, as JSON: the committed one unless a trial names its own) built into each; the
- * engines' locks; the manifest; and the fresh-download installer. Unattested.
+ * manifest; and the fresh-download installer. Unattested.
  */
 export async function buildRelease({ version: given, trustedRoot, out, base = undefined,
                                      nodeBase = undefined }) {
@@ -63,12 +61,6 @@ export async function buildRelease({ version: given, trustedRoot, out, base = un
   };
   for (const [entry, name] of Object.entries(BUNDLED)) {
     put(name, (await build(entry, { trustedRoot })).bytes);
-  }
-  const locks = join(platform, "sources", "locks");
-  for (const id of readdirSync(locks).sort()) {
-    const named = lockFiles(id);
-    put(named.manifest, readFileSync(join(locks, id, "package.json")));
-    put(named.lock, readFileSync(join(locks, id, "package-lock.json")));
   }
   const tarballs = nodeTarballs(nodeBase);
   const release = { format: 1, version, files, node: { version: NODE_RELEASE.version, tarballs } };

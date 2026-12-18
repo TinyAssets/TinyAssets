@@ -201,9 +201,10 @@ export const WINDOW_UNITS = 1;
 export const DEFINITION_UNITS = 1;
 
 /**
- * An owner's file a run is admitted on, read whole (`Launcher`: the agent's `agent.json`, the
- * owner's model ranking): at most `ADMITTED_FILE_BYTES`, half a unit, its read parts and
- * their joined copy in hand at once. Past it the run is refused, never the file read.
+ * An owner's file the object reads whole to check it (`whole.ts`: a run's admission's, the
+ * agent's JSON files and the owner's model ranking; a package's install's, its manifest and
+ * the agent's JSON files): at most `ADMITTED_FILE_BYTES`, half a unit, its read parts and
+ * their joined copy in hand at once. Past it the call is refused, never the file read.
  */
 export const ADMITTED_FILE_UNITS = 1;
 export const ADMITTED_FILE_BYTES = ADMITTED_FILE_UNITS * UNIT_BYTES / 2;
@@ -222,9 +223,11 @@ export function bodyUnits(chunks: number): number {
  * open and migrated, one request served, after a swept collection, heap plus backing
  * stores. The leg measures it each run and holds it within this figure; production's
  * `memoryUsageBytes` replaces it. Measured 7.96 MiB on main and 8.01 MiB with the place rule
- * (2026-11-29), past the 8 MiB it was; a fifth is kept free (the untangle skill's margin).
+ * (2026-11-29), past the 8 MiB it was; 8.57 MiB without and 9.13 MiB with the schema a new
+ * object is born at (`migrations.json` `born`, 2026-12-12), past a fifth below the 11 MiB it
+ * was. A fifth is kept free (the untangle skill's margin).
  */
-export const OWNER_BASELINE_BYTES = 11 * 1024 * 1024;
+export const OWNER_BASELINE_BYTES = 11.5 * 1024 * 1024;
 
 /**
  * The owner isolate's one pool and one budget of the relay's tails, held at module scope:

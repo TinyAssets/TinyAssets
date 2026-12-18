@@ -118,7 +118,8 @@ Read against the record, every field the platform uses:
   base is the egress door, so they are off.
 - **Node:** pi 1.6.0 needs `>=22.19.0`; the image's Node is v22.22.0.
 - **Install scripts:** the lock still holds two packages with one (`@google/genai`,
-  `protobufjs`), so `lifecycle_scripts` stays true.
+  `protobufjs`), so `lifecycle_scripts` stayed true (the field is gone since
+  `engine-install-one.md`: no place runs a script, and `inert_scripts` names each).
 - **The catalog lock:** the new lock's pi-ai 1.6.0 has the platform lock's integrity, byte for
   byte.
 

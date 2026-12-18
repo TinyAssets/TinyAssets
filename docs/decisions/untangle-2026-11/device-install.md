@@ -32,9 +32,15 @@ branch.
   everything else by construction, smaller than the dependency.
 - **Two defects found**, each owed to the PR it lands in: the engines' `node` was whatever
   `node` the PATH finds (none from Finder; fixed by `untangle/device-node`, #6006), and Codex's
-  device-code sign-in needs a ChatGPT setting (`untangle/device-signin`). One open risk: a
-  helped runner started by a root daemon may not reach the user's login keychain, where Claude
-  Code keeps its macOS sign-in (`untangle/device-install-helper-signin`).
+  device-code sign-in needs a ChatGPT setting (`untangle/device-signin`). A helped runner,
+  started by a root daemon, runs in the root security session, so it cannot use the user's
+  login keychain, and needs none: Claude Code's keychain write is refused there and lands in
+  `.credentials.json` under its `CLAUDE_CONFIG_DIR`, as its docs say, on macOS 15 and 26
+  (the `keychain-probe` job, `device-install-helper-signin.md`). In the user's own session
+  with `HOME` the engine home (the keychain device's runner), `security` had no default
+  keychain and its add hung, and Claude Code's write landed nowhere, until every engine home
+  was given keychain preferences naming the System keychain its default and search list, so
+  the write lands in the same file there too (`device-signin-macos-store.md`).
 
 ## The design, as built
 
@@ -80,9 +86,10 @@ branch.
   app's host keeps the rows the runner sends and tells the window; the window's **Engines**
   section shows each with Install or Update, and the preload's `installEngine` asks for it by
   id.
-- **The protected install writes the same marker** after its `npm ci`
-  (`desktop/install/install.ts`), so `installed()` by marker counts its engines; its install
-  stays `npm ci` as the build account until `untangle/engine-install-one`.
+- **The protected install writes the same marker**, by the same core install
+  (`desktop/install/install.ts`), so `installed()` by marker counts its engines; since
+  `untangle/engine-install-one` it is the core's `installEngine`, its CLI checked as the
+  registered user (`engine-install-one.md`).
 
 ## The tarballs' shapes
 
@@ -221,12 +228,16 @@ No Terminal step for engines or sign-in remains.
   `untangle/device-capacity` (D). Done in `untangle/device-capacity` (`device-capacity.md`):
   "Runs at once", off by default, held to one range (`runsAtOnce`) at the window, the app and
   the helper's `capacity` op, kept in `capacity.bin`, sent at each `open` and each change.
-- [ ] A helped runner's vendor sign-in, after a probe that a root daemon's child reaches the
-  user's login keychain: `untangle/device-install-helper-signin`.
-- [ ] One script-free install for every place: the protected install and the sandbox's
+- [x] A helped runner's vendor sign-in, after a probe that a root daemon's child reaches the
+  user's login keychain: `untangle/device-install-helper-signin`. Done there
+  (`device-install-helper-signin.md`): the helper relays the four asks to the asking user's
+  own runner, and the `keychain-probe` job shows that child's Claude Code keeps its sign-in in
+  `.credentials.json` under its engine home, never a keychain.
+- [x] One script-free install for every place: the protected install and the sandbox's
   template on `installEngine`, deleting the build account, `asBuildAccount`,
   `sweepBuildAccount`, `certificatesOf` and the macOS `dscl` account:
-  `untangle/engine-install-one`.
+  `untangle/engine-install-one`. Done there (`engine-install-one.md`); its template pin is
+  owed there.
 - [ ] The founder's first device run installs Claude Code from the window, on the
   `desktop-v<N>` app: `live:` the founder's first device run.
 

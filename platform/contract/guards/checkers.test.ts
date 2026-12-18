@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { doorbellInput, metering, ringRequest } from "../src/gateway";
 import { manifestLists, objectPrefix } from "../src/files";
-import { MANIFEST_PARTS } from "../src/limits";
+import { MANIFEST_PARTS, RUN_FALLBACKS } from "../src/limits";
 import { acceptanceOf, type OperatorMessage } from "../src/operator-message";
 import { refusalOf } from "../src/refusal";
 import { doorbellRequest, subscriptionId, type WakeContent } from "../src/wake-kinds";
@@ -24,18 +24,22 @@ const code = (call: () => unknown): string | undefined => {
 
 describe("metering", () => {
   const fixture = { max_output_tokens: 1024, input_bytes: 10, model: "claude-x", tier: null,
-                    routed: false };
-  it("takes its type's fixture, a tier and a router's, and an owner's before as unrouted", () => {
+                    routed: false, fallbacks: ["a/b"] };
+  it("takes its type's fixture, a tier and a router's, and an owner's before as unrouted, " +
+     "its every listed fallback held", () => {
     expect(metering(fixture)).toEqual(fixture);
     expect(metering({ ...fixture, tier: "priority" })).toEqual({ ...fixture, tier: "priority" });
     expect(metering({ ...fixture, routed: true })).toEqual({ ...fixture, routed: true });
-    const { routed: _routed, ...before } = fixture;
-    expect(metering(before)).toEqual(fixture);
+    expect(metering({ ...fixture, fallbacks: [] })).toEqual({ ...fixture, fallbacks: [] });
+    const { routed: _routed, fallbacks: _fallbacks, ...before } = fixture;
+    expect(metering(before)).toEqual({ ...fixture, fallbacks: null });
   });
   it.each([
     [{ ...fixture, extra: 1 }], [{ ...fixture, input_bytes: 0 }], [{ ...fixture, model: "" }],
     [{ ...fixture, model: "a b" }], [{ ...fixture, tier: 7 }], [{ ...fixture, routed: 1 }],
-    [{ ...fixture, model: "m".repeat(257) }], [null], [[]],
+    [{ ...fixture, model: "m".repeat(257) }], [{ ...fixture, fallbacks: null }],
+    [{ ...fixture, fallbacks: ["a b"] }],
+    [{ ...fixture, fallbacks: Array<string>(RUN_FALLBACKS + 1).fill("a/b") }], [null], [[]],
   ])("refuses %j as the object's bug", (value) => {
     expect(code(() => metering(value))).toBe("internal");
   });

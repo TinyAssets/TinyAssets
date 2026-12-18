@@ -34,7 +34,8 @@ environment limited to `main` with no required reviewer, its secrets (made by
 `scripts/platform_setup.py`, every value set only where it is absent), the repository
 variables, and both migration locks pinned. Later runs need only what follows.
 
-**The Cloudflare token: one scope is owed, for mode `logs` (below).** Its
+**The Cloudflare token: one scope is owed, for the split stages' health read (step 4) and
+mode `logs` (below).** Its
 scopes are the one list in its entry below (`CLOUDFLARE_API_TOKEN`).
 - **What the token holds.** `emergency-dns.yml` writes DNS records with it. The stage's first
   `routes` (run 45059834265, 2026-11-22) read and wrote the zone's DNS records with it. You
@@ -73,8 +74,10 @@ What the kit reads, all from the store, never a host:
     operator's answers (modes `owner` and `rotation`, `operator.ts`).
   - Account, Queues, Edit: the queues, made if absent, the consumers wrangler's deploy adds,
     and the operator's messages.
-  - Account, Workers Observability, Edit (the API's Workers Observability Write): mode `logs`'
-    query alone.
+  - Account, Workers Observability, Read (the API's Workers Observability Read, the least of
+    the five groups Cloudflare's API schema lists for `telemetry/query`): mode `logs`' query,
+    and the split stages' health read (step 4). Without it `logs` stops naming it, and a
+    deploy skips the splits, its plan saying so, and goes from 0% to 100% as before.
   - Zone `tinyassets.io`, Zone, Read: finding the zone and its account (`/zones?name=`), the
     first call of every mode.
   - Zone `tinyassets.io`, Workers Routes, Edit: the zone's routes, which `routes` and
@@ -97,13 +100,14 @@ More on two of them:
 - **The migration locks.** The kit refuses to run unless each lock
   (`platform/owner/migrations.json`, and the sandbox Worker's
   `platform/sandbox/migrations/<class>.json`) marks the first deploy and pins every migration
-  the code ships, in order. Every lock marks its first deploy, so **the pull request that adds
-  a migration pins it** (`node ci/kit/locks.ts pin owner HEAD` in `platform/`, naming the
-  Worker); its Worker's migrations guard fails the PR until it does, so `main` is always
-  pinned and a deploy pins nothing. From its merge a migration is frozen: a change to it is
-  a new migration, even if no deploy has run it. A new Worker's lock marks its first deploy
-  by the same command, on a branch from `main` with the commit it deploys, merged before
-  that deploy: the workflow runs only from `main`, and the kit reads the lock there.
+  the code ships, in order, and its `born` is the schema they end at. Every lock marks its
+  first deploy, so **the pull request that adds a migration pins it** (`node ci/kit/locks.ts
+  pin owner HEAD` in `platform/`, naming the Worker, which also writes `born`, the schema a
+  new object is born from); its Worker's migrations guard fails the PR until it does, so
+  `main` is always pinned and a deploy pins nothing. From its merge a migration is frozen: a
+  change to it is a new migration, even if no deploy has run it. A new Worker's lock marks its
+  first deploy by the same command, on a branch from `main` with the commit it deploys, merged
+  before that deploy: the workflow runs only from `main`, and the kit reads the lock there.
 - **The sandbox's template is built** (`E2B_TEMPLATE` in `platform/sandbox/wrangler.jsonc`).
   The kit checks E2B has a ready build, and the `pair` job checks the pair.
 
@@ -161,23 +165,48 @@ It never counts as "absent".
    `deploy/facts.ts`). None has a `workers.dev` or preview URL. A Worker's first deploy is
    `wrangler deploy`. Later deploys upload a version, then deploy it in **stages**
    (`platform/deploy/platform.json` `stages`, each `wrangler versions deploy`, which never
-   touches a route): first at 0% beside the version it serves, the new one listed first, then
-   at 100%. Each deployment is read back before anything follows it, from Cloudflare's
+   touches a route): at each share in `shares` below 100 (0%, then the **splits**, 10% and
+   50%) beside the version it serves, the new one listed first, then at 100%. Each deployment
+   is read back before anything follows it, from Cloudflare's
    deployments listing, which can lag a deployment just made: it is read again every 2 s for
    up to a minute, never deployed again, and one that still reads back otherwise stops the run
    there, naming what it last read. At 0% only a request carrying Cloudflare's version override
    reaches the new version, and no override reaches a call between Workers, so only the doors
-   are smoked there: once they hold their routes, the kit waits `soak_s` (a deployment takes a
-   few seconds to reach every location) and runs the platform canary's doors checks with the
-   override (`canary.ts --smoke`), each answer held to name the new version in
-   `x-tinyassets-version`. A smoke failed by an override Cloudflare ignored (exit 16: a
+   are smoked: at every share below 100, once they hold their routes, the kit waits `soak_s`
+   (a deployment takes a few seconds to reach every location) and runs the platform canary's
+   doors checks with the override (`canary.ts --smoke`), each answer held to name the new
+   version in `x-tinyassets-version`: the canary is the gate to the next share. A smoke failed
+   by an override Cloudflare ignored (exit 16: a
    location the deployment had not reached yet) is held `soak_s` again and run again, whole,
-   up to `smoke_retries` times; any other failure, or an ignored override past them, stops
-   the run with the doors split, which `--mode rollback --record <run id>` ends.
+   up to `smoke_retries` times; any other failure, or an ignored override past them, fails
+   the smoke, which takes the run back (below).
+   At a split real traffic meets the new version, every Worker's: each is held `hold_s`, after
+   the doors' smoke so the count holds none of its requests, then its invocations over the
+   hold are counted from Workers Logs, by version and outcome
+   (`health.ts`). Once the new version answered `floor` of them, an error rate above its
+   version before's by more than `margin_pct` points fails the read; under the floor its
+   errors decide nothing, and the line says what did. A read that fails fails it too, never
+   a pass. **A failed smoke or health read takes the run back in the same apply job**, by
+   mode `rollback`'s rules over the run's own rollout record (below), runs the platform canary
+   as `rollback` does, then stops the run red, its message the failure, each Worker's way back
+   and the canary's answer: every Worker the run moved, callers first, to the version its
+   rollout line in the plan names, stopping at the first that line says a rollback stops at.
+   A rollback that itself stops says so beside the failure (no canary, as in `rollback`), naming
+   the Workers it took back and those left where they stand; `rollback` of the run takes the
+   rest back. Any other stop (a deployment Cloudflare refused, or one read back otherwise) is
+   not a verdict on the version, and leaves the run where it stands for `rollback`. The
+   splits need the token's Workers Observability Read (above): before any Worker is deployed
+   the plan counts the doors' invocations of any version over the last hour, by the splits'
+   own query, and a token without it makes the plan say no Worker takes the splits this run,
+   which then go from 0% to 100%; none counted (their cron runs within every hour) stops the
+   run, since the splits' read would read nothing. The splits lengthen the apply job by
+   about 15 minutes, 12 of them the holds, to about 20; its timeout is 50, set from that
+   typical run, not from every bound, which passes it (`platform-deploy.yml`, the arithmetic
+   beside it), and the first live run measures it.
    Before `routes` hands the doors their routes (every `dark` run until
    the cutover, and the cutover's own `routes` run, which hands them over after the Workers)
-   no request reaches them, so the plan says each Worker is not smoked and the run goes from
-   0% to 100% with no wait. A Worker the run deploys first or whole, sets a secret on, or
+   no request reaches them, so the plan says each Worker is not smoked and the run goes
+   through its shares with no soak. A Worker the run deploys first or whole, sets a secret on, or
    marks with a `forward` change goes to 100% at once, in its place in the order: it cannot
    serve beside its version before. Wrangler refuses a version
    upload with a pending Durable Object migration (read in wrangler 4.154's source). Name that
@@ -191,10 +220,11 @@ It never counts as "absent".
    Before the first of them, the run keeps a **rollout record**, `deploy:rollout:<run id>` in
    the control namespace (a copy in the job summary): each Worker's version before the run
    and that version's tag, and what the run's version carries that the one before cannot
-   take back. Its plan says, Worker by Worker, where a `rollback` of the run would stop. A
-   Worker serving two versions (a split: a run stopped between a Worker's stages, a failed
-   smoke among them, or the dashboard) stops the run before any deploy: end the split first,
-   with `rollback` of the stopped run (below), then dispatch again.
+   take back. Its plan says, Worker by Worker, where a `rollback` of the run would stop, the
+   lines a failed gate's rollback follows. A Worker serving two versions (a split: a run
+   stopped between a Worker's stages by Cloudflare, a gate's rollback that stopped at a
+   forward-only Worker, or the dashboard) stops the run before any deploy: end the split
+   first, with `rollback` of the stopped run (below), then dispatch again.
 5. **The edge kill's two WAF custom rules, kept off** (`edge_kill` in
    `platform/deploy/platform.json`; mode `edge`, below): each made, off, only when the zone's
    custom rules answered and lack it, first among them, and set back to the expression the
@@ -383,7 +413,11 @@ It never counts as "absent".
 
   A Worker a stopped run left at 0% beside its version before is taken back whatever its
   version carries: at 0% it served only requests with an override for it, and Cloudflare
-  assigns no Durable Object a version at 0%, so no object ran its migrations.
+  assigns no Durable Object a version at 0%, so no object ran its migrations. One left at a
+  split (10% or 50%) is taken back only by the rules above, as at 100%: its share sent real
+  requests to it, and an object Cloudflare assigned it may have migrated. A deploy's failed
+  smoke or health read runs this same rollback, of its own record, in its apply job (above);
+  this mode finishes one that stopped.
 
   With no Worker to take back it changes nothing. Then roll forward with a fix, or close
   the gates (mode `control`). Before any change it holds the record whole to Cloudflare,
@@ -426,7 +460,13 @@ It never counts as "absent".
     a key of the canary owner's it mints for itself: the handle set (one read-only `GET
     /api/tools/<name>` a name: each doors tool `405`, each old-only handle `404`), a file
     written, read and removed in the owner's workspace, and **the full run**: one short turn
-    of the owner's main agent on the model source connected to it, once a day (its record is
+    of the owner's main agent on the model source connected to it, which asks its engine for
+    a shell command printing the digest of a fresh nonce and a TinyAssets `collection_write`
+    of that digest to a private row. A run it stopped waiting on it cancels first, so none
+    writes later once the cancel answers 200; then it reads the run's receipt, then reads
+    the digest back from that row
+    and removes that row alone, by its etag, so two canaries never touch each other's; it
+    passes only with all of these (`canary-full-run.md`). Once a day (its record is
     the key `deploy:canary:full-run` in the control namespace, which only the kit's token
     writes, and every full run that began is recorded; a failed day stays red until a full
     run passes; dispatch with `full` to run it now). The kit's canary after each mode runs it now
@@ -464,7 +504,9 @@ It never counts as "absent".
     `ordinary: "canary"` with `canary: []`, or `ordinary: "none"`): no canary owner can sign
     in or pass the gate then. Otherwise a key it cannot mint fails (exit 7), since an
     unchecked check is not a pass. A closed gate (`503`) is named too. The handle set
-    assumes the canary owner keeps the default policy (every tool, and code mode on): a narrowed one reads as drift.
+    assumes the canary owner keeps the default tool profile (every tool): a narrowed one reads as drift.
+    Code mode's switch plays no part: `/api` answers a GET of a withheld `code` 405, as a
+    served one.
   - **Its clock and alarm.** The doors' Cron Trigger dispatches the workflow every ten
     minutes with `PLATFORM_CANARY_TOKEN`; without the token it dispatches nothing. A failed
     dispatch pages Pushover directly at `:00` and `:30`. The workflow's own hourly schedule
@@ -574,7 +616,8 @@ It never counts as "absent".
   and the stage's end deletes it; after that, read the Workers' logs in the dashboard. **Its one owed step is
   yours:** the query (Workers Observability's `telemetry/query`) takes the one scope of the
   token's list (`CLOUDFLARE_API_TOKEN`, above) the deploy token lacks; until it is added, the
-  mode stops naming it. Add it in My Profile, API Tokens, edit. Nothing else changes.
+  mode stops naming it. Add it in My Profile, API Tokens, edit. The same scope lets a deploy
+  take the split stages (step 4), which until then it skips, its plan saying so.
   `wrangler tail` is no fallback: it streams only what is logged after it starts.
 - **Open the gates with mode `control`** when you are ready (the cutover's Step 14): canary
   owners first (`set`: `outside=on canary+=<owner>`), then everyone (`ordinary=all`), and
@@ -729,6 +772,16 @@ not, and compares them with the original owners of this run's bundles
 (`i-deletion-withhold.md`). It names each match by bundle ordinal, discards it and admits
 none of them, then admits the rest. A failed read admits no one. No `admit` runs on an older
 read, so there is nothing to rescan by hand.
+
+**The window's gate comes first, and opens the window.** Before Stripe's endpoint or the old stack
+is touched, run `node --no-warnings --experimental-strip-types platform/ci/window.ts` on a checkout
+of main: it refuses while a row of `docs/commitments.md` is owed, `ci/guards/rules.ts` owes the
+cutover guard a row, or a manifest entry is marked `anchors`. `python3 scripts/commitments.py`
+names each owed row. The window may open only when it prints `the window may open: ...`; any other
+output, or none, is a refusal. From this run until the real census, nothing merges to main: the
+census checks out main and runs the same gate first, before any host is made, as the runner's
+backstop inside the window this run opened. A census refusal means the handback's step 2 above (no
+`routes` has run).
 
 **The old stack stops taking requests before the window's backup.** At the real window's
 opening, once Stripe's endpoint is disabled and before the full backup, run
@@ -905,6 +958,9 @@ false and its confirm, as it was made; a rehearsal-kind dispatch is refused befo
 reached or destroyed.
 
 **After the admit, before `routes`,** run `close` with rehearsal false and its confirm. It
+refuses at once while the run's `bundle` held an owner, excluded or not, whose published app
+no door serves after `routes` (`published_app`, its count `held`; founder call 7): no rerun
+lifts it, only `untangle/s6-app-serving-2` serving the app and no longer holding its slug. It
 passes only when every owner the staging bucket holds an index of, in any run, has its
 directory record (admitted) or no index left (discarded by its run's `wipe`). Then it deletes the
 doors' copy of `IMPORT_KEY` itself, since a replayed admit is accepted by design, and from then
@@ -1133,7 +1189,7 @@ The steps:
 1. **A dark deploy of the new account,** then the copy's settings and keys for it, as above,
    and the R2 write pair of step 1 of "A restore from the copy".
 2. **Dispatch `recover`,** with `at` before the loss (none reads the copy as it stands). It is
-   cut short past 20 minutes of asks, or by the job's 30, or stopped: dispatch it again with
+   cut short past 20 minutes of asks, or by the job's 50, or stopped: dispatch it again with
    the same `at` (with none, the time its restore record names). Once the marks are back a
    night copies again and hides in the copy what R2 does not hold yet, so the copy as it
    stands then lacks it. What R2 holds is not written again, and a begin asked again answers

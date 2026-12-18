@@ -43,8 +43,9 @@
  * gateway's own `source` (so its API table, its endpoint and URL grammar are the
  * one rule), in the checker and again in the gateway when it seals.
  *
- * A record from outside the platform's own (an MCP server's authorization server, a source
- * from an owner's package) is marked `curated: false`; none exists yet.
+ * A record from outside the platform's own is marked `curated: false`, and sends its key to one
+ * origin: the owner's own, an endpoint it declares in its files (`catalog.ts` `ownerRecord`),
+ * and, none yet, an MCP server's authorization server or a source from an owner's package.
  */
 import type { HookKind } from "../../contract/src/acts.ts";
 import type { HookEvent } from "../../contract/src/agent-definition.ts";
@@ -96,8 +97,8 @@ export type OAuthSpec = Rfc6749 | UserKey;
 export type Install =
   | { readonly manager: "npm"; readonly package: string; readonly version: string;
       readonly integrity: string; readonly lock_sha256: string; readonly bin: string;
-      readonly verify_argv: readonly string[]; readonly lifecycle_scripts?: true;
-      readonly placed?: Placed; readonly inert_scripts?: readonly InertScript[] }
+      readonly verify_argv: readonly string[]; readonly placed?: Placed;
+      readonly inert_scripts?: readonly InertScript[] }
   | { readonly manager: "pip"; readonly package: string; readonly version: string;
       readonly lock_sha256: string; readonly bin: string; readonly verify_argv: readonly string[] }
   | { readonly manager: "binary"; readonly url: string; readonly sha256: string;
@@ -295,11 +296,13 @@ export interface DefinitionSkills {
   /**
    * The agent's skills as a plugin of the run's own, every run's one path to them
    * (`ruled-skills.md`): each skill copied, never linked, into `dir`'s `skills/` (a folder
-   * under the run's `{system}`), beside a manifest the runner writes naming the plugin `name`
-   * (`{agent}`) and nothing else, handed to the engine by `argv`. A skill whose frontmatter
-   * holds a top-level key of `refuses`, or that can't be read, refuses the run.
+   * under the run's `{system}`), beside a manifest the runner writes at `manifest` (its path
+   * in `dir`, the engine's plugin format's) naming the plugin `name` (`{agent}`) and nothing
+   * else, handed to the engine by `argv`. A skill whose frontmatter holds a top-level key of
+   * `refuses`, or that can't be read, refuses the run.
    */
   readonly plugin?: { readonly dir: string; readonly argv: readonly string[];
+                      readonly manifest: string;
                       readonly name: string; readonly refuses: readonly string[];
                       readonly why: string; readonly cite: string; readonly read: string };
 }
@@ -352,7 +355,14 @@ export interface Definition {
  *   file's other settings); `names`, a dotted key of `file` whose list names every server.
  * - `argv`: what makes the engine read them (`{mcp_config}` is `file`); `argv_each`, what each
  *   server adds, `{name}` its name.
+ * - `door`: fixed keys the run's own door's entry adds to `http`, and no other server's: what
+ *   the engine is told of TinyAssets' door alone (Codex: its tools run unasked, where the
+ *   agent's own servers keep the engine's default). None is a key `http` or the `template`'s
+ *   door entry sets: the template is merged over the servers, and would win.
  * - `trust`: why the engine runs them with no prompt, and loads no other.
+ * - `via`: where the engine takes no direct call of a server's tool by its name (`decide.mcp`),
+ *   the engine's own tool a model calls instead, free-form, with `input` (`{tool}` the tool's
+ *   name). The route probe calls the run's door's tool this way.
  */
 export interface Mcp {
   readonly servers: string;
@@ -369,7 +379,9 @@ export interface Mcp {
   readonly names?: string;
   readonly argv: readonly string[];
   readonly argv_each?: readonly string[];
+  readonly door?: Readonly<Record<string, string>>;
   readonly trust: string;
+  readonly via?: { readonly tool: string; readonly input: string };
 }
 
 /** A tool filter: joined into `{tools}`, one argv per tool (`{tool}`), or a file's key. */
@@ -553,6 +565,17 @@ export interface CliSpec {
   readonly compaction?: { readonly argv: readonly string[]; readonly marker: string };
   readonly tools: { readonly allow?: ToolFilter; readonly deny?: ToolFilter };
   readonly unattended_argv: readonly string[];
+  /**
+   * How the CLI is handed each folder its owner granted a run on their computer
+   * (`docs/decisions/untangle-2026-11/desktop-folders.md`), so its own tools take it as they
+   * take its working folder: `argv_each`, the arguments for each, a flag and `{folder}` its
+   * path (one argument or two), and `split`, a character the CLI splits that argument at, which
+   * no granted folder's path may then hold (`desktop/runner/folders.ts` `grantRefused`); or
+   * `reason`, why it needs none. The device's confinement, not this, keeps a run off every
+   * folder not granted (`desktop/runner/confine.ts`).
+   */
+  readonly folders: ({ readonly argv_each: readonly string[]; readonly split?: string }
+    | { readonly reason: string }) & { readonly cite: string; readonly read: string };
   readonly home_env: Readonly<Record<string, string>>;
   readonly env?: Readonly<Record<string, string>>;
   readonly files?: Readonly<Record<string, string>>;
@@ -679,11 +702,14 @@ export interface LimitClass {
  * (`cite`): `path`, the body field it takes an ordered list of model ids in, tried in order
  * when the request's own model is refused, one of the fields every API the source speaks
  * lists fallbacks in (`contract/src/api-rules.ts` `fallbacks`, which the gateway meters by
- * the model that served). A run's engine record writes a run's fallbacks there
- * (`{fallbacks}`); a source naming none is sent none.
+ * the model that served); and `most`, the most ids that list may hold, past which the vendor
+ * refuses the whole request, at most `RUN_FALLBACKS`. The owner hands a run at most `most`
+ * (`owner/src/runs.ts` `#pick`), and a run's engine record writes them there
+ * (`{fallbacks}`); a source naming none is handed and sent none.
  */
 export interface Fallbacks {
   readonly path: readonly string[];
+  readonly most: number;
   readonly cite: string;
 }
 
@@ -691,13 +717,16 @@ export interface Fallbacks {
  * A gateway source's routers, from the vendor's page (`cite`): `models`, the patterns (a
  * ranking's, `ranking.ts`) of the models its catalog lists at a price of zero that its vendor
  * bills as the model it routes each call to, and `to`, the patterns of the models it may route
- * one to. A source that names routers says its vendor's zero is no price of its own: a model
- * its catalog prices at zero is metered only as one of its routers or one of its `credit.free`
- * models, and no other is (`routers.ts` `pricedBy`).
+ * one to; and `alone`, whether its vendor's page says a request naming one of these models
+ * names no other router model, of any entry (`routers.ts` `joins`). A source that names
+ * routers says its vendor's zero is no price of its own: a model its catalog prices at zero is
+ * metered only as one of its routers or one of its `credit.free` models, and no other is
+ * (`routers.ts` `pricedBy`).
  */
 export interface Router {
   readonly models: readonly string[];
   readonly to: readonly string[];
+  readonly alone: boolean;
   readonly cite: string;
 }
 

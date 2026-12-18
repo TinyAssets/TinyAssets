@@ -5,7 +5,8 @@
 // they judge are fetched and checked one way (the lockfile's integrity) and the model behaves
 // one way. `decide` is the fake's state, a trial's own: whether the door denies, how often it
 // was asked, and whether the model calls Bash (or `tool`), the `Agent` tool (`agent`, the
-// subagent type), `skill`, or a queue of calls (`calls`).
+// subagent type), `skill`, or a queue of calls (`calls`); and whether its auto-mode classifier
+// allows every action (`allowAll`).
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -62,6 +63,10 @@ export function pinned() {
 }
 
 
+/** The auto-mode classifier's shapes (2.1.309): what its prompt names, and what allows. */
+const ALLOWS = [{ asked: "<block>no</block>", said: "<block>no</block>" },
+                { asked: "<severity>N</severity>", said: "<severity>0</severity>" }];
+
 const sse = (events) => events.map(([name, data]) =>
   `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join("");
 /** The fake decide door's state, a trial's own: whether it denies, and how often it was asked. */
@@ -105,8 +110,13 @@ export const server = createServer((request, response) => {
     const usage = { input_tokens: 1, output_tokens: 1 };
     const message = { id: "msg_probe", type: "message", role: "assistant", model };
     if (asked.stream !== true) {
+      // The auto-mode classifier's request names the answer that allows the action, in one of
+      // the shapes 2.1.309 asks for; a trial that allows every action gives it.
+      const system = JSON.stringify(asked.system ?? "");
+      const allows = decide.allowAll === true
+        ? ALLOWS.find((answer) => system.includes(answer.asked))?.said : undefined;
       response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify({ ...message, content: [{ type: "text", text: "OK" }],
+      response.end(JSON.stringify({ ...message, content: [{ type: "text", text: allows ?? "OK" }],
                                     stop_reason: "end_turn", stop_sequence: null, usage }));
       return;
     }

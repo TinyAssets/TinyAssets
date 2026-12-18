@@ -9,8 +9,12 @@
  *   what the helper says (its key, the install's state, the pairing without its key, the
  *   link's state, and how many runs its runner holds, `live`), and while its session is open
  *   the helper keeps the user's runner running (`run`), handed the owner's runs at once
- *   (`capacity.ts`), which the app hands the helper before that runner starts, at each change
- *   (`capacity`), and each time it connects to the helper again.
+ *   (`capacity.ts`) and the folders they grant (`folders.ts`), which the app hands the helper
+ *   before that runner starts, at each change (`capacity`, `folders`), and each time it
+ *   connects to the helper again. The window shows that
+ *   runner's engines and drives its sign-ins as it does the app's own runner's (`engines.ts`):
+ *   each ask relayed by the helper to this user's runner, its rows and reports read from the
+ *   helper's status.
  * - **The keychain**, where no helper runs (declined, or not installed): the app keeps the key
  *   sealed and holds the link, as before, and its runner names no tier, so the device holds no
  *   rule kind (`runner/main.ts`).
@@ -24,9 +28,12 @@ import {
 } from "../../contract/src/device.ts";
 import { helperSocket } from "../helper/paths.ts";
 import { type InstallSystem, systemOf } from "../install/system.ts";
+import type { Ask } from "../runner/device.ts";
 import { retryIn } from "../runner/link.ts";
 
 import type { RunsAtOnce } from "./capacity.ts";
+import { type EngineHost, signinPage } from "./engines.ts";
+import type { Folders } from "./folders.ts";
 import { keychain, Kept } from "./keychain.ts";
 import { CHROMIUM, Link, type LinkState } from "./link.ts";
 
@@ -169,6 +176,9 @@ interface Said {
   readonly link: LinkState | null;
   /** How many runs its runner holds now; missing from an older helper's (`HelperStore.live`). */
   readonly runs?: unknown;
+  /** Its runner's engines and last sign-in report; missing from an older helper's. */
+  readonly engines?: unknown;
+  readonly signin?: unknown;
 }
 
 /** How often the app reads the helper's status, for the link's state it shows. */
@@ -268,20 +278,33 @@ class Connection {
   }
 }
 
+/** The owner's settings the helper's runner takes, each by its op, handed in this order. */
+const HANDED = ["capacity", "folders"] as const;
+type Handed = (typeof HANDED)[number];
+/** Each one as the log names it. */
+const NAMED: Readonly<Record<Handed, string>> = Object.freeze({
+  capacity: "the runs at once", folders: "the folders granted" });
+
 /**
  * The helper's store: the app keeps nothing, and the helper holds the link and runs the runner,
- * so the count of runs going here is the helper's (`live`), each change of it told (`changed`).
+ * so the count of runs going here is the helper's (`live`), and so are that runner's engines
+ * and last sign-in report (`engines`, `signin`), each change of them told (`changed`).
  *
  * Its connection is attached once the helper has said its status and been handed the owner's
- * runs at once and the session (`run`), at the app's start and again each time its socket
- * closes (the helper stopped, restarted or updated): it connects again after the links' backoff
- * (`retryIn`), for as long as the app runs, each kind of failure said once. While none is
+ * runs at once, the folders they grant and the session (`run`), at the app's start and again
+ * each time its socket closes (the helper stopped, restarted or updated): it connects again
+ * after the links' backoff (`retryIn`), for as long as the app runs, each kind of failure said
+ * once. While none is
  * attached, every ask waiting and every new one is refused (`HelperGone`), never left waiting.
  */
-export class HelperStore extends EventEmitter<{ changed: [] }> implements DeviceStore {
+export class HelperStore extends EventEmitter<{ changed: [] }>
+  implements DeviceStore, EngineHost {
+  /** The protected install holds its own engines: the window installs none here. */
+  readonly installs = false;
   readonly #system: InstallSystem;
   readonly #path: string;
   readonly #capacity: RunsAtOnce;
+  readonly #folders: Folders;
   /** The newest connection, attaching or attached (`#attached`); none between tries. */
   #connection: Connection | null = null;
   #attached = false;
@@ -296,11 +319,13 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
   /** Closed by the app at its quit (`close`, `main.ts`): not said as a failure, nor tried again. */
   #closing = false;
 
-  private constructor(system: InstallSystem, path: string, capacity: RunsAtOnce) {
+  private constructor(system: InstallSystem, path: string, capacity: RunsAtOnce,
+                      folders: Folders) {
     super();
     this.#system = system;
     this.#path = path;
     this.#capacity = capacity;
+    this.#folders = folders;
   }
 
   /**
@@ -310,9 +335,9 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
    * connection that closes before it attaches (the helper restarting or updating as the app
    * starts) is tried again as any lost one is, and this waits for it, up to `START_MS`; past
    * it, the start fails (`HelperSilent`) and the store tries no more. Each later change of the
-   * runs at once is handed on as it is made.
+   * runs at once, or of the folders granted, is handed on as it is made.
    */
-  static async connect(capacity: RunsAtOnce): Promise<HelperStore | null> {
+  static async connect(capacity: RunsAtOnce, folders: Folders): Promise<HelperStore | null> {
     const system = systemOf();
     if (system === null) {
       return null;
@@ -325,13 +350,15 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
     if (socket === null) {
       return null;
     }
-    const store = new HelperStore(system, path, capacity);
-    capacity.on("changed", () => {
-      store.#handCapacity().catch((error: unknown) => {
-        console.error("the runs at once was not handed to the protected copy's helper: " +
-                      `${error instanceof Error ? error.message : String(error)}`);
+    const store = new HelperStore(system, path, capacity, folders);
+    for (const op of HANDED) {
+      store.#setting(op).on("changed", () => {
+        store.#hand(op).catch((error: unknown) => {
+          console.error(`the protected copy's helper was not handed ${NAMED[op]}: ` +
+                        `${error instanceof Error ? error.message : String(error)}`);
+        });
       });
-    });
+    }
     void store.#connect(Promise.resolve(socket));
     await store.#attachedInTime();
     return store;
@@ -339,13 +366,15 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
 
   /**
    * A connection attached once the helper answers, in order: its status, the owner's runs at
-   * once, and the session (`run`). Until then the app's own asks are refused; a socket that
-   * closes first refuses this too.
+   * once and the folders they grant, and the session (`run`). Until then the app's own asks are
+   * refused; a socket that closes first refuses this too.
    */
   async #attach(socket: Socket): Promise<void> {
     this.#connection = new Connection(socket, () => this.#lost());
     this.#took(await this.#send("status"));
-    await this.#handCapacity();
+    for (const op of HANDED) {
+      await this.#hand(op);
+    }
     await this.#send("run");
     this.#attached = true;
     this.#failures = 0;
@@ -376,9 +405,10 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
   }
 
   /**
-   * The connection's socket closed. One that never attached refuses its own attach, which is
-   * tried again (`#connect`); an attached one ends the helper's runner (`helper.ts` `#stop`),
-   * and is tried again here.
+   * The connection's socket closed, or the store closed it (`close`), so no ask goes to a
+   * socket being destroyed. One that never attached refuses its own attach, which is tried
+   * again (`#connect`); an attached one ends the helper's runner (`helper.ts` `#stop`), and is
+   * tried again here unless the store closed.
    */
   #lost(): void {
     const attached = this.#attached;
@@ -429,36 +459,43 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
 
   /**
    * No run of the helper's runner is going here once the helper stops that runner: at a
-   * forget, and once the socket closes (`helper.ts` `#stop`). The count is 0 then, never left
-   * at what the last status said, until a status says it again (the next connection's, or the
-   * pairing's poll, `HelperLink`), so keep awake lets go, and the tray and a quit's question
-   * count none.
+   * forget, and once the socket closes (`helper.ts` `#stop`). The count is 0 then, and no
+   * engine or sign-in is shown, never left at what the last status said, until a status says
+   * it again (the next connection's, or the pairing's poll, `HelperLink`), so keep awake lets
+   * go, the tray and a quit's question count none, and the window offers no sign-in.
    */
   #ended(): void {
-    if (this.#said !== null && this.live !== 0) {
-      this.#said = { ...this.#said, runs: 0 };
+    if (this.#said !== null && (this.live !== 0 || this.engines !== null
+                                || this.signin !== null)) {
+      this.#said = { ...this.#said, runs: 0, engines: null, signin: null };
       this.emit("changed");
     }
   }
 
+  /** The owner's setting the helper's `op` takes. */
+  #setting(op: Handed): RunsAtOnce | Folders {
+    return op === "capacity" ? this.#capacity : this.#folders;
+  }
+
   /**
-   * The owner's runs at once handed to the helper, on the newest connection, attached or
-   * attaching. A limit it refuses, while that limit is still the one in force (a refusal
-   * answered after a later change is of a value no longer set), is said in the window in its
-   * own words and stands off (`RunsAtOnce.refused`), which hands it off in turn; a refused off
-   * leaves the helper's runner taking the ceiling all the same, so it is only logged.
+   * The owner's setting `op` (their runs at once, or the folders they grant) handed to the
+   * helper, on the newest connection, attached or attaching. One it refuses, while that value
+   * is still the one in force (a refusal answered after a later change is of a value no longer
+   * set), is said in the window in its own words and stands off (`refused`), which hands it
+   * off in turn. A refused off (no limit, no folder) is only logged: the helper's runner then
+   * takes the ceiling, and no folder, all the same.
    */
-  async #handCapacity(): Promise<void> {
-    const capacity = this.#capacity;
-    const value = capacity.value;
-    const answer = await this.#send("capacity", { capacity: value });
+  async #hand(op: Handed): Promise<void> {
+    const setting = this.#setting(op);
+    const value = setting.value;
+    const answer = await this.#send(op, { [op]: value });
     if (answer["ok"] === true) {
       return;
     }
     const said = String(answer["said"]);
-    console.error(`the protected copy's helper refused the runs at once: ${said}`);
-    if (value !== null && capacity.value === value) {
-      capacity.refused(said);
+    console.error(`the protected copy's helper refused ${NAMED[op]}: ${said}`);
+    if (value !== null && setting.value === value) {
+      setting.refused(said);
     }
   }
 
@@ -476,14 +513,47 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
     return this.#took(await this.ask("status"));
   }
 
-  /** The helper's status, as an answer said it, kept; a change of its count told. */
+  /** The helper's status, as an answer said it, kept; a change of its runner's word told. */
   #took(answer: Record<string, unknown>): Said {
-    const live = this.live;
+    const shown = () => JSON.stringify([this.live, this.engines, this.signin]);
+    const before = shown();
     this.#said = answer["status"] as Said;
-    if (this.live !== live) {
+    if (shown() !== before) {
       this.emit("changed");
     }
     return this.#said;
+  }
+
+  /** The helper's runner's engines, as its status last said them; null while none runs. */
+  get engines(): unknown {
+    return this.#said?.engines ?? null;
+  }
+
+  /** That runner's last sign-in or sign-out report, as its status last said it; null if none. */
+  get signin(): unknown {
+    return this.#said?.signin ?? null;
+  }
+
+  /**
+   * The owner's ask, relayed by the helper to this user's runner, the report read from its
+   * status at the next poll; one it refuses (an install: the protected install holds its own
+   * engines, so the window offers none, `installs`), or one made while it is gone, said in the
+   * log.
+   */
+  askRunner(ask: Ask): void {
+    const { type, ...fields } = ask;
+    this.ask(type, fields).then((answer) => {
+      if (answer["ok"] !== true) {
+        console.error(`the protected copy's helper refused the ${type}: ${String(answer["said"])}`);
+      }
+    }, (error: unknown) => {
+      console.error(`the ${type} did not reach the protected copy's helper: ${
+        error instanceof Error ? error.message : String(error)}`);
+    });
+  }
+
+  signinPage(): string {
+    return signinPage(this.signin);
   }
 
   /**
@@ -573,7 +643,9 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
   close(): void {
     this.#closing = true;
     clearTimeout(this.#retry ?? undefined);
-    this.#connection?.close();
+    const connection = this.#connection;
+    this.#lost();
+    connection?.close();
   }
 }
 

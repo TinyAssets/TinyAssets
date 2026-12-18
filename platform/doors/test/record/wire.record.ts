@@ -23,6 +23,7 @@ import {
   setControl, url,
 } from "../support";
 import { clean, owned as ownedBy } from "./support";
+import { narrowedKey } from "../keys";
 
 let restore: () => void = () => undefined;
 beforeEach(async () => {
@@ -30,8 +31,6 @@ beforeEach(async () => {
   restore();
   restore = serveFirstPartyDocument();
 });
-
-const SCOPES = [{ agent: "main", capability: "read_collections" }];
 
 let counter = 0;
 function fixedOwner(tag: string): string {
@@ -64,11 +63,6 @@ function recRaw(label: string, value: unknown): void {
 }
 
 const owned = (tag: string) => ownedBy(fixedOwner(tag));
-
-async function mint(token: string, session: string): Promise<string> {
-  const response = await appPost("keys", token, session, { name: "laptop", scopes: SCOPES });
-  return (await response.json<{ key: string }>()).key;
-}
 
 function api(key: string, tool: string, body: unknown): Promise<Response> {
   return call(new Request(url(`/api/tools/${tool}`), {
@@ -169,7 +163,7 @@ describe("wire: tools on every JSON surface", () => {
   for (const name of TOOLS) {
     it(`tool ${name}`, async () => {
       const { who, app } = await owned(`t${name}`);
-      const key = await mint(app.access_token, app.session);
+      const key = (await narrowedKey(app, "laptop")).key;
       const tokens = await connect(await registerClient(), { owner: who });
       const tool = toolTable().find((row) => row.name === name)!;
       for (const [shape, args] of shapes(tool.input as Schema)) {
@@ -185,7 +179,7 @@ describe("wire: tools on every JSON surface", () => {
 describe("wire: busy, suspended and erasing owners", () => {
   it("busy on each surface", async () => {
     const { who, app } = await owned("busy");
-    const key = await mint(app.access_token, app.session);
+    const key = (await narrowedKey(app, "laptop")).key;
     const tokens = await connect(await registerClient(), { owner: who });
     await inject(who);
     await rec("busy api agents_list", api(key, "agents_list", {}));
@@ -202,7 +196,7 @@ describe("wire: busy, suspended and erasing owners", () => {
   for (const reason of ["billing", "abuse"]) {
     it(`suspended for ${reason}`, async () => {
       const { who, app } = await owned(`s${reason}`);
-      const key = await mint(app.access_token, app.session);
+      const key = (await narrowedKey(app, "laptop")).key;
       const tokens = await connect(await registerClient(), { owner: who });
       await doorsEnv.OWNER.getByName(who).admissionSet(
         { owner: who, caller: PLATFORM_CALLER, origin: null }, { reason, suspended: true });
@@ -221,7 +215,7 @@ describe("wire: busy, suspended and erasing owners", () => {
 
   it("erasing", async () => {
     const { who, app } = await owned("erase");
-    const key = await mint(app.access_token, app.session);
+    const key = (await narrowedKey(app, "laptop")).key;
     const tokens = await connect(await registerClient(), { owner: who });
     await rec("erase app account/erase", appPost("account/erase", app.access_token,
       app.session, { confirm: ERASE_CONFIRM }));

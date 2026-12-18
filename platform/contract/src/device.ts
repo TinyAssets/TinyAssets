@@ -65,6 +65,76 @@ export const PAIR_STATES = Object.freeze({
 } as const);
 
 /**
+ * A device's poll of its pairing (RFC 8628 §3.5), as both of the desktop's pollers run it: the
+ * app's (`desktop/app/pairing.ts`) and its protected install's helper's
+ * (`desktop/helper/helper.ts`), each with its own `poll`, one POST to `DEVICE_TOKEN_PATH`
+ * answered with its body, which throws when no answer comes. It waits `asked.interval` (a
+ * whole number of seconds, 1 or more, else `PAIR_INTERVAL_S`) before each poll, `SLOW_DOWN_S`
+ * more at each `slow_down`, twice as long after a poll that throws; it polls again at
+ * `authorization_pending`, and is answered `expired_token` when `asked.expires_in` (else
+ * `PAIR_S`) has passed: a wait that would end at or past the lapse ends at it instead, so a
+ * device whose polls all fail still hears its code lapse when it does, not a doubled wait
+ * later. Resolves with the first other answer: the device's key, or why not. Each wait is
+ * said in the device's output, its record of the cadence it chose, as `whose` pairing it is:
+ * `this computer's` in the app, `user <uid>'s` in the helper, which claims for every user on
+ * the computer into one log. `signal` ends it at its next wait, rejecting with its reason; a
+ * poll already sent is answered as it comes.
+ */
+export async function devicePoll(whose: string,
+                                 asked: { readonly interval?: unknown;
+                                          readonly expires_in?: unknown },
+                                 poll: () => Promise<Record<string, unknown>>,
+                                 signal: AbortSignal): Promise<Record<string, unknown>> {
+  let interval = whole(asked.interval, 1) ? asked.interval : PAIR_INTERVAL_S;
+  const lapses = Date.now() + (whole(asked.expires_in, 1) ? asked.expires_in : PAIR_S) * 1000;
+  for (;;) {
+    // A poll that comes back past the lapse leaves none: nothing to wait, and none to say.
+    const left = Math.max(lapses - Date.now(), 0);
+    if (left <= interval * 1000) {
+      console.log(`${whose} pairing code lapses in ${Math.ceil(left / 1000)} s`);
+      await waited(left, signal);
+      return { error: PAIR_STATES.expired };
+    }
+    console.log(`${whose} pairing polls the doors in ${interval} s`);
+    await waited(interval * 1000, signal);
+    let answer: Record<string, unknown>;
+    try {
+      answer = await poll();
+    } catch (error) {
+      if (signal.aborted) {
+        throw error;
+      }
+      interval *= 2;
+      continue;
+    }
+    if (answer["error"] === PAIR_STATES.slow) {
+      interval += SLOW_DOWN_S;
+    } else if (answer["error"] !== PAIR_STATES.pending) {
+      return answer;
+    }
+  }
+}
+
+/** Resolves after `ms`; rejects with `signal`'s reason once it aborts. */
+function waited(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason as Error);
+      return;
+    }
+    const stop = () => {
+      clearTimeout(timer);
+      reject(signal.reason as Error);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", stop);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", stop, { once: true });
+  });
+}
+
+/**
  * How long after its claim a device's key may still be missing from the doors' directory at
  * some location: twice KV's propagation of up to 60 s (`doors/src/directory.ts`). Past it, an
  * `unknown` close means the key's entry was deleted (a revoke, an erasure).
@@ -171,12 +241,13 @@ export const REPORT_ENGINE_BYTES = 2 + SOURCE_ID_CHARS + 1;
  * The longest report body the doors read: `RUNS_CEILING` runs, `ENGINE_SIGNINS` sign-ins and
  * as many engines installed and as many with their policy tier at their widest, and the
  * report's own fields around them (`{"epoch":,"capacity":,"signins":[],"runs":[],
- * "installed":[],"hooks":false,"parent_tier":[],"install":"unprotected"}`, 115 characters,
- * each number at its widest), so a report a device may send
- * (`deviceReportRequest`'s bounds) always fits, and raising any bound raises this.
+ * "installed":[],"hooks":false,"parent_tier":[],"install":"unprotected",
+ * "confined":"seatbelt_missing"}`, 145 characters, each number at its widest), so a report a
+ * device may send (`deviceReportRequest`'s bounds) always fits, and raising any bound raises
+ * this.
  */
 export const DEVICE_REPORT_MAX = RUNS_CEILING * REPORT_RUN_BYTES
-  + ENGINE_SIGNINS * (REPORT_SIGNIN_BYTES + 2 * REPORT_ENGINE_BYTES) + 115 + 2 * WHOLE_DIGITS;
+  + ENGINE_SIGNINS * (REPORT_SIGNIN_BYTES + 2 * REPORT_ENGINE_BYTES) + 145 + 2 * WHOLE_DIGITS;
 
 /**
  * Where the device's protected install stands (`device-root-install.md` §6): `proven`, the
@@ -188,6 +259,19 @@ export const DEVICE_REPORT_MAX = RUNS_CEILING * REPORT_RUN_BYTES
 export const INSTALL_STATES = Object.freeze(
   ["proven", "missing", "tampered", "unprotected"] as const);
 export type InstallState = (typeof INSTALL_STATES)[number];
+
+/**
+ * Whether the device's runner keeps each run to its own paths by the operating system
+ * (`docs/decisions/untangle-2026-11/device-confine.md`): `held`, its profile proved at the
+ * runner's start; else why not: `seatbelt_missing`, a Mac with no `/usr/bin/sandbox-exec`;
+ * `profile_failed`, the profile did not hold at the start's self-test; `launcher_missing`, a
+ * Linux computer, whose launcher is not built yet (`untangle/device-confine-linux`);
+ * `runner_outdated`, a runner from before confinement, which sends none (the object's own
+ * reading of a report without it). Only `held` takes runs (`owner/src/runs.ts` `takes`).
+ */
+export const CONFINED_STATES = Object.freeze(
+  ["held", "seatbelt_missing", "profile_failed", "launcher_missing", "runner_outdated"] as const);
+export type ConfinedState = (typeof CONFINED_STATES)[number];
 
 // -- The helper's identity (`docs/decisions/untangle-2026-11/device-root-install.md` §12) ----
 
@@ -383,6 +467,11 @@ export interface DeviceReport {
    * before it holds no rule kind there, whatever its `parent_tier` says.
    */
   readonly install?: InstallState;
+  /**
+   * Whether it keeps each run to its own paths (`ConfinedState`). Absent, `runner_outdated`:
+   * a runner from before confinement takes no run.
+   */
+  readonly confined?: ConfinedState;
 }
 
 /**
@@ -398,6 +487,34 @@ export function runsAtOnce(value: unknown): number | null {
   }
   return value;
 }
+
+/**
+ * The folders of their computer the owner granted its runs (ADR-040 decision 8: "Other local
+ * folders are off until granted"), as their app keeps them and hands them to the device's
+ * runner, each picked one at a time (`desktop/app/folders.ts`): null, none; else each an
+ * absolute path, once, as the picker's real path named it. Anything else throws. Whether a
+ * folder may be granted on that computer, and is there now, is its runner's to judge
+ * (`desktop/runner/folders.ts` `grantRefused`); the doors never learn them.
+ */
+export function grantedFolders(value: unknown): string[] | null {
+  if (value === null) {
+    return null;
+  }
+  if (!Array.isArray(value) || !value.every((folder) => typeof folder === "string"
+        && folder.startsWith("/") && !folder.includes("\0"))
+      || new Set(value).size !== value.length) {
+    throw new TypeError("the granted folders are none, or absolute paths, each once");
+  }
+  return value.length === 0 ? null : [...value as string[]];
+}
+
+/**
+ * The variable that names to a run's agent the folders its run took of those granted, as a
+ * JSON array of their paths, `[]` where none (a sandbox's run, `sandbox/runner/core/engine.ts`
+ * `invocation`); the starter's `AGENTS.md` tells the agent to read it, so every engine's agent
+ * learns them alike, by its shell. Made on the computer, so the doors never learn them.
+ */
+export const FOLDERS_ENV = "TA_FOLDERS";
 
 /**
  * Whether `value` is a count of the runs a device's runner holds now, as it tells its app (its

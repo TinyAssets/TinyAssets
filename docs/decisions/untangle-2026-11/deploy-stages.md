@@ -217,11 +217,17 @@ fetched 2026-11-22), the kit at `475c51e5a`. `[I]` marks inference.
   100% at once. Done in `untangle/deploy-zero` (`deploy-zero.md`), which departs in one
   place: before `routes` every Worker still takes the stages, unsmoked, so the 0% path is
   proven live before the cutover, and the soak is held only before a smoke.
-- [ ] `untangle/deploy-splits`: A2b-3 as "The series" item 3 says, after
+- [x] ~~`untangle/deploy-splits`: A2b-3 as "The series" item 3 says, after
   `untangle/routing-keyring` and the GraphQL field read live: the split stages, each
   Worker's per-version error rate with a request floor, a failed health read (Account
   Analytics Read missing included) stopping the run before the split it gates, naming the
-  permission, and a failed check rolling the run back.
+  permission, and a failed check rolling the run back.~~ Done in part in
+  `untangle/deploy-splits` (`deploy-splits.md`): the splits 10% and 50%, each Worker's
+  error rate by version from Workers Logs (not the GraphQL field) with a floor and a
+  margin, a failed read stopping the run; a token without Workers Observability Read skips
+  the splits, its plan saying so (Fact 4). The rollback on a failed check is owed anew in
+  `deploy-splits.md`'s Owed, as `untangle/deploy-splits-rollback`, done there
+  (`deploy-splits-rollback.md`).
 - [ ] live: the next `dark` run's versions are tagged as before (no `-f` while the list is
   empty) and its rollout record holds each Worker's `forward: 0`; a `rollback` dispatch of
   that run's id, its plan job alone, reads each Worker's deployments listing and names each

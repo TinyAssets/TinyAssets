@@ -6,7 +6,9 @@
  *
  * - The environment is the run's allow-list alone (`config.env`, the lease's `runEnv` and
  *   `sandboxEnv`), its templates filled, and the process basics it keeps (`config.inherit`)
- *   from the runner's own; nothing else of the sandbox's environment reaches the CLI. A
+ *   from the runner's own; nothing else of the sandbox's environment reaches the CLI. Beside
+ *   them, the folders it is handed, as JSON (`FOLDERS_ENV`, `[]` none), its home's temporary
+ *   folder (`TMPDIR`) and its agent's scratch (`SCRATCH_ENV`, at the place's `scratchOf`). A
  *   variable the run's credential forbids (`forbid_env`) fails the run loudly.
  * - The argv, each argument as the record writes it, one a value made start with `-` refused
  *   (`argOf`): the binary, then the credential's own arguments, the model (`--model={model}`
@@ -62,6 +64,7 @@ import {
   HOOK_EVENTS, HOOK_TIMEOUT_S, type HookEvent, RUN_DOOR_SERVER,
 } from "../../../contract/src/agent-definition";
 import { object } from "../../../contract/src/checks";
+import { FOLDERS_ENV } from "../../../contract/src/device";
 import { DECIDE_HEADER, decideDoor, egressDoor, envStem } from "../../../contract/src/egress";
 import { SESSION_ID } from "../../../contract/src/run-events";
 import type { EnginePlace } from "../../../contract/src/sandbox";
@@ -70,9 +73,21 @@ import { forbids } from "../../../contract/src/text";
 import { COMMAND, type DocHook, type DocMcpServer, type StartDoc } from "../protocol";
 
 import { DECIDE_ENV, helperArgv, helperCommand, matcherOf } from "./decide";
+import { homeTmp } from "./engine-env";
 import { safeRead, walkFiles } from "./fsafe";
-import type { Layout } from "./layout";
+import { type Layout, scratchOf } from "./layout";
 import { agentFolder } from "./project";
+
+/**
+ * Where a run is told its agent's scratch is (`TA_SCRATCH`, which the starter's `scratch` skill
+ * reads), and its tools' caches pointed into it: their own names, as data.
+ */
+export const SCRATCH_ENV: Readonly<Record<string, string>> = Object.freeze({
+  TA_SCRATCH: "{scratch}",
+  XDG_CACHE_HOME: "{scratch}/.cache",
+  npm_config_cache: "{scratch}/.cache/npm",
+  PIP_CACHE_DIR: "{scratch}/.cache/pip",
+});
 
 /** The run's own hooks on `event`, in its system directory; none there, it has none on it. */
 export function hooksFile(event: string): string {
@@ -182,8 +197,9 @@ export function fill(text: string, values: Readonly<Record<string, string>>,
 /**
  * The run's fallbacks as the request body its key's vendor reads them in (`{fallbacks}`, a
  * JSON value): the list at its source's `fallbacks.path`; none (`{}`) for a run given none, or
- * on a provider whose source names no place. Its length is the start's rule
- * (`startFallbacks`, at both places a run starts).
+ * on a provider whose source names no place. Its length is the owner's, by the source's
+ * `fallbacks.most` (`runs.ts` `fallbacksOf`); the start's check (`startFallbacks`) holds only
+ * the ceiling, `RUN_FALLBACKS`, so this writes whatever the start carries.
  */
 function fallbackBody(start: StartDoc, provider: string | null): string {
   const place = provider === null ? undefined
@@ -235,6 +251,22 @@ function argOf(template: string, values: Readonly<Record<string, string>>): stri
 }
 
 /**
+ * One granted folder's arguments as its record hands them (`cli.folders`), none where it needs
+ * none; one whose path holds the character the CLI splits them at is refused loudly, as the
+ * device refuses its grant (`desktop/runner/folders.ts` `grantRefused`).
+ */
+function folderArgv(folders: Served["cli"]["folders"], folder: string,
+                    values: Readonly<Record<string, string>>): string[] {
+  if (!("argv_each" in folders)) {
+    return [];
+  }
+  if (folders.split !== undefined && folder.includes(folders.split)) {
+    throw new Error(`a granted folder's path holds "${folders.split}", which its CLI splits at`);
+  }
+  return folders.argv_each.map((arg) => argOf(arg, { ...values, folder }));
+}
+
+/**
  * The run's MCP servers by name: its door (`url`, an `http` server), then the agent's own, as
  * its admission kept them; no agent server takes the door's name.
  */
@@ -245,12 +277,16 @@ function runServers(start: StartDoc, url: string): [string, DocMcpServer][] {
   return [[RUN_DOOR_SERVER, { url }], ...Object.entries(start.mcp_servers)];
 }
 
-/** `server`'s entry in the engine's own keys: its transport's, its own values in their places. */
-function entryOf(mcp: Mcp, server: DocMcpServer): Record<string, unknown> {
+/**
+ * `server`'s entry in the engine's own keys: its transport's, its own values in their places,
+ * and, for the run's own door (`name`), the record's `door` keys, which no other server takes.
+ */
+function entryOf(mcp: Mcp, name: string, server: DocMcpServer): Record<string, unknown> {
   const own: Readonly<Record<string, unknown>> = "url" in server ? { "{url}": server.url }
     : { "{command}": server.command, "{args}": server.args, "{env}": server.env };
-  return Object.fromEntries(Object.entries("url" in server ? mcp.http : mcp.stdio).map(
-    ([key, value]) => [key, Object.hasOwn(own, value) ? own[value] : value]));
+  return { ...Object.fromEntries(Object.entries("url" in server ? mcp.http : mcp.stdio).map(
+    ([key, value]) => [key, Object.hasOwn(own, value) ? own[value] : value])),
+           ...name === RUN_DOOR_SERVER ? mcp.door : undefined };
 }
 
 /** `value` at the dotted `path` in `into`, its objects made on the way. */
@@ -268,7 +304,7 @@ function serversFile(mcp: Mcp, servers: readonly [string, DocMcpServer][]):
     Record<string, unknown> {
   const file: Record<string, unknown> = {};
   setAt(file, mcp.servers, Object.fromEntries(servers.map(([name, server]) =>
-    [name, entryOf(mcp, server)])));
+    [name, entryOf(mcp, name, server)])));
   if (mcp.names !== undefined) {
     setAt(file, mcp.names, servers.map(([name]) => name));
   }
@@ -282,7 +318,7 @@ function serversFile(mcp: Mcp, servers: readonly [string, DocMcpServer][]):
 function serverPairs(mcp: Mcp, servers: readonly [string, DocMcpServer][]): string[] {
   const flag = mcp.flag;
   return flag === undefined ? [] : servers.flatMap(([name, server]) =>
-    Object.entries(entryOf(mcp, server)).flatMap(([key, value]) => object(value)
+    Object.entries(entryOf(mcp, name, server)).flatMap(([key, value]) => object(value)
       ? Object.entries(value).flatMap(([entry, each]) =>
         [flag, `${mcp.servers}.${name}.${key}.${entry}=${JSON.stringify(each)}`])
       : [flag, `${mcp.servers}.${name}.${key}=${JSON.stringify(value)}`]));
@@ -349,6 +385,13 @@ export function invocation(record: Served, start: StartDoc,
                                       /** The agent's skills' directories (`skillsOf`). */
                                       readonly skills: readonly string[];
                                       /**
+                                       * The folders its owner granted the run beyond their
+                                       * files, each handed as its record says
+                                       * (`cli.folders`) and all named in `FOLDERS_ENV`: a
+                                       * device's alone, none in a sandbox.
+                                       */
+                                      readonly folders: readonly string[];
+                                      /**
                                        * A run's hook, where its record has one: the patterns
                                        * of the tools it matches (none: no hook) and the
                                        * helper's runner, by its digest. Absent, none is
@@ -404,6 +447,15 @@ export function invocation(record: Served, start: StartDoc,
   if (door !== null) {
     env[DECIDE_ENV] = door.credential;
   }
+  // The folders handed below, named to the agent alike on every engine (`AGENTS.md` reads it).
+  env[FOLDERS_ENV] = JSON.stringify(options.folders);
+  // Its temporary files in its home, and its working files and its tools' caches in its agent's
+  // scratch, at every place alike, over the runner's own.
+  env["TMPDIR"] = homeTmp(home);
+  const scratch = scratchOf(options.layout, start.agent);
+  for (const [name, value] of Object.entries(SCRATCH_ENV)) {
+    env[name] = value.replaceAll("{scratch}", scratch);
+  }
   const banned = Object.keys(env).find((name) => forbids(forbidden, name));
   if (banned !== undefined) {
     throw new Error(`the run's credential forbids ${banned}`);
@@ -442,6 +494,7 @@ export function invocation(record: Served, start: StartDoc,
     ...each(credential?.argv ?? []),
     ...each(cli.engine.model_argv),
     ...each(start.unattended ? cli.unattended_argv : []),
+    ...options.folders.flatMap((folder) => folderArgv(cli.folders, folder, values)),
     ...each(cli.definition.native.argv ?? []),
     // The engine's own sources, narrowed alike on every run at its place: the definition
     // reaches it by argv alone (`ruled-skills.md`).

@@ -154,9 +154,11 @@ export const LAYERS: readonly Layer[] = Object.freeze([
                packages: ["@earendil-works/pi-ai", "@earendil-works/pi-codemode", "agents",
                           "cloudflare:workers", "node:buffer", "node:crypto"] },
       // The Worker↔runner wire: the Worker writes the documents the runner reads. E2B's
-      // transport and a bundle's install, never the tools' calls (`admin.ts`).
+      // transport and a bundle's install, never the tools' calls (`admin.ts`). Its objects'
+      // migration locks, which a new object is born from (`migrate`).
       sandbox: { may: ["platform/sandbox/runner/protocol.ts",
-                       "platform/sandbox/e2b/{transport,install}.ts"],
+                       "platform/sandbox/e2b/{transport,install}.ts",
+                       "platform/sandbox/migrations/*.json"],
                  packages: ["cloudflare:workers"] },
     },
   },
@@ -190,25 +192,29 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // Of the install's environments, only the PATH its runner runs on,
     // which the helper sets alike (`device-node.md`). Of the source records, only an engine's
     // sign-in page as its record pins it, which it checks again before the owner's browser
-    // opens it, and a refusal's words (`device-signin.md`).
+    // opens it, and a refusal's words (`device-signin.md`). Of the runner's folders, only which
+    // folder may be granted, against TinyAssets' own paths, asked as the owner picks one and
+    // again by each run as it starts (`desktop-folders.md`).
     name: "the desktop app",
     files: ["platform/desktop/app/**", ...NOT_TESTS],
     may: ["platform/desktop/app/**", "platform/desktop/runner/link.ts",
           "platform/desktop/runner/layout.ts", "platform/desktop/runner/device.ts",
-          "platform/desktop/runner/stop.ts", "platform/desktop/helper/paths.ts",
+          "platform/desktop/runner/stop.ts", "platform/desktop/runner/folders.ts",
+          "platform/desktop/helper/paths.ts",
           "platform/desktop/install/release.ts", "platform/desktop/install/system.ts",
           "platform/desktop/install/env.ts", "platform/sources/src/signin.ts",
           "platform/sources/src/served.ts", ...CONTRACT, ...NOT_TESTS],
     names: { "platform/desktop/runner/layout.ts": ["dataFolder", "deviceSystem"],
              "platform/desktop/runner/device.ts": ["Ask"],
              "platform/desktop/runner/stop.ts": ["END_MS"],
+             "platform/desktop/runner/folders.ts": ["grantRefused", "OwnPaths", "ownPaths"],
              "platform/desktop/install/release.ts": ["RELEASES_PAGE"],
              "platform/desktop/install/system.ts": ["DEVICE_OS", "InstallSystem", "systemOf"],
              "platform/desktop/install/env.ts": ["runnerPath"],
              "platform/sources/src/signin.ts": ["SIGNIN_REFUSALS", "signinShape"],
              "platform/sources/src/served.ts": ["servedRecord"] },
     packages: ["electron", "node:crypto", "node:events", "node:fs", "node:http", "node:net",
-               "node:os", "node:path", "node:timers", "node:url"],
+               "node:os", "node:path", "node:url"],
   },
   {
     // The device's protected install and its helper, run as root from the install
@@ -216,8 +222,9 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // the device key, starts the runner as its user, and holds its link and its pipe (the
     // runner's `link.ts` and `relay.ts`), stopping it within the bound the app's host keeps
     // (`stop.ts` `END_MS`). Of the runner's core, only where an engine's entry
-    // sits in a layout, the mark that says it is its record's install, and the kinds of
-    // `script` its system table names for a sign-in's terminal (`device-signin.md`). Its
+    // sits in a layout, the install every place installs an engine by
+    // (`engine-install-one.md`), and the kinds of `script` its system table names for a
+    // sign-in's terminal (`device-signin.md`). Its
     // release's builder builds the bundles a release carries, by the desktop's build (§13); its
     // checker, which runs where the release is attested, never.
     name: "the device's install and helper",
@@ -225,15 +232,17 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     may: ["platform/desktop/install/**", "platform/desktop/helper/**",
           "platform/desktop/runner/link.ts", "platform/desktop/runner/relay.ts",
           "platform/desktop/runner/stop.ts", "platform/sandbox/runner/core/layout.ts",
-          "platform/sandbox/runner/core/login.ts",
+          "platform/sandbox/runner/core/install.ts", "platform/sandbox/runner/core/login.ts",
           "platform/desktop/build/runner.mjs", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
     names: { "platform/desktop/runner/stop.ts": ["END_MS"],
-             "platform/sandbox/runner/core/layout.ts": ["engineBin", "markInstalled"],
+             "platform/sandbox/runner/core/layout.ts": ["engineBin"],
+             "platform/sandbox/runner/core/install.ts": ["installEngine", "InstallRecord",
+                                                         "removedTree"],
              "platform/sandbox/runner/core/login.ts": ["Terminal"],
              "platform/desktop/build/runner.mjs": ["build"] },
     packages: ["@sigstore/bundle", "@sigstore/protobuf-specs", "@sigstore/verify",
                "node:buffer", "node:child_process", "node:crypto", "node:fs", "node:net",
-               "node:path", "node:url"],
+               "node:path", "node:stream", "node:url"],
   },
   {
     // The device's runner, in the desktop app's utility process (`desktop/runner/main.ts`):
@@ -241,17 +250,20 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // the sandbox's. It takes the app's frames by message, so never the app's own modules, and
     // never the sandbox's shell (its root, users and envd commands); of the wire, only what
     // the core may take. Of the install's system table, only each system's entries, whose
-    // `script` runs a sign-in's terminal (`device-signin.md`). Of packages, Electron (its
+    // `script` runs a sign-in's terminal (`device-signin.md`); of its environments, only the
+    // PATH a runner runs on, which an engine's install checks its CLI on (`device-node.md`).
+    // Of packages, Electron (its
     // `net.fetch`, the app's network it sends by) and Node's own modules, never the sandbox's
     // sender's undici.
     name: "the device's runner",
     files: ["platform/desktop/runner/**", ...NOT_TESTS],
     may: ["platform/desktop/runner/**", "platform/sandbox/runner/core/**",
           "platform/sandbox/runner/protocol.ts", "platform/desktop/install/system.ts",
-          ...CONTRACT, ...SOURCES, ...NOT_TESTS],
+          "platform/desktop/install/env.ts", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
     names: { "platform/sandbox/runner/protocol.ts": ["COMMAND", "COMMAND_MS", "EXIT",
                                                      "HookCommand", "StartDoc"],
-             "platform/desktop/install/system.ts": ["SYSTEMS"] },
+             "platform/desktop/install/system.ts": ["SYSTEMS", "keychainPlist"],
+             "platform/desktop/install/env.ts": ["runnerPath"] },
     packages: ["electron", "node:child_process", "node:crypto", "node:events", "node:fs",
                "node:net", "node:os", "node:path", "node:readline", "node:stream"],
   },
@@ -333,14 +345,17 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     name: "the template",
     files: ["platform/sandbox/template/**", ...NOT_TESTS],
     may: ["platform/sandbox/template/**", "platform/sandbox/runner/**",
-          "platform/sandbox/e2b/**", "platform/ci/wrangler.ts", ...CONTRACT, ...SOURCES,
-          ...NOT_TESTS],
+          "platform/sandbox/e2b/**", "platform/ci/wrangler.ts",
+          "platform/sandbox/build/bundle.mjs", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
+    // Of the sandbox's build, only the image's install of its engines, which it stages.
+    names: { "platform/sandbox/build/bundle.mjs": ["engines"] },
     packages: ["node:child_process", "node:crypto", "node:fs", "node:module", "node:os",
                "node:path", "node:url", "node:util"],
   },
   {
     // The sandbox Worker's build (`wrangler.jsonc`'s `build.command`): the runner and
-    // the probes, by the workspace's esbuild, from entries it names by path, not by import.
+    // the probes, and the template's install of its engines (`image.ts`), by the workspace's
+    // esbuild, from entries it names by path, not by import.
     name: "the sandbox's build",
     files: ["platform/sandbox/build/**", ...NOT_TESTS],
     may: [],
@@ -364,9 +379,9 @@ export const LAYERS: readonly Layer[] = Object.freeze([
   },
   {
     // The starter's package, to count what it seeds, as the owner reads it; and the owner's
-    // files plane, bodies and collections, its schema and its index's ceiling, which the census
-    // writes each owner's rows and tree through, so what they take of the index is the object's
-    // own measure and never a copy of its charge (`shapes-census.md`).
+    // files plane, bodies and collections, its schema and lock, and its index's ceiling, which
+    // the census writes each owner's rows and tree through, so what they take of the index is
+    // the object's own measure and never a copy of its charge (`shapes-census.md`).
     name: "the importer",
     files: ["platform/import/**", "!platform/import/guards/**",
             "!platform/import/vitest.config.ts", ...NOT_TESTS],
@@ -374,7 +389,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
           "platform/deploy/cloudflare.ts",
           "platform/owner/src/starter-package.ts",
           "platform/owner/src/{authority,bodies,collections,files,gate,manifest}.ts",
-          "platform/owner/src/{schema,storage-full}.ts",
+          "platform/owner/src/{schema,storage-full}.ts", "platform/owner/migrations.json",
           ...NOT_TESTS],
     // Node's file system and SQLite: no process, no socket, no package.
     packages: ["node:crypto", "node:fs", "node:os", "node:path", "node:sqlite"],

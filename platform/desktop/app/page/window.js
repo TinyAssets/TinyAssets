@@ -180,8 +180,40 @@ function keepAwake(awake) {
       : act("Keep awake during runs", () => window.tinyassets.setKeepAwake(true))));
 }
 
+/**
+ * The folders of this computer the owner granted its runs (`folders.ts` `FoldersView`): each,
+ * why a run would go without it now, its Withdraw, and Grant a folder, which opens the system's
+ * own folder picker. The page names no path to grant: only the owner's pick there grants one.
+ */
+function grants(folders) {
+  return h("div", { class: "folders" },
+    h("p", {}, folders.folders.length === 0
+      ? "Folders granted to your agents here: none. A run here reaches none of your folders " +
+        "beyond your TinyAssets files."
+      : "Folders granted to your agents here:"),
+    folders.folders.map(({ folder, said: refused }) => h("div", { class: "folder" },
+      h("p", {}, h("code", {}, folder), " ",
+        act("Withdraw", () => window.tinyassets.withdrawFolder(folder), true)),
+      refused === null ? null
+        : h("p", { class: "bad" }, `A run here goes without it now: ${refused}`))),
+    folders.said === null ? null : h("p", { class: "bad", role: "alert" }, folders.said),
+    folders.value === null || folders.kept ? null : h("p", { class: "muted" },
+      "This computer has not kept them, so they last until you quit the app."),
+    h("p", {}, act("Grant a folder…", () => window.tinyassets.grantFolder())),
+    h("p", { class: "muted" }, "A run here reads and writes each folder you grant, as you " +
+      "would, so grant only folders you would let your agents change: what they write there, " +
+      "your other programs may open or run. Every other folder of yours stays out of its " +
+      "reach. A folder you withdraw is out " +
+      "of reach from the next run; a run already going keeps the folders it started with. The " +
+      "folders stay on this computer: they are never synced to TinyAssets or counted in your " +
+      "storage."),
+    h("p", { class: "muted" }, "On a Mac, the system may ask before a run reaches a folder " +
+      "such as Documents, Desktop or Downloads, or refuse it until you allow TinyAssets in " +
+      "System Settings, under Privacy & Security, Files and Folders."));
+}
+
 /** This computer's pairing: paired, being paired, or not, and the owner's acts on it. */
-function computer({ device, capacity, awake }, signedIn) {
+function computer({ device, capacity, awake, folders }, signedIn) {
   const title = h("h2", {}, "This computer");
   if (device.state === "pairing") {
     return h("section", {}, title,
@@ -203,6 +235,11 @@ function computer({ device, capacity, awake }, signedIn) {
       h("p", {}, act("Quit TinyAssets", () => window.tinyassets.quit(), true)),
       runsAtOnce(capacity),
       keepAwake(awake),
+      grants(folders),
+      h("p", { class: "muted" }, "A run here reaches your TinyAssets files, its engine's own " +
+        "folder, the folders you grant it above and the network, and none of your other " +
+        "folders: this computer's system keeps it there. Where it can't, this computer takes no " +
+        "runs, and TinyAssets says why under Your computers."),
       device.install === "proven"
         ? h("p", { class: "muted" }, "Your agents run here as you: the rule and hook files " +
           "they use are files on this computer, which you, and an agent you let edit files or " +
@@ -263,8 +300,8 @@ function computer({ device, capacity, awake }, signedIn) {
 
 /**
  * Each engine this computer's runner installs (`EngineRow`), by its state, and the owner's
- * Install where there is one to make: none while no runner runs here (unpaired, or the
- * protected copy's helper runs it, which installs its own).
+ * Install where there is one to make: none while no runner runs here (unpaired), nor where the
+ * protected copy's helper runs it, which installs its own (`installs` false).
  */
 const ENGINE = Object.freeze({
   installed: (row) => [`Installed (version ${row.version}).`, null],
@@ -342,7 +379,7 @@ function signin(row, report) {
       : act(`Sign in to ${row.name}`, () => window.tinyassets.signInEngine(row.engine)));
 }
 
-function engines({ engines: rows, signin: report }) {
+function engines({ engines: rows, installs, signin: report }) {
   if (rows === null || rows === undefined) {
     return null;
   }
@@ -355,8 +392,8 @@ function engines({ engines: rows, signin: report }) {
       const [said, label] = (ENGINE[row.state] ?? ENGINE.missing)(row);
       return h("div", { class: "engine" },
         h("p", {}, h("strong", {}, row.name), ` ${said}`),
-        label === null ? null : act(`${label} ${row.name}`,
-                                    () => window.tinyassets.installEngine(row.engine)),
+        label === null || !installs ? null
+          : act(`${label} ${row.name}`, () => window.tinyassets.installEngine(row.engine)),
         signin(row, report ?? null));
     }));
 }

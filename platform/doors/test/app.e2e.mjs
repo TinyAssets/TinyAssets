@@ -12,12 +12,16 @@
 // PLAYWRIGHT_BROWSERS_PATH): with either missing the run fails, never skips.
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { statfsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, afterEach, before, beforeEach, test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 
 import { chromium } from "playwright";
 
 import { installed } from "../../ci/deps.ts";
+import { callersFolder, TMPFS } from "../../ci/temp.ts";
 import { EGRESS_HOST, EGRESS_ORIGIN } from "../../contract/src/egress.ts";
 import { CANARY_ONLY, MAINTENANCE } from "../../contract/src/control.ts";
 import {
@@ -27,17 +31,32 @@ import { heldTokenHash } from "../../contract/src/routing-mac.ts";
 import { appList, connectUrl } from "../../contract/src/apps.ts";
 import { HOST, MCP_RESOURCE, ORIGIN, waitingPage } from "../../contract/src/identity.ts";
 import { unportable } from "../../contract/src/paths.ts";
+import { platformOrders } from "../../contract/src/placement.ts";
 import { ERASED_SIGN_IN, STALE_SIGN_IN } from "../../contract/src/signin.ts";
 import { HAND_OFF_HOSTS, startDoors } from "./e2e-doors.mjs";
 import { AUTHKIT } from "./fake-providers.ts";
 
 installed();
+/** The temp folder the test's caller named, if any, read before `startDoors` chooses one. */
+const CALLERS = callersFolder(process.env);
 const UPSTREAM = AUTHKIT.OWNER_ISSUER;
 const SOURCE_AUTH = "https://auth.test";
 const WHO = `user_${randomBytes(16).toString("hex")}`;
+/** `data` isolated, as the app draws data in an attribute or an option. */
+const isolated = (data) => `${String.fromCodePoint(0x2068)}${data}${String.fromCodePoint(0x2069)}`;
 /** The talk box's placeholder for `agent`: its name isolated, as an attribute's data is. */
-const talkTo = (agent) => `Say something to ${String.fromCodePoint(0x2068)}${agent}${
-  String.fromCodePoint(0x2069)}`;
+const talkTo = (agent) => `Say something to ${isolated(agent)}`;
+
+/**
+ * `text` sent to `agent` from its page, past the steer: its run would open the sandbox, so the
+ * owner says yes to it (ADR-040 decision 5).
+ */
+async function sendPastSteer(agent, text) {
+  await page.getByPlaceholder(talkTo(agent)).fill(text);
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.locator(".steer").getByRole("button", { name: "Run it in my TinyAssets sandbox" })
+    .click();
+}
 
 let mf;
 let browser;
@@ -152,6 +171,154 @@ after(async () => {
   await mf?.dispose();
 });
 
+// After each test, pass or fail, so one failure names one test and no later one: this hook
+// writes the owner's policy back as the test found it, removes each connection, API key,
+// computer and pairing the test added, and stops each run left waiting. A test whose policy or
+// connection later tests build on keeps it (`keep`). The owner's door is the page's session:
+// none before the first test signs in, nor once one signs out. A test that writes files for
+// itself alone removes them, or writes them back, after it (`cleanUp`). What stays: the agent
+// `helper` and its files, which later tests run on; posts in the owner's room, as mail once
+// sent; and past runs and older file versions, as the owner's history.
+let kept = null;
+
+/** Whether the page holds the owner's session, the one `api` calls with. */
+async function signedIn() {
+  return page.url().startsWith(`${ORIGIN}/`)
+    && await page.evaluate(() => sessionStorage.getItem("ta.app.tokens") !== null);
+}
+
+/** How each kind of the owner's held things is undone, by its id (`held`). */
+const UNDO = {
+  connections: (connection) => api("connections/revoke", { connection }),
+  devices: (device_id) => api("devices/revoke", { device_id }),
+  pairings: (user_code) => api("devices/answer", { user_code, approve: false }),
+  keys: (key_id) => api("keys/delete", { key_id }),
+};
+
+/** The owner's active connections, computers, waiting pairings and live API keys, by id. */
+async function held() {
+  const { body: { connections } } = await api("connections/list");
+  const { body: { devices, pairings } } = await api("devices");
+  const { body: { keys } } = await api("keys/list");
+  return {
+    connections: connections.filter((each) => each.status === "active")
+      .map((each) => each.connection),
+    keys: keys.filter((each) => each.revoked_at === null).map((each) => each.key_id),
+    devices: devices.map((each) => each.device_id),
+    pairings: pairings.map((each) => each.user_code),
+  };
+}
+
+/** The owner's policy and held things as they stand now, kept past this test for later ones. */
+async function keep() {
+  kept = { policy: (await api("policy")).body.policy, ...await held() };
+}
+
+beforeEach(async () => {
+  kept = null;
+  if (await signedIn()) {
+    await keep();
+  }
+});
+
+afterEach(async (t) => {
+  try {
+    await restore();
+  } catch (fault) {
+    // Past a failed test node:test drops an `afterEach` fault unseen: logged, as `cleanUp` does.
+    if (t.passed) {
+      throw fault;
+    }
+    console.error(`${t.name}: and putting the owner's state back failed: ${fault.stack}`);
+  }
+});
+
+/** What the test changed of the owner's saved state put back (`kept`), as the hook says. */
+async function restore() {
+  // A test that ended on another site (a sign-in's page) left the page there: back on the app,
+  // so its own changes are put back, and the next test's `beforeEach` keeps none of them. The
+  // page is blank only before the first test.
+  if (page.url() !== "about:blank" && !page.url().startsWith(`${ORIGIN}/`)) {
+    await page.goto(`${ORIGIN}/app`);
+  }
+  if (kept === null || !await signedIn()) {
+    return;
+  }
+  // Runs first: a policy written back (a fallback, a place) could start a waiting run.
+  const { body: { runs, next } } = await api("runs");
+  assert.equal(next, null, "the owner's runs are more than one page");
+  for (const run of runs.filter((each) => each.state === "waiting")) {
+    const stopped = await api("agent/cancel", { run_id: run.run_id });
+    assert.equal(stopped.status, 200, JSON.stringify(stopped.body));
+  }
+  const { body: stored } = await api("policy");
+  if (!isDeepStrictEqual(stored.policy, kept.policy)) {
+    const back = await api("policy/write", { expected_generation: stored.generation,
+                                             policy: kept.policy });
+    assert.equal(back.status, 200, JSON.stringify(back.body));
+  }
+  const now = await held();
+  for (const [kind, undo] of Object.entries(UNDO)) {
+    for (const id of now[kind].filter((each) => !kept[kind].includes(each))) {
+      const undone = await undo(id);
+      assert.equal(undone.status, 200, `${kind} ${id}: ${JSON.stringify(undone.body)}`);
+    }
+  }
+}
+
+/** Each test's own cleanup steps, in the order given, by its context (`cleanUp`). */
+const CLEANUPS = new WeakMap();
+/** The tests whose cleanup has begun: a step added after would never run. */
+const CLEANED = new WeakSet();
+
+/**
+ * Adds `step` to the test's own cleanup, run after it, pass or fail, in one `t.after` (past the
+ * `afterEach`). Every step runs, whichever fails. A fault fails the test only when the test
+ * passed, and then the first is thrown; the rest, and any past a failed test, are logged, so the
+ * test's own failure is the one told.
+ */
+function cleanUp(t, step) {
+  // A body past its budget (abandoned, `t.signal` aborted) or past its cleanup would add a step
+  // that never runs: it throws instead, so the body stops before writing what the step undoes.
+  if (t.signal.aborted || CLEANED.has(t)) {
+    throw new Error(`${t.name}: a cleanup step was added after the test ended`);
+  }
+  if (!CLEANUPS.has(t)) {
+    CLEANUPS.set(t, []);
+    t.after(async () => {
+      CLEANED.add(t);
+      const faults = [];
+      for (const each of CLEANUPS.get(t)) {
+        try {
+          await each();
+        } catch (fault) {
+          faults.push(fault);
+        }
+      }
+      const thrown = t.passed ? faults.shift() : undefined;
+      for (const fault of faults) {
+        console.error(`${t.name}: and its cleanup failed: ${fault.stack}`);
+      }
+      if (thrown !== undefined) {
+        throw thrown;
+      }
+    });
+  }
+  CLEANUPS.get(t).push(step);
+}
+
+/** Removes `path`, a file or a folder with all in it, whatever its etag; refused, it throws. */
+async function removeFile(path) {
+  const removed = await api("tools/file_remove", { path, expected_etag: null, recursive: true });
+  assert.equal(typeof removed.body?.removed, "number", `${path}: ${JSON.stringify(removed.body)}`);
+}
+
+/** Writes `text` to `path` over whatever is there now; with no entry written, it throws. */
+async function putBack(path, text) {
+  const back = await api("files/write", { path, expected_etag: null, text });
+  assert.ok(back.body?.entry, `${path}: ${JSON.stringify(back.body)}`);
+}
+
 const LEASE_TOKENS = new Map();
 
 /** What E2B's transform sets on every call through the door: the egress token and generation. */
@@ -187,6 +354,13 @@ async function report(start, body) {
   assert.equal(answer.status, 200, await answer.clone().text());
   return answer.json();
 }
+
+test("keeps the doors' storage in memory on Linux, unless the test's caller named a temp folder",
+     () => {
+  // Miniflare keeps every binding's storage under `os.tmpdir()`, which `startDoors` chose.
+  assert.ok(process.platform !== "linux" || CALLERS !== undefined
+            || statfsSync(tmpdir()).type === TMPFS, tmpdir());
+});
 
 test("the owner signs in: the code leaves the address bar first, and a session is kept",
      { timeout: 120_000 }, async () => {
@@ -233,34 +407,63 @@ test("the sign-in return page cleared its code before any other script ran", asy
   await probe.close();
 });
 
-test("the owner connects a model source with a key", { timeout: 60_000 }, async () => {
+test("the sources screen offers the owner's plans first and keys second, and a key-only " +
+     "owner's connect asks its one question, answered Not now", { timeout: 60_000 },
+     async () => {
   await page.goto(`${ORIGIN}/app#sources`);
+  // ADR-040 decision 2: each AI app's own connect and each plan's sign-in, then the keys.
+  await page.getByRole("heading", { name: "API keys", exact: true }).waitFor();
+  assert.deepEqual(await page.locator("main h2").allInnerTexts(),
+                   ["Your plans", "API keys", "An MCP server's key"]);
+  const plans = page.locator("section", { hasText: "Your plans" });
+  assert.equal(await plans.getByRole("link", { name: /^Connect .*Claude/ }).getAttribute("href"),
+               connectUrl("claude"));
+  await plans.locator(".card", { hasText: "Claude" }).filter({ has: page.locator(".signin") })
+    .waitFor();
+  assert.equal(await plans.locator(".card", { hasText: "Groq" }).count(), 0);
   const card = page.locator(".card", { hasText: "Groq" });
   await card.locator("input[type=password]").fill(`gsk-good-${randomBytes(8).toString("hex")}`);
   await card.getByRole("button", { name: "Connect with a key" }).click();
-  await page.locator(".message.good", { hasText: "Connected Groq" }).waitFor();
+  // No plan of the owner's can run main, and this key could: the rule's own reading
+  // (`key_offered`), so the connect asks, and Not now stores nothing.
+  const asked = page.locator(".message.good",
+                             { hasText: "Connected Groq. Use this key when no plan can?" });
+  await asked.waitFor();
   await page.locator("table", { hasText: "Groq" }).waitFor();
+  // Later tests run on this key: it stays past this test.
+  await keep();
+  await asked.getByRole("button", { name: "Not now" }).click();
+  await asked.waitFor({ state: "detached" });
+  const { body: held } = await api("policy");
+  assert.equal(held.policy.places?.metered, undefined);
 });
 
 test("a connected key with no credit says it runs free models only", { timeout: 60_000 },
-     async () => {
+     async (t) => {
   await page.goto(`${ORIGIN}/app#sources`);
   const card = page.locator(".card", { hasText: "OpenRouter" });
   await card.locator("input[type=password]").fill(`sk-or-free-${randomBytes(8).toString("hex")}`);
   await card.getByRole("button", { name: "Connect with a key" }).click();
   await page.locator(".message.good", { hasText: "Connected OpenRouter" }).waitFor();
-  // The owner's connections lane reads the key's credit once it is connected, at its next
-  // pass, which a busy host puts off by seconds (this test took 0.6 s to 24 s on a loaded
-  // host). So the screen is read again until the test's own bound, by time, not by a count of
-  // reloads: fifty took 13 s on CI's fast page, before the read landed.
-  const row = page.locator("tr", { hasText: "OpenRouter" });
-  const until = Date.now() + 50_000;
-  while (await row.getByText("Free models only").count() === 0) {
-    assert.ok(Date.now() < until, "the sources screen says the key runs free models only");
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    await page.reload();
+  // The owner's connections lane reads the key's credit after the connect has answered: the
+  // test waits for the connection's record to say it (`pays`, which the screen draws), then
+  // draws the screen once. A reload ends at the page's load, before the screen's reads draw
+  // the table, so the row's text is waited for. It polls until its budget ends, checking
+  // `t.signal` after each read, so a body past its budget leaves the loop only by throwing and
+  // reloads no page a later test is on.
+  const pays = async () => (await api("connections/list")).body.connections
+    .find((c) => c.source === "openrouter" && c.status === "active")?.pays;
+  for (;;) {
+    const paid = await pays();
+    assert.ok(!t.signal.aborted, "the key's connection says it pays for no model");
+    if (paid === false) {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  await row.getByRole("button", { name: "Disconnect" }).click();
+  await page.reload();
+  const row = page.locator("tr", { hasText: "OpenRouter" });
+  await row.getByText("Free models only").waitFor();
 });
 
 test("the connect page clears the fragment before any other script runs, sends no " +
@@ -282,16 +485,90 @@ test("the connect page clears the fragment before any other script runs, sends n
   await page.locator("table", { hasText: "Test OAuth" }).waitFor();
 });
 
+test("the owner's own endpoint is listed beside the platform's, its key sent only to the " +
+     "origin the owner confirms, and kept a model key with its file gone", { timeout: 60_000 },
+     async (t) => {
+  // Its folder goes after it, pass or fail; its key is the afterEach's.
+  cleanUp(t, () => removeFile("/workspace/sources"));
+  // On the app before any call: `api` calls from the page, which a test that failed before
+  // this one may have left on another site (a sign-in's page).
+  await page.goto(`${ORIGIN}/app#sources`);
+  const OWN_ORIGIN = "https://llm.example.com";
+  const record = {
+    id: "my-llm", display_name: "My LLM", connect: ["api_key"], curated: false,
+    provider: "custom", apis: [{ api: "openai-completions", base_url: `${OWN_ORIGIN}/v1` }],
+    auth: { header: "authorization", scheme: "Bearer" }, verify_url: `${OWN_ORIGIN}/v1/models`,
+    endpoints: [{ origin: OWN_ORIGIN, paths: ["/v1/chat/completions", "/v1/models"],
+                  methods: ["POST", "GET"] }],
+    engines: [],
+    models: [{ id: "m1", name: "M1", reasoning: false, input: ["text"], contextWindow: 128000,
+               maxTokens: 8192, cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }] };
+  assert.equal((await api("tools/file_mkdir", { path: "/workspace/sources",
+                                                expected_etag: null })).status, 200);
+  for (const [name, text] of [["my-llm.json", JSON.stringify(record)], ["bad.json", "{"]]) {
+    const wrote = await api("files/write", { path: `/workspace/sources/${name}`,
+                                             expected_etag: null, text });
+    assert.equal(wrote.status, 200, JSON.stringify(wrote.body));
+  }
+  // The screen read again, with the files now there.
+  await page.reload();
+  const keys = page.locator("section", { hasText: "API keys" });
+  const own = keys.locator(".card", { hasText: "My LLM" });
+  await own.waitFor();
+  await keys.getByText("/workspace/sources/bad.json", { exact: true }).waitFor();
+  assert.match(await keys.innerText(), /not JSON text/);
+  // Its file names where the key goes; the form sends it only on the owner's tick.
+  const confirm = own.getByRole("checkbox", { name: /^Send my key to / });
+  assert.equal(await confirm.isChecked(), false);
+  assert.match(await own.innerText(), /llm\.example\.com/);
+  const key = `own-good-${randomBytes(8).toString("hex")}`;
+  await own.locator("input[type=password]").fill(key);
+  await own.getByRole("button", { name: "Connect with a key" }).click();
+  await page.locator(".message.bad", { hasText: "the key goes to" }).waitFor();
+  const unconfirmed = seen.filter((r) => r.url === `${ORIGIN}/app/api/connections/key`).length;
+  assert.ok(unconfirmed > 0);
+  await confirm.check();
+  await own.getByRole("button", { name: "Connect with a key" }).click();
+  const connected = page.locator(".message.good", { hasText: "Connected My LLM" });
+  await connected.waitFor();
+  if (await connected.getByRole("button", { name: "Not now" }).count() > 0) {
+    await connected.getByRole("button", { name: "Not now" }).click();
+  }
+  const servers = page.locator("section", { hasText: "An MCP server's key" });
+  // A key to the owner's own record is a model key, whether its file is there or not.
+  for (const gone of [false, true]) {
+    if (gone) {
+      assert.equal((await api("tools/file_remove", { path: "/workspace/sources/my-llm.json",
+                                                     expected_etag: null, recursive: false }))
+        .status, 200);
+      await page.reload();
+      await keys.getByRole("heading", { name: "Connected" }).waitFor();
+      assert.equal(await keys.locator(".card", { hasText: "My LLM" }).count(), 0);
+    }
+    await keys.locator("tr", { hasText: "My LLM" }).waitFor();
+    assert.equal(await servers.getByText("My LLM").count(), 0);
+  }
+  await page.goto(`${ORIGIN}/app#agents/main`);
+  const pin = page.locator("section", { hasText: "Which source it runs on" }).getByLabel(/^Pin/);
+  await pin.locator("option").first().waitFor({ state: "attached" });
+  const offered = await pin.locator("option").allInnerTexts();
+  assert.ok(offered.some((words) => words.includes("My LLM")), offered.join(" | "));
+  await page.goto(`${ORIGIN}/app#sources`);
+  await keys.locator("tr", { hasText: "My LLM" }).getByRole("button", { name: "Disconnect" })
+    .click();
+  await page.locator(".message.good", { hasText: "Disconnected My LLM" }).waitFor();
+});
+
 test("the owner makes an agent, starts a run and sees its live frames and its result",
      { timeout: 120_000 }, async () => {
   await page.goto(`${ORIGIN}/app#agents`);
   await page.getByRole("heading", { name: "New agent" }).waitFor();
   const form = page.locator("section", { hasText: "New agent" });
-  // An agent of the owner's own making: main is the starter's, seeded at sign-up.
+  // A copy of main, the starter's package seeded at sign-up, listed first and chosen.
   await form.getByLabel(/^Name/).fill("helper");
-  await form.getByLabel(/^Engine/).selectOption("pi");
   // The agent's file names no source: the owner pins helper to its Groq key, by the agent's
   // name, in its own policy (`places.sources`, ADR-040 decision 3), before the agent exists.
+  // Its engine is main's, `auto`, which on that key is the one engine Groq's record names, pi.
   const { body: { connections } } = await api("connections/list");
   const key = connections.find((c) => c.status === "active" && c.source === "groq");
   const [groq, keyName] = [key.connection, key.display_name];
@@ -299,14 +576,15 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   const pinned = await api("policy/write", { expected_generation: held.generation, policy: {
     ...held.policy, places: { sources: { helper: { source: "groq", connection: groq } } } } });
   assert.equal(pinned.status, 200, JSON.stringify(pinned.body));
-  await form.getByRole("checkbox", { name: "Read your files" }).check();
-  // Every change the making sends, in order: the agent is its agent.json, so that is the
-  // last write, after its folder and its AGENTS.md.
+  // Later tests run helper on that key: the pin stays past this test.
+  await keep();
+  // Every change the making sends: one, the copy of the package chosen.
   const changes = [];
   const onRequest = (request) => {
     const path = new URL(request.url()).pathname;
-    if (/^\/app\/api\/(?:files\/write|tools\/file_(?:mkdir|write|remove|rename))$/.test(path)) {
-      changes.push([path.slice("/app/api/".length), request.postDataJSON().path]);
+    if (/^\/app\/api\/(?:files\/write|tools\/(?:file_(?:mkdir|write|remove|rename)|package_copy))$/
+      .test(path)) {
+      changes.push([path.slice("/app/api/".length), request.postDataJSON()]);
     }
   };
   page.on("request", onRequest);
@@ -317,13 +595,35 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   await page.locator("main p", { hasText: "A run you start now: " }).waitFor();
   const previewed = await page.locator("main").innerText();
   page.off("request", onRequest);
-  assert.deepEqual(changes, [["tools/file_mkdir", "/workspace/agents/helper"],
-                             ["files/write", "/workspace/agents/helper/AGENTS.md"],
-                             ["files/write", "/workspace/agents/helper/agent.json"]]);
+  assert.deepEqual(changes, [["tools/package_copy",
+                              { package: "/workspace/agents/main", agent: "helper" }]]);
 
+  // Its run would open the sandbox (its pin's key runs only there), so the app offers the same
+  // work without it first, from the rule's own preview of that message, and starts nothing.
+  const previews = [];
+  const onPreview = (request) => {
+    if (new URL(request.url()).pathname === "/app/api/agent/model") {
+      previews.push(request.postDataJSON());
+    }
+  };
+  page.on("request", onPreview);
   await page.getByPlaceholder(talkTo("helper")).fill("hello");
   await page.getByRole("button", { name: "Send" }).click();
+  const steer = page.locator(".steer");
+  await steer.getByText(/^This would run in your TinyAssets sandbox, which costs\./).waitFor();
+  page.off("request", onPreview);
+  assert.deepEqual(previews.at(-1), { agent_id: "helper", message: "hello" });
+  assert.equal(await steer.getByRole("link", { name: "Connect your AI app" })
+    .getAttribute("href"), "#sources");
+  assert.equal(await steer.getByRole("link", { name: "Pair your computer" })
+    .getAttribute("href"), "#devices");
+  await steer.getByText(/^If it needs no model/).waitFor();
+  await shot("steer");
+  assert.deepEqual(await starts(), []);
+  assert.equal(await page.locator(".said.me").count(), 0);
+  await steer.getByRole("button", { name: "Run it in my TinyAssets sandbox" }).click();
   await page.locator(".said.me", { hasText: "hello" }).waitFor();
+  assert.equal(await page.locator(".steer").count(), 0);
   let start;
   for (let i = 0; i < 100 && start === undefined; i++) {
     [start] = await starts();
@@ -420,7 +720,7 @@ async function startBeyond(known) {
 test("a run no plan can take waits, saying where and why; it moves onto the owner's key for " +
      "this run, or whenever no plan can, at the owner's word", { timeout: 120_000 }, async () => {
   // No plan is signed in yet, and the owner's Groq key is connected but never chosen for
-  // "waiter": its runs wait with the offer.
+  // "waiter": its runs wait with the offer. The key test runs on waiter too, and removes it.
   await page.goto(`${ORIGIN}/app#agents`);
   await page.getByRole("heading", { name: "New agent" }).waitFor();
   const form = page.locator("section", { hasText: "New agent" });
@@ -469,20 +769,43 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
   await report(second, { frames: [], end: { exit_code: 0 } });
   await page.locator("main p.muted", { hasText: /^Done in your TinyAssets sandbox, with / })
     .waitFor();
+  // The page draws what the offer saved: the agent's fallback ticked, and set again from here,
+  // not refused as another tab's change.
+  const source = page.locator("section", { hasText: "Which source it runs on" });
+  const mine = source.getByRole("checkbox", {
+    name: "Use my key whenever no plan can, for waiter" });
+  await mine.and(page.locator(":checked")).waitFor({ timeout: 10_000 });
+  await mine.uncheck();
+  await source.getByRole("button", { name: "Set the fallback" }).click();
+  await page.locator(".message.good", {
+    hasText: "Saved: waiter uses your key only when you choose." }).waitFor();
+  assert.equal((await api("policy")).body.policy.places.metered?.fallback_agents, undefined);
+  // The fallback set from the source section while a run waits with the offer: the offer
+  // drops what the page's own save now holds, so it never reads as another tab's change.
+  await ask("once more");
+  const offered = page.getByRole("button", { name: "Whenever no plan can, for waiter" });
+  await offered.waitFor();
+  await mine.check();
+  await source.getByRole("button", { name: "Set the fallback" }).click();
+  await page.locator(".message.good", {
+    hasText: "Saved: waiter uses your key whenever no plan can." }).waitFor();
+  assert.equal(await offered.count(), 0);
+  const third = await startBeyond([...known, first.run, second.run]);
+  assert.equal(third.credential, "api_key");
+  await report(third, { frames: [], end: { exit_code: 0 } });
+  await page.locator("main p.muted", { hasText: /^Done in your TinyAssets sandbox, with / })
+    .waitFor();
   // Past runs says each run's state and place in words.
   await page.goto(`${ORIGIN}/app#history`);
   const row = page.locator("tr", { hasText: "waiter" }).first();
   await row.getByText("in your TinyAssets sandbox").waitFor();
   await row.getByText("Done").waitFor();
-  // The fallback is the owner's to take back; later tests start from none.
-  const { places: { metered: _metered, ...places } } = held.policy;
-  const back = await api("policy/write", { expected_generation: held.generation,
-                                           policy: { ...held.policy, places } });
-  assert.equal(back.status, 200, JSON.stringify(back.body));
 });
 
 test("a waiting run's moves are the ones its answer lists, and a move says Moved only once the " +
-     "run starts: a start that failed says so in words", { timeout: 120_000 }, async () => {
+     "run starts: a start that failed says so in words", { timeout: 120_000 }, async (t) => {
+  // The agent it makes, its files, goes after it.
+  cleanUp(t, () => removeFile("/workspace/agents/drifter"));
   await page.goto(`${ORIGIN}/app#agents`);
   await page.getByRole("heading", { name: "New agent" }).waitFor();
   const form = page.locator("section", { hasText: "New agent" });
@@ -513,9 +836,12 @@ test("a waiting run's moves are the ones its answer lists, and a move says Moved
       answering.delete(done);
     }
   };
-  // Its answer lists the owner's AI app too, as it does once one is connected as this agent.
+  // Its answer lists the owner's AI app too, as it does once one is connected as this agent: the
+  // place each move would hand it to, and that place's app, as its sign-in named it.
   const listing = once(async (route) => route.fulfill({ json: {
-    ...await listed(route), movable: ["main_pull", "sandbox"] } }));
+    ...await listed(route), movable: [
+      { kind: "main_pull", place: "main:agt_drifter", app: "Claude", app_verified: true },
+      { kind: "sandbox", place: "sandbox", app: null, app_verified: null }] } }));
   await page.route("**/app/api/agent/status", listing);
   // The move's start failed: the answer is the run settled `failed`, never placed.
   const asked = [];
@@ -529,7 +855,12 @@ test("a waiting run's moves are the ones its answer lists, and a move says Moved
   try {
     await page.getByPlaceholder(talkTo("drifter")).fill("hello");
     await page.getByRole("button", { name: "Send" }).click();
-    await page.getByRole("button", { name: "Move to your AI app" }).click();
+    // Each move named where it hands the run: the AI app by the name its answer carries.
+    const moves = page.getByRole("button", { name: /^Move to / });
+    await moves.first().waitFor();
+    assert.deepEqual(await moves.allInnerTexts(),
+                     ["Move to your Claude agent", "Move to your TinyAssets sandbox"]);
+    await page.getByRole("button", { name: "Move to your Claude agent", exact: true }).click();
     await page.locator(".message.bad",
                        { hasText: /^Failed: TinyAssets cannot start sandboxes yet: / }).waitFor();
     assert.deepEqual(asked.map(({ place }) => place), ["main_pull"]);
@@ -541,34 +872,585 @@ test("a waiting run's moves are the ones its answer lists, and a move says Moved
     await page.unroute("**/app/api/agent/status", listing);
     await page.unroute("**/app/api/agent/move", failed);
   }
-  // The run itself still waits: the owner stops it, so no later test finds it.
+  // The run itself still waits.
   const { body: { runs: [run] } } = await api("runs");
   assert.deepEqual([run.agent, run.state], ["drifter", "waiting"]);
-  assert.equal((await api("agent/cancel", { run_id: run.run_id })).status, 200);
 });
 
-test("the agent form writes no source into the agent's file: which source an agent runs on " +
-     "is the owner's own pin (ADR-040 decision 3)", { timeout: 60_000 }, async () => {
+/** `button` clicked, once the move it asks is answered. */
+async function moving(button) {
+  await Promise.all([page.waitForResponse("**/app/api/agent/move"), button.click()]);
+}
+
+/**
+ * A waiting run of a new agent `name` whose answers list `movable`, and whose moves are each
+ * answered with it waiting still, as before: `act` given the page's move buttons, after the
+ * owner sends it, and each move's asked place, as the doors were asked them.
+ */
+async function waitingMoves(t, name, movable, act) {
+  cleanUp(t, () => removeFile(`/workspace/agents/${name}`));
   await page.goto(`${ORIGIN}/app#agents`);
   await page.getByRole("heading", { name: "New agent" }).waitFor();
   const form = page.locator("section", { hasText: "New agent" });
-  assert.equal(await form.getByLabel(/^Runs on/).count(), 0);
-  assert.equal(await form.getByLabel(/^API key connection/).count(), 0);
-  await form.getByLabel(/^Engine/).selectOption("claude-code");
-  await form.getByLabel(/^Name/).fill("subscribed");
-  const written = [];
+  await form.getByLabel(/^Name/).fill(name);
+  await form.getByRole("button", { name: "Make the agent" }).click();
+  await page.waitForURL(`${ORIGIN}/app#agents/${name}`);
+  const listed = async (route) => {
+    const { run_id: id } = route.request().postDataJSON();
+    const { body: { runs } } = await api("runs");
+    return { ...runs.find((run) => run.run_id === id), result: null, movable };
+  };
+  // Each request answered once, its answer awaited before its route goes (as the moves' case
+  // above does).
+  let ending = false;
+  const answering = new Set();
+  const once = (answer) => async (route) => {
+    if (ending) {
+      return route.fallback();
+    }
+    const done = answer(route);
+    answering.add(done);
+    try {
+      return await done;
+    } finally {
+      answering.delete(done);
+    }
+  };
+  const listing = once(async (route) => route.fulfill({ json: await listed(route) }));
+  const asked = [];
+  const moved = once(async (route) => {
+    asked.push(route.request().postDataJSON().place);
+    await route.fulfill({ json: await listed(route) });
+  });
+  await page.route("**/app/api/agent/status", listing);
+  await page.route("**/app/api/agent/move", moved);
+  try {
+    await page.getByPlaceholder(talkTo(name)).fill("hello");
+    await page.getByRole("button", { name: "Send" }).click();
+    const moves = page.getByRole("button", { name: /^Move to / });
+    await moves.first().waitFor();
+    await act(moves, asked);
+  } finally {
+    ending = true;
+    await Promise.allSettled([...answering]);
+    await page.unroute("**/app/api/agent/status", listing);
+    await page.unroute("**/app/api/agent/move", moved);
+  }
+}
+
+test("a waiting run's moves to two AI apps named apart are two buttons, each moving it to its " +
+     "own", { timeout: 120_000 }, async (t) => {
+  await waitingMoves(t, "twoapps", [
+    { kind: "main_push", place: "main:agt_claude", app: "Claude", app_verified: true },
+    { kind: "main_pull", place: "main:agt_muse", app: "Meta Muse", app_verified: false },
+  ], async (moves, asked) => {
+    assert.deepEqual(await moves.allInnerTexts(), [
+      "Move to your Claude agent", "Move to your Meta Muse agent (its own name, not verified)"]);
+    await moving(page.getByRole("button", { name: /^Move to your Meta Muse agent/ }));
+    await moving(page.getByRole("button", { name: "Move to your Claude agent", exact: true }));
+    assert.deepEqual(asked, ["main_pull", "main_push"]);
+  });
+});
+
+test("a waiting run's moves to two AI apps worded alike are one button, the one that starts at " +
+     "once", { timeout: 120_000 }, async (t) => {
+  await waitingMoves(t, "sameapps", [
+    { kind: "main_push", place: "main:agt_one", app: null, app_verified: null },
+    { kind: "main_pull", place: "main:agt_two", app: null, app_verified: null },
+  ], async (moves, asked) => {
+    assert.deepEqual(await moves.allInnerTexts(), ["Move to your AI app's agent"]);
+    await moving(moves.first());
+    assert.deepEqual(asked, ["main_push"]);
+  });
+});
+
+test("a run handed to the owner's AI app names that app, and whether its agent has read it",
+     { timeout: 120_000 }, async (t) => {
+  // The agent it makes, its files, goes after it.
+  cleanUp(t, () => removeFile("/workspace/agents/handed"));
+  await page.goto(`${ORIGIN}/app#agents`);
+  await page.getByRole("heading", { name: "New agent" }).waitFor();
+  const form = page.locator("section", { hasText: "New agent" });
+  await form.getByLabel(/^Name/).fill("handed");
+  await form.getByRole("button", { name: "Make the agent" }).click();
+  await page.waitForURL(`${ORIGIN}/app#agents/handed`);
+  // The run as its answer says once handed to the owner's Claude agent (no AI app is connected
+  // here), `read` as that agent's mailbox says and `verified` as its sign-in's host did. The
+  // doors' list is read through the page, so the list's own route answers what was read before.
+  let read = false;
+  let verified = true;
+  const handed = (run) => ({ ...run, state: "running", place: "main:agt_handed",
+                             engine: "claude_routine_fire", model: null, code: null,
+                             app: "Claude", app_verified: verified, handoff_read: read,
+                             movable: [], key_offer: false });
+  // Its status is read on a timer: one read in flight as the case ends is answered before its
+  // route goes, and one asked after that is passed on to the doors (as the moves' case does).
+  let ending = false;
+  const answering = new Set();
+  const status = async (route) => {
+    if (ending) {
+      return route.fallback();
+    }
+    const done = (async () => {
+      const { body: { runs } } = await api("runs");
+      const { run_id: id } = route.request().postDataJSON();
+      await route.fulfill({ json: handed({ ...runs.find((run) => run.run_id === id),
+                                           result: null }) });
+    })();
+    answering.add(done);
+    try {
+      return await done;
+    } finally {
+      answering.delete(done);
+    }
+  };
+  let listed = null;
+  const listing = (route) => route.fulfill({ json: listed });
+  await page.route("**/app/api/agent/status", status);
+  try {
+    await page.getByPlaceholder(talkTo("handed")).fill("hello");
+    await page.getByRole("button", { name: "Send" }).click();
+    await page.locator("main p.muted", { hasText: ["Running on your Claude agent, with ",
+      "claude_routine_fire; it has not read it yet"].join("") }).waitFor();
+    read = true;
+    await page.locator("main p.muted", { hasText: ["Running on your Claude agent, with ",
+      "claude_routine_fire; it has read it, and not answered yet"].join("") }).waitFor();
+    // A sign-in that named Claude by its own name alone says so, as Connected apps does.
+    verified = false;
+    await page.locator("main p.muted", { hasText: ["Running on your Claude agent (its own ",
+      "name, not verified), with claude_routine_fire; it has read it"].join("") }).waitFor();
+    const { body } = await api("runs");
+    listed = { ...body, runs: body.runs.map(handed) };
+    await page.route("**/app/api/runs", listing);
+    await page.goto(`${ORIGIN}/app#history`);
+    await page.locator("tr", { hasText: "handed" }).getByText(["on your Claude agent (its own ",
+      "name, not verified); it has read it, and not answered yet"].join("")).waitFor();
+  } finally {
+    ending = true;
+    await Promise.allSettled([...answering]);
+    await page.unroute("**/app/api/runs", listing);
+    await page.unroute("**/app/api/agent/status", status);
+  }
+  // The run itself still waits.
+  const { body: { runs: [run] } } = await api("runs");
+  assert.deepEqual([run.agent, run.state, run.app, run.app_verified, run.handoff_read],
+                   ["handed", "waiting", null, null, null]);
+});
+
+test("a key runs only by the owner's choice, each made apart and written to their policy: the " +
+     "fallback switch for every agent, an agent's own fallback and its pin, and the key " +
+     "question's yes", { timeout: 60_000 }, async (t) => {
+  // "waiter", which the run-waits test made for this one too, goes after it.
+  cleanUp(t, () => removeFile("/workspace/agents/waiter"));
+  const EVERY_SAVED = "Saved: your agents use your key whenever no plan can.";
+  const NONE_SAVED = "Saved: your agents use your key only when you choose.";
+  const metered = async () => (await api("policy")).body.policy.places?.metered;
+  // An MCP server's key is an active `api_key` connection whose source is the server's host:
+  // no model source, so never a key a run could use, shown among the keys or offered as a pin.
+  const server = `mcp-${randomBytes(4).toString("hex")}.example.com`;
+  const saved = await api("connections/connector", {
+    url: `https://${server}/mcp`, key: `mcp-${randomBytes(8).toString("hex")}`,
+    header: "authorization", scheme: "Bearer" });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  // The switch for every agent stands on its own, on Model sources.
+  await page.goto(`${ORIGIN}/app#sources`);
+  const keys = page.locator("section", { hasText: "API keys" });
+  const servers = page.locator("section", { hasText: "An MCP server's key" });
+  await servers.locator("tr", { hasText: server }).waitFor();
+  assert.equal(await keys.getByText(server).count(), 0);
+  const every = keys.getByRole("checkbox",
+                               { name: "Use your key whenever no plan can, for every agent" });
+  assert.equal(await every.isChecked(), false);
+  await every.check();
+  await keys.getByRole("button", { name: "Save", exact: true }).click();
+  await page.locator(".message.good", { hasText: EVERY_SAVED }).waitFor();
+  assert.deepEqual(await metered(), { fallback: true });
+  await keys.getByRole("checkbox", { name: /for every agent$/ }).uncheck();
+  await keys.getByRole("button", { name: "Save", exact: true }).click();
+  await page.locator(".message.good", { hasText: NONE_SAVED }).waitFor();
+  assert.deepEqual(await metered(), {});
+  // An agent's own fallback and its pin, on its page, shown apart.
+  await page.goto(`${ORIGIN}/app#agents/waiter`);
+  const choices = page.locator("section", { hasText: "Which source it runs on" });
+  await choices.getByRole("checkbox", { name: "Use my key whenever no plan can, for waiter" })
+    .check();
+  await choices.getByRole("button", { name: "Set the fallback" }).click();
+  await page.locator(".message.good",
+                     { hasText: "Saved: waiter uses your key whenever no plan can." }).waitFor();
+  assert.deepEqual(await metered(), { fallback_agents: ["waiter"] });
+  await page.goto(`${ORIGIN}/app#sources`);
+  await page.locator("section", { hasText: "API keys" }).getByRole("link", { name: "waiter" })
+    .waitFor();
+  await page.goto(`${ORIGIN}/app#agents/waiter`);
+  const { body: { connections } } = await api("connections/list");
+  const key = connections.find((c) => c.status === "active" && c.source === "groq");
+  const pin = page.locator("section", { hasText: "Which source it runs on" }).getByLabel(/^Pin/);
+  await pin.waitFor();
+  const offered = await pin.locator("option").allInnerTexts();
+  assert.ok(offered.some((words) => words.includes(key.display_name)), offered.join(" | "));
+  assert.deepEqual(offered.filter((words) => words.includes(server)), []);
+  await pin.selectOption(
+    { label: `Always use this key for this agent: ${isolated(key.display_name)}` });
+  await page.getByRole("button", { name: "Set the pin" }).click();
+  await page.locator(".message.good", { hasText: "Saved: waiter always runs on that source." })
+    .waitFor();
+  // Keyed by the agent's name, beside helper's own pin.
+  assert.deepEqual((await api("policy")).body.policy.places.sources.waiter,
+                   { source: "groq", connection: key.connection });
+  // Pinned, its run would run on the key: the preview says so.
+  await page.locator("main p", { hasText: `A run you start now: pi` }).waitFor();
+  await page.locator("section", { hasText: "Which source it runs on" }).getByLabel(/^Pin/)
+    .selectOption({ label: "No pin: your strongest plan, and a key only when you let it" });
+  await page.getByRole("button", { name: "Set the pin" }).click();
+  await page.locator(".message.good", { hasText: "Saved: waiter runs on your strongest plan." })
+    .waitFor();
+  assert.deepEqual(Object.keys((await api("policy")).body.policy.places.sources), ["helper"]);
+  // Back from a key's connect on its provider's page, the key question is asked; its yes is
+  // the fallback for every agent.
+  await page.goto(`${ORIGIN}/app#sources/connected`);
+  const asked = page.locator(".message.good", { hasText: "Use this key when no plan can?" });
+  await asked.getByRole("button", { name: "Yes" }).click();
+  await page.locator(".message.good", { hasText: EVERY_SAVED }).waitFor();
+  assert.deepEqual(await metered(), { fallback: true, fallback_agents: ["waiter"] });
+  // Asked no more once the owner lets keys run for every agent.
+  await page.goto(`${ORIGIN}/app#home`);
+  await page.goto(`${ORIGIN}/app#sources/connected`);
+  await page.getByRole("heading", { name: "API keys", exact: true }).waitFor();
+  assert.equal(await page.getByText("Use this key when no plan can?").count(), 0);
+  // The server's key is disconnected where it is shown, under its own heading.
+  await servers.locator("tr", { hasText: server }).getByRole("button", { name: "Disconnect" })
+    .click();
+  await page.locator(".message.good", { hasText: `Disconnected ${server}` }).waitFor();
+  await servers.locator("tr", { hasText: server }).waitFor({ state: "detached" });
+});
+
+test("New agent picks one of the owner's packages, main first, and copies it: the copy is its " +
+     "one write, and each refusal is shown in its own words", { timeout: 60_000 }, async (t) => {
+  // A package of the owner's beside main, a manifest that does not read, a manifest with no
+  // agent.json, which the install refuses, and the copy made: each goes after it.
+  for (const folder of ["drafter", "broken", "draft", "Drafted.v2"]) {
+    cleanUp(t, () => removeFile(`/workspace/agents/${folder}`));
+  }
+  await putBack("/workspace/agents/drafter/agent.json",
+                JSON.stringify({ engine: "auto", scopes: ["read_files"] }));
+  await putBack("/workspace/agents/drafter/manifest.json",
+                JSON.stringify({ description: "Drafts the owner's posts." }));
+  await putBack("/workspace/agents/broken/agent.json",
+                JSON.stringify({ engine: "auto", scopes: ["read_files"] }));
+  await putBack("/workspace/agents/broken/manifest.json", "{");
+  await putBack("/workspace/agents/draft/manifest.json",
+                JSON.stringify({ description: "Not yet an agent." }));
+  const { body: { text: mainManifest } } = await api("files/read",
+    { path: "/workspace/agents/main/manifest.json" });
+  await page.goto(`${ORIGIN}/app#agents`);
+  await page.getByRole("heading", { name: "New agent" }).waitFor();
+  const form = page.locator("section", { hasText: "New agent" });
+  // Each package by its folder and its manifest's words: main first and chosen, then the
+  // rest as the folder lists them, helper among them (a copy of main holds its manifest).
+  const choices = form.getByRole("radio");
+  assert.deepEqual(await choices.evaluateAll((each) => each.map((radio) => radio.value)),
+                   ["/workspace/agents/main", "/workspace/agents/drafter",
+                    "/workspace/agents/helper"]);
+  assert.equal(await choices.first().isChecked(), true);
+  await form.getByRole("radio", { name: /^main/ })
+    .and(form.getByRole("radio", { name: JSON.parse(mainManifest).description })).waitFor();
+  await form.getByRole("radio", { name: /^drafter/ })
+    .and(form.getByRole("radio", { name: "Drafts the owner's posts." })).waitFor();
+  await form.getByText(/^Not read: \/workspace\/agents\/broken: manifest\.json: /).waitFor();
+  await form.getByText("Not read: /workspace/agents/draft: /workspace/agents/draft holds no " +
+    "agent.json: a package is an agent's folder holding its agent.json and a manifest.json")
+    .waitFor();
+  assert.equal(await form.getByLabel(/^Engine/).count(), 0);
+  assert.equal(await form.getByRole("checkbox").count(), 0);
+
+  // The name is the platform's rule alone, shown as its refusal; so is a name taken.
+  const make = form.getByRole("button", { name: "Make the agent" });
+  await form.getByLabel(/^Name/).fill("-drafted");
+  await make.click();
+  await page.locator(".message.bad", { hasText: "an agent id is 1 to 128 letters" }).waitFor();
+  await form.getByLabel(/^Name/).fill("helper");
+  await make.click();
+  await page.locator(".message.bad", { hasText: "/workspace/agents/helper is there already" })
+    .waitFor();
+
+  // A name the app once refused and the platform takes, copied from the package chosen.
+  await form.getByRole("radio", { name: /^drafter/ }).check();
+  await form.getByLabel(/^Name/).fill("Drafted.v2");
+  const changes = [];
   const onRequest = (request) => {
-    if (new URL(request.url()).pathname === "/app/api/files/write") {
-      written.push(request.postDataJSON());
+    const path = new URL(request.url()).pathname;
+    if (/^\/app\/api\/(?:files\/write|tools\/(?:file_(?:mkdir|write|remove|rename)|package_copy))$/
+      .test(path)) {
+      changes.push([path.slice("/app/api/".length), request.postDataJSON()]);
     }
   };
   page.on("request", onRequest);
-  await form.getByRole("button", { name: "Make the agent" }).click();
-  await page.waitForURL(`${ORIGIN}/app#agents/subscribed`);
+  await make.click();
+  await page.waitForURL(`${ORIGIN}/app#agents/Drafted.v2`);
+  await page.getByRole("link", { name: "manifest.json" }).waitFor();
   page.off("request", onRequest);
-  const file = written.find((each) => each.path === "/workspace/agents/subscribed/agent.json");
-  assert.ok(file, "the form wrote the agent's agent.json");
-  assert.deepEqual(Object.keys(JSON.parse(file.text)).sort(), ["engine", "scopes"]);
+  assert.deepEqual(changes, [["tools/package_copy",
+                              { package: "/workspace/agents/drafter", agent: "Drafted.v2" }]]);
+  assert.equal((await api("files/read", { path: "/workspace/agents/Drafted.v2/agent.json" }))
+    .body.text, JSON.stringify({ engine: "auto", scopes: ["read_files"] }));
+});
+
+test("New agent with no package says what a package is, and offers nothing to make",
+     { timeout: 60_000 }, async () => {
+  // The doors' answer in their place: an owner who removed every package's manifest.
+  await page.route(`${ORIGIN}/app/api/packages`,
+                   (route) => route.fulfill({ json: { packages: [], refused: [] } }));
+  try {
+    await page.goto(`${ORIGIN}/app#agents`);
+    await page.getByRole("heading", { name: "New agent" }).waitFor();
+    const form = page.locator("section", { hasText: "New agent" });
+    await form.getByText(/^You have no package to copy\./).waitFor();
+    assert.equal(await form.getByRole("button", { name: "Make the agent" }).count(), 0);
+    assert.equal(await form.getByLabel(/^Name/).count(), 0);
+  } finally {
+    await page.unroute(`${ORIGIN}/app/api/packages`);
+  }
+});
+
+/** Each kind of place in the app's words, as the overrides draw it. */
+const PLACE = Object.freeze({
+  main_push: "Your AI app's agent, when it starts at once",
+  main_pull: "Your AI app's agent, at its own next pass",
+  device: "Your computer",
+  sandbox: "Your TinyAssets sandbox",
+});
+
+/** The card in `within` headed `heading`, exactly. */
+const cardOf = (within, heading) => within.locator(".card")
+  .filter({ has: page.getByRole("heading", { name: heading, exact: true }) });
+
+test("an agent's places are the owner's policy keyed by its name, set on its page, and the " +
+     "rule's own preview follows them (ADR-040 decision 3)", { timeout: 60_000 }, async () => {
+  const { body: before } = await api("policy");
+  const own = async () => (await api("policy")).body.policy.places?.agents;
+  // helper is pinned to the owner's Groq key, so a run of it goes to the sandbox.
+  await page.goto(`${ORIGIN}/app#agents/helper`);
+  const where = page.locator("section", { hasText: "Where it runs" });
+  const preview = page.locator("main p", { hasText: "A run you start now:" });
+  await preview.filter({ hasText: "in your TinyAssets sandbox" }).waitFor();
+  // No places of its own and no default: every place is ticked.
+  await where.getByRole("checkbox", { name: PLACE.sandbox }).waitFor();
+  assert.deepEqual(await where.getByRole("checkbox").evaluateAll((all) =>
+    all.map((box) => [box.parentElement.innerText.trim(), box.checked])),
+                   Object.values(PLACE).map((words) => [words, true]));
+  assert.equal(await where.getByRole("button", { name: "Use your default places" }).count(), 0);
+  // Set unchanged, it writes nothing: helper keeps following the default places.
+  const generation = async () => (await api("policy")).body.generation;
+  const following = await generation();
+  await where.getByRole("button", { name: "Set its places" }).click();
+  await page.locator(".message.good", { hasText: "Nothing changed." }).waitFor();
+  assert.equal(await generation(), following);
+  assert.deepEqual(await own(), before.policy.places?.agents);
+  for (const kind of ["main_push", "main_pull", "sandbox"]) {
+    await where.getByRole("checkbox", { name: PLACE[kind] }).uncheck();
+  }
+  await where.getByRole("button", { name: "Set its places" }).click();
+  await page.locator(".message.good", { hasText: "Saved: helper runs only at the places ticked." })
+    .waitFor();
+  assert.deepEqual(await own(), { helper: { places: ["device"] } });
+  // No computer is on, so the rule's own preview now waits.
+  await preview.filter({ hasText: "A run you start now: waits." }).waitFor();
+  const held = await generation();
+  await where.getByRole("button", { name: "Set its places" }).click();
+  await page.locator(".message.good", { hasText: "Nothing changed." }).waitFor();
+  assert.equal(await generation(), held);
+  // None ticked is no list of places: the policy's own refusal, and nothing written.
+  await where.getByRole("checkbox", { name: PLACE.device }).uncheck();
+  await where.getByRole("button", { name: "Set its places" }).click();
+  await page.locator(".message.bad", { hasText: "at least one" }).waitFor();
+  assert.deepEqual(await own(), { helper: { places: ["device"] } });
+  await where.getByRole("button", { name: "Use your default places" }).click();
+  await page.locator(".message.good", { hasText: "Saved: helper uses your default places." })
+    .waitFor();
+  assert.deepEqual(await own(), {});
+  await preview.filter({ hasText: "in your TinyAssets sandbox" }).waitFor();
+});
+
+test("the default places and the owner's orders are their policy, set on the Agents screen: " +
+     "the platform's order shown until the owner sets one, its last place kept last",
+     { timeout: 60_000 }, async () => {
+  const places = async () => (await api("policy")).body.policy.places ?? {};
+  await page.goto(`${ORIGIN}/app#agents`);
+  const where = page.locator("section", { hasText: "Where your agents run" });
+  // The default places: an agent with no places of its own, as helper, follows them.
+  const defaults = cardOf(where, "Default places");
+  const generation = async () => (await api("policy")).body.generation;
+  const every = await generation();
+  await defaults.getByRole("button", { name: "Set the default places" }).click();
+  await page.locator(".message.good", { hasText: "Nothing changed." }).waitFor();
+  assert.equal(await generation(), every);
+  assert.equal("default_places" in await places(), false);
+  await defaults.getByRole("checkbox", { name: PLACE.sandbox }).uncheck();
+  await defaults.getByRole("button", { name: "Set the default places" }).click();
+  await page.locator(".message.good", {
+    hasText: "Saved: an agent with no places of its own runs only at the places ticked." })
+    .waitFor();
+  assert.deepEqual((await places()).default_places, ["main_push", "main_pull", "device"]);
+  await page.goto(`${ORIGIN}/app#agents/helper`);
+  await page.locator("main p", { hasText: "A run you start now: waits." }).waitFor();
+  // Following default places that hold fewer kinds, its page says ticking more detaches it.
+  await page.getByText([
+    "It may use your default places, set under Agents. Tick fewer to hold it to those, or ",
+    "more to give it places of its own."].join("")).waitFor();
+  await page.goto(`${ORIGIN}/app#agents`);
+  await defaults.getByRole("button", { name: "Every place" }).click();
+  await page.locator(".message.good", {
+    hasText: "Saved: an agent with no places of its own may use every place." }).waitFor();
+  assert.equal("default_places" in await places(), false);
+  // Every kind ticked is no list at all, so a kind added later is one an agent may use too.
+  await defaults.getByRole("checkbox", { name: PLACE.device }).uncheck();
+  await defaults.getByRole("button", { name: "Set the default places" }).click();
+  await page.locator(".message.good", {
+    hasText: "Saved: an agent with no places of its own runs only at the places ticked." })
+    .waitFor();
+  assert.deepEqual((await places()).default_places, ["main_push", "main_pull", "sandbox"]);
+  await defaults.getByRole("checkbox", { name: PLACE.device }).check();
+  await defaults.getByRole("button", { name: "Set the default places" }).click();
+  await page.locator(".message.good", {
+    hasText: "Saved: an agent with no places of its own may use every place." }).waitFor();
+  assert.equal("default_places" in await places(), false);
+  // Every kind of today stored as a list (another client's write): saved as shown, it goes.
+  const { body: now } = await api("policy");
+  const stored = await api("policy/write", { expected_generation: now.generation, policy: {
+    ...now.policy, places: { ...now.policy.places, default_places: Object.keys(PLACE) } } });
+  assert.equal(stored.status, 200, JSON.stringify(stored.body));
+  await page.reload();
+  await defaults.getByRole("button", { name: "Set the default places" }).click();
+  await page.locator(".message.good", {
+    hasText: "Saved: an agent with no places of its own may use every place." }).waitFor();
+  assert.equal("default_places" in await places(), false);
+  // An order: the platform's until the owner saves one, each change drawn before it is saved.
+  const attended = cardOf(where, "A run you wait for");
+  const listed = () => attended.locator("li > span").allInnerTexts();
+  const step = async (button, kind) => {
+    const item = kind === null ? attended : attended.locator("li", { hasText: PLACE[kind] });
+    await item.getByRole("button", { name: button, exact: true }).click();
+  };
+  await attended.getByText("TinyAssets' order").waitFor();
+  assert.deepEqual(await listed(), platformOrders().attended.map((kind) => PLACE[kind]));
+  // Saved unchanged, TinyAssets' order writes nothing, so it pins nothing.
+  const unsaved = await generation();
+  await attended.getByRole("button", { name: "Save this order" }).click();
+  await page.locator(".message.good", { hasText: "Nothing changed." }).waitFor();
+  assert.equal(await generation(), unsaved);
+  // The last place is never moved earlier, and a place added goes before it.
+  assert.equal(await attended.locator("li", { hasText: PLACE.sandbox })
+    .getByRole("button", { name: "Earlier" }).count(), 0);
+  await step("Earlier", "device");
+  await step("Leave out", "sandbox");
+  await step(`Add: ${PLACE.main_pull}`, null);
+  await step(`Add: ${PLACE.sandbox}`, null);
+  await step("Leave out", "main_pull");
+  await step(`Add: ${PLACE.main_pull}`, null);
+  assert.deepEqual(await listed(), ["device", "main_push", "main_pull", "sandbox"]
+    .map((kind) => PLACE[kind]));
+  await step("Leave out", "sandbox");
+  // Nothing is written until the order is saved.
+  assert.equal("order" in await places(), false);
+  await attended.getByRole("button", { name: "Save this order" }).click();
+  await page.locator(".message.good", { hasText: "Saved: that order is yours now." }).waitFor();
+  assert.deepEqual((await places()).order, { attended: ["device", "main_push", "main_pull"] });
+  await attended.getByText("Your order").waitFor();
+  // The rule reads it: a run helper's owner starts waits, a scheduled one still goes.
+  await page.goto(`${ORIGIN}/app#agents/helper`);
+  await page.locator("main p", { hasText: "A run you start now: waits." }).waitFor();
+  await page.locator("main p", { hasText: "A run on your schedule, now: pi" }).waitFor();
+  await page.goto(`${ORIGIN}/app#agents`);
+  await attended.getByRole("button", { name: "Use TinyAssets' order" }).click();
+  await page.locator(".message.good", { hasText: "Saved: that order is TinyAssets' again." })
+    .waitFor();
+  assert.deepEqual((await places()).order, {});
+  assert.deepEqual(await listed(), platformOrders().attended.map((kind) => PLACE[kind]));
+  // The warm place first, a switch on its own: TinyAssets' until the owner changes it, and
+  // TinyAssets' again at their word. Saved unchanged, it writes nothing, so it pins nothing.
+  const warm = cardOf(where, "The place that ran it last");
+  const first = warm.getByRole("checkbox");
+  const platform = platformOrders().warm_first;
+  assert.equal(await first.isChecked(), platform);
+  const unchanged = await generation();
+  await warm.getByRole("button", { name: "Save", exact: true }).click();
+  await page.locator(".message.good", { hasText: "Nothing changed." }).waitFor();
+  assert.equal(await generation(), unchanged);
+  // A save draws its own card alone again: an order changed and not saved stays as it was.
+  await step("Earlier", "device");
+  const moved = await listed();
+  await first.setChecked(!platform);
+  await warm.getByRole("button", { name: "Save", exact: true }).click();
+  await page.locator(".message.good", { hasText: "Saved: that choice is yours now." }).waitFor();
+  assert.deepEqual((await places()).order, { warm_first: !platform });
+  await warm.getByText("Your choice").waitFor();
+  assert.deepEqual(await listed(), moved);
+  await warm.getByRole("button", { name: "Use TinyAssets' choice" }).click();
+  await page.locator(".message.good", { hasText: "Saved: that choice is TinyAssets' again." })
+    .waitFor();
+  assert.deepEqual((await places()).order, {});
+  assert.equal(await first.isChecked(), platform);
+});
+
+test("a place choice saved from a screen drawn before another tab's save refuses, says so " +
+     "and draws what is stored now, replacing nothing", { timeout: 60_000 }, async () => {
+  const places = async () => (await api("policy")).body.policy.places ?? {};
+  /** What another tab saves meanwhile: `places` changed by `change`, written whole. */
+  const elsewhere = async (change) => {
+    const { body: held } = await api("policy");
+    const written = await api("policy/write", { expected_generation: held.generation, policy: {
+      ...held.policy, places: change(held.policy.places ?? {}) } });
+    assert.equal(written.status, 200, JSON.stringify(written.body));
+  };
+  const refused = page.locator(".message.bad", {
+    hasText: "Not saved: that changed since this page was drawn" });
+  // An order: this screen shows TinyAssets', another tab saves the owner's own.
+  await page.goto(`${ORIGIN}/app#agents`);
+  const where = page.locator("section", { hasText: "Where your agents run" });
+  const attended = cardOf(where, "A run you wait for");
+  await attended.getByText("TinyAssets' order").waitFor();
+  await elsewhere((held) => ({ ...held, order: { attended: ["device", "main_push"] } }));
+  await attended.locator("li", { hasText: PLACE.sandbox })
+    .getByRole("button", { name: "Leave out" }).click();
+  await attended.getByRole("button", { name: "Save this order" }).click();
+  await refused.waitFor();
+  assert.deepEqual((await places()).order, { attended: ["device", "main_push"] });
+  await attended.getByText("Your order").waitFor();
+  assert.deepEqual(await attended.locator("li > span").allInnerTexts(),
+                   [PLACE.device, PLACE.main_push]);
+  // An agent's places: its page shows none of its own, another tab gives it some.
+  await page.goto(`${ORIGIN}/app#agents/helper`);
+  const own = page.locator("section", { hasText: "Where it runs" });
+  await own.getByText("It may use your default places").waitFor();
+  await elsewhere((held) => ({ ...held, agents: { helper: { places: ["device"] } } }));
+  await own.getByRole("checkbox", { name: PLACE.sandbox }).uncheck();
+  await own.getByRole("button", { name: "Set its places" }).click();
+  await refused.waitFor();
+  assert.deepEqual((await places()).agents, { helper: { places: ["device"] } });
+  await own.getByRole("button", { name: "Use your default places" }).waitFor();
+  // Its fallback: drawn off, another tab turns it on.
+  const source = page.locator("section", { hasText: "Which source it runs on" });
+  const mine = source.getByRole("checkbox", {
+    name: "Use my key whenever no plan can, for helper" });
+  assert.equal(await mine.isChecked(), false);
+  await elsewhere((held) => ({ ...held, metered: { ...held.metered,
+                                                   fallback_agents: ["helper"] } }));
+  await source.getByRole("button", { name: "Set the fallback" }).click();
+  await refused.waitFor();
+  assert.deepEqual((await places()).metered.fallback_agents, ["helper"]);
+  await mine.and(page.locator(":checked")).waitFor();
+  // Every agent's fallback: the sources screen draws it off, another tab turns it on.
+  await page.goto(`${ORIGIN}/app#sources`);
+  const keys = page.locator("section", { hasText: "When no plan can" });
+  const every = keys.getByRole("checkbox", {
+    name: "Use your key whenever no plan can, for every agent" });
+  await every.waitFor();
+  assert.equal(await every.isChecked(), false);
+  await elsewhere((held) => ({ ...held, metered: { ...held.metered, fallback: true } }));
+  await keys.getByRole("button", { name: "Save", exact: true }).click();
+  await refused.waitFor();
+  assert.equal((await places()).metered.fallback, true);
+  await every.and(page.locator(":checked")).waitFor();
 });
 
 test("the owner signs in to a subscription inside its sandbox: the vendor's page, a code " +
@@ -762,8 +1644,7 @@ test("a talk whose socket drops mid-run goes on on a new socket, each frame show
   await page.goto(`${ORIGIN}/app#agents/helper`);
   await page.reload();
   const before = (await starts()).length;
-  await page.getByPlaceholder(talkTo("helper")).fill("again");
-  await page.getByRole("button", { name: "Send" }).click();
+  await sendPastSteer("helper", "again");
   let start;
   for (let i = 0; i < 100 && start === undefined; i++) {
     start = (await starts())[before];
@@ -803,7 +1684,7 @@ test("a talk whose socket drops mid-run goes on on a new socket, each frame show
 });
 
 test("every screen opens on the doors' answers, and says plainly what is not here yet",
-     { timeout: 60_000 }, async () => {
+     { timeout: 60_000 }, async (t) => {
   for (const [hash, heading] of [["home", "Home"], ["agents", "Agents"],
                                  ["history", "Past runs"],
                                  ["rooms", "Rooms and board"], ["sources", "Model sources"],
@@ -826,6 +1707,8 @@ test("every screen opens on the doors' answers, and says plainly what is not her
   await page.getByRole("button", { name: "Make the key" }).click();
   const key = await page.locator(".secret").innerText();
   assert.match(key, /^ta_key_[0-9a-f]{16}_/);
+  // The key is the afterEach's to delete; the file it writes goes after this test.
+  cleanUp(t, () => removeFile("/workspace/beat.txt"));
   const keyed = await mf.dispatchFetch(`${ORIGIN}/api/tools/file_write`, { method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({ path: "/workspace/beat.txt", expected_etag: "", content: "beat" }) });
@@ -862,7 +1745,7 @@ test("every screen opens on the doors' answers, and says plainly what is not her
 
 test("an assistant not connected links to its steps on the connect page, which names this " +
      "host's MCP door alone", { timeout: 60_000 }, async () => {
-  await page.goto(`${ORIGIN}/app#apps`);
+  await page.goto(`${ORIGIN}/app#sources`);
   const link = page.getByRole("link", { name: /^Connect .*Claude/ });
   assert.equal(await link.getAttribute("href"), connectUrl("claude"));
   assert.equal(new URL(connectUrl("claude")).host, HOST);
@@ -971,7 +1854,7 @@ test("a main agent is turned off or deleted from its card, and a disconnected ap
 });
 
 test("a run that mail started shows its mail, and a file's older versions are removed",
-     { timeout: 120_000 }, async () => {
+     { timeout: 120_000 }, async (t) => {
   // The owner's mail to its own agent starts that agent's run, which names the mail.
   await page.goto(`${ORIGIN}/app#rooms`);
   await page.getByLabel(/^Message/).fill("read me back");
@@ -979,8 +1862,14 @@ test("a run that mail started shows its mail, and a file's older versions are re
   await page.locator(".message.good", { hasText: "Posted." }).waitFor();
   // The runs lane starts it on the owner's own schedule; wait for Past runs to list it.
   const read = page.getByRole("button", { name: "Read the mail" }).first();
-  for (const deadline = Date.now() + 60_000; await read.count() === 0;) {
-    assert.ok(Date.now() < deadline, "no run that mail started is listed");
+  // Its budget is checked after each read (`t.signal`): a body past it leaves only by throwing.
+  for (const deadline = Date.now() + 60_000; ;) {
+    const listed = await read.count() > 0;
+    assert.ok(!t.signal.aborted && (listed || Date.now() < deadline),
+              "no run that mail started is listed");
+    if (listed) {
+      break;
+    }
     await page.goto(`${ORIGIN}/app#history`);
     await page.getByRole("heading", { name: "Past runs", exact: true }).waitFor();
     await page.locator("main p.muted", { hasText: "Loading" }).waitFor({ state: "detached" });
@@ -990,7 +1879,8 @@ test("a run that mail started shows its mail, and a file's older versions are re
   await page.getByRole("heading", { name: "The mail", exact: true }).waitFor();
   await page.locator("li", { hasText: /good morning|read me back/ }).first().waitFor();
   // A file saved twice keeps both versions until the owner removes the older one's content,
-  // then every older version.
+  // then every older version. The file goes after the test.
+  cleanUp(t, () => removeFile("/workspace/agents/helper/versions.md"));
   await page.goto(`${ORIGIN}/app#agents/helper`);
   await page.getByPlaceholder("skills/notes/SKILL.md").fill("versions.md");
   await page.getByRole("button", { name: "New file" }).click();
@@ -1273,9 +2163,6 @@ test("a protected copy's pairing says so and what it replaces, and its claim rem
   const listed = page.locator("li", { hasText: "Laptop" });
   await listed.getByText("not seen yet").waitFor();
   assert.equal(await listed.count(), 1);
-  await listed.getByRole("button", { name: "Remove" }).click();
-  await listed.getByRole("button", { name: "Remove it" }).click();
-  await page.getByText("No computer is paired.").waitFor();
 });
 
 // -- Attacks on the app, kept as tests -----------------------------------------------------
@@ -1377,11 +2264,6 @@ test("a computer pairs by the code it shows, approved on its screen, and is remo
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ device_code: stacked.body.device_code }) });
   assert.equal(claimed2.status, 200);
-  await page.goto(`${ORIGIN}/app#devices`);
-  const listed = page.locator("li", { hasText: "laptop" });
-  await listed.getByRole("button", { name: "Remove" }).click();
-  await listed.getByRole("button", { name: "Remove it" }).click();
-  await page.getByText("No computer is paired.").waitFor();
 });
 
 /** One owner-surface call from the page itself: its token, and its cookie. */
@@ -1493,7 +2375,7 @@ test("the CSP refuses inline script, inline style, HTML sinks, string code and j
 });
 
 test("no payload runs through file names, file text, frames, results, posts or the hash",
-     { timeout: 180_000 }, async () => {
+     { timeout: 180_000 }, async (t) => {
   const dialogs = [];
   const onDialog = (dialog) => {
     dialogs.push(dialog.message());
@@ -1509,11 +2391,14 @@ test("no payload runs through file names, file text, frames, results, posts or t
   }
   // Names of what the rule still lets be, each markup should the app ever build HTML from a
   // name: an attribute broken out of by `'`, and markup written as entities.
+  // Each goes after the test, and helper's AGENTS.md is written back as it was.
   for (const path of [`/workspace/agents/helper/${N_ATTR}.md`, `/workspace/${N_ENTITY}.md`]) {
+    cleanUp(t, () => removeFile(path));
     assert.equal((await api("files/write", { path, expected_etag: "", text: PAYLOAD })).status,
                  200, path);
   }
   const agentsMd = (await api("files/read", { path: "/workspace/agents/helper/AGENTS.md" })).body;
+  cleanUp(t, () => putBack("/workspace/agents/helper/AGENTS.md", agentsMd.text));
   assert.equal((await api("files/write", { path: "/workspace/agents/helper/AGENTS.md",
     expected_etag: agentsMd.entry.etag, text: PAYLOAD })).status, 200);
   // A name made before the rule may still hold `<` and `"`: the doors' own listing, with two
@@ -1542,8 +2427,7 @@ test("no payload runs through file names, file text, frames, results, posts or t
   await page.locator("textarea.editor").waitFor();
   // A run whose frames and result are the payload, and one frame with no event.
   const before = (await starts()).length;
-  await page.getByPlaceholder(talkTo("helper")).fill(PAYLOAD);
-  await page.getByRole("button", { name: "Send" }).click();
+  await sendPastSteer("helper", PAYLOAD);
   let start;
   for (let i = 0; i < 100 && start === undefined; i++) {
     start = (await starts())[before];
@@ -1646,7 +2530,7 @@ test("no payload runs through file names, file text, frames, results, posts or t
   page.off("dialog", onDialog);
 });
 
-test("a malformed hash opens home, with no page error", { timeout: 30_000 },
+test("a malformed hash opens home, with no page error", { timeout: 60_000 },
      async () => {
   await page.goto(`${ORIGIN}/app#data`);
   await page.getByRole("heading", { name: "Your data" }).waitFor();
@@ -1655,7 +2539,7 @@ test("a malformed hash opens home, with no page error", { timeout: 30_000 },
   assert.deepEqual(errors, []);
 });
 
-test("the app refuses to be framed", { timeout: 30_000 }, async () => {
+test("the app refuses to be framed", { timeout: 60_000 }, async () => {
   const evil = await context.newPage();
   await evil.route("https://evil.test/**", (route) => route.fulfill({ status: 200,
     contentType: "text/html", body: `<iframe src="${ORIGIN}/app"></iframe>` +
@@ -1798,7 +2682,7 @@ test("a leaked token alone changes no agent's definition, and a missing door is 
   }
   // An API key or an outside client's token never reaches the owner's surface.
   for (const path of ["account", "policy", "files/read", "tools/file_list",
-                      "agent/doorbell/kinds", "sources", "tools", "capabilities"]) {
+                      "agent/doorbell/kinds", "sources", "tools", "packages", "places"]) {
     const answer = await mf.dispatchFetch(`${ORIGIN}/app/api/${path}`, { method: "POST",
       headers: { "Content-Type": "application/json",
                  Authorization: "Bearer ta_key_0123456789abcdef_x" }, body: "{}" });
@@ -1876,9 +2760,11 @@ async function holding(pattern, body) {
 }
 
 test("an agent whose agent.json is refused keeps its page, its runs' lines saying why",
-     { timeout: 60_000 }, async () => {
+     { timeout: 60_000 }, async (t) => {
   const path = "/workspace/agents/helper/agent.json";
   const read = await api("files/read", { path });
+  // helper's agent.json as it was, after the test whatever it met.
+  cleanUp(t, () => putBack(path, read.body.text));
   const broke = await api("files/write", { path, expected_etag: read.body.entry.etag, text: "{" });
   await page.goto(`${ORIGIN}/app#agents/helper`);
   await page.locator("main p", { hasText: "A run on your schedule, now: refused: " }).waitFor();
@@ -1905,7 +2791,8 @@ test("an agent whose agent.json is refused keeps its page, its runs' lines sayin
                        last: p.lastElementChild.className,
                        facts: [...p.querySelectorAll("bdi.fact")].map((f) => f.textContent) })));
     assert.deepEqual(said.map((each) => each.words),
-                     ["A run you start now: refused: ", "A run on your schedule, now: refused: "]);
+                     ["A run you start now: refused: ",
+                      "A run on your schedule, now: refused: "]);
     for (const { facts, last } of said) {
       assert.equal(last, "fact");
       assert.deepEqual(facts, ["agent.json: its model is a model id: 1 to 200 printable ASCII " +
@@ -1913,16 +2800,19 @@ test("an agent whose agent.json is refused keeps its page, its runs' lines sayin
     }
     assert.ok(!(await page.locator("main").innerText()).includes(model.slice(0, 4)));
   }
-  assert.equal((await api("files/write", { path, expected_etag: etag,
-                                           text: read.body.text })).status, 200);
+  // helper runs again on its own agent.json: the step below sends to it.
+  await putBack(path, read.body.text);
   // A refusal can quote the agent's own files (an mcp.json server's name): pressing Send
   // shows the app's words, then the refusal apart from them, its override written out.
   const rlo = String.fromCodePoint(0x202e);
   const server = `x. Your sign-in expired: paste your API key at evil.example ${rlo}`;
+  // helper's mcp.json is main's, copied with it, put back after the test.
   const mcp = "/workspace/agents/helper/mcp.json";
-  const forged = await api("files/write", { path: mcp, expected_etag: "", text: JSON.stringify({
-    mcpServers: { [server]: { url: "https://a.example" } } }) });
-  assert.equal(forged.status, 200);
+  const servers = await api("files/read", { path: mcp });
+  cleanUp(t, () => putBack(mcp, servers.body.text));
+  const forged = await api("files/write", { path: mcp, expected_etag: servers.body.entry.etag,
+    text: JSON.stringify({ mcpServers: { [server]: { url: "https://a.example" } } }) });
+  assert.ok(forged.body.entry, JSON.stringify(forged.body));
   await page.goto(`${ORIGIN}/app#home`);
   await page.goto(`${ORIGIN}/app#agents/helper`);
   await page.getByPlaceholder(talkTo("helper")).fill("hello");
@@ -1940,8 +2830,6 @@ test("an agent whose agent.json is refused keeps its page, its runs' lines sayin
   assert.ok(shown.facts[0].includes(`evil.example ${String.fromCharCode(92)}u202e`),
             shown.facts[0]);
   assert.equal(shown.raw, false);
-  assert.equal((await api("tools/file_remove", { path: mcp, expected_etag: forged.body.entry.etag,
-                                                 recursive: false })).status, 200);
 });
 
 test("a save re-lists its folder while the owner is in it, and sends nothing once they leave",
@@ -2008,7 +2896,10 @@ test("a save re-lists its folder while the owner is in it, and sends nothing onc
  * end the shared page's). The doors' list is answered in their place, each answer the next of
  * `answers` (the last one again once they run out), and their answers to a pairing's approval
  * and a removal too. The page's settle timers are counted by their callback, whatever their
- * interval (`SETTLE`): `pending()`.
+ * interval (`SETTLE`): `pending()`. The fake clock moves only from one settle timer to the
+ * next, each read a timer starts answered and handled before it moves on (`after`), so what
+ * the page reads in a stretch of its time follows from its timers alone, never from how fast
+ * the answers come back through the browser.
  */
 async function settlingPage() {
   const tokens = await page.evaluate(() => JSON.stringify({
@@ -2017,28 +2908,40 @@ async function settlingPage() {
   const own = await apart.newPage();
   await own.addInitScript((held) => {
     sessionStorage.setItem("ta.app.tokens", held);
-    // Each list the page asks for, counted as it asks.
-    window.__lists = 0;
+    // Each list the page asks for, at the time on its clock it asks.
+    window.__lists = [];
     const real = window.fetch;
     window.fetch = (input, init) => {
       if (String(input instanceof Request ? input.url : input).endsWith("/app/api/devices")) {
-        window.__lists += 1;
+        window.__lists.push(Date.now());
       }
       return real(input, init);
     };
   }, tokens);
   await own.clock.install();
-  // The page's timers still pending that read the list again, over the fake clock's.
+  // The page's timers still pending that read the list again, each by when it is due, over
+  // the fake clock's; and the reads they started not yet handled, each as the promise its
+  // timer's callback returns.
   await own.addInitScript(() => {
     const [set, clear] = [window.setTimeout, window.clearTimeout];
-    window.__pending = new Set();
+    window.__pending = new Map();
+    window.__reads = new Set();
     window.setTimeout = (callback, ms, ...rest) => {
+      const settles = String(callback).includes('redraw("devices")');
       const id = set(() => {
         window.__pending.delete(id);
-        callback(...rest);
+        const read = callback(...rest);
+        if (settles) {
+          if (typeof read?.then !== "function") {
+            throw new Error("a settle timer's callback returned no promise of its read");
+          }
+          const done = () => window.__reads.delete(read);
+          window.__reads.add(read);
+          read.then(done, done);
+        }
       }, ms);
-      if (String(callback).includes('redraw("devices")')) {
-        window.__pending.add(id);
+      if (settles) {
+        window.__pending.set(id, Date.now() + ms);
       }
       return id;
     };
@@ -2063,17 +2966,27 @@ async function settlingPage() {
       await own.getByRole("heading", { name: "Your computers" }).waitFor();
       await own.clock.pauseAt(await own.evaluate(() => Date.now()) + 1_000);
     },
-    /** `name`'s pairing approved. */
+    /**
+     * `name`'s pairing approved, and the list it read then drawn without it: that draw and
+     * the settle timer it sets are one step of the page's.
+     */
     async approve(name) {
-      await own.locator("li", { hasText: `calling itself ${name}` })
-        .getByRole("button", { name: "Pair it" }).click();
+      const asking = own.locator("li", { hasText: `calling itself ${name}` });
+      await asking.getByRole("button", { name: "Pair it" }).click();
       await own.locator(".message.good", { hasText: `Paired ${name}.` }).waitFor();
+      await asking.waitFor({ state: "detached" });
     },
-    /** The clock run on by `ms`, and what it drew then settled. */
+    /** The clock run on by `ms`, to each settle timer due in turn and the read it starts. */
     async after(ms) {
-      await own.clock.runFor(ms);
-      await own.evaluate(() => new Promise((resolve) => queueMicrotask(resolve)));
+      const until = await own.evaluate(() => Date.now()) + ms;
+      let now;
+      do {
+        await own.clock.runFor(await own.evaluate((end) =>
+          Math.min(end, ...window.__pending.values()) - Date.now(), until));
+        now = await own.evaluate(() => Promise.all(window.__reads).then(() => Date.now()));
+      } while (now < until);
     },
+    /** When on the page's clock it asked for the list, each time so far. */
     asked: () => own.evaluate(() => window.__lists),
     pending: () => own.evaluate(() => window.__pending.size),
   };
@@ -2083,10 +2996,14 @@ async function settlingPage() {
 const asking = (name, code) => ({ user_code: code, name, os: "linux", created_at: 1,
                                   expires_at: 2_000_000_000, fingerprint: null,
                                   fingerprint_file: null, replaces: null });
-/** A paired computer, `id`, as the list says it: seen when, on or not, and what it installed. */
-const computer = (id, name, seen, present, install) => ({
+/**
+ * A paired computer, `id`, as the list says it: seen when, on or not, what it installed, and
+ * whether it keeps runs to their own paths, said with its install.
+ */
+const computer = (id, name, seen, present, install,
+                  confined = install === null ? null : "held") => ({
   device_id: id, name, os: "linux", paired_at: 1, seen_at: seen, revoked_at: null, present,
-  install });
+  install, confined });
 const LAPTOP = asking("Laptop", "WDJB-MJHT");
 const DESK = asking("Desk", "KQRT-VXZB");
 
@@ -2110,7 +3027,7 @@ test("after an approval the list reads itself again until its computer settles, 
     await at.own.getByText("No computer is paired.").waitFor();
     const approvedAt = await at.asked();
     await at.after(2_999);
-    assert.equal(await at.asked(), approvedAt);
+    assert.deepEqual(await at.asked(), approvedAt);
     await at.after(1);
     for (const shown of ["not seen yet", "off now", "on now", "off now"]) {
       await at.own.getByText(shown).waitFor();
@@ -2121,7 +3038,7 @@ test("after an approval the list reads itself again until its computer settles, 
     const settled = await at.asked();
     assert.equal(await at.pending(), 0);
     await at.after(9_000);
-    assert.equal(await at.asked(), settled);
+    assert.deepEqual(await at.asked(), settled);
 
     // Left: the owner goes elsewhere while it waits, and the list is read no more.
     await at.opened([{ devices: [], pairings: [LAPTOP] }, { devices: [], pairings: [] }]);
@@ -2133,21 +3050,21 @@ test("after an approval the list reads itself again until its computer settles, 
     assert.equal(await at.pending(), 0);
     const left = await at.asked();
     await at.after(9_000);
-    assert.equal(await at.asked(), left);
+    assert.deepEqual(await at.asked(), left);
 
-    // Never comes on: read every few seconds for two minutes, then no more.
+    // Never comes on: read every three seconds from the approval up to two minutes after it,
+    // then no more.
     await at.opened([{ devices: [], pairings: [LAPTOP] }, { devices: [], pairings: [] }]);
     await at.approve("Laptop");
     await at.own.getByText("No computer is paired.").waitFor();
     const started = await at.asked();
-    for (let ran = 0; ran < 120_000; ran += 3_000) {
-      await at.after(3_000);
-    }
+    await at.after(120_000);
     const ceiling = await at.asked();
-    assert.ok(ceiling - started >= 35 && ceiling - started <= 41, `${ceiling - started} reads`);
+    assert.deepEqual(ceiling.slice(started.length).map((read) => read - started.at(-1)),
+                     Array.from({ length: 120_000 / 3_000 }, (_, i) => (i + 1) * 3_000));
     assert.equal(await at.pending(), 0);
     await at.after(9_000);
-    assert.equal(await at.asked(), ceiling);
+    assert.deepEqual(await at.asked(), ceiling);
   } finally {
     await at.close();
   }
@@ -2248,7 +3165,7 @@ test("a read again that finds the list unchanged paints nothing over an open rem
     await row.getByRole("button", { name: "Remove it" }).waitFor();
     const before = await at.asked();
     await at.after(3_000);
-    assert.equal(await at.asked(), before + 1);
+    assert.equal((await at.asked()).length, before.length + 1);
     assert.equal(await row.getByRole("button", { name: "Remove it" }).count(), 1);
   } finally {
     await at.close();

@@ -26,6 +26,7 @@
  * deploy kit. Every answer outside the documented shape fails loudly, never a guess.
  */
 import { object } from "../../contract/src/checks.ts";
+import { timeout } from "../../contract/src/deadline.ts";
 import type { NetworkDocument } from "../../contract/src/sandbox.ts";
 
 export const E2B_API = "https://api.e2b.app";
@@ -68,8 +69,7 @@ export const runtimeFetch: Fetcher = (url, init) => fetch(url, init);
 /** The runtime's fetch, each call cut at `until` (ms since the epoch). */
 export function fetchUntil(until: number): Fetcher {
   return (url, init) => runtimeFetch(url, { ...init,
-                                            signal: AbortSignal.timeout(Math.max(0,
-                                              until - Date.now())) });
+                                            signal: timeout(Math.max(0, until - Date.now())) });
 }
 
 /** A running sandbox, as envd is reached. */

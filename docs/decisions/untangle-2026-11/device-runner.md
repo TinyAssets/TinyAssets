@@ -57,7 +57,18 @@ macOS and Windows has none.
   .credentials.json`". With `CLAUDE_CONFIG_DIR` set, "Claude Code keeps the `.credentials.json`
   file under that directory instead, … and keys the macOS Keychain entry to that directory
   too, so a session with a different `CLAUDE_CONFIG_DIR` reads a different entry".
-  Sessions are under the same folder (above).
+  Sessions are under the same folder (above). On a device its `HOME` is the engine home
+  (`engineEnv`), and on macOS every home a device makes is given its own keychain
+  preferences, `Library/Preferences/com.apple.security.plist`, naming the System keychain its
+  default and whole search list (`homeKeychain`, `device-signin-macos-store.md`): the view the
+  helper's runner has anyway. With that `HOME`, `security` finds no item (44) and its add is
+  refused at once (195), so Claude Code keeps **no Keychain entry** there and its write lands
+  in `.credentials.json` (0600), in the root session (the helper's runner) and the user's own
+  (the keychain device's runner) alike, as the `keychain-probe` job runs it on macOS 15, 15
+  Intel and 26. Without the view, the user's own session had no default keychain there, its
+  add hung, and Claude Code's write landed nowhere (`device-install-helper-signin.md`).
+  Nothing of TinyAssets touches a keychain item with `HOME` an engine home; the device writes
+  only that home's keychain preferences.
 - **Codex** [C3][C4]: everything is under `CODEX_HOME` ("configuration, credentials, logs, and
   sessions"), default `~/.codex`. `cli_auth_credentials_store` is `file` (`auth.json` under
   `CODEX_HOME`), `keyring` (the OS store) or `auto`. In 0.166.0's source the keyring entry is
@@ -70,7 +81,7 @@ macOS and Windows has none.
 
 What follows: on a device, **an engine signed in by its vendor keeps one home, the engine's
 own**, and every run of it uses that home. A per-run config folder, as the sandbox makes,
-would be a per-run Keychain entry for Claude Code on macOS and a per-run keyring key for Codex:
+would be a per-run `.credentials.json` for Claude Code and a per-run `auth.json` for Codex:
 no sign-in could follow a run into it, and the runner never copies a credential. The sandbox
 copies the store's sign-in into each run's home only because each run there is another user.
 

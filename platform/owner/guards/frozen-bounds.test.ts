@@ -37,7 +37,8 @@ import {
   CHUNK_ROW_BYTES, CLIENT_WRITER, CLIENTS, CONTENT_BYTES, ENTRY_BYTES, HISTORY_BYTES,
   SCOPE_REF_BYTES, SHARE_BYTES,
 } from "../src/manifest";
-import { MAIN_AGENT, OWNER } from "../src/authority";
+import { OWNER } from "../src/authority";
+import { MAIN_AGENT } from "../../contract/src/text";
 import type { Migration } from "../../contract/src/migrate";
 import { MIGRATIONS } from "../src/schema";
 import { SEGMENT_LEAST_BYTES } from "../src/segments";
@@ -119,8 +120,8 @@ const ID = (column: string) => (n: number) => `length(${column}) = ${n}`;
 const CAPTURE = /^CREATE TRIGGER \w+_logged_(?:insert|update|delete) /;
 const CAPTURE_UPDATE = /^CREATE TRIGGER \w+_logged_update /;
 /** The capture triggers the migrations make, and the updates among them. */
-const CAPTURES = 188;
-const UPDATES = 66;
+const CAPTURES = 193;
+const UPDATES = 68;
 /** The triggers that count a content's chunk list's rows from its size. */
 const CHUNK_LIST = new RegExp("^CREATE TRIGGER (?:file_contents_(?:added|removed)|" +
   "file_scope_contents_(?:added|removed)|file_content_chunks_planned) ");
@@ -500,7 +501,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(822);
+    expect(places).toBe(841);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

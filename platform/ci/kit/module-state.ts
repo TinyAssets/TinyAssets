@@ -5,7 +5,8 @@
  * Objects of one class can share an isolate, so anything a module keeps at top level
  * is shared across owners. Per-owner data lives only in the object's storage. At top
  * level a module may import, export, declare types, functions and classes, and bind
- * `const` names to values that cannot change: primitives, functions, regexes without
+ * `const` names to values that cannot change: primitives (a `Symbol(...)` among them),
+ * functions, regexes without
  * `g` or `y` (whose `lastIndex` is state), and `Object.freeze` of literals made of the
  * same (an object literal may spread a name, as it may hold one: one record derived from
  * another). Anything else (`let`, `var`, a bare object, array, `new`, a call, a static
@@ -99,6 +100,10 @@ function immutable(node: ts.Expression): boolean {
   if (ts.isCallExpression(value) && value.expression.getText() === "Object.freeze"
       && value.arguments.length === 1) {
     return frozenLiteral(value.arguments[0]!);
+  }
+  // A symbol is a primitive: a unique key that holds nothing.
+  if (ts.isCallExpression(value) && value.expression.getText() === "Symbol") {
+    return value.arguments.every(immutable);
   }
   return false;
 }

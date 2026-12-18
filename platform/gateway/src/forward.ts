@@ -49,7 +49,7 @@ import { boundedJson, boundedRead, type Bounded, type Unread } from "./answer";
 import { type GatewayCode, Refusal } from "../../contract/src/refusal";
 import { codeOf, failureResponse, upstreamCode } from "./failure";
 import {
-  aliased, apiRules, fallbackModels, manyChoices, paidTool, READS, servedPriced,
+  aliased, apiRules, fallbackModels, listingHeld, manyChoices, paidTool, READS, servedPriced,
   tierMultiplier, unpricedOption,
 } from "../../contract/src/api-rules";
 import { keyed, valueAtPath } from "../../contract/src/checks";
@@ -63,7 +63,7 @@ import { sealedValues } from "../../sources/src/check";
 import {
   gatewaySlots, heldDeadlineMs, Hold, raced, weighedBody, weightSlots,
 } from "./held";
-import { timeout } from "./deadline";
+import { timeout } from "../../contract/src/deadline";
 import { redaction } from "./redact";
 import { RESEALED_HEADER } from "../../contract/src/egress";
 import {
@@ -351,15 +351,18 @@ async function serialized(read: Awaited<ReturnType<typeof weighedBody>>, method:
     return { refused: "egress_reserve_refused" };
   }
   const terms = metering(reserved.metering);
-  if (terms.model !== id || terms.tier !== tier) {
+  // The fallbacks it was reserved for, of those listed: the only ones sent.
+  const held = terms.fallbacks ?? fallbacks;
+  if (terms.model !== id || terms.tier !== tier
+      || !held.every((each) => fallbacks.includes(each))) {
     throw new Refusal("internal");  // the object reserved another call than it was asked
   }
   if (read.bytes > terms.input_bytes) {
     return { refused: "invalid_request" };
   }
-  const pricing = { fallbacks: fallbacks.length > 0, routed: terms.routed };
-  const text = JSON.stringify(clamped(meter, parsed as Record<string, unknown>,
-                                      terms.max_output_tokens,
+  const pricing = { fallbacks: held.length > 0, routed: terms.routed };
+  const body = listingHeld(rules, parsed as Record<string, unknown>, held);
+  const text = JSON.stringify(clamped(meter, body, terms.max_output_tokens,
                                       { provider: upstream.provider, api: row.api }));
   return { text, model, pricing };
 }

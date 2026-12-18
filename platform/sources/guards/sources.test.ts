@@ -28,8 +28,9 @@ import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { describe, expect, it } from "vitest";
 
 import { PLATFORM } from "../../ci/paths";
+import { RUN_FALLBACKS } from "../../contract/src/limits";
 import {
-  bundledRecords, bundledSources, catalogOf, providerVendor,
+  bundledRecords, bundledSources, catalogOf, ownerOrigin, ownerRecord, providerVendor,
 } from "../src/catalog";
 import { sealedSource, sealedValues, sourceRecord } from "../src/check";
 import { LOCKS as LOCK_JSON } from "../src/locks";
@@ -208,16 +209,20 @@ describe("the source records", () => {
   });
 
   it("say where a vendor reads a request's fallback models only as a gateway source's body " +
-     "field every API it speaks lists fallbacks in, cited, one place a provider", () => {
+     "field every API it speaks lists fallbacks in, and how many it takes, cited, one place a " +
+     "provider", () => {
     const fallbacks = openrouter["fallbacks"] as Record<string, unknown>;
+    // OpenRouter refuses a request whose `models` lists more than 3 with a 400.
     expect(sourceRecord(openrouter).fallbacks).toEqual({
-      path: ["models"], cite: "https://openrouter.ai/docs/guides/routing/model-fallbacks" });
+      path: ["models"], most: 3,
+      cite: "https://openrouter.ai/docs/guides/routing/model-fallbacks" });
     // The Messages API lists its own `fallbacks` field; the completions API does not.
     expect(sourceRecord({ ...anthropic, fallbacks: { ...fallbacks, path: ["fallbacks"] } })
       .fallbacks?.path).toEqual(["fallbacks"]);
     for (const bad of [{ path: ["fallbacks"] }, { path: ["route"] }, { path: [] },
                        { path: ["models", "list"] }, { path: "models" },
-                       { cite: "http://openrouter.ai/docs" }, { most: 3 }]) {
+                       { cite: "http://openrouter.ai/docs" }, { most: 0 }, { most: 2.5 },
+                       { most: "3" }, { most: RUN_FALLBACKS + 1 }, { most: undefined }]) {
       expect(() => sourceRecord({ ...openrouter, fallbacks: { ...fallbacks, ...bad } }),
              JSON.stringify(bad)).toThrow(SourceRecordError);
     }
@@ -364,6 +369,74 @@ describe("the key exchange's residual mix-up", () => {
   });
 });
 
+describe("an owner's own record", () => {
+  const MODEL = { id: "m1", name: "M1", reasoning: false, input: ["text"], contextWindow: 128000,
+                  maxTokens: 8192, cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } };
+  const OWN = Object.freeze({
+    id: "my-llm", display_name: "My LLM", connect: ["api_key"], curated: false,
+    provider: "custom",
+    apis: [{ api: "openai-completions", base_url: "https://llm.example.com/v1" }],
+    auth: { header: "authorization", scheme: "Bearer" },
+    verify_url: "https://llm.example.com/v1/models",
+    endpoints: [{ origin: "https://llm.example.com", paths: ["/v1/chat/completions"],
+                  methods: ["POST"] },
+                { origin: "https://llm.example.com", paths: ["/v1/models"], methods: ["GET"] }],
+    engines: [], models: [MODEL] });
+  const refusedOwn = (change: Json, id = "my-llm"): string => {
+    try {
+      ownerRecord(id, { ...OWN, ...change });
+    } catch (error) {
+      expect(error).toBeInstanceOf(SourceRecordError);
+      return (error as Error).message;
+    }
+    throw new Error("an owner's record was served");
+  };
+
+  it("is a declared endpoint, uncurated, keyed, its file's id, at one origin", () => {
+    const record = ownerRecord("my-llm", OWN);
+    expect(record).toMatchObject({ id: "my-llm", curated: false, connect: ["api_key"],
+                                   upstream: { provider: "custom", models: [MODEL] } });
+    expect(ownerOrigin(record)).toBe("https://llm.example.com");
+  });
+
+  it.each([
+    ["another id than its file's", {}, "your-llm", /holds no record of its id/],
+    ["an id no source has", { id: "x".repeat(65) }, "x".repeat(65), /holds no record of its id/],
+    ["a platform record's id", { id: "groq" }, "groq", /another record's/],
+    ["no curated mark", { curated: undefined }, "my-llm", /curated: false/],
+    ["a vendor's provider", { provider: "openai", models: undefined }, "my-llm",
+     /declared endpoint/],
+    ["a second origin", { endpoints: [...OWN.endpoints, { origin: "https://other.example.com",
+                                                          paths: ["/x"], methods: ["GET"] }] },
+     "my-llm", /one origin/],
+    ["an internal host", JSON.parse(JSON.stringify(OWN).replaceAll(
+      "llm.example.com", "metadata.google.internal")) as Json, "my-llm",
+     /refused by the gateway's own check/],
+    ["no models", { models: undefined }, "my-llm", /refused by the gateway's own check/],
+  ])("is refused, saying why, with %s", (_what, change, id, why) => {
+    expect(refusedOwn(change as Json, id)).toMatch(why);
+  });
+
+  it("connects by a pasted key alone: an OAuth client the record check takes is refused", () => {
+    const oauth = { protocol: "rfc6749",
+                    authorization_endpoint: "https://llm.example.com/authorize",
+                    token_endpoint: "https://llm.example.com/token", client_id: "my-client",
+                    client_auth: { method: "none" } };
+    const client = { ...OWN, connect: ["api_key", "oauth"], oauth };
+    expect(sourceRecord(client).oauth).toMatchObject({ protocol: "rfc6749" });
+    expect(refusedOwn(client)).toMatch(/pasted key alone/);
+    expect(refusedOwn({ connect: ["oauth"], oauth })).toMatch(/pasted key alone/);
+    expect(refusedOwn({ oauth })).toMatch(/pasted key alone/);
+  });
+
+  it("holds any uncurated record to one origin, and leaves the platform's as they are", () => {
+    const second = [...(groq["endpoints"] as unknown[]),
+                    { origin: "https://other.example.com", paths: ["/x"], methods: ["GET"] }];
+    expect(refused({ ...groq, curated: false, endpoints: second })).toMatch(/one origin/);
+    expect(sourceRecord({ ...groq, endpoints: second }).endpoints).toHaveLength(second.length);
+  });
+});
+
 describe("the engine records", () => {
   const engines = [...records.values()].map(sourceRecord)
     .filter((record) => record.cli !== undefined);
@@ -397,10 +470,6 @@ describe("the engine records", () => {
       expect(Object.values(lock.packages).every((item) => item["resolved"] === undefined
         || String(item["resolved"]).startsWith("https://registry.npmjs.org/")), record.id)
         .toBe(true);
-      // The record runs install scripts exactly when its lock holds a package with one.
-      const scripted = Object.values(lock.packages).some((item) =>
-        item["hasInstallScript"] === true);
-      expect(install.lifecycle_scripts === true, record.id).toBe(scripted);
       // The lock the runner's install reads (`src/locks.ts`) is this one, by the digest it checks.
       expect(lockDigest(LOCK_JSON[record.id]), record.id).toBe(install.lock_sha256);
     }
@@ -1462,6 +1531,12 @@ describe("how the agent's definition reaches an engine", () => {
     ["a plugin refusing nothing", cli((s) => {
       at(s, "definition.skills.plugin")["refuses"] = []; })],
     ["a plugin with no page", cli((s) => { delete at(s, "definition.skills.plugin")["cite"]; })],
+    ["a plugin with no manifest", cli((s) => {
+      delete at(s, "definition.skills.plugin")["manifest"]; })],
+    ["a plugin manifest outside its dir", cli((s) => {
+      at(s, "definition.skills.plugin")["manifest"] = "../plugin.json"; })],
+    ["a plugin manifest among its skills", cli((s) => {
+      at(s, "definition.skills.plugin")["manifest"] = "skills/plugin.json"; })],
     // Every run's sources, narrowed at each place, the one place an empty option is cited.
     ["sources a place leaves as they are", cli((s) => {
       at(s, "definition.native.sources")["device"] = []; })],
@@ -1576,8 +1651,29 @@ describe("how the agent's definition reaches an engine", () => {
     ["a server's name bare in the argv a server adds", cli((s) => {
       at(s, "mcp")["argv_each"] = ["--allowed-mcp-server-names", "{name}"]; },
                                                        records.get("gemini") as Json)],
+    ["a server's name after more than a word in the argv a server adds", cli((s) => {
+      at(s, "mcp")["argv_each"] = ["--allowedTools=mcp:{name}"]; })],
     ["a server's name outside the argv a server adds", cli((s) => {
       s["unattended_argv"] = ["--allow", "{name}"]; })],
+    ["a via whose input names no tool", cli((s) => {
+      at(s, "mcp")["via"] = { tool: "exec", input: "run()" }; }, records.get("codex") as Json)],
+    ["a via whose input names the tool twice", cli((s) => {
+      at(s, "mcp")["via"] = { tool: "exec", input: "{tool}; {tool}" }; },
+                                               records.get("codex") as Json)],
+    ["a via through no tool's name", cli((s) => {
+      at(s, "mcp")["via"] = { tool: "run it", input: "{tool}" }; },
+                                     records.get("codex") as Json)],
+    ["a via with more than its tool and input", cli((s) => {
+      at(s, "mcp")["via"] = { tool: "exec", input: "{tool}", argv: [] }; },
+                                                records.get("codex") as Json)],
+    ["a door entry carrying a server's own value", cli((s) => {
+      at(s, "mcp")["door"] = { also: "{url}" }; })],
+    ["a door entry over a key its http entry has", cli((s) => {
+      at(s, "mcp")["door"] = { url: "https://example.com/mcp" }; })],
+    ["a door entry over a key its template sets on the door, which would win", cli((s) => {
+      at(s, "mcp")["door"] = { headers: "none" }; })],
+    ["a door entry adding nothing", cli((s) => {
+      at(s, "mcp")["door"] = {}; })],
     ["an http entry without the server's URL", cli((s) => {
       at(s, "mcp.http")["url"] = "https://example.com/mcp"; })],
     ["an http entry carrying the URL twice", cli((s) => {

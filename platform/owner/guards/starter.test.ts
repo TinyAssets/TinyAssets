@@ -14,7 +14,8 @@ import { describe, expect, it } from "vitest";
 
 import { agentFile, agentHooks, agentMcp, HOOK_EVENTS } from "../../contract/src/agent-definition";
 import { appList } from "../../contract/src/apps";
-import { MAIN_AGENT } from "../src/authority";
+import { FOLDERS_ENV } from "../../contract/src/device";
+import { MAIN_AGENT } from "../../contract/src/text";
 import { PLATFORM } from "../../ci/paths";
 
 const STARTER = join(PLATFORM, "starter");
@@ -110,7 +111,7 @@ describe("the starter package", () => {
       ".agents/skills/shared-brain/SKILL.md", ".agents/skills/goals/SKILL.md",
       "agents/main/SOUL.md", "USER.md", "index.md", "goals/index.md",
       "agents/main/AGENTS.md", "agents/main/mcp.json", "agents/main/hooks.json",
-      "agents/main/agent.json"]);
+      "agents/main/manifest.json", "agents/main/agent.json"]);
     expect(bundled.files.filter((file) => file.class === "personal").map((file) => file.path))
       .toEqual(["/workspace/agents/main/SOUL.md", "/workspace/USER.md", "/workspace/index.md",
                 "/workspace/goals/index.md"]);
@@ -205,6 +206,11 @@ describe("the starter package", () => {
                          "`Onboarded:`", "`onboarding` skill"]) {
       expect(first).toContain(named);
     }
+  });
+
+  it("tells the agent where the runner names the folders its owner granted, every engine alike",
+     () => {
+    expect(fileAt("/agents/main/AGENTS.md").text).toContain(`\`$${FOLDERS_ENV}\``);
   });
 
   it("never lets a file it didn't seed get a credential asked for: a README is data", () => {

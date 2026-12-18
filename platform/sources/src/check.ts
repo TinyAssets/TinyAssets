@@ -15,9 +15,10 @@ import { RUN_HEADER } from "../../contract/src/egress.ts";
 import {
   allows, answerPath, type CreditRead, creditRead, HEADER, ID as PROVIDER, keyExchangeSource,
   type Source,
-  type ListingRead, listingRead, source as gatewaySource,
+  type ListingRead, listingRead, source as gatewaySource, URL_MAX,
 } from "../../contract/src/egress-scope.ts";
 import { HEX64 } from "../../contract/src/ids.ts";
+import { RUN_FALLBACKS } from "../../contract/src/limits.ts";
 import { MODEL_ID as MODEL_PATTERN } from "../../contract/src/model-record.ts";
 import {
   type EngineEvents, type EventMatcher, PATTERN_FLAGS,
@@ -85,8 +86,9 @@ function checker(id: string) {
       url = null;
     }
     if (url === null || url.protocol !== "https:" || url.href !== value || url.hash !== ""
-        || url.search !== "" || url.username !== "" || url.password !== "") {
-      fail(`${what} is a canonical https URL without a query`);
+        || url.search !== "" || url.username !== "" || url.password !== ""
+        || url.href.length > URL_MAX) {
+      fail(`${what} is a canonical https URL without a query, of at most ${URL_MAX} characters`);
     }
     return value as string;
   };
@@ -185,7 +187,7 @@ const PLACEHOLDERS: readonly string[] = Object.freeze([
   "{mcp_config}", "{base_url}", "{tools}", "{tool}", "{run_secret}", "{system}",
   "{matcher}", "{decide}", "{decide_argv}", "{decide_url}", "{decide_header}", "{decide_env}",
   "{skill}", "{dispatcher}", "{dispatcher_argv}", "{hook_events}", "{event}", "{native}",
-  "{on_failure}", "{inline}", "{instructions}", "{fallbacks}", "{session_file}",
+  "{on_failure}", "{inline}", "{instructions}", "{fallbacks}", "{session_file}", "{folder}",
 ]);
 /** The placeholders only the hook's template takes (`cli.decide.template`). */
 const HOOK_PLACEHOLDERS: readonly string[] = Object.freeze([
@@ -214,8 +216,11 @@ const PROMPT_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{prompt\}$/;
  */
 const RESUMES: readonly string[] = Object.freeze(["cli.engine.resume_argv",
                                                   "cli.engine.fork_argv"]);
-/** The one shape `{name}` takes, for the same reason: an agent's server may be named `-y`. */
-const NAME_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{name\}$/;
+/**
+ * The one shape `{name}` takes, for the same reason: an agent's server may be named `-y`. Fixed
+ * text may go before it (Claude Code's `--allowedTools=mcp__{name}`).
+ */
+const NAME_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=[A-Za-z0-9_]*\{name\}$/;
 /**
  * The one shape an empty value may take where it loads less rather than turns an engine to
  * nothing: an option ending in `=`, and only in `cli.definition.native.sources`, each place's
@@ -437,7 +442,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   }
   const fields = check.keys(value, "cli", [
     "install", "credential", "unattended", "engine", "definition", "mcp", "decide", "tools",
-    "unattended_argv", "home_env", "no_update", "secret_paths", "session_paths",
+    "unattended_argv", "folders", "home_env", "no_update", "secret_paths", "session_paths",
     "resume_paths", "hosts"], ["login", "api_key_env", "per_credential", "env", "files",
                "run_secret_env", "compaction", "session_folder"]);
   const argvs: [string, string[]][] = [];
@@ -595,6 +600,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     }
   }
   const unattendedArgv = argv(fields["unattended_argv"], "cli.unattended_argv");
+  const folders = foldersSpec(check, fields["folders"], argv);
   const noUpdate = noUpdateSpec(check, fields["no_update"], argv, envMap);
 
   // Every file a part names is one the record writes.
@@ -792,6 +798,9 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
       if (found === "{skill}" && what !== "cli.definition.skills.argv_each") {
         check.fail(`${what} uses {skill}, which only cli.definition.skills.argv_each carries`);
       }
+      if (found === "{folder}" && what !== "cli.folders.argv_each") {
+        check.fail(`${what} uses {folder}, which only cli.folders.argv_each carries`);
+      }
       if (HOOK_PLACEHOLDERS.includes(found) && what !== "cli.decide.template") {
         check.fail(`${what} uses ${found}, which only cli.decide.template carries`);
       }
@@ -887,6 +896,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     ...(compaction === undefined ? {} : { compaction: Object.freeze(compaction) }),
     tools: Object.freeze(tools),
     unattended_argv: Object.freeze(unattendedArgv),
+    folders,
     home_env: Object.freeze(homeEnv),
     ...(env === undefined ? {} : { env: Object.freeze(env) }),
     ...(files === undefined ? {} : { files: Object.freeze(files) }),
@@ -936,11 +946,10 @@ function installSpec(check: ReturnType<typeof checker>, value: unknown, argv: Ar
   if (manager === "npm") {
     const fields = check.keys(value, "cli.install", ["manager", "package", "version",
       "integrity", "bin", "verify_argv", "lock_sha256"],
-      ["lifecycle_scripts", "placed", "inert_scripts"]);
+      ["placed", "inert_scripts"]);
     if (!/^(?:@[a-z0-9-]+\/)?[a-z0-9-]+$/.test(String(fields["package"]))
         || !/^sha512-[A-Za-z0-9+/]{86}==$/.test(String(fields["integrity"]))
-        || !HEX64.test(String(fields["lock_sha256"]))
-        || (fields["lifecycle_scripts"] !== undefined && fields["lifecycle_scripts"] !== true)) {
+        || !HEX64.test(String(fields["lock_sha256"]))) {
       check.fail("cli.install pins an npm package by exact version, integrity and lock digest");
     }
     pinned(fields, "pins an npm package");
@@ -1284,8 +1293,8 @@ function definitionSkills(check: ReturnType<typeof checker>, value: unknown, arg
 function skillsPlugin(check: ReturnType<typeof checker>, value: unknown,
                       argv: Argv): NonNullable<DefinitionSkills["plugin"]> {
   const what = "cli.definition.skills.plugin";
-  const fields = check.keys(value, what, ["dir", "argv", "name", "refuses", "why", "cite",
-                                          "read"]);
+  const fields = check.keys(value, what, ["dir", "argv", "manifest", "name", "refuses", "why",
+                                          "cite", "read"]);
   const dir = fields["dir"];
   if (typeof dir !== "string" || !/^\{system\}\/[A-Za-z0-9._-]+$/.test(dir)) {
     check.fail(`${what}.dir is one folder under the run's own {system}`);
@@ -1293,6 +1302,11 @@ function skillsPlugin(check: ReturnType<typeof checker>, value: unknown,
   const args = argv(fields["argv"], `${what}.argv`, 4);
   if (!args.includes(dir as string)) {
     check.fail(`${what}.argv hands the engine its dir`);
+  }
+  const manifest = fields["manifest"];
+  if (typeof manifest !== "string" || !relative(manifest) || manifest.endsWith("/")
+      || manifest.split("/")[0] === "skills") {
+    check.fail(`${what}.manifest is a file in its dir, outside the skills' folder`);
   }
   if (fields["name"] !== "{agent}") {
     check.fail(`${what}.name is {agent}: the plugin, and so its skills' namespace, is the agent's`);
@@ -1305,7 +1319,8 @@ function skillsPlugin(check: ReturnType<typeof checker>, value: unknown,
   check.text(fields["why"], REASON, `${what}.why`);
   check.https(fields["cite"], `${what}.cite`);
   check.text(fields["read"], DATE, `${what}.read`);
-  return Object.freeze({ dir: dir as string, argv: Object.freeze(args), name: "{agent}",
+  return Object.freeze({ dir: dir as string, argv: Object.freeze(args),
+                         manifest: manifest as string, name: "{agent}",
                          refuses: Object.freeze([...refuses]), why: fields["why"] as string,
                          cite: fields["cite"] as string, read: fields["read"] as string });
 }
@@ -1492,7 +1507,8 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
                  declared: string[]): Mcp {
   const what = "cli.mcp";
   const fields = check.keys(value, what, ["servers", "http", "stdio", "argv", "trust"],
-                            ["file", "template", "flag", "names", "argv_each", "device_file"]);
+                            ["file", "template", "flag", "names", "argv_each", "device_file",
+                             "door", "via"]);
   const servers = check.text(fields["servers"], DOTTED, `${what}.servers`);
   const deviceFile = fields["device_file"];
   if (deviceFile !== undefined && (fields["file"] === undefined || typeof deviceFile !== "string"
@@ -1524,6 +1540,8 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
   const names = fields["names"] === undefined ? undefined
     : check.text(fields["names"], DOTTED, `${what}.names`);
   let text: string | undefined;
+  /** The keys the template already sets on the door's entry, which win over rendered ones. */
+  let doorTemplate: readonly string[] = [];
   if (fields["file"] !== undefined) {
     sandboxPath(fields["file"], `${what}.file`);
     if (!(fields["file"] as string).endsWith(".json")) {
@@ -1546,13 +1564,36 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
       check.fail(`${what}.template is a JSON object holding no server but the door's own ` +
                  `keys (${RUN_DOOR_SERVER}), and nothing at names: the servers are rendered`);
     }
+    const door = object(held) ? held[RUN_DOOR_SERVER] : undefined;
+    doorTemplate = object(door) ? Object.keys(door) : [];
   }
   const each = fields["argv_each"] === undefined ? undefined
     : argv(fields["argv_each"], `${what}.argv_each`, 8);
   if (each !== undefined && (!each.some((arg) => arg.includes("{name}"))
       || each.some((arg) => arg.includes("{name}") && !NAME_ARG.test(arg)))) {
     check.fail(`${what}.argv_each carries {name}, the server's name, joined to its option ` +
-               "(--option={name})");
+               "(--option={name}, or fixed text before it)");
+  }
+  let door: Readonly<Record<string, string>> | undefined;
+  if (fields["door"] !== undefined) {
+    const entry = check.stringMap(fields["door"], `${what}.door`, NATIVE_KEY, 8);
+    if (Object.keys(entry).length === 0
+        || Object.values(entry).some((item) => item.includes("{") || !REASON.test(item))
+        || Object.keys(entry).some((key) => Object.hasOwn(entries.http, key)
+                                            || doorTemplate.includes(key))) {
+      check.fail(`${what}.door adds fixed text under keys of its own to the door's http entry, ` +
+                 "none its template sets: the template's would win");
+    }
+    door = Object.freeze({ ...entry });
+  }
+  let via: { tool: string; input: string } | undefined;
+  if (fields["via"] !== undefined) {
+    const spec = check.keys(fields["via"], `${what}.via`, ["tool", "input"]);
+    const input = check.text(spec["input"], REASON, `${what}.via.input`);
+    if (input.split("{tool}").length !== 2) {
+      check.fail(`${what}.via.input carries {tool}, the tool's name, once`);
+    }
+    via = { tool: check.text(spec["tool"], TOOL_NAME, `${what}.via.tool`), input };
   }
   return Object.freeze({
     servers, ...entries,
@@ -1563,7 +1604,9 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
     ...(names === undefined ? {} : { names }),
     argv: Object.freeze(argv(fields["argv"], `${what}.argv`, 16)),
     ...(each === undefined ? {} : { argv_each: Object.freeze(each) }),
+    ...(door === undefined ? {} : { door }),
     trust: check.text(fields["trust"], REASON, `${what}.trust`),
+    ...(via === undefined ? {} : { via: Object.freeze(via) }),
   });
 }
 
@@ -1821,6 +1864,37 @@ function toolFilter(check: ReturnType<typeof checker>, value: unknown, what: str
   return Object.freeze({ ...fields, argv: Object.freeze(list) }) as unknown as ToolFilter;
 }
 
+/** `cli.folders`: each granted folder's arguments, `{folder}` once, or why it needs none. */
+function foldersSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv):
+    CliSpec["folders"] {
+  const what = "cli.folders";
+  const reason = object(value) && "reason" in value;
+  const fields = check.keys(value, what, [reason ? "reason" : "argv_each", "cite", "read"],
+                            reason ? [] : ["split"]);
+  check.https(fields["cite"], `${what}.cite`);
+  const cited = { cite: fields["cite"] as string,
+                  read: check.text(fields["read"], DATE, `${what}.read`) };
+  if (reason) {
+    return Object.freeze({ reason: check.text(fields["reason"], REASON, `${what}.reason`),
+                           ...cited });
+  }
+  // A flag, then exactly the folder; or the two in one argument, `-flag={folder}`: nothing
+  // else rides each grant.
+  const each = argv(fields["argv_each"], `${what}.argv_each`, 2);
+  const flag = "--?[A-Za-z0-9][A-Za-z0-9-]*";
+  if (each.length === 1 ? !new RegExp(`^${flag}=\\{folder\\}$`).test(each[0]!)
+    : !new RegExp(`^${flag}$`).test(each[0]!) || each[1] !== "{folder}") {
+    check.fail(`${what}.argv_each is a flag then {folder}, the folder's path, or the two in ` +
+               "one argument, -flag={folder}");
+  }
+  const split = fields["split"];
+  if (split !== undefined && (typeof split !== "string" || !/^[,;:]$/.test(split))) {
+    check.fail(`${what}.split is the one character the CLI splits a folder's argument at`);
+  }
+  return Object.freeze({ argv_each: Object.freeze(each),
+                         ...(split === undefined ? {} : { split: split as string }), ...cited });
+}
+
 function noUpdateSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
                       envMap: (item: unknown, what: string) => Record<string, string>):
     CliSpec["no_update"] {
@@ -2001,7 +2075,10 @@ function sealedGet(check: ReturnType<typeof checker>, sealed: Source, url: strin
   }
 }
 
-/** A gateway source's `routers`, each a router's model patterns, where it routes, and its page. */
+/**
+ * A gateway source's `routers`, each a router's model patterns, where it routes, whether it
+ * stands alone, and its page.
+ */
 function routersSpec(check: ReturnType<typeof checker>, value: unknown): readonly Router[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > 8) {
     return check.fail("routers lists routers, at least one");
@@ -2014,9 +2091,14 @@ function routersSpec(check: ReturnType<typeof checker>, value: unknown): readonl
     return Object.freeze(listed);
   };
   return Object.freeze(value.map((entry, index) => {
-    const fields = check.keys(entry, `routers[${index}]`, ["models", "to", "cite"]);
+    const fields = check.keys(entry, `routers[${index}]`, ["models", "to", "alone", "cite"]);
+    const alone = fields["alone"];
+    if (typeof alone !== "boolean") {
+      check.fail(`routers[${index}].alone is true or false`);
+    }
     return Object.freeze({ models: patterns(fields["models"], `routers[${index}].models`),
                            to: patterns(fields["to"], `routers[${index}].to`),
+                           alone: alone as boolean,
                            cite: check.https(fields["cite"], `routers[${index}].cite`) });
   }));
 }
@@ -2024,18 +2106,23 @@ function routersSpec(check: ReturnType<typeof checker>, value: unknown): readonl
 /**
  * A gateway source's `fallbacks` (`schema.ts` `Fallbacks`): a body field that every API it
  * speaks lists fallbacks in, so whichever its run's model speaks, the gateway meters a call
- * by the model that served it; and the vendor's page.
+ * by the model that served it; how many ids it takes, within what the sandbox and the
+ * gateway accept (`RUN_FALLBACKS`); and the vendor's page.
  */
 function fallbacksSpec(check: ReturnType<typeof checker>, value: unknown,
                        sealed: Source): Fallbacks {
-  const fields = check.keys(value, "fallbacks", ["path", "cite"]);
+  const fields = check.keys(value, "fallbacks", ["path", "most", "cite"]);
+  const most = fields["most"];
+  if (!Number.isSafeInteger(most) || (most as number) < 1 || (most as number) > RUN_FALLBACKS) {
+    check.fail(`fallbacks.most is a whole number from 1 to ${RUN_FALLBACKS}`);
+  }
   const path = check.strings(fields["path"], "fallbacks.path", BODY_KEY, 4);
   const listed = (api: string) => (apiRules(api)?.fallbacks ?? []).some((each) =>
     each.length === path.length && each.every((key, at) => key === path[at]));
   if (path.length === 0 || !sealed.upstream.apis.every((api) => listed(api.api))) {
     check.fail("fallbacks.path is a field every API the source speaks lists fallbacks in");
   }
-  return Object.freeze({ path: Object.freeze(path),
+  return Object.freeze({ path: Object.freeze(path), most: most as number,
                          cite: check.https(fields["cite"], "fallbacks.cite") });
 }
 
@@ -2151,6 +2238,11 @@ export function sourceRecord(value: unknown): SourceRecord {
   }
   record["upstream"] = checked.upstream;
   record["endpoints"] = checked.endpoints;
+  // Written outside the platform, it says where a key goes: one place, which the owner can name.
+  if (record["curated"] === false
+      && new Set(checked.endpoints.map((entry) => entry.origin)).size !== 1) {
+    check.fail("a record the platform does not curate sends its key to one origin");
+  }
   const engines = check.strings(fields["engines"], "engines", SOURCE_ID, 16);
   if (new Set(engines).size !== engines.length) {
     check.fail("engines names each CLI record once");

@@ -46,6 +46,11 @@ export const INTENT_ID_BYTES = 16;
 /** A sandbox lease's life without a renewal; a run's heartbeat lapses as soon. */
 export const LEASE_TTL_S = 60;
 /**
+ * A runner's heartbeat: the lease's renewal cadence, a post at least every 20 s (the runner's
+ * `Poster`), well inside the lease's TTL.
+ */
+export const HEARTBEAT_MS = 20_000;
+/**
  * A sync door's body: two chunks' base64 (the files plane's most a call,
  * `BATCH_BYTES`), or the object's read of them, with room for the request's own fields.
  */
@@ -152,7 +157,7 @@ export const MAX_KEYS = 1_000;
 /**
  * How old a platform canary's key is when the next one's mint retires it
  * (`owner/src/grants.ts` `probeKeyMint`): past the longest job that holds one, the deploy's
- * apply job's 30 minutes (`platform-deploy.yml`) and the canary's 20 (`platform-canary.yml`),
+ * apply job's 50 minutes (`platform-deploy.yml`) and the canary's 20 (`platform-canary.yml`),
  * which a guard holds below it (`deploy/guards/canary.test.ts`).
  */
 export const PROBE_KEY_S = 3600;
@@ -197,12 +202,14 @@ export const RECOVERY_WINDOW_S = 30 * 86_400;
  */
 export const ENGINE_SIGNINS = 64;
 /**
- * The most fallback models a run is handed beside its model (`owner/src/runs.ts` `#pick`,
- * `model-fallbacks.md`): each is one more model its vendor may try on a refused call, every
- * one of which may count toward a free key's daily requests (OpenRouter does not say), and
- * the list rides in every request body. OpenRouter documents no cap on its `models` list (its
- * Messages API caps its own `fallbacks` at 3). 7 is every other free model a free key was
- * served on 2026-12-08, the list the decision's live line confirms the vendor takes.
+ * The most fallback models a run's start, and a call's body, may list beside its model, at the
+ * sandbox, the gateway and the egress door's reserve (`model-fallbacks.md`): each is one more
+ * model the door reserves the call over and its vendor may try on a refused call, every one
+ * of which may count toward a free key's daily requests (OpenRouter does not say), and the
+ * list rides in every request body. What a vendor takes is its source record's
+ * (`Fallbacks.most`, held within this: OpenRouter's 3), which the owner hands (`runs.ts`
+ * `#pick`). 7 was every other free model a free key was served on 2026-12-08: a ceiling past
+ * any vendor's, so a record may raise its own up to it with no deploy-ordered change.
  */
 export const RUN_FALLBACKS = 7;
 /**

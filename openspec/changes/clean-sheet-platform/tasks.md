@@ -170,7 +170,12 @@ d3 §A10), held to the tree by `ci/guards/cutover.test.ts`.
   - [x] 8. Onboarding tells imported owners what came across (#5463). The text is in the
     importer's README, out of the starter (d2 B20).
 - [ ] **Step 10. Backup, census, off-site copy.**
-  - Before it opens: `ci/guards/rules.ts` owes the cutover guard nothing (`manifest-content.md`).
+  - Before it opens: `ci/guards/rules.ts` owes the cutover guard nothing (`manifest-content.md`),
+    no row of `docs/commitments.md` is owed (`commitments-table.md`), and no manifest entry is
+    marked `anchors`. The window's gate (`platform/ci/window.ts`) refuses while any is: the
+    founder's run of it, before Stripe or the old stack is touched, opens the window
+    (`checklist.md`), and the real census runs it first, before any host, as the runner's
+    backstop inside the open window (`window-owed-check.md`).
   - The old platform's billing is turned off as the window opens (off without its Stripe
     secrets); every open Checkout Session completes or expires and its webhook is applied; then
     Stripe's endpoint (`/app/billing/webhook`) is disabled. No paid subscription exists (the
@@ -339,6 +344,38 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
   fails a recorder that differs unless the body's `Recorders-Differ:` line names it. Builders
   and reviewers run typecheck, the touched tests, the guards the change can break and their
   mutations, and push a draft early (`process/ci-recorders`; `untangle-2026-11/ci-recorders.md`).
+- [x] Every slow runner failed tests at their budgets in suites the PR did not touch: its speed
+  was read from its best round, against a reference never measured, and the 5 s floor did not
+  scale. The calibration reads its median round, every budget scales with it, and the
+  reference and the figures are measured from CI's reports (`untangle/ci-timeouts`;
+  `untangle-2026-11/ci-timeouts.md`).
+  - [x] ~~`sandbox.test.ts`'s look before the runtime ceiling waits on the host's clock: one
+    test stalled 5.9 s on a usual runner, three fail under load (`untangle/sandbox-look-clock`).~~
+    The three under load were the runtime's own looks, now out of the run on the tests' fake
+    clock, and `:2048`'s 3 s wait is gone (#6087; `untangle-2026-11/sandbox-look-clock.md`).
+  - [x] ~~`sandbox.test.ts`'s look tests stall to their timeout on CI ("renews on the last numbers
+    read when the record is malformed", "is armed again when a look fails, before the edge"), not
+    shown to be that race: found and fixed before a repeat fails the 5 s floor its budget now
+    is (`untangle/sandbox-stall-1005`).~~ Workerd froze beside the guards' template files, in
+    both (whether a wait on Node was under either is owed in `untangle/workerd-node-wait`); no
+    wait in the look is shown to hang; the guards run in their own leg, unproven, its proof owed
+    (#6089; `untangle-2026-11/sandbox-stall-1005.md`).
+  - [x] ~~`budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
+    the factor set from their usual runners' variance; again right after the cutover, whose
+    edit leaves `ci/guards` a deleted test's figure (`untangle/budgets-remeasure`).~~ Every
+    figure re-measured from three merge-group runs and the factor 4 to 2.75; a guard holds the
+    file to one measurement; `platform-tests`, `platform-checks` and `platform-sizes`' watchdogs
+    are 30, the queue's ceiling, where 6 x their slowest is more
+    (`untangle-2026-11/budgets-remeasure.md`).
+  - [ ] `budgets.json` re-measured right after the cutover's run, whose edit leaves `ci/guards`
+    a deleted test's figure (`untangle/budgets-after-cutover`).
+  - [x] ~~The memory legs and the doors' browser test keep workerd's storage on the runner's
+    disk, which their time bounds (the memory legs' scaled by CPU alone, the browser test's
+    fixed) do not cover, as the Vitest runs' did until `untangle/ci-runner-drift`
+    (`untangle-2026-11/ci-runner-drift.md`) put theirs in memory (`untangle/legs-storage-memory`).~~
+    Their storage is in the run's temp folder, chosen first (`legFolder()`, `startDoors()`),
+    so in memory on Linux; no bound changed (`untangle/legs-storage-memory`;
+    `untangle-2026-11/legs-storage-memory.md`).
 
 ### Step 1. Now: B25, T0b, E2
 
@@ -756,10 +793,14 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   neither the live record nor the refusal (`untangle-2026-11/sandbox-ceiling-alert.md`).
 - [ ] The canary's alerts for what is only log lines today (list3 P18):
   `sandbox_renewal_refused`, `sandbox_runner_mismatch`, `sandbox_move_stuck` (a template move
-  that failed three tries in a row, `untangle-2026-11/template-move.md`) and `exceededMemory`
-  (`sandbox_waiting` at the ceiling pages: the item above). The sandbox Worker's three can page
-  on its pager queue (`PAGES`), with no log reader; `exceededMemory` is Cloudflare's, and
-  reading the logs needs a
+  that failed three tries in a row, `untangle-2026-11/template-move.md`), `exceededMemory`
+  (`sandbox_waiting` at the ceiling pages: the item above) and the owner object's struck-lane
+  loop: Lifecycle's error line each memory-limit strike ("memory-limit reset (strike n/Infinity"),
+  a job retried every 300 s for good, since the object's breaker never seals
+  (`untangle-2026-11/lane-purge.md`, `untangle/log-line-alerts`; `exceededMemory` does not see
+  it). The sandbox Worker's
+  three can page on its pager queue (`PAGES`), with no log reader; `exceededMemory` and the
+  strike line are in Cloudflare's Workers logs, and reading them needs a
   read-only Cloudflare token (Workers Observability Read), not the deploy token. E2B's credit
   and spend have no API. (The off-account copy's alarm past two nights is built: `x7.md`.)
 - [x] The deletion-jobs step before `admit` (§9 step 11; d3 §C4).
@@ -771,9 +812,11 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     (`i-deletion-withhold.md`).
 - [ ] The site at the cutover, one PR (d3 §C6 F2): the site reads `identity.json`,
   `contract/apps.json` and `profiles.json`; the `/connect` page sent to the doors' (§9); the
-  privacy and account-deletion pages corrected, in the founder's copy; its links to the deleted
-  specs and its old public-read surface gone or rebuilt on a platform door (`founder-answers.md`
-  call 18).
+  privacy and account-deletion pages corrected, in the founder's copy; its old public-read
+  surface gone or rebuilt on a platform door (`founder-answers.md` call 18). Its links to the
+  deleted specs go before the window, in a PR of their own (`untangle/site-spec-links`): they
+  are the cutover guard's owed rows, and the window's gate refuses while one is owed
+  (`window-owed-check.md`).
 - [x] The mark's source is `WebSite/brand/mark.py`; the cutover manifest lists the old copy
   and the retired tray and onboarding exports and checks (d3 §C6 F4, `site-mark.md`).
 - [ ] The live stage's four PRs (d3 §H), in order, as cut in `untangle-2026-11/stage.md`: the
@@ -829,7 +872,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     steer of ADR-040 decision 5. It merges `untangle/strongest-ranking` (call 4: the same
     function and ranking file), after `untangle/main-agent-definition` (`untangle/place-rule`,
     done: `place-rule.md`; the main places' hand-off, `due` and each wake record's `can` are
-    PL7's, "Move to…" PL9's, a limit reached `untangle/vendor-limit-stop`'s).
+    PL7's, "Move to…" PL9's, a limit reached `untangle/vendor-limit-move`'s).
   - [x] PL3, the runner split into its core (invocation, projection, sync, frames, the session
     store) and the sandbox shell (root, users, `lockDown`, envd), recorders equal, after #5857
     (`untangle/runner-core`, done: `runner-core.md`).
@@ -855,8 +898,16 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     session (Step 19's desktop shell twin, list3 P33, moves here; done with the shell and its
     read-only window in `untangle/desktop-app`, `desktop-app.md`); pairing (done in
     `untangle/desktop-pairing`, `desktop-pairing.md`); keep-awake by the owner's setting
-    (done in `untangle/desktop-keep-awake`, `desktop-keep-awake.md`), folder grants one at a
-    time and the release, each owed there with its branch.
+    (done in `untangle/desktop-keep-awake`, `desktop-keep-awake.md`); folder grants one at a
+    time (done in `untangle/desktop-folders`, `desktop-folders.md`, and the agent's being told
+    which it has in `untangle/desktop-folders-told`, `desktop-folders-told.md`); a run's scratch
+    on the computer (done in `untangle/device-scratch`, `device-scratch.md`); and the signed
+    release, owed in `desktop-release.md` to `untangle/desktop-release-signed`.
+    - [ ] A device's scratch cleared when its disk is low, by the sandbox's rule, the owner and
+      agent told, the pruning taking the place's `Layout` and naming each agent's folder by
+      `scratchOf` (`untangle/device-scratch-clear`, owed in `device-scratch.md`).
+    - [ ] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
+      needs (`untangle/home-tmp-image`, owed in `device-scratch.md`).
   - [x] PL7, the vendors' own agents take runs: a run handed to a main agent (attended to a
     push one, schedules and mail to the owner's own agents by the unattended orders) as mail
     held until it acks, its reply the run's result, each wake record's `can`, `due`, an unread
@@ -864,18 +915,33 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     newest missed time, after the #106037 probe for Claude's scheduled tasks
     (`untangle/place-unattended`, done: `place-unattended.md`; the probe is a live check its
     due's fallback covers).
-  - [ ] PL8, the Copilot cloud agent as a push main place: the agent tasks API on the
+  - [x] ~~PL8, the Copilot cloud agent as a push main place: the agent tasks API on the
     owner's OAuth token, sealed, and the repository's MCP settings carrying an owner key,
-    its record researched first (ADR-040 decision 4; `untangle/wake-copilot-agent`).
-  - [ ] PL9, the app: each run's place and state, the devices screen, the overrides and "Move
+    its record researched first (ADR-040 decision 4; `untangle/wake-copilot-agent`).~~ Split
+    by `untangle/wake-copilot-agent`: its record, the agent tasks API on the owner's own
+    pasted and sealed token with the wake its prompt, and owner migration 51 admitting its
+    delivery method `task_start`, are done (`wake-copilot-agent.md`); the MCP settings and
+    the live check are owed on their own line below.
+  - [ ] PL8b, the Copilot cloud agent's connect steps: the repository's MCP settings carrying
+    an owner key in an Agents secret, filed as an app a key connects (which `apps.json`, made
+    for apps that sign in, cannot say yet), then live, a Pro or Pro+ token starting a task
+    that reaches the door, reads its hand-off and replies, and the status a token without
+    "Agent tasks" gets recorded, settling the record's `token_dead`
+    (`untangle/wake-copilot-connect`).
+  - [x] PL9, the app: each run's place and state, the devices screen, the overrides and "Move
     to…", the steer before a sandbox opens, the vendors' own connects first and an API key
     second, the one question a key-only owner's connect asks, the waiting run's "this run,
     or whenever no plan can?" offer, a pin shown apart ("always use this key"), and the
     fallback switch, each written to the owner's policy; `test:app` (`untangle/place-app`: its
     minimal cut before the founder's try is built, each run's place and state, the devices
     screen, "Move to…" a waiting run and the waiting run's offer, `place-app.md`; "Move to" a
-    vendor's own agent in `fix/place-app-nits`; the rest after the cutover,
-    `untangle/place-app-2`, owed there).
+    vendor's own agent in `fix/place-app-nits`; the steer, the connects in decision 2's order,
+    the key-only question, the pin shown apart and the fallback switch in
+    `untangle/place-app-2`, `place-app-2.md`; the overrides in `untangle/place-app-overrides`,
+    `place-app-overrides.md`, `docs/commitments.md`'s `place-overrides` row; naming which AI
+    app a run is on, and its hand-off's state, in `untangle/place-app-names`,
+    `place-app-names.md`; naming the AI app a move hands a run to in `untangle/place-app-moves`,
+    `place-app-moves.md`).
 - [ ] The data shapes already known to be wrong, fixed before real data, as decided in d3 §P
   (list3 P48), each in its own lane PR:
   - rooms and room members with opaque ids, in lane O after T1c and before S4: built in
@@ -915,13 +981,16 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [ ] The manifest's guard checks the tree its edits leave, not their anchors
     (`untangle/manifest-content`, #5725); then its keeps of `ideas/`, `output/`, `templates/`
     and the untangle logs become deletes, and `contract/src/ids.ts` `REHEARSAL_OWNER` an edit
-    (call 18; `untangle/manifest-history`).
+    (call 18; `untangle/manifest-history`). The table's owed rule reads the logs and this file
+    (`scripts/commitments.py` `scheduled`) until no row is owed, so neither becomes a delete
+    before then.
   - [x] 1. The door serves the owner's `AGENTS.md` and skills to the user's own main agent as
     MCP prompts and resources, in place of the fixed client text and the starter paths it
     restates, and each profile names its instructions; research first, which main agents load
     them (`untangle/main-agent-definition`, done: `main-agent-definition.md`).
-  - [ ] 2. One hook definition in the agent's files, rendered into each engine's format from its
-    record, under R5's root-owned hooks (`untangle/agent-hooks`).
+  - [x] 2. One hook definition in the agent's files, rendered into each engine's format from its
+    record, under R5's root-owned hooks (`untangle/agent-hooks`, done: `agent-hooks.md`; its
+    live checks owed there).
   - [x] 3. The agent's own MCP servers merged beside TinyAssets' door, held to the egress
     allowlist, each engine researched first (`untangle/agent-mcp`); and the connector credential
     path that needs no host of ours, researched from E2B's per-host header transforms (the
@@ -932,14 +1001,25 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [x] 4. The ranking shipped as data that an owner file overrides; every subscription before
     any metered source, the strongest within each (ADR-040 decision 2); its `about` corrected.
     Merged into PL2 (`untangle/place-rule`, done: `place-rule.md`).
-  - [ ] 5. An endpoint the owner declares: an owner-written `custom` record under the same check,
-    and its door (`untangle/custom-source`).
-  - [ ] 6. `/mcp` takes an owner-minted key through the `/api` door's key check, and `apps.json`
-    and `wake-kinds.json` agree on Muse's two ways in (`untangle/mcp-keys`).
-  - [ ] 7. S6's app serving, so no published app goes dark at `routes` (`untangle/s6-app-serving`).
-  - [ ] 9. The package format: the starter's generalized, a folder of agent files plus a manifest,
+  - [x] 5. An endpoint the owner declares: an owner-written `custom` record under the same check,
+    and its door (`untangle/custom-source`, done: `custom-source.md`; the run owed there), and
+    the app's half (`untangle/custom-source-app`, done: `custom-source-app.md`).
+  - [x] 6. `/mcp` takes an owner-minted key through the `/api` door's key check, and `apps.json`
+    and `wake-kinds.json` agree on Muse's two ways in (`untangle/mcp-keys`, done: `mcp-keys.md`;
+    its live check owed there).
+  - [x] ~~7. S6's app serving, so no published app goes dark at `routes`
+    (`untangle/s6-app-serving`).~~ Split by `untangle/s6-app-serving`: the import holds every
+    owner with a published app and the window's close refuses past one, done; the serving,
+    the commons' listings and the deletion status link are owed on `s6-app-serving.md`'s lines,
+    its visiting players reaching the publisher only through the postmaster (`postmaster.md`).
+  - [x] ~~9. The package format: the starter's generalized, a folder of agent files plus a manifest,
     published by any owner, installed by copy (`untangle/packages`); then 8, the "New agent" form
-    a template picker that writes the agent's files (`untangle/template-picker`).
+    a template picker that writes the agent's files (`untangle/template-picker`).~~ Split by
+    `untangle/packages`: the format and install by copy, done (`packages.md`); 8, the template
+    picker, done (`untangle/template-picker`, `template-picker.md`); "published by any owner",
+    one owner's package found and installed by another through the postmaster
+    (`postmaster.md`), owed on its package-directory line (`untangle/package-directory`, with or
+    after the postmaster's Worker, `untangle/postmaster-worker`).
   - [x] 10. Code mode off by default until H2 passes (§5; `untangle/codemode-off`): the owner's
     switch off by default, `code` withheld and refused saying why (`codemode-off.md`).
   - [ ] 11. Fact 15: each retention an owner setting, off keeping forever, or a ceiling with its
@@ -955,9 +1035,24 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     need a fresh one refused (`untangle/control-last-good`, done: `control-last-good.md`).
   - [x] 14. A Cloudflare-side kill switch beside the GitHub one (`untangle/kill-switch-cloudflare`,
     done: `kill-switch-cloudflare.md`; its stage toggle is owed live there).
-  - [ ] 15. Gradual deploys: a percentage, the canary the promote gate, and a rollback mode but
-    across a Durable Object migration (`untangle/gradual-deploy`).
-  - [ ] 16. The postmaster for cross-owner traffic, researched first (`untangle/postmaster`).
+  - [x] ~~15. Gradual deploys: a percentage, the canary the promote gate, and a rollback mode but
+    across a Durable Object migration (`untangle/gradual-deploy`).~~ Split by the A2b series
+    (`deploy-stages.md`): the 0% path is done in `untangle/deploy-zero`; the split stages are
+    owed on their own line below.
+  - [x] ~~15b. The split stages: a percentage, the canary the promote gate, and a rollback mode
+    but across a Durable Object migration (`untangle/deploy-splits`, `deploy-stages.md`).~~
+    Done in `untangle/deploy-splits` (`deploy-splits.md`); live once the token reads Workers
+    Logs; its rollback on a failed check done in `untangle/deploy-splits-rollback`
+    (`deploy-splits-rollback.md`).
+  - [x] ~~16. The postmaster for cross-owner traffic, researched first (`untangle/postmaster`).~~
+    Split by `untangle/postmaster` (`postmaster.md`): researched, and the one direct path closed
+    and guarded, every caller derived in the binder, its owner's, or the platform's at its two
+    kinds. The postmaster Worker, its outbox and its delivery door are owed by that log's Owed
+    line, with their first sender, whenever that lands (`untangle/postmaster-worker`); S6's
+    visitors, the one sender that may come before the window, hold it through the
+    `app-serving` row. The doors that take no binding are each reached only through what names
+    their owner for it (`untangle/unbound-doors`, `unbound-doors.md`), so the `postmaster` row
+    is `proven-by-test-only` (`postmaster.md` decision 3).
   - [x] 17. Kimi's record, lock, template install, probes and plan lines dropped, with the
     sign-in regions and the resume in a working directory only it used
     (`untangle/drop-kimi`; `untangle-2026-11/drop-kimi.md` says what brings it back).
@@ -966,25 +1061,51 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     import's `archive` items an export download for the hold, never in the workspace
     (`untangle/import-export-download`); the shells' old desktop sign-in return and copy, in the
     cutover (`untangle/shells-cutover`).
-  - [ ] ADR-034.7: a vendor's rate-limit or billing event, matched by each record as data, holds
+  - [x] ~~ADR-034.7: a vendor's rate-limit or billing event, matched by each record as data, holds
     the agent's schedules and leaves one notice with the vendor's own message; a run waits or
     moves to another subscription, never to a metered source by default (ADR-040 decision 2;
-    `untangle/vendor-limit-stop`).
-  - [ ] The canary's full run asks for a bash call and a TinyAssets tool call and reads the run's
-    receipts (`untangle/canary-full-run`).
-  - [ ] The pair check's capture server answers the run's MCP door, so every pin proves its
-    record's MCP leg (`untangle/probe-mcp-leg`).
-  - [ ] The commitments-to-proof table, one row per commitment with its test or live check,
+    `untangle/vendor-limit-stop`).~~ Split by `untangle/vendor-limit-move`: the hold and the
+    notice are done (`vendor-limit-stop.md`, `vendor-limit-reset.md`), and so is the move: the
+    place rule tries a source an agent's runs met their vendor's limit on after every other
+    acceptable one, a key only by the owner's policy (`vendor-limit-move.md`). A held schedule
+    moving too is owed on its own line below.
+  - [ ] A schedule the vendor's limit holds is decided at its fire by the place rule, so it
+    moves to another subscription where one can take it, not only after a run of its agent is
+    served (`untangle/vendor-limit-move-2`, `vendor-limit-move.md`).
+  - [x] The canary's full run asks for a bash call and a TinyAssets tool call and reads the run's
+    receipts (`untangle/canary-full-run`, done: `canary-full-run.md`, proven live by stage deploy
+    run 49069307961).
+  - [x] The pair check's capture server answers the run's MCP door, so every pin proves its
+    record's MCP leg (`untangle/probe-mcp-leg`: each CLI calls the door's tool and gives its
+    answer back; Claude Code's record now lets a run's MCP tools run, and Codex's lets its
+    door's; proven live by `sandbox-template.yml` pair run 49073124450, 12 of 12 answered).
+  - [x] ~~The commitments-to-proof table, one row per commitment with its test or live check,
     every row proven before the window opens, ADR-040's placement commitments among them
-    (`untangle/commitments-table`).
-  - [ ] The verifiers' smaller shape fixes: a malformed header from our own gateway fails the
-    egress call loudly (`untangle/egress-reseal-loud`); `Mcp.unsupported` deleted
-    (`untangle/no-unsupported-mcp`); the sync's `fullGrant` default deleted, so every caller
-    passes one (`untangle/owner-test-seams`); a guard against a vendor or engine id in Worker or
-    runner source outside the records' data (`untangle/vendor-names-guard`); a workerd test with
-    the sandbox binding failing, every door but the run doors answering, and runs still placed
-    on a main agent or a device (`untangle/sandbox-down-test`); a purged schedule lane coming
-    back with no door or wake, researched first (`untangle/lane-purge`).
+    (`untangle/commitments-table`).~~ Split by `untangle/commitments-table`: the table, updated
+    by every PR that touches a commitment, checked in review and its cited proofs held to the
+    tree, is done (`docs/commitments.md`, `commitments-table.md`); every row proven before the
+    window opens is owed on its own line below.
+  - [x] Every row of `docs/commitments.md` proven before the window opens: the window's runner
+    refuses to open while a row is owed (`untangle/window-owed-check`, done:
+    `window-owed-check.md`; each owed row's own branch proves it).
+  - [x] The platform makes no model call of its own, proven: a check that fails when the
+    gateway or the owner's object calls a model outside a run's metered call
+    (`untangle/no-model-call-guard`, done: `no-model-call-guard.md`).
+  - [x] The verifiers' smaller shape fixes, two of them: a malformed header from our own gateway
+    fails the egress call loudly (`untangle/egress-reseal-loud`); the sync's `fullGrant` default
+    deleted, so every caller passes one (`untangle/owner-test-seams`) (`verifier-shapes.md`).
+  - [x] The verifiers' other smaller shape fixes, two of them: `Mcp.unsupported` deleted
+    (`untangle/no-unsupported-mcp`: done by #5754, proved by
+    `sources/guards/sources-attacks.test.ts`'s "mcp, which is never unsupported"); a guard
+    against a vendor or engine id in Worker or runner source outside the records' data
+    (`untangle/vendor-names-guard`; `vendor-names-guard.md`).
+  - [x] A workerd test with the sandbox binding failing, every door but the run doors answering,
+    and runs still placed on a main agent or a device (`untangle/sandbox-down-test`;
+    `untangle-2026-11/sandbox-down-test.md`).
+  - [x] The verifiers' smaller shape fix: a purged schedule lane coming back with no door or
+    wake, researched first (`untangle/lane-purge`; `untangle-2026-11/lane-purge.md`: the
+    object's Lifecycle never seals, so a memory-limit strike backs a lane's job off and never
+    deletes it).
 
 ### Step 6. The engines' locks, the one paid template build, the pin PR
 
@@ -1141,10 +1262,13 @@ Measured on the stage as it runs:
 ### Step 16. The 14-day hold, then manifest phase 3
 
 - [ ] On the founder's word: the droplet, the final backup and `tinyassets-final-backup` with
-  its `deploy/platform.json` entry; mode `handback` and the route records; the live stage's
-  WorkOS redirect URI `https://stage.tinyassets.io/oauth/upstream/callback`; the handles canary's
-  old side; the old proxy Worker `tinyassets-mcp-proxy`, its tunnel, the `mcp.` record and its
-  Access token (list3 P23, P24): the manifest's hold phase.
+  its `deploy/platform.json` entry; the old stack's other backups, any of which may hold owners'
+  data: the Spaces bucket `workflow-backups-jonnyton-sfo3`, the private `tinyassets-backups`
+  repository's releases and the off-region store at `OFFREGION_BACKUP_REMOTE`; mode `handback`
+  and the route records; the live stage's WorkOS redirect URI
+  `https://stage.tinyassets.io/oauth/upstream/callback`; the handles canary's old side; the old
+  proxy Worker `tinyassets-mcp-proxy`, its tunnel, the `mcp.` record and its Access token (list3
+  P23, P24): the manifest's hold phase.
 
 ### After the cutover: fixes for rare failures nothing builds on
 
@@ -1243,12 +1367,14 @@ Each needs its research first (Fact 14; list3 P49). The data shapes among them a
 real data, in step 5 (d3 §P).
 
 - [ ] S4, rooms and status: group rooms of three or more (the owner, main agents and TinyAssets
-  agents, one post waking each member it addresses), on step 5's rooms table, re-deriving
-  `maxRooms` and the one-recipient-a-message bound (`shapes.md`); `inbox_digest` over the
-  owner's and outside agents' mailboxes.
+  agents, one post waking each member it addresses, another owner's through the postmaster,
+  `postmaster.md`), on step 5's rooms table, re-deriving `maxRooms` and the
+  one-recipient-a-message bound (`shapes.md`); `inbox_digest` over the owner's and outside
+  agents' mailboxes.
 - [ ] S6, the app manifest and agent players, with the app's view of mail-started runs and
   agents' chains; the owner app is among the interfaces it lets the owner customize, and its app
-  serving comes before the cutover (Step 5; `founder-answers.md` call 7).
+  serving comes before the cutover (`s6-app-serving.md`'s `untangle/s6-app-serving-2` owed
+  line; `founder-answers.md` call 7).
 - [ ] S8, real-time tiers. (S7, the device runner, moved to Step 5's placement block.)
 - [ ] ADR-040 decision 5's engineering target that no placement lane holds: a client's run
   on the client's own main agent (`untangle/place-client-main`).
@@ -1303,7 +1429,7 @@ Open questions, from the as-built record:
 6. Answered (founder, 2026-11-28): E2B stays on Hobby for now, "we will need a way of
    knowing when we hit this limit so we can upgrade then". The control record's ceiling is
    Hobby's 10 (`platform/deploy/control.json`, `untangle/placement-adr`), and the founder is
-   paged before and at it (Step 5, `untangle/sandbox-ceiling-alert`). Hobby's 10 serves 10
+   paged before and at it (built by #5867, `sandbox-ceiling-alert.md`). Hobby's 10 serves 10
    owners running at once in the usual case, and 2 free owners at their worst case (ADR-040
    decision 6).
 7. Answered (founder, 2026-11-28): Codex stays off in our sandbox on a ChatGPT plan, and

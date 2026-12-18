@@ -25,10 +25,11 @@ import { SAID_BESIDE as BESIDE } from "../src/notices";
 import { gated, type Gated } from "./gateway-support";
 import { MCP, MUSE, registerOn, rig, signedIn, dm } from "./ledger-support";
 import {
-  ALL_SCOPES, defineAgent, keyPin, OPEN_RECORD, ownerFile, ownerRun, recorder, runBinding,
-  runnerBinding, startOf, TIERS, whileOut,
+  ALL_SCOPES, defineAgent, inboundEvent, keyPin, OPEN_RECORD, ownerFile, ownerRun, recorder,
+  runBinding, runnerBinding, startOf, TIERS, whileOut,
 } from "./runs-support";
 import { clock } from "../src/clock";
+import { carried } from "../src/starter-package";
 import { LANE_PASS_S, LANE_RETRY_S } from "../src/schedule";
 import { PLACE_BYTES, QUEUE_ROWS, SLOT_WAIT_MS } from "../../contract/src/limits";
 import { slotBusy } from "../../contract/src/slots";
@@ -141,15 +142,23 @@ const mailRefused = (agent: string, code: string) => `${agent}: mail to it was n
   `delivered, since the run it would start was refused (${code}); ${BESIDE}.`;
 
 /** Muse, admitted, its grant set by the owner, and its pull agent registered in `alpha`. */
-async function muse(r: Gated, grant: { mode: "full" | "scoped";
-                                       scopes: { agent: string; capability: string }[] }):
-    Promise<{ client: Binding; agent: string }> {
+type Grant = { mode: "full" | "scoped"; scopes: { agent: string; capability: string }[];
+               agent?: string };
+
+/** Muse, admitted and its grant set by the owner, with no agent registered. */
+async function granted(r: Gated, grant: Grant): Promise<Binding> {
   const client = r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn() });
   await r.stub.outsideAgents(client);
   const { revision } = (await r.stub.grantList(r.bind())).clients
     .find((entry) => entry.client === MUSE.client)!;
   await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", ...grant,
                                        expected_revision: revision, name: "Muse" });
+  return r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn(),
+                  control: OPEN_RECORD });
+}
+
+async function muse(r: Gated, grant: Grant): Promise<{ client: Binding; agent: string }> {
+  const client = await granted(r, grant);
   const { card_id, digest } = await r.stub.registerPropose(client, {
     display_name: "Muse", delivery_method: "pull" });
   const agent = await r.stub.registerAgent(r.session(), { card_id, digest });
@@ -271,6 +280,48 @@ describe("the ledger's bounds on identities", () => {
   });
 });
 
+describe("agents_list's you", () => {
+  it("names main to the owner's own session", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    await defineAgent(r.stub, r.bind(), "writer", SIGNED_IN);
+    expect((await r.stub.outsideAgents(r.bind())).you).toBe("main");
+  });
+
+  it("names main to a connector whose grant names no agent, which has no room until it " +
+     "registers, as main's AGENTS.md tells it", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    const client = await granted(r, { mode: "full", scopes: [] });
+    const listed = await r.stub.outsideAgents(client);
+    expect([listed.you, listed.agents]).toEqual(["main", []]);
+    expect(listed.owner_agents.map((a) => a.room_id)).toEqual([null]);
+    expect(carried().files.find((file) => file.path === "/workspace/agents/main/AGENTS.md")!
+      .text.replace(/\s+/g, " ")).toContain("as a connection, yours under `agents`, " +
+                                         "null until you `agent_register`");
+  });
+
+  it("names to a client the agent its grant names, whose folder it reads", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    await defineAgent(r.stub, r.bind(), "writer", SIGNED_IN);
+    const { client } = await muse(r, { mode: "full", scopes: [], agent: "writer" });
+    expect((await r.stub.outsideAgents(client)).you).toBe("writer");
+  });
+
+  it("names a run its own agent, whose entry holds its room with the owner", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    await defineAgent(r.stub, r.bind(), "writer", SIGNED_IN);
+    const writer = await identity(r, "writer");
+    await ownerMail(r, dm(writer.agent_id), "draft a post");
+    await drainDue(r.stub);
+    const listed = await r.stub.outsideAgents(runBinding(r, await newest(r)));
+    expect([listed.you, listed.owner_agents.find((a) => a.agent === "writer")!.room_id])
+      .toEqual(["writer", dm(writer.agent_id)]);
+  });
+});
+
 describe("agents_list's rooms", () => {
   it("names each agent's room with the caller, and on the caller's own entry its room with " +
      "the owner: the rooms its posts land in, made by the first", async () => {
@@ -306,7 +357,7 @@ describe("mail to an agent", () => {
     const main = await identity(r, "main");
     const ping = await ownerMail(r, dm(main.agent_id), "what is 2 + 2?");
     expect(ping.recipients).toEqual([main.agent_id]);
-    // The post rang the lane: the run starts on the mail, unattended, as the owner's.
+    // The post rang the lane: the run starts on the mail, as the owner's.
     await drainDue(r.stub);
     const first = await newest(r);
     // A person sent it: the run is attended.
@@ -689,7 +740,7 @@ describe("a run and the mailbox", () => {
 
 describe("attendance", () => {
   it("is the mail's: the owner's own mail runs on a source that runs attended only, another " +
-     "agent's mail does not", async () => {
+     "agent's mail and an inbound event's do not", async () => {
     const r = await gated();
     // Codex's sign-in switched on in the control record, which the lane reads itself.
     await writeControl(env.CONTROL, { ...OPEN, signins: { codex: true } });
@@ -720,6 +771,15 @@ describe("attendance", () => {
                                                      code: PLACE_WAITING }]);
     expect(await r.sql("SELECT state FROM ledger_recipients WHERE message_id = ?",
                        asked.message_id)).not.toEqual([{ state: "failed" }]);
+    // A bound app's event takes the owner's seat in coder's room, but no person sent it: its
+    // run waits for a place that may run it unattended too.
+    await inboundEvent(r, "coder", "evt-1");
+    await drainDue(r.stub);
+    expect((await starts(r)).length).toBe(3);
+    expect(await r.sql("SELECT state, place, code FROM runs WHERE agent = 'coder' AND " +
+                       "unattended = 1 ORDER BY seq")).toEqual([
+      { state: "waiting", place: null, code: PLACE_WAITING },
+      { state: "waiting", place: null, code: PLACE_WAITING }]);
   });
 });
 

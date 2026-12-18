@@ -43,7 +43,8 @@ part is the expand step, and part 2 lands once its Worker serves the stage.
 - **The owner computes the list** (`owner/src/runs.ts` `#pick`, `fallbacksOf`): the chosen
   key model's connection-mates among the place's offered sources (`keysAt`, `auto`'s order,
   `pickable` already applied), each one on which a call costs no more than one reserved for the
-  chosen (`owner/src/egress.ts` `heldAtMost`), at most `RUN_FALLBACKS`. None on a plan,
+  chosen (`owner/src/egress.ts` `heldAtMost`), at most its source's `fallbacks.most`
+  (`free-walk-400.md`, which corrected `RUN_FALLBACKS` here). None on a plan,
   and none when the agent names a model. On a key that pays for nothing, `pickable` admits only
   its record's `credit.free` models, so only free models are listed and the call stays free.
   - "Priced no higher" keeps the list from raising a call's hold. The egress door reserves a
@@ -53,20 +54,29 @@ part is the expand step, and part 2 lands once its Worker serves the stage.
     `fallback-reserve.md`, which corrected this line: it said the door reserved the named
     model alone). So each model a fallback is priced by (a router's routes, else itself) must
     cost, by the door's own `egressPrice`, at most one the chosen is priced by, at every
-    output the door may hold; and, under the owner's own `run_tokens` cap, which the input
-    held at the longest window listed counts against, it is no wider than the chosen. A router
-    that may route to a dearer model is never one; a model whose price is not known is never
-    one. (The review of #5956, thread 4836894564, added a window bound and
-    `fallback-reserve.md` a cap bound; `free-walk.md` replaced both with the holds that may
-    bind: at price zero, with no token cap, they cut a free key's walk to the mates no longer in
-    window or cap, about 2 of the 8 it was served.)
+    output the door may hold. A router that may route to a dearer model is never one; a model
+    whose price is not known is never one. The owner's own `run_tokens` cap, which counts the
+    input held at the longest window held, is the door's at each call: under it the reserve
+    holds no fallback wider than the named model, and the gateway sends only those held
+    (`token-hold-per-call.md`, review 6278793690 of #6026, which moved it from the pick: a cap
+    set while a run lived refused its next call). So the pick fills its `most` slots with the mates
+    no wider than the chosen first, then the wider, listed in `auto`'s order (review
+    6314494457), and a cap never leaves a call fewer than those. (The review of #5956, thread
+    4836894564, added a window bound and `fallback-reserve.md` a cap bound; `free-walk.md`
+    replaced both with the holds that may bind: at price zero, with no token cap, they cut a
+    free key's walk to the mates no longer in window or cap, about 2 of the 8 it was served.)
   - It is handed whatever the source's vendor takes: the owner reads no record field for it.
     Part 2's records say where each engine and vendor carries it, and a run on an engine or
-    vendor that names no place sends none.
+    vendor that names no place sends none. (Corrected by `free-walk-400.md`: the owner reads
+    the record's `fallbacks.most`, the most ids the vendor's list takes, and hands none where
+    the source names no list.)
 - **The ceiling** `RUN_FALLBACKS` = 7 (`contract/src/limits.ts`, its reason there): each listed
   model is one more vendor attempt, each of which may count toward a free key's daily
   requests (undocumented), and the list rides in every request body. OpenRouter documents no
   cap on `models`. 7 is every other free model the stage key was served on 2026-12-08.
+  (Corrected by `free-walk-400.md`: OpenRouter refuses a `models` of more than 3 with a 400,
+  stage deploy 48539643867. `RUN_FALLBACKS` stays the sandbox's, gateway's and reserve's
+  ceiling; what a vendor takes is its record's `fallbacks.most`, held within it.)
 - **It is carried** on `SandboxStart.fallbacks` (`launch.ts`, for a sandbox's and a device's
   start alike). The sandbox Worker refuses a start whose fallbacks are not model ids within the
   ceiling, and writes them into the start document, `[]` when the owner hands none (an owner
@@ -142,7 +152,11 @@ together:
     openrouter.ai/docs/guides/routing/model-fallbacks, "Limitations"; `MessagesFallbackParam`
     in openrouter.ai/openapi.json, read 2026-12-08). Its `models`, the list of ids the record
     names, documents none (`ChatModelNames`, and `MessagesRequest.models`, carry no
-    `maxItems`), so the list's one bound is `RUN_FALLBACKS`.
+    `maxItems`), so the list's one bound is `RUN_FALLBACKS`. (Corrected by
+    `free-walk-400.md`: the same page says that `fallbacks` list "maps to OpenRouter's
+    `models` routing", and the vendor refuses a `models` of more than 3 with a 400, `'models'
+    array must have 3 items or fewer`, as stage did on its first 7-long list. The record now
+    says so, `fallbacks.most` 3.)
   - A Messages-API run sends no list: pi 1.6.0 merges `samplingParams` into "every request
     body. Applies only to OpenAI-compatible APIs" (pi `docs/models-configuration.md`), and
     pi-ai 1.6.0's OpenRouter catalog has 20 `anthropic-messages` models (Claude's), against

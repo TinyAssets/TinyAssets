@@ -26,6 +26,7 @@ import {
   type AttachedFrame, type CancelFrame, claimMessage, DEVICE_CLOSE, DEVICE_OSES, DEVICE_REVOKED,
   DEVICE_SHAPE_HEADERS, DEVICE_SOCKET_URL, type DeviceCloseKind, type DeviceReport, HELPER_KEY,
   helperFingerprint, helperFingerprintFile, helperSigned, type InstallState, reportMessage,
+  type ConfinedState,
   type LaunchFrame, LINK_PING,
   LINK_PING_S, LINK_PRESENT_S, LINK_VERSION, newUserCode, PAIR_INTERVAL_S, PAIR_S, PAIR_STATES,
   shownUserCode, type SigninCheckFrame, SLOW_DOWN_S, userCodeOf,
@@ -84,6 +85,11 @@ export interface Device {
    * not present, or has not reported since it attached.
    */
   readonly install: InstallState | null;
+  /**
+   * Whether it keeps each run to its own paths, as its report at this attach said: null while
+   * it is not present, or has not reported since it attached.
+   */
+  readonly confined: ConfinedState | null;
 }
 
 /** A pairing in flight as the owner is shown it, to answer. */
@@ -135,6 +141,11 @@ export interface DeviceState {
   readonly parent_tier: readonly string[];
   /** Where its protected install stands, as its report said (null until then). */
   readonly install?: InstallState | null;
+  /**
+   * Whether it keeps each run to its own paths, as its report said (`ConfinedState`). Absent
+   * until then, or in a state kept from before it: not held, so it takes no run.
+   */
+  readonly confined?: ConfinedState;
 }
 
 interface PairingRow {
@@ -295,21 +306,21 @@ export class Devices {
   }
 
   /**
-   * The owner's devices, newest first, each present by `present`, its install as `install`
-   * says. A read.
+   * The owner's devices, newest first, each present by `present`, its install and its
+   * confinement as its latest report said (`said`). A read.
    */
   list(present: (device: string) => boolean,
-       install: (device: string) => InstallState | null): Device[] {
+       said: (device: string) => Pick<Device, "install" | "confined">): Device[] {
     return this.#storage.sql.exec<Omit<Device, "device_id" | "present"> & { key_id: string }
       & Record<string, SqlStorageValue>>(
       "SELECT key_id, name, os, paired_at, seen_at, revoked_at FROM devices " +
         "ORDER BY paired_at DESC, key_id").toArray()
-      .map((row) => ({ device_id: row.key_id, name: row.name, os: row.os,
-                       paired_at: row.paired_at, seen_at: row.seen_at,
-                       revoked_at: row.revoked_at,
-                       present: row.revoked_at === null && present(row.key_id),
-                       install: row.revoked_at === null && present(row.key_id)
-                         ? install(row.key_id) : null }));
+      .map((row) => {
+        const on = row.revoked_at === null && present(row.key_id);
+        return { device_id: row.key_id, name: row.name, os: row.os, paired_at: row.paired_at,
+                 seen_at: row.seen_at, revoked_at: row.revoked_at, present: on,
+                 ...on ? said(row.key_id) : { install: null, confined: null } };
+      });
   }
 
   /** The helper key the pairing of device code hash `code` names, if any. A read. */
@@ -481,19 +492,21 @@ export class DeviceLink implements SocketKind {
       .sort((a, b) => b.attached_at - a.attached_at)
       .map((state) => ({ device: state.device, capacity: state.capacity,
                          installed: state.installed, hooks: state.hooks,
-                         parent_tier: state.parent_tier ?? [] }));
+                         parent_tier: state.parent_tier ?? [],
+                         confined: state.confined === "held" }));
   }
 
   /**
    * `device`'s report of its attach's check at `epoch` taken: its socket of that check marked
    * reported with what it takes (`capacity`, its engines `installed`, whether it carries
-   * `hooks`), so it is a place for the runs it can take. Each check is answered once. False when no
+   * `hooks`, whether it keeps runs to their own paths, `confined`), so it is a place for the
+   * runs it can take. Each check is answered once. False when no
    * socket of it holds that check unanswered (it attached again since, or went, or answered it
    * already): the report is stale, and the next check's comes.
    */
   reported(device: string, epoch: number,
            takes: Pick<DeviceState, "capacity" | "installed" | "hooks" | "parent_tier"
-             | "install">):
+             | "install" | "confined">):
       boolean {
     const held = this.#sockets.connections("device", tag(device)).filter((connection) => {
       const state = connection.state as DeviceState | null;
@@ -502,7 +515,8 @@ export class DeviceLink implements SocketKind {
     for (const connection of held) {
       connection.setState({ ...connection.state as DeviceState, capacity: takes.capacity,
                             installed: takes.installed, hooks: takes.hooks,
-                            parent_tier: takes.parent_tier, install: takes.install });
+                            parent_tier: takes.parent_tier, install: takes.install,
+                            confined: takes.confined });
     }
     return held.length > 0;
   }
@@ -513,15 +527,19 @@ export class DeviceLink implements SocketKind {
     return Promise.resolve();
   }
 
-  /** Where `device`'s protected install stands, as its latest report said; null if unsaid. */
-  install(device: string): InstallState | null {
+  /**
+   * Where `device`'s protected install stands and whether it keeps runs to their own paths, as
+   * its latest report said; each null if unsaid. A state kept from before `confined` reads
+   * `runner_outdated`: not held.
+   */
+  said(device: string): Pick<Device, "install" | "confined"> {
     for (const connection of this.#sockets.connections("device", tag(device))) {
-      const said = (connection.state as DeviceState | null)?.install;
-      if (said !== undefined && said !== null) {
-        return said;
+      const state = connection.state as DeviceState | null;
+      if (state?.install !== undefined && state.install !== null) {
+        return { install: state.install, confined: state.confined ?? "runner_outdated" };
       }
     }
-    return null;
+    return { install: null, confined: null };
   }
 
   /** Whether `device` is present: its socket open, and its last ping within its window. */
@@ -598,7 +616,7 @@ export interface DevicesDoorNeeds extends Pick<DoorUnits, "door" | "sync">,
                                           Pick<ObjectReads, "owner" | "gone"> {
   readonly env: Pick<OwnerEnv, "ROUTING_KEYRING">;
   readonly devices: Devices;
-  readonly link: Pick<DeviceLink, "present" | "close" | "command" | "reported" | "install">;
+  readonly link: Pick<DeviceLink, "present" | "close" | "command" | "reported" | "said">;
   readonly runs: Pick<Runs, "endPlace" | "deviceReported" | "reportDeviceSignins">;
   readonly notices: Pick<Notices, "state">;
 }
@@ -700,7 +718,7 @@ export const devicesDoors = Object.freeze({
       { devices: Device[]; pairings: Pairing[] } {
     const now = clock();
     return { devices: o.devices.list((device) => o.link.present(device, now),
-                                     (device) => o.link.install(device)),
+                                     (device) => o.link.said(device)),
              pairings: o.devices.pairings(now) };
   },
   /** The owner's answer to a pairing, in its own session: approved, or denied. */

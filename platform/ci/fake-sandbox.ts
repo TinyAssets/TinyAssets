@@ -47,12 +47,18 @@ export interface Script {
   readonly networkAnswer: NetworkApplied | "throw";
   /** Whether a read of the log fails. */
   readonly meterFails: boolean;
+  /**
+   * Whether the sandbox Worker is down: every call is recorded, then has no answer at all (a
+   * throw), whatever the rest of the script says, as a binding whose Worker does not answer.
+   */
+  readonly down: boolean;
 }
 
 /** Every call answered as a sandbox that took it does, until a test scripts otherwise. */
 const STARTED = Object.freeze<Script>({ answer: { started: true },
                                         signinAnswer: { started: true },
-                                        networkAnswer: { state: "applied" }, meterFails: false });
+                                        networkAnswer: { state: "applied" }, meterFails: false,
+                                        down: false });
 
 const records = new Map<string, Recorded>();
 const scripts = new Map<string, Script>();
@@ -70,9 +76,9 @@ function recordOf(owner: string): Recorded {
 
 const scriptOf = (owner: string): Script => scripts.get(owner) ?? STARTED;
 
-/** `answer`, or no answer at all. */
-function answered<T>(answer: T | "throw"): T {
-  if (answer === "throw") {
+/** `answer`, or no answer at all: the one scripted, or any while `owner`'s sandbox is down. */
+function answered<T>(owner: string, answer: T | "throw"): T {
+  if (answer === "throw" || scriptOf(owner).down) {
     throw new Error("the sandbox did not answer");
   }
   return answer;
@@ -85,59 +91,58 @@ export default class FakeSandbox extends WorkerEntrypoint implements SandboxServ
     starts.push(start);
     const { answer } = scriptOf(owner);
     const answers = Array.isArray(answer) ? answer : [answer];
-    return answered(answers[Math.min(starts.length, answers.length) - 1]!);
+    return answered(owner, answers[Math.min(starts.length, answers.length) - 1]!);
   }
 
   async cancel(owner: string, request: { run: string }): Promise<{ cancelled: boolean }> {
     recordOf(owner).cancels.push({ run: request.run });
-    return { cancelled: true };
+    return answered(owner, { cancelled: true });
   }
 
   async release(owner: string, request: { lease_id: string }): Promise<{ paused: boolean }> {
     recordOf(owner).releases.push({ lease_id: request.lease_id });
-    return { paused: true };
+    return answered(owner, { paused: true });
   }
 
   async network(owner: string, request: NetworkReapply): Promise<NetworkApplied> {
     recordOf(owner).networks.push(request);
-    return answered(scriptOf(owner).networkAnswer);
+    return answered(owner, scriptOf(owner).networkAnswer);
   }
 
   async signin(owner: string, signin: SandboxSignin): Promise<Started> {
     recordOf(owner).signins.push(signin);
-    return answered(scriptOf(owner).signinAnswer);
+    return answered(owner, scriptOf(owner).signinAnswer);
   }
 
   async signinInput(owner: string, request: { authority: string; id: string; code: string }):
       Promise<{ delivered: boolean }> {
     recordOf(owner).codes.push({ authority: request.authority, id: request.id,
                                  code: request.code });
-    return { delivered: true };
+    return answered(owner, { delivered: true });
   }
 
   async signinCancel(owner: string, request: { authority: string; id: string }):
       Promise<{ cancelled: boolean }> {
     recordOf(owner).signinCancels.push({ authority: request.authority, id: request.id });
-    return { cancelled: true };
+    return answered(owner, { cancelled: true });
   }
 
   async unwait(owner: string): Promise<void> {
     recordOf(owner).unwaits.push(owner);
+    answered(owner, null);
   }
 
   async erase(owner: string): Promise<{ killed: number }> {
     recordOf(owner).erasures.push(owner);
-    return { killed: 1 };
+    return answered(owner, { killed: 1 });
   }
 
   async meter(owner: string, request: { after: number }):
       Promise<{ events: MeterEvent[]; next: number }> {
-    if (scriptOf(owner).meterFails) {
-      throw new Error("the sandbox did not answer");
-    }
     const events = (logs.get(owner) ?? []).filter((event) => event.seq > request.after)
       .slice(0, 1000 satisfies typeof METER_BATCH);
-    return { events, next: events.at(-1)?.seq ?? request.after };
+    return answered(owner, scriptOf(owner).meterFails ? "throw"
+      : { events, next: events.at(-1)?.seq ?? request.after });
   }
 }
 

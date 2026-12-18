@@ -16,7 +16,6 @@
         "{bin}",
         "--version"
       ],
-      "lifecycle_scripts": true,
       "inert_scripts": [
         {
           "package": "node_modules/@google/genai",
@@ -339,6 +338,11 @@
       }
     },
     "unattended_argv": [],
+    "folders": {
+      "reason": "pi 1.6.0 has no folder flag: its tools reach any path its confinement allows",
+      "cite": "https://unpkg.com/@earendil-works/pi-coding-agent@1.6.0/docs/security.md",
+      "read": "2026-12-13"
+    },
     "home_env": {
       "PI_CODING_AGENT_DIR": "{home}/.pi/agent"
     },

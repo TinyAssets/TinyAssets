@@ -21,7 +21,10 @@ import kinds from "../place-kinds.json" with { type: "json" };
 export const PLACE_KINDS = Object.freeze(["main_push", "main_pull", "device",
                                           "sandbox"] as const);
 export type PlaceKind = (typeof PLACE_KINDS)[number];
-/** The kinds of work an order is for: a person waiting, schedules and mail, those with a due. */
+/**
+ * The kinds of work an order is for: a run a person waits on, a run no one waits on
+ * (`placement.json`'s `about` lists each), and one no one waits on with a due.
+ */
 export const ORDERS = Object.freeze(["attended", "unattended", "unattended_due"] as const);
 export type OrderName = (typeof ORDERS)[number];
 
@@ -32,6 +35,12 @@ export type OrderName = (typeof ORDERS)[number];
  * own full run onto it (`deploy/canary.ts`).
  */
 export const KEY_OFFERED = "key_offered";
+
+/**
+ * The kind of place every list of places names last, if at all: the sandbox, which costs
+ * (ADR-040 decision 5). The owner's app keeps it last as the owner reorders (`places`).
+ */
+export const LAST_PLACE: PlaceKind = "sandbox";
 
 /** The refusal of a places list that puts the sandbox anywhere but last. */
 export const SANDBOX_NOT_LAST = "invalid places policy: the sandbox is the last place in " +
@@ -44,8 +53,8 @@ export function checkPlaces(value: unknown): void {
     throw new Refusal("invalid", "invalid places policy: a list of places is distinct kinds " +
                       `of ${PLACE_KINDS.join(", ")}, at least one`);
   }
-  const sandbox = value.indexOf("sandbox");
-  if (sandbox !== -1 && sandbox !== value.length - 1) {
+  const last = value.indexOf(LAST_PLACE);
+  if (last !== -1 && last !== value.length - 1) {
     throw new Refusal("invalid", SANDBOX_NOT_LAST);
   }
 }

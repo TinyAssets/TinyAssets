@@ -33,7 +33,7 @@ import { PLATFORM, REPO } from "../../ci/paths";
 import { IMPORT_NAMES } from "../../deploy/facts";
 import { MOUNT_OPTIONS } from "../backup";
 import { STAGE_INPUTS } from "../cli";
-import { buildBundles, PRIVATE_RECORD } from "../bundle";
+import { buildBundles, HELD, PRIVATE_RECORD } from "../bundle";
 import { rehearsalName } from "../../contract/src/import-message";
 import { checkStores, copyMain, forbidden, released } from "../copy";
 import {
@@ -316,6 +316,27 @@ describe("the dispatch's gate, the workflow's first step", () => {
     // Every one-line credential of every mode: the DO token and the reserved IP in each, and
     // the modes' own.
     expect(checked).toBe(3 * (2 * MODES.length + 2 * 2 + 5 * 6 + 5));
+  });
+});
+
+describe("the window's gate, before the real census reaches a host", () => {
+  const steps = WORKFLOW.jobs.window.steps as { name?: string; if?: string; run?: string;
+                                                uses?: string; env?: Record<string, string> }[];
+  const at = steps.findIndex((each) => each.name ===
+    "Hold the real census while a row is owed or an entry anchored");
+
+  it("runs ci/window.ts on the checkout, no secret, before any step that reaches a host", () => {
+    expect(at).toBeGreaterThan(steps.findIndex((each) => each.uses === "actions/checkout@v4"));
+    expect(at).toBeGreaterThan(steps.findIndex((each) => each.uses === "actions/setup-node@v4"));
+    // The first step that reaches DigitalOcean or the host: the import hosts' listing.
+    expect(at).toBeLessThan(steps.findIndex((each) => each.run?.includes("host.py") ?? false));
+    expect(steps[at]!.run)
+      .toBe("node --experimental-strip-types --no-warnings platform/ci/window.ts");
+    expect(steps[at]!.env).toBeUndefined();
+  });
+
+  it("holds the real window's census alone, the runner's backstop inside the open window", () => {
+    expect(steps[at]!.if).toBe("inputs.mode == 'census' && inputs.rehearsal == false");
   });
 });
 
@@ -659,6 +680,25 @@ describe("the runner's guards, on a fake droplet", () => {
       }
       expect(call).not.toContain(`-v ${work}:`);
     }
+  });
+
+  it("refuses the run's close while its bundle held an owner whose published app no door " +
+     "serves, before any job", () => {
+    const h = host();
+    h.window(["census", "f4", "rehearsal"]);
+    const work = h.work("f4");
+    mkdirSync(join(work, "bundle", "out"), { recursive: true });
+    mkdirSync(join(work, "bundle", "private"));
+    writeFileSync(join(work, "bundle", "private", HELD), "{}");
+    const closing = () => h.calls().filter((call) => call.includes(" close --facts ")).length;
+    const shut = h.window(["close", "f4", "rehearsal"], "a\nb\nc\nd\ne\n");
+    expect(shut.status).toBe(2);
+    expect(shut.out).toContain("refused: this run's bundle held an owner whose published app");
+    expect(shut.out).toContain("until untangle/s6-app-serving-2 serves each app");
+    expect(closing()).toBe(0);
+    rmSync(join(work, "bundle", "private", HELD));
+    h.window(["close", "f4", "rehearsal"], "a\nb\nc\nd\ne\n");
+    expect(closing()).toBe(1);
   });
 
   it("withholds a job's output that names a path, and never prints it", () => {

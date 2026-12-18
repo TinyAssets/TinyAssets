@@ -90,7 +90,7 @@ function declaredNames(file: ts.SourceFile): ReadonlySet<string> {
 }
 
 /** Whether `node` wraps one expression and only changes its type or grouping. */
-function wrapper(node: ts.Node): node is ts.ParenthesizedExpression | ts.AsExpression
+export function wrapper(node: ts.Node): node is ts.ParenthesizedExpression | ts.AsExpression
     | ts.NonNullExpression | ts.TypeAssertion | ts.SatisfiesExpression {
   return ts.isParenthesizedExpression(node) || ts.isAsExpression(node)
     || ts.isNonNullExpression(node) || ts.isTypeAssertionExpression(node)
@@ -98,7 +98,7 @@ function wrapper(node: ts.Node): node is ts.ParenthesizedExpression | ts.AsExpre
 }
 
 /** `node` with its wrappers taken off. */
-function unwrapped(node: ts.Expression): ts.Expression {
+export function unwrapped(node: ts.Expression): ts.Expression {
   return wrapper(node) ? unwrapped(node.expression) : node;
 }
 
@@ -322,7 +322,8 @@ export function packagesOf(entry: string): string[] {
 /** The extensions a script is imported without (`resolved` drops them), as a bundler tries. */
 const SCRIPTS = Object.freeze([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
 
-function walk(all: ReadonlyMap<string, string>, queue: string[]): Map<string, string> {
+/** `queue`'s files and every module they reach by relative specifiers, from `all` or disk. */
+export function walk(all: ReadonlyMap<string, string>, queue: string[]): Map<string, string> {
   const reached = new Map<string, string>();
   while (queue.length) {
     const path = queue.pop()!;

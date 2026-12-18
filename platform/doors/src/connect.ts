@@ -18,9 +18,14 @@
  * object is reached: the owner comes from the token alone, and the connection and its
  * version from the object alone.
  *
- * - `connections/key` `{source, key, display_name?}`: the key held to the gateway's own
- *   secret grammar, then `connectionPrepare`, `GATEWAY.seal`, `GATEWAY.verify` (the setup
- *   check, which lists the models) and `connectionCommit`.
+ * - `connections/key` `{source, key, display_name?, origin?}`: the key held to the gateway's
+ *   own secret grammar, then `connectionPrepare`, `GATEWAY.seal`, `GATEWAY.verify` (the setup
+ *   check, which lists the models) and `connectionCommit`. A source no platform record has is
+ *   the owner's own, an endpoint it declares (founder call 5): its file
+ *   (`/workspace/sources/<source>.json`) read by `ownerSource`, the one read of an owner's
+ *   record (its bytes made a record by `ownerRecordBytes`, the record check), and its key
+ *   sealed only to the one origin the owner names (`origin`), since the file says where the
+ *   key goes and the owner's own agents may write it.
  * - `connections/connector` `{url, key, header, scheme, display_name?}`: a key the owner gives
  *   for one of its agents' MCP servers, by the server's URL, and how the server takes it (its
  *   header and scheme, which differ by server: data, never a vendor's code). The same steps as
@@ -51,7 +56,8 @@
  * - `connections/revoke` `{connection}`: `connectionRevoke`, in the object first; the
  *   object's lane asks the provider to revoke (RFC 7009) with the blob it keeps for that,
  *   when its source can be asked (`revocable`, from the record, at prepare).
- * - `connections/list` `{}`: `connectionList`, which never holds a blob.
+ * - `connections/list` `{}`: `connectionList`, which never holds a blob, each connection
+ *   marked a model key or an MCP server's (`model_key`).
  *
  * A connect that fails after `connectionPrepare` leaves nothing live: a pending connection
  * nothing was issued for is revoked at once (so it never holds a slot), and a credential the
@@ -62,9 +68,10 @@
 import { keyed } from "../../contract/src/checks";
 import { hand } from "../../contract/src/handed";
 import {
-  secret, SECRET_MAX, SERVICE_PROVIDER, serviceSource,
+  OUTSIDE_HOST_WORDS, secret, SECRET_MAX, SERVICE_PROVIDER, serviceSource,
 } from "../../contract/src/egress-scope";
 import { navigation } from "../../contract/src/navigation";
+import { sourceFile } from "../../contract/src/paths";
 import { checkDestination } from "../../contract/src/policy-document";
 import { SOURCE_ID } from "../../contract/src/text";
 import type { Verified } from "../../contract/src/gateway";
@@ -73,6 +80,7 @@ import {
 } from "../../contract/src/refusal";
 
 import type { Bound } from "./binder";
+import { wholeFile } from "./file-bytes";
 import {
   CONNECT_CALLBACK, CONNECT_CALLBACK_PATH, CONNECTED_PAGE, now,
 } from "./config";
@@ -80,8 +88,13 @@ import { ORIGIN } from "../../contract/src/identity";
 import type { DoorsEnv } from "./env";
 import { Headed, plain, redirect } from "./kit";
 import { clearedConnectCookie, connectBound, connectCookie } from "./session";
+import {
+  ownerOrigin, ownerRecordBytes, ownerRecordFits, SOURCE_RECORD_MAX,
+} from "../../sources/src/catalog";
 import { sealedSource } from "../../sources/src/check";
-import type { ConnectMethod, OAuthSpec, SourceRecord, Sources } from "../../sources/src/schema";
+import {
+  type ConnectMethod, type OAuthSpec, type SourceRecord, SourceRecordError, type Sources,
+} from "../../sources/src/schema";
 
 /** What a connect route takes beside the owner's binding. */
 interface ConnectContext {
@@ -183,11 +196,63 @@ async function abandoned({ bound: { binding, stub } }: ConnectContext, connectio
   return passedOn(error);
 }
 
+/**
+ * The owner's own record of `source` (founder call 5): its file (`sourceFile`) read whole
+ * (`wholeFile`, to `SOURCE_RECORD_MAX`, at most two reads of the object) and held by the
+ * record check (`ownerRecordFits`, `ownerRecordBytes`). The one read of an owner's record, for
+ * the key door and the app's list (`app.ts` `sourceList`) alike: a file not there is no such
+ * source (`not_found`), one past that size, never read, or that does not fit is refused
+ * saying why (`invalid`).
+ */
+export async function ownerSource(bound: Bound, source: string): Promise<SourceRecord> {
+  let read: Awaited<ReturnType<typeof wholeFile>>;
+  try {
+    read = await wholeFile(bound, sourceFile(source), SOURCE_RECORD_MAX);
+  } catch (error) {
+    if (refusalOf(error)?.code === "not_found") {
+      throw new Refusal("not_found", "no such model source");
+    }
+    throw error;
+  }
+  try {
+    ownerRecordFits(source, read.size);
+    // Read within `SOURCE_RECORD_MAX`, which the line above holds it to.
+    return ownerRecordBytes(source, read.bytes!);
+  } catch (error) {
+    if (error instanceof SourceRecordError) {
+      throw new Refusal("invalid", error.message);
+    }
+    throw error;
+  }
+}
+
+/**
+ * The record a pasted key for `source` is sealed by: the platform's, or else the owner's own
+ * (`ownerSource`), whose one origin the owner names as `origin`.
+ */
+async function keyRecord(context: ConnectContext, source: unknown,
+                         origin: unknown): Promise<SourceRecord> {
+  const { sources } = context;
+  if (typeof source !== "string" || !SOURCE_ID.test(source) || sources.get(source) !== undefined) {
+    if (origin !== undefined) {
+      throw new Refusal("invalid", "origin is named for an owner's own record alone");
+    }
+    return connectable(sources, source, "api_key");
+  }
+  const record = await ownerSource(context.bound, source);
+  const where = ownerOrigin(record);
+  if (origin !== where) {
+    throw new Refusal("invalid", `the key goes to ${where}, which the request names its ` +
+                                  "origin to connect it");
+  }
+  return record;
+}
+
 /** `connections/key`: a pasted key, sealed and checked by the gateway, its blob committed. */
 async function connectKey(context: ConnectContext) {
-  const { env, bound: { binding, stub }, sources } = context;
-  const body = fields(context.body, ["source", "key"], ["display_name"]);
-  const record = connectable(sources, body["source"], "api_key");
+  const { env, bound: { binding, stub } } = context;
+  const body = fields(context.body, ["source", "key"], ["display_name", "origin"]);
+  const record = await keyRecord(context, body["source"], body["origin"]);
   const key = pastedKey(body["key"]);
   const sealing = sealedSource(record, "api_key");
   const name = displayName(body["display_name"], record);
@@ -233,9 +298,10 @@ async function connectConnector(context: ConnectContext) {
     const url = new URL(sealing.upstream.base_url);
     checkDestination({ host: url.hostname, port: Number(url.port || 443) });
   } catch {
-    throw new Refusal("invalid", "the url is an https URL with no query, at a host name (no " +
-                                  "IP address), written as a URL parser writes it; the header " +
-                                  "a lower-case header name; the scheme a word, or empty");
+    throw new Refusal("invalid", "the url is an https URL with no query, at " +
+                                  `${OUTSIDE_HOST_WORDS}, ` +
+                                  "written as a URL parser writes it; the header a lower-case " +
+                                  "header name; the scheme a word, or empty");
   }
   const host = new URL(sealing.upstream.base_url).hostname;
   if (!SOURCE_ID.test(host)) {
@@ -447,10 +513,17 @@ async function revoke({ bound: { binding, stub }, body }: ConnectContext) {
                                hand("connection_revoke", { connection: connection as string }));
 }
 
-/** `connections/list`: every connection, never its blob. */
+/**
+ * `connections/list`: every connection, never its blob, each saying whether it is a model key
+ * (`model_key`): every one but an MCP server's key, whose provider is a service's
+ * (`SERVICE_PROVIDER`) and which serves no model. A key to the owner's own record is one
+ * whether its file is there or not, as the owner's object runs it.
+ */
 async function list({ bound: { binding, stub }, body }: ConnectContext) {
   fields(body, []);
-  return stub.connectionList(binding);
+  const { connections } = await stub.connectionList(binding);
+  return { connections: (connections as { provider: string }[]).map((connection) => ({
+    ...connection, model_key: connection.provider !== SERVICE_PROVIDER })) };
 }
 
 /**

@@ -46,26 +46,38 @@
  *   takes nothing the first took, and unknown work is never replayed.
  *
  * Lifecycle's memory-limit breaker is the object's, not a lane's: it counts consecutive
- * memory-limit resets across every capability's jobs. A strike in a lane backs off that
- * lane's job and every pending `recoveryLoop` job, and a sealing strike deletes the
- * executing job and purges those (agents `job-driver.ts`). Our lanes' jobs are not
- * `recoveryLoop`: they
- * re-derive from their rows, so a purged lane comes back at the next door or wake.
+ * memory-limit resets across every capability's jobs, and a strike backs off the executing
+ * job (agents `job-driver.ts`). The object's breaker never seals ({@link LIFECYCLE}), so no
+ * strike deletes a lane's job.
  *
  * Each alarm invocation writes the physical alarm four times: the startup fallback, the
  * deadman pre-arm before driving, a lane's own set when its pass ends, and Lifecycle's
- * final re-arm. Lifecycle's own storage is a bounded set: one job-table row per lane and
- * the erasure's, and a memory-limit strike counter in the key-value store. It
- * counts toward the object's storage, never toward an owner bound, which count only the
- * object's own tables. Job ids are always given, so Lifecycle never draws one from its
+ * final re-arm. Lifecycle's own storage is a bounded set: one job-table row per lane, the
+ * erasure's and the relay's socket expiry, and a memory-limit strike counter in the key-value
+ * store. It counts toward the object's storage, never toward an owner bound, which count only
+ * the object's own tables. Job ids are always given, so Lifecycle never draws one from its
  * random pool.
  */
 import {
   type LifecycleJob, LifecycleCapability, type LifecycleJobContext, type LifecycleJobOutcome,
+  type LifecycleOptions,
 } from "agents/lifecycle";
 
 import { clock } from "./clock";
 import type { Write } from "./gate";
+
+/**
+ * The object's Lifecycle options. Its memory-limit breaker never seals: a seal deletes the
+ * struck job, and with no job and no alarm the object sleeps until a door is called. No job on
+ * the object holds work of its own: each lane's rows and the erasure's mark keep theirs, and the
+ * relay's socket expiry is kept only by never sealing (nothing rebuilds it from the sockets at
+ * start). So a struck job is only backed off by the breaker, at most 300 s a strike, and comes
+ * back by itself; each strike's only signal is Lifecycle's log line, with no reader yet
+ * (`untangle-2026-11/lane-purge.md`).
+ */
+export const LIFECYCLE: Readonly<LifecycleOptions> = Object.freeze({
+  maxAlarmMemoryLimitStrikes: Infinity,
+});
 
 /** The schedule's Lifecycle capability id, and the prefix of its job ids. */
 export const SCHEDULE = "owner-schedule";

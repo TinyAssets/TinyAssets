@@ -160,12 +160,13 @@ async function subscribed(r: Rung, from: Origin = MUSE, follows: { board?: boole
 
 /** The owner's pasted token for an agent, as the owner surface's route makes it. */
 async function pasted(r: Rung, agent: string, kind: string, url: string,
-                      follows: { board?: boolean; rooms?: string[] } = {}) {
+                      follows: { board?: boolean; rooms?: string[]; secret?: string } = {}) {
   const board = follows.board ?? false;
   const rooms = follows.rooms ?? [];
   const id = subscriptionId("owner", url, kind, { agent_id: agent, board, rooms });
   const sealed = await env.CONNECT.sealDoorbell(r.owner, id, 1,
-                                                { record: kind, url, secret: TOKEN });
+                                                { record: kind, url,
+                                                  secret: follows.secret ?? TOKEN });
   return r.stub.agentDoorbell(r.session(null), {
     agent_id: agent, kind, subscription_id: id, board, rooms, blob: sealed.blob, kid: sealed.kid,
     version: 1 });
@@ -257,6 +258,31 @@ describe("each wake kind sends its own record's shape, its secret the gateway's 
       read: ["inbox_digest"] });
   });
 
+  it("Copilot's agent tasks: the owner's token, sealed, a bearer starting a task in the " +
+     "repository, the wake its prompt", async () => {
+    const r = await rung();
+    await control([r.owner]);
+    const copilot = await r.register(MUSE, "Copilot", "task_start");
+    const tasks = `https://api.github.com/agents/repos/octo-org/${r.path}/tasks`;
+    const token = "github_pat_" + "p".repeat(40);
+    expect((await failure(() => pasted(r, copilot, "claude_routine_fire",
+                                       `https://api.anthropic.com/v1/claude_code/routines/` +
+                                       `trig_${r.path}/fire`))).message)
+      .toBe("not an agent whose doorbell the owner sets");
+    await pasted(r, copilot, "copilot_agent_task", tasks, { secret: token });
+    await r.post(null, dm(copilot));
+    await rings(r, 1);
+    const [sent] = await received(r);
+    expect(sent!.url).toBe(tasks);
+    expect(sent!.headers).toMatchObject({
+      "authorization": `Bearer ${token}`, "content-type": "application/json",
+      "accept": "application/vnd.github+json", "x-github-api-version": "2026-03-10",
+      "user-agent": "TinyAssets" });
+    expect(JSON.parse(sent!.body)).toEqual({
+      prompt: expect.stringMatching(new RegExp(`^TinyAssets: new mail for agent ${copilot}. ` +
+        "Read just the change: inbox_digest with after=[0-9a-f]{64}[.]$")) });
+  });
+
   it("Muse: no push, so no wake and no doorbell; it catches up on its own schedule",
      async () => {
     const r = await rung();
@@ -280,6 +306,7 @@ describe("the records are data, checked whole", () => {
       .toEqual([["chatgpt_mcp_events", "mcp_event", "subscribe"],
                 ["claude_routine_fire", "routine_fire", "owner"],
                 ["grok_webhook_routine", "webhook", "owner"],
+                ["copilot_agent_task", "task_start", "owner"],
                 ["muse_recurring_task", null, undefined]]);
     expect(wakeKinds().every((kind) => kind.citations.length > 0)).toBe(true);
     const [first, ...rest] = raw.kinds;
@@ -910,6 +937,46 @@ describe("a gateway key rotation's sweep of the doorbell", () => {
     expect(await r.stub.gatewayReseal(platform(r))).toEqual({ resealed: 0, left: 1, kid: "k2" });
     await r.sql("UPDATE wake_callbacks SET previous_until = ?", clock() - 1);
     expect(await r.stub.gatewayReseal(platform(r))).toEqual({ resealed: 0, left: 0, kid: "k2" });
+  });
+
+  it("fails on a reseal the gateway handed misshapen, so no kid leaves the ring on its bug",
+     async () => {
+    const r = await rung();
+    await r.register(MUSE, "Muse", "mcp_event");
+    await subscribed(r, MUSE, {}, "chat", null, true);
+    const [held] = await r.sql("SELECT blob, kid, version FROM wake_callbacks");
+    // Under the kid it was under, at the version it was handed: no kid comparison skips it.
+    await r.gateway.arm("resealDoorbell", { answer: {
+      blob: held!["blob"], kid: held!["kid"], version: held!["version"] } });
+    expect((await failure(() => r.stub.gatewayReseal(platform(r)))).message)
+      .toBe("invalid resealed credential");
+    expect(await r.sql("SELECT blob, kid, version FROM wake_callbacks")).toEqual([held]);
+  });
+
+  it("logs a reseal a ring handed back misshapen and stores none; the wake's answer counts",
+     async () => {
+    const r = await rung();
+    await control([r.owner]);
+    const muse = await r.register(MUSE, "Muse", "mcp_event");
+    await subscribed(r, MUSE, {}, "chat", null, true);
+    const [held] = await r.sql("SELECT blob, kid, version FROM wake_callbacks");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      // A version past the next: the gateway's bug, never a swap a refresh won.
+      await r.gateway.arm("ringDoorbell", { answer: {
+        state: "answered", status: 200, retry_after: null,
+        resealed: { blob: held!["blob"], kid: held!["kid"],
+                    version: (held!["version"] as number) + 2 } } });
+      await r.post(null, dm(muse), { body: "hello" });
+      await rings(r, 1);
+      expect(await r.sql("SELECT blob, kid, version FROM wake_callbacks")).toEqual([held]);
+      const [wake] = await r.sql("SELECT receipt_json FROM ledger_wakes");
+      expect(JSON.parse(wake!["receipt_json"] as string)).toMatchObject({ status: 200 });
+      expect(logged.mock.calls.filter(([line]) =>
+        line === "a resealed blob a doorbell ring handed back was malformed")).toHaveLength(1);
+    } finally {
+      logged.mockRestore();
+    }
   });
 });
 

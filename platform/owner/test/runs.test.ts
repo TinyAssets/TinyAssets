@@ -24,6 +24,7 @@ import { RUN_STARTS_NONE, SANDBOX_ONLY } from "../src/owner-do";
 import { INLINE_BYTES, QUEUE_BYTES, QUEUE_ROWS, RUN_FALLBACKS, SLOT_WAIT_MS }
   from "../../contract/src/limits";
 import { slotBusy } from "../../contract/src/slots";
+import { KEY_OFFERED } from "../../contract/src/placement";
 import { clock } from "../src/clock";
 import { SAID_BESIDE } from "../src/notices";
 import { periods } from "../src/money";
@@ -1210,6 +1211,55 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
     }
   });
 
+  it("places an agent's next unattended run on the key an upstream provider refused, no limit " +
+     "of the key's, and off one its vendor's own limit refused, onto the owner's other key, " +
+     "until the receipts that say whose limit it was are pruned", async () => {
+    for (const limit of ["upstream", "account"] as const) {
+      const r = await gated();
+      const a = await r.connect("sk-good");
+      await r.connect("sk-good-2", OPENAI, "B");
+      await meteredFallback(r.stub, r.bind());
+      const { run, start } = await ownerRun(r.stub, r.bind(), { engine: "auto", scopes: [] });
+      expect(run, limit).toMatchObject({ engine: "claude-code", credential: "api_key" });
+      const egress = r.bind({ sandbox: {
+        kind: "egress", generation: 1, secret: hashed(secretOf(start)), token: verifyToken(
+          env.ROUTING_KEYRING, "egress", egressTokenOf(start.network!.network)!)!.hash } });
+      const { reservation } = await r.stub.egressOpen(egress, {
+        run: start.run, connection: a, method: "POST", path: "/v1/messages", bytes_hint: 120 }) as
+        { reservation: string };
+      expect(await r.stub.egressReserve(egress, { reservation, model: start.model, tier: null,
+                                                  fallbacks: [] })).toMatchObject({ ok: true });
+      expect(await r.stub.egressSettle(egress, {
+        reservation, outcome: "complete", status: 429, bytes: 0,
+        spend: { state: "failed", limit } })).toEqual({ settled: true });
+      await r.stub.runEvents(runnerBinding(r, start), { frames: [
+        { seq: 1, at: 1, event: { type: "assistant", message: { content: [] },
+                                  error: "rate_limit" } }], end: { exit_code: 1 } });
+      expect(await r.stub.agentStatus(r.bind(), { run_id: start.run }), limit)
+        .toMatchObject({ state: "failed", code: "vendor_limit", limit });
+      // A scheduled run fired now: the key it is given.
+      const fired = async () => {
+        await r.stub.agentRun(r.bind(), { agent: "main", input: "brief",
+                                          at: Date.now() / 1000 + 3600 });
+        await r.sql("UPDATE run_schedules SET next_at = ?", Date.now() / 1000 - 1);
+        await r.stub.fileMkdir(r.bind(), { path: `/workspace/fire-${crypto.randomUUID()}`,
+                                           expected_etag: null });
+        await drainDue(r.stub);
+        const next = await startOf(r.stub, (await recorder(r.stub)).starts.at(-1)!.run);
+        expect(next.run, limit).not.toBe(start.run);
+        const [granted] = await r.sql("SELECT connection FROM run_grants WHERE run = ?",
+                                      next.run) as { connection: string }[];
+        await r.stub.runEvents(runnerBinding(r, next), { frames: [], end: { exit_code: 1 } });
+        return granted!.connection;
+      };
+      expect(await fired() !== a, limit).toBe(limit === "account");
+      // Its refused calls' receipts pruned (the egress door keeps fewer than the runs): nothing
+      // says whose limit it was, so it holds nothing, and the key is tried again.
+      await r.sql("DELETE FROM egress_reservations WHERE run = ?", start.run);
+      expect(await fired(), limit).toBe(a);
+    }
+  });
+
   it("lets go the notice of a hold a later run lifts, on another engine or credential: " +
      "served, or refused by an upstream provider", async () => {
     const [gpt] = await catalog(OPENAI);
@@ -1789,17 +1839,18 @@ describe("auto and the owner's sign-ins", () => {
       "connected runs " +
       "it in the sandbox (a sign-in check under Model sources finds one signed in there). " +
       `Your Weaker (${key}) key could run it: let it whenever no plan can ` +
-      "(places.metered.fallback_agents), or pin it to this agent (places.sources)." };
+      "(places.metered.fallback_agents), or pin it to this agent (places.sources).",
+                    code: KEY_OFFERED };
     expect((await preview("engine")).attended).toEqual(waits);
     await meteredFallback(r.stub, r.bind());
     const before = await notices();
     const given = { engine: "pi", model: "gpt-5.1-codex", source: `Weaker (${key})`,
-                    place: "sandbox" };
+                    place: "sandbox", app: null, app_verified: null };
     expect(await preview("engine")).toEqual({ attended: given, unattended: given });
     // A wait its run would meet is the preview's answer, never a refusal.
     expect(await preview("coder")).toEqual({
       attended: { engine: "codex", model: servedRecord("codex")!.cli.login!.model.id,
-                  source: "codex's sign-in", place: "sandbox" },
+                  source: "codex's sign-in", place: "sandbox", app: null, app_verified: null },
       unattended: given });
     // A model no source lists is a preference: the key's strongest runs.
     expect(await preview("gone")).toEqual({ attended: given, unattended: given });
@@ -1870,15 +1921,17 @@ describe("auto and the owner's sign-ins", () => {
   });
 
   it("gives an auto run on a key that pays for nothing the rest of the free models its vendor " +
-     "serves the key as fallbacks, in auto's order; none to a model its agent names; on a " +
-     "paying key only those priced at most the chosen", async () => {
+     "serves the key as fallbacks, in auto's order, as many as its vendor takes; none to a " +
+     "model its agent names; on a paying key only those priced at most the chosen", async () => {
     // Stage, 2026-12-08: an auto run on a free key's first free model by id, busy in its
     // vendor's shared pool, ended vendor_limit with no other model tried.
     const [base] = await catalog(OPENAI);
     const rates = (input: number, output: number) =>
       ({ input, output, cacheRead: input / 10, cacheWrite: input });
-    // Unscored and unranked, so in id order, after the router's; one more than a run's
-    // fallbacks and its model.
+    // Unscored and unranked, so in id order, after the router's; more than a run's ceiling of
+    // fallbacks and its model. OpenRouter refuses a request whose `models` lists more than its
+    // record's `most` (3) with a 400, before any model is tried (stage, 2026-12-10).
+    const MOST = bundledSources().get("openrouter")!.fallbacks!.most;
     const FREE = Array.from({ length: RUN_FALLBACKS + 2 }, (_, at) => `vendor/m-${at}:free`);
     // Each free model's window and cap, as the live ones differ (pi-ai 1.6.0's catalog): the
     // chosen's the shortest window and cap of all but one, which a free call never outgrows.
@@ -1895,29 +1948,73 @@ describe("auto and the owner's sign-ins", () => {
       ...FREE.map((id, at) => ({ ...base!, id, cost: rates(0, 0),
                                  contextWindow: SHAPES[at % SHAPES.length]![0],
                                  maxTokens: SHAPES[at % SHAPES.length]![1] }))];
-    const keyed = async (pays: boolean) => {
+    const keyed = async (pays: boolean, source = "openrouter") => {
       const r = await gated();
       await r.gateway.arm("credit", { answer: { pays } });
       await r.gateway.arm("models", { answer: { models } });
       // The vendor scores only the middle one.
       await r.gateway.arm("listing", { answer: { models: models.map(({ id }) =>
         ({ id, score: id === MID ? 50 : null })) } });
-      await r.connect("sk-good", OPENAI, "OpenRouter", models, "openrouter");
+      await r.connect("sk-good", OPENAI, "OpenRouter", models, source);
       await drainDue(r.stub);
       await meteredFallback(r.stub, r.bind());
       return r;
     };
     const free = await keyed(false);
+    // Its vendor's `most` slots go to the mates no wider than the chosen first (262k: the
+    // 256k, the 200k and the 262k), before the 1M ones offered ahead of them.
+    const narrow = (at: number) => at % SHAPES.length !== 1 && at % SHAPES.length !== 4;
     expect((await ownerRun(free.stub, free.bind(), AUTO_AGENT, "helper")).start)
-      .toMatchObject({ model: FREE[0], fallbacks: FREE.slice(1, RUN_FALLBACKS + 1) });
+      .toMatchObject({ model: FREE[0],
+                       fallbacks: FREE.filter((_, at) => at > 0 && narrow(at)).slice(0, MOST) });
     // A model the agent names is its own choice: nothing else is tried in its place.
     expect((await ownerRun(free.stub, free.bind(), { ...AUTO_AGENT, model: FREE[2] }, "pinned"))
       .start).toMatchObject({ model: FREE[2], fallbacks: [] });
     // Paying: the scored one, then the cheaper ones, never the dearer one or the router that
-    // may route to it, which would cost past what its call was reserved at.
+    // may route to it, which would cost past what its call was reserved at; those no wider
+    // than the chosen fill the slots, so no 1M one (`FREE[1]`) is handed.
     const paid = await keyed(true);
     expect((await ownerRun(paid.stub, paid.bind(), AUTO_AGENT, "helper")).start)
-      .toMatchObject({ model: MID, fallbacks: [CHEAP, ...FREE.slice(0, RUN_FALLBACKS - 1)] });
+      .toMatchObject({ model: MID, fallbacks: [CHEAP, ...FREE.filter((_, at) => narrow(at))
+        .slice(0, MOST - 1)] });
+    // A source whose vendor reads no list is handed none, as its runs send none.
+    const listless = await keyed(true, "openai");
+    expect((await ownerRun(listless.stub, listless.bind(), AUTO_AGENT, "helper")).start)
+      .toMatchObject({ fallbacks: [] });
+  });
+
+  it("never hands a run a router its source's record says stands alone beside another router, " +
+     "its own model among them", async () => {
+    // OpenRouter's auto router page: "Don't combine `openrouter/auto` with another router
+    // model in the same request". Its routers are unscored and priced at zero, so in id order
+    // after every priced model: the walk reaches them past a dearest model's few cheaper ones.
+    const [base] = await catalog(OPENAI);
+    const rates = (input: number, output: number) =>
+      ({ input, output, cacheRead: input / 10, cacheWrite: input });
+    const DEAR = "acme/dear-1";
+    const CHEAP = "acme/cheap-1";
+    const FREE = "vendor/m-0:free";
+    const models = [
+      { ...base!, id: DEAR, cost: rates(3, 6) }, { ...base!, id: CHEAP, cost: rates(0.5, 1) },
+      ...["openrouter/auto", "openrouter/free", "openrouter/pareto-code", FREE].map((id) =>
+        ({ ...base!, id, cost: rates(0, 0) }))];
+    const walk = async (scored: string) => {
+      const r = await gated();
+      await r.gateway.arm("credit", { answer: { pays: true } });
+      await r.gateway.arm("models", { answer: { models } });
+      await r.gateway.arm("listing", { answer: { models: models.map(({ id }) =>
+        ({ id, score: id === scored ? 50 : null })) } });
+      await r.connect("sk-good", OPENAI, "OpenRouter", models, "openrouter");
+      await drainDue(r.stub);
+      await meteredFallback(r.stub, r.bind());
+      return (await ownerRun(r.stub, r.bind(), AUTO_AGENT, "helper")).start;
+    };
+    // The auto router joins the walk; the routers after it do not, the free model does.
+    expect(await walk(DEAR))
+      .toMatchObject({ model: DEAR, fallbacks: [CHEAP, "openrouter/auto", FREE] });
+    // Chosen itself, held at the dearest it may route to, it is the router in the request.
+    expect(await walk("openrouter/auto"))
+      .toMatchObject({ model: "openrouter/auto", fallbacks: [DEAR, CHEAP, FREE] });
   });
 
   it("places an auto run held on a key that pays for nothing at the credit read that says it " +

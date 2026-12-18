@@ -3,8 +3,7 @@
  * (`docs/decisions/untangle-2026-11/device-root-install.md`, "Slice 1, as built"). The caller's
  * environment never reaches root: under `sudo -E` it is the user's, and a variable steers what
  * root runs (`NODE_OPTIONS` loads code before the installer's own, `TAR_OPTIONS` runs a
- * checkpoint command, `XZ_DEFAULTS` and a `.npmrc`'s settings change what is unpacked and
- * installed). So:
+ * checkpoint command, `XZ_DEFAULTS` changes what is unpacked). So:
  *
  * - **the entry** (`tinyassets-install`) runs every command, the installer's Node among them, on
  *   a clean environment, and the installer refuses any variable that entry never sets
