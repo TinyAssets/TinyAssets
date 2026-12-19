@@ -282,7 +282,7 @@ describe("a schedule the vendor's limit met", () => {
     const holding = async () => (await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === VENDOR_LIMIT
         && notice.detail.includes("for the vendor's own rate limit"))
-      .map(({ detail }) => detail.split(":")[0]);
+      .map(({ detail }) => detail.split(",")[0]);
     // Its run on Claude's plan in the sandbox, refused to a reset three hours off.
     await fire();
     await lanePass(r);
