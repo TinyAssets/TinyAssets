@@ -88,9 +88,12 @@ home has no cleaner.
    are an engine's own sign-in commands, unconfined, which already have the user's whole
    reach. Its own answer is owed before it takes runs, named in `device-confine.md` (Owed): the
    launcher the run's child subreaper [SR1], which no process of its run may signal or trace
-   (Landlock's signal scope, ABI 6, and its ptrace rule) [LL2], and a run read gone only once
-   its launcher reaped every process of it. The move
-   stays in that folder, so on its filesystem: a holding
+   (Landlock's signal scope, ABI 6, and its ptrace rule) [LL2], and a run read ended, by a
+   stopped runner's records or at its own end in a live one, only once its launcher reaped
+   every process of it (review 6102d). macOS needs no such wait: a process of a run that
+   outlives its CLI (a `setsid` writer) is held by the same path rule, so a tree moved out of
+   the paths its profile names is out of its reach, whenever its run is read as ended. The
+   move stays in that folder, so on its filesystem: a holding
    folder in the place's state would not be (the sandbox's `/scratch` and `/var/lib/ta`, or
    XDG's cache and data homes, may be different disks). An agent's name never starts with a dot
    (`AGENT_ID`), so a holding folder is never an agent's. Weighed and not taken: a walk by
@@ -117,17 +120,17 @@ home has no cleaner.
     the bundle is byte-for-byte main's and the recipe (`template.test.ts` `RECIPE`) holds: no
     paid build for a change root never reaches.
 
-13. **TinyAssets' own folders are one list, and the cache folder is in it** (review 6102b): a
-    grant was judged against `[layout.root, ...engineReads]` at a run and against
-    `appOwnPaths(data, node)` in the window, neither of which held the cache folder, so a grant
-    of `~/Library/Caches` was taken and a granted run could reach `.going-…`. Now
-    `runnerOwn(layout)` (`desktop/runner/folders.ts`) is a runner's own: its data folder (its
-    homes and state), its cache folder (every agent's scratch, and so each folder `remove`
-    moves a tree aside in) and what its engines read (`engineReads`, moved to `layout.ts`, a
-    function of the layout alone). Each run judges its grants by it; the window by it, at the
-    app's runner's layout (`deviceLayout`, as the runner makes it), and the app's own files and
-    the protected install. The app layer may now name `cacheFolder`, `deviceLayout`,
-    `DeviceLayout` and `runnerOwn` (`ci/kit/layers.ts`).
+13. **TinyAssets' own folders are one list, and the cache folder is in it** (review 6102b): a grant
+    was judged against `[layout.root, ...engineReads]` at a run and against `appOwnPaths(data,
+    node)` in the window, neither of which held the cache folder, so a grant of `~/Library/Caches`
+    was taken and a granted run could reach `.going-…`. Now `runnerOwn(layout)`
+    (`desktop/runner/folders.ts`) is a runner's own: its data folder (its homes and state), its
+    cache folder (every agent's scratch, and so each folder `removeWithin` moves a tree aside in)
+    and what its engines read (`engineReads`, moved to `layout.ts`, a function of the layout
+    alone). Each run judges its grants by it; the window by it, at the app's runner's layout
+    (`deviceLayout`, as the runner makes it), and the app's own files and the protected install.
+    The app layer may now name `cacheFolder`, `deviceLayout`, `DeviceLayout` and `runnerOwn`
+    (`ci/kit/layers.ts`).
 14. **A tree left aside is swept, and never read as an agent's or a run's** (review 6102b): a
     crash between the move and the removal, or a move back refused, left `.going-…`, which the
     pruning listed as an agent (told by the wrong name) and nothing removed. Now
@@ -230,7 +233,6 @@ mutation, then the tests that failed):
   behaviour tells them apart; one spelling is held by there being one.
 - the device pushes nothing it cleared (`run.ts`): none in CI (no low disk in the unprivileged
   suite); the hand run above failed. Owed below.
-- the pruning removes by `rmSync`, not `remove` (`core/scratch.ts`): the core's 0555 test.
 - `removeWithin` never makes the tree writable (`fsafe.ts`): the core's 0555, sweep-first, home and
   swapped-link tests.
 - `writable` adds read and search, not write (`fsafe.ts`): the core's 0555 test.
@@ -282,8 +284,8 @@ mutation, then the tests that failed):
   `diskLow`). Not owed: on a device the user's own disk is the ceiling (`device-runner.md`),
   and the engine stores there are the user's sessions' cache, which no line asks to clear.
 - Found (review 6102): the pruning removed by `rmSync`, a second remover beside `fsafe.ts`
-  `remove`, and neither freed a tree its non-root user owns but may not write. Fixed: one
-  `remove`, which does.
+  `remove`, and neither freed a tree its non-root user owns but may not write. Fixed: the
+  pruning and a home's removal by `removeWithin`, which does (item 15); `remove` stays plain.
 - Found (review 6102): the agents in use were this runner's runs alone, while `reclaimHomes`
   also keeps a stopped runner's CLIs' homes. Fixed: the CLI record names its agent, and both
   read the same records by `groupLeft`.
@@ -320,8 +322,13 @@ mutation, then the tests that failed):
 - [ ] A device run on a real small disk in CI, so the device's told event is held by a test:
   a macOS `hdiutil` image, as `runner/fold.test.ts` makes one, in a job of
   `platform-desktop-macos.yml` (`untangle/device-scratch-disk`).
+- [ ] A sync-in removal in the workspace that is refused (a run made a folder 0555 and the owner
+  deleted its folder) throws, so every later run fails at its sync-in until the user fixes the
+  modes by hand (`core/sync.ts` `theirs` and `goneFolder`, each `remove`; main's behaviour, review
+  6102d). Its fix: the sync tells the owner which folder it could not remove, leaves it, and
+  carries on, so the run goes on (`untangle/sync-unremovable`).
 
-## Sources (read 2026-12-13; [GNU1], [LL1], [LL2], [SR1], [UB1] 2026-12-19)
+## Sources (read 2026-12-13; [GNU1], [LL1], [LL2], [SR1] 2026-12-19)
 
 - [N1] https://raw.githubusercontent.com/nodejs/node/v22.23.0/doc/api/fs.md (`fs.statfsSync`,
   `fs.StatFs`)
@@ -338,4 +345,3 @@ mutation, then the tests that failed):
   (`hook_task_kill`, `hook_file_send_sigiotask`, `hook_ptrace_access_check`), and
   https://lkml.iu.edu/hypermail/linux/kernel/2409.2/06095.html (signal scoping, Linux 6.12)
 - [SR1] https://man7.org/linux/man-pages/man2/PR_SET_CHILD_SUBREAPER.2const.html
-- [UB1] https://discourse.ubuntu.com/t/understanding-apparmor-user-namespace-restriction/58007

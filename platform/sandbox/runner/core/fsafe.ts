@@ -383,11 +383,8 @@ function escapedName(raw: Buffer): string {
 /**
  * A tree removed, links removed as links (Node's `rm` never follows one), and nothing else: an
  * entry it is refused (`EACCES`, a remover not root in a directory it may not write) is thrown,
- * no mode changed. Its callers are the sync's, in the workspace a run writes (`sync.ts`: a
- * folder gone from the owner's files, one whose kind changed, a folder not synced, staging),
- * a home before it is made and a staging file (`session.ts`), a run's own folders and records
- * (`desktop/runner/run.ts`, `../run-user.ts`): each a path a run may reach, so none may make
- * a folder writable (`removeWithin` is the one remover that does, in a folder no run reaches).
+ * no mode changed, wherever the tree is. The one remover that makes a folder writable is
+ * `removeWithin`, and only in a folder no run reaches (`RunnerOnly`).
  */
 export function remove(path: string | Buffer): void {
   rmSync(path, { recursive: true, force: true });

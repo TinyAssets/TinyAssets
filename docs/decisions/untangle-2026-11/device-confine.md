@@ -435,16 +435,19 @@ under the device's own profile (`device-signin-macos-store.md` Owed).
   Linux is today. (3) No process of the run may trace it: Landlock lets a process ptrace only one
   in its own domain or a nested one (`ptrace_access_check`, every ABI), which holds attach,
   `/proc/<pid>/mem`, `process_vm_writev` and `pidfd_getfd`. (4) A launcher that dies of anything
-  else (the OOM killer, the user's own kill) is not read as its run gone: its record says so only
-  once it reaped its last process, or after a reboot (`boot_id`), so until then `busyAgents` keeps
-  the agent and `reclaimHomes` the home. Weighed and not taken: a seccomp filter on the signal
-  calls (it sees a pid, a group or a pidfd, never whether the target is in the run),
-  `PR_SET_DUMPABLE` 0 or Yama's `ptrace_scope` (Landlock's rule already refuses; Yama's is the
-  host's), a run in its own PID namespace (closed by the kernel, but it needs unprivileged user
-  namespaces, which Ubuntu 24.04 restricts by default, `apparmor_restrict_unprivileged_userns`),
-  its own cgroup killed whole (`cgroup.kill`: it needs a delegated cgroup, systemd's user manager,
-  not on every Linux), and a rule refusing `.going-` trees (Landlock's rules only grant: none takes
-  back what the scratch's own rule gives beneath it).
+  else (the OOM killer, the user's own kill) is not read as its run ended, wherever a run is read
+  so: its record says so only once it reaped its last process, or after a reboot (`boot_id`). A
+  stopped runner's records (`busyAgents`, `reclaimHomes`) wait for that mark, and so does a run's
+  own end in a live runner (`run.ts` `#runCli` and `#keyRun`, review 6102d): it removes the CLI's
+  record, drops a key run's home and lets its agent count as idle only once the mark is there, the
+  run's exit alone never enough. Weighed and not taken: a seccomp filter on the signal calls (it
+  sees a pid, a group or a pidfd, never whether the target is in the run), `PR_SET_DUMPABLE` 0 or
+  Yama's `ptrace_scope` (Landlock's rule already refuses; Yama's is the host's), a run in its own
+  PID namespace (closed by the kernel, but it needs unprivileged user namespaces, which Ubuntu
+  24.04 restricts by default, `apparmor_restrict_unprivileged_userns`), its own cgroup killed whole
+  (`cgroup.kill`: it needs a delegated cgroup, systemd's user manager, not on every Linux), and a
+  rule refusing `.going-` trees (Landlock's rules only grant: none takes back what the scratch's
+  own rule gives beneath it).
 - [ ] Linux: the launcher opens each granted folder (`confine.ts` `Reach.granted`, the
   contract every wrapper keeps) with `O_PATH|O_NOFOLLOW` on every component (`openat2`'s
   `RESOLVE_NO_SYMLINKS`) for its Landlock rule, and refuses a link anywhere in it, so the

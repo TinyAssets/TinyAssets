@@ -13,8 +13,9 @@
  *   needed"), Linux `$XDG_CACHE_HOME/tinyassets` or `~/.cache/tinyassets` (the spec's
  *   "non-essential data"), under its `scratch` folder: one folder an agent (the core's
  *   `scratchOf`), outside the owner's files, so never synced nor counted, kept between runs as
- *   a cache, the user's to clear (`device-scratch.md`). The folder's name is the data
- *   folder's, so both are TinyAssets' by one name.
+ *   a cache, which the runner clears, least recently used first, when the disk is low
+ *   (`DeviceRun#runCli`, the core's `pruneScratch`; `device-scratch-clear.md`). The folder's
+ *   name is the data folder's, so both are TinyAssets' by one name.
  * - **Its real path, once, at start** (`realpathSync.native`): `/var` and `/tmp` are links on
  *   macOS and the user may link their own folders, so every folder is named under the real
  *   root, and the core's `safeDirs("/", …)` finds no link on a path it makes; its refusal of a
