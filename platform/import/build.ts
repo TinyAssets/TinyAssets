@@ -191,18 +191,26 @@ export class Store {
 
 /**
  * A store's kept tables copied into a new SQLite file at `to`: rows and definitions verbatim,
- * no index. A kept table's definition may name a table the archive leaves out
- * (`universe_rules` names `universes`), so the copy does not enforce foreign keys.
+ * no index, and of a shared store the owner's rows alone (`Archived` `owner`). A kept table's
+ * definition may name a table the archive leaves out (`universe_rules` names `universes`),
+ * so the copy does not enforce foreign keys.
  */
 function tablesCopy(archived: Archived, to: string): void {
   const db = new DatabaseSync(to, { enableForeignKeyConstraints: false });
   try {
     db.prepare("ATTACH DATABASE ? AS src").run(storeUri(archived.source));
+    const owner = archived.owner;
     for (const table of archived.tables) {
       const made = db.prepare("SELECT sql FROM src.sqlite_master WHERE type = 'table' AND name = ?")
         .get(table.table);
       db.exec(String(made!["sql"]));
-      db.exec(`INSERT INTO main.${quoted(table.table)} SELECT * FROM src.${quoted(table.table)}`);
+      const name = quoted(table.table);
+      const copy = `INSERT INTO main.${name} SELECT * FROM src.${name}`;
+      if (owner === null) {
+        db.exec(copy);
+      } else {
+        db.prepare(`${copy} WHERE ${quoted(owner.column)} = ?`).run(owner.principal);
+      }
     }
     db.exec("DETACH DATABASE src");
   } finally {

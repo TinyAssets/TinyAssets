@@ -75,6 +75,11 @@ export const UNSERVED: readonly Code[] = Object.freeze(["published_app"]);
 export interface Problem {
   readonly code: Code;
   readonly at: string;
+  /**
+   * Where a refused entry is in the copy (`unknown_entry`, `unknown_center`): written to the
+   * per-owner table on the host alone, so the operator reads that entry there.
+   */
+  readonly place?: Buffer;
 }
 
 /** A folder or file the bundle writes at `path`, read from `source` (a folder may have none). */
@@ -121,6 +126,11 @@ export interface Archived {
   readonly whole: boolean;
   readonly size: number;
   readonly tables: readonly TableCount[];
+  /**
+   * Whose rows of a shared store's tables are kept (`StoreRule` `owner`): those whose
+   * `column` is `principal`; null for an owner's own store, every row kept.
+   */
+  readonly owner: { readonly column: string; readonly principal: string } | null;
 }
 
 /** A store's tables, as the census counts them: where its rule is, and each table. */
@@ -375,14 +385,14 @@ export function visitLevel(dir: Buffer, rules: Level, where: string, visit: Leve
       continue;
     }
     if (value === null) {
-      problems.push({ code: "unknown_entry", at: unknownAt(where, name) });
+      problems.push({ code: "unknown_entry", at: unknownAt(where, name), place: at(dir, name) });
       continue;
     }
     const path = at(dir, name);
     const rule: EntryRule | null = ruleOf(rules, value);
     if (rule === null) {
       if (visit.other === undefined) {
-        problems.push({ code: "unknown_entry", at: unknownAt(where, name) });
+        problems.push({ code: "unknown_entry", at: unknownAt(where, name), place: path });
       } else {
         visit.other(value, path);
       }
@@ -395,13 +405,13 @@ export function visitLevel(dir: Buffer, rules: Level, where: string, visit: Leve
       }
     } else if (rule.kind === "dir") {
       if (!lstatSync(path).isDirectory()) {
-        problems.push({ code: "unknown_entry", at: `${where}/${value}` });
+        problems.push({ code: "unknown_entry", at: `${where}/${value}`, place: path });
       } else {
         visitLevel(path, rule.entries, `${where}/${value}`, nested(visit, value), problems, stores);
       }
     } else if (rule.kind === "user") {
       if (visit.user === undefined) {
-        problems.push({ code: "unknown_entry", at: `${where}/${value}` });
+        problems.push({ code: "unknown_entry", at: `${where}/${value}`, place: path });
       } else {
         visit.user(value, path);
       }
@@ -617,7 +627,7 @@ function archive(tree: Tree, path: string, source: Buffer, rule: StoreRule,
     return;
   }
   tree.archived.push({ path, source, whole: rule.tables === "archive",
-                       size: lstatSync(source).size, tables: kept });
+                       size: lstatSync(source).size, tables: kept, owner: null });
 }
 
 /**
@@ -636,16 +646,58 @@ function rows(path: string, table: string): Record<string, unknown>[] {
   }
 }
 
-/** The shared layer's fleet stores, read once. */
+/** A shared store whose rows are each one owner's (`StoreRule` `owner`), checked. */
+interface OwnedStore {
+  readonly name: string;
+  readonly path: Buffer;
+  readonly column: string;
+  readonly tables: readonly TableCount[];
+}
+
+/** The shared layer's fleet stores, read once, and those whose rows are each an owner's. */
 function fleetStores(shared: string, problems: Problem[], stores: StoreCount[]) {
   const seen = new Map<string, readonly TableCount[]>();
+  const owned: OwnedStore[] = [];
   visitLevel(Buffer.from(shared), SHARED, "shared", {
-    store: (name, _path, _rule, tables) => seen.set(name, tables),
+    store: (name, path, rule, tables) => {
+      seen.set(name, tables);
+      if (rule.owner !== null) {
+        owned.push({ name, path, column: rule.owner, tables });
+      }
+    },
   }, problems, stores);
   const read = (store: string, table: string): Record<string, unknown>[] =>
     seen.get(store)?.some((t) => t.table === table) === true
       ? rows(join(shared, store), table) : [];
-  return { read };
+  return { read, owned };
+}
+
+/**
+ * The owner's rows of each shared store whose rows are each an owner's, archived to them at
+ * `.records/shared/<store>` (`owner`, so the bundle copies theirs alone); none where they
+ * have none.
+ */
+function archiveOwned(owner: Owner, owned: readonly OwnedStore[]): void {
+  for (const store of owned) {
+    const db = openStore(store.path);
+    let tables: TableCount[];
+    try {
+      tables = store.tables.filter((table) => table.use === "archive").map((table) => ({
+        ...table,
+        rows: Number(db.prepare(`SELECT COUNT(*) AS n FROM ${quoted(table.table)} ` +
+                                `WHERE ${quoted(store.column)} = ?`).get(owner.principal)!["n"]),
+      })).filter((table) => table.rows > 0);
+    } finally {
+      db.close();
+    }
+    if (tables.length > 0) {
+      owner.tree.archived.push({
+        path: `${IMPORTED}/${RECORDS}/shared/${store.name}`, source: store.path, whole: false,
+        size: lstatSync(store.path).size, tables,
+        owner: { column: store.column, principal: owner.principal },
+      });
+    }
+  }
 }
 
 /**
@@ -730,7 +782,7 @@ export function survey(copy: Copy): Fleet {
   const where = layout(copy.work);
   const problems: Problem[] = [];
   const stores: StoreCount[] = [];
-  const { read } = fleetStores(where.shared, problems, stores);
+  const { read, owned } = fleetStores(where.shared, problems, stores);
   const admitted = admissions(read);
   const volumes = new Map(read(".broker/state/owner-identities.db", "owner_volumes")
     .map((row) => [String(row["principal"]), {
@@ -790,7 +842,8 @@ export function survey(copy: Copy): Fleet {
     if (lstatSync(accounts).isDirectory()) {
       accountNames = entriesOf(Buffer.from(accounts));
     } else {
-      problems.push({ code: "unknown_entry", at: "shared/.broker/accounts" });
+      problems.push({ code: "unknown_entry", at: "shared/.broker/accounts",
+                      place: Buffer.from(accounts) });
     }
   }
   const accountDirs = new Set<string>();
@@ -798,7 +851,8 @@ export function survey(copy: Copy): Fleet {
     const text = nameText(name);
     if (text === null || !ACCOUNT_NAME.test(text)
         || !lstatSync(at(Buffer.from(accounts), name)).isDirectory()) {
-      problems.push({ code: "unknown_entry", at: unknownAt("shared/.broker/accounts", name) });
+      problems.push({ code: "unknown_entry", at: unknownAt("shared/.broker/accounts", name),
+                      place: at(Buffer.from(accounts), name) });
     } else if (!digests.has(text)) {
       orphanAccounts += 1;
     } else {
@@ -862,6 +916,7 @@ export function survey(copy: Copy): Fleet {
     if (accountDirs.has(digest)) {
       surveyAccount(owner, join(accounts, digest));
     }
+    archiveOwned(owner, owned);
     if (volume === null && pins.has(identity.uid)) {
       // A pinned image no volume row binds: never left unread.
       owner.tree.problems.push({ code: "pin_mismatch", at: `volume/${identity.uid}` });
@@ -1004,10 +1059,10 @@ function surveyVolume(owner: Owner, copy: Copy, pin: { snapshot_id: string; sha2
       centerDirs.push(name);
     } else if (names.has(name) || ownerNamed(ROOT, name) === null) {
       // A listed center that is no folder, or a name a platform rule gives elsewhere.
-      tree.problems.push({ code: "unknown_entry", at: unknownAt("root", name) });
+      tree.problems.push({ code: "unknown_entry", at: unknownAt("root", name), place: path });
     } else if (holdsCenterEntry(path)) {
       // A center's by what it holds, its list not naming it: never carried as plain files.
-      tree.problems.push({ code: "unknown_center", at: `root/${hidden(name)}` });
+      tree.problems.push({ code: "unknown_center", at: `root/${hidden(name)}`, place: path });
     } else {
       owned.push(name);
     }
@@ -1023,9 +1078,9 @@ function surveyVolume(owner: Owner, copy: Copy, pin: { snapshot_id: string; sha2
         archive(tree, `${base}/${RECORDS}/${name}`, path, rule, tables),
       user: (name, path) =>
         walkUser(path, `${base}/${name}`, Buffer.from(`${center}/${name}`), tree, matcher),
-      other: (name) => {
+      other: (name, path) => {
         if (ownerNamed(CENTER, name) === null) {
-          tree.problems.push({ code: "unknown_entry", at: unknownAt("center", name) });
+          tree.problems.push({ code: "unknown_entry", at: unknownAt("center", name), place: path });
         } else {
           ownedHere.push(name);
         }
@@ -1039,7 +1094,8 @@ function surveyVolume(owner: Owner, copy: Copy, pin: { snapshot_id: string; sha2
       const center = nameText(name);
       if (center === null || !names.has(center)
           || !lstatSync(at(Buffer.from(sessions), name)).isDirectory()) {
-        tree.problems.push({ code: "unknown_center", at: `sessions/${hidden(name)}` });
+        tree.problems.push({ code: "unknown_center", at: `sessions/${hidden(name)}`,
+                             place: at(Buffer.from(sessions), name) });
         continue;
       }
       visitLevel(at(Buffer.from(sessions), name), SESSIONS, "sessions", {

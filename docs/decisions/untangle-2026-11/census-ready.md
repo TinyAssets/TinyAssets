@@ -404,11 +404,18 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
 
 ## Owed
 
-- [ ] Re-run `census` on `reh2` once this merges (live: the operator's dispatch), and read its
+- [x] ~~Re-run `census` on `reh2` once this merges (live: the operator's dispatch), and read its
   `unknown_entries` and `owner_named`: each `<level>/<name>` is a platform name out of place,
   ruled with its reason (`untangle/census-ready-2`); each `<level>/#` is either a name not
   UTF-8 or a name made from a platform file's name (decision 12), refused by its digest, and
-  both, with each `unknown_center`, are read on the host and settled there.
+  both, with each `unknown_center`, are read on the host and settled there.~~ Re-run as Actions
+  run 50547805271: `unknown_entry: 51`, `owner_named` root 27 and center 4 (carried, not
+  problems). Its 23 platform names out of place are each ruled with its reason in
+  `untangle/census-ready-2` (`census-ready-2.md`); the census's table on the host now says
+  where each refused entry and unknown center is, and `checklist.md` how to read them there.
+- [ ] The 28 `#` entries of run 50547805271 (`center/#: 22`, `sessions/#: 2`, `shared/#: 4`),
+  and any `unknown_center`, read on the import host from the table's `place` lines and settled
+  there (live: the operator, after the next `reh2` census; `census-ready-2.md`, Owed).
 - [x] ~~Founder call: what the import does with entries an owner or their agent named at a
   center's or the image root's top, which no public rule can name and `rules.ts` forbids a
   default for, and whether an owner's entry that happens to carry a platform rule's name may

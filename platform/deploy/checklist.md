@@ -833,6 +833,28 @@ still `running`, a `restore` or `evict`, a lifecycle fault) stops the window: go
 founder. A wake between the read and the backup shows as `pending_work` in the census, whose
 words say so: read again, and back up again.
 
+**A census's unknown entries are read on the import host, never in its log.** The report's
+`unknown_entries` counts each by its level: by its name when a platform rule gives that name
+elsewhere (a platform file out of place), else `<level>/#` (a name that is not UTF-8, one made
+from a platform file's name, or at the shared root, a sessions folder or an account any name no
+rule gives). Each `unknown_center` is a folder holding a center's files that no centers list
+names. The per-owner table names each by its digest and, on a `place` line, where it is in the
+run's copy. On the host (`ssh root@<IMPORT_RESERVED_IP>` with the deploy key; trust the host key
+whose SHA-256 is the hex of the Droplet's `ta-hostkey-<hex>` tag, as `host.py pin` does), run
+`grep -P '\tplace ' /var/tmp/ta-import-<run>/census/census.private.tsv`: each line is the
+owner's key (`fleet` at the shared root), `place` and the problem's place, then the entry's
+path from `/var/tmp/ta-import-<run>`, as JSON text (`data/_data/...` is the shared layer,
+`mnt/<uid>/...` an owner's image), or `hex:` and its bytes when it is not UTF-8. An image is
+mounted only while a job runs: to read one, mount it read-only with the census's own options
+(`platform/import/backup.ts` `MOUNT_OPTIONS`, from the run folder:
+`mount -t xfs -o ro,norecovery,nosuid,nodev,loop,nouuid <uid>.img mnt/<uid>`), and `umount` it
+after, as the next job refuses an image a loop device still holds. Settle each one there: a
+platform file the rules do not name is ruled in `platform/import/rules.ts` with its reason,
+from the old code that writes it, and the census runs again; anything else (an owner's own file
+under a name the census reads as the platform's, a folder holding a center's files) is settled
+in the window's decision log by its count and kind, never its name. Until then the census
+refuses its owner.
+
 | `production` secret | What it is | Scope |
 |---|---|---|
 | `IMPORT_RESERVED_IP` | One reserved IPv4 in `sfo3` (step 1). | Every run's import host is given it in turn. Free while assigned, $0.01 an hour while not. |

@@ -38,6 +38,12 @@ export const PUBLISHED_APPS = "apps.json";
 export interface StoreRule {
   readonly kind: "store";
   readonly tables: Readonly<Record<string, Use>> | "archive" | "drop";
+  /**
+   * The column naming each row's owner (a principal), on a shared store whose rows are each
+   * one owner's (`owned`): each owner's rows of its archived table archived to them alone.
+   * Null on every other store, whose archive is the owner's whole.
+   */
+  readonly owner: string | null;
   readonly why: string;
 }
 
@@ -104,7 +110,10 @@ function named(names: string, rule: EntryRule): (readonly [string, EntryRule])[]
 }
 
 const store = (tables: StoreRule["tables"], why: string): StoreRule =>
-  Object.freeze({ kind: "store", tables, why });
+  Object.freeze({ kind: "store", tables, owner: null, why });
+/** A shared store's `table` whose rows are each the owner `column` names: theirs alone. */
+const owned = (table: string, column: string, why: string): StoreRule =>
+  Object.freeze({ kind: "store", tables: uses({ archive: table }), owner: column, why });
 const user = (why: string): UserRule => Object.freeze({ kind: "user", why });
 const drop = (why: string): DropRule => Object.freeze({ kind: "drop", why });
 const dir = (entries: Level, why: string): DirRule => Object.freeze({ kind: "dir", entries, why });
@@ -124,6 +133,45 @@ const UNFINISHED_ERASURE = empty("an account deletion earlier code left unfinish
 const CREDENTIALS = "credentials and sign-ins: every owner connects again (research §2)";
 const RUNTIME = "the platform's own runtime state, locks and receipts";
 const MEMORY = "the owner's memory and history: kept verbatim (research §2)";
+
+/**
+ * The data root's own runtime names (`storage_accounting.py` `ROOT_ENTRIES`' platform locks,
+ * liveness, staging and registries): at the image root, the owner box's data root
+ * (`owner_runtime.py`), and at the shared root, the data root before the owner-box move,
+ * which left their folders there (`SHARED`).
+ */
+const DATA_ROOT_RUNTIME = ".owner-boxd .runtime .workspace-staging .agent-turn-runners " +
+  ".consumer_liveness .owner_tree .universe-tool-slots .outbound-proxy .run-execution-locks " +
+  ".run-file-operation-locks .delivery-locks .workspace-family-locks .run_recovery.lock " +
+  ".run_recovery.lock.pid .ui-preview.lock .deploy-pending.json .runtime_status.json " +
+  ".worker_supervisor.json .engine_mcp_http_routes.json .scoped-reset.barrier " +
+  ".scoped-reset-journal .scoped-reset-staging .locks .layout.json .layout.lock .custody.lock " +
+  ".run-file-custody .executors .node_registry.json .active_universe ledger.json scratch " +
+  "activity.log activity.log.1 .platform .cutover-shared";
+
+/** The outbound connections' ledger (`ConnectionLedger`): connections, grants, the vault. */
+const OUTBOUND = store("drop", CREDENTIALS);
+
+/**
+ * The legacy domain stores (`storage_accounting.py` `ROOT_ENTRIES`: "legacy single-tenant
+ * domain store"), a universe's own: at the image root, where the single-tenant data root was
+ * the universe, and at a center's top, a universe's folder (`api/universe.py` reads
+ * `<udir>/story.db` and `<udir>/knowledge.db`, `api/status.py` `<udir>/checkpoints.db`,
+ * `storage/__init__.py` `_SUBSYSTEM_PATHS`). Run checkpoints drop (LangGraph's own, as
+ * `.langgraph_runs.db`); the rest is what the owner's agent learned and wrote, archived.
+ */
+const LEGACY_DOMAIN: (readonly [string, EntryRule])[] = [
+  ["checkpoints.db", store("drop", "run checkpoints")],
+  ...named("episodic.db promises.db temporal.db versions.db draft_versions.db knowledge.db " +
+           "story.db", store("archive", MEMORY)),
+];
+
+/**
+ * The owner's legacy rules (`storage_accounting.py`: "untouched legacy rule source"), at a
+ * center's top (`command_center_layout.py` `PLATFORM_DB_NAMES`) and in its sessions folder
+ * (`agent_activities.py`: `.agent-sessions/<universe>/`, "beside `rules.db`").
+ */
+const LEGACY_RULES = store("archive", "the owner's legacy rules, kept to read");
 
 /**
  * The main store's tables (`storage/schema.py` `STORES` and every module that opens
@@ -239,8 +287,16 @@ export const ACCOUNT: Level = level([
   [".deleted", drop("an erased owner's marker: the census counts it")],
 ]);
 
-/** The shared volume's root: the router's and the broker's stores, never an owner's files. */
-export const SHARED: Level = level([
+/**
+ * The shared volume's root: the router's and the broker's stores, never an owner's files.
+ * Before the owner-box move it was the data root. The move took each owner's entries into
+ * their image and unlinked, file by file, what it dropped or regenerated, but left the
+ * folders that held them, and kept the commons' entries where they were
+ * (`box_layout_migration.py` `_census_files` `classify`, `_publish_cutover`: only each
+ * center's own folders, `runs`, `.boxhost`, the credential vaults and the CLI homes are
+ * removed whole), so the data root's own names sit here too.
+ */
+const SHARED_OWN: Level = level([
   [".broker", dir(level([
     ["state", dir(BROKER_STATE, "the broker's fleet state")],
     ["plans.db", store(uses({ carry: "plans", drop: "checkout_settlements" }),
@@ -250,7 +306,11 @@ export const SHARED: Level = level([
       drop: "llm_credential_deposit_owners llm_credential_custody " +
             "llm_credential_deposit_commits llm_credential_refresh_state box_model_sources",
     }), "erasure tombstones carry where their principal is known; credential custody drops")],
-    ["outbound.db", store("drop", CREDENTIALS)],
+    ["outbound.db", OUTBOUND],
+    // `outbound_connections.py` `broker_dispatch_config`: `.outbound-proxy/<grant digest>/`,
+    // each grant's egress proxy runtime and its `audit.jsonl`, beside the ledger.
+    [".outbound-proxy", drop("each outbound grant's egress proxy state and audit: its grant " +
+                             "drops with the ledger's credentials")],
     ["inbound-installations.db", store("drop", "shared-app installs are made again")],
     ["mcp-events.db", store("drop", "event subscriptions are made again by each client")],
     ["accounts", drop("each owner's own stores, read by `ACCOUNT`")],
@@ -291,7 +351,22 @@ export const SHARED: Level = level([
     [".tinyassets.db", store("drop", "the commons' published definitions: there is no " +
                                      "commons now (their links: `untangle/s6-listings`)")],
     ["published_previews", drop("the commons' cached listing pictures (`public_run.py`)")],
+    // The move's copies of what was published (`_build_databases`, `_database_target`): the
+    // public rows of each table its census placed `published`.
+    [".command-center-packages", drop("the commons' copy of the packages' published blobs and " +
+                                      "versions: published blobs drop with the commons, as " +
+                                      "each image's `packages.db` tables and `blobs` do")],
+    [".runs.db", owned("branch_versions", "publisher", "the public versions of each owner's " +
+                       "branches, the commons' copy alone: archived to their publisher, as " +
+                       "the versions in their image's `.runs.db` are")],
   ]), "the router-readable copies of what owners published (`storage_accounting.py`)")],
+  [".agent-sessions", drop("what the move left of each center's sessions once it took them " +
+                           "into the owner's image (`_build_cutover`): their folders")],
+  [".universe-sidecars", drop("what the move left of each center's sockets and consents " +
+                              "once it took them into the owner's image: their folders")],
+  [".command-center-packages", drop("the published blobs the move kept in place (`classify`: " +
+                                    "`published`): they drop with the commons, as each " +
+                                    "image's `blobs` do")],
 ], named(".auth.db .hosted-model-auth.db", store("drop", CREDENTIALS)),
    named(".inbound-routing.sqlite3 .remote-ta-receipts.sqlite3 metering.db",
          store("drop", RUNTIME)),
@@ -303,6 +378,10 @@ export const SHARED: Level = level([
          ".platform-recovery.json platform-expected-instance.json release-state.json " +
          ".billing_webhook_verified.json .custody.lock .deploy-pending.json", drop(RUNTIME)),
    named(".deleting .account-deletions", UNFINISHED_ERASURE));
+
+/** The shared root: its own entries, and the data root's runtime names it rules no other way. */
+export const SHARED: Level = level(Object.entries(SHARED_OWN), named(DATA_ROOT_RUNTIME,
+  drop(RUNTIME)).filter(([name]) => !Object.hasOwn(SHARED_OWN, name)));
 
 // ---------------------------------------------------------------------------------------
 // The owner's volume image
@@ -337,7 +416,7 @@ const ROOT_STORES: (readonly [string, EntryRule])[] = [
   [".storage_accounting.db", store("drop", "the old quota ledger")],
   [".owner_devices.db", store("drop", "the app registers again")],
   [".outside-client-authority.sqlite3", store("drop", "outside clients are made again")],
-  ["checkpoints.db", store("drop", "run checkpoints")],
+  ...LEGACY_DOMAIN,
   [".command-center-packages", dir(level([
     ["packages.db", store(uses({
       archive: "pins extension_activations extension_bindings extension_revisions",
@@ -351,8 +430,7 @@ const ROOT_STORES: (readonly [string, EntryRule])[] = [
   ...named(".owner_leases.db wiki_trigger_attempts.db .node_eval.db " +
            ".external_write_receipts.db .idempotency.db .universe_seats.db",
            store("drop", RUNTIME)),
-  ...named(".project_memory.db daemon_brain.db episodic.db promises.db temporal.db " +
-           "versions.db draft_versions.db knowledge.db story.db", store("archive", MEMORY)),
+  ...named(".project_memory.db daemon_brain.db", store("archive", MEMORY)),
 ];
 
 /** A center's harness sessions (`.agent-sessions/<center>/`). */
@@ -361,6 +439,7 @@ export const SESSIONS: Level = level([
   ["agent-activities.db", store("drop", "the agent's activity feed")],
   ["steering.db", store("drop", "mid-turn messages, emptied at every turn's end")],
   ["activity.db", store("drop", "the live view's recent tool calls")],
+  ["rules.db", LEGACY_RULES],
   ["owner-control.lock", drop("the lock every owner-control write takes, never removed " +
                               "(`owner_control.py`): empty")],
   ["request-continuation.lock", drop("the bound answers' wake sweep's lock " +
@@ -399,15 +478,7 @@ export const ROOT: Level = level(ROOT_STORES, [
    named(".deleting .account-deletions", UNFINISHED_ERASURE),
    named(BOX_HOME, drop("the box's tools' HOME (`BOX_HOME`): caches, settings and sign-ins, " +
                         "as the engine CLIs' (`.agent-home`)")),
-   named(".owner-boxd .runtime .workspace-staging .agent-turn-runners .consumer_liveness " +
-         ".owner_tree .universe-tool-slots .outbound-proxy .run-execution-locks " +
-         ".run-file-operation-locks .delivery-locks .workspace-family-locks " +
-         ".run_recovery.lock .run_recovery.lock.pid .ui-preview.lock .deploy-pending.json " +
-         ".runtime_status.json .worker_supervisor.json .engine_mcp_http_routes.json " +
-         ".scoped-reset.barrier .scoped-reset-journal .scoped-reset-staging .locks " +
-         ".layout.json .layout.lock .custody.lock .run-file-custody .executors " +
-         ".node_registry.json .active_universe ledger.json scratch activity.log " +
-         "activity.log.1 .platform .cutover-shared", drop(RUNTIME)));
+   named(DATA_ROOT_RUNTIME, drop(RUNTIME)));
 
 // ---------------------------------------------------------------------------------------
 // A command center (`command_center_layout.classify`)
@@ -452,7 +523,7 @@ export const CENTER: Level = level(
     [".usage_ledger.db", store("drop", "the old usage ledger")],
     [".authoring.db", store("archive", "drafts and their versions: " + MEMORY)],
     [".effector_consents.db", store("drop", "old consents: the new policy decides")],
-    ["rules.db", store("archive", "the owner's legacy rules, kept to read")],
+    ["rules.db", LEGACY_RULES],
     ["steering.db", store("drop", "mid-turn messages, emptied at every turn's end")],
     // A center's own main and runs stores (`conversation_custody.py`, research §1: a
     // center's stores sit at its top), and their checkpoints.
@@ -460,6 +531,11 @@ export const CENTER: Level = level(
     [".runs.db", RUNS],
     [".langgraph_runs.db", store("drop", "run checkpoints (LangGraph's own tables)")],
     [".remote-ta-receipts.sqlite3", store("drop", "a remote box's call receipts for retries")],
+    ...LEGACY_DOMAIN,
+    // The ledger's file name at a center's top. `ConnectionLedger` opens the path its caller
+    // gives, and older callers gave `<base>/outbound.db`; which one gave a center is not
+    // pinned. Its rows are the ledger's grants and vault, so it drops as the broker's does.
+    ["outbound.db", OUTBOUND],
     [".lock", drop("the center's own lock (`UNIVERSE_ENTRIES`)")],
     ...named("Activities.error.txt Activities.md Activities.tools.json",
              user("what the activities' conversion wrote the owner " +

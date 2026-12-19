@@ -31,8 +31,8 @@ import { noticeOf } from "../policy";
 import { survey } from "../survey";
 import { TarWriter, TAR_MEMBER_MAX } from "../tar";
 import {
-  ALICE, BAD_DIR, BAD_NAME, bigBytes, BOB, DORA, ERASED, ERASING, type Fixture, fixture, FOUNDER,
-  keyOf, NEWBIE, sha, sparse,
+  ALICE, BAD_DIR, BAD_NAME, bigBytes, BOB, BRANCH_VERSIONS, branchVersion, DORA, ERASED, ERASING,
+  type Fixture, fixture, FOUNDER, keyOf, makeStore, NEWBIE, sha, sparse,
 } from "./fixture";
 
 const temps: string[] = [];
@@ -251,6 +251,37 @@ describe("the bundle builder", () => {
     expect(all).not.toContain("sk-secret");
     expect(all).not.toContain("secret-user");
     expect(all).not.toMatch(/"token"/);
+  });
+
+  it("archives each owner's rows of the commons' published versions, theirs alone, listed in " +
+     "the README", () => {
+    const { f, out, options } = setup();
+    makeStore(join(f.work, "data", "_data", ".published", ".runs.db"), BRANCH_VERSIONS, {
+      branch_versions: [branchVersion("v1", ALICE), branchVersion("v2", BOB),
+                        branchVersion("v3", ALICE), branchVersion("v4", "user_gone")],
+    });
+    buildBundles(f.copy, options);
+    const work = mkdtempSync(join(tmpdir(), "ta-archive-"));
+    temps.push(work);
+    const publishers = (principal: string) => {
+      const bundle = join(out, keyOf(principal));
+      const entry = manifest(bundle)
+        .find((e) => e.path === `${I}/.records/shared/.published/.runs.db`)!;
+      const at = join(work, `${keyOf(principal)}.runs.db`);
+      writeFileSync(at, bytesOf(bundle, entry));
+      const db = new DatabaseSync(at, { readOnly: true });
+      const found = db.prepare("SELECT branch_version_id, publisher, snapshot_json FROM " +
+                               "branch_versions ORDER BY branch_version_id").all()
+        .map((row) => `${row["branch_version_id"]} ${row["publisher"]} ${row["snapshot_json"]}`);
+      db.close();
+      const readme = bytesOf(bundle, manifest(bundle).find((e) => e.path === `${I}/README.md`)!);
+      expect(readme.toString()).toContain("| `.records/shared/.published/.runs.db` | " +
+                                          `branch_versions | ${found.length} |`);
+      return found;
+    };
+    expect(publishers(ALICE)).toEqual(['v1 user_alice {"name": "v1"}',
+                                       'v3 user_alice {"name": "v3"}']);
+    expect(publishers(BOB)).toEqual(['v2 user_bob {"name": "v2"}']);
   });
 
   it("tells the owner's agent first what to say of the move, promising only what the app " +

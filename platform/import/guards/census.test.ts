@@ -25,8 +25,8 @@ import { ERASURE_SOURCES } from "../erasure";
 import { TAR_MEMBER_MAX } from "../tar";
 import { newTree, walkUser } from "../survey";
 import {
-  ALICE, BAD_NAME, BOB, deletionJob, DORA, ERASED, ERASING, type Fixture, fixture, FOUNDER, keyOf,
-  makeStore, NEWBIE, NEWBIE_UID, sha, sparse, unmergedStore,
+  ALICE, BAD_NAME, BOB, BRANCH_VERSIONS, branchVersion, deletionJob, DORA, ERASED, ERASING,
+  type Fixture, fixture, FOUNDER, keyOf, makeStore, NEWBIE, NEWBIE_UID, sha, sparse, unmergedStore,
 } from "./fixture";
 
 const made: Fixture[] = [];
@@ -355,6 +355,89 @@ describe("rule 0", () => {
                                     ignored_trees: before.ignored_trees + 3 });
   });
 
+  it("drops what the owner-box move left in the shared root: the data root's runtime folders, " +
+     "each center's emptied sessions and sidecars, and the commons' package copies", () => {
+    const f = fresh();
+    const shared = join(f.work, "data", "_data");
+    const put = (path: string, text = "x") => {
+      mkdirSync(join(shared, path, ".."), { recursive: true });
+      writeFileSync(join(shared, path), text);
+    };
+    // The folders the move emptied file by file and left (`_publish_cutover`), as run
+    // 50547805271's census found them, some still holding what was written since.
+    for (const folder of [".agent-sessions/gone", ".agent-turn-runners", ".delivery-locks",
+                          ".platform/owners", ".run-execution-locks", ".run-file-operation-locks",
+                          ".universe-sidecars/gone", ".universe-tool-slots"]) {
+      mkdirSync(join(shared, folder), { recursive: true });
+    }
+    put(`.consumer_liveness/${sha("token")}.lock`);
+    put(".executors/codex/.codex/config.toml");
+    put(`.owner_tree/${sha("tree")}/member.lock`);
+    put(".run-file-custody/.blob-root.lock", "");
+    put(`.broker/.outbound-proxy/${sha("grant")}/audit.jsonl`, "{}\n");
+    // The published blobs the move kept in place, and the commons' copy of their records.
+    put(`.command-center-packages/blobs/${sha("package")}.json`, "{}");
+    makeStore(join(shared, ".published", ".command-center-packages", "packages.db"),
+              "CREATE TABLE blobs (digest TEXT PRIMARY KEY, body BLOB);" +
+              "CREATE TABLE package_versions (package_id TEXT, version INTEGER);",
+              { blobs: [[sha("package"), "{}"]], package_versions: [["p1", 1]] });
+    const { report, ready } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({});
+    expect(ready).toBe(true);
+  });
+
+  it("archives the legacy domain stores and the old rules where a center or its sessions kept " +
+     "them, and drops a center's run checkpoints and outbound ledger unread", () => {
+    const f = fresh();
+    const novel = join(f.tree(ALICE), "novel");
+    makeStore(join(novel, "knowledge.db"), "CREATE TABLE entities (id TEXT PRIMARY KEY);",
+              { entities: [["e1"], ["e2"]] });
+    makeStore(join(novel, "story.db"), "CREATE TABLE extracted_facts (id TEXT PRIMARY KEY);",
+              { extracted_facts: [["f1"]] });
+    makeStore(join(novel, "checkpoints.db"), "CREATE TABLE checkpoints (id TEXT PRIMARY KEY);");
+    makeStore(join(novel, "outbound.db"), "CREATE TABLE outbound_connections (id TEXT);");
+    makeStore(join(f.tree(ALICE), ".agent-sessions", "novel", "rules.db"),
+              "CREATE TABLE rules (id TEXT PRIMARY KEY);", { rules: [["r1"]] });
+    const { report, ready, fleet } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({});
+    expect(ready).toBe(true);
+    expect(report["stores"]).toMatchObject({
+      "center/knowledge.db/* archive": 2, "center/story.db/* archive": 1,
+      "sessions/rules.db/* archive": 1, "center/checkpoints.db drop, not read": 1,
+      "center/outbound.db drop, not read": 1,
+    });
+    const alice = fleet.owners.find((owner) => owner.principal === ALICE)!;
+    expect(alice.tree.archived.map((item) => item.path)).toEqual(expect.arrayContaining([
+      `${IMPORTED}/novel/.records/knowledge.db`, `${IMPORTED}/novel/.records/story.db`,
+      `${IMPORTED}/novel/.records/sessions/rules.db`]));
+  });
+
+  it("archives each owner's own rows of the commons' copy of their published branch versions " +
+     "to them alone, and no one's to another", () => {
+    const f = fresh();
+    makeStore(join(f.work, "data", "_data", ".published", ".runs.db"), BRANCH_VERSIONS, {
+      branch_versions: [branchVersion("v1", ALICE), branchVersion("v2", ALICE),
+                        branchVersion("v3", BOB), branchVersion("v4", "user_gone")],
+    });
+    const { report, ready, fleet } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({});
+    expect(ready).toBe(true);
+    expect(report["stores"])
+      .toMatchObject({ "shared/.published/.runs.db/branch_versions archive": 4 });
+    const path = `${IMPORTED}/.records/shared/.published/.runs.db`;
+    const records = (principal: string) => fleet.owners
+      .find((owner) => owner.principal === principal)!.tree.archived
+      .filter((item) => item.path === path)
+      .map((item) => ({ path: item.path, owner: item.owner, tables: item.tables }));
+    expect(records(ALICE)).toEqual([{ path, owner: { column: "publisher", principal: ALICE },
+                                      tables: [{ table: "branch_versions", use: "archive",
+                                                 rows: 2 }] }]);
+    expect(records(BOB)).toEqual([{ path, owner: { column: "publisher", principal: BOB },
+                                    tables: [{ table: "branch_versions", use: "archive",
+                                               rows: 1 }] }]);
+    expect(records(FOUNDER)).toEqual([]);
+  });
+
   it("refuses a name a platform rule gives where no rule places it, naming it, and a name that " +
      "is not UTF-8 by its digest on the host alone; lets out only each level's count", () => {
     const f = fresh();
@@ -373,6 +456,38 @@ describe("rule 0", () => {
     const digest = sha(BAD_NAME).slice(0, 12);
     expect(table).toContain(`${keyOf(BOB)}\tproblem unknown_entry\tcenter/#${digest}`);
     expect(JSON.stringify(report)).not.toContain(digest);
+  });
+
+  it("names where each refused entry and each unknown center is in the copy, in the table on " +
+     "the host alone, so the operator reads each one there", () => {
+    const f = fresh();
+    const main = join(f.tree(BOB), "main");
+    writeFileSync(Buffer.concat([Buffer.from(`${main}/`), BAD_NAME]), "odd");
+    writeFileSync(join(main, ".subscription_state.db-wal"), "an orphan log");
+    mkdirSync(join(f.tree(BOB), "drafts"));
+    writeFileSync(join(f.tree(BOB), "drafts", "status.json"), "{}");
+    mkdirSync(join(f.work, "data", "_data", "old universe"));
+    const { report, table } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({ unknown_entry: 3, unknown_center: 1 });
+    const bob = keyOf(BOB);
+    const bad = Buffer.concat([Buffer.from("mnt/300002/main/"), BAD_NAME]).toString("hex");
+    const places: [string, string][] = [
+      [`center/#${sha(BAD_NAME).slice(0, 12)}`, `hex:${bad}`],
+      [`center/#${sha(".subscription_state.db-wal").slice(0, 12)}`,
+       '"mnt/300002/main/.subscription_state.db-wal"'],
+      [`root/#${sha("drafts").slice(0, 12)}`, '"mnt/300002/drafts"'],
+    ];
+    for (const [at, place] of places) {
+      expect(table).toContain(`${bob}\tproblem ${at.startsWith("root") ? "unknown_center"
+        : "unknown_entry"}\t${at}\n`);
+      expect(table).toContain(`${bob}\tplace ${at}\t${place}\n`);
+    }
+    expect(table).toContain(`fleet\tplace shared/#${sha("old universe").slice(0, 12)}\t` +
+                            '"data/_data/old universe"\n');
+    // The report says none of it: no place, no name, no digest.
+    for (const text of ["mnt/", "_data", "drafts", "old universe", "subscription_state"]) {
+      expect(JSON.stringify(report)).not.toContain(text);
+    }
   });
 
   it("drops the locks and older session records the old code leaves in a sessions folder, " +

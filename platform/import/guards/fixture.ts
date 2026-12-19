@@ -82,6 +82,21 @@ export function deletionJob(owner: string, completed: readonly string[]): [strin
 export const sha = (text: string | Uint8Array) => createHash("sha256").update(text).digest("hex");
 export const keyOf = (principal: string) => sha(principal).slice(0, 16);
 
+/** The old stack's published versions table (`branch_versions.py` `BRANCH_VERSIONS_SCHEMA`). */
+export const BRANCH_VERSIONS = "CREATE TABLE branch_versions (" +
+  "branch_version_id TEXT PRIMARY KEY, branch_def_id TEXT NOT NULL, " +
+  "content_hash TEXT NOT NULL, snapshot_json TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', " +
+  "publisher TEXT NOT NULL, published_at TEXT NOT NULL, parent_version_id TEXT, " +
+  "status TEXT NOT NULL DEFAULT 'active', rolled_back_at TEXT, rolled_back_by TEXT, " +
+  "rolled_back_reason TEXT, watch_window_seconds INTEGER NOT NULL DEFAULT 86400, " +
+  "public INTEGER NOT NULL DEFAULT 0);";
+
+/** A public version `id` its `publisher` published, as the owner-box move copied it. */
+export function branchVersion(id: string, publisher: string): unknown[] {
+  return [id, `bd-${id}`, sha(id), `{"name": "${id}"}`, "", publisher, "2026-09-01T00:00:00Z",
+          null, "active", null, null, null, 86400, 1];
+}
+
 /** A store made at `path` from DDL and rows. */
 export function makeStore(path: string, sql: string,
                           rows: Readonly<Record<string, readonly unknown[][]>> = {},
