@@ -8,12 +8,14 @@
  * said apart. A cancel before the claim starts starts none. Once the pairing holds its device
  * nothing is a cancel: a step after it that fails, the app's own poll's as the helper's, drops
  * nothing and ends nothing. A pairing's record is forgotten only by what it names, and ended
- * otherwise (`untangle-2026-11/pairing-claim-retry.md` decisions 3 and 4).
+ * otherwise (`untangle-2026-11/pairing-claim-retry.md` decisions 3 and 4). A kept file's writes
+ * land in the order asked, so an Unpair while the key still seals ends, and the window says
+ * unpaired, only once the key is forgotten (`untangle-2026-11/pairing-store-order.md`).
  */
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,7 +28,22 @@ const steps: string[] = [];
 const browser = { opened: async (): Promise<void> => undefined };
 /** What the doors answer at a path: nothing, unless a test answers its poll. */
 const doors = { answer: (_path: string): Record<string, unknown> => ({}) };
+/** The keychain's next seal, held until a test lets it go (`holdSeal`); else sealed at once. */
+const keychain = { next: null as { asked: () => void; held: Promise<void> } | null };
 vi.mock("electron", () => ({
+  safeStorage: {
+    isAsyncEncryptionAvailable: async () => true,
+    getSelectedStorageBackend: () => "gnome_libsecret",
+    encryptStringAsync: async (text: string) => {
+      const next = keychain.next;
+      keychain.next = null;
+      next?.asked();
+      await next?.held;
+      return Buffer.from(text);
+    },
+    decryptStringAsync: async (sealed: Buffer) => ({ result: sealed.toString("utf8"),
+                                                     shouldReEncrypt: false }),
+  },
   net: {
     fetch: async (url: string) => {
       const path = new URL(url).pathname;
@@ -40,7 +57,8 @@ vi.mock("electron", () => ({
 
 /**
  * The pairing's record (`pairing.txt`) as the app reads it to end its pairing, each read
- * counted, its next removal failing where a test says so, and its `writeFails`th write.
+ * counted, its next removal failing where a test says so, and its `writeFails`th write. A kept
+ * file's keep (its rename into place) and forget are each a step once landed.
  */
 const record = { reads: 0, rmFails: false, writes: 0, writeFails: 0 };
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -64,11 +82,21 @@ vi.mock("node:fs/promises", async (importOriginal) => {
         throw new Error("the disk did not answer");
       }
       await fs.rm(...args);
+      const name = basename(String(args[0]));
+      if (name !== "pairing.txt") {
+        steps.push(`forget ${name}`);
+      }
+    },
+    rename: async (...args: Parameters<typeof fs.rename>) => {
+      await fs.rename(...args);
+      steps.push(`keep ${basename(String(args[1]))}`);
     },
   };
 });
 
 const { Pairing, PairingFailed } = await import("../app/pairing.ts");
+const { Kept } = await import("../app/keychain.ts");
+const { KeychainStore } = await import("../app/store.ts");
 type Store = Parameters<typeof Pairing.open>[0];
 type Owner = Parameters<typeof Pairing.open>[1];
 type Answer = Awaited<ReturnType<NonNullable<Store["claim"]>>>;
@@ -87,6 +115,7 @@ beforeEach(() => {
   record.rmFails = false;
   record.writes = 0;
   record.writeFails = 0;
+  keychain.next = null;
 });
 
 afterEach(() => {
@@ -102,6 +131,20 @@ function connecting(): ReturnType<Store["link"]> {
     reattach: () => undefined,
     close: () => undefined,
   }) as ReturnType<Store["link"]>;
+}
+
+/** The keychain's next seal held: `asked` once it is asked, sealed once `release` is called. */
+function holdSeal(): { asked: Promise<void>; release: () => void } {
+  let release: () => void = () => undefined;
+  let ask: () => void = () => undefined;
+  const asked = new Promise<void>((resolve) => {
+    ask = resolve;
+  });
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  keychain.next = { asked: ask, held };
+  return { asked, release };
 }
 
 /** The keychain's store as the app's own poll keeps a device in it, each call a step. */
@@ -490,5 +533,74 @@ describe("a pairing that fails before it holds its device", () => {
     await vi.waitFor(() => expect(steps).toContain(`doors ${DEVICE_CANCEL_PATH}`));
     expect(steps).toEqual(["owner devices/pair", "helper cancel", "helper forget",
                            "owner devices/revoke", `doors ${DEVICE_CANCEL_PATH}`]);
+  });
+});
+
+/** The keychain's store, its link one that only connects. */
+class Unlinked extends KeychainStore {
+  override link(): ReturnType<Store["link"]> {
+    return connecting();
+  }
+}
+
+describe("a kept file's writes", () => {
+  it("land in the order asked: a forget and a keep asked while a keep seals land after it",
+     async () => {
+    const file = join(folder, "capacity.bin");
+    const kept = new Kept(file);
+    const seal = holdSeal();
+    const first = kept.keep("3");
+    await seal.asked;
+    const off = kept.forget();
+    const second = kept.keep("4");
+    seal.release();
+    expect(await first).toBe(true);
+    await off;
+    expect(await second).toBe(true);
+    expect(steps).toEqual(["keep capacity.bin", "forget capacity.bin", "keep capacity.bin"]);
+    expect(readFileSync(file, "utf8")).toBe("4");
+  });
+
+  it("land after one asked before them that failed", async () => {
+    const file = join(folder, "capacity.bin");
+    const kept = new Kept(file);
+    record.rmFails = true;
+    const off = kept.forget();
+    const on = kept.keep("3");
+    await expect(off).rejects.toThrow("the disk did not answer");
+    expect(await on).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe("3");
+  });
+});
+
+describe("an Unpair while the key still seals", () => {
+  it("ends, and the window says unpaired, only once the seal landed and the key is forgotten",
+     async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    doors.answer = (path) => path === DEVICE_TOKEN_PATH
+      ? { device_id: DEVICE.device_id, name: DEVICE.name } : {};
+    const file = join(folder, "device.bin");
+    const pairing = await Pairing.open(new Unlinked(file), account(), join(folder, "pairing.txt"));
+    const seal = holdSeal();
+    const paired = pairing.pair();
+    await vi.waitFor(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(steps).toContain(`doors ${DEVICE_TOKEN_PATH}`);
+    });
+    vi.useRealTimers();
+    await seal.asked;
+    const unpaired = pairing.unpair().then(() => [...steps]);
+    await vi.waitFor(() => expect(pairing.paired).toBe(false));
+    const shown = pairing.view().then((view) => ({ state: view.state, steps: [...steps] }));
+    // Everything not waiting on the seal has run by the next turn of the event loop.
+    await new Promise((resolve) => setImmediate(resolve));
+    seal.release();
+    const landed = ["owner devices/pair", `doors ${DEVICE_TOKEN_PATH}`, "owner devices/revoke",
+                    "keep device.bin", "forget device.bin"];
+    expect(await unpaired).toEqual(landed);
+    expect(await shown).toEqual({ state: "unpaired", steps: landed });
+    await paired;
+    expect(steps).toEqual(landed);
+    expect(existsSync(file)).toBe(false);
   });
 });
