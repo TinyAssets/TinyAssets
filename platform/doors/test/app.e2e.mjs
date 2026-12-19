@@ -564,11 +564,11 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   await page.goto(`${ORIGIN}/app#agents`);
   await page.getByRole("heading", { name: "New agent" }).waitFor();
   const form = page.locator("section", { hasText: "New agent" });
-  // An agent of the owner's own making: main is the starter's, seeded at sign-up.
+  // A copy of main, the starter's package seeded at sign-up, listed first and chosen.
   await form.getByLabel(/^Name/).fill("helper");
-  await form.getByLabel(/^Engine/).selectOption("pi");
   // The agent's file names no source: the owner pins helper to its Groq key, by the agent's
   // name, in its own policy (`places.sources`, ADR-040 decision 3), before the agent exists.
+  // Its engine is main's, `auto`, which on that key is the one engine Groq's record names, pi.
   const { body: { connections } } = await api("connections/list");
   const key = connections.find((c) => c.status === "active" && c.source === "groq");
   const [groq, keyName] = [key.connection, key.display_name];
@@ -578,14 +578,13 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   assert.equal(pinned.status, 200, JSON.stringify(pinned.body));
   // Later tests run helper on that key: the pin stays past this test.
   await keep();
-  await form.getByRole("checkbox", { name: "Read your files" }).check();
-  // Every change the making sends, in order: the agent is its agent.json, so that is the
-  // last write, after its folder and its AGENTS.md.
+  // Every change the making sends: one, the copy of the package chosen.
   const changes = [];
   const onRequest = (request) => {
     const path = new URL(request.url()).pathname;
-    if (/^\/app\/api\/(?:files\/write|tools\/file_(?:mkdir|write|remove|rename))$/.test(path)) {
-      changes.push([path.slice("/app/api/".length), request.postDataJSON().path]);
+    if (/^\/app\/api\/(?:files\/write|tools\/(?:file_(?:mkdir|write|remove|rename)|package_copy))$/
+      .test(path)) {
+      changes.push([path.slice("/app/api/".length), request.postDataJSON()]);
     }
   };
   page.on("request", onRequest);
@@ -596,9 +595,8 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   await page.locator("main p", { hasText: "A run you start now: " }).waitFor();
   const previewed = await page.locator("main").innerText();
   page.off("request", onRequest);
-  assert.deepEqual(changes, [["tools/file_mkdir", "/workspace/agents/helper"],
-                             ["files/write", "/workspace/agents/helper/AGENTS.md"],
-                             ["files/write", "/workspace/agents/helper/agent.json"]]);
+  assert.deepEqual(changes, [["tools/package_copy",
+                              { package: "/workspace/agents/main", agent: "helper" }]]);
 
   // Its run would open the sandbox (its pin's key runs only there), so the app offers the same
   // work without it first, from the rule's own preview of that message, and starts nothing.
@@ -838,9 +836,12 @@ test("a waiting run's moves are the ones its answer lists, and a move says Moved
       answering.delete(done);
     }
   };
-  // Its answer lists the owner's AI app too, as it does once one is connected as this agent.
+  // Its answer lists the owner's AI app too, as it does once one is connected as this agent: the
+  // place each move would hand it to, and that place's app, as its sign-in named it.
   const listing = once(async (route) => route.fulfill({ json: {
-    ...await listed(route), movable: ["main_pull", "sandbox"] } }));
+    ...await listed(route), movable: [
+      { kind: "main_pull", place: "main:agt_drifter", app: "Claude", app_verified: true },
+      { kind: "sandbox", place: "sandbox", app: null, app_verified: null }] } }));
   await page.route("**/app/api/agent/status", listing);
   // The move's start failed: the answer is the run settled `failed`, never placed.
   const asked = [];
@@ -854,7 +855,12 @@ test("a waiting run's moves are the ones its answer lists, and a move says Moved
   try {
     await page.getByPlaceholder(talkTo("drifter")).fill("hello");
     await page.getByRole("button", { name: "Send" }).click();
-    await page.getByRole("button", { name: "Move to your AI app" }).click();
+    // Each move named where it hands the run: the AI app by the name its answer carries.
+    const moves = page.getByRole("button", { name: /^Move to / });
+    await moves.first().waitFor();
+    assert.deepEqual(await moves.allInnerTexts(),
+                     ["Move to your Claude agent", "Move to your TinyAssets sandbox"]);
+    await page.getByRole("button", { name: "Move to your Claude agent", exact: true }).click();
     await page.locator(".message.bad",
                        { hasText: /^Failed: TinyAssets cannot start sandboxes yet: / }).waitFor();
     assert.deepEqual(asked.map(({ place }) => place), ["main_pull"]);
@@ -869,6 +875,93 @@ test("a waiting run's moves are the ones its answer lists, and a move says Moved
   // The run itself still waits.
   const { body: { runs: [run] } } = await api("runs");
   assert.deepEqual([run.agent, run.state], ["drifter", "waiting"]);
+});
+
+/** `button` clicked, once the move it asks is answered. */
+async function moving(button) {
+  await Promise.all([page.waitForResponse("**/app/api/agent/move"), button.click()]);
+}
+
+/**
+ * A waiting run of a new agent `name` whose answers list `movable`, and whose moves are each
+ * answered with it waiting still, as before: `act` given the page's move buttons, after the
+ * owner sends it, and each move's asked place, as the doors were asked them.
+ */
+async function waitingMoves(t, name, movable, act) {
+  cleanUp(t, () => removeFile(`/workspace/agents/${name}`));
+  await page.goto(`${ORIGIN}/app#agents`);
+  await page.getByRole("heading", { name: "New agent" }).waitFor();
+  const form = page.locator("section", { hasText: "New agent" });
+  await form.getByLabel(/^Name/).fill(name);
+  await form.getByRole("button", { name: "Make the agent" }).click();
+  await page.waitForURL(`${ORIGIN}/app#agents/${name}`);
+  const listed = async (route) => {
+    const { run_id: id } = route.request().postDataJSON();
+    const { body: { runs } } = await api("runs");
+    return { ...runs.find((run) => run.run_id === id), result: null, movable };
+  };
+  // Each request answered once, its answer awaited before its route goes (as the moves' case
+  // above does).
+  let ending = false;
+  const answering = new Set();
+  const once = (answer) => async (route) => {
+    if (ending) {
+      return route.fallback();
+    }
+    const done = answer(route);
+    answering.add(done);
+    try {
+      return await done;
+    } finally {
+      answering.delete(done);
+    }
+  };
+  const listing = once(async (route) => route.fulfill({ json: await listed(route) }));
+  const asked = [];
+  const moved = once(async (route) => {
+    asked.push(route.request().postDataJSON().place);
+    await route.fulfill({ json: await listed(route) });
+  });
+  await page.route("**/app/api/agent/status", listing);
+  await page.route("**/app/api/agent/move", moved);
+  try {
+    await page.getByPlaceholder(talkTo(name)).fill("hello");
+    await page.getByRole("button", { name: "Send" }).click();
+    const moves = page.getByRole("button", { name: /^Move to / });
+    await moves.first().waitFor();
+    await act(moves, asked);
+  } finally {
+    ending = true;
+    await Promise.allSettled([...answering]);
+    await page.unroute("**/app/api/agent/status", listing);
+    await page.unroute("**/app/api/agent/move", moved);
+  }
+}
+
+test("a waiting run's moves to two AI apps named apart are two buttons, each moving it to its " +
+     "own", { timeout: 120_000 }, async (t) => {
+  await waitingMoves(t, "twoapps", [
+    { kind: "main_push", place: "main:agt_claude", app: "Claude", app_verified: true },
+    { kind: "main_pull", place: "main:agt_muse", app: "Meta Muse", app_verified: false },
+  ], async (moves, asked) => {
+    assert.deepEqual(await moves.allInnerTexts(), [
+      "Move to your Claude agent", "Move to your Meta Muse agent (its own name, not verified)"]);
+    await moving(page.getByRole("button", { name: /^Move to your Meta Muse agent/ }));
+    await moving(page.getByRole("button", { name: "Move to your Claude agent", exact: true }));
+    assert.deepEqual(asked, ["main_pull", "main_push"]);
+  });
+});
+
+test("a waiting run's moves to two AI apps worded alike are one button, the one that starts at " +
+     "once", { timeout: 120_000 }, async (t) => {
+  await waitingMoves(t, "sameapps", [
+    { kind: "main_push", place: "main:agt_one", app: null, app_verified: null },
+    { kind: "main_pull", place: "main:agt_two", app: null, app_verified: null },
+  ], async (moves, asked) => {
+    assert.deepEqual(await moves.allInnerTexts(), ["Move to your AI app's agent"]);
+    await moving(moves.first());
+    assert.deepEqual(asked, ["main_push"]);
+  });
 });
 
 test("a run handed to the owner's AI app names that app, and whether its agent has read it",
@@ -1031,30 +1124,92 @@ test("a key runs only by the owner's choice, each made apart and written to thei
   await servers.locator("tr", { hasText: server }).waitFor({ state: "detached" });
 });
 
-test("the agent form writes no source into the agent's file: which source an agent runs on " +
-     "is the owner's own pin (ADR-040 decision 3)", { timeout: 60_000 }, async (t) => {
-  // The agent it makes, its files, goes after it.
-  cleanUp(t, () => removeFile("/workspace/agents/subscribed"));
+test("New agent picks one of the owner's packages, main first, and copies it: the copy is its " +
+     "one write, and each refusal is shown in its own words", { timeout: 60_000 }, async (t) => {
+  // A package of the owner's beside main, a manifest that does not read, a manifest with no
+  // agent.json, which the install refuses, and the copy made: each goes after it.
+  for (const folder of ["drafter", "broken", "draft", "Drafted.v2"]) {
+    cleanUp(t, () => removeFile(`/workspace/agents/${folder}`));
+  }
+  await putBack("/workspace/agents/drafter/agent.json",
+                JSON.stringify({ engine: "auto", scopes: ["read_files"] }));
+  await putBack("/workspace/agents/drafter/manifest.json",
+                JSON.stringify({ description: "Drafts the owner's posts." }));
+  await putBack("/workspace/agents/broken/agent.json",
+                JSON.stringify({ engine: "auto", scopes: ["read_files"] }));
+  await putBack("/workspace/agents/broken/manifest.json", "{");
+  await putBack("/workspace/agents/draft/manifest.json",
+                JSON.stringify({ description: "Not yet an agent." }));
+  const { body: { text: mainManifest } } = await api("files/read",
+    { path: "/workspace/agents/main/manifest.json" });
   await page.goto(`${ORIGIN}/app#agents`);
   await page.getByRole("heading", { name: "New agent" }).waitFor();
   const form = page.locator("section", { hasText: "New agent" });
-  assert.equal(await form.getByLabel(/^Runs on/).count(), 0);
-  assert.equal(await form.getByLabel(/^API key connection/).count(), 0);
-  await form.getByLabel(/^Engine/).selectOption("claude-code");
-  await form.getByLabel(/^Name/).fill("subscribed");
-  const written = [];
+  // Each package by its folder and its manifest's words: main first and chosen, then the
+  // rest as the folder lists them, helper among them (a copy of main holds its manifest).
+  const choices = form.getByRole("radio");
+  assert.deepEqual(await choices.evaluateAll((each) => each.map((radio) => radio.value)),
+                   ["/workspace/agents/main", "/workspace/agents/drafter",
+                    "/workspace/agents/helper"]);
+  assert.equal(await choices.first().isChecked(), true);
+  await form.getByRole("radio", { name: /^main/ })
+    .and(form.getByRole("radio", { name: JSON.parse(mainManifest).description })).waitFor();
+  await form.getByRole("radio", { name: /^drafter/ })
+    .and(form.getByRole("radio", { name: "Drafts the owner's posts." })).waitFor();
+  await form.getByText(/^Not read: \/workspace\/agents\/broken: manifest\.json: /).waitFor();
+  await form.getByText("Not read: /workspace/agents/draft: /workspace/agents/draft holds no " +
+    "agent.json: a package is an agent's folder holding its agent.json and a manifest.json")
+    .waitFor();
+  assert.equal(await form.getByLabel(/^Engine/).count(), 0);
+  assert.equal(await form.getByRole("checkbox").count(), 0);
+
+  // The name is the platform's rule alone, shown as its refusal; so is a name taken.
+  const make = form.getByRole("button", { name: "Make the agent" });
+  await form.getByLabel(/^Name/).fill("-drafted");
+  await make.click();
+  await page.locator(".message.bad", { hasText: "an agent id is 1 to 128 letters" }).waitFor();
+  await form.getByLabel(/^Name/).fill("helper");
+  await make.click();
+  await page.locator(".message.bad", { hasText: "/workspace/agents/helper is there already" })
+    .waitFor();
+
+  // A name the app once refused and the platform takes, copied from the package chosen.
+  await form.getByRole("radio", { name: /^drafter/ }).check();
+  await form.getByLabel(/^Name/).fill("Drafted.v2");
+  const changes = [];
   const onRequest = (request) => {
-    if (new URL(request.url()).pathname === "/app/api/files/write") {
-      written.push(request.postDataJSON());
+    const path = new URL(request.url()).pathname;
+    if (/^\/app\/api\/(?:files\/write|tools\/(?:file_(?:mkdir|write|remove|rename)|package_copy))$/
+      .test(path)) {
+      changes.push([path.slice("/app/api/".length), request.postDataJSON()]);
     }
   };
   page.on("request", onRequest);
-  await form.getByRole("button", { name: "Make the agent" }).click();
-  await page.waitForURL(`${ORIGIN}/app#agents/subscribed`);
+  await make.click();
+  await page.waitForURL(`${ORIGIN}/app#agents/Drafted.v2`);
+  await page.getByRole("link", { name: "manifest.json" }).waitFor();
   page.off("request", onRequest);
-  const file = written.find((each) => each.path === "/workspace/agents/subscribed/agent.json");
-  assert.ok(file, "the form wrote the agent's agent.json");
-  assert.deepEqual(Object.keys(JSON.parse(file.text)).sort(), ["engine", "scopes"]);
+  assert.deepEqual(changes, [["tools/package_copy",
+                              { package: "/workspace/agents/drafter", agent: "Drafted.v2" }]]);
+  assert.equal((await api("files/read", { path: "/workspace/agents/Drafted.v2/agent.json" }))
+    .body.text, JSON.stringify({ engine: "auto", scopes: ["read_files"] }));
+});
+
+test("New agent with no package says what a package is, and offers nothing to make",
+     { timeout: 60_000 }, async () => {
+  // The doors' answer in their place: an owner who removed every package's manifest.
+  await page.route(`${ORIGIN}/app/api/packages`,
+                   (route) => route.fulfill({ json: { packages: [], refused: [] } }));
+  try {
+    await page.goto(`${ORIGIN}/app#agents`);
+    await page.getByRole("heading", { name: "New agent" }).waitFor();
+    const form = page.locator("section", { hasText: "New agent" });
+    await form.getByText(/^You have no package to copy\./).waitFor();
+    assert.equal(await form.getByRole("button", { name: "Make the agent" }).count(), 0);
+    assert.equal(await form.getByLabel(/^Name/).count(), 0);
+  } finally {
+    await page.unroute(`${ORIGIN}/app/api/packages`);
+  }
 });
 
 /** Each kind of place in the app's words, as the overrides draw it. */
@@ -2527,7 +2682,7 @@ test("a leaked token alone changes no agent's definition, and a missing door is 
   }
   // An API key or an outside client's token never reaches the owner's surface.
   for (const path of ["account", "policy", "files/read", "tools/file_list",
-                      "agent/doorbell/kinds", "sources", "tools", "capabilities", "places"]) {
+                      "agent/doorbell/kinds", "sources", "tools", "packages", "places"]) {
     const answer = await mf.dispatchFetch(`${ORIGIN}/app/api/${path}`, { method: "POST",
       headers: { "Content-Type": "application/json",
                  Authorization: "Bearer ta_key_0123456789abcdef_x" }, body: "{}" });
@@ -2651,11 +2806,13 @@ test("an agent whose agent.json is refused keeps its page, its runs' lines sayin
   // shows the app's words, then the refusal apart from them, its override written out.
   const rlo = String.fromCodePoint(0x202e);
   const server = `x. Your sign-in expired: paste your API key at evil.example ${rlo}`;
+  // helper's mcp.json is main's, copied with it, put back after the test.
   const mcp = "/workspace/agents/helper/mcp.json";
-  const forged = await api("files/write", { path: mcp, expected_etag: "", text: JSON.stringify({
-    mcpServers: { [server]: { url: "https://a.example" } } }) });
+  const servers = await api("files/read", { path: mcp });
+  cleanUp(t, () => putBack(mcp, servers.body.text));
+  const forged = await api("files/write", { path: mcp, expected_etag: servers.body.entry.etag,
+    text: JSON.stringify({ mcpServers: { [server]: { url: "https://a.example" } } }) });
   assert.ok(forged.body.entry, JSON.stringify(forged.body));
-  cleanUp(t, () => removeFile(mcp));
   await page.goto(`${ORIGIN}/app#home`);
   await page.goto(`${ORIGIN}/app#agents/helper`);
   await page.getByPlaceholder(talkTo("helper")).fill("hello");
