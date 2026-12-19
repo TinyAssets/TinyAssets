@@ -43,7 +43,7 @@ The research is `ta-work/untangle/pairing-store-order/research.md`.
    This fixes the pairing's key, the sign-in and every setting at once, where the writes are.
 2. **One `Serial`.** The device runner's keyed `Serial` (`runner/run.ts`) moves to its own module,
    `runner/serial.ts`, and is also the app's: `Kept`'s writes and the pairing record's chain
-   (`#touched`, which was a hand-written copy of it). Its `before.then(work, work)` was
+   (`#touched`, which was a hand-written copy of it). Its `before.then(work, work)` is now
    `before.then(work)`: what it chains on is a tail that never rejects, so the second `work` never
    ran (mutation M4's first form survived, which showed it).
 3. **The pairing relies on the store's order, and drops its put-back.** `DeviceStore` says keeps
@@ -56,9 +56,22 @@ The research is `ta-work/untangle/pairing-store-order/research.md`.
    pairing not this account's end then. The window is drawn again at any change, its own or
    another source's (the runner host, a setting), so `view()` also waits, while unpaired, for the
    store's last forget asked (`#storeForget`, also `#claimCancelled`'s): it never says unpaired
-   with a key still kept. The wait's bound is the forget's own, the one Unpair already had: a
-   keychain prompt the user answers, or the helper's answer or its connection's close
-   (`HelperGone`).
+   with a key still kept.
+   - **The wait's bound is new for the keychain** (review 6132). On main its forget was a bare
+     `rm`. Now Unpair, a sign-out (`window.ts` awaits `unpair()` before `owner.signOut()`) and
+     every window draw while unpaired (`window.ts` awaits `pairing.view()` first) wait for any
+     keep still sealing ahead of the forget. Its bound is that keep's: a keychain prompt the
+     user answers. Until they do, the whole window shows its last paint, settings and engines
+     too, since the page paints only its latest render. The helper's bound is unchanged: its
+     answer, or its connection's close (`HelperGone`).
+   - **Why this trade.** The wait comes only when an Unpair, a removal or a sign-out lands
+     while the keychain's own prompt is open, and the user is at that prompt then. Not
+     waiting says unpaired with the key on disk. That is the defect fixed here: a sign-out
+     that leaves a key, and a later write landing on what comes next.
+   - **Drawing during the wait, checked and not built.** It needs a fourth device state the
+     window draws (an "unpairing" view, its words, the page's branch and an e2e fixture), all
+     for a case reached only while that prompt is open. Showing the dropped device as still
+     paired instead would offer Unpair again for a device already revoked.
 5. **Rejected.** A queue in `Pairing` alone: it orders the pairing's asks, but leaves the
    sign-in's and the settings' same race, and a store whose writes are not ordered for every
    caller. Holding `#paired` until its forget lands: the runner and a seal would then see a
