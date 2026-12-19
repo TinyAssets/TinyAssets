@@ -1192,4 +1192,26 @@ describe("a generation once the object starts again", () => {
       expect(await objectsOf(ns, gen)).toEqual([]);
     });
   }
+
+  it("goes once the owner's first write after a start is RESTORABLE_LIFE_S old, while no " +
+     "replacement can finish", async () => {
+    const o = await owner();
+    await write(o, `${W}/one.txt`, filled(10, 1));
+    const { gen } = await generate(o.stub);
+    await evictDurableObject(o.stub);
+    expect(await sqlIn(o.stub, "SELECT changed_at FROM owner_backups"))
+      .toEqual([{ changed_at: null }]);
+    await write(o, `${W}/two.txt`, filled(10, 2));
+    const [{ changed_at: changed }] = await sqlIn(o.stub,
+      "SELECT changed_at FROM owner_backups WHERE gen = ?", gen) as [{ changed_at: number }];
+    const ns = await nsOf(o);
+    const ends = changed + RESTORABLE_LIFE_S;
+    vi.useFakeTimers({ toFake: ["Date"], now: (ends - 60) * 1000 });
+    await failingPass(o);
+    vi.setSystemTime((ends + 1) * 1000);
+    await failingPass(o);
+    expect(await sqlIn(o.stub, "SELECT state FROM owner_backups"))
+      .toEqual([{ state: "writing" }]);
+    expect(await env.FILES.getManifestRoot(ns, gen)).toBeNull();
+  });
 });
