@@ -189,7 +189,19 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
     only: an entry's own version or time does not move with a write beside the folder (review
     6124b); 24 holds that.
 24. The state holds each entry's version: each of "refuses the next page after %s", at the
-    next page taken after a rewrite of equal bytes (that case added for it).
+    next page taken after a rewrite of equal bytes (that case added for it); run again on the
+    held state (review 6124c), killed at the same line.
+25. The state holds the folder's own entry: each of "refuses the next page after %s", at the
+    next page taken after another folder holding the same files is renamed under the name
+    (that step added for it, review 6124c).
+26. A held state stands with no history check: "refuses a page that goes on in a file
+    changed since", and "refuses the next page after" an edit, an edit below a folder and a
+    delete.
+27. A held state stands below the feed's floor: "refuses the next page after a delete of a
+    file a page sent, its history let go" (added for it).
+28. The history since is read past the folder's size: files "read a folder's state once,
+    then the owner's writes since, at most its size" (added for it), at the 60 writes beside.
+29. A held state keeps the version it was read at: the same test, at the second quiet read.
 
 ## Untangle
 
@@ -198,12 +210,24 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
 - One reader of the mark: `publishedPackages` beside the package rule; the owner's two doors
   call it, and nothing else reads `published.json`.
 - One walk: `Files.scan` gained its folder rather than a second walker beside search's.
-- No new state: a read across pages is checked by the folder's own entries, which the files
-  plane keeps already, not a mark kept on each write nor a key; one check, the per-file etag
-  and the history check (`Files.version`, `changedSince`, `CHANGED_BELOW`) gone with it.
+- No new state on disk: a read across pages is checked by the folder's own entries, which
+  the files plane keeps already, not a mark kept on each write nor a key; the per-file etag
+  and the cursor's version (`Files.version`, `changedSince`, `CHANGED_BELOW`) gone with it.
+  The state held in the object's memory (review 6124c) is no hidden link: no writer keeps
+  or drops it; it reads the history every change appends, under the floor the sync feed's
+  `reset` rests on, and its version never leaves the object.
 - Fixed (review 6124a, thread 4987554659), an overstated cost in the first fix's words:
   only letting go of a path's newest row after the version raised the floor, never an older
-  row's expiry nor `#retain` or `#remark`. Moot now: no history is read.
+  row's expiry nor `#retain` or `#remark`. That contract is what the held state reads under.
+- Fixed (review 6124c), a false figure: the whole read's total counted pages by entries
+  alone; pages are counted by pieces and bytes, and the worst case it implied was a real
+  cost, so the shape changed (decision 9).
+- Fixed (review 6124c), a stale list: `notTaken`'s doc in `owner-do.ts` named the import's,
+  the platform's, an inbound route's, a sandbox's and a device's doors, not the visitor's;
+  it now states the rule (every caller whose kinds hold no `account` has its check) and
+  the checks' order.
+- Moved, a copy: `counted` (rows read and written by a storage's cursors) from
+  `ledger-bounds.test.ts` to `support.ts`, for the files test that holds the held state.
 - Removed, a special case: the install's `agent.json` read beside its other JSON files
   (`name === AGENT_FILES.agent ? agent : ...`); it reads all three the same way.
 - No reuse by exception: the reader doors were not widened to visitors (decision 3).
