@@ -384,5 +384,5 @@ the migration, not a copy that must follow the constant.
 - [ ] live: at the dark redeploy's first scheduled run that meets a vendor's limit with another
   plan connected, the schedule's next fire lands on that plan at its time (`SOURCE_MOVED`). No
   session here can provoke a vendor's limit (with `vendor-limit-move.md`'s live line).
-- [ ] After a migration an export serves a generation a restore loads (`backup.ts`, found at
+- [x] After a migration an export serves a generation a restore loads (`backup.ts`, found at
   review 6096j; #6127, `untangle/export-after-migrate`), ticked once #6127 merges.

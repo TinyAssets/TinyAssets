@@ -919,6 +919,13 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
       - [x] A device run on a real small disk in CI, so its told event is held by a test
         (`untangle/device-scratch-disk`, owed in `device-scratch-clear.md`). Done:
         `scratch-disk.test.ts`, `device-scratch-disk.md`.
+      - [x] A sync removal in the workspace its user is refused (a run's read-only folder) told
+        and left, the run going on (`untangle/sync-unremovable`, owed in
+        `device-scratch-clear.md`). Done: `sync-unremovable.md`.
+        - [ ] A sync write a run's read-only folder refuses told and left, the owner's file
+          taken once it can be: the workspace's, which throws, and a resume's `placeIn` into a
+          session home, which fails the resume, named (`untangle/sync-unwritable`, owed in
+          `sync-unremovable.md`).
     - [ ] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
       needs (`untangle/home-tmp-image`, owed in `device-scratch.md`).
     - [ ] The first Developer ID release and the founder's signed install, a write into the app

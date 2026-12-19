@@ -97,6 +97,20 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/**
+ * `dir` made a folder this suite's user may not empty, as a run's read-only folder is for the
+ * device's user: read-only, or, for root, whom no mode refuses, immutable (`chattr +i`, refused
+ * `EPERM`). Returned: what undoes it.
+ */
+function unremovable(dir: string): () => void {
+  if (process.getuid!() !== 0) {
+    chmodSync(dir, 0o555);
+    return () => chmodSync(dir, 0o755);
+  }
+  execFileSync("chattr", ["+i", dir]);
+  return () => execFileSync("chattr", ["-i", dir]);
+}
+
 /** pi's start on a key (an OpenAI connection's), as the object launches it at a device. */
 function piStart(over: Partial<StartDoc> = {}): StartDoc {
   return keyStart("pi", "openai", over);
@@ -847,6 +861,33 @@ fs.writeFileSync("note.md", "a note");`);
       .some((call) => call.body.includes("README.md") || call.body.includes(scratch)))
       .toBe(false);
     await closed(device);
+  });
+
+  it("tells a folder gone from the owner's files that it may not remove, leaves it as it was, " +
+     "and the run goes on", async () => {
+    installFake(layout, "pi");
+    const cache = join(layout.workspace, "agents", "main", "build", "cache");
+    mkdirSync(join(cache, "mod"), { recursive: true });
+    const undo = unremovable(cache);
+    try {
+      const mode = statSync(cache).mode;
+      doors.files.set("/workspace/agents/main/build", { version: 90, text: null });
+      const { device } = await runner();
+      device.link(true);
+      await device.frame(launch(piStart()));
+      await until("the run's end posted", () => doors.posted().end !== undefined);
+      const { frames, end } = doors.posted();
+      expect([end, frames.map((frame) => frame.event)
+                .filter((event) => event["type"] === "ta.sync_unremoved"),
+              statSync(cache).mode, readdirSync(cache)])
+        .toEqual([{ exit_code: 0 },
+                  [{ type: "ta.sync_unremoved", count: 1,
+                     paths: ["/workspace/agents/main/build"] }],
+                  mode, ["mod"]]);
+      await closed(device);
+    } finally {
+      undo();
+    }
   });
 
   it("runs the scratch's rule before each run at its layout: a live run's agent in use, its " +
@@ -1909,6 +1950,122 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     // The row taken, its turn is sent against the owner's version: no conflict copy.
     expect(doors.files.get(owners("c-1"))?.text).toBe("the owner's turn\nsecond\n");
     expect(sessions()).toEqual([owners("c-1")]);
+    await closed(device);
+  });
+
+  it("tells a resume's copy the owner's files no longer hold that it may not let go, a run " +
+     "having made its folder read-only, and resumes it as it was left", async () => {
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
+    newSession("c-1");
+    const { device } = await runner();
+    device.link(true);
+    expect((await ran(device, vendor(RUN, { prompt: "first" }))).end).toEqual({ exit_code: 0 });
+    doors.files.set(owners("c-1"), { version: 1000, text: null });
+    const undo = unremovable(dirname(inHome(vendorHome(), "c-1")));
+    try {
+      const { events, end } = await ran(device, vendor(RUN2, { session_id: "c-1",
+                                                               prompt: "second" }));
+      expect([end, events.filter((event) => event["type"] === "ta.sync_unremoved"),
+              recalled(events)]).toEqual([{ exit_code: 0 },
+                                          [{ type: "ta.sync_unremoved", count: 1,
+                                             paths: [owners("c-1")] }], "first\n"]);
+    } finally {
+      undo();
+    }
+    await closed(device);
+  });
+
+  it("tells a copy the gather left in the other home again at the run's staging; its row moved " +
+     "on, a resume in that home fails, naming the session and its folder, till it is writable",
+     async () => {
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
+    newSession("c-1");
+    const { device } = await runner();
+    device.link(true);
+    expect((await ran(device, vendor(RUN, { prompt: "first" }))).end).toEqual({ exit_code: 0 });
+    const left = inHome(vendorHome(), "c-1");
+    const told = (events: Record<string, unknown>[]) =>
+      events.filter((event) => event["type"] === "ta.sync_unremoved");
+    const undo = unremovable(dirname(left));
+    try {
+      const keyed2 = await ran(device, keyed(RUN2, { session_id: "c-1", prompt: "second" }));
+      const back = await ran(device, vendor(RUN3, { session_id: "c-1", prompt: "third" }));
+      const error = back.events.find((event) => event["type"] === "ta.runner_error");
+      expect([keyed2.end, told(keyed2.events), back.end,
+              back.events.some((event) => event["type"] === "recalled"),
+              readFileSync(left, "utf8"), doors.files.get(owners("c-1"))?.text])
+        .toEqual([{ exit_code: 0 },
+                  [1, 2].map(() => ({ type: "ta.sync_unremoved", count: 1,
+                                      paths: [owners("c-1")] })),
+                  { exit_code: 1 }, false, "first\n", "first\nsecond\n"]);
+      expect(error?.["message"]).toContain("session c-1 is not resumed");
+      expect(error?.["message"]).toContain(left);
+    } finally {
+      undo();
+    }
+    const again = await ran(device, vendor(`run_${"9".repeat(32)}`,
+                                           { session_id: "c-1", prompt: "fourth" }));
+    expect([again.end, recalled(again.events), doors.files.get(owners("c-1"))?.text])
+      .toEqual([{ exit_code: 0 }, "first\nsecond\n", "first\nsecond\nfourth\n"]);
+    await closed(device);
+  });
+
+  it("fails a resume, named, whose copy left another home here holds newer, unsent, its folder " +
+     "read-only; once writable (and the door accepting it), the next resume moves the newer " +
+     "copy in and recalls it", async () => {
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
+    newSession("c-1");
+    const { device } = await runner();
+    device.link(true);
+    expect((await ran(device, vendor(RUN, { prompt: "first" }))).end).toEqual({ exit_code: 0 });
+    const left = inHome(vendorHome(), "c-1");
+    const undo = unremovable(dirname(left));
+    try {
+      doors.refused.add(owners("c-1"));
+      const key = await ran(device, keyed(RUN2, { session_id: "c-1", prompt: "second" }));
+      const back = await ran(device, vendor(RUN3, { session_id: "c-1", prompt: "third" }));
+      const error = back.events.find((event) => event["type"] === "ta.runner_error");
+      expect([key.end, doors.files.get(owners("c-1"))?.text, back.end,
+              back.events.some((event) => event["type"] === "recalled"),
+              readFileSync(left, "utf8")])
+        .toEqual([{ exit_code: 0 }, "first\n", { exit_code: 1 }, false, "first\n"]);
+      expect(error?.["message"]).toContain("session c-1 is not resumed");
+      expect(error?.["message"]).toContain(left);
+    } finally {
+      undo();
+      doors.refused.clear();
+    }
+    const again = await ran(device, vendor(`run_${"9".repeat(32)}`,
+                                           { session_id: "c-1", prompt: "fourth" }));
+    expect([again.end, recalled(again.events), doors.files.get(owners("c-1"))?.text])
+      .toEqual([{ exit_code: 0 }, "first\nsecond\n", "first\nsecond\nfourth\n"]);
+    await closed(device);
+  });
+
+  it("fails a resume, named, whose copy the owner's files hold newer, its row only marked and " +
+     "its folder read-only; once writable, the resume recalls the newer", async () => {
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
+    newSession("c-1");
+    const { device } = await runner();
+    device.link(true);
+    expect((await ran(device, vendor(RUN, { prompt: "first" }))).end).toEqual({ exit_code: 0 });
+    doors.files.set(owners("c-1"), { version: 1000, text: "first\nelsewhere\n" });
+    const copy = inHome(vendorHome(), "c-1");
+    const undo = unremovable(dirname(copy));
+    try {
+      const { events, end } = await ran(device, vendor(RUN2, { session_id: "c-1",
+                                                               prompt: "second" }));
+      const error = events.find((event) => event["type"] === "ta.runner_error");
+      expect([end, events.some((event) => event["type"] === "recalled"),
+              readFileSync(copy, "utf8")]).toEqual([{ exit_code: 1 }, false, "first\n"]);
+      expect(error?.["message"]).toContain("session c-1 is not resumed");
+      expect(error?.["message"]).toContain(copy);
+    } finally {
+      undo();
+    }
+    const again = await ran(device, vendor(RUN3, { session_id: "c-1", prompt: "third" }));
+    expect([again.end, recalled(again.events), doors.files.get(owners("c-1"))?.text])
+      .toEqual([{ exit_code: 0 }, "first\nelsewhere\n", "first\nelsewhere\nthird\n"]);
     await closed(device);
   });
 
