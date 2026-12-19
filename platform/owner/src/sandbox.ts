@@ -51,7 +51,7 @@ import {
   type CredentialKind, NETWORK_STATES, type SandboxService, START_CODES, type Started,
 } from "../../contract/src/sandbox";
 import { engineHosts } from "../../sources/src/served";
-import { clockMs } from "./clock";
+import { Deadline } from "./clock";
 import { namedOwner } from "./door";
 import { LANE_CALL_MS } from "./schedule";
 
@@ -196,7 +196,7 @@ function started(value: unknown): Started | undefined {
  */
 export async function startOutcome(job: "a run" | "a sign-in", start: () => Promise<unknown>,
                                    stands: () => Promise<boolean>): Promise<StartOutcome> {
-  const bound = clockMs() + LANE_CALL_MS;
+  const bound = Deadline.afterMs(LANE_CALL_MS);
   for (;;) {
     const got = await sandboxAnswer(start, ["started", "code"], started);
     if (got.kind === "answered") {
@@ -213,7 +213,7 @@ export async function startOutcome(job: "a run" | "a sign-in", start: () => Prom
     }
     const { refusal } = got;
     const waitMs = (refusal.retryAfter ?? 0) * 1000;
-    if (refusal.transient && clockMs() + waitMs <= bound) {
+    if (refusal.transient && waitMs <= bound.leftMs()) {
       console.warn(`the sandbox refused ${job}'s start for the moment (${refusal.code}): ` +
                    "nothing started, so it is sent again");
       await new Promise((resolve) => setTimeout(resolve, waitMs));
