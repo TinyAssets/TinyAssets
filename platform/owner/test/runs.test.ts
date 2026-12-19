@@ -21,7 +21,7 @@ import { AGENT_DISABLED, AGENT_UNDEFINED } from "../../contract/src/agent-defini
 import { AUTHORITY_CHANGED } from "../src/authority";
 import { RUN_NO_MAILBOX } from "../src/ledger";
 import { RUN_STARTS_NONE, SANDBOX_ONLY } from "../src/owner-do";
-import { INLINE_BYTES, QUEUE_BYTES, QUEUE_ROWS, RUN_FALLBACKS, SLOT_WAIT_MS }
+import { INLINE_BYTES, QUEUE_BYTES, QUEUE_ROWS, SLOT_WAIT_MS }
   from "../../contract/src/limits";
 import { slotBusy } from "../../contract/src/slots";
 import { KEY_OFFERED } from "../../contract/src/placement";
@@ -2139,11 +2139,12 @@ describe("auto and the owner's sign-ins", () => {
     const [base] = await catalog(OPENAI);
     const rates = (input: number, output: number) =>
       ({ input, output, cacheRead: input / 10, cacheWrite: input });
-    // Unscored and unranked, so in id order, after the router's; more than a run's ceiling of
-    // fallbacks and its model. OpenRouter refuses a request whose `models` lists more than its
-    // record's `most` (3) with a 400, before any model is tried (stage, 2026-12-10).
+    // Unscored and unranked, so in id order, after the router's; more than its vendor takes as
+    // fallbacks beside its model, the narrow ones among them too. OpenRouter refuses a request
+    // whose `models` lists more than its record's `most` (3) with a 400, before any model is
+    // tried (stage, 2026-12-10).
     const MOST = bundledSources().get("openrouter")!.fallbacks!.most;
-    const FREE = Array.from({ length: RUN_FALLBACKS + 2 }, (_, at) => `vendor/m-${at}:free`);
+    const FREE = Array.from({ length: 3 * MOST }, (_, at) => `vendor/m-${at}:free`);
     // Each free model's window and cap, as the live ones differ (pi-ai 1.6.0's catalog): the
     // chosen's the shortest window and cap of all but one, which a free call never outgrows.
     const SHAPES = [[262_144, 32_768], [1_048_576, 262_144], [256_000, 65_536],

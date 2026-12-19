@@ -25,7 +25,7 @@ import {
   heldAtMost, LOST_AFTER_S,
 } from "../src/egress";
 import {
-  EGRESS_DEADLINE_S, METERED_COST_MAX, RESET_LATEST_S, RUN_FALLBACKS, SPEND_KEPT,
+  EGRESS_DEADLINE_S, METERED_COST_MAX, RESET_LATEST_S, SPEND_KEPT,
 } from "../../contract/src/limits";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { apiRules } from "../../contract/src/api-rules";
@@ -53,7 +53,7 @@ import { secretOf } from "../../ci/workerd";
 import {
   type NetworkPlan, SANDBOX_WAITING, type SandboxSignin, type SandboxStart,
 } from "../../contract/src/sandbox";
-import { bundledSources } from "../../sources/src/catalog";
+import { bundledSources, fallbacksMost } from "../../sources/src/catalog";
 import { RUN_BASICS, runEnv } from "../../sources/src/run-env";
 import { erasedWhole } from "./erasure-support";
 
@@ -954,6 +954,29 @@ describe("a call's reservation", () => {
     }
   });
 
+  it("refuses a call listing more fallbacks than its source's vendor takes, none where its " +
+     "record names no list", async () => {
+    const path = "/api/v1/chat/completions";
+    const r = await gated();
+    const connection = await r.connect("sk-good", OPENROUTER);
+    const cheap = chatModels(await pricedModels(r, connection))[0]!;
+    const most = fallbacksMost(bundledSources().get("openrouter"));
+    const lease = await leased(r);
+    const call = (count: number) => ({ path, model: cheap.model.id,
+                                       fallbacks: Array<string>(count).fill(cheap.model.id) });
+    expect((await admitted(r, lease, connection, call(most))).metering)
+      .toMatchObject({ fallbacks: call(most).fallbacks });
+    expect(await refusedWith(r, lease.as(), connection, call(most + 1)))
+      .toBe("egress_unmetered");
+    // Anthropic's record names no list: its calls list none.
+    const other = await gated();
+    const direct = await other.connect("sk-good");
+    const run = await leased(other);
+    expect(await admitted(other, run, direct)).toMatchObject({ metering: { fallbacks: [] } });
+    expect(await refusedWith(other, run.as(), direct, { fallbacks: [MODEL] }))
+      .toBe("egress_unmetered");
+  });
+
   it("holds the owner's own fallbacks as its chosen model alone, at the prices of the call, " +
      "not of the pick", async () => {
     const path = "/api/v1/chat/completions";
@@ -1169,8 +1192,6 @@ describe("admit, then reserve (egress shape research, A′)", () => {
                          fallbacks: MODEL },
                        { reservation: opened.reservation, model: MODEL, tier: null,
                          fallbacks: ["a b"] },
-                       { reservation: opened.reservation, model: MODEL, tier: null,
-                         fallbacks: Array<string>(RUN_FALLBACKS + 1).fill(MODEL) },
                        { reservation: "x", model: MODEL, tier: null }]) {
       // Refused by its shape, before the settled call it names is looked at.
       expect((await failure(() => r.stub.egressReserve(lease.as(), bad as never))).message)

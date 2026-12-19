@@ -102,7 +102,7 @@ import { CONVERSATION_ID, randomHex, RUN_ID, SCHEDULE_ID } from "../../contract/
 import { sha256Hex } from "../../contract/src/digest";
 import { whole } from "../../contract/src/checks";
 
-import { bundledSources } from "../../sources/src/catalog";
+import { bundledSources, fallbacksMost } from "../../sources/src/catalog";
 import {
   placesAt, planProvider, servedRecord, signsIn, tierCovers,
 } from "../../sources/src/served";
@@ -2310,7 +2310,7 @@ export class Runs {
       }
       const key = keys.find((one) => one.connection === chosen.connection)!;
       const record = sources.get(key.source);
-      const most = record?.fallbacks?.most ?? 0;
+      const most = fallbacksMost(record);
       const modelOf = (id: string) => key.models.find((model) => model.id === id)!;
       const window = modelOf(chosen.model).contextWindow;
       const narrow: Offered[] = [];
