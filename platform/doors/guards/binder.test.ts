@@ -3,9 +3,11 @@
  *
  * - `getByName` appears only in `doors/src/binder.ts`, across every Worker's source, but
  *   where a Worker names its own classes' objects, each place stated in its own rules
- *   (`OWN_OBJECTS`, its `guards/rules.ts`: a source and the namespaces it names), and no
- *   source names another way to an object id (`idFromName`, `idFromString`, `newUniqueId`).
- *   The owner's object names no object at all.
+ *   (`OWN_OBJECTS`, its `guards/rules.ts`: a source and the namespaces it names), and in the
+ *   postmaster's entry, on `this.env.OWNER` (`POSTMASTER`): the one carrier between owners,
+ *   which binds a visitor alone (ADR-032 d2; `postmaster-worker.md`). No source names another
+ *   way to an object id (`idFromName`, `idFromString`, `newUniqueId`). The owner's object
+ *   names no object at all.
  * - In the binder, only `bound`, beside the binding `built` made, and the entries to the
  *   doors that take no binding, each beside what names its owner for it, checked there
  *   (`pairCode`, a pairing code's routing MAC; `sandboxBilledBy`, E2B's sealed route;
@@ -25,8 +27,8 @@
  *   whatever its type"), and the entries hand no object. So these rules are what the binder's
  *   hold rests on: no other source reaches an owner's object, none reaches one by a bare owner
  *   name, and no binding the doors hand names a second owner (`built`), so no path between
- *   owners is left in the doors: cross-owner traffic has no way but the postmaster's, once it
- *   is built (ADR-032 d2; `postmaster.md`).
+ *   owners is left in the doors: cross-owner traffic has no way but the postmaster's
+ *   (ADR-032 d2; `postmaster.md`).
  * - Only `session.ts` reads the `Cookie` header, and only `directory.ts` touches the
  *   directory, whose keys hold no cookie or session hash.
  * - Only `connect.ts` reaches the gateway (`GATEWAY`), so a pasted key or an OAuth code
@@ -68,6 +70,12 @@ const OWN_OBJECTS: ReadonlyMap<string, readonly string[]> = new Map([
     .filter(([path]) => path.startsWith(`${workspace}/src/`))));
 /** The codemode Worker's entry, which names its own class's objects and nothing else. */
 const CODEMODE_ENTRY = "codemode/src/index.ts";
+/**
+ * The postmaster's entry, and the owner objects' namespace there: the one source beside the
+ * binder that names an owner's object, for the visitor binding it builds.
+ */
+const POSTMASTER = "postmaster/src/index.ts";
+const POSTMASTER_OWNERS = "this.env.OWNER";
 const SESSION = "doors/src/session.ts";
 const DIRECTORY = "doors/src/directory.ts";
 const CONNECT = "doors/src/connect.ts";
@@ -188,7 +196,8 @@ export function binderProblems(fileName: string, source: string): string[] {
     const on = name === "getByName" && ts.isPropertyAccessExpression(node.parent)
       && node.parent.name === node ? node.parent.expression.getText(file) : null;
     if (name === "getByName" && fileName !== BINDER
-        && !(on !== null && (OWN_OBJECTS.get(fileName) ?? []).includes(on))) {
+        && !(on !== null && (OWN_OBJECTS.get(fileName) ?? []).includes(on))
+        && !(fileName === POSTMASTER && on === POSTMASTER_OWNERS)) {
       report(node, "names getByName outside the binder");
     }
     if (name !== null && OBJECT_IDS.has(name)) {
@@ -299,6 +308,12 @@ describe("binder guard", () => {
     [CODEMODE_ENTRY, "class H { env: any; f(n: string) { return this.env.SLOTS.getByName(n); } }"],
     ["sandbox/src/slots.ts",
      "class H { env: any; f(n: string) { return this.env.SLOTS.getByName(n); } }"],
+    // The postmaster names the owner objects in its entry alone, and nothing else there.
+    ["postmaster/src/deliver.ts",
+     "class H { env: any; f(n: string) { return this.env.OWNER.getByName(n); } }"],
+    [POSTMASTER, "export const f = (env: any) => env.OWNER.getByName('bob');"],
+    [POSTMASTER, "class H { env: any; f(n: string) { return this.env.SLOTS.getByName(n); } }"],
+    [POSTMASTER, "class H { env: any; f(n: string) { return this.env.OWNER.idFromName(n); } }"],
   ])("sees, in %s, %s", (fileName, source) => {
     expect(binderProblems(fileName, source)).not.toEqual([]);
   });
@@ -306,6 +321,7 @@ describe("binder guard", () => {
   it.each([
     [CODEMODE_ENTRY,
      "class H { env: any; f(n: string) { return this.env.CODEMODE.getByName(n); } }"],
+    [POSTMASTER, "class H { env: any; f(n: string) { return this.env.OWNER.getByName(n); } }"],
     // The binder's functions that name an owner's object.
     ["doors/src/binder.ts", "function bound(env: any, k: any, b: any) {" +
      " return { binding: built(k, b), stub: env.OWNER.getByName(b.owner) }; }"],

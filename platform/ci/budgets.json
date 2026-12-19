@@ -2,123 +2,133 @@
   "factor": 2.75,
   "runner": {
     "calibration_ms": 21.367344000000003,
-    "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+    "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
   },
   "medium": {
     "ci/guards": {
       "slowest_ms": 4943,
       "test": "ci/guards/cutover.test.ts > the cutover's manifest leaves no file that names what goes, its edits applied, and Python that holds together, but what ci owes",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "ci/workerd": {
       "slowest_ms": 164,
       "test": "ci/test/gate.test.ts > the owner Worker as an auxiliary, behind the owner gate holds the owner's own files call at the files gate its FILES binding reaches",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "codemode/guards": {
       "slowest_ms": 81,
       "test": "codemode/guards/isolation.test.ts > codemode isolation, by its rules finds nothing over the whole import closure",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "codemode/workerd": {
       "slowest_ms": 754,
       "test": "codemode/test/codemode.test.ts > the codemode Worker stops a script whose VM computes past the budget its request carries, as a timeout",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "contract/guards": {
       "slowest_ms": 6434,
       "test": "contract/guards/handed.test.ts > the shapes one Worker hands another (handed.json) every reference to a method in SENDS is a call that hands its shape by name",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "deploy/guards": {
       "slowest_ms": 2017,
       "test": "deploy/guards/deploy.test.ts > the parts of a run refuses to deploy unless each migration lock pins every migration it ships, in order, by the locks' own command line, and counts what each pins",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "desktop/guards": {
       "slowest_ms": 523,
       "test": "desktop/guards/node.test.ts > the desktop's scripts in Node load only modules each named as written, down their whole graph",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "desktop/runner": {
       "slowest_ms": 2432,
       "test": "desktop/runner/device.test.ts > a vendor sign-in from the window ends a sign-in past its record's deadline",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "doors/guards": {
       "slowest_ms": 1902,
       "test": "doors/guards/config.test.ts > doors Worker config, by its rules refuses every other key wrangler offers, the named ones among them",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "doors/workerd": {
       "slowest_ms": 3221,
       "test": "doors/test/sandbox-down.test.ts > with the sandbox down a run is still placed on the owner's own AI app's agent",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "files/guards": {
       "slowest_ms": 1554,
       "test": "files/guards/r2-keys.test.ts > r2-keys guard finds every R2 key built by chunkKey, and the bucket named only by the files Worker",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "files/workerd": {
       "slowest_ms": 260,
       "test": "files/test/chunks.test.ts > sealed objects charges every range the whole chunk it opens and checks: a batch holds no more",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "gateway/guards": {
       "slowest_ms": 745,
       "test": "gateway/guards/isolation.test.ts > gateway isolation, by its rules finds nothing over the whole import closure",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "gateway/workerd": {
       "slowest_ms": 4720,
       "test": "gateway/test/meter.test.ts > the engines' own calls against the API rules never lets a free call be a source's metered model call",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "import/guards": {
       "slowest_ms": 7597,
       "test": "import/guards/host.test.ts > the dispatch's kind a host of the other kind is never adopted, reached or destroyed, in any mode",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "owner/guards": {
       "slowest_ms": 2033,
       "test": "owner/guards/alarm.test.ts > alarm guard finds no alarm reach past Lifecycle in any source the owner Worker bundles",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "owner/workerd": {
       "slowest_ms": 24170,
       "test": "owner/test/codemode.test.ts > code mode's executor spends its compute budget on computing, never on waiting: a long script of tool calls runs on",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
+    },
+    "postmaster/guards": {
+      "slowest_ms": 641,
+      "test": "postmaster/guards/isolation.test.ts > postmaster isolation, by its rules finds nothing over the whole import closure",
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
+    },
+    "postmaster/workerd": {
+      "slowest_ms": 139,
+      "test": "postmaster/test/postmaster.test.ts > the postmaster carries one owner's call to another's visitor door, as that owner visiting",
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "sandbox/guards": {
       "slowest_ms": 6690,
       "test": "sandbox/guards/answer-reads.test.ts > the owner's answers the runner reads are each in its protocol's record, as the door table types them",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "sandbox/runner": {
       "slowest_ms": 10475,
       "test": "sandbox/runner/core/pid-lock.test.ts > the runner's lock is taken over by one taker alone, however many race for a gone holder's lock",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "sandbox/workerd": {
       "slowest_ms": 72,
       "test": "sandbox/test/sandbox.test.ts > a template move never moves in a start: the run goes on at once in the sandbox it finds, and the look moves that sandbox once it has been paused with nothing in it for its quiet window, one sandbox running at a time",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "sources/guards": {
       "slowest_ms": 445,
       "test": "sources/guards/isolation.test.ts > sources isolation, by its rules finds nothing over the whole import closure",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     },
     "starter/guards": {
       "slowest_ms": 6,
       "test": "starter/guards/okf-watch.test.ts > the starter's OKF spec hides no text in anything the agent reads",
-      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+      "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
     }
   },
   "large": {
     "slowest_ms": 83870,
     "test": "owner/test/owner.test.ts > schema migration on wake ends an object migrated from each version from 2 on (1 is the leg above) as one born at its lock",
-    "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+    "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13; and the postmaster's first commit (untangle/postmaster-worker) from a local run on the build host, 2026-12-19, until a merge-group run measures it"
   }
 }

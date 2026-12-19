@@ -23,7 +23,7 @@ to `production`: the uptime canary, the DR drill, deploy-prod and the host insta
 on their own, and a reviewer would hold every one of them for a click.
 
 **The go-ahead deploy** is the first `dark` run. It turns on the platform's storage, secrets,
-six Workers and control record (every gate closed), and nothing public: it moves no route,
+Workers and control record (every gate closed), and nothing public: it moves no route,
 so `tinyassets.io` keeps serving the old stack. The doors go live only with mode `routes`,
 at the cutover.
 

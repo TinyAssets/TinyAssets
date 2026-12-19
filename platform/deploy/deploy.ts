@@ -1,5 +1,5 @@
 /**
- * The platform's deploy kit: the six platform Workers deployed to the production Cloudflare
+ * The platform's deploy kit: the platform Workers deployed to the production Cloudflare
  * account, the doors' routes handed over at the cutover, the handles canary after each
  * change (AGENTS.md Fact 11), and H2's probes (`h2-probes.ts`).
  *

@@ -10,7 +10,7 @@
     "folders": { "doors": { "identity": true, "shared_apps": "shared-apps.json", "clock": true } }
   },
   "secret_order": {
-    "why": "The order the kit lists and sets the Workers' secrets in, so the plan names them in it. A config says which secrets its Worker needs, not this order. The codemode Worker holds no secret, so it is not here: its existence is read when it deploys.",
+    "why": "The order the kit lists and sets the Workers' secrets in, so the plan names them in it. A config says which secrets its Worker needs, not this order. The codemode and postmaster Workers hold no secret, so they are not here: their existence is read when each deploys.",
     "workers": ["doors", "owner", "gateway", "sandbox", "files"]
   },
   "retired": {

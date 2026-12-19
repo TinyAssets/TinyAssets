@@ -261,13 +261,18 @@ driver), and the doors' tests that call `doorsEnv.OWNER.getByName`.
   below: no sender is sure to land before the cutover, so the Worker rides its first sender's line,
   whenever that lands, and the `postmaster` row waits instead on the doors that take no
   binding (decision 3; review 6091b, `untangle/postmaster-no-sender`).
-- [ ] The postmaster Worker, the senders' outbox and the delivery door's final shape (decision
+- [x] ~~The postmaster Worker, the senders' outbox and the delivery door's final shape (decision
   1), built with its first sender, whenever that lands, its branch moving the `postmaster`
   row's proof to the Worker's tests: S6's visiting players (`s6-app-serving.md`'s
   `untangle/s6-app-serving-2` line, before the window, which the `app-serving` row holds), a
   package installed from another owner (`packages.md`'s `untangle/package-directory` line,
   after the cutover) or S4's group rooms (`tasks.md` Step 20), whichever lands first
-  (`untangle/postmaster-worker`).
+  (`untangle/postmaster-worker`).~~ Split by `untangle/postmaster-worker`
+  (`postmaster-worker.md`): the Worker and its delivery landed ahead of their senders, the
+  delivery door's final shape being the recipient's own bound door at its `visitors` step,
+  under a `visitor` binding only the postmaster builds. The sender's half, with the outbox, is
+  owed on `postmaster-worker.md`'s Owed line, with its first sender, whose branch moves the
+  `postmaster` row's proof.
 - [x] ~~Each door that takes no binding (`devicePairClaim`, `sandboxBilled`, `sandboxRung`)
   reached only through what names its owner for it (the ring queue's message, E2B's signed
   event and sealed route, the pairing code's routing MAC), never a bare owner name, so that no doors source

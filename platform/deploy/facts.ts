@@ -1,5 +1,5 @@
 /**
- * The platform's deploy facts, each read from the one place it is written: the six Workers'
+ * The platform's deploy facts, each read from the one place it is written: the Workers'
  * `wrangler.jsonc` (names, bindings, required secrets, buckets, queues, Durable Object
  * migrations, and so the deploy order), `platform.json` (what no config can say, each entry
  * with its reason, and so each Worker's record, `WORKER_FACTS`), the shared apps' file it
