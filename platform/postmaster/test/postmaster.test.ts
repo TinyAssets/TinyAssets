@@ -114,7 +114,8 @@ describe("the postmaster", () => {
     // The publisher's other files are not reached through it, however they are named.
     expect((await refused(() => asked("publishedFiles", { package: "main",
                                                           after: "../../USER.md", offset: 1,
-                                                          etag: "e" })))[0]).toBe("invalid");
+                                                          state: "0".repeat(64) })))[0])
+      .toBe("invalid");
     expect(await refused(() => asked("fileRead", { path: "/workspace/USER.md" })))
       .toEqual(["refused", "the account answers its owner's own callers only"]);
   });

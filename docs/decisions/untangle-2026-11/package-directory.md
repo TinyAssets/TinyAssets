@@ -47,7 +47,7 @@ copies it") and ADR-032 decision 2 (traffic between owners goes only through the
 3. **A package's bytes cross as paged door answers.** `publishedFiles` answers a page of the
    package's entries in the folder's walk order, each path relative to the folder, a folder
    before what it holds, each file's bytes as stored (a small file whole, a larger one a stored
-   chunk a piece) with its size, mode and etag: at most `MAX_LIST` entries and `BATCH_BYTES`
+   chunk a piece) with its size and mode: at most `MAX_LIST` entries and `BATCH_BYTES`
    (8 MiB) of bytes a page, its first piece whatever its size, so each of the postmaster's two
    calls is far inside the 32 MiB. The pages are one read of the folder (decision 9). The
    installer writes what it read as its own files (owed below). Rejected: the reader doors
@@ -77,26 +77,30 @@ copies it") and ADR-032 decision 2 (traffic between owners goes only through the
    run): two stage owners; A names `main` in `published.json`; B lists A's packages and sees
    `main` with its description; B installs it as `fromA`, byte-equal to A's folder; A takes
    `main` out, and B's next listing is empty and an install `not_found`.
-9. **Every page is of one read of the folder** (review 6124, thread 4987312172: only a page
-   going on inside a file checked anything, by that file's etag, so a read across pages could
-   mix two states of the folder, an edit, a delete or another folder under the name between
-   them). The first page marks the read with the owner's version, `Files.version()` (the
-   files plane's `seq`, which every change stamps), and every `next` carries it; a next page
-   is `conflict`, "<name> changed as it was read; read the package again", once
-   `Files.changedSince` finds a change below the folder after it. That is the history feed
-   sync already reads (`Files.changes`), narrowed to the folder, with no new bookkeeping on
-   any write: every change appends a row at each path it moves, a rename or delete of the
-   folder or of one holding it a row at each path below it, and a path's newest row is let go
-   only by the history's expiry or a purge, each of which raises the feed's floor, so a
-   version under the floor is refused too (it cannot tell). A change beside the folder moves
-   nothing. The read is of the rows after the version, by their key (`CHANGED_BELOW`, its plan
-   held by the manifest's plan test), never the folder's kept history. Weighed: the highest
-   entry version under the folder (a delete leaves no entry to raise it), a count beside it
-   (one more scan of the folder a page), a folder token kept on each write (new bookkeeping
-   on every write). It replaces the per-file etag in the cursor, so the answer's shape is the
-   one `untangle/package-directory-2` builds on: `next` is `{after, offset, version}`.
-   Housekeeping's expiry of any row after the version refuses a read whose folder did not
-   change: loud, and read again.
+9. **Every page is of one read of the folder, and its cursor tells nothing past it.** Review
+   6124 (thread 4987312172) found that only a page going on inside a file checked anything,
+   so a read across pages could mix two states of the folder. A first fix marked the read
+   with the owner's version (`seq`) and checked the history feed after it; review 6124a
+   (threads 4987554655 and 4987554657) found that mark the publisher's owner-wide change
+   count, moving with every write anywhere, and the read after it the visitor's to choose,
+   the whole history at version 0. So the mark is now the folder's own state,
+   `Files.stateOf`: a SHA-256 over each entry below the folder in the walk's order, its
+   relative path, kind, content id and mode, and no version, writer or time. Every `next`
+   carries it, `{after, offset, state}`, and a next page is `conflict`, "<name> changed as it
+   was read; read the package again", when the folder's state differs: an edit, a delete,
+   another folder under the name, a cursor of another package's read, or one never told. A
+   write beside the folder moves nothing in it. It is a function of what the visitor reads
+   anyway (content ids are made from the bytes), so it tells nothing more, and pages of one
+   state make one copy even across a rewrite of equal bytes. It needs no key, no history and
+   no bookkeeping on any write. Its cost is a read of the folder's entries (two key ranges,
+   `FOLDER_ENTRIES`, held by the manifest's plan test; no bytes) a page, the folder's own
+   size, the publisher's, whatever the cursor says: the entries `Files.copy`, the install it
+   is for, reads in one unit. Weighed (research, section 8): a sealed cursor with at most N
+   history rows read after it (a key the owner object does not hold, a nonce so the seal
+   does not move with outside writes, and N, past which a busy owner's slow reader gets
+   `conflict`); the folder's highest history row (its value is still an owner-wide count).
+   The pieces drop `etag` too: it is `sha256(version:kind:content_id:mode)`, so a visitor
+   holding the bytes recovers each file's version by trying integers.
 
 ## Mutations
 
@@ -124,9 +128,10 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
 11. `published.json` takes past `MAX_LIST`: the agent-definition guard "refuses past one page
     of names".
 12. The directory reads `agent.json` whole: "lists the packages the owner publishes ...".
-13. (Decision 9.) The next page's check dropped: "refuses a page that goes on in a file
-    changed since ..." and each of "refuses the next page after %s" (an edit of a file a page
-    sent; a delete of one; a delete, its history purged; another folder under its name).
+13. (Decision 9's first fix, at `0506022e4`..`5816f31e8`, since replaced; 13 to 18 ran on
+    it.) The next page's check dropped: "refuses a page that goes on in a file changed since
+    ..." and each of "refuses the next page after %s" (an edit of a file a page sent; a delete
+    of one; a delete, its history purged; another folder under its name).
 14. The feed's floor not read: "refuses the next page after a delete of a file a page sent,
     its history purged".
 15. The folder's own path not read: no test failed; the clause was surplus (a folder never
@@ -136,6 +141,17 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
 17. A next page without its version, or a first page with one, taken: "serves no folder it
     does not publish ..." (it survived first; the case was added).
 18. A version past the owner's taken: "serves no folder it does not publish ...".
+19. (Decision 9 as built.) The state check dropped: "refuses a page that goes on in a file
+    changed since ..." and each of "refuses the next page after %s" (an edit of a file a page
+    sent, an edit of a file below a folder a page sent, a delete of one, another folder under
+    its name).
+20. The state reads the folder's own entries alone, not those below its folders: "refuses a
+    page that goes on in a file changed since ...", "refuses the next page after an edit of a
+    file below a folder a page sent" (that case was added for it).
+21. A piece carries its etag: "reads a published package's files whole and verbatim ...".
+22. A malformed state taken: "serves no folder it does not publish ...".
+23. The state moves with something past the folder (the time in each entry's line): each of
+    "refuses the next page after %s", at "nothing in `next` moves with a write beside it".
 
 ## Untangle
 
@@ -144,8 +160,12 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
 - One reader of the mark: `publishedPackages` beside the package rule; the owner's two doors
   call it, and nothing else reads `published.json`.
 - One walk: `Files.scan` gained its folder rather than a second walker beside search's.
-- One change record: a read across pages is checked by the history feed sync reads, not a
-  mark of its own kept on each write; and one check, the per-file etag gone with it.
+- No new state: a read across pages is checked by the folder's own entries, which the files
+  plane keeps already, not a mark kept on each write nor a key; one check, the per-file etag
+  and the history check (`Files.version`, `changedSince`, `CHANGED_BELOW`) gone with it.
+- Fixed (review 6124a, thread 4987554659), an overstated cost in the first fix's words:
+  only letting go of a path's newest row after the version raised the floor, never an older
+  row's expiry nor `#retain` or `#remark`. Moot now: no history is read.
 - Removed, a special case: the install's `agent.json` read beside its other JSON files
   (`name === AGENT_FILES.agent ? agent : ...`); it reads all three the same way.
 - No reuse by exception: the reader doors were not widened to visitors (decision 3).
