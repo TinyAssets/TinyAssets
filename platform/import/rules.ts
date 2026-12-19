@@ -526,18 +526,21 @@ export function ruleOf(at: Level, name: string): EntryRule | null {
   return (MINTED_IN.get(at) ?? []).find(([pattern]) => pattern.test(name))?.[1] ?? null;
 }
 
-/** Every name a rule gives, at every level and in every folder a rule walks. */
+/** Every name the platform's own rules give, at every level and in every folder one walks. */
 function namesOf(at: Level): string[] {
-  return Object.entries(at).flatMap(([name, rule]) =>
-    [name, ...rule.kind === "dir" ? namesOf(rule.entries) : []]);
+  return Object.entries(at).flatMap(([name, rule]) => [
+    ...rule.kind === "user" ? [] : [name],
+    ...rule.kind === "dir" ? namesOf(rule.entries) : [],
+  ]);
 }
 const PUBLISHED_NAMES: ReadonlySet<string> =
   new Set([SHARED, ACCOUNT, ROOT, CENTER, SESSIONS].flatMap(namesOf));
 
 /**
- * Whether a rule gives `name` exactly, at any level: a name this public file already prints,
- * which the census may print wherever it finds it unruled. A minted family's member is never
- * one (its minted part is no schema name), nor is any other name.
+ * Whether a rule for the platform's own entries (any but `user`, whose names are the ones an
+ * owner or their agent writes under) gives `name` exactly, at any level: a name this public
+ * file already prints, which the census may print wherever it finds it unruled. A minted
+ * family's member never is: its minted part is no schema name.
  */
 export function published(name: string): boolean {
   return PUBLISHED_NAMES.has(name);

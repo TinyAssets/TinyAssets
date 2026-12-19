@@ -185,11 +185,14 @@ d3 §A10), held to the tree by `ci/guards/cutover.test.ts`.
     on the droplet `sudo systemctl stop daemon-watchdog.timer tinyassets-watchdog.timer`, then
     `sudo docker stop tinyassets-tunnel`; `checklist.md`, "The
     old stack stops taking requests before the window's backup"; `i-deletion-withhold.md`).
-  - The full backup, then the census on that copy. Any paid owner or Stripe id it counts is
-    raised before the window, and any edge case (digest-only tombstones, live capability URLs,
-    unacked mail, an owner past 30,000 entries) stops it loudly and goes to the founder (the
-    founder, 2026-11-07). The window is not announced. The exclusion list and tester B are owed
-    from the old stack's records and `docs/host-actions.md`.
+  - Every box asleep with its snapshot published, read from `owner_volumes` on the droplet
+    until it holds no work the census counts (`pending_work`; `checklist.md`, "Then every box
+    sleeps"); then the full backup by hand, then the census on that copy. Any paid owner or
+    Stripe id it counts is raised before the window, and any edge case (digest-only
+    tombstones, live capability URLs, unacked mail, an owner past 30,000 entries) stops it
+    loudly and goes to the founder (the founder, 2026-11-07). The window is not announced. The
+    exclusion list and tester B are owed from the old stack's records and
+    `docs/host-actions.md`.
   - Mode `offsite` copies the final backup to `tinyassets-final-backup` and reads each object
     back against its manifest (the founder, 2026-11-09).
 - [ ] **Step 11. `bundle`, `stage`, `verify`, `admit` with its deletion check.**

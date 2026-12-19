@@ -86,12 +86,14 @@ describe("rule 0", () => {
       .toEqual(["carry", "archive", "drop", null]);
   });
 
-  it("publishes exactly the names its rules give, at any level, and no family's member", () => {
-    for (const name of [".gitconfig", "blobs", "node_modules", "owner-identities.db", "AGENTS.md"]) {
+  it("publishes exactly the names its rules give the platform's own entries, at any level", () => {
+    for (const name of [".gitconfig", "blobs", ".agents", "owner-identities.db", "status.json"]) {
       expect(published(name), name).toBe(true);
     }
-    for (const name of ["chapter-1.md", ".worker_supervisor.queue-7.json",
-                        `request-${"a".repeat(64)}.lock`, ".conversation_memory.db.bak-1", ""]) {
+    // An owner's names (a `user` rule's), a name no rule gives, and a minted family's member.
+    for (const name of ["AGENTS.md", "notes", "node_modules", "chapter-1.md",
+                        ".worker_supervisor.queue-7.json", `request-${"a".repeat(64)}.lock`,
+                        ".conversation_memory.db.bak-1", ""]) {
       expect(published(name), name).toBe(false);
     }
   });
