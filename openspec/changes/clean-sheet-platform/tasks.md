@@ -357,7 +357,8 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
     read when the record is malformed", "is armed again when a look fails, before the edge"), not
     shown to be that race: found and fixed before a repeat fails the 5 s floor its budget now
     is (`untangle/sandbox-stall-1005`).~~ Workerd froze beside the guards' template files, in
-    both (whether a wait on Node was under either is owed in `untangle/workerd-node-wait`); no
+    both (a wait on Node under either is not shown, and none is left in an own object's call
+    past its test file's first: `untangle-2026-11/workerd-node-wait.md`); no
     wait in the look is shown to hang; the guards run in their own leg, unproven, its proof owed
     (#6089; `untangle-2026-11/sandbox-stall-1005.md`).
   - [x] ~~`budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
@@ -929,12 +930,19 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     pasted and sealed token with the wake its prompt, and owner migration 51 admitting its
     delivery method `task_start`, are done (`wake-copilot-agent.md`); the MCP settings and
     the live check are owed on their own line below.
-  - [ ] PL8b, the Copilot cloud agent's connect steps: the repository's MCP settings carrying
+  - [x] ~~PL8b, the Copilot cloud agent's connect steps: the repository's MCP settings carrying
     an owner key in an Agents secret, filed as an app a key connects (which `apps.json`, made
     for apps that sign in, cannot say yet), then live, a Pro or Pro+ token starting a task
     that reaches the door, reads its hand-off and replies, and the status a token without
     "Agent tasks" gets recorded, settling the record's `token_dead`
-    (`untangle/wake-copilot-connect`).
+    (`untangle/wake-copilot-connect`).~~ Split by `untangle/wake-copilot-connect`: the connect
+    steps, `apps.json`'s `registration: "key"`, a key minted for the app it connects, which
+    then reads connected, and Copilot's entry, are done (`wake-copilot-connect.md`); the live
+    check is owed on its own line below.
+  - [ ] PL8c, the Copilot cloud agent live: the founder's test step in
+    `wake-copilot-connect.md`, a Pro or Pro+ token starting a task that reaches the door, reads
+    its hand-off and replies, and the status a token without "Agent tasks" gets recorded,
+    settling the record's `token_dead` (`untangle/wake-copilot-live`).
   - [x] PL9, the app: each run's place and state, the devices screen, the overrides and "Move
     to…", the steer before a sandbox opens, the vendors' own connects first and an API key
     second, the one question a key-only owner's connect asks, the waiting run's "this run,
