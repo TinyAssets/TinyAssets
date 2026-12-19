@@ -976,7 +976,8 @@
       }
     },
     {
-      "door": "devicePairCancel", "class": null, "capability": null, "args": "loose"
+      "door": "devicePairCancel", "class": null, "capability": null, "args": "loose",
+      "answer": { "required": {}, "optional": { "revoked": { "type": "string" } } }
     },
     {
       "door": "deviceRevoke", "class": "reduce", "capability": null,

@@ -443,6 +443,7 @@ export interface DoorAnswers {
     readonly name?: string;
     readonly replaced?: string;
   };
+  readonly devicePairCancel: { readonly revoked?: string } & object;
   readonly deviceRevoke: { readonly device_id: string; readonly revoked: boolean };
   readonly ownerErase: { readonly erasing: boolean };
   readonly erasureOutside: {

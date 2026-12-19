@@ -334,7 +334,8 @@ describe("a second owner", () => {
     };
     const cases: Record<UnboundDoor, () => Promise<void>> = {
       devicePairClaim: async () => {
-        expect(await pairing().claim({ key_id: "0".repeat(16), proof: undefined }))
+        expect(await pairing().claim({ key_id: "0".repeat(16), secret_hash: "0".repeat(64),
+                                       proof: undefined }))
           .toEqual({ state: PAIR_STATES.expired });
       },
       devicePairCancel: async () => {

@@ -59,6 +59,18 @@ export async function helper(): Promise<Helper> {
   };
 }
 
+/** The hash of a device key's secret as a claim names it: the object keeps none of it. */
+export const SECRET_HASH = sha256Hex("a device key's secret");
+
+/**
+ * `held`'s claim of the pairing of code hash `code`: the hash of its key's secret, and its
+ * proof over both (`claimMessage`).
+ */
+export async function claimOf(held: Helper, code: string, secretHash = SECRET_HASH):
+    Promise<{ secret_hash: string; proof: string }> {
+  return { secret_hash: secretHash, proof: await held.sign(claimMessage(code, secretHash)) };
+}
+
 /** Each device's helper, by its id: the key its reports are signed with (`report`). */
 const helpers = new Map<string, Helper>();
 
@@ -76,8 +88,7 @@ export async function paired(r: Gated, name = "Desk", app = false,
   await r.stub.devicePairAnswer(r.bind({ session: (await r.stub.sessionOpen(
     r.bind({ authenticated_at: signedIn() }))).session }),
                                 { user_code: asked.user_code, approve: true });
-  expect(await r.stub.devicePairClaim({ code, key_id: key,
-                                        proof: await held.sign(claimMessage(code)) }))
+  expect(await r.stub.devicePairClaim({ code, key_id: key, ...await claimOf(held, code) }))
     .toMatchObject({ state: "paired", device_id: key });
   if (!app) {
     helpers.set(key, held);
