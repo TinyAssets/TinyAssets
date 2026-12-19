@@ -67,40 +67,43 @@ home has no cleaner.
    (`session.ts`), a run's own folders and records (`desktop/runner/run.ts`, `run-user.ts`)
    (item 15).
 
-   **The tree is moved out of reach before any mode changes** (review 6102a, Important). The
-   walk (`writable`) names each directory by its path: Node has no `openat`, and `O_NOFOLLOW`
-   refuses a link only as a path's last part. So a process still writing in the tree (a CLI a
-   stopped runner left, escaped from its group) could swap a folder on the walk's path for a
-   link to the user's own folders, and the runner, unconfined, would make them writable. Now
-   `removeWithin`, refused, first moves the tree into a folder it makes in the folder holding
-   it (`.going-<random>`, 0700) and walks it only there; one it still cannot remove is moved
-   back, where its owner finds it, and its error thrown. That folder (`layout.scratch` or
-   `layout.homes`, typed `RunnerOnly`, item 15) is in no
-   run's reach, which holds its home and its agent's scratch, never the folders above them, nor
-   any grant (item 13), and the device's Seatbelt matches each access's resolved path
+   **The tree is moved out of reach before any mode changes** (review 6102a, Important). The walk
+   (`writable`) names each directory by its path: Node has no `openat`, and `O_NOFOLLOW` refuses a
+   link only as a path's last part. So a process still writing in the tree (a CLI a stopped runner
+   left, escaped from its group) could swap a folder on the walk's path for a link to the user's
+   own folders, and the runner, unconfined, would make them writable. Now `removeWithin`, refused,
+   first moves the tree into a folder it makes in the folder holding it (`.going-<random>`, 0700)
+   and walks it only there; one it still cannot remove is moved back, where its owner finds it, and
+   its error thrown. That folder (`layout.scratch` or `layout.homes`, typed `RunnerOnly`, item 15)
+   is in no run's reach, which holds its home and its agent's scratch, never the folders above
+   them, nor any grant (item 13), and the device's Seatbelt matches each access's resolved path
    (`confine.ts` `Reach`), so once moved nothing a run started can change the tree, through a
-   folder it holds open included. That premise holds only under a confinement that matches
-   paths. Landlock, Linux's decided launcher, keys a rule to a file hierarchy, and the moved
-   tree keeps its root, so under it a CLI a stopped runner left could still swap a folder in
-   `.going-…/tree` (review 6102b) [LL1]. Linux takes no runs today (`confine.ts`
-   `confinement`: `launcher_missing`, and `DeviceRun` refuses each run, `device_unconfined`,
-   before it prunes), so no confined process there can write a tree; the only processes there
-   are an engine's own sign-in commands, unconfined, which already have the user's whole
-   reach. Its own answer is owed before it takes runs, named in `device-confine.md` (Owed): the
-   launcher the run's child subreaper [SR1], which no process of its run may signal or trace
-   (Landlock's signal scope, ABI 6, and its ptrace rule) [LL2], and a run read ended, by a
-   stopped runner's records or at its own end in a live one, only once its launcher reaped
-   every process of it (review 6102d). macOS needs no such wait: a process of a run that
-   outlives its CLI (a `setsid` writer) is held by the same path rule, so a tree moved out of
-   the paths its profile names is out of its reach, whenever its run is read as ended. The
-   move stays in that folder, so on its filesystem: a holding
-   folder in the place's state would not be (the sandbox's `/scratch` and `/var/lib/ta`, or
+   folder it holds open included. That premise holds only under a confinement that matches paths.
+   Landlock, Linux's decided launcher, keys a rule to a file hierarchy, and the moved tree keeps
+   its root, so under it a CLI a stopped runner left could still swap a folder in `.going-…/tree`
+   (review 6102b) [LL1]. Linux takes no runs today (`confine.ts` `confinement`: `launcher_missing`,
+   and `DeviceRun` refuses each run, `device_unconfined`, before it prunes), so no confined process
+   there can write a tree; the only processes there are an engine's own sign-in commands,
+   unconfined, which already have the user's whole reach. Its own answer is owed to
+   `untangle/device-confine-linux`'s research (`device-confine.md`, Owed), which names the
+   questions and no answer: how a run is known to have ended when its launcher dies before it reaps
+   or no record names it, signals and ptrace from a run's process, and a writer that outlives its
+   launcher. This PR claims only what it builds; a design for a launcher not built yet is
+   research's to choose (Fact 14), which four reviews of a design written here showed (6102b to
+   6102e). Nothing this PR builds on Linux rests on one: every run there is refused before it
+   spawns or prunes (`device_unconfined`), so no key home is made for `reclaimHomes` to drop and no
+   scratch is pruned, and `removeWithin`, wherever it runs, throws whatever it cannot remove (its
+   error, or where it left the tree), as `dropHome` does with it, and the pruning tells it
+   (`uncleared`). On macOS, a process of a run that outlives its CLI (a `setsid` writer) is held by
+   the same path rule, so a tree moved out of the paths its profile names is out of its reach,
+   whenever its run is read as ended. The move stays in that folder, so on its filesystem: a
+   holding folder in the place's state would not be (the sandbox's `/scratch` and `/var/lib/ta`, or
    XDG's cache and data homes, may be different disks). An agent's name never starts with a dot
    (`AGENT_ID`), so a holding folder is never an agent's. Weighed and not taken: a walk by
    descriptors alone, which Node cannot do without `openat` or `fdopendir` (and its `Dirent`
-   carries no inode to check against), and `chmod -R -P`, whose last step follows a link
-   swapped in where glibc cannot chmod without following (`AT_SYMLINK_NOFOLLOW` on Linux before
-   6.6 without `/proc`; GNU bug 11108's race, still being patched in November 2026) [GNU1].
+   carries no inode to check against), and `chmod -R -P`, whose last step follows a link swapped in
+   where glibc cannot chmod without following (`AT_SYMLINK_NOFOLLOW` on Linux before 6.6 without
+   `/proc`; GNU bug 11108's race, still being patched in November 2026) [GNU1].
 10. **A removal that still fails is told, and moves the agent back** (Fact 8): the agents
     whose scratch holds what its user may not remove (another's files in it) are named in the
     told event (`uncleared`, review 6102a), which is told whenever one went or one could not;
@@ -328,7 +331,7 @@ mutation, then the tests that failed):
   6102d). Its fix: the sync tells the owner which folder it could not remove, leaves it, and
   carries on, so the run goes on (`untangle/sync-unremovable`).
 
-## Sources (read 2026-12-13; [GNU1], [LL1], [LL2], [SR1] 2026-12-19)
+## Sources (read 2026-12-13; [GNU1], [LL1] 2026-12-19)
 
 - [N1] https://raw.githubusercontent.com/nodejs/node/v22.23.0/doc/api/fs.md (`fs.statfsSync`,
   `fs.StatFs`)
@@ -341,7 +344,3 @@ mutation, then the tests that failed):
   https://sources.debian.org/src/coreutils/9.7-3/lib/fchmodat.c (gnulib's fallback)
 - [LL1] https://docs.kernel.org/userspace-api/landlock.html ("The rule key is a file
   hierarchy"; a move "implies propagation of the hierarchy constraints"; rules only grant)
-- [LL2] https://raw.githubusercontent.com/torvalds/linux/master/security/landlock/task.c
-  (`hook_task_kill`, `hook_file_send_sigiotask`, `hook_ptrace_access_check`), and
-  https://lkml.iu.edu/hypermail/linux/kernel/2409.2/06095.html (signal scoping, Linux 6.12)
-- [SR1] https://man7.org/linux/man-pages/man2/PR_SET_CHILD_SUBREAPER.2const.html
