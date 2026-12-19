@@ -200,6 +200,14 @@
             "path": "result"
           }
         ],
+        "finished": [
+          {
+            "match": {
+              "type": "result"
+            },
+            "path": ""
+          }
+        ],
         "error": [
           {
             "match": {

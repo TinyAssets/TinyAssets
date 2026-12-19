@@ -1235,8 +1235,8 @@ function engineSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
   if (!model.some((item) => item.includes("{model}"))) {
     check.fail("cli.engine.model_argv carries {model}: every run names its model");
   }
-  const kinds = ["session_id", "final_text", "error", "usage", "tool_call", "deferred",
-                 "vendor_limit", "retry"] as const;
+  const kinds = ["session_id", "final_text", "finished", "error", "usage", "tool_call",
+                 "deferred", "vendor_limit", "retry"] as const;
   const events = check.keys(fields["events"], "cli.engine.events", ["format", ...kinds]);
   if (events["format"] !== "jsonl" && events["format"] !== "json") {
     check.fail("cli.engine.events.format is jsonl or json");
@@ -1246,6 +1246,10 @@ function engineSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
   }
   if ((events["final_text"] as unknown[]).length === 0) {
     check.fail("cli.engine.events.final_text has at least one matcher");
+  }
+  if ((events["finished"] as unknown[]).length === 0) {
+    check.fail("cli.engine.events.finished has at least one matcher: an answer stands once its " +
+               "engine says it finished");
   }
   if ((events["session_id"] as unknown[]).length === 0) {
     check.fail("cli.engine.events.session_id has at least one matcher: a run resumes by it");

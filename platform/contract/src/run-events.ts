@@ -13,7 +13,8 @@
  * What an event changes durably is read here too, once, by the same matchers: the
  * conversation's session id (`init`), the run's result text (`final_text`, the last match,
  * or every match joined where the matcher says `accumulate`; of a list of blocks, its text
- * blocks' alone; cut, when the runner cut it to fit a frame, its `ta_cut`), its first error,
+ * blocks' alone; cut, when the runner cut it to fit a frame, its `ta_cut`), whether the engine
+ * said that answer finished (`finished`, `unfinishedAfter`), its first error,
  * and whether the engine stopped at a tool call it deferred (`deferred`: Claude Code's
  * `defer`, the turn ended `tool_deferred`), which a resume of its session answers, and whether
  * the vendor refused it for its own rate limit, quota or billing (`vendor_limit`, ADR-034
@@ -47,6 +48,12 @@ export interface EngineEvents {
   readonly error: readonly EventMatcher[];
   readonly usage: readonly EventMatcher[];
   readonly tool_call: readonly EventMatcher[];
+  /**
+   * The engine's word that its answer finished: its turn's end, or its model's own stop. An
+   * answer read with none at or after it was cut short (`unfinishedAfter`): its model's
+   * output cap stopped it, or its CLI exited before its output drained.
+   */
+  readonly finished: readonly EventMatcher[];
   /**
    * The engine's stop at a tool call its pre-tool hook deferred, the call left pending in its
    * session for a resume (none for an engine that cannot defer).
@@ -258,6 +265,8 @@ export interface Read {
                    readonly cut: boolean } | null;
   /** The error it reports. */
   readonly error: string | null;
+  /** Whether it is the engine's word that its answer finished. */
+  readonly finished: boolean;
   /** Whether it is the engine's stop at a deferred tool call. */
   readonly deferred: boolean;
   /** The vendor's limit it reports, and the reset the vendor stated (seconds), or null. */
@@ -297,10 +306,20 @@ export function readEvent(events: EngineEvents, event: unknown): Read {
           cut: cutUnder(event, text.from) },
     error: error === undefined ? null
       : textAt(event, error.path)?.text ?? "the engine reported an error",
+    finished: first(events.finished, event) !== undefined,
     deferred: first(events.deferred, event) !== undefined,
     vendor_limit: limit === undefined ? null : { reset: resetAt(event, limit.path) },
     retry: first(events.retry, event) !== undefined,
   };
+}
+
+/**
+ * Whether a run's answer stands unfinished after `read`, from `unfinished` before it: an answer
+ * read leaves it so, until the engine's word that it finished, in the same event or a later one
+ * (its record's `finished`). The run and the route probe read an answer by it alike.
+ */
+export function unfinishedAfter(unfinished: boolean, read: Read): boolean {
+  return !read.finished && (read.text !== null || unfinished);
 }
 
 /**

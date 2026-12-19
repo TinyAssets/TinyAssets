@@ -4255,6 +4255,58 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = " +
       "log_capture.last) = '{\"t\":\"wide\"}'); END",
   ]),
+  // 58 (`runs.ts`; `untangle-2026-11/run-answer-length.md`): whether a run's answer read last
+  // has no word from its engine that it finished (`unfinished`, the record's `finished`), as
+  // its `result` is kept, so a model's output cap or a CLI that exits before its output drains
+  // fails the run `unfinished` across its batches. A live run's is 0, its answer standing by
+  // the rule it began under. Its table is exported, so its capture triggers image the column.
+  Object.freeze([
+    "ALTER TABLE runs ADD COLUMN unfinished INTEGER NOT NULL DEFAULT 0 CHECK (unfinished IN (0, " +
+      "1))",
+    "DROP TRIGGER runs_logged_insert",
+    "DROP TRIGGER runs_logged_update",
+    "CREATE TRIGGER runs_logged_insert AFTER INSERT ON runs WHEN (SELECT capturing FROM " +
+      "log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image " +
+      "AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', " +
+      "'row', 'table', 'runs', 'row', json_object('seq', NEW.seq, 'id', NEW.id, 'agent', " +
+      "NEW.agent, 'conversation', NEW.conversation, 'source', NEW.source, 'credential', " +
+      "NEW.credential, 'place', NEW.place, 'model', NEW.model, 'state', NEW.state, 'initiator', " +
+      "NEW.initiator, 'client', NEW.client, 'stamp', NEW.stamp, 'request', NEW.request, " +
+      "'unattended', NEW.unattended, 'mail', NEW.mail, 'cancel_requested', NEW.cancel_requested, " +
+      "'requests', NEW.requests, 'tokens', NEW.tokens, 'cost', NEW.cost, 'last_seq', " +
+      "NEW.last_seq, 'result', NEW.result, 'result_cut', NEW.result_cut, 'error', NEW.error, " +
+      "'code', NEW.code, 'exit_code', NEW.exit_code, 'created_at', NEW.created_at, 'started_at', " +
+      "NEW.started_at, 'settled_at', NEW.settled_at, 'epoch', NEW.epoch, 'beat_at', NEW.beat_at, " +
+      "'sandbox_ms', NEW.sandbox_ms, 'held', NEW.held, 'vendor_reset', NEW.vendor_reset, " +
+      "'moved', NEW.moved, 'vendor_limit', NEW.vendor_limit, 'quit', NEW.quit, 'deferred', " +
+      "NEW.deferred, 'limited', NEW.limited, 'unfinished', NEW.unfinished)) AS image) WHERE " +
+      "(SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= " +
+      "71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
+      "'{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER runs_logged_update AFTER UPDATE ON runs WHEN (SELECT capturing FROM " +
+      "log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image " +
+      "AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', " +
+      "'gone', 'table', 'runs', 'key', json_array(OLD.seq)) AS image) WHERE (SELECT capturing " +
+      "FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.seq IS " +
+      "NEW.seq); INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= " +
+      "1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', " +
+      "'table', 'runs', 'row', json_object('seq', NEW.seq, 'id', NEW.id, 'agent', NEW.agent, " +
+      "'conversation', NEW.conversation, 'source', NEW.source, 'credential', NEW.credential, " +
+      "'place', NEW.place, 'model', NEW.model, 'state', NEW.state, 'initiator', NEW.initiator, " +
+      "'client', NEW.client, 'stamp', NEW.stamp, 'request', NEW.request, 'unattended', " +
+      "NEW.unattended, 'mail', NEW.mail, 'cancel_requested', NEW.cancel_requested, 'requests', " +
+      "NEW.requests, 'tokens', NEW.tokens, 'cost', NEW.cost, 'last_seq', NEW.last_seq, 'result', " +
+      "NEW.result, 'result_cut', NEW.result_cut, 'error', NEW.error, 'code', NEW.code, " +
+      "'exit_code', NEW.exit_code, 'created_at', NEW.created_at, 'started_at', NEW.started_at, " +
+      "'settled_at', NEW.settled_at, 'epoch', NEW.epoch, 'beat_at', NEW.beat_at, 'sandbox_ms', " +
+      "NEW.sandbox_ms, 'held', NEW.held, 'vendor_reset', NEW.vendor_reset, 'moved', NEW.moved, " +
+      "'vendor_limit', NEW.vendor_limit, 'quit', NEW.quit, 'deferred', NEW.deferred, 'limited', " +
+      "NEW.limited, 'unfinished', NEW.unfinished)) AS image) WHERE (SELECT capturing FROM " +
+      "log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET " +
+      "capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line " +
+      "FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+  ]),
 ]);
 
 /**
@@ -4428,6 +4480,13 @@ const RUN_FACTS = "keeps on each run, apart, whether its device quit, its engine
   "do not hold";
 
 /**
+ * Why no generation from before its migration can be brought forward. Declared before the
+ * cutover, when no owner keeps a generation (`untangle-2026-11/run-answer-length.md`).
+ */
+const RUN_UNFINISHED = "keeps on each run whether its engine said its answer finished, which " +
+  "a generation's run lines do not hold";
+
+/**
  * How a generation of an older schema is brought forward across each migration, one entry a
  * migration in `MIGRATIONS`' order (`restore.ts`; `untangle-2026-11/r-restore-schema.md`):
  * null where the migration changes no exported table (`export.ts` `exported`), so each line
@@ -4499,6 +4558,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   SCHEDULES_HELD,  // 55
   null,  // 56
   RUN_FACTS,  // 57
+  RUN_UNFINISHED,  // 58
 ]);
 
 /**

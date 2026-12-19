@@ -642,7 +642,8 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   assert.deepEqual(await page.locator(".frame b").allInnerTexts(), ["init", "tool_call"]);
   await report(start, { frames: [
     { seq: 3, at: 3, event: { type: "message_end",
-                              message: { role: "assistant", content: "Hello from pi" } } }],
+                              message: { role: "assistant", stopReason: "stop",
+                                         content: "Hello from pi" } } }],
                         end: { exit_code: 0 } });
   await page.locator(".said.agent", { hasText: "Hello from pi" }).waitFor();
   // Every run is given its model, never its engine's own default, and the owner sees which:
@@ -718,7 +719,8 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
 
 /** pi's final message, as its `--mode json` prints it: the answer a run that is done gives. */
 const ANSWERED = Object.freeze({ frames: [{ seq: 1, at: 1, event: { type: "message_end",
-  message: { role: "assistant", content: "done" } } }], end: { exit_code: 0 } });
+  message: { role: "assistant", stopReason: "stop", content: "done" } } }],
+  end: { exit_code: 0 } });
 
 /** The first start the sandbox was asked for whose run is none of `known`, once it comes. */
 async function startBeyond(known) {
@@ -1689,7 +1691,8 @@ test("a talk whose socket drops mid-run goes on on a new socket, each frame show
   // The doors sent the run's kept frames again to the new socket: each is shown once.
   await report(start, { frames: [
     { seq: 3, at: 3, event: { type: "message_end",
-                              message: { role: "assistant", content: "Again from pi" } } }],
+                              message: { role: "assistant", stopReason: "stop",
+                                         content: "Again from pi" } } }],
                         end: { exit_code: 0 } });
   await page.locator(".said.agent", { hasText: "Again from pi" }).waitFor();
   assert.equal(await page.locator(".frame", { hasText: "s-drop" }).count(), 1);
@@ -2556,7 +2559,8 @@ test("no payload runs through file names, file text, frames, results, posts or t
     [...frame.querySelectorAll(".fact")].map((fact) => fact.textContent)));
   assert.deepEqual(cuts, [['type: "cut-a"', `a: "${xs}"…`], ['type: "cut-b"', `a: "${xs}"`]]);
   await report(start, { frames: [{ seq: 11, at: 11, event: { type: "message_end",
-    message: { role: "assistant", content: PAYLOAD } } }], end: { exit_code: 0 } });
+    message: { role: "assistant", stopReason: "stop", content: PAYLOAD } } }],
+  end: { exit_code: 0 } });
   await page.locator(".said.agent", { hasText: "onerror" }).waitFor();
   // The view opens again on its kept frames, the eventless one among them.
   await page.goto(`${ORIGIN}/app#home`);

@@ -96,6 +96,8 @@ const DEVICE_ENDED = Object.freeze({
 const RUN_ENDED = Object.freeze({
   no_answer: [w`its engine ended without an answer TinyAssets could read, so it gave you `,
     w`nothing`],
+  unfinished: [w`its engine never said its answer finished: the model's output limit `,
+    w`stopped it, or its output was cut before its end, so it gave you none of it`],
 });
 
 /** A code in plain words: a start's, a wait's, a device's run's or a run's end, else as it came. */
