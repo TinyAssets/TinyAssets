@@ -446,12 +446,12 @@ export interface HookMatch {
 export interface Hook {
   readonly match?: HookMatch;
   readonly run: readonly string[];
-  /** Whole seconds; absent, `HOOK_TIMEOUT_S`. */
+  /**
+   * Whole seconds, the owner's own setting; absent, none: the hook runs until it ends, its
+   * engine ends it past the engine's own hook timeout, or the run ends.
+   */
   readonly timeout_s?: number;
 }
-
-/** How long a hook with no `timeout_s` runs: the 60 s each record gives its decide hook. */
-export const HOOK_TIMEOUT_S = 60;
 
 /** `hooks.json`: the agent's hooks, by event, every event listed. */
 export interface AgentHooks {

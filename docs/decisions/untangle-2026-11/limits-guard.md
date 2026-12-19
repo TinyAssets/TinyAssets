@@ -662,10 +662,11 @@ method and a private method a row names.
   `cite` and `read` record (a vendor limit), so a vendor documenting 10 is recorded at 10;
   the comments that state the ceiling rewritten (`sandbox/runner/core/engine.ts:202`,
   `sources/src/schema.ts:708`); `RUN_FALLBACKS`, its comment's reasons and its row gone.
-- [ ] `untangle/hook-timeout-setting`: a hook's `timeout_s` off by default (`sandbox/runner/core/
+- [x] `untangle/hook-timeout-setting`: a hook's `timeout_s` off by default (`sandbox/runner/core/
   engine.ts` `runHooks`, `core/hooks.ts`), the dispatcher stopping its hooks when its engine
   ends it, after research on how each engine ends a hook past its own timeout;
-  `HOOK_TIMEOUT_S` and its row gone.
+  `HOOK_TIMEOUT_S` and its row gone. Done there (`hook-timeout-setting.md`): each dispatch's
+  watcher stops the hooks' groups once the dispatcher is gone, by any signal.
 - [ ] `untangle/pairing-life`: a pairing's life its row's, no fixed one (the founder's answer of
   2026-12-19; research section 11 and its review-6069m addendum): the `pair` token minted with
   no expiry of its own and refused once its row is gone (`contract/src/routing-mac.ts`,

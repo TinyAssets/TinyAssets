@@ -4,11 +4,14 @@
  * on `session_start` and `prompt`, nothing else), every failure on a blocking event a block,
  * and nothing a hook answers ever an allow or a rewrite.
  */
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync,
-         writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { chmodSync, createReadStream, mkdirSync, mkdtempSync, readFileSync, rmSync,
+         symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -19,6 +22,7 @@ import type { Decide } from "../../../sources/src/schema";
 import { hooksFile, runHooks, type RunHooks } from "./engine";
 import { dispatch, hooksCommand, unrunnable } from "./hooks";
 
+const HERE = dirname(fileURLToPath(import.meta.url));
 let dir = "";
 const CLAUDE = served().get("claude-code")!.cli.decide as Exclude<Decide, { unsupported: string }>;
 const ENV = { PATH: process.env["PATH"] };
@@ -200,4 +204,51 @@ describe("the dispatcher's run", () => {
         /^the agent's hooks could not be read: .* is no run's directory of /)]);
     }
   });
+});
+
+describe("the dispatcher's end", () => {
+  /**
+   * `dispatch` on `hooks` of `pre_tool` with `env`, in a process of its own that leads its own
+   * group, as a Codex hook's shell does (`hooks.ts` bundled).
+   */
+  function dispatcher(hooks: RunHooks, env: Record<string, string | undefined>) {
+    const entry = join(dir, "dispatcher.mjs");
+    const require = createRequire(join(HERE, "..", "..", "..", "package.json"));
+    (require("esbuild") as { buildSync: (options: unknown) => void }).buildSync({
+      stdin: { contents: `
+        import { dispatch } from ${JSON.stringify(join(HERE, "hooks.ts"))};
+        const [file, env] = JSON.parse(process.argv[2]);
+        await dispatch(file, "pre_tool", {}, env);
+      `, resolveDir: HERE, loader: "ts" },
+      outfile: entry, bundle: true, platform: "node", target: "node22", format: "esm",
+      logLevel: "error" });
+    return spawn(process.execPath, [entry, JSON.stringify([hooks, env])],
+                 { detached: true, stdio: "ignore" });
+  }
+
+  it.each([["SIGTERM to it alone, as Gemini ends it", false],
+           ["SIGKILL to its group, as Codex ends it", true]] as const)(
+    "stops each hook's process group once it is ended: %s", async (_, group) => {
+      // The hook and its child hold the FIFO open, so its reader ends once both are gone. The
+      // dispatcher writes a hook's input once it has told the watcher of it, so a hook that
+      // read its input whole says it started only after that.
+      const fifo = join(dir, `held-${String(group)}`);
+      execFileSync("mkfifo", [fifo]);
+      const hook = script(`held-${String(group)}.sh`,
+                          'cat > /dev/null; exec 3>"$HELD"; echo started >&3; sleep 1000 & wait');
+      const held = createReadStream(fifo, "utf8");
+      const started = new Promise((resolve) => held.once("data", resolve));
+      const ended = new Promise<string>((resolve, reject) => {
+        let text = "";
+        held.on("data", (chunk) => {
+          text += String(chunk);
+        });
+        held.on("end", () => resolve(text));
+        held.on("error", reject);
+      });
+      const running = dispatcher(file("pre_tool", [{ run: [hook] }]), { ...ENV, HELD: fifo });
+      await started;
+      process.kill(group ? -running.pid! : running.pid!, group ? "SIGKILL" : "SIGTERM");
+      expect(await ended).toBe("started\n");
+    });
 });

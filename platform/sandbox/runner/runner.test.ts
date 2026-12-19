@@ -745,7 +745,7 @@ describe("the agent's own hooks (D5)", () => {
       expect([pre.hooks, prompt.hooks], engine).toEqual([
         [{ run: ["./hooks/guard.sh"], timeout_s: 30,
            matcher: `^(?:${shellOf(engine).join("|")})$` }],
-        [{ run: ["./hooks/context.sh"], timeout_s: 60, matcher: null }]]);
+        [{ run: ["./hooks/context.sh"], timeout_s: null, matcher: null }]]);
     }
   });
 

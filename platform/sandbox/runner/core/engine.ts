@@ -61,7 +61,7 @@ import { mcpFileAt, runFiles } from "../../../sources/src/run-files";
 import type { Served } from "../../../sources/src/served";
 import { type HookKind, toolPatterns, type ToolNames } from "../../../contract/src/acts";
 import {
-  HOOK_EVENTS, HOOK_TIMEOUT_S, type HookEvent, RUN_DOOR_SERVER,
+  HOOK_EVENTS, type HookEvent, RUN_DOOR_SERVER,
 } from "../../../contract/src/agent-definition";
 import { object } from "../../../contract/src/checks";
 import { FOLDERS_ENV } from "../../../contract/src/device";
@@ -138,7 +138,8 @@ export function dispatcherCommand(layout: Layout, digest: string): string {
 /** One hook, as the run's file holds it: its argv, its timeout, the calls it matches. */
 export interface RunHook {
   readonly run: readonly string[];
-  readonly timeout_s: number;
+  /** Its own `timeout_s`; null, none (`hooks.ts`). */
+  readonly timeout_s: number | null;
   /** The anchored pattern of the CLI's tool names it runs on; null, every call. */
   readonly matcher: string | null;
 }
@@ -156,7 +157,7 @@ export interface RunHooks {
  * The run's own hooks files, one for each event its start has hooks on (`hooks`), from its
  * CLI's tool names (`names`, its decide hook's): a hook's `match` made the anchored pattern of
  * the CLI's own names of its kinds and tools (`toolPatterns`, the one rule a rule's tools take
- * too), its timeout its own or `HOOK_TIMEOUT_S`.
+ * too), its timeout its own, or none.
  */
 export function runHooks(engine: string, names: ToolNames, cwd: string,
                          hooks: Readonly<Record<string, readonly DocHook[]>>):
@@ -168,7 +169,7 @@ export function runHooks(engine: string, names: ToolNames, cwd: string,
     return own.length === 0 ? [] : [[event, {
       engine, cwd, kinds,
       hooks: own.map((hook) => ({
-        run: hook.run, timeout_s: hook.timeout_s ?? HOOK_TIMEOUT_S,
+        run: hook.run, timeout_s: hook.timeout_s ?? null,
         matcher: hook.match === undefined ? null : matcherOf(toolPatterns(
           names, (hook.match.kinds ?? []) as HookKind[], hook.match.tools ?? [])),
       })) }]];

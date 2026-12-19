@@ -49,8 +49,10 @@ and pi's template maps it onto its own events.
 1. **The format says what each event takes (`HOOK_EVENTS`)**: `block` on `pre_tool` and
    `prompt`, `context` on `prompt` and `session_start`, nothing on the rest, so no engine's own
    reading of an answer there (a stop refused, a compaction blocked, a tool result replaced) is
-   ever reached. A hook with no `timeout_s` runs `HOOK_TIMEOUT_S` (60 s, as each record gives
-   its decide hook); D1's "the engine's own default" had no meaning behind a dispatcher.
+   ever reached. A hook with no `timeout_s` ran `HOOK_TIMEOUT_S` (60 s); since
+   `untangle/hook-timeout-setting` it runs until its engine ends the dispatcher (the engine's
+   own hook timeout, each record's) or the run ends, and its hooks end with the dispatcher
+   (`hook-timeout-setting.md`).
 2. **The admission reads `hooks.json` whole beside `mcp.json` (`launch.ts` `readAgent`)**:
    absent, no hooks; not `agentHooks`'s shape, `agent_file_invalid`, so the run is refused. The
    start carries them (`SandboxStart.hooks`), and the sandbox Worker maps them into the start

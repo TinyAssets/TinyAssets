@@ -15,8 +15,8 @@
  * shape every engine here reads (`definition.hooks`):
  * - **block** (`pre_tool`, `prompt`): exit 2, each reason on stderr after its hook's label. A
  *   hook blocks by exit 2 (its stderr the reason) or by `{"block": "<reason>"}`; one that fails
- *   (cannot start, past its timeout, another exit, an answer that is no JSON object) blocks
- *   too, with why (Fact 8).
+ *   (cannot start, past its own `timeout_s`, another exit, an answer that is no JSON object)
+ *   blocks too, with why (Fact 8).
  * - **context** (`session_start`, `prompt`): exit 0, `hookSpecificOutput.additionalContext`
  *   under the engine's own name of the event (`hook_event_name`), from `{"context": "<text>"}`.
  * - **nothing**: exit 0 and no output, so the engine's own flow goes on; a hook that failed on
@@ -25,6 +25,10 @@
  * Nothing a hook answers can allow a call or change one: the dispatcher writes only the shapes
  * above, so an `allow`, an `updatedInput` or any field but those two is dropped, and the decide
  * hook beside it (R5) decides every call on every engine, whatever each engine's precedence.
+ *
+ * A hook with no `timeout_s` runs until it ends or its dispatcher is ended: by its engine past
+ * the engine's own hook timeout (each record's), or by the run's end; its hooks end with it
+ * (`watchHooks`).
  *
  * `hooks check` is its start check: the run's file found and read, and each hook's program
  * found and executable, as the run's user, in the CLI's environment.
@@ -37,7 +41,7 @@ import { HOOK_EVENTS, type HookEvent, isHookEvent } from "../../../contract/src/
 
 import { hooksFile, type RunHook, type RunHooks } from "./engine";
 import type { Layout } from "./layout";
-import { spawnBounded } from "./spawn";
+import { KILL_GRACE_MS, spawnBounded } from "./spawn";
 
 /**
  * The most bytes of one hook's stdout or stderr the dispatcher reads: it reads an answer whole
@@ -48,6 +52,47 @@ export const HOOK_ANSWER_BYTES = 1024 * 1024;
 const NOTHING = 0;
 const FAILED = 1;
 const BLOCK = 2;
+
+/**
+ * The hooks' watcher (`watchHooks`): told `+ <group>` as each hook starts and `- <group>` as
+ * each closes, it stops each group still open once its stdin ends, as `spawnBounded` stops one:
+ * SIGTERM, then SIGKILL after the grace (`$1`, seconds).
+ */
+const WATCHER = 'live=; while read -r op id; do if [ "$op" = + ]; then live="$live $id"; ' +
+  'else left=; for g in $live; do [ "$g" = "$id" ] || left="$left $g"; done; live=$left; fi; ' +
+  'done; [ -n "$live" ] || exit 0; for g in $live; do kill -s TERM -- "-$g"; done 2>/dev/null; ' +
+  'sleep "$1"; for g in $live; do kill -s KILL -- "-$g"; done 2>/dev/null';
+
+/** A dispatch's watcher: each hook's group told it as it starts and as it closes, and its end. */
+interface Watch {
+  started(group: number): void;
+  closed(group: number): void;
+  /** Every hook closed: the watcher ends, stopping nothing. */
+  end(): Promise<number>;
+}
+
+/**
+ * A watcher of the dispatch's hooks, so they end with the dispatcher however it is ended: by
+ * SIGTERM to it alone (Gemini past its hook timeout; a device's run end, by the CLI's group,
+ * which pi's and Gemini's dispatcher is in), to its tree (Claude Code), or by SIGKILL to its
+ * group (Codex), which no handler catches. Each hook is in a group of its own (`spawnBounded`),
+ * and so is the watcher, which no signal to the dispatcher or its group reaches: the dispatcher
+ * dead, the kernel closes the watcher's stdin, and the watcher stops the groups still open.
+ */
+function watchHooks(): Watch {
+  const watcher = spawnBounded(
+    ["/bin/sh", "-c", WATCHER, "sh", String(KILL_GRACE_MS / 1000)],
+    { stdio: ["pipe", "ignore", "ignore"] }, Number.POSITIVE_INFINITY);
+  const tell = (line: string) => watcher.child.stdin!.write(`${line}\n`);
+  return {
+    started: (group) => tell(`+ ${group}`),
+    closed: (group) => tell(`- ${group}`),
+    end: () => {
+      watcher.child.stdin!.end();
+      return watcher.exit;
+    },
+  };
+}
 
 /** What a hook reads on stdin. */
 export interface HookInput {
@@ -65,21 +110,29 @@ type Outcome = { readonly none: true } | { readonly block: string }
 
 /**
  * `hook` run with `input` on stdin, as the dispatcher's user, in a process group of its own
- * (`spawnBounded`), stopped past its timeout or once its answer is past `HOOK_ANSWER_BYTES`.
+ * (`spawnBounded`) that `watch` is told of, stopped past its own `timeout_s` (null, never) or
+ * once its answer is past `HOOK_ANSWER_BYTES`.
  */
 async function runOne(hook: RunHook, cwd: string,
-                      env: Readonly<Record<string, string | undefined>>, input: string):
+                      env: Readonly<Record<string, string | undefined>>, input: string,
+                      watch: Watch):
     Promise<{ code: number | null; out: string; err: string; why: string | null }> {
   let out = "";
   let err = "";
   let why: string | null = null;
   const ran = spawnBounded(hook.run, { cwd, env, stdio: ["pipe", "pipe", "pipe"] },
                            Number.POSITIVE_INFINITY);
+  const group = ran.child.pid;
+  if (group !== undefined) {
+    watch.started(group);
+  }
   const over = (reason: string) => {
     why ??= reason;
     ran.stop();
   };
-  const timer = setTimeout(() => over(`ran past its ${hook.timeout_s} s`), hook.timeout_s * 1000);
+  const timeout = hook.timeout_s;
+  const timer = timeout === null ? undefined
+    : setTimeout(() => over(`ran past its ${timeout} s`), timeout * 1000);
   const read = (chunk: Buffer, into: "out" | "err") => {
     if (into === "out") {
       out += chunk.toString("utf8");
@@ -100,6 +153,9 @@ async function runOne(hook: RunHook, cwd: string,
     return { code: null, out, err, why: `could not start: ${(error as Error).message}` };
   } finally {
     clearTimeout(timer);
+    if (group !== undefined) {
+      watch.closed(group);
+    }
   }
 }
 
@@ -165,9 +221,12 @@ export async function dispatch(file: RunHooks, event: HookEvent, native: unknown
   };
   const hooks = file.hooks.filter((hook) => !tool || hook.matcher === null
     || (name !== null && new RegExp(hook.matcher).test(name)));
+  const watch = watchHooks();
   const outcomes = await Promise.all(hooks.map(async (hook) => ({
     label: `the agent's ${event} hook ${hook.run[0]!}`,
-    outcome: outcomeOf(event, await runOne(hook, file.cwd, env, JSON.stringify(input))) })));
+    outcome: outcomeOf(event, await runOne(hook, file.cwd, env, JSON.stringify(input),
+                                           watch)) })));
+  await watch.end();
   // Each reason under its hook's label, so the stderr is never JSON: Gemini takes a hook's
   // stderr as its answer when its stdout is empty (`hookRunner.ts`), a `tool_input` there a
   // rewrite.
