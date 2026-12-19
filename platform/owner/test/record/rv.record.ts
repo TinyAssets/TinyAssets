@@ -19,6 +19,7 @@ import {
   ALL_SCOPES, defineAgent, keyPin, OPEN_RECORD, ownerRun, runBinding, runnerBinding,
   runnerSandbox, sandboxOf, startOf, syncOf,
 } from "../runs-support";
+import { drainDue } from "../support";
 import { asked } from "./support";
 
 type Row = { door: string; args: unknown };
@@ -244,6 +245,9 @@ async function callers(r: Gated, setup: string[]): Promise<Caller[]> {
                                                control: OPEN_RECORD },
                                              { message: "hi", client_send_id: "s-1" });
   const scopedStart = await startOf(r.stub, scopedRun.run_id);
+  // The owner at rest: its due passes run (the connection's models read, which `probeState`
+  // shows), not left to whether the runtime's alarm ran them during the setup.
+  await drainDue(r.stub);
   const b = (o: Origin, extra: Record<string, unknown> = {}) =>
     r.bind({ origin: o, source: MCP, ...extra });
   const owner = r.name;
@@ -355,6 +359,7 @@ describe("rv rpc: each door under each admission state", () => {
               r.stub.admissionSet(platform as never, change as never))}`);
           }
         }
+        await drainDue(r.stub);  // at rest, as `callers` leaves it
         for (const [who, binding] of list) {
           for (const [shape, request] of shapes(row).filter(([s]) =>
             ["empty", "req", "all", "owner.req", "outside.req", "undef"].includes(s))) {
