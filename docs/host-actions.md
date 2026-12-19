@@ -30,8 +30,10 @@ desktop-release-signed.md`). As the Account Holder, on a Mac:
 1. Keychain Access > Certificate Assistant > Request a Certificate From a Certificate
    Authority: your email, Saved to disk.
 2. developer.apple.com > Certificates, Identifiers & Profiles > Certificates > +: Developer ID,
-   **Developer ID Application**; choose the request file; download the `.cer` and double-click
-   it.
+   **Developer ID Application**, and as its intermediary **G2 Sub-CA (Xcode 11.4.1 or later)**:
+   the previous Sub-CA's certificates stop signing on 2027-02-01, and the hosted Macs carry
+   only G2's intermediate (`DeveloperIDG2CA.cer`). Choose the request file; download the `.cer`
+   and double-click it. Its issuer in Keychain Access should read G2.
 3. In Keychain Access, export that certificate with its key as a `.p12`, with a new password.
 4. In Terminal: `base64 -i <the .p12> | pbcopy`.
 5. GitHub > TinyAssets/TinyAssets > Settings > Environments > **app-store** > Add environment
@@ -42,6 +44,9 @@ desktop-release-signed.md`). As the Account Holder, on a Mac:
    higher; otherwise replace its three secrets with a new Team key's.
 7. On your go, the desktop release is dispatched; approve **app-store** when its signing jobs
    wait.
+
+A G2 certificate is valid for one year: before it expires, repeat steps 1 to 5 (Apple,
+"Replace Developer ID certificates", read 2026-12-19).
 
 ## Production secrets move into a main-only GitHub Environment (2026-10-13)
 

@@ -63,7 +63,11 @@ esac`,
   "notarytool submit") key=""
     while [ $# -gt 0 ]; do [ "$1" = --key ] && key="$2"; shift; done
     cp "$key" "$STUB_DIR/notary-key"
-    printf '{"id":"0b1c","status":"%s","message":"done"}\\n' "\${STUB_NOTARY:-Accepted}" ;;
+    if [ "$STUB_SUBMIT" = refused ]; then
+      echo '{"message":"HTTP status code: 401. Unable to authenticate."}'; exit 1
+    fi
+    printf '{"id":"0b1c","status":"%s","message":"done"}\\n' "\${STUB_NOTARY:-Accepted}"
+    [ "$STUB_SUBMIT" != failed ] ;;
   "notarytool log") echo '{"status":"the log","issues":null}' ;;
   "stapler staple") touch "$3/Contents/stapled" ;;
 esac`,
@@ -172,6 +176,19 @@ describe("the release's signer", () => {
     expect(signed("developer-id", given())).toMatch(/notary.*Invalid[\s\S]*the log/);
     expect(existsSync(join(out, "TinyAssets-darwin-arm64.zip"))).toBe(false);
     expect(callsOf("security", "delete-keychain")).toHaveLength(1);
+  });
+
+  it("refuses a submission the notary never took, with its own message and no log asked for, " +
+     "and one whose submit failed even with a verdict", () => {
+    vi.stubEnv("STUB_SUBMIT", "refused");
+    const said = signed("developer-id", given());
+    expect(said).toBe("xcrun notarytool submit failed (status 1): HTTP status code: 401. " +
+                      "Unable to authenticate.");
+    expect(callsOf("xcrun", "notarytool").map((call) => call[2])).toEqual(["submit"]);
+    expect(callsOf("security", "delete-keychain")).toHaveLength(1);
+    vi.stubEnv("STUB_SUBMIT", "failed");
+    expect(signed("developer-id", given())).toMatch(/Accepted.*status 1[\s\S]*the log/);
+    expect(existsSync(join(out, "TinyAssets-darwin-arm64.zip"))).toBe(false);
   });
 
   it("refuses an app Gatekeeper does not assess as notarized, even one it accepts with its " +

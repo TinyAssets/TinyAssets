@@ -49,10 +49,12 @@ research came first (Fact 14), read from `main` at `80f2ca925`.
    `Developer ID Application`, looked for only in the keychain made for the run.
 4. **The signer** (`sign-app.mjs`, `node:` modules and Apple's tools only): refuses first; then
    a keychain under a random password nobody keeps, the certificate for `codesign` alone; sign,
-   verify, read back; notarize, the log always printed, a verdict other than `Accepted`
-   refused; staple and validate; Gatekeeper's assessment read for `source=Notarized Developer
-   ID`, so an assessment turned off, which accepts anything, is refused too; the release's zip
-   made last, from the stapled app; the keychain deleted and the search list restored whatever
+   verify, read back; notarize (a submit with no `id` refused with its own message before any
+   log is asked for; otherwise the log always printed, as `@electron/notarize` does, and a
+   non-zero exit or a verdict other than `Accepted` refused); staple and validate;
+   Gatekeeper's assessment read for `source=Notarized Developer ID`, so an assessment turned
+   off, which accepts anything, is refused too; the release's zip made last, from the stapled
+   app; the keychain deleted and the search list restored whatever
    happened. A failing tool is named by its first two words and what it said, never its
    arguments, which hold the keychain's and the certificate's passwords.
 5. **The seal's check** (`packaged.mjs sealed --kind <kind>`), on the PR package check (step 9,
@@ -61,8 +63,12 @@ research came first (Fact 14), read from `main` at `80f2ca925`.
    runner's bundle swapped, and a copy with `app.asar` rebuilt around a swapped bundle, its
    staged SHA-256 and `Info.plist`'s integrity hash made to match (which the app's own
    `checkRunner` then passes, so only the signature is left), are each refused by `codesign
-   --verify --deep --strict` and by Gatekeeper. The integrity hash is computed as packager does
-   (the archive header's SHA-256) and checked first against the app's own.
+   --verify --deep --strict` and not accepted by Gatekeeper. On the PR check the kind is ad hoc,
+   whose `assessed` is `null`, so `judged` counts no assessment as accepted whatever `spctl`
+   says: step 9 proves `codesign`'s refusal alone. Gatekeeper's half is shown only by
+   `check-app`, on the Developer ID app, where the app as signed must be accepted as notarized
+   and both copies must not be. The integrity hash is computed as packager does (the archive
+   header's SHA-256) and checked first against the app's own.
 6. **The notes** name the browser download first (open the zip, move TinyAssets to
    Applications), the Terminal line beside it.
 7. `sign-app`'s watchdog rises from 15 to 60 minutes: Apple answers 98% of submissions within
@@ -108,6 +114,8 @@ environment table against `ci/guards/release-signing.test.ts` and `environment.t
 | G8 `check-app` running another check | "packages, signs Developer ID and checks" |
 | C1 `security import` not set apart | "leaves no file that names what goes", "finds what …" |
 | M9 `sealed`'s swapped runner left as it was | step 9 on both Macs (CI, 46e928434) |
+| M10 a submit with no `id` not refused before its log | "refuses a submission the notary …" |
+| M11 the submit's exit status not read | the same |
 
 M9 is `packaged.mjs` on CI, pushed as its own commit and restored by the next: "the app with
 its runner swapped is not refused". Unmutated, both Macs refuse both copies: `codesign`
@@ -134,8 +142,9 @@ run Gatekeeper, which rejects the ad-hoc app as signed, as `assessed: null` expe
 ## The founder's steps
 
 `docs/host-actions.md`, "Signed Mac app (Developer ID)": a Developer ID Application certificate
-made and stored as two `app-store` secrets, at no cost; its row goes when the first signed
-release lands.
+made from the G2 Sub-CA [A5] and stored as two `app-store` secrets, at no cost, renewed
+yearly (G2 certificates last a year; the previous Sub-CA stops signing on 2027-02-01 [A5],
+[A6]); its row goes when the first signed release lands.
 
 ## Sources (read 2026-12-19)
 
@@ -155,3 +164,9 @@ release lands.
 - [E1] Electron, "Code Signing": https://www.electronjs.org/docs/latest/tutorial/code-signing
 - [T1] Michael Tsai, "Ventura App Management":
   https://mjtsai.com/blog/2022/11/07/ventura-app-management/
+- [A5] Apple, "Replace Developer ID certificates":
+  https://developer.apple.com/help/account/certificates/replace-developer-id-certificates
+- [A6] Apple PKI (Developer ID - G1 to 2027-02-01, G2 to 2031-09-17):
+  https://www.apple.com/certificateauthority/
+- [E2] `@electron/notarize` `src/notarytool.ts` (the log read whenever the submit has an `id`):
+  https://github.com/electron/notarize/blob/main/src/notarytool.ts

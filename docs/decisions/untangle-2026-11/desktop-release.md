@@ -304,10 +304,10 @@ notarized, so its first install is the signed one, by a browser download or the 
   at launch (`untangle/desktop-release-signed`, with `untangle/device-install-macos-signed`).~~
   Built in `untangle/desktop-release-signed` (`desktop-release-signed.md`): `sign-app` in
   `app-store` with the `developer-id` kind, notarized and stapled, the notes wording a browser
-  download; the package check (and the release, on the Developer ID app) refuses that rewrite
-  by the seal and Gatekeeper's assessment. Owed anew there: the first signed release and the
-  refusal at the write on the founder's Mac (`live:`), and the helper installing the app
-  (`untangle/device-install-macos-signed`).
+  download; the package check refuses that rewrite by the seal (`codesign`), and the release,
+  on the Developer ID app, also by Gatekeeper's assessment. Owed anew there: the first signed
+  release and the refusal at the write on the founder's Mac (`live:`), and the helper
+  installing the app (`untangle/device-install-macos-signed`).
 - [x] `runAsNode` off, the first half of the open line below: the app carries the release's
   own Node, `layout.node` and the engines' `node` point at it, and the fuse table and its check
   change with it (`untangle/device-node`, #6006, `device-node.md`).

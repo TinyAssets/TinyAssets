@@ -156,18 +156,24 @@ function notarize(app, work, secrets) {
   ran(["ditto", "-c", "-k", "--keepParent", app, upload]);
   const submitted = spawnSync("xcrun", ["notarytool", "submit", upload, ...auth, "--wait",
                                         "--output-format", "json"], { encoding: "utf8" });
+  /** What the submit said of its failure: its JSON's message, its stderr, or its status. */
+  const failed = (verdict) => `xcrun notarytool submit failed (status ${submitted.status}): ` +
+    (verdict?.message || submitted.stderr?.trim() || submitted.error?.message || "no message");
   let verdict;
   try {
     verdict = JSON.parse(submitted.stdout);
   } catch {
-    throw new Error(`xcrun notarytool failed: ${submitted.stderr?.trim()
-      || submitted.error?.message || `status ${submitted.status}`}`);
+    throw new Error(failed(null));
   }
+  // No submission id: nothing reached the notary, so there is no log to read.
+  if (typeof verdict?.id !== "string") throw new Error(failed(verdict));
+  // A submission is logged whatever its exit status, as `@electron/notarize` does: a rejected
+  // one's log is its only cause.
   const log = ran(["xcrun", "notarytool", "log", verdict.id, ...auth]).stdout.trim();
   console.log(`the notary's log of ${verdict.id}:\n${log}`);
-  if (verdict.status !== "Accepted") {
-    throw new Error(`the notary's verdict is ${verdict.status} (${verdict.message}), so the ` +
-                    `app is not released: ${log}`);
+  if (submitted.status !== 0 || verdict.status !== "Accepted") {
+    throw new Error(`the notary's verdict is ${verdict.status} (${verdict.message}), status ` +
+                    `${submitted.status}, so the app is not released: ${log}`);
   }
   ran(["xcrun", "stapler", "staple", app]);
   ran(["xcrun", "stapler", "validate", app]);

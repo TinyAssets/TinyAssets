@@ -401,8 +401,11 @@ function judged(path, signing) {
  * signed holds, and Gatekeeper accepts it as its kind says; a copy with the runner's bundle
  * swapped (a writer between `runner-host.ts`'s check and the fork), and a copy with `app.asar`
  * rebuilt around a swapped bundle, its staged SHA-256 and `Info.plist`'s integrity hash made to
- * match (which the app's own checks then pass), are each refused by both. The rewrite is the
- * one Electron's integrity reads: the hash is checked first against the app's own. Whether
+ * match (which the app's own checks then pass), are each refused by both. Signed ad hoc (the
+ * PR check), no assessment counts as accepted, so only `codesign`'s refusal is shown; the
+ * Gatekeeper half is shown on the Developer ID app alone (the release's `check-app`). The
+ * rewrite is the one Electron's integrity reads: the hash is checked first against the app's
+ * own. Whether
  * macOS refuses such a write, or the launch it makes, is the founder's Mac's to show
  * (`desktop-release-signed.md`, Owed): a runner may hold Full Disk Access, which lets it.
  */
