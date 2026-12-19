@@ -473,7 +473,8 @@ The rebuild's first fixture lines (`l.name` and `r.most` outside their classes, 
   returned by a function or a getter; and an argument of a call through a function value
   (`run(fn)` calling `fn(128)`, an element's or a returned function), whose signature is a
   type, no declaration, or through `.call`, `.apply` or `.bind`), and a
-  figure in SQL text a source spells (#6137's `log_capture` triggers, where they land). With
+  figure in SQL text a source spells (#6137's `log_capture` triggers in `owner/src/schema.ts`,
+  1572864 and 71303168, merged since). With
   them, the caps found so, each named or removed with its row once the net reads its shape:
   the owner's files module's fetch cut tags' 16 (`index < 16`) and a sync writer's named
   agents' 4 (`o.agentsAt(..., 4)`).
