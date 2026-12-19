@@ -89,8 +89,9 @@ disk, the device also failed before it pruned (design item 6).
 - macOS CI (`scratch-disk`): the test failed on main's order (design item 6), the run's
   failure in its first assertion; a diagnostic commit, since removed, ran the device on the
   image before the fill (ended 0, 32.8 MB free) to tell SQLite on APFS from a disk short of
-  room. With the order fixed, the test runs on the PR's head; each mutation below was pushed
-  as its own commit, its job read red, and restored.
+  room. With the order fixed, the test passes on the PR's head (`e818d3c5e`, 722 ms). One
+  mutation was pushed as its own commit, its job read red, and restored; the others were run
+  by hand only, to keep CI pushes few.
 - By hand on Linux, uncommitted: the same test with a 32 MiB tmpfs for the image and
   `chattr +i` for the lock (this host is root, and an immutable file refuses root's unlink):
   it passes in about a second, on main's order too (SQLite has its room on tmpfs).
@@ -100,8 +101,8 @@ the original):
 
 | Mutation (`run.ts`) | By hand (tmpfs) | macOS CI |
 |---|---|---|
-| never prunes | fails: no event told | (from the PR's runs) |
-| pushes nothing it cleared | fails: no event told | (from the PR's runs) |
+| never prunes | fails: no event told | fails: disk I/O error, no room made (`213b87601`) |
+| pushes nothing it cleared | fails: no event told | not pushed (by hand only) |
 | prunes in `#runCli`, after the sync-in | passes | fails: disk I/O error (above) |
 | hands the prune no live agents | fails: own agent evicted | not pushed |
 
