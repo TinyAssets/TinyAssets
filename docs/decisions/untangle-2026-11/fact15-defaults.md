@@ -111,7 +111,8 @@ the deploy kit's copies and the Workers' configs.
   caps of no Fact 15 kind, each removed or an owner setting off by default (four by the founder's
   answer of 2026-12-19), owed in `limits-guard.md`'s Owed (`untangle/inbound-agent-width`,
   `untangle/fallbacks-vendor-limit`, `untangle/hook-timeout-setting`, `untangle/pairing-life`)
-  and `uncalled-doors.md`'s (`MAX_FORGET`, `untangle/uncalled-doors-drop`).
+  and `uncalled-doors.md`'s (`MAX_FORGET`, `untangle/uncalled-doors-drop`; gone with its door
+  since, `uncalled-doors-drop.md`).
 - [x] ~~`tasks.md` Step 5's call-11 line (#5730) is ticked by whichever of
   `untangle/fact15-defaults-2`, `untangle/fact15-caps` and `untangle/limits-guard` lands last,
   since it names all three.~~ All three landed; `tasks.md` Step 5 item 11 now points at
