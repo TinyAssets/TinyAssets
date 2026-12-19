@@ -154,6 +154,8 @@ const SHAPES: Record<string, { lines: unknown[]; session: string; text: string }
               message: { content: [{ type: "tool_use", name: "Bash" }] } },
             { type: "stream_event", parent_tool_use_id: null,
               event: { type: "message_delta", delta: { stop_reason: "tool_use" } } },
+            { type: "assistant", parent_tool_use_id: "toolu_1",
+              message: { content: [{ type: "text", text: "a subagent's" }] } },
             { type: "assistant", parent_tool_use_id: null,
               message: { content: [{ type: "text", text: "all " }] } },
             { type: "stream_event", parent_tool_use_id: null,
@@ -335,9 +337,11 @@ describe.each(Object.keys(SHAPES))("a run of %s", (engine) => {
     expect(reads.find((read) => read.session_id !== null)?.session_id).toBe(shape.session);
     expect(reads.reduce(answerAfter, NO_ANSWER))
       .toEqual({ text: shape.text, cut: false, unfinished: false });
-    // Its tool call is read: as one, or as Claude Code's answer's, whose assistant events carry
-    // both and meet its `final_text` first.
-    expect(["tool_call", "result"]).toContain(reads[1]!.kind);
+    // Its tool call is read as one, but Claude Code's main thread's: its assistant events meet
+    // its `final_text` first (its answer's, a tool call among them), so its tool calls read are
+    // its subagents', each still a model call answered (`quiet`).
+    expect(reads[1]!.kind).toBe(engine === "claude-code" ? "result" : "tool_call");
+    expect(reads.filter((read) => read.kind === "tool_call")).toHaveLength(1);
     // The CLI ran as a pool user of its own, in group ta, on the allow-list alone, its
     // HOME a home of its own.
     const seen = box.ran(engine).at(-1)!;
@@ -3321,6 +3325,23 @@ describe("the posts", () => {
     const reads = cut.map((event) => readEvent(sources.get("pi")!.cli!.engine.events, event));
     expect(reads.map((read) => [read.error, read.text?.value ?? null]))
       .toEqual([["529 overloaded", ""], [null, "all done"]]);
+  });
+
+  it("cut an event whose shape alone is past a frame to its head, keeping its value at each " +
+     "path the record's answer is matched by, so a subagent's never stands as Claude Code's " +
+     "answer lost (review 6145)", async () => {
+    const blocks = Array.from({ length: 20_000 }, () => ({ type: "text", text: "x" }));
+    const lines = [...SHAPES["claude-code"]!.lines];
+    lines.splice(-1, 0, { type: "assistant", parent_tool_use_id: "toolu_1",
+                          message: { content: blocks } });
+    box.cli("claude-code", { lines });
+    await run("claude-code");
+    const cut = doors.frames().filter((event) => event["ta_cut"] !== undefined);
+    expect(cut).toEqual([expect.objectContaining({ type: "assistant",
+      ta_cut: { "": expect.any(Number) }, kept: { parent_tool_use_id: "toolu_1" } })]);
+    const events = sources.get("claude-code")!.cli!.engine.events;
+    expect(doors.frames().map((event) => readEvent(events, event)).reduce(answerAfter, NO_ANSWER))
+      .toEqual({ text: SHAPES["claude-code"]!.text, cut: false, unfinished: false });
   });
 
   it("stop the CLI when the object ended the run", { tags: ["large"] }, async () => {

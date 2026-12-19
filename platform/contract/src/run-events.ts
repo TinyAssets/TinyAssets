@@ -238,15 +238,39 @@ function cutOf(event: unknown): string[] {
 }
 
 /**
+ * The longest string a matcher's `match` may name (the record check's bound), so the head of an
+ * event cut whole keeps whole every string one could equal (`fitted`'s `kept`).
+ */
+export const MATCH_TEXT_MAX = 128;
+
+/**
+ * The dotted paths `events`' `final_text` matchers match on, but `type`, which every head
+ * keeps: an event cut whole to its head keeps its value at each (`fitted`'s `kept`), so it is
+ * read as an answer lost only where it could have been one (`answerLost`).
+ */
+export function answerFields(events: EngineEvents): string[] {
+  return [...new Set(events.final_text.flatMap((matcher) => Object.keys(matcher.match)))]
+    .filter((path) => path !== "type");
+}
+
+/**
  * Whether `event` was cut whole to its head (`ta_cut` at `""`, `fitted`) and a `final_text`
- * matcher may have met it: the head keeps the event's `type` alone, so a matcher may have met
- * it unless its own `type` is another. Its answer, if it was one, is lost.
+ * matcher may have met it: its own `type` the head's, and its value at each other path its
+ * head's `kept` value there (`answerFields`), its `pattern` taken as met (the text it reads is
+ * cut). A head with no `kept` (an older runner's) keeps its `type` alone, so a matcher may have
+ * met it unless its own `type` is another. Its answer, if it was one, is lost.
  */
 function answerLost(events: EngineEvents, event: unknown): boolean {
-  // `cutOf` holds a key only of an object, so `event` is one before its `type` is read.
-  return cutOf(event).includes("") && events.final_text.some((matcher) =>
-    !Object.hasOwn(matcher.match, "type")
-      || matcher.match["type"] === (event as { type?: unknown }).type);
+  if (!cutOf(event).includes("")) {
+    return false;
+  }
+  // `cutOf` holds a key only of an object, so `event` is one before its fields are read.
+  const { type, kept } = event as { type?: unknown; kept?: unknown };
+  const known = typeof kept === "object" && kept !== null && !Array.isArray(kept)
+    ? kept as Record<string, unknown> : null;
+  return events.final_text.some((matcher) => Object.entries(matcher.match).every(
+    ([path, value]) => path === "type" ? value === type
+      : known === null || (Object.hasOwn(known, path) && known[path] === value)));
 }
 
 /**

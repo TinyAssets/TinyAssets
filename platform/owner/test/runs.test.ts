@@ -911,8 +911,13 @@ describe("a run's settle", () => {
       }
       expect(await r.stub.agentStatus(r.bind(), { run_id: run.run.run_id }), result)
         .toMatchObject({ state: code === null ? "succeeded" : "failed", code, result,
-                         error: null });
+                         result_cut: false, error: null });
     };
+    // A subagent's assistant event the runner cut whole to its head (`frames.ts` `fitted`), its
+    // value at each path the record's answer is matched by kept beside its type.
+    const subagentCut = { type: "assistant", ta_cut: { "": 300_000 },
+                          head: "{\"type\":\"assistant\",\"message",
+                          kept: { parent_tool_use_id: "toolu_1" } };
     await settled([[INIT("sess-c"), said("Head "), stop("max_tokens"), RESUME, said("middle "),
                     stop("max_tokens"), RESUME, said("tail."), stop("end_turn"), RESULT("tail.")]],
                   null, "Head middle tail.");
@@ -931,6 +936,16 @@ describe("a run's settle", () => {
                     said("The subagent's own answer.", "toolu_1"),
                     said("The answer."), stop("end_turn"), RESULT("The answer.")]],
                   null, "The answer.");
+    // A background subagent's event cut whole, after the answer finished, and a synchronous
+    // one's between the tool call's stop and the next reply: neither touches the answer
+    // (review 6145).
+    await settled([[said("The answer."), stop("end_turn"), subagentCut, RESULT("The answer.")]],
+                  null, "The answer.");
+    await settled([[said("Let me look."),
+                    { type: "assistant", parent_tool_use_id: null, message: { role: "assistant",
+                      content: [{ type: "tool_use", id: "toolu_1", name: "Agent", input: {} }] } },
+                    stop("tool_use"), subagentCut, said("The answer."), stop("end_turn"),
+                    RESULT("The answer.")]], null, "The answer.");
     await settled([[said("Done."), stop("end_turn"), nudge("Stop hook feedback:\nrun the tests"),
                     said("Tested."), stop("end_turn"), RESULT("Tested.")]], null, "Tested.");
     await settled([[said("Stopped part "), stop("refusal"),
@@ -941,6 +956,27 @@ describe("a run's settle", () => {
                     said("Two."), stop("end_turn"), RESULT("Two.")]], null, "Two.");
     // The stream ends after a capped segment: the run keeps what it read, and fails.
     await settled([[said("Head "), stop("max_tokens"), RESUME]], "unfinished", "Head ");
+  });
+
+  it("measures the answer to its bound on a frame that reads text, never on each of the " +
+     "stream's other frames (review 6145)", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    const run = await ownerRun(r.stub, r.bind());
+    const long = "a".repeat(10_000);
+    // Claude Code's partial messages: most of its frames are deltas, which read no text.
+    const delta = { type: "stream_event", parent_tool_use_id: null,
+      event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "a" } } };
+    const encode = vi.spyOn(TextEncoder.prototype, "encode");
+    onTestFinished(() => encode.mockRestore());
+    await r.stub.runEvents(runnerBinding(r, run.start), {
+      frames: framed([claudeSaid(long), ...Array.from({ length: 20 }, () => delta)]) });
+    expect(encode.mock.calls.filter(([text]) => text === long)).toHaveLength(1);
+    encode.mockRestore();
+    await r.stub.runEvents(runnerBinding(r, run.start), {
+      frames: framed([RESULT(long)], 22), end: { exit_code: 0 } });
+    expect(await r.stub.agentStatus(r.bind(), { run_id: run.run.run_id }))
+      .toMatchObject({ state: "succeeded", result: long, result_cut: false });
   });
 
   it("keeps an answer the runner cut to a frame as its result, said to be cut", async () => {
@@ -980,6 +1016,16 @@ describe("a run's settle", () => {
                      RESULT("all")]),
       end: { exit_code: 0 } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: lost.run.run_id }))
+      .toMatchObject({ state: "failed", code: "no_answer", result_cut: true });
+    // A runner that kept the head's answer fields: the main thread's is lost alike.
+    const kept = await ownerRun(r.stub, r.bind());
+    await r.stub.runEvents(runnerBinding(r, kept.start), {
+      frames: framed([claudeSaid("half way"), { type: "assistant", ta_cut: { "": 300_000 },
+                                               head: "{\"type\":\"assistant\",\"message",
+                                               kept: { parent_tool_use_id: null } },
+                     RESULT("all")]),
+      end: { exit_code: 0 } });
+    expect(await r.stub.agentStatus(r.bind(), { run_id: kept.run.run_id }))
       .toMatchObject({ state: "failed", code: "no_answer", result_cut: true });
   });
 

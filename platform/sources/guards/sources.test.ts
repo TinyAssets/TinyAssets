@@ -45,7 +45,7 @@ import { signinShape } from "../src/signin";
 import { supportedApis } from "../../contract/src/api-rules";
 import { DECLARED_PROVIDER, source } from "../../contract/src/egress-scope";
 import { Refusal } from "../../contract/src/refusal";
-import { answerAfter, NO_ANSWER, readEvent } from "../../contract/src/run-events";
+import { answerAfter, MATCH_TEXT_MAX, NO_ANSWER, readEvent } from "../../contract/src/run-events";
 import { CREDENTIAL_NAME, forbids } from "../../contract/src/text";
 import { RECORDS_DIR, recordFiles } from "../write-records";
 
@@ -1313,6 +1313,9 @@ describe("an engine record that does not fit", () => {
     ["an event match on a value that is not a scalar or null", cli((s) => {
       at(s, "engine.events")["usage"] = [{ match: { type: "result", usage: {} },
                                            path: "usage" }]; })],
+    ["an event match on a string longer than a cut event's head keeps one (review 6145)",
+     cli((s) => { at(s, "engine.events")["usage"] = [{
+       match: { type: "result", subtype: "x".repeat(MATCH_TEXT_MAX + 1) }, path: "usage" }]; })],
     ["an event path that is not dotted", cli((s) => {
       at(s, "engine.events")["usage"] = [{ match: { type: "result" }, path: "a..b" }]; })],
     ["an event format that is not one", cli((s) => { at(s, "engine.events")["format"] = "xml"; })],

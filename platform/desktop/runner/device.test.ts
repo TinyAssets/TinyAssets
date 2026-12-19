@@ -401,6 +401,22 @@ describe("this computer's runner", () => {
     await closed(device);
   });
 
+  it("cuts a line whose shape alone is past a frame to its head, keeping its value at each " +
+     "path the record's answer is matched by (review 6145)", async () => {
+    installFake(layout, "pi", `const content = Array.from({ length: 20000 },
+  () => ({ type: "text", text: "x" }));
+console.log(JSON.stringify({ type: "message_end", message: { role: "toolResult", content } }));`);
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart()));
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(doors.posted().frames.filter((frame) => frame.event["ta_cut"] !== undefined)
+      .map((frame) => frame.event)).toEqual([expect.objectContaining({ type: "message_end",
+        ta_cut: { "": expect.any(Number) }, kept: { "message.role": "toolResult" } })]);
+    await until("no run left live", () => device.runs.size === 0);
+    await closed(device);
+  });
+
   it("gives a key run's own home the system's keychain view before its CLI runs", async () => {
     const view = SYSTEMS.darwin.homeKeychain!;
     installFake(layout, "pi", `const fs = require("node:fs");

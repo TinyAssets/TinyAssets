@@ -1063,8 +1063,10 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
       error = SESSION_REFUSED;  // its frames still relayed; the id is never kept
     }
     const answer = answerAfter({ text: result, cut: resultCut, unfinished }, read);
-    const kept = answer.text === null ? null : cut(answer.text, RESULT_BYTES);
-    result = kept?.text ?? null;
+    // Measured to its bound only when a text was read: one that was not leaves it as it was.
+    const kept = answer.text === null || read.text === null ? null
+      : cut(answer.text, RESULT_BYTES);
+    result = kept === null ? answer.text : kept.text;
     resultCut = answer.cut || kept?.cut === true;
     unfinished = answer.unfinished;
     if (read.error !== null && error === null) {

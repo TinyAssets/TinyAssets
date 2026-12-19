@@ -109,6 +109,88 @@ differences as data, Direction 2):
    inside a list no matcher reads), which the runner's `quiet` and the app's settle read as
    they read Gemini's deltas.
 
+## Review 6145: research and fixes
+
+### Research (Fact 14), on this branch at 2fc1ef9b6
+
+- **What a head keeps, and why.** `fitted` (`sandbox/runner/core/frames.ts`) cuts an event
+  whose shape alone is past a frame to `{ta_cut: {"": length}, type, head}`: its `type` (cut
+  to 128 units) so the record's matchers can still tell its kind, and its JSON's head for a
+  reader. It keeps nothing else, because the runner had no word of which fields matter: it
+  pushes every line through `Outbox.push` with the event alone.
+- **What `answerLost` reads of it.** A head is an answer lost when a `final_text` matcher
+  names no `type`, or names the head's. Every other field a matcher names is taken as met,
+  since the head cannot show it.
+- **What each record's `final_text` matches on beside `type`:** Claude Code
+  `parent_tool_use_id` (null), Codex `item.type` (`agent_message`), Gemini `role`
+  (`assistant`), pi `message.role` (`assistant`). So every engine's cut-whole event of the
+  answer's type is read as lost, whatever that second field held: Codex's tool items, Gemini's
+  and pi's user and tool messages. It was conservative, and harmless while each engine's
+  answer was replaced by the next one read. This branch made Claude's main-thread and subagent
+  assistant events share a `type` and made Claude's answer accumulate. So a subagent's event
+  cut whole now emptied a finished answer (the review's input 1: `no_answer`), or became the
+  head of the next reply's (input 2: a whole answer said to be cut).
+- **The runner knows the record where it frames.** `runner.ts` reads `cli.engine.events` in
+  the loop that pushes each CLI line, and `desktop/runner/run.ts` reads
+  `rec.cli.engine.events` in its own. So the paths can be the record's, as data.
+- **Old heads go on arriving.** A runner's bytes are the sandbox Worker's at a sandbox's
+  create, kept by digest across deploys (`runner-answers.md`), and the desktop app is
+  updated on its own clock. So the owner reads heads from runners that keep only `type`, and
+  will for a while. A rule that required fields those heads never carry would read a cut
+  main-thread segment from them as no answer, and silently drop it from the joined answer.
+- **The image.** The image's engine install carries no `frames.ts` (`template.test.ts`, "is
+  the core's, carrying no record, catalog or protocol of the runner's"). This moves the
+  runner pair (the sandbox Worker's runner bytes, and the desktop runner), not the image
+  recipe or its tag. The head's new field is additive and the owner reads both shapes, so no
+  runner protocol bump is needed.
+
+### Decided
+
+7. **A head keeps the event's value at each path the record's answer is matched by**
+   (`run-events.ts` `answerFields`: the `final_text` matchers' match paths but `type`), as
+   `kept`, a flat map from each dotted path to its value. A value is kept only where a match
+   could equal it: null, a boolean, a number, or a string of at most `MATCH_TEXT_MAX` (128)
+   units. The record check now bounds a match's strings to the same `MATCH_TEXT_MAX`, so a
+   longer string, which is not kept, equals none. Both runners pass the paths
+   (`Outbox.push`'s `answer`). The runner's own events pass none and keep no `kept`. If kept
+   values are past a frame on their own, once the head is empty they are dropped, so the
+   head-shrink loop ends (M21). The head's `type` is cut to the same `MATCH_TEXT_MAX`, which
+   names the literal 128 that `untangle/limits-literals-rest` owed in `frames.ts`: that file
+   is off its line (`limits-literals.md`), and the constant is listed under the limits audit's
+   Not caps as `operator` (engine matchers are the platform's CLI records' alone).
+8. **`answerLost` requires every field a matcher names**: `type` against the head's, each
+   other path against `kept` (`pattern` taken as met: the text it reads is cut). A head with
+   no `kept` is an older runner's, and is read by the old rule, lost whenever its `type` is
+   the answer's. So skew can only fail a run loudly, never drop a segment unseen. It is
+   data-driven: no engine's name or field is in the code (Direction 2). It also ends the false
+   losses of Codex's, Gemini's and pi's cut non-answers from runners that keep the fields.
+9. **`batch` measures the answer to `RESULT_BYTES` only when the frame read text**
+   (`runs.ts`). A frame that read none leaves the answer as it stood, already within its
+   bound. With Claude Code's partial messages, most frames are `stream_event` deltas that read
+   no text, and each re-encoded up to 1 MB of answer.
+10. **Claude Code's `tool_call` matcher stays.** Its main thread's assistant events meet
+    `final_text` first, so the events it reads are its subagents'. Each is still a model call
+    answered, which the runner's `quiet` reads as a pause between calls (`runner.ts` `quiet`:
+    a last kind of `tool_call`, `result` or `usage`). The runner's shape test now states that
+    case on its own: Claude's main-thread tool call reads as `result`, and each engine has
+    exactly one `tool_call` read (Claude's shape gains a subagent's event). The old
+    `toContain(["tool_call", "result"])` accepted either for every engine, so dropping the
+    matcher passed it (M20).
+11. Left as it was: a head's `type` is still cut to `MATCH_TEXT_MAX`, so a longer type could
+    equal a match value of exactly that length. That reads a non-answer as lost, never an
+    answer as kept, and no engine prints such a type.
+
+### Fixed (review 6145)
+
+- Important, `claude-code.json` `final_text` and `answerLost`: a subagent's assistant event cut
+  whole no longer reads as Claude Code's answer lost (items 7 and 8). Owner tests take both of
+  the review's inputs, checking `result_cut` too. The frames, runner and desktop tests check
+  `kept` and how it reads.
+- Nit, `runs.ts` `batch`: the answer is re-cut only on a frame that read text (item 9). An
+  owner test counts the stored answer's encodes across 20 deltas: 21 before, 1 now.
+- Nit, `runner.test.ts`: Claude's case is stated on its own, and its `tool_call` matcher is
+  checked (item 10).
+
 ## Mutations
 
 Each was applied alone against the owner tests named below, the sources guards and, for the
@@ -127,12 +209,27 @@ probe, the runner's `passes every keyed engine` (`large`, as root), then restore
   refused); M12 `check.ts` taking any match value (an object taken).
 - Killed by the route probe's test: M13 the probe reading each segment alone, as main did
   (Claude's "O" and "K" never "OK").
+- Review 6145, each applied alone with `mutate.py` against the test named, then restored:
+  - Killed by the owner's Claude answer test (input 1): M14 `answerLost` reading no `kept`
+    (the old rule for every head).
+  - Killed by the owner's cut test: M16 `answerLost` requiring `kept` of every head, an older
+    runner's too.
+  - Killed by the owner's encode count (21 encodes, not 1): M15 `batch` re-cutting on every
+    frame.
+  - Killed by the sources guards: M17 `check.ts` taking a match string of any length.
+  - Killed by the runner's cut test (as root): M18 `runner.ts` pushing lines without the
+    answer's paths.
+  - Killed by the desktop device test: M19 `run.ts` pushing lines without them.
+  - Killed by the runner's shape test (as root): M20 Claude's `tool_call` matcher matching
+    nothing (it survived the old `toContain`).
+  - Killed by the frames test (as root, by its timeout: the loop never ends): M21 `fitted`
+    keeping `kept` past an empty head.
 
 ## Owed
 
 - [ ] live: the route probe's next template run, once a template build carries this branch's
   probe and its pin follows, reads Claude Code's answer from its real CLI's assistant events
-  and its replies' stops as `finished`.
+  and its replies' stops as `finished`; its pair's runner posts a cut head's `kept`.
 - [ ] A Claude Code run is never quiet before its `result`: during a tool's run its last
   event is a partial-message `message_delta`, kind `event`, so the runner's `quiet`
   (`sandbox/runner/runner.ts`) waits a renewal to its edge. Read the record's `finished` word

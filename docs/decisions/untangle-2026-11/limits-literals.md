@@ -248,7 +248,7 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   octets, a list's arity) as a constant the audit's Not caps lists under its kind, or written
   with no figure. Among them, the caps first owed here: `owner/src/export.ts` (128),
   `contract/src/binding.ts` and `owner/src/ledger.ts` (512, one twin of the other),
-  `contract/src/device.ts` (32), `sandbox/runner/core/frames.ts` (128), `owner/src/ledger.ts`
+  `contract/src/device.ts` (32), `owner/src/ledger.ts`
   (a display name's 80, a dead cut), the validators' widths (`contract/src/text.ts`,
   `owner/src/grants.ts`, `owner/src/collections.ts`, `owner/src/policy.ts`,
   `owner/src/sessions.ts`, `doors/src/session.ts`, `contract/src/wake-kinds.ts`),
