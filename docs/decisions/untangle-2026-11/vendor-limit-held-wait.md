@@ -25,11 +25,11 @@ a source at its vendor's limit before the reset.
   a limit's notice by its subject's first characters (`state`, `outdated`, `limitNotice`), an
   event's by its whole cut text (`#keyed`), a sandbox's by its client's id (`forgetSandbox`).
   The widest subject is not one engine's: it is derived from what bounds each part. An agent's
-  id is at most 128 characters (`AGENT_ID`), an outside client's 64 (`HEX64`), an engine's id 64
-  (`SOURCE_ID`), its name a served record's `display_name` (up to 128 by `sources/src/check.ts`,
-  16 among today's: "Google AI Studio"), the credential's words at most 18 ("its plan's
-  sign-in"), and an engine no record serves any more is named by its id twice. So the widest is
-  an unserved 64-character id: 376 characters before the words, which came to 1,132 in all.
+  id is bounded by `AGENT_ID`, an outside client's by `HEX64`, an engine's by `SOURCE_ID`, its
+  name by a served record's `display_name` (`sources/src/check.ts`), the credential's words by
+  the longer of the two, and an engine no record serves any more is named by its id twice. At
+  that width, in a client's sandbox, the holding words overflowed `NOTICE_DETAIL` and the store
+  cut their closing sentences. The derived test (decision 4) is the check, not a count here.
 
 Researched in `ta-work/untangle/vendor-limit-held-wait.research.md`.
 
@@ -69,7 +69,7 @@ Researched in `ta-work/untangle/vendor-limit-held-wait.research.md`.
      the latter also a week after the refusal whatever the reset. Runs started before then, or
      waiting ones no schedule started, may be refused again." Shortened in words, not meaning,
      to fit the widest subject: the test computes the longest notice (1,003 characters at this
-     head, 376 before the words and 627 of them), so no figure here is the check.
+     head), so no figure here is the check.
    - That widest is derived, not picked: `place-rule.test.ts` "is told whole, never cut" builds
      every notice `vendorNotice` tells (exported for it, a pure function) for the agent's and
      an engine's ids at their grammars' widest, a client's id, every served record on each

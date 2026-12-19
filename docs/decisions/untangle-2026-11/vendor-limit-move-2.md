@@ -286,8 +286,8 @@ subscription at its own time, and is held only where nothing else can take it.
    `place-rule.test.ts` holds gains the waiting run: "A run started before then, or a
    waiting one no other can take, may be refused again." Each stays under the notice's
    1,024 characters (`NOTICE_DETAIL`). (Corrected by `vendor-limit-held-wait.md` decision 4:
-   the holding words did not fit for the longest subject, and now say a schedule's waiting
-   run starts at the reset.)
+   the holding words did not fit the widest subject, which its derived test computes, and now
+   say a schedule's waiting run starts at the reset.)
 4. **Migration 55**: every cron whose last error is the old hold's text is due since it was made
    (`next_at = created_at`, a constant: no seed reads a clock), so its next fire decides it. A
    one-off the old hold moved keeps its time, as the new hold would move it. It adds
