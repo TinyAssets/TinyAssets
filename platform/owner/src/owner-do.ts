@@ -190,9 +190,9 @@ import { Signins, signinsDoors } from "./signins";
 import { packagesDoors } from "./packages";
 import { Starter, starterDoors } from "./starter";
 import { carried } from "./starter-package";
-import { migrate } from "../../contract/src/migrate";
+import { appliedVersion, migrate } from "../../contract/src/migrate";
 import { Archive } from "./archive";
-import { MIGRATIONS } from "./schema";
+import { MIGRATIONS, unforwardable } from "./schema";
 import LOCK from "../migrations.json" with { type: "json" };
 import { Backups } from "./backup";
 import { OpenExports } from "./open-exports";
@@ -773,9 +773,13 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
           });
         }
       });
-      // Quiet: what a migration changes of a generation from before it is the migration's
-      // `FORWARD` entry's to say (`backup.ts` `currentAt`).
-      await this.#quiet(() => migrate(storage, MIGRATIONS, LOCK));
+      // A migration that changes an exported table (its `FORWARD` entry) changes what every
+      // generation from before it holds: the unit that applies one is the owner's change, from
+      // which such a generation stands `RESTORABLE_LIFE_S` (`backup.ts`). Any other leaves
+      // each of their lines as it was: its unit is quiet.
+      const unit = unforwardable(appliedVersion(storage.sql)) === null
+        ? <T>(act: () => T) => this.#quiet(act) : write;
+      await unit(() => migrate(storage, MIGRATIONS, LOCK));
       // This code may be a new deploy's: its records and orders (`objectStarted`), and its
       // models read's code and source records, which a connection's blob is brought forward
       // to (`readCodeMoved`).

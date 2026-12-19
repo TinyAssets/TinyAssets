@@ -10,7 +10,8 @@
  * (`schedule.ts`): no platform cron looks at every owner.
  *
  * - **Only on change.** Every write unit of the object that changed a row, but a quiet one
- *   (this lane's own, an export's bookkeeping, a session's renewal, a migration: `gate.ts`),
+ *   (this lane's own, an export's bookkeeping, a session's renewal, a migration that changes
+ *   no exported table: `gate.ts`),
  *   marks each generation with no change yet changed (`mark`, `changed_at`): a generation
  *   begun since has none, and no begin clears a mark, so a given-up one leaves the newest
  *   marked. While the newest still is the owner, unmarked and loadable by a restore
@@ -320,11 +321,12 @@ function restorableAt(row: GenerationRow, now: number): boolean {
 
 /**
  * Whether finished generation `row` still is the owner at `now`: nothing it holds changed
- * since it began (`changed_at`), and a restore loads it (`restorableAt`). What a migration
- * since changed of it is the second's to say: one that changes an exported table refuses every
- * generation from before it (`schema.ts` `FORWARD`), and one that changes none leaves each of
- * its lines as it was. An export reuses only such a one (`forExport`), and the lane makes a
- * fresh one while the newest is not (`next`, `#run`).
+ * since it began (`changed_at`), and a restore loads it (`restorableAt`). A migration that
+ * changes an exported table (`schema.ts` `FORWARD`) fails both: the start that applies it
+ * marks the owner changed (`owner-do.ts`), so its age also bounds how long such a generation
+ * stands (`wholeAt`); one that changes none leaves each of its lines as it was. An export
+ * reuses only such a one (`forExport`), and the lane makes a fresh one while the newest is not
+ * (`next`, `#run`).
  */
 function currentAt(row: GenerationRow | undefined, now: number): row is GenerationRow {
   return row !== undefined && row.changed_at === null && restorableAt(row, now);

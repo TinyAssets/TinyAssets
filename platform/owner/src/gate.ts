@@ -21,7 +21,7 @@
  * by `changed`: the owner is marked changed for the nightly manifest (`backup.ts` `mark`); one
  * whose statements changed nothing is not. A `quiet` unit is one that changes nothing a
  * manifest holds: the export's and the manifest's own bookkeeping, a session's renewal, and
- * the object's own at its start (`owner-do.ts`); it marks nothing.
+ * a migration that changes no exported table (`owner-do.ts`); it marks nothing.
  */
 import { slotBusy, slotted, type SlotPool } from "../../contract/src/slots";
 

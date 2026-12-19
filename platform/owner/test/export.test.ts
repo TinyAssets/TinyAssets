@@ -17,7 +17,8 @@ import { PLATFORM_ONLY } from "../src/admission";
 import { Refusal } from "../../contract/src/refusal";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import {
-  GENERATION_SIZES, MANIFEST_BUSY_RETRY_S, MANIFEST_CEILING, MANIFEST_CONTINUE_S, spread,
+  GENERATION_SIZES, MANIFEST_BUSY_RETRY_S, MANIFEST_CEILING, MANIFEST_CONTINUE_S,
+  RESTORABLE_LIFE_S, spread,
 } from "../src/backup";
 import {
   BURST_UNITS, OWNER_POOL_UNITS, OWNER_RESERVE_UNITS, ownerSlots, SHIP_UNITS,
@@ -1151,4 +1152,44 @@ describe("a generation once the object starts again", () => {
     expect(newest["gen"]).not.toBe(old.gen);
     expect(await restorable(o, newest["gen"] as string)).toBe(true);
   });
+
+  /** One lane pass now whose generation's parts R2 refuses: no replacement finishes. */
+  const failingPass = (o: Owner) => runInDurableObject(o.stub, (_instance: OwnerDO, state) =>
+    storesOn(state, through({ putManifestPart: () => Promise.reject(new Error("R2 down")) }))
+      .backups.run(clock(), Date.now() + 60_000));
+
+  /**
+   * An owner's generation from before the newest migration that changes an exported table,
+   * read by an export first if `read`, the object then started across that migration: the
+   * change its start made is the owner's, from then on.
+   */
+  async function acrossRefusal(read: boolean) {
+    const o = await owner();
+    await write(o, `${W}/one.txt`, filled(10, 1));
+    const gen = read ? (await exportedWhole(o)).gen : (await generate(o.stub)).gen;
+    await startedFrom(o, FORWARD.findLastIndex((why) => why !== null));
+    const [{ changed_at: changed }] = await sqlIn(o.stub,
+      "SELECT changed_at FROM owner_backups WHERE gen = ?", gen) as [{ changed_at: number }];
+    expect(changed).not.toBeNull();
+    return { o, gen, ns: await nsOf(o), ends: changed + RESTORABLE_LIFE_S };
+  }
+
+  for (const read of [false, true]) {
+    it(`whose rows a migration changed, goes ${read ? "though an export read it" : "idle"} ` +
+       "once that change is RESTORABLE_LIFE_S old, while no replacement can finish",
+       async () => {
+      const { o, gen, ns, ends } = await acrossRefusal(read);
+      vi.useFakeTimers({ toFake: ["Date"], now: (ends - 60) * 1000 });
+      await failingPass(o);
+      expect(await sqlIn(o.stub, "SELECT gen FROM owner_backups WHERE gen = ?", gen))
+        .toEqual([{ gen }]);
+      vi.setSystemTime((ends + 1) * 1000);
+      await failingPass(o);
+      // The one it tried stands unfinished; the old one, its row and every object, is gone.
+      expect(await sqlIn(o.stub, "SELECT state FROM owner_backups"))
+        .toEqual([{ state: "writing" }]);
+      expect(await env.FILES.getManifestRoot(ns, gen)).toBeNull();
+      expect(await objectsOf(ns, gen)).toEqual([]);
+    });
+  }
 });
