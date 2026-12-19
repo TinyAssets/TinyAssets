@@ -35,19 +35,29 @@ The whole research, with file and line for each claim:
    `Dropped` is `never` again: the step a leaving door takes stays, with no door in it.
 2. **`Grants.forgetRevoked`, its handler, `ForgetRequest` and `MAX_FORGET` go**, and the
    audit's `MAX_FORGET` row with them.
-3. **The one lift of an MCP revoke is named where the module says how a revoke ends**: the
-   grants module's header says the owner lifts it by setting the grant again (`set`), which
-   keeps its fence, and the row is forgotten only past the revoked bound. `forgetKey`'s doc and
-   its refusal say the same: "only the owner lifts an MCP client's revoke, by setting its grant
-   again".
-4. **The proofs move, none is lost.** The eviction test now holds the fence it moves: exactly
-   the forgotten revoke's time, a pre-revoke or unknown sign-in refused, a sign-in after it
-   recorded `full`. The fence's newest-wins test deletes around the module. The held-row test
-   goes through `grantForget` of a revoked API key a held registration holds. The door's own
-   tests go: the session-only test, the 1-to-100 test and the three widening-proof entries.
-5. **The `limits` row** stays owed on the four sibling lines in `limits-guard.md`'s Owed; its
-   state names four caps and no longer this branch. No row changes state, so
-   `commitments-table.md` decision 3's counts stand.
+3. **The two ends of an MCP revoke are named where the module says how a revoke ends**
+   (review 6421978978): the owner sets the grant again (`set`), which keeps its fence; or the
+   revoked bound forgets the row as the oldest revoke past it (`evictRevoked`), which moves the
+   owner-wide fence. After either, only a sign-in after the revoke is admitted. The grants
+   module's header and `forgetKey`'s doc say so, and its refusal: "an MCP client's revoke ends
+   only by the owner setting its grant again, or by the revoked bound".
+4. **The proofs move.** The eviction test now holds the fence it moves: exactly the forgotten
+   revoke's time, a pre-revoke or unknown sign-in refused, a sign-in after it recorded `full`.
+   The fence's newest-wins test deletes around the module. The held-row test goes through
+   `grantForget` of a revoked API key a held registration holds. The door's own tests go: the
+   session-only test, the 1-to-100 test and the three widening-proof entries. One proof was lost
+   at first (review 6421978978): `#forget`'s refusal of a row an agent holds was reached only
+   through the door. No path that stays reaches it: every revoke removes an API key's agents
+   (`clientGone`), the binder's forget takes only an API key's row, and the bound passes only
+   rows no agent holds. So the branch goes, and the held-row test now shows a revoke taking its
+   key's agent. The schema still refuses deleting a row an agent holds
+   (`outside_clients_kept`), which the same test asserts. A held registration can outlast a
+   revoke (a restore's fence revokes without ending cards), so that check stays.
+5. **`#forget` takes no session** (review 6421978978): with the door gone, both its callers (the
+   binder's forget and the bound) passed `null`, so its receipt writes `session_id: null` itself.
+6. **The `limits` row** stays owed on the three sibling lines still open in `limits-guard.md`'s
+   Owed (`untangle/inbound-agent-width` landed first); its state names three caps and no longer
+   this branch. No row changes state, so `commitments-table.md` decision 3's counts stand.
 
 ## As built
 
@@ -55,7 +65,9 @@ The whole research, with file and line for each claim:
   `platform/contract/src/requests.ts`, `platform/owner/src/door-map.ts`: regenerated.
   `platform/contract/src/owner-doors.ts`: `Dropped = never`.
 - `platform/owner/src/grants.ts`: `MAX_FORGET`, `forgetRevoked`, `ForgetRequest` and the
-  `grantForgetRevoked` handler gone; the header, `forgetKey`'s doc and its refusal rewritten.
+  `grantForgetRevoked` handler gone; the header, `forgetKey`'s doc and its refusal rewritten;
+  `#forget` without its session and its agents check; the orphaned `outside_revoke` doc moved
+  onto `revoke`, which it describes (found pre-existing by review 6421978978, Fact 17).
 - `platform/owner/test/grants.test.ts`, `platform/owner/test/proofs.test.ts`: as decision 4.
 - `openspec/changes/clean-sheet-platform/limits-audit.md`: the `MAX_FORGET` row gone.
 - `docs/commitments.md`: the `limits` row's state. `uncalled-doors.md`: its line ticked.
@@ -81,9 +93,16 @@ Each run once on this branch, restored with `sed`, the file's hash compared befo
   listed as no cap".
 - The owner's step row back alone: fails `owner/guards/doors.test.ts`, "the door table is
   broken: grantForgetRevoked: the steps of no door".
+- Review 6421978978's round: the refusal worded "only the owner lifts an MCP client's
+  revoke, by" again fails `never lets the binder's forget lift an MCP revoke`, "expected 'only
+  the owner lifts an MCP client's…' to be 'an MCP client's revoke ends only by …'";
+  `#forget`'s held check off (`row.held < 0`) fails `never forgets a revoked row an agent or
+  stamped work holds`, the delete trigger's refusal in place of the hold's; a revoke keeping its
+  key's agents (`removeKeyAgents` commented out in `client-gone.ts`) fails the same test,
+  "expected 1 to be +0".
 - The fence trigger's `MAX` taken out: not mutable. The trigger is in migration 1, and an
   applied migration whose text changed refuses to run, so every test fails before this one.
 
 ## Owed
 
-None. The `limits` row stays owed on `limits-guard.md`'s four open lines.
+None. The `limits` row stays owed on `limits-guard.md`'s three open lines.

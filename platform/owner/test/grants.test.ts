@@ -592,7 +592,7 @@ describe("every door admits an outside client against its grant", () => {
   });
 });
 
-describe("only the owner's own act lifts a revoke", () => {
+describe("a revoke ends only by the owner's set or the revoked bound", () => {
   const DAY = 86_400;
   const MONTH = 30 * DAY;
   /** Revoke `origin` at `at` around the doors, as an old revoke would stand. */
@@ -632,7 +632,8 @@ describe("only the owner's own act lifts a revoke", () => {
     await r.stub.outsideAgents(r.bind(CHATGPT, { authenticated_at: signedBefore }));
     await revokedAt(r, CHATGPT, t - MONTH - 60);
     expect((await failure(() => r.stub.grantForget(r.bind(null), { client: CHATGPT.client })))
-      .message).toBe("only the owner lifts an MCP client's revoke, by setting its grant again");
+      .message).toBe("an MCP client's revoke ends only by the owner setting its grant again, " +
+                     "or by the revoked bound");
     expect((await clients(r)).map((c) => [c.client, c.mode])).toEqual([[CHATGPT.client, "revoked"]]);
     expect((await failure(() => r.stub.outsideAgents(
       r.bind(CHATGPT, { authenticated_at: signedBefore })))).message).toBe("outside client revoked");
@@ -645,13 +646,21 @@ describe("only the owner's own act lifts a revoke", () => {
     await expect(r.sql("DELETE FROM outside_clients WHERE client = ?", MUSE.client))
       .rejects.toThrow(/never deleted/);
     await r.stub.deleteAgent(r.session(null), { agent_id: muse });
-    // The binder's forget of a deleted key is the one door that names the row it forgets.
-    const { origin } = await r.keyed("0123456789abcdef");
+    // The binder's forget of a deleted key is the one door that names the row it forgets. Its
+    // key's agent goes with the revoke, so that forget never meets an agent's hold.
+    const { origin, source } = await r.keyed("0123456789abcdef");
+    const { card_id, digest } = await r.stub.registerPropose(r.bind(origin, { source }),
+      { display_name: "Night", delivery_method: "pull" });
+    await r.stub.registerAgent(r.session(null), { card_id, digest });
+    const agents = async () => (await r.sql("SELECT agents FROM outside_clients WHERE client = ?",
+                                            origin.client))[0]!["agents"];
+    expect(await agents()).toBe(1);
     await r.stub.grantRevoke(r.bind(null), { client: origin.client });
+    expect(await agents()).toBe(0);
     await r.sql("UPDATE outside_clients SET held = 1 WHERE client = ?", origin.client);
     const forget = () => r.stub.grantForget(r.bind(null), { client: origin.client });
     expect((await failure(forget)).message)
-      .toBe("an agent or a held registration still holds this client's grant");
+      .toBe("a held registration still holds this client's grant");
     await r.sql("UPDATE outside_clients SET held = 0 WHERE client = ?", origin.client);
     expect(await forget()).toEqual({ client: origin.client, forgotten: true });
   });
