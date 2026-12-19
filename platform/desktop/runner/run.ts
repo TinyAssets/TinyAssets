@@ -37,7 +37,6 @@
  */
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { createInterface } from "node:readline";
 
 import {
   FRAME_UNITS_MAX, readEvent, type RunRefusalCode, SESSION_ID,
@@ -78,9 +77,8 @@ import {
   dropHome, homeOf, keepHome, makeHome, readJson, record, type SessionHome, sortedWalk, storeDir,
   storeHome, systemOf, withLocked,
 } from "../../sandbox/runner/core/session.ts";
-import {
-  type Bounded, KILL_GRACE_MS, KILLED_BY_TERM, spawnBounded,
-} from "../../sandbox/runner/core/spawn.ts";
+import { spawnFollowed, stdoutOf } from "../../sandbox/runner/core/follow.ts";
+import { type Bounded, KILL_GRACE_MS, KILLED_BY_TERM } from "../../sandbox/runner/core/spawn.ts";
 import {
   fetchSessions, heldOf, type Mirror, openMirror, type Place, reportSync, type SessionSource,
   reportUnremoved, sessionsIn, sessionsOut, stageSessions, storeResume, SyncClient, SyncFenced,
@@ -270,9 +268,10 @@ async function endGroup(record: string): Promise<boolean> {
  * `RunnerHost`), so each other key run's home here is a stopped runner's. Its CLI may outlive
  * it (in a process group of its own, `spawnBounded`), so each CLI a stopped runner named
  * (`cliRecord`) is ended first (`endGroup`), its last write in its home before the home is
- * kept back. One not shown to be ended (`groupLeft`'s `unknown`) is never signalled: its home
- * and its record stay, said loudly, for the next run's staging or open to take once nothing
- * of its group is left (the next boot's at the latest), and its sessions stay owed till then,
+ * kept back, and its stdout's file (`stdoutOf`) goes with its record. One not shown to be
+ * ended (`groupLeft`'s `unknown`) is never signalled: its home, its record and its stdout's
+ * file stay, said loudly, for the next run's staging or open to take once nothing of its
+ * group is left (the next boot's at the latest), and its sessions stay owed till then,
  * since its home holds them (`unkept`). A runner killed between its CLI's spawn and its
  * record (a few calls with no await) leaves that CLI unnamed, and its home is kept back under
  * it. A secret goes back only by `keepHome`'s compare-and-swap, so a stale copy never wins (a
@@ -289,6 +288,7 @@ export async function reclaimHomes(layout: DeviceLayout,
       continue;
     }
     if (await endGroup(`${clis}/${run}`)) {
+      remove(stdoutOf(layout, run));
       remove(`${clis}/${run}`);
     } else {
       left.add(run);
@@ -876,10 +876,16 @@ export class DeviceRun {
    * its exit.
    */
   async #spawn(call: Invocation, rec: Served, reach: Reach): Promise<number> {
-    const cli = spawnBounded(this.#confined(reach, call.argv), {
-      cwd: call.cwd, env: call.env,
-      stdio: [call.stdin === null ? "ignore" : "pipe", "pipe", "pipe"] },
-    Number.POSITIVE_INFINITY);
+    const cli = spawnFollowed(this.#confined(reach, call.argv), {
+      cwd: call.cwd, env: call.env, stdin: call.stdin === null ? "ignore" : "pipe" },
+    Number.POSITIVE_INFINITY, stdoutOf(this.#place.layout, this.start.run), (line) => {
+      if (line.trim() !== "") {
+        const event = lineEvent(line);
+        this.outbox.push(event);
+        const { session_id } = readEvent(rec.cli.engine.events, event);
+        this.#owing = Promise.all([this.#owing, this.#owe(rec, session_id)]);
+      }
+    });
     // Named at once, with no await before it, so a runner stopped from here on leaves it named
     // for the next to end (`reclaimHomes`); a spawn that failed has no process to name.
     this.#cli = cli;
@@ -892,10 +898,9 @@ export class DeviceRun {
       }
     } catch (error) {
       // Unnamed, it would outlive a stopped runner unseen, and a key run's home would be kept
-      // back under it: it is stopped, its output let run out so its close comes, and its end
+      // back under it: it is stopped, its stderr let run out so its close comes, and its end
       // awaited before the run's.
       cli.child.stdin?.on("error", () => undefined);
-      cli.child.stdout?.resume();
       cli.child.stderr?.resume();
       cli.stop();
       await cli.exit.catch(() => undefined);
@@ -913,14 +918,6 @@ export class DeviceRun {
     cli.child.stderr!.on("data", (data: Buffer) => {
       // Its tail, as much as one frame shows (`FRAME_UNITS_MAX`; the frame cuts the rest).
       stderr = (stderr + data.toString("utf8")).slice(-FRAME_UNITS_MAX);
-    });
-    createInterface({ input: cli.child.stdout! }).on("line", (line) => {
-      if (line.trim() !== "") {
-        const event = lineEvent(line);
-        this.outbox.push(event);
-        const { session_id } = readEvent(rec.cli.engine.events, event);
-        this.#owing = Promise.all([this.#owing, this.#owe(rec, session_id)]);
-      }
     });
     const code = await cli.exit;
     remove(named);

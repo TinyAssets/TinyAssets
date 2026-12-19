@@ -2189,7 +2189,12 @@ describe("the route probe", () => {
       url: "{argv:model_providers.tinyassets.base_url}/responses",
       headers: { authorization: "Bearer {env:CODEX_API_KEY}" },
       body: JSON.stringify({ input: CODEX_COMPACT.marker }) }] });
-    box.cli("gemini", { lines: said("gemini"), history: "~/.gemini/tmp/p/chats/session-t-g-1.jsonl",
+    // Its answer past a pipe's buffer before its `result`, its CLI exiting at once as Gemini's
+    // does: whole only as its stdout's file (`core/follow.ts`).
+    const gemini = said("gemini");
+    const long = { type: "message", role: "assistant", content: ` ${"x".repeat(1024 * 1024)}` };
+    box.cli("gemini", { lines: [...gemini.slice(0, -1), long, gemini.at(-1)],
+                        history: "~/.gemini/tmp/p/chats/session-t-g-1.jsonl",
                         ...unheld("gemini"), requests: [...door("gemini", {
       url: "{env:GOOGLE_GEMINI_BASE_URL}v1beta/models/m:generateContent", body: "{history}",
       headers: { "x-goog-api-key": "{env:GEMINI_API_KEY}" } })] });
@@ -3279,6 +3284,20 @@ describe("the posts", () => {
     const reads = cut.map((event) => readEvent(sources.get("pi")!.cli!.engine.events, event));
     expect(reads.map((read) => [read.error, read.text?.value ?? null]))
       .toEqual([["529 overloaded", ""], [null, "all done"]]);
+  });
+
+  it("keeps the whole of a CLI's stream when it exits before its stdout drains, as Gemini's " +
+     "does: its stdout a file the runner follows, gone at the end", async () => {
+    // An answer past what a pipe takes before its writer's exit, then its `result`.
+    const lines = SHAPES["gemini"]!.lines;
+    const long = { type: "message", role: "assistant", content: "x".repeat(4 * 1024 * 1024) };
+    box.cli("gemini", { lines: [...lines.slice(0, -1), long, lines.at(-1)] });
+    const { start, end } = await run("gemini");
+    expect(end).toEqual({ exit_code: 0 });
+    expect(doors.frames().map((event) => String(event["type"]))
+      .filter((type) => !type.startsWith("ta."))).toEqual(
+      ["init", "tool_use", "message", "message", "message", "result"]);
+    expect(existsSync(box.path(`/var/lib/ta/stdout/${start.run}`))).toBe(false);
   });
 
   it("stop the CLI when the object ended the run", { tags: ["large"] }, async () => {

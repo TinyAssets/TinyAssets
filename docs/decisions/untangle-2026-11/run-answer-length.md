@@ -106,9 +106,11 @@ Each was applied alone against the owner runs tests and the sources guards
 - [ ] Claude Code's continued answer: when a continuation after `max_tokens` ends the turn,
   its `result` holds only the last segment, so a run keeps the answer's tail alone; read the
   assistant messages' text instead, researched first (`untangle/claude-cap-continuation`).
-- [ ] Gemini's dropped tail now fails `unfinished` instead of succeeding with its head; keep
+- [x] Gemini's dropped tail now fails `unfinished` instead of succeeding with its head; keep
   the whole answer by giving each CLI's stdout a file the runner follows, which Node writes
   synchronously (the Node note above), researched first (`untangle/cli-stdout-file`).
+  Done in `untangle/cli-stdout-file`: every engine's CLI, at every place, writes its stdout to
+  a file the runner follows (`cli-stdout-file.md`).
 - [ ] Gemini's cap stop after text still settles `succeeded` with its head (Fact 8): read
   its finish reason from its telemetry's `api_response` `finish_reasons` (the Found line
   above), the runner following that file as a second event source the record names, with
