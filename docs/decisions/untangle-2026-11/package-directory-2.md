@@ -163,7 +163,11 @@ outbox, and main's harness names `fake-erasures.ts`).
   config gives it, the ring among them, but ran no postmaster, so an act posting there waited
   out `POST_WAIT_MS` (the wire recorder's `package_list` timed out on it). The real postmaster
   Worker now consumes the ring there as its config says, and the act gets its recipient's
-  answer, as deployed.
+  answer, as deployed. The owner suite keeps its test as the postmaster (the outbox's tests
+  hold a message unanswered), so its recorders play it too: a call still running after 50 ms
+  has each message its outbox holds answered `unavailable` in the recorders' own words
+  (`test/record/support.ts` `answered`), and `packageList` records its post and its answer
+  rather than waiting out `POST_WAIT_MS` on each line (the rv recorder timed out on it).
 - Fixed, a stale proof: the `postmaster` commitment cited tests of the removed `call`; it now
   cites the queue's.
 - Left, owed: Found 4 and 5 below.
