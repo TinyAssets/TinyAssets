@@ -15,9 +15,13 @@
  *   was cancelled or erased).
  * - **The pairing asked** has no life of its own at the doors, so the app ends it there
  *   (`DEVICE_CANCEL_PATH`) once it is done with it, by its device code, which it keeps in its
- *   own data from the ask on (the code claims nothing without the key): as its pairing ends,
- *   however it ends; at the app's next start, for one a quit or a crash left; and before it
- *   asks another, which waits until the doors take the cancel.
+ *   own data from the ask on (the code claims nothing without the key): as its pairing ends
+ *   without a device kept; at the app's next start, for one a quit or a crash left; and before
+ *   it asks another, which waits until the doors take the cancel. A claim whose answer was
+ *   lost is answered again at the next poll (`untangle-2026-11/pairing-claim-retry.md`), and a
+ *   cancel of a claimed pairing revokes the device it made, so ending one is never a stray
+ *   computer left behind. Once the device is kept, the record is forgotten, never ended: its
+ *   device's first attach ends it at the doors (as one beside a kept device at the start).
  * - **The key** is kept where its store keeps it (`store.ts`): by the protected install's
  *   helper, root's alone, where one runs; else only in the operating system's keychain
  *   (`keychain.ts`), as the sign-in is: a computer with neither cannot be paired, since a key
@@ -156,11 +160,14 @@ export interface Replacing {
 }
 
 /** A helper's claim's answer, as the pairing takes it: the device, or why not. */
-async function claimed(claim: Promise<Device | { said: string }>, signal: AbortSignal):
-    Promise<Device> {
+async function claimed(claim: Promise<Device | { error: string } | { said: string }>,
+                       signal: AbortSignal): Promise<Device> {
   const answer = await Promise.race([claim, new Promise<never>((_resolve, reject) =>
     signal.addEventListener("abort", () => reject(new PairingFailed("The pairing was cancelled.")),
                             { once: true }))]);
+  if ("error" in answer) {
+    throw new PairingFailed(refused(answer.error));
+  }
   if ("said" in answer) {
     throw new PairingFailed(`The protected copy could not claim the pairing: ${answer.said}.`);
   }
@@ -186,9 +193,17 @@ interface Paired {
   mine: number | null;
 }
 
-const GONE = "This pairing has ended, and this computer is not paired. Pair again. Under Your " +
-  "computers in TinyAssets, remove any computer you do not know, or one with this computer's " +
-  "name that was never seen.";
+/**
+ * What the window says when the doors refuse a claim, the app's own poll's or the helper's,
+ * by their `error`. A pairing gone made no device this computer lacks (a lost answer is
+ * answered again), so there is nothing to remove.
+ */
+function refused(error: string): string {
+  return error === PAIR_STATES.denied ? "The pairing was refused in TinyAssets."
+    : error === PAIR_STATES.expired ? "This pairing has ended, and this computer is not " +
+      "paired. Pair again."
+      : `TinyAssets refused the pairing: ${error}.`;
+}
 
 export class Pairing extends EventEmitter<{ changed: [] }> {
   /** Whether this computer has a keychain, or a helper, to keep a device key in. */
@@ -229,7 +244,13 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   static async open(store: DeviceStore, owner: Owner, asking: string,
                     replacing: Replacing | null = null): Promise<Pairing> {
     const pairing = await Pairing.#opened(store, owner, asking, replacing);
-    void pairing.#end();
+    // A record beside a kept device is the pairing that made it, a quit or a crash between
+    // its keep and its forget: forgotten, since ending it would revoke that device.
+    if (pairing.paired) {
+      await pairing.#claimedKept();
+    } else {
+      void pairing.#end();
+    }
     return pairing;
   }
 
@@ -261,6 +282,14 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
         error instanceof Error ? error.message : String(error)}`);
     });
     return end;
+  }
+
+  /**
+   * The record of the pairing whose device is kept forgotten, never ended at the doors, which
+   * would revoke that device: the device's first attach ends its pairing there.
+   */
+  async #claimedKept(): Promise<void> {
+    await rm(this.#asking, { force: true });
   }
 
   /**
@@ -316,7 +345,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
    * Pair this computer: end the pairing it asked last, ask, open the owner's browser on the
    * code, and poll until the owner answers. Resolves once paired; a refusal, a pairing gone or
    * a cancel is a `PairingFailed`. A pairing already under way, or a computer already paired,
-   * is left as it is. However it ends, its pairing is ended at the doors.
+   * is left as it is. Unless its device is kept, its pairing is ended at the doors.
    */
   async pair(): Promise<void> {
     if (!this.keychain) {
@@ -366,6 +395,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
       const device = own !== null ? await this.#poll(asked, own.privateKey, cancel.signal)
         : await claimed(this.#store.claim!(asked), cancel.signal);
       this.#attach(device, await this.#store.keep(device), signIn);
+      await this.#claimedKept();
       if (replacing !== null) {
         // Its old key opens nothing now: the keychain's copy goes too.
         this.#replacing = null;
@@ -464,11 +494,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
                claimed_at: Date.now() };
     }
     const error = body["error"];
-    throw new PairingFailed(error === PAIR_STATES.denied
-      ? "The pairing was refused in TinyAssets."
-      : error === PAIR_STATES.expired ? GONE
-        : `TinyAssets refused the pairing: ${typeof error === "string" ? error
-          : `status ${status}`}.`);
+    throw new PairingFailed(refused(typeof error === "string" ? error : `status ${status}`));
   }
 
   /**

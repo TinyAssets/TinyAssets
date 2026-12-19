@@ -4038,6 +4038,25 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "CHECK (replaces IS NULL OR (length(replaces) = 16 AND replaces NOT GLOB " +
       "'*[^0-9a-f]*')))",
   ]),
+  // 55 (`devices.ts`; `untangle-2026-11/pairing-claim-retry.md`): a claimed pairing stays,
+  // naming the device its claim made, until that device's first attach, its removal or its
+  // cancel, so a claim whose answer was lost is answered again. The table is never exported,
+  // so it is made again empty, as at 54: a pairing in flight at the migration is gone, its
+  // device hearing `expired_token`, and its owner pairs it again.
+  Object.freeze([
+    "DROP TABLE device_pairings",
+    "CREATE TABLE device_pairings (code TEXT PRIMARY KEY CHECK (length(code) = 64 AND code " +
+      "NOT GLOB '*[^0-9a-f]*'), user_code TEXT NOT NULL UNIQUE CHECK (length(user_code) = 8 " +
+      "AND user_code NOT GLOB '*[^BCDFGHJKLMNPQRSTVWXZ]*'), name TEXT NOT NULL CHECK " +
+      "(length(name) BETWEEN 1 AND 80), os TEXT NOT NULL CHECK (os IN ('macos', " +
+      "'windows', 'linux')), state TEXT NOT NULL CHECK (state IN ('pending', 'approved', " +
+      "'denied', 'claimed')), created_at INTEGER NOT NULL, polled_at REAL, interval INTEGER " +
+      "NOT NULL CHECK (interval >= 1), key TEXT NOT NULL CHECK (length(key) = 43 AND key NOT " +
+      "GLOB '*[^A-Za-z0-9_-]*'), helper INTEGER NOT NULL CHECK (helper IN (0, 1)), replaces " +
+      "TEXT CHECK (replaces IS NULL OR (length(replaces) = 16 AND replaces NOT GLOB " +
+      "'*[^0-9a-f]*')), device TEXT CHECK ((device IS NULL) = (state != 'claimed') AND " +
+      "(device IS NULL OR (length(device) = 16 AND device NOT GLOB '*[^0-9a-f]*'))))",
+  ]),
 ]);
 
 /**
@@ -4263,6 +4282,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   RUNS_MOVED,  // 52
   AGENTS_WIDENED,  // 53
   null,  // 54
+  null,  // 55
 ]);
 
 /**

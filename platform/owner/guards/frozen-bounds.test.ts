@@ -222,7 +222,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
   EGRESS_PATH_MAX: TABLE("egress_reservations", (n) => `length(path) BETWEEN 1 AND ${n} AND`),
   KEY_NAME_MAX: [...TABLE("owner_keys", (n) => `length(name) BETWEEN 1 AND ${n})`),
                  ...TABLE("devices", (n) => `length(name) BETWEEN 1 AND ${n})`),
-                 ...MADE("device_pairings", 2, (n) => `length(name) BETWEEN 1 AND ${n})`)],
+                 ...MADE("device_pairings", 3, (n) => `length(name) BETWEEN 1 AND ${n})`)],
   INBOUND_SECRET_MAX: MADE("inbound_bindings", 2, (n) => `length(secret) <= ${n})`),
   INBOUND_ROUTE_MAX: MADE("inbound_bindings", 2, (n) => `length(route) <= ${n})`),
   NOTICE_DETAIL: [...TABLE("owner_notices", (n) => `length(detail) <= ${n})`),
@@ -255,7 +255,8 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  * - 16 a generation's id (a generation's row, and a restore's twice over: its own and the
  *   one its pin wrote, in migrations 10, 11 and 14), a key id and a readable id (a device's
  *   key id twice more in migration 42: its helper's row, and the device a pairing replaces,
- *   and once more in migration 49's `device_syncs`),
+ *   once more in migration 49's `device_syncs`, and twice in migration 55's pairings: the
+ *   device a pairing replaces, and the device its claim made),
  *   35 a sign-in's id (`si_` and 32 hex)
  *   and 36 a subscription's (`sub_` and 32 hex): ids' lengths, which their grammars hold;
  *   36 also a collection deletion's four numbers in its charge (`collection_erasures`);
@@ -269,7 +270,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  *   gave its agent, which migration 53's drops (an agent id's is `AGENT_ID`'s alone): frozen
  *   text.
  */
-const SHARED: Values = Object.freeze({ 16: 14, 35: 1, 36: 13, 64: 310, 256: 12, 1000: 8,
+const SHARED: Values = Object.freeze({ 16: 16, 35: 1, 36: 13, 64: 311, 256: 12, 1000: 8,
                                        1024: 9, 2048: 1, 4096: 356 });
 
 /**
@@ -504,7 +505,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(854);
+    expect(places).toBe(855);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

@@ -58,7 +58,7 @@ import type { Duplex } from "node:stream";
 
 import {
   claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, devicePoll, helperFingerprint,
-  grantedFolders, type InstallState, PAIR_STATES, REPORT_SIGNATURE_HEADER, reportMessage, runCount,
+  grantedFolders, type InstallState, REPORT_SIGNATURE_HEADER, reportMessage, runCount,
   runsAtOnce,
 } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
@@ -460,7 +460,8 @@ export class Helper {
    * The pairing of `ask.device_code`, which the app asked with this helper's key, claimed by
    * the helper itself: polled at the app's `interval` (`devicePoll`), each poll with its proof
    * over the pairing's code hash, until it is answered. Its key is kept here alone; the client
-   * is told the device, or why not.
+   * is told the device, or the doors' `error` (RFC 8628's state, or their refusal), or why the
+   * helper itself did not claim it (`said`).
    *
    * One at a time: a new claim, or a `cancel`, ends the one under way before its next poll, so
    * the pairing it was polling is polled no more, and an approval of it that comes later
@@ -502,9 +503,9 @@ export class Helper {
       }
       return { ok: true, paired: { device_id: id, name, claimed_at: device.claimed_at } };
     }
-    return { ok: false, said: error === PAIR_STATES.expired
-      ? "the pairing has ended"
-      : typeof error === "string" ? error : "the claim was refused" };
+    // The doors' own word, which the app says as it says its own poll's (`pairing.ts`).
+    return typeof error === "string" ? { ok: false, error }
+      : { ok: false, said: "the claim was refused" };
   }
 
   /**

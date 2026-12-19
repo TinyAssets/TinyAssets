@@ -134,7 +134,7 @@ describe("a device's pairing", () => {
     expect(await (await poll(asked)).json()).toEqual({ error: PAIR_STATES.slow });
   });
 
-  it("is approved only in the owner's session, and its key is handed once", async () => {
+  it("is approved only in the owner's session, and its key is handed once a poll", async () => {
     const app = await signInApp({ owner: owner() });
     const asked = await pair(app);
     // The desktop app's own token carries no session: it cannot approve its own pairing.
@@ -149,7 +149,6 @@ describe("a device's pairing", () => {
     const device = await claimed.json<{ device_key: string; device_id: string; name: string }>();
     expect(device.device_key).toMatch(/^ta_key_[0-9a-f]{16}_[A-Za-z0-9_-]{43}$/);
     expect(device.name).toBe("Studio Mac");
-    expect(await (await poll(asked)).json()).toEqual({ error: PAIR_STATES.expired });
     expect((await devices(app)).devices).toEqual([expect.objectContaining({
       device_id: device.device_id, name: "Studio Mac", os: "macos", present: false })]);
     // A device's key is no API key: `/api` refuses it.
@@ -158,6 +157,46 @@ describe("a device's pairing", () => {
                                  "Content-Type": "application/json" },
       body: JSON.stringify({ path: "/workspace" }) }));
     expect(api.status).not.toBe(200);
+  });
+
+  it("answers a claim whose answer was lost again, to its key's proof alone: the same device, " +
+     "a new secret, the lost one opening nothing, until the device attaches", async () => {
+    const app = await signInApp({ owner: owner() });
+    const asked = await pair(app);
+    expect((await answer(app, asked.user_code, true)).status).toBe(200);
+    const lost = await (await poll(asked))
+      .json<{ device_key: string; device_id: string; name: string }>();
+    const retried = await poll(asked);
+    expect(retried.status).toBe(200);
+    const device = await retried.json<{ device_key: string; device_id: string; name: string }>();
+    expect(device).toEqual({ device_key: expect.stringMatching(
+      new RegExp(`^ta_key_${lost.device_id}_[A-Za-z0-9_-]{43}$`)) as string,
+                             device_id: lost.device_id, name: "Studio Mac" });
+    expect(device.device_key).not.toBe(lost.device_key);
+    expect((await devices(app)).devices.map((one) => one.device_id)).toEqual([lost.device_id]);
+    // Another key's proof is no retry.
+    expect((await pairPoll(asked.device_code, await deviceKey())).status).toBe(400);
+    // The lost secret opens nothing; the one answered last attaches, and then nothing is left
+    // to answer again.
+    expect(await refused(await open(lost.device_key))).toBe(DEVICE_CLOSE.unknown[0]);
+    const socket = link(await open(device.device_key));
+    await until(() => socket.seen.length > 0, "the attached frame");
+    expect(await (await poll(asked)).json()).toEqual({ error: PAIR_STATES.expired });
+    const attached = link(await open(device.device_key));
+    await until(() => attached.seen.length > 0, "the attached frame");
+  });
+
+  it("revokes, at its device's cancel, the device a claimed pairing made whose answer was " +
+     "lost, its key's entry deleted", async () => {
+    const app = await signInApp({ owner: owner() });
+    const asked = await pair(app);
+    expect((await answer(app, asked.user_code, true)).status).toBe(200);
+    const lost = await (await poll(asked)).json<{ device_key: string; device_id: string }>();
+    const cancelled = await cancel(asked.device_code);
+    expect([cancelled.status, await cancelled.json()]).toEqual([200, {}]);
+    expect((await devices(app)).devices).toEqual([]);
+    expect(await env.DIRECTORY.get(`k:${lost.device_id}`)).toBeNull();
+    expect(await (await poll(asked)).json()).toEqual({ error: PAIR_STATES.expired });
   });
 
   it("is denied by the owner, and refuses a code that is not one", async () => {

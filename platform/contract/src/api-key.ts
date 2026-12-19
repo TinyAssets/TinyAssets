@@ -32,9 +32,14 @@ export function secretHash(secret: string): string {
   return sha256Hex(secret);
 }
 
+/** The key of id `keyId` and secret `secret`, as it is presented. */
+export function presentedKey(keyId: string, secret: string): string {
+  return `${PREFIX}${keyId}_${secret}`;
+}
+
 /** A new key: its id, its secret, the key as presented, and its secret's hash. */
 export function newKey(): { keyId: string; secret: string; key: string; hash: string } {
   const keyId = randomHex(8);
   const secret = base64url(crypto.getRandomValues(new Uint8Array(32)));
-  return { keyId, secret, key: `${PREFIX}${keyId}_${secret}`, hash: secretHash(secret) };
+  return { keyId, secret, key: presentedKey(keyId, secret), hash: secretHash(secret) };
 }

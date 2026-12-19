@@ -14,10 +14,15 @@
  *   `devicePairClaim` answers RFC 8628's `authorization_pending`, `slow_down`, `access_denied`
  *   or `expired_token` (the pairing gone; each a `400`, as RFC 8628 §3.5 answers them), or the
  *   device it now is: then the key's directory entry is written, and the key is answered
- *   once, as an API key's is (`api-keys.ts`). A code that does not verify is `invalid_grant`
- *   (RFC 6749 §5.2). A device that gives its pairing up POSTs `{ device_code }` to
- *   `DEVICE_CANCEL_PATH`, and the object's `devicePairCancel` ends it: answered `200` whether
- *   or not it stood, as RFC 7009 §2.2 answers a revocation.
+ *   once, as an API key's is (`api-keys.ts`). A claim whose answer was lost is answered again
+ *   when its device polls again with the same proof: the same device, its id the key's, with
+ *   this poll's secret, its entry written again, so the lost secret opens nothing
+ *   (`untangle-2026-11/pairing-claim-retry.md`). A code that does not verify is
+ *   `invalid_grant` (RFC 6749 §5.2). A device that gives its pairing up POSTs
+ *   `{ device_code }` to `DEVICE_CANCEL_PATH`, and the object's `devicePairCancel` ends it:
+ *   answered `200` whether or not it stood, as RFC 7009 §2.2 answers a revocation; a device a
+ *   claimed one made, which its device never got the key of, is revoked with it, and its key's
+ *   directory entry deleted here.
  * - **The link.** `GET DEVICE_PATH`, a WebSocket upgrade whose bearer is the device's key,
  *   checked as an API key is (`verifiedKey`), forwarded by the binder to the object's
  *   `fetch` (`deviceSocketRequest`). A WebSocket client reads no refused handshake's status
@@ -45,7 +50,7 @@ import {
   DEVICE_CANCEL_PATH, DEVICE_CLOSE, DEVICE_REPORT_MAX, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH,
   REPORT_SIGNATURE_HEADER,
 } from "../../contract/src/device";
-import { newKey } from "../../contract/src/api-key";
+import { newKey, presentedKey } from "../../contract/src/api-key";
 import { keyed } from "../../contract/src/checks";
 import { HEX16 } from "../../contract/src/ids";
 import { sha256Hex } from "../../contract/src/digest";
@@ -167,13 +172,15 @@ async function poll(request: Request, env: DoorsEnv): Promise<Response> {
     if (claimed.state !== "paired") {
       return oauthError(claimed.state);
     }
-    await putKey(env, key.keyId, { o: code.owner, h: key.hash,
-                                   c: Math.floor(Date.now() / 1000) });
+    // The device's id is this poll's key's, or, on a retry, the one its first claim made:
+    // either way this poll's secret is now that key's.
+    const device = claimed.device_id!;
+    await putKey(env, device, { o: code.owner, h: key.hash, c: Math.floor(Date.now() / 1000) });
     // The device it replaced is revoked at the object: its key opens nothing from here on.
     if (claimed.replaced !== undefined) {
       await deleteKey(env, claimed.replaced);
     }
-    return Response.json({ device_key: key.key, device_id: claimed.device_id,
+    return Response.json({ device_key: presentedKey(device, key.secret), device_id: device,
                            name: claimed.name }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const refusal = refusalOf(error);
@@ -201,7 +208,10 @@ async function cancel(request: Request, env: DoorsEnv): Promise<Response> {
   }
   try {
     await ownerRead(env, code.owner);
-    await code.cancel();
+    const ended = await code.cancel();
+    if (ended.revoked !== undefined) {
+      await deleteKey(env, ended.revoked);
+    }
     return Response.json({}, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const refusal = refusalOf(error);
