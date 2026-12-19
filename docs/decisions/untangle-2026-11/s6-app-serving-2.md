@@ -100,7 +100,9 @@ ADR-039 2.19: "published apps never go dark at `routes`").
    - `postmaster.md` decision 3 and its Found line, and `tasks.md` item 16, now say the
      window's `close`, which the checklist runs before `routes`, holds that sender, not a row.
    - The header's "Not rows" line first said the `close` refusal alone stopped the window
-     short of `routes`; it names the checklist's step by hand now (review of 585adbdec).
+     short of `routes`; it names the checklist's step by hand now (review of 585adbdec). The
+     same overstatement in `s6-app-serving.md` decision 1 carries a "Corrected by" note, and
+     `bundle.ts`'s `HELD` comment names the hand step (review 6138a, pre-existing).
    - The `tasks.md` S6 line points at the Owed line below.
 
 ## Checked and left

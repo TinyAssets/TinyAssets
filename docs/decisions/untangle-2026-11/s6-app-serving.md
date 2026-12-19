@@ -54,12 +54,14 @@ The research, with every cite, is the PR body's.
      problem and in its summary as `held`, whenever it meets an owner with a code in
      `survey.ts` `UNSERVED` (`published_app`), imported or excluded alike; `window.sh`'s
      `close` refuses before any job while it stands, in a rehearsal and the window alike, so
-     the window never reaches `routes` past a publisher. (Review 6319079318: an excluded
-     owner skipped `ownerProblems`, so the founder, the likeliest publisher, would have
-     closed the window over their own app's link.) A held owner has no bundle and so no
-     ordinal: the refusal points at the bundle step's `held` counts. `never_admitted` stays
-     out of `UNSERVED`: the old stack never admitted such an owner (`OwnerUnadmitted`), so it
-     serves them nothing to go dark.
+     the window never reaches `routes` past a publisher. (Corrected by
+     `untangle/s6-app-serving-2`, `s6-app-serving-2.md`: the window stops short of `routes` by
+     the checklist's `close`, run by hand before it; no code makes `routes` wait for `close`.)
+     (Review 6319079318: an excluded owner skipped `ownerProblems`, so the founder, the
+     likeliest publisher, would have closed the window over their own app's link.) A held
+     owner has no bundle and so no ordinal: the refusal points at the bundle step's `held`
+     counts. `never_admitted` stays out of `UNSERVED`: the old stack never admitted such an
+     owner (`OwnerUnadmitted`), so it serves them nothing to go dark.
    - An erased or erasing owner is withheld anyway; an excluded owner (the founder's and the
      canary's) starts fresh and is backed up as before, and its published app keeps the close
      shut as any owner's does.
