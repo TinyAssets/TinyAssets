@@ -26,14 +26,13 @@ export const NOTICES_KEPT = 1000;
  */
 export const CUT_SHORT = "… (cut short)";
 
-/** The characters of a text a cut keeps before `CUT_SHORT`. */
-const ROOM = NOTICE_DETAIL - [...CUT_SHORT].length;
-
 /**
- * A subject's words as every notice of it starts, cut or whole: its first `ROOM` characters,
- * so a notice kept by its subject is found by them however its detail was cut.
+ * A subject's words as every notice of it starts, cut or whole: its characters a cut keeps
+ * before `CUT_SHORT`, so a notice kept by its subject is found by them however its detail
+ * was cut.
  */
-const head = (text: string) => [...text].slice(0, ROOM).join("");
+const head = (text: string) =>
+  [...text].slice(0, NOTICE_DETAIL - [...CUT_SHORT].length).join("");
 
 /** Text as a notice's text column holds it: whole within `NOTICE_DETAIL`, else marked cut. */
 const cut = (text: string) =>
