@@ -28,6 +28,7 @@ import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { describe, expect, it } from "vitest";
 
 import { PLATFORM } from "../../ci/paths";
+import { CUT_MARGIN_MS, CUT_MOST_S } from "../../contract/src/agent-definition";
 import {
   bundledRecords, bundledSources, catalogOf, fallbacksMost, ownerOrigin, ownerRecord,
   providerVendor, withOwnerRecords,
@@ -1695,8 +1696,26 @@ describe("how the agent's definition reaches an engine", () => {
       at(s, "definition.hooks")["argv"] = ["--settings", "{system}/hooks.json"]; })],
     ["a dispatcher with no failure mode", cli((s) => {
       delete at(s, "definition.hooks")["fails"]; })],
+    // Its entry's cut, the dispatcher's to answer before: set by the entry, exactly as data.
+    ["an entry cut by no cut_s", cli((s) => { delete at(s, "definition.hooks")["cut_s"]; })],
+    ["a cut_s no entry sets", cli((s) => {
+      at(s, "definition.hooks")["each"] = (at(s, "definition.hooks")["each"] as string)
+        .replace("{cut_s}", "600"); })],
+    ["a cut_s past Node's timer", cli((s) => {
+      at(s, "definition.hooks")["cut_s"] = CUT_MOST_S + 1; })],
+    ["a cut_s of no whole seconds", cli((s) => { at(s, "definition.hooks")["cut_s"] = 0.5; })],
+    // The dispatcher's timer, its margin before the cut, would fire at once.
+    ["a cut_s within the dispatcher's margin", cli((s) => {
+      at(s, "definition.hooks")["cut_s"] = CUT_MARGIN_MS / 1000; })],
+    ["a cut outside its entry", cli((s) => {
+      at(s, "definition.hooks")["template"] = "{\"timeout\": {cut_s}}"; })],
   ])("refuses %s", (_what, record) => {
     expect(refused(record)).toMatch(/cli\.definition/);
+  });
+
+  it.each([CUT_MARGIN_MS / 1000 + 1, CUT_MOST_S])("takes a cut_s of %i s, at a bound", (cut) => {
+    const record = sourceRecord(cli((s) => { at(s, "definition.hooks")["cut_s"] = cut; }));
+    expect((record.cli!.definition.hooks as { cut_s?: number }).cut_s).toBe(cut);
   });
 
   it.each([

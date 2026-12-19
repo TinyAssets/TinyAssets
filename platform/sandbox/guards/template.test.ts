@@ -420,8 +420,9 @@ describe("the pair", () => {
     for (const name of ["sourceRecord", "checkedTogether", "runCommand"]) {
       expect(text, name).not.toMatch(new RegExp(`\\b${name}\\d*\\b`));
     }
+    // `node:net` costs none: `node:child_process` loads it itself.
     expect([...new Set([...text.matchAll(/\brequire\("([^"]+)"\)/g)].map((found) => found[1]))]
-      .sort()).toEqual(["node:child_process", "node:fs", "node:path"]);
+      .sort()).toEqual(["node:child_process", "node:fs", "node:net", "node:path"]);
   });
 
   it("starts each process in the starter, and takes each run user in the run session alone",
