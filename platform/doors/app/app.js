@@ -1961,7 +1961,7 @@ async function apps(arg = null) {
 
 /**
  * The owner's API keys, and a new one: named, and made for one of their AI apps or for none.
- * A key made for an app (one that connects by a key, as `apps.json` says) is that app's
+ * A key made for an app (any of theirs, typically one that connects by a key) is that app's
  * connection, so the app reads connected while the key is live.
  */
 async function keys(arg = null) {
