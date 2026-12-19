@@ -82,7 +82,8 @@
         "api_key": "CUSTOM_API_KEY",
         "base": "sealed",
         "files": {
-          "{home}/.pi/agent/models.json": "{\"providers\": {\"{provider}\": {\"apiKey\": \"$CUSTOM_API_KEY\", \"models\": [\"{declared_model}\"]}}}"
+          "{home}/.pi/agent/models.json":
+  "{\"providers\":{\"custom\":{\"apiKey\":\"$CUSTOM_API_KEY\",\"models\":[\"{declared_model}\"]}}}"
         }
       }
     },
