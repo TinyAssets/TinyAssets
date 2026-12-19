@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { MAINTENANCE } from "../../contract/src/control";
+import { RANKING } from "../../contract/src/paths";
 import { EGRESS_BODY_MAX } from "../../contract/src/limits";
 import {
   EGRESS_ORIGIN, egressTokenOf, GENERATION_HEADER, generationOf, RUNNER_HEADER,
@@ -1318,5 +1319,208 @@ describe("settlement", () => {
                                                              outcome: "ended" }]);
     const after = await send(egressRequest(again));
     expect([after.status, await codeOf(after)]).toEqual([403, "egress_connection_refused"]);
+  });
+});
+
+describe("a run on the owner's own endpoint", () => {
+  const ORIGIN_OWN = "https://llm.example.com";
+  const OWN_COMPLETIONS = "/v1/chat/completions";
+  const MODEL = Object.freeze({
+    id: "m1", name: "M1", reasoning: false, input: ["text"], contextWindow: 128000,
+    maxTokens: 8192, cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } });
+  /** The owner's record of their endpoint, as its file holds it: pi named its engine. */
+  const OWN = Object.freeze({
+    id: "my-llm", display_name: "My LLM", connect: ["api_key"], curated: false,
+    provider: "custom", apis: [{ api: "openai-completions", base_url: `${ORIGIN_OWN}/v1` }],
+    auth: { header: "authorization", scheme: "Bearer" }, verify_url: `${ORIGIN_OWN}/v1/models`,
+    endpoints: [{ origin: ORIGIN_OWN, paths: [OWN_COMPLETIONS], methods: ["POST"] },
+                { origin: ORIGIN_OWN, paths: ["/v1/models"], methods: ["GET"] }],
+    engines: ["pi"], models: [MODEL] });
+  const FILE = "/workspace/sources/my-llm.json";
+
+  /** The owner's record file (or `path`), written in its app's session over what is there. */
+  async function own(app: { access_token: string; session: string },
+                     record: unknown, path = FILE): Promise<void> {
+    const read = await appPost("files/read", app.access_token, app.session, { path });
+    const { entry } = await read.json<{ entry: { etag: string } | null }>();
+    const written = await appPost("files/write", app.access_token, app.session, {
+      path, expected_etag: entry?.etag ?? null, text: JSON.stringify(record) });
+    expect(written.status, await written.clone().text()).toBe(200);
+  }
+
+  /**
+   * A signed-in owner with its own record written and a key to it connected, the key let run
+   * whenever no plan can (ADR-040 decision 2), and main's agent.json naming no engine.
+   */
+  async function declared(record: unknown = OWN) {
+    const owner = `user_${crypto.randomUUID().replace(/-/g, "")}`;
+    const app = await signInApp({ owner });
+    await own(app, record);
+    const key = `own-good-${crypto.randomUUID()}`;
+    const connected = await appPost("connections/key", app.access_token, app.session,
+                                    { source: "my-llm", key, origin: ORIGIN_OWN });
+    expect(connected.status, await connected.clone().text()).toBe(200);
+    const { connection } = await connected.json<{ connection: string }>();
+    const bound = ownerBound(owner);
+    const { generation, policy } = await policyOf(owner);
+    await bound.stub.policyWrite({ ...bound.binding, session: app.session }, {
+      expected_generation: generation,
+      policy: { ...policy, models: { run_requests: 10_000, run_tokens: 1_000_000_000,
+                                     run_cost: 1_000_000_000_000 },
+                places: { metered: { fallback: true } } } });
+    await defineMain(owner, app, { engine: "auto", scopes: [] });
+    return { owner, app, key, connection };
+  }
+
+  /** The owner's key let run whenever no plan can (`on`), or never, as its policy says. */
+  async function fallback(owner: string, app: { session: string }, on: boolean): Promise<void> {
+    const bound = ownerBound(owner);
+    const { generation, policy } = await policyOf(owner);
+    await bound.stub.policyWrite({ ...bound.binding, session: app.session }, {
+      expected_generation: generation,
+      policy: { ...policy, places: on ? { metered: { fallback: true } } : {} } });
+  }
+
+  /** `main`'s next run, submitted in the owner's app: its answer's status and body. */
+  async function submitted(app: { access_token: string }, send: string) {
+    const answer = await appPost("agent/submit", app.access_token, null,
+                                 { message: "go", client_send_id: send });
+    return { status: answer.status, body: await answer.json<Record<string, unknown>>() };
+  }
+
+  it("runs on pi by its record's engines, handed its model's record, its calls sent only to " +
+     "the one sealed origin with the owner's key, the answer streamed back and settled at its " +
+     "declared price", async () => {
+    const { owner, app, key, connection } = await declared();
+    const sent = await submitted(app, "own-1");
+    expect(sent, JSON.stringify(sent.body)).toMatchObject({
+      status: 200, body: { state: "running", place: "sandbox" } });
+    const run = sent.body["run_id"] as string;
+    const start = (await recorded(owner)).starts.find((each) => each.run === run)!;
+    expect(start).toMatchObject({ engine: "pi", credential: "api_key", model: "m1",
+                                  fallbacks: [] });
+    const secret = secretOf(start);
+    const made = start.config.env;
+    expect(made["CUSTOM_BASE_URL"])
+      .toBe(`${EGRESS_ORIGIN}/r/${run}/${secret}/c/${connection}/v1`);
+    expect(made["CUSTOM_API_KEY"]).toMatch(new RegExp(`^ta_ph_${connection}_[0-9a-f]{32}$`));
+    // pi ships no catalog of it: its model's record, with the API it speaks, as the gateway
+    // serves the endpoint by it.
+    expect(JSON.parse(atob(made["TA_DECLARED_MODEL"]!)))
+      .toEqual({ ...MODEL, api: "openai-completions" });
+    expect(JSON.stringify(start)).not.toContain(key);
+    const box = { token: egressTokenOf(start.network!.network)!, connection, model: "m1", run,
+                  secret };
+    const response = await send(egressRequest(box, OWN_COMPLETIONS));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(EGRESS_CHUNKS.join(""));
+    // A path its record does not seal is refused at the door, forwarded nowhere.
+    const unsealed = await send(egressRequest(box, "/v1/embeddings"));
+    expect(unsealed.status).toBe(403);
+    const log = await (await env.PROVIDERS.fetch("https://status.test/log"))
+      .json<{ method: string; url: string; headers: Record<string, string> }[]>();
+    expect(log.map((entry) => `${entry.method} ${entry.url}`)).toEqual([
+      `GET ${ORIGIN_OWN}/v1/models`, `POST ${ORIGIN_OWN}${OWN_COMPLETIONS}`]);
+    expect(log[1]!.headers["authorization"]).toBe(`Bearer ${key}`);
+    await settledOf(owner);
+    const [charged] = await spends(owner);
+    expect(charged).toMatchObject({ state: "succeeded", tokens: EGRESS_USAGE.total_tokens });
+    expect(charged!.cost).toBeGreaterThan(0);
+  });
+
+  it("is given no fallbacks, and its record carries none: a field only the platform's " +
+     "records carry is refused at connect", async () => {
+    const app = await signInApp({ owner: `user_${crypto.randomUUID().replace(/-/g, "")}` });
+    await own(app, { ...OWN, fallbacks: { path: ["models"], most: 2, said: "it takes two",
+                                          cite: `${ORIGIN_OWN}/v1/models`, read: "2026-12-19" } });
+    const refused = await appPost("connections/key", app.access_token, app.session,
+                                 { source: "my-llm", key: "own-good-x", origin: ORIGIN_OWN });
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("an owner's record carries no fallbacks, which " +
+                                          "only the platform's records carry");
+    const { owner, app: two } = await declared({
+      ...OWN, models: [MODEL, { ...MODEL, id: "m2", name: "M2" }] });
+    const sent = await submitted(two, "own-2");
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    const start = (await recorded(owner)).starts.find((each) => each.run === sent.body["run_id"]);
+    expect(start).toMatchObject({ engine: "pi", fallbacks: [] });
+  });
+
+  it("waits while its record names no engine, and a record that no longer fits refuses the " +
+     "run that would take its key, in the check's words", async () => {
+    const idle = await declared({ ...OWN, engines: [] });
+    const waits = await submitted(idle.app, "own-3");
+    expect(waits, JSON.stringify(waits.body)).toMatchObject({
+      status: 200, body: { state: "waiting" } });
+    expect((await recorded(idle.owner)).starts).toEqual([]);
+    // Connected while it fitted; changed since, to an engine that runs no declared key.
+    const { owner, app } = await declared();
+    await own(app, { ...OWN, engines: ["codex"] });
+    const refused = await submitted(app, "own-4");
+    expect(refused.status, JSON.stringify(refused.body)).toBe(400);
+    expect(JSON.stringify(refused.body)).toContain("engine \\\"codex\\\" is a CLI record that " +
+                                                   "runs on an API key of provider \\\"custom\\\"");
+    expect((await recorded(owner)).starts).toEqual([]);
+  });
+
+  it("refuses, for a record that no longer fits, only the run its key is the best offer for: " +
+     "a key the owner's ranking puts above it runs", async () => {
+    const { owner, app } = await declared();
+    const groq = `${KEY_PREFIXES.groq}${crypto.randomUUID()}`;
+    const beside = await appPost("connections/key", app.access_token, app.session,
+                                 { source: "groq", key: groq });
+    expect(beside.status, await beside.clone().text()).toBe(200);
+    const { connection } = await beside.json<{ connection: string }>();
+    await own(app, { ...OWN, engines: ["codex"] });
+    const ranks = (first: string, then: string) => ({ version: 2, tiers: [
+      [{ provider: first, model: "*" }], [{ provider: then, model: "*" }]] });
+    // Its key the best offer: refused, in the check's words, and nothing started.
+    await own(app, ranks("custom", "groq"), RANKING);
+    const refused = await submitted(app, "own-5");
+    expect(refused.status, JSON.stringify(refused.body)).toBe(400);
+    expect(JSON.stringify(refused.body)).toContain("engine \\\"codex\\\" is a CLI record");
+    expect((await recorded(owner)).starts).toEqual([]);
+    // Groq's key above it: that key runs the run, as it would beside no declared key at all.
+    await own(app, ranks("groq", "custom"), RANKING);
+    const runs = await submitted(app, "own-6");
+    expect(runs, JSON.stringify(runs.body)).toMatchObject({
+      status: 200, body: { state: "running", place: "sandbox" } });
+    const start = (await recorded(owner)).starts.find((each) => each.run === runs.body["run_id"])!;
+    expect(start).toMatchObject({ engine: "pi", credential: "api_key" });
+    expect(JSON.stringify(start.config.env)).toContain(`ta_ph_${connection}_`);
+  });
+
+  it("gives a misfit record's refusal in a read as that mode's or place's answer, and names it " +
+     "where its key would be offered", async () => {
+    const { owner, app } = await declared();
+    await own(app, { ...OWN, engines: ["codex"] });
+    const misfit = "engine \"codex\" is a CLI record that runs on an API key of provider " +
+      "\"custom\"";
+    const preview = async () => {
+      const answer = await appPost("agent/model", app.access_token, null, { agent_id: "main" });
+      expect(answer.status, await answer.clone().text()).toBe(200);
+      return await answer.json<Record<string, { waits?: string; refused?: string;
+                                                code?: string }>>();
+    };
+    // Its key the one a run would be placed on: each mode's answer is the refusal its run
+    // meets, never a wait, as the app's agent page draws it (`modelLine`).
+    for (const mode of Object.values(await preview())) {
+      expect(mode).toEqual({ refused: expect.stringContaining(misfit), code: "invalid" });
+    }
+    // No key let run: its key is not offered, and the wait says why.
+    await fallback(owner, app, false);
+    const { attended } = await preview();
+    expect(attended).toEqual({ waits: expect.stringContaining(misfit), code: "place_waiting" });
+    const waits = await submitted(app, "own-7");
+    expect(waits, JSON.stringify(waits.body)).toMatchObject({
+      status: 200, body: { state: "waiting" } });
+    // Its key let run again: the waiting run's choices leave out the place it would refuse at,
+    // and the read answers.
+    await fallback(owner, app, true);
+    const listed = await appPost("runs", app.access_token, null, {});
+    expect(listed.status, await listed.clone().text()).toBe(200);
+    const { runs } = await listed.json<{ runs: Record<string, unknown>[] }>();
+    expect(runs.find((run) => run["run_id"] === waits.body["run_id"]))
+      .toMatchObject({ state: "waiting", movable: [] });
   });
 });

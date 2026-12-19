@@ -50,6 +50,13 @@ What decided the build, each claim about our code read at that commit:
   One row of `limits-audit.md`, beside `SOURCE_RECORD_MAX`'s: each is a technical ceiling,
   its field's share of that file's 256 KiB. The attacks test imports them and builds its
   widest record and each one-more case from them, so a width changed moves the test with it.
+  Then #6120 (`untangle/custom-source-run`) took from an owner's record every field only the
+  platform's records carry (`catalog.ts` `PLATFORM_ONLY`, `VENDOR_KEYS`), so on merging it the
+  row keeps `TEXT_MAX` and `MODEL_PATTERNS_MAX` (`display_name`, `not_interactive`), and
+  `REASON_MAX`, `STATUSES_MAX`, `ROUTERS_MAX`, `LIMIT_VALUE_MAX` and `LIMIT_VALUES_MAX` are
+  listed operator, the audit's operator kind naming those fields. The attacks test is main's,
+  its name and patterns read from the constants, and holds a platform record's one more
+  status and router to the refusals naming `STATUSES_MAX` and `ROUTERS_MAX`.
   `CITATION_MAX` 1,024 and `compiles`' `PATTERN_MAX` 512 are a CLI record's, which an owner's
   record cannot hold (`ownerRecord`), so they are listed `operator` beside `TEMPLATE_MAX`.
   A record's `fallbacks.path` loses its 4 keys and `BODY_KEY`'s 64 characters a key: the
@@ -168,13 +175,13 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
 | a token held one under `INBOUND_SECRET_MAX` | fails: `admit.test.ts`, "holds a profile's fields, a token and a secret to their named widths" |
 | the secret's least taken one under `INBOUND_SECRET_LEAST` | fails: the same test, a secret of 15 taken |
 | `PREFIX_MAX` 32 widened to 600 | fails: the same test, `expected 1608 to be less than or equal to 1024` |
-| `credit.refused` taking `STATUSES_MAX + 1` | fails: `sources-attacks.test.ts`, "refuses it with one more refused status" |
+| `credit.refused` taking `STATUSES_MAX + 1` | fails: `sources-attacks.test.ts`, "refuses it with one more refused status" (since #6120, "holds a platform record's one more refused status to its named count") |
 | the module-state rule taking a built pattern's `g` flag | fails: `module-state.test.ts`, "sees const built = new RegExp(..., 'gu')" |
 | the `apps.ts` Not caps entry taken out | fails: the limits guard, `APP_TEXT_MAX is 1024, in no row of the limits audit and not listed as no cap` |
 | `LITERALS` back to `untangle/limits-literals` | fails: the limits guard's own test of the owed exit |
 | `authorize_params`' refusal back to "128", and `paths.ts`' to "4096" | fails: the limits guard, `check.ts:128: a text spells 128, TEXT_MAX's figure, which its module reads` and `paths.ts:116: ... 4096, MAX_PATH_BYTES's figure` |
 | `spelledFigures` reading no constant through one built from it | fails: the guard's own test, `NAME_MAX` through `NAME` unfound |
-| the `routers` refusal naming no width again | fails: `sources-attacks.test.ts`, "refuses it with one more router" |
+| the `routers` refusal naming no width again | fails: `sources-attacks.test.ts`, "refuses it with one more router" (since #6120, "holds a platform record's one more router to its named count") |
 | `spelledFigures` holding no constant a refusal throws (`refusal`'s `named` dropped) | fails: the guard's own test, `SAID`'s 128 (line 4) unfound |
 | `refusal` taking a constant whose text is another call's argument | fails: the guard's own test, `spawn('mount', ['hidepid=128'])` found (line 20) |
 | `FIGURE_IN_TEXT` passing a figure a hyphen follows again | fails: the guard's own test, `a 128-byte name` (line 15) unfound |
