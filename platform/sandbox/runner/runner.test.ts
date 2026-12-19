@@ -453,10 +453,11 @@ describe("the invocation", () => {
 
   it("makes every engine's home with the temporary folder its own commands are told, the " +
      "user's alone, over what the runner's own says", () => {
-    const was = process.env["TMPDIR"];
-    process.env["TMPDIR"] = tmpdir();
     const homes = mkdtempSync(join(tmpdir(), "ta-homes-"));
+    const was = process.env["TMPDIR"];
     try {
+      // The runner's own temporary folder, outside every home.
+      process.env["TMPDIR"] = "/the-runners-own-tmp";
       for (const record of served().values()) {
         const home = join(homes, record.id);
         mkdirSync(home, { mode: 0o700 });

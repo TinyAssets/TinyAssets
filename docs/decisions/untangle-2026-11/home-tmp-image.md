@@ -74,9 +74,10 @@ the device and not in the sandbox, and was written once per place.
 
 - `sandbox/runner/runner.test.ts` "makes every engine's home with the temporary folder its own
   commands are told, the user's alone, over what the runner's own says": for every served
-  record, `homeDirs` then `engineEnv` with the runner's `TMPDIR` set elsewhere; `HOME` is the
-  home, `TMPDIR` its `tmp`, and that folder is a directory, 0700. On `main` it failed:
-  `claude-code: expected '/tmp' to be '<home>/tmp'`.
+  record, `homeDirs` then `engineEnv` with the runner's own `TMPDIR` set to a folder outside
+  every home (`/the-runners-own-tmp`); `HOME` is the home, `TMPDIR` its `tmp`, and that folder
+  is a directory, 0700. On `main` it fails: `claude-code: expected '/the-runners-own-tmp' to be
+  '<home>/tmp'`.
 - `desktop/runner/device.test.ts` "gives its sign-in, status check and sign-out the home's own
   temporary folder, as a run" holds the device's commands on `engineEnv` now.
 - `sandbox/guards/template.test.ts` holds the new recipe.
