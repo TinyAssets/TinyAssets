@@ -147,8 +147,8 @@ describe("a device's pairing", () => {
      "device, with no second one, until that device attaches", async () => {
     const r = await rig();
     const { device, held, code } = await claimed(r);
-    // The answer lost, the device polls again: the doors make a new key, which the device's
-    // own id replaces.
+    // The answer lost, the device polls again: the key id the doors offer is unused, and
+    // the device's own is answered.
     expect(await poll(r, held, code)).toEqual({ state: "paired", device_id: device,
                                                 name: "Desk" });
     expect(await poll(r, held, code)).toEqual({ state: "paired", device_id: device,

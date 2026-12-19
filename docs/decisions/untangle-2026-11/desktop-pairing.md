@@ -275,8 +275,10 @@ Left, with reasons:
 - A claim answered once and lost on the way (the network failing mid-answer) left a paired
   row the device never got a key for. Corrected by `pairing-claim-retry.md`: the claim is
   answered again at the next poll, and the app's cancel of a claim it never kept revokes that
-  device. A quit before a locked keychain seals still leaves one: rare, visible in "Your
-  computers" as never seen, and removed there.
+  device. The one case still left is the refused seal above: the app forgets the pairing's
+  record once it holds the device, sealed or not, so a quit before a seal holds leaves the
+  device's row for the owner to remove in "Your computers": shown as seen in that run, or as
+  never seen if the quit came before its link attached.
 
 ## Owed
 

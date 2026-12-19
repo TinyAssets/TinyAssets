@@ -8,19 +8,20 @@
  *   and a user code. It has no life of its own: its row is its codes' life
  *   (`docs/decisions/untangle-2026-11/pairing-life.md`). The owner answers it in their own
  *   session (`devicePairAnswer`), seeing the name, the system and the code the device shows
- *   (RFC 8628 §5.4). The device polls with its device code and its key's proof
- *   (`devicePairClaim`, through the doors' token door), so a copy of the code claims nothing:
- *   pending, too soon (its interval grows by `SLOW_DOWN_S`, to `LINK_PING_S` at most), denied,
- *   gone, or approved, when the doors' new key's id becomes the device's in the claim's unit
- *   and the pairing is claimed. Every pairing not claimed ends by an event the owner sees or
+ *   (RFC 8628 §5.4). The device polls with its device code, the hash of a key secret it made,
+ *   and its key's proof over both (`devicePairClaim`, through the doors' token door), so a
+ *   copy of the code claims nothing: pending, too soon (its interval grows by `SLOW_DOWN_S`,
+ *   to `LINK_PING_S` at most), denied, gone, or approved, when the key id the doors offer
+ *   becomes the device's in the claim's unit and the pairing is claimed. Every pairing not claimed ends by an event the owner sees or
  *   the device takes: the owner's withdrawal of it, pending or approved (each shown in the
  *   owner's list); its device's cancel (`devicePairCancel`, through the doors' cancel door); a
  *   new pairing past `MAX_PAIRINGS`, which takes the oldest one's slot; an erasure. The key's
- *   secret is the doors' alone (its directory entry holds its hash, as an API key's: ADR-028).
+ *   secret is the device's alone: it sends only its hash, which the doors write as the key's
+ *   directory entry (as an API key's: ADR-028).
  * - **A claimed pairing** stays, naming its device, until the device's key is in its hands, so
- *   a claim whose answer was lost is answered again: the same proof's retry is the same device,
- *   answered as it was, and the doors key it with a new secret, the lost one opening nothing
- *   (`docs/decisions/untangle-2026-11/pairing-claim-retry.md`). It ends at the device's first
+ *   a claim whose answer was lost is answered again: a retry with the key's proof is the same
+ *   device, answered as it was, and the doors write the same hash again, so it is answered the
+ *   same key (`docs/decisions/untangle-2026-11/pairing-claim-retry.md`). It ends at the device's first
  *   attach, at the device's removal, or at the device's cancel, which then revokes the device
  *   its claim made: the device gives up a pairing whose key it never kept.
  * - **A device's row** is its key: a call bound by the key (`device` binding) acts only while
@@ -831,9 +832,10 @@ export const devicesDoors = Object.freeze({
   },
   /**
    * A device's poll by its device code (no binding: the doors verified the code's MAC and
-   * routed it here; the hash is checked against the pairing's own row), claiming the key the
-   * doors made once the owner approved, or answered again as its claim was (the device's own
-   * id, which the doors key with this poll's secret) when that answer was lost. An erased or
+   * routed it here; the hash is checked against the pairing's own row), claiming the key id
+   * the doors offer once the owner approved, its proof over the code's hash and the device's
+   * secret hash (`claimMessage`), or answered again as its claim was (the device's own id,
+   * whose entry the doors write with the same hash) when that answer was lost. An erased or
    * erasing owner pairs nothing.
    */
   async devicePairClaim(o: DevicesDoorNeeds, door: Door<ClaimRequest, "none">):

@@ -33,7 +33,8 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
   whose secret the device alone holds, and a copy with another hash fails the proof.
 - **Refresh-token rotation** is the same problem for a single-use token. Auth0's reuse interval
   answers a retried refresh token "to account for potential network concurrency issues" with
-  newly issued tokens, not a replay of the lost ones.
+  newly issued tokens, because its server holds the secret it minted. Ours holds no secret:
+  the device made it, so a retry needs nothing newly issued, and is answered the same key.
 
 ## Decisions
 
@@ -41,7 +42,7 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
    `claimed`, naming the device it made (`device_pairings.device`), instead of deleting it.
    A poll of a claimed pairing is its device's retry: its proof is checked as any claim's
    (the row's key), and it is answered as the claim was, `{ paired, device_id, name,
-   replaced }`, the doors' new key id unused. Same claim means: the same code hash (the row's
+   replaced }`, the key id the doors offered unused. Same claim means: the same code hash (the row's
    key), the same pairing key's proof, and the row `claimed` with its device standing. A
    different key's proof is `invalid` (`NOT_DEVICES_CLAIM`), as before; a claim after the
    device was removed hears `expired_token`.
@@ -59,7 +60,7 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
    again.
 3. **A claimed row ends by an event.**
    - The device's first attach (`Devices.attached`, which was `seen`): its key is in its
-     hands. From then on a retry hears `expired_token`, so no retry rotates a key in use.
+     hands. From then on a retry hears `expired_token`, so the pairing answers nothing more.
    - The device's removal (`Devices.remove`, beside its helper's and sync rows).
    - A restore's fence: a retry finds its device revoked, hears `expired_token`, and the row
      goes.
@@ -70,7 +71,9 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
    after the keep, so its `finally` cancels only a pairing that made no kept device; at the
    app's start, a record beside a kept device (a quit between the keep and the forget) is
    forgotten, never cancelled. A lost answer, then a quit or a cancel before the retry, now
-   revokes the device at the app's next cancel: no stray computer.
+   revokes the device at the app's next cancel: no stray computer. One case still strays, as
+   before: a key the keychain refuses to seal is held for its run and its record forgotten, so
+   a quit before a seal holds leaves its row for the owner to remove (`desktop-pairing.md`).
 5. **`MAX_PAIRINGS` counts only pairings not claimed**, and only those give way. A claimed row
    names a standing device and goes with it, so there are at most `MAX_DEVICES` of them
    (`owner/guards/owner-bound.test.ts` counts both).
@@ -96,8 +99,11 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
 The owner deploys before the doors (`deploy/handed.ts`). Between the two, the old doors
 pass no `secret_hash`, and the new owner refuses their claims `invalid`; the old doors also
 refuse a new client's body, whose fields they do not key (`invalid_request`). So nothing is
-claimed in that window, and nothing strays: a pairing waits, approved, and its device's next
-poll after the doors deploy claims it. Old doors ignore the cancel's `revoked`, leaving that
+claimed in that window, and nothing strays. The cost is the pairing: a poll answered either
+refusal is no pending answer, so `devicePoll` returns it, the app's `#poll` (or the helper's
+claim, whose error the app words) ends in "TinyAssets refused the pairing", `pair()`'s
+`finally` ends the pairing at the doors, and the owner pairs again once the doors are
+deployed: only a pairing approved in the deploy's minutes. Old doors ignore the cancel's `revoked`, leaving that
 device's directory entry, a routing hint the object refuses. The new answer field is optional,
 so `contract/doors.json` needs no deploy-order entry.
 

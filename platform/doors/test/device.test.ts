@@ -136,7 +136,8 @@ describe("a device's pairing", () => {
     expect(await (await poll(asked)).json()).toEqual({ error: PAIR_STATES.slow });
   });
 
-  it("is approved only in the owner's session, and its key is handed once a poll", async () => {
+  it("is approved only in the owner's session, and its claim is answered its device's id and " +
+     "name alone, a key no API door takes", async () => {
     const app = await signInApp({ owner: owner() });
     const asked = await pair(app);
     // The desktop app's own token carries no session: it cannot approve its own pairing.
@@ -148,6 +149,8 @@ describe("a device's pairing", () => {
       .toBe(200);
     const claimed = await poll(asked);
     expect(claimed.status).toBe(200);
+    // No secret in the answer: the device made its key's, and sent only its hash.
+    expect(Object.keys(await claimed.clone().json()).sort()).toEqual(["device_id", "name"]);
     const device = await claimedDevice(claimed, asked.held);
     expect(device.device_id).toMatch(/^[0-9a-f]{16}$/);
     expect(device.name).toBe("Studio Mac");
