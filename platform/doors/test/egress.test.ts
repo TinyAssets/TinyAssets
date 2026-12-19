@@ -1436,8 +1436,8 @@ describe("a run on the owner's own endpoint", () => {
     const refused = await appPost("connections/key", app.access_token, app.session,
                                  { source: "my-llm", key: "own-good-x", origin: ORIGIN_OWN });
     expect(refused.status).toBe(400);
-    expect(await refused.text()).toContain("an owner's record carries no fallbacks, which is " +
-                                          "read from the platform's records alone");
+    expect(await refused.text()).toContain("an owner's record carries no fallbacks, which " +
+                                          "only the platform's records carry");
     const { owner, app: two } = await declared({
       ...OWN, models: [MODEL, { ...MODEL, id: "m2", name: "M2" }] });
     const sent = await submitted(two, "own-2");

@@ -363,7 +363,7 @@ describe("an owner's record's fields the seal does not carry", () => {
     id: "m".repeat(SOURCE_ID_CHARS), display_name: "\uD800".repeat(128), suggested: true,
     help_url: url(URL_MAX), not_interactive: escaped(16, PATTERN),
   };
-  // The fields read from the platform's records alone (`catalog.ts` `OWNER_UNREAD`, `VENDOR_KEYS`),
+  // The fields only the platform's records carry (`catalog.ts` `OWNER_UNREAD`, `VENDOR_KEYS`),
   // each as a platform record may hold it: an owner's record carrying any is refused.
   const keys = (count = 8, chars = 64) => Array.from({ length: count }, () => "k".repeat(chars));
   const unread = {
@@ -408,10 +408,10 @@ describe("an owner's record's fields the seal does not carry", () => {
     expect(refusal(own({ ...fields, ...sealed, ...change }))).toContain(why);
   });
 
-  it.each(Object.entries(unread))("refuses its %s, read from the platform's records alone",
+  it.each(Object.entries(unread))("refuses its %s, which only the platform's records carry",
                                   (key, value) => {
     expect(refusal(own({ ...fields, ...sealed, [key]: value })))
-      .toContain(`an owner's record carries no ${key}, which is read from the platform's ` +
-                 "records alone");
+      .toContain(`an owner's record carries no ${key}, which only the platform's ` +
+                 "records carry");
   });
 });

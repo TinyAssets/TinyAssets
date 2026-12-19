@@ -22,13 +22,13 @@ end to end, on an engine the owner's own record names. The research, in short, i
   the same facts the gateway already serves a declared endpoint by (`gateway/src/catalog.ts`
   `declaredProvider`).
 - **An owner's record's vendor fields** (found by #6116). An owner's record could carry
-  `fallbacks`, `limit_reset` and `limit_class`, and `credit`, `listing` and `routers` too, but
-  every reader takes them from the platform's records: the vendor facts by the key's provider
-  (`providerVendor` in the runner, the gateway's `forward.ts`), the credit and listing reads and
-  the reserve's routers by the key's platform record (`owner/src/connections.ts`,
-  `owner/src/egress.ts`). The gateway knows a sealed key by its upstream's provider, and a
-  declared one's is `custom`, never its source, so reading the owner's would mean sealing them
-  into the key's blob. Nothing a declared endpoint serves needs them: a fallback list, a limit's
+  `fallbacks`, `limit_reset` and `limit_class`, and `credit`, `listing` and `routers` too. The
+  gateway and the runner read the vendor facts by the key's provider, and the key's lane reads
+  credit and listing from its platform record, so they ignored the owner's; the pick reads
+  `fallbacks`, `routers` and `credit.free` from the key's own record, so it would have used
+  them (re-checked after #6116, decision 4). The gateway knows a sealed key by its upstream's
+  provider, and a declared one's is `custom`, never its source, so reading the owner's would
+  mean sealing them into the key's blob. Nothing a declared endpoint serves needs them: a fallback list, a limit's
   reset and class, a free tier and a router are each one vendor's wire facts, cited from its
   pages.
 
@@ -66,7 +66,7 @@ end to end, on an engine the owner's own record names. The research, in short, i
    (`modelLine`), as the run it previews is (review 6120b). Where no key may be used, the wait
    names the refusal in place of the key's offer, and `ids()` lists only the ids `get`
    answers.
-4. **An owner's record carries none of the fields read from the platform's records alone**
+4. **An owner's record carries none of the fields only the platform's records carry**
    (`catalog.ts` `OWNER_UNREAD` (`credit`, `listing`, `routers`) and `VENDOR_KEYS`
    (`fallbacks`, `limit_reset`, `limit_class`)): one is
    refused at the check, saying so, never kept unread (Fact 8). A declared key's run gets no
@@ -75,10 +75,12 @@ end to end, on an engine the owner's own record names. The research, in short, i
    widest beside a full blob. `SOURCE_RECORD_MAX` stays 256 KiB, which leaves room for one
    written indented. Re-checked after #6116 merged: the pick now caps fallbacks by
    `fallbacksMost` of the key's record in `Ask.sources`, the owner's own among them, and
-   prices mates by its `routers` (`runs.ts` `#pick`, `heldAtMost`), while the owner's egress
-   check, the gateway and the runner read the platform's records alone. An owner-written
-   `fallbacks` or `routers` would steer the pick past what the call is then held to, so the
-   refusal is still exactly the fields no reader takes from an owner's record. #6116's
+   prices and joins mates, and judges a free tier, by its `routers` and `credit.free`
+   (`runs.ts` `#pick`: `heldAtMost`, `joins`, `pickable`), while the owner's egress check, the
+   gateway and the runner read the platform's records alone. An owner-written `fallbacks`,
+   `routers` or `credit` would steer the pick past what the call is then held to, so the
+   refusal is still needed: every reader that takes these from a key's record finds none in
+   an owner's. #6116's
    past-safe-integer `fallbacks.most` case moved to the platform-record test
    (`sources.test.ts`), where a `fallbacks` block is still checked.
 5. **The route probe** seals `custom` with its own declared endpoint (`probes.ts`

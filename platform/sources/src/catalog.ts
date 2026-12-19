@@ -50,15 +50,12 @@ export function bundledSources(): Sources {
 }
 
 /**
- * The fields of a source record whose readers take them from the platform's records alone, so
- * an owner's record carries none, these and `VENDOR_KEYS`: what a key can pay for (`credit`)
- * and which models its vendor lists it (`listing`), each read by the key's lane from its
- * platform record (`owner/src/connections.ts`), and its routers (`routers`, the reserve's
- * price, `owner/src/egress.ts` `pricedBy`, and the pick's `joins`); what a vendor states the
- * same for each of its records (`VENDOR_KEYS`: its fallback list, its limit's reset and class)
- * is read by the pick from the key's own record (`owner/src/runs.ts`: `fallbacksMost`,
- * `heldAtMost`, `joins`) and by the key's provider in the runner and the gateway. So an owner's
- * value would be read where it must not be, or by nothing; it is refused instead.
+ * The fields of a source record only the platform's records carry, beside `VENDOR_KEYS` (a
+ * vendor's fallback list, its limit's reset and class): what a key can pay for (`credit`),
+ * which models its vendor lists it (`listing`) and its routers (`routers`). Each is one
+ * vendor's wire fact, cited from its pages, and a declared endpoint has no such vendor, so an
+ * owner's record carrying one is refused: whatever reads one from a key's record (the pick
+ * reads `fallbacks`, `routers` and `credit.free` from the key's own) finds none in an owner's.
  */
 const OWNER_UNREAD = Object.freeze(["credit", "listing", "routers"] as const);
 
@@ -86,8 +83,8 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
   const unread = [...OWNER_UNREAD, ...VENDOR_KEYS].find((key) => value[key] !== undefined);
   if (unread !== undefined) {
     throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record ` +
-                                `carries no ${unread}, which is read from the platform's ` +
-                                "records alone");
+                                `carries no ${unread}, which only the platform's ` +
+                                "records carry");
   }
   const record = catalogOf([...RECORDS, value]).get(id)!;
   if (record.curated !== false) {
@@ -113,7 +110,7 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
  * and `curated` (a pasted key, uncurated: `ownerRecord`), `suggested`, `help_url` at most
  * `URL_MAX` (2,048, the gateway's), `not_interactive` (16 patterns of 200), and `engines` at
  * most `["pi"]`, the one CLI record that runs a declared key (the catalog's rule); the rest are
- * read from the platform's records alone, so an owner's carries none (`OWNER_UNREAD`). At their
+ * carried by the platform's records alone, so an owner's carries none (`OWNER_UNREAD`). At their
  * widest, every pattern of `"` and a backslash (two characters each in JSON) and the name of
  * lone surrogates (six each, `\ud800`), they are 9,423 bytes compact, and the whole record
  * beside models filling the blob 57,471 (`sources/guards/sources-attacks.test.ts` takes it,
