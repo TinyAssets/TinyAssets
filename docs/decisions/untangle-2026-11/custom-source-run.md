@@ -57,7 +57,14 @@ end to end, on an engine the owner's own record names. The research, in short, i
    fallbacks. The ceiling's note, its audit row and the widest-record test
    (`sources-attacks.test.ts`) now measure what an owner's record may hold: 57,471 bytes at its
    widest beside a full blob. `SOURCE_RECORD_MAX` stays 256 KiB, which leaves room for one
-   written indented.
+   written indented. Re-checked after #6116 merged: the pick now caps fallbacks by
+   `fallbacksMost` of the key's record in `Ask.sources`, the owner's own among them, and
+   prices mates by its `routers` (`runs.ts` `#pick`, `heldAtMost`), while the owner's egress
+   check, the gateway and the runner read the platform's records alone. An owner-written
+   `fallbacks` or `routers` would steer the pick past what the call is then held to, so the
+   refusal is still exactly the fields no reader takes from an owner's record. #6116's
+   past-safe-integer `fallbacks.most` case moved to the platform-record test
+   (`sources.test.ts`), where a `fallbacks` block is still checked.
 5. **The route probe** seals `custom` with its own declared endpoint (`probes.ts`
    `declaredEndpoint`, checked by `ownerRecord`), so the template's pair run runs pi on a
    declared endpoint through the door.
