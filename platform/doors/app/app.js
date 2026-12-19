@@ -98,18 +98,27 @@ function inWords(code) {
 }
 
 /**
- * Where a run is or would be, in the owner's words (its answer's `place`): never a computer's
- * name, which the computer chose, nor a vendor's own agent's, which its app chose; that agent
- * by its AI app, as the answer names it (`app`, `apps.json`'s, its sign-in's own name when not
+ * A vendor's own agent in the owner's words: never its own name, which its app chose; by its
+ * AI app, as an answer names it (`app`, `apps.json`'s, its sign-in's own name when not
  * verified, as Connected apps says), else as their AI app's.
+ * @param {{ app: string | null, app_verified: boolean | null }} named
+ */
+function agentWords({ app, app_verified: verified }) {
+  return app === null ? w`your AI app's agent`
+    : [w`your ${app} agent`, verified ? null : w` (its own name, not verified)`];
+}
+
+/**
+ * Where a run is or would be, in the owner's words (its answer's `place`): never a computer's
+ * name, which the computer chose; a vendor's own agent by its AI app (`agentWords`).
  * @param {{ place: string | null, app: string | null, app_verified: boolean | null }} placed
  */
-function placeWords({ place, app, app_verified: verified }) {
+function placeWords(placed) {
+  const { place } = placed;
   return place === null ? w`not started yet`
     : place === "sandbox" ? w`in your TinyAssets sandbox`
       : place.startsWith("device:") ? w`on your computer`
-        : place.startsWith("main:") ? app === null ? w`on your AI app's agent`
-          : [w`on your ${app} agent`, verified ? null : w` (its own name, not verified)`]
+        : place.startsWith("main:") ? [w`on `, agentWords(placed)]
           : place;
 }
 
@@ -157,14 +166,27 @@ const ORDER_WORDS = Object.freeze({
 const kindWords = (kind) => KIND_WORDS[kind] ?? kind;
 
 /**
- * Each place a run may move to (its answer's `movable`, the door's kinds), as the owner's
- * "Move to…": a vendor's own agent of either kind is their AI app.
+ * Each kind of place a run may move to (the door's kinds), in the order the owner's "Move to…"
+ * offers them, worded from the move its answer lists (`movable`, `Runs.choices`: the kind, the
+ * place the rule would choose given it, and that place's AI app): a vendor's own agent of
+ * either kind, the one that starts at once first, is their AI app's, named as the answer
+ * names it.
  */
 const MOVES = Object.freeze([
-  [["main_push", "main_pull"], w`Move to your AI app`],
-  [["device"], w`Move to your computer`],
-  [["sandbox"], w`Move to your TinyAssets sandbox`],
+  [["main_push", "main_pull"], (move) => [w`Move to `, agentWords(move)]],
+  [["device"], () => w`Move to your computer`],
+  [["sandbox"], () => w`Move to your TinyAssets sandbox`],
 ]);
+
+/**
+ * The move buttons the owner can tell apart: of two worded alike (two AI apps' agents whose
+ * sign-ins named the same app, or none), the first.
+ * @param {HTMLElement[]} buttons
+ */
+function offered(buttons) {
+  return buttons.filter((button, at) =>
+    buttons.findIndex((other) => other.textContent === button.textContent) === at);
+}
 
 /**
  * What a move's answer says (`runMove`, which refuses a place that cannot take the run, saying
@@ -183,7 +205,8 @@ function movedSaid(moved) {
  * A run's moves and offer, the owner's own choices for that run (ADR-040 decision 2), as its
  * answer carries them (a status, a move or the list; a start's or a Stop's carries none); null
  * when it has none (it runs, waits for its conversation's run, or nothing would take it):
- * - "Move to…" each place a move would place it at now (`movable`);
+ * - "Move to…" each move that would place it now, named where it would hand it (`movable`),
+ *   one of those worded alike;
  * - while a key they connected could run it and nothing lets one (`key_offer`): "this run, or
  *   whenever no plan can?", this run a move onto the key, the other a fallback saved to their
  *   policy, for this agent or for every agent.
@@ -215,11 +238,9 @@ function runMoves(run, agent, places, after) {
                       () => after(null));
   };
   return h("div", { class: "moves" },
-    h("div", { class: "row" }, MOVES.map(([kinds, words]) => {
-      const place = kinds.find((kind) => movable.includes(kind));
-      return place === undefined ? null
-        : action(words, move({ place }), report, { class: "quiet" });
-    })),
+    h("div", { class: "row" }, offered(MOVES.flatMap(([kinds, words]) =>
+      kinds.flatMap((kind) => movable.filter((one) => one.kind === kind).map((one) =>
+        action(words(one), move({ place: one.kind }), report, { class: "quiet" })))))),
     run.key_offer === true ? [
       h("p", {}, [w`No plan you connected can run this now. Use your key for this run, or `,
         w`whenever no plan can?`]),
@@ -784,7 +805,6 @@ async function waitingOne(cardId) {
 
 // -- Agents ---------------------------------------------------------------------------
 
-const AGENT_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const agentDir = (name) => `/workspace/agents/${name}`;
 
 async function ensureDir(path) {
@@ -794,12 +814,31 @@ async function ensureDir(path) {
   }
 }
 
-async function writeNew(path, text) {
-  // "" only creates: a file already there is a conflict, never overwritten.
-  const written = await call("files/write", { path, expected_etag: "", text });
-  if (!("entry" in written)) {
-    throw new Error(`${path} is already there`);
+/**
+ * New agent (founder call 8): a pick of the owner's packages as the `packages` route lists
+ * them, main first and chosen, and a name; making it is `tools/package_copy`, the one write.
+ * The name is the platform's rule alone, shown as its refusal (`report`).
+ */
+function newAgent({ packages, refused }) {
+  const notRead = refused.length === 0 ? null : h("ul", {}, refused.map(({ path, why }) =>
+    h("li", {}, w`Not read: `, path, w`: `, why)));
+  if (packages.length === 0) {
+    return [h("p", { class: "muted" }, [w`You have no package to copy. A package is an agent's `,
+      w`folder holding its agent.json and a manifest.json that says what it is.`]), notRead];
   }
+  const choices = packages.map(({ package: folder, description }, at) =>
+    h("label", {},
+      h("input", { type: "radio", name: "package", value: folder, checked: at === 0 }),
+      h("b", {}, folder.slice(folder.lastIndexOf("/") + 1)), w` `, h("small", {}, description)));
+  const name = h("input", { type: "text", autocomplete: "off" });
+  const create = async () => {
+    const { agent: made } = await call("tools/package_copy", {
+      package: choices.map((c) => c.firstChild).find((c) => c.checked).value,
+      agent: name.value });
+    location.hash = `#agents/${encodeURIComponent(made)}`;
+  };
+  return [h("div", { class: "checks" }, choices), notRead, field(w`Name`, name),
+          action(w`Make the agent`, create, report)];
 }
 
 async function agents(arg) {
@@ -807,38 +846,10 @@ async function agents(arg) {
   if (arg !== null) {
     return agent(arg);
   }
-  const [{ owner_agents: owned }, { sources }, { capabilities }, { policy }, facts] =
-    await Promise.all([call("tools/agents_list"), call("sources"), call("capabilities"),
-                       call("policy"), call("places")]);
+  const [{ owner_agents: owned }, listed, { policy }, facts] =
+    await Promise.all([call("tools/agents_list"), call("packages"), call("policy"),
+                       call("places")]);
   const live = owned.filter((a) => a.retired_at === null);
-  // An engine runs on its record's credentials: a subscription's only while its sign-in is
-  // switched on. Which source an agent runs on is the owner's own pin, never its file's.
-  const engines = sources.filter((record) => record.credentials.some((kind) =>
-    kind !== SIGNIN_CREDENTIAL || record.signin?.enabled === true));
-  const name = h("input", { type: "text", placeholder: w`main`, autocomplete: "off" });
-  const engine = h("select", {}, h("option", { value: "auto" },
-    w`Your strongest connected source`), engines.map((s) => h("option", { value: s.id },
-    s.display_name)));
-  // What a run may hold, as the object lists it; none is chosen for the owner.
-  const checks = capabilities.map((c) =>
-    h("label", {}, h("input", { type: "checkbox", value: c.id }), c.words));
-  const create = async () => {
-    const chosen = name.value.trim();
-    if (!AGENT_NAME.test(chosen)) {
-      throw new Error([w`An agent's name is lowercase letters, digits, - and _, starting `,
-                      w`with a letter or digit.`]);
-    }
-    const file = { engine: engine.value,
-                   scopes: checks.map((c) => c.firstChild).filter((c) => c.checked)
-                     .map((c) => c.value) };
-    // The agent is its agent.json, so that file is written last, in one write: until it
-    // lands there is no agent, and a failure before it leaves only a folder and its notes.
-    await call("tools/file_mkdir", { path: agentDir(chosen), expected_etag: null });
-    await writeNew(`${agentDir(chosen)}/AGENTS.md`,
-                   `# ${chosen}\n\nWrite this agent's instructions here.\n`);
-    await writeNew(`${agentDir(chosen)}/agent.json`, `${JSON.stringify(file, null, 2)}\n`);
-    location.hash = `#agents/${encodeURIComponent(chosen)}`;
-  };
   paint(turn,
        h("h1", {}, w`Agents`),
        h("section", {},
@@ -849,15 +860,11 @@ async function agents(arg) {
        placesShown(policy.places ?? {}, facts),
        h("section", {},
          h("h2", {}, w`New agent`),
-         h("p", { class: "muted" }, [w`An agent is a folder of files: its agent.json and its `,
-           w`AGENTS.md. This writes both; you change them later as files.`]),
-         field(w`Name`, name),
-         field(w`Engine`, engine, [w`What runs the agent: a provider's own app in your sandbox. `,
-           w`Each run is given the strongest model it can run on what you connected, shown on `,
-           w`the run's line; name a model in its agent.json to pin one.`]),
-         h("div", { class: "field" }, h("span", {}, w`What its runs may do`),
-           h("div", { class: "checks" }, checks)),
-         action(w`Make the agent`, create, report)));
+         h("p", { class: "muted" }, [w`An agent is a folder of files. A new one is a copy of `,
+           w`a package, an agent's folder holding its agent.json and a manifest.json, such `,
+           w`as your main: its files whole, its engine and what its runs may do among them. `,
+           w`You change the copy later as files.`]),
+         newAgent(listed)));
 }
 
 /**

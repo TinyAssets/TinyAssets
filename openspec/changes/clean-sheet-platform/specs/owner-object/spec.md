@@ -1269,7 +1269,10 @@ vendor's own agent the run is at: its client's vendor from its sign-in, by `apps
 never its delivery method or a name it chose; null elsewhere; and `app_verified`, whether its
 CIMD host verified it, null whenever `app` is. It SHALL carry `handoff_read`, whether that agent
 read the run's handed input, by its recipient row, while live and not yet replied to; else null.
-A placed preview (`agentModel`) SHALL carry both `app` and `app_verified` alike.
+A placed preview (`agentModel`) SHALL carry both `app` and `app_verified` alike, and so SHALL each
+move the owner's answers list (`movable`): its kind, the place the run's own rule would choose
+given that move, and that place's app, so a move names where it hands the run; a kind no move
+would place the run at is not listed, never named by a guess.
 
 #### Scenario: A run handed to the owner's Muse
 - **WHEN** a run is handed to the owner's Muse, a pull agent whose client's sign-in named Muse
@@ -1281,6 +1284,12 @@ A placed preview (`agentModel`) SHALL carry both `app` and `app_verified` alike.
 - **WHEN** a verified Claude sign-in registers ChatGPT's `mcp_event`, and a client whose sign-in
   named no app registers Grok's `webhook`
 - **THEN** a run handed to the first says `app` "Claude", and one handed to the second `app` null
+
+#### Scenario: A waiting run's move names the app it hands the run to
+- **WHEN** a run of the owner's waits, and a move to a pull agent would hand it to the owner's
+  agent whose verified sign-in named Claude
+- **THEN** its status and the run list list that move as `main_pull` at that agent's place,
+  `app` "Claude", `app_verified` true, and the app's button says "Move to your Claude agent"
 
 ### Requirement: An input to a busy conversation waits its turn
 One engine session runs one invocation at a time, so an input to a conversation whose run is live, or that has inputs waiting already, SHALL never be refused for it: it SHALL be written a `waiting` run, unplaced (its source and place chosen at its turn), its input kept beside it (`run_inputs`), and started by the `runs` lane, in the order the inputs came, once the run before it settles, admitted whole again then. A retry of its request SHALL be the same run. The waiting inputs SHALL be bounded together by a technical ceiling of the owner database's budget (`QUEUE_ROWS`, `QUEUE_BYTES`), one more refused `run_inputs_full`. A waiting run SHALL hold no slot, grant or lease; a cancel SHALL settle it `failed` (`cancelled`) at once; one whose turn is refused (its agent disabled, its grant moved) SHALL settle `failed` with that refusal, the owner told by a notice.

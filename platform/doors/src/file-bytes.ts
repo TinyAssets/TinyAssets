@@ -87,7 +87,8 @@ export async function putChunk(env: DoorsEnv, target: { namespace: string; key: 
 /**
  * The file at `path`, its bytes whole when it is at most `most` bytes, `most` at most one
  * chunk: the doors' one read of a whole file (the app's `files/read`, to `CHUNK_BYTES`; an
- * owner's record, `connect.ts` `ownerSource`, to `catalog.ts` `SOURCE_RECORD_MAX`). Inline
+ * owner's record, `connect.ts` `ownerSource`, to `catalog.ts` `SOURCE_RECORD_MAX`; a package's
+ * manifest, `app.ts` `packageList`, to `agent-definition.ts` `PACKAGE_FILE_MAX`). Inline
  * when the object keeps them so (`INLINE_BYTES` or less), else its one chunk by
  * `fileReadChunks`, its version pinned; past `most`, `null`, its bytes never read. At most two
  * reads of the object; its faults (`not_found`, `is_directory`) passed on.

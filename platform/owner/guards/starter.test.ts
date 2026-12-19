@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { agentFile, agentHooks, agentMcp, HOOK_EVENTS } from "../../contract/src/agent-definition";
 import { appList } from "../../contract/src/apps";
 import { FOLDERS_ENV } from "../../contract/src/device";
-import { MAIN_AGENT } from "../src/authority";
+import { MAIN_AGENT } from "../../contract/src/text";
 import { PLATFORM } from "../../ci/paths";
 
 const STARTER = join(PLATFORM, "starter");
