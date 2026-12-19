@@ -817,12 +817,18 @@ process.parentPort.once("message", async ({ data }) => {
     assert.equal(existsSync(device), false);
   });
 
-  test("a key the keychain refuses to seal is held for this run alone, and signing out " +
-       "unpairs the computer", { timeout: 60_000 }, async () => {
+  test("a key the keychain refuses to seal pairs nothing, and says so; signing out unpairs a " +
+       "computer paired", { timeout: 90_000 }, async () => {
     await restart(port, locked);
-    await paired();
-    assert.match(await page.locator("main").innerText(), /has not kept this pairing yet/);
+    const { asked, code } = await askToPair();
+    await answer(asked, code, "Pair it");
+    assert.match(await shown("This computer could not keep its key", page),
+                 /Pair this computer/);
     assert.equal(existsSync(device), false);
+    await devicesScreen();
+    await tab.getByText("No computer is paired.").waitFor();
+    await restart(port, keychain);
+    await paired();
     await page.getByRole("button", { name: "Sign out" }).click();
     await shown("Sign in to use TinyAssets", page);
     await devicesScreen();

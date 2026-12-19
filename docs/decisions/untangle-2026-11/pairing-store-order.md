@@ -14,7 +14,8 @@ The research is `ta-work/untangle/pairing-store-order/research.md`.
   the link's `online` while it is not yet sealed (not awaited), so two keeps can be in flight:
   the window shows "Online" before the pair's keep lands. `#forget` forgets it, from Unpair (and
   so a sign-out), the link's `revoked` and a pairing not this account's; `#claimCancelled`
-  forgets the helper's; the start forgets an unreadable seal before the pairing exists; a
+  forgets the helper's (now `#dropped`, any device answered but not held:
+  `pairing-seal-refused.md`); the start forgets an unreadable seal before the pairing exists; a
   replaced pairing's keychain copy is its own file. `keychain.ts` `Kept.keep` seals
   (`safeStorage.encryptStringAsync`, which on macOS can wait on the keychain's prompt), writes
   `<file>.next` and renames it into place; `forget` removes the file.
@@ -72,7 +73,8 @@ The research is `ta-work/untangle/pairing-store-order/research.md`.
    - **The wait is new.** On main no draw waited for any forget, and the keychain's forget was
      a bare `rm`. The keychain's forget runs after any keep asked before it, and a keep can
      wait on a keychain prompt: the pairing's own, or one the link's re-seal of a key the
-     keychain refused before raises. The helper's forget is its answer, with no timeout short
+     keychain refused before raises (that re-seal is gone: a seal refused fails the pairing,
+     `pairing-seal-refused.md`). The helper's forget is its answer, with no timeout short
      of the connection's close (`HelperGone`); the helper answers it at once (`helper.ts`
      `forget`).
    - **Why this trade.** Without the wait, a draw could say unpaired while a keep ahead of the
@@ -95,8 +97,10 @@ The research is `ta-work/untangle/pairing-store-order/research.md`.
 - **Replacing a pairing**: the old keychain copy is its own `KeychainStore`'s file, forgotten
   once the new pairing holds its device; nothing else writes it then, and its `Kept` orders it.
 - **A quit mid-seal**: the rename is atomic, so the key is either kept (the next start opens it
-  paired) or not (the device held but never sealed strays, as owed in `pairing-claim-retry.md`:
-  `untangle/pairing-seal-refused`, unchanged here). A quit after an Unpair's revoke but before
+  paired) or not (the device held but never sealed strayed, as owed in
+  `pairing-claim-retry.md`; corrected by `pairing-seal-refused.md`: the device is held only
+  once kept, so a quit mid-seal leaves its claimed row, which the next start ends). A quit
+  after an Unpair's revoke but before
   its forget lands leaves a key the doors refuse: the next start's link says REMOVED and forgets
   it.
 
