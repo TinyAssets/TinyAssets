@@ -21,7 +21,6 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { until } from "../../ci/wait.ts";
-import { sha256Hex } from "../../contract/src/digest.ts";
 import { installEngine } from "../../sandbox/runner/core/install.ts";
 import { scratchOf } from "../../sandbox/runner/core/layout.ts";
 import { systemOf } from "../../sandbox/runner/core/session.ts";
@@ -29,18 +28,14 @@ import { LOCKS } from "../../sources/src/locks.ts";
 import { served } from "../../sources/src/served.ts";
 // @ts-expect-error: the probes' shared fake is plain JavaScript, typed by its use here
 import { decide, origin as model } from "../../sources/test/claude-fake.mjs";
-// @ts-expect-error: the build's script is JavaScript, typed by its use here.
-import { buildHooks } from "../build/runner.mjs";
 import { runnerPath } from "../install/env.ts";
 
 import { confinement } from "./confine.ts";
 import { DeviceRunner } from "./device.ts";
 import { deviceLayout } from "./layout.ts";
-import { FakeDoors, KEY, keyStart, launch, RUN } from "./test/fakes.ts";
+import { FakeDoors, KEY, keyStart, launch, PROGRAM, RUN } from "./test/fakes.ts";
 
 const CLAUDE = served().get("claude-code")!;
-const HOOKS = await (buildHooks as () => Promise<string>)();
-const PROGRAM = Object.freeze({ text: HOOKS, digest: sha256Hex(HOOKS) });
 /** The app it tries to start: one every macOS carries, which shows no window started so. */
 const APP = "Calculator";
 

@@ -18,7 +18,7 @@ import { chunkLine, type Cursor, decodeCursor, exported, readPage } from "../src
 import type { Files } from "../src/files";
 import type { WriteGate } from "../src/gate";
 import { type OwnerDO, ownerStores, type Stores } from "../src/owner-do";
-import type { Binding } from "../../contract/src/binding";
+import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { objectPrefix } from "../../contract/src/files";
 import { randomHex } from "../../contract/src/ids";
 import { MCP, MUSE, signedIn } from "./ledger-support";
@@ -262,6 +262,39 @@ export function generate(stub: DurableObjectStub<OwnerDO>, harness: Harness = {}
     return { gen, lines, e: root?.e ?? -1,
              atE: root === null ? undefined : digests.get(root.e), notices, calls };
   });
+}
+
+/**
+ * `stub`'s owner (`name`) as a restore brings it back: a generation run, the object lost (its
+ * storage gone, its instance reset as a crash resets it), then restored from that generation
+ * as the platform drives it, step after step until done. The restored object's stub.
+ */
+export async function restored(stub: DurableObjectStub<OwnerDO>, name: string):
+    Promise<DurableObjectStub<OwnerDO>> {
+  const { gen } = await generate(stub);
+  const [space] = await sqlIn(stub, "SELECT ns FROM file_space");
+  await runInDurableObject(stub, async (_instance: OwnerDO, state) => {
+    await state.storage.deleteAlarm();
+    await state.storage.deleteAll();
+  });
+  try {
+    await runInDurableObject(stub, (_instance: OwnerDO, state) => state.abort("reset"));
+  } catch {
+    // the reset's own error, as a crash's
+  }
+  const fresh = env.OWNER.getByName(name);
+  const platform: Binding = { owner: name, caller: PLATFORM_CALLER, origin: null };
+  await fresh.restoreBegin(platform, { namespace: space!["ns"] as string, gen });
+  for (let n = 0; n < 50; n++) {
+    const step = await fresh.restoreStep(platform);
+    if (step.step === "done") {
+      return fresh;
+    }
+    if (step.step === "failed") {
+      throw new Error(`the restore failed: ${JSON.stringify(step)}`);
+    }
+  }
+  throw new Error("the restore did not end");
 }
 
 /**
