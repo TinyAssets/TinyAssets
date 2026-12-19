@@ -35,15 +35,15 @@ export const CONTROL_FRESH_MS = 1_000;
  * platform's, nothing an owner's manifest holds, yet a change rings a run held for a place or
  * a room (migration 38's triggers), a row a manifest does hold: so the owner is changed
  * before anything after it in the unit reads a generation (`Backups.forExport`), quiet unit
- * or not. Every keep of the object's goes through this.
+ * or not. Every keep of the object's goes through this; whether it wrote, as any keeper's.
  */
 export function keepControl(sql: Pick<SqlStorage, "exec">, text: string | null, at: number,
-                            changed: (sql: Pick<SqlStorage, "exec">) => void): void {
-  const keeper = new SqlKeeper(sql);
-  if ((keeper.kept()?.text ?? null) !== text) {
-    keeper.keep(text, at);
+                            changed: (sql: Pick<SqlStorage, "exec">) => void): boolean {
+  const wrote = new SqlKeeper(sql).keep(text, at);
+  if (wrote) {
     changed(sql);
   }
+  return wrote;
 }
 
 /** The object's keeper: each keep (`keepControl`) a quiet unit of the write gate (`quiet`). */

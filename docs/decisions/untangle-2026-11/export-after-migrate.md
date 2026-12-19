@@ -24,7 +24,7 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    `restore.source` and the kept list read, also asks whether a restore loads it
    (`unforwardable`, the staged log). An older schema alone is not stale: `adopt` keeps a
    restored older-schema generation as the newest, for exports, and the finding's own
-   controls show the compatible reuse right (53 to 54, and #6123's, to be 56).
+   controls show the compatible reuse right (53 to 54, and #6123's null 56).
 3. **Whether a generation survives a migration is already declared.** `unforwardable` refuses
    a generation across every migration with a non-null `FORWARD` entry, and the guard
    (`guards/migrations.test.ts`) lets an entry be null only where the migration names no
@@ -85,14 +85,11 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    unmarked, so `#prunable` kept it as the newest past 30 days while no replacement finished.
    Verified as failing tests (idle, and read by an export, `putManifestPart` failing), then
    fixed.
-   The quiet branch is dormant on this head (review 6127a): the newest migration, 55, is one a
-   restore refuses, so the branch runs only with none pending, where `migrate` changes no row
-   and a quiet unit and a marking one do the same. No test reaches it without a test-only
-   hook or a made-up migration list, so M9 (the unit always marking) survives here. It is
-   live once a null migration is newest: with #6123's `e9923ad1` (null 56) merged into a
-   scratch copy, M9 fails "of the schema before" (owed below). #6123 landed first
-   (`d8b630e46`) and is merged into this branch, so the branch is live here: M9 fails "of the
-   schema before" on this head (review 6127b), and the owed line is ticked.
+   The quiet branch was dormant until #6123's null 56 landed (review 6127a): while #6096's 55,
+   one a restore refuses, was the newest migration, the branch ran only with none pending,
+   where `migrate` changes no row, and M9 (the unit always marking) survived. #6123 landed
+   first (`d8b630e46`) and is merged here, so the branch is live: M9 fails "of the schema
+   before" (review 6127b), and the owed line is ticked.
 4. **An open cursor keeps its generation**, unchanged: its pages go through
    `openExports.named`, never `forExport`.
 5. **The fallback's test reads its premise from a record.** `restore.test.ts`'s "lets the
@@ -123,9 +120,11 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    way, of which there is one. Tested: a pass with no time left on the replacement leaves the
    lane due `MANIFEST_CONTINUE_S` later.
 9. **A changed control record marks the owner at once, wherever it is kept** (Found 7).
-   One keep, `keepControl` (`control-gate.ts`): it writes the text only when it changed, and
-   then runs `changed` in the caller's unit, before anything after it reads a generation. The
-   binding and `objectKeeper` both go through it, and both hand it the object's one hook,
+   One keep, `keepControl` (`control-gate.ts`): `SqlKeeper.keep` writes the text only when it
+   changed and says whether it did, as every `ControlKeeper` now does (review 6127c: the rule
+   had lived in two compares, and `keep`'s comment gave the gate's old any-write rule as its
+   reason); on a write it runs `changed` in the caller's unit, before anything after it reads
+   a generation. The binding and `objectKeeper` both go through it, with the object's one hook,
    `#changed(sql, due)` (`owner-do.ts`), which the write gate's `onChange` also calls: mark
    (`Backups.mark`), then sync the schedule on the first change or when `due` (a changed
    record is due on the lane, as the binding already said). It marks on any text change, not

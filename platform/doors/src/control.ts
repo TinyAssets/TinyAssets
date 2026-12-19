@@ -54,18 +54,19 @@ const KEEPER: ControlKeeper = Object.freeze({
     held = { text: await hit.text(), read_at: Number(hit.headers.get(READ_AT)) };
     return held;
   },
-  async keep(text: string | null, at: number): Promise<void> {
+  async keep(text: string | null, at: number): Promise<boolean> {
     if (held === "none" ? text === null : held?.text === text) {
-      return;
+      return false;
     }
     if (text === null) {
       held = "none";
       await caches.default.delete(KEPT_AT);
-      return;
+      return true;
     }
     held = { text, read_at: at };
     await caches.default.put(KEPT_AT, new Response(text, { headers: {
       "Cache-Control": "max-age=31536000", [READ_AT]: String(at) } }));
+    return true;
   },
 });
 
