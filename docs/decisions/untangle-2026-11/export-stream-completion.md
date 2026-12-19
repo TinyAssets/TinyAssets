@@ -10,3 +10,10 @@ newline-delimited export. The reader follows the last cursor with its export ID
 and returns only at the end line. Exhausting the existing wait fails the test.
 The tests still check the owner's content and the located root separately.
 No production or wire change.
+
+An end line alone also passed the location test's reader. The shared reader
+now checks the first data line of the entire export with the existing header
+parser. A pending response can still consist of a cursor alone. The location
+test compares the header's owner and generation with the requested owner,
+the restore source and the located root, so a different backup cannot stand
+in for the one just read.

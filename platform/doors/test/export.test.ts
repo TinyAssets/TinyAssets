@@ -28,8 +28,8 @@ describe("the owner export door", () => {
   it("streams the owner's whole export, header to end, in its session", async () => {
     const who = owner();
     const app = await signInApp({ owner: who });
-    const lines = await readExport(app.access_token, app.session);
-    expect(lines[0]).toMatchObject({ t: "header", format: "tinyassets-export", owner: who });
+    const { header, lines } = await readExport(app.access_token, app.session);
+    expect(header.owner).toBe(who);
     expect(lines.at(-1)).toMatchObject({ t: "end" });
     expect(lines.some((line) => line.t === "row" && line.table === "owner_sessions")).toBe(false);
   });
@@ -45,6 +45,15 @@ describe("the owner export door", () => {
     await env.OWNER_GATE.arm({ method: "ownerExport", name: who, answer: {
       lines: [JSON.stringify({ t: "header" })], next: null, export_id: "ab".repeat(16) } });
     await expect(readExport(app.access_token, app.session)).rejects.toThrow("end");
+  });
+
+  it("the export reader rejects an end without a header", async () => {
+    const who = owner();
+    const app = await signInApp({ owner: who });
+    await env.OWNER_GATE.arm({ method: "ownerExport", name: who, answer: {
+      lines: [JSON.stringify({ t: "end", at: Date.now(), seq: 0 })],
+      next: null, export_id: "ab".repeat(16) } });
+    await expect(readExport(app.access_token, app.session)).rejects.toThrow("header");
   });
 
   it("refuses a request without the owner's session, and any outside credential", async () => {

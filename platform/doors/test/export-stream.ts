@@ -1,4 +1,5 @@
 /** Read the owner's export through the app, following each response's final cursor. */
+import { exportHeader } from "../../contract/src/export-header";
 import { appPost } from "./support";
 
 export async function readExport(token: string, session: string | null) {
@@ -18,7 +19,11 @@ export async function readExport(token: string, session: string | null) {
     lines.push(...page.filter((line) => line.t !== "cursor"));
     const last = page.at(-1)!;
     if (last.t === "end") {
-      return lines;
+      const header = exportHeader(lines[0]);
+      if (header === null) {
+        throw new Error("export needs a valid header before its end");
+      }
+      return { header, lines };
     }
     if (last.t !== "cursor" || typeof last.cursor !== "string"
         || typeof last.export_id !== "string") {
