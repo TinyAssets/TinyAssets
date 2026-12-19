@@ -4,7 +4,8 @@ The owed line of `device-scratch-clear.md`: "A device run on a real small disk i
 device's told event is held by a test: a macOS `hdiutil` image, as `runner/fold.test.ts` makes
 one, in a job of `platform-desktop-macos.yml` (`untangle/device-scratch-disk`)". Built from the
 research (Fact 14, 2026-12-19, read against `main` at `bbd2e2f68`), summed up below with its
-sources. No product code changes: a test, the helpers it shares and a CI job.
+sources. A test, the helpers it shares and a CI job; and one product fix the test found: the
+device made room after its first write, not before (design item 6).
 
 ## What it answers
 
@@ -12,7 +13,8 @@ sources. No product code changes: a test, the helpers it shares and a CI job.
 CI test held what the device does on a low disk: the core's let-go is held on a tmpfs in the
 sandbox's root suite, and the device's suite runs unprivileged and mounts no disk, so it held
 only that the device runs the rule (stamps). Its mutation "the device pushes nothing it
-cleared" failed no CI test (`device-scratch-clear.md`, how it was proved).
+cleared" failed no CI test (`device-scratch-clear.md`, how it was proved). Run on a real low
+disk, the device also failed before it pruned (design item 6).
 
 ## The design, as built
 
@@ -52,6 +54,21 @@ cleared" failed no CI test (`device-scratch-clear.md`, how it was proved).
    second file in `fold-disk`'s step: each job proves one thing under its name, and the two run
    side by side. The workflow's triggers gain `core/scratch.ts` (a change to the rule ran no
    macOS job) and the test.
+6. **The room first, before anything the run writes** (`desktop/runner/run.ts` `DeviceRun#run`).
+   The test's first macOS runs failed: the run ended 1, `ta.runner_error` "Error: disk I/O
+   error" (SQLite's), and the disk still low after it, so nothing was let go; a run on the same
+   image before the fill ended 0. The device pruned in `#runCli`, after the sync-in, whose
+   mirror is SQLite in WAL mode in the data folder, though `device-scratch-clear.md` item 2's
+   reason was that the room comes first. At a real disk's low water (a tenth of it, gigabytes)
+   the sync-in succeeds, but one run's scratch can fill the disk from there, and then every
+   later run failed at its sync-in, never letting that scratch go. The pruning now runs in
+   `DeviceRun#run` after the two refusals that write nothing (`device_unconfined`,
+   `engine_not_installed`: an unconfined runner still prunes nothing) and before the hook's
+   checks, the sync-in and the CLI; `#runCli` still makes its agent's scratch and marks it
+   used. The research was done again first (Fact 14). Weighed and not taken: the data folder
+   off the image, or a bigger image, either of which passes the test and hides the order. The
+   kubelet does the same under disk pressure: what it keeps as a cache goes before the work is
+   touched [K2].
 
 ## The research, in brief
 
@@ -69,20 +86,24 @@ cleared" failed no CI test (`device-scratch-clear.md`, how it was proved).
 
 ## How it was proved
 
-- macOS CI (`scratch-disk`): the test, run on the PR's head; then each mutation below pushed
+- macOS CI (`scratch-disk`): the test failed on main's order (design item 6), the run's
+  failure in its first assertion; a diagnostic commit, since removed, ran the device on the
+  image before the fill (ended 0, 32.8 MB free) to tell SQLite on APFS from a disk short of
+  room. With the order fixed, the test runs on the PR's head; each mutation below was pushed
   as its own commit, its job read red, and restored.
 - By hand on Linux, uncommitted: the same test with a 32 MiB tmpfs for the image and
   `chattr +i` for the lock (this host is root, and an immutable file refuses root's unlink):
-  it passed in about a second.
+  it passes in about a second, on main's order too (SQLite has its room on tmpfs).
 
 Each mutation was applied with `sed` to `run.ts`, run, and restored with `sed` (`cmp` against
 the original):
 
 | Mutation (`run.ts`) | By hand (tmpfs) | macOS CI |
 |---|---|---|
-| never prunes (`cleared = null`) | fails: no event told | (from the PR's runs) |
-| pushes nothing it cleared (`void cleared`) | fails: no event told | (from the PR's runs) |
-| hands the prune no live agents | fails: the run's own agent evicted | not pushed |
+| never prunes | fails: no event told | (from the PR's runs) |
+| pushes nothing it cleared | fails: no event told | (from the PR's runs) |
+| prunes in `#runCli`, after the sync-in | passes | fails: disk I/O error (above) |
+| hands the prune no live agents | fails: own agent evicted | not pushed |
 
 ## Untangle check
 
@@ -94,6 +115,9 @@ the original):
   trigger.
 - Found: `device.test.ts`'s comment said the device's let-go on a low disk was held only by the
   core. Fixed: it names this test.
+- Found (this test, on macOS): the device made room after the sync-in, its first large write,
+  so a disk its scratch filled failed every later run before the pruning. Fixed: the pruning
+  at the run's start, before anything it writes (design item 6).
 - The diff adds no shim, alias, copy of a value, one-caller parameter, test-only hook, optional
   binding or special case.
 
@@ -111,3 +135,5 @@ Nothing: the one line this branch owed is done (`device-scratch-clear.md`).
 - [M3] https://keith.github.io/xcode-man-pages/hdiutil.1.html
 - [X1] https://github.com/apple-oss-distributions/xnu/blob/main/bsd/vfs/vfs_subr.c
   (`vnode_immutable`, `vnode_authorize_checkimmutable`, `vnode_authorize`)
+- [K2] https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/
+  ("Reclaiming node level resources")

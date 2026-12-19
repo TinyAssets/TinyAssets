@@ -32,7 +32,9 @@ home has no cleaner.
    key run both reach): the index read, old scratch let go while the disk is low, never a live
    run's agent, then its agent's folder made (0700) and marked used, and what went pushed as
    `ta.scratch_cleared`. The room comes first because a user's write fails on a full disk where
-   root's (the sandbox's runner) does not.
+   root's (the sandbox's runner) does not. (Corrected by `device-scratch-disk.md`: `#runCli`
+   came after the sync-in, whose SQLite mirror failed on a low disk before the room was made;
+   the pruning now runs in `DeviceRun#run`, before anything the run writes.)
 3. **A run is handed the starts of the runs live in its runner** (`RunPlace.live`, from
    `DeviceRunner#runs`), as the sandbox's `liveStarts`: `reclaimHomes` reads their ids, the
    pruning their agents. It replaces `live: (run) => boolean`. Handing the map of runs itself
