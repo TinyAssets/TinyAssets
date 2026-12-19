@@ -61,6 +61,9 @@ branch fails such a run `unfinished`, from a word each engine's record names as 
 3. **`unfinished` is kept on the run** (migration 58, its capture triggers and the export's
    column), since batches settle one at a time; `ending` fails such a run `unfinished`
    after `no_answer`, and a deferred stop still stands. The app tells it in `RUN_ENDED`.
+4. **The checker's kinds are `EngineEvents`' keys.** `check.ts` listed them apart from the
+   type it casts the record to, so a kind the type gained could go unchecked; the list is
+   now held to the type (`satisfies`), and the typecheck refuses one missing or extra.
 
 ## Mutations
 
