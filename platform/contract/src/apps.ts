@@ -83,7 +83,14 @@ const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9 .-]{0,31}$/;
 
-function text(value: unknown, what: string, max = 1024): string {
+/** The text of a connect step, in UTF-16 units: the platform's own file's (`operator`). */
+const APP_TEXT_MAX = 1024;
+/** A vendor's page or link, in characters. */
+const APP_URL_MAX = 2048;
+/** An app's name, and a surface's. */
+const APP_NAME_MAX = 80;
+
+function text(value: unknown, what: string, max = APP_TEXT_MAX): string {
   if (typeof value !== "string" || value.trim() === "" || value.length > max) {
     throw new Error(`apps.json: ${what} is text of at most ${max} characters`);
   }
@@ -107,7 +114,7 @@ function withDoor(value: string, inLink: boolean): string {
 }
 
 function https(value: unknown, what: string): string {
-  const url = new URL(text(value, what, 2048));
+  const url = new URL(text(value, what, APP_URL_MAX));
   if (url.protocol !== "https:") {
     throw new Error(`apps.json: ${what} is an https URL`);
   }
@@ -183,7 +190,7 @@ function cutsOf(value: unknown, id: string, surfaces: readonly string[]):
     if (!keyed(cut, ["surface", "characters", "cite", "read"])) {
       throw new Error(`apps.json: ${what}[${at}] has exactly surface, characters, cite and read`);
     }
-    const surface = text(cut["surface"], `${what}[${at}].surface`, 80);
+    const surface = text(cut["surface"], `${what}[${at}].surface`, APP_NAME_MAX);
     if (!surfaces.includes(surface)) {
       throw new Error(`apps.json: ${what}[${at}].surface is one of ${id}'s surfaces`);
     }
@@ -191,7 +198,7 @@ function cutsOf(value: unknown, id: string, surfaces: readonly string[]):
     if (typeof characters !== "number" || !Number.isSafeInteger(characters) || characters < 1) {
       throw new Error(`apps.json: ${what}[${at}].characters is a whole number from 1`);
     }
-    if (!DATE.test(text(cut["read"], `${what}[${at}].read`, 10))) {
+    if (!DATE.test(text(cut["read"], `${what}[${at}].read`))) {
       throw new Error(`apps.json: ${what}[${at}].read is a YYYY-MM-DD date`);
     }
     return Object.freeze({ surface, characters, cite: https(cut["cite"], `${what}[${at}].cite`),
@@ -215,7 +222,7 @@ export function checkedApps(value: unknown = raw): Apps {
       throw new Error(`apps.json: ${where} has exactly id, name, surfaces, registration, ` +
                       "match, connect, source and checked, and may have cuts");
     }
-    const id = text(app["id"], `${where}.id`, 32);
+    const id = text(app["id"], `${where}.id`);
     if (!ID.test(id)) {
       throw new Error(`apps.json: ${where}.id is lower-case letters, digits and -`);
     }
@@ -230,10 +237,10 @@ export function checkedApps(value: unknown = raw): Apps {
     if (!keyed(connect, [], ["link", "say", "steps", "code"])) {
       throw new Error(`apps.json: ${id}.connect has link, say, steps and code only`);
     }
-    if (!DATE.test(text(app["checked"], `${id}.checked`, 10))) {
+    if (!DATE.test(text(app["checked"], `${id}.checked`))) {
       throw new Error(`apps.json: ${id}.checked is a YYYY-MM-DD date`);
     }
-    const sources = text(app["source"], `${id}.source`, 2048);
+    const sources = text(app["source"], `${id}.source`, APP_URL_MAX);
     if (!/^https:\/\//.test(sources)) {
       throw new Error(`apps.json: ${id}.source names the vendor page its steps were read from`);
     }
@@ -244,7 +251,7 @@ export function checkedApps(value: unknown = raw): Apps {
     }
     const surfaces = texts(app["surfaces"], `${id}.surfaces`);
     return Object.freeze({
-      id, name: text(app["name"], `${id}.name`, 80),
+      id, name: text(app["name"], `${id}.name`, APP_NAME_MAX),
       surfaces,
       registration: app["registration"],
       match: Object.freeze({ hosts: texts(match["hosts"], `${id}.match.hosts`, HOST),

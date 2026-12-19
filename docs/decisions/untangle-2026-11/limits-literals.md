@@ -1,0 +1,126 @@
+# limits-literals as built (2026-12-19)
+
+`untangle/limits-literals`, the first owed line of `limits-guard.md`: "name each caller-facing
+literal cap, in a call, a comparison, a parameter's default or a regular expression's
+quantifier (which the guard reads none of), as a module constant, so this guard ties it".
+Owed by the commitments table's `limits` row and `tasks.md` Step 5 item 11. Read at main
+94b08afa8 (#6069).
+
+## Research (Fact 14), in short
+
+What decided the build, each claim about our code read at that commit:
+
+- **The line is a cut of a wider set.** A scan of Worker and runner source for numbers in a
+  call, a comparison, a default or a quantifier found about 800, mostly shapes, statuses and
+  ids. About 40 are caller-facing widths the line names; more of the same kind sit beside
+  them, several spelled again in the owner's frozen SQL (`run_schedules.last_error` 256,
+  `conversations.session_id` 256, `owner_notices.type` 64, a ticket's `grant_id` 128, a lease's
+  `holder` 128, a connection's `display_name` 128), which `owner/guards/frozen-bounds.test.ts`
+  counts in `SHARED` as code bounds with no constant.
+- **Copies.** The attacks test (`sources/guards/sources-attacks.test.ts`) built its widest
+  record from its own copies of `check.ts`'s widths (128, 512, 16, 8, 64), so a width changed
+  in the checker left the test holding the old one. The doors and the owner each held an
+  event id to 256 and the owner an event time to `999_999_999_999`, twice; a proof token was
+  held to a literal 4,096, `INBOUND_SECRET_MAX`'s copy.
+- **Caps with no reason (Fact 15).** An inbound event's id, an installation's identity, a
+  setup challenge and an event's time had widths no platform fact forces: each is inside a
+  request the doors already bound (`HEADER_VALUE_MAX`, `EGRESS_BODY_MAX`), and is hashed,
+  echoed or carried in mail the ledger bounds. The validators' `max = 1024` defaults were
+  the same: `contract/src/checks.ts` `text`'s every caller holds a pattern that bounds its
+  own width; `contract/src/apps.ts`'s id and dates were held by their patterns already.
+- **How others do it.** Kubernetes keeps a width a named constant and the shape a pattern
+  with no width of its own (`apimachinery` `pkg/util/validation/validation.go`,
+  https://github.com/kubernetes/apimachinery/blob/master/pkg/util/validation/validation.go,
+  read 2026-12-19); ESLint's `no-magic-numbers` fails a literal in a default unless told
+  otherwise (https://eslint.org/docs/latest/rules/no-magic-numbers, read 2026-12-19); JSON
+  Schema keeps `maxLength` apart from `pattern`
+  (https://json-schema.org/understanding-json-schema/reference/string, read 2026-12-19). One
+  number, one place.
+- **A key's least.** RFC 2104 §3 (https://www.rfc-editor.org/rfc/rfc2104#section-3, read
+  2026-12-19): a key "less than L bytes is strongly discouraged as it would decrease the
+  security strength of the function". The secret's least 16 is a ceiling with that reason.
+
+## What was built
+
+- **The owner's source record** (`sources/src/check.ts`): `TEXT_MAX` 128, `REASON_MAX` 512,
+  `MODEL_PATTERNS_MAX` 16 (`credit.free`, each router's `models` and `to`,
+  `not_interactive`), `STATUSES_MAX` 8, `ROUTERS_MAX` 8, `LIMIT_VALUE_MAX` 64 and
+  `LIMIT_VALUES_MAX` 8, each read by the check and its message, the patterns built from them.
+  One row of `limits-audit.md`, beside `SOURCE_RECORD_MAX`'s: each is a technical ceiling,
+  its field's share of that file's 256 KiB. The attacks test imports them and builds its
+  widest record and each one-more case from them, so a width changed moves the test with it.
+  `CITATION_MAX` 1,024 and `compiles`' `PATTERN_MAX` 512 are a CLI record's, which an owner's
+  record cannot hold (`ownerRecord`), so they are listed `operator` beside `TEMPLATE_MAX`.
+- **The validators' defaults.** `contract/src/checks.ts` `text` takes `max` only where its
+  caller names one (`Number.MAX_SAFE_INTEGER` otherwise, as `whole` and its siblings do).
+  `contract/src/apps.ts` names `APP_TEXT_MAX`, `APP_URL_MAX` and `APP_NAME_MAX`, listed
+  `operator` (the platform's own `apps.json`); its id's 32 and its dates' 10 go, their
+  patterns holding them.
+- **The inbound door.** `doors/src/inbound.ts` and `owner/src/inbound.ts` drop the widths of
+  an event id, an installation's identity, a setup challenge and an event's time: an event's
+  time is a whole number JavaScript holds exactly (`whole`), its stamp digits alone. The
+  profile's widths are named in `contract/src/inbound-proof.ts` (`PROOF_HEADER_MAX` 128,
+  `PREFIX_MAX` 32, `VERSION_MAX` 16), a technical ceiling: a profile at every width at once,
+  its prefix all escapes, fits its column's 1,024 (`owner/test/admit.test.ts` holds it). A
+  token is held to `INBOUND_SECRET_MAX`, the secret it is, not a copy. The secret's least is
+  `INBOUND_SECRET_LEAST` 16 in `contract/src/limits.ts`, with its own row.
+- **The guard's owed exit.** `LITERALS` (`ci/guards/limits.test.ts`), the branch whose owed
+  line a row declaring `a literal, owed its name: ` must name its files on, is now
+  `untangle/limits-literals-rest`, the line that owes the rest of the literals; no row
+  declares one today.
+
+## Decisions
+
+1. **Cut to what one PR can prove** (the brief: "the cut if the work is too big"). The widths
+   with a frozen SQL twin are a frozen bound each, held where the SQL spells them (`SPELLED`),
+   a different mechanism; they go to `untangle/limits-literals-frozen`. The rest of the line's
+   sites go to `untangle/limits-literals-rest`. Owed below.
+2. **A pattern is built from its width, not split from it.** `check.text` and `check.strings`
+   keep their callers: ``new RegExp(`^[^\\p{Cc}]{1,${TEXT_MAX}}$`, "u")`` holds no literal, so
+   the guard finds nothing in it, and the constant is tied. A separate width parameter
+   (Kubernetes' split) would change every caller for one pattern's sake.
+3. **A cap with no reason goes, not named** (Fact 15). The event's id, identity, challenge and
+   time widths are removed, and the tests send each wider than the old cap and see it taken.
+4. **`fallbacks.path`'s 4 and `BODY_KEY`'s 64 stay for now.** The path must equal one the
+   API rules list, so both are surplus; their lines sit beside `fallbacksSpec`'s, which
+   `untangle/fallbacks-vendor-limit` edits now, so they go with the rest's line rather than
+   collide.
+5. **`ranking.ts`'s 256 waits on its matcher.** A model pattern is matched by a backtracking
+   `RegExp` of `.*`s (`sources/src/ranking.ts`), so the width is the only thing bounding its
+   cost; it is decided once the match is linear (`untangle/model-pattern-match`).
+6. **A new literal cap is still the reviewer's to find** until the guard reads literal
+   positions, whose net (which positions, which numbers ignored) is its own research
+   (`untangle/limits-literals-guard`).
+
+## Mutations
+
+Each run once on the built tree, the source restored by `sed` after.
+
+MUTATIONS
+
+## Owed
+
+- [ ] `untangle/limits-literals-frozen`: name, as frozen bounds in `contract/src/limits.ts`
+  held by `owner/guards/frozen-bounds.test.ts` (`SPELLED`, `SHARED` shrinking), the widths the
+  owner's frozen SQL also spells: `contract/src/run-events.ts` (a session id's 256),
+  `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64), `owner/src/relay.ts` and
+  `owner/src/tickets.ts` (a grant id's 128), `owner/src/files.ts` (a lease holder's 128),
+  `owner/src/connections.ts` (a connection's name, 128), and any other `SHARED` then shows;
+  each with its row, or removed where no fact forces it.
+- [ ] `untangle/limits-literals-rest`: name, or remove where no fact forces it, the rest of
+  the line: `owner/src/export.ts` (128), `contract/src/binding.ts` and `owner/src/ledger.ts`
+  (512, one twin of the other), `contract/src/device.ts` (32),
+  `sandbox/runner/core/frames.ts` (128), `owner/src/ledger.ts` (a display name's 80, a dead
+  cut), the validators' widths (`contract/src/text.ts`, `owner/src/ledger.ts`,
+  `owner/src/grants.ts`, `owner/src/collections.ts`, `owner/src/policy.ts`,
+  `owner/src/sessions.ts`, `doors/src/session.ts`, `contract/src/wake-kinds.ts`),
+  `contract/src/model-record.ts` (`MODEL_ID`'s and `NAME`'s 200, copies of `NAME_UNITS`, and
+  the attacks test's `PATTERN = 200` with them), `sources/src/check.ts`'s `fallbacks.path`
+  (4 keys of `BODY_KEY`'s 64, surplus to the API rules' list), and the names row of
+  `limits-audit.md` tying each.
+- [ ] `untangle/model-pattern-match`: a model pattern matched in linear time, no backtracking
+  `RegExp` of `.*`s (`sources/src/ranking.ts`), then its 256 removed or given its reason.
+- [ ] `untangle/limits-literals-guard`: research first (Fact 14) on the limits guard reading
+  the literal positions (a call, a comparison, a default, a quantifier: its net and the numbers
+  it ignores), then the guard failing an unnamed literal cap in any file, so a new one is no
+  longer the reviewer's to find.

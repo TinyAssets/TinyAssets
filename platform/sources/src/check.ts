@@ -50,9 +50,16 @@ const GATEWAY_KEYS: readonly string[] = Object.freeze([
 ]);
 const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const PARAM = /^[A-Za-z0-9_.-]{1,64}$/;
-const TEXT = /^[^\p{Cc}]{1,128}$/u;
-/** A verdict's citation: where it was read, and what it says. */
-const CITATION = /^[^\p{Cc}]{1,1024}$/u;
+/**
+ * A record's text, its display name among it: 1 to `TEXT_MAX` code points, none a control
+ * character. An owner's record holds its name at this width, its share of
+ * `SOURCE_RECORD_MAX` (`catalog.ts`; `limits-audit.md`).
+ */
+export const TEXT_MAX = 128;
+const TEXT = new RegExp(`^[^\\p{Cc}]{1,${TEXT_MAX}}$`, "u");
+/** A CLI's login citation: where it was read, and what it says, in code points. */
+export const CITATION_MAX = 1024;
+const CITATION = new RegExp(`^[^\\p{Cc}]{1,${CITATION_MAX}}$`, "u");
 const SCOPE = /^[\x21-\x7e]+(?: [\x21-\x7e]+)*$/;
 const CLIENT_ID = /^[\x21-\x7e]{1,512}$/;
 
@@ -112,7 +119,7 @@ function authorizeParams(check: ReturnType<typeof checker>, value: unknown):
     Readonly<Record<string, string>> {
   const params = check.stringMap(value ?? {}, "oauth.authorize_params", PARAM, 8);
   for (const [key, item] of Object.entries(params)) {
-    // TEXT bounds a value at 1 to 128 code points: a record's text, short and printable.
+    // TEXT bounds a value at 1 to `TEXT_MAX` code points: a record's text, short and printable.
     if (FLOW_PARAMS.includes(key) || !TEXT.test(item)) {
       check.fail(`oauth.authorize_params may not set ${key}, and each value is 1 to 128 ` +
                  "printable characters");
@@ -346,7 +353,12 @@ const SEGMENT = /^(?:\*|(?!\.{1,2}$)[A-Za-z0-9._-]{1,128})$/;
  */
 const RESUME_SEGMENT = /^(?!\.{1,2}$)(?:[A-Za-z0-9._*-]|\{sid(?::[1-9][0-9]?)?\}){1,128}$/;
 const DATE = /^20\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
-const REASON = /^[^\p{Cc}]{1,512}$/u;
+/**
+ * Why a record says what it says, in code points: a CLI record's reasons, and an owner's
+ * record's `fallbacks.said`, its share of `SOURCE_RECORD_MAX`.
+ */
+export const REASON_MAX = 512;
+const REASON = new RegExp(`^[^\\p{Cc}]{1,${REASON_MAX}}$`, "u");
 const TEMPLATE_MAX = 64 * 1024;
 
 /**
@@ -1059,9 +1071,12 @@ function verdict(check: ReturnType<typeof checker>, value: unknown, what: string
                     "day it was read (ADR-033 decision 3), or false, with the reason");
 }
 
-/** Whether `pattern` is a regular expression of at most 512 units, under its reader's `flags`. */
+/** A CLI record's event pattern, in UTF-16 units. */
+const PATTERN_MAX = 512;
+
+/** Whether `pattern` is a regular expression of 1 to `PATTERN_MAX` units, under `flags`. */
 function compiles(pattern: unknown, flags: string): boolean {
-  if (typeof pattern !== "string" || pattern.length < 1 || pattern.length > 512) {
+  if (typeof pattern !== "string" || pattern.length < 1 || pattern.length > PATTERN_MAX) {
     return false;
   }
   try {
@@ -2026,10 +2041,20 @@ function loginSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv
 }
 
 /**
+ * The model patterns one list of a gateway source holds (`not_interactive`, `credit.free`, a
+ * router's `models` and `to`), each a model id's characters (`*` among them), the gateway's
+ * rule: each list its share of `SOURCE_RECORD_MAX` in an owner's record.
+ */
+export const MODEL_PATTERNS_MAX = 16;
+/** The HTTP error statuses a source's `credit.refused` lists. */
+export const STATUSES_MAX = 8;
+/** The routers a gateway source lists. */
+export const ROUTERS_MAX = 8;
+
+/**
  * A gateway source's `credit` (`schema.ts` `Credit`): its read by the gateway's own rule
- * (`creditRead`), a `GET` its endpoints allow; 1 to 8 distinct HTTP error statuses; 1 to 16
- * distinct model patterns, each a model id's characters (`*` among them), the gateway's rule;
- * and the vendor's page.
+ * (`creditRead`), a `GET` its endpoints allow; distinct HTTP error statuses, at least one;
+ * distinct model patterns, at least one; and the vendor's page.
  */
 function creditSpec(check: ReturnType<typeof checker>, value: unknown, sealed: Source):
     Credit {
@@ -2042,12 +2067,12 @@ function creditSpec(check: ReturnType<typeof checker>, value: unknown, sealed: S
   }
   sealedGet(check, sealed, read.url, "credit.url");
   const refused = fields["refused"];
-  if (!Array.isArray(refused) || refused.length < 1 || refused.length > 8
+  if (!Array.isArray(refused) || refused.length < 1 || refused.length > STATUSES_MAX
       || !refused.every((status) => whole(status, 400, 599))
       || new Set(refused).size !== refused.length) {
     check.fail("credit.refused lists HTTP error statuses, at least one, each once");
   }
-  const free = check.strings(fields["free"], "credit.free", MODEL_PATTERN, 16);
+  const free = check.strings(fields["free"], "credit.free", MODEL_PATTERN, MODEL_PATTERNS_MAX);
   if (free.length === 0 || new Set(free).size !== free.length) {
     check.fail("credit.free lists model patterns, at least one, each once");
   }
@@ -2087,11 +2112,11 @@ function sealedGet(check: ReturnType<typeof checker>, sealed: Source, url: strin
  * stands alone, and its page.
  */
 function routersSpec(check: ReturnType<typeof checker>, value: unknown): readonly Router[] {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 8) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > ROUTERS_MAX) {
     return check.fail("routers lists routers, at least one");
   }
   const patterns = (list: unknown, what: string) => {
-    const listed = check.strings(list, what, MODEL_PATTERN, 16);
+    const listed = check.strings(list, what, MODEL_PATTERN, MODEL_PATTERNS_MAX);
     if (listed.length === 0 || new Set(listed).size !== listed.length) {
       check.fail(`${what} lists model patterns, at least one, each once`);
     }
@@ -2159,8 +2184,13 @@ function limitResetSpec(check: ReturnType<typeof checker>, value: unknown): Limi
     cite: check.https(fields["cite"], "limit_reset.cite") });
 }
 
-/** A value a vendor's limiter field holds (`limit_class`): printable ASCII, no space. */
-const LIMIT_VALUE = /^[\x21-\x7e]{1,64}$/;
+/**
+ * A value a vendor's limiter field holds (`limit_class`): printable ASCII, no space, 1 to
+ * `LIMIT_VALUE_MAX` characters, `LIMIT_VALUES_MAX` of them a class.
+ */
+export const LIMIT_VALUE_MAX = 64;
+export const LIMIT_VALUES_MAX = 8;
+const LIMIT_VALUE = new RegExp(`^[\\x21-\\x7e]{1,${LIMIT_VALUE_MAX}}$`);
 
 /**
  * A gateway source's `limit_class` (`schema.ts` `LimitClass`): an answer's path by the
@@ -2176,7 +2206,8 @@ function limitClassSpec(check: ReturnType<typeof checker>, value: unknown): Limi
     return check.fail("limit_class.path is refused by the gateway's own check");
   }
   const values = (key: "account" | "upstream") => {
-    const listed = check.strings(fields[key], `limit_class.${key}`, LIMIT_VALUE, 8);
+    const listed = check.strings(fields[key], `limit_class.${key}`, LIMIT_VALUE,
+                                 LIMIT_VALUES_MAX);
     if (listed.length === 0 || new Set(listed).size !== listed.length) {
       check.fail(`limit_class.${key} lists values, at least one, each once`);
     }
@@ -2259,7 +2290,8 @@ export function sourceRecord(value: unknown): SourceRecord {
   record["engines"] = Object.freeze(engines);
   if (fields["not_interactive"] !== undefined) {
     // A model pattern is a model id's characters (`*` among them), the gateway's rule.
-    const patterns = check.strings(fields["not_interactive"], "not_interactive", MODEL_PATTERN, 16);
+    const patterns = check.strings(fields["not_interactive"], "not_interactive", MODEL_PATTERN,
+                                   MODEL_PATTERNS_MAX);
     if (patterns.length === 0 || new Set(patterns).size !== patterns.length) {
       check.fail("not_interactive lists model patterns, at least one, each once");
     }

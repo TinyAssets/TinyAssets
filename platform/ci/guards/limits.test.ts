@@ -22,10 +22,10 @@
  *   constant or field that only renames another (`archiveBytes: SEGMENT_MIN_BYTES`) is that
  *   one's: tied or listed where that one is, and a row naming it names that one too. A number
  *   spelled only as a literal in a call, a comparison, a parameter's default
- *   (`text(max = 1024)`) or a regular expression's quantifier (`/^[^\p{Cc}]{1,128}$/u`) is no
+ *   (`cut(max = 1024)`) or a regular expression's quantifier (`/^[^\p{Cc}]{1,128}$/u`) is no
  *   finding: the guard reads none of them, mostly shapes, statuses and ids, so a cap among them
- *   is the reviewer's to find until it is named (`limits-guard.md`, Owed,
- *   `untangle/limits-literals`).
+ *   is the reviewer's to find until it is named (`limits-literals.md`, Owed,
+ *   `untangle/limits-literals-guard`).
  * - **A row** of the audit's tables (a line of six cells) ties what its Where cell names: each
  *   code span that is a path sets the file for the names after it (`{a,b}` expanded, each name
  *   then for each file in turn), and each name is resolved in that file, through its imports
@@ -49,7 +49,7 @@
  *   `docs/decisions/` names, in backticks or not (`owedBranches`).
  * - **Every row** ties a number (a constant, field or JSON key path the guard checks); or is
  *   owed, opening its Where cell `a literal, owed its name: ` (`LITERAL_HEAD`), each file the
- *   cell names named in backticks on an unticked owed line of `untangle/limits-literals`; or
+ *   cell names named in backticks on an unticked owed line of `LITERALS`; or
  *   declares its bound no number in our source, opening its Where cell `none in source
  *   (<kind>, <what>): `, a kind of `NONE_IN_SOURCE` with what it names, its Class cell the
  *   class the kind fixes where it fixes one (a vendor's bound is a `vendor limit`). A row that
@@ -517,7 +517,7 @@ const NONE_DECLARED = /^none in source \(([a-z]+), ([^()]*[^\s()][^()]*)\): \S/;
  * `LITERALS` names each file the cell names.
  */
 const LITERAL_HEAD = /^a literal, owed its name: /;
-const LITERALS = "untangle/limits-literals";
+const LITERALS = "untangle/limits-literals-rest";
 
 /** A code span that is a path: a file a row's names are in. */
 const PATH = /^[\w.{},-]+(?:\/[\w.{},-]+)*\.(?:[cm]?[jt]sx?|jsonc?|toml|py|md)$/;
@@ -1372,16 +1372,16 @@ describe("the limits guard", () => {
       row("none in source (measured, on a template): a disk", "14 GiB", "vendor limit"),
       row("a literal, owed its name: `owner/src/gone.ts` in `fitted`", "64"),
     ], []);
-    const owed = new Map([["untangle/limits-literals",
+    const owed = new Map([["untangle/limits-literals-rest",
                            new Set(["owner/src/m.ts", "owner/src/gone.ts"])]]);
     const at = (line: number) => `${AUDIT_PATH}:${line}`;
     const tiesNone = (line: number) => `${at(line)}: ties no number: name its constant or key ` +
       "path, or declare \"a literal, owed its name: \" (its file on the " +
-      "untangle/limits-literals owed line) or \"none in source (<kind>, <what>): \"";
+      "untangle/limits-literals-rest owed line) or \"none in source (<kind>, <what>): \"";
     const misread = (line: number) => `${at(line)}: its declaration reads no "none in source ` +
       "(<kind>, <what>): \", a kind of vendor, measured, standard, behaviour";
     const unowed = (line: number, file: string) => `${at(line)}: declares a literal owed its ` +
-      `name, but the untangle/limits-literals owed line names no ${file}`;
+      `name, but the untangle/limits-literals-rest owed line names no ${file}`;
     expect(check(owned, new Map(), text, () => null, new Map(), owed)
       .filter((each) => each.startsWith(AUDIT_PATH))).toEqual([
       // A file that is none, the owed line not naming it either; a row naming only a method; a

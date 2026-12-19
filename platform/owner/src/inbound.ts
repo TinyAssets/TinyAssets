@@ -53,7 +53,8 @@ import type {
 import { nativeId } from "../../contract/src/binding";
 import { clock } from "./clock";
 import { OWNER } from "./authority";
-import { codePoints } from "../../contract/src/text";
+import { whole } from "../../contract/src/checks";
+import { INBOUND_SECRET_LEAST } from "../../contract/src/limits";
 import { sha256Hex } from "../../contract/src/digest";
 
 /** The bindings an owner holds at most: a technical ceiling (the 10 GB, guard terms). */
@@ -165,10 +166,10 @@ export function created(request: unknown): Created {
   const proof = r["profile"] === undefined || r["profile"] === null ? null
     : checkedProfile(r["profile"]);
   const secret = r["secret"] === undefined || r["secret"] === null ? null : r["secret"];
-  if (secret !== null && (typeof secret !== "string" || secret.length < 16
+  if (secret !== null && (typeof secret !== "string" || secret.length < INBOUND_SECRET_LEAST
                           || secret.length > INBOUND_SECRET_MAX)) {
-    throw new Refusal("invalid",
-                      `an inbound proof secret is 16 to ${INBOUND_SECRET_MAX} characters`);
+    throw new Refusal("invalid", `an inbound proof secret is ${INBOUND_SECRET_LEAST} to ` +
+                      `${INBOUND_SECRET_MAX} characters`);
   }
   if ((proof?.method === "hmac-sha256") !== (secret !== null)) {
     throw new Refusal("invalid", "an HMAC proof holds a secret, and only an HMAC proof does");
@@ -355,9 +356,9 @@ function inboundEvent(o: InboundDoorNeeds, { route, r }: Call, now: number):
   const eventAt = r["event_at"];
   const body = r["body"];
   const headers = r["headers"];
-  if (typeof eventId !== "string" || !eventId.trim() || codePoints(eventId) > 256
-      || typeof eventAt !== "number" || !Number.isSafeInteger(eventAt) || eventAt < 0
-      || eventAt > 999_999_999_999 || !(body instanceof Uint8Array)
+  // No width of its own, as the doors keep none (`doors/src/inbound.ts` `STAMP`).
+  if (typeof eventId !== "string" || !eventId.trim() || !whole(eventAt, 0)
+      || !(body instanceof Uint8Array)
       || typeof headers !== "object" || headers === null || Array.isArray(headers)) {
     throw new Refusal("invalid",
                       "an inbound event is its id, its time, its bytes and its headers");
