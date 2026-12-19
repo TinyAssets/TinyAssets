@@ -182,6 +182,13 @@ export const HOUSEKEEPING_SLACK_S = 3600;
  */
 export const DELETE_FLOOR_MS = 1000;
 /**
+ * A change after a version below a folder (`Files.changedSince`): the rows after the version,
+ * the owner's changes since, by their key (`+path` keeps the path index out), never the
+ * folder's kept history, which a long-kept package could make large.
+ */
+export const CHANGED_BELOW =
+  "SELECT 1 FROM file_history WHERE version > ? AND +path >= ? AND +path < ? LIMIT 1";
+/**
  * A live path's current version, which retention never lets go: what `keep_versions` keeps
  * while it is off (its range's least, `FILE_SETTINGS`).
  */
@@ -1214,18 +1221,17 @@ export class Files {
   }
 
   /**
-   * Whether `dir` or anything below it changed after `version`, an earlier `version()`, by
-   * the history the feed reads (`changes`): changed too where history after it was let go
-   * (the feed's floor), since then nothing tells. Every change appends a row at each path it
-   * moves, so a rename or delete of the folder, or of one holding it, has rows below it too.
-   * A read of the rows after `version`: the owner's changes since.
+   * Whether anything below `dir` changed after `version`, an earlier `version()`, by the
+   * history the feed reads (`changes`): changed too where history after it was let go (the
+   * feed's floor), since then nothing tells. Every change appends a row at each path it
+   * moves, so a rename or delete of the folder, or of one holding it, has rows below it.
+   * It reads the rows after `version` alone (`CHANGED_BELOW`).
    */
   changedSince(dir: string, version: number): boolean {
     const { feed_floor } = this.#sql.exec<{ feed_floor: number }>(
       "SELECT feed_floor FROM file_space").one();
     return version < feed_floor || this.#sql.exec(
-      "SELECT 1 FROM file_history WHERE version > ? AND (path = ? OR (path >= ? AND " +
-        "path < ?)) LIMIT 1", version, dir, `${dir}/`, `${dir}0`).toArray().length > 0;
+      CHANGED_BELOW, version, `${dir}/`, `${dir}0`).toArray().length > 0;
   }
 
   /**
