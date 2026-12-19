@@ -378,7 +378,7 @@ the migration, not a copy that must follow the constant.
 - [x] A run a schedule's fire wrote waiting is decided at its turn by the same rule as the
   fire (`Runs.held`'s), so it never starts on a source at its vendor's limit before the
   reset, with an outcome for the run already written (decision 1;
-  `untangle/vendor-limit-held-wait`): it waits to the reset (`vendor-limit-held-wait.md`).
+  `untangle/vendor-limit-held-wait`).
 - [ ] live: at the dark redeploy's first scheduled run that meets a vendor's limit with another
   plan connected, the schedule's next fire lands on that plan at its time (`SOURCE_MOVED`). No
   session here can provoke a vendor's limit (with `vendor-limit-move.md`'s live line).
