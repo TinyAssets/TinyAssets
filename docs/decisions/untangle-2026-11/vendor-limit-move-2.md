@@ -39,6 +39,21 @@ subscription at its own time, and is held only where nothing else can take it.
   reproduced by `runs.test.ts`'s Claude Code key with a batch's reset and no receipt. Four
   copies of one rule, which disagreed for that case; the readers that only report the kind
   (a run's receipt, the canary's `probeState`) decide nothing.
+- **Pruned receipts (review 6096e, 2026-12-19).** Whose a key's limit was lived only in the
+  egress door's receipts (`Egress.limitOf`), which it prunes to the owner's newest 2,000
+  settled ones (`#prune`, `receiptsKept`) apart from the runs. Once a key's refused receipt
+  went, `#atLimit` dropped the limit: the next fire ran on the key days before its reset,
+  while the notice still said it was held. `#hold` on main moved the schedules at the settle
+  and read no receipt later, so this was a change of this branch's, and `vendor-limit-move.md`
+  had left the same gap for the owner's own runs ("Considered: the run row carrying the
+  class"). The run row already keeps the vendor's reset (`vendor_reset`, by `vendorRefused`)
+  and the run receipts are pruned only with their runs (`RUNS_KEPT`), past any limit's
+  `VENDOR_WINDOW_S`. Every other reader of a receipt reports it (a run's receipt, the
+  canary's probe) or bounds a cap by counters, never receipts (`spec.md`, "The caps read
+  counters, never receipts").
+- **The reset beside a notice (review 6096e).** The reset told beside a holding notice was the
+  last run's, while `held` waits for the latest of its subject's limits that stand: a
+  five-hour window after a seven-day one showed three hours while fires were held for days.
 
 ## Decided
 
@@ -55,7 +70,8 @@ subscription at its own time, and is held only where nothing else can take it.
    (`ran`). Elsewhere the run fires where the rule places it, told by `SOURCE_MOVED`, or waits
    for room at a place another source would take, as any run. So no fire starts a run on the
    refused source before its reset or, with none stated, before a run is served there: the old
-   hold's contract where nothing else can take it.
+   hold's contract where nothing else can take it. Whose a key's limit was is kept on its run
+   (decision 2), so the egress door's prune of its receipts changes none of this.
    - **Not yet: a run a fire wrote waiting** (for room at another place) is placed at its turn
      by `choose` alone, as any waiting run. Where only the source at its limit can take it
      then (that other place gone meanwhile), it starts there before the reset and may be
@@ -87,10 +103,17 @@ subscription at its own time, and is held only where nothing else can take it.
    So a notice of a limit that holds nothing ("none of its runs is kept off it") is never
    told while a limit of its subject stands: the owner sees one notice a key, never two that
    disagree (review 6096b). Whether a limit holds is one function, `limitHolds` (a
-   credential and `limitOf`): a sign-in's always; a key's only where its receipts name one of
-   the key's own, not an upstream provider's and not none. `#atLimit` holds by it, and
-   `#limited`'s `holds` and `said` and `vendorNotice`'s words tell by it, so no notice says
-   a fire is held that is not (review 6096d). The notice names no place, and a limit is a
+   credential and whose the run's refused calls said it was): a sign-in's always; a key's
+   only where they named one of the key's own, not an upstream provider's and not none.
+   `#atLimit` holds by it, and `#limited`'s `holds` and `vendorNotice`'s words tell by it, so
+   no notice says a fire is held that is not (review 6096d). Whose it was is kept on the run
+   (`runs.vendor_limit`, migration 53): each refused call's settle folds its class in
+   (`Runs.vendorRefused`, `whoseLimit`: the account's where any says so, else unknown where
+   any names none, else an upstream provider's), so the receipts' prune changes neither the
+   hold nor the notice (review 6096e). `Egress.limitOf` and the run host's `limitOf` go; a
+   run's receipt and the canary's probe read the run. Beside a holding notice is the latest
+   reset its subject's limits stated, the run's own and every other standing at any place,
+   which is what a held fire waits for (review 6096e). The notice names no place, and a limit is a
    place's (one sign-in in the sandbox and on the owner's computer may be two accounts,
    `vendor-limit-move.md` decision 1), so `#letGo` reads the limit's own rows rather than a
    second key in the notice's words.
@@ -103,7 +126,9 @@ subscription at its own time, and is held only where nothing else can take it.
      only that `limitNotice` and `noticeVendorLimit` are named nowhere but their one caller
      each, each place named by its member's exact syntax kind, its class or interface and its
      name, so a method or a class's property of an allowed name does not pass for it
-     (reviews 6096c and 6096d).
+     (reviews 6096c and 6096d), and that no member of the store or the run host is computed
+     from anything but a literal (review 6096e). It reads syntax, not types, so a store or
+     host held under another name and then computed passes it.
    - **Every other remover of a notice, and why it cannot reach a `vendor_limit` one:**
      - `notices.ts`: `add`, `once`, `refused`, `state` and `outdated` throw on the type
        before any write; `saidGone`, whose only caller was the let-go, is gone; the private
@@ -151,10 +176,13 @@ subscription at its own time, and is held only where nothing else can take it.
    1,024 characters (`NOTICE_DETAIL`).
 4. **Migration 53**: every cron whose last error is the old hold's text is due since it was
    made (`next_at = created_at`, a constant: no seed reads a clock), so its next fire decides
-   it. A one-off the old hold moved keeps its time, as the new hold would move it.
-   `run_schedules` is exported, so a generation from before it is not brought forward
-   (`SCHEDULES_HELD`). This is declared before the cutover, when no owner keeps a generation, as
-   migrations 48, 49 and 52 were. Its digest is pinned in the owner's lock.
+   it. A one-off the old hold moved keeps its time, as the new hold would move it. It adds
+   `runs.vendor_limit` (decision 2), each run's from its refused calls' receipts as they were
+   read until now, its capture triggers rebuilt to image it. `run_schedules` and `runs` are
+   exported, so a generation from before it is not brought forward (`SCHEDULES_HELD`). This
+   is declared before the cutover, when no owner keeps a generation, as migrations 48, 49 and
+   52 were. Its digest is pinned in the owner's lock, again from main's copy after review
+   6096e, as only this branch pins it.
 5. **ADR-034 decision 7** now says a vendor's limit stops the agent's scheduled runs "where
    nothing else acceptable can take them: another subscription, or a key only by the owner's
    policy", citing this log, as the `place-limit` row does. ADR-040 decision 2 is what this
@@ -181,10 +209,14 @@ holding notice go, or told an upstream one that contradicted it, while its limit
 (one store method, `limitNotice`, one notice a subject, reached only from `#letGo`, which reads
 `#atLimit`'s rows, the one record of the limits); the rule of which limits hold, copied
 into `#atLimit`, `#limited` and the notice's words and disagreeing for a key's limit with no
-refusal on record (one function, `limitHolds`); `#pick`'s match of a limit to a source, now
-one function (`limitsOn`) that the hold reads too. Gone: `#hold`, `#lift`, `heldSubject`,
+refusal on record (one function, `limitHolds`); whose a key's limit was, read from receipts
+the egress door prunes apart from the runs (kept on the run, `vendor_limit`); the reset beside
+a holding notice, the last run's rather than the latest its standing limits stated;
+`#pick`'s match of a limit to a source, now one function (`limitsOn`) that the hold reads
+too. Gone: `#hold`, `#lift`, `heldSubject`,
 `VENDOR_BUSY`, `VENDOR_HOLDS` (each with one reader left, inlined), `Notices.saidGone`, the host's
-`noticeOutdated` and `noticeSaidGone`; the call-site deny-list guard shrinks to holding the one
+`noticeOutdated` and `noticeSaidGone`, `Egress.limitOf` and the run host's `limitOf`; the
+call-site deny-list guard shrinks to holding the one
 method's one caller, the store's refusal closing its evasions. The store's refusal of
 `VENDOR_LIMIT` in its general methods is the one place that type's rule lives, so no caller
 carries a check of its own. Left: a run a fire wrote waiting, placed at its turn as any waiting

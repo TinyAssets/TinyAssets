@@ -4,8 +4,12 @@
  * `general`, held by `test/notices.test.ts`), so no spelling of another call reaches it. This
  * guard holds the one way in: `limitNotice` is named only by the run host's
  * `noticeVendorLimit` (`launch.ts`), and that only by `Runs.#letGo`, which reads whether a
- * limit stands. A name counts wherever it is written, a reference, a property or a string, so
- * an alias, a `.call` or an element access is found as a call is.
+ * limit stands. A name counts wherever it is written whole, a reference, a property or a
+ * string, so an alias of the method, a `.call` or an element access by its name is found as
+ * a call is. A member of the store or the run host computed from anything but a literal (an
+ * expression named `notices`, `#notices` or `#host`, as the owner's sources reach them) is
+ * refused, so no name built from pieces reaches either. What it cannot see: the guard reads
+ * syntax, not types, so a store or host held under another name and then computed passes it.
  */
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -51,7 +55,25 @@ function within(node: ts.Node): string | undefined {
   return undefined;
 }
 
-/** Each place in `fileName` that writes one of the names where it may not be. */
+/** The names the owner's sources reach the notice store and the run host by. */
+const HOLDERS: ReadonlySet<string> = new Set(["notices", "#notices", "#host"]);
+
+/** The store's or the run host's name `expression` reaches it by, through casts; or none. */
+function holder(expression: ts.Expression): string | undefined {
+  let at = expression;
+  while (ts.isParenthesizedExpression(at) || ts.isAsExpression(at) || ts.isNonNullExpression(at)
+         || ts.isTypeAssertionExpression(at) || ts.isSatisfiesExpression(at)) {
+    at = at.expression;
+  }
+  const name = ts.isPropertyAccessExpression(at) ? at.name.text
+    : ts.isIdentifier(at) ? at.text : undefined;
+  return name !== undefined && HOLDERS.has(name) ? name : undefined;
+}
+
+/**
+ * Each place in `fileName` that writes one of the names where it may not be, or computes a
+ * member of the store or the run host from anything but a literal.
+ */
 function strays(fileName: string, source: string): string[] {
   const file = parse(fileName, source);
   const problems: string[] = [];
@@ -64,6 +86,13 @@ function strays(fileName: string, source: string): string[] {
     if (allowed !== undefined
         && !allowed.some((one) => one.file === fileName && within(node) === one.in)) {
       report(node, `${name} written outside its one caller`);
+    }
+    if (ts.isElementAccessExpression(node) && !ts.isStringLiteralLike(node.argumentExpression)
+        && !ts.isNumericLiteral(node.argumentExpression)) {
+      const of = holder(node.expression);
+      if (of !== undefined) {
+        report(node, `a member of ${of} computed from a value, not named`);
+      }
     }
     ts.forEachChild(node, visit);
   };
@@ -90,6 +119,13 @@ describe("the one way to a vendor's limit's notice", () => {
       "}\n";
     expect(strays("owner/src/other.ts", other)).toEqual([
       "owner/src/other.ts:2: limitNotice written outside its one caller"]);
+    const built = "function f(o, a) {\n" +
+      "  (o.notices as any)[\"limit\" + \"Notice\"](s, null, null, 1);\n" +
+      "  this.#host[`${a}VendorLimit`](s, null, null);\n  this.#notices![a](s);\n}\n";
+    expect(strays("owner/src/other.ts", built)).toEqual([
+      "owner/src/other.ts:2: a member of notices computed from a value, not named",
+      "owner/src/other.ts:3: a member of #host computed from a value, not named",
+      "owner/src/other.ts:4: a member of #notices computed from a value, not named"]);
   });
 
   it("allows the launcher's needs' notices property, not a member of that name elsewhere", () => {

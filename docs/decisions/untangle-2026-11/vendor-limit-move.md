@@ -60,6 +60,10 @@ moved to this branch.
        A new code moves the canary, the receipt and the handed shape; a column is a migration,
        an export header and a restore. Each is wider than what it buys: one more refused call
        on a key whose receipts were pruned, which the next refusal records.
+       - Changed by `vendor-limit-move-2.md` (decision 2, review 6096e): the run row carries
+         it (`runs.vendor_limit`, migration 53). A pruned receipt let a schedule's fire run on
+         the key days before its reset while the notice said it was held, which is wider than
+         a migration.
    - A settled run keeps no connection, so a key is told apart by its engine and place: two keys
      on one engine at one place are one source here. The key side's own move is the vendor's
      fallback list (`model-fallbacks.md`).
