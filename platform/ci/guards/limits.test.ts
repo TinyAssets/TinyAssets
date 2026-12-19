@@ -820,7 +820,8 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       const at = checker.getResolvedSignature(call)?.declaration;
       const body: ts.Node | undefined = at === undefined || ts.isJSDocSignature(at)
         || bodied(at) ? at
-        : ts.isConstructorDeclaration(at) ? at.parent.members.find(bodied)
+        : ts.isConstructorDeclaration(at)
+          ? at.parent.members.find((each) => ts.isConstructorDeclaration(each) && bodied(each))
         : at.name === undefined ? undefined
         : checker.getSymbolAtLocation(at.name)?.declarations?.find(bodied);
       resolved.set(call, body !== undefined && bodied(body) && ours(body.getSourceFile())
@@ -895,7 +896,10 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
    * an heir's value (`heirs`), and a subclass's `new` may call its base's constructor.
    */
   const heritage = new Map<string, (ts.ClassLikeDeclaration | ts.InterfaceDeclaration)[]>();
-  /** Each call in `files` with an argument, by the name its callee ends in (`super`: its base). */
+  /**
+   * Each call in `files` with an argument, by the name its callee ends in (`super`: its base;
+   * a key's, by its string-literal type: `check["strings"](v, 8)`).
+   */
   const calls = new Map<string, (ts.CallExpression | ts.NewExpression)[]>();
   /**
    * Each declaration that may copy another by a new name (`const g = printable`,
@@ -931,7 +935,11 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
           base = base?.heritageClauses?.find((each) =>
             each.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.expression;
         }
-        const name = base === undefined ? undefined : ending(base);
+        const key = base !== undefined && ts.isElementAccessExpression(base)
+          ? checker.getTypeAtLocation(base.argumentExpression) : undefined;
+        const name = key !== undefined
+          ? (key.isStringLiteral() ? key.value : undefined)
+          : base === undefined ? undefined : ending(base);
         if (name !== undefined) {
           calls.set(name, [...calls.get(name) ?? [], node]);
         }
@@ -1084,8 +1092,9 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       slot = slot.parent;
     }
     const holder = slot.parent;
-    const held = (ts.isVariableDeclaration(holder) || ts.isPropertyAssignment(holder)
-      || ts.isPropertyDeclaration(holder)) && holder.initializer === slot ? [holder] : [];
+    const held = ((ts.isVariableDeclaration(holder) || ts.isPropertyAssignment(holder)
+      || ts.isPropertyDeclaration(holder)) && holder.initializer === slot)
+      || (ts.isExportAssignment(holder) && holder.expression === slot) ? [holder] : [];
     const subclasses = ts.isConstructorDeclaration(at) ? heirs(own).filter(ts.isClassLike) : [];
     const known = new Set<ts.Node>([own, ...held, ...subclasses]);
     const names = new Set([label(own), ...held.map(label), ...subclasses.map(label),
@@ -2221,6 +2230,13 @@ describe("the limits guard", () => {
         "export const typedL = (v: string) => { const l: L = { name: 190 }; return viaL(v, l); };",
         "export class Deeper extends Over { override readonly most = 116; }",
         "export class Bigger extends Big {} new Bigger(62);",
+        "const keyedCheck = { strings: (v: string, max: number) => v.length > max }; keyedCheck['strings']('', 12);",
+        "export class Ctor { fits(v: string) { return v.length > this.most; } constructor(most: number); constructor(); constructor(readonly most = 24) {} } new Ctor(36);",
+      ].join("\n")],
+      ["w/src/e.ts", [
+        "import fits from './e.ts';",
+        "export default (v: string, max: number) => v.length > max;",
+        "fits('', 132);",
       ].join("\n")],
     ]);
     expect(literalCaps(files).map((each) => `${each.file}:${each.line} ${each.figure} ` +
@@ -2309,6 +2325,10 @@ describe("the limits guard", () => {
       "w/src/d.ts:20 4040 is the default export, a bound",
       "w/src/d.ts:27 116 is held by most, a bound",
       "w/src/d.ts:28 62 binds Room's bound most",
+      "w/src/d.ts:29 12 binds strings's bound max",
+      "w/src/d.ts:30 24 is the default of most, a bound",
+      "w/src/d.ts:30 36 binds Ctor's bound most",
+      "w/src/e.ts:3 132 binds a function's bound max",
     ]);
   });
 

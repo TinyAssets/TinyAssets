@@ -151,11 +151,12 @@ every call). Every way a function can be named at a call:
 | its own name (a function, a method, a class for its constructor) | yes | `printable(value, 128)`, `new Fit(...)` |
 | its holder's name (`const f = () =>`, `{ strings: () => }`, a field) | yes | `pack`, `check.strings` |
 | a copy: `const g = f`, `{ s: f }`, `{ f }` | yes, each confirmed to resolve to it | `say` |
-| an import or a re-export, renamed or not, a default import | yes | `print`, `own` |
+| an import or a re-export, renamed or not, a default import, of an anonymous default export too (`export default (v, max) =>`) | yes | `print`, `own`, `fits('', 132)` (review 6140h) |
 | a namespace's member (`ns.f`) | yes: its own name | |
+| a member called by a key (`check["strings"](v, 8)`) | yes: indexed by the key's string-literal type (review 6140h) | `keyedCheck['strings']('', 12)` |
 | a destructured rename (`const { strings: texts } = check`) | yes: the binding's source field confirmed | `texts('', 8)` |
 | a subclass's constructor, inherited (`new Big(52)`) or by `super(...)` | yes: each class extending its class, at any depth | `new Big(52)`, `new Bigger(62)`, `super(56)` |
-| an overload's signature | yes: the declaration with a body among its symbol's | `over('', 46)` |
+| an overload's signature | yes: the declaration with a body among its symbol's; a constructor's, the class's constructor with a body (review 6140h) | `over('', 46)`, `new Ctor(36)` |
 | a function value: a parameter's, an element's, a returned function (`f(150)`) | owed: its signature is a type, no declaration | `apply`'s 150 unfound |
 | `.call`, `.apply`, `.bind` | owed: the library's method is the callee | `printable.call(null, v, 160)` unfound |
 | an interface's or a type's method (`o.agentsAt(...)`) | owed (decision 4) | |
@@ -445,6 +446,13 @@ Then each mutation, run once on the built tree, restored after:
 | (review 6140g) no destructured rename a copy | fails: the fixture, `texts('', 8)` unfound |
 | (review 6140g) no overload's implementation | fails: the fixture, `over('', 46)` unfound |
 | (review 6140g) no `,` or `=` carried | fails: the fixture, `(v.trim(), 54)` and `(x = 58)` unfound |
+| (review 6140h) a default export's holder not a name its function is called by | fails: the fixture, `fits('', 132)` unfound |
+| (review 6140h) a call by a key indexed under its object | fails: the fixture, `keyedCheck['strings']('', 12)` unfound |
+| (review 6140h) a constructor overload's first bodied member of any kind | fails: the fixture, `new Ctor(36)` unfound (`Ctor`'s method comes first) |
+
+Review 6140h's three lines (`fits('', 132)` in `w/src/e.ts`, `keyedCheck['strings']('', 12)`,
+`new Ctor(36)`) were written first and failed, each unfound. Neither the default-exported arrow
+nor the call by a key occurs in today's Worker or runner source.
 
 Review 6140g's fixture file (`w/src/d.ts`) was written before its build and failed first: nine
 findings unfound (`o['most']`, `o[key]`, `Named`'s 120, `Over`'s 112, `new Big(52)`,
