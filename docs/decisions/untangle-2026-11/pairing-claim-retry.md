@@ -83,9 +83,23 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
      end, which revokes the device a claimed row made; if that late poll then answers paired,
      the helper keeps a revoked device, and the app says REMOVED at its link's attach, the
      next start at the latest.
+   - **The rule: a pairing holds its device at one point** (`pairing.ts` `pair`, `held`),
+     the app's own poll and the helper's claim alike: the device answered and no cancel yet.
+     Before it, a cancel or a failure drops the claim (a helper's device dropped as above)
+     and ends the pairing at the doors. At it, the device is attached, the code and Cancel go
+     (`changed`), and the pairing can be cancelled no more. After it, nothing is a cancel: a
+     step that fails (the keep, the record's forget, a replaced pairing's forget) is that
+     step's own failure, the device stays, and the doors' end never runs, so it never
+     revokes a held device. Rounds 6123c to 6123f each found a cancel or a failure crossing
+     a step; each is now a side of this one point: a cancel during the claim (6123c), the
+     code hidden and a Pair waiting while it settles (6123d), a cancel before the claim
+     starts (6123e), a device answered in the same turn as a cancel (dropped: the point reads
+     the cancel), and a cancel or failure after it (6123f: no drop, no end).
 4. **The app forgets its record once it holds the device, sealed or not.** `pair()` deletes
-   `pairing.txt` after the keep, whatever the keep answers, so its `finally` cancels only a
-   pairing that made no held device (a cancelled helper's claim settled first, as in 3); at
+   `pairing.txt` after the keep, whatever the keep answers, and ends at the doors only a
+   pairing that never held its device (3's rule); a keep that fails leaves the device held
+   unsealed, sealed again at its link's attach, and the record kept, so a quit before then
+   ends the pairing at the next start, revoking a device no keychain held; at
    the app's start, a record beside a kept device (a quit between the keep and the forget) is
    forgotten, never cancelled. A lost answer, then a quit or a cancel before the retry, now
    revokes the device at the app's next cancel: no stray computer. One case still strays, as
@@ -120,8 +134,8 @@ pass no `secret_hash`, and the new owner refuses their claims `invalid`; the old
 refuse a new client's body, whose fields they do not key (`invalid_request`). So nothing is
 claimed in that window, and nothing strays. The cost is the pairing: a poll answered either
 refusal is no pending answer, so `devicePoll` returns it, the app's `#poll` (or the helper's
-claim, whose error the app words) ends in "TinyAssets refused the pairing", `pair()`'s
-`finally` ends the pairing at the doors, and the owner pairs again once the doors are
+claim, whose error the app words) ends in "TinyAssets refused the pairing", `pair()` ends
+the pairing at the doors (it never held a device), and the owner pairs again once the doors are
 deployed: only a pairing approved in the deploy's minutes. Old doors ignore the cancel's
 `revoked`, leaving that device's directory entry, a routing hint the object refuses. The new
 answer field is optional, so `contract/doors.json` needs no deploy-order entry.
@@ -157,6 +171,11 @@ Each mutation was applied by a script, its test file run once, and the file rest
 | M18 | `#claimCancelled`: a helper that did not forget stops the revoke (57f0fd3e8's) | same | fails (no revoke; the message names no step) |
 | M19 | `pair`: a claim started after a cancel while the browser opened (main's) | same | fails (the helper claims; the pairing never settles) |
 | M20 | `claimed`: an already-aborted signal not read | same | survives: `pair` checks the cancel before it starts a claim, so no aborted signal reaches `claimed` today; the check keeps `claimed` true to its own doc |
+| b32 | `pair` as at b32cd1fdf (the catch reads the cancel alone, the `finally` ends whatever is held) | same | fails 3 (a Cancel during a failing replaced-pairing forget drops the held device; a failed record forget ends the pairing; a device answered in the cancel's turn is kept) |
+| M21 | `pair`: the held point leaves Cancel live (`#cancel` kept) | same | fails (the Cancel reaches the helper after the device is held) |
+| M22 | `pair`: the pairing's end run whether or not it holds its device (b32cd1fdf's `finally`) | same | fails (the record is read to end it) |
+| M23 | `pair`: the keep and the record's forget before the held point (b32cd1fdf's order) | same | fails (a failed record forget ends the pairing) |
+| M24 | `pair`: the held point not reading the cancel | same | fails (a device answered in the cancel's turn is kept) |
 | M8 | `pair`: claimed rows counted toward `MAX_PAIRINGS` | `owner/test/devices.test.ts` | fails (15 shown) |
 | M9 | `pairingKey`: no key for a claimed row, so no proof checked | same | fails (another key retries) |
 
@@ -177,7 +196,10 @@ the helper's poll already sent was answered is forgotten by the helper, then rev
 the pairing ended; a revoke that fails, or a helper that does not forget, is said apart in
 the cancel's message, the revoke run either way; the code is shown no more while the claim
 settles, and a Pair meanwhile asks once it has; a cancel while the browser opens starts no
-claim; a claim cancelled before any answer only ends the pairing.
+claim; a claim cancelled before any answer only ends the pairing; a device answered in the
+cancel's turn is dropped; and once the device is held (review 6123f), a Cancel while a
+replaced pairing's forget fails drops nothing, and the app's own poll whose record's forget
+fails never ends its pairing.
 
 ## Owed
 
@@ -186,8 +208,8 @@ claim; a claim cancelled before any answer only ends the pairing.
   once it holds the device, and the link attaches at once, which ends the claimed row; so a
   quit before a seal holds leaves the device's row in "Your computers" (seen in that run, or
   never seen if the quit came before the attach), with nothing on the computer that names it.
-  Keeping `pairing.txt` would not help: the attach deletes the claimed row, and `pair()`'s
-  `finally` would revoke the held device. Pre-existing: the decided design at
+  Keeping `pairing.txt` would not help: the doors' end revokes only a device whose claimed
+  row stands, and the link attaches at once, which deletes it. Pre-existing: the decided design at
   `desktop-pairing.md` (A key the keychain refuses to seal). Two candidate fixes, to choose
   between by research first (Fact 14: how Electron's `safeStorage` and the OS keychains fail
   and recover, and what other device-pairing clients do with a credential they cannot store):

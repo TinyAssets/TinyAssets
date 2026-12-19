@@ -5,32 +5,60 @@
  * waits for the helper's answer before it ends the pairing at the doors, the code shown no
  * more; a device the helper got that way is dropped in Unpair's order reversed, the helper
  * forgetting it before the owner's object revokes it, and each step of a drop that fails is
- * said apart. A cancel before the claim starts starts none
- * (`untangle-2026-11/pairing-claim-retry.md` decision 3).
+ * said apart. A cancel before the claim starts starts none. Once the pairing holds its device
+ * nothing is a cancel: a step after it that fails, the app's own poll's as the helper's, drops
+ * nothing and ends nothing (`untangle-2026-11/pairing-claim-retry.md` decision 3).
  */
+import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DEVICE_CANCEL_PATH } from "../../contract/src/device.ts";
+import { DEVICE_CANCEL_PATH, DEVICE_TOKEN_PATH } from "../../contract/src/device.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
 
 /** Each step the doors, the owner and the helper saw, in order. */
 const steps: string[] = [];
 /** The owner's browser as the app opens it on the code: at once, unless a test holds it. */
 const browser = { opened: async (): Promise<void> => undefined };
+/** What the doors answer at a path: nothing, unless a test answers its poll. */
+const doors = { answer: (_path: string): Record<string, unknown> => ({}) };
 vi.mock("electron", () => ({
   net: {
     fetch: async (url: string) => {
-      steps.push(`doors ${new URL(url).pathname}`);
-      return Response.json({});
+      const path = new URL(url).pathname;
+      steps.push(`doors ${path}`);
+      return Response.json(doors.answer(path));
     },
   },
   shell: { openExternal: () => browser.opened() },
   powerMonitor: { on: () => undefined },
 }));
+
+/**
+ * The pairing's record (`pairing.txt`) as the app reads it to end its pairing, each read
+ * counted, and its next removal failing where a test says so.
+ */
+const record = { reads: 0, rmFails: false };
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...fs,
+    readFile: ((...args: Parameters<typeof fs.readFile>) => {
+      record.reads += 1;
+      return fs.readFile(...args);
+    }) as typeof fs.readFile,
+    rm: async (...args: Parameters<typeof fs.rm>) => {
+      if (record.rmFails) {
+        record.rmFails = false;
+        throw new Error("the disk did not answer");
+      }
+      await fs.rm(...args);
+    },
+  };
+});
 
 const { Pairing, PairingFailed } = await import("../app/pairing.ts");
 type Store = Parameters<typeof Pairing.open>[0];
@@ -38,17 +66,52 @@ type Owner = Parameters<typeof Pairing.open>[1];
 type Answer = Awaited<ReturnType<NonNullable<Store["claim"]>>>;
 
 const DEVICE = { device_key: "", device_id: "a".repeat(16), name: "Desk", claimed_at: 1 };
+/** A pairing code of the doors' token shape, which the app's own claim signs. */
+const CODE = `owner_trial.1700000000.${"s".repeat(43)}.k1.${"m".repeat(43)}`;
 let folder = "";
 
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), "ta-pairing-cancel-"));
   steps.length = 0;
   browser.opened = async () => undefined;
+  doors.answer = () => ({});
+  record.reads = 0;
+  record.rmFails = false;
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   rmSync(folder, { recursive: true, force: true });
 });
+
+/** A link that only connects, opened for a device the pairing holds. */
+function connecting(): ReturnType<Store["link"]> {
+  return Object.assign(new EventEmitter(), {
+    state: { kind: "connecting" } as const,
+    reattach: () => undefined,
+    close: () => undefined,
+  }) as ReturnType<Store["link"]>;
+}
+
+/** The keychain's store as the app's own poll keeps a device in it, each call a step. */
+function keychainStore(): Store {
+  return {
+    can: async () => true,
+    open: async () => null,
+    keep: async () => {
+      steps.push("keychain keep");
+      return true;
+    },
+    forget: async () => {
+      steps.push("keychain forget");
+    },
+    link: connecting,
+    install: () => "missing",
+    runsHere: () => true,
+    helperKey: () => null,
+    protectedKey: () => null,
+  };
+}
 
 /**
  * A helper's store whose claim answers when the test says, each call a step but the claim,
@@ -78,9 +141,7 @@ function helperStore(forget: "forgets" | "fails" = "forgets") {
         throw new Error("the protected copy's helper did not answer");
       }
     },
-    link: () => {
-      throw new Error("no link is opened here");
-    },
+    link: connecting,
     install: () => "proven",
     runsHere: () => true,
     helperKey: () => "k".repeat(43),
@@ -106,7 +167,7 @@ function account(revoke: "taken" | "unreached" = "taken"): Owner {
         throw new Error("TinyAssets could not be reached");
       }
       return path === "devices/pair"
-        ? { device_code: "code", user_code: "BBBB-BBBB", interval: 5,
+        ? { device_code: CODE, user_code: "BBBB-BBBB", interval: 5,
             verification_uri: `${ORIGIN}/app#devices`,
             verification_uri_complete: `${ORIGIN}/app#devices/BBBB-BBBB` }
         : {};
@@ -128,6 +189,20 @@ describe("a pairing the helper claims, cancelled", () => {
     await vi.waitFor(() => expect(steps).toContain(`doors ${DEVICE_CANCEL_PATH}`));
     expect(steps).toEqual(["owner devices/pair", "helper cancel", "helper forget",
                            "owner devices/revoke", `doors ${DEVICE_CANCEL_PATH}`]);
+  });
+
+  it("drops a device answered just before the cancel, which it never held", async () => {
+    const helper = helperStore();
+    const pairing = await Pairing.open(helper.store, owner, join(folder, "pairing.txt"));
+    const paired = pairing.pair();
+    await helper.claimed;
+    helper.answer(DEVICE);
+    pairing.cancel();
+    await expect(paired).rejects.toEqual(new PairingFailed("The pairing was cancelled."));
+    await vi.waitFor(() => expect(steps).toContain(`doors ${DEVICE_CANCEL_PATH}`));
+    expect(steps).toEqual(["owner devices/pair", "helper cancel", "helper forget",
+                           "owner devices/revoke", `doors ${DEVICE_CANCEL_PATH}`]);
+    expect((await pairing.view()).state).toBe("unpaired");
   });
 
   it("says a drop whose revoke fails, which the pairing's end tries again", async () => {
@@ -224,5 +299,58 @@ describe("a pairing the helper claims, cancelled", () => {
     await vi.waitFor(() => expect(steps).toContain(`doors ${DEVICE_CANCEL_PATH}`));
     expect(steps).toEqual(["owner devices/pair", "helper cancel",
                            `doors ${DEVICE_CANCEL_PATH}`]);
+  });
+});
+
+describe("a pairing that holds its device", () => {
+  it("is cancelled no more: a Cancel while a replaced pairing's forget fails drops nothing",
+     async () => {
+    const helper = helperStore();
+    let forgetting: () => void = () => undefined;
+    const forgets = new Promise<void>((resolve) => {
+      forgetting = resolve;
+    });
+    let fail: () => void = () => undefined;
+    const replacing = {
+      device_id: "r".repeat(16), name: "Old",
+      forget: () => {
+        steps.push("keychain forget");
+        forgetting();
+        return new Promise<void>((_resolve, reject) => {
+          fail = () => reject(new Error("the keychain did not answer"));
+        });
+      },
+    };
+    const pairing = await Pairing.open(helper.store, owner, join(folder, "pairing.txt"),
+                                       replacing);
+    const paired = pairing.pair();
+    await helper.claimed;
+    helper.answer(DEVICE);
+    await forgets;
+    expect((await pairing.view()).state).toBe("paired");
+    pairing.cancel();
+    fail();
+    await expect(paired).rejects.toThrow("the keychain did not answer");
+    expect(steps).toEqual(["owner devices/pair", "keychain forget"]);
+    expect((await pairing.view()).state).toBe("paired");
+  });
+
+  it("never ends its pairing when its own poll's record is not forgotten", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    doors.answer = (path) => path === DEVICE_TOKEN_PATH
+      ? { device_id: DEVICE.device_id, name: DEVICE.name } : {};
+    const pairing = await Pairing.open(keychainStore(), owner, join(folder, "pairing.txt"));
+    record.rmFails = true;
+    const failed = expect(pairing.pair()).rejects.toThrow("the disk did not answer");
+    await vi.waitFor(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(steps).toContain(`doors ${DEVICE_TOKEN_PATH}`);
+    });
+    await failed;
+    // Every microtask the pairing's end would take runs before this hop.
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(record.reads).toBe(2);
+    expect(steps).toEqual(["owner devices/pair", `doors ${DEVICE_TOKEN_PATH}`, "keychain keep"]);
+    expect((await pairing.view()).state).toBe("paired");
   });
 });

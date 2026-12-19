@@ -222,7 +222,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   #paired: Paired | null = null;
   #asked: Asked | null = null;
   #cancel: AbortController | null = null;
-  /** The pairing under way settled, its `finally` run: what a Pair during its cancel waits on. */
+  /** The pairing under way settled, its claim dropped: what a Pair during its cancel waits on. */
   #settled: Promise<void> = Promise.resolve();
   /** Why the app is unpaired though nobody acted: an unreadable seal, or a removal. */
   #said: string | null;
@@ -352,8 +352,10 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
    * Pair this computer: end the pairing it asked last, ask, open the owner's browser on the
    * code, and poll until the owner answers. Resolves once paired; a refusal, a pairing gone or
    * a cancel is a `PairingFailed`. A pairing already under way, or a computer already paired,
-   * is left as it is. Unless it holds its device, sealed or not, its pairing is ended at the
-   * doors.
+   * is left as it is. It holds its device at one point (`held`): before it, a cancel or a
+   * failure drops the claim and ends the pairing at the doors; from it on, nothing is a
+   * cancel, a failing step (its keep, its record's forget, a replaced pairing's) is that
+   * step's own, and the device stays, sealed or not.
    */
   async pair(): Promise<void> {
     if (!this.keychain) {
@@ -377,6 +379,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     });
     const signIn = this.#owner.signIns;
     let claim: ReturnType<NonNullable<DeviceStore["claim"]>> | null = null;
+    let held = false;
     try {
       try {
         await this.#end();
@@ -417,7 +420,18 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
       claim = own === null ? this.#store.claim!(asked) : null;
       const device = claim === null ? await this.#poll(asked, own!.privateKey, cancel.signal)
         : await claimed(claim, cancel.signal);
-      this.#attach(device, await this.#store.keep(device), signIn);
+      if (cancel.signal.aborted) {
+        throw new PairingFailed("The pairing was cancelled.");
+      }
+      // Held: the one point the pairing holds its device. From here nothing is a cancel (it
+      // shows no code and has no Cancel), a step that fails is its own failure, the device
+      // stays, and its pairing is never ended at the doors, which would revoke it.
+      held = true;
+      this.#asked = null;
+      this.#cancel = null;
+      const paired = this.#attach(device, false, signIn);
+      this.emit("changed");
+      await this.#seal(paired);
       await this.#claimedHeld();
       if (replacing !== null) {
         // Its old key opens nothing now: the keychain's copy goes too.
@@ -425,40 +439,43 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
         await replacing.forget();
       }
     } catch (error) {
-      if (!cancel.signal.aborted) {
+      if (held) {
         throw error;
       }
-      // The code is shown no more while the helper's claim settles.
+      // Before it is held, a cancel or a failure drops the claim: the code is shown no more
+      // while a helper's claim settles (one that answered a device is dropped), then the
+      // pairing is ended at the doors, which revokes any device its claimed row made.
       this.#asked = null;
       this.emit("changed");
-      if (claim !== null) {
-        await this.#claimCancelled(claim);
+      try {
+        if (claim !== null) {
+          await this.#claimCancelled(claim);
+        }
+      } finally {
+        this.#cancel = null;
+        this.emit("changed");
+        void this.#end().catch(() => undefined);
       }
-      throw new PairingFailed("The pairing was cancelled.");
+      throw cancel.signal.aborted ? new PairingFailed("The pairing was cancelled.") : error;
     } finally {
-      this.#asked = null;
-      this.#cancel = null;
-      this.emit("changed");
-      void this.#end().catch(() => undefined);
       settle();
     }
   }
 
   /**
-   * A helper's claim the user cancelled, settled before `pair`'s `finally` ends its pairing:
-   * the helper polls no more, but a poll it already sent is answered as it comes
-   * (`devicePoll`), so it may hold the device by then. One it holds is dropped in Unpair's
-   * order reversed: the helper forgets it, then the owner's object revokes it, so no link of
-   * its says the computer was removed after the user's own cancel. The revoke runs whether or
-   * not the helper forgot, and each step that fails is said apart, as Unpair's failure is:
-   * the window shows it. A revoke the doors answer 404 is of a device gone already (the
-   * object's `revoked: false`, `doors/src/device.ts` `revokeDevice`). Its pairing's record is
-   * ended as any unheld one's, so a failed revoke is tried again by the pairing's end, which
-   * revokes the device while its claimed row stands (not once its link attached), and the
-   * message says both. A claim not settled in
-   * `POLL_TIMEOUT_S` is left to the pairing's end, which revokes the device a claimed row
-   * made; a late paired answer then leaves the helper holding that revoked device, and its
-   * link says so (REMOVED) at its attach.
+   * A helper's claim the user cancelled before its device was held, settled before `pair` ends its
+   * pairing: the helper polls no more, but a poll it already sent is answered as it comes
+   * (`devicePoll`), so it may hold the device by then. One it holds is dropped in Unpair's order
+   * reversed: the helper forgets it, then the owner's object revokes it, so no link of its says the
+   * computer was removed after the user's own cancel. The revoke runs whether or not the helper
+   * forgot, and each step that fails is said apart, as Unpair's failure is: the window shows it. A
+   * revoke the doors answer 404 is of a device gone already (the object's `revoked: false`,
+   * `doors/src/device.ts` `revokeDevice`). Its pairing's record is ended as any unheld one's, so a
+   * failed revoke is tried again by the pairing's end, which revokes the device while its claimed
+   * row stands (not once its link attached), and the message says both. A claim not settled in
+   * `POLL_TIMEOUT_S` is left to the pairing's end, which revokes the device a claimed row made; a
+   * late paired answer then leaves the helper holding that revoked device, and its link says so
+   * (REMOVED) at its attach.
    */
   async #claimCancelled(claim: ReturnType<NonNullable<DeviceStore["claim"]>>): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
@@ -584,7 +601,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
    * This computer paired with `device`, its link opened; `sealed` whether it is kept, `mine`
    * the sign-in whose account is known to have it.
    */
-  #attach(device: Device, sealed: boolean, mine: number | null): void {
+  #attach(device: Device, sealed: boolean, mine: number | null): Paired {
     const paired: Paired = { device, link: this.#store.link(device), sealed, mine };
     this.#paired = paired;
     paired.link.on("state", (state) => {
@@ -596,23 +613,30 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
         return;
       }
       if (state.kind === "online" && !paired.sealed) {
-        this.#store.keep(device).then(async (kept) => {
-          // Unpaired, or paired again, while the keychain sealed it: the file is put back to
-          // what is held now, so no forgotten key outlives its Unpair there.
-          if (this.#paired !== paired) {
-            const now = this.#paired;
-            await (now === null ? this.#store.forget() : this.#store.keep(now.device));
-            return;
-          }
-          paired.sealed = kept;
-          this.emit("changed");
-        }).catch((error: unknown) => {
+        this.#seal(paired).catch((error: unknown) => {
           console.error(`this computer's pairing was not kept: ${
             error instanceof Error ? error.message : String(error)}`);
         });
       }
       this.emit("changed");
     });
+    return paired;
+  }
+
+  /**
+   * `paired`'s device kept by its store, and whether it is sealed said. Unpaired, or paired
+   * again, while the keychain sealed it: the file is put back to what is held now, so no
+   * forgotten key outlives its Unpair there.
+   */
+  async #seal(paired: Paired): Promise<void> {
+    const kept = await this.#store.keep(paired.device);
+    if (this.#paired !== paired) {
+      const now = this.#paired;
+      await (now === null ? this.#store.forget() : this.#store.keep(now.device));
+      return;
+    }
+    paired.sealed = kept;
+    this.emit("changed");
   }
 
   async #forget(said: string | null): Promise<void> {
