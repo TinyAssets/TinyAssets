@@ -11,11 +11,12 @@ summed up below with its sources.
 - **The one write path** (`sandbox/runner/core/fsafe.ts` `safeStream`, of which `safeWrite` is
   the one-piece case): a temp file (`.ta-<random>`) made beside the path, its pieces appended,
   then `commit` sets its mode and owner on the descriptor and renames it over the path. Its
-  doc said "a failure, or `abort`, removes what was written", and every failure did but the
-  last: a refused mode or owner went through `failed` (close, `unlinkSync` the temp, throw),
-  and a directory at the path unlinked it by hand before throwing `LinkRefused`, while a
-  refused `renameSync` (`EPERM`: over a file flagged immutable, or over another user's in a
-  sticky folder) threw with the temp left beside the path, one more at each try.
+  doc said "a failure, or `abort`, removes what was written", and two of its four failures
+  did: a refused mode or owner went through `failed` (close, `unlinkSync` the temp, throw),
+  and a directory at the path unlinked it by hand before throwing `LinkRefused`. The other two
+  threw with the temp left beside the path, one more at each try: its `close`, outside both
+  (a close can report a deferred write's failure, such as `EIO`), and a refused `renameSync`
+  (`EPERM`: over a file flagged immutable, or over another user's in a sticky folder).
 - **Who worked around it**: #6141 gave the sync its own commit, `core/sync.ts` `committed`
   (`commit`, and on a throw `abort` then rethrow), for `fetchInto`'s `put` and `placeIn`, which
   had to spell `safeWrite` out as `safeStream`, `append` and `committed` to reach it. The
@@ -36,7 +37,8 @@ summed up below with its sources.
 ## The design, as built
 
 1. **`commit` lets its temp file go at any failure** (`fsafe.ts`): the mode and owner, the
-   look for a directory at the path and the rename are one `try`, whose `catch` is `failed`
+   close, the look for a directory at the path and the rename are one `try`, whose `catch` is
+   `failed`
    (close, its own failure dropped; unlink the temp; throw the error). The refusal is thrown
    as it was, by the same error (`syscall` `rename`, its code), so `Left`'s `refusal` reads it
    as before. Where the unlink itself is refused (a folder made read-only between the open and
@@ -63,7 +65,8 @@ The mutation, applied by hand and restored from a copy: `renameSync` back after 
 `catch`, as `main` has it (`committed` gone). It failed the new `fsafe-refusals` test and
 `sync.test.ts`'s "over another user's file in a sticky folder, is told and left, no temporary
 file kept" and "its row marked unread and its copy another user's in a sticky folder: a resume
-fails, named, the copy as it was and no temporary file kept" (3 of 73).
+fails, named, the copy as it was and no temporary file kept" (3 of 73, on the PR's first
+head, 5ef0f0cf7; the refused-unlink test the reviews added fails under it too).
 
 Fixed (review 6149): where the rename is refused and letting the temporary file go is refused
 too (its folder made read-only since the open), `failed` threw the unlink's refusal, so the
@@ -73,8 +76,9 @@ the rename's errno across the delete; `safeStream`'s doc says the file is kept t
 written first: `fsafe-refusals.test.ts` "throws its rename's refusal where letting its
 temporary file go is refused too" (as uid 65534, its own folder made 0555 between the append
 and the commit) read `unlink EACCES false` on the PR's first head, and reads `rename EACCES
-true`, one file kept, now. Mutation: `failed`'s `try` around the close and unlink removed, the
-test fails again with `unlink EACCES false`.
+true`, one file kept, now. Mutation, at that fix's head: `failed`'s `try` around the close and
+unlink removed, the test fails again with `unlink EACCES false`. (Since 6149a's fix, the close
+is `closeToDrop`'s, and the `try` holds the unlink alone.)
 
 Fixed (review 6149a): `failed` closed and unlinked in one `try`, so where `append`'s write
 failed and its close failed too (a close can report a deferred write's failure, such as
@@ -109,16 +113,17 @@ true.
 
 ## Untangle check
 
-- Found: `commit` let its temp file go at two of its three failures, by two spellings (`failed`,
-  and an unlink by hand), and left it at the third (the rename). Fixed: one `try`, one `failed`.
+- Found: `commit` let its temp file go at two of its four failures, by two spellings (`failed`,
+  and an unlink by hand), and left it at the other two (the close and the rename). Fixed: one
+  `try`, one `failed`.
 - Found: `core/sync.ts` `committed`, a wrapper that existed only for that leak, and
   `placeIn`'s `safeWrite` spelled out to reach it. Fixed: both gone; `placeIn` calls
   `safeWrite`.
 - Found: every other `safeWrite` caller left the temp file at a refused rename. Fixed by the
   same change; none needed an edit.
 - Left: the install's `finally` (`out?.abort()`, `core/install.ts`) also covers a failure while
-  a file streams, before any `commit`, so it stays; at a refused `commit` it now finds the temp
-  gone (`rmSync` `force`).
+  a file streams, before any `commit`, so it stays; at a refused `commit` the stream is
+  settled, so it does nothing (6149c's fix).
 - The diff adds no shim, alias, copy of a value, one-caller parameter, test-only hook, optional
   binding or special case.
 
