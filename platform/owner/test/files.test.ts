@@ -558,7 +558,7 @@ describe("the manifest's queries", () => {
         // `stateOf`: a folder's own entries, by key.
         plan(FOLDER_ENTRIES[0], W),
         plan(FOLDER_ENTRIES[1], `${W}/d/`, `${W}/d0`),
-        plan(CHANGED_IN, 0, 10, `${W}/d`, `${W}/d/`, `${W}/d0`),
+        plan(CHANGED_IN, 0, 10, `${W}/d/`, `${W}/d0`),
       ];
     });
     for (const plan of plans) {
@@ -566,7 +566,7 @@ describe("the manifest's queries", () => {
     }
   });
 
-  it("read a folder's state once, then the owner's writes since, at most its size", async () => {
+  it("read a folder's state once, then the owner's writes since, no more than its entries", async () => {
     const r = await rig();
     const reads = await runInDurableObject(r.stub, async (_i: OwnerDO, state) => {
       const count = counted(state.storage);

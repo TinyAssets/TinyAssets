@@ -192,13 +192,15 @@ export const FOLDER_ENTRIES = Object.freeze([
     "parent < ? ORDER BY parent, name",
 ] as const);
 /**
- * Whether a change after a version, up to the owner's newest, touched the folder or anything
- * below it (`Files.stateOf`): the history after the version, by its key (the rowid), the path
+ * Whether a change after a version, up to the owner's newest, touched anything below a
+ * folder (`Files.stateOf`): the history after the version, by its key (the rowid), the path
  * matched on each row, never by the path index, which would read every kept version below.
+ * The folder's own row is not asked: its state holds only what is below it, and a rename or
+ * delete of it writes a row for each entry below.
  */
 export const CHANGED_IN =
-  "SELECT 1 FROM file_history WHERE version > ? AND version <= ? AND (+path = ? OR " +
-  "(+path >= ? AND +path < ?)) LIMIT 1";
+  "SELECT 1 FROM file_history WHERE version > ? AND version <= ? AND +path >= ? AND " +
+  "+path < ? LIMIT 1";
 /**
  * A live path's current version, which retention never lets go: what `keep_versions` keeps
  * while it is off (its range's least, `FILE_SETTINGS`).
@@ -1239,17 +1241,18 @@ export class Files {
    * writer or time). It moves only when what the folder holds moves, whatever else the owner
    * writes, and tells nothing but what the folder holds. The state last read stands while the
    * history after its version is whole (at or past the feed's floor, as `changes` holds it),
-   * no longer than the folder's entries, and touches nothing at or below it (`CHANGED_IN`);
-   * else the folder's entries are read again, no bytes (`FOLDER_ENTRIES`). So a call reads
-   * at most the folder's own size, and while nothing below it changes, the owner's writes
-   * since the last call, each once. Read before any write of its unit: a unit undone takes
-   * back its versions, never this memory.
+   * no longer than the folder's entries, and touches nothing below it (`CHANGED_IN`); else
+   * the folder's entries are read again, no bytes (`FOLDER_ENTRIES`). So a call reads at
+   * most twice the folder's size (as many history rows as it has entries, then its entries),
+   * and while nothing below it changes and the owner writes fewer times than it has entries,
+   * the owner's writes since the last call, each once. Read before any write of its unit: a
+   * unit undone takes back its versions, never this memory.
    */
   stateOf(dir: string): string {
     const { seq, feed_floor: floor } = this.#space();
     const last = this.#states.get(dir);
     if (last !== undefined && last.seq >= floor && seq - last.seq <= last.entries
-        && this.#sql.exec(CHANGED_IN, last.seq, seq, dir, `${dir}/`, `${dir}0`)
+        && this.#sql.exec(CHANGED_IN, last.seq, seq, `${dir}/`, `${dir}0`)
           .toArray().length === 0) {
       last.seq = seq;
       return last.state;

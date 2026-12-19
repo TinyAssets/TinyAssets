@@ -111,14 +111,17 @@ copies it") and ADR-032 decision 2 (traffic between owners goes only through the
    at and the folder's entry count. A later call reads the space row; the held state stands
    while its version is at or past the feed's floor (`feed_floor`, below which the history is
    not whole, as `Files.changes`' `reset` holds it), the versions since number at most its
-   entries, and no history row since is at or below the folder (`CHANGED_IN`, a range on
-   the history's rowid, plan-tested). Else the folder's entries are read again. So a call
-   reads at most the folder's own size, whatever the visitor does or when it comes, and the
-   read costs N once, then per page the space row and the owner's own writes since its last
-   page (each read once), or N again only past the floor, after the object slept, or after
-   the owner wrote at or below the folder (the next page then `conflict`s, unless the bytes
-   are equal). Its worst case is N a page only while the owner itself writes inside the
-   folder between every page: its own writes, never the visitor's. No writer drops or keeps
+   entries, and no history row since is below the folder (`CHANGED_IN`, a range on the
+   history's rowid, plan-tested; the folder's own row is not asked, as a rename or delete of
+   it writes a row for each entry below). Else the folder's entries are read again. So a
+   call reads at most twice the folder's size (N history rows, then N entries), whatever the
+   visitor does or when it comes, and the read costs N once, then per page the space row and
+   the owner's own writes since its last page (each read once), or N again only past the
+   floor, after the object slept, after more owner writes anywhere than the folder's entries
+   (N then paid for by the owner's own N writes), or after the owner wrote below the folder
+   (the next page then `conflict`s, unless the bytes are equal). Its worst case is up to 2N
+   a page only while the owner itself writes between every page, inside the folder or more
+   times than it has entries: its own writes, never the visitor's. No writer drops or keeps
    anything for it: it reads the record every change already appends (`#record`, the version
    a trigger keeps rising), under the contract the sync feed rests on (letting go of a path's
    newest row raises the floor: `#expire`, `purge`; a restore loads rows only into a pending,
@@ -169,7 +172,8 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
 14. The feed's floor not read: "refuses the next page after a delete of a file a page sent,
     its history purged".
 15. The folder's own path not read: no test failed; the clause was surplus (a folder never
-    moves without rows below it) and is gone.
+    moves without rows below it) and is gone, from `CHANGED_IN` too (review 6124d). 30 holds
+    that the range below catches it.
 16. The path index let into `CHANGED_BELOW`: the manifest's queries "read by key, never by
     scanning a table".
 17. A next page without its version, or a first page with one, taken: "serves no folder it
@@ -200,8 +204,11 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
 27. A held state stands below the feed's floor: "refuses the next page after a delete of a
     file a page sent, its history let go" (added for it).
 28. The history since is read past the folder's size: files "read a folder's state once,
-    then the owner's writes since, at most its size" (added for it), at the 60 writes beside.
+    then the owner's writes since, no more than its entries" (added for it), at the 60 writes
+    beside.
 29. A held state keeps the version it was read at: the same test, at the second quiet read.
+30. `CHANGED_IN` reads nothing below the folder: each of "refuses the next page after %s",
+    "another folder under its name" (renames of the folder itself) among them.
 
 ## Untangle
 
