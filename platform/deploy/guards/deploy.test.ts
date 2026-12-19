@@ -3859,8 +3859,8 @@ describe("the rollout record and mode rollback", () => {
       waited(w);
       const stopped = await stopOf(runMode(w, "dark", ["--yes"], RUN));
       expect(stopped).toContain(`${DOORS} at ${SPLITS[0]}%: ${doors} failed 30 of 180`);
-      expect(stopped).toContain(`${NAMES["postmaster"]} was never made: the run stopped before ` +
-                                "it, so there is nothing to take back");
+      expect(stopped).toContain(`${NAMES["postmaster"]} serves nothing, as before the run, so ` +
+                                "there is nothing to take back");
       expect(stopped).toContain(`roll ${DOORS} back to before-doors (${BEFORE}) at 100%`);
       const touched = WORKERS.filter((worker) => worker !== "postmaster");
       expect(deployed(w)).toEqual([...touched].reverse().map((worker) => NAMES[worker]));

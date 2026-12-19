@@ -82,9 +82,10 @@ Researched first (Fact 14); the research is summed up here.
    postmaster's deployments in the run that was to make it first, and a doors gate that failed
    before that stopped the rollback on its 404, the doors left on the failing version (review
    6113b). A Worker the account lists no script for (`workers`, its one answer to whether a
-   Worker exists) serves nothing, so no listing of it is read; one the run made first that
-   serves nothing, or one the record holds a version before for that serves nothing, stays
-   drift. The test's fake now lists a script once a version of it is made, and answers a
+   Worker exists) serves nothing, so no listing of it is read. One that serves nothing and
+   served nothing before the run (the run stopped before making it, or it was deleted since)
+   is named "serves nothing, as before the run" and left; one the record holds a version
+   before for that serves nothing stays drift (review 6113c). The test's fake now lists a script once a version of it is made, and answers a
    listing of one it does not hold with Cloudflare's 404. When a rollback takes nothing back,
    it names what it left (review 6113b). Every Worker with no secret is listed in the held
    world, and

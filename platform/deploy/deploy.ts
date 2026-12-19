@@ -3845,7 +3845,7 @@ interface Rollback {
  * that serves nothing is drift. A Worker the account lists no script for (`workers`) serves
  * nothing, so `rollbackOf` reads no deployments listing of a script the run never made.
  */
-export function touched(rolled: Rolled, serving: readonly { readonly version: string }[]):
+function touched(rolled: Rolled, serving: readonly { readonly version: string }[]):
     boolean {
   return serving.map((each) => each.version).join(" ") !== (rolled.before?.version ?? "");
 }
@@ -3929,8 +3929,8 @@ async function rollbackOf(run: Run, got: Pick<Values, "cloudflare" | "account">,
         versionLine(serving)}: nothing is changed`);
     }
     if (!touched(rolled, serving)) {
-      lines.push(`${rolled.name} ${serving.length === 0 ? "was never made: the run stopped " +
-        "before it, so there is nothing to take back" : `serves its version before the run ${
+      lines.push(`${rolled.name} ${serving.length === 0 ? "serves nothing, as before the run, " +
+        "so there is nothing to take back" : `serves its version before the run ${
         "already"}, ${versionLine(serving)}`}`);
       continue;
     }
