@@ -23,7 +23,7 @@ to `production`: the uptime canary, the DR drill, deploy-prod and the host insta
 on their own, and a reviewer would hold every one of them for a click.
 
 **The go-ahead deploy** is the first `dark` run. It turns on the platform's storage, secrets,
-six Workers and control record (every gate closed), and nothing public: it moves no route,
+Workers and control record (every gate closed), and nothing public: it moves no route,
 so `tinyassets.io` keeps serving the old stack. The doors go live only with mode `routes`,
 at the cutover.
 
@@ -190,7 +190,8 @@ It never counts as "absent".
    mode `rollback`'s rules over the run's own rollout record (below), runs the platform canary
    as `rollback` does, then stops the run red, its message the failure, each Worker's way back
    and the canary's answer: every Worker the run moved, callers first, to the version its
-   rollout line in the plan names, stopping at the first that line says a rollback stops at.
+   rollout line in the plan names, stopping at the first that line says a rollback stops at,
+   and going on past each it says a rollback leaves.
    A rollback that itself stops says so beside the failure (no canary, as in `rollback`), naming
    the Workers it took back and those left where they stand; `rollback` of the run takes the
    rest back. Any other stop (a deployment Cloudflare refused, or one read back otherwise) is
@@ -395,11 +396,19 @@ It never counts as "absent".
 - **Mode `rollback`: a deploy's Workers taken back.** Dispatch it with `record` set to the
   id a `dark` or `routes` run's summary names. Its plan job reads the rollout record and
   each Worker's deployment and changes nothing. The apply job takes the Workers back to the
-  versions they served before the run, callers first (the doors, then the owner, ...), each
-  a deployment of that one version, read back, then runs the canary. It touches no route
-  (that is `handback`'s), no secret and no storage. It stops at the first Worker the run made
-  **forward-only**, which stays on the run's version with every Worker before it in the
-  deploy order, each named:
+  versions they served before the run, callers first (the postmaster, then the doors, then
+  the owner, ...), each a deployment of that one version, read back, then runs the canary.
+  It touches no route (that is `handback`'s), no secret and no storage. It stops at the
+  first Worker the run made **forward-only** that something reaches, which stays on the
+  run's version with every Worker before it in the deploy order, each named. A Worker
+  nothing reaches (no Worker binds it, and it serves no route, workers.dev or preview URL,
+  cron or queue: `facts.ts` `UNREACHED`, the postmaster) runs no request, so it stops none:
+  it goes back where it can, and is left alone where it cannot. The plan's line for each
+  Worker says which, from the same rule (`deploy.ts` `rollbackAt`). The facts fail to load
+  on a config key they neither read nor know to reach nothing (`unreachedOf`). A Worker the
+  run never touched is named and left (`touched`): one serving its version before alone, or
+  one the run was to make first that serves nothing, as before the run.
+  What makes a Worker forward-only:
   - the run deployed it first, or whole (`migrate`): there is no version to go back to, or
     Cloudflare rolls back across no Durable Object class change;
   - the run set its secrets: its version before holds the old values, and Cloudflare
@@ -960,7 +969,7 @@ reached or destroyed.
 **After the admit, before `routes`,** run `close` with rehearsal false and its confirm. It
 refuses at once while the run's `bundle` held an owner, excluded or not, whose published app
 no door serves after `routes` (`published_app`, its count `held`; founder call 7): no rerun
-lifts it, only `untangle/s6-app-serving-2` serving the app and no longer holding its slug. It
+lifts it, only `untangle/s6-app-serving-3` serving the app and no longer holding its slug. It
 passes only when every owner the staging bucket holds an index of, in any run, has its
 directory record (admitted) or no index left (discarded by its run's `wipe`). Then it deletes the
 doors' copy of `IMPORT_KEY` itself, since a replayed admit is accepted by design, and from then

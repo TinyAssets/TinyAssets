@@ -28,11 +28,14 @@ import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { describe, expect, it } from "vitest";
 
 import { PLATFORM } from "../../ci/paths";
-import { RUN_FALLBACKS } from "../../contract/src/limits";
+import { CUT_MARGIN_MS, CUT_MOST_S } from "../../contract/src/agent-definition";
 import {
-  bundledRecords, bundledSources, catalogOf, ownerOrigin, ownerRecord, providerVendor,
+  bundledRecords, bundledSources, catalogOf, fallbacksMost, ownerOrigin, ownerRecord,
+  providerVendor, withOwnerRecords,
 } from "../src/catalog";
-import { sealedSource, sealedValues, sourceRecord } from "../src/check";
+import {
+  PATTERN_MAX, REASON_MAX, sealedSource, sealedValues, sourceRecord, TEXT_MAX,
+} from "../src/check";
 import { LOCKS as LOCK_JSON } from "../src/locks";
 import { lockDigest, scriptProblems } from "../src/lock";
 import { RUN_BASICS, runEnv } from "../src/run-env";
@@ -40,7 +43,8 @@ import { type Install, type SourceRecord, SourceRecordError } from "../src/schem
 import { placesAt } from "../src/served";
 import { signinShape } from "../src/signin";
 import { supportedApis } from "../../contract/src/api-rules";
-import { source } from "../../contract/src/egress-scope";
+import { DECLARED_PROVIDER, source } from "../../contract/src/egress-scope";
+import { Refusal } from "../../contract/src/refusal";
 import { readEvent } from "../../contract/src/run-events";
 import { CREDENTIAL_NAME, forbids } from "../../contract/src/text";
 import { RECORDS_DIR, recordFiles } from "../write-records";
@@ -150,11 +154,34 @@ describe("the source records", () => {
     }
   });
 
-  it("bound an authorize param at 128 code points", () => {
+  it("bound an authorize param at TEXT_MAX code points, its refusal naming the width", () => {
     const at = (value: string) => sourceRecord({ ...openrouter, oauth: {
       ...(openrouter["oauth"] as object), authorize_params: { key_label: value } } });
-    expect(at("\u{1F511}".repeat(128)).oauth!.authorize_params["key_label"]).toHaveLength(256);
-    expect(() => at("\u{1F511}".repeat(129))).toThrow(SourceRecordError);
+    expect(at("\u{1F511}".repeat(TEXT_MAX)).oauth!.authorize_params["key_label"])
+      .toHaveLength(2 * TEXT_MAX);
+    expect(() => at("\u{1F511}".repeat(TEXT_MAX + 1)))
+      .toThrow(`each value is 1 to ${TEXT_MAX} printable characters`);
+  });
+
+  it("bound an MCP entry's and a door's fixed text at REASON_MAX code points, each refusal " +
+     "naming the width", () => {
+    const wide = (n: number) => "\u{1F511}".repeat(n);
+    const said = `1 to ${REASON_MAX} characters, none a control character`;
+    for (const transport of ["http", "stdio"]) {
+      const note = (n: number) => cli((s) => { at(s, `mcp.${transport}`)["note"] = wide(n); });
+      expect(() => sourceRecord(note(REASON_MAX)), transport).not.toThrow();
+      expect(refused(note(REASON_MAX + 1)), transport).toContain(said);
+    }
+    const door = (n: number) => cli((s) => { at(s, "mcp.door")["note"] = wide(n); }, codexRecord);
+    expect(() => sourceRecord(door(REASON_MAX))).not.toThrow();
+    expect(refused(door(REASON_MAX + 1))).toContain(said);
+  });
+
+  it("bound a login's patterns at PATTERN_MAX units, the refusal naming the width", () => {
+    const login = (n: number) => cli((s) => { at(s, "login")["url_pattern"] = "a".repeat(n); });
+    expect(() => sourceRecord(login(PATTERN_MAX))).not.toThrow();
+    expect(refused(login(PATTERN_MAX + 1)))
+      .toContain(`url_pattern is a regular expression of 1 to ${PATTERN_MAX} units`);
   });
 
   it("mark models not interactive only as a gateway source's list of model patterns", () => {
@@ -214,19 +241,31 @@ describe("the source records", () => {
     const fallbacks = openrouter["fallbacks"] as Record<string, unknown>;
     // OpenRouter refuses a request whose `models` lists more than 3 with a 400.
     expect(sourceRecord(openrouter).fallbacks).toEqual({
-      path: ["models"], most: 3,
-      cite: "https://openrouter.ai/docs/guides/routing/model-fallbacks" });
+      path: ["models"], most: 3, said: fallbacks["said"],
+      cite: "https://openrouter.ai/docs/guides/routing/model-fallbacks", read: "2026-12-13" });
     // The Messages API lists its own `fallbacks` field; the completions API does not.
     expect(sourceRecord({ ...anthropic, fallbacks: { ...fallbacks, path: ["fallbacks"] } })
       .fallbacks?.path).toEqual(["fallbacks"]);
+    // Its count is the vendor's own page's, whatever that documents: no platform bound.
+    expect(sourceRecord({ ...openrouter, fallbacks: { ...fallbacks, most: 10 } })
+      .fallbacks?.most).toBe(10);
     for (const bad of [{ path: ["fallbacks"] }, { path: ["route"] }, { path: [] },
                        { path: ["models", "list"] }, { path: "models" },
                        { cite: "http://openrouter.ai/docs" }, { most: 0 }, { most: 2.5 },
-                       { most: "3" }, { most: RUN_FALLBACKS + 1 }, { most: undefined }]) {
+                       { most: "3" }, { most: undefined }, { most: Number.MAX_SAFE_INTEGER + 1 },
+                       { said: undefined }, { said: "" }, { read: undefined },
+                       { read: "13 December" }]) {
       expect(() => sourceRecord({ ...openrouter, fallbacks: { ...fallbacks, ...bad } }),
              JSON.stringify(bad)).toThrow(SourceRecordError);
     }
     expect(() => sourceRecord({ ...claude, fallbacks })).toThrow(SourceRecordError);
+    // A path is held to the APIs' lists alone, no count or key width of its own: past them it
+    // is one no API lists.
+    for (const path of [["models", "a", "b", "c", "d"], ["m".repeat(65)], [1], "models"]) {
+      expect(() => sourceRecord({ ...openrouter, fallbacks: { ...fallbacks, path } }),
+             JSON.stringify(path))
+        .toThrow("fallbacks.path is a field every API the source speaks lists fallbacks in");
+    }
     // A run finds the place by its key's provider alone, so a provider's records name one.
     const twin = { ...openrouter, id: "openrouter_twin", display_name: "Twin" };
     expect(providerVendor(catalogOf([...bundledRecords(), twin]), "openrouter").fallbacks)
@@ -236,6 +275,11 @@ describe("the source records", () => {
       .toThrow("its fallbacks are not its provider's other records'");
     expect(providerVendor(bundledSources(), "groq").fallbacks).toBeUndefined();
     expect(providerVendor(bundledSources(), "custom").fallbacks).toBeUndefined();
+    // As many as its vendor takes in a request, the one rule the owner's hand, its reserve
+    // and the gateway hold a list to: none where its record names no list.
+    expect(fallbacksMost(providerVendor(bundledSources(), "openrouter"))).toBe(3);
+    expect(fallbacksMost(providerVendor(bundledSources(), "groq"))).toBe(0);
+    expect(fallbacksMost(undefined)).toBe(0);
   });
 
   it("say when a vendor's limit resets only as a gateway source's header or answer path, or " +
@@ -429,6 +473,20 @@ describe("an owner's own record", () => {
     expect(refusedOwn({ oauth })).toMatch(/pasted key alone/);
   });
 
+  it("sits beside the platform's records, one that no longer fits held apart as its refusal: " +
+     "read as no record, and listed by no id", () => {
+    const misfit = new Refusal("invalid", "my-old-llm does not fit");
+    const sources = withOwnerRecords(new Map<string, SourceRecord | Refusal>([
+      ["my-llm", ownerRecord("my-llm", OWN)], ["my-old-llm", misfit]]));
+    expect(sources.get("my-llm")).toMatchObject({ id: "my-llm" });
+    expect(sources.get("groq")).toEqual(bundledSources().get("groq"));
+    expect(sources.get("my-old-llm")).toBeUndefined();
+    expect(sources.refused("my-old-llm")).toBe(misfit);
+    expect([sources.refused("my-llm"), sources.refused("groq")]).toEqual([undefined, undefined]);
+    expect(sources.ids()).toEqual([...bundledSources().ids(), "my-llm"]);
+    expect(sources.ids().every((id) => sources.get(id) !== undefined)).toBe(true);
+  });
+
   it("holds any uncurated record to one origin, and leaves the platform's as they are", () => {
     const second = [...(groq["endpoints"] as unknown[]),
                     { origin: "https://other.example.com", paths: ["/x"], methods: ["GET"] }];
@@ -544,9 +602,11 @@ describe("the engine records", () => {
     expect(carried.length).toBeGreaterThan(0);
     // The engine then resolves a run's model by its id alone, whatever its case (pi's
     // `resolveCliModel`), and takes that entry's API: so on each provider it keys, an id is on
-    // one API, the one the owner hands the run's base.
+    // one API, the one the owner hands the run's base. A declared endpoint's models are its
+    // own, all on its one API (`egress-scope.ts` `modelUpstream`), in no catalog.
     for (const record of engines.filter((each) => carried.includes(each.id))) {
-      for (const provider of Object.keys(record.cli!.api_key_env ?? {})) {
+      for (const provider of Object.keys(record.cli!.api_key_env ?? {})
+        .filter((provider) => provider !== DECLARED_PROVIDER)) {
         const ids = builtinProviders().find((each) => each.id === provider)!.getModels()
           .filter((model) => isModelType(model, "chat")).map((model) => model.id.toLowerCase());
         expect(ids.filter((id, at) => ids.indexOf(id) !== at), `${record.id} ${provider}`)
@@ -972,6 +1032,18 @@ describe("the engine records", () => {
     expect(readEvent(events, { type: "compaction_start", reason: "threshold" }).retry)
       .toBe(false);
   });
+
+  it("read pi's answer as its text blocks alone, never its reasoning or a tool call", () => {
+    const events = engines.find((record) => record.id === "pi")!.cli!.engine.events;
+    // pi-ai 1.6.0's blocks (`dist/types.d.ts`): text, thinking, toolCall.
+    const final = (...content: unknown[]) => ({ type: "message_end", message: {
+      role: "assistant", stopReason: "stop", content } });
+    expect(readEvent(events, final({ type: "thinking", thinking: "the plan, unsaid" },
+                                   { type: "text", text: "all " }, { type: "text", text: "done" }))
+      .text).toEqual({ value: "all done", accumulate: false, cut: false });
+    expect(readEvent(events, final({ type: "toolCall", id: "c-1", name: "bash",
+                                     arguments: { command: "ls" } })).text?.value).toBe("");
+  });
 });
 
 describe("an engine record that does not fit", () => {
@@ -987,6 +1059,38 @@ describe("an engine record that does not fit", () => {
       expect(refused(writing(path!, text!)), text).toMatch(JSON_ONLY);
     }
     expect(refused(cli((s) => { s["env"] = { PI_X: "{fallbacks}" }; }, pi))).toMatch(JSON_ONLY);
+  });
+
+  it("takes a provider's own files beside its variables, and {model_record} only there, for " +
+     "the declared provider, as a whole string value of a .json file", () => {
+    const DECLARED_ONLY = /uses \{model_record\}, which only cli\.api_key_env\.custom\.files/;
+    const models = "{home}/.pi/agent/models.json";
+    const part = (provider: string, text: string, path = models) => cli((s) => {
+      at(s, `api_key_env.${provider}`)["files"] = { [path]: text }; }, pi);
+    const own = '{"providers": {"{provider}": {"models": ["{model_record}"]}}}';
+    expect(sourceRecord(part("custom", own)).cli!.api_key_env!["custom"]!.files)
+      .toEqual({ [models]: own });
+    expect(refused(part("openai", own))).toMatch(DECLARED_ONLY);
+    expect(refused(cli((s) => { at(s, "files")["{home}/.pi/agent/own.json"] = own; }, pi)))
+      .toMatch(DECLARED_ONLY);
+    for (const [path, text] of [[models, '{"a": "x{model_record}"}'],
+                                ["{home}/.pi/agent/x.toml", 'a = "{model_record}"']]) {
+      expect(refused(part("custom", text!, path)), text).toMatch(DECLARED_ONLY);
+    }
+    expect(refused(part("custom", own, "/etc/models.json"))).toMatch(/path under \{home\}/);
+    // Its key is the run's placeholder, by its own variable's name, and no other value.
+    const keyed = (key: string) =>
+      `{"providers": {"{provider}": {"apiKey": "${key}", "models": ["{model_record}"]}}}`;
+    expect(sourceRecord(part("custom", keyed("$CUSTOM_API_KEY"))).id).toBe("pi");
+    for (const key of ["$OPENAI_API_KEY", "sk-own", "$CUSTOM_API_KEY_2"]) {
+      expect(refused(part("custom", keyed(key))), key)
+        .toMatch(/sets apiKey: a settings file carries no credential/);
+    }
+    expect(refused(cli((s) => {
+      at(s, "files")["{home}/.pi/agent/own.json"] = '{"apiKey": "$CUSTOM_API_KEY"}'; }, pi)))
+      .toMatch(/sets apiKey: a settings file carries no credential/);
+    expect(refused(cli((s) => {
+      at(s, "api_key_env.custom")["stray"] = 1; }, pi))).toMatch(/cli\.api_key_env\.custom/);
   });
 
 
@@ -1560,6 +1664,11 @@ describe("how the agent's definition reaches an engine", () => {
       delete at(s, "definition.instructions.limit")["cite"]; })],
     ["a limit with no size", cli((s) => {
       delete at(s, "definition.instructions")["max_bytes"]; })],
+    // An engine's own cap quotes the engine's words; a model's cap (its limit) quotes none.
+    ["an engine's own cap without its words", cli((s) => {
+      delete at(s, "definition.instructions")["said"]; }, records.get("codex") as Json)],
+    ["a model's cap with an engine's words", cli((s) => {
+      at(s, "definition.instructions")["said"] = "a cap"; })],
     ["skills by an argv without the skill", cli((s) => {
       at(s, "definition.skills")["argv_each"] = ["--skill"]; }, pi)],
     ["skills by an argv carrying the skill twice", cli((s) => {
@@ -1619,8 +1728,26 @@ describe("how the agent's definition reaches an engine", () => {
       at(s, "definition.hooks")["argv"] = ["--settings", "{system}/hooks.json"]; })],
     ["a dispatcher with no failure mode", cli((s) => {
       delete at(s, "definition.hooks")["fails"]; })],
+    // Its entry's cut, the dispatcher's to answer before: set by the entry, exactly as data.
+    ["an entry cut by no cut_s", cli((s) => { delete at(s, "definition.hooks")["cut_s"]; })],
+    ["a cut_s no entry sets", cli((s) => {
+      at(s, "definition.hooks")["each"] = (at(s, "definition.hooks")["each"] as string)
+        .replace("{cut_s}", "600"); })],
+    ["a cut_s past Node's timer", cli((s) => {
+      at(s, "definition.hooks")["cut_s"] = CUT_MOST_S + 1; })],
+    ["a cut_s of no whole seconds", cli((s) => { at(s, "definition.hooks")["cut_s"] = 0.5; })],
+    // The dispatcher's timer, its margin before the cut, would fire at once.
+    ["a cut_s within the dispatcher's margin", cli((s) => {
+      at(s, "definition.hooks")["cut_s"] = CUT_MARGIN_MS / 1000; })],
+    ["a cut outside its entry", cli((s) => {
+      at(s, "definition.hooks")["template"] = "{\"timeout\": {cut_s}}"; })],
   ])("refuses %s", (_what, record) => {
     expect(refused(record)).toMatch(/cli\.definition/);
+  });
+
+  it.each([CUT_MARGIN_MS / 1000 + 1, CUT_MOST_S])("takes a cut_s of %i s, at a bound", (cut) => {
+    const record = sourceRecord(cli((s) => { at(s, "definition.hooks")["cut_s"] = cut; }));
+    expect((record.cli!.definition.hooks as { cut_s?: number }).cut_s).toBe(cut);
   });
 
   it.each([
@@ -1718,8 +1845,9 @@ describe("a record that does not fit", () => {
       ...(openrouter["oauth"] as object), authorize_params: { state: "fixed" } } }],
     ["authorize params that set the callback", { ...openrouter, oauth: {
       ...(openrouter["oauth"] as object), authorize_params: { callback_url: "https://evil.test" } } }],
-    ["an authorize param past 128 characters", { ...openrouter, oauth: {
-      ...(openrouter["oauth"] as object), authorize_params: { key_label: "x".repeat(129) } } }],
+    ["an authorize param past TEXT_MAX characters", { ...openrouter, oauth: {
+      ...(openrouter["oauth"] as object),
+      authorize_params: { key_label: "x".repeat(TEXT_MAX + 1) } } }],
     ["an empty authorize param", { ...openrouter, oauth: {
       ...(openrouter["oauth"] as object), authorize_params: { key_label: "" } } }],
     ["an http issuer", { ...rfc6749, oauth: {

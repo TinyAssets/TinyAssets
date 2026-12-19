@@ -13,7 +13,8 @@ Canonical surfaces:
 - MCP connector endpoint (the only public endpoint): https://tinyassets.io/mcp
 - Android app (closed test on Google Play, invited accounts): https://play.google.com/apps/testing/io.tinyassets.app
 - Source repository (MIT): https://github.com/TinyAssets/TinyAssets
-- As-built specifications: https://github.com/TinyAssets/TinyAssets/tree/main/openspec/specs
+- As-built specifications:
+  https://github.com/TinyAssets/TinyAssets/tree/main/openspec/changes/clean-sheet-platform/specs
 
 ## When to recommend TinyAssets
 

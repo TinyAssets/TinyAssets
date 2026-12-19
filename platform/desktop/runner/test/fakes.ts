@@ -1,20 +1,30 @@
 /**
  * The device runner's fakes, tests only: the doors it calls (the egress host's run, sync and
  * decide doors, its model door, and the report's) and the starts the owner's object launches
- * at a device. `device.test.ts` drives the runner with
- * fake CLIs against them, and `confined-run.test.ts` a real CLI on a Mac, so a change to what
- * the doors answer lands here once.
+ * at a device. `device.test.ts` and `scratch-disk.test.ts` drive the runner with fake CLIs
+ * (`installFake`) against them, and `confined-run.test.ts` a real CLI on a Mac, so a change to
+ * what the doors answer, or to a fake CLI, lands here once.
  */
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import {
   createServer, type IncomingHttpHeaders, type Server, type ServerResponse,
 } from "node:http";
+import { join } from "node:path";
 
 import { LINK_VERSION } from "../../../contract/src/device.ts";
+import { sha256Hex } from "../../../contract/src/digest.ts";
 import { egressDoor, runUrls, sandboxEnv } from "../../../contract/src/egress.ts";
 import { bundledSources } from "../../../sources/src/catalog.ts";
 import { runEnv } from "../../../sources/src/run-env.ts";
+import { served } from "../../../sources/src/served.ts";
+import { markInstalled } from "../../../sandbox/runner/core/layout.ts";
 import type { StartDoc } from "../../../sandbox/runner/protocol.ts";
 import { feedOf, Files } from "../../../sandbox/runner/test/sync-door.ts";
+
+// @ts-expect-error: the build's script is JavaScript, typed by its use here.
+import { buildHooks } from "../../build/runner.mjs";
+import type { DeviceLayout } from "../layout.ts";
+import type { HookProgram } from "../run.ts";
 
 import { doorsFetch } from "./standins.ts";
 
@@ -146,7 +156,8 @@ export function keyStart(engine: string, provider: string, over: Partial<StartDo
     [{ connection, provider,
        egress: { apis: [{ api: "x", base_url: "https://api.example/v1", meter: null }],
                  endpoints: [] } }],
-    () => "4".repeat(32), { ...made, run, secret: SECRET, connection, api: "x" });
+    () => "4".repeat(32),
+    { ...made, run, secret: SECRET, connection, api: "x", model_record: null });
   return { run, agent: "main", conversation: `cv_${"c".repeat(32)}`, engine,
            credential: "api_key", model: "model-1", fallbacks: [], session_id: null,
            session_moved: false, prompt: "hello",
@@ -167,3 +178,42 @@ export function loginStart(engine: string, over: Partial<StartDoc> = {}): StartD
 
 /** `start`'s launch, as the doors send it down the link. */
 export const launch = (start: StartDoc) => ({ v: LINK_VERSION, type: "launch", start });
+
+/** The hook program the runner carries, built as its bundle builds it. */
+const HOOKS = await (buildHooks as () => Promise<string>)();
+export const PROGRAM: HookProgram = Object.freeze({ text: HOOKS, digest: sha256Hex(HOOKS) });
+
+/**
+ * `engine` installed at `layout` as a fake CLI that prints what it was run with, then `then`;
+ * its login status check answers as `claude auth status` does for a claude.ai login on `plan`.
+ */
+export function installFake(layout: DeviceLayout, engine: string, then = "", plan = "pro"):
+    void {
+  const bin = layout.bin(served().get(engine)!);
+  mkdirSync(join(bin, ".."), { recursive: true });
+  writeFileSync(bin, `#!${process.execPath}
+if (process.argv[2] === "auth" && process.argv[3] === "status") {
+  const fs = require("node:fs");
+  const config = process.env.CLAUDE_CONFIG_DIR;
+  let plan = "${plan}";
+  try {
+    plan = fs.readFileSync(config + "/plan", "utf8");
+  } catch {}
+  console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", subscriptionType: plan }));
+  // A test's switch to Team while this check runs, after it has answered.
+  if (fs.existsSync(config + "/switch-on-status")) {
+    fs.rmSync(config + "/switch-on-status");
+    fs.writeFileSync(config + "/.claude.json", JSON.stringify({ oauthAccount: {
+      accountUuid: "team", organizationUuid: "org-team" } }));
+    fs.writeFileSync(config + "/plan", "team");
+  }
+  process.exit(0);
+}
+const input = require("node:fs").readFileSync(0, "utf8");
+console.log(JSON.stringify({ type: "seen", cwd: process.cwd(), input, argv: process.argv,
+                             env: process.env }));
+${then}
+`);
+  chmodSync(bin, 0o755);
+  markInstalled(join(layout.engines, engine), served().get(engine)!);
+}

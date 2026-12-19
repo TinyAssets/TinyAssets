@@ -14,8 +14,9 @@ import { COMMAND_MS } from "../protocol";
 
 import { isKept, keptPaths, resumePaths } from "./engine";
 import { homeDirs } from "./engine-env";
-import { remove, safeDirs, safeRead, safeWrite, type Walk, walkFiles } from "./fsafe";
-import type { Layout } from "./layout";
+import { remove, removeWithin, safeDirs, safeRead, safeWrite, type Walk, walkFiles }
+  from "./fsafe";
+import { type Layout, runnerOnly } from "./layout";
 import { withLock } from "./pid-lock";
 
 /** Each engine's store: what a run's home is made from and kept back into. */
@@ -140,9 +141,13 @@ export function systemOf(layout: Layout, name: string): string {
   return `${layout.systems}/${name}`;
 }
 
-/** A home gone, and the snapshot it was made under: none is left behind. */
+/**
+ * A home gone, and the snapshot it was made under: none is left behind. A home's own user may
+ * have made a folder of it read-only (a CLI's module cache), so it goes as the homes' entry it
+ * is (`fsafe.ts` `removeWithin`): `home` is one of `layout.homes`, or this throws.
+ */
 export function dropHome(layout: Layout, home: string): void {
-  remove(home);
+  removeWithin(runnerOnly(layout, "homes"), home);
   remove(snapshotOf(layout, home));
 }
 

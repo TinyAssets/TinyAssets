@@ -585,6 +585,20 @@
       }
     },
     {
+      "door": "publishedPackages", "class": "read", "capability": "read_files", "args": "none"
+    },
+    {
+      "door": "publishedFiles", "class": "read", "capability": "read_files",
+      "args": {
+        "refused": "invalid package request",
+        "required": { "package": { "type": "string" } },
+        "optional": {
+          "after": { "type": "string" }, "offset": { "type": "integer" },
+          "state": { "type": "string" }
+        }
+      }
+    },
+    {
       "door": "agentSubmit", "class": "work", "capability": "converse",
       "args": {
         "refused": "invalid run request",
@@ -883,13 +897,6 @@
       "answer": { "required": { "forgotten": { "type": "boolean" } }, "optional": {} }
     },
     {
-      "door": "grantForgetRevoked", "class": "reduce", "capability": null, "dropped": true,
-      "args": {
-        "refused": "invalid policy request", "required": { "clients": { "type": "array" } },
-        "optional": {}
-      }
-    },
-    {
       "door": "keyMint", "class": "work", "act": { "name": "access.grant" }, "capability": null,
       "args": {
         "refused": "invalid policy request",
@@ -897,7 +904,7 @@
           "key_id": { "type": "string" }, "name": { "type": "string" },
           "scopes": { "type": "array" }
         },
-        "optional": {}, "dropped": ["proposal"]
+        "optional": { "app": { "type": "string" } }, "dropped": ["proposal"]
       },
       "answer": {
         "required": {
@@ -943,14 +950,19 @@
       "args": {
         "refused": "invalid device request",
         "required": { "name": { "type": "string" }, "os": { "type": "string" } },
-        "optional": { "helper_key": { "type": "string" }, "replaces": { "type": "string" } }
+        "optional": {
+          "key": { "type": "string" }, "helper": { "type": "boolean" },
+          "replaces": { "type": "string" }
+        },
+        "dropped": ["helper_key"]
       },
       "answer": {
         "required": {
           "device_code": { "type": "string" }, "user_code": { "type": "string" },
           "expires_at": { "type": "integer" }, "interval": { "type": "integer" }
         },
-        "optional": {}
+        "optional": {},
+        "unread": ["expires_at"]
       }
     },
     {
@@ -976,6 +988,10 @@
         "optional": { "device_id": { "type": "string" }, "name": { "type": "string" },
                       "replaced": { "type": "string" } }
       }
+    },
+    {
+      "door": "devicePairCancel", "class": null, "capability": null, "args": "loose",
+      "answer": { "required": {}, "optional": { "revoked": { "type": "string" } } }
     },
     {
       "door": "deviceRevoke", "class": "reduce", "capability": null,

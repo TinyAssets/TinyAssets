@@ -6,11 +6,14 @@ import { env } from "cloudflare:workers";
 import { vi } from "vitest";
 
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
+import { newSecret, presentedKey } from "../../contract/src/api-key";
+import { claimMessage } from "../../contract/src/device";
 import { base64url } from "../../contract/src/envelope";
 import { acceptanceKey, answerKey } from "../../contract/src/operator-message";
 import type { OwnerStateAnswer } from "../../contract/src/owner";
 import { QUEUES } from "../../contract/src/queue-names";
 import type { Refusal } from "../../contract/src/refusal";
+import { heldTokenHash } from "../../contract/src/routing-mac";
 import { upstreamConfig } from "../../contract/src/signin";
 import { OPEN, OPEN_RECORD, writeControl } from "../../ci/fixtures";
 import { until } from "../../ci/workerd";
@@ -539,6 +542,80 @@ export async function unseen(owner: string): Promise<void> {
   await env.OWNER_GATE.seen(owner);
 }
 
+/**
+ * A key a device holds for its pairing: its public half, its signature over a text, and the
+ * key secret its claim makes (`contract/src/device.ts` `deviceClaim`), with its hash.
+ */
+export interface DeviceKey {
+  readonly key: string;
+  readonly secret: { readonly secret: string; readonly hash: string };
+  sign(message: string): Promise<string>;
+}
+
+/**
+ * A fresh key for a pairing (`PAIRING_KEY`), its Ed25519 pair made here, as the desktop app
+ * makes one for its pairing and the protected install's helper its own.
+ */
+export async function deviceKey(): Promise<DeviceKey> {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true,
+                                               ["sign", "verify"]) as CryptoKeyPair;
+  return {
+    key: base64url(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey) as
+      ArrayBuffer)),
+    secret: newSecret(),
+    sign: async (message) => base64url(new Uint8Array(await crypto.subtle.sign(
+      { name: "Ed25519" }, pair.privateKey, new TextEncoder().encode(message)))),
+  };
+}
+
+/**
+ * A device's poll of its pairing (`/device/token`) by `code`, as `held`'s claim makes it: its
+ * secret's hash and its proof over that and its code's hash; with no `held`, a hash and no
+ * proof. Its body, sent as `body` when given (a poll copied and sent again).
+ */
+export async function pairPoll(code: string, held: DeviceKey | null, body?: string):
+    Promise<Response> {
+  return call(new Request(url("/device/token"), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: body ?? await pollBody(code, held) }));
+}
+
+/** The body of `held`'s poll of the pairing of `code` (`pairPoll`). */
+export async function pollBody(code: string, held: DeviceKey | null): Promise<string> {
+  const hash = heldTokenHash(code);
+  const secretHash = held?.secret.hash ?? "0".repeat(64);
+  const proof = held === null || hash === null ? undefined
+    : await held.sign(claimMessage(hash, secretHash));
+  return JSON.stringify({ device_code: code, secret_hash: secretHash,
+                          ...proof === undefined ? {} : { proof } });
+}
+
+/** The device a poll by `held` was answered: its key, that id's with `held`'s secret. */
+export async function claimedDevice(answer: Response, held: DeviceKey):
+    Promise<{ device_key: string; device_id: string; name: string }> {
+  const { device_id: id, name } = await answer.json<{ device_id: string; name: string }>();
+  return { device_key: presentedKey(id, held.secret.secret), device_id: id, name };
+}
+
+/**
+ * A computer of `app`'s owner paired end to end as the desktop app pairs it: asked on the
+ * owner's token naming a key it holds, approved in the owner's session, claimed with its key's
+ * proof. Its key and id, as its poll was answered once.
+ */
+export async function pairedDevice(app: { access_token: string; session: string },
+                                   name = "Desk", os = "linux") {
+  const held = await deviceKey();
+  const asked = await (await appPost("devices/pair", app.access_token, null,
+                                     { name, os, key: held.key }))
+    .json<{ device_code: string; user_code: string }>();
+  const answered = await appPost("devices/answer", app.access_token, app.session,
+                                 { user_code: asked.user_code, approve: true });
+  if (answered.status !== 200) {
+    throw new Error(`the pairing's approval: ${answered.status} ${await answered.text()}`);
+  }
+  return claimedDevice(await pairPoll(asked.device_code, held), held);
+}
+
 /** Whether the doors called `owner`'s object since the last look: what crossed its gate. */
 export async function reached(owner: string): Promise<boolean> {
   return (await env.OWNER_GATE.seen(owner)).length > 0;
@@ -553,18 +630,7 @@ export type Frame = { readonly type: string } & Record<string, unknown>;
  * held. Its id, its key, and the frames its socket is sent, as they come.
  */
 export async function reportedDevice(app: { access_token: string; session: string }) {
-  const asked = await (await appPost("devices/pair", app.access_token, null,
-                                     { name: "Desk", os: "linux" }))
-    .json<{ device_code: string; user_code: string }>();
-  const answered = await appPost("devices/answer", app.access_token, app.session,
-                                 { user_code: asked.user_code, approve: true });
-  if (answered.status !== 200) {
-    throw new Error(`the pairing's approval: ${answered.status} ${await answered.text()}`);
-  }
-  const claimed = await (await call(new Request(url("/device/token"), {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ device_code: asked.device_code }) })))
-    .json<{ device_key: string; device_id: string }>();
+  const claimed = await pairedDevice(app);
   const upgraded = await call(new Request(url("/device"), { headers: {
     Upgrade: "websocket", Authorization: `Bearer ${claimed.device_key}` } }));
   const ws = upgraded.webSocket!;

@@ -211,6 +211,37 @@ export function inFiles<R>(stub: DurableObjectStub<OwnerDO>,
   });
 }
 
+/**
+ * `storage` with every statement's rows read and written counted, as its cursors count them
+ * (`rowsRead`, `rowsWritten`, triggers' work included): exact, whatever the host.
+ */
+export function counted(storage: DurableObjectStorage) {
+  const cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = [];
+  const bound = <T extends object>(target: T, prop: string | symbol) => {
+    const value = Reflect.get(target, prop, target) as unknown;
+    return typeof value === "function" ? value.bind(target) : value;
+  };
+  const sql = new Proxy(storage.sql, { get: (target, prop) => prop !== "exec"
+    ? bound(target, prop)
+    : (query: string, ...bindings: unknown[]) => {
+      const cursor = target.exec(query, ...bindings);
+      cursors.push(cursor);
+      return cursor;
+    } });
+  return {
+    storage: new Proxy(storage, { get: (target, prop) => prop === "sql" ? sql
+      : bound(target, prop) }),
+    /** The rows read and written since the last take. */
+    take: () => {
+      const rows = cursors.reduce((sum, cursor) => ({ read: sum.read + cursor.rowsRead,
+                                                      written: sum.written + cursor.rowsWritten }),
+                                  { read: 0, written: 0 });
+      cursors.length = 0;
+      return rows;
+    },
+  };
+}
+
 type Row = Record<string, SqlStorageValue>;
 
 /** A schedule lane's Lifecycle job as Lifecycle stores it: due time in ms, and payload. */
@@ -470,7 +501,10 @@ export interface Owner {
   /** The owner, unique to the test, so no test sees another's rows. */
   readonly name: string;
   readonly stub: Stub;
-  /** The binder's binding: `caller` on `owner`'s object (this owner by default). */
+  /**
+   * `caller` on `owner`'s object (this owner by default): its own account as the binder binds
+   * it, or another owner visiting, as the postmaster binds it (a visitor binding).
+   */
   as(caller: string, owner?: string): Binding;
 }
 
@@ -572,7 +606,8 @@ export async function unseededObject(): Promise<Owner> {
   return {
     name,
     stub: await admitted(name),
-    as: (caller, owner = name) => ({ owner, caller, origin: null, control: OPEN_RECORD }),
+    as: (caller, owner = name) => caller === owner
+      ? { owner, caller, origin: null, control: OPEN_RECORD } : { owner, caller, origin: null },
   };
 }
 

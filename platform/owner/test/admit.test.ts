@@ -5,6 +5,7 @@
  * the key store's and inbound bindings' rows follow their grants and routes; and the
  * platform canary's key is the platform's alone to mint, and retired an hour on.
  */
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
@@ -12,17 +13,27 @@ import { OWNER_UNADMITTED, PLATFORM_ONLY, PLATFORM_TIER_ONLY } from "../src/admi
 import { apiKeyOrigin, type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { ownerRows } from "../src/door-steps";
 import { NO_ERASURE } from "../src/erasure";
-import { BREAKER_FAILURES, Inbound, INSTALL_PROOF } from "../src/inbound";
-import { profile, proves } from "../../contract/src/inbound-proof";
+import { BREAKER_FAILURES, created, Inbound, INSTALL_PROOF } from "../src/inbound";
+import {
+  MAX_SKEW_S, PREFIX_MAX, PROOF_HEADER_MAX, profile, proves, VERSION_MAX,
+} from "../../contract/src/inbound-proof";
+import { sha256Hex } from "../../contract/src/digest";
+import { INBOUND_SECRET_LEAST, INBOUND_SECRET_MAX } from "../../contract/src/limits";
 import { PROBE_KEY_NAME, TOO_MANY_KEYS } from "../src/keys";
 import { KEY_FULL } from "../../contract/src/refusal";
-import { INBOUND_AGENT_MAX, MAX_KEYS, PROBE_KEY_S } from "../../contract/src/limits";
+import { MAX_KEYS, PROBE_KEY_S } from "../../contract/src/limits";
+import { migrate } from "../../contract/src/migrate";
+import { AGENT_ID } from "../../contract/src/text";
 import { GRANT_LIMITS } from "../src/grants";
 import { LEDGER_LIMITS } from "../src/ledger";
-import { INBOUND_DOOR, INBOUND_ONLY } from "../src/owner-do";
+import { INBOUND_DOOR, INBOUND_ONLY, type OwnerDO } from "../src/owner-do";
+import { MIGRATIONS } from "../src/schema";
+import LOCK from "../migrations.json" with { type: "json" };
 import { sqlIn } from "../../ci/workerd";
 import { rig } from "./ledger-support";
-import { atClock, failure, inGate, OPEN_RECORD, storesOn } from "./support";
+import {
+  atClock, failure, inGate, olderObject, OPEN_RECORD, ownerObject, storesOn,
+} from "./support";
 
 function pending(): { stub: DurableObjectStub; owner: string } {
   const owner = `owner-${crypto.randomUUID()}`;
@@ -254,14 +265,52 @@ describe("an inbound binding", () => {
     expect(await r.stub.inboundList(r.bind(null))).toEqual({ bindings: [] });
   });
 
-  it("names an agent by its id, at most INBOUND_AGENT_MAX long", async () => {
+  it("names an agent by its id alone, as wide as an agent id is", async () => {
     const r = await rig();
     const create = (agent: string) => r.stub.inboundCreate(r.session(null), {
       kind: "capability", agent, route: `h:${crypto.randomUUID().replace(/-/g, "").repeat(2)}` });
+    const widest = `R${"a".repeat(127)}`;
+    expect(AGENT_ID.test(widest)).toBe(true);
     expect((await create("Research.v2")).agent).toBe("Research.v2");
-    for (const agent of ["a".repeat(INBOUND_AGENT_MAX + 1), "-lead", "a/b"]) {
-      expect((await failure(() => create(agent))).code).toBe("invalid");
+    const made = await create(widest);
+    expect(made.agent).toBe(widest);
+    expect((await r.stub.inboundSet(r.session(null), {
+      binding_id: made.binding_id, expected_revision: 1, agent: `S${"b".repeat(127)}` }))
+      .agent).toBe(`S${"b".repeat(127)}`);
+    for (const agent of [`${widest}a`, "-lead", "a/b"]) {
+      expect(await failure(() => create(agent)))
+        .toMatchObject({ code: "invalid", message: expect.stringContaining("an agent id is") });
     }
+  });
+
+  it("keeps each binding as migration 53 makes its table again, which takes a wider agent",
+     async () => {
+    const made = await runInDurableObject((await ownerObject()).stub,
+                                          (_instance: OwnerDO, state) => {
+      const sql = state.storage.sql;
+      olderObject(state, 53 - 1);
+      const route = `h:${"c".repeat(64)}`;
+      sql.exec("INSERT INTO inbound_bindings (binding_id, kind, agent, enabled, revision, " +
+               "route, profile, secret, failures, tripped, created_at, changed_at) VALUES " +
+               "(?, 'capability', ?, 1, 3, ?, NULL, NULL, '[2]', 0, 5, 6)", "d".repeat(32),
+               "a".repeat(64), route);
+      const rows = () => sql.exec("SELECT * FROM inbound_bindings").toArray();
+      const before = rows();
+      migrate(state.storage, MIGRATIONS, LOCK);
+      const after = rows();
+      // The remade table still logs its changes, as every exported table does.
+      sql.exec("UPDATE log_capture SET capturing = 1");
+      sql.exec("UPDATE inbound_bindings SET agent = ?", `R${"a".repeat(127)}`);
+      return { before, after, agent: rows()[0]!["agent"],
+               logged: sql.exec("SELECT line FROM change_log").toArray()
+                 .map((row) => JSON.parse(row["line"] as string) as Record<string, unknown>) };
+    });
+    expect(made.after).toEqual(made.before);
+    expect(made.agent).toBe(`R${"a".repeat(127)}`);
+    expect(made.logged).toEqual([
+      { t: "row", table: "inbound_bindings",
+        row: expect.objectContaining({ binding_id: "d".repeat(32),
+                                       agent: `R${"a".repeat(127)}`, revision: 3 }) }]);
   });
 
   it("trips its breaker at BREAKER_FAILURES in its window, and a change re-arms it", async () => {
@@ -306,6 +355,36 @@ describe("an inbound binding", () => {
                          prefix: "", timestamp_header: "x-t", max_skew_seconds: 301 }]) {
       expect(() => profile(bad)).toThrow();
     }
+  });
+
+  it("holds a profile's fields, a token and a secret to their named widths, one more or less " +
+     "refused", () => {
+    const hmac = (over: Record<string, unknown>) => ({
+      method: "hmac-sha256", signature_header: "x-s", encoding: "hex", prefix: "", ...over });
+    const widest = { prefix: "p".repeat(PREFIX_MAX), version: "v".repeat(VERSION_MAX),
+                     signature_header: "h".repeat(PROOF_HEADER_MAX) };
+    expect(profile(hmac(widest))).toMatchObject(widest);
+    // Every field at its width at once, the prefix all escapes, fits its column's 1,024.
+    const full = { ...widest, encoding: "base64", prefix: "\\".repeat(PREFIX_MAX),
+                 timestamp_header: "t".repeat(PROOF_HEADER_MAX), max_skew_seconds: MAX_SKEW_S };
+    expect(JSON.stringify(profile(hmac(full))).length).toBeLessThanOrEqual(1024);
+    for (const over of [{ prefix: "p".repeat(PREFIX_MAX + 1) },
+                        { version: "v".repeat(VERSION_MAX + 1) },
+                        { signature_header: "h".repeat(PROOF_HEADER_MAX + 1) }]) {
+      expect(() => profile(hmac(over)), Object.keys(over)[0]).toThrow();
+    }
+    // A token is the owner's proof secret, as wide as an HMAC's key may be.
+    for (const [length, proven] of [[INBOUND_SECRET_MAX, true],
+                                    [INBOUND_SECRET_MAX + 1, false]] as const) {
+      const value = "t".repeat(length);
+      const token = profile({ method: "token", header: "x-t", digest: sha256Hex(value) });
+      expect(proves(token, { "x-t": value }, new Uint8Array(0), null, 0)).toBe(proven);
+    }
+    const create = (secret: string) => () => created({
+      kind: "capability", agent: "main", route: `h:${"a".repeat(64)}`, profile: hmac({}), secret });
+    expect(create("s".repeat(INBOUND_SECRET_LEAST))).not.toThrow();
+    expect(create("s".repeat(INBOUND_SECRET_LEAST - 1)))
+      .toThrow(`an inbound proof secret is ${INBOUND_SECRET_LEAST} to ${INBOUND_SECRET_MAX}`);
   });
 });
 
@@ -376,6 +455,19 @@ describe("an inbound event at the object's door, as the doors hand it", () => {
     expect(await inboundMail(r)).toHaveLength(1);
     expect(await accept(r, binding, "evt-1", "{\"other\":true}", at))
       .toEqual({ state: "refused", error: "event_conflict" });
+  });
+
+  it("takes an event's id and time as wide as the doors hand them: no width of their own " +
+     "(Fact 15), a time in milliseconds too, and only a time JavaScript holds exactly",
+     async () => {
+    const r = await rig();
+    const binding = await capability(r);
+    const id = "\u{1F600}".repeat(300);
+    expect(await accept(r, binding, id, "{}", Date.now())).toMatchObject({ state: "admitted" });
+    for (const at of [1.5, -1, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(await failure(() => accept(r, binding, "evt-t", "{}", at)))
+        .toMatchObject({ code: "invalid" });
+    }
   });
 
   it("refuses an event at the hot ceiling mailbox_full, whether it clears by itself or is held " +

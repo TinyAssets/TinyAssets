@@ -70,7 +70,7 @@ const jsonLd = {
       applicationCategory: "ProductivityApplication",
       operatingSystem: "Web, Android, Windows, macOS, Linux",
       url: SITE.app,
-      license: `${SITE.repo}/blob/main/LICENSE`,
+      license: SITE.license,
     },
   ],
 };
