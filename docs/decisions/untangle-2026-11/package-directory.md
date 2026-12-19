@@ -120,16 +120,17 @@ copies it") and ADR-032 decision 2 (traffic between owners goes only through the
    floor, after the object slept, after more owner writes anywhere than the folder's entries
    (N then paid for by the owner's own N writes), or after the owner wrote below the folder
    (the next page then `conflict`s, unless the bytes are equal). Its worst case is up to 2N
-   a page only while the owner itself writes between every page, inside the folder or more
-   times than it has entries: its own writes, never the visitor's. No writer drops or keeps
+   a page (at most N history rows, the last of them inside the folder, then N entries) only
+   while the owner itself writes inside the folder between pages: its own writes, never the
+   visitor's. No writer drops or keeps
    anything for it: it reads the record every change already appends (`#record`, the version
    a trigger keeps rising), under the contract the sync feed rests on (letting go of a path's
    newest row raises the floor: `#expire`, `purge`; a restore loads rows only into a pending,
    empty object). The mark never leaves the object; the cursor still carries the content
    state alone. Its memory is one small record a folder read since the object woke, and only
-   published folders are read. An exact rows-read test holds it: 40 entries, then 2 rows
-   quiet, at most 7 after 5 writes beside, 2 again, and the 40 entries, not 60 history rows,
-   after 60 writes beside.
+   published folders are read. A rows-read test bounds it, over a folder of 40 entries:
+   the first read at least 40 rows, a quiet one at most 2, one after 5 writes beside at most
+   7, the next quiet one at most 2, and one after 60 writes beside at most the first's.
    Weighed before (research, sections 8 and 9): a sealed cursor with at most N history rows
    read after it (a key the owner object does not hold, a nonce, and N, past which a busy
    owner's slow reader gets `conflict`); the folder's highest history row (still an

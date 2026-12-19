@@ -1244,9 +1244,9 @@ export class Files {
    * no longer than the folder's entries, and touches nothing below it (`CHANGED_IN`); else
    * the folder's entries are read again, no bytes (`FOLDER_ENTRIES`). So a call reads at
    * most twice the folder's size (as many history rows as it has entries, then its entries),
-   * and while nothing below it changes and the owner writes fewer times than it has entries,
-   * the owner's writes since the last call, each once. Read before any write of its unit: a
-   * unit undone takes back its versions, never this memory.
+   * and while nothing below it changes and the owner writes no more times than it has
+   * entries, the owner's writes since the last call, each once. Read before any write of its
+   * unit: a unit undone takes back its versions, never this memory.
    */
   stateOf(dir: string): string {
     const { seq, feed_floor: floor } = this.#space();
