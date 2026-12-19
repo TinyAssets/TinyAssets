@@ -5,11 +5,11 @@
  * cursor, the owner's alone; written each night by the owner's own schedule, and gone with
  * the owner's key at erasure.
  */
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { sqlIn } from "../../ci/workerd";
+import { MADE_TABLES, sqlIn } from "../../ci/workerd";
 import {
   CHUNK_BYTES, GC_GRACE_S, INLINE_BYTES, LOG_BYTES, MANIFEST_PARTS, PART_ENTRY, SEGMENT_ENTRY,
 } from "../../contract/src/limits";
@@ -30,7 +30,7 @@ import type { ChunkStore } from "../../contract/src/files";
 import { CHUNK_GONE, type Files } from "../src/files";
 import type { WriteGate } from "../src/gate";
 import type { OwnerDO } from "../src/owner-do";
-import { MIGRATIONS } from "../src/schema";
+import { FORWARD, MIGRATIONS, unforwardable } from "../src/schema";
 import {
   type At, BURST, digest, exportFrom, generate, type Line, objectsOf, type Owner, owner, PAGE,
   replay, standing,
@@ -39,7 +39,9 @@ import { MUSE } from "./ledger-support";
 import { erasedWhole } from "./erasure-support";
 import { clock } from "../src/clock";
 import { markErasing } from "../src/erasure";
-import { drainDue, failure, laneAt, starterSeed, storesOn, through } from "./support";
+import {
+  drainDue, failure, laneAt, olderObject, starterSeed, storesOn, through,
+} from "./support";
 import { carried } from "../src/starter-package";
 
 afterEach(() => {
@@ -1003,5 +1005,150 @@ describe("the sweep of generations no row names", () => {
       expect([gen, await objectsOf(ns, gen)]).toEqual([gen, expect.arrayContaining([
         "root"])]);
     }
+  });
+});
+
+describe("a generation once the object starts again", () => {
+  /** A new export, read whole: its generation, lines, cursors and id. */
+  async function exportedWhole(o: Owner) {
+    const read = await exportFrom(o, null);
+    return { ...read, gen: read.lines[0]!["gen"] as string };
+  }
+
+  /** Whether finished generation `gen` can be restored now, as `restore.source` names it. */
+  const restorable = (o: Owner, gen: string) => runInDurableObject(o.stub,
+    (_instance: OwnerDO, state) => storesOn(state).backups.restorable(gen, clock()));
+
+  /** The night after today, at the owner's own hour of it: the lane's next nightly job. */
+  const tonight = (o: Owner) => Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(),
+                                         new Date().getUTCDate() + 1) / 1000 + spread(o.name);
+
+  /**
+   * The owner's object made again at `schema`, as a deploy that adds the migrations since
+   * finds it: every row it holds put back, with the columns that schema has, and its
+   * generations recorded as written at that schema; then evicted, so its next start migrates
+   * it.
+   */
+  async function startedFrom(o: Owner, schema: number): Promise<void> {
+    await runInDurableObject(o.stub, (_instance: OwnerDO, state) => {
+      const sql = state.storage.sql;
+      const made = () => sql.exec<{ name: string }>(MADE_TABLES).toArray()
+        .map((table) => table.name)
+        .filter((name) => name !== "schema_version" && name !== "schema_digests");
+      const held = new Map(made().map((table) => [table, sql.exec<Record<string,
+        SqlStorageValue>>(`SELECT * FROM "${table}"`).toArray()]));
+      olderObject(state, schema);
+      // Put back with that schema's triggers off, so nothing they keep counts a row twice.
+      const triggers = sql.exec<{ name: string; sql: string }>(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'trigger'").toArray();
+      for (const trigger of triggers) {
+        sql.exec(`DROP TRIGGER "${trigger.name}"`);
+      }
+      for (const table of made()) {
+        const columns = new Set(sql.exec<{ name: string }>(`PRAGMA table_info("${table}")`)
+          .toArray().map((column) => column.name));
+        sql.exec(`DELETE FROM "${table}"`);
+        for (const row of held.get(table) ?? []) {
+          const kept = Object.keys(row).filter((column) => columns.has(column));
+          sql.exec(`INSERT INTO "${table}" (${kept.map((column) => `"${column}"`).join(", ")}) ` +
+                     `VALUES (${kept.map(() => "?").join(", ")})`,
+                   ...kept.map((column) => row[column]!));
+        }
+      }
+      for (const trigger of triggers) {
+        sql.exec(trigger.sql);
+      }
+      sql.exec("UPDATE owner_backups SET schema = ?", schema);
+    });
+    await evictDurableObject(o.stub);
+  }
+
+  it("is replaced for a new reader once a restore can no longer bring it forward, and the " +
+     "lane is due for it; an open cursor reads its own to its end", async () => {
+    const o = await owner();
+    await write(o, `${W}/one.txt`, filled(10, 1));
+    const old = await exportedWhole(o);
+    expect(await sqlIn(o.stub, "SELECT changed_at FROM owner_backups"))
+      .toEqual([{ changed_at: null }]);
+    // Written before the newest migration a restore cannot bring a generation across.
+    const refused = FORWARD.findLastIndex((why) => why !== null) + 1;
+    await startedFrom(o, refused - 1);
+    expect(await sqlIn(o.stub, "SELECT version FROM schema_version"))
+      .toEqual([{ version: MIGRATIONS.length }]);
+    expect(await restorable(o, old.gen)).toBe(false);
+    expect(await laneAt(o.stub, "manifest")).toBe(tonight(o));
+    const fresh = await exportedWhole(o);
+    expect(fresh.gen).not.toBe(old.gen);
+    expect(fresh.lines[0]).toMatchObject({ t: "header", schema: MIGRATIONS.length });
+    expect(await restorable(o, fresh.gen)).toBe(true);
+    const rest = await exportFrom(o, old.cursors[0]!, old.exportId);
+    expect(rest.lines).toEqual(old.lines.slice(old.lines.length - rest.lines.length));
+  });
+
+  it("of the schema before, is reused while a restore brings it forward: the start's " +
+     "migration changes nothing it holds", async () => {
+    const o = await owner();
+    await write(o, `${W}/one.txt`, filled(10, 1));
+    const old = await exportedWhole(o);
+    await startedFrom(o, MIGRATIONS.length - 1);
+    expect(await sqlIn(o.stub, "SELECT version FROM schema_version"))
+      .toEqual([{ version: MIGRATIONS.length }]);
+    expect(await sqlIn(o.stub, "SELECT changed_at FROM owner_backups"))
+      .toEqual([{ changed_at: null }]);
+    // Whether it loads is the newest migration's to say (`FORWARD`): on its own it is reused
+    // and no job is set; across a refusal it is replaced, as the case above.
+    const loads = unforwardable(MIGRATIONS.length - 1) === null;
+    expect(await restorable(o, old.gen)).toBe(loads);
+    expect(await laneAt(o.stub, "manifest")).toBe(loads ? null : tonight(o));
+    expect((await exportedWhole(o)).gen === old.gen).toBe(loads);
+  });
+
+  it("is replaced once the start changed what it holds: a sign-in let go is the owner's " +
+     "change, as any unit's", async () => {
+    const o = await owner();
+    // An engine this code no longer runs on a sign-in, as pi has none: the start lets it go.
+    await sqlIn(o.stub, "INSERT INTO engine_signins (engine, place, signed_in, checked_at, " +
+                "changed_at) VALUES ('pi', 'sandbox', 1, 1, 1)");
+    const engines = (lines: Line[]) => Object.values(replay(lines)["engine_signins"]!)
+      .map((row) => (JSON.parse(row) as { engine: string }).engine);
+    const old = await exportedWhole(o);
+    expect(engines(old.lines)).toContain("pi");
+    await evictDurableObject(o.stub);
+    expect(await laneAt(o.stub, "manifest")).toBe(tonight(o));
+    const fresh = await exportedWhole(o);
+    expect(fresh.gen).not.toBe(old.gen);
+    expect(engines(fresh.lines)).not.toContain("pi");
+  });
+
+  it("is reused after a start that changed nothing, with no job: an idle wake marks nothing",
+     async () => {
+    const o = await owner();
+    await write(o, `${W}/one.txt`, filled(10, 1));
+    const old = await exportedWhole(o);
+    await evictDurableObject(o.stub);
+    expect(await laneAt(o.stub, "manifest")).toBeNull();
+    expect((await exportedWhole(o)).gen).toBe(old.gen);
+  });
+
+  it("is made afresh the night after while it cannot be restored though nothing changed, as " +
+     "the owner is told", async () => {
+    const o = await owner();
+    await write(o, `${W}/one.txt`, filled(10, 1));
+    const old = await exportedWhole(o);
+    // Written while more of the owner changed than a restore stages.
+    await sqlIn(o.stub, "UPDATE owner_backups SET staged = ?", LOG_BYTES + 1);
+    await evictDurableObject(o.stub);
+    expect(await restorable(o, old.gen)).toBe(false);
+    expect(await laneAt(o.stub, "manifest")).toBe(tonight(o));
+    // That night come: written and begun long ago, its job is due as the object starts.
+    await sqlIn(o.stub, "UPDATE owner_backups SET day = '20200101'");
+    await sqlIn(o.stub, "UPDATE owner_backup_state SET began_at = 1");
+    await evictDurableObject(o.stub);
+    await drainDue(o.stub);
+    const newest = (await sqlIn(o.stub, "SELECT gen, state FROM owner_backups ORDER BY seq"))
+      .at(-1)!;
+    expect(newest).toMatchObject({ state: "done" });
+    expect(newest["gen"]).not.toBe(old.gen);
+    expect(await restorable(o, newest["gen"] as string)).toBe(true);
   });
 });

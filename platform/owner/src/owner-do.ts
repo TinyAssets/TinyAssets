@@ -763,16 +763,8 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       if (this.#tombstone) {
         return;  // an erased owner: nothing is made here again
       }
-      await write(() => migrate(storage, MIGRATIONS, LOCK));
-      // This code may be a new deploy's: its records and orders (`objectStarted`), and its
-      // models read's code and source records, which a connection's blob is brought forward
-      // to (`readCodeMoved`).
-      await write(() => {
-        objectStarted(storage.sql, this.#notices, clock());
-        this.#connections.readCodeMoved(clock());
-      });
-      // From here on, a unit that writes (not a quiet one) marks the owner changed for the
-      // nightly manifest.
+      // Every unit that changes a row (not a quiet one) marks the owner changed for the nightly
+      // manifest, the start's own too.
       this.#gate.onChange((sql) => {
         if (this.#backups.mark(sql)) {
           // The first change since the last manifest: its job set again, once the unit is done.
@@ -780,6 +772,16 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
             this.#schedule.sync().catch(() => console.error("the schedule's sync failed"));
           });
         }
+      });
+      // Quiet: what a migration changes of a generation from before it is the migration's
+      // `FORWARD` entry's to say (`backup.ts` `currentAt`).
+      await this.#quiet(() => migrate(storage, MIGRATIONS, LOCK));
+      // This code may be a new deploy's: its records and orders (`objectStarted`), and its
+      // models read's code and source records, which a connection's blob is brought forward
+      // to (`readCodeMoved`).
+      await write(() => {
+        objectStarted(storage.sql, this.#notices, clock());
+        this.#connections.readCodeMoved(clock());
       });
       if (erasing(storage)) {
         // An erasure a crash cut short, from its recorded step: its alarm may be gone.

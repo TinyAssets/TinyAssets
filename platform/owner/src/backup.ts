@@ -9,11 +9,12 @@
  * not yet acknowledged. It is the `manifest` lane of the object's one schedule
  * (`schedule.ts`): no platform cron looks at every owner.
  *
- * - **Only on change.** Every write unit of the object but a quiet one (this lane's own, an
- *   export's bookkeeping, a session's renewal: `gate.ts`) marks each generation with no
- *   change yet changed (`mark`, `changed_at`): a generation begun since has none, and no
- *   begin clears a mark, so a given-up one leaves the newest marked. With the newest unmarked,
- *   the lane has no job: an idle owner's object is never woken for it.
+ * - **Only on change.** Every write unit of the object that changed a row, but a quiet one
+ *   (this lane's own, an export's bookkeeping, a session's renewal, a migration: `gate.ts`),
+ *   marks each generation with no change yet changed (`mark`, `changed_at`): a generation
+ *   begun since has none, and no begin clears a mark, so a given-up one leaves the newest
+ *   marked. While the newest still is the owner, unmarked and loadable by a restore
+ *   (`currentAt`), the lane has no job: an idle owner's object is never woken for it.
  * - **When.** Nightly, from its day's start in UTC plus the owner's own offset in the night
  *   (`MANIFEST_SPREAD_S`), the first the night after the object first serves its owner; or
  *   at once, when an export asks and none is running or reusable. One a pass did not finish
@@ -318,6 +319,18 @@ function restorableAt(row: GenerationRow, now: number): boolean {
 }
 
 /**
+ * Whether finished generation `row` still is the owner at `now`: nothing it holds changed
+ * since it began (`changed_at`), and a restore loads it (`restorableAt`). What a migration
+ * since changed of it is the second's to say: one that changes an exported table refuses every
+ * generation from before it (`schema.ts` `FORWARD`), and one that changes none leaves each of
+ * its lines as it was. An export reuses only such a one (`forExport`), and the lane makes a
+ * fresh one while the newest is not (`next`, `#run`).
+ */
+function currentAt(row: GenerationRow | undefined, now: number): row is GenerationRow {
+  return row !== undefined && row.changed_at === null && restorableAt(row, now);
+}
+
+/**
  * The finished generation kept behind the newest while the newest cannot be restored: the
  * latest older one that can, so one a restore can load stands while one does; null while the
  * newest can be.
@@ -383,11 +396,6 @@ export class Backups {
   #began(): number | null {
     return this.#sql.exec<{ began_at: number | null }>(
       "SELECT began_at FROM owner_backup_state").one().began_at;
-  }
-
-  /** Whether the owner changed since the newest finished generation began. */
-  #changed(done: readonly GenerationRow[]): boolean {
-    return done.at(-1)?.changed_at != null;
   }
 
   #rows(): GenerationRow[] {
@@ -502,7 +510,7 @@ export class Backups {
     const began = this.#began();
     const day = [done.at(-1)?.day ?? manifestDay(now), began === null ? "" : manifestDay(began)]
       .sort().at(-1)!;
-    const nightly = done.length > 0 && !this.#changed(done) ? null
+    const nightly = currentAt(done.at(-1), now) ? null
       : Math.max(now, dayStart(day) + DAY_S + spread(this.#parts.owner()));
     const { sweep, sweep_retry: sweepRetry } = this.#sweepState();
     const swept = sweep > 0 ? sweepRetry ?? now : null;
@@ -513,7 +521,7 @@ export class Backups {
 
   /**
    * In a quiet unit: the generation an export at `now` reads: the one running; else the
-   * newest finished, while nothing changed since it began; else a new one begun now.
+   * newest finished, while it still is the owner (`currentAt`); else a new one begun now.
    */
   forExport(now: number): string {
     const rows = this.#rows();
@@ -521,8 +529,8 @@ export class Backups {
     if (writing !== undefined) {
       return writing.gen;
     }
-    const done = rows.filter((row) => row.state === "done");
-    return done.length > 0 && !this.#changed(done) ? done.at(-1)!.gen : this.#open(now);
+    const newest = rows.filter((row) => row.state === "done").at(-1);
+    return currentAt(newest, now) ? newest.gen : this.#open(now);
   }
 
   /**
@@ -616,9 +624,8 @@ export class Backups {
       }
       const due = this.next(now);
       let writing = this.#rows().find((row) => row.state === "writing");
-      const done = this.#rows().filter((row) => row.state === "done");
-      if (writing === undefined && due !== null && now >= due
-          && (done.length === 0 || this.#changed(done))) {
+      const newest = this.#rows().filter((row) => row.state === "done").at(-1);
+      if (writing === undefined && due !== null && now >= due && !currentAt(newest, now)) {
         const gen = await this.#write(() => this.#open(now));
         writing = this.#rows().find((row) => row.gen === gen);
       }
