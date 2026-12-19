@@ -6,7 +6,8 @@
  * from its tag and never trusted from `ssh-keyscan`, the egress check refuses an address that
  * is not the reserved IP, clean destroys only a Droplet held to the run's name, tags and kind, the
  * orphan guard names each host and warns past 7 days, and the account is resolved from the
- * zone. The workflow's own steps are held to that order.
+ * zone. Census's assign and clean's delete wait out the Droplet's own pending event. The
+ * workflow's own steps are held to that order.
  */
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
@@ -45,12 +46,18 @@ afterAll(() => {
   }
 });
 
-interface Droplet { id: number; name: string; tags: string[]; status: string; created_at: string }
+interface Droplet {
+  id: number; name: string; tags: string[]; status: string; created_at: string;
+  /** Its event's reads left, and whether it reads unlocked meanwhile (`fake_do.py`). */
+  pending?: number; lock_lags?: boolean;
+}
 interface State {
   droplets: Droplet[]; reserved_ips: Record<string, { region: string; droplet: number | null }>;
   keys: { id: number; fingerprint: string }[]; images: typeof IMAGES; now: string;
   fail?: string[]; calls?: { call: string; query: Record<string, string>; body: unknown }[];
   made?: Record<string, unknown>[];
+  /** The fields of the Droplet census makes, and calls answered 422 (`fake_do.py`). */
+  make_pending?: { pending: number; lock_lags?: boolean }; refuse?: Record<string, string>;
   /** The file host.py reads in place of the checkout's `.node-version` (`fake_do.py`). */
   node_version?: string;
 }
@@ -168,6 +175,61 @@ describe("census makes the run's import host", () => {
       .toContain("refused: the deploy key (DO_SSH_KEY) is not registered with DigitalOcean");
     expect(world().ensure("census", "a".repeat(46)).out)
       .toContain("refused: a run that has an import host has an id of at most 45 characters");
+  });
+});
+
+describe("the Droplet's own pending event", () => {
+  const ASSIGN = `POST /reserved_ips/${RESERVED}/actions`;
+
+  it("census assigns the reserved IP once it ends, whether or not the lock shows it", () => {
+    // Shown locked: the assign waits, and is asked once.
+    const shown = world({ make_pending: { pending: 3 } });
+    expect(shown.ensure("census").status).toBe(0);
+    expect(shown.calls().filter((call) => call === ASSIGN)).toHaveLength(1);
+    expect(shown.now().reserved_ips[RESERVED]!.droplet).toBe(shown.now().droplets[0]!.id);
+    // Active and unlocked, yet DigitalOcean answers the assign that an event is pending
+    // (run 50516604422): asked again until it takes.
+    const lags = world({ make_pending: { pending: 3, lock_lags: true } });
+    const run = lags.ensure("census");
+    expect(run.out).not.toContain("refused");
+    expect(run.status).toBe(0);
+    expect(lags.calls().filter((call) => call === ASSIGN).length).toBeGreaterThan(1);
+    expect(lags.now().reserved_ips[RESERVED]!.droplet).toBe(lags.now().droplets[0]!.id);
+    expect(lags.outputs()["address"]).toBe(RESERVED);
+  });
+
+  it("census refuses an event that never ends, and any other 422 at once", () => {
+    for (const lock_lags of [false, true]) {
+      const w = world({ make_pending: { pending: 1000, lock_lags } });
+      const run = w.ensure("census");
+      expect(run.status).toBe(2);
+      expect(run.out).toMatch(/refused: Droplet \d+ still had an event pending after ten minutes/);
+      expect(w.now().reserved_ips[RESERVED]!.droplet).toBeNull();
+      expect(existsSync(w.files.output)).toBe(false);
+    }
+    const other = world({ refuse: { [ASSIGN]: "The Droplet is in another region." } });
+    const run = other.ensure("census");
+    expect(run.status).toBe(2);
+    expect(run.out).toContain("refused: a DigitalOcean request failed: HTTP 422");
+    expect(other.calls().filter((call) => call === ASSIGN)).toHaveLength(1);
+  });
+
+  it("destroy deletes once it ends, and names a Droplet whose event never does", () => {
+    for (const lock_lags of [false, true]) {
+      const w = world({ droplets: [{ ...droplet("r1", 5), pending: 3, lock_lags }] });
+      const run = w.destroy("5");
+      expect(run.status).toBe(0);
+      expect(run.out).toContain("the run's import host (Droplet 5) is destroyed");
+      expect(w.calls().filter((call) => call === "DELETE /droplets/5"))
+        .toHaveLength(lock_lags ? 2 : 1);
+      expect(w.now().droplets).toEqual([]);
+      const stuck = world({ droplets: [{ ...droplet("r1", 5), pending: 1000, lock_lags }] });
+      const kept = stuck.destroy("5");
+      expect(kept.status).toBe(1);
+      expect(kept.out).toContain("::error::the import host's deletion failed: Droplet 5 may " +
+                                 "still be billing; delete it by hand");
+      expect(stuck.now().droplets.map((each) => each.id)).toEqual([5]);
+    }
   });
 });
 

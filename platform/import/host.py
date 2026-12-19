@@ -22,9 +22,10 @@ the runner, never on a host, with the DigitalOcean calls of `scripts/do_api_requ
       cloud-init (`cloud_init`: docker.io, rclone, xfsprogs and curl; the default route
       through the reserved IP's anchor gateway and the metadata service dropped for Docker's
       containers, each kept across boots; then the marker /etc/tinyassets-import-host,
-      holding the run's id). Then the reserved IP is assigned to it. Every other mode refuses
-      when the run has none (`clean` has nothing to do), or when the reserved IP is not on it;
-      `clean` alone takes such a host, unreached, to destroy it. Writes `id`, `address` (the
+      holding the run's id). Then the reserved IP is assigned to it, once no event of the
+      Droplet's own is pending (`on_droplet`). Every other mode refuses when the run has none
+      (`clean` has nothing to do), or when the reserved IP is not on it; `clean` alone takes
+      such a host, unreached, to destroy it. Writes `id`, `address` (the
       reserved IP, which the host is reached by; empty for a host not to be reached) and
       `hostkey`.
   host.py pin     --run <id> --hostkey <hex> --known-hosts <file> --identity <key>
@@ -41,8 +42,8 @@ the runner, never on a host, with the DigitalOcean calls of `scripts/do_api_requ
       first, in the run's own Node by the digest census pinned (`egress_command`).
   host.py destroy --run <id> --kind <rehearsal|window> --id <droplet>
       The Droplet held to this run's name, tags and kind (as dr-drill.yml holds its retained
-      Droplet), then destroyed; its reserved IP goes back to unassigned. A failed delete is an
-      error that names the Droplet.
+      Droplet), then destroyed once no event of its own is pending; its reserved IP goes back
+      to unassigned. A failed delete is an error that names the Droplet.
 
 Each refusal is one line, `refused: ...`, and exit 2; nothing prints a credential.
 """
@@ -237,13 +238,29 @@ def reserved_on(address: str) -> int | None:
     return None if not droplet else int(droplet["id"])
 
 
-def wait_active(droplet_id: int) -> dict:
+def pending_event(exc: DigitalOceanRequestError) -> bool:
+    return exc.status == 422 and "pending event" in exc.diagnostic
+
+
+def on_droplet(droplet_id: int, method: str, path: str, body: object | None = None) -> None:
+    """A request that is an event on the Droplet, made once it is made and unlocked.
+
+    DigitalOcean (API reference, Droplet Actions): while an action of the Droplet's own is
+    uncompleted it is `locked`, and another fails with 422. Its lock can lag its events (an
+    active, unlocked Droplet answered "Droplet already has a pending event", run 50516604422),
+    so that answer alone is asked again, within the same ten minutes.
+    """
     for _ in range(60):
         droplet = call("GET", f"/droplets/{droplet_id}")["droplet"]
-        if droplet.get("status") == "active":
-            return droplet
+        if droplet.get("status") != "new" and droplet.get("locked") is False:
+            try:
+                call(method, path, body)
+                return
+            except DigitalOceanRequestError as exc:
+                if not pending_event(exc):
+                    raise
         sleep(10)
-    raise Refused(f"Droplet {droplet_id} did not become active")
+    raise Refused(f"Droplet {droplet_id} still had an event pending after ten minutes")
 
 
 def assign(address: str, droplet_id: int) -> None:
@@ -252,7 +269,8 @@ def assign(address: str, droplet_id: int) -> None:
         return
     if on is not None:
         raise Refused(f"the reserved IP is on Droplet {on}, which is not this run's import host")
-    call("POST", f"/reserved_ips/{address}/actions", {"type": "assign", "droplet_id": droplet_id})
+    on_droplet(droplet_id, "POST", f"/reserved_ips/{address}/actions",
+               {"type": "assign", "droplet_id": droplet_id})
     for _ in range(30):
         if reserved_on(address) == droplet_id:
             return
@@ -358,7 +376,6 @@ def ensure(args: argparse.Namespace) -> int:
         return 0
     hostkey = hostkey_of(droplet)
     if args.mode == "census":
-        wait_active(droplet_id)
         assign(address, droplet_id)
     elif reserved_on(address) != droplet_id:
         raise Refused("the reserved IP is not on this run's import host: run census again")
@@ -473,8 +490,8 @@ def destroy(args: argparse.Namespace) -> int:
         raise Refused(f"Droplet {args.id} answered as another")
     held(droplet, args.run, args.kind)
     try:
-        call("DELETE", f"/droplets/{args.id}")
-    except DigitalOceanRequestError as exc:
+        on_droplet(int(args.id), "DELETE", f"/droplets/{args.id}")
+    except (DigitalOceanRequestError, Refused) as exc:
         print(f"::error::the import host's deletion failed: Droplet {args.id} may still be "
               f"billing; delete it by hand ({exc})")
         return 1
