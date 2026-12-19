@@ -41,8 +41,14 @@ structured signals and no message text.
 1. **A request that acts on the Droplet waits until the Droplet is idle** (`host.py` `idle`,
    `on_droplet`). Idle means past `new`, `locked: false`, and no `in-progress` entry among its
    actions.
-   - It reads them in that order, every 10 seconds, for at most ten minutes: 60 reads, the
-     bound `wait_active` had.
+   - It reads them in that order, at most 10 seconds apart, until ten minutes have passed by
+     the clock (`rounds`), the length `wait_active` had as 60 reads. The wait is timed, not
+     counted (review of fad98c4): each DigitalOcean request is bounded by
+     `do_api_request.py`'s 30-second timeout on each socket operation, and a slow request
+     shortens the wait instead of stretching it. A pause never runs past the deadline, so the
+     wait ends at most one round's requests after ten minutes.
+   - `rounds` is every wait in host.py: the assign's (5 minutes) and `pin`'s two (15 minutes
+     each, its `ssh-keyscan -T 10` and `ssh` bounded) were counts of rounds too.
    - Then the request is made once, and any error from it is raised. So every 422 refuses
      (Fact 8), the live run's included.
    - An actions list longer than one page refuses too, because what is past the page could be
@@ -65,7 +71,9 @@ structured signals and no message text.
 4. **The fake account has the Droplet's own event** (`guards/fake_do.py`).
    - The event is three counts of reads left: `new` (it reads `new`), `locked` (it reads
      `locked`) and `pending` (its actions list a `create` in progress).
-   - Each read of the Droplet counts all three down, so the fake's clock is its reads.
+   - Each read of the Droplet counts all three down.
+   - The fake's clock (`now`) moves by each sleep and by `latency`, the seconds every request
+     takes, so a wait's length is the fake clock's.
    - While any count is left, an assign to the Droplet or its delete answers 422 with the
      live message.
    - A made Droplet reads `new` once and takes `make_pending`'s counts. `more_actions` gives
@@ -73,7 +81,7 @@ structured signals and no message text.
 
 ## Tests and mutations
 
-`guards/host.test.ts`, "the Droplet's own pending event", has three cases:
+`guards/host.test.ts`, "the Droplet's own pending event", has four cases:
 
 - Census, with each signal alone (`new`, `locked`, `pending`), assigns once that signal clears,
   and asks only once.
@@ -81,9 +89,13 @@ structured signals and no message text.
   (one attempt), and an actions list longer than one page.
 - Destroy, with each signal alone, deletes once. When the event never ends, it names the
   Droplet and deletes nothing.
+- Census's wait ends on time however slow each request is. At 400 s a request, an event that
+  never ends is refused after at most two reads (a count of rounds made 60). At 100 s a
+  request, an event that ends within the ten minutes is still assigned, once.
 
-They were written first. Against this PR's first head (which read `locked` alone and retried
-on message text) and against main's `host.py`, all three fail and the other 20 pass. Each
+The first three were written first. Against this PR's first head (which read `locked` alone
+and retried on message text) and against main's `host.py`, all three fail and the other 20
+pass. Each
 mutation of `host.py` below fails at least one case:
 
 - `new` unread: census and destroy.
@@ -91,6 +103,7 @@ mutation of `host.py` below fails at least one case:
 - The actions list unread: all three.
 - The page check dropped: census's refusals.
 - destroy's delete made directly, as before: destroy.
+- `rounds` counting 10-second rounds, as main's waits did: the slow-request case.
 
 ## The resize workflow's power-on (Fact 17)
 
@@ -113,7 +126,25 @@ with no message, the step dies, and the Droplet stays off. The status loop and i
   - It tracks the `power_on` it asked by that action's own id, so it never asks again while
     one runs. It asks again only if one ends with the Droplet still off.
   - With no resize id (the resize request failed, or gave none), it waits on `locked` alone.
-- Its bound is 30 minutes, the resize step's own.
+- Its bound is 30 minutes by the clock (`deadline=$((SECONDS + 1800))`), not a count of
+  rounds (review of fad98c4). With a count, a slow failure repeated: a 504 after a gateway's
+  60 s, or a 000 after Linux's 127 s of SYN retries, 180 times, ran for hours. The job's
+  360-minute limit could then kill it before its refusal printed.
+  - Every curl in the workflow has `--connect-timeout 10 --max-time 30`, so no request runs
+    past 30 s. The shutdown's `ssh` has `timeout 300`.
+  - The pause between rounds is at most 10 s and never runs past the deadline. The last
+    round's requests (a read of the action, of the Droplet and a `power_on`, 30 s each at
+    most) can carry the step at most 90 s past 30 minutes, and then the refusal prints.
+  - The workflow's other waits are timed the same way: the wait for `off` (10 minutes), the
+    resize's poll (30 minutes) and the public-surface probe (10 minutes).
+  - The job has no `timeout-minutes`, so GitHub's 360 minutes hold it. Every step is now
+    bounded, so the worst case adds up to about 95 minutes:
+    - identify, 30 s;
+    - shut down, 5 minutes;
+    - wait for `off`, 11 minutes;
+    - resize, 31 minutes;
+    - power on, 32 minutes;
+    - report, 12 minutes.
 - A read (the action's or the Droplet's) that answers 000 (nothing came back), 429
   (DigitalOcean's rate limit) or 5xx (its own outage) is asked again next round, until the
   bound. A single blip while the resize finishes no longer ends the recovery (review of
@@ -125,12 +156,15 @@ with no message, the step dies, and the Droplet stays off. The status loop and i
   `-sf`, so a refused request prints its HTTP status instead of exiting 22 with no message.
   The resize request keeps no wait of its own. If it is refused, the step fails with curl's
   message, and the power-on step after it brings the Droplet back.
-- Checked locally, not committed: `actionlint` and `yaml.safe_load` pass, and `bash -n` passes
-  on the extracted step. The step was also run, as the runner runs it, against a fake `curl`.
-  That fake answers 422 to a `power_on` while the Droplet reads locked, the resize runs, or
-  another `power_on` runs. Its history, if read, has a next page. Its reads can answer a
-  failure once, or every time.
-  - Sixteen cases:
+- Checked locally, not committed:
+  - `actionlint` and `yaml.safe_load` pass, and `bash -n` passes on every step.
+  - The power-on step was run as the runner runs it, in real time, against a fake `curl`, with
+    its 30-minute deadline made 6 s, `--max-time 30` made 2 s and its pause 0.1 s.
+  - That fake answers 422 to a `power_on` while the Droplet reads locked, the resize runs, or
+    another `power_on` runs. Its history, if read, has a next page. Its reads can answer a
+    failure once or every time, and can be slow: past `--max-time` they end as curl's do,
+    with 000.
+  - Twenty cases:
     - no resize id, locked then idle;
     - the resize in progress, then completed;
     - a history longer than one page (never read);
@@ -143,15 +177,22 @@ with no message, the step dies, and the Droplet stays off. The status loop and i
       (refused then, naming the last);
     - a 404 on the Droplet's read and on the action's (refused at once, after one read);
     - locked for the whole bound;
-    - a resize that never ends.
-  - The new step passes all sixteen and never reads the history.
-  - This PR's previous head (5c8571a) fails the six cases with a failed read, refusing at the
-    first one.
+    - a resize that never ends;
+    - a slow failure (1.5 s, then 504) on every read, and a read that hangs every time (cut at
+      `--max-time`, 000), each refused by the clock, naming the last;
+    - a slow failure once and a hang once, each then answering (recovers).
+  - The new step passes all twenty. Every run ends within the shrunk bound, one read's limit
+    and 2 s, and the history is never read.
+  - This PR's previous head (fad98c4) fails eight:
+    - each bound case runs its 180 rounds well past the bound;
+    - the slow failure and both hangs are killed at 40 s with no refusal printed.
   - Each mutation fails at least one case:
-    - a 000, 429 or 5xx read refused at once: 6 fail;
+    - the loop by count, not the clock: 3 fail;
+    - `request`'s `--max-time` dropped: 2;
+    - a 000, 429 or 5xx read refused at once: 10;
     - every failed read asked again: 2;
     - the resize's action not waited out: 5;
     - `locked` unread: 2;
     - the `power_on`'s own action untracked: 1.
   - The resize step, run with a stub `curl`, writes `RESIZE_ACTION=7` for an action with id 7,
-    and nothing for an answer with no id (the round before).
+    and nothing for an answer with no id (an earlier round).

@@ -4,7 +4,8 @@
   fake_do.py <state.json> <host.py arguments...>
 
 The state file is the fake account: `droplets`, `reserved_ips` (address -> region and
-droplet id), `keys`, `images`, `now` (ISO), `fail` (a list of "METHOD path" calls
+droplet id), `keys`, `images`, `now` (ISO: the fake's clock, moved by each sleep and by
+`latency`, the seconds each request takes), `fail` (a list of "METHOD path" calls
 that answer 500), `refuse` ("METHOD path" -> the message of its 422), and `calls`, every
 request made ("METHOD path" and its JSON body). A Droplet's own event is three counts of
 reads left, each read of it counting all three down: `new` (it reads `new`), `locked` (it
@@ -21,7 +22,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -61,7 +62,16 @@ def busy(droplet_id: object) -> bool:
                for d in state.get("droplets", []))
 
 
+def clock() -> datetime:
+    return datetime.fromisoformat(state["now"].replace("Z", "+00:00"))
+
+
+def advance(seconds: float) -> None:
+    state["now"] = (clock() + timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
+
+
 def fake(method: str, url: str, data: bytes | None) -> bytes:
+    advance(state.get("latency", 0))
     parts = urlsplit(url)
     assert parts.scheme == "https" and parts.netloc == "api.digitalocean.com", url
     path = parts.path.removeprefix("/v2")
@@ -131,8 +141,8 @@ def fake(method: str, url: str, data: bytes | None) -> bytes:
 
 
 host.transport = fake
-host.sleep = lambda _seconds: None
-host.now = lambda: datetime.fromisoformat(state["now"].replace("Z", "+00:00"))
+host.sleep = advance
+host.now = clock
 if "node_version" in state:
     host.NODE_VERSION = Path(state["node_version"])
 try:

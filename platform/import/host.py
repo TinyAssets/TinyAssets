@@ -61,8 +61,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable
-from datetime import datetime, timezone
+from collections.abc import Callable, Iterator
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -169,6 +169,22 @@ def now() -> datetime:
 sleep: Callable[[float], None] = time.sleep
 
 
+def rounds(seconds: float) -> Iterator[None]:
+    """A wait's rounds, until `seconds` have passed by the clock, at most 10 s apart.
+
+    By the clock, not a count: a round's own calls take time (each is bounded: a DigitalOcean
+    request by `do_api_request.py`'s timeout, ssh by its own), and the wait still ends on time.
+    A pause never runs past the deadline.
+    """
+    deadline = now() + timedelta(seconds=seconds)
+    while True:
+        yield
+        left = (deadline - now()).total_seconds()
+        if left <= 0:
+            return
+        sleep(min(10.0, left))
+
+
 def call(method: str, path: str, body: object | None = None) -> dict:
     raw = transport(method, f"{API}{path}",
                     None if body is None else json.dumps(body).encode())
@@ -264,11 +280,10 @@ def idle(droplet_id: int) -> bool:
 
 def on_droplet(droplet_id: int, method: str, path: str, body: object | None = None) -> None:
     """A request that acts on the Droplet, made once it is idle; any error is raised."""
-    for _ in range(60):
+    for _ in rounds(600):
         if idle(droplet_id):
             call(method, path, body)
             return
-        sleep(10)
     raise Refused(f"Droplet {droplet_id} still had an event of its own pending after ten "
                   "minutes")
 
@@ -281,10 +296,9 @@ def assign(address: str, droplet_id: int) -> None:
         raise Refused(f"the reserved IP is on Droplet {on}, which is not this run's import host")
     on_droplet(droplet_id, "POST", f"/reserved_ips/{address}/actions",
                {"type": "assign", "droplet_id": droplet_id})
-    for _ in range(30):
+    for _ in rounds(300):
         if reserved_on(address) == droplet_id:
             return
-        sleep(10)
     raise Refused(f"the reserved IP did not reach Droplet {droplet_id}")
 
 
@@ -413,7 +427,7 @@ def pin(args: argparse.Namespace) -> int:
     if not re.fullmatch(r"[0-9a-f]{64}", args.hostkey):
         raise Refused("the host key's tag is no SHA-256")
     pinned = None
-    for _ in range(90):
+    for _ in rounds(900):
         scan = subprocess.run(["ssh-keyscan", "-T", "10", "-t", "ed25519", address],
                               capture_output=True, text=True, stdin=subprocess.DEVNULL,
                               check=False)
@@ -429,17 +443,15 @@ def pin(args: argparse.Namespace) -> int:
                 pinned = f"{address} ssh-ed25519 {fields[2]}\n"
         if pinned:
             break
-        sleep(10)
     if not pinned:
         raise Refused("the host offered no key whose SHA-256 is its tag's")
     Path(args.known_hosts).write_text(pinned, encoding="utf-8")
     print("the import host's key is pinned from its tag")
-    for _ in range(90):
+    for _ in rounds(900):
         marker = ssh(args.known_hosts, args.identity, address, f"cat {MARKER}")
         if marker.returncode == 0 and marker.stdout.strip() == args.run:
             print("the import host is set up for this run")
             return 0
-        sleep(10)
     raise Refused("the import host's set-up did not finish (its marker never named the run)")
 
 

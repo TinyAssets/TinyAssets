@@ -60,6 +60,8 @@ interface State {
   make_pending?: DropletEvent; refuse?: Record<string, string>;
   /** The file host.py reads in place of the checkout's `.node-version` (`fake_do.py`). */
   node_version?: string;
+  /** The seconds each request takes by the fake's clock (`fake_do.py`). */
+  latency?: number;
 }
 
 /** A tagged import host, as census makes it for `kind`, `days` old. */
@@ -217,6 +219,24 @@ describe("the Droplet's own pending event", () => {
     expect(more.ensure("census").out).toMatch(
       /refused: DigitalOcean lists more of Droplet \d+'s actions than one page holds/);
     expect(more.calls()).not.toContain(ASSIGN);
+  });
+
+  it("census's wait ends on time however slow each request is, and still assigns", () => {
+    const reads = (w: ReturnType<typeof world>) =>
+      w.calls().filter((call) => /^GET \/droplets\/\d+$/.test(call)).length;
+    // Each request 400 s: the ten minutes are spent in one round, never in 60 rounds' worth.
+    const slow = world({ make_pending: { pending: 1000 }, latency: 400 });
+    const run = slow.ensure("census");
+    expect(run.status).toBe(2);
+    expect(run.out).toMatch(/refused: Droplet \d+ still had an event of its own pending/);
+    // At 400 s a read, ten minutes hold two rounds at most (a count of rounds made 60).
+    expect(reads(slow)).toBeLessThanOrEqual(2);
+    expect(slow.calls()).not.toContain(ASSIGN);
+    // Each request 100 s, the event over within the ten minutes: assigned, once.
+    const late = world({ make_pending: { pending: 2 }, latency: 100 });
+    expect(late.ensure("census").status).toBe(0);
+    expect(late.calls().filter((call) => call === ASSIGN)).toHaveLength(1);
+    expect(late.now().reserved_ips[RESERVED]!.droplet).toBe(late.now().droplets[0]!.id);
   });
 
   it("destroy deletes once none is left, and names a Droplet whose event never ends", () => {

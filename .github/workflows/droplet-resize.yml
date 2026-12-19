@@ -49,7 +49,7 @@ jobs:
       - name: Identify the droplet, and refuse if it is not the one we mean
         run: |
           set -euo pipefail
-          d=$(curl -sSf -H "Authorization: Bearer $DO_TOKEN" \
+          d=$(curl -sSf --connect-timeout 10 --max-time 30 -H "Authorization: Bearer $DO_TOKEN" \
                 "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}")
           name=$(echo "$d" | jq -r .droplet.name)
           echo "droplet=$name size=$(echo "$d" | jq -r .droplet.size_slug) status=$(echo "$d" | jq -r .droplet.status)"
@@ -70,15 +70,17 @@ jobs:
           printf '%s\n' "$SSH_KEY" > key
           # DigitalOcean warns the control panel's power-off can corrupt data. A clean
           # shutdown lets SQLite checkpoint its WALs before the disk goes away.
-          ssh -i key -o StrictHostKeyChecking=no -o IdentitiesOnly=yes -o ConnectTimeout=20 \
+          timeout 300 ssh -i key -o StrictHostKeyChecking=no -o IdentitiesOnly=yes \
+            -o ConnectTimeout=20 \
             "${SSH_USER}@${SSH_HOST}" 'systemctl stop docker || true; sync; shutdown -h now' || true
           rm -f key
 
       - name: Wait for the droplet to be off
         run: |
           set -euo pipefail
-          for _ in $(seq 1 60); do
-            st=$(curl -sSf -H "Authorization: Bearer $DO_TOKEN" \
+          deadline=$((SECONDS + 600))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            st=$(curl -sSf --connect-timeout 10 --max-time 30 -H "Authorization: Bearer $DO_TOKEN" \
                   "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}" | jq -r .droplet.status)
             echo "  status=$st"
             if [ "$st" = "off" ]; then exit 0; fi
@@ -94,7 +96,8 @@ jobs:
           set -euo pipefail
           # disk:false is what keeps this REVERSIBLE. A disk resize is permanent and
           # cannot be undone, and there is nothing to gain — the volume is 47% used.
-          a=$(curl -sSf -X POST -H "Authorization: Bearer $DO_TOKEN" \
+          a=$(curl -sSf --connect-timeout 10 --max-time 30 -X POST \
+                -H "Authorization: Bearer $DO_TOKEN" \
                 -H "Content-Type: application/json" \
                 -d "{\"type\":\"resize\",\"disk\":false,\"size\":\"${TARGET}\"}" \
                 "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}/actions")
@@ -107,8 +110,12 @@ jobs:
             *) echo "RESIZE_ACTION=$id" >> "$GITHUB_ENV" ;;
           esac
           # DigitalOcean bills roughly a minute per GB of USED disk for the migration.
-          for i in $(seq 1 180); do
-            st=$(curl -sSf -H "Authorization: Bearer $DO_TOKEN" \
+          # 30 minutes by the clock, not a count of rounds: each read is bounded too.
+          deadline=$((SECONDS + 1800))
+          i=0
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            i=$((i + 1))
+            st=$(curl -sSf --connect-timeout 10 --max-time 30 -H "Authorization: Bearer $DO_TOKEN" \
                   "https://api.digitalocean.com/v2/actions/${id}" | jq -r .action.status)
             if [ $((i % 6)) -eq 0 ]; then echo "  resize=$st"; fi
             if [ "$st" = "completed" ]; then exit 0; fi
@@ -132,7 +139,8 @@ jobs:
           # One request: its body in $body, its HTTP status in $code (000: none came back).
           request() {
             local out
-            out=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $DO_TOKEN" \
+            out=$(curl -sS --connect-timeout 10 --max-time 30 -w '\n%{http_code}' \
+                    -H "Authorization: Bearer $DO_TOKEN" \
                     -H "Content-Type: application/json" "$@") || out=$'\n000'
             code="${out##*$'\n'}"
             body="${out%$'\n'*}"
@@ -159,18 +167,26 @@ jobs:
           # which lists every action it ever had. With none (the resize was never made),
           # `locked` alone. power_on is asked of a droplet that is off and unlocked, and
           # asked again if one ends with it still off.
-          # 30 minutes: the resize's own bound, since a timed-out resize may still be running.
+          # 30 minutes by the clock (the resize's own bound, since a timed-out resize may
+          # still be running), not a count of rounds: each request is bounded (30 s), and a
+          # pause never runs past the deadline, so the refusal below always prints.
+          deadline=$((SECONDS + 1800))
+          pause() {
+            local left=$((deadline - SECONDS))
+            if [ "$left" -gt 10 ]; then left=10; fi
+            if [ "$left" -gt 0 ]; then sleep "$left"; fi
+          }
           action="${RESIZE_ACTION:-}"
-          for _ in $(seq 1 180); do
+          while [ "$SECONDS" -lt "$deadline" ]; do
             if [ -n "$action" ]; then
               fetch "reading action ${action}" \
-                    "https://api.digitalocean.com/v2/actions/${action}" || { sleep 10; continue; }
+                    "https://api.digitalocean.com/v2/actions/${action}" || { pause; continue; }
               ran=$(jq -r .action.status <<< "$body")
               echo "  action ${action}=$ran"
-              if [ "$ran" = "in-progress" ]; then sleep 10; continue; fi
+              if [ "$ran" = "in-progress" ]; then pause; continue; fi
               action=""
             fi
-            fetch "reading the droplet" "$api" || { sleep 10; continue; }
+            fetch "reading the droplet" "$api" || { pause; continue; }
             st=$(jq -r .droplet.status <<< "$body")
             locked=$(jq -r .droplet.locked <<< "$body")
             echo "  status=$st locked=$locked"
@@ -182,7 +198,7 @@ jobs:
               case "$action" in ''|*[!0-9]*) action="" ;; esac
               echo "  power_on asked (action ${action:-unnamed})"
             fi
-            sleep 10
+            pause
           done
           recover "the droplet is not active after 30 minutes${failed:+ (last: $failed)}"
 
@@ -190,7 +206,7 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          d=$(curl -sSf -H "Authorization: Bearer $DO_TOKEN" \
+          d=$(curl -sSf --connect-timeout 10 --max-time 30 -H "Authorization: Bearer $DO_TOKEN" \
                 "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}")
           {
             echo "### Droplet after resize"
@@ -199,8 +215,10 @@ jobs:
           # Containers return on their own (`restart: unless-stopped`); give the
           # Cloudflare tunnel time to redial before calling the surface down.
           code=""
-          for _ in $(seq 1 40); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://tinyassets.io/mcp \
+          deadline=$((SECONDS + 600))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            code=$(curl -s --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code}' \
+                    -X POST https://tinyassets.io/mcp \
                     -H 'content-type: application/json' \
                     -H 'accept: application/json, text/event-stream' \
                     -H 'user-agent: droplet-resize-verify/1.0' \
