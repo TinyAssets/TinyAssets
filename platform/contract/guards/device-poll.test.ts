@@ -78,9 +78,11 @@ describe("a device's poll of its pairing", () => {
     const answered = devicePoll("this computer's", { interval: 20 }, poll,
                                 new AbortController().signal);
     await vi.advanceTimersByTimeAsync((20 + 25 + 30 + 30 + 30 + 30 + 30 + 30) * 1000);
-    expect(await answered).toEqual({ error: PAIR_STATES.denied });
-    expect(polled.count).toBe(8);
+    // Each wait said as it began, read before the answer is awaited: a wait past its ceiling
+    // fails here, not by the test's timeout.
     expect(waits()).toEqual([20, 25, 30, 30, 30, 30, 30, 30]);
+    expect(polled.count).toBe(8);
+    expect(await answered).toEqual({ error: PAIR_STATES.denied });
     expect(LINK_PING_S).toBe(30);
     said = [];
     void devicePoll("this computer's", { interval: 45 }, doors(pending).poll,
