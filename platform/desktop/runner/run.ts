@@ -28,7 +28,8 @@
  *    Its CLI, and each hook check run before it, is kept to the run's own paths (`runReach`),
  *    its agent's scratch in the device's cache folder (`layout.ts`) and the folders the owner
  *    granted this computer's runs among them, each folder also handed to its CLI as its record
- *    says (`cli.folders`).
+ *    says (`cli.folders`). Before it, old scratch is let go while the disk is low, as at the
+ *    sandbox (the core's `pruneScratch`), and what went told (`ta.scratch_cleared`).
  * 7. At its end, its sessions are staged out by id (`#stage`), its files synced out, what the
  *    sync reported said, and its end posted.
  */
@@ -58,9 +59,11 @@ import { SkillRefused } from "../../sandbox/runner/core/plugin.ts";
 import { WORKSPACE } from "../../contract/src/paths.ts";
 import { relocated } from "../../sandbox/runner/core/forwarder.ts";
 import { FLUSH_MS, lineEvent, Outbox, Poster } from "../../sandbox/runner/core/frames.ts";
-import { remove, safeDirs, safeRead, safeWrite } from "../../sandbox/runner/core/fsafe.ts";
+import { listed, remove, safeDirs, safeRead, safeWrite, sweepAside }
+  from "../../sandbox/runner/core/fsafe.ts";
 import { holdRun } from "../../sandbox/runner/core/hooks.ts";
-import { installedAt, scratchOf } from "../../sandbox/runner/core/layout.ts";
+import { installedAt, runnerOnly, scratchOf } from "../../sandbox/runner/core/layout.ts";
+import { markUsed, pruneScratch, readIndex } from "../../sandbox/runner/core/scratch.ts";
 import {
   alive, bootId, processLine, processNamed,
 } from "../../sandbox/runner/core/pid-lock.ts";
@@ -82,8 +85,8 @@ import {
   type SyncReport, tookSessions,
 } from "../../sandbox/runner/core/sync.ts";
 
-import { type Confinement, engineReads, type Reach, runReach } from "./confine.ts";
-import { heldFolders, ownPaths } from "./folders.ts";
+import { type Confinement, type Reach, runReach } from "./confine.ts";
+import { heldFolders, ownPaths, runnerOwn } from "./folders.ts";
 import { Fence } from "./fence.ts";
 import { type DeviceLayout, type DeviceSystem, deviceSystem, engineHomeName } from "./layout.ts";
 import { engineHome, homeKeychain, policyTier, statusesOnce } from "./signins.ts";
@@ -173,10 +176,21 @@ const keyHomeName = (rec: Served, run: string) => `key-${rec.id}-${run}`;
 const KEY_HOME = new RegExp(`^key-(.+)-(${RUN_ID.source.replace(/^\^|\$$/g, "")})$`);
 
 /**
- * Where a run's CLI is named while it runs (`#spawn`, `processLine` of its process group's
- * leader): the runner's own state, never a home its CLI may write.
+ * Where a run's CLI is named while it runs (`#spawn`): `processLine` of its process group's
+ * leader, then its run's agent on a line of its own (`readRecord`), in the runner's own state,
+ * never a home its CLI may write.
  */
 const cliRecord = (layout: DeviceLayout, run: string) => `${layout.state}/clis/${run}`;
+
+/**
+ * A CLI's record as it stands: its process's line, and the agent it runs for (null in one
+ * written before records named it). Gone, an empty line.
+ */
+function readRecord(record: string): { readonly line: string; readonly agent: string | null } {
+  const [line = "", agent = ""] = (existsSync(record) ? readFileSync(record, "utf8") : "")
+    .split("\n");
+  return { line, agent: agent === "" ? null : agent };
+}
 
 /**
  * What is left in this boot of the process group a CLI's record names (`cliRecord`): its
@@ -190,7 +204,7 @@ const cliRecord = (layout: DeviceLayout, run: string) => `${layout.state}/clis/$
  * daemon's `setsid`, fork and exit), which no check here tells apart, so it is never signalled.
  */
 function groupLeft(record: string): number | "gone" | "unknown" {
-  const text = existsSync(record) ? readFileSync(record, "utf8") : "";
+  const text = readRecord(record).line;
   const [pid, boot] = text.split(" ");
   const leader = Number(pid);
   if (boot !== bootId() || !Number.isSafeInteger(leader) || leader <= 1) {
@@ -262,12 +276,13 @@ async function endGroup(record: string): Promise<boolean> {
  * key run's home carries none). One whose engine is not served here, or named otherwise (an
  * earlier runner's, `run_<id>`), is left as it is, never guessed at.
  */
-export async function reclaimHomes(layout: DeviceLayout, live: (run: string) => boolean):
-    Promise<void> {
+export async function reclaimHomes(layout: DeviceLayout,
+                                   live: readonly Pick<StartDoc, "run">[]): Promise<void> {
+  const own = new Set(live.map((each) => each.run));
   const clis = dirname(cliRecord(layout, "x"));
   const left = new Set<string>();
   for (const run of existsSync(clis) ? readdirSync(clis).sort() : []) {
-    if (live(run)) {
+    if (own.has(run)) {
       continue;
     }
     if (await endGroup(`${clis}/${run}`)) {
@@ -280,10 +295,11 @@ export async function reclaimHomes(layout: DeviceLayout, live: (run: string) => 
     }
   }
   const records = served();
-  for (const name of existsSync(layout.homes) ? readdirSync(layout.homes).sort() : []) {
+  sweepAside(runnerOnly(layout, "homes"));
+  for (const name of listed(layout.homes).sort()) {
     const [, engine = "", run = ""] = KEY_HOME.exec(name) ?? [];
     const rec = records.get(engine);
-    if (rec !== undefined && !left.has(run) && !live(run)) {
+    if (rec !== undefined && !left.has(run) && !own.has(run)) {
       const home = homeOf(layout, name);
       await keepHome(layout, home, rec);
       dropHome(layout, home);
@@ -300,13 +316,30 @@ export async function reclaimHomes(layout: DeviceLayout, live: (run: string) => 
  */
 function unkept(layout: DeviceLayout): Map<string, string[]> {
   const held = new Map<string, string[]>();
-  for (const name of existsSync(layout.homes) ? readdirSync(layout.homes) : []) {
+  for (const name of listed(layout.homes)) {
     const engine = KEY_HOME.exec(name)?.[1];
     if (engine !== undefined) {
       held.set(engine, [...(held.get(engine) ?? []), ...sortedWalk(homeOf(layout, name))]);
     }
   }
   return held;
+}
+
+/**
+ * The agents whose scratch is in use here: each live run's (`live`), and each a stopped
+ * runner's CLI may still be writing for, its record's group not shown gone (`groupLeft`), as
+ * `reclaimHomes` keeps that CLI's home. So pruning never lets either go.
+ */
+function busyAgents(layout: DeviceLayout, live: readonly StartDoc[]): Set<string> {
+  const clis = dirname(cliRecord(layout, "x"));
+  const agents = new Set(live.map((each) => each.agent));
+  for (const run of existsSync(clis) ? readdirSync(clis) : []) {
+    const { agent } = readRecord(`${clis}/${run}`);
+    if (agent !== null && groupLeft(`${clis}/${run}`) !== "gone") {
+      agents.add(agent);
+    }
+  }
+  return agents;
 }
 
 /** Work that runs one at a time by its key (one sync here). */
@@ -338,8 +371,12 @@ export interface RunPlace {
   readonly serial: Serial;
   /** The sessions the device's live runs write now. */
   readonly writing: Writing;
-  /** Whether a run is live in this runner: its CLI and its home its own (`reclaimHomes`). */
-  readonly live: (run: string) => boolean;
+  /**
+   * The starts of the runs live in this runner now (`DeviceRunner#runs`), this one among them:
+   * their CLIs and homes their own (`reclaimHomes`), their agents' scratch in use
+   * (`pruneScratch`).
+   */
+  readonly live: () => readonly StartDoc[];
   /** The hook program's text (built into the runner's bundle) and its SHA-256. */
   readonly program: HookProgram;
   /** How this computer keeps a run to its own paths, or why it can't (`confine.ts`). */
@@ -645,7 +682,7 @@ export class DeviceRun {
     const { layout, writing } = this.#place;
     safeDirs("/", layout.state, 0o700);  // the staging's seen files and the owed set
     // A key run's home left while its CLI's group may live, kept back once it is gone.
-    await reclaimHomes(layout, this.#place.live);
+    await reclaimHomes(layout, this.#place.live());
     const records = served();
     const entries = [...new Map([...readOwed(layout), ...this.#owed.values()]
       .filter((each) => records.has(each.engine))
@@ -764,10 +801,20 @@ export class DeviceRun {
     safeDirs("/", system, 0o700);
     const program = hook === undefined ? null : this.#program();
     const folders = heldFolders(this.#place.folders,
-                                ownPaths([layout.root, ...engineReads(layout)]));
-    // Its agent's scratch, the user's alone, kept between its runs (`device-scratch.md`).
+                                ownPaths(runnerOwn(layout)));
+    // Old scratch let go first while the disk is low, never a busy agent's, by the rule
+    // every place runs; then its agent's, the user's alone, kept between its runs as a cache,
+    // made and marked used. On a full disk the user's writes fail where root's would not, so
+    // the room comes first (`device-scratch-clear.md`).
+    const index = readIndex(layout);
+    const now = Date.now();
+    const cleared = pruneScratch(layout, index, now, busyAgents(layout, this.#place.live()));
+    if (cleared !== null) {
+      this.outbox.push(cleared);
+    }
     const scratch = scratchOf(layout, this.start.agent);
     safeDirs("/", scratch, 0o700);
+    markUsed(index, this.start.agent, now);
     const call = this.#invoked(() => invocation(rec, relocated(this.start, this.#place.doors),
                                                 process.env, {
       layout, home, sessions: sessionHomes(layout, rec)[this.#kind()].dir, system, folders,
@@ -849,8 +896,8 @@ export class DeviceRun {
     try {
       if (cli.child.pid !== undefined) {
         safeDirs("/", dirname(named), 0o700);
-        safeWrite(dirname(named), named, new TextEncoder().encode(processLine(cli.child.pid)),
-                  0o600);
+        safeWrite(dirname(named), named, new TextEncoder().encode(
+          `${processLine(cli.child.pid)}\n${this.start.agent}\n`), 0o600);
       }
     } catch (error) {
       // Unnamed, it would outlive a stopped runner unseen, and a key run's home would be kept
