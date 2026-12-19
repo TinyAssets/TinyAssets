@@ -113,8 +113,6 @@
       "handler": "grants", "gate": "synced" },
     { "door": "grantForget", "caller": "owner", "action": "forget an outside client's grant",
       "handler": "grants", "gate": "door" },
-    { "door": "grantForgetRevoked", "caller": "session", "rule": "outside_forget",
-      "action": "forget its revoked outside clients", "handler": "grants", "gate": "door" },
     { "door": "keyMint", "caller": "session", "rule": "key_mint", "action": "mint an API key",
       "handler": "keys", "gate": "synced" },
     { "door": "keyList", "caller": "owner", "action": "read its API keys", "handler": "keys",

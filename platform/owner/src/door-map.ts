@@ -129,8 +129,6 @@ export interface DoorRows {
     { readonly module: "grants"; readonly caller: "owner"; readonly gate: "synced" };
   readonly grantForget:
     { readonly module: "grants"; readonly caller: "owner"; readonly gate: "door" };
-  readonly grantForgetRevoked:
-    { readonly module: "grants"; readonly caller: "session"; readonly gate: "door" };
   readonly keyMint:
     { readonly module: "keys"; readonly caller: "session"; readonly gate: "synced" };
   readonly keyList:
@@ -623,8 +621,6 @@ export interface DoorMethods<H> {
     Promise<AnswerIn<H, "grantRevoke">>;
   grantForget(binding: Binding, request: RequestIn<H, "grantForget">):
     Promise<AnswerIn<H, "grantForget">>;
-  grantForgetRevoked(binding: Binding, request: RequestIn<H, "grantForgetRevoked">):
-    Promise<AnswerIn<H, "grantForgetRevoked">>;
   keyMint(binding: Binding, request: RequestIn<H, "keyMint">): Promise<AnswerIn<H, "keyMint">>;
   keyList(binding: Binding): Promise<AnswerIn<H, "keyList">>;
   probeKeyMint(binding: Binding, request: RequestIn<H, "probeKeyMint">):
