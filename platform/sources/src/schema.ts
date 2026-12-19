@@ -52,6 +52,7 @@ import type { HookEvent } from "../../contract/src/agent-definition.ts";
 import type {
   CreditRead, Endpoint, ListingRead, Upstream,
 } from "../../contract/src/egress-scope.ts";
+import type { Refusal } from "../../contract/src/refusal.ts";
 import type { EngineEvents } from "../../contract/src/run-events.ts";
 import type { CredentialKind, EnginePlace } from "../../contract/src/sandbox.ts";
 
@@ -408,6 +409,12 @@ export interface ApiKeyEnv {
   readonly api_key: string;
   /** The door, the connection and the sealed base path, or the door and connection alone. */
   readonly base: "sealed" | "connection";
+  /**
+   * Files a run on this provider's key writes beside the record's own (`run-files.ts`), parts
+   * of one path joined: what the engine is told of a provider it does not ship (pi's
+   * `models.json` entry of a declared endpoint, `{model_record}`).
+   */
+  readonly files?: Readonly<Record<string, string>>;
 }
 
 /** What differs by the credential a run is on. */
@@ -776,8 +783,13 @@ export class SourceRecordError extends Error {
 
 /** The records a catalog serves, by id. */
 export interface Sources {
-  /** The record, checked whole; undefined for an id no record has. */
+  /** The record, checked whole; undefined for an id no record has, or one `refused` holds. */
   get(id: string): SourceRecord | undefined;
-  /** Every record's id. */
+  /**
+   * Why an owner's record of `id` is held apart: its file no longer fits, so the one reader
+   * that would run its key refuses that run, saying why (`owner/src/runs.ts` `#pick`).
+   */
+  refused(id: string): Refusal | undefined;
+  /** Every record's id: each one `get` answers. */
   ids(): readonly string[];
 }
