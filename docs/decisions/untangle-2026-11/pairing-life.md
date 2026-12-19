@@ -90,6 +90,15 @@ The research is `ta-work/untangle/pairing-life.research.md`.
      hand, a key-set test outside `contract/src/checks.ts` that the kernel guard refused. Both
      doors now use `keyed`.
 
+## Notes
+
+- **Migration number.** #6096 (`untangle/vendor-limit-move-2`, not merged) also takes migration
+  54. Whichever of the two merges second renumbers its migration to 55, along with its `FORWARD`
+  entry and the comments that name it, and pins its lock again from main's
+  (`node ci/kit/locks.ts pin owner HEAD`). If that is this branch, its 55 is the pairings'
+  rebuild: `owner/src/schema.ts` (the migration and the line on migration 37), the
+  `EXPORT_SHAPE` count in `owner/guards/migrations.test.ts`, and this log's decision 2.
+
 ## Mutation runs
 
 Each mutation was applied with `sed`, its test run once, and the file restored with `sed`.
