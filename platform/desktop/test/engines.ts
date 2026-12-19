@@ -31,7 +31,8 @@ import { SYSTEMS } from "../install/system.ts";
 import { confinement, engineCommand, homeReach } from "../runner/confine.ts";
 import { deviceLayout, deviceSystem } from "../runner/layout.ts";
 import { signIn, type SigninReport, signsInHere } from "../runner/signin.ts";
-import { engineHome, engineHomeEnv } from "../runner/signins.ts";
+import { engineHome } from "../runner/signins.ts";
+import { engineEnv } from "../../sandbox/runner/core/engine-env.ts";
 import { installEngine } from "../../sandbox/runner/core/install.ts";
 import { onTerminal } from "../../sandbox/runner/core/login.ts";
 import { installedAt } from "../../sandbox/runner/core/layout.ts";
@@ -152,7 +153,7 @@ for (const record of [...served().values()].filter(npmInstalled)) {
     }
     const filled = argv.map((arg) => arg.replaceAll("{bin}", bin).replaceAll("{home}", home));
     const run = (each: readonly string[]) => spawnSync(each[0]!, each.slice(1), {
-      cwd: home, env: engineHomeEnv(record, home), encoding: "utf8", timeout: SHOWN_MS });
+      cwd: home, env: engineEnv(record, home), encoding: "utf8", timeout: SHOWN_MS });
     const free = run(filled);
     const kept = run(engineCommand(confined, homeReach(layout, home), filled));
     if (kept.status !== free.status || kept.stdout !== free.stdout) {
@@ -184,7 +185,7 @@ const KEYCHAIN_FAST_MS = 2000;
 const claude = served().get("claude-code");
 if (claude !== undefined && npmInstalled(claude) && !failed.includes(claude.id)) {
   const home = engineHome(layout, claude);
-  const env = engineHomeEnv(claude, home);
+  const env = engineEnv(claude, home);
   const kept = (argv: readonly string[], bound = SECURITY_MS,
                 extra: Record<string, string> = {}) => {
     const [command, ...args] = engineCommand(confined, homeReach(layout, home), argv);
