@@ -742,9 +742,10 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                        by: "MAX_PAIRINGS, each its code's hash, user code, name, system, " +
                          "answer and times, its helper's key and the device it replaces",
                        indexes: { sqlite_autoindex_device_pairings_2: key(8) } },
-    // The inbound bindings: each its route, agent, owner-held proof and secret.
+    // The inbound bindings: each its route, agent (an agent id at its widest, `AGENT_ID`'s
+    // 128), owner-held proof and secret.
     inbound_bindings: { rows: MAX_BINDINGS,
-                        bytes: ROW + 32 + 10 + 64 + 9 + INBOUND_ROUTE_MAX + 1024
+                        bytes: ROW + 32 + 10 + 128 + 9 + INBOUND_ROUTE_MAX + 1024
                           + 4 * INBOUND_SECRET_MAX + 64
                           + 3 * 9,
                         by: "MAX_BINDINGS, each its id, kind, agent, revision, route, proof " +
