@@ -860,7 +860,7 @@ describe("a published app", () => {
     expect(table).toContain(`${keyOf(ALICE)}\tentries\t`);
     const words = (report["refusals"] as Record<string, string>)["published_app"];
     expect(words).toMatch(/tinyassets\.io\/app\/<slug>.*no door serves.*close refuses/s);
-    expect(words).toMatch(/until `untangle\/s6-app-serving-2` serves it.*stops holding/s);
+    expect(words).toMatch(/until `untangle\/s6-app-serving-3` serves it.*stops holding/s);
     expect(JSON.stringify(report) + table).not.toMatch(/dark-night|Dark night|dora-game/);
     const out = join(f.work, "out");
     const priv = join(f.work, "private");
