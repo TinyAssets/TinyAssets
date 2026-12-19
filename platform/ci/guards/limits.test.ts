@@ -23,9 +23,11 @@
  *   one's: tied or listed where that one is, and a row naming it names that one too.
  * - **Literal caps** (`literalCaps`): a number spelled only as a literal is no finding above,
  *   but one that bounds a measure is a literal cap, and fails until it is named (a constant,
- *   which the audit then ties or lists) or its file is owed (`unnamedCaps`, `LITERALS`). It
- *   is one in a comparison with a measure (`name.length > 128`), a cut's end
- *   (`text.slice(0, 80)`), a clamp, a range quantifier (`/^[a-z]{1,128}$/`), or an argument
+ *   which the audit then ties or lists) or its file is owed (`unnamedCaps`, `LITERALS`); a
+ *   source file an owing line names that holds none fails as a stale excuse. It is one in a
+ *   comparison with a measure (`name.length > 128`, `a.length + b.length > 4096`), a cut's end
+ *   (`text.slice(0, 80)`), a clamp, a range quantifier (`/^[a-z]{1,128}$/`, or `RegExp` text
+ *   joined by `+`), or an argument
  *   or default of a parameter its function bounds by (`printable(v, 128)`, `cut(max = 1024)`),
  *   TypeScript's checker resolving each call; never 0 or 1, a hex, octal or binary spelling,
  *   an equality, an exact quantifier, or a comparison with a code or a position
@@ -524,6 +526,9 @@ const MEASURES: ReadonlySet<string> = new Set(["length", "size", "byteLength"]);
 const CUTS: ReadonlySet<string> = new Set(["slice", "substring", "subarray"]);
 /** The calls that clamp a value to their other arguments. */
 const CLAMPS: ReadonlySet<string> = new Set(["Math.min", "Math.max"]);
+/** The arithmetic that keeps a measure one: a sum, a difference or a product of one. */
+const ARITHMETIC: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken, ts.SyntaxKind.AsteriskToken]);
 /** A range quantifier, unescaped, with its bounds (`{1,128}`, `{8,}`); `{64}` is a shape. */
 const QUANTIFIER = /(?<!\\)\{(\d+),(\d*)\}/g;
 /** A quantifier a template's next value bounds (`{1,${max}}`). */
@@ -685,6 +690,9 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     if (ts.isCallExpression(at)) {
       return true;
     }
+    if (ts.isBinaryExpression(at) && ARITHMETIC.has(at.operatorToken.kind)) {
+      return measure(at.left, depth + 1) || measure(at.right, depth + 1);
+    }
     const held = ts.isIdentifier(at) ? checker.getSymbolAtLocation(at)?.valueDeclaration : null;
     return held !== undefined && held !== null && ts.isVariableDeclaration(held) && depth < 8
       && (ts.getCombinedNodeFlags(held) & ts.NodeFlags.Const) !== 0
@@ -721,10 +729,16 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     }
     const source = (ts.isNewExpression(node) || ts.isCallExpression(node))
       && node.expression.getText() === "RegExp" ? node.arguments?.[0] : undefined;
-    return source === undefined ? []
-      : ts.isStringLiteralLike(source) ? [source.text]
-      : ts.isTemplateExpression(source)
-        ? [source.head.text, ...source.templateSpans.map((span) => span.literal.text)] : [];
+    return source === undefined ? [] : texts(source);
+  };
+  /** The static texts of a pattern's source: a string's, a template's, each `+` operand's. */
+  const texts = (source: ts.Expression): string[] => {
+    const at = bare(source);
+    return ts.isStringLiteralLike(at) ? [at.text]
+      : ts.isTemplateExpression(at)
+        ? [at.head.text, ...at.templateSpans.map((span) => span.literal.text)]
+      : ts.isBinaryExpression(at) && at.operatorToken.kind === ts.SyntaxKind.PlusToken
+        ? [...texts(at.left), ...texts(at.right)] : [];
   };
   const found: Literal[] = [];
   for (const file of [...files.keys()].sort()) {
@@ -759,14 +773,22 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
 
 /**
  * Each literal cap of `found` in no file an unticked owed line of a `LITERALS` branch names
- * (`owed`, by `owedBranches`), and each `LITERALS` branch no unticked owed line owes.
+ * (`owed`, by `owedBranches`), each `LITERALS` branch no unticked owed line owes, and each
+ * file of `sources` (the source the net read) such a line names that holds no literal cap: a
+ * stale excuse, or a path the line names for another reason (where widths should go), which
+ * would excuse a cap written there next.
  */
-function unnamedCaps(found: readonly Literal[],
-                     owed: ReadonlyMap<string, ReadonlySet<string>>): string[] {
+function unnamedCaps(found: readonly Literal[], owed: ReadonlyMap<string, ReadonlySet<string>>,
+                     sources: ReadonlySet<string>): string[] {
   const files = new Set(LITERALS.flatMap((branch) => [...owed.get(branch) ?? []]));
+  const holding = new Set(found.map((each) => each.file));
   return [
     ...LITERALS.filter((branch) => !owed.has(branch)).map((branch) =>
       `LITERALS names ${branch}, which no unticked owed line owes: take it out`),
+    ...[...files].filter((file) => sources.has(file) && !holding.has(file)).sort().map((file) =>
+      `platform/${file}: an open owed line of ${LITERALS.filter((branch) =>
+        owed.get(branch)?.has(file)).join(", ")} names it, but it holds no literal cap: take ` +
+      "it off the line, or write the line so no code span names it"),
     ...found.filter((each) => !files.has(each.file)).map((each) =>
       `platform/${each.file}:${each.line}: ${each.figure} ${each.how}: name it, a constant ` +
       "the limits audit ties or lists as no cap, or owe its file on an unticked owed line of " +
@@ -1510,7 +1532,9 @@ describe("the limits guard", () => {
 
   it("finds no literal cap in Worker and runner source but those named, or owed by file on " +
      "an unticked owed line of a branch that owes literals", () => {
-    expect(unnamedCaps(literalCaps(sources()), owedBranches(decisions()))).toEqual([]);
+    const files = sources();
+    expect(unnamedCaps(literalCaps(files), owedBranches(decisions()), new Set(files.keys())))
+      .toEqual([]);
   });
 
   it("finds a literal cap where it bounds a measure: a comparison with one, a cut's end, a " +
@@ -1552,6 +1576,11 @@ describe("the limits guard", () => {
         "export function d({ most = 9, shown = 7 }: { most?: number; shown?: number }) {",
         "  return most > 0 ? shown : 0;",
         "}",
+        "export function e(a: string, b: string, started: number, name: string) {",
+        "  if (a.length + b.length > 4096 || Date.now() - started > 30_000) { return; }",
+        "  if (a.length * 2 >= 9 || started + 1 > 5) { return; }",
+        "  return new RegExp('^' + name + '-([0-9]{1,2})$');",
+        "}",
       ].join("\n")],
     ]);
     expect(literalCaps(files).map((each) => `${each.file}:${each.line} ${each.figure} ` +
@@ -1571,26 +1600,44 @@ describe("the limits guard", () => {
       "w/src/a.ts:14 2 bounds a quantifier {2,}",
       "w/src/a.ts:16 1024 is the default of max, a bound",
       "w/src/a.ts:19 9 is the default of most, a bound",
+      "w/src/a.ts:23 4096 is compared with a.length + b.length",
+      "w/src/a.ts:23 30_000 is compared with Date.now() - started",
+      "w/src/a.ts:24 9 is compared with a.length * 2",
+      "w/src/a.ts:25 2 bounds a quantifier {1,2}",
     ]);
   });
 
   it("passes a literal cap only in a file an unticked owed line of a literal-owing branch " +
-     "names, and fails each such branch no unticked line owes", () => {
-    const found = literalCaps(new Map([
+     "names, and fails each such branch no unticked line owes, and each source file such a " +
+     "line names that holds no literal cap (a stale excuse)", () => {
+    const files = new Map([
       ["w/src/a.ts", "export const a = (v: string) => v.length > 128;"],
       ["w/src/b.ts", "export const b = (v: string) => v.slice(0, 64);"],
-    ]));
+      ["w/src/limits.ts", "export const WIDE_MAX = 300;"],
+    ]);
+    const found = literalCaps(files);
+    const sourced = new Set(files.keys());
     const owing = (lines: readonly string[]) => owedBranches([lines.join("\n")]);
-    const all = LITERALS.map((branch) => `- [ ] ${branch}: \`w/src/c.ts\``);
-    expect(unnamedCaps(found, owing([...all, "- [ ] untangle/limits-literals-rest: " +
-                                               "`w/src/a.ts` (128)"]))).toEqual([
+    // Each branch names `w/src/a.ts`, which holds a cap, and a file that is no source.
+    const all = LITERALS.map((branch) => `- [ ] ${branch}: \`w/src/a.ts\`, \`w/guards/g.ts\``);
+    expect(unnamedCaps(found, owing(all), sourced)).toEqual([
       "platform/w/src/b.ts:1: 64 ends a cut (slice): name it, a constant the limits audit " +
         "ties or lists as no cap, or owe its file on an unticked owed line of " +
         LITERALS.join(", "),
     ]);
+    // A source file a line names for another reason (where widths should go) excuses nothing:
+    // it holds no cap, so the line is stale, and a cap written there later would fail.
+    expect(unnamedCaps(found, owing([...all, "- [ ] untangle/limits-literals-frozen: name " +
+                                               "them in `w/src/limits.ts`"]), sourced))
+      .toEqual([
+        "platform/w/src/limits.ts: an open owed line of untangle/limits-literals-frozen names " +
+          "it, but it holds no literal cap: take it off the line, or write the line so no " +
+          "code span names it",
+        expect.stringMatching(/^platform\/w\/src\/b\.ts:1: 64 ends a cut \(slice\): /),
+      ]);
     // A ticked line, or another branch's, owes nothing; a branch no line owes is stale.
     expect(unnamedCaps(found, owing(["- [x] untangle/limits-literals-rest: `w/src/a.ts`",
-                                     "- [ ] untangle/other: `w/src/b.ts`"]))).toEqual([
+                                     "- [ ] untangle/other: `w/src/b.ts`"]), sourced)).toEqual([
       ...LITERALS.map((branch) => `LITERALS names ${branch}, which no unticked owed line ` +
                       "owes: take it out"),
       expect.stringMatching(/^platform\/w\/src\/a\.ts:1: 128 is compared with v\.length: /),

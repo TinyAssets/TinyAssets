@@ -207,13 +207,23 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
 
 ## Owed
 
-- [ ] `untangle/limits-literals-frozen`: name, as frozen bounds in `contract/src/limits.ts`
+- [x] ~~`untangle/limits-literals-frozen`: name, as frozen bounds in `contract/src/limits.ts`
   held by `owner/guards/frozen-bounds.test.ts` (`SPELLED`, `SHARED` shrinking), the widths the
   owner's frozen SQL also spells: `contract/src/run-events.ts` (a session id's 256),
   `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64), `owner/src/relay.ts` and
   `owner/src/tickets.ts` (a grant id's 128), `owner/src/files.ts` (a lease holder's 128),
   `owner/src/connections.ts` (a connection's name, 128), and any other `SHARED` then shows;
-  each with its row, or removed where no fact forces it.
+  each with its row, or removed where no fact forces it.~~ Re-scoped by
+  `limits-literals-guard.md` (review 6140): the limits guard reads each source path an
+  open line of this branch names as a file it owes, and fails one that holds no literal
+  cap, so the place the widths go is named in words, owed anew:
+- [ ] `untangle/limits-literals-frozen`: name, as frozen bounds in the contract's limits
+  module, held by `owner/guards/frozen-bounds.test.ts` (`SPELLED`, `SHARED` shrinking), the
+  widths the owner's frozen SQL also spells: `contract/src/run-events.ts` (a session id's
+  256), `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64),
+  `owner/src/relay.ts` and `owner/src/tickets.ts` (a grant id's 128), `owner/src/files.ts`
+  (a lease holder's 128), `owner/src/connections.ts` (a connection's name, 128), and any
+  other `SHARED` then shows; each with its row, or removed where no fact forces it.
 - [x] ~~`untangle/limits-literals-rest`: name, or remove where no fact forces it, the rest of
   the line: `owner/src/export.ts` (128), `contract/src/binding.ts` and `owner/src/ledger.ts`
   (512, one twin of the other), `contract/src/device.ts` (32),
@@ -251,7 +261,7 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `owner/src/files.ts` the net cannot see (`limits-literals-guard.md` decision 4): a fetch's
   cut tags' 16
   (`index < 16`) and a sync writer's named agents' 4 (`o.agentsAt(..., 4)`). The rest the net
-  finds, on main 41cc0dc6e 271 in 71 files: `contract/src/acts.ts`,
+  finds, on main 41cc0dc6e 275 in 72 files: `contract/src/acts.ts`,
   `contract/src/agent-definition.ts`, `contract/src/api-rules.ts`, `contract/src/apps.ts`,
   `contract/src/canary.ts`, `contract/src/control.ts`, `contract/src/doors.ts`,
   `contract/src/egress-scope.ts`, `contract/src/egress.ts`, `contract/src/envelope.ts`,
@@ -268,6 +278,7 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `owner/src/money.ts`, `owner/src/ordered.ts`, `owner/src/pages.ts`, `owner/src/runs.ts`,
   `owner/src/sandbox-time.ts`, `owner/src/sandbox.ts`, `owner/src/wakes.ts`,
   `sandbox/runner/core/decide.ts`, `sandbox/runner/core/guards.ts`,
+  `sandbox/runner/core/pid-lock.ts`,
   `sandbox/runner/core/install.ts`, `sandbox/runner/core/sync.ts`,
   `sandbox/runner/egress-probe.ts`, `sandbox/runner/runner.ts`, `sandbox/src/control.ts`,
   `sandbox/src/e2b.ts`, `sources/src/signin.ts`. Done when the guard's "finds no literal cap

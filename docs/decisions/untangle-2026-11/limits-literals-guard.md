@@ -52,9 +52,11 @@ What decided the build, each claim about our code read at that commit:
 
 - **The net** (`platform/ci/guards/limits.test.ts` `literalCaps`): a number literal of 2 or
   more, spelled in decimal, is a literal cap where it bounds a measure: compared by order
-  with a `.length`, `.size` or `.byteLength`, a call's result, or a constant holding one; the
+  with a `.length`, `.size` or `.byteLength`, a call's result, a constant holding one, or a
+  sum, difference or product with one (`a.length + b.length`, `Date.now() - started`); the
   end of a `.slice`, `.substring` or `.subarray`; an argument of `Math.min` or `Math.max`; a
-  bound of a range quantifier in a pattern literal or `RegExp`'s text; or the argument or
+  bound of a range quantifier in a pattern literal or `RegExp`'s text, each string a `+`
+  joins into it read too; or the argument or
   default of a parameter its function, in Worker or runner source, bounds by (compares by
   order, cuts or clamps at, builds a quantifier of with a template, or passes to such a
   parameter of another), each call resolved by the checker (`programOf`). Each finding names
@@ -64,10 +66,18 @@ What decided the build, each claim about our code read at that commit:
   `LITERALS` branch names in backticks: `untangle/limits-literals-rest`, `-frozen` and
   `untangle/model-pattern-match`, the three lines that owe literals their names. A branch in
   `LITERALS` no unticked line owes fails, so the PR that ticks the last one takes it out.
-  `LITERALS`, one branch before, is that list for the audit's owed-literal rows too.
-- **Today's tree**: 277 findings in 76 files, every one in a file those lines name: the
-  frozen widths' seven files on `-frozen`, `sources/src/ranking.ts`' 256 on
-  `model-pattern-match`, the rest on `-rest`, which now lists its files.
+  `LITERALS`, one branch before, is that list for the audit's owed-literal rows too. A
+  Worker or runner file such a line names that holds no finding fails too (review 6140): a
+  path a line names for another reason, as `-frozen` named the contract's limits module, the
+  place its widths go, excused the next cap written there; and a file cleaned stays on the
+  line no longer.
+- **Today's tree**: 281 findings in 77 files, every one in a file those lines name: the
+  frozen widths' seven files on `-frozen` (closed re-scoped and owed anew, its destination
+  named in words), `sources/src/ranking.ts`' 256 on `model-pattern-match`, the rest on
+  `-rest`, which now lists its files. Review 6140's two shapes added four: `owner/src/pages.ts`'
+  `room - meta + 2 < 2` twice, `owner/src/files.ts`' `room < 8` (a constant holding a
+  difference of measures) and `sandbox/runner/core/pid-lock.ts`' `{1,2}`, the last file now
+  on `-rest`.
 - The audit's intro, the commitments row and the guard's header say the same.
 
 ## Decisions
@@ -93,11 +103,19 @@ What decided the build, each claim about our code read at that commit:
    does not read as a measure (a parameter, a `let`, a callback's index: `owner/src/files.ts`'
    tags, `index < 16`), a bound passed through an interface's method or into SQL
    (`o.agentsAt(epoch, 4)`, a `LIMIT ?`), and a pattern whose text a constant holds before
-   `new RegExp`. The two caps found so are owed on `-rest`; the net's reach, below.
-5. **Owed by file, as the rows are.** A finding passes in a file an open `LITERALS` line names,
-   as a row's owed literal does: the line's done is the guard passing with it ticked, so a cap
-   added to such a file while it is open is still that line's to name, and nothing passes
-   after it closes. A file-and-figure exit would copy the guard's findings into prose.
+   `new RegExp`. The two caps found so are owed on `-rest`; the net's reach, below. Review
+   6140 found two more it neither read nor owed: arithmetic over a measure
+   (`a.length + b.length > 4096`) and a pattern's text joined by `+`
+   (`sandbox/runner/core/pid-lock.ts`). Both are read now: a sum, difference or product with
+   a measure operand is a measure, and each string a `+` joins is a pattern's text. A
+   quotient or a remainder stays no measure: `x.length / 2` is a position, `% 30` a phase.
+5. **Owed by file, as the rows are, and only a file that holds one.** A finding passes in a
+   file an open `LITERALS` line names, as a row's owed literal does: the line's done is the
+   guard passing with it ticked, so a cap added to such a file while it is open is still that
+   line's to name, and nothing passes after it closes. A file-and-figure exit would copy the
+   guard's findings into prose. A line reads every code span, so a source file it names
+   with no finding is a stale or borrowed excuse, and fails (review 6140): one rule, which
+   keeps each line's list true as its files are cleaned.
 6. **Today's tree only.** The audit's check also runs on the tree the cutover leaves, where
    its moves re-point every source; owed lines are decision logs, which the move keeps as
    written, so a moved owed file would read as unowed there. The cutover's code edits are
@@ -131,10 +149,14 @@ Then each mutation, run once on the built tree, restored after:
 | an equality read | fails: the tree test, `desktop/runner/link.ts:189: 1006 binds #closed's bound code`; the fixture's `value.length === 64` |
 | no default read | fails: the fixture, `max = 1024` and `most = 9` unfound |
 | no cut read | fails: the fixture, three cuts unfound; the exit's test, `w/src/b.ts`' 64 |
-| the owed exit dropped | fails: the tree test, 277 findings, first `contract/src/acts.ts:29: 64 bounds a quantifier {1,64}` |
+| the owed exit dropped | fails: the tree test, 281 findings, first `contract/src/acts.ts:29: 64 bounds a quantifier {1,64}` |
 | the stale-branch check dropped | fails: the exit's test, the three `LITERALS names ..., which no unticked owed line owes` unfound |
 | `untangle/model-pattern-match` out of `LITERALS` | fails: the tree test, `sources/src/ranking.ts:85: 256 is compared with entry["model"].length` |
 | `wide = (v) => v.length > 300` added to `contract/src/checks.ts`, no line owing it | fails: the tree test, `contract/src/checks.ts:98: 300 is compared with v.length` |
+| (review 6140) arithmetic not read as a measure | fails: the fixture (the tree test passes: `owner/src/pages.ts` and `owner/src/files.ts` hold other caps), `a.length + b.length`'s 4096, `Date.now() - started`'s 30_000 and `a.length * 2`'s 9 unfound |
+| (review 6140) a `+`-joined pattern's strings not read | fails: the fixture, `w/src/a.ts:25 2 bounds a quantifier {1,2}` unfound; the tree test, `sandbox/runner/core/pid-lock.ts`, on `-rest`, then holding no literal cap |
+| (review 6140) the stale-excuse rule dropped | fails: the exit's test, `w/src/limits.ts`, named only as where widths go, passes |
+| (review 6140) `-frozen`'s old line kept open, `contract/src/limits.ts` in a code span | fails: the tree test, `platform/contract/src/limits.ts: an open owed line of untangle/limits-literals-frozen names it, but it holds no literal cap` |
 
 ## Owed
 
