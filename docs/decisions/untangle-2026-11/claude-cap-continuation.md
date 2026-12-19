@@ -74,14 +74,16 @@ differences as data, Direction 2):
    `message.content`, accumulated. `result` holds one block of one message; the assistant
    events hold every block of every segment, in order (Fact 9). A subagent's text is never
    its answer.
-2. **One rule joins an answer: a match that accumulates continues the answer before it while
-   that answer is unfinished** (`continues`, `contract/src/run-events.ts`); a match after a
-   `finished` word starts a new answer. The run's settle and the route probe read it alike.
-   It needs no state beyond `unfinished`, which #6137 keeps across batches. Gemini's reading
-   is unchanged: its one `finished` word is its last event. Joining across every unfinished
-   read without a flag was rejected: pi fails a capped message's tool calls and goes on, and
-   Codex prints an agent message between tool calls, so for them a later message is a new
-   answer; whether an engine continues a message is the record's (`accumulate`).
+2. **One rule reads an answer: a match that accumulates continues the answer before it while
+   that answer is unfinished; any other match starts a new answer** (`answerAfter`,
+   `contract/src/run-events.ts`, with the answer's text, its cut and `unfinished`). The run's
+   settle (`owner/src/runs.ts` `batch`) and the route probe (`sandbox/runner/probes.ts`) read
+   by it, and the runner's test folds its shapes by it, so the probe no longer repeats the
+   join. It needs no state beyond `unfinished`, which #6137 keeps across batches. Gemini's
+   reading is unchanged: its one `finished` word is its last event. Joining across every
+   unfinished read without a flag was rejected: pi fails a capped message's tool calls and
+   goes on, and Codex prints an agent message between tool calls, so for them a later message
+   is a new answer; whether an engine continues a message is the record's (`accumulate`).
 3. **Claude Code's `finished` words are each reply's own stop that ends its answer**, as
    pi's `stop` and `toolUse` are: the main thread's `message_delta` `end_turn`, `tool_use`
    and `refusal`, and the turn's `result`. `max_tokens` (continued) and `pause_turn` (a
@@ -90,8 +92,50 @@ differences as data, Direction 2):
    answer, as `result` did; a later turn's answer replaces the earlier turn's.
 4. **A matcher can match a field that is null** (`EventMatcher.match`, `check.ts`): the
    main thread's events, by `parent_tool_use_id: null`. A field absent is not null.
-5. Left as they were: an answer whose continuations are spent fails `engine_error` by the
-   record's error matcher (its answer, the segments then the CLI's "API Error" text, said with
-   why after it, as the app says a failed run's); Claude Code's assistant events now frame as
-   `result` (their matcher is first in the kind order), which the runner's `quiet` and the
-   app's settle read as they read Gemini's deltas.
+5. **The tests post Claude Code's answer as its CLI prints it.** 23 owner tests and one doors
+   test posted a bare `result` as a Claude run's answer, each a copy of the CLI's shape; they
+   now post `claudeAnswer` (`owner/test/runs-support.ts`, beside `answeredEnd`), or, in the
+   doors test, the assistant event inline. The three local frame builders
+   (`runs.test.ts` `frames`, `device-run.test.ts` `framed`, `answeredEnd`'s own) are one,
+   `framed`.
+6. Left as they were: an answer whose continuations are spent fails by its exit (1) and the
+   record's error matcher, its answer the segments then the CLI's "API Error" text, said with
+   why after it as the app says a failed run's. A segment the runner cut whole (its shape past
+   a frame, never a single block's text, which is cut at its string) drops the answer before
+   it, as any answer cut whole does (`answerLost`), and what follows is said to be cut. Claude
+   Code's assistant events now frame as `result`, tool calls among them (their `final_text`
+   is first in the kind order; the block's type is inside a list no matcher reads), which the
+   runner's `quiet` and the app's settle read as they read Gemini's deltas.
+
+## Mutations
+
+Each was applied alone against the owner tests named below, the sources guards and, for the
+probe, the runner's `passes every keyed engine` (`large`, as root), then restored
+(`ta-work/claude-cap-work/mutate.py`).
+
+- Killed by the owner tests (Claude Code's answer whole, the unfinished runs, the cut
+  answer): M1 `answerAfter` continuing whatever the matcher (pi's answer after its capped
+  message joined to it); M4 a continuation dropping the cut of the answer before it; M5 the
+  settle dropping the answer's cut.
+- Killed by the owner tests and the sources guards: M2 `answerAfter` never continuing; M3
+  continuing though a `finished` word came (main's join); M6 Claude's `final_text` without
+  `parent_tool_use_id: null` (a subagent's text read); M7 without `accumulate`; M8, M9, M10
+  Claude's `tool_use`, `end_turn` and `refusal` stops removed from `finished`.
+- Killed by the sources guards: M11 `check.ts` refusing a null match value (Claude's record
+  refused); M12 `check.ts` taking any match value (an object taken).
+- Killed by the route probe's test: M13 the probe reading each segment alone, as main did
+  (Claude's "O" and "K" never "OK").
+
+## Owed
+
+- [ ] live: the route probe's next template run, once a template build carries this branch's
+  probe and its pin follows, reads Claude Code's answer from its real CLI's assistant events
+  and its replies' stops as `finished`.
+- [ ] A Claude Code run is never quiet before its `result`: during a tool's run its last
+  event is a partial-message `message_delta`, kind `event`, so the runner's `quiet`
+  (`sandbox/runner/runner.ts`) waits a renewal to its edge. Read the record's `finished` word
+  as quiet too, the run state keeping it (`untangle/claude-quiet-stop`).
+- [ ] Gemini's answer joins every assistant message of its run, the text before each tool
+  call among them, where every other engine's is its last message's: research its stream's
+  tool-call events as a `finished` word, as Claude Code's `tool_use` stop now is
+  (`untangle/gemini-answer-turns`).

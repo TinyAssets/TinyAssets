@@ -513,8 +513,8 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
           said ||= answer.text?.includes("OK") === true;
         });
         const exit = await probe.exit;
-        return { cwd: call.cwd, stderr, exit, session_id: session, answered: said && !answer.unfinished,
-                 resumed: call.resumed,
+        return { cwd: call.cwd, stderr, exit, session_id: session,
+                 answered: said && !answer.unfinished, resumed: call.resumed,
                  connects: outsideConnects(existsSync(trace) ? readFileSync(trace, "utf8") : "",
                                            resolvers) };
       });
