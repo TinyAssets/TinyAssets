@@ -12,6 +12,7 @@
  */
 import { HEX64 } from "../../contract/src/ids";
 import { NOTICE_DETAIL } from "../../contract/src/limits";
+import { VENDOR_LIMIT } from "../../contract/src/run-events";
 import type { OwnerStorage } from "./gate";
 import type { Call } from "./door";
 
@@ -20,6 +21,19 @@ export const NOTICES_KEPT = 1000;
 
 /** Text cut to what a notice's text column holds. */
 const cut = (text: string) => [...text].slice(0, NOTICE_DETAIL).join("");
+
+/**
+ * `type`, refused where it is a vendor's limit's: that notice is kept and let go only by
+ * `Notices.limitNotice`, so whether one goes is decided in one place (`Runs.#letGo`), and
+ * any other way to it fails loudly here, whatever its call spells
+ * (`untangle-2026-11/vendor-limit-move-2.md` decision 2).
+ */
+function general(type: string): string {
+  if (type === VENDOR_LIMIT) {
+    throw new Error(`a ${VENDOR_LIMIT} notice is kept and let go only by limitNotice`);
+  }
+  return type;
+}
 
 /** A notice's type and detail as kept: each cut to what its column holds. */
 function kept(type: string, detail: string): [string, string] {
@@ -56,6 +70,7 @@ export class Notices {
 
   /** Keep one notice, and drop what falls past the newest `NOTICES_KEPT`. */
   add(type: string, detail: string, at: number): void {
+    general(type);
     this.#storage.transactionSync(() => this.#insert(type, detail, null, at));
   }
 
@@ -81,7 +96,7 @@ export class Notices {
    * moved row is a row gone and a row new.
    */
   once(type: string, detail: string, at: number): void {
-    this.#keyed(type, detail, null, at);
+    this.#keyed(general(type), detail, null, at);
   }
 
   /**
@@ -89,7 +104,7 @@ export class Notices {
    * newest refusal's own words (which limit, or which file and field), or the vendor's reset.
    */
   refused(type: string, detail: string, said: string, at: number): void {
-    this.#keyed(type, detail, said, at);
+    this.#keyed(general(type), detail, said, at);
   }
 
   /**
@@ -101,6 +116,7 @@ export class Notices {
    * again when it comes back. Its writes are bounded by the state's changes, not the reads.
    */
   state(type: string, subject: string, detail: string | null, at: number): void {
+    general(type);
     if (detail !== null && !detail.startsWith(subject)) {
       throw new Error(`a ${type} notice's detail does not start with its subject`);
     }
@@ -128,6 +144,7 @@ export class Notices {
    * holds the state. Writes only when there is one to let go.
    */
   outdated(type: string, subject: string, current: string): void {
+    general(type);
     if (!current.startsWith(subject)) {
       throw new Error(`a ${type} notice's version does not start with its subject`);
     }
@@ -144,21 +161,37 @@ export class Notices {
   }
 
   /**
-   * Let go of every notice of `type` whose detail starts with `subject` and says `words` after
-   * it: for a state that ends for every notice of a subject that says it (an agent's schedules
-   * held for its vendor's limit, let go by any of its runs served), whatever else each names.
-   * Writes only when there is one to let go.
+   * The notice of a vendor's limit on `subject` (`Runs` `vendorSubject`'s: an agent, its
+   * authority, an engine's id and a credential), the one way such a notice is kept or let go
+   * (every other way refuses its type, `general`): `detail`, which starts with `subject`,
+   * kept as its one notice, `said` beside it, the subject's others let go and a change
+   * newest, dated now, as `once` keeps one; or, with none, the subject's notice let go.
+   * Whether to is its one caller's to decide (`Runs.#letGo`), which tells again at every end
+   * of a limit, so writes only what changes: the same words and reset standing alone keep
+   * their date, and with none to let go nothing is written.
    */
-  saidGone(type: string, subject: string, words: string): void {
-    const [cutType, cutSubject] = kept(type, subject);
-    const of = "FROM owner_notices WHERE type = ? AND substr(detail, 1, ?) = ? AND " +
-      "instr(substr(detail, ?), ?) > 0";
-    const args = [cutType, [...cutSubject].length, cutSubject, [...cutSubject].length + 1,
-                  words] as const;
-    const sql = this.#storage.sql;
-    if (sql.exec(`SELECT 1 ${of}`, ...args).toArray().length > 0) {
-      this.#storage.transactionSync(() => sql.exec(`DELETE ${of}`, ...args));
+  limitNotice(subject: string, detail: string | null, said: string | null, at: number): void {
+    if (detail !== null && !detail.startsWith(subject)) {
+      throw new Error(`a ${VENDOR_LIMIT} notice's detail does not start with its subject`);
     }
+    const [cutType, cutSubject] = kept(VENDOR_LIMIT, subject);
+    const of = "FROM owner_notices WHERE type = ? AND substr(detail, 1, ?) = ?";
+    const args = [cutType, [...cutSubject].length, cutSubject] as const;
+    const sql = this.#storage.sql;
+    const standing = sql.exec<{ detail: string; said: string | null }>(
+      `SELECT detail, said ${of}`, ...args).toArray();
+    const same = detail === null ? standing.length === 0 : standing.length === 1
+      && standing[0]!.detail === kept(VENDOR_LIMIT, detail)[1]
+      && standing[0]!.said === (said === null ? null : cut(said));
+    if (same) {
+      return;
+    }
+    this.#storage.transactionSync(() => {
+      sql.exec(`DELETE ${of}`, ...args);
+      if (detail !== null) {
+        this.#insert(VENDOR_LIMIT, detail, said, at);
+      }
+    });
   }
 
   /**
