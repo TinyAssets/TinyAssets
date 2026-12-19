@@ -43,10 +43,11 @@
  *
  * **Reserve** (`reserve`, in the door's unit, once the gateway parsed the admitted model
  * call's body; its model and tier are what that one parse read, since the model may be a
- * body's last key): the model one the connection lists (and, for an API whose path names
- * it, the path's) and one its source record says a price of (`pricedBy`: a router is priced
- * by the models it may route to, and a model its vendor lists at zero that is neither a
- * router nor free has none) (`egress_unknown_model`), the tier one its rules price
+ * body's last key): its fallbacks no more than its source's vendor takes in a request
+ * (`fallbacksMost`, `egress_unmetered`); the model one the connection lists (and, for an API
+ * whose path names it, the path's) and one its source record says a price of (`pricedBy`: a
+ * router is priced by the models it may route to, and a model its vendor lists at zero that
+ * is neither a router nor free has none) (`egress_unknown_model`), the tier one its rules price
  * (`egress_unpriced_option`), and the call's charge (`#reserve`): its run's requests, tokens
  * and cost (on its `runs` row; the model policy's per-run limits are its caps), and the
  * owner's and the source's day and month (`model_spend`, the spend counters its charge's
@@ -107,12 +108,12 @@ import type {
   EgressOpened, EgressRefusal, EgressRequest, EgressReserved, ReserveRequest, RunLimit,
 } from "../../contract/src/owner";
 import { type EgressCode, Refusal } from "../../contract/src/refusal";
-import { EGRESS_PATH_MAX, RUN_FALLBACKS } from "../../contract/src/limits";
+import { EGRESS_PATH_MAX } from "../../contract/src/limits";
 import type { ModelRecord } from "../../contract/src/model-record";
 import type { Call, Door, DoorUnits } from "./door";
 import type { Notices } from "./notices";
 import type { Runs } from "./runs";
-import { bundledSources } from "../../sources/src/catalog";
+import { bundledSources, fallbacksMost } from "../../sources/src/catalog";
 import { type PricedBy, pricedBy } from "../../sources/src/routers";
 import type { SourceRecord } from "../../sources/src/schema";
 import { clock, clockMs } from "./clock";
@@ -393,7 +394,7 @@ function reserveRequest(value: unknown): Required<ReserveRequest> {
   if (typeof reservation !== "string" || !HEX32.test(reservation)
       || typeof model !== "string" || !MODEL_NAME.test(model)
       || (tier !== null && (typeof tier !== "string" || !MODEL_NAME.test(tier)))
-      || !Array.isArray(fallbacks) || fallbacks.length > RUN_FALLBACKS
+      || !Array.isArray(fallbacks)
       || !fallbacks.every((each) => typeof each === "string" && MODEL_NAME.test(each))) {
     throw new Refusal("invalid", "invalid egress reserve");
   }
@@ -570,7 +571,8 @@ export class Egress {
    * the model, tier and fallbacks that parse read (`#reserve`), set on its open row, and the
    * metering the gateway holds the call to, the fallbacks it held among them; or refused, the
    * row a refusal receipt with its
-   * code and its stream ended. The model and each fallback must be one the connection lists
+   * code and its stream ended. The fallbacks must be no more than its source's vendor takes,
+   * and the model and each fallback one the connection lists
    * on the call's API, its price known, and the model, where its API's path names it, the
    * path's; the tier one its rules price. Only an admitted model call still streaming, never
    * reserved, by the egress token that opened it, is reserved, once; anything else is
@@ -603,6 +605,12 @@ export class Egress {
     if (connection === null || scope === null || api === null || rules === null) {
       return refuse("egress_connection_refused");
     }
+    // No more fallbacks than its source's vendor takes in a request, which refuses a longer
+    // list whole: the owner never hands one (`runs.ts` `#pick`), and the gateway sends none.
+    const record = bundledSources().get(connection.source);
+    if (request.fallbacks.length > fallbacksMost(record)) {
+      return refuse("egress_unmetered");
+    }
     // The model the call names, where its API's rules read it (the body, as the gateway's
     // parse read it, or the path), its tier, and the models it lists as fallbacks, any of
     // which its vendor may serve it on: the call is reserved for them alone. Each is one the
@@ -614,8 +622,7 @@ export class Egress {
     const candidates = ids.flatMap((id): Candidate[] => {
       const model = connection.models.find((entry) => entry.id === id
         && modelApi(scope, entry)?.api === api.api);
-      const by = model === undefined ? null
-        : pricedBy(bundledSources().get(connection.source), connection.models, model);
+      const by = model === undefined ? null : pricedBy(record, connection.models, model);
       return model === undefined || by === null ? [] : [{ model, by }];
     });
     if (candidates.length !== ids.length || (rules.model === null && path !== request.model)) {
