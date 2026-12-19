@@ -530,6 +530,9 @@ describe("the object's schedule", () => {
       const claim = ledger.claim(ledger.dueOpen(t + 120, 1)[0]!.wake_id, t + 120);
       expect(claim.outcome).toBe("claimed");
     });
+    // The post's wake was due at once, so its lane's job is due, which a door's sync leaves be
+    // (its pass may be running): the pass, run now, sets it from the rows, the claim's lease.
+    await drainDue(r.stub);
     await r.stub.grantRevoke(r.bind(null), { client: "f".repeat(64) });  // any change syncs
     const jobs = await laneJobs(r.stub);
     expect(Object.keys(jobs)).toEqual(["files", "manifest", "wakes"]);
