@@ -120,28 +120,37 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      dot segment, whitespace, an entity, `%xx`, a backslash, a port or a user, a quote of another
      kind, an owner split across texts or a route standing apart is no allowed string between a
      pair, and fails.
-   - **Built in the browser (`joinedAfter`):** a script's literal (a bundle's, or one of markup's
-     inline scripts but JSON) that names one of those, and that the script joins more onto,
-     fails, whichever repository it names. A template's head or middle is followed by its `${`.
-     Otherwise the literal's value (a tail's template's) is followed up through parentheses, a
-     `?:` branch, an operand of `||`, `&&` or `??`, and the comma's last operand. More is joined
-     after it when it is the left operand of `+` or `+=`, the object of a `.concat(` call with
-     arguments, a `.concat(` argument other than the last, or a template's substitution with
-     text or another substitution after it. As the right operand of `+` or `+=`, the last
-     `.concat(` argument, the object of a `.concat()` with none, or a template's last
-     substitution, the join's own value is followed in turn. Any other parent takes the value as
-     it is. A script that does not parse fails, as does an export holding no allowed string.
+   - **Built in the browser (`joinedAfter`):** a script's literal (a bundle's, or one of the scripts
+     markup may hold, but JSON: see `SCRIPT`, below) that names one of those, and that the script
+     joins more onto, fails, whichever repository it names. A template's head or middle is followed
+     by its `${`. Otherwise the literal's value (a tail's template's) is followed up through
+     parentheses, a `?:` branch, an operand of `||`, `&&` or `??`, and the comma's last operand.
+     More is joined after it when it is the left operand of `+` or `+=`, the object of a `.concat(`
+     call with arguments, a `.concat(` argument other than the last, or a template's substitution
+     with text or another substitution after it. As the right operand of `+` or `+=`, the last
+     `.concat(` argument, the object of a `.concat()` with none, or a template's last substitution,
+     the join's own value is followed in turn. Any other parent takes the value as it is. A script
+     that does not parse fails, as does an export holding no allowed string.
    - **References React does not write (`UNREAD`):** in a page, an SVG or XML, every `&` that
      does not start one of the five references React writes, in text and attributes alike
      (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#x27;`), fails: every other named reference
      (`&period;`, `&sol;`, `&Tab;`, `&apos;`), every other numeric one (`&#92;`, `&#46;`,
-     `&#x2e;`), one with no `;`, another case and a bare `&`. The whole text is held, inline
-     scripts too: Next escapes their `&` as `\u0026`, so none holds one. So no reference can
-     spell a character the check does not see, nor a backslash that an SVG script, whose
-     references its parser decodes first, reads as an escape
-     (`location="https://github&#92;u002ecom/…"`). Today's markup holds only `&quot;` (20),
-     `&#x27;` (29) and `&amp;` (2). Its cost: hand-written markup can use no other reference,
-     numeric ones included; none does today.
+     `&#x2e;`), one with no `;`, another case and a bare `&`. So no reference spells a
+     character `spellings` does not decode, and since a script's body may hold no `&` at all
+     (below), none reaches a script. Today's markup holds only `&quot;` (20), `&#x27;` (29) and
+     `&amp;` (2). Its cost: hand-written markup can use no other reference, numeric ones
+     included; none does today.
+   - **Scripts only as the build writes them (`SCRIPT`):** the browser finds a script with its
+     parser, so markup may hold a script only in the form the site's build writes, which the
+     check then reads as the browser runs it: in a page, `<script` with Next's attributes (`src`,
+     `async`, `id`, `noModule`) or the JSON-LD's `type`, each double-quoted, then `>`, a body
+     holding no `&` and no script tag, and the first `</script>`, outside any `<svg>`. Any other
+     script tag fails, in the text or any spelling: one with a prefix (`<s:script>`), another
+     case or attribute, a closing `</script >`, a script inside `<svg>` in a page (whose
+     references its parser decodes before it runs: `&quot;` can reshape it) and any script in
+     an SVG or XML file. Today's export writes 319 bare scripts (Next's payload), 233 loaders
+     with `src` and 27 JSON-LD ones, all in pages, none inside `<svg>`, none with an `&`. Its
+     cost: a page can hand-write no other script form, and an SVG no script; none does.
    - **Markup that runs, rebases or embeds its links (`MOVES`):** in a page, an SVG or XML, a
      `<base>` element, `xml:base`, an event handler's attribute (`on` and letters, then `=`), a
      `javascript:` URL or a `data:` URL fails outright, in the text or any of its spellings,
@@ -176,10 +185,11 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      and every run of up to four backslashes before a quote on each side); so must every ASCII
      character and five others as either side. Reviews 6322497658's and 6322825977's cases,
      every earlier round's refused link, every spelling, every join, each of `MOVES` and of
-     `UNREAD` in each markup kind and spelling (and none in a bundle, payload or prose),
+     `UNREAD` in each markup kind and spelling (and none in a bundle, payload or prose), each
+     script form the build writes and each it does not (review 6078zd's three among them),
      core-js and the builder's grammar each have a case. Each change to `PAIRS` (each character
      added to a side, each removed, the quote replaced) fails a test (662 of 662), as does each
-     of the check's mutations (101 of 101).
+     of the check's mutations (116 of 116).
    - **Where it runs:**
      - in the `site` job on every PR (decision 4), on today's tree, after the site's tests;
      - in the dry run's checks job after the manifest is applied (`git rm`/`git mv`, so the

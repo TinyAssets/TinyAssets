@@ -17,6 +17,8 @@ const MOVED = "it runs, rebases or embeds a link in markup (a <base>, xml:base, 
 const UNWRITTEN = "it writes a character reference React does not (only &amp; &lt; &gt; &quot; " +
   "and &#x27; may stand in markup)";
 const BUILT = "it goes on with a part built in the browser";
+const UNSCRIPTED = "it writes a script the site's build does not (only <script>, with Next's " +
+  "attributes, in a page and outside <svg>, its body holding no & and no script tag)";
 /** A builder's strings for the tests, with made-up paths, and the paths main holds of them. */
 const STRINGS = [URL, `github.com/${REPO}`, `git clone ${URL}.git`, `${URL}/tree/main/docs`,
                  `${URL}/blob/main/docs/x`, `${URL}/tree/main/openspec`, `${URL}/pull/1`,
@@ -26,7 +28,8 @@ const { allowed } = allowedOf(STRINGS, URL, held);
 /** How `code`, the export's file `file`, fails: `unmade`, `built`, `unwritten` or `moved`. */
 const fails = (code, file = "index.html") => [...new Set(scan(file, code, allowed, REPO).found
   .map((each) => (each.endsWith(UNMADE) ? "unmade" : each.endsWith(BUILT) ? "built"
-    : each.endsWith(UNWRITTEN) ? "unwritten" : each.endsWith(MOVED) ? "moved" : each)))];
+    : each.endsWith(UNWRITTEN) ? "unwritten" : each.endsWith(MOVED) ? "moved"
+      : each.endsWith(UNSCRIPTED) ? "unscripted" : each)))];
 const BUNDLE = "_next/static/chunks/a.js";
 const PAYLOAD = "developers/index.txt";
 /** A payload row of `value`, as Next writes one. */
@@ -237,6 +240,46 @@ test("refuses a reference an SVG script's parser makes an escape, in a page or a
     const found = fails(script, file);
     assert.ok(found.includes("unmade") && found.includes("unwritten"), `${file}: ${found}`);
   }
+});
+
+test("reads markup's scripts only as the site's build writes them, and refuses any other", () => {
+  // Review 6078zd: three scripts the browser runs as the check did not read them, each joining
+  // onto an allowed string.
+  const join = `location="${SAMPLE}"+"/gone.md"`;
+  const reshaped = `<svg><script>0\n&quot;/*&quot;;${join};//*/</script></svg>`;
+  for (const [code, file] of [
+    [reshaped, "gone.html"], [reshaped, "icon.svg"],
+    [`<script>${join}</script >`, "x.html"],
+    ['<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg">' +
+     `<s:script>${join}</s:script></svg>`, "icon.svg"],
+    // Each other form the build does not write.
+    [`<SCRIPT>${join}</SCRIPT>`, "index.html"], [`<script>${join}</script\t>`, "index.html"],
+    [`<script type='module'>${join}</script>`, "index.html"],
+    [`<script defer>${join}</script>`, "index.html"], [`<script async>${join}</script>`, "x.html"],
+    [`<script data-x="1">${join}</script>`, "index.html"],
+    [`<svg><g><script>${join}</script></g></svg>`, "index.html"],
+    [`<svg><svg/><script>${join}</script></svg>`, "index.html"],
+    [`<script>x=1</script>`, "a.svg"], ["<url><script>x=1</script></url>", "sitemap.xml"],
+    ["<script>x=1&&y</script>", "index.html"], ["<script>x=&quot;1&quot;</script>", "index.html"],
+    ["<script><!--<script>x=1</script>-->y</script>", "index.html"],
+    ['<script>x="<SCRIPT>"</script>', "index.html"],
+    ['<p title="&lt;script">x</p>', "index.html"], ["<x:script>x</x:script>", "index.html"],
+  ]) {
+    assert.ok(fails(code, file).includes("unscripted"), `${file}: ${code}`);
+  }
+  // The forms the build writes, and markup outside an SVG.
+  for (const code of [
+    '<script src="/_next/static/chunks/a.js" async=""></script>',
+    '<script src="/_next/static/chunks/a.js" id="_R_" async=""></script>',
+    '<script src="/_next/static/chunks/p.js" noModule=""></script>',
+    '<script type="application/ld+json">{"a":"b"}</script>',
+    '<script>self.__next_f.push([1,"x"])</script>',
+    '<svg><path d="M0"/></svg><script>x=1</script>', '<svg/><script>x=1</script>',
+    "<p>the scripts and <b>prescript</b> words</p>",
+  ]) {
+    assert.deepEqual(fails(code), [], code);
+  }
+  assert.deepEqual(fails('x="<script>"+"</script >"', BUNDLE), []);
 });
 
 test("refuses every data: URL in markup, which embeds a document the check does not read", () => {
