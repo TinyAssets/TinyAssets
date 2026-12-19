@@ -49,8 +49,12 @@ and pi's template maps it onto its own events.
 1. **The format says what each event takes (`HOOK_EVENTS`)**: `block` on `pre_tool` and
    `prompt`, `context` on `prompt` and `session_start`, nothing on the rest, so no engine's own
    reading of an answer there (a stop refused, a compaction blocked, a tool result replaced) is
-   ever reached. A hook with no `timeout_s` runs `HOOK_TIMEOUT_S` (60 s, as each record gives
-   its decide hook); D1's "the engine's own default" had no meaning behind a dispatcher.
+   ever reached. A hook with no `timeout_s` ran `HOOK_TIMEOUT_S` (60 s); since
+   `untangle/hook-timeout-setting` it runs until it ends, the run ends, or its engine's cut of
+   the dispatcher nears (each record's `cut_s`, the most Node's timer takes), where the
+   dispatcher stops it and fails, so a call it would block is held on every engine
+   (`hook-timeout-setting.md`). On `session_end`, which blocks nothing, its engine's shorter
+   hold ends it first: Codex's 3 s, Claude Code's 60 s.
 2. **The admission reads `hooks.json` whole beside `mcp.json` (`launch.ts` `readAgent`)**:
    absent, no hooks; not `agentHooks`'s shape, `agent_file_invalid`, so the run is refused. The
    start carries them (`SandboxStart.hooks`), and the sandbox Worker maps them into the start
@@ -104,7 +108,8 @@ and pi's template maps it onto its own events.
    the agent writes, `alterable`), and, mid-run, let a call through where a dispatcher that
    cannot start fails open (`gemini.fails_open`). Claude Code's entries set `onFailure` by the
    event (`{on_failure}`: `block` on a call or a prompt, else `continue`, so no compaction is
-   blocked), so there a dispatcher that cannot start or runs past 600 s blocks (review).
+   blocked), so there a dispatcher that cannot start blocks (review); one that runs on answers,
+   holding, before its record's `cut_s` on every engine (item 1).
 9. **Runner protocol 4**: the runner speaks 4, the Worker 3 and 4. With 2 no longer spoken,
    the sign-in document's `region` goes from `SigninDoc` and `signinDocument`: what
    `runner-protocol-3.md` owed to `untangle/runner-protocol-3-contract`, done here.
@@ -130,11 +135,11 @@ beside the dispatcher's, and a silent hook's dispatch is no decision.
   `hooks-shared-cost.md`: the shared file still carries every event, but its entry's shell
   starts the dispatcher only where its own run has hooks on the event, otherwise costing the
   shell's start: about 2 ms, 5 on Codex's login shell.)
-- **A hook's timeout past what the engine gives the dispatcher's entry** (600 s on Claude
-  Code and Codex, 600 000 ms on Gemini, none on pi; Codex's `SessionEnd` is held to 3 s and
-  Claude Code's to 60 s whatever the entry says) is cut by the engine: a vendor's limit, and on
-  a blocking event the call goes on where the engine fails open (Gemini, Codex), as the note
-  says; Claude Code blocks it (`onFailure`).
+- **A hook that runs on** is stopped by the dispatcher `CUT_MARGIN_MS` before its engine's cut
+  of the entry (each record's `cut_s`, none on pi), which fails it and so holds a blocking
+  event on every engine (item 1; `hook-timeout-setting.md`). Codex's `SessionEnd` is held to
+  3 s and Claude Code's to 60 s whatever the entry says: a vendor's limit, on an event that
+  blocks nothing, the dispatcher's hooks ended with it.
 - **A blocked prompt on pi is `handled`**: pi runs none of it, and its JSON mode carries no
   reason; the owed check below says what the owner sees.
 
