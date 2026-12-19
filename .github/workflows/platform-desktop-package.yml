@@ -118,3 +118,9 @@ jobs:
       - name: "8. Each engine installs with no script and runs on its Node, and shows its sign-in"
         if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
         run: node desktop/test/engines.mjs --packaged "$RUNNER_TEMP/app"
+
+      # The seal a Developer ID signature has macOS enforce, ad hoc here: the release runs it on
+      # the app it signs Developer ID (platform-desktop-release.yml `check-app`).
+      - name: "9. Its signature seals its runner, and refuses it rewritten"
+        if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
+        run: node desktop/test/packaged.mjs sealed --kind ad-hoc --packaged "$RUNNER_TEMP/app"

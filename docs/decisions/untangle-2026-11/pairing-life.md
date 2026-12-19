@@ -38,7 +38,7 @@ The research is `ta-work/untangle/pairing-life.research.md`.
    token is minted with no expiry of its own. `LEASE_LIVED` was renamed `ROW_LIVED`, because it
    now covers a lease's tokens and a pairing's code alike, and each lives while its row stands.
    `pairCode` refuses a `pair` token that carries any expiry, and `mintToken` refuses
-   `ROW_LIVED` for a socket ticket. Migration 53 makes `device_pairings` again, empty, with
+   `ROW_LIVED` for a socket ticket. Migration 54 makes `device_pairings` again, empty, with
    `key` and `helper` in place of `helper_key` and no `expires_at`. The table is never
    exported, and a pairing in flight at the migration is paired again. The table is a rowid
    table now. Its rowid is the order of asking, which a whole second's `created_at` cannot
