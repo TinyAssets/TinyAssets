@@ -18,14 +18,14 @@ What decided the build, each claim about our code read at that commit:
   `holder` 128, a connection's `display_name` 128), which `owner/guards/frozen-bounds.test.ts`
   counts in `SHARED` as code bounds with no constant.
 - **Copies.** The attacks test (`sources/guards/sources-attacks.test.ts`) built its widest
-  record from its own copies of `check.ts`'s widths (128, 512, 16, 8, 64), so a width changed
-  in the checker left the test holding the old one. The doors and the owner each held an
+  record from its own copies of `check.ts`'s widths, so a width changed in the checker left
+  the test holding the old one. The doors and the owner each held an
   event id to 256 and the owner an event time to `999_999_999_999`, twice; a proof token was
-  held to a literal 4,096, `INBOUND_SECRET_MAX`'s copy.
+  held to a literal copy of `INBOUND_SECRET_MAX`.
 - **Caps with no reason (Fact 15).** An inbound event's id, an installation's identity, a
   setup challenge and an event's time had widths no platform fact forces: each is inside a
   request the doors already bound (`HEADER_VALUE_MAX`, `EGRESS_BODY_MAX`), and is hashed,
-  echoed or carried in mail the ledger bounds. The validators' `max = 1024` defaults were
+  echoed or carried in mail the ledger bounds. The validators' literal `max` defaults were
   the same: `contract/src/checks.ts` `text`'s every caller holds a pattern that bounds its
   own width; `contract/src/apps.ts`'s id and dates were held by their patterns already.
 - **How others do it.** Kubernetes keeps a width a named constant and the shape a pattern
@@ -38,17 +38,18 @@ What decided the build, each claim about our code read at that commit:
   number, one place.
 - **A key's least.** RFC 2104 §3 (https://www.rfc-editor.org/rfc/rfc2104#section-3, read
   2026-12-19): a key "less than L bytes is strongly discouraged as it would decrease the
-  security strength of the function". The secret's least 16 is a ceiling with that reason.
+  security strength of the function". The secret's least, `INBOUND_SECRET_LEAST`, is a
+  ceiling with that reason.
 
 ## What was built
 
-- **The source record, as first built** (`sources/src/check.ts`): `TEXT_MAX` 128, `REASON_MAX` 512,
-  `MODEL_PATTERNS_MAX` 16 (`credit.free`, each router's `models` and `to`,
-  `not_interactive`), `STATUSES_MAX` 8, `ROUTERS_MAX` 8, `LIMIT_VALUE_MAX` 64 and
-  `LIMIT_VALUES_MAX` 8, each read by the check and its refusal, which names the width (a
+- **The source record, as first built** (`sources/src/check.ts`): `TEXT_MAX`, `REASON_MAX`,
+  `MODEL_PATTERNS_MAX` (`credit.free`, each router's `models` and `to`,
+  `not_interactive`), `STATUSES_MAX`, `ROUTERS_MAX`, `LIMIT_VALUE_MAX` and
+  `LIMIT_VALUES_MAX`, each read by the check and its refusal, which names the width (a
   name, a reason and a citation by the checker's `chars`, its text built by `prose(max)`).
   One row of `limits-audit.md`, beside `SOURCE_RECORD_MAX`'s: each is a technical ceiling,
-  its field's share of that file's 256 KiB. The attacks test imports them and builds its
+  its field's share of that file's `SOURCE_RECORD_MAX`. The attacks test imports them and builds its
   widest record and each one-more case from them, so a width changed moves the test with it.
   Then #6120 (`untangle/custom-source-run`) took from an owner's record every field only the
   platform's records carry (`catalog.ts` `PLATFORM_ONLY`, `VENDOR_KEYS`), so on merging it the
@@ -57,7 +58,7 @@ What decided the build, each claim about our code read at that commit:
   listed operator, the audit's operator kind naming those fields. The attacks test is main's,
   its name and patterns read from the constants, and holds a platform record's one more
   status and router to the refusals naming `STATUSES_MAX` and `ROUTERS_MAX`.
-  `CITATION_MAX` 1,024 and `compiles`' `PATTERN_MAX` 512 are a CLI record's, which an owner's
+  `CITATION_MAX` and `compiles`' `PATTERN_MAX` are a CLI record's, which an owner's
   record cannot hold (`ownerRecord`), so they are listed `operator` beside `TEMPLATE_MAX`.
   A record's `fallbacks.path` loses its 4 keys and `BODY_KEY`'s 64 characters a key: the
   path must equal one every API the source speaks lists (`contract/src/api-rules.ts`), so
@@ -71,22 +72,22 @@ What decided the build, each claim about our code read at that commit:
 - **The inbound door.** `doors/src/inbound.ts` and `owner/src/inbound.ts` drop the widths of
   an event id, an installation's identity, a setup challenge and an event's time: an event's
   time is a whole number JavaScript holds exactly (`whole`), its stamp digits alone. The
-  profile's widths are named in `contract/src/inbound-proof.ts` (`PROOF_HEADER_MAX` 128,
-  `PREFIX_MAX` 32, `VERSION_MAX` 16), a technical ceiling: a profile at every width at once,
+  profile's widths are named in `contract/src/inbound-proof.ts` (`PROOF_HEADER_MAX`,
+  `PREFIX_MAX`, `VERSION_MAX`), a technical ceiling: a profile at every width at once,
   its prefix all escapes, fits its column's 1,024 (`owner/test/admit.test.ts` holds it). A
   token is held to `INBOUND_SECRET_MAX`, the secret it is, not a copy. The secret's least is
-  `INBOUND_SECRET_LEAST` 16 in `contract/src/limits.ts`, with its own row.
+  `INBOUND_SECRET_LEAST` in `contract/src/limits.ts`, with its own row.
 - **Spelled figures** (review of #6122 at e57a8ec01). The `authorize_params` refusal still
-  said "1 to 128" beside `TEXT_MAX`, a copy that reads true only until the constant changes;
+  spelled `TEXT_MAX`'s figure beside it, a copy that reads true only until the constant changes;
   it now reads `${TEXT_MAX}`, and every refusal of the source record's widths names its width
   (`display_name`, the reasons, `credit.refused`, `routers`, the limit values, a profile's
   header). The limits guard's `spelledFigures` fails a refusal's text in Worker and runner
   source that spells, as a literal figure, the value of a constant its module defines or
   reads, directly or through a constant built from it (`LIMIT_VALUE`, a pattern of
   `LIMIT_VALUE_MAX`). Its first run, a function's scope, found four more copies, fixed here
-  (Fact 17): `contract/src/envelope.ts` (a data key's 32, `KEY_BYTES`),
-  `contract/src/paths.ts` (`MAX_PATH_BYTES`' 4096, `MAX_NAME_BYTES`' 255) and
-  `owner/src/files.ts` (an inline write's 4096, `INLINE_BYTES`).
+  (Fact 17): `contract/src/envelope.ts` (a data key's width, `KEY_BYTES`),
+  `contract/src/paths.ts` (`MAX_PATH_BYTES`, `MAX_NAME_BYTES`) and
+  `owner/src/files.ts` (an inline write's width, `INLINE_BYTES`).
 - **The rule at a module's scope** (review 6122a at 5d9fe9809). A function's scope missed a
   message built apart from its check (`ringText`'s, beside `parseRing`'s `KIDS_MAX`) and a
   constant a refusal throws, so the rule reads the whole module, a refusal's text only (a
@@ -96,10 +97,10 @@ What decided the build, each claim about our code read at that commit:
   `why` or `error` field (`sandbox/src/slots.ts`), which found none more. The module's
   scope found nine refusals more, ten copied figures (`ringText` holds two), fixed here (Fact 17):
   `contract/src/envelope.ts` `ringText` (`KIDS_MAX`, `KEY_BYTES`),
-  `owner/src/files.ts` (a conflict copy's 4096, `MAX_PATH_BYTES`; a chunk read's 2, now
+  `owner/src/files.ts` (a conflict copy's width, `MAX_PATH_BYTES`; a chunk read's count, now
   its `BATCH_CHUNKS`, `BATCH_BYTES` in whole chunks, kept out of `contract/src/limits.ts` so
   the runner's bundle and the image are unchanged),
-  `owner/src/sandbox-time.ts` (a days read's 400, `DAYS_KEPT`, its check too), and five
+  `owner/src/sandbox-time.ts` (a days read's most, `DAYS_KEPT`, its check too), and five
   unnamed CLI-record caps in `sources/src/check.ts`, now `CLI_FILES_MAX`,
   `INERT_SCRIPTS_MAX`, `MATCHERS_MAX` and `MATCH_PATHS_MAX`, listed operator (an owner's
   record holds no `cli`, `ownerRecord`).
@@ -120,7 +121,7 @@ What decided the build, each claim about our code read at that commit:
    (`TEXT_MAX`, `REASON_MAX`, `CITATION_MAX`), or tests `prose(max)`, the pattern it builds, and
    names the constant itself (an authorize param). The sources checker's
    `check.text(value, pattern, what)` keeps only shapes and has no width of its own;
-   `contract/src/checks.ts` `text`, whose `max` defaulted to 1,024, takes one only where its
+   `contract/src/checks.ts` `text`, whose `max` defaulted to a literal, takes one only where its
    caller names one (`Number.MAX_SAFE_INTEGER` otherwise). A shape's pattern is built
    from its width (`LIMIT_VALUE` from `LIMIT_VALUE_MAX`, `inbound-proof.ts`' `HEADER` from
    `PROOF_HEADER_MAX`), so it holds no literal, its refusal reads the constant, and the
@@ -174,14 +175,14 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
 
 | Mutation | Result |
 |---|---|
-| `TEXT_MAX` 128 widened to 256 | fails: the limits guard, `limits-audit.md:306: sources/src/check.ts TEXT_MAX is 256, so its figure reads 256, not 128` |
+| `TEXT_MAX` widened to 256 | fails: the limits guard, `limits-audit.md:306: sources/src/check.ts TEXT_MAX is 256, so its figure reads 256, not 128` |
 | `checks.ts` `text`'s `max = 1024` default back | fails: `checkers.test.ts`, `text` takes a value its pattern alone bounds |
 | the doors' capability event id held to 256 again | fails: `doors-live.test.ts`, "takes an event's id and time as wide as its request holds them" |
 | the doors' setup challenge held to 1,024 again | fails: `doors-live.test.ts`, "echoes a challenge and takes an install's identity ..." |
 | the owner's event time held to `999_999_999_999` again | fails: `admit.test.ts`, "takes an event's id and time as wide as the doors hand them" |
 | a token held one under `INBOUND_SECRET_MAX` | fails: `admit.test.ts`, "holds a profile's fields, a token and a secret to their named widths" |
 | the secret's least taken one under `INBOUND_SECRET_LEAST` | fails: the same test, a secret of 15 taken |
-| `PREFIX_MAX` 32 widened to 600 | fails: the same test, `expected 1608 to be less than or equal to 1024` |
+| `PREFIX_MAX` widened to 600 | fails: the same test, `expected 1608 to be less than or equal to 1024` |
 | `credit.refused` taking `STATUSES_MAX + 1` | fails: `sources-attacks.test.ts`, "refuses it with one more refused status" (since #6120, "holds a platform record's one more refused status to its named count") |
 | the module-state rule taking a built pattern's `g` flag | fails: `module-state.test.ts`, "sees const built = new RegExp(..., 'gu')" |
 | the `apps.ts` Not caps entry taken out | fails: the limits guard, `APP_TEXT_MAX is 1024, in no row of the limits audit and not listed as no cap` |
@@ -215,13 +216,14 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `owner/src/grants.ts`, `owner/src/collections.ts`, `owner/src/policy.ts`,
   `owner/src/sessions.ts`, `doors/src/session.ts`, `contract/src/wake-kinds.ts`),
   `contract/src/model-record.ts` (`MODEL_ID`'s and `NAME`'s 200, copies of `NAME_UNITS`, and
-  the attacks test's `PATTERN = 200` with them), the platform records' caps
-  `sources/src/check.ts` still spells (the CLI path lists' counts, `secret_paths`,
-  `session_paths`, `resume_paths` and their kin; the argv lists' counts, `argv(..., max)`; the
-  string maps' counts, `oauth.authorize_params`, `home_env` and an MCP entry's; the patterns'
-  widths, `CLIENT_ID`'s 512, `HOST`, `PARAM`, `ENV_NAME`, `ARG` and their kin; the login and
-  page lists, `login.url.hosts`, `url.free` and their kin), and the names row of
-  `limits-audit.md` tying each.
+  the attacks test's `PATTERN = 200` with them), every literal count or width
+  `sources/src/check.ts` still spells (each on a platform record, as `limits-guard.md`'s
+  `untangle/limits-literals` line says; with a few that are not caps, they are what
+  `git grep -nE "$CAPS" platform/sources/src/check.ts` lists, given
+  `CAPS='\{[0-9]+,[0-9]+\}|, [0-9]+\)|= [0-9]+,|[<>]=? [1-9][0-9]*[);]'`;
+  for example `cli.secret_paths`' count, an `argv(..., max)` and `CLIENT_ID`'s width), a route
+  token's width (`doors/src/inbound.ts` `TOKEN`, against what `randomToken` mints), and the
+  names row of `limits-audit.md` tying each.
 - [ ] `untangle/model-pattern-match`: a model pattern matched in linear time, no backtracking
   `RegExp` of `.*`s (`sources/src/ranking.ts`), then its 256 removed or given its reason.
 - [ ] `untangle/limits-literals-guard`: research first (Fact 14) on the limits guard reading

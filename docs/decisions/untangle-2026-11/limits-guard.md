@@ -650,17 +650,19 @@ method and a private method a row names.
   `.strings`), and the truncations `owner/src/ledger.ts` (a display name's 80),
   `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64),
   `sandbox/runner/core/frames.ts` (128). Until then a new literal cap is the reviewer's to find.~~
-  Done in part (`limits-literals.md`), this line the one place that says how far:
-  - every cap `sources/src/check.ts` spells on a field `ownerRecord` admits is named
-    (`TEXT_MAX`, `MODEL_PATTERNS_MAX`) or removed (`engines`' and `connect`'s counts); an id's
+  Done in part (`limits-literals.md`), this line the one place that says how far, as rules:
+  - no count or width `sources/src/check.ts` holds a field `ownerRecord` admits to is a
+    literal: each is a named constant, or gone where no fact forced it (decision 4); an id's
     and a model pattern's widths are contract's patterns (`SOURCE_ID`, `MODEL_ID`), owed;
-  - of a platform record's caps in it, these are named: `REASON_MAX`, `CITATION_MAX`,
-    `PATTERN_MAX`, `STATUSES_MAX`, `ROUTERS_MAX`, `LIMIT_VALUE_MAX`, `LIMIT_VALUES_MAX`,
-    `CLI_FILES_MAX`, `INERT_SCRIPTS_MAX`, `MATCHERS_MAX` and `MATCH_PATHS_MAX`; and
-    `fallbacks.path`'s 4 and `BODY_KEY`'s 64 are removed; its others are owed;
-  - the validators' `text(max = 1024)` defaults are removed;
-  - the inbound door's widths are named (`PROOF_HEADER_MAX`, `PREFIX_MAX`, `VERSION_MAX`,
-    `INBOUND_SECRET_LEAST`) or removed (an event's id, identity, challenge and time).
+  - a platform record's caps in it are named where the audit's Not caps table lists
+    `check.ts`, or gone where no fact forced them (decision 4); every other literal count or
+    width in it is owed;
+  - the validators' literal `max` defaults are removed (`contract/src/checks.ts` `text`) or
+    named (`contract/src/apps.ts` `text`, `APP_TEXT_MAX`);
+  - an inbound HMAC profile's and proof secret's widths are named
+    (`contract/src/inbound-proof.ts`, `INBOUND_SECRET_LEAST`), and an event's id, identity,
+    challenge and time hold none; a route token's width (`doors/src/inbound.ts` `TOKEN`) is
+    owed.
 
   The rest is owed anew there, to `untangle/limits-literals-frozen`,
   `untangle/limits-literals-rest`, `untangle/model-pattern-match` and
