@@ -13,8 +13,8 @@
  *   `AUTOMATON_STATES` at the deepest path, within what the sandbox's heap leaves beside the
  *   agent (`../sizing.ts`).
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync,
-         statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync,
+         rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -41,6 +41,7 @@ import { fetchSessions, openMirror, reportSync, SyncClient, SyncFenced, syncIn, 
          tookSessions } from "./sync";
 import { type Answer, client, commitAll, feedOf, Files, FULL, LEASE, mirrorOf, nextVersion,
          place, serve } from "../test/sync-door";
+import { asUser, giveUser, racing } from "../test/as-user";
 
 /** An upload's intent id, as the object makes it: `INTENT_ID_BYTES` as hex. */
 const INTENT_ID_CHARS = 2 * INTENT_ID_BYTES;
@@ -1578,5 +1579,71 @@ describe("the removal scan, of the rows the walk did not meet", () => {
     await syncOut(s.door, s.p, s.mirror, LEASE, []);
     expect([s.files.get("/workspace/gone.md")?.text, s.mirror.get("/workspace/gone.md"),
             s.files.get("/workspace/keep.md")?.text]).toEqual([null, undefined, "kept"]);
+  });
+});
+
+describe("a folder gone from the owner's files that its user may not empty", () => {
+  // Sync-in runs as the device's user, not root, in the workspace every run writes; a run's
+  // process (the same user) swaps a folder of the tree for a link to the user's own folders
+  // the moment a mode in the tree changes, where it was or wherever in the workspace it went.
+  it("fails sync-in loudly, every mode as it was, a run swapping a folder of it for a link",
+     async () => {
+    const root = mkdtempSync(join(tmpdir(), "ta-sync-user-"));
+    try {
+      const local = join(root, "ws");
+      mkdirSync(join(local, ".ta"), { recursive: true });
+      writeFileSync(join(local, ".ta", "sync-ignore"), "x/\n");  // a folder not synced
+      const a = join(local, "x", "a");
+      const outside = join(root, "documents");
+      const names = Array.from({ length: 4000 }, (_, i) => `d${i}`);
+      for (const name of names) {
+        mkdirSync(join(a, name), { recursive: true });
+        mkdirSync(join(outside, name), { recursive: true });
+      }
+      giveUser(root);
+      for (const name of names) {
+        chmodSync(join(outside, name), 0o555);  // the user's, read-only by their choice
+      }
+      chmodSync(a, 0o555);
+      const swapper = await racing(`const fs = require("node:fs");
+const [local, a, outside] = process.argv.slice(1);
+const swap = (at) => {
+  try { fs.renameSync(at, at + "-was"); fs.symlinkSync(outside, at); } catch {}
+};
+const watcher = fs.watch(a, () => {
+  watcher.close();
+  swap(a);
+  for (const name of fs.readdirSync(local).filter((each) => each.startsWith(".going-"))) {
+    swap(local + "/" + name + "/tree/a");
+  }
+});
+console.log("watching");`, [local, a, outside]);
+      try {
+        const ran = asUser(HERE, `import { openMirror, SyncClient, syncIn } from "./sync.ts";
+const [root] = process.argv.slice(2);
+const send = async (_url, init) => {
+  const changes = JSON.parse(init.body).after < 2
+    ? [{ path: "/workspace/x", kind: null, version: 2 }] : [];
+  return new Response(JSON.stringify({ changes, reset: false, cursor: 2 }), { status: 200 });
+};
+const place = { local: root + "/ws", sessionsIn: root + "/in", sessionsOut: root + "/out",
+                authority: "owner", records: new Map() };
+try {
+  await syncIn(new SyncClient("http://door", send, 1, 2), place, openMirror(":memory:"));
+  console.log("synced");
+} catch (error) {
+  console.log(error.code ?? String(error));
+}`, [root]);
+        const changed = names.filter((name) =>
+          (statSync(join(outside, name)).mode & 0o777) !== 0o555);
+        expect(changed).toEqual([]);
+        expect([ran.out.trim(), statSync(a).mode & 0o777, readdirSync(local).sort()])
+          .toEqual(["EACCES", 0o555, [".ta", "x"]]);
+      } finally {
+        swapper.kill("SIGKILL");
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
