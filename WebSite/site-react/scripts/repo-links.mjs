@@ -1,8 +1,9 @@
 /**
- * The check holds the site's own builders' output to the tree, and refuses every encoding React
- * does not write rather than decoding it. The site links into this repository only with the
- * strings `lib/site.ts` makes, and each of those names a path of main the tree holds
- * (`git ls-files --cached`).
+ * The check holds the site's own builders' output to the tree. It reads each text through the
+ * encodings a script, a stylesheet and a parser decode (`spellings`), and refuses what markup
+ * holds that it does not read (another reference, script form or encoding) rather than decoding
+ * it. The site links into this repository only with the strings `lib/site.ts` makes, and each of
+ * those names a path of main the tree holds (`git ls-files --cached`).
  *
  * The builder: every string of `SITE` that names the repository is allowed, and only those. Each
  * is the repository's URL (or that URL without its scheme), after nothing or `git clone `,
@@ -12,22 +13,25 @@
  * holds it apart (`"".concat(d, "/tree/main/x")`).
  *
  * The export: every file is its raw text, as a browser decodes it (`textOf`: a kind the check
- * reads, in UTF-8). An allowed string counts only where it stands exactly
+ * reads, in UTF-8, no text holding a NUL). An allowed string counts only where it stands exactly
  * between a pair that ends it in any context (`PAIRS`): a quote with the same run of backslashes
  * before it on both sides; a tag's `>` and `<`; and in a plain text file, a line's start or a
  * space and a line feed, a space or the file's end. Each opener stands right before the string,
  * so where it delimits nothing, the value starts with it and does not reach GitHub. Whatever is
  * left must not name the repository, a GitHub host or a route that names a path in any of the
- * spellings the check reads (`spellings`): it fails as a string the builder did not make. So the
- * check reads no URL: it knows the builder's strings and refuses any other. A script's literal
+ * spellings the check reads (`spellings`: script escapes, CSS escapes and references decoded in
+ * any order and to any depth, up to a bound past which the text fails as too deeply encoded): it
+ * fails as a string the builder did not make. So the check reads no URL: it knows the builder's
+ * strings and refuses any other. A script's literal
  * naming one that the script joins more onto (`joinedAfter`, as a classic script and as a
  * module) fails as built in the browser, and a script that does not parse, or holds `<!--` as
  * code, fails. In markup, a character reference other than the five React writes (`UNREAD`)
  * fails, as does a script in any form but those the site's build writes (`SCRIPT`: in a page,
- * with Next's attributes each once, its body opening no reference, tag or comment: `OPENER`),
- * and markup that runs, rebases or embeds a link (`MOVES`: a `<base>`, `xml:base`, an `on…`
- * handler, `srcdoc`, an XML stylesheet, a `javascript:` or a `data:` URL), as the export has
- * none. What stays outside the rule: `site-spec-links.md` decision 3's "Where the rule ends".
+ * with Next's attributes each once, its `src` a `.js` file the export holds, its body opening no
+ * reference, tag or comment: `OPENER`), and markup that runs, rebases or embeds a link (`MOVES`:
+ * a `<base>`, `xml:base`, an `on…` handler, an `srcdoc` attribute, an XML stylesheet, a
+ * `javascript:` or a `data:` URL), as the export has none. What stays outside the rule:
+ * `site-spec-links.md` decision 3's "Where the rule ends".
  *
  *   npm run check:links    (after `npm run build`)
  */
@@ -87,7 +91,7 @@ const MARKUP = [".html", ".svg", ".xml"];
 /**
  * Markup that runs, rebases or embeds its links: a `<base>` element, `xml:base`, an event
  * handler's attribute (`on` and letters, then `=`, with no letter, digit, `_` or `-` before), an
- * `<iframe>`'s `srcdoc` (a whole document, whose references the browser decodes twice), an XML
+ * `<iframe>`'s `srcdoc` attribute (a whole document, which the check does not read as one), an XML
  * stylesheet (`<?xml-stylesheet`, which transforms the document), a `javascript:` URL or a
  * `data:` URL (a whole document, in any type and encoding), looked for in the text and its
  * spellings, which are lowercased. The export's markup has none, so each fails outright rather
@@ -153,7 +157,8 @@ export function allowedOf(strings, url, held) {
   const repository = repositoryOf(url).toLowerCase();
   const found = [];
   const allowed = new Set(THIRD_PARTY);
-  const names = (text) => spellings(text).map((each) => each.split(repository).length - 1);
+  const names = (text) => spellings(text, `lib/site.ts: ${text}`)
+    .map((each) => each.split(repository).length - 1);
   for (const each of strings.filter((text) => names(text).some((count) => count > 0))) {
     const at = new RegExp(String.raw`^(?:git clone )?(?:https://)?${literal(bare)}(.*)$`, "s")
       .exec(each);
@@ -205,18 +210,16 @@ const WRITTEN = ["amp", "lt", "gt", "quot", "#x27"];
 const UNREAD = new RegExp(`&(?!(?:${WRITTEN.join("|")});)`, "g");
 /**
  * The attributes the site's build writes on a script in a page, each with the values it may
- * hold: Next's `src`, a `.js` file of its own under `/_next/static/` with no dot segment (so no
- * other script is fetched, and no stylesheet or payload runs as one: the host sends no
- * `nosniff`), `async`, `id` and `noModule`, and `type` only as `layout.tsx`'s JSON-LD writes it
- * (so no type is read two ways: that script is data, and every other is read as a script).
+ * hold: Next's `src` (held to the export by `scan`), `async`, `id` and `noModule`, and `type`
+ * only as `layout.tsx`'s JSON-LD writes it (so no type is read two ways: that script is data,
+ * and every other is read as a script).
  */
-const SCRIPT_ATTRIBUTES = { src: String.raw`/_next/static/(?:[\w-]+/)*[\w-]+\.js`,
-                            async: '[^"<>&]*', id: '[^"<>&]*', noModule: '[^"<>&]*',
-                            type: String.raw`application/ld\+json` };
+const SCRIPT_ATTRIBUTES = { src: '[^"<>&]*', async: '[^"<>&]*', id: '[^"<>&]*',
+                            noModule: '[^"<>&]*', type: String.raw`application/ld\+json` };
 /** HTML's whitespace, which alone parts a tag's attributes. */
 const SPACE = "[\t\n\f\r ]";
-/** A script tag's attribute, and its name. */
-const ATTRIBUTE = new RegExp(String.raw`${SPACE}([\w-]+)="[^"]*"`, "g");
+/** A script tag's attribute: its name and its value. */
+const ATTRIBUTE = new RegExp(String.raw`${SPACE}([\w-]+)="([^"]*)"`, "g");
 /**
  * A script as the site's build writes it in a page, the only form a script in markup may take:
  * `<script`, then `SCRIPT_ATTRIBUTES`, each double-quoted with a value it may hold (`markupScripts`
@@ -227,6 +230,9 @@ const SCRIPT = new RegExp(String.raw`<script((?:${SPACE}(?:${Object.entries(SCRI
 /** A script's attributes' names, lowercased as the browser reads them. */
 const namesOf = (attributes) => [...attributes.matchAll(ATTRIBUTE)]
   .map(([, name]) => name.toLowerCase());
+/** The value of a script's attribute `name`, if it has one. */
+const valueOf = (attributes, name) => [...attributes.matchAll(ATTRIBUTE)]
+  .find(([, each]) => each.toLowerCase() === name)?.[2];
 /**
  * Whether a script's attributes name one twice. The browser keeps the first and drops the rest,
  * so each is taken once and read only one way.
@@ -242,7 +248,8 @@ const SCRIPT_TAG = /<\/?[\w.-]*:?script(?![\w-])/gi;
 const OPENER = /&|<[!/?A-Za-z]/;
 /** What the check makes of a script in markup that the site's build does not write. */
 const UNSCRIPTED = "it writes a script the site's build does not (only <script>, with Next's " +
-  "attributes each once, in a page, its body holding no & and no < before !, /, ? or a letter)";
+  "attributes each once and its src a .js file of the export, in a page, its body holding no & " +
+  "and no < before !, /, ? or a letter)";
 /** What the check makes of a reference React does not write. */
 const UNWRITTEN = "it writes a character reference React does not (only &amp; &lt; &gt; &quot; " +
   "and &#x27; may stand in markup)";
@@ -282,26 +289,39 @@ function decoded(text) {
     return text;
   }
 }
+/** One level of each encoding `spellings` reads: a script's escapes, CSS's and references. */
+const DECODINGS = [(text) => text.replace(ESCAPE, escape),
+                   (text) => text.replace(CSS_ESCAPE, cssEscape),
+                   (text) => text.replace(ENTITY, entity)];
 /**
- * `text` as the check reads a name, host or route in it. It starts from the text and from the
- * text with CSS's escapes decoded, as a stylesheet reads it. From each, once for each depth of
- * script and JSON escapes it holds (none decoded, one level, an escape escaped decoded twice, and
- * on while any is left), since a text may be read at any of them: each with `ENTITY`'s references
- * decoded once and last (what reads references before escapes, a handler, or twice, an `srcdoc`,
- * fails `MOVES`), tabs, CRs and LFs dropped (the URL standard drops them anywhere), `%xx` decoded,
- * NFKC-normalized, the default-ignorable characters UTS 46 maps to nothing dropped, the
- * ideographic full stops it maps to `.` made dots, and lowercased. These are the spellings the
- * check reads, not every one a browser may: what markup could encode otherwise fails (`UNREAD`,
- * `MOVES`).
+ * The most texts `spellings` reads one text as, a bound on its work: a text that decodes to more
+ * fails as too deeply encoded rather than being read in part. Today's export reads its deepest
+ * file as 14 (`site-spec-links.md` decision 3).
  */
-export function spellings(text) {
-  const depths = new Set();
-  for (const start of [text, text.replace(CSS_ESCAPE, cssEscape)]) {
-    for (let each = start; !depths.has(each); each = each.replace(ESCAPE, escape)) {
-      depths.add(each);
+const SPELLINGS = 32;
+/**
+ * `text` (named `where` in a failure) as the check reads a name, host or route in it: the text
+ * and every text one of `DECODINGS` makes of one in the set, until none makes a new one. So each
+ * encoding is read after any other, at any depth, as a script, a stylesheet and a parser read one
+ * another's text (a style a bundle sets, `\\72 aw`, is a script's string and then CSS; markup a
+ * script writes, `&amp;#46;`, is parsed twice in an `srcdoc`). Each then with tabs, CRs and LFs
+ * dropped (the URL standard drops them anywhere), `%xx` decoded, NFKC-normalized, the
+ * default-ignorable characters UTS 46 maps to nothing dropped, the ideographic full stops it maps
+ * to `.` made dots, and lowercased. A reference outside `ENTITY` is not decoded: markup may hold
+ * none (`UNREAD`), and one a script writes is outside the rule (decision 3).
+ */
+export function spellings(text, where) {
+  const texts = new Set([text]);
+  for (const each of texts) {
+    for (const decode of DECODINGS) {
+      texts.add(decode(each));
+    }
+    if (texts.size > SPELLINGS) {
+      throw new Error(`${where}: it is too deeply encoded for the check to read: it decodes to ` +
+                      `more than ${SPELLINGS} texts`);
     }
   }
-  return [...new Set([...depths].map((each) => each.replace(ENTITY, entity).replace(/[\t\r\n]/g, "")
+  return [...new Set([...texts].map((each) => each.replace(/[\t\r\n]/g, "")
     .replace(/(?:%[\da-f]{2})+/gi, decoded)
     .normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}/gu, "")
     .replace(/[。｡]/g, ".").toLowerCase()))];
@@ -450,19 +470,25 @@ function literalsOf(code, file) {
 
 /**
  * Markup's scripts, only in the form the site's build writes them: in a page, each `SCRIPT` whose
- * body holds no `OPENER`, which the browser runs as its raw text wherever it stands. Every other
+ * body holds no `OPENER`, which the browser runs as its raw text wherever it stands, and whose
+ * `src`, if it has one, is `/` and a file of `bundles` (the export's `.js` files). Every other
  * script tag fails (`unread`, a snippet of each): one in an SVG or XML file, a `SCRIPT` whose
- * body holds an `OPENER`, and any script tag `SCRIPT` does not read (a prefix, another case or
- * attribute, `</script >`), in the text or any spelling. Today's export writes none.
+ * body holds an `OPENER`, one fetching anything else (a folder, whose `index.html` the host
+ * serves and, sending no `nosniff`, the browser runs as a script; a stylesheet, a payload, a
+ * missing file, another spelling of a bundle's path), and any script tag `SCRIPT` does not read
+ * (a prefix, another case or attribute, `</script >`), in the text or any spelling. Today's
+ * export writes none.
  */
-function markupScripts(file, code) {
+function markupScripts(file, code, bundles) {
   const scripts = [];
   const unread = [];
   const page = extname(file) === ".html";
   let rest = code;
   if (page) {
     rest = code.replace(SCRIPT, (whole, attributes, body, at) => {
-      if (OPENER.test(body) || repeats(attributes)) {
+      const src = valueOf(attributes, "src");
+      if (OPENER.test(body) || repeats(attributes)
+          || (src !== undefined && !(src.startsWith("/") && bundles.has(src.slice(1))))) {
         unread.push(code.slice(at, at + 40));
       } else {
         scripts.push([attributes, body]);
@@ -470,7 +496,7 @@ function markupScripts(file, code) {
       return " ";
     });
   }
-  for (const text of [rest, ...spellings(rest)]) {
+  for (const text of [rest, ...spellings(rest, file)]) {
     for (const match of text.matchAll(SCRIPT_TAG)) {
       unread.push(text.slice(match.index, match.index + 40));
     }
@@ -482,14 +508,14 @@ function markupScripts(file, code) {
  * A file's scripts: a bundle (`.js`, `.mjs`) whole, and markup's (`markupScripts`) but the one
  * with a `type`, which `SCRIPT` holds to the JSON-LD's: data, not a script.
  */
-function scriptsOf(file, code) {
+function scriptsOf(file, code, bundles) {
   if ([".js", ".mjs"].includes(extname(file))) {
     return [[code, file]];
   }
   if (!MARKUP.includes(extname(file))) {
     return [];
   }
-  return markupScripts(file, code).scripts
+  return markupScripts(file, code, bundles).scripts
     .filter(([attributes]) => !namesOf(attributes).includes("type"))
     .map(([, body], at) => [body, `${file} script ${at + 1}`]);
 }
@@ -498,10 +524,11 @@ function scriptsOf(file, code) {
  * How the export's file `file`, holding `code`, fails: each text naming the repository, GitHub
  * or a tree route outside every allowed string between a pair, each script literal naming one
  * that the script joins more onto, and, in markup, each reference React does not write
- * (`UNREAD`) and each of `MOVES` in its text or any spelling.
+ * (`UNREAD`), each script the build does not write (`markupScripts`, which holds a `src` to
+ * `bundles`, the export's `.js` files) and each of `MOVES` in its text or any spelling.
  * Also how many allowed strings it holds between a pair.
  */
-export function scan(file, code, allowed, repository) {
+export function scan(file, code, allowed, repository, bundles) {
   const plain = extname(file) === ".txt" && !file.endsWith("index.txt");
   const covered = [];
   for (const each of allowed) {
@@ -521,7 +548,7 @@ export function scan(file, code, allowed, repository) {
   left += code.slice(from);
   const named = needles(repository);
   const found = new Set();
-  for (const unseen of spellings(left)) {
+  for (const unseen of spellings(left, file)) {
     for (const match of unseen.matchAll(named)) {
       const near = unseen.slice(Math.max(0, match.index - 20), match.index + 40);
       found.add(`${file}: …${near}…: ${UNMADE}`);
@@ -532,19 +559,19 @@ export function scan(file, code, allowed, repository) {
       found.add(`${file}: …${code.slice(Math.max(0, match.index - 20), match.index + 40)}…: ` +
                 UNWRITTEN);
     }
-    for (const near of markupScripts(file, code).unread) {
+    for (const near of markupScripts(file, code, bundles).unread) {
       found.add(`${file}: …${near}…: ${UNSCRIPTED}`);
     }
   }
   // The first of the text and its spellings that holds one of `MOVES`, so each is named once.
   const moved = MARKUP.includes(extname(file))
-    ? [code, ...spellings(code)].find((text) => text.search(MOVES) >= 0) : undefined;
+    ? [code, ...spellings(code, file)].find((text) => text.search(MOVES) >= 0) : undefined;
   for (const match of moved?.matchAll(MOVES) ?? []) {
     found.add(`${file}: …${moved.slice(Math.max(0, match.index - 20), match.index + 40)}…: ` +
               MOVED);
   }
-  const names = (text) => spellings(text).some((each) => each.search(named) >= 0);
-  for (const [script, name] of scriptsOf(file, code)) {
+  const names = (text) => spellings(text, file).some((each) => each.search(named) >= 0);
+  for (const [script, name] of scriptsOf(file, code, bundles)) {
     for (const each of literalsOf(script, name)) {
       if (names(each.text) && joinedAfter(each)) {
         found.add(`${file}: ${each.text.slice(0, 100)}: ${BUILT}`);
@@ -559,10 +586,11 @@ export function scan(file, code, allowed, repository) {
  * an allowed string between a pair, which an export that lost its pages would pass.
  */
 export function problems(files, allowed, repository) {
+  const bundles = new Set(files.map(([file]) => file).filter((file) => extname(file) === ".js"));
   const found = [];
   let held = 0;
   for (const [file, text] of files) {
-    const each = scan(file, text, allowed, repository);
+    const each = scan(file, text, allowed, repository, bundles);
     found.push(...each.found);
     held += each.held;
   }
@@ -590,12 +618,16 @@ export function indexHolds(root) {
  * markup, scripts, stylesheets, text and payloads, the web manifest's JSON, images, and files
  * with no extension, which the host serves to be saved, not shown.
  */
-const KINDS = [...MARKUP, ".js", ".mjs", ".css", ".txt", ".webmanifest", ".png", ".ico", ""];
+const IMAGES = [".png", ".ico"];
+const KINDS = [...MARKUP, ".js", ".mjs", ".css", ".txt", ".webmanifest", ...IMAGES, ""];
 /**
  * A file's text as a browser reads it, which fails for a file a browser could read otherwise: one
  * of a kind outside `KINDS` (an `.xhtml` page would be markup the check reads as prose), one with
  * a UTF-16 byte order mark, which overrides the UTF-8 the host names for every text it serves but
- * SVG and XML, and markup that names another encoding itself (`<?xml … encoding=`).
+ * SVG and XML, a text (any kind but `IMAGES`) holding a NUL byte, and markup that names another
+ * encoding itself (`<?xml … encoding=`). A NUL is how UTF-16 or UTF-32 with no byte order mark
+ * spells every ASCII character, and an SVG's or XML's sniffing reads such bytes in that encoding
+ * (`3C 00 3F 00` as UTF-16LE); no text the build writes holds one.
  */
 export function textOf(file, bytes) {
   const text = bytes.toString("utf8");
@@ -604,6 +636,7 @@ export function textOf(file, bytes) {
     throw new Error(`${file}: the check does not read a ${extname(file)} file as a browser does`);
   }
   if ((bytes[0] === 0xfe && bytes[1] === 0xff) || (bytes[0] === 0xff && bytes[1] === 0xfe)
+      || (!IMAGES.includes(extname(file)) && bytes.includes(0))
       || (MARKUP.includes(extname(file)) && declared !== undefined
           && declared.toLowerCase() !== "utf-8")) {
     throw new Error(`${file}: a browser reads it in an encoding other than UTF-8`);

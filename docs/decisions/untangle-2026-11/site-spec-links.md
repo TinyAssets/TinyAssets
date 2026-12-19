@@ -77,9 +77,11 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
    keeps its two, which must equal strings `SITE` makes (decision 3).
 3. **The check allows only the builder's strings** (`WebSite/site-react/scripts/repo-links.mjs`,
    run as `npm run check:links` after the build).
-   - **What it guards against:** the check holds the site's own builders' output to the tree,
-     and refuses every encoding React does not emit rather than decoding it, so a form the
-     export does not hold fails instead of being read.
+   - **What it guards against:** the check holds the site's own builders' output to the tree.
+     It reads each text through the encodings a script, a stylesheet and a parser decode
+     (`spellings`), and refuses what markup holds that it does not read (another reference,
+     script form or encoding) rather than decoding it, so a form the export does not hold fails
+     instead of being read.
    - **The builder's strings:** the check loads `SITE` through the site's own TypeScript
      (`builderStrings`; an import from outside `lib/` fails) and takes each of its strings that
      names the repository in any spelling. Each is the repository's URL, or that URL without
@@ -109,16 +111,20 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      (`owner/name`), a GitHub host (`github.com`, `www.github.com`, `raw.githubusercontent.com`,
      standing as a host) or a route that names a path (one of those six words, with a `/` or `\`
      after it and no letter, digit, `_` or `-` before it). Each is looked for in each spelling the
-     check reads (`spellings`): from the text and from the text with CSS's escapes decoded (`\67 `
-     is `g`, as a stylesheet reads it), at each depth of script and JSON escapes (none, one, and on
-     while any is left), each escape a string may hold read as a script reads it (a code point, a
-     control, a line continuation, and any other character as itself: `\h` is `h`), with the
-     references decoded (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and every `;`-closed numeric
-     one, past the last code point as U+FFFD), tabs, CRs and LFs dropped, `%xx` decoded, NFKC,
-     default-ignorable characters dropped, ideographic full stops made dots, and lowercased.
-     References are read once, after escapes, as markup's are: none of React's five makes an escape,
-     and the one place a browser decodes them twice, `srcdoc`, fails (`MOVES`). These are not every
-     spelling a browser reads: markup may hold no other encoding (below). What is found fails as
+     check reads (`spellings`): the text, and every text that one level of a decoding makes of
+     one already read, until none makes a new one. The decodings are three: script and JSON
+     escapes, each read as a script reads it (a code point, a control, a line continuation, and any
+     other character as itself: `\h` is `h`); CSS's escapes, as a stylesheet reads them (`\67 ` is
+     `g`); and references (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and every `;`-closed
+     numeric one, past the last code point as U+FFFD). So the order and depth they nest in does
+     not matter: a style a bundle sets is a script's string and then CSS (`\\72 aw` is `raw`),
+     and markup a script writes into an `srcdoc` is parsed twice (`&amp;#46;` is `.`). A text
+     decoding to more than 32 texts fails as too deeply encoded rather than being read in part;
+     today's export reads its deepest file as 14, in four rounds. Each text read is then taken with
+     tabs, CRs and LFs dropped, `%xx` decoded, NFKC, default-ignorable characters dropped,
+     ideographic full stops made dots, and lowercased. These are not every spelling a browser
+     reads: a reference outside the three's (`&period;`) is not decoded, which markup may not
+     hold (below) and a script may write (where the rule ends). What is found fails as
      named "outside lib/site.ts's strings". So the check reads no URL: a dot segment, whitespace, an
      entity, `%xx`, a backslash, a port or a user, a quote of another kind, an owner split across
      texts or a route standing apart is no allowed string between a pair, and fails.
@@ -151,10 +157,12 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      included; none does today.
    - **Scripts only as the build writes them (`SCRIPT`):** the browser finds a script with its
      parser, so markup may hold a script only in the form the site's build writes: in a page,
-     `<script` with Next's attributes (`async`, `id`, `noModule`, and `src` only as a `.js` file
-     under `/_next/static/` with no dot segment, so no other script is fetched and no stylesheet or
-     payload runs as one, the host sending no `nosniff`) or the JSON-LD's `type` (only
-     `application/ld+json`, so that script alone is data and every other is read as a script), each
+     `<script` with Next's attributes (`async`, `id`, `noModule`, and `src` only as `/` and a
+     `.js` file the export holds, so no other script is fetched and no folder, stylesheet or
+     payload runs as one: the host serves a folder's `index.html` to a script's fetch and sends no
+     `nosniff`, and a missing file or another spelling of a path fails too) or the JSON-LD's
+     `type` (only `application/ld+json`, so that script alone is data and every other is read as a
+     script), each
      double-quoted and each attribute once (in any case: the browser keeps the first and drops the
      rest, so a second `type` could make a running script look like JSON), parted by HTML's
      whitespace, then `>`, a body, and the first `</script>`. The body may open nothing the
@@ -167,7 +175,8 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      reference, tag or comment (`&quot;`, `<!--`, `<g>`), and any script in an SVG or XML file,
      which an XML parser reads. Today's export writes 319 bare scripts (Next's payload), 233 loaders
      with `src` and 27 JSON-LD ones, all in pages, none with an `&` or any `<` in its body, none
-     naming an attribute twice; every `src` is a `.js` file under `/_next/static/chunks/` and every
+     naming an attribute twice; every `src` is a `.js` file the export holds, under
+     `/_next/static/chunks/` (29 of them), and every
      `type` is `application/ld+json`. Its cost: a page can hand-write no other script form, nor a
      body with such a `<` (`a<b` is written `a < b`), and an SVG no script; none does.
    - **Markup that runs, rebases or embeds its links (`MOVES`):** in a page, an SVG or XML, a
@@ -176,8 +185,8 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      URL fails outright, in the text or any of its spellings, whatever it names. Each runs, resolves
      or holds a link the pairs cannot see: a handler joins onto an allowed string
      (`onclick='location="…/tree/main/x"+"/gone.md"'`), a `<base>` set to one makes a relative link
-     a path of the tree (`<a href="openspec/specs">`), a `srcdoc` is a whole document whose
-     references the browser decodes twice (`git&amp;#104;ub.com`), a stylesheet transforms the
+     a path of the tree (`<a href="openspec/specs">`), an `srcdoc` attribute is a whole document,
+     with its own `<base>`, handlers and scripts the check does not read, a stylesheet transforms the
      document, and a `data:` URL is a whole document, base64 or not. Today's markup has none of the
      seven, so each is refused rather than read. Bundles and payloads are not held to it: React DOM
      holds `<base`, `xml:base`, handlers and `javascript:`, and the bundles 85 `data:` texts.
@@ -185,13 +194,17 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      host names for every text it serves (`text/html`, `text/plain`, `text/css` and
      `application/javascript`, each `charset=utf-8`, checked live) but SVG and XML, which name their
      own. A file of a kind outside `KINDS` fails (an `.xhtml` page would be markup read as prose),
-     as does one with a UTF-16 byte order mark, which overrides the host's charset, and markup that
-     declares another encoding (`<?xml … encoding=`): a browser would read text from its bytes that
-     the check does not. Today's export holds no kind but those `KINDS` names, no byte order mark,
-     and one declaration, `sitemap.xml`'s UTF-8. Its cost: a new kind of file is named in `KINDS`
-     first.
+     as does one with a UTF-16 byte order mark, which overrides the host's charset, any text (every
+     kind but the images, `.png` and `.ico`) holding a NUL byte, and markup that declares another
+     encoding (`<?xml … encoding=`): a browser would read text from its bytes that the check does
+     not. A NUL is how UTF-16 or UTF-32 with no byte order mark spells every ASCII character, and
+     an SVG's or XML's sniffing reads such bytes in that encoding (`3C 00 3F 00` as UTF-16LE,
+     `00 3C 00 3F` as BE), whatever it declares; so the rule fails closed rather than naming each
+     encoding. Today's export holds no kind but those `KINDS` names, no byte order mark, no NUL in a
+     text, and one declaration, `sitemap.xml`'s UTF-8. Its cost: a new kind of file is named in
+     `KINDS` first.
    - **Today's export:** 114 files hold 297 allowed strings between a pair, and nothing else
-     names the repository, GitHub or a tree route (988 findings with no string allowed); no
+     names the repository, GitHub or a tree route (992 findings with no string allowed); no
      literal naming one is joined after. Of the 297: 147 between plain quotes (135 of `SITE`'s
      strings, 10 of the layout bundle's parts after the URL, core-js's 2), 92 between `\"`, 54
      between `\\\"`, 2 between `>` and `<` (the fine print's surface and the clone command) and
@@ -206,9 +219,13 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      - GitHub's routes that name no path are no needles, since the site has pages named like
        some (`/wiki/`, whose chunk is `app/wiki/page-….js`);
      - a route client code fetches is not in the export;
-     - a `<base>`, handler, `javascript:` or `data:` URL a script makes in the browser is not
-       read (React DOM's own code holds them), save a literal it joins onto, which
-       `joinedAfter` fails;
+     - a `<base>`, handler, `srcdoc`, `innerHTML`, `javascript:` or `data:` URL a script makes in
+       the browser is not refused, as markup's are (React DOM's own code holds them): the check
+       reads what the script's text spells (`spellings`, so a reference it writes is read at any
+       depth) and fails a literal it joins onto (`joinedAfter`), but not what the made element
+       then resolves or runs (a relative link under a `<base>` it sets, a script in an `srcdoc`);
+     - a reference outside the ones `spellings` decodes (`&period;`, `&sol;`), written by a script
+       into `innerHTML` or an `srcdoc`, is not decoded: markup itself may hold none (`UNREAD`);
      - a link a script reads from the page and builds on (`a.href + "/x"`, or an element a
        script names by its `id`) is not read: the check reads a script's literals, not what it
        takes from the document;
@@ -219,13 +236,17 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      page, a payload and a plain file, must count as the model says (58,081 pairs of sides, and
      every run of up to four backslashes before a quote on each side); so must every ASCII character
      and five others as either side. Reviews 6322497658's and 6322825977's cases, every earlier
-     round's refused link, every spelling, every join, each of `MOVES` and of `UNREAD` in each
-     markup kind and spelling (and none in a bundle, payload or prose), each script form the build
-     writes and each it does not (reviews 6078zd's, 6078ze's and 6078zf's among them), every escape
-     a script, JSON or a stylesheet reads, each refused kind and encoding, core-js and the builder's
+     round's refused link, each decoding alone and nested under each other (review 6078zg's
+     bundle style and `srcdoc` literals among them) and a text past the bound, every join, each of
+     `MOVES` and of `UNREAD` in each markup kind and spelling (and none in a bundle, payload or
+     prose), each script form the build writes and each it does not (reviews 6078zd's to 6078zg's
+     among them: a `src` naming a folder, a `.js.html`, a missing file or another spelling of a
+     bundle's path), every escape a script, JSON or a stylesheet reads, each refused kind and
+     encoding (UTF-16 with no byte order mark, LE and BE, among them), core-js and the builder's
      grammar each have a case. Each change to `PAIRS` (each character added to a side, each removed,
-     the quote replaced) fails a test (662 of 662), as does each of the check's mutations (156 of
-     156).
+     the quote replaced) fails a test (662 of 662), as did each of the check's mutations at
+     3548b6b5e (156 of 156) and does each of review 6078zg's rules removed or widened (7 of 7: the
+     `src` hold, each decoding, the bound, the NUL rule, and the NUL rule taking images).
    - **Where it runs:**
      - in the `site` job on every PR (decision 4), on today's tree, after the site's tests;
      - in the dry run's checks job after the manifest is applied (`git rm`/`git mv`, so the
