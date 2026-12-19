@@ -359,7 +359,9 @@ nothing reports or answers again once every computer is revoked and no hand-off'
 in the backup (`Runs.fenced`, review 6096h; `restore.test.ts`); its conversation's next input
 then runs, at a computer paired again or on the owner's plan, and no authority of the backup's
 comes back (`device-run.test.ts`, `place-unattended.test.ts`). `r5r.md`'s line that runs live at
-E need no fence is corrected to this (review 6096i). Gone: `#atLimit`'s correlated `NOT EXISTS`
+E need no fence is corrected to this (review 6096i). Found and left to its own PR: after a
+migration the old schema's generation is still served to exports (`backup.ts`, review 6096j),
+fixed in #6127 (`untangle/export-after-migrate`). Gone: `#atLimit`'s correlated `NOT EXISTS`
 over the runs, `#hold`, `#lift`, `heldSubject`, `VENDOR_BUSY`, `VENDOR_HOLDS` (each with one
 reader left, inlined), `Notices.saidGone`, the host's `noticeOutdated` and `noticeSaidGone`,
 `Egress.limitOf` and the run host's `limitOf`; the call-site deny-list guard shrinks to holding
