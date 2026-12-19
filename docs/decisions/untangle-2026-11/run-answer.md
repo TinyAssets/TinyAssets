@@ -46,7 +46,8 @@ three. A final message stopped by the output cap is owed below.
    is ever posted. A blank result is no answer because its asker gets nothing; `NO_REPLY` is a
    run's way to say nothing.
    - A quit device run that exited 0 now fails `device_quit`, as the module header said it did.
-   - A no-answer run lifts no vendor limit: the vendor served no answer.
+   - A no-answer run ends no vendor limit and lets go no notice: #6096's `#standing` ends
+     them for a `succeeded` run alone, and the vendor served no answer.
    - The app words `no_answer` (`doors/app/app.js` `RUN_ENDED`; `view.js` maps no codes).
 2. **The cut keeps the event's shape.** `fitted` cuts the strings over a cap to their first
    `cap` units, the largest cap that fits (binary search), never splitting a surrogate pair,
@@ -73,5 +74,7 @@ three. A final message stopped by the output cap is owed below.
   stop reason belongs in pi.json's `deferred`; and whether each CLI exits before its stdout
   drains, which drops a long answer's tail as the test harness's fake CLI did (it fails
   `no_answer` now) (`untangle/run-answer-length`).
-- [ ] #6096 (`untangle/vendor-limit-move-2`) edits the same settle in `runs.ts` `events`:
-  whichever of it and this branch merges second keeps `ending` as the settle's one rule.
+- [x] #6096 (`untangle/vendor-limit-move-2`, c475aa79c) merged first; this branch merged it
+  and keeps `ending` as the settle's one rule, with #6096's held schedules (`Runs.held`)
+  and its notices let go by `#letGo` at a `succeeded` run's settle; its three tests whose
+  served runs posted no answer now post one (`answeredEnd`).
