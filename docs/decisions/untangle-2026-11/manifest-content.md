@@ -224,6 +224,12 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   regenerated from their sources), the named move of `SUSPENSIONS`, and the contract's three moves
   into `owner/`, which the dry run does not make: their importers' new paths are no removal, so no
   entry can name them yet. Research first, per area (untangle/manifest-apply-import).
+- [ ] The contract's three moves into `owner/`, each a move of a whole file nothing deletes, which
+  re-points every mention of its path in the files that resolve it (`repointed`): its importers'
+  imports and its own, the code and configs that stay, and the living docs whose paths a guard holds
+  (the limits audit's Where cells); history under a `keep`, `docs/decisions` among them, is left as
+  written (the limits audit's naming `contract/src/policy-document.ts` and `file-defaults.ts`, which
+  the limits guard's cutover check reads so; `untangle/manifest-apply-import`, with the moves).
 - [ ] The hold's anchored entries made exact: `deploy.ts`' routes, `h2` and handback code,
   `cloudflare.ts`, `canary.ts`, `alarm.ts`, `handed.ts`, `platform.json`, their tests and
   `scripts/canary_handles.json` (untangle/manifest-apply-hold).
