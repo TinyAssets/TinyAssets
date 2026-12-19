@@ -1,0 +1,31 @@
+/** Read the owner's export through the app, following each response's final cursor. */
+import { appPost } from "./support";
+
+export async function readExport(token: string, session: string | null) {
+  const lines: Record<string, unknown>[] = [];
+  let ask: Record<string, unknown> = {};
+  // The owner's lane may still be writing. Bound the wait as in the original door test.
+  for (let tries = 0; tries < 400; tries++) {
+    const response = await appPost("export", token, session, ask);
+    if (response.status !== 200) {
+      throw new Error(`export: ${response.status}`);
+    }
+    if (response.headers.get("Content-Type") !== "application/x-ndjson") {
+      throw new Error("expected a newline-delimited export");
+    }
+    const page = (await response.text()).trimEnd().split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    lines.push(...page.filter((line) => line.t !== "cursor"));
+    const last = page.at(-1)!;
+    if (last.t === "end") {
+      return lines;
+    }
+    if (last.t !== "cursor" || typeof last.cursor !== "string"
+        || typeof last.export_id !== "string") {
+      throw new Error("export response needs a cursor or end line");
+    }
+    ask = { cursor: last.cursor, export_id: last.export_id };
+    await new Promise((done) => setTimeout(done, 25));
+  }
+  throw new Error("export did not reach its end");
+}
