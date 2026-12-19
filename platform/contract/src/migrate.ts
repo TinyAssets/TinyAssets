@@ -49,6 +49,14 @@ export interface MigrationLock {
   readonly born: readonly string[];
 }
 
+/** How many of its migrations `sql`'s object has applied (`schema_version`); 0 before any. */
+export function appliedVersion(sql: Pick<SqlStorage, "exec">): number {
+  const made = sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND " +
+                          "name = 'schema_version'").toArray().length > 0;
+  return made ? sql.exec<{ version: number }>("SELECT version FROM schema_version").toArray()[0]
+    ?.version ?? 0 : 0;
+}
+
 /**
  * Apply every migration past the stored version; return the version now stored. Each
  * applied migration's digest is kept beside the version (`schema_digests`), and every start
@@ -68,8 +76,7 @@ export function migrate(store: MigrationStorage, migrations: readonly Migration[
   );
   sql.exec("CREATE TABLE IF NOT EXISTS schema_digests (version INTEGER PRIMARY KEY, " +
              "sha256 TEXT NOT NULL CHECK (length(sha256) = 64))");
-  const stored = sql.exec<{ version: number }>("SELECT version FROM schema_version").toArray();
-  const current = stored[0]?.version ?? 0;
+  const current = appliedVersion(sql);
   if (current > migrations.length) {
     throw new Error(
       `schema version ${current} is newer than this code's ${migrations.length}; refusing to run`,

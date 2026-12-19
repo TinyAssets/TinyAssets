@@ -190,15 +190,14 @@ import { Signins, signinsDoors } from "./signins";
 import { packagesDoors } from "./packages";
 import { Starter, starterDoors } from "./starter";
 import { carried } from "./starter-package";
-import { migrate } from "../../contract/src/migrate";
+import { appliedVersion, migrate } from "../../contract/src/migrate";
 import { Archive } from "./archive";
-import { MIGRATIONS } from "./schema";
+import { MIGRATIONS, unforwardable } from "./schema";
 import LOCK from "../migrations.json" with { type: "json" };
 import { Backups } from "./backup";
 import { OpenExports } from "./open-exports";
 import { ChangeLog } from "./changelog";
-import { ControlGate, objectKeeper } from "./control-gate";
-import { SqlKeeper } from "../../contract/src/control";
+import { ControlGate, keepControl, objectKeeper } from "./control-gate";
 import { storageFull, storageFullRefusal } from "./storage-full";
 import { Doorbell, type WakeSender } from "./wakes";
 import { serverUnreached } from "./network";
@@ -771,23 +770,22 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       if (this.#tombstone) {
         return;  // an erased owner: nothing is made here again
       }
-      await write(() => migrate(storage, MIGRATIONS, LOCK));
+      // Every unit that changes a row (not a quiet one) marks the owner changed for the nightly
+      // manifest, the start's own too.
+      this.#gate.onChange((sql) => this.#changed(sql, false));
+      // Across a migration a restore refuses (a non-null `FORWARD` entry), no generation from
+      // before it can stand as the owner any more: the unit that applies one marks, so such a
+      // generation stands `RESTORABLE_LIFE_S` from it (`backup.ts`). One a restore brings
+      // forward (null, so it changes no exported table) leaves them the owner: its unit is quiet.
+      const unit = unforwardable(appliedVersion(storage.sql)) === null
+        ? <T>(act: () => T) => this.#quiet(act) : write;
+      await unit(() => migrate(storage, MIGRATIONS, LOCK));
       // This code may be a new deploy's: its records and orders (`objectStarted`), and its
       // models read's code and source records, which a connection's blob is brought forward
       // to (`readCodeMoved`).
       await write(() => {
         objectStarted(storage.sql, this.#notices, clock());
         this.#connections.readCodeMoved(clock());
-      });
-      // From here on, a unit that writes (not a quiet one) marks the owner changed for the
-      // nightly manifest.
-      this.#gate.onChange((sql) => {
-        if (this.#backups.mark(sql)) {
-          // The first change since the last manifest: its job set again, once the unit is done.
-          queueMicrotask(() => {
-            this.#schedule.sync().catch(() => console.error("the schedule's sync failed"));
-          });
-        }
       });
       if (erasing(storage)) {
         // An erasure a crash cut short, from its recorded step: its alarm may be gone.
@@ -841,10 +839,25 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
 
   /**
    * A door's synchronous body as a quiet unit: it writes only what no export reads (an
-   * export's own row, a session's renewal), so it marks nothing changed (`gate.ts`).
+   * export's own row, a session's renewal), so it marks nothing changed (`gate.ts`), but
+   * for a changed control record its binding keeps, which marks at once (`keepControl`).
    */
   #quiet<T>(act: () => T): Promise<T> {
     return this.#gate.quiet(act);
+  }
+
+  /**
+   * The owner's rows changed, at a unit's end (the write gate's `onChange`) or at once (a
+   * changed control record, `keepControl`, in any unit): the owner marked changed
+   * (`Backups.mark`), and the schedule synced once the unit is done when that was the first
+   * change since the last manifest (its job set again) or the change is `due` on a lane.
+   */
+  #changed(sql: Pick<SqlStorage, "exec">, due: boolean): void {
+    if (this.#backups.mark(sql) || due) {
+      queueMicrotask(() => {
+        this.#schedule.sync().catch(() => console.error("the schedule's sync failed"));
+      });
+    }
   }
 
   /** A door's unit, then the one schedule synced from the rows it changed. */
@@ -1360,8 +1373,8 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
 
   /** The platform's gates as this object reads them (`control-gate.ts`), from `CONTROL`. */
   #control(): ControlGate {
-    return new ControlGate(this.env.CONTROL,
-                           objectKeeper(this.#storage, (unit) => this.#quiet(unit)));
+    return new ControlGate(this.env.CONTROL, objectKeeper(
+      this.#storage, (unit) => this.#quiet(unit), (sql) => this.#changed(sql, true)));
   }
 
   /**
@@ -1434,18 +1447,11 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     // The control record as the binder read it fresh (an account's, an inbound event's and
     // the import's bindings carry it): the object's one copy, whose tier numbers the files byte
     // quota and every run read, and whose sign-in switches every sign-in and run, written only
-    // when it changed.
+    // when it changed (`keepControl`): then the owner is changed at once, in this unit, before
+    // an export's in it picks a generation. A changed record is due on the lane: its first
+    // numbers, a new owner's seed waited for; its sign-in switches, a run held for a place.
     if (given.control !== undefined) {
-      const keeper = new SqlKeeper(this.#storage.sql);
-      const before = keeper.kept()?.text ?? null;
-      keeper.keep(given.control, clockMs());
-      // A changed record is due on the lane: its first numbers, a new owner's seed waited for;
-      // its sign-in switches, a run held for a place (rung by migration 38's triggers).
-      if (before !== given.control) {
-        queueMicrotask(() => {
-          this.#schedule.sync().catch(() => console.error("the schedule's sync failed"));
-        });
-      }
+      keepControl(this.#storage.sql, given.control, clockMs(), (sql) => this.#changed(sql, true));
     }
     return held;
   }
