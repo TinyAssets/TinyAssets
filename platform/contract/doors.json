@@ -883,13 +883,6 @@
       "answer": { "required": { "forgotten": { "type": "boolean" } }, "optional": {} }
     },
     {
-      "door": "grantForgetRevoked", "class": "reduce", "capability": null, "dropped": true,
-      "args": {
-        "refused": "invalid policy request", "required": { "clients": { "type": "array" } },
-        "optional": {}
-      }
-    },
-    {
       "door": "keyMint", "class": "work", "act": { "name": "access.grant" }, "capability": null,
       "args": {
         "refused": "invalid policy request",
@@ -897,7 +890,7 @@
           "key_id": { "type": "string" }, "name": { "type": "string" },
           "scopes": { "type": "array" }
         },
-        "optional": {}, "dropped": ["proposal"]
+        "optional": { "app": { "type": "string" } }, "dropped": ["proposal"]
       },
       "answer": {
         "required": {

@@ -50,27 +50,27 @@
  * just before it sends (`GrantReader.live`).
  *
  * The rows stay bounded without ever forgetting a fence. A row an agent or stamped work holds is
- * kept: it is what that work is checked against. A row the owner set is kept, and only the owner's
- * own act lifts a revoke:
+ * kept: it is what that work is checked against. A row the owner set is kept while it stands,
+ * and a revoke ends only so:
  * - An API key's revoked row is forgotten when the binder reports the directory deleted
  *   the key (`forgetKey`): a narrowing, since an API key with no row is refused, never
  *   recorded, so it needs no session.
- * - An MCP client's revoked row is forgotten only by the owner in its session
- *   (`forgetRevoked`, a widening the object receipts), never by time and never as a side
- *   effect of another change: no refresh-token lifetime bounds how long a pre-revoke
- *   credential lives. Even then the fence stays: every forgotten MCP revoke moves the
- *   owner-wide `grant_fences.mcp_through` (a schema trigger, so no path skips it), and an
- *   MCP client with no row is recorded only from a sign-in known to be after it.
+ * - An MCP client's revoke ends in one of two ways, never by time (no refresh-token lifetime
+ *   bounds how long a pre-revoke credential lives): the owner sets its grant again in its
+ *   session (`set`, a widening the object receipts), which keeps its fence (`revoked_at`); or
+ *   the revoked bound forgets its row as the oldest revoke past it (`evictRevoked`, below),
+ *   which moves the owner-wide `grant_fences.mcp_through` (a schema trigger, so no path skips
+ *   it). After either, only a sign-in after the revoke is admitted: an MCP client with no row
+ *   is recorded only from a sign-in known to be after the fence.
  * Any other row is exactly what its client's next verified call records again, so it is
  * free: past `maxFreeClients` the oldest free row goes, and a new client is never
  * refused. The owner's live set rows are bounded by `maxOwnerClients`, refused at the
  * owner's own `set` with the way out named (revoke one); a revoked row never counts there
  * (a revoked key never holds a live key's place). Revoked set rows are bounded
  * apart, by `maxOwnerClients` again: past it the oldest revoked row no agent or held
- * registration holds is forgotten, as `forgetRevoked` forgets it (an MCP client's moves the
- * owner-wide fence, so its pre-revoke credentials stay dead). A revoke, a narrowing that
- * must always land, is never refused. Rows agents and stamped work hold are bounded by
- * their own bounds.
+ * registration holds is forgotten (an MCP client's moves the owner-wide fence, so its
+ * pre-revoke credentials stay dead). A revoke, a narrowing that must always land, is never
+ * refused. Rows agents and stamped work hold are bounded by their own bounds.
  */
 import { HEX64 } from "../../contract/src/ids";
 import { Refusal } from "../../contract/src/refusal";
@@ -99,8 +99,6 @@ import { clock } from "./clock";
 
 const OUTSIDE_MODES: readonly string[] = Object.freeze(["full", "scoped", "revoked"]);
 const OUTSIDE_SOURCES: readonly string[] = Object.freeze(["mcp", "api_key"]);
-/** Clients one owner forget names at most. */
-const MAX_FORGET = 100;
 
 /**
  * `seenIntervalS`: a client's `last_seen` is coarse, so admission is a read most calls.
@@ -146,8 +144,8 @@ export type Client = {
   readonly first_seen: number;
   readonly last_seen: number;
   /**
-   * Which of `apps.json`'s vendors the client is, as its sign-in knew it (migration 4),
-   * or null; `vendor_verified` 1 when its CIMD host verified it.
+   * Which of `apps.json`'s vendors the client is, as its sign-in or its key's mint named it
+   * (migration 4), or null; `vendor_verified` 1 when its CIMD host verified it.
    */
   readonly vendor: string | null;
   readonly vendor_verified: number;
@@ -176,6 +174,12 @@ export interface GrantChange {
   readonly profile?: unknown;
   /** The owner's agent the client is; omitted, the grant keeps its own (a new one, `main`). */
   readonly agent?: unknown;
+  /**
+   * The `apps.json` app the client is, as the owner names it (a key's mint: the app the key is
+   * for), unverified: written with the grant's first row and kept, as a sign-in's is; a set
+   * naming one for a row that is there already is refused.
+   */
+  readonly vendor?: unknown;
 }
 
 /**
@@ -208,6 +212,14 @@ export function scopes(value: unknown): Scope[] {
                       `a grant's scopes are at most ${GRANT_LIMITS.maxScopesBytes} bytes of JSON`);
   }
   return value as Scope[];
+}
+
+/** `id`, when it is one of `apps.json`'s apps: the only vendor a grant records. */
+function appId(id: unknown): string {
+  if (typeof id !== "string" || !appList().some((app) => app.id === id)) {
+    throw new Refusal("invalid", "a client's vendor is one of apps.json's");
+  }
+  return id;
 }
 
 /** `_outside_client`: a verified client is 64 hex, from an MCP client or an API key. */
@@ -271,8 +283,8 @@ export class Grants {
   admit(client: string, source: string, authenticatedAt: number | null, now: number,
         vendor: Vendor | null = null): Grant {
     outsideClient(client, source);
-    if (vendor !== null && !appList().some((app) => app.id === vendor.id)) {
-      throw new Refusal("invalid", "a client's vendor is one of apps.json's");
+    if (vendor !== null) {
+      appId(vendor.id);
     }
     const sql = this.#sql;
     return this.#storage.transactionSync(() => {
@@ -303,7 +315,7 @@ export class Grants {
         sql.exec("UPDATE outside_clients SET last_seen = ? WHERE client = ?", now, client);
       }
       if (row !== undefined && row.vendor === null && vendor !== null) {
-        // A row recorded before its sign-in named its vendor (an API key's never does).
+        // A row recorded before its sign-in named its vendor.
         sql.exec("UPDATE outside_clients SET vendor = ?, vendor_verified = ? WHERE client = ?",
                  vendor.id, vendor.verified ? 1 : 0, client);
       }
@@ -376,26 +388,30 @@ export class Grants {
 
   /**
    * The owner's connected AI apps, by vendor (`agents_list`'s `apps`): each of `apps.json`'s
-   * apps, connected when a live MCP grant names it, with how many and when last seen; and,
-   * when there are any, the live MCP grants no app matched, as one line. Bounded by the
-   * apps, not the grants. A read.
+   * apps, connected when a live grant names it (a sign-in's, or a key the owner made for it),
+   * with how many and when last seen; and, when there are any, the live signed-in (MCP)
+   * clients no listed app matched, as one line. A key for no app, or for an app no longer
+   * listed, is the owner's own: no app's, and no signed-in client's. Bounded by the apps and
+   * the vendors the grants name. A read.
    */
   apps(): ConnectedApp[] {
-    const rows = this.#sql.exec<{ vendor: string | null; n: number; verified: number;
-                                  seen: number }>(
-      "SELECT vendor, count(*) AS n, max(vendor_verified) AS verified, max(last_seen) AS seen " +
-      "FROM outside_clients WHERE source = 'mcp' AND mode != 'revoked' GROUP BY vendor")
+    const rows = this.#sql.exec<{ vendor: string | null; mcp: number; n: number;
+                                  verified: number; seen: number }>(
+      "SELECT vendor, source = 'mcp' AS mcp, count(*) AS n, max(vendor_verified) AS verified, " +
+      "max(last_seen) AS seen FROM outside_clients " +
+      "WHERE mode != 'revoked' AND (source = 'mcp' OR vendor IS NOT NULL) GROUP BY vendor, mcp")
       .toArray();
-    const by = new Map(rows.map((row) => [row.vendor, row]));
     const listed: ConnectedApp[] = appList().map((app) => {
-      const row = by.get(app.id);
-      return { id: app.id, name: app.name, connected: row !== undefined,
-               connections: row?.n ?? 0, verified: row !== undefined && row.verified === 1,
-               last_used: row === undefined ? null : iso(row.seen),
+      const mine = rows.filter((row) => row.vendor === app.id);
+      const seen = Math.max(0, ...mine.map((row) => row.seen));
+      return { id: app.id, name: app.name, connected: mine.length > 0,
+               connections: mine.reduce((sum, row) => sum + row.n, 0),
+               verified: mine.some((row) => row.verified === 1),
+               last_used: mine.length === 0 ? null : iso(seen),
                connect_url: connectUrl(app.id) };
     });
-    const other = rows.filter((row) => row.vendor === null
-                                       || !appList().some((app) => app.id === row.vendor));
+    const other = rows.filter((row) => row.mcp === 1 && (row.vendor === null
+                                       || !appList().some((app) => app.id === row.vendor)));
     const others = other.reduce((sum, row) => sum + row.n, 0);
     if (others > 0) {
       listed.push({ id: null, name: "Other apps", connected: true, connections: others,
@@ -406,8 +422,8 @@ export class Grants {
   }
 
   /**
-   * Which of `apps.json`'s vendors a client is, as its sign-in knew it, and whether its CIMD
-   * host verified it; null when its sign-in named none. A read.
+   * Which of `apps.json`'s vendors a client is, as its sign-in or its key's mint named it, and
+   * whether its CIMD host verified it; null when neither named one. A read.
    */
   vendor(client: string): Vendor | null {
     const row = this.#row(client);
@@ -460,6 +476,7 @@ export class Grants {
       throw new Refusal("invalid", `a grant's profile is one of ${CLIENT_PROFILES.join(", ")}`);
     }
     const asked = change.agent === undefined ? undefined : agentId(change.agent);
+    const vendor = change.vendor === undefined ? null : appId(change.vendor);
     const sql = this.#sql;
     return this.#storage.transactionSync(() => {
       const row = this.#row(client);
@@ -468,6 +485,9 @@ export class Grants {
       }
       if (row !== undefined && row.source !== source) {
         throw new Refusal("refused", "outside client source changed");
+      }
+      if (row !== undefined && vendor !== null) {
+        throw new Refusal("refused", "a client's app is named with its first row, never after");
       }
       const live = row?.owner_set === 1 && row.mode !== "revoked";
       if (mode !== "revoked" && !live && this.#liveSet() >= GRANT_LIMITS.maxOwnerClients) {
@@ -487,15 +507,15 @@ export class Grants {
       const named = name === "" ? row?.name ?? "" : name;
       sql.exec(
         "INSERT INTO outside_clients (client, source, mode, scopes, generation, revision, " +
-          "revoked_at, name, first_seen, last_seen, owner_set, profile, agent) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?) " +
+          "revoked_at, name, first_seen, last_seen, owner_set, profile, agent, vendor) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?) " +
           "ON CONFLICT (client) DO UPDATE SET mode = excluded.mode, scopes = excluded.scopes, " +
           "profile = excluded.profile, agent = excluded.agent, " +
           "generation = excluded.generation, revision = excluded.revision, " +
           "revoked_at = excluded.revoked_at, owner_set = 1, " +
           "name = CASE WHEN excluded.name = '' THEN name ELSE excluded.name END",
         client, source, mode, canonical(held), generation, revision, revokedAt, name, now, now,
-        profile, agent,
+        profile, agent, vendor,
       );
       // The receipt's digest names the set whole, so a rename's differs from a set that
       // changes nothing; its generation is the authority's.
@@ -510,19 +530,23 @@ export class Grants {
     });
   }
 
-  /** Drop one revoked row nothing holds, receipted; the schema moves the MCP fence. */
-  #forget(row: Stored, sessionId: string | null, now: number): void {
+  /**
+   * Drop one revoked row nothing holds, receipted; the schema moves the MCP fence. No session
+   * makes it: the binder's word or the bound does. An agent's hold needs no check here: every
+   * revoke removes an API key's agents (`clientGone`), the bound passes only rows no agent
+   * holds, and the schema refuses deleting one an agent holds (`outside_clients_kept`). A held
+   * registration can outlast a revoke (a restore's fence revokes without ending cards).
+   */
+  #forget(row: Stored, now: number): void {
     if (row.mode !== "revoked") {
       throw new Refusal("refused", "only a revoked grant is forgotten; revoke it first");
     }
-    if (row.agents > 0 || row.held > 0) {
-      throw new Refusal("refused", "an agent or a held registration still holds this " +
-                        "client's grant");
+    if (row.held > 0) {
+      throw new Refusal("refused", "a held registration still holds this client's grant");
     }
     this.#sql.exec("DELETE FROM outside_clients WHERE client = ?", row.client);
     this.#policy.receipt("outside_grant", {
-      session_id: sessionId, request_digest: policyDigest({ client: row.client,
-                                                           mode: "forgotten" }),
+      session_id: null, request_digest: policyDigest({ client: row.client, mode: "forgotten" }),
       generation: 0, rule: row.client, decision: "forgotten", outcome: "committed",
     }, now);
   }
@@ -531,7 +555,8 @@ export class Grants {
    * Forget a revoked API key's row once the binder has deleted the key from the owner
    * directory (so call it only then). A narrowing: a key with no row is refused, never
    * recorded, so the owner's account makes it without a session. An MCP client's revoke
-   * is lifted only by the owner in its session (`forgetRevoked`).
+   * ends only by the owner setting its grant again (`set`) or by the revoked bound
+   * (`evictRevoked`).
    */
   forgetKey(clientId: unknown, now: number): { client: string; forgotten: boolean } {
     const client = outsideClient(clientId, "api_key");
@@ -541,45 +566,14 @@ export class Grants {
         return { client, forgotten: false };
       }
       if (row.source !== "api_key") {
-        throw new Refusal("refused",
-                          "only the owner, in its session, forgets an MCP client's revoke");
+        throw new Refusal("refused", "an MCP client's revoke ends only by the owner setting " +
+                          "its grant again, or by the revoked bound");
       }
-      this.#forget(row, null, now);
+      this.#forget(row, now);
       return { client, forgotten: true };
     });
   }
 
-  /**
-   * The owner, in its session, forgets revoked clients, one or many, to make room under
-   * its bound: a widening, receipted per client. An MCP client forgotten may come back
-   * only from a sign-in after its revoke (`grant_fences`); an API key's, not at all.
-   */
-  forgetRevoked(session: LiveSession, clients: unknown, now: number):
-      { forgotten: string[]; mcp_fence: number } {
-    proven(session, "session");
-    if (!Array.isArray(clients) || clients.length < 1 || clients.length > MAX_FORGET
-        || new Set(clients).size !== clients.length) {
-      throw new Refusal("invalid", `forget names 1 to ${MAX_FORGET} distinct outside clients`);
-    }
-    const ids = clients.map((client) => outsideClient(client));
-    return this.#storage.transactionSync(() => {
-      const forgotten: string[] = [];
-      for (const client of ids) {
-        const row = this.#row(client);
-        if (row !== undefined) {
-          this.#forget(row, session.hash, now);
-          forgotten.push(client);
-        }
-      }
-      return { forgotten, mcp_fence: this.#sql.exec<{ mcp_through: number }>(
-        "SELECT mcp_through FROM grant_fences").one().mcp_through };
-    });
-  }
-
-  /**
-   * `outside_revoke`, a narrowing: revoke one client's grant now, never refused for a
-   * bound. A client with no grant has nothing to revoke; a revoked one stays as it is.
-   */
   /** The owner's live set rows: what `maxOwnerClients` bounds at a set. */
   #liveSet(): number {
     return this.#sql.exec<{ n: number }>(
@@ -602,7 +596,7 @@ export class Grants {
       "SELECT * FROM outside_clients WHERE owner_set = 1 AND mode = 'revoked' AND agents = 0 " +
         "AND held = 0 ORDER BY revoked_at, client LIMIT ?", over).toArray();
     for (const row of rows) {
-      this.#forget(row, null, now);
+      this.#forget(row, now);
     }
     return rows.map((row) => row.client);
   }
@@ -623,6 +617,10 @@ export class Grants {
     return clients;
   }
 
+  /**
+   * `outside_revoke`, a narrowing: revoke one client's grant now, never refused for a
+   * bound. A client with no grant has nothing to revoke; a revoked one stays as it is.
+   */
   revoke(clientId: unknown, now: number):
       { client: string; revoked: boolean; generation: number; revision: number } {
     const client = outsideClient(clientId);
@@ -648,9 +646,6 @@ export class Grants {
 
 export interface ClientRequest {
   readonly client: string;
-}
-export interface ForgetRequest {
-  readonly clients: string[];
 }
 
 // -- THE DOORS: the `grants` rows' handlers (`owner/doors.json`) ----------------------------------
@@ -833,21 +828,6 @@ export const grantsDoors = Object.freeze({
       const { client } = revokeClient(o, apiKeyOrigin(key).client);
       const revokedAt = o.grants.list().find((each) => each.client === client)!.revoked_at!;
       return { key_id: key, revoked_at_ms: Math.round(revokedAt * 1000) };
-    });
-  },
-  /**
-   * The owner, in its session, forgets revoked clients to make room under its bound: a
-   * widening, so it is the only act that lifts an MCP revoke, and even then a forgotten
-   * MCP client comes back only from a sign-in after the revoke (`grants.ts`).
-   */
-  grantForgetRevoked(o: GrantsDoorNeeds, { session, r }: Call<ForgetRequest, "session">):
-      { forgotten: string[]; mcp_fence: number } {
-    return o.storage.transactionSync(() => {
-      const forgot = o.grants.forgetRevoked(session, r["clients"], clock());
-      for (const client of forgot.forgotten) {
-        o.keys.forgotten(client);
-      }
-      return forgot;
     });
   },
 });
