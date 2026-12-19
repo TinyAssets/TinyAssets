@@ -1205,6 +1205,23 @@ describe("a restore cut short", () => {
     expect(await countersOf(stub)).toEqual(counters);
   });
 
+  it("takes no piece past its call's pass: a clock past its end stops the step after the " +
+     "piece under way, and the next call goes on", async () => {
+    const { o, gen, ns } = await source();
+    const stub = await lose(o);
+    const files = gateFor(env.FILES_GATE, ns);
+    await stub.restoreBegin(platform(o.name), { namespace: ns, gen: gen.gen });
+    await files.arm("getManifestPart", { hold: "before" });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    const cut = stub.restoreStep(platform(o.name));
+    await files.held("getManifestPart");
+    // An hour on while a part is read, far past any one call's pass: it takes no more.
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await files.release("getManifestPart");
+    expect(await cut).toMatchObject({ step: "index", done: false });
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done" });
+  });
+
   it("ends the same when two run at once, and refuses a second begin once done", async () => {
     const { o, gen, ns, rows } = await source();
     const stub = await lose(o);
@@ -1460,6 +1477,25 @@ describe("a restore into a live owner", () => {
       .inline!)).toContain(PLAIN);
     expect((await stub.restoreSource(platform(o.name))).restore).toBeNull();
     expect(Object.keys(await laneJobs(stub)).length).toBeGreaterThan(0);
+  });
+
+  it("carries the pin's fresh generation on for one short pass a call, as the kit asks it " +
+     "again: a clock past the pass's end stops it unwritten, the owner held", async () => {
+    const { o, gen, ns } = await source();
+    const files = gateFor(env.FILES_GATE, ns);
+    await files.arm("putManifestPart", { hold: "before" });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    const first = pinOf(o.stub, o.name, gen.gen);
+    await files.held("putManifestPart");
+    // An hour on while a part is out, far past any one call's pass: it takes no more.
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await files.release("putManifestPart");
+    const hold = await first;
+    expect(hold).toMatchObject({ step: "pinned", written: false });
+    expect(await sqlIn(o.stub, "SELECT state FROM owner_backups WHERE gen = ?", hold.fresh))
+      .toEqual([{ state: "writing" }]);
+    expect(await pinnedTo(o.stub, o.name, gen.gen))
+      .toMatchObject({ written: true, fresh: hold.fresh });
   });
 
   it("answers when the hold began, the pin's time, through the wipe and the begin",

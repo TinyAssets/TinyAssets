@@ -301,7 +301,7 @@ async function runsWindow(data = RUNS_DATA) {
     globalThis.view = view;
     BrowserWindow.getAllWindows()[0].webContents.send("desktop:changed");
   }, { ...SIGNED_IN, device: { state: "paired", name: "Laptop", link: { kind: "online" },
-                               install: "proven", kept: true, mine: true } });
+                               install: "proven", mine: true } });
   const section = shownPage.locator("section", { hasText: "Paired as Laptop." });
   await section.waitFor();
   return { launched, section };

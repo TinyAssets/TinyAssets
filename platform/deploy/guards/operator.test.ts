@@ -6,9 +6,13 @@
  * account with no operator queue each a loud stop. The doors' half is
  * `doors/test/operator.test.ts`.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { keyring } from "../../ci/fixtures";
+import { PLATFORM } from "../../ci/paths";
 import { parseRing } from "../../contract/src/envelope";
 import {
   answerKey, answerOf, macHolds, type OperatorMessage, operatorMessage,
@@ -108,6 +112,28 @@ describe("the kit's operator message", () => {
       `${WAIT_MS / 1000} s: if it is in the dead-letter queue ` +
       `${OPERATOR_NAMES.dead_letter_queue}, they gave up on it`));
     expect(fake.reads).toHaveLength(WAIT_MS / POLL_MS);
+  });
+
+  it("waits longer for a restore call's answer than the owner takes to give one", () => {
+    // Read as text: the kit may not import the owner's sources.
+    const constant = (file: string, name: string): number => {
+      const found = new RegExp(`const ${name} = ([\\d_]+);`)
+        .exec(readFileSync(join(PLATFORM, "owner", "src", file), "utf8"));
+      if (found === null) {
+        throw new Error(`${name} is not a plain number in owner/src/${file}`);
+      }
+      return Number(found[1]!.replaceAll("_", ""));
+    };
+    // The budgets, not the worst case: a restore's step or pin takes new work for its own
+    // pass, or the pin joins a lane's pass under way instead, counted as if both ran; a lane's
+    // pass budgets `LANE_HUNG_S` with its last outside call, and the call's own last step is
+    // budgeted the same allowance for one call (`LANE_CALL_MS`). Nothing bounds the backups
+    // lane's R2 calls to it (a burst is several puts, none under `inTime`), and the pin's
+    // calls before its pass (`ownGeneration`, `holdNamespace`) are not counted.
+    const pass = constant("restore.ts", "RESTORE_PASS_MS");
+    const hungMs = constant("schedule.ts", "LANE_HUNG_S") * 1000;
+    const callMs = hungMs - constant("schedule.ts", "LANE_PASS_S") * 1000;
+    expect(pass + hungMs + callMs).toBeLessThanOrEqual(WAIT_MS);
   });
 
   it.each([
