@@ -18,7 +18,6 @@ import {
   type ListingRead, listingRead, source as gatewaySource, URL_MAX,
 } from "../../contract/src/egress-scope.ts";
 import { HEX64 } from "../../contract/src/ids.ts";
-import { RUN_FALLBACKS } from "../../contract/src/limits.ts";
 import { MODEL_ID as MODEL_PATTERN } from "../../contract/src/model-record.ts";
 import {
   type EngineEvents, type EventMatcher, PATTERN_FLAGS,
@@ -2138,15 +2137,16 @@ function routersSpec(check: ReturnType<typeof checker>, value: unknown): readonl
 /**
  * A gateway source's `fallbacks` (`schema.ts` `Fallbacks`): a body field that every API it
  * speaks lists fallbacks in, so whichever its run's model speaks, the gateway meters a call
- * by the model that served it; how many ids it takes, within what the sandbox and the
- * gateway accept (`RUN_FALLBACKS`); and the vendor's page.
+ * by the model that served it; and how many ids it takes, whatever the vendor's page (`cite`,
+ * read on `read`) documents in its own words (`said`): a vendor limit, no bound of the
+ * platform's.
  */
 function fallbacksSpec(check: ReturnType<typeof checker>, value: unknown,
                        sealed: Source): Fallbacks {
   const fields = check.keys(value, "fallbacks", ["path", "most", "said", "cite", "read"]);
   const most = fields["most"];
-  if (!Number.isSafeInteger(most) || (most as number) < 1 || (most as number) > RUN_FALLBACKS) {
-    check.fail(`fallbacks.most is a whole number from 1 to ${RUN_FALLBACKS}`);
+  if (!Number.isSafeInteger(most) || (most as number) < 1) {
+    check.fail("fallbacks.most is a whole number of 1 or more");
   }
   const path = check.strings(fields["path"], "fallbacks.path", BODY_KEY, 4);
   const listed = (api: string) => (apiRules(api)?.fallbacks ?? []).some((each) =>

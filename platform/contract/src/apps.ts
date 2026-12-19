@@ -16,6 +16,10 @@
  *   taken only when its `client_name` names a `dcr` app and every one of its `redirect_uris`
  *   is that app's: an approval under a vendor's name sends codes only to that
  *   vendor. A `dcr` app with no redirects recorded has dynamic registration off.
+ * - **Key** (`registration: "key"`): an app whose client never signs in and reaches the door
+ *   by an API key the owner makes for it; the mint names the app (`keyMint`'s `app`), which
+ *   files the key's grant under it (`owner/src/grants.ts` `apps`). Nothing of it is matched at
+ *   a sign-in, so its `match` is empty.
  * - **Connect** (`connectUrl`): the app's anchor on the connect page (`identity.ts`
  *   `APPS_PAGE`), which the doors build from this file and serve on their own host
  *   (`doors/src/pages.ts` `appsPage`), so it shows that host's MCP door and the current steps;
@@ -58,7 +62,7 @@ export interface App {
   readonly id: string;
   readonly name: string;
   readonly surfaces: readonly string[];
-  readonly registration: "cimd" | "dcr";
+  readonly registration: Registration;
   readonly match: { readonly hosts: readonly string[]; readonly names: readonly string[];
                      readonly redirects: readonly string[] };
   readonly connect: AppConnect;
@@ -67,6 +71,11 @@ export interface App {
   /** Its surfaces' documented cuts of a server's instructions; none where none is. */
   readonly cuts: readonly InstructionsCut[];
 }
+
+/** How an app's client reaches the door: a sign-in by CIMD or by DCR, or a key. */
+export type Registration = "cimd" | "dcr" | "key";
+
+const REGISTRATIONS: readonly Registration[] = Object.freeze(["cimd", "dcr", "key"]);
 
 export interface Apps {
   readonly apps: readonly App[];
@@ -226,8 +235,9 @@ export function checkedApps(value: unknown = raw): Apps {
     if (!ID.test(id)) {
       throw new Error(`apps.json: ${where}.id is lower-case letters, digits and -`);
     }
-    if (app["registration"] !== "cimd" && app["registration"] !== "dcr") {
-      throw new Error(`apps.json: ${id}.registration is cimd or dcr`);
+    const registration = app["registration"] as Registration;
+    if (!REGISTRATIONS.includes(registration)) {
+      throw new Error(`apps.json: ${id}.registration is ${REGISTRATIONS.join(", ")}`);
     }
     const match = app["match"];
     if (!keyed(match, ["hosts", "names", "redirects"])) {
@@ -250,13 +260,17 @@ export function checkedApps(value: unknown = raw): Apps {
       throw new Error(`apps.json: ${id}.connect.steps names at least one step`);
     }
     const surfaces = texts(app["surfaces"], `${id}.surfaces`);
+    const matched = Object.freeze({ hosts: texts(match["hosts"], `${id}.match.hosts`, HOST),
+                                    names: texts(match["names"], `${id}.match.names`, NAME),
+                                    redirects: redirectPatterns(match["redirects"], id) });
+    if (registration === "key" && Object.values(matched).some((list) => list.length > 0)) {
+      throw new Error(`apps.json: ${id}.match is empty: a key app never signs in`);
+    }
     return Object.freeze({
       id, name: text(app["name"], `${id}.name`, APP_NAME_MAX),
       surfaces,
-      registration: app["registration"],
-      match: Object.freeze({ hosts: texts(match["hosts"], `${id}.match.hosts`, HOST),
-                             names: texts(match["names"], `${id}.match.names`, NAME),
-                             redirects: redirectPatterns(match["redirects"], id) }),
+      registration,
+      match: matched,
       connect: Object.freeze({
         ...(connect["link"] === undefined ? {}
           : { link: withDoor(https(connect["link"], `${id}.link`), true) }),

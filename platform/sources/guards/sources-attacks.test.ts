@@ -356,11 +356,12 @@ describe("an owner's record's fields the seal does not carry", () => {
   // are of `"` and a backslash, two characters each, made distinct by writing the index in
   // binary in the two. The name (`TEXT_MAX`) and the fallbacks' `said` (`REASON_MAX`) are of
   // lone surrogates, which both admit and `JSON.stringify` writes as six (`\ud800`). A number
-  // is at most 25 characters as `Number::toString` writes it: 17 digits under `0.00000`. A
-  // canonical URL is ASCII and percent-encodes `"`, so it never escapes; a path key is plain.
-  // The longest fallbacks path an API lists (`contract/src/api-rules.ts`) is Anthropic
-  // Messages' `fallbacks`, so the record speaks it. The tests below hold each count and length
-  // as the check's most: one more is refused.
+  // is at most 25 characters as `Number::toString` writes it: 17 digits under `0.00000`; a
+  // whole one (the fallbacks' `most`) 16, `Number.MAX_SAFE_INTEGER`. A canonical URL is ASCII
+  // and percent-encodes `"`, so it never escapes; a path key is plain. The longest fallbacks
+  // path an API lists (`contract/src/api-rules.ts`) is Anthropic Messages' `fallbacks`, so the
+  // record speaks it. The tests below hold each count and length as the check's most: one more
+  // is refused.
   const PATTERN = 200;
   const escaped = (count: number, chars: number, from = 0) => Array.from({ length: count },
     (_, at) => (from + at).toString(2).padStart(chars, "0").replaceAll("0", '"')
@@ -379,7 +380,8 @@ describe("an owner's record's fields the seal does not carry", () => {
               cite: url(URL_MAX) },
     listing: { url: url(URL_MAX), rows: keys(), id: keys(), score: keys(), cite: url(URL_MAX) },
     routers: Array.from({ length: ROUTERS_MAX }, () => router),
-    fallbacks: { path: ["fallbacks"], most: 7, said: "\uD800".repeat(REASON_MAX),
+    fallbacks: { path: ["fallbacks"], most: Number.MAX_SAFE_INTEGER,
+                 said: "\uD800".repeat(REASON_MAX),
                  cite: url(URL_MAX), read: "2026-12-13" },
     limit_reset: { header: "h".repeat(64), path: keys(), unit: "ms", cite: url(URL_MAX) },
     limit_class: { path: keys(), account: escaped(LIMIT_VALUES_MAX, LIMIT_VALUE_MAX),
@@ -455,7 +457,8 @@ describe("an owner's record's fields the seal does not carry", () => {
        `routers[0].${key} is a list of at most ${MODEL_PATTERNS_MAX}`]]),
     ["a longer router cite", { routers: [{ ...router, cite: url(URL_MAX + 1) }] },
      "routers[0].cite is"],
-    ["one more fallback", { fallbacks: { ...fields.fallbacks, most: 8 } },
+    ["a fallbacks most past a safe integer",
+     { fallbacks: { ...fields.fallbacks, most: Number.MAX_SAFE_INTEGER + 1 } },
      "fallbacks.most is a whole number"],
     ["a longer fallbacks said",
      { fallbacks: { ...fields.fallbacks, said: "\uD800".repeat(REASON_MAX + 1) } },

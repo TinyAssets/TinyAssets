@@ -198,8 +198,9 @@ export function fill(text: string, values: Readonly<Record<string, string>>,
  * The run's fallbacks as the request body its key's vendor reads them in (`{fallbacks}`, a
  * JSON value): the list at its source's `fallbacks.path`; none (`{}`) for a run given none, or
  * on a provider whose source names no place. Its length is the owner's, by the source's
- * `fallbacks.most` (`runs.ts` `fallbacksOf`); the start's check (`startFallbacks`) holds only
- * the ceiling, `RUN_FALLBACKS`, so this writes whatever the start carries.
+ * `fallbacks.most` (`runs.ts` `fallbacksOf`), which the gateway holds each call's list to;
+ * the start's check (`startFallbacks`) holds no count, so this writes whatever the start
+ * carries.
  */
 function fallbackBody(start: StartDoc, provider: string | null): string {
   const place = provider === null ? undefined

@@ -26,7 +26,7 @@ import type {
 } from "./egress-scope.ts";
 import { KID, parseBlob } from "./envelope.ts";
 import {
-  CONNECTION_BLOB_MAX, METERED_COST_MAX, RESET_LATEST_S, RUN_FALLBACKS,
+  CONNECTION_BLOB_MAX, METERED_COST_MAX, RESET_LATEST_S,
 } from "./limits.ts";
 import type { ModelRecord } from "./model-record.ts";
 import { Refusal } from "./refusal.ts";
@@ -126,7 +126,7 @@ export function metering(value: unknown): Metering {
       || !named(value["model"]) || (value["tier"] !== null && !named(value["tier"]))
       || (value["routed"] !== undefined && typeof value["routed"] !== "boolean")
       || (value["fallbacks"] !== undefined && !(Array.isArray(value["fallbacks"])
-        && value["fallbacks"].length <= RUN_FALLBACKS && value["fallbacks"].every(named)))) {
+        && value["fallbacks"].every(named)))) {
     throw new Refusal("internal");
   }
   // `routed` and `fallbacks` are handed `always` (`handed.json`): an owner's version before

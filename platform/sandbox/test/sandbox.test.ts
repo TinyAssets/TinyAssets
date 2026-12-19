@@ -30,7 +30,7 @@ import {
 } from "../../contract/src/egress";
 import { agentHooks } from "../../contract/src/agent-definition";
 import { sha256Hex } from "../../contract/src/digest";
-import { LEASE_TTL_S, RUN_FALLBACKS } from "../../contract/src/limits";
+import { LEASE_TTL_S } from "../../contract/src/limits";
 import {
   type Migration, MIGRATION_CHANGED, migrate, migrationDigest, type MigrationLock,
 } from "../../contract/src/migrate";
@@ -357,9 +357,8 @@ describe("a start", () => {
       expect(got).toBe("sandbox_start_failed");
       expect(String(causes)).toMatch(/its model/);
     }
-    // Its fallbacks are model ids, at most a run's, and every start hands them.
-    for (const fallbacks of [undefined, null, "free/m:free", [""], [1],
-                             Array.from({ length: RUN_FALLBACKS + 1 }, (_, at) => `m-${at}`)]) {
+    // Its fallbacks are model ids, and every start hands them; how many is its vendor's.
+    for (const fallbacks of [undefined, null, "free/m:free", [""], [1]]) {
       const { got, causes } = await faulted(() =>
         stub(who).start(start({ fallbacks: fallbacks as never })));
       expect(got).toBe("sandbox_start_failed");
