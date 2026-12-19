@@ -352,9 +352,11 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   /**
    * What the window shows, once the account signed in is known to have this computer, or
    * not (then the pairing is forgotten here). A read that fails leaves it unknown, and the
-   * window shows no Unpair until it is. Unpaired is shown only once the store's last forget
-   * landed, after any keep still sealing: the window is drawn again at any change, its own
-   * or another's, and never says unpaired while a key is kept here.
+   * window shows no Unpair until it is. While unpaired, it waits for the store's last forget
+   * asked (`#storeForget`), behind any keep still sealing: the window is drawn again at any
+   * change, its own or another's, and never says unpaired while a forget asked is pending. A
+   * cancelled pairing says unpaired while its helper's claim settles, before that claim's
+   * forget is asked (`#claimCancelled`).
    */
   async view(): Promise<PairingView> {
     if (this.#paired !== null && this.#owner.signedIn) {

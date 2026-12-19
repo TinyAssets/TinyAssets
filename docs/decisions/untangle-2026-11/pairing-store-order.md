@@ -51,33 +51,33 @@ The research is `ta-work/untangle/pairing-store-order/research.md`.
    nothing. A seal asked for a device then unpaired, or paired again, is followed by the forget
    or the keep asked after it, so `#seal` only records whether the device it sealed, if still
    held, is sealed: the special case that forgot or kept again after its keep is gone.
-4. **Unpaired is said only once the key is forgotten.** `#forget` resolves once its store forget
-   landed (behind any keep still sealing), so Unpair, a sign-out (Unpair first), a removal and a
-   pairing not this account's end then. The window is drawn again at any change, its own or
-   another source's (the runner host, a setting), so `view()` also waits, while unpaired, for the
-   store's last forget asked (`#storeForget`, also `#claimCancelled`'s): it never says unpaired
-   with a key still kept.
-   - **The wait is new** (reviews 6132, 6132a). On main no draw waited for any forget, and the
-     keychain's forget was a bare `rm`. Now Unpair, a sign-out (`window.ts` awaits `unpair()`
-     before `owner.signOut()`) and every window draw while unpaired (`window.ts` awaits
-     `pairing.view()` first) wait for the store's last forget. For the keychain, that is behind
-     any keep still sealing, whose bound is a keychain prompt the user answers. For the helper,
-     it is the helper's answer to its forget, `#claimCancelled`'s included, with no timeout
-     short of the connection's close (`HelperGone`). The helper answers it at once
-     (`helper.ts` `forget`), so that cost is small. Until the wait ends, the whole window shows
-     its last paint, settings and engines too, since the page paints only its latest render.
-   - **Why this trade.** On the keychain the wait comes only when an Unpair, a sign-out, a
-     removal or a pairing not this account's lands while a keep is still sealing. The keep's
-     prompt may be one the user asked for by pairing, or one they did not ask for: the link's
-     re-seal of a key the keychain refused before raises it when the link comes online. Not
-     waiting says unpaired with the key on disk. That is the defect fixed here: a sign-out
-     that leaves a key, and a later write landing on what comes next.
-   - **Drawing during the wait, checked and not built.** The held paint is the paired view the
-     window showed last, Unpair included, until the forget lands. That is true: the key is
-     still kept here. A second press of Unpair does nothing (`unpair` returns when nothing is
-     held). A fourth "unpairing" state would only change those words, and it needs a new view
-     state, its words, the page's branch and an e2e fixture, for a case reached only while a
-     keychain prompt is open or the helper has not yet answered.
+4. **A draw never says unpaired while a forget asked is pending** (reviews 6132 to 6132b, which
+   found each case a list of them missed; the rule replaces the list). While unpaired, `view()`
+   waits for the store's last forget asked (`#storeForget`). Until it lands, the window holds
+   whatever it drew last, settings and engines too, since the page paints only its latest
+   render. `#forget` (Unpair, and so a sign-out, a removal, a pairing not this account's) asks
+   its forget before it unpairs and resolves only once it landed. `#claimCancelled` asks its
+   forget only once a cancelled claim settles.
+   - **What the rule does not cover, and why the text changed, not the code.** A cancel draws
+     unpaired at once, the code shown no more, while the helper's claim settles (up to
+     `POLL_TIMEOUT_S`), before its forget is asked: the helper may hold the claimed device
+     meanwhile. Main does the same. Making draws wait for that settle would freeze the window
+     for up to 30 s after Cancel and reverse `pairing-claim-retry.md` decision 3, which its
+     test ("shows no code while the helper's claim settles") holds.
+   - **What the window holds** is whatever it drew last: the paired view after `#forget`'s
+     cases (Unpair included, and a second press does nothing, since `unpair` returns when
+     nothing is held), and the unpaired view after a cancel.
+   - **The wait's bound is new.** On main no draw waited for any forget, and the keychain's
+     forget was a bare `rm`. For the keychain, a forget lands behind any keep still sealing,
+     whose bound is a keychain prompt: one the user asked for by pairing, or one they did not,
+     raised by the link's re-seal of a key the keychain refused before. For the helper, it is
+     its answer to the forget, with no timeout short of the connection's close (`HelperGone`);
+     the helper answers at once (`helper.ts` `forget`).
+   - **Why this trade.** Not waiting says unpaired with the key on disk. That is the defect
+     fixed here: a sign-out that leaves a key, and a later write landing on what comes next.
+   - **A fourth "unpairing" state, not built.** It would only change the held view's words,
+     and it needs a new view state, its words, the page's branch and an e2e fixture, for a case
+     reached only while a keychain prompt is open or the helper has not yet answered.
 5. **Rejected.** A queue in `Pairing` alone: it orders the pairing's asks, but leaves the
    sign-in's and the settings' same race, and a store whose writes are not ordered for every
    caller. Holding `#paired` until its forget lands: the runner and a seal would then see a
