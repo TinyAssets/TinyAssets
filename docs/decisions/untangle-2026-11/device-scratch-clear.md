@@ -234,8 +234,9 @@ mutation, then the tests that failed):
 - the words name the sandbox's disk wherever (`view.js`): the words' scratch test.
 - `join(layout.scratch, agent)` for `scratchOf` (`core/scratch.ts`): none: the same string, so no
   behaviour tells them apart; one spelling is held by there being one.
-- the device pushes nothing it cleared (`run.ts`): none in CI (no low disk in the unprivileged
-  suite); the hand run above failed. Owed below.
+- the device pushes nothing it cleared (`run.ts`): none in CI here (no low disk in the
+  unprivileged suite); the hand run above failed. Held since by `scratch-disk.test.ts` on macOS
+  CI (`device-scratch-disk.md`).
 - `removeWithin` never makes the tree writable (`fsafe.ts`): the core's 0555, sweep-first, home and
   swapped-link tests.
 - `writable` adds read and search, not write (`fsafe.ts`): the core's 0555 test.
@@ -322,9 +323,11 @@ mutation, then the tests that failed):
 
 ## Owed
 
-- [ ] A device run on a real small disk in CI, so the device's told event is held by a test:
+- [x] A device run on a real small disk in CI, so the device's told event is held by a test:
   a macOS `hdiutil` image, as `runner/fold.test.ts` makes one, in a job of
-  `platform-desktop-macos.yml` (`untangle/device-scratch-disk`).
+  `platform-desktop-macos.yml` (`untangle/device-scratch-disk`). Done:
+  `desktop/runner/scratch-disk.test.ts` in the `scratch-disk` job, the image helper shared
+  (`device-scratch-disk.md`).
 - [ ] A sync-in removal in the workspace that is refused (a run made a folder 0555 and the owner
   deleted its folder) throws, so every later run fails at its sync-in until the user fixes the
   modes by hand (`core/sync.ts` `theirs` and `goneFolder`, each `remove`; main's behaviour, review

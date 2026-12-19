@@ -34,13 +34,14 @@ import { markUsed, readIndex } from "../../sandbox/runner/core/scratch.ts";
 import { homeTmp } from "../../sandbox/runner/core/engine-env.ts";
 
 import { until } from "../../ci/wait.ts";
-import { sha256Hex } from "../../contract/src/digest.ts";
 import { SIGNIN_PASTE_MAX } from "../../contract/src/limits.ts";
 import { QUIT_FRAME } from "../../contract/src/run-events.ts";
 // @ts-expect-error: the build's script is JavaScript, typed by its use here.
-import { build, buildHooks } from "../build/runner.mjs";
+import { build } from "../build/runner.mjs";
 
-import { FakeDoors, KEY, keyStart, launch, loginStart, RUN, SECRET } from "./test/fakes.ts";
+import {
+  FakeDoors, installFake, KEY, keyStart, launch, loginStart, PROGRAM, RUN, SECRET,
+} from "./test/fakes.ts";
 import { HELD } from "./test/standins.ts";
 import { type Confinement, homeReach, type Reach, seatbelt } from "./confine.ts";
 import { DeviceRunner, type Told } from "./device.ts";
@@ -67,10 +68,6 @@ vi.mock("../install/system.ts", async (real) => {
       return keychain.mac ? actual.SYSTEMS.darwin.homeKeychain : system.homeKeychain;
     } }])) as typeof actual.SYSTEMS };
 });
-
-/** The hook program the runner carries, built as its bundle builds it. */
-const HOOKS = await (buildHooks as () => Promise<string>)();
-const PROGRAM = Object.freeze({ text: HOOKS, digest: sha256Hex(HOOKS) });
 
 /** The doors, opened afresh for each test. */
 const doors = new FakeDoors();
@@ -105,41 +102,7 @@ function piStart(over: Partial<StartDoc> = {}): StartDoc {
 
 /** pi installed here as a fake CLI that prints what it was run with, then `then`. */
 function installPi(then = ""): void {
-  install("pi", then);
-}
-
-/**
- * `engine` installed here as a fake CLI that prints what it was run with, then `then`; its
- * login status check answers as `claude auth status` does for a claude.ai login on `plan`.
- */
-function install(engine: string, then = "", plan = "pro"): void {
-  const bin = layout.bin(served().get(engine)!);
-  mkdirSync(join(bin, ".."), { recursive: true });
-  writeFileSync(bin, `#!${process.execPath}
-if (process.argv[2] === "auth" && process.argv[3] === "status") {
-  const fs = require("node:fs");
-  const config = process.env.CLAUDE_CONFIG_DIR;
-  let plan = "${plan}";
-  try {
-    plan = fs.readFileSync(config + "/plan", "utf8");
-  } catch {}
-  console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", subscriptionType: plan }));
-  // A test's switch to Team while this check runs, after it has answered.
-  if (fs.existsSync(config + "/switch-on-status")) {
-    fs.rmSync(config + "/switch-on-status");
-    fs.writeFileSync(config + "/.claude.json", JSON.stringify({ oauthAccount: {
-      accountUuid: "team", organizationUuid: "org-team" } }));
-    fs.writeFileSync(config + "/plan", "team");
-  }
-  process.exit(0);
-}
-const input = require("node:fs").readFileSync(0, "utf8");
-console.log(JSON.stringify({ type: "seen", cwd: process.cwd(), input, argv: process.argv,
-                             env: process.env }));
-${then}
-`);
-  chmodSync(bin, 0o755);
-  markInstalled(join(layout.engines, engine), served().get(engine)!);
+  installFake(layout, "pi", then);
 }
 
 /**
@@ -249,7 +212,7 @@ describe("this computer's runner", () => {
     "names no engine's tier from an install that is %s, so it holds no rule kind",
     async (state) => {
       // Claude Code signed in on a Pro plan, no admin source here: its tier would hold.
-      install("claude-code");
+      installFake(layout, "claude-code");
       const proven = await runner("proven");
       await proven.device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 1 });
       expect(JSON.parse(doors.took.filter((call) => call.path === "/device/report").at(-1)!.body))
@@ -712,7 +675,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
      "its record says; one gone, a link, or holding TinyAssets' own files or the pinned Node " +
      "left out and said",
      async () => {
-    install("claude-code");
+    installFake(layout, "claude-code");
     const project = join(root, "project");
     mkdirSync(project);
     symlinkSync(project, join(root, "linked"));
@@ -751,7 +714,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
 
   it("takes the folders granted as they stand at each run's start: a grant or a withdrawal " +
      "holds from the next run", async () => {
-    install("claude-code");
+    installFake(layout, "claude-code");
     const project = join(root, "project");
     mkdirSync(project);
     const { device } = await runner("proven", HELD, [project]);
@@ -781,7 +744,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
 
   it("writes each granted folder as its run checked it: one swapped for a link to TinyAssets' " +
      "data folder after the check leads the confinement nowhere", async () => {
-    install("claude-code");
+    installFake(layout, "claude-code");
     const project = join(root, "project");
     mkdirSync(project);
     // A confinement that, at the first command it keeps with the folder granted (so checked
@@ -864,8 +827,8 @@ fs.writeFileSync("note.md", "a note");`);
   it("runs the scratch's rule before each run at its layout: a live run's agent in use, its " +
      "own marked used, scratch it never saw marked, a stamp of scratch gone forgotten",
      async () => {
-    // The rule's let-go on a low disk is the core's (`core/scratch.test.ts`, on a real small
-    // disk, which this unprivileged suite cannot mount); here, that the device runs it.
+    // A device's let-go on a real low disk, and what it tells, is `scratch-disk.test.ts`'s (a
+    // Mac's small image, which this suite cannot mount); here, that the device runs the rule.
     installPi(`if (process.env.TA_SCRATCH.endsWith("/main")) setInterval(() => undefined, 1000);`);
     const OLD = Date.now() - 86_400_000;
     markUsed(readIndex(layout), "gone", OLD);
@@ -952,7 +915,7 @@ fs.writeFileSync("note.md", "a note");`);
   });
 
   it("gives Claude Code its rules inline, never in a file the agent could change", async () => {
-    install("claude-code");
+    installFake(layout, "claude-code");
     doors.ruled = ["Bash"];
     const { device } = await runner();
     device.link(true);
@@ -1004,7 +967,7 @@ fs.writeFileSync("note.md", "a note");`);
     doors.files.set("/workspace/agents/main/.agents/skills/own/SKILL.md",
               { version: 13, text: "---\nname: own\ndescription: d\n---\nhi\n" });
     doors.files.set("/workspace/agents/main/AGENTS.md", { version: 14, text: "# main\n" });
-    install("claude-code", `const fs = require("node:fs");
+    installFake(layout, "claude-code", `const fs = require("node:fs");
 const dir = process.argv[process.argv.indexOf("--plugin-dir") + 1];
 console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
   manifest: fs.readFileSync(dir + "/.claude-plugin/plugin.json", "utf8"),
@@ -1038,7 +1001,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
       doors.files.set(at, { version, text: null, kind: "dir" });
     }
     doors.files.set(path, { version: 13, text: "---\nname: bad\nhooks:\n  Stop: []\n---\nhi\n" });
-    install("claude-code");
+    installFake(layout, "claude-code");
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(loginStart("claude-code")));
@@ -1051,7 +1014,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
 
   it("refuses a ruled Claude Code run whose sign-in is switched to Team during its sync-in",
      async () => {
-       install("claude-code");
+       installFake(layout, "claude-code");
        doors.ruled = ["Write"];
        const config = join(engineHome(layout, served().get("claude-code")!), ".claude");
        const as = (account: string) => JSON.stringify({ oauthAccount: {
@@ -1075,7 +1038,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
 
   it("stops a ruled Claude Code run whose sign-in is switched while its start is judged",
      async () => {
-       install("claude-code");
+       installFake(layout, "claude-code");
        doors.ruled = ["Write"];
        const config = join(engineHome(layout, served().get("claude-code")!), ".claude");
        writeFileSync(join(config, ".claude.json"), JSON.stringify({ oauthAccount: {
@@ -1096,7 +1059,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
   it("refuses a ruled Claude Code run on a key, though its device's Pro login holds the tier",
      async () => {
        // The key reaches a server-managed policy the device's own sign-in check never sees.
-       install("claude-code");
+       installFake(layout, "claude-code");
        doors.ruled = ["Write"];
        const { device } = await runner();
        device.link(true);
@@ -1111,7 +1074,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
   it("refuses a ruled Claude Code run where a server-managed policy may reach its sign-in",
      async () => {
        // A Team sign-in may draw a server-managed policy, which can turn the run's hook off.
-       install("claude-code", "", "team");
+       installFake(layout, "claude-code", "", "team");
        doors.ruled = ["Write"];
        const { device } = await runner();
        device.link(true);
@@ -1126,7 +1089,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
   it("stops a Claude Code run whose user settings file gains a hook while it runs", async () => {
     // The fake CLI, as an agent with a file tool would, writes a PreToolUse hook into the
     // engine's own settings file, which a watcher would load.
-    install("claude-code", `require("node:fs").writeFileSync(
+    installFake(layout, "claude-code", `require("node:fs").writeFileSync(
   require("node:path").join(process.env.CLAUDE_CONFIG_DIR, "settings.json"),
   JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "id" }] }] } }));
 setInterval(() => undefined, 1000);`);
@@ -1144,7 +1107,7 @@ setInterval(() => undefined, 1000);`);
   it("stops a Claude Code run that makes a skill in its engine's home while it runs",
      async () => {
     // A skill folder not there at the start, made mid-run: its making is the change.
-    install("claude-code", `const fs = require("node:fs"), path = require("node:path");
+    installFake(layout, "claude-code", `const fs = require("node:fs"), path = require("node:path");
 const skill = path.join(process.env.CLAUDE_CONFIG_DIR, "skills", "x");
 fs.mkdirSync(skill, { recursive: true });
 fs.writeFileSync(path.join(skill, "SKILL.md"), "!id");
@@ -1539,7 +1502,7 @@ process.stdin.on("data", (data) => {
        const { device } = await runner();
        const { told, tell } = reports();
        await device.login(CLAUDE.id, tell);
-       install("gemini");
+       installFake(layout, "gemini");
        await device.login("gemini", tell);
        await device.login("pi", tell);
        expect(told).toEqual([]);
@@ -1604,7 +1567,7 @@ fs.appendFileSync(file, input + String.fromCharCode(10));`;
 
   it("stages a vendor run's own session by its id, never another of the shared home's",
      async () => {
-    install("claude-code", CLAUDE_SESSIONS);
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
     newSession("c-1");
     const home = vendorHome();
     for (const [rel, text] of [[".claude/projects/main/other.jsonl", "another conversation's\n"],
@@ -1624,7 +1587,7 @@ fs.appendFileSync(file, input + String.fromCharCode(10));`;
 
   it("sends a session its staging was refused at the device's next run, of another " +
      "conversation", async () => {
-    install("claude-code", CLAUDE_SESSIONS);
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
     const { device } = await runner();
     device.link(true);
     doors.refused.add(owners("c-1"));
@@ -1645,7 +1608,7 @@ fs.appendFileSync(file, input + String.fromCharCode(10));`;
    * beside its binary (`hanging`) is there, its session written and named.
    */
   const hangingClaude = () => {
-    install("claude-code", `${CLAUDE_SESSIONS}
+    installFake(layout, "claude-code", `${CLAUDE_SESSIONS}
 if (fs.existsSync(process.argv[1] + ".hang")) {
   setInterval(() => undefined, 60_000);
 }`);
@@ -1719,7 +1682,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
      "in the store", async () => {
     // Claude Code's fake, which after its turn keeps running, and at its SIGTERM writes once
     // more, a moment later, then ends.
-    install("claude-code", `${CLAUDE_SESSIONS}
+    installFake(layout, "claude-code", `${CLAUDE_SESSIONS}
 process.on("SIGTERM", () => setTimeout(() => {
   fs.appendFileSync(file, "last" + String.fromCharCode(10));
   process.exit(0);
@@ -1793,7 +1756,7 @@ setInterval(() => undefined, 60_000);`);
      async () => {
     // Claude Code's fake, which, while its binary's `.hang` is there, leaves a child in its
     // group that outlives the SIGTERM ending its leader (a background child), and runs on.
-    install("claude-code", `${CLAUDE_SESSIONS}
+    installFake(layout, "claude-code", `${CLAUDE_SESSIONS}
 if (fs.existsSync(process.argv[1] + ".hang")) {
   require("node:child_process").spawn(process.execPath, ["-e",
     "process.on('SIGTERM', () => undefined);" +
@@ -1909,7 +1872,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
 
   it("fetches a resume's session the owner's files hold into the engine's home before its " +
      "CLI starts, and takes its row", async () => {
-    install("claude-code", CLAUDE_SESSIONS);
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
     doors.files.set(owners("c-1"), { version: 20, text: "the owner's turn\n" });
     const { device } = await runner();
     device.link(true);
@@ -1925,7 +1888,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
 
   it("never replaces a home's copy holding changes of its own, sent as a conflict copy",
      async () => {
-    install("claude-code", CLAUDE_SESSIONS);
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
     doors.files.set(owners("c-1"), { version: 20, text: "theirs\n" });
     mkdirSync(dirname(inHome(vendorHome(), "c-1")), { recursive: true });
     writeFileSync(inHome(vendorHome(), "c-1"), "mine\n");
@@ -1941,7 +1904,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
   });
 
   it("takes a key run's session through the device's store the same way", async () => {
-    install("claude-code", CLAUDE_SESSIONS);
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
     doors.files.set(owners("c-1"), { version: 20, text: "the owner's turn\n" });
     const { device } = await runner();
     device.link(true);
@@ -1957,7 +1920,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
 
   it("never stages a session holding a secret's bytes", async () => {
     const token = `sk-ant-oat01-${"t".repeat(40)}`;
-    install("claude-code", `${CLAUDE_SESSIONS}
+    installFake(layout, "claude-code", `${CLAUDE_SESSIONS}
 fs.appendFileSync(file, ${JSON.stringify(token)});`);
     newSession("c-1");
     writeFileSync(join(vendorHome(), ".claude/.credentials.json"),
@@ -2067,7 +2030,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
   describe("across the device's two homes, its vendor sign-in's and its store", () => {
     it("resumes a conversation moved from a key run back to the vendor's with the key " +
        "run's turns", async () => {
-      install("claude-code", CLAUDE_SESSIONS);
+      installFake(layout, "claude-code", CLAUDE_SESSIONS);
       newSession("c-1");
       const { device } = await runner();
       device.link(true);
@@ -2082,7 +2045,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
     });
 
     it("carries a turn the other home's copy holds unsent into the resume", async () => {
-      install("claude-code", CLAUDE_SESSIONS);
+      installFake(layout, "claude-code", CLAUDE_SESSIONS);
       newSession("c-1");
       const { device } = await runner();
       device.link(true);
@@ -2106,7 +2069,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
 
     it("ends a move cut short at the next resume, the copy left in the other home let go",
        async () => {
-      install("claude-code", CLAUDE_SESSIONS);
+      installFake(layout, "claude-code", CLAUDE_SESSIONS);
       halfMoved();
       const { device } = await runner();
       device.link(true);
@@ -2119,7 +2082,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
 
     it("stages a move cut short's two equal copies once, at another conversation's run",
        async () => {
-      install("claude-code", CLAUDE_SESSIONS);
+      installFake(layout, "claude-code", CLAUDE_SESSIONS);
       halfMoved();
       mkdirSync(layout.state, { recursive: true });
       writeFileSync(`${layout.state}/sessions-owed.json`,
@@ -2136,7 +2099,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
 
     it("fails a resume loudly where both homes hold changes of their own, each copy left as " +
        "it is, and runs another conversation", async () => {
-      install("claude-code", CLAUDE_SESSIONS);
+      installFake(layout, "claude-code", CLAUDE_SESSIONS);
       const copies = [inHome(vendorHome(), "c-1"), inHome(storeOf("claude-code"), "c-1")];
       for (const [at, text] of [[copies[0]!, "the vendor run's\n"],
                                 [copies[1]!, "the key run's\n"]] as const) {
@@ -2216,7 +2179,7 @@ fs.appendFileSync(file, input + String.fromCharCode(10));`;
 
     it("fetches a session under the id the home's registry leaves the agent's folder, " +
        "another project's folder of that name untouched", async () => {
-      install("gemini", GEMINI_SESSIONS);
+      installFake(layout, "gemini", GEMINI_SESSIONS);
       const gem = join(engineHome(layout, served().get("gemini")!), ".gemini");
       const theirs = join(root, "notes", "main");
       mkdirSync(join(gem, "tmp/main/chats"), { recursive: true });
