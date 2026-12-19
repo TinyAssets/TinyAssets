@@ -10,13 +10,15 @@
  *   approve it, and opens the owner's browser on the owner app's page with the code
  *   (`verification_uri_complete`), where the owner approves it in their own session. It
  *   polls the doors' `DEVICE_TOKEN_PATH` as the contract's `devicePoll` does (§3.5), a poll
- *   with no answer in `POLL_TIMEOUT_S` one that failed, until it is handed the device's key,
- *   or the owner refuses or withdraws it, or it is gone (a newer one took its slot, or it
+ *   with no answer in `POLL_TIMEOUT_S` one that failed, until it is answered its device (whose
+ *   key is that id's with the secret its claim made, `deviceClaim`), or the owner refuses or
+ *   withdraws it, or it is gone (a newer one took its slot, or it
  *   was cancelled or erased).
  * - **The pairing asked** has no life of its own at the doors, so the app ends it there
  *   (`DEVICE_CANCEL_PATH`) once it is done with it, by its device code, which it keeps in its
  *   own data from the ask on (the code claims nothing without the key): as its pairing ends
- *   without a device held; at the app's next start, for one a quit or a crash left; and before
+ *   without a device held (a cancelled helper's claim settled first, `#claimCancelled`); at
+ *   the app's next start, for one a quit or a crash left; and before
  *   it asks another, which waits until the doors take the cancel. A claim whose answer was
  *   lost is answered again at the next poll (`untangle-2026-11/pairing-claim-retry.md`), and a
  *   cancel of a claimed pairing revokes the device it made, so ending one is never a stray
@@ -355,6 +357,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     const cancel = new AbortController();
     this.#cancel = cancel;
     const signIn = this.#owner.signIns;
+    let claim: ReturnType<NonNullable<DeviceStore["claim"]>> | null = null;
     try {
       try {
         await this.#end();
@@ -388,8 +391,9 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
                               `${asked.verification_uri} and approve the code ` +
                               `${asked.user_code} there.`);
       }
-      const device = own !== null ? await this.#poll(asked, own.privateKey, cancel.signal)
-        : await claimed(this.#store.claim!(asked), cancel.signal);
+      claim = own === null ? this.#store.claim!(asked) : null;
+      const device = claim === null ? await this.#poll(asked, own!.privateKey, cancel.signal)
+        : await claimed(claim, cancel.signal);
       this.#attach(device, await this.#store.keep(device), signIn);
       await this.#claimedHeld();
       if (replacing !== null) {
@@ -398,12 +402,48 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
         await replacing.forget();
       }
     } catch (error) {
-      throw cancel.signal.aborted ? new PairingFailed("The pairing was cancelled.") : error;
+      if (!cancel.signal.aborted) {
+        throw error;
+      }
+      if (claim !== null) {
+        await this.#claimCancelled(claim);
+      }
+      throw new PairingFailed("The pairing was cancelled.");
     } finally {
       this.#asked = null;
       this.#cancel = null;
       this.emit("changed");
       void this.#end().catch(() => undefined);
+    }
+  }
+
+  /**
+   * A helper's claim the user cancelled, settled before `pair`'s `finally` ends its pairing:
+   * the helper polls no more, but a poll it already sent is answered as it comes
+   * (`devicePoll`), so it may hold the device by then. One it holds is dropped as Unpair drops
+   * one, the helper forgetting it before the owner's object revokes it, so no link of its says
+   * the computer was removed after the user's own cancel. A claim not settled in
+   * `POLL_TIMEOUT_S` is left to the pairing's end.
+   */
+  async #claimCancelled(claim: ReturnType<NonNullable<DeviceStore["claim"]>>): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const answer = await Promise.race([
+      claim.catch(() => null),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), POLL_TIMEOUT_S * 1000);
+      })]);
+    clearTimeout(timer);
+    if (answer === null || !("device_id" in answer)) {
+      return;
+    }
+    try {
+      await this.#store.forget();
+      await this.#owner.read("devices/revoke", { device_id: answer.device_id });
+    } catch (error) {
+      if (!(error instanceof Refused && error.status === 404)) {
+        console.error(`the device a cancelled pairing claimed was not removed: ${
+          error instanceof Error ? error.message : String(error)}`);
+      }
     }
   }
 

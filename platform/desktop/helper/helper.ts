@@ -94,7 +94,7 @@ type SigninAsk = Extract<Down, { type: "login" | "code" | "cancel-login" | "logo
 type EngineRows = Extract<Up, { type: "engines" }>["engines"];
 type SigninReport = Omit<Extract<Up, { type: "signin" }>, "type">;
 
-/** A device as the app was handed it at pairing (`app/pairing.ts` `Device`). */
+/** A device as its claim was answered at pairing (`app/pairing.ts` `Device`). */
 export interface HeldDevice {
   readonly device_key: string;
   readonly device_id: string;
@@ -458,14 +458,16 @@ export class Helper {
   /**
    * The pairing of `ask.device_code`, which the app asked with this helper's key, claimed by
    * the helper itself: polled at the app's `interval` (`devicePoll`), each poll with its proof
-   * over the pairing's code hash, until it is answered. Its key is kept here alone; the client
+   * over the pairing's code hash and its key secret's hash (`deviceClaim`), until it is
+   * answered. Its key is kept here alone; the client
    * is told the device, or the doors' `error` (RFC 8628's state, or their refusal), or why the
    * helper itself did not claim it (`said`).
    *
    * One at a time: a new claim, or a `cancel`, ends the one under way before its next poll, so
    * the pairing it was polling is polled no more, and an approval of it that comes later
    * claims nothing (only this helper's proof claims it). A poll already sent is answered as it
-   * comes: a pairing claimed by then is this computer's, not lost.
+   * comes: a pairing claimed by then is kept here, and the app, which waits for this answer
+   * after its cancel, drops it as Unpair does (`pairing.ts` `#claimCancelled`).
    */
   async #claim(user: User, ask: Ask): Promise<Record<string, unknown>> {
     const made = deviceClaim(typeof ask.device_code === "string" ? ask.device_code : "",
