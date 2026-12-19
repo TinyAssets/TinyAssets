@@ -6,7 +6,7 @@
  * the acts that need a fresh read are refused (`FRESH_ONLY`).
  */
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ORIGIN } from "../../contract/src/identity";
 
 import { writeControl } from "../../ci/fixtures";
@@ -370,5 +370,19 @@ describe("the doors' keeper", () => {
     expect(await doorsKeeper().keep(null, 3)).toBe(true);
     expect(await doorsKeeper().keep(null, 4)).toBe(false);
     expect(await doorsKeeper().kept()).toBe(null);
+  });
+
+  it("looks in the location's cache once while no copy is held anywhere", async () => {
+    // A record missing from KV and no copy cached: the first drop looks, every later one not.
+    const keeper = doorsKeeper();
+    await keeper.keep(null, 1);
+    const looks = vi.spyOn(caches.default, "match");
+    try {
+      expect(await keeper.keep(null, 2)).toBe(false);
+      expect(await keeper.kept()).toBe(null);
+      expect(looks).not.toHaveBeenCalled();
+    } finally {
+      looks.mockRestore();
+    }
   });
 });

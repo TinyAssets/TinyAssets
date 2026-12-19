@@ -55,7 +55,11 @@ export function doorsKeeper(): ControlKeeper {
   return Object.freeze({
     kept,
     async keep(text: string | null, at: number): Promise<boolean> {
-      if (((await kept())?.text ?? null) === text) {
+      const copy = await kept();
+      if ((copy?.text ?? null) === text) {
+        if (copy === null) {
+          held = "none";  // none here or in the location's cache: not looked for again
+        }
         return false;
       }
       if (text === null) {

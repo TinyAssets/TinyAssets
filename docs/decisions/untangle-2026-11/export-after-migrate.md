@@ -63,6 +63,11 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    `kept()` runs, which `readControl` calls only on an outage or a malformed record: a fresh
    isolate's good read put the cache's own text again, and a `keep(null)` deleted from an
    empty cache, each answering that it wrote, against `ControlKeeper.keep`'s contract.
+9. **The first fix looked in the cache on every drop** (review 6127e, from `c80663477`).
+   `kept()` leaves the memory unset on a cache miss, so with the record missing from KV and no
+   copy cached, every request's `keep(null)` read the cache for the isolate's life; the old
+   keeper set `"none"` once. The same head moved the module state from `held` to `KEEPER`
+   without moving its exemption, which the module-state guard refused.
 
 ## Decided
 
@@ -146,6 +151,11 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
     is a factory, `doorsKeeper()`, its memory its own, so a test makes a fresh isolate's;
     the doors keep one. Tested: a fresh isolate keeping the cached text, and one dropping a
     copy none holds, write nothing and answer false; M19 (the compare on memory again) fails.
+    The doors' module state is now `KEEPER`: isolate-wide, its memory the copy last served,
+    exempted by design in `doors/guards/rules.ts` `MODULE_STATE` (Found 9), as `held` was.
+    A drop that finds no copy anywhere sets the memory to `"none"`, so the cache is read once
+    while none is held (Found 9); tested with a spy on the cache's `match`, and M20 (that line
+    gone) fails it, the cache read twice.
 
 ## Retro-check (Fact 17)
 
