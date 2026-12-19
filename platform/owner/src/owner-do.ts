@@ -236,9 +236,6 @@ function notTaken(presented: BindingKind, takes: readonly BindingKind[], tier: b
   if (presented === "none") {
     return new Refusal("invalid", "invalid owner principal");
   }
-  if (presented === "visitor") {
-    return new Refusal("refused", OWN_CALLERS);
-  }
   if (presented === "import" || takes.includes("import")) {
     return new Refusal("refused",
                        presented === "import" ? IMPORT_DOORS_ONLY : IMPORT_PLATFORM_ONLY);
@@ -259,7 +256,8 @@ function notTaken(presented: BindingKind, takes: readonly BindingKind[], tier: b
   if (takes.includes("reserved") && !TOKENS.includes(presented)) {
     return new Refusal("refused", tier ? PLATFORM_TIER_ONLY : PLATFORM_ONLY);
   }
-  return new Refusal("refused", SANDBOX_DOORS);
+  // Another owner, at the owner's own doors: the door's own answer above where it has one.
+  return new Refusal("refused", presented === "visitor" ? OWN_CALLERS : SANDBOX_DOORS);
 }
 
 /**

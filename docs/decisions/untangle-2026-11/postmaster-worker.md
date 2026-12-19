@@ -43,8 +43,12 @@ Researched first (Fact 14); the research is summed up here.
 2. **The account kind is its owner's own**: `accountBinding` refuses a caller other than its
    owner, so an outside client's binding can no longer name a second owner.
 3. **The owner serves a visitor only at `visitors` doors** (`door-steps.ts`); anywhere else
-   `notTaken` refuses it ("the account answers its owner's own callers only", the text the old
-   check gave). `Serves` and `#account`'s caller check are gone: a visitor has no origin, so
+   `notTaken` refuses it with the door's own text where it has one (reserved, import,
+   inbound, device, sandbox), else "the account answers its owner's own callers only", the
+   text the old check gave. A binding whose caller is not its owner reads as a visitor, so a
+   malformed owner under another caller is refused so at such a door before its owner is
+   parsed; the recorders say so (`Recorders-Differ: rpc, rv`), their own `visitor` the
+   kind's shape. `Serves` and `#account`'s caller check are gone: a visitor has no origin, so
    the null-origin path serves it as that owner acting itself, with no grant.
 4. **The Worker** (`platform/postmaster`, `tinyassets-postmaster`): one `WorkerEntrypoint`,
    `Postmaster.call(sender, recipient, door, ...request)` (`contract/src/postmaster.ts`). It
