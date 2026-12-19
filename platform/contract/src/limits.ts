@@ -15,13 +15,10 @@
  */
 export const CHUNK_BYTES = 4 * 1024 * 1024;
 /**
- * The most chunks one `FILES` call moves (a put or a get), and so the most one read of a
- * version's chunks names: two whole chunks, well under RPC's 32 MiB, so no call holds much of
- * the isolate's memory.
+ * The most bytes one `FILES` call moves (a put or a get): two whole chunks, well under RPC's
+ * 32 MiB, so no call holds much of the isolate's memory.
  */
-export const BATCH_CHUNKS = 2;
-/** The most bytes one `FILES` call moves: `BATCH_CHUNKS` whole chunks. */
-export const BATCH_BYTES = BATCH_CHUNKS * CHUNK_BYTES;
+export const BATCH_BYTES = 2 * CHUNK_BYTES;
 /** R2's most keys in one delete, and so the most chunks one alarm run deletes. */
 export const DELETE_BATCH = 1000;
 /**
@@ -180,8 +177,8 @@ export const PROBE_KEY_S = 3600;
  */
 export const MAX_DEVICES = 100;
 /**
- * The pairings in flight at once: a technical ceiling of the same object's rows. Past it a new
- * pairing takes the oldest one's slot, that pairing gone (`owner/src/devices.ts` `pair`).
+ * The pairings in flight at once, each gone at its `PAIR_S`: a technical ceiling of the same
+ * object's rows. Past it a new pairing is refused until one ends.
  */
 export const MAX_PAIRINGS = 16;
 

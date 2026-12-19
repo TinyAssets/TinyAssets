@@ -87,7 +87,8 @@ What decided the build, each claim about our code read at that commit:
   (`32-byte`); a width in hex is an id's shape, which its pattern holds. It found nine more,
   fixed here (Fact 17): `contract/src/envelope.ts` `ringText` (`KIDS_MAX`, `KEY_BYTES`),
   `owner/src/files.ts` (a conflict copy's 4096, `MAX_PATH_BYTES`; a chunk read's 2, now
-  `BATCH_CHUNKS` in `contract/src/limits.ts`, of which `BATCH_BYTES` is built),
+  its `BATCH_CHUNKS`, `BATCH_BYTES` in whole chunks, kept out of `contract/src/limits.ts` so
+  the runner's bundle and the image are unchanged),
   `owner/src/sandbox-time.ts` (a days read's 400, `DAYS_KEPT`, its check too), and five
   unnamed CLI-record caps in `sources/src/check.ts`, now `CLI_FILES_MAX`,
   `INERT_SCRIPTS_MAX`, `MATCHERS_MAX` and `MATCH_PATHS_MAX`, listed operator (an owner's

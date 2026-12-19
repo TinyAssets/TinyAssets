@@ -649,7 +649,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `contract/src/limits.ts` | `PART_ENTRY`, `SEGMENT_ENTRY`, `LOG_ROW_BYTES` | layout |
 | `contract/src/limits.ts` | `RUN_ID_CHARS`, `CONVERSATION_ID_CHARS`, `SCHEDULE_ID_CHARS` | layout |
 | `contract/src/limits.ts` | `MESSAGE_ID_CHARS`, `NATIVE_ID_CHARS`, `AUTHORITY_CHARS` | layout |
-| `contract/src/limits.ts` | `BATCH_CHUNKS`, `BATCH_BYTES`, `DELETE_BATCH`, `RUN_WAIT_MS` | page |
+| `contract/src/limits.ts` | `BATCH_BYTES`, `DELETE_BATCH`, `RUN_WAIT_MS` | page |
 | `contract/src/limits.ts` | `CLIENT_WAIT_MS`, `PROBE_KEY_S` | timing |
 | `contract/src/operator-message.ts` | `LOCATE_PAGE` | page |
 | `contract/src/operator-message.ts` | `OPERATOR_VERSION` | protocol |
@@ -721,7 +721,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `owner/src/export.ts` | `START` | protocol |
 | `owner/src/file-search.ts` | `READ_DEFAULT_BYTES` | page |
 | `owner/src/files.ts` | `NO_SHARE` | layout |
-| `owner/src/files.ts` | `HOUSEKEEPING_BATCH` | page |
+| `owner/src/files.ts` | `HOUSEKEEPING_BATCH`, `BATCH_CHUNKS` | page |
 | `owner/src/files.ts` | `CURRENT` | protocol |
 | `owner/src/files.ts` | `PLACE_TTL_S`, `GC_RETRY_S`, `HOUSEKEEPING_SLACK_S` | timing |
 | `owner/src/files.ts` | `DELETE_FLOOR_MS` | timing |
