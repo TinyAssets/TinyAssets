@@ -204,11 +204,19 @@ with no message, the step dies, and the Droplet stays off. The status loop and i
     - a slow failure (20 s, then 504) on every read, and a read that hangs every time (cut at
       `--max-time`, 000), each refused by the clock, naming the last;
     - a slow failure once and a hang once, each then answering (recovers).
-  - On the clock, no request runs past 30 s, and every run ends within 30 minutes, its last
-    round's three requests and a pause; each refused at the bound waited the whole 30
-    minutes. Each refusal's last line holds `MANUAL RECOVERY NEEDED`, and the history is
-    never read. One more test holds the wiring: the step runs the script `if: always()`, and
-    the checkout comes first.
+  - On the clock, no request runs past 30 s, and every run ends within 30 minutes and a
+    pause. Only a case whose reads take time (slow or hung) may add its last round's three
+    requests, so a deadline moved past 30 minutes fails (review of 7377e095a). Each refused
+    at the bound waited the whole 30 minutes. Each refusal's last line holds `MANUAL
+    RECOVERY NEEDED`, and the history is never read. One more test holds the wiring: the
+    step runs the script `if: always()`, and the checkout comes first.
+  - The resize step's handoff is held too (review of 7377e095a). Its own run text, against
+    the same fake, with a resize that outlasts its 30 minutes: it refuses "resize timed out"
+    at 30 minutes on the clock, with `RESIZE_ACTION=7` in `$GITHUB_ENV`. And cancelled
+    mid-poll (its third read never answers, and its process group is killed there): the id
+    is already handed on. That is why the line comes before the loop: after it, a timed-out
+    resize would still hand it on, but a cancelled job's power-on step would wait on
+    `locked` alone.
   - The tests claim `uptime-and-alarms:A Resize Never Leaves The Production Droplet Off
     Silently`, a requirement this PR adds to `openspec/specs/uptime-and-alarms/spec.md` with
     four scenarios. "Layered Bounded Host Recovery", claimed first, is the on-box watchdogs'
@@ -216,8 +224,9 @@ with no message, the step dies, and the Droplet stays off. The status loop and i
     (`openspec/config.yaml`), not frozen; the cutover deletes it with `tests/` and the
     workflow. No `docs/commitments.md` row: that table holds the Direction's and the ADRs'
     commitments, and its proofs must outlast the cutover, which deletes this test.
-  - Each mutation of the script fails the committed test (of 22):
+  - Each mutation of the script or the workflow fails the committed test (of 23):
     - the loop by count, not the clock: 2 fail;
+    - the deadline 1880, not 1800: 6;
     - `request`'s `--max-time` dropped: 2;
     - `--max-time` 60, not 30: 2;
     - a 000, 429 or 5xx read refused at once: 10;
@@ -225,10 +234,10 @@ with no message, the step dies, and the Droplet stays off. The status loop and i
     - the resize's action not waited out: 5;
     - `locked` unread: 2;
     - the `power_on`'s own action untracked: 1;
-    - `-e` brought back: 1 (the body that is not JSON ends the step with no refusal).
+    - `-e` brought back: 1 (the body that is not JSON ends the step with no refusal);
+    - the resize step's `RESIZE_ACTION` line moved after its poll loop: 1 (the cancelled run);
+    - that line dropped: 1.
   - Checked locally besides: `actionlint`, `yaml.safe_load`, and `bash -n` on every step.
     Before the move, the same cases (in a local harness, then twenty) failed eight against
     fad98c4: each bound case ran its 180 rounds past the bound, and the slow failure and both
     hangs were killed at 40 s with no refusal printed.
-  - The resize step, run with a stub `curl`, writes `RESIZE_ACTION=7` for an action with id 7,
-    and nothing for an answer with no id (an earlier round).

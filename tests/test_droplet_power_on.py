@@ -86,6 +86,10 @@ class World:
         self.pending = 0
         self.longest = 0
         self.lock = threading.Lock()
+        # `hold_at`: the action read that never answers, as if the job were cancelled there.
+        self.action_reads = 0
+        self.held = threading.Event()
+        self.release = threading.Event()
 
     def sleep(self, seconds: int) -> int:
         self.clock += seconds + self.pending
@@ -123,6 +127,11 @@ class World:
 
         resize = state.get("resize") or {}
         actions = state.setdefault("actions", {})
+        posted = json.loads(args[args.index("-d") + 1]) if "-d" in args else {}
+        if posted.get("type") == "resize":
+            # The resize step's request: its action runs `left` reads, from the state's own.
+            state["resize"] = {"id": 7, "left": state.get("resize_left", 0)}
+            return out({"action": {"id": 7, "status": "in-progress", "type": "resize"}}, 201)
         if "-X" in args and args[args.index("-X") + 1] == "POST":
             state["asked"] = state.get("asked", 0) + 1
             if (state.get("last", {}).get("locked") or resize.get("left", 0) > 0
@@ -147,6 +156,11 @@ class World:
             return out({"actions": [{"status": "completed"}] * 200,
                         "links": {"pages": {"next": url + "&page=2"}}}, 200)
         if "/v2/actions/" in url:
+            self.action_reads += 1
+            if self.action_reads == state.get("hold_at"):
+                self.held.set()
+                self.release.wait()
+                return 7, "\n000"
             bad = self.failure("action")
             if bad is not None:
                 return out({"id": "x", "message": "x"}, bad)
@@ -205,7 +219,10 @@ class Handler(socketserver.BaseRequestHandler):
                 status, printed = 0, str(world.sleep(int(args[0])))
             else:
                 status, printed = world.curl(args)
-        self.request.sendall(f"{status}\n{printed}\0".encode())
+        try:
+            self.request.sendall(f"{status}\n{printed}\0".encode())
+        except OSError:
+            pass  # A caller killed while it waited (the cancelled resize).
 
 
 class Server(socketserver.ThreadingTCPServer):
@@ -272,22 +289,23 @@ CASES = {
 }
 
 
-def _step() -> dict:
+def _step(prefix: str = "Power on, ALWAYS") -> dict:
     steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["resize"]["steps"]
-    return next(s for s in steps if s.get("name", "").startswith("Power on, ALWAYS"))
+    return next(s for s in steps if s.get("name", "").startswith(prefix))
 
 
-def _run(port: int, case: str, resize: str | None) -> dict:
+def _run(port: int, case: str, resize: str | None, step: str = "Power on, ALWAYS",
+         **extra: str) -> dict:
     env = {"PATH": os.environ["PATH"], "FAKE_PORT": str(port), "FAKE_CASE": case,
            "BASH_FUNC_curl%%": CURL, "BASH_FUNC_sleep%%": SLEEP,
-           "DO_TOKEN": "fake", "DROPLET_ID": "1"}
+           "DO_TOKEN": "fake", "DROPLET_ID": "1", **extra}
     if resize:
         env["RESIZE_ACTION"] = resize
     # As the runner runs a step: bash -e, its default shell, from the checkout. The timeout
     # only keeps a broken script from hanging the suite; no assertion reads wall time.
     try:
         run = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c",
-                              _step()["run"]], cwd=ROOT, capture_output=True, text=True,
+                              _step(step)["run"]], cwd=ROOT, capture_output=True, text=True,
                              env=env, timeout=120)
         status, stdout = run.returncode, run.stdout
     except subprocess.TimeoutExpired as exc:
@@ -299,24 +317,29 @@ def _run(port: int, case: str, resize: str | None) -> dict:
 
 
 @pytest.fixture(scope="module")
-def runs() -> dict:
+def port():
     server = Server(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        for i, (state, *_) in enumerate(CASES.values()):
-            WORLDS[str(i)] = World(state)
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            futures = {name: pool.submit(_run, server.server_address[1], str(i), resize)
-                       for i, (name, (_, resize, *_)) in enumerate(CASES.items())}
-            return {name: future.result() for name, future in futures.items()}
+        yield server.server_address[1]
     finally:
         server.shutdown()
         server.server_close()
 
 
+@pytest.fixture(scope="module")
+def runs(port: int) -> dict:
+    for i, (state, *_) in enumerate(CASES.values()):
+        WORLDS[str(i)] = World(state)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = {name: pool.submit(_run, port, str(i), resize)
+                   for i, (name, (_, resize, *_)) in enumerate(CASES.items())}
+        return {name: future.result() for name, future in futures.items()}
+
+
 @pytest.mark.parametrize("name", CASES)
 def test_power_on_case(runs: dict, name: str) -> None:
-    _, _, want_status, want_asked, want_line, most_reads = CASES[name]
+    state, _, want_status, want_asked, want_line, most_reads = CASES[name]
     run = runs[name]
     after = run["after"]
     assert run["status"] == want_status, run
@@ -328,9 +351,11 @@ def test_power_on_case(runs: dict, name: str) -> None:
     if most_reads is not None:
         assert after.get("droplet_reads", 0) <= most_reads, run
     # On the clock: no request runs past 30 s, and every run, refused or not, ends within
-    # the 30 minutes, its last round's three requests and a pause.
+    # the 30 minutes and a pause; only a case whose reads take time may add its last
+    # round's three requests.
     assert run["longest"] <= LIMIT, run
-    assert run["clock"] <= BOUND + 3 * LIMIT + 10, run
+    slow = "slow" in state or "slow_always" in state
+    assert run["clock"] <= BOUND + (3 * LIMIT if slow else 0) + 10, run
     if BOUNDED in want_line:
         # It waited the whole bound (a few seconds of a round's own real time aside).
         assert run["clock"] >= BOUND - 10, run
@@ -347,3 +372,36 @@ def test_workflow_powers_on_always_from_the_checkout() -> None:
     assert steps[0]["uses"].startswith("actions/checkout@")
     shutdown = next(i for i, s in enumerate(steps) if s.get("name", "").startswith("Shut down"))
     assert shutdown > 0
+
+
+def test_the_resize_hands_its_action_on_before_it_polls(port: int, tmp_path: Path) -> None:
+    # The resize step, run as the runner runs it, with a resize that outlasts its 30 minutes:
+    # it fails, and the power-on step still gets the action's id to wait out.
+    WORLDS["resize"] = World({"reads": [OFF], "resize_left": FOREVER})
+    github_env = tmp_path / "timed-out"
+    github_env.touch()
+    run = _run(port, "resize", None, "Resize CPU and RAM only", TARGET="s-4vcpu-8gb",
+               GITHUB_ENV=str(github_env))
+    assert run["status"] == 1 and "resize timed out" in run["last"], run
+    assert BOUND - 10 <= run["clock"] <= BOUND + 10, run
+    assert github_env.read_text().splitlines() == ["RESIZE_ACTION=7"]
+
+    # The job cancelled while the step polls (its third read never answers, and the step is
+    # killed there): nothing after its loop runs, yet the power-on step gets the id.
+    world = WORLDS["cancelled"] = World({"reads": [OFF], "resize_left": FOREVER, "hold_at": 3})
+    github_env = tmp_path / "cancelled"
+    github_env.touch()
+    env = {"PATH": os.environ["PATH"], "FAKE_PORT": str(port), "FAKE_CASE": "cancelled",
+           "BASH_FUNC_curl%%": CURL, "BASH_FUNC_sleep%%": SLEEP, "DO_TOKEN": "fake",
+           "DROPLET_ID": "1", "TARGET": "s-4vcpu-8gb", "GITHUB_ENV": str(github_env)}
+    step = subprocess.Popen(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c",
+                             _step("Resize CPU and RAM only")["run"]], cwd=ROOT, env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            start_new_session=True)
+    try:
+        assert world.held.wait(timeout=60), "the step never reached its third read"
+    finally:
+        os.killpg(step.pid, 9)
+        step.wait()
+        world.release.set()
+    assert github_env.read_text().splitlines() == ["RESIZE_ACTION=7"]
