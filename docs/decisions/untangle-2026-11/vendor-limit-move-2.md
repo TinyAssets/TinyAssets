@@ -384,4 +384,4 @@ the migration, not a copy that must follow the constant.
   plan connected, the schedule's next fire lands on that plan at its time (`SOURCE_MOVED`). No
   session here can provoke a vendor's limit (with `vendor-limit-move.md`'s live line).
 - [x] After a migration an export serves a generation a restore loads (`backup.ts`, found at
-  review 6096j): done by #6127 (`untangle/export-after-migrate`).
+  review 6096j; #6127, `untangle/export-after-migrate`), ticked once #6127 merges.
