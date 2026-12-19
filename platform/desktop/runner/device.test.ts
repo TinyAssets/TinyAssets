@@ -2011,7 +2011,8 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
   });
 
   it("fails a resume, named, whose copy left another home here holds newer, unsent, its folder " +
-     "read-only; once writable and sent, the resume recalls the newer", async () => {
+     "read-only; once writable (and the door accepting it), the next resume moves the newer " +
+     "copy in and recalls it", async () => {
     installFake(layout, "claude-code", CLAUDE_SESSIONS);
     newSession("c-1");
     const { device } = await runner();

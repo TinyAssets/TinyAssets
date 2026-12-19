@@ -9,9 +9,10 @@ both are in the rule now (cites of this branch marked "here"). Review 6126a foun
 the gather could not let go came back over a newer one once its row moved on: the sync now
 keeps the hash of each copy it let go and could not remove (design point 5). Review 6126b
 found that a resume then fetching the owner's version over such a copy failed, unnamed, where
-its folder is read-only: that write now fails the resume naming the session and its folder
-(design point 6), and the device's staging report is held by a test. Review 6126c found a
-copy placed before a refused folder marker: the markers now go first (design point 6).
+its folder is read-only: that write now fails the resume naming the session and the path
+refused (design point 6), and the device's staging report is held by a test. Review 6126c
+found a copy placed before a refused folder marker: the markers now go first (design point 6).
+Review 6126d found the rule's words missed `gather`'s move of a newer copy: they name it now.
 
 ## The research, in brief
 
@@ -47,20 +48,22 @@ copy placed before a refused folder marker: the markers now go first (design poi
   two homes, and the row is the owner's path's, not a copy's); `sessions-seen.json` (a cache
   `readSeen` drops on any error by design, keyed per owner path, written only at a staging);
   the copy's base found again (its mtime is a run's to set; the owner's history is a door read
-  a copy a resume). Chosen: a record of each copy let go and left, its hash by its path here,
-  in the place's state, which no run reaches, written by the let-go itself under its home's
-  lock, which the home's two readers carry into each copy, so `synced` (the question every
-  reader already asks) answers it, and no reader gains a branch.
+  for each copy at every resume). Chosen: a record of each copy let go and left, its hash by
+  its path here, in the place's state, which no run reaches, written by the let-go itself under
+  its home's lock, which the home's two readers carry into each copy, so `synced` (the question
+  every reader already asks) answers it, and no reader gains a branch.
 - **A refused write into a session home** (review 6126b; the full research beside the brief):
-  a resume puts the owner's version of a session where its CLI reads it by `placeIn`
-  (`storeResume`, `gather`), whose `safeStream` makes a temp file beside the copy and renames
-  it over. A folder a run made read-only refuses the temp file, so the resume threw its raw
-  `EACCES` or `EPERM`, naming only the temp file. It is reached once the owner's files hold
-  a newer version of a copy left, its row moved on or only marked unread: `fetchSessions`
-  fetches over a held copy whose row is marked, and design point 5 over a let-go copy behind
-  its row. The CLI resumes whatever its home holds,
-  and a stale copy resumed gains the run's turns, so its staging sends it against the newer
-  row (trace 1): a resume may never go on from it. Considered: one rule for every write into
+  a resume writes a session's copy where its CLI reads it by `placeIn`, whose `safeWrite`
+  (`safeStream`) makes a temp file beside the copy and renames it over. A folder a run made
+  read-only refuses the temp file, so the resume threw its raw `EACCES` or `EPERM`, naming
+  only the temp file. It is reached two ways, as design point 4 says. `storeResume` writes the
+  owner's version it fetched, once the owner's files hold a newer version of a copy left, its
+  row moved on or only marked unread: `fetchSessions` fetches over a held copy whose row is
+  marked, and design point 5 over a let-go copy behind its row. `gather` moves the place's
+  other home's copy holding changes of its own (a run's, unsent) over it, while the owner's
+  files hold nothing newer (review 6126d). The CLI resumes whatever its home holds, and a
+  stale copy resumed gains the run's turns, so its staging sends it against the newer row
+  (trace 1): a resume may never go on from it. Considered: one rule for every write into
   a home a run can make read-only, told and left, the workspace's (`fetchInto`, `theirs`'
   `safeDirs`) and a session home's alike. Its outcome differs by place: a workspace file left
   stale needs a row saying what the place holds, so sync-out sends a change to it as a
@@ -83,9 +86,12 @@ copy placed before a refused folder marker: the markers now go first (design poi
   resume still fails, and the next resume finds a copy taken with a marker missing, which
   `folderMarks` writes then anyway. Chosen: the markers first, then the copy, the error
   naming the path refused. A refusal then places no copy, so nothing is half done. A marker
-  written before a refused copy claims for the id the working folder `folderId` gives it
-  (`homeRel` placed the copy under that id), what the copy's placing would; one `folderId`
-  picks anew (`<fresh>-1`) is found again by the next `folderId` through that marker.
+  written before a refused copy claims for the working folder the id under which the copy is
+  placed (`mine?.rel ?? homeRel(...)` in `gather` and `storeResume`): for a copy the home
+  lacks, `homeRel`'s, the id `folderId` gives the working folder; for one it holds, as at every
+  refused write over a copy left (the core's Gemini test), that copy's own id. Either is what
+  the copy's placing would claim; an id `folderId` picks anew (`<fresh>-1`) is found again by
+  the next `folderId` through that marker.
 - **Market leaders** (read 2026-12-19): Syncthing records a failed deletion as that item's pull
   error (`newPullError(file.Name, fmt.Errorf("delete dir: %w", err))`), kept a path at a time
   (`tempPullErrors`), syncs the rest and tries it again at the next pull [ST1]; git's
@@ -224,17 +230,20 @@ copy placed before a refused folder marker: the markers now go first (design poi
   `ta.runner_error` naming the session and the copy, which stays as it was and is not
   resumed; once writable, the next resume recalls the newer version and sends its turn. A
   synced session the owner's files then hold newer (its row only marked unread, review
-  6126c), its vendor-home folder so: its resume fetches the newer version over the copy, fails
-  naming the session and the copy, which stays as it was; once writable, the next resume
-  recalls the newer version. A copy the gather left (review 6126d), the run's newer copy in
-  the store unsent (its staging refused), the owner's files holding nothing newer: a
-  vendor-login resume's `gather` moves it over the copy left, refused, and fails named, the
-  copy as it was; once writable and sent, the next resume recalls the newer copy.
+  6126c), its vendor-home folder so: its resume fetches the newer version, its write over the
+  copy is refused, and it fails naming the session and the copy, which stays as it was; once
+  writable, the next resume puts the newer version there and recalls it. A copy the gather
+  left (review 6126d), the run's newer copy in the store unsent (the door refusing its
+  staging), the owner's files holding nothing newer: a vendor-login resume's `gather` moves it
+  over the copy left, refused, and fails named, the copy as it was; once writable (and the
+  door accepting it), the next resume moves the newer copy in and recalls it, and that run's
+  end sends it with its turn.
 - `doors/guards/app-words.test.ts`: the words; an event not of its shape shown as it came; what
   the VM wrote never in the words.
 
-Each mutation was applied with `sed`, its tests run once, and restored with `sed` (the
-mutation, then the tests that failed):
+Each mutation was applied with `sed`, the test groups chosen for it (`mutate.py`'s, beside
+the brief) run once, and restored with `sed` (the mutation, then the tests of those groups
+that failed):
 
 - a refusal thrown again, main's behaviour (`refusal`): the core's gone-folder and session
   tests, the sandbox's two, the device's two.
