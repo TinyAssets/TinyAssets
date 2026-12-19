@@ -92,7 +92,8 @@ if (!app.requestSingleInstanceLock()) {
                                          appOwnPaths(data, runner.node));
       const { store, helper, replacing } = await deviceStore(join(userData, "device.bin"),
                                                              capacity, folders);
-      const pairing = await Pairing.open(store, owner, replacing);
+      const pairing = await Pairing.open(store, owner, join(userData, "pairing.txt"),
+                                         replacing);
       const host = new RunnerHost(pairing, runner, capacity, folders,
                                   (error) => stopped("TinyAssets stopped its runner", error));
       // The runs going here, and the engines the window shows and signs in, from whichever
