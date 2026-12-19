@@ -88,15 +88,37 @@ What decided the build, each claim about our code read at that commit:
 5. **`ranking.ts`'s 256 waits on its matcher.** A model pattern is matched by a backtracking
    `RegExp` of `.*`s (`sources/src/ranking.ts`), so the width is the only thing bounding its
    cost; it is decided once the match is linear (`untangle/model-pattern-match`).
-6. **A new literal cap is still the reviewer's to find** until the guard reads literal
+6. **The module-state rule takes a pattern built from text** (`ci/kit/module-state.ts`). It
+   took a literal pattern without `g` or `y` and refused `new RegExp`, so building a pattern
+   from its width would have needed an exemption a pattern. A `new RegExp` of a string or
+   template, its flags a string without `g` or `y`, is the same object a literal makes; one
+   built from another pattern (whose flags it copies) or from flags it cannot read is still
+   refused (`module-state.test.ts`).
+7. **A new literal cap is still the reviewer's to find** until the guard reads literal
    positions, whose net (which positions, which numbers ignored) is its own research
    (`untangle/limits-literals-guard`).
 
 ## Mutations
 
-Each run once on the built tree, the source restored by `sed` after.
+The tests failed first, before the build: the attacks test 40 of 164 (its cases built from the
+names, which did not exist), the checkers' `text` 1, the owner's admit 2, the doors' inbound 2,
+the limits guard on each new constant, and the module-state guard on the six patterns built
+from a constant. Then each mutation, run once on the built tree, restored by `sed` after:
 
-MUTATIONS
+| Mutation | Result |
+|---|---|
+| `TEXT_MAX` 128 widened to 256 | fails: the limits guard, `limits-audit.md:306: sources/src/check.ts TEXT_MAX is 256, so its figure reads 256, not 128` |
+| `checks.ts` `text`'s `max = 1024` default back | fails: `checkers.test.ts`, `text` takes a value its pattern alone bounds |
+| the doors' capability event id held to 256 again | fails: `doors-live.test.ts`, "takes an event's id and time as wide as its request holds them" |
+| the doors' setup challenge held to 1,024 again | fails: `doors-live.test.ts`, "echoes a challenge and takes an install's identity ..." |
+| the owner's event time held to `999_999_999_999` again | fails: `admit.test.ts`, "takes an event's id and time as wide as the doors hand them" |
+| a token held one under `INBOUND_SECRET_MAX` | fails: `admit.test.ts`, "holds a profile's fields, a token and a secret to their named widths" |
+| the secret's least taken one under `INBOUND_SECRET_LEAST` | fails: the same test, a secret of 15 taken |
+| `PREFIX_MAX` 32 widened to 600 | fails: the same test, `expected 1608 to be less than or equal to 1024` |
+| `credit.refused` taking `STATUSES_MAX + 1` | fails: `sources-attacks.test.ts`, "refuses it with one more refused status" |
+| the module-state rule taking a built pattern's `g` flag | fails: `module-state.test.ts`, "sees const built = new RegExp(..., 'gu')" |
+| the `apps.ts` Not caps entry taken out | fails: the limits guard, `APP_TEXT_MAX is 1024, in no row of the limits audit and not listed as no cap` |
+| `LITERALS` back to `untangle/limits-literals` | fails: the limits guard's own test of the owed exit |
 
 ## Owed
 
