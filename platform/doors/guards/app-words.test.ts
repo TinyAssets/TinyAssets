@@ -64,6 +64,19 @@ describe("the runner's events, in the app's words", () => {
                    "make it writable and delete it there." });
   });
 
+  it("says the paths the sync tried to write where the run ran and may not", () => {
+    const paths = ["/workspace/docs/a/f.md", "/workspace/agents/main/.agents/skills/s"];
+    expect(eventShown({ type: "ta.sync_unwritten", count: 2, paths }))
+      .toEqual({ facts: { type: "ta.sync_unwritten", count: 2, paths },
+                 words: "Where this run ran, the sync tried to write these paths and may not: " +
+                   "a folder on the way is one it may not write, such as a folder a run made " +
+                   "read-only (Go's module cache makes its folders so), and it never changes a " +
+                   "mode to force it. What is there stays as it was and the run went on; it is " +
+                   "never sent over your newer version, and a change made to it there goes to " +
+                   "your files beside yours. Once that folder is writable, a later sync puts " +
+                   "your files there." });
+  });
+
   it("names what scratch went, on which disk, and that the owner's storage is unaffected, " +
      "never an upgrade", () => {
     const cleared = (place: string, evicted: string[], uncleared: string[]) =>
@@ -197,7 +210,12 @@ describe("the runner's events, in the app's words", () => {
                          { type: "ta.sync_unremoved", count: 1, paths: [] },
                          { type: "ta.sync_unremoved", count: "1", paths: ["/a"] },
                          { type: "ta.sync_unremoved", count: 1, paths: [7] },
-                         { type: "ta.sync_unremoved", count: 1, paths: "/a" }]) {
+                         { type: "ta.sync_unremoved", count: 1, paths: "/a" },
+                         { type: "ta.sync_unwritten", count: 0, paths: [] },
+                         { type: "ta.sync_unwritten", count: 1, paths: [] },
+                         { type: "ta.sync_unwritten", count: "1", paths: ["/a"] },
+                         { type: "ta.sync_unwritten", count: 1, paths: [7] },
+                         { type: "ta.sync_unwritten", count: 1, paths: "/a" }]) {
       const shown = eventShown(event);
       expect(shown.words).toBeNull();
       expect(shown.facts).toBe(event);
@@ -223,6 +241,7 @@ describe("the runner's events, in the app's words", () => {
       eventShown({ type: "ta.sync_skipped", files: 1, skipped: [{ path: forged, code: "gone" }] })
         .words,
       eventShown({ type: "ta.sync_unremoved", count: 1, paths: [forged] }).words,
+      eventShown({ type: "ta.sync_unwritten", count: 1, paths: [forged] }).words,
       eventShown({ type: "ta.cli_refused", text: forged, code: "runner_type" }).words,
       ...[{ code: "project_env_refused", path: forged, helper: forged },
           { code: "project_env_refused", path: forged, sets: forged },

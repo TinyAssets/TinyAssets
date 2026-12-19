@@ -81,7 +81,7 @@ import { spawnFollowed, stdoutOf } from "../../sandbox/runner/core/follow.ts";
 import { type Bounded, KILL_GRACE_MS, KILLED_BY_TERM } from "../../sandbox/runner/core/spawn.ts";
 import {
   fetchSessions, heldOf, type Mirror, openMirror, type Place, reportSync, type SessionSource,
-  reportUnremoved, sessionsIn, sessionsOut, stageSessions, storeResume, SyncClient, SyncFenced,
+  reportUnmade, sessionsIn, sessionsOut, stageSessions, storeResume, SyncClient, SyncFenced,
   syncIn, syncOut, type SyncReport, tookSessions,
 } from "../../sandbox/runner/core/sync.ts";
 
@@ -619,7 +619,7 @@ export class DeviceRun {
     const homes = sessionHomes(layout, rec);
     const kind = this.#kind();
     const session = this.start.session_id;
-    reportUnremoved(this.outbox, await storeResume(
+    reportUnmade(this.outbox, await storeResume(
       layout, this.start.run, rec, this.start.authority, session,
       agentFolder(layout.workspace, this.start.agent), homes[kind],
       homes[kind === "engine" ? "store" : "engine"], {
@@ -697,7 +697,7 @@ export class DeviceRun {
     for (const path of staged.refused) {
       this.outbox.push({ type: "ta.sync_refused", path, code: "secret_bytes" });
     }
-    reportUnremoved(this.outbox, staged);
+    reportUnmade(this.outbox, staged);
     const { unsent } = staged;
     const held = unkept(layout);
     writeOwed(layout, [...entries.filter(others), ...ours.filter((each) =>
@@ -708,25 +708,22 @@ export class DeviceRun {
   }
 
   /**
-   * The owner's files synced in, what of their removals could not be made here told, and the
-   * agent's skills projected, under the sync's turn.
+   * The owner's files synced in and the agent's skills projected, under the sync's turn, what
+   * of either could not be made here told.
    */
   async #syncIn(client: SyncClient, place: Place, rec: Served): Promise<void> {
     const { layout } = this.#place;
     safeDirs("/", layout.sync, 0o700);
     safeDirs("/", layout.workspace, 0o700);
     const mirror = openMirror(this.#mirror());
-    try {
-      reportUnremoved(this.outbox, await syncIn(client, place, mirror));
-    } finally {
-      mirror.close();
-    }
+    const left = await syncIn(client, place, mirror).finally(() => { mirror.close(); });
     const projected = `${layout.sync}/projected-${this.start.agent}.json`;
     const previous = existsSync(projected)
       ? JSON.parse(readFileSync(projected, "utf8")) as string[] : [];
     const made = project(layout.workspace, this.start.agent, rec.cli.definition.skills.paths,
-                         previous);
+                         previous, left);
     safeWrite(layout.sync, projected, new TextEncoder().encode(JSON.stringify(made)), 0o600);
+    reportUnmade(this.outbox, left.report());
   }
 
   /**

@@ -116,6 +116,7 @@ import { type CheckAt, envFiles, hooksCheck, startCheck } from "./core/checks";
 import { remove, safeDirs, safePieces, safeRead, safeWrite, walkFiles } from "./core/fsafe";
 import { alive, holderLine, liveHolder, withLock } from "./core/pid-lock";
 import { definitionRefusal, homeEnvFile, projectEnvRefusal, secretAtoms } from "./core/guards";
+import type { Unmade } from "./core/left";
 import { agentFolder, project, skillsOf } from "./core/project";
 import { diskLow, type DiskLow, keepReserve, letGoSessions, madeScratch, RESERVE_BYTES,
          writeOrRelease } from "./scratch";
@@ -127,7 +128,7 @@ import {
   carryIn, carryOut, type Fetch, fetchSessions, type Held, heldOf, keepSeen, openMirror,
   type ResumeDoor, sessionsIn, sessionsOut, sessionsSeen, synced, stageSessions, stillHashed,
   storeResume, storeSessions, storeSources, reportSync, type StoreSession, SyncClient,
-  SyncFenced, syncIn, syncOut, type SyncReport, tookSessions, type Unremoved, reportUnremoved,
+  SyncFenced, syncIn, syncOut, type SyncReport, tookSessions, reportUnmade,
 } from "./core/sync";
 import { sha256Hex, sha256Stream } from "../../contract/src/digest";
 import { CARRY_FILE, CARRY_MAX_BYTES, type CarryAnswer, CODE_SUFFIX, type Command, COMMAND,
@@ -1446,9 +1447,9 @@ async function syncLocked(job: SyncJob | CarryJob): Promise<number> {
         const projected = `${SYNC_HOME}/${PROJECTED}${job.agent}.json`;
         const previous = existsSync(projected) ? readJson<string[]>(projected) : [];
         const made = project(WORKSPACE, job.agent, record(job.engine).cli.definition.skills.paths,
-                             previous);
+                             previous, left);
         safeWrite(SYNC_HOME, projected, new TextEncoder().encode(JSON.stringify(made)), 0o600);
-        process.stdout.write(JSON.stringify(left));
+        process.stdout.write(JSON.stringify(left.report()));
         return OK;
       }
       if (job.direction === "fetch") {
@@ -1692,7 +1693,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
     if (sunk.code === FENCED) {
       throw new SyncFenced("the sync door fenced the lease");
     }
-    reportUnremoved(outbox, sunk.report as Unremoved | null);
+    reportUnmade(outbox, sunk.report as Unmade | null);
     synced = true;
     const agentDir = agentFolder(SANDBOX.workspace, start.agent);
     if (!existsSync(`${agentDir}/agent.json`)) {
@@ -1707,7 +1708,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
     if (pressed !== null) {
       outbox.push(pressed);
     }
-    reportUnremoved(outbox, await storeResume(
+    reportUnmade(outbox, await storeResume(
       SANDBOX, run, rec, start.authority, start.session_id, agentDir, storeHome(SANDBOX, rec),
       null, resumeDoor(start.session_id, (part) =>
         syncAgent({ ...job(part.direction), session: start.session_id!, ...part },
@@ -1852,7 +1853,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
         for (const path of staged.refused) {
           outbox.push({ type: "ta.sync_refused", path, code: "secret_bytes" });
         }
-        reportUnremoved(outbox, staged);
+        reportUnmade(outbox, staged);
         const startedAt = Date.now();
         const done = await syncAgent(job("out", secrets), work.poster.lapse);
         remove(sessionsOut(SANDBOX, run));
