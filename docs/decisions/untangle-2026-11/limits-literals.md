@@ -102,7 +102,7 @@ What decided the build, each claim about our code read at that commit:
   `owner/src/sandbox-time.ts` (a days read's 400, `DAYS_KEPT`, its check too), and five
   unnamed CLI-record caps in `sources/src/check.ts`, now `CLI_FILES_MAX`,
   `INERT_SCRIPTS_MAX`, `MATCHERS_MAX` and `MATCH_PATHS_MAX`, listed operator (an owner's
-  record holds no engine, `ownerRecord`).
+  record holds no `cli`, `ownerRecord`).
 - **The guard's owed exit.** `LITERALS` (`ci/guards/limits.test.ts`), the branch whose owed
   line a row declaring `a literal, owed its name: ` must name its files on, is now
   `untangle/limits-literals-rest`, the line that owes the rest of the literals; no row

@@ -51,9 +51,9 @@ const GATEWAY_KEYS: readonly string[] = Object.freeze([
 const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const PARAM = /^[A-Za-z0-9_.-]{1,64}$/;
 /**
- * A record's text, its display name among it: 1 to `TEXT_MAX` code points, none a control
- * character. An owner's record holds its name at this width, its share of
- * `SOURCE_RECORD_MAX` (`catalog.ts`; `limits-audit.md`).
+ * A record's short text, its display name among it: 1 to `TEXT_MAX` code points, none a
+ * control character. An owner's record holds only what `catalog.ts` `ownerRecord` admits, so
+ * a text it holds is a share of `SOURCE_RECORD_MAX` (`limits-audit.md`).
  */
 export const TEXT_MAX = 128;
 /** A CLI's login citation: where it was read, and what it says, in code points. */
@@ -366,9 +366,12 @@ const SEGMENT = /^(?:\*|(?!\.{1,2}$)[A-Za-z0-9._-]{1,128})$/;
 const RESUME_SEGMENT = /^(?!\.{1,2}$)(?:[A-Za-z0-9._*-]|\{sid(?::[1-9][0-9]?)?\}){1,128}$/;
 const DATE = /^20\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
 /**
- * Why a record says what it says, in code points: a CLI record's reasons, and a platform
- * record's `fallbacks.said` (a field only the platform's records carry, `catalog.ts`
- * `VENDOR_KEYS`).
+ * One line of a record's fixed text, in code points, none a control character: any string a
+ * record writes as it stands, to be read or handed to an engine with only its slots filled
+ * (`{tool}`), that is no name, id, path, pattern, URL or file's template (`TEMPLATE_MAX`).
+ * Every such field is one only the platform's records carry (a `cli`'s, or a `VENDOR_KEYS`
+ * field's; `catalog.ts` `ownerRecord` admits neither), so the width bounds no owner: it is
+ * room for the longest line those records write, a sentence or two.
  */
 export const REASON_MAX = 512;
 const TEMPLATE_MAX = 64 * 1024;
@@ -2088,11 +2091,10 @@ function loginSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv
 }
 
 /**
- * The model patterns one list of a gateway source holds (`not_interactive`, `credit.free`, a
- * router's `models` and `to`), each a model id's characters (`*` among them), the gateway's
- * rule. Of those lists an owner's record carries only `not_interactive`, its share of
- * `SOURCE_RECORD_MAX`; the rest are the platform's records' alone (`catalog.ts`
- * `PLATFORM_ONLY`).
+ * The model patterns any one list of a gateway source holds, each a model id's characters
+ * (`*` among them), the gateway's rule. An owner's record holds only what `catalog.ts`
+ * `ownerRecord` admits, so a list it holds is a share of `SOURCE_RECORD_MAX`; a list of a
+ * field only the platform's records carry bounds no owner.
  */
 export const MODEL_PATTERNS_MAX = 16;
 /** The HTTP error statuses a source's `credit.refused` lists. */
