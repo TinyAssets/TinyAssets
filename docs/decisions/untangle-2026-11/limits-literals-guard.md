@@ -48,14 +48,64 @@ What decided the build, each claim about our code read at that commit:
   then allowed one by one: a per-site list beside the audit, which the limits guard keeps
   none of.
 
+## Research: a held value read backwards (review 6140f)
+
+Reviews 6140c to 6140f each found one more place a held cap escapes. The fifth (6140f): a
+public field or parameter property read outside its class (`l.name`, `fit.max`, and in Worker
+source `doors/src/kit.ts`' `Headed`), a destructured local (`const { most } = o`), a class
+body's array element (`this.#caps[0]`). Read at 9d01efdb2 before rebuilding:
+
+- **What the forward net misses, and why.** It starts at the literal and climbs to the name
+  that holds it (`holder`), then guesses where that name is read (`scopeOf`: the function, the
+  class, the file) and searches that scope for uses by symbol (`naming`). Every miss in those
+  rounds is a use outside the guessed scope, or a use whose symbol is not the holder's: a
+  field read through an instance (`l.name` is outside `Limits`), a binding element (`most` in
+  `const { most } = o` is a new symbol), a shorthand field (`{ max }`), an element
+  (`caps[0]`), an import. The guess is the bug: a scope has to be right for every kind in
+  every place, and each review found a place it was not.
+- **The checker resolves a use to what it names.** The other direction needs no scope: start
+  at each place a value bounds (an order with a measure, a cut's end, a clamp, a quantifier)
+  and resolve the operand there. `checker.getSymbolAtLocation(node)` gives the symbol an
+  identifier, a property access's name (`l.name`, `this.#o.most`) or a private name names;
+  `checker.getAliasedSymbol` follows an import; `symbol.valueDeclaration` (or
+  `declarations[0]`) is the declaration. Probed on TypeScript 6.0.3: `l.name` and
+  `this.#caps` resolve to their `PropertyDeclaration`, `r.most` to the constructor's
+  `Parameter`, `o.top` (`Object.freeze({ top: 5 })`) to its `PropertyAssignment`, `o.max`
+  (`{ max }`) to a `ShorthandPropertyAssignment`, which
+  `checker.getShorthandAssignmentValueSymbol` takes to the parameter `max`, and a
+  destructured `most` to its `BindingElement`, whose source field
+  `checker.getPropertyOfType(checker.getTypeAtLocation(pattern), "most")` resolves to the
+  `PropertyAssignment` `most: 72`. An element (`caps[0]`) is its array's: the object
+  resolved, then the element its literal index names. The declaration's initializer is the
+  value, read down by the same climb (`carries`). A declaration at a module's top is the
+  audit's (or module-state refuses it), so the read stops there; anywhere else it is read,
+  whatever scope it sits in. Assigned again is one index of every assignment's target in the
+  source, resolved the same way, so it needs no scope either.
+- **A parameter is the one place read forwards.** A parameter's value comes from its callers
+  (`new Fit(undefined, 128)`), which resolving the use cannot reach. Each call's signature
+  resolves to its declaration (`checker.getResolvedSignature`, as today), so an index of
+  every call's arguments by parameter is made once, and a parameter resolved at a bound
+  reads its default and each argument.
+- **What stays owed.** A function's result (`make`'s 640: a call is no declaration); a field
+  assigned only in the constructor (`Late`'s `this.#max = 999`: no initializer to read); a
+  value held in a name assigned again (an accumulator's start); an element read at an index
+  no literal spells (`caps[i]`); a field of an object passed to a parameter typed apart from
+  it (`typed`'s 777: the use resolves to the type's `PropertySignature`); a destructured
+  parameter's callers' objects; a value changed by a method rather than an assignment
+  (`caps.push`, `Object.assign`).
+
 ## What was built
 
 - **The net** (`platform/ci/guards/limits.test.ts` `literalCaps`): a number literal of 2 or
   more, spelled in decimal, is a literal cap where its value bounds a measure. Its value is
   what carries it (`climbed`, decision 4: `64 - 1`, `wide ? max : 8`, `max ?? 99`); a figure
-  that offsets or scales another value (`max - 2`, `v.length - 3`) is none. A value a local
-  name holds (a `const`, or a `let` never assigned again) is read at each use of the name, as
-  a parameter's is (`holder`). It bounds where it is compared by order
+  that offsets or scales another value (`max - 2`, `v.length - 3`) is none. The net reads
+  backwards (review 6140f, its research above): from each place a value bounds, each name or
+  field in the value is resolved by the checker to its declaration, wherever it sits, and the
+  value that declaration holds is read the same way: a name's or field's initializer, an
+  element its literal index names, a destructured name's default and source field, a
+  parameter's default and its callers' arguments; a declaration at a module's top is the
+  audit's (`audits`), and one assigned again holds nothing. It bounds where it is compared by order
   with a `.length`, `.size` or `.byteLength`, a call's result, a constant holding one, or a
   value carrying one (`a.length + b.length`, `Date.now() - started`); the
   end of a `.slice`, `.substring` or `.subarray`; an argument of `Math.min` or `Math.max`; a
@@ -93,7 +143,13 @@ What decided the build, each claim about our code read at that commit:
   kinds 6140d added to the net (a class's instance field, an object literal's field in a
   function, a module's destructured default) find nothing on today's tree, nor do 6140e's
   scopes (a parameter property, a local enum or class's static, an instance field's record):
-  287 in 77.
+  287 in 77. Review 6140f's backward read finds the same 287 in 77, finding for finding (both
+  nets' findings dumped and compared): no field or parameter property on today's tree is read
+  outside its class holding a cap, nor a destructured local, an element, a shorthand field or
+  a default export. Its tree test takes 3.4 to 3.8 s here against the old net's 1.3 to 1.6 s
+  (the ci project's budget is about 14 s a test, `ci/budgets.json`); a
+  parameter's callers are found by the names its function may be called by, the checker
+  confirming each, since resolving every call's signature up front took about 2 s more.
 - The audit's intro, the commitments row and the guard's header say the same.
 
 ## Decisions
@@ -135,9 +191,9 @@ What decided the build, each claim about our code read at that commit:
 
    **The value climb, which ends the class (review 6140b).** Each round found one more shape a
    value reaches a bound through (`room - 1`, `"{1," + (max - 1) + "}"`, `max - 2`), so one
-   rule reads them all: `carries(parent, child)`, climbed up from a parameter (`bounding`) or
-   a literal (`literal`) to the value that bounds, and read down by `measure`. Its check, each
-   parent kind:
+   rule reads them all: `carries(parent, child)`, read down from where a value bounds
+   (`value`, review 6140f) and by `measure`, and climbed up from a literal only to say where
+   it stands (`climbed`). Its check, each parent kind:
 
    | Parent | Climbed | Why |
    |---|---|---|
@@ -152,7 +208,7 @@ What decided the build, each claim about our code read at that commit:
    | `%` | no | a remainder: a phase under its divisor (`v.length % 10`), no bound |
    | `& \| ^ ~ >> >>>` | no | bits and masks, as a hex spelling is |
    | `Math.min`, `Math.max` | no | a clamp: its argument is a bound already (`CLAMPS`) |
-   | any other call | no | the callee's parameter, which `argument` reads |
+   | any other call | no | the callee's parameter, whose callers' arguments `passed` reads |
    | a name that holds the value | the binding-kind check below | |
    | `++`, `--`, `,`, `void`, `typeof` | no | no number carried |
 
@@ -162,55 +218,54 @@ What decided the build, each claim about our code read at that commit:
    line owes, all offsets, ratios and units (`job.time / 1000`, `at + 2`, `3 * chain.length`,
    `wait * 2`).
 
-   **Where a value can be held: the binding check, kind by scope (reviews 6140d, 6140e).**
+   **Where a value can be held: the binding check, by kind (reviews 6140d to 6140f).**
    Rounds 6140c to 6140e each found one more place a cap can be held, first by kind (a local,
    a const enum's member), then by where the kind sits (a parameter property, a local enum, an
-   instance field's record). So the places are listed from the compiler on both axes, not from
-   findings. The kinds: `ts.SyntaxKind` (TypeScript 6.0.3, 396 names) filtered for every kind
-   that can bind a name or a slot to a value (names ending in Declaration, Assignment, Member,
-   Element, Parameter, Specifier, Signature, Clause, Import, Export, Attribute, Property or
-   Binding: 69), each read for whether it holds a runtime value, and the two places a value is
-   bound without a declaration (an assignment's target, a function's result). The scopes: a
-   module's top, a class's body (an instance member or a parameter property; a static goes
-   where its class is), and a function or block.
+   instance field's record), so 6140e listed the places from the compiler on two axes, kind
+   by scope. Review 6140f found the scope axis was the bug (the research above): read
+   backwards, a read resolves to its declaration wherever both sit, so scope decides one thing
+   only, and the table is by kind. The kinds: `ts.SyntaxKind` (TypeScript 6.0.3, 396 names)
+   filtered for every kind that can bind a name or a slot to a value (names ending in
+   Declaration, Assignment, Member, Element, Parameter, Specifier, Signature, Clause, Import,
+   Export, Attribute, Property or Binding: 69), each read for whether it holds a runtime
+   value, and the two places a value is bound without a declaration (an assignment's target,
+   a function's result).
 
-   The table closes by one rule, not by its rows: the audit reads a module's top, and the net
-   reads every name bound below it (`holder`, `scopeOf`), at each use where the name is read;
-   module-state refuses mutable state at the top. A cell is owed only where the kind holds a
-   value the net cannot follow to its uses. Each cell, with its fixture line in
-   `limits.test.ts`' net fixture (`w/src/c.ts`, `w/src/a.ts`) or its audit fixture
-   (`owner/src/c.ts`); "—" where the kind cannot sit:
+   The one thing scope decides: a declaration at a module's top (a name the top binds, a
+   static of a class there, a member of an enum there, a field or element of a record one of
+   those holds) is the audit's to read (`UNIT`, `HALF`, `Width.Name`, `Q.MOST`, `LIMITS.most`,
+   `PAIR.0`), or module-state's to refuse (a `let`, a mutable static, a plain enum, a static
+   block, a namespace), so the net stops there (`audits`; it leaves `Box.KEPT` and
+   `Top.R.most`'s 77). The audit reads a plain name only, so a top destructured default
+   (`deep = 4096`) and a default export are the net's. Any declaration assigned again holds
+   nothing: `=`, `+=`, `++`, a place in a destructuring assignment, a `for` target, or an
+   element's assignment (its array's), each target resolved as a read is (`assigned`). Every
+   other declaration, with its fixture line in `limits.test.ts`' net fixture (`w/src/c.ts`,
+   `w/src/a.ts`):
 
-   | Kind (`SyntaxKind`) | A module's top | A class's body | A function or block |
-   |---|---|---|---|
-   | `VariableDeclaration`, `const` | the audit (`UNIT`, `HALF`) | — | the net (`most = 4096`, `wide = 64 * 1024`) |
-   | `VariableDeclaration`, `let` or `var` never assigned again | refused by module-state ("not const") | — | the net (`let bytes = 64`) |
-   | `VariableDeclaration`, `let` assigned again (`=`, `+=`, `++`, a pattern, a `for` target) | refused by module-state | — | owed (`grown`, `[a] = [...]`, `({ bytes: b } = next)` unfound) |
-   | `VariableDeclaration` in `for`/`catch`, no initializer | — | — | none to hold |
-   | `Parameter`'s default | — | the net, read in the class: a parameter property (`Fit`'s `max = 64`) | the net (`max = 1024`) |
-   | `Parameter`'s argument at a call | — | the net, read in the class (`new Fit(undefined, 128)`) | the net (`printable(value, 128)`) |
-   | `BindingElement`'s default | the net (`deep = 4096`: the audit reads a plain name only) | — | the net (`most = 9`, `lim = 333`) |
-   | `EnumMember`, `const enum` | the audit (`Width.Name`; the net leaves it) | — | the net (`W.N`'s 128) |
-   | `EnumMember`, plain `enum` | refused by module-state ("use a const enum or a union") | — | the net (`P.Q`'s 96) |
-   | `PropertyDeclaration`, `static readonly` | the audit (`Q.MOST`; the net leaves `Box.KEPT`) | — | the net, a local class's, read where the class is (`K.MOST`'s 256) |
-   | `PropertyDeclaration`, `static`, not `readonly` | refused by module-state (`Q.TOLD` unread) | — | the net, never assigned again (`K.LEAST`'s 3) |
-   | `PropertyDeclaration`, an instance field never assigned again | — | the net (`#most = 512`, `wide = 2048`) | — |
-   | `PropertyDeclaration`, an instance field assigned again or only in the constructor | — | owed (`grown`'s `+=`; `Late`'s `this.#max = 999` unfound) | — |
-   | `PropertyAssignment` in a record a top `const` or a top class's static holds | the audit (`LIMITS.most`; the net leaves `Top.R.most`'s 77) | — | — |
-   | `PropertyAssignment` in an object literal, read through it | owed: at the top, only a call's argument | the net, an instance field's (`#o.most`'s 300) | the net (`o.most`'s 300) |
-   | `PropertyAssignment` in an object passed to a parameter typed apart from it | owed | owed | owed (`typed`'s 777 unfound) |
-   | `ShorthandPropertyAssignment` (`{ max }`) | owed | owed | owed (`pack`'s 55 unfound) |
-   | an `ArrayLiteralExpression`'s element | the audit (`PAIR.0`) | owed | owed (`caps[0]`'s 128 unfound) |
-   | `SpreadElement`, `SpreadAssignment` | no name: the spread value's own cell | | |
-   | `ExportAssignment` (`export default 8192`) | owed (unfound) | — | — |
-   | a function's, method's, getter's or arrow's result | owed | owed | owed (`make`'s 640 unfound) |
-   | `ClassStaticBlockDeclaration` | refused by module-state ("runs at load") | — | its assignments: a field assigned again, owed |
-   | `ModuleDeclaration` (a namespace) | refused by module-state ("a top-level statement") | — | — |
-   | `ImportSpecifier`, `ImportClause`, `NamespaceImport`, `ExportSpecifier`, `ImportEqualsDeclaration` | an alias: the audit follows it to its constant (`SOON`) | — | — |
-   | `JsxAttribute` | none: no TSX in Worker or runner source | | |
-   | `TypeParameter`, `PropertySignature`, `MethodSignature`, `IndexSignature`, `CallSignature`, `ConstructSignature`, `TypeAliasDeclaration`, `InterfaceDeclaration`, `NamedTupleMember`, `ImportType` | none: types, no runtime value | | |
-   | `FunctionDeclaration`, `MethodDeclaration`, `ClassDeclaration` | a function or a class, no number (its result above) | | |
-   | `JSDoc*` | none: comments | | |
+   | Kind (`SyntaxKind`) | What the net reads | Fixture |
+   |---|---|---|
+   | `VariableDeclaration`, never assigned again | its initializer | `most = 4096`, `let bytes = 64`, `wide = 64 * 1024`, the destructured source `o` |
+   | any declaration assigned again | nothing: owed (an accumulator's start) | `grown`, `[a] = [...]`, `({ bytes: b } = next)`, `Box`'s `grown += 1` found nothing |
+   | `VariableDeclaration` in `for`/`catch`, no initializer | none to hold | |
+   | `Parameter`, a parameter property too | its default and each caller's argument, wherever it is read | `max = 1024`; `Fit`'s `max = 64` and `new Fit(undefined, 128)`; `r.most` outside `Room`, its `new Room(48)` and `super(56)` |
+   | `BindingElement` | its default; outside a parameter, its source's field (`getPropertyOfType`) or element | `deep = 4096`, `lim = 333`, `most = 9`; `const { most } = o`'s 72 |
+   | `EnumMember` | its initializer | `W.N`'s 128, `P.Q`'s 96 |
+   | `PropertyDeclaration`, a local class's static or an instance field, private or not | its initializer, wherever the field is read | `#most = 512`, `wide = 2048`, `l.name`'s 128 outside `Limits`, `K.MOST`'s 256, `K.LEAST`'s 3 |
+   | `PropertyDeclaration` with no initializer, assigned only in the constructor | owed | `Late`'s `this.#max = 999` unfound |
+   | `PropertyAssignment` | its initializer, the field read through the object's type | `o.most`'s 300, `#o.most`'s 300 |
+   | `PropertyAssignment` in an object passed to a parameter typed apart from it | owed: the read resolves to the type's `PropertySignature` | `typed`'s 777 unfound |
+   | `ShorthandPropertyAssignment` (`{ max }`) | the name it copies (`getShorthandAssignmentValueSymbol`) | `pack`'s 55 |
+   | an `ArrayLiteralExpression`'s element | the element a literal index names; at any other index, owed | `caps[0]`'s 128, `this.#caps[0]`'s 160 |
+   | `ExportAssignment` (`export default 8192`) | its expression, read through an import | `own`'s 8192 |
+   | `ImportSpecifier`, `ImportClause`, `NamespaceImport`, `ExportSpecifier`, `ImportEqualsDeclaration` | an alias, followed to its declaration (`getAliasedSymbol`); a function so renamed is found at its calls (`copies`) | `own`; `print` and `say` calling `printable` |
+   | a function's, method's, getter's or arrow's result | owed: a call is no declaration | `make`'s 640 unfound |
+   | `SpreadElement`, `SpreadAssignment` | no name: the spread value's own row | |
+   | `ClassStaticBlockDeclaration` | its assignments: a field assigned again, nothing | |
+   | `JsxAttribute` | none: no TSX in Worker or runner source | |
+   | `TypeParameter`, `PropertySignature`, `MethodSignature`, `IndexSignature`, `CallSignature`, `ConstructSignature`, `TypeAliasDeclaration`, `InterfaceDeclaration`, `NamedTupleMember`, `ImportType` | none: types, no runtime value | |
+   | `FunctionDeclaration`, `MethodDeclaration`, `ClassDeclaration`, `ModuleDeclaration` | a function, a class or a namespace, no number (its result above) | |
+   | `JSDoc*` | none: comments | |
 
    A held literal bounds as it would in place (review 6140d): an order counts only with a
    measure on its other side, so `const code = 400; status >= code` is no cap, as
@@ -293,6 +348,19 @@ Then each mutation, run once on the built tree, restored after:
 | (review 6140e) a static's record read in its class at a module's top | fails: the fixture, `Top.R.most`'s 77 found (the audit's) |
 | (review 6140e) a local enum's member not held | fails: the fixture, `W.N`'s 128 and `P.Q`'s 96 unfound |
 | (review 6140e) a local class's static not held | fails: the fixture, `K.MOST`'s 256 and `K.LEAST`'s 3 unfound |
+| (review 6140f, the backward read) imports not followed (no `getAliasedSymbol`) | fails: the fixture, `own`'s 8192 and `print`'s and `say`'s 144 and 136 unfound |
+| (review 6140f) an element not read | fails: the fixture, `caps[0]`'s 128 and `this.#caps[0]`'s 160 unfound |
+| (review 6140f) a destructured name's source not read | fails: the fixture, `const { most } = o`'s 72 unfound |
+| (review 6140f) a shorthand field not followed | fails: the fixture, `pack`'s 55 unfound |
+| (review 6140f) nothing the audit's (`audits` false) | fails: the tree test, 89 findings in files no line owes, module constants the audit ties (`contract/src/codemode.ts:54: 512 is held by EXECUTION_NAME_MAX`); the fixture |
+| (review 6140f) a record's field never the audit's | fails: the fixture, `Top.R.most`'s 77 found |
+| (review 6140f) no declaration assigned again | fails: the fixture, `grown`'s 8 and 4, `a`'s 16 and `b`'s 24 found |
+| (review 6140f) no name copying a function's (`copies`) | fails: the fixture, `print`'s and `say`'s 136 and 144 unfound |
+| (review 6140f) no caller's argument read (`passed`) | fails: the fixture, 22 findings unfound, first `printable`'s 128 |
+| (review 6140f) a figure beside another value counted | fails: the fixture; the tree test, 15 offsets and ratios in files no line owes (`owner/src/erasure.ts:65: 1000 clamps (Math.max)`) |
+| (review 6140f) an order with no measure counted | fails: the fixture; the tree test, 21 statuses and codes (`gateway/src/failure.ts:53: 400 is compared with status`) |
+
+The rebuild's first fixture lines (`l.name` and `r.most` outside their classes, `new Room(48)`, the destructured `most`, `this.#caps[0]`, `own`) failed first, all eight findings unfound, with `pack`'s 55 and `caps[0]`'s 128, which the old net owed. The lines for a renamed and a `super` call (`print`, `say`, `super(56)`) came with the callers' index that replaced resolving every call, and the mutations above prove them.
 
 ## Owed
 
@@ -303,11 +371,15 @@ Then each mutation, run once on the built tree, restored after:
   `literalCaps`' (decision 4 here: a literal compared with a name holding no measure it reads,
   a parameter, a `let` or a callback's index; a bound passed through an interface's method or
   bound into SQL's `LIMIT ?`; a pattern's text held in a constant before `new RegExp`; the
-  binding-kind check's owed kinds: a value held in a `let` assigned again (an accumulator's
-  start: `sandbox/runner/core/frames.ts`' `let bytes = 64`, `contract/src/encoded.ts`'
-  `let bytes = 2`), in an instance field assigned again or only in the constructor, in an object passed to a
-  parameter typed apart from it (an options object's `{ max: 64 }`), in a shorthand field, in a
-  local array's element, in a default export, or returned by a function), and a
+  binding-kind check's owed kinds: a value held in a name or field assigned again (an
+  accumulator's start: `sandbox/runner/core/frames.ts`' `let bytes = 64`,
+  `contract/src/encoded.ts`' `let bytes = 2`), in a field assigned only in the constructor,
+  in an object passed to a parameter typed apart from it (an options object's `{ max: 64 }`),
+  in an object a destructured parameter takes from its callers, in an array's element read
+  at an index no literal spells, wherever the array sits, changed by a method rather than an
+  assignment (`caps.push`, `Object.assign`), or returned by a function; and an argument of a
+  call through a function value (`run(fn)` calling `fn(128)`), whose signature is a type, no
+  declaration), and a
   figure in SQL text a source spells (#6137's `log_capture` triggers, where they land). With
   them, the caps found so, each named or removed with its row once the net reads its shape:
   the owner's files module's fetch cut tags' 16 (`index < 16`) and a sync writer's named
