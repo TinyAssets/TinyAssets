@@ -15,6 +15,7 @@ import { MADE_TABLES, sqlIn } from "../../ci/workerd";
 import { GENERATION_SIZES } from "../src/backup";
 import { ChangeLog } from "../src/changelog";
 import { chunkLine, type Cursor, decodeCursor, exported, readPage } from "../src/export";
+import { Deadline } from "../src/clock";
 import type { Files } from "../src/files";
 import type { WriteGate } from "../src/gate";
 import { type OwnerDO, ownerStores, type Stores } from "../src/owner-do";
@@ -227,7 +228,8 @@ export function generate(stub: DurableObjectStub<OwnerDO>, harness: Harness = {}
     }
     let gen = await gate.quiet(() => lane().forExport(Date.now() / 1000));
     for (let pass = 0; pass < 40; pass++) {
-      await lane().run(Date.now() / 1000, Date.now() / 1000 + (harness.onePass === true ? 0 : 60));
+      await lane().run(Date.now() / 1000,
+                       Deadline.afterMs(harness.onePass === true ? 0 : 60_000));
       const row = state.storage.sql.exec<{ state: string }>(
         "SELECT state FROM owner_backups WHERE gen = ?", gen).toArray()[0];
       // One given up for a migration is followed by a fresh one: it is carried on instead.

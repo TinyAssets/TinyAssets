@@ -189,6 +189,14 @@
             "accumulate": true
           }
         ],
+        "finished": [
+          {
+            "match": {
+              "type": "result"
+            },
+            "path": ""
+          }
+        ],
         "error": [
           {
             "match": {

@@ -194,7 +194,7 @@ export function exported(): Readonly<Record<string, ExportTable>> {
     runs: t("seq id agent conversation source credential place model state initiator client " +
             "stamp request unattended mail cancel_requested requests tokens cost last_seq result " +
             "result_cut error code exit_code created_at started_at settled_at epoch beat_at " +
-            "sandbox_ms held vendor_reset moved vendor_limit quit deferred limited",
+            "sandbox_ms held vendor_reset moved vendor_limit quit deferred limited unfinished",
             "seq", { lease_id: "the sandbox lease's claim token" }),
     // The vendors' limits standing on the agents' sources, at most `VENDOR_LIMITS_KEPT`, so a
     // restored owner's fires stay held until the resets the vendors stated; the fence ends an

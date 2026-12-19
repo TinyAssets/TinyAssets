@@ -61,7 +61,7 @@ Each read 2026-12-19.
    `owner-do.ts` beside `boundSandbox`). A ring grants nothing: the postmaster reads the
    outbox of the owner it names, so a ring naming another owner carries that owner's own
    messages and no one else's.
-2. **The outbox** (owner migration 58): `outbox(id, recipient, door)`, never exported (a
+2. **The outbox** (owner migration 59): `outbox(id, recipient, door)`, never exported (a
    message in flight is no part of the owner's data). `Outbox.post` writes its row in one unit
    (refused `busy` past `MAX_LIST`, one page of the postmaster's read), rings, waits on its
    answer at most `POST_WAIT_MS` (half `CLIENT_WAIT_MS`, as a run door's wait), and deletes its
@@ -98,7 +98,7 @@ Each read 2026-12-19.
    `rollbackAt`'s branch for them are deleted, and the postmaster stops a rollback like any
    Worker the run made forward-only. `platform.json` `forward` names the postmaster: its
    version before has no queue handler, so a rollback past this change would fail each act
-   waiting on it. The owner's migration 58 makes the owner forward-only too.
+   waiting on it. The owner's migration 59 makes the owner forward-only too.
 10. Checked against Directions 2, 3, 5 and 8, ADR-032 d2 (the postmaster stays the only code
     naming two owners; the sender is whose outbox held the message), Fact 8 and Fact 15: the
     only new limit is the outbox's `MAX_LIST`, a technical ceiling with its row in

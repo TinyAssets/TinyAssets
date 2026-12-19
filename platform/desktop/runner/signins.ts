@@ -17,7 +17,7 @@ import { COMMAND_MS } from "../../sandbox/runner/protocol.ts";
 import { safeDirs, safeRead, safeWrite } from "../../sandbox/runner/core/fsafe.ts";
 import { installedAt } from "../../sandbox/runner/core/layout.ts";
 import { statesHold } from "../../sandbox/runner/core/login.ts";
-import { engineEnv, homeDirs, homeTmp } from "../../sandbox/runner/core/engine-env.ts";
+import { engineEnv, homeDirs } from "../../sandbox/runner/core/engine-env.ts";
 import { homeOf } from "../../sandbox/runner/core/session.ts";
 import { spawnBounded } from "../../sandbox/runner/core/spawn.ts";
 
@@ -41,15 +41,6 @@ export function engineHome(layout: DeviceLayout, rec: Served): string {
   homeDirs(home, rec);
   homeKeychain(home);
   return home;
-}
-
-/**
- * What an engine's own command here starts on (its sign-in, sign-out, status check): its
- * record's environment in `home`, its temporary folder the home's own, as a run's is, so one
- * kept to its home writes its temporary files where it may.
- */
-export function engineHomeEnv(rec: Served, home: string): Record<string, string> {
-  return { ...engineEnv(rec, home), TMPDIR: homeTmp(home) };
 }
 
 /**
@@ -128,7 +119,7 @@ async function loginStatus(layout: DeviceLayout, rec: Served, confinement: Confi
   const home = engineHome(layout, rec);
   const check = spawnBounded(engineCommand(confinement, homeReach(layout, home), argv.map((arg) =>
     arg.replaceAll("{bin}", layout.bin(rec)).replaceAll("{home}", home))), {
-    env: engineHomeEnv(rec, home), cwd: home, stdio: ["ignore", "pipe", "ignore"] }, COMMAND_MS);
+    env: engineEnv(rec, home), cwd: home, stdio: ["ignore", "pipe", "ignore"] }, COMMAND_MS);
   const out: Buffer[] = [];
   check.child.stdout!.on("data", (chunk: Buffer) => { out.push(chunk); });
   if (await check.exit !== 0) {

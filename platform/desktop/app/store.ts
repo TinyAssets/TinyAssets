@@ -77,10 +77,13 @@ export interface DeviceStore {
   can(): Promise<boolean>;
   open(): Promise<Opened>;
   /**
-   * The device kept, and whether it was. The keychain's keeps and forgets run one at a time in
-   * the order asked (`keychain.ts` `Kept`); the helper's keep writes nothing.
+   * The device kept, and whether it was: a pairing holds its device only once it is
+   * (`pairing.ts` `pair`). The keychain's keeps and forgets run one at a time in the order asked
+   * (`keychain.ts` `Kept`); the helper's keep writes nothing.
    */
   keep(device: Device): Promise<boolean>;
+  /** What the window says when `keep` answers false, in this store's own words. */
+  readonly notKept: string;
   forget(): Promise<void>;
   link(device: Device): LinkView;
   /** Where the protected install stands, as the device's report will say it. */
@@ -110,6 +113,10 @@ export interface DeviceStore {
 
 /** The keychain's store: the app keeps the key and holds the link. */
 export class KeychainStore implements DeviceStore {
+  /** Its seal refused, or its file's write or rename failed: `Kept.keep` answers false for both. */
+  readonly notKept = "This computer did not keep its key, so it was not paired: its keychain " +
+    "may be locked or its prompt refused, or its disk refused the write. Pair again once it " +
+    "can keep it.";
   readonly #kept: Kept;
 
   constructor(file: string) {
@@ -306,6 +313,8 @@ export class HelperStore extends EventEmitter<{ changed: [] }>
   implements DeviceStore, EngineHost {
   /** The protected install holds its own engines: the window installs none here. */
   readonly installs = false;
+  readonly notKept = "The protected copy did not keep this computer's pairing, so it was not " +
+    "paired. Pair again.";
   readonly #system: InstallSystem;
   readonly #path: string;
   readonly #capacity: RunsAtOnce;

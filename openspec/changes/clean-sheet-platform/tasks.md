@@ -1306,9 +1306,9 @@ Measured on the stage as it runs:
   2026-11-10).
 - [ ] MEMORY PR 3b (bodies as streams across RPC) and PR 4 (inbound, sync, the files Worker's
   pool, the AST scan, `file_append`'s `request_id`), on the production baselines (ADR-037).
-- [ ] A final message stopped by the output cap fails the run, as each engine record's data:
-  pi's `stopReason: "length"`, an error matcher's own words, the other engines researched
-  first (`untangle/run-answer-length`; `untangle-2026-11/run-answer.md`).
+- [x] A final message stopped by the output cap fails the run, as each engine record's data:
+  each record's `finished` word; Claude Code's continued answer and Gemini's cap after text
+  owed there (`untangle/run-answer-length`; `untangle-2026-11/run-answer-length.md`).
 
 ### Steps 10 to 15. The window
 

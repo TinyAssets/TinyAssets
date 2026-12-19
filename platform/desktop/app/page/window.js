@@ -267,8 +267,6 @@ function computer({ device, capacity, awake, folders }, signedIn) {
                   "the folder it downloaded to: sudo sh tinyassets-install. It installs from " +
                   "TinyAssets' signed release, never from this app's own files.")]
              : null],
-      device.kept ? null : h("p", { class: "muted" }, "Your keychain has not kept this " +
-        "pairing yet, so quitting the app now would unpair this computer."),
       !signedIn ? h("p", { class: "muted" }, "To unpair it, sign in, or remove it in " +
           "TinyAssets under Your computers.")
         : device.mine ? act("Unpair", () => window.tinyassets.unpair(), true)

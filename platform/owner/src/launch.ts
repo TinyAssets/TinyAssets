@@ -64,7 +64,7 @@ import { type Files, type Lease, type SandboxLease } from "./files";
 import { type Delivery, type Ledger, type MailAuthority, mailInput } from "./ledger";
 import { nativeId, type Origin } from "../../contract/src/binding";
 import { RANKING, sourceFile } from "../../contract/src/paths";
-import { clock, inTime } from "./clock";
+import { clock, Deadline, inTime } from "./clock";
 import { agentServers, connectorsOf, networkDocument, throughConnectors } from "./network";
 import { type Notices, SAID_BESIDE, WAITING_ON_HOME } from "./notices";
 import type { Relay } from "./relay";
@@ -1030,7 +1030,7 @@ export class Launcher implements RunHost {
    * it was (the run waits on, the mail is delivered again, the schedule stays due), where
    * `schedule.ts` reads a throw as a bug. Anything else thrown is one.
    */
-  async run(_now: number, until: number): Promise<Held | undefined> {
+  async run(_now: number, until: Deadline): Promise<Held | undefined> {
     try {
       await this.#pass(until);
       return undefined;
@@ -1043,7 +1043,7 @@ export class Launcher implements RunHost {
     }
   }
 
-  async #pass(until: number): Promise<void> {
+  async #pass(until: Deadline): Promise<void> {
     // The lane reads the control record itself (`CONTROL`), so its kept copy, whose tiers and
     // switched-on sign-ins the lane's runs take, moves though the owner makes no door call: a
     // source switched off stops powering a schedule's, a mail's or a waiting run at this pass.
@@ -1054,7 +1054,7 @@ export class Launcher implements RunHost {
       this.runs.resetsPassed(clock());
     });
     await this.reapply();
-    while (clock() < until) {
+    while (!until.passed()) {
       const waiting = await this.#o.door(() => {
         const next = this.#o.admission.unadmitted() !== null ? null
           : this.runs.nextWaiting(clock());
@@ -1086,7 +1086,7 @@ export class Launcher implements RunHost {
         });
       }
     }
-    while (clock() < until) {
+    while (!until.passed()) {
       // A placed body (ADR-035) is read from R2 between the lane's units, as a door's.
       const next = (bodies: ReadonlyMap<string, string>) => {
         if (this.#o.admission.unadmitted() !== null) {
@@ -1112,7 +1112,7 @@ export class Launcher implements RunHost {
     // (A unit keeps what it wrote before a throw, `gate.ts`: so the claim is the admission's
     // last write, never its first.) In the same unit, before it: held where only a source at
     // its vendor's limit would take its run (`Runs.held`), by the rule that would place it.
-    while (clock() < until) {
+    while (!until.passed()) {
       const row = await this.#o.door(() => this.#o.admission.unadmitted() !== null
         ? null : this.runs.due(clock()));
       if (row === null) {
