@@ -76,6 +76,10 @@ export interface DeviceStore {
   /** Whether this computer can keep a device here at all. */
   can(): Promise<boolean>;
   open(): Promise<Opened>;
+  /**
+   * The device kept, and whether it was. The keychain's keeps and forgets run one at a time in
+   * the order asked (`keychain.ts` `Kept`); the helper's keep writes nothing.
+   */
   keep(device: Device): Promise<boolean>;
   forget(): Promise<void>;
   link(device: Device): LinkView;
