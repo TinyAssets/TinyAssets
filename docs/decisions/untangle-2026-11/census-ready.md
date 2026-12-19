@@ -174,7 +174,9 @@ the engines' and tools' documented files, read here.
     `universe.md`, `ledger.xlsx`, `requests.md`, `activity.md` are ordinary owner names, so a
     stem matches only with the shapes the old code builds on one (`with_suffix`'s suffixes
     and `memory/episodic.py`'s backup, the rows left, below), and those rows are only as whole
-    as the sweep below.
+    as the sweep below. A name those shapes make, a plain word's stem among them
+    (`scratch.new`), is a prefix base in turn, so `scratch.new-notes.md` is refused ("What
+    the prefix rule refuses of an owner's names", below).
     `platformNamed(at, name)` holds for a name made from one a rule of `at` gives the
     platform (a name `at` rules exactly keeps its own rule); `ownerNamed` refuses one made
     from a name any platform rule gives (`published`) or its own level's rule does (`ruleOf`:
@@ -250,7 +252,8 @@ gives the platform at the root and a center's top: 158,132 names at the root and
 a center, each `platformNamed` and never `ownerNamed`. At `0de006804`, 881 of the 1,884
 compositions missed at each level (a stem-built name then a suffix, a third leading dot, a
 stem-built name's own stem-built name). A plain word (`scratch`, `founder_offers`) stays no
-base by design, so its derivations are not taken. The rules close because a prefix of a
+prefix base by design, so the script leaves it out; only the `stem` row's shapes on it are
+taken (`scratch.tmp`, and a name beginning `scratch.tmp.`). The rules close because a prefix of a
 prefix is a prefix of the name, a leading dot is read off before the other rows, a prefix
 base may be one the `stem` row makes, and the `stem` row is closed under its own shapes.
 
@@ -272,21 +275,32 @@ deployment owns (`cutover_control.py`, `restore_recovery.py`), where a name no r
 refused.
 
 **What the prefix rule refuses of an owner's names**, at the image root or a center's top
-(below a folder of theirs nothing is tested): a name that begins with a dotted platform name,
-then `.` or `-`. In this file's names, that is a name starting with a platform store's or
-record's name (`status.json.draft`, `ledger.json-old`, `.tinyassets.db.mine`,
-`requests.json.txt`) or a dotted tool folder's (`.config-backup`, `.npm-cache`,
-`.local.bak`). Each is covered by decision 10's call: refused, not carried, by its digest on
-the host, which the operator settles; a name the owner built on a platform file's own name
-is the rare case, and carrying it would be the irreversible one. Not refused: a name built on
-a plain platform word (`state.md`, `runs.txt`, `scratch-notes.md`, `reviews-q3.md`,
-`accounts.xlsx`, `import.csv`) and one built on a bare stem (`status.md`, `status-report.md`,
-`universe.md`), since matching those would take ordinary owner names: the stem matches only
-with the `stem` row's shapes (`status.lock`, `universe.new`, `status.v2.final.bak` and
-`status.v2.final.tmp` where `status` is a platform stem), where a refusal of an owner's name
-is as rare as the dotted case; `status.md.bak`, `status.draft.tmp` and
-`chapter.v2.final.bak` stay theirs. A name no platform name begins (`notes.md`) is carried
-(`guards/census.test.ts`, "refuses a copy the old code made of a store under any suffix").
+(below a folder of theirs nothing is tested), three kinds of name:
+
+- a name that begins with a dotted platform name, then `.` or `-`: a platform store's or
+  record's name (`status.json.draft`, `ledger.json-old`, `.tinyassets.db.mine`,
+  `requests.json.txt`) or a dotted tool folder's (`.config-backup`, `.npm-cache`,
+  `.local.bak`);
+- a name in the `stem` row's shapes on a platform stem (`status.lock`, `universe.new`,
+  `status.v2.final.bak`, `status.v2.final.tmp`);
+- since `f616e4652`, a name that begins with one of those `stem` row names, then `.` or
+  `-`, as a prefix base may be one the row makes (`universe.new-ideas.md`,
+  `status.lock.txt`, `ledger.new.xlsx`). The stems include a plain platform word's, since
+  an undotted name is its own stem (`scratch`, `state`), so `scratch.new-notes.md` and
+  `state.tmp.md` are refused too, though a plain word is no prefix base by itself.
+
+The third kind was carried at `0de006804`; each kind is an `unknown_entry` by its digest
+(`<level>/#`). Each is covered by decision 10's call: refused, not carried, by its digest on
+the host, which the operator settles, reading such a name as possibly the owner's own file;
+a name the owner built on a platform file's own name or a platform shape is the rare case,
+and carrying it would be the irreversible one. Not refused:
+a name built on a plain platform word or a bare stem in any other way (`state.md`,
+`runs.txt`, `scratch-notes.md`, `reviews-q3.md`, `accounts.xlsx`, `import.csv`, `status.md`,
+`status-report.md`, `universe.md`, `status.md.bak`, `status.draft.tmp`, `notes.tmp.md`),
+since a bare stem or plain word then `.` would take ordinary owner names, and
+`chapter.v2.final.bak` (no platform stem). A name no platform name begins (`notes.md`) is
+carried (`guards/census.test.ts`, "refuses a copy the old code made of a store under any
+suffix").
 
 ## Mutations
 
