@@ -897,7 +897,7 @@
           "key_id": { "type": "string" }, "name": { "type": "string" },
           "scopes": { "type": "array" }
         },
-        "optional": {}, "dropped": ["proposal"]
+        "optional": { "app": { "type": "string" } }, "dropped": ["proposal"]
       },
       "answer": {
         "required": {

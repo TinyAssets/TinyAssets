@@ -236,6 +236,30 @@ describe("a mint", () => {
     expect(await (await api(key, "file_read", { path })).json()).toMatchObject({ text: "beat" });
   });
 
+  it("files the key under the AI app the owner made it for, and refuses one no app is, " +
+     "writing no entry", async () => {
+    const o = await signedIn();
+    const { key_id } = await (await appPost("keys", o.token, o.session,
+                                            { name: "Copilot", app: "copilot" })).json<
+      { key_id: string }>();
+    expect((await grantsOf(o.owner)).map(({ client, source, vendor, vendor_verified }) =>
+      ({ client, source, vendor, vendor_verified }))).toEqual([{
+      client: apiKeyOrigin(key_id).client, source: "api_key", vendor: "copilot",
+      vendor_verified: 0 }]);
+    let puts = 0;
+    const counted = directoryWith({ put: async () => { puts++; } });
+    for (const app of ["nobody", 7, null]) {
+      const response = await call(new Request(url("/app/api/keys"), {
+        method: "POST", headers: { "Content-Type": "application/json", Origin: ORIGIN,
+                                   Authorization: `Bearer ${o.token}`,
+                                   Cookie: `__Host-ta-owner=${o.session}` },
+        body: JSON.stringify({ name: "laptop", app }) }), counted);
+      expect(response.status, String(app)).toBe(400);
+    }
+    expect(puts).toBe(0);
+    expect((await grantsOf(o.owner)).length).toBe(1);
+  });
+
   it("refuses one naming scopes, writing no grant and no entry: a key is narrowed after",
      async () => {
     const o = await signedIn();
