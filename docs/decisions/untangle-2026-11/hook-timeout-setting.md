@@ -79,8 +79,10 @@ dispatcher's own Node timer take, and the dispatcher answers before it.
    stops each hook still running and fails, so a blocking event holds on every engine
    (`dispatch`), and answers at once, its watcher left to finish the stopping. On
    `session_end`, which blocks nothing, its engine's own shorter hold ends the dispatcher first
-   (Codex's 3 s, Claude Code's 60 s), and the watcher its hooks. An owner's `timeout_s` is
-   whole seconds up to `CUT_MOST_S` (`agentHooks`), since a longer timer fires at once.
+   (Codex's 3 s, Claude Code's 60 s): Claude Code's tree kill ends its hooks and the watcher
+   with it, and under Codex the watcher ends them (decision 2). An owner's `timeout_s` is
+   whole seconds up to `CUT_MOST_S` (`agentHooks`), since a longer timer fires at once:
+   `TIMER_MOST_MS` (`contract/src/deadline.ts`, code mode's deadline too) in whole seconds.
    - **The run's end**: the place holds the run's `held` FIFO (`RUN_HELD`) open for the run's
      life (`holdRun`: `run-user.ts`, `desktop/runner/run.ts` `#runCli`), and each dispatcher
      reads it (`runHeld`), wherever its engine put it. A run with no such FIFO, the rule
@@ -128,8 +130,9 @@ dispatcher's own Node timer take, and the dispatcher answers before it.
    and "holds once its run's FIFO is written to" writes a byte. `runner.test.ts` holds the run's
    file to `timeout_s: null` and to its record's `cut_s`, and each engine's entry to that cut in
    its own unit; `sources.test.ts` refuses a `cut_s` no entry sets, an entry cut by none, one
-   past Node's timer, one of no whole seconds and one within the dispatcher's margin;
-   `agent-definition.test.ts` refuses a `timeout_s` past Node's timer and reads one at it.
+   past Node's timer, one of no whole seconds and one within the dispatcher's margin, and takes
+   one just past that margin and one at `CUT_MOST_S`; `agent-definition.test.ts` refuses a
+   `timeout_s` one past `CUT_MOST_S` and reads one at it. Each figure is read from its constant.
 
 Each change proven by a mutation, run once and restored:
 
@@ -155,9 +158,9 @@ Each change proven by a mutation, run once and restored:
   ..." fails.
 - `{cut_ms}` filled in seconds: `runner.test.ts` "puts the dispatcher in a run's own file ..."
   fails (Gemini CLI's entry).
-- `check.ts`'s margin floor made `cut_s < 1`: "refuses a cut_s within the dispatcher's
-  margin" fails.
-- `agentHooks`' `CUT_MOST_S` dropped: "refuses a timeout past Node's timer" fails.
+- `check.ts`'s margin floor's `<=` made `<`: "refuses a cut_s within the dispatcher's margin"
+  fails.
+- `agentHooks`' bound made `CUT_MOST_S + 1`: "refuses a timeout past Node's timer" fails.
 - Not proven by a test: the watcher's stdin `error` listener. Its EPIPE needs a `- <group>` write
   after the watcher died but before its exit is read, which no test can order; the listener
   stays, as Node ends a process at an `error` event no one hears.
@@ -182,6 +185,13 @@ Each change proven by a mutation, run once and restored:
   and this log pointed at a host's scratch file for its research, now here in full.
 - Review 6119b: a `cut_s` of 10 s or less made the dispatcher's timer fire at once, and an
   owner's `timeout_s` past Node's timer (pre-existing) stopped its hook at once, each holding
-  every call it matched; both bounds now refuse them (decision 1). `session_end`'s shorter hold
-  is said in each place that says how long a hook runs, and `agent-hooks.md` item 8 and its
-  Departures, and `limits-guard.md`'s line on `HOOK_TIMEOUT_S`, now say what holds.
+  every call it matched; both bounds now refuse them (decision 1). `agent-hooks.md` item 8 and
+  its Departures, and `limits-guard.md`'s line on `HOOK_TIMEOUT_S`, now say what holds.
+- Review 6119c: the tests copied both bounds' figures, and now read them, at each bound and one
+  past it; `session_end`'s shorter hold is said in each place that says how long a hook runs
+  (`agent-definition.ts` `timeout_s`, `hooks.ts`, decision 1, `agent-hooks.md` item 1,
+  `limits-guard.md`), with which engine ends its hooks; and `CUT_MOST_S` restated main's
+  codemode `TIMER_MOST_MS`, now one bound in `contract/src/deadline.ts` that both read, one
+  `limits-audit.md` row giving Node's timer its reason. In `deadline.ts`, beside the Workers'
+  timeouts, not `limits.ts`: the image's install bundle carries `limits.ts` whole, so a line
+  there is a new image (`template.test.ts` "is the recipe"), a paid build for no change in it.

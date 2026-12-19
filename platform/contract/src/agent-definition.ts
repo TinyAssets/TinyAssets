@@ -26,6 +26,7 @@ import { RENAMED_CAPABILITIES, RUN_CAPABILITIES, type RunCapability } from "./ca
 import { CAN, type Can, canList } from "./can.ts";
 import { DEFAULT_NEEDS } from "./placement.ts";
 import { keyed, object, whole } from "./checks.ts";
+import { TIMER_MOST_MS } from "./deadline.ts";
 import { MODEL_ID } from "./model-record.ts";
 import { ABILITIES_DIR, AGENTS_DIR, SKILLS_DIR } from "./paths.ts";
 import { Refusal } from "./refusal.ts";
@@ -444,11 +445,10 @@ export interface HookMatch {
 
 /**
  * The most whole seconds a hook's timer may run, its own `timeout_s` or its engine's cut of the
- * dispatcher (a record's `cut_s`): Node's timer takes at most 2^31 - 1 ms and fires a longer
- * one at once, the dispatcher's own and Gemini CLI's
- * (https://nodejs.org/api/timers.html#settimeoutcallback-delay-args, read 2026-12-19).
+ * dispatcher (a record's `cut_s`): `TIMER_MOST_MS` in whole seconds, the dispatcher's own timer
+ * and Gemini CLI's (each Node's).
  */
-export const CUT_MOST_S = 2_147_483;
+export const CUT_MOST_S = (TIMER_MOST_MS - TIMER_MOST_MS % 1000) / 1000;
 
 /**
  * How long before its engine's cut (a record's `cut_s`, so longer than this) the dispatcher

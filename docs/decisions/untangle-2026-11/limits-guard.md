@@ -235,7 +235,8 @@ no founder choice is left on them:
 - `contract/src/agent-definition.ts` `HOOK_TIMEOUT_S`, 60 s: an owner setting off by default,
   owed to `untangle/hook-timeout-setting`, done there (`hook-timeout-setting.md` decision 1): a
   hook with no `timeout_s` runs until it ends, the run ends, or the dispatcher answers
-  `CUT_MARGIN_MS` before its engine's cut (each record's `cut_s`). Not made here: an engine that
+  `CUT_MARGIN_MS` before its engine's cut (each record's `cut_s`); on `session_end` its engine's
+  shorter hold ends it first (Codex's 3 s, Claude Code's 60 s). Not made here: an engine that
   ends the dispatcher leaves its hooks, each in a process group of its own, so the dispatcher
   first had to stop its hooks when it is ended, after research on how each engine ends a hook
   (Fact 14).

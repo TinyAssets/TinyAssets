@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   AGENT_FILES, agentFile, agentHooks, agentMcp, agentPackage, agentPath, checkDefinitionFile,
-  definitionFileOf, definitionText, definitionWidening, folderPackage, HOOK_EVENTS,
+  CUT_MOST_S, definitionFileOf, definitionText, definitionWidening, folderPackage, HOOK_EVENTS,
   PACKAGE_FILE_MAX, PACKAGE_MANIFEST_MAX, type PackageHeld, packageRead, skillUnion,
 } from "../src/agent-definition";
 import { Refusal } from "../src/refusal";
@@ -161,8 +161,8 @@ describe("hooks.json", () => {
       stop: [], session_end: [], pre_compact: [] });
     expect(Object.keys(read.hooks)).toEqual(Object.keys(HOOK_EVENTS));
     expect(agentHooks(JSON.stringify({ hooks: {} })).hooks.pre_tool).toEqual([]);
-    expect(agentHooks(JSON.stringify({ hooks: { stop: [{ run: ["x"], timeout_s: 2_147_483 }] } }))
-      .hooks.stop).toEqual([{ run: ["x"], timeout_s: 2_147_483 }]);
+    const most = { run: ["x"], timeout_s: CUT_MOST_S };
+    expect(agentHooks(JSON.stringify({ hooks: { stop: [most] } })).hooks.stop).toEqual([most]);
   });
 
   const on = (event: string, entry: unknown): Json => ({ hooks: { [event]: [entry] } });
@@ -192,7 +192,7 @@ describe("hooks.json", () => {
     ["a timeout of none", on("pre_tool", { run: ["x"], timeout_s: 0 })],
     ["a timeout in fractions", on("pre_tool", { run: ["x"], timeout_s: 1.5 })],
     // Node's timer fires a longer one at once, so every call it matches would be held.
-    ["a timeout past Node's timer", on("pre_tool", { run: ["x"], timeout_s: 2_147_484 })],
+    ["a timeout past Node's timer", on("pre_tool", { run: ["x"], timeout_s: CUT_MOST_S + 1 })],
   ])("refuses %s", (_what, value) => {
     expect(refusal(agentHooks, value)).toMatch(/^hooks\.json: /);
   });

@@ -31,7 +31,8 @@
  * either end the dispatcher stops each hook still running and fails (`dispatch`), so a blocking
  * event holds whatever its engine makes of a timeout (Codex and Gemini CLI let the call
  * through). On `session_end` its engine's own shorter hold (Codex's 3 s, Claude Code's 60 s)
- * ends the dispatcher first, and its hooks with it; that event blocks nothing. The run's end it
+ * ends the dispatcher first, as nothing blocks there: Claude Code's tree kill ends its hooks
+ * too, and under Codex the watcher ends them (`watchHooks`). The run's end it
  * reads from the run's `RUN_HELD`, which the place holds open for the run's life (`holdRun`,
  * `runHeld`), wherever its engine put the dispatcher; one it cannot hold to its run's end (no
  * such FIFO) fails loudly. A dispatcher ended anyway takes its hooks with it (`watchHooks`).
