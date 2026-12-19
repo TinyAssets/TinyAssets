@@ -353,6 +353,30 @@ describe("a restore", () => {
       .toEqual([{ state: "unknown", code: "lost" }]);
   });
 
+  it("settles at the fence every run loaded live at a computer or handed to a vendor's own " +
+     "agent, which nothing reports or answers again", async () => {
+    const o = await owner();
+    await shaped(o);
+    const live = (id: string, place: string, conversation: string) => sqlIn(o.stub,
+      "INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
+        "initiator, unattended, created_at, started_at, lease_id, epoch, beat_at) VALUES " +
+        "(?, 'main', ?, 'claude-code', 'vendor_login', ?, 'running', 'owner', 0, 1, 1, ?, 1, 1)",
+      id, conversation, place, "l".repeat(32));
+    const device = `run_${"5".repeat(32)}`;
+    const handed = `run_${"6".repeat(32)}`;
+    await live(device, `device:${"d".repeat(32)}`, `cv_${"5".repeat(32)}`);
+    await live(handed, `main:${"a".repeat(32)}`, `cv_${"6".repeat(32)}`);
+    const gen = await generate(o.stub);
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const stub = await lose(o);
+    await stub.restoreBegin(platform(o.name), { namespace: space!["ns"] as string, gen: gen.gen });
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done" });
+    expect(await sqlIn(stub, "SELECT id, state, code FROM runs WHERE id IN (?, ?) ORDER BY id",
+                       device, handed))
+      .toEqual([{ id: device, state: "unknown", code: "device_revoked" },
+                { id: handed, state: "unknown", code: "lost" }]);
+  });
+
   it("fences what the backup never held: clients, keys, grants, inbound routes, connections; " +
      "and gives no allocator's value again", async () => {
     const { o, gen, ns } = await source();

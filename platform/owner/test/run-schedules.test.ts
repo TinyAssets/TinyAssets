@@ -593,6 +593,25 @@ describe("the schedules the settle's hold left (migration 54)", () => {
     });
     expect(limits).toEqual([{ source: "pi", kind: "account", reset: now + 3 * 3_600, at: 100 }]);
   });
+
+  it("keep the limit a run still live reported, at its last batch, as its settle keeps none",
+     async () => {
+    const { stub } = await ownerObject();
+    const now = Math.floor(Date.now() / 1000);
+    const limits = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
+      const sql = state.storage.sql;
+      olderObject(state, 53);
+      // A plan's run whose batch at 300 reported the limit to an hour off, not yet settled.
+      sql.exec("INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
+               "initiator, unattended, created_at, started_at, lease_id, epoch, beat_at, code, " +
+               "vendor_reset) VALUES (?, 'main', ?, 'claude-code', 'vendor_login', 'sandbox', " +
+               "'running', 'schedule', 1, 0, 1, ?, 1, 300, 'vendor_limit', ?)",
+               `run_${"3".repeat(32)}`, `cnv_${"3".repeat(31)}`, "l".repeat(32), now + 3_600);
+      migrate(state.storage, MIGRATIONS, LOCK);
+      return sql.exec("SELECT source, kind, reset, at FROM vendor_limits").toArray();
+    });
+    expect(limits).toEqual([{ source: "claude-code", kind: null, reset: now + 3_600, at: 300 }]);
+  });
 });
 
 describe("an agent's runs given a model it does not name", () => {

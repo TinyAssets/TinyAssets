@@ -4029,7 +4029,9 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   // image the column. And each limit that stands is a row of its own (`vendor_limits`, one an
   // agent, authority, source, credential and place), which the fire's hold and the notice
   // read, so no prune of runs or receipts ends one: each from the refused runs that stand now,
-  // as `Runs.#atLimit` read them, whose limit by `whoseLimit`'s order, and its reset and
+  // as `Runs.#atLimit` read them, and the live ones whose batch reported the limit (code
+  // `vendor_limit`; their settle keeps none, `Runs.#limited` keeping it at the report, and a
+  // live run's time is its last batch's), whose limit by `whoseLimit`'s order, and its reset and
   // refusal the latest of the runs whose limit holds the source where any does, else of all,
   // as `standing` merges them (`limitHolds`: a sign-in's, or a key's account or unknown one).
   // It is exported (`export.ts`), so its capture triggers are made after its rows, as
@@ -4106,13 +4108,13 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "'unknown') THEN vendor_reset END) ELSE MAX(vendor_reset) END, CASE WHEN " +
       "SUM(credential = 'vendor_login' OR vendor_limit IN ('account', 'unknown')) > 0 THEN " +
       "MAX(CASE WHEN credential = 'vendor_login' OR vendor_limit IN ('account', 'unknown') " +
-      "THEN settled_at END) ELSE MAX(settled_at) END FROM runs AS r WHERE state = 'failed' " +
-      "AND " +
-      "code = 'vendor_limit' AND source IS NOT NULL AND credential IS NOT NULL AND place IS " +
-      "NOT NULL AND (vendor_reset IS NULL OR vendor_reset > unixepoch('subsec')) AND NOT " +
+      "THEN t END) ELSE MAX(t) END FROM (SELECT *, coalesce(settled_at, beat_at, created_at) " +
+      "AS t FROM runs WHERE code = 'vendor_limit' AND state IN ('failed', 'queued', " +
+      "'running', 'away')) AS r WHERE source IS NOT NULL AND credential IS NOT NULL AND place " +
+      "IS NOT NULL AND (vendor_reset IS NULL OR vendor_reset > unixepoch('subsec')) AND NOT " +
       "EXISTS (SELECT 1 FROM runs AS s WHERE s.agent = r.agent AND s.client IS r.client AND " +
       "s.source = r.source AND s.credential = r.credential AND s.place = r.place AND " +
-      "s.state = 'succeeded' AND s.settled_at >= r.settled_at) " +
+      "s.state = 'succeeded' AND s.settled_at >= r.t) " +
       "GROUP BY agent, coalesce(client, ''), source, credential, place",
     "CREATE TRIGGER vendor_limits_logged_insert AFTER INSERT ON vendor_limits WHEN (SELECT " +
       "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +

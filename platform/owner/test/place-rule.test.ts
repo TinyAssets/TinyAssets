@@ -687,6 +687,22 @@ describe("a vendor's limit", () => {
              errors: await sql("SELECT last_error FROM run_schedules") };
   };
 
+  it("sweeps a passed limit of an engine no record serves any more, and the owner's runs " +
+     "still settle", async () => {
+    const r = await gated();
+    await claudePlan(r);
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    // A row a restore brought back, or one kept before a deploy dropped its engine.
+    await r.sql("INSERT INTO vendor_limits (agent, client, source, credential, place, kind, " +
+                "reset, at) VALUES ('main', '', 'retired-engine', 'vendor_login', 'sandbox', " +
+                "NULL, ?, ?)", Date.now() / 1000 - 1, Date.now() / 1000 - 60);
+    const { run, start } = await ownerRun(r.stub, r.bind());
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
+    expect(await status(r, run)).toMatchObject({ state: "succeeded" });
+    expect(await r.sql("SELECT source FROM vendor_limits")).toEqual([]);
+    expect(await told(r, "vendor_limit")).toEqual([]);
+  });
+
   it("keeps a plan's limit at the batch that reports it, however its run then ends: a run " +
      "the owner stopped holds the next fire until the reset, as its notice says", async () => {
     const r = await gated();

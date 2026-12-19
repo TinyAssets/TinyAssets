@@ -156,7 +156,7 @@ import type { RunLimit } from "../../contract/src/owner";
 import type { VendorLimit } from "../../contract/src/gateway";
 import type { Bodies, Placed } from "./bodies";
 import {
-  AWAY_BOUND, DEVICE_LOST, DEVICE_QUIT, type ReportedRun,
+  AWAY_BOUND, DEVICE_LOST, DEVICE_QUIT, DEVICE_REVOKED, type ReportedRun,
 } from "../../contract/src/device";
 import { clock } from "./clock";
 import { fittedRun } from "./pages";
@@ -2516,10 +2516,20 @@ export class Runs {
   }
 
   /**
-   * In a restore's fence: the vendors' limits of every outside client's sandbox and every
-   * computer ended (`#end`), as the fence revokes each, to pair again.
+   * In a restore's fence: every run loaded live at a computer or handed to a vendor's own
+   * agent settled `unknown`, never replayed, as a revoked computer's are (`endPlace`): the
+   * fence revokes every computer, so none reports again, and a hand-off's record is not in a
+   * backup (`run_offers`), so nothing withdraws or answers one. A computer's `DEVICE_REVOKED`,
+   * a hand-off's `lost`. A sandbox's is the runs lane's to settle lost (`lost`), its lease held
+   * by no one. And the vendors' limits of every outside client's sandbox and every computer
+   * ended (`#end`), as the fence revokes each, to pair again.
    */
   fenced(now: number): void {
+    for (const { id, place } of this.#sql.exec<{ id: string; place: string }>(
+      `SELECT id, place FROM runs WHERE ${LIVE} AND (place GLOB ? OR place GLOB ?) ORDER BY seq`,
+      `${devicePlace("")}?*`, `${MAIN_PLACE}?*`).toArray()) {
+      this.settle(id, "unknown", atDevice(place) ? DEVICE_REVOKED : "lost", null, now);
+    }
     this.#end(now, "client <> '' OR place GLOB ?", `${devicePlace("")}*`);
   }
 
@@ -3455,7 +3465,9 @@ export class Runs {
    */
   #letGo(subject: Subject, now: number,
          told: { readonly limit: RunLimit | null } | null): void {
-    const engine = servedRecord(subject.source!)!.display_name;
+    // An engine no record serves any more (a deploy dropped it, or a restore brought back its
+    // row) is named by its id: ending its limit never waits on a record.
+    const engine = servedRecord(subject.source!)?.display_name ?? subject.source!;
     const holding = this.#atLimit(subject.agent, subject.client, true, now).filter((one) =>
       one.source === subject.source && one.credential === subject.credential);
     const resets = holding.map(({ reset }) => reset).filter((reset) => reset !== null);

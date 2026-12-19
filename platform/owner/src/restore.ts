@@ -159,8 +159,9 @@ type Bucket = Pick<ChunkStore, "getManifestRoot" | "getManifestPart" | "getManif
  * reference count (`refs`: 0 at insert, rebuilt by the rows that name it, then checked), the
  * columns held back until the check passes (`held`), and the columns the export leaves out
  * that the schema requires of a run live at E by a CHECK, not `NOT NULL` (`live`: a lease),
- * each made afresh for such a run as `required` makes one, held by no one, so the runs lane
- * settles it lost once the owner is admitted (`Runs.lost`).
+ * each made afresh for such a run as `required` makes one, held by no one: so a sandbox's run
+ * is settled lost by the runs lane once the owner is admitted (`Runs.lost`), and the fence
+ * settles a computer's and a vendor's own agent's (`Runs.fenced`).
  */
 interface Load {
   readonly table: string;
@@ -690,15 +691,16 @@ const START = "{\"p\":0,\"n\":0}";
  * In the last unit: the fence, each by its own module. Every outside client is revoked as
  * the owner's own revoke revokes one, its API key, its agent and its sandbox's notices with it
  * (`clientGone`), and every MCP grant before now is fenced (`Grants.revokeAll`); no sandbox
- * of a client's, nor its sign-ins, is kept in a generation, so nothing else of it is here; every paired device is
- * revoked, to pair again (`Devices.fenced`), the vendors' limits of those clients' sandboxes and
- * those computers ended with their notices (`Runs.fenced`); every inbound binding is disabled at
- * a new revision, so
- * no route the directory still holds for it reaches it (`Inbound.disableAll`); every connection
- * is marked failed, for its owner to connect again (`Connections.secretsLost`). Runs live at E
- * have no lease here, so the runs lane settles them `unknown` once the owner is admitted
- * (`Runs.lost`). The doors delete the API keys and the devices' keys from the directory
- * (`restoreStep`'s answer).
+ * of a client's, nor its sign-ins, is kept in a generation, so nothing else of it is here;
+ * every paired device is revoked, to pair again (`Devices.fenced`), and `Runs.fenced` settles
+ * every run live at E at a computer or a vendor's own agent `unknown` (none reports or answers
+ * again) and ends the vendors' limits of those clients' sandboxes and those computers with
+ * their notices; every inbound binding is disabled at a new revision, so no route the
+ * directory still holds for it reaches it (`Inbound.disableAll`); every connection is marked
+ * failed, for its owner to connect again (`Connections.secretsLost`). A sandbox's run live at
+ * E has a lease held by no one here, so the runs lane settles it `unknown` once the owner is
+ * admitted (`Runs.lost`). The doors delete the API keys and the devices' keys from the
+ * directory (`restoreStep`'s answer).
  */
 function fence(o: RestoreDoorNeeds, now: number): void {
   for (const client of o.grants.revokeAll(now)) {
