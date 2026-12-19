@@ -13,7 +13,7 @@ import { guarded } from "../src/failure";
 import {
   EGRESS_BODY_MAX, METERED_COST_MAX, RESET_LATEST_S, RUN_FALLBACKS,
 } from "../../contract/src/limits";
-import { GATEWAY_POOL_SLOTS, gatewaySlots } from "../src/held";
+import { GATEWAY_POOL_SLOTS, GATEWAY_WAITERS, gatewaySlots } from "../src/held";
 import Gateway, { ConnectGateway, EgressGateway } from "../src/index";
 import { doorbellSecret, sealDoorbell } from "../src/doorbell";
 import { open, openValue } from "../src/keyring";
@@ -1005,10 +1005,10 @@ describe("the gateway Worker", () => {
     // The next waits, first come first served, as many as may wait; one more is `busy`.
     const small = JSON.stringify({ model: model.id, input: "hi" });
     const refusing: Reserve = async () => ({ refused: "egress_spend_refused" });
-    const waiting = Array.from({ length: 4 * GATEWAY_POOL_SLOTS }, () => egress.forward(
+    const waiting = Array.from({ length: GATEWAY_WAITERS }, () => egress.forward(
       "alice", C1, 1, blob, posted("/v1/responses", small), refusing,
       new ReadableStream()));
-    await until(() => pool.state().waiting === 4 * GATEWAY_POOL_SLOTS, "the waiters");
+    await until(() => pool.state().waiting === GATEWAY_WAITERS, "the waiters");
     const busy = await egress.forward("alice", C1, 1, blob, posted("/v1/responses", small),
                                       refusing, new ReadableStream());
     expect([busy.response.status, busy.response.headers.get("retry-after"),

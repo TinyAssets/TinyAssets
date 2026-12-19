@@ -641,12 +641,12 @@ export interface Isolate {
 
 /**
  * The isolate's one pool, made on first use in `isolate` with its Worker's `capacity`,
- * `reserve` and waiters' caps (no reserve and four times the capacity, where it names none),
+ * `reserve` and waiters' caps, each a named constant of its Worker's (`limits-audit.md`),
  * waiting at most `SLOT_WAIT_MS`; every object and request in the isolate shares it. Asked for
  * another, it is a bug: one Worker, one figure.
  */
-export function isolatePool(isolate: Isolate, capacity: number, reserve = 0,
-                            waiters = 4 * capacity, smallWaiters = waiters): SlotPool {
+export function isolatePool(isolate: Isolate, capacity: number, reserve: number,
+                            waiters: number, smallWaiters: number): SlotPool {
   if (isolate.pool === null) {
     isolate.pool = new SlotPool(capacity, SLOT_WAIT_MS, waiters, reserve, smallWaiters);
   } else if (isolate.pool.capacity !== capacity || isolate.pool.reserve !== reserve) {

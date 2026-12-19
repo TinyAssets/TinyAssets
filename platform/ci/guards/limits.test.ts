@@ -1,0 +1,1411 @@
+/**
+ * The limits guard (Fact 15; the founder's call 11 of 2026-11-21: "every cap in code is tied
+ * to `limits-audit.md` by a guard"): every number Worker and runner source names, and every
+ * number the control record holds, is a row of the audit, its value named there, or listed in
+ * the audit as no cap, of one of its "Not
+ * listed" kinds. The audit is the one list (`openspec/changes/clean-sheet-platform/
+ * limits-audit.md`); this guard keeps none of its own.
+ *
+ * - **The findings** are every module constant whose value is a number, each class's
+ *   `static readonly` field (`MoveTable.KEPT`), and every number field of a module record
+ *   (`EGRESS_LIMITS.open`) or element of a list (`READS.0`), nested records and lists too, in
+ *   each Worker project's `src/` and the two runners (`sandbox/runner/`, `desktop/runner/`),
+ *   their tests aside, as the vendor-name guard reads; each key of a Worker config's
+ *   `limits`; and every number in the JSON the guard reads (`jsonFiles`: the sources' records,
+ *   `contract/*.json`, the control record (`CONTROL_RECORD`, the tier's limits) and every JSON
+ *   file one of those sources imports, lock files and migrations aside), by its key path
+ *   (`jsonFindings`; `.` a number at a file's root). A
+ *   value is worked out from the syntax tree: literals, arithmetic, `Math`'s rounding and
+ *   bounds, and other constants, imports followed. One whose initializer spells a number
+ *   literal the guard cannot work out (`cond ? 7 : 9`, `NAMES.length * 3`) is a finding too,
+ *   of no value: it fails until it is listed as no cap or written so the guard can. A
+ *   constant or field that only renames another (`archiveBytes: SEGMENT_MIN_BYTES`) is that
+ *   one's: tied or listed where that one is, and a row naming it names that one too. A number
+ *   spelled only as a literal in a call, a comparison, a parameter's default
+ *   (`text(max = 1024)`) or a regular expression's quantifier (`/^[^\p{Cc}]{1,128}$/u`) is no
+ *   finding: the guard reads none of them, mostly shapes, statuses and ids, so a cap among them
+ *   is the reviewer's to find until it is named (`limits-guard.md`, Owed,
+ *   `untangle/limits-literals`).
+ * - **A row** of the audit's tables (a line of six cells) ties what its Where cell names: each
+ *   code span that is a path sets the file for the names after it (`{a,b}` expanded, each name
+ *   then for each file in turn), and each name is resolved in that file, through its imports
+ *   to where it is defined; in a JSON file, a name is a key path at any depth, holding each
+ *   number under it (`max_body_bytes`, each kind's). A name of a record ties each of its
+ *   number fields; a dotted name must name a field or static that is there. Only an undotted
+ *   name that is no constant (a method a row names) passes by being in its file.
+ * - **Named figures**: each tied number is named, in the row's Value cell, by a marker just
+ *   before its figure (`<!--GATEWAY_POOL_SLOTS-->16 slots`, hidden where the audit is
+ *   rendered), and the figure must read the number exactly (`expected`): grouped, in the unit
+ *   it writes, ending at a non-digit; a time (`unitOf`, or the marker's `@minutes`) in a time
+ *   unit and nothing else in one; a share (by its name, or `@%`) as a percentage, nothing else;
+ *   rounded only where the marker says (`~2`). A marker may name more than one constant
+ *   where each reads that same figure, and a name that is in two of the row's files is told
+ *   apart by its file's name, a whole part of its path (`b.json:push.max_s`). No figure is
+ *   searched for, so a figure the cell states for another reason never stands in for a
+ *   constant, and a figure no marker names ties nothing. A constant or static whose number the
+ *   guard cannot work out fails (`Number("9")`). Its Class cell is one of the audit's classes
+ *   (the bullets of its first list, Fact 15's kinds and no rate limit), or `none (owed to ...)`
+ *   naming, in backticks, the branch that owes its fix, which an unticked owed line in
+ *   `docs/decisions/` names, in backticks or not (`owedBranches`).
+ * - **Every row** ties a number (a constant, field or JSON key path the guard checks); or is
+ *   owed, opening its Where cell `a literal, owed its name: ` (`LITERAL_HEAD`), each file the
+ *   cell names named in backticks on an unticked owed line of `untangle/limits-literals`; or
+ *   declares its bound no number in our source, opening its Where cell `none in source
+ *   (<kind>, <what>): `, a kind of `NONE_IN_SOURCE` with what it names, its Class cell the
+ *   class the kind fixes where it fixes one (a vendor's bound is a `vendor limit`). A row that
+ *   declares either but ties a number fails, and so does a declaration that does not read so.
+ *   Each file a row names is a file, a literal's moved or deleted file too.
+ * - **No cap**: the audit's "Not caps" table lists, by file, each number that bounds nothing a
+ *   user does, under one of the "Not listed" kinds (a bullet starting `**kind**:`). A record's
+ *   name there covers its fields, those added later too, but those that only rename a
+ *   constant, which are its; so a record is listed by name only where every field it may hold
+ *   is of its kind (a table of codes), and its fields by name otherwise.
+ * - **The cutover**: the same check runs on the tree the cutover's manifest leaves, its deletes
+ *   and edits made, the audit's anchored edit too, each moved file at its new path, and every
+ *   source, config and the audit read through the kit's scoped move rule (`repointed`).
+ *
+ * A finding neither tied nor listed fails, naming its file, line and value; so does a row or an
+ * entry naming a constant, field or key its file does not hold, a tied number no marker names,
+ * a named figure that does not read its number, a marker naming nothing tied or standing before
+ * no figure, a class the audit does not define (a kind's of `NONE_IN_SOURCE` too), an owed
+ * branch no owed line names, a number both tied and listed, a row naming a file that is none,
+ * a declared kind's class not the row's, and a row that ties no number and declares neither an
+ * owed literal nor a bound none in source. The audit keeps no count of its rows or names: each
+ * would be a copy of the table the guard reads.
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { extname, join, posix } from "node:path";
+
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+
+import { applicable, applied, moves, repointed } from "../kit/cutover";
+import { configFiles, KINDS, parse, treeFiles, workerSources } from "../kit/sources";
+import { PLATFORM, REPO } from "../paths";
+import { parseWrangler } from "../wrangler";
+
+const AUDIT_PATH = "openspec/changes/clean-sheet-platform/limits-audit.md";
+
+/** A file's text by its path from `platform/`, or null where there is none. */
+type Read = (file: string) => string | null;
+
+/**
+ * One number source names: where, by what name, and its value, or null where the guard cannot
+ * work out the number its initializer holds (`cond ? 7 : 9`, `NAMES.length * 3`).
+ */
+interface Finding {
+  readonly file: string;
+  readonly name: string;
+  readonly value: number | null;
+  readonly line: number;
+  /** Where the constant it only renames is defined (`archiveBytes: SEGMENT_MIN_BYTES`). */
+  readonly of?: readonly [string, string] | undefined;
+}
+
+/** What the guard reads of one module: its constants, its imports and every name in it. */
+interface Module {
+  readonly source: ts.SourceFile;
+  /** Each module constant, and each class's `static readonly` field as `Class.field`. */
+  readonly constants: ReadonlyMap<string, ts.Expression>;
+  /** Each class declared at the module's top. */
+  readonly classes: ReadonlySet<string>;
+  /** Each imported or re-exported name, by its local name: the module and its own name. */
+  readonly imports: ReadonlyMap<string, readonly [string, string]>;
+  /** Every identifier, private name and string in it: what a row may name that is no number. */
+  readonly names: ReadonlySet<string>;
+}
+
+/** `expression` without the wrappers that change no value (`as`, `!`, `Object.freeze`). */
+function bare(expression: ts.Expression): ts.Expression {
+  let at = expression;
+  while (ts.isAsExpression(at) || ts.isSatisfiesExpression(at) || ts.isParenthesizedExpression(at)
+         || ts.isNonNullExpression(at) || ts.isTypeAssertionExpression(at)) {
+    at = at.expression;
+  }
+  if (ts.isCallExpression(at) && at.expression.getText() === "Object.freeze"
+      && at.arguments.length === 1) {
+    return bare(at.arguments[0]!);
+  }
+  return at;
+}
+
+/** `Math`'s functions a constant may take a value through. */
+const MATH: Readonly<Record<string, (...values: number[]) => number>> = Object.freeze({
+  floor: Math.floor, ceil: Math.ceil, round: Math.round, trunc: Math.trunc, min: Math.min,
+  max: Math.max,
+});
+
+/** The modules `read` holds, parsed once each, and the values of their constants. */
+class Modules {
+  readonly #read: Read;
+  readonly #parsed = new Map<string, Module | null>();
+
+  constructor(read: Read) {
+    this.#read = read;
+  }
+
+  /** The text at `file`, by its path from `platform/`, or null where there is none. */
+  text(file: string): string | null {
+    return this.#read(file);
+  }
+
+  /** The module at `file`, by its path from `platform/`, or null where there is none. */
+  module(file: string): Module | null {
+    if (!this.#parsed.has(file)) {
+      const text = extname(file) in KINDS ? this.#read(file) : null;
+      this.#parsed.set(file, text === null ? null : this.#parse(file, text));
+    }
+    return this.#parsed.get(file)!;
+  }
+
+  #parse(file: string, text: string): Module {
+    const source = parse(file, text);
+    const constants = new Map<string, ts.Expression>();
+    const imports = new Map<string, readonly [string, string]>();
+    const classes = new Set<string>();
+    for (const statement of source.statements) {
+      if (ts.isClassDeclaration(statement) && statement.name !== undefined) {
+        classes.add(statement.name.text);
+        for (const member of statement.members) {
+          const flags = ts.getCombinedModifierFlags(member);
+          if (ts.isPropertyDeclaration(member) && ts.isIdentifier(member.name)
+              && member.initializer !== undefined && (flags & ts.ModifierFlags.Static) !== 0
+              && (flags & ts.ModifierFlags.Readonly) !== 0) {
+            constants.set(`${statement.name.text}.${member.name.text}`, member.initializer);
+          }
+        }
+      }
+      if (ts.isVariableStatement(statement)
+          && (statement.declarationList.flags & ts.NodeFlags.Const) !== 0) {
+        for (const each of statement.declarationList.declarations) {
+          if (ts.isIdentifier(each.name) && each.initializer !== undefined) {
+            constants.set(each.name.text, each.initializer);
+          }
+        }
+      }
+      const from = (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement))
+        && statement.moduleSpecifier !== undefined && ts.isStringLiteral(statement.moduleSpecifier)
+        ? this.#resolve(file, statement.moduleSpecifier.text) : null;
+      const named = ts.isImportDeclaration(statement) ? statement.importClause?.namedBindings
+        : ts.isExportDeclaration(statement) ? statement.exportClause : undefined;
+      if (from !== null && named !== undefined
+          && (ts.isNamedImports(named) || ts.isNamedExports(named))) {
+        for (const element of named.elements) {
+          imports.set(element.name.text, [from, (element.propertyName ?? element.name).text]);
+        }
+      }
+    }
+    const names = new Set<string>();
+    const visit = (node: ts.Node): void => {
+      if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node) || ts.isStringLiteral(node)) {
+        names.add(node.text);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    return { source, constants, classes, imports, names };
+  }
+
+  /** The module a relative specifier in `file` names, or null for a package's. */
+  #resolve(file: string, specifier: string): string | null {
+    if (!specifier.startsWith(".")) {
+      return null;
+    }
+    const base = posix.normalize(posix.join(posix.dirname(file), specifier));
+    return [base, base.replace(/\.js$/, ".ts"), `${base}.ts`, `${base}/index.ts`]
+      .find((each) => extname(each) in KINDS && this.#read(each) !== null) ?? null;
+  }
+
+  /** Where `name` (`X`, or a class's static `K.f`), as `file` sees it, is defined. */
+  defined(file: string, name: string): readonly [string, ts.Expression] | null {
+    const [head, ...rest] = name.split(".");
+    const origin = this.origin(file, head!);
+    const own = origin === null ? undefined : [origin[1], ...rest].join(".");
+    const initializer = own === undefined ? undefined
+      : this.module(origin![0])!.constants.get(own);
+    return initializer === undefined ? null : [origin![0], initializer];
+  }
+
+  /** Where `name`, a constant or a class, as `file` sees it, is defined: its module and name. */
+  origin(file: string, name: string, depth = 0): readonly [string, string] | null {
+    const module = depth > 32 ? null : this.module(file);
+    if (module === null || module.constants.has(name) || module.classes.has(name)) {
+      return module === null ? null : [file, name];
+    }
+    const imported = module.imports.get(name);
+    return imported === undefined ? null : this.origin(imported[0], imported[1], depth + 1);
+  }
+
+  /** The constant `expression` in `file` only renames (`SEGMENT_MIN_BYTES`, `SLICE.ms`). */
+  renames(file: string, expression: ts.Expression): readonly [string, string] | undefined {
+    const at = bare(expression);
+    const [head, field] = ts.isIdentifier(at) ? [at.text, null]
+      : ts.isPropertyAccessExpression(at) && ts.isIdentifier(at.expression)
+        && at.expression.text !== "Number" ? [at.expression.text, at.name.text] : [null, null];
+    const origin = head === null ? null : this.origin(file, head);
+    return origin === null ? undefined
+      : [origin[0], field === null ? origin[1] : `${origin[1]}.${field}`];
+  }
+
+  /** The number `expression` in `file` is, or undefined where it is none the guard can read. */
+  value(file: string, expression: ts.Expression, depth = 0): number | undefined {
+    const at = bare(expression);
+    if (depth > 64) {
+      return undefined;
+    }
+    if (ts.isNumericLiteral(at)) {
+      return Number(at.text.replaceAll("_", ""));
+    }
+    if (ts.isPrefixUnaryExpression(at)) {
+      const operand = this.value(file, at.operand, depth + 1);
+      return operand === undefined ? undefined
+        : at.operator === ts.SyntaxKind.MinusToken ? -operand
+        : at.operator === ts.SyntaxKind.PlusToken ? operand : undefined;
+    }
+    if (ts.isBinaryExpression(at)) {
+      const left = this.value(file, at.left, depth + 1);
+      const right = this.value(file, at.right, depth + 1);
+      return left === undefined || right === undefined ? undefined
+        : arithmetic(at.operatorToken.kind, left, right);
+    }
+    if (ts.isIdentifier(at)) {
+      const found = this.defined(file, at.text);
+      return found === null ? undefined : this.value(found[0], found[1], depth + 1);
+    }
+    if (ts.isPropertyAccessExpression(at) && ts.isIdentifier(at.expression)) {
+      if (at.expression.text === "Number" && at.name.text === "MAX_SAFE_INTEGER") {
+        return Number.MAX_SAFE_INTEGER;
+      }
+      const own = this.defined(file, `${at.expression.text}.${at.name.text}`);
+      if (own !== null) {
+        return this.value(own[0], own[1], depth + 1);
+      }
+      const found = this.defined(file, at.expression.text);
+      const field = found === null ? undefined : fieldsOf(found[1]).get(at.name.text);
+      return field === undefined ? undefined : this.value(found![0], field, depth + 1);
+    }
+    if (ts.isCallExpression(at) && ts.isPropertyAccessExpression(at.expression)
+        && ts.isIdentifier(at.expression.expression) && at.expression.expression.text === "Math"
+        && Object.hasOwn(MATH, at.expression.name.text)) {
+      const values = at.arguments.map((each) => this.value(file, each, depth + 1));
+      return values.every((each) => each !== undefined)
+        ? MATH[at.expression.name.text]!(...values) : undefined;
+    }
+    return undefined;
+  }
+}
+
+function arithmetic(operator: ts.SyntaxKind, left: number, right: number): number | undefined {
+  switch (operator) {
+    case ts.SyntaxKind.PlusToken: return left + right;
+    case ts.SyntaxKind.MinusToken: return left - right;
+    case ts.SyntaxKind.AsteriskToken: return left * right;
+    case ts.SyntaxKind.SlashToken: return left / right;
+    case ts.SyntaxKind.PercentToken: return left % right;
+    case ts.SyntaxKind.AsteriskAsteriskToken: return left ** right;
+    default: return undefined;
+  }
+}
+
+/** A record's fields by name (`{ open: 16_000 }`), or none where `initializer` is no record. */
+function fieldsOf(initializer: ts.Expression): Map<string, ts.Expression> {
+  const record = bare(initializer);
+  if (!ts.isObjectLiteralExpression(record)) {
+    return new Map();
+  }
+  return new Map(record.properties.flatMap((property) =>
+    ts.isPropertyAssignment(property)
+      && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
+      ? [[property.name.text, property.initializer] as const] : []));
+}
+
+/** Every number `files` name as module constants or module records' fields, in file order. */
+function sourceFindings(files: readonly string[], modules: Modules): Finding[] {
+  return [...files].sort().flatMap((file) => {
+    const module = modules.module(file)!;
+    const line = (node: ts.Node) =>
+      module.source.getLineAndCharacterOfPosition(node.getStart(module.source)).line + 1;
+    /**
+     * `expression`'s findings as `name`: its number; else each field of a record or element of
+     * a list, by `name.field` or `name.0`; else null where it holds a number literal unread.
+     */
+    const walk = (name: string, expression: ts.Expression): Finding[] => {
+      const value = modules.value(file, expression);
+      const at = bare(expression);
+      if (value !== undefined) {
+        return [{ file, name, value, line: line(expression),
+                  of: modules.renames(file, expression) }];
+      }
+      if (ts.isObjectLiteralExpression(at) && fieldsOf(at).size > 0) {
+        return [...fieldsOf(at)].flatMap(([field, each]) => walk(`${name}.${field}`, each));
+      }
+      if (ts.isArrayLiteralExpression(at) && !at.elements.some(ts.isSpreadElement)) {
+        return at.elements.flatMap((each, i) => walk(`${name}.${i}`, each));
+      }
+      return numbered(expression) ? [{ file, name, value: null, line: line(expression) }] : [];
+    };
+    return [...module.constants].flatMap(([name, initializer]) => walk(name, initializer));
+  });
+}
+
+/** Whether `expression` is a value that is plainly no number: null, a boolean, a string. */
+function plain(expression: ts.Expression): boolean {
+  const at = bare(expression);
+  return at.kind === ts.SyntaxKind.NullKeyword || at.kind === ts.SyntaxKind.TrueKeyword
+    || at.kind === ts.SyntaxKind.FalseKeyword || ts.isStringLiteral(at)
+    || ts.isNoSubstitutionTemplateLiteral(at) || ts.isRegularExpressionLiteral(at)
+    || (ts.isIdentifier(at) && at.text === "undefined");
+}
+
+/** The calls that make a number of a string (`Number("9")`, `parseInt("9")`). */
+const PARSES: ReadonlySet<string> = new Set(["Number", "parseInt", "parseFloat",
+                                             "Number.parseInt", "Number.parseFloat"]);
+
+/**
+ * Whether `expression` spells a number literal, or makes one of a string literal
+ * (`Number("9")`), in no function it holds.
+ */
+function numbered(expression: ts.Node): boolean {
+  if (ts.isFunctionLike(expression) || ts.isClassExpression(expression)) {
+    return false;
+  }
+  if (ts.isCallExpression(expression) && PARSES.has(expression.expression.getText())
+      && expression.arguments.some((each) => ts.isStringLiteralLike(bare(each)))) {
+    return true;
+  }
+  return ts.isNumericLiteral(expression) || ts.forEachChild(expression, numbered) === true;
+}
+
+/** `path` with each `{a,b}` expanded, in order (`sources/records/{codex,gemini}.json`). */
+function expand(path: string): string[] {
+  const braces = /\{([^{}]*)\}/.exec(path);
+  return braces === null ? [path] : braces[1]!.split(",").flatMap((each) =>
+    expand(path.slice(0, braces.index) + each + path.slice(braces.index + braces[0].length)));
+}
+
+/**
+ * Each number under the key path `name` in a JSON document, at any depth
+ * (`max_body_bytes`, each kind's), by its whole path (`kinds.0.push.max_body_bytes`); null
+ * where no key path is `name`. `.` names the whole document, and a number at its root.
+ */
+function jsonNumbers(document: unknown, name: string): (readonly [string, number])[] | null {
+  const want = name === "." ? [] : name.split(".");
+  const found: (readonly [string, number])[] = [];
+  let named = false;
+  const under = (value: unknown, path: readonly string[]): void => {
+    if (typeof value === "number") {
+      found.push([path.join(".") || ".", value]);
+    } else if (typeof value === "object" && value !== null) {
+      for (const [key, each] of Object.entries(value)) {
+        under(each, [...path, key]);
+      }
+    }
+  };
+  const walk = (value: unknown, path: readonly string[]): void => {
+    if (path.length >= want.length && want.every((part, i) =>
+      part === path[path.length - want.length + i])) {
+      named = true;
+      under(value, path);
+    } else if (typeof value === "object" && value !== null) {
+      for (const [key, each] of Object.entries(value)) {
+        walk(each, [...path, key]);
+      }
+    }
+  };
+  walk(document, []);
+  return named ? found : null;
+}
+
+/**
+ * Every number in each JSON file the guard reads (`jsonFiles`), by its key path
+ * (`cli.definition.instructions.max_bytes`), at the line of its last key (each key found on
+ * from the one before it).
+ */
+function jsonFindings(records: ReadonlyMap<string, string>): Finding[] {
+  return [...records].flatMap(([file, text]) => {
+    const lines = text.split("\n");
+    const found: Finding[] = [];
+    const walk = (value: unknown, path: readonly string[]): void => {
+      if (typeof value === "number") {
+        const line = path.filter((part) => !/^\d+$/.test(part)).reduce((from, part) => {
+          const next = lines.findIndex((each, i) => i >= from && each.includes(`"${part}"`));
+          return next < 0 ? from : next;
+        }, 0) + 1;
+        found.push({ file, name: path.join(".") || ".", value, line });
+      } else if (typeof value === "object" && value !== null) {
+        for (const [part, each] of Object.entries(value)) {
+          walk(each, [...path, part]);
+        }
+      }
+    };
+    walk(JSON.parse(text), []);
+    return found;
+  });
+}
+
+/** Each key of each config's `limits`, by the config's path from `platform/`. */
+function configFindings(configs: ReadonlyMap<string, string>): Finding[] {
+  return [...configs].flatMap(([file, text]) => {
+    const limits = parseWrangler(text, file)["limits"];
+    const line = text.split("\n").findIndex((each) => /"?limits"?\s*[:=]/.test(each)) + 1;
+    return typeof limits === "object" && limits !== null
+      ? Object.entries(limits).map(([key, value]) => {
+        if (typeof value !== "number") {
+          throw new Error(`${file}: limits.${key} is no number: ${JSON.stringify(value)}`);
+        }
+        return { file, name: `limits.${key}`, value, line };
+      }) : [];
+  });
+}
+
+/** One row of the audit's tables: its line, its Where cell's names and its Value cell. */
+interface Row {
+  readonly line: number;
+  readonly value: string;
+  /** Its Class cell. */
+  readonly cls: string;
+  /** Each name with the file named before it. */
+  readonly names: readonly (readonly [string, string])[];
+  /** Each constant-like name with no file before it. */
+  readonly loose: readonly string[];
+  /** Its Where cell, and every file it names. */
+  readonly where: string;
+  readonly files: readonly string[];
+}
+
+/** One entry of the "Not caps" table: a file, the names in it that are no cap, and why. */
+interface NotCap {
+  readonly line: number;
+  readonly file: string;
+  readonly names: readonly string[];
+  readonly kind: string;
+}
+
+interface Audit {
+  readonly rows: readonly Row[];
+  readonly notCaps: readonly NotCap[];
+  /** The classes: each bullet of the audit's first list, `**class**:` (Fact 15's kinds). */
+  readonly classes: ReadonlySet<string>;
+  /** The "Not listed" kinds: each bullet under the line `Not listed` that starts `**kind**:`. */
+  readonly kinds: ReadonlySet<string>;
+}
+
+/** A class or kind bullet: `- **technical ceiling**: ...`. */
+const BULLET = /^- \*\*([a-z][a-z ]*)\*\*/;
+
+/** A row's class when what it holds is no Fact 15 kind yet: the branch that fixes it. */
+const OWED_CLASS = /^none \(owed to `((?:untangle|fix|process)\/[\w./-]+)`\)$/;
+
+/**
+ * The kinds of a bound that is no number in our source, each with what its row names and the
+ * class the kind fixes, where it says whose bound it is (null where it does not: how a figure
+ * is known, a behaviour of any class): a row opens its Where cell `none in source (<kind>,
+ * <what>): `. The audit points here.
+ */
+const NONE_IN_SOURCE: Readonly<Record<string, { readonly names: string;
+                                                readonly cls: string | null }>> = Object.freeze({
+  vendor: { names: "a vendor's own bound, the vendor named", cls: "vendor limit" },
+  measured: { names: "a figure measured, what it was measured on", cls: null },
+  standard: { names: "a standard's bound, the standard named", cls: "technical ceiling" },
+  behaviour: { names: "a behaviour that holds no number: a queue, an off default", cls: null },
+});
+const NONE_HEAD = /^none in source\b/;
+const NONE_DECLARED = /^none in source \(([a-z]+), ([^()]*[^\s()][^()]*)\): \S/;
+
+/**
+ * A row whose bound is a literal owed its name opens its Where cell so, and the owed line of
+ * `LITERALS` names each file the cell names.
+ */
+const LITERAL_HEAD = /^a literal, owed its name: /;
+const LITERALS = "untangle/limits-literals";
+
+/** A code span that is a path: a file a row's names are in. */
+const PATH = /^[\w.{},-]+(?:\/[\w.{},-]+)*\.(?:[cm]?[jt]sx?|jsonc?|toml|py|md)$/;
+/** A code span that names a constant, a record's field, a method or a config key. */
+const NAME = /^#?[A-Za-z_]\w*(?:\.\w+)*$/;
+const spans = (cell: string): string[] => [...cell.matchAll(/`([^`]+)`/g)].map((each) => each[1]!);
+
+/** The audit's rows, its "Not caps" entries and its "Not listed" kinds, as its text holds them. */
+function readAudit(text: string): Audit {
+  const lines = text.split("\n");
+  const rows: Row[] = [];
+  const notCaps: NotCap[] = [];
+  let section = "";
+  lines.forEach((line, i) => {
+    section = /^## /.test(line) ? line.slice(3).trim() : section;
+    if (!line.startsWith("| ") || !line.endsWith(" |") || /^\| (?:Where|File) \|/.test(line)) {
+      return;
+    }
+    const cells = line.slice(2, -2).split(" | ");
+    if (section === "Not caps" && cells.length === 3) {
+      const [file, names, kind] = cells as [string, string, string];
+      notCaps.push({ line: i + 1, file: spans(file).join(" "), names: spans(names),
+                     kind: kind.trim() });
+    } else if (cells.length === 6) {
+      const names: (readonly [string, string])[] = [];
+      const loose: string[] = [];
+      const every: string[] = [];
+      let files: readonly string[] = [];
+      for (const span of spans(cells[0]!)) {
+        if (PATH.test(span)) {
+          files = expand(span);
+          every.push(...files);
+        } else if (NAME.test(span) && files.length > 0) {
+          names.push(...files.map((file) => [file, span] as const));
+        } else if (/^[A-Z][A-Z0-9_]*(?:\.\w+)?$/.test(span)) {
+          loose.push(span);
+        }
+      }
+      rows.push({ line: i + 1, value: cells[1]!, cls: cells[4]!, names, loose,
+                  where: cells[0]!, files: every });
+    }
+  });
+  const start = lines.findIndex((line) => line.startsWith("Not listed"));
+  const end = lines.findIndex((line, i) => i > start && line.trim() === "");
+  const kinds = new Set(start < 0 ? [] : lines.slice(start + 1, end < 0 ? undefined : end)
+    .flatMap((line) => /^- \*\*([a-z]+)\*\*: /.exec(line)?.[1] ?? []));
+  const first = lines.findIndex((line) => BULLET.test(line));
+  const last = lines.findIndex((line, i) => i > first && line.trim() === "");
+  const classes = new Set(first < 0 ? [] : lines.slice(first, last < 0 ? undefined : last)
+    .flatMap((line) => BULLET.exec(line)?.[1] ?? []));
+  return { rows, notCaps, classes, kinds };
+}
+
+/** A unit a named figure may write: a time, a binary size, or a share. */
+type Kind = "time" | "binary" | "decimal" | "share";
+
+/** Each unit a named figure may write: its spelling, its size (a time's in ms), its kind. */
+const UNITS: readonly (readonly [RegExp, number, Kind])[] = [
+  [/^ms$/, 1, "time"], [/^(?:s|seconds?)$/, 1_000, "time"],
+  [/^(?:minutes?|min)$/, 60_000, "time"], [/^hours?$/, 3_600_000, "time"],
+  [/^days?$/, 86_400_000, "time"], [/^weeks?$/, 604_800_000, "time"],
+  [/^KiB?$/, 2 ** 10, "binary"], [/^MiB?$/, 2 ** 20, "binary"], [/^GiB?$/, 2 ** 30, "binary"],
+  [/^TiB?$/, 2 ** 40, "binary"], [/^PiB?$/, 2 ** 50, "binary"], [/^GB$/, 1e9, "decimal"],
+  [/^%$/, 1, "share"],
+];
+
+/** The unit `spelled` writes, or undefined for none of them. */
+const unitNamed = (spelled: string | null) =>
+  spelled === null ? undefined : UNITS.find(([unit]) => unit.test(spelled));
+
+/**
+ * The unit `name` says, by the nearest of its parts, from the last, that says one (so
+ * `batchWindowS.low` and `retention_days.0` are times): seconds (`_S`, `...S`, a JSON key's
+ * `_s`, `s`, `_seconds`), milliseconds (`_MS`, `...Ms`, `_ms`, `ms`), days, or a share (`_SHARE`,
+ * `...Share`, `_share`, in percent); or null, where a marker may declare one (`@minutes`, `@%`).
+ */
+function unitOf(name: string): string | null {
+  for (const part of name.split(".").reverse()) {
+    const unit = /^(?:ms|.*(?:_MS|[a-z]Ms|_ms))$/.test(part) ? "ms"
+      : /^(?:s|.*(?:_S|[a-z]S|_s|_seconds|[a-z]Seconds))$/.test(part) ? "s"
+      : /(?:_DAYS|[a-z]Days|_days)$/.test(part) ? "days"
+      : /^(?:share|SHARE|.*(?:_SHARE|[a-z]Share|_share))$/.test(part) ? "%" : null;
+    if (unit !== null) {
+      return unit;
+    }
+  }
+  return null;
+}
+
+/**
+ * A figure's number: grouped (`16,384`) or not, ending at neither a digit nor a separator before
+ * one, so `16,0000` and `1,2345` are no figure.
+ */
+const NUMBER = "-?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?(?!\\d|[,.]\\d)";
+
+/**
+ * A named figure: its marker (`<!--NAME-->`, hidden where the audit is rendered), then the
+ * figure just after it, and the word after it, a unit or none.
+ */
+const FIGURE = new RegExp(`<!--\\s*([^>]*?)\\s*-->(${NUMBER})(?:\\s?(%)|\\s?([A-Za-z]+)\\b)?`,
+                          "g");
+
+/** A marker that stands before no figure. */
+const BARE = new RegExp(`<!--\\s*([^>]*?)\\s*-->(?!${NUMBER})`, "g");
+
+/**
+ * One figure a Value cell names: the names (each with the unit its marker declares, for a name
+ * that says none: `DAYS_KEPT@days`), a declared rounding, the figure and its unit.
+ */
+interface Named {
+  readonly names: readonly string[];
+  readonly round: number | null;
+  readonly figure: string;
+  readonly unit: string | null;
+}
+
+/** The figures `cell` names, and each marker in it that stands before no figure. */
+function named(cell: string): { figures: Named[]; bare: string[] } {
+  const figures = [...cell.matchAll(FIGURE)].map((match) => {
+    const words = match[1]!.split(/\s+/);
+    const round = /^~(\d)$/.exec(words.at(-1)!);
+    const unit = match[3] ?? (unitNamed(match[4] ?? null) === undefined ? null : match[4]!);
+    return { names: round === null ? words : words.slice(0, -1),
+             round: round === null ? null : Number(round[1]), figure: match[2]!, unit };
+  });
+  return { figures, bare: [...cell.matchAll(BARE)].map((match) => match[1]!) };
+}
+
+/** `value` as the audit writes it: grouped, every digit, or to `round` places where declared. */
+function render(value: number, round: number | null): string {
+  return value.toLocaleString("en-US", round === null ? { maximumFractionDigits: 20 }
+    : { minimumFractionDigits: round, maximumFractionDigits: round });
+}
+
+/**
+ * What a figure in `unit` reads for `value`, `name`'s; it throws where it cannot: a time
+ * (`unitOf`, or its marker's `declared` unit) is written in a time unit, and nothing else is; a
+ * share as a percentage, and nothing else; any other number bare or in a binary unit (`4 MiB`).
+ */
+function expected(name: string, value: number, unit: string | null, round: number | null,
+                  declared: string | null): string {
+  const own = unitOf(name);
+  const said = unitNamed(declared);
+  if (declared !== null && (said === undefined || said[2] === "binary"
+                           || said[2] === "decimal" || own !== null)) {
+    throw new Error(`${name}: @${declared} declares ` + (own === null
+      ? "no time unit or share" : "a unit its name already says"));
+  }
+  const [, base, kind] = unitNamed(own) ?? said ?? [null, 1, null];
+  const [, size, written] = unitNamed(unit) ?? [null, 1, null];
+  if (kind === "time" && written !== "time") {
+    throw new Error(`${name} is a time: write its figure in a time unit (ms, s, minutes, ` +
+                    "hours, days)");
+  }
+  if (kind !== "time" && written === "time") {
+    throw new Error(`${name} says no time unit, so its figure takes none, or its marker ` +
+                    "declares one (`@minutes`)");
+  }
+  if (kind !== "share" && written === "share") {
+    throw new Error(`${name} is no share, so its figure takes no %, or its marker declares ` +
+                    "it one (`@%`)");
+  }
+  if (kind === "share" && written !== "share") {
+    throw new Error(`${name} is a share: write its figure as a percentage (\`%\`)`);
+  }
+  return render(value * (kind === "time" ? base : 1) / size, round);
+}
+
+/** How `value`, `name`'s, is written where no unit is chosen: s or ms for a time, else bare. */
+function plainly(name: string, value: number): string {
+  const unit = unitOf(name);
+  const [, base, kind] = unitNamed(unit) ?? [null, 1, null];
+  return kind === "share" ? `${render(value, null)}%` : kind !== "time" ? render(value, null)
+    : base === 1 ? `${render(value, null)} ms` : `${render(value * base / 1_000, null)} s`;
+}
+
+/**
+ * Every way `findings` and `audit` disagree, `modules` resolving what the rows name, and each
+ * owed class's branch held to `owed`, the branches unticked owed lines name.
+ */
+function problems(found: readonly Finding[], audit: Audit, modules: Modules,
+                  configs: ReadonlySet<string>,
+                  owed: ReadonlyMap<string, ReadonlySet<string>>): string[] {
+  const at = (line: number) => `${AUDIT_PATH}:${line}`;
+  const key = (file: string, name: string) => `${file}\n${name}`;
+  const byKey = new Map(found.map((each) => [key(each.file, each.name), each]));
+  const sources = new Set(found.map((each) => each.file));
+  const read = new Map<string, Finding[]>();
+  /** The numbers of a module the guard does not hold (`deploy/`), which a row may name. */
+  const outside = (file: string): Finding[] => {
+    if (!read.has(file)) {
+      read.set(file, modules.module(file) === null ? [] : sourceFindings([file], modules));
+    }
+    return read.get(file)!;
+  };
+  const tied = new Map<string, number>();
+  const out: string[] = Object.entries(NONE_IN_SOURCE)
+    .filter(([, kind]) => kind.cls !== null && !audit.classes.has(kind.cls))
+    .map(([name, kind]) => `NONE_IN_SOURCE's ${name} fixes the class "${kind.cls}", none of ` +
+         "the audit's classes: name it as the audit does");
+  /** The constants `each` renames, in turn (`maxRequest: CARD_REQUEST_MAX`). */
+  const renamed = (each: Finding, depth = 0): Finding[] => {
+    const next = each.of === undefined || depth > 32 ? undefined : byKey.get(key(...each.of));
+    return next === undefined ? [] : [next, ...renamed(next, depth + 1)];
+  };
+  /**
+   * What `name` in `file` resolves to: the findings it names, from where they are defined, and
+   * each constant one of them only renames; for a record's name `listing`, its fields but those
+   * that only rename, which are their constants' (`REFUSALS`' `retryAfterS: ..._RETRY_S`).
+   */
+  const resolveGroups = (file: string, name: string, listing = false): Finding[][] => {
+    const head = name.split(".")[0]!;
+    const home = configs.has(file) ? file : modules.defined(file, head)?.[0] ?? file;
+    const known = sources.has(home) || configs.has(home) ? found : outside(home);
+    const one = known.find((each) => each.file === home && each.name === name);
+    const hits = one !== undefined ? [one]
+      : known.filter((each) => each.file === home && each.name.startsWith(`${name}.`)
+                     && !(listing && each.of !== undefined));
+    return hits.map((each) => [each, ...renamed(each)]);
+  };
+  const resolve = (file: string, name: string, listing = false): Finding[] =>
+    resolveGroups(file, name, listing).flat();
+  for (const row of audit.rows) {
+    const before = out.length;
+    /** Each number the row ties, with the constants it only renames: one figure names them. */
+    const groups: Finding[][] = [];
+    out.push(...row.loose.map((name) => `${at(row.line)}: names ${name} before any file`));
+    const missing = [...new Set(row.files)].filter((file) => !configs.has(file)
+                                                   && modules.text(file) === null);
+    out.push(...missing.map((file) => `${at(row.line)}: ${file} is no file`));
+    for (const [file, name] of row.names) {
+      const script = extname(file) in KINDS;
+      if (missing.includes(file) || (!script && !configs.has(file)
+                                     && extname(file) !== ".json")) {
+        continue;
+      }
+      if (extname(file) === ".json") {
+        const numbers = jsonNumbers(JSON.parse(modules.text(file)!), name);
+        if (numbers === null) {
+          out.push(`${at(row.line)}: ${file} names no ${name}: correct or delete the row`);
+        }
+        groups.push(...(numbers ?? []).map(([path, value]) => [{ file, name: path, value,
+                                                                  line: 0 }]));
+        continue;
+      }
+      const hits = resolveGroups(file, name);
+      const [head, ...rest] = name.split(".");
+      const record = configs.has(file) ? null : modules.defined(file, head!);
+      const own = configs.has(file) ? null : modules.defined(file, name);
+      const field = record === null || rest.length === 0 ? undefined
+        : rest.reduce<ts.Expression | undefined>((at, part) =>
+          at === undefined ? undefined : fieldsOf(at).get(part), record[1]);
+      const constant = (own !== null && !plain(own[1]))
+        || (field !== undefined && !plain(field));
+      if (hits.length === 0 && constant) {
+        out.push(`${at(row.line)}: ${file} ${name}: cannot work out its number`);
+      } else if (hits.length === 0 && (configs.has(file)
+          || (rest.length > 0 ? own === null && field === undefined
+            : !modules.module(file)!.names.has(head!)))) {
+        out.push(`${at(row.line)}: ${file} names no ${name}: correct or delete the row`);
+      }
+      groups.push(...hits);
+    }
+    const unique: Finding[][] = [];
+    for (const group of groups) {
+      const keys = new Set(group.map((each) => key(each.file, each.name)));
+      const joined = unique.filter((each) => each.some((member) =>
+        keys.has(key(member.file, member.name))));
+      const merged = [...new Map([...joined.flat(), ...group].map((each) =>
+        [key(each.file, each.name), each])).values()];
+      unique.splice(0, unique.length, ...unique.filter((each) => !joined.includes(each)), merged);
+    }
+    for (const member of unique.flat()) {
+      tied.set(key(member.file, member.name), row.line);
+    }
+    for (const group of unique.filter((each) => each[0]!.value === null)) {
+      out.push(`${at(row.line)}: ${group[0]!.file} ${group[0]!.name}: cannot work out its number`);
+    }
+    const { figures, bare } = named(row.value);
+    out.push(...bare.map((names) => `${at(row.line)}: <!--${names}--> stands before no figure`));
+    const shown = new Set<Finding[]>();
+    for (const figure of figures) {
+      for (const written of figure.names) {
+        const [label, declared = null] = written.split("@", 2) as [string, string?];
+        const [qualifier, name] = label.includes(":") ? label.split(":", 2) as [string, string]
+          : [null, label];
+        const matches = unique.filter((group) => group.some((member) => member.name === name
+          && (qualifier === null || member.file === qualifier
+              || member.file.endsWith(`/${qualifier}`))));
+        if (matches.length !== 1) {
+          out.push(`${at(row.line)}: <!--${written}--> names ` + (matches.length === 0
+            ? "no number the row's Where cell ties"
+            : `a number in more than one file (${matches.map((group) => group[0]!.file)
+              .join(", ")}): name it as <!--file:${name}-->`));
+          continue;
+        }
+        const group = matches[0]!;
+        const member = group.find((each) => each.name === name)!;
+        shown.add(group);
+        if (member.value === null) {
+          continue;
+        }
+        try {
+          const reads = expected(member.name, member.value, figure.unit, figure.round,
+                                 declared);
+          if (reads !== figure.figure) {
+            out.push(`${at(row.line)}: ${member.file} ${member.name} is ${member.value}, so ` +
+                     `its figure reads ${reads}${figure.unit === null ? "" : ` ${figure.unit}`}` +
+                     `, not ${figure.figure}`);
+          }
+        } catch (error) {
+          out.push(`${at(row.line)}: ${member.file} ${(error as Error).message}`);
+        }
+      }
+    }
+    for (const group of unique.filter((each) => !shown.has(each) && each[0]!.value !== null)) {
+      const [first] = group as [Finding];
+      out.push(`${at(row.line)}: ${first.file} ${first.name} is ${first.value}, a figure the ` +
+               `Value cell names nowhere: write it there as <!--${first.name}-->` +
+               plainly(first.name, first.value!));
+    }
+    const branch = OWED_CLASS.exec(row.cls)?.[1];
+    if (!audit.classes.has(row.cls) && branch === undefined) {
+      out.push(`${at(row.line)}: the class "${row.cls}" is none of the audit's classes ` +
+               `(${[...audit.classes].join(", ")}), nor "none (owed to \`<branch>\`)"`);
+    } else if (branch !== undefined && !owed.has(branch)) {
+      out.push(`${at(row.line)}: ${branch} is owed by no unticked owed line: give it one, or ` +
+               "class the row");
+    }
+    // Every row ties a number, is owed, or declares none in source.
+    const declared = NONE_DECLARED.exec(row.where);
+    const literal = LITERAL_HEAD.test(row.where);
+    const unowed = row.files.filter((file) => !owed.get(LITERALS)?.has(file));
+    const ties = unique.map((group) => `${group[0]!.file} ${group[0]!.name}`).join(", ");
+    const kind = declared !== null && Object.hasOwn(NONE_IN_SOURCE, declared[1]!)
+      ? NONE_IN_SOURCE[declared[1]!]! : null;
+    if (NONE_HEAD.test(row.where) && kind === null) {
+      out.push(`${at(row.line)}: its declaration reads no "none in source (<kind>, <what>): ", ` +
+               `a kind of ${Object.keys(NONE_IN_SOURCE).join(", ")}`);
+    } else if (kind !== null && kind.cls !== null && kind.cls !== row.cls) {
+      out.push(`${at(row.line)}: declares a ${declared![1]}'s bound none in source, so its ` +
+               `class is "${kind.cls}", not "${row.cls}"`);
+    } else if ((declared !== null || literal) && unique.length > 0) {
+      out.push(`${at(row.line)}: declares ${literal ? "a literal owed its name" : "none in " +
+               "source"}, but ties ${ties}`);
+    } else if (literal && (row.files.length === 0 || unowed.length > 0)) {
+      out.push(`${at(row.line)}: declares a literal owed its name, but the ${LITERALS} owed ` +
+               `line names no ${unowed.join(", ") || "file of it"}`);
+    } else if (declared === null && !literal && unique.length === 0 && out.length === before) {
+      out.push(`${at(row.line)}: ties no number: name its constant or key path, or declare ` +
+               `"a literal, owed its name: " (its file on the ${LITERALS} owed line) or ` +
+               "\"none in source (<kind>, <what>): \"");
+    }
+  }
+  const listed = new Set<string>();
+  for (const entry of audit.notCaps) {
+    if (!audit.kinds.has(entry.kind)) {
+      out.push(`${at(entry.line)}: "${entry.kind}" is none of the "Not listed" kinds ` +
+               `(${[...audit.kinds].join(", ")})`);
+    }
+    for (const name of entry.names) {
+      const text = extname(entry.file) === ".json" ? modules.text(entry.file) : null;
+      const numbers = text === null ? null : jsonNumbers(JSON.parse(text), name);
+      const hits = text === null ? resolve(entry.file, name, true)
+        : (numbers ?? []).map(([path, value]) => ({ file: entry.file, name: path, value,
+                                                     line: 0 }));
+      if (hits.length === 0) {
+        out.push(`${at(entry.line)}: ${entry.file} ${name} is no number in source: delete it`);
+      }
+      for (const hit of hits) {
+        const row = tied.get(key(hit.file, hit.name));
+        if (row !== undefined) {
+          out.push(`${at(entry.line)}: ${hit.file} ${hit.name} is a cap (line ${row}) and ` +
+                   "no cap: one or the other");
+        }
+        listed.add(key(hit.file, hit.name));
+      }
+    }
+  }
+  /** Whether `each` is tied or listed, or only renames a constant that is. */
+  const settled = (each: Finding | undefined, depth = 0): boolean =>
+    each !== undefined && depth < 32 && (tied.has(key(each.file, each.name))
+      || listed.has(key(each.file, each.name))
+      || (each.of !== undefined && settled(byKey.get(key(...each.of)), depth + 1)));
+  for (const each of found) {
+    if (!settled(each)) {
+      out.push(each.value === null
+        ? `platform/${each.file}:${each.line}: ${each.name} holds a number the guard cannot ` +
+          "work out: write it so it can, or list it under its \"Not listed\" kind"
+        : `platform/${each.file}:${each.line}: ${each.name} is ${each.value}, in no row ` +
+          "of the limits audit and not listed as no cap: give it its row, class and " +
+          "reason, or list it under its \"Not listed\" kind");
+    }
+  }
+  return out;
+}
+
+/** Every Worker's and runner's source but its tests, by path from `platform/`. */
+function sources(): Map<string, string> {
+  const runners = [...treeFiles(["platform/sandbox/runner", "platform/desktop/runner"])]
+    .filter(([path]) => extname(path) in KINDS
+                        && !/(?:^|\/)test\/|\.test\.[cm]?[jt]sx?$/.test(path))
+    .map(([path, text]) => [path.replace(/^platform\//, ""), text] as const);
+  return new Map([...workerSources(), ...runners]);
+}
+
+/** Each Worker config, by its path from `platform/`. */
+function configs(): Map<string, string> {
+  return new Map(configFiles(PLATFORM)
+    .map((path) => [path, readFileSync(join(PLATFORM, path), "utf8")] as const));
+}
+
+/**
+ * The platform control record, where Fact 15 puts the tier's limits: the deploy kit writes it
+ * (this, the dark record, where none is held) and the Workers read it at run time, so no
+ * Worker's or runner's source imports it.
+ */
+const CONTROL_RECORD = "deploy/control.json";
+
+/**
+ * Each JSON file the guard reads, by its path from `platform/`, with its text by `read`: the
+ * sources' records, the contract's, the control record (`CONTROL_RECORD`), and every one a file
+ * of `files` imports (a Worker's or runner's), but the engines' lock files and the migrations'
+ * records.
+ */
+function jsonFiles(files: ReadonlyMap<string, string>,
+                   read: Read = fromDisk): Map<string, string> {
+  const records = [...treeFiles(["platform/sources/records", "platform/contract"])]
+    .filter(([path]) => /^platform\/(?:sources\/records|contract)\/[^/]+\.json$/.test(path)
+                        && !path.endsWith("/package.json"))
+    .map(([path]) => path.replace(/^platform\//, ""))
+    .concat(CONTROL_RECORD);
+  const imported = [...files].flatMap(([file, text]) => parse(file, text).statements
+    .flatMap((statement) => (ts.isImportDeclaration(statement)
+      || ts.isExportDeclaration(statement)) && statement.moduleSpecifier !== undefined
+      && ts.isStringLiteral(statement.moduleSpecifier)
+      && statement.moduleSpecifier.text.endsWith(".json")
+      ? [posix.normalize(posix.join(posix.dirname(file), statement.moduleSpecifier.text))]
+      : []))
+    .filter((path) => !/(?:^|\/)(?:locks|migrations)\/|(?:^|\/)migrations\.json$/.test(path));
+  return new Map([...new Set([...records, ...imported])].sort().flatMap((path) => {
+    const text = read(path);
+    return text === null ? [] : [[path, text] as const];
+  }));
+}
+
+/**
+ * The branches each unticked owed line of a decision file names (`review_checks.py`
+ * `owed_items`: a `- [ ]` item with its wrapped lines), each with the code spans its items
+ * name (the files a literal cap is owed in).
+ */
+function owedBranches(decisions: Iterable<string>): Map<string, Set<string>> {
+  const items: { branches: string[]; spans: string[] }[] = [];
+  for (const text of decisions) {
+    let open: number | null = null;
+    for (const line of text.split("\n")) {
+      const item = /^(\s*)[-*+]\s+\[([ xX])\]\s+/.exec(line);
+      const indent = line.length - line.trimStart().length;
+      open = item !== null ? (item[2] === " " ? item[1]!.length : null)
+        : open !== null && line.trim() !== "" && indent > open
+          && !/^\s*(?:[-*+]|\d+[.)])\s/.test(line) ? open : null;
+      if (open === null) {
+        continue;
+      }
+      if (item !== null) {
+        items.push({ branches: [], spans: [] });
+      }
+      items.at(-1)!.branches.push(...[...line.matchAll(
+        /(?<![\w/-])((?:untangle|fix|process)\/[\w./-]*\w)/g)].map((each) => each[1]!));
+      items.at(-1)!.spans.push(...spans(line));
+    }
+  }
+  const branches = new Map<string, Set<string>>();
+  for (const { branches: named, spans: held } of items) {
+    for (const branch of named) {
+      branches.set(branch, new Set([...branches.get(branch) ?? [], ...held]));
+    }
+  }
+  return branches;
+}
+
+/**
+ * The guard over `files`, `configText`, the JSON `json` and the audit's `text`, reading
+ * others by `read`, each owed class's branch held to `owed`.
+ */
+function check(files: ReadonlyMap<string, string>, configText: ReadonlyMap<string, string>,
+               text: string, read: Read = () => null,
+               json: ReadonlyMap<string, string> = new Map(),
+               owed: ReadonlyMap<string, ReadonlySet<string>> = new Map()): string[] {
+  const modules = new Modules((file) => files.get(file) ?? json.get(file) ?? read(file));
+  const found = [...sourceFindings([...files.keys()], modules), ...configFindings(configText),
+                 ...jsonFindings(json)];
+  return problems(found, readAudit(text), modules, new Set(configText.keys()), owed);
+}
+
+const fromDisk: Read = (file) => {
+  const path = join(PLATFORM, file);
+  return existsSync(path) ? readFileSync(path, "utf8") : null;
+};
+
+describe("the limits guard", () => {
+  it("ties every number in Worker and runner source to limits-audit.md, as a cap or no cap",
+     () => {
+    const decisions = [...treeFiles(["docs/decisions"])]
+      .filter(([path]) => path.endsWith(".md")).map(([, text]) => text);
+    const files = sources();
+    expect(check(files, configs(), readFileSync(join(REPO, AUDIT_PATH), "utf8"), fromDisk,
+                 jsonFiles(files), owedBranches(decisions))).toEqual([]);
+  });
+
+  it("takes the branches only unticked owed lines name, in backticks or not", () => {
+    const text = ["- [ ] a (`untangle/one`) and", "  untangle/two.", "- [x] (untangle/done)",
+                  "- [ ] see `.agents/skills/untangle/SKILL.md`, fix/three"].join("\n");
+    expect([...owedBranches([text]).keys()].sort())
+      .toEqual(["fix/three", "untangle/one", "untangle/two"]);
+    // Each branch with the code spans its items name: the files a literal cap is owed in.
+    expect([...owedBranches([["- [ ] `untangle/limits-literals`: `owner/src/a.ts` (64),",
+                              "  `owner/src/b.ts` (8).", "- [x] `untangle/limits-literals`: " +
+                              "`owner/src/c.ts`"].join("\n")]).get("untangle/limits-literals")!])
+      .toEqual(["untangle/limits-literals", "owner/src/a.ts", "owner/src/b.ts"]);
+  });
+
+  it("ties them on the tree the cutover leaves: its deletes and edits made, the audit's " +
+     "anchored edit too, each moved file at its new path and what names it re-pointed", () => {
+    // The tree the cutover leaves: what the dry run applies, less what it keeps for anchored
+    // entries (an anchored edit of code anchors text the cutover rewrites by hand), and the
+    // audit with every edit, anchored too (its edits cut whole table rows, exact as text). Each
+    // move of a file that stays, which neither makes, is read as the kit's move rule makes it:
+    // the file at its new path, every mention of its path re-pointed (`repointed`).
+    const tree = treeFiles(["platform", AUDIT_PATH]);
+    const code = applied(tree, "hold", applicable()).left;
+    const moved = new Map([...moves()].map(([from, to]) =>
+      [from.replace(/^platform\//, ""), to.replace(/^platform\//, "")] as const));
+    expect([...moved.values()]).toContain("owner/src/policy-document.ts");
+    expect(() => repointed("docs/decisions/untangle-2026-11/limits-guard.md", ""))
+      .toThrow("is under the keep of docs/decisions, left as written");
+    const was = new Map([...moved].map(([from, to]) => [to, from]));
+    const read: Read = (file) => {
+      const text = moved.has(file) ? undefined : code.get(`platform/${was.get(file) ?? file}`);
+      return text === undefined ? null : repointed(`platform/${file}`, text);
+    };
+    const left = (paths: Iterable<string>) => new Map([...paths].flatMap((path) => {
+      const text = read(moved.get(path) ?? path);
+      return text === null ? [] : [[moved.get(path) ?? path, text] as const];
+    }));
+    const text = repointed(AUDIT_PATH, applied(new Map([[AUDIT_PATH, tree.get(AUDIT_PATH)!]]),
+                                               "hold").left.get(AUDIT_PATH)!);
+    const files = left(sources().keys());
+    const decisions = [...treeFiles(["docs/decisions"])]
+      .filter(([path]) => path.endsWith(".md")).map(([, each]) => each);
+    expect(check(files, left(configs().keys()), text, read, jsonFiles(files, read),
+                 owedBranches(decisions))).toEqual([]);
+  });
+
+  it("fails a number added to the control record in no row: a third tier limit (Fact 15 " +
+     "allows two)", () => {
+    const control = JSON.parse(fromDisk(CONTROL_RECORD)!) as { tiers: { free: object } };
+    const text = JSON.stringify({ ...control, tiers: { ...control.tiers,
+      free: { ...control.tiers.free, runs_a_day: 50 } } }, null, 2);
+    const read: Read = (file) => file === CONTROL_RECORD ? text : fromDisk(file);
+    const decisions = [...treeFiles(["docs/decisions"])]
+      .filter(([path]) => path.endsWith(".md")).map(([, each]) => each);
+    const files = sources();
+    expect(check(files, configs(), readFileSync(join(REPO, AUDIT_PATH), "utf8"), read,
+                 jsonFiles(files, read), owedBranches(decisions))).toEqual([
+      "platform/deploy/control.json:10: tiers.free.runs_a_day is 50, in no row of the limits " +
+      "audit and not listed as no cap: give it its row, class and reason, or list it under " +
+      "its \"Not listed\" kind"]);
+  });
+
+  it("reads the Workers' and both runners' sources, no test, the configs' limits, the JSON " +
+     "records, the control record and every JSON a source imports but lock files and " +
+     "migrations", () => {
+    const files = [...sources().keys()];
+    for (const each of ["owner/src/", "gateway/src/", "contract/src/", "doors/src/",
+                        "sandbox/runner/", "desktop/runner/"]) {
+      expect(files.some((file) => file.startsWith(each)), each).toBe(true);
+    }
+    expect(files.filter((file) => /\.test\.|\/test\//.test(file))).toEqual([]);
+    expect(configFindings(configs()).map((each) => `${each.file} ${each.name}`))
+      .toEqual(expect.arrayContaining(["codemode/wrangler.jsonc limits.cpu_ms",
+                                       "owner/wrangler.jsonc limits.subrequests"]));
+    const json = jsonFiles(sources());
+    expect(jsonFindings(json).map((each) => `${each.file} ${each.name}`))
+      .toEqual(expect.arrayContaining([
+        "sources/records/codex.json cli.definition.instructions.max_bytes",
+        "contract/wake-kinds.json kinds.0.push.max_body_bytes",
+        "doors/shared-apps.json apps.0.profile.max_skew_seconds",
+        "sandbox/runner/runner-speaks.json .", "deploy/control.json sandbox_renewal_window_s"]));
+    expect([...json.keys()].filter((file) => /package(?:-lock)?\.json$|migrations/.test(file)))
+      .toEqual([]);
+  });
+
+  it("works out each constant's value: arithmetic, Math, records, lists, a class's static, " +
+     "and imports followed; a number it cannot work out is null", () => {
+    const files = new Map([
+      ["contract/src/a.ts", [
+        "export const UNIT = 4 * 1024 ** 2;",
+        "export const LIMITS = Object.freeze({ most: 2 * UNIT, name: \"x\",",
+        "                                      wait: Math.min(5, 9) });",
+        "export { LATER as SOON } from \"./b\";",
+      ].join("\n")],
+      ["contract/src/b.ts", "export const LATER = 1_000 - 1;"],
+      ["owner/src/c.ts", [
+        "import { LIMITS, SOON, UNIT } from \"../../contract/src/a\";",
+        "const HALF = UNIT / 2; const MOST = LIMITS.most + SOON; const NAME = \"z\";",
+        "const CODES = { ok: 0, no: -3 } as const; const OF = Number.MAX_SAFE_INTEGER;",
+        "function local() { const INNER = 5; return INNER; }",
+        "class Q { static readonly MOST = 3; static TOLD = 4; } const PAIR = [1, -2];",
+        "const ODD = Math.random() > 0.5 ? 1 : 2; const SAID = Number(\"9\");",
+      ].join("\n")],
+    ]);
+    const modules = new Modules((file) => files.get(file) ?? null);
+    expect(sourceFindings([...files.keys()], modules).map((each) =>
+      `${each.file} ${each.name} ${each.value}`)).toEqual([
+      "contract/src/a.ts UNIT 4194304",
+      "contract/src/a.ts LIMITS.most 8388608",
+      "contract/src/a.ts LIMITS.wait 5",
+      "contract/src/b.ts LATER 999",
+      "owner/src/c.ts HALF 2097152",
+      "owner/src/c.ts MOST 8389607",
+      "owner/src/c.ts CODES.ok 0",
+      "owner/src/c.ts CODES.no -3",
+      "owner/src/c.ts OF 9007199254740991",
+      "owner/src/c.ts Q.MOST 3",
+      "owner/src/c.ts PAIR.0 1",
+      "owner/src/c.ts PAIR.1 -2",
+      "owner/src/c.ts ODD null",
+      "owner/src/c.ts SAID null",
+    ]);
+  });
+
+  it("reads a named figure exactly: grouped and ending at a non-digit, in a binary unit, a " +
+     "time (by its nearest part that says one) in any time unit, a share as a percentage " +
+     "and nothing else, a rounding only where declared, a unit a marker declares for a name " +
+     "that says none", () => {
+    /** Whether `cell`'s first named figure reads `value`, `name`'s, exactly. */
+    const reads = (name: string, value: number, cell: string): boolean => {
+      const [figure] = named(cell).figures;
+      try {
+        return figure !== undefined && figure.figure === expected(name, value, figure.unit,
+          figure.round, figure.names[0]!.split("@")[1] ?? null);
+      } catch {
+        return false;
+      }
+    };
+    const yes: readonly (readonly [string, number, string])[] = [
+      ["OPEN", 16_000, "<!--OPEN-->16,000"], ["BYTES", 4 * 2 ** 20, "<!--BYTES-->4 MiB"],
+      ["IMAGE_MAX", 1.5 * 2 ** 20, "<!--IMAGE_MAX-->1.5 MiB"],
+      ["TAIL_UNITS", 4 * 2 ** 20, "<!--TAIL_UNITS-->4 Mi UTF-16 units"],
+      ["TTL_S", 86_400, "<!--TTL_S-->86,400 s"], ["TTL_S", 86_400, "a day: <!--TTL_S-->1 day"],
+      ["DEADLINE_MS", 86_400_000, "<!--DEADLINE_MS-->24 hours"],
+      ["KEEP_DAYS", 30, "<!--KEEP_DAYS-->30 days"], ["SETTINGS.keep_days.1", 30,
+                                                      "<!--SETTINGS.keep_days.1-->30 days"],
+      ["LIMITS.flowTtlS", 600, "<!--LIMITS.flowTtlS-->600 s"],
+      ["COST", 2.25, "<!--COST-->2.25 a byte"], ["RATE", 186_413.51, "<!--RATE ~2-->0.18 MiB/s"],
+      ["MOST_MS", 2 ** 31 - 1, "<!--MOST_MS-->2,147,483,647 ms"], ["NONE_S", 0, "<!--NONE_S-->0 s"],
+      ["cli.login.expires.s", 600, "<!--cli.login.expires.s-->10 minutes"],
+      ["profile.max_skew_seconds", 300, "<!--profile.max_skew_seconds-->300 s"],
+      ["GAP_MIN", 1, "<!--GAP_MIN@minutes-->1 minute"], ["SHARE", 100, "<!--SHARE-->100%"],
+      ["FILE.client_share", 50, "<!--FILE.client_share-->50%"],
+      ["FILE.owner_reserve", 0, "<!--FILE.owner_reserve@%-->0%"],
+      ["WAKE.batchWindowS.low", 0, "<!--WAKE.batchWindowS.low-->0 s"],
+      ["SET.retention_days.1", 1, "<!--SET.retention_days.1-->1 day."],
+      ["SHARE", 100, "<!--SHARE-->100 %"],
+      ["OPEN", 16_000, "<!--OPEN-->16,000, then"],
+      ["tiers.paid.storage_bytes", 250e9, "<!--tiers.paid.storage_bytes-->250 GB"],
+    ];
+    expect(yes.filter(([name, value, cell]) => !reads(name, value, cell))).toEqual([]);
+    const no: readonly (readonly [string, number, string])[] = [
+      ["ROWS", 1_000, "<!--ROWS-->1000 rows"], ["OPEN", 16_000, "<!--OPEN-->16,001"],
+      ["BYTES", 40_000 * 2 ** 20, "<!--BYTES-->40 GiB"], ["TTL_S", 30, "<!--TTL_S-->30 minutes"],
+      ["TTL_S", 30, "<!--TTL_S-->30"], ["DEADLINE_MS", 1_000, "<!--DEADLINE_MS-->1,000 s"],
+      ["COUNT", 3, "<!--COUNT-->3.5"], ["COUNT", 3, "<!--COUNT-->3 s"],
+      ["RATE", 186_413.51, "<!--RATE-->0.18 MiB/s"], ["SLOTS", 4, "<!--SLOTS-->16 slots of 4 MiB"],
+      ["PARTS", 64, "<!--PARTS-->4,096 (64 GiB)"], ["TTL_S", 60, "<!--TTL_S@minutes-->1 minute"],
+      ["GAP_MIN", 1, "<!--GAP_MIN@slots-->1 minute"], ["OPEN", 16_000, "16,000"],
+      ["OPEN", 16_000, "<!--OPEN-->16,0000"], ["OPEN", 1_234, "<!--OPEN-->1,2345"],
+      ["OPEN", 1, "<!--OPEN-->1,2345"], ["OPEN", 16, "<!--OPEN-->16.5.1"],
+      ["COUNT", 100, "<!--COUNT-->100%"], ["OPEN", 1_024, "<!--OPEN@MiB-->1 MiB"],
+      ["COUNT", 100, "<!--COUNT-->100 %"], ["FILE.client_share", 50, "<!--FILE.client_share-->50"],
+      ["FILE.client_share", 50, "<!--FILE.client_share@%-->50%"],
+      ["WAKE.batchWindowS.low", 0, "<!--WAKE.batchWindowS.low-->0"],
+      ["WAKE.batchWindowS.high", 9, "<!--WAKE.batchWindowS.high@s-->9 s"],
+      ["tiers.free.storage_bytes", 25e9, "<!--tiers.free.storage_bytes-->25 GiB"],
+      ["COUNT", 25, "<!--COUNT@GB-->25 GB"],
+    ];
+    expect(no.filter(([name, value, cell]) => reads(name, value, cell))).toEqual([]);
+  });
+
+  const files = new Map([
+    ["owner/src/a.ts", [
+      "export const OPEN = 16_000; const TICKET_S = 30; const RETRY_S = 60;",
+      "const CODES = { ok: 0, no: 3 }; const ADDED = 64; export const SPARE = 9;",
+      "export class A { static readonly MOST = 5; fitted() { return OPEN; } " +
+        "#kept() { return 0; } }",
+    ].join("\n")],
+    ["owner/src/b.ts", [
+      "import { ADDED, OPEN, SPARE } from \"./a\"; const GONE_LATER = 1;",
+      "const ALSO = { open: OPEN }; const MORE = ADDED;",
+      "const LIMIT = { most: SPARE };",
+    ].join("\n")],
+  ]);
+  const config = new Map([["owner/wrangler.jsonc", "{ \"limits\": { \"subrequests\": 1000 } }"]]);
+  const audit = (rows: readonly string[], notCaps: readonly string[]) => [
+    "- **tier**: a class, no kind.", "- **vendor limit**: a vendor's.",
+    "- **technical ceiling**: a fact's.", "", "Not listed:", "- **timing**: internal timings.",
+    "- **protocol**: codes.", "",
+    "| Where | Value | Bounds | A user hits | Class | Reason |", "|---|---|---|---|---|---|",
+    ...rows, "", "## Not caps", "", "| File | Not caps | Kind |", "|---|---|---|", ...notCaps,
+  ].join("\n");
+  /** JSON records a row may name: each kind's `max_s`, at any depth. */
+  const json = new Map([
+    ["owner/a.json", JSON.stringify({ kinds: [{ push: { max_s: 10 } }, { push: { max_s: 20 } }],
+                                      name: "x" })],
+    ["owner/b.json", JSON.stringify({ push: { max_s: 30 } })],
+  ]);
+  const readJson: Read = (file) => json.get(file) ?? null;
+  const row = (where: string, value: string, cls = "tier") =>
+    `| ${where} | ${value} | x | x | ${cls} | x |`;
+
+  it("passes each number tied by its row and named at its figure, or listed as no cap: a " +
+     "method a row names, a row naming a constant through the file that imports it, a " +
+     "class's static, an owed class with its owed line, each JSON number by a braced path " +
+     "(a file's name telling two apart), and what only renames one",
+     () => {
+    const text = audit([
+      row("`owner/src/b.ts` `OPEN`; `owner/src/a.ts` `fitted`, `#kept`", "<!--OPEN-->16,000"),
+      row("`owner/src/a.ts` `TICKET_S`, `ADDED`", "<!--TICKET_S-->30 s (2 tries of 15 s); " +
+          "<!--ADDED-->64"),
+      row("`owner/wrangler.jsonc` `limits.subrequests`", "<!--limits.subrequests-->1,000"),
+      row("`owner/src/b.ts` `LIMIT`", "<!--SPARE-->9"),
+      row("`owner/src/a.ts` `A.MOST`", "<!--A.MOST-->5", "none (owed to `untangle/a-most`)"),
+      row("`owner/{a,b}.json` `max_s`", "<!--kinds.0.push.max_s-->10 s, " +
+          "<!--kinds.1.push.max_s-->20 s, <!--b.json:push.max_s-->30 s"),
+    ], ["| `owner/src/a.ts` | `RETRY_S` | timing |",
+        "| `owner/src/a.ts` | `CODES` | protocol |",
+        "| `owner/src/b.ts` | `GONE_LATER` | timing |"]);
+    expect(check(files, config, text, readJson, json,
+                 new Map([["untangle/a-most", new Set<string>()]]))).toEqual([]);
+  });
+
+  it("fails a new number in no row, a changed value (renamed too), a tied number its Value " +
+     "cell names nowhere (row 314's `maxFlowRows` at 10), a figure for another number " +
+     "(`16 slots of 4 MiB` for 4), a marker naming nothing tied or standing before no figure, " +
+     "a time unit on a number that says none, a constant or static it cannot work out " +
+     "(`Number(\"9\")` listed or not), a JSON key's number, tied or not, a row or entry naming " +
+     "what left its file (a record's field too), a number both tied and listed, a class or " +
+     "kind the audit does not define, a branch owed by no owed line, and a file's name that " +
+     "is no whole part of the path it tells apart", () => {
+    const unread = new Map([...files, ["owner/src/c.ts", [
+      "const PARSED = Number(\"9\"); const PICKED = Math.random() > 0.5 ? 7 : 9;",
+      "const NAMES = [\"a\", \"b\"]; const WIDE = NAMES.length * 3; " +
+        "const FLOWS = { open: 10, rows: 10 };",
+      "export class K { static readonly ODD = Number(\"4\"); static readonly FINE = 2; }",
+      "export const MAX_X = parseInt(\"9\");",
+      "const SLOTS = 4; const LATER = 3; const MORE_S = 20; const PLAIN = 5;",
+    ].join("\n")]]);
+    const text = audit([
+      row("`owner/src/a.ts` `OPEN`, `TICKET_S`", "<!--OPEN-->16,000; <!--TICKET_S-->60 s"),
+      row("`owner/src/a.ts` `FLOW_S`", "600 s"),
+      row("`owner/src/z.ts` `MOST`", "8"),
+      row("`owner/wrangler.jsonc` `limits.cpu_ms`", "300,000 ms"),
+      row("`RUNS_CEILING`", "1,000"),
+      row("`owner/src/b.ts` `LIMIT`", "<!--LIMIT.most-->8"),
+      row("`owner/src/c.ts` `PARSED`, `K.ODD`", "9; 4"),
+      row("`owner/src/c.ts` `FLOWS.open`, `FLOWS.rows`", "<!--FLOWS.open-->10 open; 50 rows"),
+      row("`owner/src/c.ts` `K.FINE`", "<!--K.FINE-->2", "x"),
+      row("`owner/a.json` `max_s`", "<!--kinds.0.push.max_s-->10 s, " +
+          "<!--kinds.1.push.max_s-->10 s"),
+      row("`owner/a.json` `gone`", "1"),
+      row("`owner/c.json` `x`", "1"),
+      row("`owner/src/c.ts` `SLOTS`", "<!--SLOTS-->16 slots of 4 MiB"),
+      row("`owner/src/c.ts` `LATER`", "<!--LATER-->3", "none (owed to `untangle/nobody`)"),
+      row("`owner/src/c.ts` `MORE_S`", "<!--MORE_S-->20 s; <!--NOPE-->3; <!--MORE_S--> later"),
+      row("`owner/src/c.ts` `PLAIN`", "<!--PLAIN-->5 s"),
+      row("`owner/src/b.ts` `ALSO.gone`", "1"),
+      row("`owner/b.json` `push.max_s`", "<!--wner/b.json:push.max_s-->30 s"),
+    ], ["| `owner/src/a.ts` | `RETRY_S`, `OPEN`, `DROPPED_S` | timing |",
+        "| `owner/src/a.ts` | `CODES` | codes |"]);
+    const at = (line: number) => `${AUDIT_PATH}:${line}`;
+    const untied = (where: string, name: string, value: number) =>
+      `platform/${where}: ${name} is ${value}, in no row of the limits audit and not listed as ` +
+      "no cap: give it its row, class and reason, or list it under its \"Not listed\" kind";
+    const unworked = (where: string, name: string) =>
+      `platform/${where}: ${name} holds a number the guard cannot work out: write it so it ` +
+      "can, or list it under its \"Not listed\" kind";
+    expect(check(unread, config, text, readJson, json)).toEqual([
+      `${at(11)}: owner/src/a.ts TICKET_S is 30, so its figure reads 30 s, not 60`,
+      `${at(12)}: owner/src/a.ts names no FLOW_S: correct or delete the row`,
+      `${at(13)}: owner/src/z.ts is no file`,
+      `${at(14)}: owner/wrangler.jsonc names no limits.cpu_ms: correct or delete the row`,
+      `${at(15)}: names RUNS_CEILING before any file`,
+      `${at(16)}: owner/src/b.ts LIMIT.most is 9, so its figure reads 9, not 8`,
+      `${at(17)}: owner/src/c.ts PARSED: cannot work out its number`,
+      `${at(17)}: owner/src/c.ts K.ODD: cannot work out its number`,
+      `${at(18)}: owner/src/c.ts FLOWS.rows is 10, a figure the Value cell names nowhere: ` +
+        "write it there as <!--FLOWS.rows-->10",
+      `${at(19)}: the class "x" is none of the audit's classes (tier, vendor limit, technical ` +
+        "ceiling), nor \"none (owed to `<branch>`)\"",
+      `${at(20)}: owner/a.json kinds.1.push.max_s is 20, so its figure reads 20 s, not 10`,
+      `${at(21)}: owner/a.json names no gone: correct or delete the row`,
+      `${at(22)}: owner/c.json is no file`,
+      `${at(23)}: owner/src/c.ts SLOTS is 4, so its figure reads 4, not 16`,
+      `${at(24)}: untangle/nobody is owed by no unticked owed line: give it one, or class ` +
+        "the row",
+      `${at(25)}: <!--MORE_S--> stands before no figure`,
+      `${at(25)}: <!--NOPE--> names no number the row's Where cell ties`,
+      `${at(26)}: owner/src/c.ts PLAIN says no time unit, so its figure takes none, or its ` +
+        "marker declares one (`@minutes`)",
+      `${at(27)}: owner/src/b.ts names no ALSO.gone: correct or delete the row`,
+      `${at(28)}: <!--wner/b.json:push.max_s--> names no number the row's Where cell ties`,
+      `${at(28)}: owner/b.json push.max_s is 30, a figure the Value cell names nowhere: ` +
+        "write it there as <!--push.max_s-->30 s",
+      `${at(34)}: owner/src/a.ts OPEN is a cap (line 11) and no cap: one or the other`,
+      `${at(34)}: owner/src/a.ts DROPPED_S is no number in source: delete it`,
+      `${at(35)}: "codes" is none of the "Not listed" kinds (timing, protocol)`,
+      untied("owner/src/a.ts:2", "ADDED", 64),
+      untied("owner/src/a.ts:3", "A.MOST", 5),
+      untied("owner/src/b.ts:1", "GONE_LATER", 1),
+      untied("owner/src/b.ts:2", "MORE", 64),
+      unworked("owner/src/c.ts:1", "PICKED"),
+      unworked("owner/src/c.ts:2", "WIDE"),
+      unworked("owner/src/c.ts:4", "MAX_X"),
+      untied("owner/wrangler.jsonc:1", "limits.subrequests", 1000),
+    ]);
+  });
+  it("holds every row to a number it ties, its files on the literals' owed line, or a bound " +
+     "it declares none in source, by a kind the guard defines (its own, never a prototype's) " +
+     "of the class the kind fixes; each file a row names is a file", () => {
+    const owned = new Map([["owner/src/m.ts", [
+      "export const OPEN = 7;", "export class M { fitted() { return 0; } }"].join("\n")],
+                           ["owner/src/k.ts", "export class K { fitted() { return 0; } }"]]);
+    const text = audit([
+      row("`owner/src/m.ts` `OPEN`", "<!--OPEN-->7"),
+      row("a literal, owed its name: `owner/src/m.ts` in `fitted`", "1,024"),
+      row("none in source (vendor, Cloudflare): an object overloaded", "1,000 a second",
+          "vendor limit"),
+      row("none in source (behaviour, a queue): `owner/src/m.ts` `fitted`", "one"),
+      row("a literal, owed its name: `owner/src/n.ts`", "64"),
+      row("`owner/src/k.ts` `fitted`", "one"),
+      row("`owner/src/m.ts` a literal in `fitted`", "1,024"),
+      row("none in source (guess, a hunch): a bound", "1"),
+      row("none in source: a bound", "1"),
+      row("none in source (vendor, Cloudflare): `owner/src/m.ts` `OPEN`", "<!--OPEN-->7",
+          "vendor limit"),
+      row("none in source (constructor, anything): a bound", "1"),
+      row("none in source (vendor, Cloudflare): an object overloaded", "1,000 a second",
+          "technical ceiling"),
+      row("none in source (standard, NIST SP 800-38D): a key's seals", "2^32",
+          "vendor limit"),
+      row("none in source (measured, on a template): a disk", "14 GiB", "vendor limit"),
+      row("a literal, owed its name: `owner/src/gone.ts` in `fitted`", "64"),
+    ], []);
+    const owed = new Map([["untangle/limits-literals",
+                           new Set(["owner/src/m.ts", "owner/src/gone.ts"])]]);
+    const at = (line: number) => `${AUDIT_PATH}:${line}`;
+    const tiesNone = (line: number) => `${at(line)}: ties no number: name its constant or key ` +
+      "path, or declare \"a literal, owed its name: \" (its file on the " +
+      "untangle/limits-literals owed line) or \"none in source (<kind>, <what>): \"";
+    const misread = (line: number) => `${at(line)}: its declaration reads no "none in source ` +
+      "(<kind>, <what>): \", a kind of vendor, measured, standard, behaviour";
+    const unowed = (line: number, file: string) => `${at(line)}: declares a literal owed its ` +
+      `name, but the untangle/limits-literals owed line names no ${file}`;
+    expect(check(owned, new Map(), text, () => null, new Map(), owed)
+      .filter((each) => each.startsWith(AUDIT_PATH))).toEqual([
+      // A file that is none, the owed line not naming it either; a row naming only a method; a
+      // row in a file the owed line names that does not declare its literal owed.
+      `${at(15)}: owner/src/n.ts is no file`, unowed(15, "owner/src/n.ts"), tiesNone(16),
+      tiesNone(17), misread(18), misread(19),
+      `${at(20)}: declares none in source, but ties owner/src/m.ts OPEN`,
+      // A prototype's key is no kind; a kind that says whose bound it is fixes the class, and
+      // one that does not (measured) fixes none.
+      misread(21),
+      `${at(22)}: declares a vendor's bound none in source, so its class is "vendor limit", ` +
+        "not \"technical ceiling\"",
+      `${at(23)}: declares a standard's bound none in source, so its class is "technical ` +
+        "ceiling\", not \"vendor limit\"",
+      // An owed literal's file moved or deleted, though the owed line still names it.
+      `${at(25)}: owner/src/gone.ts is no file`,
+    ]);
+    // A kind's class is named as the audit names it: an audit that renames it fails by name.
+    expect(check(new Map(), new Map(), audit([], []).replace("- **vendor limit**: a vendor's.",
+                                                             "- **provider limit**: renamed.")))
+      .toEqual(["NONE_IN_SOURCE's vendor fixes the class \"vendor limit\", none of the " +
+                "audit's classes: name it as the audit does"]);
+    // With no owed line, the literal's row is owed by none.
+    expect(check(owned, new Map(), text, () => null, new Map())
+      .filter((each) => each.startsWith(AUDIT_PATH))[0]).toBe(unowed(12, "owner/src/m.ts"));
+  });
+});
