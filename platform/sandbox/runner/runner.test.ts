@@ -3330,6 +3330,28 @@ describe("the posts", () => {
     expect(existsSync(box.path(`/var/lib/ta/stdout/${start.run}`))).toBe(false);
   });
 
+  it("removes the stdout file a dead runner left at its run's recover, though the restart " +
+     "never reaches the CLI", async () => {
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
+    const { start, end } = await run("claude-code");
+    expect(end).toEqual({ exit_code: 0 });
+    const ran = box.ran("claude-code").length;
+    // Its runner dead (a pid gone) mid-run, its CLI's stream left in its file; the run has no
+    // session, so its restart is refused (`recover_unresumable`) before any CLI starts.
+    const dead = Number(box.exec(["/bin/sh", "-c", "echo $$"]).stdout.trim());
+    const stateFile = `/var/lib/ta/runs/${start.run}/state.json`;
+    const runState = () => JSON.parse(readFileSync(box.path(stateFile), "utf8")) as
+      Record<string, unknown>;
+    box.write(stateFile, JSON.stringify({ ...runState(), pid: dead, ended: false }));
+    const out = `/var/lib/ta/stdout/${start.run}`;
+    box.write(out, `${JSON.stringify({ type: "assistant", message: { content: [] } })}\n`);
+    expect(box.runner("recover").code).toBe(0);
+    await waitFor(() => runState()["ended"] === true, 30_000);
+    expect(doors.frames().map((event) => event["type"])).toContain("ta.recovered");
+    expect(box.ran("claude-code")).toHaveLength(ran);
+    expect(existsSync(box.path(out))).toBe(false);
+  });
+
   it("stop the CLI when the object ended the run", { tags: ["large"] }, async () => {
     box.cli("codex", { lines: [], sleepMs: 20_000 });
     const start = startDoc("codex", { config: config("codex") });

@@ -96,11 +96,13 @@ answer is kept for every engine, one mechanism at every place a CLI runs.
   descriptor as its stdout, so the CLI writes it without reaching its path; `setpriv` and
   `strace` exec with their descriptors as given. One file a run (`stdoutOf`:
   `<state>/stdout/<name>`, by the run's id, or the probe's turn by its own name), made fresh at
-  each start of the CLI
-  (any left by a runner that died is removed first, as the sandbox's `recover` starts such a
-  run again by its name) and removed once read to its end. A device runner that stopped
-  leaves its CLI's file; `reclaimHomes`, which ends that CLI and removes its record, removes it
-  with them.
+  each start of the CLI (any left there removed first) and removed once read to its end. A
+  sandbox runner that died leaves its CLI's file; `recover`, which takes up each such run
+  beside its home, removes it before starting the run again, as that start may end before it
+  starts a CLI (`recover_unresumable`, a refused env file, a failed hook check, a stop). A
+  device runner that stopped leaves its CLI's file; `reclaimHomes`, which ends that CLI and
+  removes its record, removes it with them. A route probe's turn runs in the check plan's own
+  throwaway sandbox, so what it leaves goes with that sandbox, as its homes do.
 - **Seatbelt**: a device run's CLI is held by its profile (`desktop/runner/confine.ts`), which
   allows no write to the device's state. The descriptor is opened by the runner, outside the
   profile, before `sandbox-exec`. Seatbelt's rules name paths, judged where a path is resolved
@@ -156,7 +158,8 @@ second event file reuses.
    `spawnFollowed`), at the sandbox's run, the route probe's turn and the device's run alike;
    none of the three reads a pipe or `readline` any more. Its file is `stdoutOf(layout, name)`
    in the runner's own state, made fresh, read on `FLUSH_MS` and to its end at the CLI's
-   close, then removed; a device runner that stopped has it removed with its CLI's record
+   close, then removed; a sandbox runner that died has it removed by `recover`, beside its
+   home, and a device runner that stopped has it removed with its CLI's record
    (`reclaimHomes`).
 2. **No record data**: stdout is the same for every engine, so the records gain no field. A
    record names a file only for events its engine writes elsewhere (decision 4).
@@ -195,13 +198,38 @@ route probe's honest engines (`test:sizes`, Gemini's answer 1 MiB), and the devi
   `reclaimHomes` not removing a stopped runner's file; M9 a CRLF line's `\r` kept; M10 a line
   decoded a read at a time (a character cut between reads mangled); M11 the sandbox's run, M12
   the route probe's turn and M13 the device's run each back to main's piped stdout alone (the
-  runner's Gemini run; the honest probe, Gemini's `result` lost; the device's run).
+  runner's Gemini run; the honest probe, Gemini's `result` lost; the device's run); M14
+  `recover` not removing a dead runner's file (`runner.test.ts` "removes the stdout file a
+  dead runner left at its run's recover").
 - M11 also failed the pi test "cut an event past a frame's bound" once in two runs: its two
   100 KB lines sit at a socket's edge (the measure above), which is why the Gemini run's
   answer is 4 MiB.
 - H1, the harness's `heir` holding stdout alone again (a fixture, not the code): its test
   passed once and failed once, the cancel landing in the run's end or after it. Holding
   stderr too keeps the run open until the cancel every time, which is what the test claims.
+
+## Fixed (review 6148)
+
+- **A dead runner's stdout file outlived a restart that never reached its CLI.** Only
+  `spawnFollowed` removed a leftover, and only at its own start, so where `recover`'s restart
+  of a run ended first (`recover_unresumable`, an env file `held()` refused, a failed hook
+  check, `work.stopped`), `/var/lib/ta/stdout/<run>` kept the conversation's stream in root's
+  state for the sandbox's life, and this log's line saying `recover` covered it was false.
+  `recover` now removes `stdoutOf(SANDBOX, run)` for each dead run it takes up, beside its
+  home, by `fsafe.ts` `remove` (a link removed as a link), as `reclaimHomes` does on the
+  device. Test first: `runner.test.ts` "removes the stdout file a dead runner left at its
+  run's recover, though the restart never reaches the CLI" ends a run, marks its runner dead
+  with its file left, and runs `recover`; the restart is refused `recover_unresumable` (no
+  session) and the CLI never runs again. It failed before the fix (the file still there,
+  `expected true to be false`) and passes with it (M14 above).
+- **A test of the host, not the code.** `follow.test.ts`'s pipe half ran main's unchanged
+  `spawnBounded` with stdout a pipe and asserted under 4 MiB arrived: no change to this
+  branch's code could fail it, and a host whose socket takes 4 MiB would fail it with no
+  regression. The measure stays above (Node and pipes); the test keeps only its followed half,
+  renamed "keeps whole a Node CLI's write past a pipe's buffer, though it exits at once, and is
+  gone at the end". M1 applied again to `follow.ts` alone is still killed by that half
+  (`[146176]` lines' lengths, not `[4194304, 36]`) and by the runner's Gemini run (its last two
+  events lost), so M1's line above reads true.
 
 ## Owed
 

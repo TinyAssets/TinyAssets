@@ -1181,13 +1181,15 @@ async function recover(): Promise<number> {
     const state = jobState<RunState>("run", run);
     if (state !== null && !state.ended && !alive(state.pid)) {
       // The rebooted run's home: its kept paths into the store first (its processes died
-      // with the boot), so its session resumes from where it was.
+      // with the boot), so its session resumes from where it was. Its CLI's stdout file goes
+      // too: the restart may end before it starts a CLI, which alone would remove it.
       const start = readJson<StartDoc>(`${jobDir("run", run)}/${JOB_FILES.start}`);
       const home = homeOf(SANDBOX, run);
       if (existsSync(home)) {
         await keepHome(SANDBOX, home, record(start.engine));
         dropHome(SANDBOX, home);
       }
+      remove(stdoutOf(SANDBOX, run));
       await startJob("run", run, [RECOVERING]);
     }
   }

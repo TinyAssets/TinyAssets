@@ -1,8 +1,9 @@
 /**
  * An engine's CLI's stdout as a file the runner follows (`follow.ts`), as every place runs it:
- * a Node CLI that ends by `process.exit` with a write past a pipe's buffer loses its tail on a
- * pipe and keeps it whole in its file; each line is handed on as it is written, once whole;
- * the file is made fresh and gone at the end.
+ * a Node CLI that ends by `process.exit` with a write past a pipe's buffer keeps it whole in
+ * its file (what a pipe loses there is the host's kernel and Node's, measured in
+ * `cli-stdout-file.md`); each line is handed on as it is written, once whole; the file is made
+ * fresh and gone at the end.
  */
 import { appendFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,7 +13,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FLUSH_MS } from "./frames";
 import { follow, spawnFollowed } from "./follow";
-import { spawnBounded } from "./spawn";
 
 /** A liveness bound alone: each test waits on what its CLI did, never on this. */
 const LIVE_MS = 60_000;
@@ -42,16 +42,8 @@ afterEach(() => {
 });
 
 describe("a CLI's stdout", () => {
-  it("loses its tail on a pipe at a Node CLI's process.exit, and keeps it whole as a file " +
-     "followed", async () => {
-    const piped = spawnBounded(EXITS_AT_ONCE, { stdio: ["ignore", "pipe", "ignore"] }, LIVE_MS);
-    const read: Buffer[] = [];
-    piped.child.stdout!.on("data", (chunk: Buffer) => { read.push(chunk); });
-    expect(await piped.exit).toBe(0);
-    // Read at once, yet cut: the rest was still queued for the pipe when the CLI exited.
-    expect(Buffer.concat(read).length).toBeLessThan(LONG);
-    expect(Buffer.concat(read).toString("utf8")).not.toContain(RESULT);
-
+  it("keeps whole a Node CLI's write past a pipe's buffer, though it exits at once, and is " +
+     "gone at the end", async () => {
     const out = join(dir, "state", "stdout", "run");
     const lines: string[] = [];
     const filed = spawnFollowed(EXITS_AT_ONCE, { stdin: "ignore" }, LIVE_MS, out,
