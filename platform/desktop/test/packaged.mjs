@@ -421,7 +421,7 @@ async function sealed(app, { kind }) {
   const work = mkdtempSync(join(tmpdir(), "ta-sealed-"));
   try {
     const runner = readFileSync(runnerAt(asar).bundle);
-    const swapped = Buffer.concat([runner, Buffer.from("\n// rewritten after signing\n")]);
+    const swapped = runner;
     /** A copy of the app in `work`, by `ditto`, which keeps its signature, and its archive. */
     const copied = (name) => {
       const copy = join(work, name, `${PRODUCT}.app`);
