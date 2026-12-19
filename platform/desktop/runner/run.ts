@@ -83,8 +83,8 @@ import {
 } from "../../sandbox/runner/core/spawn.ts";
 import {
   fetchSessions, heldOf, type Mirror, openMirror, type Place, reportSync, type SessionSource,
-  sessionsIn, sessionsOut, stageSessions, storeResume, SyncClient, SyncFenced, syncIn, syncOut,
-  type SyncReport, tookSessions,
+  reportUnremoved, sessionsIn, sessionsOut, stageSessions, storeResume, SyncClient, SyncFenced,
+  syncIn, syncOut, type SyncReport, tookSessions,
 } from "../../sandbox/runner/core/sync.ts";
 
 import { type Confinement, type Reach, runReach } from "./confine.ts";
@@ -619,9 +619,10 @@ export class DeviceRun {
     const homes = sessionHomes(layout, rec);
     const kind = this.#kind();
     const session = this.start.session_id;
-    await storeResume(layout, this.start.run, rec, this.start.authority, session,
-                      agentFolder(layout.workspace, this.start.agent), homes[kind],
-                      homes[kind === "engine" ? "store" : "engine"], {
+    reportUnremoved(this.outbox, await storeResume(
+      layout, this.start.run, rec, this.start.authority, session,
+      agentFolder(layout.workspace, this.start.agent), homes[kind],
+      homes[kind === "engine" ? "store" : "engine"], {
       fetch: (have) => this.#mirrored(async (mirror) => {
         safeDirs("/", place.sessionsIn, 0o700);
         return await fetchSessions(client, place, mirror, rec.id, resumePaths(rec, session),
@@ -629,7 +630,7 @@ export class DeviceRun {
       }),
       took: (took, cursor) => this.#mirrored((mirror) => tookSessions(mirror, took, cursor)),
       known: (paths) => this.#mirrored((mirror) => heldOf(mirror, paths)),
-    });
+    }));
   }
 
   /**
@@ -690,12 +691,14 @@ export class DeviceRun {
       return Object.values(sessionHomes(layout, own))
         .map((home): SessionSource => ({ rec: own, home, kept }));
     });
-    const { refused, unsent } = await stageSessions(
+    const staged = await stageSessions(
       layout, this.start.authority, this.start.run, atoms,
       (paths) => Promise.resolve(heldOf(mirror, paths)), sources);
-    for (const path of refused) {
+    for (const path of staged.refused) {
       this.outbox.push({ type: "ta.sync_refused", path, code: "secret_bytes" });
     }
+    reportUnremoved(this.outbox, staged);
+    const { unsent } = staged;
     const held = unkept(layout);
     writeOwed(layout, [...entries.filter(others), ...ours.filter((each) =>
       (held.get(each.engine) ?? []).some((rel) =>
@@ -704,14 +707,17 @@ export class DeviceRun {
         && isKept(resumePaths(session.rec, each.sid), session.rel)))]);
   }
 
-  /** The owner's files synced in, and the agent's skills projected, under the sync's turn. */
+  /**
+   * The owner's files synced in, what of their removals could not be made here told, and the
+   * agent's skills projected, under the sync's turn.
+   */
   async #syncIn(client: SyncClient, place: Place, rec: Served): Promise<void> {
     const { layout } = this.#place;
     safeDirs("/", layout.sync, 0o700);
     safeDirs("/", layout.workspace, 0o700);
     const mirror = openMirror(this.#mirror());
     try {
-      await syncIn(client, place, mirror);
+      reportUnremoved(this.outbox, await syncIn(client, place, mirror));
     } finally {
       mirror.close();
     }
