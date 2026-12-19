@@ -484,16 +484,16 @@ describe("a restore", () => {
         LOG_BYTES + 1, first.gen));
     } });
     await drainDue(o.stub);
-    // Nothing changed since the newest began, so no later generation takes the fallback's
-    // place; and a give-up's notice was given since, which must not silence this.
-    await sqlIn(o.stub, "UPDATE owner_backups SET changed_at = NULL WHERE gen = ?", second.gen);
-    await sqlIn(o.stub, "UPDATE owner_backup_state SET told = 1");
     const [kept] = await sqlIn(o.stub, "SELECT changed_at FROM owner_backups WHERE gen = ?",
                                first.gen);
     const ends = (kept!["changed_at"] as number) + RESTORABLE_LIFE_S;
+    // Each generation tried since was given up, the last begun on the fallback's last day, so
+    // none takes its place before its end; and a give-up's notice was given, which must not
+    // silence this.
+    await sqlIn(o.stub, "UPDATE owner_backup_state SET began_at = ?, told = 1", ends);
     const restorable = async () => (await o.stub.restoreSource(platform(o.name))).generations
       .map((each) => [each.gen, each.restorable]);
-    // The lane's next night finds no change: its only work left is the fallback's end.
+    // The lane's next night: its only work left is the fallback's end.
     vi.useFakeTimers({ toFake: ["Date"], now: (await laneAt(o.stub, "manifest"))! * 1000 });
     await drainDue(o.stub);
     expect(await laneAt(o.stub, "manifest")).toBeCloseTo(ends, 0);
