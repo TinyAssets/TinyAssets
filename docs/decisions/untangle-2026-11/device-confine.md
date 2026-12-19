@@ -417,6 +417,18 @@ under the device's own profile (`device-signin-macos-store.md` Owed).
 
 - [ ] Linux: the `ta-confine` launcher (Landlock and seccomp, static, x64 and arm64), its
   build and pin, its ABI floor and reasons (`untangle/device-confine-linux`).
+- [ ] Linux: before it takes runs, `untangle/device-confine-linux`'s research answers these, no
+  answer assumed here (reviews 6102b to 6102e). `core/fsafe.ts` `removeWithin` walks a tree it is
+  refused only once it has moved the tree out of every run's reach, which Landlock, keyed to a
+  folder's inode, does not give. (1) How a run is known to have ended, and its home and scratch
+  freed, when its launcher dies before it reaps (the runner's stop SIGKILLs the launcher's group:
+  `cli.stop()`, `sandbox/runner/core/spawn.ts:50`), or when no record names the launcher
+  (`desktop/runner/run.ts` `#spawn` spawns at `:878` and writes the CLI's record at `:889`; a
+  failed write is caught at `:892-902`, then `#keyRun`'s `finally` drops the home at `:746`; a
+  runner that dies between the two leaves the launcher unnamed to `reclaimHomes` and `busyAgents`).
+  (2) Signals and ptrace from a run's process to its launcher or the runner (Landlock's signal
+  scope is ABI 6, Linux 6.12; its ptrace rule). (3) A writer that outlives its launcher (a double
+  fork or `setsid`).
 - [ ] Linux: the launcher opens each granted folder (`confine.ts` `Reach.granted`, the
   contract every wrapper keeps) with `O_PATH|O_NOFOLLOW` on every component (`openat2`'s
   `RESOLVE_NO_SYMLINKS`) for its Landlock rule, and refuses a link anywhere in it, so the

@@ -1,17 +1,17 @@
 /**
  * The folders the owner grants this computer's runs (`runner/folders.ts`, `app/folders.ts`): a
- * grant is a folder there now, by its own real path; neither the user's home folder nor one
- * holding it, wherever TinyAssets' data is; none of TinyAssets' own folders (its data, the
- * engines' installs, the pinned Node's folder; in the window, the app's own files too), inside
- * one, nor holding one; its path holding no character an engine's CLI splits its folders at
- * (Gemini's comma); a grant inside another taken; checked as the owner picks it and again as
- * each run starts, so one gone, swapped for a link, or moved into TinyAssets' own since is left
- * out of that run and said; the owner's grants
- * kept as each of their settings here is (in a temporary `userData`, the keychain a stand-in for
- * Electron's `safeStorage`, as `capacity.test.ts`), none as no file, each once, a pick refused
- * changing nothing, a withdrawal kept, a kept list that is not one refused and said, and one the
- * protected install's helper refuses said in its words and standing off, listed and
- * withdrawable, kept for the next start and for the next grant, which joins them.
+ * grant is a folder there now, by its own real path; neither the user's home folder nor one holding
+ * it, wherever TinyAssets' data is; none of TinyAssets' own folders (its data, its cache, where
+ * every agent's scratch is, the engines' installs, the pinned Node's folder; in the window, the
+ * app's own files too), inside one, nor holding one; its path holding no character an engine's CLI
+ * splits its folders at (Gemini's comma); a grant inside another taken; checked as the owner picks
+ * it and again as each run starts, so one gone, swapped for a link, or moved into TinyAssets' own
+ * since is left out of that run and said; the owner's grants kept as each of their settings here is
+ * (in a temporary `userData`, the keychain a stand-in for Electron's `safeStorage`, as
+ * `capacity.test.ts`), none as no file, each once, a pick refused changing nothing, a withdrawal
+ * kept, a kept list that is not one refused and said, and one the protected install's helper
+ * refuses said in its words and standing off, listed and withdrawable, kept for the next start and
+ * for the next grant, which joins them.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync,
          writeFileSync } from "node:fs";
@@ -44,7 +44,8 @@ vi.mock("electron", () => ({
   },
 }));
 
-const { grantRefused, heldFolders, ownPaths } = await import("./folders.ts");
+const { grantRefused, heldFolders, ownPaths, runnerOwn } = await import("./folders.ts");
+const { deviceLayout } = await import("./layout.ts");
 const { appOwnPaths, Folders, FORGOTTEN, GrantRefused, helperRefused, REFUSED } =
   await import("../app/folders.ts");
 
@@ -58,6 +59,8 @@ let disk = "";
 let home = "";
 /** TinyAssets' own data folder on this computer (`runner/layout.ts` `dataFolder`). */
 let data = "";
+/** TinyAssets' own cache folder, every agent's scratch in it (`runner/layout.ts` `cacheFolder`). */
+let cache = "";
 /** The engines' installs and the pinned Node's folder, outside both. */
 let engines = "";
 let node = "";
@@ -71,6 +74,7 @@ beforeEach(() => {
   disk = realpathSync.native(mkdtempSync(join(tmpdir(), "ta-folders-")));
   home = join(disk, "home");
   data = join(disk, "data", "TinyAssets");
+  cache = join(disk, "cache", "TinyAssets");
   engines = join(disk, "install", "engines");
   node = join(disk, "install", "node", "bin");
   project = join(home, "project");
@@ -78,11 +82,14 @@ beforeEach(() => {
     mkdirSync(folder, { recursive: true });
   }
   file = join(data, "app", "folders.bin");
-  own = ownPaths([data, engines, node], home);
+  own = ownPaths(runnerOwn(deviceLayout(data, cache, join(node, "node"), engines)), home);
 });
 afterEach(() => {
   rmSync(disk, { recursive: true, force: true });
 });
+
+/** The window's own paths, the app's runner at its layout (its engines in its data folder). */
+const windowOwn = () => appOwnPaths(deviceLayout(data, cache, join(node, "node")));
 
 /** The app started again: the owner's grants as it reads them back. */
 const restart = () => Folders.open(file, own);
@@ -99,7 +106,7 @@ describe("the window's own paths", () => {
     electronApp.isPackaged = true;
     Object.defineProperty(process, "platform", { value: system, configurable: true });
     Object.defineProperty(process, "resourcesPath", { value: resources, configurable: true });
-    return appOwnPaths(data, join(node, "node"));
+    return windowOwn();
   }
 
   it("hold a packaged Mac app's .app, which it runs unconfined, and no more", () => {
@@ -129,7 +136,7 @@ describe("the window's own paths", () => {
     const workspace = realpathSync.native(join(import.meta.dirname, "..", ".."));
     expect(Object.keys(JSON.parse(readFileSync(join(workspace, "package.json"), "utf8"))))
       .toContain("workspaces");
-    const own = appOwnPaths(data, join(node, "node"));
+    const own = windowOwn();
     for (const folder of [workspace, join(workspace, "desktop"), join(workspace, "sources"),
                           join(workspace, "contract", "src"), join(workspace, "node_modules")]) {
       expect(grantRefused(folder, own)).toBe(OWN);
@@ -166,6 +173,22 @@ describe("a folder a run may take", () => {
     mkdirSync(join(home, "a,b"));
     expect(grantRefused(join(home, "a,b"), own)).toBe("Its path holds \",\", which Gemini " +
       "reads as a list of folders: rename it, or grant a folder inside it.");
+  });
+
+  it("is never TinyAssets' cache folder, where every agent's scratch is and a tree is moved " +
+     "aside to be removed, nor in it or holding it, at a run and in the window", () => {
+    const scratch = join(cache, "scratch");
+    for (const folder of [join(scratch, "builder"), join(scratch, ".going-0123456789abcdef")]) {
+      mkdirSync(folder, { recursive: true });
+    }
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const window = windowOwn();
+    for (const folder of [join(disk, "cache"), cache, scratch, join(scratch, "builder"),
+                          join(scratch, ".going-0123456789abcdef")]) {
+      expect([grantRefused(folder, own), grantRefused(folder, window), heldFolders([folder], own)])
+        .toEqual([OWN, OWN, []]);
+    }
+    said.mockRestore();
   });
 
   it("is taken by a run only while it still is one, any other left out of that run and said",

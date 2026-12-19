@@ -385,8 +385,8 @@ export const sandboxTimeDoors = Object.freeze({
     days: { day: string; seconds: number; billed_seconds: number; vcpu_seconds: number;
             gb_seconds: number; unverified_executions: number }[] } {
     const days = request?.days ?? 31;
-    if (typeof days !== "number" || !Number.isSafeInteger(days) || days < 1 || days > 400) {
-      throw new Refusal("invalid", "days is 1 to 400");
+    if (typeof days !== "number" || !Number.isSafeInteger(days) || days < 1 || days > DAYS_KEPT) {
+      throw new Refusal("invalid", `days is 1 to ${DAYS_KEPT}`);
     }
     return { days: o.sandboxTime.days(days) };
   },

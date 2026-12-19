@@ -118,16 +118,17 @@ import { remove, safeDirs, safePieces, safeRead, safeWrite, walkFiles } from "./
 import { alive, holderLine, liveHolder, withLock } from "./core/pid-lock";
 import { definitionRefusal, homeEnvFile, projectEnvRefusal, secretAtoms } from "./core/guards";
 import { agentFolder, project, skillsOf } from "./core/project";
-import { diskLow, type DiskLow, diskOf, keepReserve, letGoSessions, low, madeScratch,
-         markUsed, pruneScratch, readIndex, RESERVE_BYTES, scratchArea, scratchCleared,
-         type ScratchCleared, writeOrRelease } from "./scratch";
+import { diskLow, type DiskLow, keepReserve, letGoSessions, madeScratch, RESERVE_BYTES,
+         writeOrRelease } from "./scratch";
+import { diskOf, low, markUsed, pruneScratch, readIndex,
+         type ScratchCleared } from "./core/scratch";
 import { credentialShaped, loginArgv, onTerminal, pastedLine, plain, type Prompt,
          prompted, statesHold } from "./core/login";
 import {
   carryIn, carryOut, type Fetch, fetchSessions, type Held, heldOf, keepSeen, openMirror,
   type ResumeDoor, sessionsIn, sessionsOut, sessionsSeen, synced, stageSessions, stillHashed,
   storeResume, storeSessions, storeSources, reportSync, type StoreSession, SyncClient,
-  SyncFenced, syncIn, syncOut, type SyncReport, tookSessions,
+  SyncFenced, syncIn, syncOut, type SyncReport, tookSessions, type Unremoved, reportUnremoved,
 } from "./core/sync";
 import { sha256Hex, sha256Stream } from "../../contract/src/digest";
 import { CARRY_FILE, CARRY_MAX_BYTES, type CarryAnswer, CODE_SUFFIX, type Command, COMMAND,
@@ -147,8 +148,7 @@ import { asUser, E2B_USER, group, killAll, POOL_PREFIX, shared, SHARED_GROUP, SY
 
 const STATE = STATE_DIR;
 const STORE = storeDir(SANDBOX);
-/** Each agent's stamp of its scratch's last use (`scratch.ts`), and the runner's reserve. */
-const SCRATCH_INDEX = `${STATE}/scratch-used`;
+/** The runner's reserve (`scratch.ts`). */
 const RESERVE = `${STATE}/reserve`;
 /** What the runner keeps that is a cache alone, discarded when its format changes. */
 const CACHES: readonly string[] = Object.freeze([sessionsSeen(SANDBOX)]);
@@ -1442,13 +1442,13 @@ async function syncLocked(job: SyncJob | CarryJob): Promise<number> {
         return OK;
       }
       if (job.direction === "in") {
-        await syncIn(client, place, mirror);
+        const left = await syncIn(client, place, mirror);
         const projected = `${SYNC_HOME}/${PROJECTED}${job.agent}.json`;
         const previous = existsSync(projected) ? readJson<string[]>(projected) : [];
         const made = project(WORKSPACE, job.agent, record(job.engine).cli.definition.skills.paths,
                              previous);
         safeWrite(SYNC_HOME, projected, new TextEncoder().encode(JSON.stringify(made)), 0o600);
-        process.stdout.write(JSON.stringify({ ok: true }));
+        process.stdout.write(JSON.stringify(left));
         return OK;
       }
       if (job.direction === "fetch") {
@@ -1542,19 +1542,19 @@ function liveStarts(start: StartDoc, run: string): StartDoc[] {
 }
 
 /**
- * The run's agent's scratch (`scratch.ts`): made (root's at the top, group `ta`'s below), old
- * scratch let go first (least recently used while the disk is low, never a `live` run's
- * agent), and the agent's marked used now. What went, in plain words for the agent and the
- * user, or null.
+ * The run's agent's scratch: old scratch let go first by the rule every place runs
+ * (`core/scratch.ts`: least recently used while the disk is low, never a `live` run's agent),
+ * then the agent's made (root's at the top, group `ta`'s below, `scratch.ts`) and marked used
+ * now. What went, for the agent and the user, or null.
  */
 function scratchFor(start: StartDoc, live: readonly StartDoc[]): ScratchCleared | null {
-  const index = readIndex(SCRATCH_INDEX);
-  const pruned = pruneScratch(scratchArea(), index, Date.now(),
-                              new Set(live.map((each) => each.agent)));
+  const index = readIndex(SANDBOX);
+  const now = Date.now();
+  const cleared = pruneScratch(SANDBOX, index, now, new Set(live.map((each) => each.agent)));
   madeScratch(start.agent);
-  writeOrRelease(() => markUsed(index, start.agent, Date.now()), RESERVE);
+  writeOrRelease(() => markUsed(index, start.agent, now), RESERVE);
   keepReserve(RESERVE);
-  return scratchCleared(pruned);
+  return cleared;
 }
 
 /**
@@ -1688,9 +1688,11 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
       outbox.push({ type: "ta.recovered" });
     }
     await reportSignins(start, lease);
-    if ((await syncAgent(job("in"), work.poster.lapse)).code === FENCED) {
+    const sunk = await syncAgent(job("in"), work.poster.lapse);
+    if (sunk.code === FENCED) {
       throw new SyncFenced("the sync door fenced the lease");
     }
+    reportUnremoved(outbox, sunk.report as Unremoved | null);
     synced = true;
     const agentDir = agentFolder(SANDBOX.workspace, start.agent);
     if (!existsSync(`${agentDir}/agent.json`)) {
@@ -1705,10 +1707,11 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
     if (pressed !== null) {
       outbox.push(pressed);
     }
-    await storeResume(SANDBOX, run, rec, start.authority, start.session_id, agentDir,
-                      storeHome(SANDBOX, rec), null, resumeDoor(start.session_id, (part) =>
+    reportUnremoved(outbox, await storeResume(
+      SANDBOX, run, rec, start.authority, start.session_id, agentDir, storeHome(SANDBOX, rec),
+      null, resumeDoor(start.session_id, (part) =>
         syncAgent({ ...job(part.direction), session: start.session_id!, ...part },
-                  work.poster.lapse), known));
+                  work.poster.lapse), known)));
     const home = homeOf(SANDBOX, run);
     const system = systemOf(SANDBOX, run);
     // The CLI's doors are the forwarder's; the runner's own calls keep `start.urls`.
@@ -1846,11 +1849,12 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
       roomForEnd();
       if (synced) {
         const secrets = atoms();
-        const { refused } = await stageSessions(SANDBOX, start.authority, run, secrets, known,
-                                                storeSources(SANDBOX));
-        for (const path of refused) {
+        const staged = await stageSessions(SANDBOX, start.authority, run, secrets, known,
+                                           storeSources(SANDBOX));
+        for (const path of staged.refused) {
           outbox.push({ type: "ta.sync_refused", path, code: "secret_bytes" });
         }
+        reportUnremoved(outbox, staged);
         const startedAt = Date.now();
         const done = await syncAgent(job("out", secrets), work.poster.lapse);
         remove(sessionsOut(SANDBOX, run));

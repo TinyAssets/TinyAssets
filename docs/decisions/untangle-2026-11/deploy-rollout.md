@@ -79,7 +79,7 @@ fetched 2026-11-22), wrangler's source at its pinned tag (`cloudflare/workers-sd
    wrangler's to deploy; a rollback, which must change nothing but the version, is the REST
    call, never forced.
 9. **The routing key outlives any deploy.** `ROUTING_MAC_KEY` MACs a sandbox lease's egress and
-   sync tokens, which have no expiry of their own (`LEASE_LIVED`, `contract/src/routing-mac.ts`),
+   sync tokens, which have no expiry of their own (`ROW_LIVED`, `contract/src/routing-mac.ts`),
    and seals each sandbox's route into E2B's metadata (`sealRoute`, `owner/src/launch.ts`). One
    key rotated, at 100% or under a split, refuses every running sandbox's egress, sync and
    lifecycle hook, and the doors refuse what the owner seals between the owner's deploy and

@@ -5,7 +5,8 @@ import { SITE } from "../../lib/site";
 export const metadata: Metadata = {
   title: "Developers",
   description:
-    "One public repository under MIT. The MCP endpoint and its seven handles, the specs written after things work, the design system, and how to contribute.",
+    "One public repository under MIT. The MCP endpoint and its seven handles, the specs of " +
+    "what is built, the design system, and how to contribute.",
   alternates: { canonical: `${SITE.origin}/developers/` },
 };
 
@@ -27,7 +28,7 @@ export default function DevelopersPage() {
         <h1>Open source, spec-driven.</h1>
         <p className="lead">
           The platform is one public repository under MIT. What it does is written down as
-          specifications after it works, not before, so the specs describe what actually ships.
+          specifications that change with the code, so the specs describe what is built.
         </p>
         <div className="actions">
           <a className="btn btn--primary btn--lg" href={SITE.repo} target="_blank" rel="noreferrer">
@@ -96,7 +97,8 @@ export default function DevelopersPage() {
           <div className="cols cols--2">
             <div>
               <pre>
-                <code>{`git clone ${SITE.repo}.git
+                {/* SITE makes the first line, printed whole as its own child (`check:links`). */}
+                <code>{SITE.clone}{`
 cd TinyAssets
 python -m venv .venv && . .venv/bin/activate   # Python 3.11+
 pip install -e .
@@ -129,9 +131,9 @@ tinyassets-cli        # the command line`}</code>
                     <td>Specs</td>
                     <td>
                       <a href={SITE.specs} target="_blank" rel="noreferrer">
-                        openspec/specs
+                        The platform&apos;s specs
                       </a>{" "}
-                      holds as-built behaviour, one capability per file.
+                      hold what is built, one part per file.
                     </td>
                   </tr>
                   <tr>

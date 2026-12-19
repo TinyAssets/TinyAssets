@@ -39,7 +39,7 @@ import { isMap, isNode, isScalar, isSeq, parse, parseDocument, visit } from "yam
 
 import { applicable, applied, type CutoverLayer, cutoverLayer, dryRun, dryRunLegs, edited,
          type Entry, isGone, LIVE, type Manifest, MANIFEST, type Phase, PHASES, pythonLoads,
-         pythonModules, reaches } from "../kit/cutover";
+         pythonModules, reaches, repointed } from "../kit/cutover";
 import { keyed, object } from "../../contract/src/checks";
 import { layerProblems, repoScripts } from "../kit/imports";
 import { owedLists, ratchet } from "../kit/owed";
@@ -100,9 +100,14 @@ function dryRunGateProblems(jobs: Data): string[] {
 
 /** A text that says what is deleted at the cutover, however its comment wraps the words. */
 const MARKER = /deleted(?:[\s*#/]|<!--)+at(?:[\s*#/])+the(?:[\s*#/])+cutover/i;
-/** The cutover's vocabulary: no file that stays may speak it. */
+/**
+ * The cutover's vocabulary: no file that stays may speak it. Apple's `security import`, a
+ * certificate into a keychain (the desktop release's signer, `desktop-release-signed.md`), is
+ * that tool's word, not the window's.
+ */
 const VOCABULARY: readonly RegExp[] = Object.freeze([
-  /\/workspace\/imported/, /old TinyAssets/i, /["'](?:import|discard)["']/, /\bIMPORT_[A-Z0-9_]+/]);
+  /\/workspace\/imported/, /old TinyAssets/i,
+  /(?<!["']security["'],\s*)["'](?:import|discard)["']/, /\bIMPORT_[A-Z0-9_]+/]);
 /** A path a text names, with a folder in it: from the root, or as a step's local action (`./x`). */
 const PATH = /(?<![\w.@/-])(?:\.\/)?((?:[\w-]|\.[\w-])[\w.-]*(?:\/[\w.-]+)+)/g;
 /** A link to a path of this repository's main, which names that path from the root. */
@@ -1115,6 +1120,7 @@ describe("the cutover's manifest", () => {
       ["platform/a.ts", "/**\n * Deleted at the\n * cutover with the job.\n */"],
       ["platform/b.md", "Your files from the old TinyAssets are in /workspace/imported."],
       ["platform/c.ts", 'const caller = "discard";'],
+      ["platform/h.mjs", 'ran(["security", "import", p12]);'],
       ["platform/d.ts", "export const IMPORTANT_IMPORTS = 1; // imports a module"],
       ["platform/e.ts", "// built by `import/bundle.ts`, ported from `tests/test_x.py`"],
       [".github/workflows/f.yml", "      - uses: ./.github/actions/gone\n      - run: python scripts/old.py"],
@@ -1686,6 +1692,44 @@ describe("the cutover's manifest", () => {
       .toEqual([{ leg: "kept", command: "npm run test:workerd -w kept" }]);
     expect(() => dryRunLegs([{ leg: "x", command: "npm test" }], manifest))
       .toThrow("platform-tests' leg npm test names no workspace");
+  });
+
+  it("re-points each relative specifier that resolves to a moved file, spelled as it was, and " +
+     "a moved file's own, never a file a keep holds", () => {
+    const what = "a probe";
+    const manifest = manifestOf({ keep: "docs/decisions", what },
+                                { move: "platform/contract/src/p.ts", to: "platform/owner/src/p.ts",
+                                  what });
+    // An import, a constant (owner-bound's form, and in backticks), a dynamic import and a
+    // vi.mock, each in its own spelling; a specifier of a file that stays is left as it is.
+    expect(repointed("platform/owner/guards/b.test.ts", [
+      'import { P } from "../../contract/src/p.ts";',
+      'const P_DOCUMENT = "../../contract/src/p";',
+      'const loaded = await import("../../contract/src/p.js");',
+      "vi.mock('../../contract/src/p', () => ({}));",
+      "const P_PATH = `../../contract/src/p.ts`;",
+      'import { Q } from "../../contract/src/q.ts";',
+      "the root's mention: contract/src/p.ts"].join("\n"), manifest)).toBe([
+      'import { P } from "../src/p.ts";',
+      'const P_DOCUMENT = "../src/p";',
+      'const loaded = await import("../src/p.js");',
+      "vi.mock('../src/p', () => ({}));",
+      "const P_PATH = `../src/p.ts`;",
+      'import { Q } from "../../contract/src/q.ts";',
+      "the root's mention: owner/src/p.ts"].join("\n"));
+    // The moved file's own, from where it now is.
+    expect(repointed("platform/owner/src/p.ts", 'import { L } from "./limits.ts";', manifest))
+      .toBe('import { L } from "../../contract/src/limits.ts";');
+    // A template it cannot re-point, whose fixed head resolves into a moved path, is refused;
+    // one whose head resolves into none is left as written.
+    expect(() => repointed("platform/owner/guards/b.test.ts",
+                           "const P_AT = `../../contract/src/p${suffix}`;", manifest))
+      .toThrow("holds the template `../../contract/src/p${...}`, which may name " +
+               "platform/contract/src/p.ts");
+    expect(repointed("platform/owner/guards/b.test.ts", "const Q = `../../contract/src/q${x}`;",
+                     manifest)).toBe("const Q = `../../contract/src/q${x}`;");
+    expect(() => repointed("docs/decisions/x.md", "contract/src/p.ts", manifest))
+      .toThrow("docs/decisions/x.md is under the keep of docs/decisions, left as written");
   });
 
   it("gates every merge, in the queue too, through required-tests, on the applied tree", () => {

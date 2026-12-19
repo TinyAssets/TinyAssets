@@ -107,11 +107,13 @@ interface Minted {
 /**
  * Mint a full key for the bound owner: the object's mint (its row, its grant, the count), then
  * the directory entry, then the secret once. The body's `scopes` is absent, or none as the app
- * sends it; the object still requires the field, which these doors hand empty.
+ * sends it; the object still requires the field, which these doors hand empty. The body's
+ * `app`, the AI app the key is for, if any, is an id the object checks.
  */
 export async function mintKey(env: DoorsEnv, { binding, stub }: Bound, request: unknown):
     Promise<Minted> {
-  const { name, scopes = [] } = (request ?? {}) as { name?: unknown; scopes?: unknown };
+  const { name, scopes = [], app } = (request ?? {}) as { name?: unknown; scopes?: unknown;
+                                                         app?: unknown };
   if (typeof name !== "string" || name.trim() === "") {
     throw new Refusal("invalid", `key name required (at most ${KEY_NAME_MAX} characters)`);
   }
@@ -119,7 +121,8 @@ export async function mintKey(env: DoorsEnv, { binding, stub }: Bound, request: 
     throw new Refusal("invalid", KEY_FULL);
   }
   const minted = newKey();
-  const row = await stub.keyMint(binding, { key_id: minted.keyId, name, scopes: [] });
+  const row = await stub.keyMint(binding, { key_id: minted.keyId, name, scopes: [],
+                                            ...app === undefined ? {} : { app: app as string } });
   await putKey(env, minted.keyId,
                { o: binding.owner, h: minted.hash, c: row.created_at });
   return { key: minted.key, key_id: minted.keyId, name: row.name, created_at: row.created_at };

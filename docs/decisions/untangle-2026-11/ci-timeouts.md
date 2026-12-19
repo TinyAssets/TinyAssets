@@ -123,7 +123,8 @@ build host (4 cores, load average 10 to 38 from other sessions), its calibration
   the pause, the resume, the line's hold) and fix it before a repeat fails `sandbox/workerd`'s
   budget, now its 5 s floor (`untangle/sandbox-stall-1005`).~~ No wait in the look is shown to
   hang: both stalls are workerd frozen (`:1005` reported 0.9 s past its timeout, `:1023` 10.6 s;
-  whether a wait on Node was under either is owed in `untangle/workerd-node-wait`), beside the
+  a wait on Node under either is not shown, and none is left in an own object's call
+  past its test file's first, `workerd-node-wait.md`), beside the
   guards' template files, which now run in their own leg, unproven, its proof owed in
   `untangle-2026-11/sandbox-stall-1005.md` (#6089).
 - [x] ~~`budgets-variance.md` item 7, whole: re-measure `budgets.json` over the next three

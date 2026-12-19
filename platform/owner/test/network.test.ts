@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { ringText } from "../../contract/src/envelope";
 import { Refusal } from "../../contract/src/refusal";
 import {
-  LEASE_LIVED, mintToken, tokenHash, verifyToken,
+  ROW_LIVED, mintToken, tokenHash, verifyToken,
 } from "../../contract/src/routing-mac";
 
 import { bundledRecords, bundledSources } from "../../sources/src/catalog";
@@ -236,9 +236,9 @@ describe("a sandbox token", () => {
       expect(() => mintToken(KEY, "egress", owner, bad)).toThrow(/expiry/);
     }
     // A lease's token has no expiry of its own (its lease's); a socket ticket always has.
-    expect(verifyToken(KEY, "egress", mintToken(KEY, "egress", owner, LEASE_LIVED).token))
+    expect(verifyToken(KEY, "egress", mintToken(KEY, "egress", owner, ROW_LIVED).token))
       .toMatchObject({ owner, expires: 0 });
-    expect(() => mintToken(KEY, "socket", owner, LEASE_LIVED)).toThrow(/expiry/);
+    expect(() => mintToken(KEY, "socket", owner, ROW_LIVED)).toThrow(/expiry/);
   });
 
   it("is refused forged, altered (its expiry and kid too), of the other kind or under another " +
@@ -321,7 +321,8 @@ describe("a sandbox token", () => {
 /** `engine`'s run on `credential`, on `connection` when it is a key's. */
 const run = (engine: string, credential: "vendor_login" | "api_key",
              connection: string | null = null, api: string | null = null) =>
-  ({ ...runEnv(bundledSources(), engine, credential), connection, api, run: R, secret: S });
+  ({ ...runEnv(bundledSources(), engine, credential), connection, api, model_record: null,
+     run: R, secret: S });
 
 /** The run the environments are made for: its path is in every base URL. */
 const R = `run_${"0".repeat(32)}`;
@@ -433,7 +434,7 @@ describe("the sandbox's model clients' environment", () => {
     // Two names for one variable that disagree, or a name the credential forbids, fail.
     expect(() => sandboxEnv([{ connection: C2, provider: "openai", egress: OPENAI }], random,
                             { run: R, secret: S, credential: "api_key", connection: C2,
-                              api: "openai-responses", forbid_env: [],
+                              api: "openai-responses", model_record: null, forbid_env: [],
                               api_key_env: { openai: { base_url: "OPENAI_BASE_URL",
                                                        api_key: "K", base: "connection" } } }))
       .toThrow(/two values/);
