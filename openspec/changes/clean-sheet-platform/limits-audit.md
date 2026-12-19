@@ -48,15 +48,16 @@ Not listed, since none refuses or truncates what a user does:
   folder's paths in one run, so that memory grows with a path's depth and never with the tree;
   names it keeps to 256 KiB, each counted at the heap it takes (`NAME_ENTRY_BYTES`), starting
   again past it;
-- **disk**: the scratch cache's let-go under disk pressure, `sandbox/runner/scratch.ts`
-  `LOW_WATER_SHARE`, a tenth of the sandbox disk (about 1.4 GB): below that much free before a
-  run, the least recently used agent's scratch is let go first, room for a run's working files
-  (a large clone and its build) before it starts. Scratch is a cache, so letting it go costs a
-  rebuild, never a record. Each agent's use is its own stamp file, so two runs stamping at once
-  never lose one. Still below it, the engines' stores' copies of sessions the owner's files
-  hold as they are go, least recently changed first, never one a live run resumes: a resume
-  fetches its own again, so that costs a download, never a record; still below it, the run says
-  so (`ta.disk_low`, with the stores' size);
+- **disk**: the scratch cache's let-go under disk pressure, `sandbox/runner/core/scratch.ts`
+  `LOW_WATER_SHARE`, a tenth of the disk the scratch is on, at the sandbox and on the user's
+  computer alike (on the sandbox disk about 1.4 GB): below that much free before a run, the
+  least recently used agent's scratch is let go first, never a live run's agent, room for a
+  run's working files (a large clone and its build) before it starts. Scratch is a cache, so
+  letting it go costs a rebuild, never a record. Each agent's use is its own stamp file, so two
+  runs stamping at once never lose one. Still below it, the engines' stores' copies of sessions
+  the owner's files hold as they are go, least recently changed first, never one a live run
+  resumes: a resume fetches its own again, so that costs a download, never a record; still
+  below it, the run says so (`ta.disk_low`, with the stores' size);
 - **layout**: the SQLite layout constants (`manifest.ts`), hashes and key sizes, the ids we mint
   and their widths, a record's fixed parts, and the sandbox's own paths, ports and
   descriptors;
@@ -232,10 +233,10 @@ retention is off, in its record, on every run:
   older than 7 days in place (`codex-rs/rollout/src/compression.rs`) and deletes none; pi
   1.4.0 deletes a session only from its interactive picker.
 
-The sandbox's scratch has no retention by age: it is a cache on the sandbox's own disk, never
-counted in the owner's storage, and only the disk's own pressure lets it go (`LOW_WATER_SHARE`,
-under "Not listed"). The control record holds only the tier's sandboxes and storage, the sandbox's
-numbers, the gates and the sign-in switches.
+The agents' scratch has no retention by age: it is a cache on the disk of the place a run runs on
+(the sandbox's, or the user's computer's), never counted in the owner's storage, and only the disk's
+own pressure lets it go (`LOW_WATER_SHARE`, under "Not listed"). The control record holds only the
+tier's sandboxes and storage, the sandbox's numbers, the gates and the sign-in switches.
 
 The requests held for the owner (registration cards, held calls and their yeses, pending
 policy proposals) have no life of their own (`untangle-2026-11/fact15-caps.md`): each
@@ -771,6 +772,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `sandbox/runner/core/install.ts` | `PAX_MAX_BYTES` | operator |
 | `sandbox/runner/core/install.ts` | `FETCH_MS`, `VERIFY_MS` | timing |
 | `sandbox/runner/core/pid-lock.ts` | `FIRST_MS`, `MOST_MS`, `CLAIM_MS` | timing |
+| `sandbox/runner/core/scratch.ts` | `LOW_WATER_SHARE` | disk |
 | `sandbox/runner/core/session.ts` | `LOCK_WAIT_MS` | timing |
 | `sandbox/runner/core/spawn.ts` | `KILLED_BY_TERM` | protocol |
 | `sandbox/runner/core/sync.ts` | `SLOW_MATCH_MS` | cache |
@@ -794,7 +796,6 @@ added later too, so a record is listed by name only where every field it may hol
 | `sandbox/runner/runner-speaks.json` | `.` | protocol |
 | `sandbox/runner/runner.ts` | `OK`, `NO`, `FENCED` | protocol |
 | `sandbox/runner/sandbox.ts` | `SANDBOX` | layout |
-| `sandbox/runner/scratch.ts` | `LOW_WATER_SHARE` | disk |
 | `sandbox/runner/sizing.ts` | `SANDBOX_HEAP`, `AGENT_PEAK`, `HEAP_PER_LIST_BYTE` | derived |
 | `sandbox/runner/speaks.json` | `.` | protocol |
 | `sandbox/runner/state-format.ts` | `STATE_FORMAT` | protocol |
