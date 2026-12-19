@@ -103,10 +103,12 @@ function memory(copy: Kept | null = null): ControlKeeper & { copy: Kept | null; 
       return this.copy;
     },
     keep(text, at) {
-      if (this.copy?.text !== (text ?? undefined)) {
-        this.copy = text === null ? null : { text, read_at: at };
-        this.writes += 1;
+      if (this.copy?.text === (text ?? undefined)) {
+        return false;
       }
+      this.copy = text === null ? null : { text, read_at: at };
+      this.writes += 1;
+      return true;
     },
   };
 }

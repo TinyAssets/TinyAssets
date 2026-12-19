@@ -143,7 +143,9 @@
       "models"
     ],
     "most": 3,
-    "cite": "https://openrouter.ai/docs/guides/routing/model-fallbacks"
+    "said": "the Messages API's `fallbacks` maps to OpenRouter's `models` routing, and `fallbacks` accepts at most 3 entries; a longer `models` list is refused 400: 'models' array must have 3 items or fewer (stage, free-walk-400.md)",
+    "cite": "https://openrouter.ai/docs/guides/routing/model-fallbacks",
+    "read": "2026-12-13"
   },
   "limit_reset": {
     "header": "x-ratelimit-reset",

@@ -1270,19 +1270,25 @@ describe("what a key can pay for", () => {
 });
 
 describe("the platform's probe of a run", () => {
-  it("names the limit its vendor refused the run's calls for, as their settles stated it: " +
-     "none until one is refused, the account's over an upstream provider's", async () => {
+  it("names the limit its vendor refused the run's model calls for, as their settles stated " +
+     "it: none until one is refused, the account's over an upstream provider's", async () => {
     const r = await gated();
     const connection = await r.connect("sk-good");
+    const [model] = await catalog(ANTHROPIC);
     const binding = await sandboxOf(r);
     const probed = async () => (await r.stub.probeState({ owner: r.name,
                                                           caller: PLATFORM_CALLER,
                                                           origin: null }, { run_id: RUN })).run;
+    // A model call, reserved as the gateway's parse reserves one: only its refusal says whose.
     const settled = async (spend: Record<string, unknown>) => {
-      const answer = await r.stub.egressOpen(binding, listing(connection));
+      const answer = await r.stub.egressOpen(binding, { run: RUN, connection, method: "POST",
+                                                        path: "/v1/messages", bytes_hint: 120 });
       if (!answer.ok) {
         throw new Error(`refused ${answer.code}`);
       }
+      expect(await r.stub.egressReserve(binding, { reservation: answer.reservation,
+                                                   model: model!.id, tier: null,
+                                                   fallbacks: [] })).toMatchObject({ ok: true });
       await r.stub.egressSettle(binding, { reservation: answer.reservation, outcome: "complete",
                                            status: 429, bytes: 1, spend });
     };

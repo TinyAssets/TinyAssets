@@ -330,6 +330,53 @@ describe("a restore", () => {
                           "UTF-8." }]);
   });
 
+  it("loads a run live at E with a lease held by no one, which the runs lane settles lost once " +
+     "the owner is admitted", async () => {
+    const o = await owner();
+    await shaped(o);
+    const run = `run_${"7".repeat(32)}`;
+    await sqlIn(o.stub, "INSERT INTO runs (id, agent, conversation, source, credential, place, " +
+                "state, initiator, unattended, created_at, started_at, lease_id, epoch, " +
+                "beat_at) VALUES (?, 'main', ?, 'pi', 'vendor_login', 'sandbox', 'running', " +
+                "'owner', 0, 1, 1, ?, 1, 1)", run, `cv_${"9".repeat(32)}`, "l".repeat(32));
+    const gen = await generate(o.stub);
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const stub = await lose(o);
+    await stub.restoreBegin(platform(o.name), { namespace: space!["ns"] as string, gen: gen.gen });
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done" });
+    const [loaded] = await sqlIn(stub, "SELECT state, lease_id FROM runs WHERE id = ?", run);
+    expect(loaded).toMatchObject({ state: "running",
+                                   lease_id: expect.stringMatching(/^[0-9a-f]{32}$/) });
+    expect(loaded!["lease_id"]).not.toBe("l".repeat(32));
+    await drainDue(stub);
+    expect(await sqlIn(stub, "SELECT state, code FROM runs WHERE id = ?", run))
+      .toEqual([{ state: "unknown", code: "lost" }]);
+  });
+
+  it("settles at the fence every run loaded live at a computer or handed to a vendor's own " +
+     "agent, which nothing reports or answers again", async () => {
+    const o = await owner();
+    await shaped(o);
+    const live = (id: string, place: string, conversation: string) => sqlIn(o.stub,
+      "INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
+        "initiator, unattended, created_at, started_at, lease_id, epoch, beat_at) VALUES " +
+        "(?, 'main', ?, 'claude-code', 'vendor_login', ?, 'running', 'owner', 0, 1, 1, ?, 1, 1)",
+      id, conversation, place, "l".repeat(32));
+    const device = `run_${"5".repeat(32)}`;
+    const handed = `run_${"6".repeat(32)}`;
+    await live(device, `device:${"d".repeat(32)}`, `cv_${"5".repeat(32)}`);
+    await live(handed, `main:${"a".repeat(32)}`, `cv_${"6".repeat(32)}`);
+    const gen = await generate(o.stub);
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const stub = await lose(o);
+    await stub.restoreBegin(platform(o.name), { namespace: space!["ns"] as string, gen: gen.gen });
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done" });
+    expect(await sqlIn(stub, "SELECT id, state, code FROM runs WHERE id IN (?, ?) ORDER BY id",
+                       device, handed))
+      .toEqual([{ id: device, state: "unknown", code: "device_revoked" },
+                { id: handed, state: "unknown", code: "lost" }]);
+  });
+
   it("fences what the backup never held: clients, keys, grants, inbound routes, connections; " +
      "and gives no allocator's value again", async () => {
     const { o, gen, ns } = await source();
@@ -484,16 +531,16 @@ describe("a restore", () => {
         LOG_BYTES + 1, first.gen));
     } });
     await drainDue(o.stub);
-    // Nothing changed since the newest began, so no later generation takes the fallback's
-    // place; and a give-up's notice was given since, which must not silence this.
-    await sqlIn(o.stub, "UPDATE owner_backups SET changed_at = NULL WHERE gen = ?", second.gen);
-    await sqlIn(o.stub, "UPDATE owner_backup_state SET told = 1");
     const [kept] = await sqlIn(o.stub, "SELECT changed_at FROM owner_backups WHERE gen = ?",
                                first.gen);
     const ends = (kept!["changed_at"] as number) + RESTORABLE_LIFE_S;
+    // Each generation tried since was given up, the last begun on the fallback's last day, so
+    // none takes its place before its end; and a give-up's notice was given, which must not
+    // silence this.
+    await sqlIn(o.stub, "UPDATE owner_backup_state SET began_at = ?, told = 1", ends);
     const restorable = async () => (await o.stub.restoreSource(platform(o.name))).generations
       .map((each) => [each.gen, each.restorable]);
-    // The lane's next night finds no change: its only work left is the fallback's end.
+    // The lane's next night: its only work left is the fallback's end.
     vi.useFakeTimers({ toFake: ["Date"], now: (await laneAt(o.stub, "manifest"))! * 1000 });
     await drainDue(o.stub);
     expect(await laneAt(o.stub, "manifest")).toBeCloseTo(ends, 0);

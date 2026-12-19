@@ -6,9 +6,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   AGENT_FILES, agentFile, agentHooks, agentMcp, agentPackage, agentPath, checkDefinitionFile,
-  definitionFileOf, definitionText, definitionWidening, folderPackage, HOOK_EVENTS,
-  PACKAGE_FILE_MAX, PACKAGE_MANIFEST_MAX, type PackageHeld, packageRead, skillUnion,
+  CUT_MOST_S, definitionFileOf, definitionText, definitionWidening, folderPackage,
+  HOOK_EVENTS, PACKAGE_FILE_MAX, PACKAGE_MANIFEST_MAX, type PackageHeld, packageRead,
+  publishedPackages, skillUnion,
 } from "../src/agent-definition";
+import { MAX_LIST } from "../src/limits";
 import { Refusal } from "../src/refusal";
 import { utf8Bytes } from "../src/text";
 
@@ -161,6 +163,8 @@ describe("hooks.json", () => {
       stop: [], session_end: [], pre_compact: [] });
     expect(Object.keys(read.hooks)).toEqual(Object.keys(HOOK_EVENTS));
     expect(agentHooks(JSON.stringify({ hooks: {} })).hooks.pre_tool).toEqual([]);
+    const most = { run: ["x"], timeout_s: CUT_MOST_S };
+    expect(agentHooks(JSON.stringify({ hooks: { stop: [most] } })).hooks.stop).toEqual([most]);
   });
 
   const on = (event: string, entry: unknown): Json => ({ hooks: { [event]: [entry] } });
@@ -189,8 +193,34 @@ describe("hooks.json", () => {
                                                          match: { tools: ["mcp:.*:.*"] } })],
     ["a timeout of none", on("pre_tool", { run: ["x"], timeout_s: 0 })],
     ["a timeout in fractions", on("pre_tool", { run: ["x"], timeout_s: 1.5 })],
+    // Node's timer fires a longer one at once, so every call it matches would be held.
+    ["a timeout past Node's timer", on("pre_tool", { run: ["x"], timeout_s: CUT_MOST_S + 1 })],
   ])("refuses %s", (_what, value) => {
     expect(refusal(agentHooks, value)).toMatch(/^hooks\.json: /);
+  });
+});
+
+describe("published.json", () => {
+  it("names the folders the owner publishes, each once, and nothing else", () => {
+    expect(publishedPackages(JSON.stringify({ packages: ["main", "writer.v2"] })))
+      .toEqual(["main", "writer.v2"]);
+    expect(publishedPackages(JSON.stringify({ packages: [] }))).toEqual([]);
+    const most = Array.from({ length: MAX_LIST }, (_, at) => `a${at}`);
+    expect(publishedPackages(JSON.stringify({ packages: most }))).toEqual(most);
+  });
+
+  it.each([
+    ["no list", {}],
+    ["a list that is no list", { packages: "main" }],
+    ["a name that is no agent's", { packages: ["../main"] }],
+    ["a path for a name", { packages: ["/workspace/agents/main"] }],
+    ["a name twice", { packages: ["main", "main"] }],
+    ["a key beside the list", { packages: ["main"], public: true }],
+    ["past one page of names", { packages: Array.from({ length: MAX_LIST + 1 },
+                                                      (_, at) => `a${at}`) }],
+    ["not JSON", "{"],
+  ])("refuses %s", (_what, value) => {
+    expect(refusal(publishedPackages, value)).toMatch(/^published\.json: /);
   });
 });
 

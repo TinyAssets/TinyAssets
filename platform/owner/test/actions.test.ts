@@ -17,8 +17,9 @@ import type { OwnerDO } from "../src/owner-do";
 import { QUEUE_FULL } from "../src/runs";
 import { gated } from "./gateway-support";
 import { DOT, MCP, MUSE, registerOn, rig, signedIn, dm } from "./ledger-support";
-import { ALL_SCOPES, OPEN_RECORD, ownerRun, recorder, runBinding, runnerBinding, startOf }
-  from "./runs-support";
+import {
+  ALL_SCOPES, answeredEnd, OPEN_RECORD, ownerRun, recorder, runBinding, runnerBinding, startOf,
+} from "./runs-support";
 import { atClock, drainDue, failure, inStores } from "./support";
 
 afterEach(() => {
@@ -439,9 +440,10 @@ describe("a run's held call (R5 P-resume)", () => {
       engine: "claude-code", scopes: ALL_SCOPES });
     await ruled(o, [{ act: "workspace.files", do: "ask", agent: "main" }]);
     const card = await heldCard(() => mkdir(r.stub, runBinding(r, start), "/workspace/held"));
-    // The run goes on and ends; its engine's session is the conversation's.
+    // The run goes on and ends, answered; its engine's session is the conversation's.
     await r.stub.runEvents(runnerBinding(r, start), { frames: [{ seq: 1, at: 1, event: {
-      type: "system", subtype: "init", session_id: "sess-held" } }], end: { exit_code: 0 } });
+      type: "system", subtype: "init", session_id: "sess-held" } }] });
+    await r.stub.runEvents(runnerBinding(r, start), answeredEnd(2));
     const { digest } = (await listed(o, card))!;
     return { r, o, run, card, digest };
   }

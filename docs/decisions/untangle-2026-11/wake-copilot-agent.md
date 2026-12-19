@@ -79,15 +79,17 @@ Read 2026-12-13 from GitHub's own pages (each a citation of the record):
 
 ## Owed
 
-- [ ] The connect steps: an entry naming the Copilot cloud agent's connect (mint a key, add it
+- [x] The connect steps: an entry naming the Copilot cloud agent's connect (mint a key, add it
   as a `COPILOT_MCP_` Agents secret, the MCP settings naming the door and that header, one task
   to `agent_register` with `task_start`, then the tasks URL and a fine-grained token pasted
   into the wake-up). `apps.json` knows only apps that sign in (`contract/src/apps.ts`
   `registration`) and counts an app connected only by a live MCP grant (`owner/src/grants.ts`),
   so a key-connected app would read "not connected"; that is this line's design question
-  (`untangle/wake-copilot-connect`, research first).
-- [ ] Live: a Copilot Pro or Pro+ token starts a task (the plan question above), and that task,
+  (`untangle/wake-copilot-connect`, research first). Done there: `registration: "key"`, a key
+  minted for the app it connects, and Copilot's entry (`wake-copilot-connect.md`).
+- [x] ~~Live: a Copilot Pro or Pro+ token starts a task (the plan question above), and that task,
   reaching TinyAssets by the key in its Agents secret, reads its hand-off and replies, so
   `place-copilot` is proven; and the status a fine-grained token without "Agent tasks" gets
   is recorded, settling the record's `token_dead` (`untangle/wake-copilot-connect`; the
-  founder or the coordinator, a host act).
+  founder or the coordinator, a host act).~~ Moved, as the founder's test step, to
+  `wake-copilot-connect.md`'s Owed, `untangle/wake-copilot-live`.

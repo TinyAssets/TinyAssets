@@ -182,9 +182,9 @@ export interface ControlKeeper {
   kept(): Kept | null | Promise<Kept | null>;
   /**
    * `text`, a record read whole or served at `at`, kept: written only when it is not the copy
-   * kept. Null, a read that found no record, drops the copy.
+   * kept, and whether it was. Null, a read that found no record, drops the copy.
    */
-  keep(text: string | null, at: number): void | Promise<void>;
+  keep(text: string | null, at: number): boolean | Promise<boolean>;
 }
 
 /**
@@ -204,18 +204,23 @@ export class SqlKeeper implements ControlKeeper {
     return row === undefined ? null : { text: row.text, read_at: row.read_at };
   }
 
-  keep(text: string | null, at: number): void {
-    // Read first: an owner unit that runs any write is marked changed (`owner/src/gate.ts`).
+  /**
+   * As `ControlKeeper.keep`. Whether it wrote matters here: a change is what rings a run held
+   * for a place or a room (the owner's triggers on `control_kept`), which the owner's keep
+   * marks the owner changed for (`owner/src/control-gate.ts` `keepControl`).
+   */
+  keep(text: string | null, at: number): boolean {
     if ((this.kept()?.text ?? null) === text) {
-      return;
+      return false;
     }
     if (text === null) {
       this.#sql.exec("DELETE FROM control_kept");
-      return;
+    } else {
+      this.#sql.exec("INSERT INTO control_kept (only, text, read_at) VALUES (1, ?, ?) " +
+                       "ON CONFLICT (only) DO UPDATE SET text = excluded.text, " +
+                       "read_at = excluded.read_at", text, at);
     }
-    this.#sql.exec("INSERT INTO control_kept (only, text, read_at) VALUES (1, ?, ?) " +
-                     "ON CONFLICT (only) DO UPDATE SET text = excluded.text, " +
-                     "read_at = excluded.read_at", text, at);
+    return true;
   }
 }
 

@@ -51,9 +51,9 @@ waits for `untangle/start-faults`, which holds the owner's `signins.ts` and `lau
    (`node ci/kit/locks.ts pin owner HEAD`); the export's shape pinned again at schema 27, its
    digest unchanged. The owner-bound guard and the policy-boundary guard lose its row, and the
    limits audit's worst case is restated (4,602,017,219.25 bytes; 398.0 MB under half).
-4. **`SqlKeeper.keep` reads first.** A keep that changes nothing writes nothing: an owner unit
-   that runs any write is marked changed for the nightly manifest (`gate.ts`), and the bind's
-   keep runs in the door's unit, as `OwnerAdmission.keep` did with its own read first.
+4. **`SqlKeeper.keep` reads first.** A keep that changes nothing writes nothing: a changed
+   copy is what releases a held run and marks the owner (`keepControl`, `export-after-migrate.md`
+   Decided 9), and the bind's keep runs in the door's unit, as `OwnerAdmission.keep` did.
 5. **The founder's checklist line** (`deploy/checklist.md`, mode `control`): a kill flipped
    while KV is down reaches no kept copy; the kill that needs no KV is an edge switch, none
    exists yet, and until it lands a hand-made WAF custom rule is the one that reads no KV.

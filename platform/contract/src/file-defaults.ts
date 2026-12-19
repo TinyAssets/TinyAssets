@@ -27,7 +27,7 @@ export interface FileDefaults {
 }
 
 export const FILE_DEFAULTS: FileDefaults = Object.freeze({
-  // The most one upload holds (40 GiB); the owner may set it lower.
+  // The most one upload holds (40,000 MiB); the owner may set it lower.
   max_file_bytes: MAX_INTENT_CHUNKS * CHUNK_BYTES,
   retention_days: null,
   keep_versions: null,

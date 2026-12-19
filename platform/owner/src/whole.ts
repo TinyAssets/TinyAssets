@@ -1,8 +1,9 @@
 /**
  * An owner's small file read whole, for the object to check it: a run's admission (the agent's
- * JSON files, the owner's model ranking, `launch.ts`) and a package's install (its manifest and
- * the agent's JSON files, `packages.ts`). Held to `ADMITTED_FILE_BYTES`, read in the units it
- * takes of the isolate's pool.
+ * JSON files, the owner's model ranking, `launch.ts`), a package's install (its manifest and
+ * the agent's JSON files, `packages.ts`) and the owner's `published.json`, which a visitor's
+ * read of its packages checks (`packages.ts`). Held to `ADMITTED_FILE_BYTES`, read in the units
+ * it takes of the isolate's pool.
  */
 import type { DoorUnits } from "./door";
 import type { Files } from "./files";
