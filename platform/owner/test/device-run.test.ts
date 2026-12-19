@@ -15,7 +15,7 @@ import { served } from "../../sources/src/served";
 import { RUNS_CEILING } from "../../contract/src/control";
 import type { SandboxStart } from "../../contract/src/sandbox";
 import {
-  AWAY_BOUND, claimMessage, DEVICE_CLOSE, DEVICE_LOST, DEVICE_QUIT, DEVICE_REVOKED,
+  AWAY_BOUND, DEVICE_CLOSE, DEVICE_LOST, DEVICE_QUIT, DEVICE_REVOKED,
   helperFingerprint, helperFingerprintFile, reportMessage,
 } from "../../contract/src/device";
 import { sha256Hex } from "../../contract/src/digest";
@@ -28,8 +28,8 @@ import {
 import { DEVICE_BUSY, MODEL_CHOSEN, SOURCE_MOVED, VENDOR_HELD } from "../src/runs";
 import { QUIT_FRAME, VENDOR_LIMIT } from "../../contract/src/run-events";
 import {
-  asRun, attach, cancelled, CLAUDE, deviceToken, helper, keyed, lanePass, launched, paired,
-  placedAt, report, signedReport, status, submit,
+  asRun, attach, cancelled, claimOf, CLAUDE, deviceToken, helper, keyed, lanePass, launched,
+  paired, placedAt, report, SECRET_HASH, signedReport, status, submit,
 } from "./device-support";
 import { restored } from "./generation-support";
 import { gated, type Gated } from "./gateway-support";
@@ -962,16 +962,17 @@ describe("the protected install's helper, the one word for a device's install (Â
     const key = randomHex(8);
     const other = await helper();
     for (const claim of [
-      {},
-      { proof: await other.sign(claimMessage(code)) },
+      { secret_hash: SECRET_HASH },
+      await claimOf(other, code),
       // Its own key, over another pairing's code: the proof names the pairing it claims.
-      { proof: await held.sign(claimMessage(sha256Hex("another code"))) },
+      { secret_hash: SECRET_HASH, proof: (await claimOf(held, sha256Hex("another code"))).proof },
+      // Its own key's proof, beside another secret's hash: the proof names the secret it keys.
+      { ...await claimOf(held, code), secret_hash: sha256Hex("another secret") },
     ]) {
       expect((await failure(() => r.stub.devicePairClaim({ code, key_id: key, ...claim })))
         .message).toBe(NOT_DEVICES_CLAIM);
     }
-    expect(await r.stub.devicePairClaim({ code, key_id: key,
-                                          proof: await held.sign(claimMessage(code)) }))
+    expect(await r.stub.devicePairClaim({ code, key_id: key, ...await claimOf(held, code) }))
       .toEqual({ state: "paired", device_id: key, name: "Desk" });
   });
 
@@ -1020,8 +1021,7 @@ describe("the protected install's helper, the one word for a device's install (Â
     expect(pairings).toMatchObject([{ fingerprint: helperFingerprint(held.key),
                                       replaces: "Laptop" }]);
     const key = randomHex(8);
-    expect(await r.stub.devicePairClaim({ code, key_id: key,
-                                          proof: await held.sign(claimMessage(code)) }))
+    expect(await r.stub.devicePairClaim({ code, key_id: key, ...await claimOf(held, code) }))
       .toEqual({ state: "paired", device_id: key, name: "Desk", replaced: old });
     expect((await r.stub.deviceList(r.bind())).devices.map((device) => device.device_id))
       .toEqual([key]);
@@ -1082,7 +1082,7 @@ describe("the protected install's helper, the one word for a device's install (Â
     const held = await helper();
     const { code } = await helperPairing(r, held, device);
     const key = randomHex(8);
-    await r.stub.devicePairClaim({ code, key_id: key, proof: await held.sign(claimMessage(code)) });
+    await r.stub.devicePairClaim({ code, key_id: key, ...await claimOf(held, code) });
     // The device it replaced is gone, and its notice with it.
     expect(await told()).toEqual([]);
     const ownLink = await attach(r, key);

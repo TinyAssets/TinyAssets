@@ -272,9 +272,11 @@ Left, with reasons:
   30 to 60 s of real time per assertion, and the test's fake clock does not reach Electron's
   main process. The doors' side of presence is `device.test.ts`'s; a real computer's sleep and
   wake is owed live below.
-- A claim answered once and lost on the way (the network failing mid-answer) leaves a paired
-  row the device never got a key for, as a quit before a locked keychain seals does: rare,
-  visible in "Your computers" as never seen, and removed there.
+- A claim answered once and lost on the way (the network failing mid-answer) left a paired
+  row the device never got a key for. Corrected by `pairing-claim-retry.md`: the claim is
+  answered again at the next poll, and the app's cancel of a claim whose device it never held
+  revokes that device. The one case still left: a device held but never sealed strays at a
+  quit (`pairing-claim-retry.md`, Owed: `untangle/pairing-seal-refused`).
 
 ## Owed
 

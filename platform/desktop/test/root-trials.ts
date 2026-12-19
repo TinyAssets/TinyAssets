@@ -42,6 +42,7 @@ import {
   keySigned, LINK_VERSION,
   REPORT_SIGNATURE_HEADER, reportMessage,
 } from "../../contract/src/device.ts";
+import { presentedKey, secretHash } from "../../contract/src/api-key.ts";
 import { keyed } from "../../contract/src/checks.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { heldTokenHash } from "../../contract/src/routing-mac.ts";
@@ -92,9 +93,9 @@ const OTHER: Account = { uid: 50_003, gid: 50_103, home: `${BASE}/other`, name: 
 // CLI as the user it serves, by the account the system gives that user's uid.
 appendFileSync("/etc/passwd", [USER, OTHER].map((account) =>
   `${account.name}:x:${account.uid}:${account.gid}::${account.home}:/bin/sh\n`).join(""));
-const DEVICE = { device_key: "ta_key_trial_secret", device_id: "dev_trial", name: "trial",
-                 claimed_at: 1 };
-const BEARER = `Bearer ${DEVICE.device_key}`;
+const DEVICE = { device_id: "dev_trial", name: "trial", claimed_at: 1 };
+/** What every key of `DEVICE`'s begins with, its secret after it: the helper's own to make. */
+const KEY_MARK = presentedKey(DEVICE.device_id, "");
 /** A pairing's device code as the doors mint one (`routing-mac.ts`): its shape, no real MAC. */
 const CODE = `owner_trial.1700000000.${"s".repeat(43)}.k1.${"m".repeat(43)}`;
 const ENGINE = served().get("claude-code")!;
@@ -189,7 +190,7 @@ pipe.on("data", (chunk) => {
   for (let at = buffered.indexOf("\\n"); at >= 0; at = buffered.indexOf("\\n")) {
     const line = buffered.slice(0, at);
     buffered = buffered.slice(at + 1);
-    saw.keyed ||= line.includes(${JSON.stringify(DEVICE.device_key)});
+    saw.keyed ||= line.includes(${JSON.stringify(KEY_MARK)});
     const m = JSON.parse(line);
     if (m.type === "open") {
       const before = existsSync(${JSON.stringify(STARTS)})
@@ -325,18 +326,16 @@ function copied(from: string, to: string): void {
  */
 function doors(): { readonly fetch: typeof fetch; readonly sent: Map<string, RequestInit>;
                     readonly polls: Record<string, unknown>[];
-                    readonly approved: Map<string, string>;
-                    readonly keys: Map<string, string>; readonly slowed: Set<string> } {
+                    readonly approved: Map<string, string>; readonly slowed: Set<string> } {
   const sent = new Map<string, RequestInit>();
   const polls: Record<string, unknown>[] = [];
   // Each device code the owner approved, with the device id its claim is answered; any other
-  // poll is pending. Its key is `DEVICE`'s, unless `keys` names another for that code. A code
-  // in `slowed` has its next poll answered `slow_down`, as the doors answer one too soon.
+  // poll is pending. A code in `slowed` has its next poll answered `slow_down`, as the doors
+  // answer one too soon.
   const approved = new Map([[CODE, DEVICE.device_id]]);
-  const keys = new Map<string, string>();
   const slowed = new Set<string>();
   return {
-    sent, polls, approved, keys, slowed,
+    sent, polls, approved, slowed,
     fetch: (url, init) => {
       if (String(url).endsWith(DEVICE_TOKEN_PATH)) {
         const poll = JSON.parse(String(init?.body)) as Record<string, unknown>;
@@ -347,8 +346,7 @@ function doors(): { readonly fetch: typeof fetch; readonly sent: Map<string, Req
         const id = approved.get(String(poll["device_code"]));
         return Promise.resolve(id === undefined
           ? Response.json({ error: "authorization_pending" }, { status: 400 })
-          : Response.json({ device_key: keys.get(String(poll["device_code"])) ?? DEVICE.device_key,
-                            device_id: id, name: DEVICE.name }));
+          : Response.json({ device_id: id, name: DEVICE.name }));
       }
       sent.set(String(url), init ?? {});
       return Promise.resolve(new Response("{}", { status: 200 }));
@@ -359,17 +357,30 @@ function doors(): { readonly fetch: typeof fetch; readonly sent: Map<string, Req
 /**
  * The user's pairing claimed by their helper (`claim`), the doors answering at once; the
  * helper's own key, and whether its poll carried a proof that key made over the pairing's
- * code hash, and only that.
+ * code hash and the hash of the key secret it made, and only those.
  */
 async function claimed(reached: ReturnType<typeof doors>): Promise<{ key: string;
                                                                     proved: boolean }> {
   const answer = await ask(USER, "claim", { device_code: CODE, interval: 1 });
   const key = ((await ask(USER, "status"))["status"] as { helper_key: string }).helper_key;
   const poll = reached.polls.at(-1);
-  const proved = answer["ok"] === true && keyed(poll, ["device_code", "proof"])
+  const proved = answer["ok"] === true && keyed(poll, ["device_code", "proof", "secret_hash"])
     && poll["device_code"] === CODE
-    && await keySigned(key, claimMessage(heldTokenHash(CODE)!), String(poll["proof"]));
+    && await keySigned(key, claimMessage(heldTokenHash(CODE)!, String(poll["secret_hash"])),
+                       String(poll["proof"]));
   return { key, proved };
+}
+
+/**
+ * Whether `header` bears the key the helper's last claim of `code` made: `DEVICE`'s id, with
+ * the secret whose hash that claim's polls carried.
+ */
+function bears(header: string | undefined, reached: ReturnType<typeof doors>, code = CODE):
+    boolean {
+  const poll = reached.polls.findLast((each) => each["device_code"] === code);
+  const prefix = `Bearer ${KEY_MARK}`;
+  return header?.startsWith(prefix) === true && poll !== undefined
+    && secretHash(header.slice(prefix.length)) === poll["secret_hash"];
 }
 
 /** Whether the report the doors got carries the helper key `key`'s signature over its bytes. */
@@ -385,8 +396,8 @@ async function reportSignedBy(key: string, init: RequestInit | undefined, epoch:
 
 /**
  * The link as the helper opens it here: its bearer recorded, `frames` sent down, then, where
- * `closed` names one, closed as the owner's object closes it (`DEVICE_CLOSE`), if it is
- * `DEVICE`'s key's: a key paired again keeps its link.
+ * `closed` names one, closed as the owner's object closes it (`DEVICE_CLOSE`), if it is the
+ * key it was first opened with: a key paired again keeps its link.
  */
 function link(frames: readonly object[], closed?: readonly [number, string]):
     { readonly net: LinkNet; readonly bearers: string[] } {
@@ -406,7 +417,7 @@ function link(frames: readonly object[], closed?: readonly [number, string]):
                   { data: JSON.stringify(frame) }), 50);
               }
             } else if (type === "close" && closed !== undefined
-                       && headers["Authorization"] === BEARER) {
+                       && headers["Authorization"] === bearers[0]) {
               setTimeout(() => (listener as (event: { code: number; reason: string }) => void)(
                 { code: closed[0], reason: closed[1] }), 500);
             }
@@ -555,7 +566,7 @@ async function served_(helper: Helper):
     Promise<{ keyShown: boolean; otherRefused: boolean; closed: boolean }> {
   const status = await ask(USER, "status");
   const other = await ask(OTHER, "status");
-  return { keyShown: JSON.stringify(status).includes(DEVICE.device_key),
+  return { keyShown: JSON.stringify(status).includes(KEY_MARK),
            otherRefused: other["error"] === "EACCES", closed: await closed(helper) };
 }
 
@@ -645,9 +656,10 @@ function said(trial: string, ok: boolean, ran: unknown): void {
                                        installed: report["installed"],
                                        capacity: report["capacity"] },
     runsAtOnce,
-    keyedReport: (reached.sent.get(REPORT)?.headers as Record<string, string> | undefined)
-      ?.["authorization"] === BEARER,
-    keyedLink: linked.bearers.length > 0 && linked.bearers.every((each) => each === BEARER),
+    keyedReport: bears((reached.sent.get(REPORT)?.headers as Record<string, string> |
+      undefined)?.["authorization"], reached),
+    keyedLink: linked.bearers.length > 0
+      && linked.bearers.every((each) => bears(each, reached)),
     shell: existsSync(PROBE) ? readFileSync(PROBE, "utf8").trim().split("\n") : null,
     claimWaits, claimPolls: reached.polls.length,
     signedOut: signedOut as SignedOut | null,
@@ -713,8 +725,8 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     runs: { held, after: runsAfter },
     // Its call at its `stop` sent on, keyed, before its exit, which was its own.
     stopCall: saw?.stopCall, stopped,
-    keyedLast: (reached.sent.get(REPORT)?.headers as Record<string, string> | undefined)
-      ?.["authorization"] === BEARER,
+    keyedLast: bears((reached.sent.get(REPORT)?.headers as Record<string, string> |
+      undefined)?.["authorization"], reached),
     ...checks,
   };
   said("a runner's calls, on the proven install", saw !== null && saw.uid === USER.uid
@@ -880,9 +892,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   rmSync(STARTS, { force: true });
   const reached = doors();
   const again = `owner_trial.1700000000.${"p".repeat(43)}.k1.${"m".repeat(43)}`;
-  const newKey = "ta_key_trial_paired_again";
   reached.approved.set(again, DEVICE.device_id);
-  reached.keys.set(again, newKey);
   const linked = link([{ v: LINK_VERSION, type: "attached", ping: "ping", ping_s: 30 }],
                       DEVICE_CLOSE.revoked);
   const helper = helperOn(reached, linked);
@@ -913,7 +923,8 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   const checks = await served_(helper);
   const killed = after.stop().find((line) => KILLED.test(line));
   const ran = { claim: claim["ok"], stoppingAtClaim, starts, runner, killed: killed ?? null,
-                second, newLink: linked.bearers.at(-1) === `Bearer ${newKey}`, ...checks };
+                second, newLink: bears(linked.bearers.at(-1), reached, again)
+                  && !bears(linked.bearers.at(-1), reached), ...checks };
   said("a pairing claimed again while a revoked key's runner stops starts the new key's at its " +
        "exit", claim["ok"] === true && stoppingAtClaim && starts === 2 && runner
        && killed !== undefined && second === "alone" && ran.newLink

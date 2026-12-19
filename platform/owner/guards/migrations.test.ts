@@ -100,7 +100,7 @@ describe("no REPLACE against an exported table (review L5-2)", () => {
  * it is of. A shape is one schema's: changed with no migration, two generations of one schema
  * would read two ways. Pinned again, with its count, at each new migration.
  */
-const EXPORT_SHAPE = { schema: 55, sha256:
+const EXPORT_SHAPE = { schema: 56, sha256:
   "d9eb8d543ffb4bea25437e2ad78f52f1a9e318e680486f97234cde01155d7f7e" };
 
 describe("every migration says how a generation from before it is brought forward", () => {

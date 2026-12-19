@@ -743,14 +743,16 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     // only while its device's stands (`Devices.syncReported`, `remove`).
     device_syncs: { rows: MAX_DEVICES, bytes: ROW + 16 + NUMBER,
                     by: "MAX_DEVICES, each its key id and its sync's start" },
-    // The pairings not claimed (a rowid table, keyed by its code's hash too): each its code's
-    // hash, user code, name, system, answer, two times, interval and whether a helper asked,
-    // the key its device holds, and the device it replaces.
-    device_pairings: { rows: MAX_PAIRINGS,
-                       bytes: ROW + 64 + 8 + 4 * KEY_NAME_MAX + 7 + 8 + 4 * 9 + 43 + 16,
-                       by: "MAX_PAIRINGS, each its code's hash, user code, name, system, " +
-                         "answer, times, interval and helper, its device's key and the device " +
-                         "it replaces",
+    // The pairings (a rowid table, keyed by its code's hash too): those not claimed, and
+    // those claimed, each naming a device row, one a device row at most (`#count` counts a
+    // fenced device's revoked row toward MAX_DEVICES, and a fence leaves its claimed row);
+    // each its code's hash, user code, name, system, answer, two times, interval and whether
+    // a helper asked, the key its device holds, the device it replaces and the device it made.
+    device_pairings: { rows: MAX_PAIRINGS + MAX_DEVICES,
+                       bytes: ROW + 64 + 8 + 4 * KEY_NAME_MAX + 7 + 8 + 4 * 9 + 43 + 16 + 16,
+                       by: "MAX_PAIRINGS not claimed and MAX_DEVICES claimed, each its code's " +
+                         "hash, user code, name, system, answer, times, interval and helper, " +
+                         "its device's key, the device it replaces and the device it made",
                        indexes: { sqlite_autoindex_device_pairings_1: key(64),
                                   sqlite_autoindex_device_pairings_2: key(8) } },
     // The inbound bindings: each its route, agent (an agent id at its widest, `AGENT_ID`'s
