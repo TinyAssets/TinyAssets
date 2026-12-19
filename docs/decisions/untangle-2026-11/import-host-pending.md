@@ -100,22 +100,40 @@ A resize that timed out could still be running, and a `power_on` then gets 422. 
 with no message, the step dies, and the Droplet stays off. The status loop and its
 `MANUAL RECOVERY NEEDED` line never run.
 
-- The step now runs without `-e`, reads status, `locked` and the actions list, and asks
-  `power_on` only of a Droplet that is off, unlocked and has no action in progress. It asks
-  again if that `power_on` ends with the Droplet still off.
+- The step now tracks only the actions this workflow started, never the Droplet's history.
+  `GET /v2/droplets/{id}/actions` lists every action the Droplet ever had, unfiltered and in
+  no documented order. A first version of this PR listed it and refused a second page. That
+  would have kept production's Droplet, which has a long history, off without ever asking
+  `power_on` (review of 526cc62).
+  - The resize step writes its action's id (`RESIZE_ACTION`) to `$GITHUB_ENV` before it polls,
+    so a resize that times out still hands its id on.
+  - The power-on step, run without `-e`, polls `GET /v2/actions/<id>` until that action is no
+    longer `in-progress`. Then it reads the Droplet and asks `power_on` only when the Droplet
+    is `off` and `locked: false`.
+  - It tracks the `power_on` it asked by that action's own id, so it never asks again while
+    one runs. It asks again only if one ends with the Droplet still off.
+  - With no resize id (the resize request failed, or gave none), it waits on `locked` alone.
 - Its bound is 30 minutes, the resize step's own.
 - Any request that fails prints `::error::<what> answered HTTP <status> — MANUAL RECOVERY
-  NEEDED` (`000` when nothing came back), and so does running out of time.
+  NEEDED` (`000` when nothing came back), a 422 on `power_on` included, and so does running
+  out of time.
 - The workflow's other DigitalOcean reads and its resize request use `curl -sSf` in place of
   `-sf`, so a refused request prints its HTTP status instead of exiting 22 with no message.
   The resize request keeps no wait of its own. If it is refused, the step fails with curl's
   message, and the power-on step after it brings the Droplet back.
 - Checked locally, not committed: `actionlint` and `yaml.safe_load` pass, and `bash -n` passes
-  on the extracted step. The step was also run, as the runner runs it, against a fake `curl`
-  that answers 422 to a `power_on` while the Droplet is locked or an action is running.
-  - Seven cases: locked then idle; a resize still in progress; already active; `power_on`
-    answering 422; a read answering 500; no answer at all; locked for the whole bound.
-  - The new step passes all seven.
-  - Main's step passes only "already active". Six times it exits 22 with no message, and
-    once 5.
-  - Removing the `locked` check fails two cases, and removing the in-progress check fails one.
+  on the extracted step. The step was also run, as the runner runs it, against a fake `curl`.
+  That fake answers 422 to a `power_on` while the Droplet reads locked, the resize runs, or
+  another `power_on` runs. Its history, if read, has a next page.
+  - Eleven cases: no resize id, locked then idle; the resize in progress, then completed;
+    a history longer than one page (never read); a `power_on` that ends errored (asked
+    again); already active; `power_on` answering 422; a Droplet read answering 500; the
+    resize's action answering 404; no answer at all; locked for the whole bound; a resize
+    that never ends.
+  - The new step passes all eleven, and never reads the history.
+  - The first version of this PR fails seven, each by refusing the history's second page
+    before asking `power_on`. Main's step fails nine.
+  - Each mutation fails at least one case: the resize's action not waited out (3 fail),
+    `locked` unread (2), the `power_on`'s own action untracked (1).
+  - The resize step, run with a stub `curl`, writes `RESIZE_ACTION=7` for an action with id 7,
+    and nothing for an answer with no id.

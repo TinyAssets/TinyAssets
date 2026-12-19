@@ -100,6 +100,12 @@ jobs:
                 "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}/actions")
           id=$(echo "$a" | jq -r .action.id)
           echo "action=$id"
+          # Handed to the power-on step first, so a resize that times out below is still
+          # waited out there.
+          case "$id" in
+            ''|*[!0-9]*) ;;
+            *) echo "RESIZE_ACTION=$id" >> "$GITHUB_ENV" ;;
+          esac
           # DigitalOcean bills roughly a minute per GB of USED disk for the migration.
           for i in $(seq 1 180); do
             st=$(curl -sSf -H "Authorization: Bearer $DO_TOKEN" \
@@ -133,10 +139,22 @@ jobs:
           }
           # DigitalOcean (API reference, Droplet Actions): while an action of the droplet's
           # own is uncompleted (a resize that timed out above, say) it is `locked`, and a
-          # power_on fails with 422. So power_on is asked only of a droplet that is off,
-          # unlocked and lists no action in progress, and asked again if it ends still off.
+          # power_on fails with 422. So the action this workflow started (the resize, then
+          # each power_on) is waited out by its own id, never by the droplet's history,
+          # which lists every action it ever had. With none (the resize was never made),
+          # `locked` alone. power_on is asked of a droplet that is off and unlocked, and
+          # asked again if one ends with it still off.
           # 30 minutes: the resize's own bound, since a timed-out resize may still be running.
+          action="${RESIZE_ACTION:-}"
           for _ in $(seq 1 180); do
+            if [ -n "$action" ]; then
+              request "https://api.digitalocean.com/v2/actions/${action}"
+              [ "$code" = 200 ] || recover "reading action ${action} answered HTTP $code"
+              ran=$(jq -r .action.status <<< "$body")
+              echo "  action ${action}=$ran"
+              if [ "$ran" = "in-progress" ]; then sleep 10; continue; fi
+              action=""
+            fi
             request "$api"
             [ "$code" = 200 ] || recover "reading the droplet answered HTTP $code"
             st=$(jq -r .droplet.status <<< "$body")
@@ -144,16 +162,11 @@ jobs:
             echo "  status=$st locked=$locked"
             if [ "$st" = "active" ]; then exit 0; fi
             if [ "$st" = "off" ] && [ "$locked" = "false" ]; then
-              request "$api/actions?per_page=200"
-              [ "$code" = 200 ] || recover "listing the droplet's actions answered HTTP $code"
-              [ -z "$(jq -r '.links.pages.next // empty' <<< "$body")" ] \
-                || recover "the droplet's actions are more than one page"
-              running=$(jq '[.actions[] | select(.status == "in-progress")] | length' <<< "$body")
-              if [ "$running" = 0 ]; then
-                request -X POST -d '{"type":"power_on"}' "$api/actions"
-                [ "$code" = 201 ] || recover "power_on answered HTTP $code"
-                echo "  power_on asked"
-              fi
+              request -X POST -d '{"type":"power_on"}' "$api/actions"
+              [ "$code" = 201 ] || recover "power_on answered HTTP $code"
+              action=$(jq -r '.action.id // empty' <<< "$body")
+              case "$action" in ''|*[!0-9]*) action="" ;; esac
+              echo "  power_on asked (action ${action:-unnamed})"
             fi
             sleep 10
           done
