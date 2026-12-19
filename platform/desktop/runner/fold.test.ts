@@ -10,13 +10,11 @@
  * disk that never folds (`core/sync.test.ts`), and a Linux casefold folder is the recorded
  * limit (`docs/decisions/untangle-2026-11/device-case.md`).
  */
-import { spawnSync } from "node:child_process";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync,
          writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { WORKSPACE } from "../../contract/src/paths.ts";
 import { defaultSyncIgnore, SYNC_IGNORE } from "../../contract/src/sync-ignore.ts";
@@ -25,39 +23,22 @@ import { reportSync, syncIn, syncOut } from "../../sandbox/runner/core/sync.ts";
 import { client, feedOf, Files, LEASE, mirrorOf, nextVersion,
          place } from "../../sandbox/runner/test/sync-door.ts";
 
+import { diskImage } from "./test/disk-image.ts";
+
 const UPPER = `${WORKSPACE}/Notes.md`;
 const LOWER = `${WORKSPACE}/notes.md`;
 /** One name in the two forms Unicode allows: `é` as one code point, and as `e` and its mark. */
 const NFC = "café.md";
 const NFD = "café.md";
 
-function hdiutil(...args: string[]): void {
-  const done = spawnSync("hdiutil", args, { encoding: "utf8" });
-  if (done.status !== 0) {
-    throw new Error(`hdiutil ${args[0]} failed: ${done.stderr || String(done.error)}`);
-  }
-}
-
 /**
- * An APFS image of `format`, made and attached for the describe's tests and detached after
- * them: where it is mounted. Each image is made in hooks of its own, since `hdiutil` takes a
- * few seconds to make and attach one: within one hook's budget (`ci/classes.ts`, never under
- * 10 s), which two in one hook would not leave room in.
+ * An APFS image of `format` (`diskImage`), probed before the describe's tests: one that does
+ * not fold as a Mac's disk does (letter case as `foldsCase` says, accents always) fails them.
  */
 function image(format: "APFS" | "Case-sensitive APFS", foldsCase: boolean): () => string {
-  let root = "";
-  let mount = "";
-  let attached = false;
+  const disk = diskImage(format);
   beforeAll(() => {
-    root = mkdtempSync(join(tmpdir(), "fold-"));
-    mount = join(root, "disk");
-    mkdirSync(mount);
-    const file = join(root, "disk.sparseimage");
-    hdiutil("create", "-quiet", "-size", "32m", "-type", "SPARSE", "-fs", format,
-            "-volname", "fold", file);
-    hdiutil("attach", "-quiet", "-nobrowse", "-mountpoint", mount, file);
-    attached = true;
-    const probe = mkdtempSync(join(mount, "probe-"));
+    const probe = mkdtempSync(join(disk(), "probe-"));
     writeFileSync(join(probe, "Fold"), "");
     writeFileSync(join(probe, NFC), "");
     const found = (name: string) =>
@@ -69,13 +50,7 @@ function image(format: "APFS" | "Case-sensitive APFS", foldsCase: boolean): () =
     }
     rmSync(probe, { recursive: true });
   });
-  afterAll(() => {
-    if (attached) {
-      hdiutil("detach", "-quiet", "-force", mount);
-    }
-    rmSync(root, { recursive: true, force: true });
-  });
-  return () => mount;
+  return disk;
 }
 
 /** A path's entry in a report's or an event's `collided`: the name held, and the one kept. */

@@ -89,4 +89,26 @@ describe("the write gate", () => {
     });
     expect(rows(state)).toEqual([1, 2, 3, 4]);
   }));
+
+  it("follows a unit that changed a row with `changed`, one RETURNING its rows too, and no " +
+     "unit whose statements changed none, nor a quiet one", () => withGate(async (gate) => {
+    const followed: string[] = [];
+    let unit = "";
+    gate.onChange(() => followed.push(unit));
+    const run = (name: string, ...statements: string[]) => {
+      unit = name;
+      return gate.write(() => {
+        for (const statement of statements) {
+          gate.storage.sql.exec(statement).toArray();
+        }
+      });
+    };
+    await run("none", "CREATE TABLE IF NOT EXISTS gate_probe (n INTEGER)",
+              "UPDATE gate_probe SET n = 0 WHERE n = 9", "DELETE FROM gate_probe");
+    await run("insert", "INSERT INTO gate_probe VALUES (1)");
+    await run("returning", "UPDATE gate_probe SET n = 2 RETURNING n");
+    unit = "quiet";
+    await gate.quiet(() => gate.storage.sql.exec("INSERT INTO gate_probe VALUES (3)"));
+    expect(followed).toEqual(["insert", "returning"]);
+  }));
 });

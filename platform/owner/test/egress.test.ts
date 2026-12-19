@@ -25,7 +25,7 @@ import {
   heldAtMost, LOST_AFTER_S,
 } from "../src/egress";
 import {
-  EGRESS_DEADLINE_S, METERED_COST_MAX, RESET_LATEST_S, RUN_FALLBACKS, SPEND_KEPT,
+  EGRESS_DEADLINE_S, METERED_COST_MAX, RESET_LATEST_S, SPEND_KEPT,
 } from "../../contract/src/limits";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { apiRules } from "../../contract/src/api-rules";
@@ -46,14 +46,14 @@ import {
 } from "../src/launch";
 import { LANE_CALL_MS } from "../src/schedule";
 import {
-  defineAgent, hashed, keyPin, later, meteredFallback, ownerFile, ownerRun, recorder, released,
-  runnerBinding, runnerSandbox, sandboxOf, scripted, whileOut,
+  answeredEnd, defineAgent, hashed, keyPin, later, meteredFallback, ownerFile, ownerRun,
+  recorder, released, runnerBinding, runnerSandbox, sandboxOf, scripted, whileOut,
 } from "./runs-support";
 import { secretOf } from "../../ci/workerd";
 import {
   type NetworkPlan, SANDBOX_WAITING, type SandboxSignin, type SandboxStart,
 } from "../../contract/src/sandbox";
-import { bundledSources } from "../../sources/src/catalog";
+import { bundledSources, fallbacksMost } from "../../sources/src/catalog";
 import { RUN_BASICS, runEnv } from "../../sources/src/run-env";
 import { erasedWhole } from "./erasure-support";
 
@@ -236,11 +236,12 @@ async function ended(opened: EgressOpened): Promise<boolean> {
 const held = ({ lease_id, epoch }: Leased) => ({ lease_id, epoch });
 
 /**
- * The lease's run ended, as its runner reports its CLI's exit: the run settles, and its
- * lease, with no run left under it, is given back (its tokens refused, its streams ended).
+ * The lease's run ended with its answer, as its runner reports its CLI's exit: the run settles,
+ * and its lease, with no run left under it, is given back (its tokens refused, its streams
+ * ended).
  */
 async function over(r: Gated, lease: Leased): Promise<void> {
-  await r.stub.runEvents(runnerBinding(r, lease.start), { frames: [], end: { exit_code: 0 } });
+  await r.stub.runEvents(runnerBinding(r, lease.start), answeredEnd());
 }
 
 /** One reservation's state and outcome. */
@@ -954,6 +955,29 @@ describe("a call's reservation", () => {
     }
   });
 
+  it("refuses a call listing more fallbacks than its source's vendor takes, none where its " +
+     "record names no list", async () => {
+    const path = "/api/v1/chat/completions";
+    const r = await gated();
+    const connection = await r.connect("sk-good", OPENROUTER);
+    const cheap = chatModels(await pricedModels(r, connection))[0]!;
+    const most = fallbacksMost(bundledSources().get("openrouter"));
+    const lease = await leased(r);
+    const call = (count: number) => ({ path, model: cheap.model.id,
+                                       fallbacks: Array<string>(count).fill(cheap.model.id) });
+    expect((await admitted(r, lease, connection, call(most))).metering)
+      .toMatchObject({ fallbacks: call(most).fallbacks });
+    expect(await refusedWith(r, lease.as(), connection, call(most + 1)))
+      .toBe("egress_unmetered");
+    // Anthropic's record names no list: its calls list none.
+    const other = await gated();
+    const direct = await other.connect("sk-good");
+    const run = await leased(other);
+    expect(await admitted(other, run, direct)).toMatchObject({ metering: { fallbacks: [] } });
+    expect(await refusedWith(other, run.as(), direct, { fallbacks: [MODEL] }))
+      .toBe("egress_unmetered");
+  });
+
   it("holds the owner's own fallbacks as its chosen model alone, at the prices of the call, " +
      "not of the pick", async () => {
     const path = "/api/v1/chat/completions";
@@ -1169,8 +1193,6 @@ describe("admit, then reserve (egress shape research, A′)", () => {
                          fallbacks: MODEL },
                        { reservation: opened.reservation, model: MODEL, tier: null,
                          fallbacks: ["a b"] },
-                       { reservation: opened.reservation, model: MODEL, tier: null,
-                         fallbacks: Array<string>(RUN_FALLBACKS + 1).fill(MODEL) },
                        { reservation: "x", model: MODEL, tier: null }]) {
       // Refused by its shape, before the settled call it names is looked at.
       expect((await failure(() => r.stub.egressReserve(lease.as(), bad as never))).message)
@@ -2414,6 +2436,33 @@ describe("a connector", () => {
     await egress([{ host: "mcp.example.com", port: 443 }]);
     expect(await r.stub.egressOpen(lease.as(3), call(connector)))
       .toMatchObject({ ok: true, connection: connector });
+  });
+
+  it("leaves whose limit its run's vendor refused the run's model calls for to those calls: " +
+     "its own refusal, as a model connection's free read's, names none", async () => {
+    const r = await gated();
+    const connector = await r.connectService(KEY, SERVER);
+    const model = await r.connect("sk-good");
+    await served(r);
+    const lease = await leased(r, true, onKey(model));
+    const limit = async () => ((await r.stub.agentStatus(r.bind(), { run_id: lease.run })) as
+      { limit?: unknown }).limit;
+    // The connector's server answers 404, and so does a read of the model connection's list.
+    for (const [connection, path, method] of [[connector, "/mcp/", "POST"],
+                                              [model, "/v1/models", "GET"]] as const) {
+      const opened = await r.stub.egressOpen(lease.as(), call(connection, path, method));
+      if (!opened.ok) {
+        throw new Error(`refused ${opened.code}`);
+      }
+      expect(await r.stub.egressSettle(lease.as(), settle(opened.reservation, {
+        status: 404, spend: { state: "failed" } }))).toEqual({ settled: true });
+    }
+    expect(await limit()).toBeNull();
+    // Its model call refused for an upstream provider's limit: the run's is the provider's.
+    const refused = await admitted(r, lease, model);
+    expect(await r.stub.egressSettle(lease.as(), settle(refused.reservation, {
+      status: 429, spend: { state: "failed", limit: "upstream" } }))).toEqual({ settled: true });
+    expect(await limit()).toBe("upstream");
   });
 
   it("stops at its revoke: its open streams end, and no call is admitted after", async () => {

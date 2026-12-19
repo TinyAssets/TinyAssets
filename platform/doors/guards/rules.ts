@@ -126,11 +126,13 @@ export const CONFIG: ConfigRules = Object.freeze({
 export const OWED: readonly Owed[] = Object.freeze([]);
 
 /**
- * The doors' module state, each by design (`ci/kit/module-state.ts`): the isolate's copy of the
- * control record last read well formed, the platform's one record and no owner's, which the
- * doors serve when KV can't be read (`src/control.ts`).
+ * The doors' module state, each by design (`ci/kit/module-state.ts`): the isolate's keeper of
+ * the control record (`src/control.ts` `KEEPER`), whose memory is the copy last served, the
+ * platform's one record and no owner's, which the doors serve when KV can't be read. Safe to
+ * lose: a fresh isolate finds the location's copy in its cache, and KV holds the record.
  */
 export const MODULE_STATE: readonly Exemption[] = Object.freeze([
-  Object.freeze({ file: "doors/src/control.ts", symbol: "held",
-                  reason: "the isolate's last good copy of the control record" }),
+  Object.freeze({ file: "doors/src/control.ts", symbol: "KEEPER",
+                  reason: "the isolate's last good copy of the control record, held in its " +
+                    "keeper" }),
 ]);
