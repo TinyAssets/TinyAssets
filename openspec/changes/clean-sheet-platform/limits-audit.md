@@ -257,10 +257,12 @@ figure exactly: grouped, in the unit the figure writes (a time in a time unit, b
 unit or the marker's `@minutes`; a share, by its name or the marker's `@%`, as a percentage
 and nothing else), rounded only where the marker says (`~2`). A figure no marker names ties nothing.
 Every row ties a number; or is owed, opening its Where cell `a literal, owed its name: `, each
-file it names on the `untangle/limits-literals-rest` owed line; or declares its bound no number in
+file it names on an open owed line of a branch the guard's `LITERALS` names; or declares its bound no number in
 our source, opening its Where cell `none in source (<kind>, <what>): `, by a kind of the guard's
 `NONE_IN_SOURCE`, which says what each kind names and the class a kind fixes (a vendor's bound
-is a `vendor limit`).
+is a `vendor limit`). A number written only as a literal that bounds a measure (`name.length >
+128`, `text.slice(0, 80)`, `{1,128}`, `printable(v, 128)`: the guard's `literalCaps`) fails
+until it is a constant, tied here or listed as no cap, or its file is on such an owed line.
 
 | Where | Value | Bounds | A user hits | Class | Reason |
 |---|---|---|---|---|---|
