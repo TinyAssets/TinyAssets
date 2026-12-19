@@ -76,7 +76,10 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
      fails is said apart in the window, as Unpair's failure is (a revoke the doors answer 404
      is of a device gone already: the object's `revoked: false`). The message opens with what
      failed the pairing, the cancel or a failure's own words, then each step of the drop that
-     failed too (review 6123i: a failed record write was said as a cancel). The pairing's record is
+     failed too (review 6123i: a failed record write was said as a cancel). After a cancel,
+     only the cancel's own error (the abort's reason, or a request it aborted) is the cancel;
+     any other error the pairing caught is said beside it, "The pairing was cancelled
+     (<error>)" (review 6123j). The pairing's record is
      ended as any unheld one's, so the pairing's end tries a failed revoke again while the
      claimed row stands; the message says so, and to remove the computer if it is still
      listed, since its link may have attached first. A cancel while the pairing was asked or
@@ -200,6 +203,9 @@ Each mutation was applied by a script, its test file run once, and the file rest
 | M29 | `open`: the start waits on its touch of the record | same | fails (the start fails with the forget) |
 | M30 | `pair`: the drop's message opens "The pairing was cancelled" whatever failed it | same | fails (the write's error is not said) |
 | M31 | `#leftover`: the start forgets the record whatever device it names (M26 on this shape) | same | fails (an Unpair that could not forget, a Pair, a quit: its pairing is never ended) |
+| d58 | `pairing.ts` as at d585735b9 (after a cancel, the message reads the cancel alone) | same | fails (a record write failing after the cancel is said nowhere) |
+| M32 | `pair`: every error after a cancel taken as the cancel's own | same | fails (the write's error is not said) |
+| M33 | `claimed`: cancelled with an error of its own, not the cancel's reason | same | fails (every cancel during a claim reads "The pairing was cancelled (The pairing was cancelled)"; the tests after the first fail with it) |
 | M28 | `pair`: the ask's record written outside the chain | same | survives: every Pair ends the record in the chain before it writes, so its write follows every touch queued before that end, and a touch queued after it finds no older pairing's record, only this one's or none; the chain keeps the rule true by construction |
 | M8 | `pair`: claimed rows counted toward `MAX_PAIRINGS` | `owner/test/devices.test.ts` | fails (15 shown) |
 | M9 | `pairingKey`: no key for a claimed row, so no proof checked | same | fails (another key retries) |
@@ -229,7 +235,8 @@ Pair's record (review 6123g); at the start, a record naming no kept device is en
 that could not forget, a Pair, a quit), and one naming the device kept is forgotten (a quit
 before its forget, review 6123h); a kept device whose record's forget fails opens, the
 failure said; and a pairing whose record write fails, its revoke failing too, says the
-write's error first (review 6123i).
+write's error first (review 6123i); and a record write failing after a cancel in the claim's
+own turn is said beside the cancel (review 6123j).
 
 ## Owed
 

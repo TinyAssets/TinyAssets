@@ -476,4 +476,19 @@ describe("a pairing that fails before it holds its device", () => {
     expect(steps).toEqual(["owner devices/pair", "helper forget", "owner devices/revoke",
                            `doors ${DEVICE_CANCEL_PATH}`]);
   });
+
+  it("says a failure that comes after the cancel beside it", async () => {
+    const helper = helperStore();
+    const pairing = await Pairing.open(helper.store, account(), join(folder, "pairing.txt"));
+    record.writeFails = 2;
+    const paired = pairing.pair();
+    await helper.claimed;
+    helper.answer(DEVICE);
+    pairing.cancel();
+    await expect(paired).rejects.toEqual(new PairingFailed(
+      "The pairing was cancelled (the disk did not take it)."));
+    await vi.waitFor(() => expect(steps).toContain(`doors ${DEVICE_CANCEL_PATH}`));
+    expect(steps).toEqual(["owner devices/pair", "helper cancel", "helper forget",
+                           "owner devices/revoke", `doors ${DEVICE_CANCEL_PATH}`]);
+  });
 });

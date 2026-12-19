@@ -175,12 +175,12 @@ export interface Replacing {
 
 /**
  * A helper's claim's answer, as the pairing takes it: the device, or why not; cancelled as
- * soon as `signal` is, or at once if it already was.
+ * soon as `signal` is, or at once if it already was, with the cancel's own error (its reason).
  */
 async function claimed(claim: Promise<Device | { error: string } | { said: string }>,
                        signal: AbortSignal): Promise<Device> {
   const answer = await Promise.race([claim, new Promise<never>((_resolve, reject) => {
-    const stop = () => reject(new PairingFailed("The pairing was cancelled."));
+    const stop = () => reject(signal.reason);
     if (signal.aborted) {
       stop();
     } else {
@@ -466,18 +466,14 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
                               `${asked.user_code} there.`);
       }
       // A cancel while the pairing was asked or the browser opened: no claim starts.
-      if (cancel.signal.aborted) {
-        throw new PairingFailed("The pairing was cancelled.");
-      }
+      cancel.signal.throwIfAborted();
       claim = own === null ? this.#store.claim!(asked) : null;
       const device = claim === null ? await this.#poll(asked, own!.privateKey, cancel.signal)
         : await claimed(claim, cancel.signal);
       // Its record names its device before the app holds it, so a start beside that device
       // forgets the record rather than ending it.
       await this.#record(asked.device_code, device.device_id);
-      if (cancel.signal.aborted) {
-        throw new PairingFailed("The pairing was cancelled.");
-      }
+      cancel.signal.throwIfAborted();
       // Held: the one point the pairing holds its device. From here nothing is a cancel (it
       // shows no code and has no Cancel), a step that fails is its own failure, the device
       // stays, and this pairing never ends it at the doors, which would revoke it: it forgets
@@ -511,13 +507,19 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
         this.emit("changed");
         void this.#end().catch(() => undefined);
       }
-      // What failed the pairing first, then each step of its drop that failed too.
-      const why = cancel.signal.aborted ? "The pairing was cancelled"
-        : error instanceof Error ? error.message.replace(/[.]$/, "") : String(error);
+      // What failed the pairing first, then each step of its drop that failed too. The cancel's
+      // own error (its reason, or a request it aborted) is the cancel; any other error the
+      // pairing caught is said beside it, even after a cancel.
+      const said = (failure: unknown) => failure instanceof Error
+        ? failure.message.replace(/[.]$/, "") : String(failure);
+      const own = error === cancel.signal.reason
+        || (error instanceof Error && error.name === "AbortError");
+      const why = !cancel.signal.aborted ? said(error)
+        : own ? "The pairing was cancelled" : `The pairing was cancelled (${said(error)})`;
       if (failed.length > 0) {
         throw new PairingFailed(`${why}, but ${failed.join("; and ")}.`);
       }
-      throw cancel.signal.aborted ? new PairingFailed("The pairing was cancelled.") : error;
+      throw cancel.signal.aborted ? new PairingFailed(`${why}.`) : error;
     } finally {
       settle();
     }
@@ -581,7 +583,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
           error instanceof Error ? error.message : String(error)}`);
       });
     }
-    this.#cancel?.abort();
+    this.#cancel?.abort(new PairingFailed("The pairing was cancelled."));
   }
 
   /**
