@@ -3644,14 +3644,15 @@ function limitHolds(credential: string | null, limit: RunLimit | null): boolean 
  * call of its key is on record. Else where the agent's runs go until the reset or a run
  * served on the refused source (`#atLimit`), and, where none can take them, what its
  * schedules and their waiting runs do (`#vendorHeld`), what holds first and detail last.
- * Each stays whole within `NOTICE_DETAIL` for the widest subject its parts allow, derived
- * from what bounds each (the agent's and an engine's id grammars, a client's id, every served
- * record and its name, each credential, an engine no record serves), not picked
- * (`place-rule.test.ts` "is told whole, never cut"); were one to overflow, the store marks the
- * cut (`Notices` `CUT_SHORT`). Exported for that test alone. The reset, a time the
- * platform parsed from the VM's report (`resetAt`), is data beside the notice once a batch
- * states it, never its words: one notice an agent, sandbox, engine and credential, however
- * many runs and batches meet the limit.
+ * Each stays whole within `NOTICE_DETAIL` for the widest subject derived from its parts, not
+ * picked (`place-rule.test.ts` "is told whole, never cut"): the agent's and an engine's id
+ * grammars, a client's id, each credential, an engine no record serves, and every served
+ * record with its own name, not the bound a record's name may reach (`TEXT_MAX`), at which
+ * the words would not fit: the test fails when such a record is added. Were one to overflow,
+ * the store marks the cut (`Notices` `CUT_SHORT`). Exported for that test alone. The reset,
+ * a time the platform parsed from the VM's report (`resetAt`), is data beside the notice once
+ * a batch states it, never its words: one notice an agent, sandbox, engine and credential,
+ * however many runs and batches meet the limit.
  */
 export function vendorNotice(row: Subject, limit: RunLimit | null): string {
   // An engine no record serves any more (a deploy dropped it, or a restore brought back its

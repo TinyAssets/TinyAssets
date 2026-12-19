@@ -26,10 +26,13 @@ a source at its vendor's limit before the reset.
   event's by its whole cut text (`#keyed`), a sandbox's by its client's id (`forgetSandbox`).
   The widest subject is not one engine's: it is derived from what bounds each part. An agent's
   id is bounded by `AGENT_ID`, an outside client's by `HEX64`, an engine's by `SOURCE_ID`, its
-  name by a served record's `display_name` (`sources/src/check.ts`), the credential's words by
-  the longer of the two, and an engine no record serves any more is named by its id twice. At
-  that width, in a client's sandbox, the holding words overflowed `NOTICE_DETAIL` and the store
-  cut their closing sentences. The derived test (decision 4) is the check, not a count here.
+  name is each served record's own `display_name`, the credential's words are the longer of
+  the two, and an engine no record serves any more is named by its id twice. At that width, in
+  a client's sandbox, the holding words overflowed `NOTICE_DETAIL` and the store cut their
+  closing sentences. The derived test (decision 4) is the check, not a count here. The name's
+  width is the served records' own names, not the bound a record's text may reach
+  (`sources/src/check.ts` `TEXT_MAX`): at that bound the words would not fit, and the test fails
+  when such a record is added, so nothing is cut unseen.
 
 Researched in `ta-work/untangle/vendor-limit-held-wait.research.md`.
 
