@@ -49,7 +49,7 @@ jobs:
       - name: Identify the droplet, and refuse if it is not the one we mean
         run: |
           set -euo pipefail
-          d=$(curl -sf -H "Authorization: Bearer $DO_TOKEN" \
+          d=$(curl -sSf -H "Authorization: Bearer $DO_TOKEN" \
                 "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}")
           name=$(echo "$d" | jq -r .droplet.name)
           echo "droplet=$name size=$(echo "$d" | jq -r .droplet.size_slug) status=$(echo "$d" | jq -r .droplet.status)"
@@ -78,7 +78,7 @@ jobs:
         run: |
           set -euo pipefail
           for _ in $(seq 1 60); do
-            st=$(curl -sf -H "Authorization: Bearer $DO_TOKEN" \
+            st=$(curl -sSf -H "Authorization: Bearer $DO_TOKEN" \
                   "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}" | jq -r .droplet.status)
             echo "  status=$st"
             if [ "$st" = "off" ]; then exit 0; fi
@@ -94,14 +94,15 @@ jobs:
           set -euo pipefail
           # disk:false is what keeps this REVERSIBLE. A disk resize is permanent and
           # cannot be undone, and there is nothing to gain — the volume is 47% used.
-          a=$(curl -sf -X POST -H "Authorization: Bearer $DO_TOKEN" -H "Content-Type: application/json" \
+          a=$(curl -sSf -X POST -H "Authorization: Bearer $DO_TOKEN" \
+                -H "Content-Type: application/json" \
                 -d "{\"type\":\"resize\",\"disk\":false,\"size\":\"${TARGET}\"}" \
                 "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}/actions")
           id=$(echo "$a" | jq -r .action.id)
           echo "action=$id"
           # DigitalOcean bills roughly a minute per GB of USED disk for the migration.
           for i in $(seq 1 180); do
-            st=$(curl -sf -H "Authorization: Bearer $DO_TOKEN" \
+            st=$(curl -sSf -H "Authorization: Bearer $DO_TOKEN" \
                   "https://api.digitalocean.com/v2/actions/${id}" | jq -r .action.status)
             if [ $((i % 6)) -eq 0 ]; then echo "  resize=$st"; fi
             if [ "$st" = "completed" ]; then exit 0; fi
@@ -114,34 +115,55 @@ jobs:
       - name: Power on, ALWAYS — even if the resize failed or this job was cancelled
         if: always()
         run: |
-          set -euo pipefail
+          # Not -e (the runner's default): every way this step fails says so, and names
+          # the recovery.
+          set +e -uo pipefail
           # The whole reason this workflow exists off-box. A resize that fails halfway
           # must never leave the machine off: an outage with no automatic recovery is far
           # worse than a resize that simply did not happen.
-          st=$(curl -sf -H "Authorization: Bearer $DO_TOKEN" \
-                "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}" | jq -r .droplet.status)
-          if [ "$st" = "off" ]; then
-            curl -sf -X POST -H "Authorization: Bearer $DO_TOKEN" -H "Content-Type: application/json" \
-              -d '{"type":"power_on"}' \
-              "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}/actions" > /dev/null
-          fi
-          for _ in $(seq 1 60); do
-            st=$(curl -sf -H "Authorization: Bearer $DO_TOKEN" \
-                  "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}" | jq -r .droplet.status)
-            echo "  status=$st"
-            if [ "$st" = "active" ]; then break; fi
+          api="https://api.digitalocean.com/v2/droplets/${DROPLET_ID}"
+          recover() { echo "::error::$1 — MANUAL RECOVERY NEEDED"; exit 1; }
+          # One request: its body in $body, its HTTP status in $code (000: none came back).
+          request() {
+            local out
+            out=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $DO_TOKEN" \
+                    -H "Content-Type: application/json" "$@") || out=$'\n000'
+            code="${out##*$'\n'}"
+            body="${out%$'\n'*}"
+          }
+          # DigitalOcean (API reference, Droplet Actions): while an action of the droplet's
+          # own is uncompleted (a resize that timed out above, say) it is `locked`, and a
+          # power_on fails with 422. So power_on is asked only of a droplet that is off,
+          # unlocked and lists no action in progress, and asked again if it ends still off.
+          # 30 minutes: the resize's own bound, since a timed-out resize may still be running.
+          for _ in $(seq 1 180); do
+            request "$api"
+            [ "$code" = 200 ] || recover "reading the droplet answered HTTP $code"
+            st=$(jq -r .droplet.status <<< "$body")
+            locked=$(jq -r .droplet.locked <<< "$body")
+            echo "  status=$st locked=$locked"
+            if [ "$st" = "active" ]; then exit 0; fi
+            if [ "$st" = "off" ] && [ "$locked" = "false" ]; then
+              request "$api/actions?per_page=200"
+              [ "$code" = 200 ] || recover "listing the droplet's actions answered HTTP $code"
+              [ -z "$(jq -r '.links.pages.next // empty' <<< "$body")" ] \
+                || recover "the droplet's actions are more than one page"
+              running=$(jq '[.actions[] | select(.status == "in-progress")] | length' <<< "$body")
+              if [ "$running" = 0 ]; then
+                request -X POST -d '{"type":"power_on"}' "$api/actions"
+                [ "$code" = 201 ] || recover "power_on answered HTTP $code"
+                echo "  power_on asked"
+              fi
+            fi
             sleep 10
           done
-          if [ "$st" != "active" ]; then
-            echo "::error::droplet is not active — MANUAL RECOVERY NEEDED"
-            exit 1
-          fi
+          recover "the droplet is not active after 30 minutes"
 
       - name: Report the new shape and prove the public surface came back
         if: always()
         run: |
           set -euo pipefail
-          d=$(curl -sf -H "Authorization: Bearer $DO_TOKEN" \
+          d=$(curl -sSf -H "Authorization: Bearer $DO_TOKEN" \
                 "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}")
           {
             echo "### Droplet after resize"

@@ -179,10 +179,16 @@ def name_of(run: str) -> str:
     return f"tinyassets-import-{run}"
 
 
-def import_hosts() -> list[dict]:
-    listed = call("GET", f"/droplets?tag_name={TAG}&per_page=200")
+def one_page(listed: dict, what: str) -> dict:
+    """A listing whole on its one page, or refused: what is past it is never read."""
     if (listed.get("links") or {}).get("pages", {}).get("next"):
-        raise Refused("DigitalOcean lists more import-window Droplets than one page holds")
+        raise Refused(f"DigitalOcean lists more {what} than one page holds")
+    return listed
+
+
+def import_hosts() -> list[dict]:
+    listed = one_page(call("GET", f"/droplets?tag_name={TAG}&per_page=200"),
+                      "import-window Droplets")
     return list(listed.get("droplets") or [])
 
 
@@ -238,29 +244,33 @@ def reserved_on(address: str) -> int | None:
     return None if not droplet else int(droplet["id"])
 
 
-def pending_event(exc: DigitalOceanRequestError) -> bool:
-    return exc.status == 422 and "pending event" in exc.diagnostic
+def idle(droplet_id: int) -> bool:
+    """No event of the Droplet's own is pending, by DigitalOcean's three signals.
+
+    DigitalOcean (API reference, Droplet Actions): an uncompleted action leaves the Droplet
+    `locked` and makes a new action on it fail with 422, and its actions, its `create` among
+    them, are listed with their `status`. Run 50516604422 read only `status`: the Droplet read
+    `active`, then the assign met "Droplet already has a pending event". So all three are read:
+    past `new`, unlocked, and no action of its own `in-progress`.
+    """
+    droplet = call("GET", f"/droplets/{droplet_id}")["droplet"]
+    if droplet.get("status") == "new" or droplet.get("locked") is not False:
+        return False
+    listed = one_page(call("GET", f"/droplets/{droplet_id}/actions?per_page=200"),
+                      f"of Droplet {droplet_id}'s actions")
+    return not any(action.get("status") == "in-progress"
+                   for action in listed.get("actions") or [])
 
 
 def on_droplet(droplet_id: int, method: str, path: str, body: object | None = None) -> None:
-    """A request that is an event on the Droplet, made once it is made and unlocked.
-
-    DigitalOcean (API reference, Droplet Actions): while an action of the Droplet's own is
-    uncompleted it is `locked`, and another fails with 422. Its lock can lag its events (an
-    active, unlocked Droplet answered "Droplet already has a pending event", run 50516604422),
-    so that answer alone is asked again, within the same ten minutes.
-    """
+    """A request that acts on the Droplet, made once it is idle; any error is raised."""
     for _ in range(60):
-        droplet = call("GET", f"/droplets/{droplet_id}")["droplet"]
-        if droplet.get("status") != "new" and droplet.get("locked") is False:
-            try:
-                call(method, path, body)
-                return
-            except DigitalOceanRequestError as exc:
-                if not pending_event(exc):
-                    raise
+        if idle(droplet_id):
+            call(method, path, body)
+            return
         sleep(10)
-    raise Refused(f"Droplet {droplet_id} still had an event pending after ten minutes")
+    raise Refused(f"Droplet {droplet_id} still had an event of its own pending after ten "
+                  "minutes")
 
 
 def assign(address: str, droplet_id: int) -> None:

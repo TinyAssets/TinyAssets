@@ -6,11 +6,12 @@
 The state file is the fake account: `droplets`, `reserved_ips` (address -> region and
 droplet id), `keys`, `images`, `now` (ISO), `fail` (a list of "METHOD path" calls
 that answer 500), `refuse` ("METHOD path" -> the message of its 422), and `calls`, every
-request made ("METHOD path" and its JSON body). A made Droplet answers `new` once, then
-`active`, and takes `make_pending`'s fields. A Droplet's `pending` is its event's reads left:
-each read of it counts one down, it reads `locked` until then (unless `lock_lags`, as seen
-live), and an assign to it or its delete answers DigitalOcean's 422 for a pending event.
-Nothing here reaches a network; ssh, ssh-keyscan
+request made ("METHOD path" and its JSON body). A Droplet's own event is three counts of
+reads left, each read of it counting all three down: `new` (it reads `new`), `locked` (it
+reads `locked`) and `pending` (its actions list a `create` in progress). While any is left,
+an assign to it or its delete answers 422. A made Droplet reads `new` once, and takes
+`make_pending`'s counts. `more_actions` gives its actions list a next page. Nothing here
+reaches a network; ssh, ssh-keyscan
 and ssh-keygen are the fake host's (`fake-host.sh`), by PATH. `node_version`, when given, is
 the file host.py reads in place of the checkout's `.node-version`.
 """
@@ -35,6 +36,7 @@ state.setdefault("calls", [])
 
 
 PENDING = "Droplet already has a pending event."
+EVENT = ("new", "locked", "pending")
 
 
 def answer(status: int, body: object | None, message: str = "") -> bytes:
@@ -47,15 +49,15 @@ def answer(status: int, body: object | None, message: str = "") -> bytes:
 
 
 def shown(droplet: dict) -> dict:
-    """The Droplet as DigitalOcean shows it: `locked` while its event is pending."""
-    pending = droplet.get("pending", 0) > 0
+    """The Droplet as DigitalOcean shows it: `new`, then its status; `locked` while locked."""
     return {**{name: value for name, value in droplet.items()
-               if name not in ("pending", "lock_lags")},
-            "locked": pending and not droplet.get("lock_lags", False)}
+               if name not in (*EVENT, "more_actions")},
+            "status": "new" if droplet.get("new", 0) > 0 else droplet["status"],
+            "locked": droplet.get("locked", 0) > 0}
 
 
 def busy(droplet_id: object) -> bool:
-    return any(d["id"] == droplet_id and d.get("pending", 0) > 0
+    return any(d["id"] == droplet_id and any(d.get(each, 0) > 0 for each in EVENT)
                for d in state.get("droplets", []))
 
 
@@ -79,12 +81,17 @@ def fake(method: str, url: str, data: bytes | None) -> bytes:
         found = [d for d in droplets if str(d["id"]) == path.split("/")[2]]
         if not found:
             return answer(404, None)
+        droplet = found[0]
+        if method == "GET" and path.endswith("/actions"):
+            status = "in-progress" if droplet.get("pending", 0) > 0 else "completed"
+            pages = {"next": f"{host.API}{path}?page=2"} if droplet.get("more_actions") else {}
+            return answer(200, {"actions": [{"type": "create", "status": status,
+                                             "resource_id": droplet["id"]}],
+                                "links": {"pages": pages}, "meta": {"total": 1}})
         if method == "GET":
-            droplet = found[0]
             seen = shown(droplet)
-            if droplet["status"] == "new":
-                droplet["status"] = "active"
-            droplet["pending"] = max(droplet.get("pending", 0) - 1, 0)
+            for each in EVENT:
+                droplet[each] = max(droplet.get(each, 0) - 1, 0)
             return answer(200, {"droplet": seen})
         if method == "DELETE":
             if busy(found[0]["id"]):
@@ -97,8 +104,8 @@ def fake(method: str, url: str, data: bytes | None) -> bytes:
     if method == "POST" and path == "/droplets":
         state["next_id"] = state.get("next_id", 9000) + 1
         droplet = {"id": state["next_id"], "name": body["name"], "tags": body["tags"],
-                   "status": "new", "created_at": state["now"], "region": {"slug": body["region"]},
-                   **state.get("make_pending", {})}
+                   "status": "active", "new": 1, "created_at": state["now"],
+                   "region": {"slug": body["region"]}, **state.get("make_pending", {})}
         droplets.append(droplet)
         state.setdefault("made", []).append(body)
         return answer(202, {"droplet": shown(droplet)})
