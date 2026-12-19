@@ -2010,6 +2010,33 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     await closed(device);
   });
 
+  it("fails a resume, named, whose copy the owner's files hold newer, its row only marked and " +
+     "its folder read-only; once writable, the resume recalls the newer", async () => {
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
+    newSession("c-1");
+    const { device } = await runner();
+    device.link(true);
+    expect((await ran(device, vendor(RUN, { prompt: "first" }))).end).toEqual({ exit_code: 0 });
+    doors.files.set(owners("c-1"), { version: 1000, text: "first\nelsewhere\n" });
+    const copy = inHome(vendorHome(), "c-1");
+    const undo = unremovable(dirname(copy));
+    try {
+      const { events, end } = await ran(device, vendor(RUN2, { session_id: "c-1",
+                                                               prompt: "second" }));
+      const error = events.find((event) => event["type"] === "ta.runner_error");
+      expect([end, events.some((event) => event["type"] === "recalled"),
+              readFileSync(copy, "utf8")]).toEqual([{ exit_code: 1 }, false, "first\n"]);
+      expect(error?.["message"]).toContain("session c-1 is not resumed");
+      expect(error?.["message"]).toContain(copy);
+    } finally {
+      undo();
+    }
+    const again = await ran(device, vendor(RUN3, { session_id: "c-1", prompt: "third" }));
+    expect([again.end, recalled(again.events), doors.files.get(owners("c-1"))?.text])
+      .toEqual([{ exit_code: 0 }, "first\nelsewhere\n", "first\nelsewhere\nthird\n"]);
+    await closed(device);
+  });
+
   it("never replaces a home's copy holding changes of its own, sent as a conflict copy",
      async () => {
     installFake(layout, "claude-code", CLAUDE_SESSIONS);

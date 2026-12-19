@@ -1957,4 +1957,60 @@ out.push(fs.readFileSync(file("other"), "utf8"));`);
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  // Gemini's folder markers sit outside its copy's folder (`session_folder.markers`): one its
+  // user may not write leaves no copy placed, so its row stays as the copy does. The home's
+  // registry gives the working folder its own id, so the markers claim it (`folderMarks`).
+  it("of Gemini, its row marked unread and its marker's folder read-only: a resume fails, " +
+     "naming the marker, with nothing placed; once writable, the copy and markers go in",
+     async () => {
+    const root = mkdtempSync(join(tmpdir(), "ta-sync-user-"));
+    const sid = "0a1b2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d";
+    const chats = ".gemini/tmp/other-proj/chats";
+    const rel = `${chats}/session-2026-11-22T10-00-0a1b2c3d.jsonl`;
+    const owned = `.gemini/tmp/ws/chats/${rel.split("/").at(-1)!}`;
+    const owner = `/workspace/.sessions/owner/gemini/${owned}`;
+    const marker = ".gemini/history/other-proj";
+    try {
+      mkdirSync(join(root, "home", chats), { recursive: true });
+      mkdirSync(join(root, "home", marker), { recursive: true });
+      writeFileSync(join(root, "home", rel), "old");
+      writeFileSync(join(root, "home", ".gemini/projects.json"),
+                    JSON.stringify({ projects: { [join(root, "ws")]: "other-proj" } }));
+      const ran = asTheUser(root, [], `const fs = await import("node:fs");
+const gemini = served().get("gemini");
+fs.chmodSync(root + "/home/${marker}", 0o555);
+const took = [];
+const door = (run) => ({
+  fetch: async (have) => {
+    const at = root + "/sync/in/" + run + "/gemini/${owned}";
+    fs.mkdirSync(at.slice(0, at.lastIndexOf("/")), { recursive: true });
+    fs.writeFileSync(at, "newer");
+    return { cursor: 2,
+             fetched: [{ path: "${owner}", against: { version: 2, sha256: have["${owner}"] },
+                         got: { version: 3, size: 5, sha256: "${sha("newer")}" } }] };
+  },
+  took: async (each) => { took.push(each.map((one) => one.path)); },
+  known: async (paths) => Object.fromEntries(
+    paths.map((each) => [each, { sha256: "${sha("old")}", unread: true }])),
+});
+const resume = (run) => storeResume(layout, run, gemini, "owner", "${sid}", root + "/ws",
+                                    home("home"), null, door(run));
+const copy = () => fs.readFileSync(root + "/home/${rel}", "utf8");
+const marks = () => [".gemini/tmp", ".gemini/history"].map((dir) =>
+  fs.readFileSync(root + "/home/" + dir + "/other-proj/.project_root", "utf8"));
+const leftAlone = () => fs.existsSync(root + "/home/.gemini/tmp/other-proj/.project_root");
+const failed = await resume("r1").then(() => "resumed", (error) => error.message);
+out.push(failed.startsWith("session ${sid} is not resumed: ")
+         && failed.includes(root + "/home/${marker}/.project_root"), copy(), [...took],
+         leftAlone());
+fs.chmodSync(root + "/home/${marker}", 0o755);
+await resume("r2");
+out.push(copy(), [...took], marks());`);
+      expect(ran).toEqual([true, "old", [], true, "newer", [[owner]],
+                           [join(root, "ws"), join(root, "ws")]]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

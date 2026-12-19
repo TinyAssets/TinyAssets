@@ -1281,24 +1281,30 @@ function owned(rec: Served, home: SessionHome, copies: ReadonlyMap<string, Hashe
  * the CLI would write claiming its id for `folder` (`folderMarks`), so it reads them there.
  * The one place a resume writes a session's copy into a home. A write its user is refused
  * (`refusal`: a run made the folder read-only) fails the resume, naming the session and the
- * path, no mode changed: what the home holds there is not the session's latest, and its CLI
- * would resume it as if it were, a staging then sending its turns over the newer
- * (`device-sync.md`'s trace 1).
+ * path refused, no mode changed: what the home holds there is not the session's latest, and
+ * its CLI would resume it as if it were, a staging then sending its turns over the newer
+ * (`device-sync.md`'s trace 1). The markers, which can sit in another folder (Gemini's
+ * `history/<id>/`), are written before the copy, so a refused write places no copy: the home
+ * holds what it held, and its row is not moved. A marker left alone claims only what the
+ * copy's would.
  */
 function placeIn(session: string, rec: Served, home: SessionHome, folder: string, rel: string,
                  bytes: Uint8Array): void {
-  const at = join(home.dir, rel);
+  const writes = [...folderMarks(rec, home.dir, folder, rel)
+    .map((mark) => [mark, new TextEncoder().encode(resolve(folder))] as const),
+                  [join(home.dir, rel), bytes] as const];
+  let writing = home.dir;
   try {
     safeDirs("/", home.dir, 0o700);
-    safeWrite(home.dir, at, bytes, 0o600);
-    for (const mark of folderMarks(rec, home.dir, folder, rel)) {
-      safeWrite(home.dir, mark, new TextEncoder().encode(resolve(folder)), 0o600);
+    for (const [at, content] of writes) {
+      writing = at;
+      safeWrite(home.dir, at, content, 0o600);
     }
   } catch (error) {
     if (!refusal(error)) {
       throw error;
     }
-    throw new Error(`session ${session} is not resumed: its user may not write ${at} ` +
+    throw new Error(`session ${session} is not resumed: its user may not write ${writing} ` +
                     `(${(error as NodeJS.ErrnoException).code}), a folder of it read-only, ` +
                     "so its latest copy may not go where its CLI reads it, and the copy there " +
                     "is not resumed in its place; once that folder is writable, a resume puts " +
@@ -1319,8 +1325,9 @@ function placeIn(session: string, rec: Served, home: SessionHome, folder: string
  * A copy its user may not remove (a run made its folder read-only) stays, its row unmoved, and
  * is returned to be told (`Left`); its hash is kept (`letGo`), as `gather`'s and a staging's
  * are, so no later resume or staging takes it for a run's change, and each tries it again.
- * One whose row moved on since is fetched over, and where its folder is read-only that
- * write fails the resume, naming it (`placeIn`).
+ * Once the owner's files hold a newer version of it (its row moved on, or marked unread), a
+ * resume fetches that over it, and where its folder is read-only that write fails the
+ * resume, naming it (`placeIn`).
  */
 export async function storeResume(layout: Layout, run: string, rec: Served, authority: string,
                                   session: string | null, folder: string, home: SessionHome,

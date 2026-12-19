@@ -54,8 +54,10 @@ its folder is read-only: that write now fails the resume naming the session and 
   a resume puts the owner's version of a session where its CLI reads it by `placeIn`
   (`storeResume`, `gather`), whose `safeStream` makes a temp file beside the copy and renames
   it over. A folder a run made read-only refuses the temp file, so the resume threw its raw
-  `EACCES` or `EPERM`, naming only the temp file. It is reached once a copy let go falls
-  behind its row (design point 5 fetches over it). The CLI resumes whatever its home holds,
+  `EACCES` or `EPERM`, naming only the temp file. It is reached once the owner's files hold
+  a newer version of a copy left, its row moved on or only marked unread: `fetchSessions`
+  fetches over a held copy whose row is marked, and design point 5 over a let-go copy behind
+  its row. The CLI resumes whatever its home holds,
   and a stale copy resumed gains the run's turns, so its staging sends it against the newer
   row (trace 1): a resume may never go on from it. Considered: one rule for every write into
   a home a run can make read-only, told and left, the workspace's (`fetchInto`, `theirs`'
@@ -119,12 +121,13 @@ its folder is read-only: that write now fails the resume naming the session and 
    sync-out (its row marked), so it is told at each sync-out until it can be put there. Nothing
    throws for it at any of them. A session's copy left keeps its row as it was, so each later
    staging (a stale copy, marked) or resume (a copy gone from the owner's files, its row still
-   marked) tries it again and tells it while refused. A resume reads the copy left while its
-   row has not moved on, as its CLI reads any copy in its home: a turn the run adds is sent,
-   so the owner's files hold that conversation again; one it adds none to is tried again by
-   that run's staging. Once its row has moved on, a resume in its home fetches the owner's
-   version over it, and while its folder is read-only that fails the resume, named (point 6),
-   at every resume until the folder is writable. A copy left in
+   marked) tries it again and tells it while refused. A resume reads the copy left while the
+   owner's files hold no newer version of it, as its CLI reads any copy in its home: a turn
+   the run adds is sent, so the owner's files hold that conversation again; one it adds none
+   to is tried again by that run's staging. Once they hold a newer version (its row moved on,
+   or only marked unread), a resume in its home fetches that over it, and while its folder is
+   read-only that fails the resume, named (point 6), at every resume until the folder is
+   writable. A copy left in
    the other home (`gather`) holds nothing of its own (design point 5), so a staging never
    sends it and lets it go again, and the next resume never moves it and lets it go again,
    whatever the row has become since.
