@@ -103,8 +103,8 @@ its folder is read-only: that write now fails the resume naming the session and 
    `reportUnremoved`, which `reportSync` (sync-out) and each place's callers of sync-in, the
    resume and the staging call: the sandbox's sync agent prints sync-in's `Unremoved` (it
    printed `{ ok: true }`) and the runner tells it and the root's `storeResume` and
-   `stageSessions` (`runner.ts:1695`, `:1710`, `:1857`); the device tells its own
-   (`desktop/runner/run.ts:737`, `:639`, `:717`). The app says it (`doors/app/view.js`):
+   `stageSessions` (`runner.ts` `runCommand`); the device tells its own (`desktop/runner/run.ts`
+   `#syncIn`, `#resume`, `#stage`). The app says it (`doors/app/view.js`):
    where the run ran, the sync tried to remove these paths and may not, something there it may
    not remove stays as it was, the run went on, a conversation resumed from one goes on from
    it while the owner's files hold no newer version of it, and once they do its resume fails,
