@@ -1051,8 +1051,12 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     `untangle/packages`: the format and install by copy, done (`packages.md`); 8, the template
     picker, done (`untangle/template-picker`, `template-picker.md`); "published by any owner",
     one owner's package found and installed by another through the postmaster
-    (`postmaster.md`), owed on its package-directory line (`untangle/package-directory`,
-    through the postmaster's Worker, landed in `untangle/postmaster-worker`).
+    (`postmaster.md`): its publisher's half landed (`untangle/package-directory`,
+    `package-directory.md`); the rest is owed on the line below.
+  - [ ] 9, its rest: one owner's published package installed by another, through the sender's
+    half of the postmaster (a queue ring and an outbox, `postmaster-worker.md`'s Owed line), the
+    copy landing whole, verbatim and the installer's own (`untangle/package-directory-2`,
+    `package-directory.md`).
   - [x] 10. Code mode off by default until H2 passes (§5; `untangle/codemode-off`): the owner's
     switch off by default, `code` withheld and refused saying why (`codemode-off.md`).
   - [ ] 11. Fact 15: each retention an owner setting, off keeping forever, or a ceiling with its
