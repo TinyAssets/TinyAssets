@@ -21,10 +21,10 @@
  * binding alone. None changes an owner, a caller or a kind but that sign-out's. Each door that
  * takes no binding (`UNBOUND_DOORS`) is reached only through what names its owner for it,
  * checked here, and by no bound stub: `pairCode` a pairing code's routing MAC
- * (`devicePairClaim`, the code's hash fixed), `sandboxBilledBy` E2B's sealed route
- * (`sandboxBilled`, its authority the route's) and `sandboxRungBy` a message of the ring
- * queue's batch, which only the sandbox Worker puts (`sandboxRung`); each calls its one door
- * and hands no object, so no bare owner name reaches one (`unbound-doors.md`).
+ * (`devicePairClaim` and `devicePairCancel`, the code's hash fixed), `sandboxBilledBy` E2B's
+ * sealed route (`sandboxBilled`, its authority the route's) and `sandboxRungBy` a message of
+ * the ring queue's batch, which only the sandbox Worker puts (`sandboxRung`); each calls only
+ * its own doors and hands no object, so no bare owner name reaches one (`unbound-doors.md`).
  * `mcpOrigin`, `localOrigin`, `installationOf`, `mcpClient`, `ownerOf` and `deviceToken` read
  * a credential's parts, and `sandboxTokenOf` verifies a sandbox's token under the routing
  * keyring, which only the binder reads and with which it mints nothing; and `socketRequest` and `deviceSocketRequest` build a socket request
@@ -62,7 +62,7 @@ import { DEVICE_SOCKET_URL } from "../../contract/src/device";
 import { principal } from "../../contract/src/text";
 
 import type { Vendor } from "../../contract/src/apps";
-import { LEASE_LIVED, openRoute, verifyToken } from "../../contract/src/routing-mac";
+import { ROW_LIVED, openRoute, verifyToken } from "../../contract/src/routing-mac";
 
 import { firstPartyClient, foreignIssuers, ISSUER, ownerIssuer,
 } from "./config";
@@ -360,30 +360,32 @@ export function deviceSocketRequest({ binding }: Bound): Request {
 /** What a device's poll claims its pairing with, beside the code (`pairCode`). */
 export interface PairClaim {
   readonly key_id: string;
-  /** A helper's proof over the pairing's code hash (`claimMessage`), as its poll sent it. */
-  readonly proof?: unknown;
+  /** Its key's proof over the pairing's code hash (`claimMessage`), as its poll sent it. */
+  readonly proof: unknown;
 }
 
 /**
- * A device's pairing code, as its poll presents it (`device.ts`): a routing-MAC token of the
- * `pair` kind, which only the owner's own object mints, verified here before any object is
- * reached; the owner it names, and its claim: that owner's `devicePairClaim` with the code's
- * secret's hash, which only the object can check against its pairing's row, fixed here. A
- * claim grants: once the owner approved the pairing, it makes the presented key that owner's
- * device (its `devices` row, which a `device` binding later acts by), so nothing but the
- * code's MAC reaches it. Null for anything else, and for one past its time.
+ * A device's pairing code, as its poll or its cancel presents it (`device.ts`): a routing-MAC
+ * token of the `pair` kind, which only the owner's own object mints, with no expiry of its own
+ * (`ROW_LIVED`: it lives while its pairing's row stands), verified here before any object is
+ * reached; the owner it names, its claim and its cancel: that owner's `devicePairClaim` and
+ * `devicePairCancel` with the code's secret's hash, which only the object can check against its
+ * pairing's row, fixed here. A claim grants: once the owner approved the pairing, it makes the
+ * presented key that owner's device (its `devices` row, which a `device` binding later acts
+ * by), so nothing but the code's MAC reaches it. Null for anything else.
  */
 export function pairCode(env: DoorsEnv, code: unknown):
-    { owner: string; claim: (claim: PairClaim) => Promise<DoorAnswer<"devicePairClaim">> } |
-    "expired" | null {
+    { owner: string; claim: (claim: PairClaim) => Promise<DoorAnswer<"devicePairClaim">>;
+      cancel: () => Promise<DoorAnswer<"devicePairCancel">> } | null {
   const parsed = verifyToken(env.ROUTING_KEYRING, "pair", code);
-  if (parsed === null || parsed.expires === LEASE_LIVED) {
+  if (parsed === null || parsed.expires !== ROW_LIVED) {
     return null;
   }
-  return parsed.expires <= Date.now() / 1000 ? "expired" : {
+  const stub = () => env.OWNER.getByName(parsed.owner);
+  return {
     owner: parsed.owner,
-    claim: ({ key_id, proof }) => env.OWNER.getByName(parsed.owner).devicePairClaim({
-      code: parsed.hash, key_id, ...proof === undefined ? {} : { proof } }),
+    claim: ({ key_id, proof }) => stub().devicePairClaim({ code: parsed.hash, key_id, proof }),
+    cancel: () => stub().devicePairCancel({ code: parsed.hash }),
   };
 }
 
@@ -574,7 +576,7 @@ export function bindSignOut(env: DoorsEnv, given: Bound, grantId: string): Bound
  */
 export function bindTicket(env: DoorsEnv, ticket: string): { bound: Bound; hash: string } | null {
   const parsed = verifyToken(env.ROUTING_KEYRING, "socket", ticket);
-  if (parsed === null || parsed.expires === LEASE_LIVED || parsed.expires <= Date.now() / 1000) {
+  if (parsed === null || parsed.expires === ROW_LIVED || parsed.expires <= Date.now() / 1000) {
     return null;
   }
   return { bound: bound(env, "account", { owner: parsed.owner, origin: null }),

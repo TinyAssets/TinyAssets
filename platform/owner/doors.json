@@ -130,6 +130,7 @@
     { "door": "devicePairAnswer", "caller": "session", "rule": "device_pair",
       "action": "answer a device's pairing", "handler": "devices", "gate": "door" },
     { "door": "devicePairClaim", "handler": "devices", "gate": "units" },
+    { "door": "devicePairCancel", "handler": "devices", "gate": "units" },
     { "door": "deviceRevoke", "caller": "owner", "action": "revoke a device", "handler": "devices",
       "gate": "units" },
     { "door": "deviceReport", "caller": "device", "action": "report a device's runs and sign-ins",

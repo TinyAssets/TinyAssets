@@ -4,12 +4,19 @@
  * door (`contract/src/device.ts`).
  *
  * - **Pairing** is RFC 8628's flow on the owner's own sign-in. The app asks (`devices/pair`,
- *   on its first-party token), naming this computer and its system; shows the user code and
- *   where to approve it, and opens the owner's browser on the owner app's page with the code
+ *   on its first-party token), naming this computer, its system and a key it holds: the
+ *   helper's, or one the app makes for this pairing alone and holds in memory, whose proof
+ *   claims it, so a copy of its code claims nothing. It shows the user code and where to
+ *   approve it, and opens the owner's browser on the owner app's page with the code
  *   (`verification_uri_complete`), where the owner approves it in their own session. It
  *   polls the doors' `DEVICE_TOKEN_PATH` as the contract's `devicePoll` does (§3.5), a poll
  *   with no answer in `POLL_TIMEOUT_S` one that failed, until it is handed the device's key,
- *   or the owner refuses, or the code lapses.
+ *   or the owner refuses it, or it is gone (withdrawn, or a newer one took its slot).
+ * - **The pairing asked** has no life of its own at the doors, so the app ends it there
+ *   (`DEVICE_CANCEL_PATH`) once it is done with it, by its device code, which it keeps in its
+ *   own data from the ask on (the code claims nothing without the key): as its pairing ends,
+ *   however it ends; at the app's next start, for one a quit or a crash left; and before it
+ *   asks another, which waits until the doors take the cancel.
  * - **The key** is kept where its store keeps it (`store.ts`): by the protected install's
  *   helper, root's alone, where one runs; else only in the operating system's keychain
  *   (`keychain.ts`), as the sign-in is: a computer with neither cannot be paired, since a key
@@ -31,14 +38,19 @@
  *   computer this account no longer has is forgotten; doors that cannot be reached leave it
  *   paired, and the refusal is the caller's to show.
  */
+import { generateKeyPairSync, type KeyObject, sign } from "node:crypto";
 import { EventEmitter } from "node:events";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 
 import { net, shell } from "electron";
 
-import { DEVICE_TOKEN_PATH, devicePoll, PAIR_STATES } from "../../contract/src/device.ts";
+import {
+  claimMessage, DEVICE_CANCEL_PATH, DEVICE_TOKEN_PATH, devicePoll, PAIR_STATES,
+} from "../../contract/src/device.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
 import { KEY_NAME_MAX } from "../../contract/src/limits.ts";
+import { heldTokenHash } from "../../contract/src/routing-mac.ts";
 import { DEVICE_OS } from "../install/system.ts";
 import type { InstallState } from "../../contract/src/device.ts";
 import { type Owner, Refused } from "./account.ts";
@@ -71,7 +83,6 @@ interface Asked {
   readonly user_code: string;
   readonly verification_uri: string;
   readonly verification_uri_complete: string;
-  readonly expires_in: number;
   readonly interval: number;
 }
 
@@ -98,6 +109,36 @@ export type PairingView =
 
 
 const TOKEN_URL = `${ORIGIN}${DEVICE_TOKEN_PATH}`;
+const CANCEL_URL = `${ORIGIN}${DEVICE_CANCEL_PATH}`;
+
+/** What the window says when the doors could not end the pairing this app asked last. */
+export const NOT_ENDED = "TinyAssets could not be reached to end this computer's last " +
+  "pairing, so it asks no other yet. Try again.";
+
+/**
+ * The pairing whose device code `file` keeps ended at the doors (`DEVICE_CANCEL_PATH`), and
+ * the file gone: answered `200` whether it stood or not, and `invalid_grant` for a code that
+ * names none. Any other answer, or none, throws, and the file stays for the next try.
+ */
+async function ended(file: string): Promise<void> {
+  let code: string;
+  try {
+    code = await readFile(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return;
+    }
+    throw error;
+  }
+  const answer = await net.fetch(CANCEL_URL, {
+    method: "POST", body: JSON.stringify({ device_code: code }),
+    headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(POLL_TIMEOUT_S * 1000) });
+  if (!answer.ok && (await json(answer))?.["error"] !== "invalid_grant") {
+    throw new Error(`the doors answered its cancel ${answer.status}`);
+  }
+  await rm(file, { force: true });
+}
 
 function isDevice(value: unknown): value is Omit<Device, "claimed_at"> {
   const given = value as Partial<Device> | null;
@@ -144,13 +185,18 @@ interface Paired {
   mine: number | null;
 }
 
-const LAPSED = "The code lapsed before it was approved. Pair again.";
+const GONE = "The pairing ended before it was approved: it was withdrawn in TinyAssets, or " +
+  "a newer one took its place. Pair again.";
 
 export class Pairing extends EventEmitter<{ changed: [] }> {
   /** Whether this computer has a keychain, or a helper, to keep a device key in. */
   readonly keychain: boolean;
   readonly #owner: Owner;
   readonly #store: DeviceStore;
+  /** Where the device code of the pairing this app asked is kept until it is ended. */
+  readonly #asking: string;
+  /** The ending of the pairing kept in `#asking` under way, each after the one before. */
+  #ending: Promise<void> = Promise.resolve();
   #paired: Paired | null = null;
   #asked: Asked | null = null;
   #cancel: AbortController | null = null;
@@ -158,11 +204,12 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   #said: string | null;
   /** The pairing from before the protected install this computer's next pairing replaces. */
   #replacing: Replacing | null;
-  private constructor(owner: Owner, store: DeviceStore, keychain: boolean, device: Device | null,
-                      said: string | null, replacing: Replacing | null) {
+  private constructor(owner: Owner, store: DeviceStore, asking: string, keychain: boolean,
+                      device: Device | null, said: string | null, replacing: Replacing | null) {
     super();
     this.#owner = owner;
     this.#store = store;
+    this.#asking = asking;
     this.keychain = keychain;
     this.#said = said;
     this.#replacing = replacing;
@@ -172,24 +219,46 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   }
 
   /**
-   * This computer's pairing kept in `store`, its link opened if it is paired; `replacing`, a
-   * pairing the keychain kept from before the protected install, which the next pairing
-   * replaces.
+   * This computer's pairing kept in `store`, its link opened if it is paired; `asking`, the
+   * file a pairing this app asks is kept in until it is ended, and one a quit or a crash left
+   * there ended at the doors now; `replacing`, a pairing the keychain kept from before the
+   * protected install, which the next pairing replaces.
    */
-  static async open(store: DeviceStore, owner: Owner, replacing: Replacing | null = null):
-      Promise<Pairing> {
+  static async open(store: DeviceStore, owner: Owner, asking: string,
+                    replacing: Replacing | null = null): Promise<Pairing> {
+    const pairing = await Pairing.#opened(store, owner, asking, replacing);
+    void pairing.#end();
+    return pairing;
+  }
+
+  static async #opened(store: DeviceStore, owner: Owner, asking: string,
+                       replacing: Replacing | null): Promise<Pairing> {
     if (!await store.can()) {
-      return new Pairing(owner, store, false, null, null, null);
+      return new Pairing(owner, store, asking, false, null, null, null);
     }
     const device = await store.open();
     if (device === null) {
-      return new Pairing(owner, store, true, null, null, replacing);
+      return new Pairing(owner, store, asking, true, null, null, replacing);
     }
     if (device === "unreadable") {
       await store.forget();
-      return new Pairing(owner, store, true, null, FORGOTTEN, null);
+      return new Pairing(owner, store, asking, true, null, FORGOTTEN, null);
     }
-    return new Pairing(owner, store, true, device, null, null);
+    return new Pairing(owner, store, asking, true, device, null, null);
+  }
+
+  /**
+   * The pairing this app asked last ended at the doors, after any ending under way: what it
+   * waits on. Its failure is said in the app's output; the next start or ask tries again.
+   */
+  #end(): Promise<void> {
+    const end = this.#ending.catch(() => undefined).then(() => ended(this.#asking));
+    this.#ending = end;
+    end.catch((error: unknown) => {
+      console.error(`this computer's last pairing was not ended at the doors: ${
+        error instanceof Error ? error.message : String(error)}`);
+    });
+    return end;
   }
 
   /**
@@ -242,9 +311,10 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   }
 
   /**
-   * Pair this computer: ask, open the owner's browser on the code, and poll until the owner
-   * answers. Resolves once paired; a refusal, a lapse or a cancel is a `PairingFailed`. A
-   * pairing already under way, or a computer already paired, is left as it is.
+   * Pair this computer: end the pairing it asked last, ask, open the owner's browser on the
+   * code, and poll until the owner answers. Resolves once paired; a refusal, a pairing gone or
+   * a cancel is a `PairingFailed`. A pairing already under way, or a computer already paired,
+   * is left as it is. However it ends, its pairing is ended at the doors.
    */
   async pair(): Promise<void> {
     if (!this.keychain) {
@@ -259,14 +329,28 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     this.#cancel = cancel;
     const signIn = this.#owner.signIns;
     try {
+      try {
+        await this.#end();
+      } catch {
+        throw new PairingFailed(NOT_ENDED);
+      }
       const os = DEVICE_OS[process.platform] ?? process.platform;
-      // A helper's pairing names its key, and the pairing from before it replaces (§12).
+      // The key the pairing names, whose proof claims it: a helper's own, which then claims it
+      // itself, naming the pairing from before it, which it replaces (§12); else one made here
+      // for this pairing alone, held in memory until it ends.
+      const helped = this.#store.claim !== undefined;
       const helperKey = this.#store.helperKey();
-      const replacing = helperKey === null ? null : this.#replacing;
+      if (helped && helperKey === null) {
+        throw new PairingFailed("The protected copy has not said its key yet. Try again.");
+      }
+      const own = helped ? null : generateKeyPairSync("ed25519");
+      const replacing = helped ? this.#replacing : null;
       const asked = await this.#owner.read<Asked>("devices/pair", {
         name: hostname().slice(0, KEY_NAME_MAX), os,
-        ...helperKey === null ? {} : { helper_key: helperKey },
+        key: helperKey ?? own!.publicKey.export({ format: "jwk" }).x!,
+        ...helped ? { helper: true } : {},
         ...replacing === null ? {} : { replaces: replacing.device_id } });
+      await writeFile(this.#asking, asked.device_code, { mode: 0o600 });
       this.#asked = asked;
       this.emit("changed");
       try {
@@ -277,8 +361,8 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
                               `${asked.verification_uri} and approve the code ` +
                               `${asked.user_code} there.`);
       }
-      const device = this.#store.claim === undefined ? await this.#poll(asked, cancel.signal)
-        : await claimed(this.#store.claim(asked), cancel.signal);
+      const device = own !== null ? await this.#poll(asked, own.privateKey, cancel.signal)
+        : await claimed(this.#store.claim!(asked), cancel.signal);
       this.#attach(device, await this.#store.keep(device), signIn);
       if (replacing !== null) {
         // Its old key opens nothing now: the keychain's copy goes too.
@@ -291,6 +375,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
       this.#asked = null;
       this.#cancel = null;
       this.emit("changed");
+      void this.#end().catch(() => undefined);
     }
   }
 
@@ -352,13 +437,21 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     return false;
   }
 
-  /** The device's poll (`devicePoll`), on Chromium's network, until it is answered. */
-  async #poll(asked: Asked, signal: AbortSignal): Promise<Device> {
+  /**
+   * The device's poll (`devicePoll`), on Chromium's network, each with `key`'s proof over its
+   * pairing's code hash, until it is answered.
+   */
+  async #poll(asked: Asked, key: KeyObject, signal: AbortSignal): Promise<Device> {
     let ok = false;
     let status = 0;
+    const hash = heldTokenHash(asked.device_code);
+    if (hash === null) {
+      throw new PairingFailed("TinyAssets answered a pairing code that is not one.");
+    }
+    const proof = sign(null, Buffer.from(claimMessage(hash)), key).toString("base64url");
     const body = await devicePoll("this computer's", asked, async () => {
       const answer = await net.fetch(TOKEN_URL, {
-        method: "POST", body: JSON.stringify({ device_code: asked.device_code }),
+        method: "POST", body: JSON.stringify({ device_code: asked.device_code, proof }),
         headers: { "Content-Type": "application/json" },
         signal: AbortSignal.any([signal, AbortSignal.timeout(POLL_TIMEOUT_S * 1000)]) });
       ({ ok, status } = answer);
@@ -371,7 +464,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     const error = body["error"];
     throw new PairingFailed(error === PAIR_STATES.denied
       ? "The pairing was refused in TinyAssets."
-      : error === PAIR_STATES.expired ? LAPSED
+      : error === PAIR_STATES.expired ? GONE
         : `TinyAssets refused the pairing: ${typeof error === "string" ? error
           : `status ${status}`}.`);
   }

@@ -2018,15 +2018,18 @@ const CONFINED_SAID = Object.freeze({
 });
 
 /**
- * The owner's paired computers and the pairings waiting for an answer. A pairing is the
- * desktop app's, and its code is shown here beside what it named itself, so the owner pairs
- * only the computer in front of them (RFC 8628 §5.4). `arg` is the code the desktop app's link
- * carries, which picks its pairing out.
+ * The owner's paired computers and every pairing not yet claimed: those waiting for an answer,
+ * and those approved that their computer has yet to claim, which the owner can withdraw. A
+ * pairing is the desktop app's, and its code is shown here beside what it named itself, so the
+ * owner pairs only the computer in front of them (RFC 8628 §5.4). `arg` is the code the
+ * desktop app's link carries, which picks its pairing out.
  */
 async function devices(arg = null) {
   const turn = turnOf("devices", arg);
-  const { devices: paired, pairings } = await call("devices");
-  const drawn = JSON.stringify([arg, paired, pairings]);
+  const { devices: paired, pairings: all } = await call("devices");
+  const drawn = JSON.stringify([arg, paired, all]);
+  const pairings = all.filter((p) => p.state === "pending");
+  const approved = all.filter((p) => p.state === "approved");
   if (drawn === SETTLING.shown && turn === RENDER.turn) {
     // Read again and found as painted: nothing is painted over what the owner has open.
     waitAgain(paired);
@@ -2078,6 +2081,18 @@ async function devices(arg = null) {
                say(w`Refused ${p.name}.`);
                await redraw("devices");
              }, report, { class: "danger" }))))),
+       approved.length === 0 ? null : h("section", {},
+         h("h2", {}, w`Approved, not yet claimed`),
+         h("ul", {}, approved.map((p) => h("li", {},
+           w`You approved `, h("b", {}, p.name), [w` (${SYSTEMS[p.os] ?? p.os}) with the code `],
+           h("code", {}, p.user_code), w` `, h("small", {}, w`asked ${when(p.created_at)}`),
+           h("p", { class: "muted" }, [w`It pairs when that computer next asks. If it never `,
+             w`will, withdraw it.`]),
+           action(w`Withdraw`, async () => {
+             await call("devices/answer", { user_code: p.user_code, approve: false });
+             say(w`Withdrew ${p.name}'s pairing.`);
+             await redraw("devices");
+           }, report, { class: "danger" }))))),
        h("section", {},
          h("h2", {}, w`Paired`),
          paired.length === 0 ? h("p", { class: "muted" }, w`No computer is paired.`)

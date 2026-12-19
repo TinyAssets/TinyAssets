@@ -185,7 +185,8 @@ export interface DoorRequests {
   readonly devicePair: {
     readonly name: string;
     readonly os: string;
-    readonly helper_key?: string;
+    readonly key: string;
+    readonly helper?: boolean;
     readonly replaces?: string;
   };
   readonly devicePairAnswer: { readonly user_code: string; readonly approve: boolean };
@@ -430,7 +431,6 @@ export interface DoorAnswers {
   readonly devicePair: {
     readonly device_code: string;
     readonly user_code: string;
-    readonly expires_at: number;
     readonly interval: number;
   };
   readonly deviceList: {

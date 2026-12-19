@@ -290,9 +290,9 @@ const NETWORK_SITES: readonly Site[] = Object.freeze([
             "runtime's, called and passed to each bounded read" },
   // A computer's app: Electron's main process.
   { file: "desktop/app/account.ts", count: 1, reason: "the app's calls to its doors' API" },
-  { file: "desktop/app/pairing.ts", count: 2,
-    reason: "the device code's verification page, opened in the owner's browser, and its " +
-            "token's poll" },
+  { file: "desktop/app/pairing.ts", count: 3,
+    reason: "the device code's verification page, opened in the owner's browser, its " +
+            "token's poll, and its cancel" },
   { file: "desktop/app/signin.ts", count: 2,
     reason: "the authorize page, opened in the owner's browser, and the token exchange" },
   { file: "desktop/app/install.ts", count: 1,

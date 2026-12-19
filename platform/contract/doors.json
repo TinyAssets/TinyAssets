@@ -942,13 +942,15 @@
       "door": "devicePair", "class": "work", "capability": null,
       "args": {
         "refused": "invalid device request",
-        "required": { "name": { "type": "string" }, "os": { "type": "string" } },
-        "optional": { "helper_key": { "type": "string" }, "replaces": { "type": "string" } }
+        "required": {
+          "name": { "type": "string" }, "os": { "type": "string" }, "key": { "type": "string" }
+        },
+        "optional": { "helper": { "type": "boolean" }, "replaces": { "type": "string" } }
       },
       "answer": {
         "required": {
           "device_code": { "type": "string" }, "user_code": { "type": "string" },
-          "expires_at": { "type": "integer" }, "interval": { "type": "integer" }
+          "interval": { "type": "integer" }
         },
         "optional": {}
       }
@@ -976,6 +978,9 @@
         "optional": { "device_id": { "type": "string" }, "name": { "type": "string" },
                       "replaced": { "type": "string" } }
       }
+    },
+    {
+      "door": "devicePairCancel", "class": null, "capability": null, "args": "loose"
     },
     {
       "door": "deviceRevoke", "class": "reduce", "capability": null,

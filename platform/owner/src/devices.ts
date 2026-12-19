@@ -3,14 +3,20 @@
  * pairing by a device code, their keys' rows, and their link, a hibernating socket a device.
  *
  * - **A pairing** (`devicePair`) is asked by the desktop app on the owner's first-party token:
- *   the device's name and system, a device code (a `pair` routing-MAC token naming this
- *   owner, of which only its secret's SHA-256 is kept) and a user code, both good for
- *   `PAIR_S`. The owner answers it in their own session (`devicePairAnswer`), seeing the name,
- *   the system and the code the device shows (RFC 8628 §5.4). The device polls with its
- *   device code (`devicePairClaim`, through the doors' token door): pending, too soon (its
- *   interval grows by `SLOW_DOWN_S`), denied, lapsed, or approved, when the doors' new key's
- *   id becomes the device's in the claim's unit and the pairing is gone. The key's secret is
- *   the doors' alone (its directory entry holds its hash, as an API key's: ADR-028).
+ *   the device's name and system, the key its device holds (`PAIRING_KEY`), a device code (a
+ *   `pair` routing-MAC token naming this owner, of which only its secret's SHA-256 is kept)
+ *   and a user code. It has no life of its own: its row is its codes' life
+ *   (`docs/decisions/untangle-2026-11/pairing-life.md`). The owner answers it in their own
+ *   session (`devicePairAnswer`), seeing the name, the system and the code the device shows
+ *   (RFC 8628 §5.4). The device polls with its device code and its key's proof
+ *   (`devicePairClaim`, through the doors' token door), so a copy of the code claims nothing:
+ *   pending, too soon (its interval grows by `SLOW_DOWN_S`, to `LINK_PING_S` at most), denied,
+ *   gone, or approved, when the doors' new key's id becomes the device's in the claim's unit
+ *   and the pairing is gone. Every pairing not claimed ends by an event the owner sees or the
+ *   device takes: the owner's withdrawal of it, pending or approved (each shown in the owner's
+ *   list); its device's cancel (`devicePairCancel`, through the doors' cancel door); a new
+ *   pairing past `MAX_PAIRINGS`, which takes the oldest one's slot; an erasure. The key's
+ *   secret is the doors' alone (its directory entry holds its hash, as an API key's: ADR-028).
  * - **A device's row** is its key: a call bound by the key (`device` binding) acts only while
  *   the row stands. A revoke (`deviceRevoke`) deletes the row, settles every live run at the
  *   device `unknown` (ADR-040 decision 7) and closes its socket `device_revoked`; the doors
@@ -24,17 +30,17 @@
  */
 import {
   type AttachedFrame, type CancelFrame, claimMessage, DEVICE_CLOSE, DEVICE_OSES, DEVICE_REVOKED,
-  DEVICE_SHAPE_HEADERS, DEVICE_SOCKET_URL, type DeviceCloseKind, type DeviceReport, HELPER_KEY,
-  helperFingerprint, helperFingerprintFile, helperSigned, type InstallState, reportMessage,
+  DEVICE_SHAPE_HEADERS, DEVICE_SOCKET_URL, type DeviceCloseKind, type DeviceReport,
+  helperFingerprint, helperFingerprintFile, keySigned, type InstallState, reportMessage,
   type ConfinedState,
   type LaunchFrame, LINK_PING,
-  LINK_PING_S, LINK_PRESENT_S, LINK_VERSION, newUserCode, PAIR_INTERVAL_S, PAIR_S, PAIR_STATES,
-  shownUserCode, type SigninCheckFrame, SLOW_DOWN_S, userCodeOf,
+  LINK_PING_S, LINK_PRESENT_S, LINK_VERSION, newUserCode, PAIR_INTERVAL_S, PAIR_STATES,
+  PAIRING_KEY, shownUserCode, type SigninCheckFrame, SLOW_DOWN_S, userCodeOf,
 } from "../../contract/src/device";
 import { HEX16, HEX64 } from "../../contract/src/ids";
 import { KEY_NAME_MAX, MAX_DEVICES, MAX_PAIRINGS } from "../../contract/src/limits";
 import { Refusal } from "../../contract/src/refusal";
-import { mintToken } from "../../contract/src/routing-mac";
+import { mintToken, ROW_LIVED } from "../../contract/src/routing-mac";
 import { BINDING_HEADER, SOCKET_FAILED } from "../../contract/src/socket-shape";
 import { codePoints, isPrintable } from "../../contract/src/text";
 
@@ -52,11 +58,10 @@ import { type Connection, NOT_BINDER_SHAPE, type SocketKind, type Sockets } from
 const SEEN_INTERVAL_S = 60;
 
 export const TOO_MANY_DEVICES = `too many paired devices (${MAX_DEVICES}); remove one first`;
-export const TOO_MANY_PAIRINGS = "too many pairings in flight; let one finish first";
 export const NOT_PAIRING = "no pairing in flight has this code";
 export const NOT_DEVICE = "no paired device has this id";
-/** A claim whose proof is not its pairing's helper key's: only that helper claims it. */
-export const NOT_HELPERS_CLAIM = "this pairing is its helper's to claim, by its key's proof";
+/** A claim whose proof is not its pairing's key's: only the device holding that key claims it. */
+export const NOT_DEVICES_CLAIM = "this pairing is its device's to claim, by its key's proof";
 /** A helper-held device's report unsigned, or signed by another key: never taken. */
 export const NOT_HELPERS_REPORT = "this device's reports are its helper's, signed by its key";
 /**
@@ -92,13 +97,14 @@ export interface Device {
   readonly confined: ConfinedState | null;
 }
 
-/** A pairing in flight as the owner is shown it, to answer. */
+/** A pairing in flight as the owner is shown it, to answer or to withdraw. */
 export interface Pairing {
   readonly user_code: string;
   readonly name: string;
   readonly os: string;
   readonly created_at: number;
-  readonly expires_at: number;
+  /** Waiting for the owner's answer, or approved and waiting for its device's claim. */
+  readonly state: "pending" | "approved";
   /**
    * The fingerprint of the helper key it names (`helperFingerprint`), which the owner checks
    * against the one that computer shows before approving it; null when no helper asked it.
@@ -155,10 +161,11 @@ interface PairingRow {
   os: string;
   state: "pending" | "approved" | "denied";
   created_at: number;
-  expires_at: number;
   polled_at: number | null;
   interval: number;
-  helper_key: string | null;
+  key: string;
+  /** 1 when `key` is the protected install's helper's, which then signs the device's reports. */
+  helper: number;
   replaces: string | null;
 }
 
@@ -194,22 +201,19 @@ export class Devices {
 
   // -- pairings --------------------------------------------------------------------------
 
-  /** In a unit: the pairings past their time gone. */
-  #lapse(now: number): void {
-    this.#storage.sql.exec("DELETE FROM device_pairings WHERE expires_at <= ?", now);
-  }
-
   /**
-   * In a unit: a pairing in flight for the device code whose secret's hash is `code`, with a
-   * fresh user code unused by any other; refused past `MAX_PAIRINGS`. Its user code.
+   * In a unit: a pairing in flight for the device code whose secret's hash is `code`, naming
+   * the key its device holds, with a fresh user code unused by any other. Past `MAX_PAIRINGS`
+   * the oldest pairing not claimed gives way (its device then hears `expired_token`), never
+   * this one refused. Its user code.
    */
-  pair(code: string, name: string, os: string, now: number, expires: number,
-       helper: { readonly key: string; readonly replaces: string | null } | null): string {
-    this.#lapse(now);
+  pair(code: string, name: string, os: string, now: number, held: PairingKey): string {
     const sql = this.#storage.sql;
-    if (sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM device_pairings").one().n
-        >= MAX_PAIRINGS) {
-      throw new Refusal("refused", TOO_MANY_PAIRINGS);
+    const over = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM device_pairings").one().n
+      - MAX_PAIRINGS + 1;
+    if (over > 0) {
+      sql.exec("DELETE FROM device_pairings WHERE code IN (SELECT code FROM device_pairings " +
+                 "ORDER BY rowid LIMIT ?)", over);
     }
     let user = newUserCode();
     while (sql.exec("SELECT 1 FROM device_pairings WHERE user_code = ?", user).toArray()
@@ -217,40 +221,40 @@ export class Devices {
       user = newUserCode();
     }
     sql.exec("INSERT INTO device_pairings (code, user_code, name, os, state, created_at, " +
-               "expires_at, interval, helper_key, replaces) VALUES (?, ?, ?, ?, 'pending', ?, " +
-               "?, ?, ?, ?)",
-             code, user, name, os, now, expires, PAIR_INTERVAL_S, helper?.key ?? null,
-             helper?.replaces ?? null);
+               "interval, key, helper, replaces) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)",
+             code, user, name, os, now, PAIR_INTERVAL_S, held.key, held.helper ? 1 : 0,
+             held.replaces);
     return user;
   }
 
-  /** The pairings waiting for the owner's answer, oldest first. A read. */
-  pairings(now: number): Pairing[] {
+  /**
+   * Every pairing not claimed, oldest first: each waiting for the owner's answer, or approved
+   * and waiting for its device, which the owner may withdraw. A read.
+   */
+  pairings(): Pairing[] {
     return this.#storage.sql.exec<PairingRow & Record<string, SqlStorageValue>>(
-      "SELECT * FROM device_pairings WHERE state = 'pending' AND expires_at > ? " +
-        "ORDER BY created_at, user_code", now).toArray()
+      "SELECT * FROM device_pairings WHERE state IN ('pending', 'approved') " +
+        "ORDER BY rowid").toArray()
       .map((row) => ({ user_code: shownUserCode(row.user_code), name: row.name,
                        os: row.os, created_at: row.created_at,
-                       expires_at: row.expires_at,
-                       fingerprint: row.helper_key === null ? null
-                         : helperFingerprint(row.helper_key),
-                       fingerprint_file: row.helper_key === null ? null
-                         : helperFingerprintFile(row.os),
+                       state: row.state === "approved" ? "approved" : "pending",
+                       fingerprint: row.helper === 1 ? helperFingerprint(row.key) : null,
+                       fingerprint_file: row.helper === 1 ? helperFingerprintFile(row.os) : null,
                        replaces: row.replaces === null ? null : this.named(row.replaces) }));
   }
 
   /**
-   * In a unit, in the owner's session: the pairing of the user code `typed`, approved or
-   * denied. A code of no pairing waiting for an answer is not found.
+   * In a unit, in the owner's session: the pairing of the user code `typed`, approved while it
+   * waits for an answer, or denied while it is not claimed (a withdrawal of an approved one):
+   * its device hears `access_denied` at its next poll. A code of no such pairing is not found.
    */
-  answer(session: LiveSession, typed: unknown, approve: boolean, now: number): string {
+  answer(session: LiveSession, typed: unknown, approve: boolean): string {
     proven(session, "session");
     const user = userCodeOf(typed);
-    this.#lapse(now);
     const sql = this.#storage.sql;
     if (user === null || sql.exec(
-      "SELECT 1 FROM device_pairings WHERE user_code = ? AND state = 'pending'", user)
-      .toArray().length === 0) {
+      "SELECT 1 FROM device_pairings WHERE user_code = ? AND state IN ('pending', ?)", user,
+      approve ? "pending" : "approved").toArray().length === 0) {
       throw new Refusal("not_found", NOT_PAIRING);
     }
     if (approve && this.#count() >= MAX_DEVICES) {
@@ -262,17 +266,18 @@ export class Devices {
   }
 
   /**
-   * In a unit: a device's poll by its device code's hash `code`, which claims the key `keyId`
-   * once its pairing is approved (the key's row is the device's, and the pairing is gone).
-   * RFC 8628's answer otherwise: lapsed or unknown, denied (the pairing gone), pending, or
-   * polled sooner than its interval, which grows by `SLOW_DOWN_S`.
+   * In a unit: a device's poll by its device code's hash `code`, its key's proof already
+   * checked, which claims the key `keyId` once its pairing is approved (the key's row is the
+   * device's, and the pairing is gone). RFC 8628's answer otherwise: gone or unknown, denied
+   * (the pairing gone), pending, or polled sooner than its interval, which grows by
+   * `SLOW_DOWN_S` to `LINK_PING_S` at most, the device's own most (`devicePoll`), so a device
+   * that polls at its most is never held below it.
    */
   claim(code: string, keyId: string, now: number): Claimed {
     const sql = this.#storage.sql;
     const row = sql.exec<PairingRow & Record<string, SqlStorageValue>>(
       "SELECT * FROM device_pairings WHERE code = ?", code).toArray()[0];
-    if (row === undefined || row.expires_at <= now) {
-      sql.exec("DELETE FROM device_pairings WHERE code = ?", code);
+    if (row === undefined) {
       return { state: PAIR_STATES.expired };
     }
     if (row.state === "denied") {
@@ -281,8 +286,8 @@ export class Devices {
     }
     if (row.state === "pending") {
       const soon = row.polled_at !== null && now - row.polled_at < row.interval;
-      sql.exec("UPDATE device_pairings SET polled_at = ?, interval = interval + ? WHERE code = ?",
-               now, soon ? SLOW_DOWN_S : 0, code);
+      sql.exec("UPDATE device_pairings SET polled_at = ?, interval = MIN(interval + ?, ?) " +
+                 "WHERE code = ?", now, soon ? SLOW_DOWN_S : 0, LINK_PING_S, code);
       return { state: soon ? PAIR_STATES.slow : PAIR_STATES.pending };
     }
     if (this.#count() >= MAX_DEVICES) {
@@ -290,9 +295,8 @@ export class Devices {
     }
     sql.exec("INSERT INTO devices (key_id, name, os, paired_at) VALUES (?, ?, ?, ?)",
              keyId, row.name, row.os, Math.floor(now));
-    if (row.helper_key !== null) {
-      sql.exec("INSERT INTO device_helpers (key_id, helper_key) VALUES (?, ?)", keyId,
-               row.helper_key);
+    if (row.helper === 1) {
+      sql.exec("INSERT INTO device_helpers (key_id, helper_key) VALUES (?, ?)", keyId, row.key);
     }
     sql.exec("DELETE FROM device_pairings WHERE code = ?", code);
     return { state: "paired", device_id: keyId, name: row.name,
@@ -323,11 +327,19 @@ export class Devices {
       });
   }
 
-  /** The helper key the pairing of device code hash `code` names, if any. A read. */
+  /** The key the pairing of device code hash `code` names; null for no pairing. A read. */
   pairingKey(code: string): string | null {
-    return this.#storage.sql.exec<{ helper_key: string | null }>(
-      "SELECT helper_key FROM device_pairings WHERE code = ?", code).toArray()[0]?.helper_key
-      ?? null;
+    return this.#storage.sql.exec<{ key: string }>(
+      "SELECT key FROM device_pairings WHERE code = ?", code).toArray()[0]?.key ?? null;
+  }
+
+  /**
+   * In a unit: the pairing of device code hash `code` gone, its device's cancel. Whether it
+   * stood.
+   */
+  cancel(code: string): boolean {
+    return this.#storage.sql.exec("DELETE FROM device_pairings WHERE code = ? RETURNING code",
+                                  code).toArray().length === 1;
   }
 
   /** The key of device `id`'s helper, the one its reports are taken from; null for none. */
@@ -587,12 +599,14 @@ function close(connection: Connection, kind: DeviceCloseKind): void {
 
 // -- THE DOORS: the `devices` rows' handlers (`owner/doors.json`) ---------------------------
 
-/** A pairing's ask: what the device names itself. */
+/** A pairing's ask: what the device names itself, and the key it holds. */
 export interface PairRequest {
   readonly name: string;
   readonly os: string;
-  /** Its protected install's helper's public key, when the helper will claim it. */
-  readonly helper_key?: string;
+  /** The public half of the key its device holds, whose proof claims it (`PAIRING_KEY`). */
+  readonly key: string;
+  /** Whether `key` is its protected install's helper's, which then claims it. */
+  readonly helper?: boolean;
   /** The device this pairing replaces once claimed (its helper's), revoked then. */
   readonly replaces?: string;
 }
@@ -607,8 +621,13 @@ export interface AnswerRequest {
 export interface ClaimRequest {
   readonly code: string;
   readonly key_id: string;
-  /** The helper's signature over the pairing's code hash (`claimMessage`). */
+  /** Its pairing key's signature over the pairing's code hash (`claimMessage`); none refused. */
   readonly proof?: string;
+}
+
+/** A device's cancel of its pairing, through the doors: its device code's hash. */
+export interface CancelRequest {
+  readonly code: string;
 }
 
 /** What the `devices` doors reach: the devices, their link, the runs at them, the ring. */
@@ -628,20 +647,32 @@ export interface DevicesDoorNeeds extends Pick<DoorUnits, "door" | "sync">,
 export const REPORT_STALE = "conflict: this report answers a check of an attach that " +
   "is gone, or one answered already; answer the newest check";
 
+/** The key a pairing names, whether it is its helper's, and the device its claim replaces. */
+export interface PairingKey {
+  readonly key: string;
+  readonly helper: boolean;
+  readonly replaces: string | null;
+}
+
 /**
- * A pairing's helper: its key, and the device its claim replaces, which must be one of the
- * owner's standing devices; null when its helper did not ask. A replacement names its helper.
+ * A pairing's key: the public half of one its device holds, the helper's when `helper`, and
+ * the device its claim replaces, which must be one of the owner's standing devices. A
+ * replacement names its helper.
  */
-function helperOf(devices: Pick<Devices, "named">, os: string, key: unknown,
-                  replaces: unknown): { key: string; replaces: string | null } | null {
-  if (key === undefined) {
+function pairingKeyOf(devices: Pick<Devices, "named">, os: string, key: unknown,
+                      helper: unknown, replaces: unknown): PairingKey {
+  if (typeof key !== "string" || !PAIRING_KEY.test(key)) {
+    throw new Refusal("invalid", "a pairing's key is the 32 bytes of its public half, in " +
+                      "base64url");
+  }
+  if (helper !== undefined && typeof helper !== "boolean") {
+    throw new Refusal("invalid", "helper is true or false");
+  }
+  if (helper !== true) {
     if (replaces !== undefined) {
       throw new Refusal("invalid", "only a helper's pairing replaces a device");
     }
-    return null;
-  }
-  if (typeof key !== "string" || !HELPER_KEY.test(key)) {
-    throw new Refusal("invalid", "a helper's key is its 32 bytes in base64url");
+    return { key, helper: false, replaces: null };
   }
   // Only on a system whose protected copy keeps its key's fingerprint in a root-owned file,
   // which the approval page names for the owner to match it against.
@@ -649,13 +680,13 @@ function helperOf(devices: Pick<Devices, "named">, os: string, key: unknown,
     throw new Refusal("invalid", notHelpedOn(os));
   }
   if (replaces === undefined) {
-    return { key, replaces: null };
+    return { key, helper: true, replaces: null };
   }
   const replaced = deviceId(replaces);
   if (devices.named(replaced) === null) {
     throw new Refusal("not_found", NOT_DEVICE);
   }
-  return { key, replaces: replaced };
+  return { key, helper: true, replaces: replaced };
 }
 
 /**
@@ -685,49 +716,59 @@ function letGo(o: Pick<DevicesDoorNeeds, "notices">, device: string, now: number
   o.notices.state(SYNC_UNNAMED, noticeKey(device), null, now);
 }
 
+/** A device code's hash, as the doors hand it from a poll or a cancel. */
+function codeHash(request: unknown): string {
+  const code = (request as { code?: unknown } | null)?.code;
+  if (typeof code !== "string" || !HEX64.test(code)) {
+    throw new Refusal("invalid", "a device code's hash is 64 hex");
+  }
+  return code;
+}
+
 /** Whether `signed` is the helper key `key`'s over device `device`'s report of `epoch`. */
 async function reportSigned(key: string, device: string, epoch: unknown, signed: unknown):
     Promise<boolean> {
   const { signature, body_sha256: body } = (signed ?? {}) as Record<string, unknown>;
   return typeof epoch === "number" && Number.isSafeInteger(epoch) && typeof signature === "string"
     && typeof body === "string" && HEX64.test(body)
-    && helperSigned(key, reportMessage(device, epoch, body), signature);
+    && keySigned(key, reportMessage(device, epoch, body), signature);
 }
 
 export const devicesDoors = Object.freeze({
   /**
-   * A pairing asked for (`work`), on the owner's own token, which the desktop app holds: a
-   * device code, a `pair` routing-MAC token naming this owner good for `PAIR_S` (only its
-   * secret's hash is kept), and the user code the device shows and the owner answers. Both
-   * once.
+   * A pairing asked for (`work`), on the owner's own token, which the desktop app holds,
+   * naming the key its device holds: a device code, a `pair` routing-MAC token naming this
+   * owner with no expiry of its own, live while the pairing's row stands (only its secret's
+   * hash is kept), and the user code the device shows and the owner answers. Both once.
    */
   devicePair(o: DevicesDoorNeeds, { r }: Call<PairRequest>):
-      { device_code: string; user_code: string; expires_at: number; interval: number } {
+      { device_code: string; user_code: string; interval: number } {
     const name = deviceName(r["name"]);
     const os = osOf(r["os"]);
-    const helper = helperOf(o.devices, os, r["helper_key"], r["replaces"]);
-    const now = Math.floor(clock());
-    const expires = now + PAIR_S;
-    const minted = mintToken(o.env.ROUTING_KEYRING, "pair", o.owner(), expires);
-    const user = o.devices.pair(minted.hash, name, os, now, expires, helper);
-    return { device_code: minted.token, user_code: shownUserCode(user), expires_at: expires,
+    const held = pairingKeyOf(o.devices, os, r["key"], r["helper"], r["replaces"]);
+    const minted = mintToken(o.env.ROUTING_KEYRING, "pair", o.owner(), ROW_LIVED);
+    const user = o.devices.pair(minted.hash, name, os, Math.floor(clock()), held);
+    return { device_code: minted.token, user_code: shownUserCode(user),
              interval: PAIR_INTERVAL_S };
   },
-  /** The owner's devices, each present or not, and the pairings waiting for its answer. */
+  /** The owner's devices, each present or not, and the pairings not claimed. */
   deviceList(o: DevicesDoorNeeds, _call: Call<undefined>):
       { devices: Device[]; pairings: Pairing[] } {
     const now = clock();
     return { devices: o.devices.list((device) => o.link.present(device, now),
                                      (device) => o.link.said(device)),
-             pairings: o.devices.pairings(now) };
+             pairings: o.devices.pairings() };
   },
-  /** The owner's answer to a pairing, in its own session: approved, or denied. */
+  /**
+   * The owner's answer to a pairing, in its own session: approved, or denied (a withdrawal,
+   * once approved).
+   */
   devicePairAnswer(o: DevicesDoorNeeds, { session, r }: Call<AnswerRequest, "session">):
       { user_code: string; approved: boolean } {
     if (typeof r["approve"] !== "boolean") {
       throw new Refusal("invalid", "approve is true or false");
     }
-    return { user_code: o.devices.answer(session, r["user_code"], r["approve"], clock()),
+    return { user_code: o.devices.answer(session, r["user_code"], r["approve"]),
              approved: r["approve"] };
   },
   /**
@@ -737,21 +778,19 @@ export const devicesDoors = Object.freeze({
    */
   async devicePairClaim(o: DevicesDoorNeeds, door: Door<ClaimRequest, "none">):
       Promise<Claimed> {
-    const { code, key_id: keyId, proof } = (door.request ?? {}) as Partial<ClaimRequest>;
-    if (typeof code !== "string" || !HEX64.test(code)) {
-      throw new Refusal("invalid", "a device code's hash is 64 hex");
-    }
+    const { key_id: keyId, proof } = (door.request ?? {}) as Partial<ClaimRequest>;
+    const code = codeHash(door.request);
     const key = deviceId(keyId);
     if (o.gone()) {
       return { state: PAIR_STATES.expired };
     }
-    // A helper's pairing is claimed only with its key's proof over the pairing's own code
-    // hash, so a process that copied the device code (it passes through the app) claims
-    // nothing. Checked before the unit (WebCrypto is async); a bad proof leaves it pending.
-    const helperKey = await o.door(() => o.devices.pairingKey(code));
-    if (helperKey !== null && !(typeof proof === "string"
-        && await helperSigned(helperKey, claimMessage(code), proof))) {
-      throw new Refusal("invalid", NOT_HELPERS_CLAIM);
+    // A pairing is claimed only with its key's proof over the pairing's own code hash, so a
+    // process that copied the device code claims nothing, however long its row stands.
+    // Checked before the unit (WebCrypto is async); a bad proof leaves it as it was.
+    const held = await o.door(() => o.devices.pairingKey(code));
+    if (held !== null && !(typeof proof === "string"
+        && await keySigned(held, claimMessage(code), proof))) {
+      throw new Refusal("invalid", NOT_DEVICES_CLAIM);
     }
     const claimed = await o.door(() => {
       const now = clock();
@@ -769,6 +808,19 @@ export const devicesDoors = Object.freeze({
     });
     await o.sync();
     return claimed;
+  },
+  /**
+   * A device's cancel of its pairing by its device code (no binding: the doors verified the
+   * code's MAC and routed it here), as it gives the pairing up: its row gone, whatever its
+   * state, so the owner is shown it no more and nothing claims it. Whether it stood.
+   */
+  async devicePairCancel(o: DevicesDoorNeeds, door: Door<CancelRequest, "none">):
+      Promise<{ cancelled: boolean }> {
+    const code = codeHash(door.request);
+    if (o.gone()) {
+      return { cancelled: false };
+    }
+    return { cancelled: await o.door(() => o.devices.cancel(code)) };
   },
   /**
    * A device's report (`work`, the device's key), the answer to its attach's `signin-check`

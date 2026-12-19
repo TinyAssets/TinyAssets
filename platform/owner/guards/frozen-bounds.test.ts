@@ -222,7 +222,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
   EGRESS_PATH_MAX: TABLE("egress_reservations", (n) => `length(path) BETWEEN 1 AND ${n} AND`),
   KEY_NAME_MAX: [...TABLE("owner_keys", (n) => `length(name) BETWEEN 1 AND ${n})`),
                  ...TABLE("devices", (n) => `length(name) BETWEEN 1 AND ${n})`),
-                 ...TABLE("device_pairings", (n) => `length(name) BETWEEN 1 AND ${n})`)],
+                 ...MADE("device_pairings", 2, (n) => `length(name) BETWEEN 1 AND ${n})`)],
   INBOUND_SECRET_MAX: TABLE("inbound_bindings", (n) => `length(secret) <= ${n})`),
   INBOUND_AGENT_MAX: TABLE("inbound_bindings", (n) => `length(agent) BETWEEN 1 AND ${n})`),
   INBOUND_ROUTE_MAX: TABLE("inbound_bindings", (n) => `length(route) <= ${n})`),
@@ -266,7 +266,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  * - 64 also the cap of `engine_signins_full`, dropped by migration 40 (its rows bounded by
  *   structure since): frozen text in migrations 12 and 36.
  */
-const SHARED: Values = Object.freeze({ 16: 13, 35: 1, 36: 13, 64: 307, 256: 12, 1000: 8,
+const SHARED: Values = Object.freeze({ 16: 14, 35: 1, 36: 13, 64: 308, 256: 12, 1000: 8,
                                        1024: 8, 2048: 1, 4096: 356 });
 
 /**
@@ -501,7 +501,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(841);
+    expect(places).toBe(842);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

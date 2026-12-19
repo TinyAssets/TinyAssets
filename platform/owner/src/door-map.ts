@@ -147,6 +147,8 @@ export interface DoorRows {
     { readonly module: "devices"; readonly caller: "session"; readonly gate: "door" };
   readonly devicePairClaim:
     { readonly module: "devices"; readonly caller: "none"; readonly gate: "units" };
+  readonly devicePairCancel:
+    { readonly module: "devices"; readonly caller: "none"; readonly gate: "units" };
   readonly deviceRevoke:
     { readonly module: "devices"; readonly caller: "owner"; readonly gate: "units" };
   readonly deviceReport:
@@ -636,6 +638,8 @@ export interface DoorMethods<H> {
     Promise<AnswerIn<H, "devicePairAnswer">>;
   devicePairClaim(request: RequestIn<H, "devicePairClaim">):
     Promise<AnswerIn<H, "devicePairClaim">>;
+  devicePairCancel(request: RequestIn<H, "devicePairCancel">):
+    Promise<AnswerIn<H, "devicePairCancel">>;
   deviceRevoke(binding: Binding, request: RequestIn<H, "deviceRevoke">):
     Promise<AnswerIn<H, "deviceRevoke">>;
   deviceReport(binding: Binding, request: RequestIn<H, "deviceReport">):
