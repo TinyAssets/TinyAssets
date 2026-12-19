@@ -248,8 +248,10 @@ function answerLost(events: EngineEvents, event: unknown): boolean {
  * `SESSION_ID_CHARS` printable ASCII characters, no space (`conversations.session_id`'s
  * CHECK); no `/` or `*`, which would reach past its own files in the engine's store
  * (`resume_paths`); no leading `-`, which the CLI would read as a flag. The VM is untrusted,
- * so the owner keeps no other, and the runner resumes no other: an event's id is read as it
- * names it (`readEvent`), and each reader holds it to this shape.
+ * so the owner keeps no other: an event's id is read as it names it (`readEvent`), and the
+ * owner and the desktop's runner hold it to this shape. The sandbox's runner resumes by it
+ * unchecked, or refuses it where its resume goes through `resume_paths`; either way the owner
+ * refuses the run.
  */
 export const SESSION_ID = new RegExp(`^(?!-)[!-)+-.0-~]{1,${SESSION_ID_CHARS}}$`);
 
