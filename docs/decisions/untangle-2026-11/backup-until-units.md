@@ -61,6 +61,10 @@ Each claim about our code read at that commit:
   erasure had begun, so an erasure marked while a segment was out had `#carry` answer
   false and `#run` set a retry: the lane was retried, not ended. Before the fix the case
   below sets `retry_at`.
+- **Found: a halt dropped after the burst's ship** (review 6134b, this PR's own fix). The
+  ship after a burst was checked only for `"ceiling"`, and `#carry`'s loop top read the
+  pass's end before the halt, so an erasure marked as that ship's segment landed at the
+  pass's end still had `#carry` answer false and `#run` set a retry.
 - **Found: the root put after the tail's delete** (review 6134 at 4558e31d2, Important; and
   the Codex session's PR comment 7870676635, verified here). `#finish` deletes a
   generation's tail (segments past E, which a generation whose E was fixed again after a
@@ -93,9 +97,11 @@ Each claim about our code read at that commit:
   `"passed"` (the pass's end), or null. `#ship` answers it before each segment and after the
   last (its "nothing left" exit a `break` into that end), and `"ceiling"` past
   `MANIFEST_PARTS`; `#finish` answers it after its tail's delete, or null once the root is
-  put. On `"halted"` `#carry` ends the lane with no retry; on `"passed"` it answers false, so
-  the same generation goes on `MANIFEST_CONTINUE_S` later (a tail still listed is deleted
-  again, harmlessly). The callers' own `halted()` checks after `#ship` go. `#run` reads the
+  put. A step that answers a stop goes back to `#carry`'s loop top, which reads `#stop` and
+  is the one place that answers it: on `"halted"` `#carry` ends the lane with no retry; on
+  `"passed"` it answers false, so the same generation goes on `MANIFEST_CONTINUE_S` later (a
+  tail still listed is deleted again, harmlessly). The callers' own `halted()` checks after
+  `#ship` go, and no call site reads the pass's end before the halt. `#run` reads the
   clock once before it opens tonight's generation, and `#sweep` checks `#stop` before each
   page, its other exits main's again (decision 7). The segment or page that landed is kept,
   and what follows is the next pass's.
@@ -135,8 +141,9 @@ Each claim about our code read at that commit:
    not. `#sweep` and `#run`: decision 7.
 7. **Decided: the rule, once.** After each awaited outside call, before the next outside
    write, a step reads `#stop`: a halt ends the lane (the root carries the key), the end
-   leaves what follows to the next pass, and the two are answered apart. Swept over every
-   step: `#ship` answers `#stop` before each segment and after the last; `#sweep` checks it
+   leaves what follows to the next pass, and the two are answered apart, in one place,
+   `#carry`'s loop top. Swept over every step: `#ship` answers `#stop` before each segment
+   and after the last, and each of its three calls goes back to that top; `#sweep` checks it
    before each page (its `false` ends the pass, which `#run` neither retries nor goes on
    from); `#finish` answers it after its tail's delete (the one place that lacked it); a
    burst checks the halt before each part put, and the end only before it begins, as its
@@ -180,6 +187,9 @@ Each claim about our code read at that commit:
   removes). The cases of 6134's round that stood a mocked `ChangeLog.pending` in for an
   empty log are gone: real `pending` never answers null while a seq through `through` is
   unshipped, so their in-time cases asserted a root put over an unshipped seq.
+- After review 6134b: the lane ended, no retry set, once the erasure is marked as the
+  segment of a row written during the burst's first part lands at the pass's end, shipped
+  after the burst (fails before the fix: the retry is set).
 
 ## Mutations
 
@@ -199,9 +209,15 @@ Each run once on the built tree by its killer, the file put back byte for byte a
   `runs.test.ts` "sends a start refused for the moment again, ...".
 - `#ship`'s end answering null, leave whatever `#stop` says (main's `true`): fails the
   burst and root cases at 30,000 and 30,001 ms (4) and the erasure-during-segment control.
-- `#ship` answering a halt before a segment as the pass's end (main's `false`): fails the
-  two-segment erasure case; `#carry` deferring on the first ship's halt: fails the same;
-  on the ended generation's ship's halt: fails the last-segment erasure case.
+- `#carry`'s loop top reading the end before the halt (main's order): fails the post-burst
+  erasure case and the tail-erasure cases at 30,000 and 30,001 ms (3); answering false on a
+  halt: fails every erasure case (6). The ended generation's stop answering false instead
+  of going back to the top: fails the tail-erasure and last-segment erasure cases (4); the
+  first ship's: fails the two-segment erasure case (1). `#stop` reading the end first:
+  fails the same 3 as the loop top's order.
+- `#ship` answering a halt as the pass's end: equivalent since review 6134b, by design.
+  Its callers test only that it stopped and go back to the loop's top, which reads `#stop`
+  again, so which stop `#ship` names no longer matters.
 - `#ship`'s "nothing left" exit answering leave outright instead of its `break`: not run.
   It is equivalent for every reachable input: `pending` answers null only when no seq
   after `shipped` through `through` is logged, which the loop's own `shipped < through`
