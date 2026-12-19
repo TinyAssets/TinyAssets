@@ -49,7 +49,12 @@ Read at main 94b08afa8 (#6069).
 - **A start** holds model ids, no count (above), so the owed line's "and the sandbox" is
   corrected there.
 - **The record check** takes `most` as a whole number of 1 or more: the vendor's own page,
-  which its `said`, `cite` and `read` record, is its only bound; 10 is taken.
+  which its `said`, `cite` and `read` record, is its only bound; 10 is taken. The widest owner
+  record (`sources/guards/sources-attacks.test.ts`) now writes `most` as
+  `Number.MAX_SAFE_INTEGER`, 16 characters where 7 was 1: 15 bytes more, measured at 163,054
+  for the unsealed fields and 211,115 for the whole record (163,039 and 211,100 before), a
+  margin of 1.24 under `SOURCE_RECORD_MAX` as before; `catalog.ts` and its audit row state the
+  new sums. Its "one more fallback" case (`most` 8) is now one past a safe integer.
 - **Gone:** `RUN_FALLBACKS`, its comment's reasons (`limits-guard.md` decision on the five
   caps) and its audit row; the `fallbacks.most` row names the gateway's and the reserve's
   refusals. The `limits` row of `docs/commitments.md` stays owed on the other lines.

@@ -92,8 +92,9 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
  * `engines` empty (no CLI record runs on a custom key).
  * At their widest, every pattern and limit value of `"` and a backslash (two characters each
  * in JSON), the name and the fallbacks' `said` (512, `REASON`'s most) of lone surrogates (six
- * each, `\ud800`) and each number of 25 characters, they are 163,039 bytes compact, and the
- * whole record beside models filling the blob 211,100, a margin of 1.24
+ * each, `\ud800`) and each number of 25 characters (the fallbacks' `most`, a whole one, 16:
+ * `Number.MAX_SAFE_INTEGER`), they are 163,054 bytes compact, and the whole record beside
+ * models filling the blob 211,115, a margin of 1.24
  * (`sources/guards/sources-attacks.test.ts` takes it, and refuses one more of each). The
  * unsealed half is exact; the blob's fill is measured, its slack under one `MODEL_RECORD_MAX`
  * (`doors/test/connect.test.ts`), so a record that connects is at most about 213 KB, under
