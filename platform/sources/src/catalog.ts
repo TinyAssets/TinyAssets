@@ -6,6 +6,7 @@
  * record needs no hand-added import.
  */
 import { object } from "../../contract/src/checks.ts";
+import { DECLARED_PROVIDER } from "../../contract/src/egress-scope.ts";
 import { sourceFile } from "../../contract/src/paths.ts";
 import { SOURCE_ID, utf8Decoder } from "../../contract/src/text.ts";
 
@@ -69,7 +70,7 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
     throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record is ` +
                                 "marked curated: false");
   }
-  if (record.upstream?.provider !== "custom") {
+  if (record.upstream?.provider !== DECLARED_PROVIDER) {
     throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record is a ` +
                                 "declared endpoint, its provider custom, with its own models");
   }
@@ -89,7 +90,8 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
  * patterns of 200), `credit` (its url, statuses, `none_when` tests, `free` patterns of 200
  * and page), `listing`, `routers` (8 of 32 patterns), `fallbacks`, `limit_reset` and
  * `limit_class`, each URL and cited page at most `URL_MAX` (2,048, the gateway's), and
- * `engines` empty (no CLI record runs on a custom key).
+ * `engines` at most `["pi"]`, the one CLI record that runs a declared key (the catalog's rule),
+ * four bytes past the widest measured below.
  * At their widest, every pattern and limit value of `"` and a backslash (two characters each
  * in JSON), the name of lone surrogates (six each, `\ud800`) and each number of 25 characters,
  * they are 159,988 bytes compact, and the whole record beside models filling the blob 207,998
@@ -127,6 +129,26 @@ export function ownerRecordBytes(id: string, bytes: Uint8Array): SourceRecord {
     throw new SourceRecordError(`${sourceFile(id)} is not JSON text`);
   }
   return ownerRecord(id, value);
+}
+
+/**
+ * The platform's catalog with the owner's own records beside it (`own`, by source id), as a
+ * run's admission read each from its file (`owner/src/launch.ts`): a platform record first,
+ * then the owner's. One whose file did not fit is its error, thrown when a reader asks for that
+ * source alone, so a broken record refuses only what would run on it.
+ */
+export function withOwnerRecords(own: ReadonlyMap<string, SourceRecord | Error>): Sources {
+  const platform = bundledSources();
+  return {
+    get: (id) => {
+      const found = platform.get(id) ?? own.get(id);
+      if (found instanceof Error) {
+        throw found;
+      }
+      return found;
+    },
+    ids: () => [...platform.ids(), ...own.keys()],
+  };
 }
 
 /** The one origin an uncurated record sends its key to (`check.ts` holds it to one). */

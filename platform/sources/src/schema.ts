@@ -406,6 +406,12 @@ export interface ApiKeyEnv {
   readonly api_key: string;
   /** The door, the connection and the sealed base path, or the door and connection alone. */
   readonly base: "sealed" | "connection";
+  /**
+   * Files a run on this provider's key writes beside the record's own (`run-files.ts`), parts
+   * of one path joined: what the engine is told of a provider it does not ship (pi's
+   * `models.json` entry of a declared endpoint, `{declared_model}`).
+   */
+  readonly files?: Readonly<Record<string, string>>;
 }
 
 /** What differs by the credential a run is on. */

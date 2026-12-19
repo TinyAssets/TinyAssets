@@ -40,7 +40,7 @@ import { type Install, type SourceRecord, SourceRecordError } from "../src/schem
 import { placesAt } from "../src/served";
 import { signinShape } from "../src/signin";
 import { supportedApis } from "../../contract/src/api-rules";
-import { source } from "../../contract/src/egress-scope";
+import { DECLARED_PROVIDER, source } from "../../contract/src/egress-scope";
 import { readEvent } from "../../contract/src/run-events";
 import { CREDENTIAL_NAME, forbids } from "../../contract/src/text";
 import { RECORDS_DIR, recordFiles } from "../write-records";
@@ -544,9 +544,11 @@ describe("the engine records", () => {
     expect(carried.length).toBeGreaterThan(0);
     // The engine then resolves a run's model by its id alone, whatever its case (pi's
     // `resolveCliModel`), and takes that entry's API: so on each provider it keys, an id is on
-    // one API, the one the owner hands the run's base.
+    // one API, the one the owner hands the run's base. A declared endpoint's models are its
+    // own, all on its one API (`egress-scope.ts` `modelUpstream`), in no catalog.
     for (const record of engines.filter((each) => carried.includes(each.id))) {
-      for (const provider of Object.keys(record.cli!.api_key_env ?? {})) {
+      for (const provider of Object.keys(record.cli!.api_key_env ?? {})
+        .filter((provider) => provider !== DECLARED_PROVIDER)) {
         const ids = builtinProviders().find((each) => each.id === provider)!.getModels()
           .filter((model) => isModelType(model, "chat")).map((model) => model.id.toLowerCase());
         expect(ids.filter((id, at) => ids.indexOf(id) !== at), `${record.id} ${provider}`)
@@ -987,6 +989,38 @@ describe("an engine record that does not fit", () => {
       expect(refused(writing(path!, text!)), text).toMatch(JSON_ONLY);
     }
     expect(refused(cli((s) => { s["env"] = { PI_X: "{fallbacks}" }; }, pi))).toMatch(JSON_ONLY);
+  });
+
+  it("takes a provider's own files beside its variables, and {declared_model} only there, for " +
+     "the declared provider, as a whole string value of a .json file", () => {
+    const DECLARED_ONLY = /uses \{declared_model\}, which only cli\.api_key_env\.custom\.files/;
+    const models = "{home}/.pi/agent/models.json";
+    const part = (provider: string, text: string, path = models) => cli((s) => {
+      at(s, `api_key_env.${provider}`)["files"] = { [path]: text }; }, pi);
+    const own = '{"providers": {"{provider}": {"models": ["{declared_model}"]}}}';
+    expect(sourceRecord(part("custom", own)).cli!.api_key_env!["custom"]!.files)
+      .toEqual({ [models]: own });
+    expect(refused(part("openai", own))).toMatch(DECLARED_ONLY);
+    expect(refused(cli((s) => { at(s, "files")["{home}/.pi/agent/own.json"] = own; }, pi)))
+      .toMatch(DECLARED_ONLY);
+    for (const [path, text] of [[models, '{"a": "x{declared_model}"}'],
+                                ["{home}/.pi/agent/x.toml", 'a = "{declared_model}"']]) {
+      expect(refused(part("custom", text!, path)), text).toMatch(DECLARED_ONLY);
+    }
+    expect(refused(part("custom", own, "/etc/models.json"))).toMatch(/path under \{home\}/);
+    // Its key is the run's placeholder, by its own variable's name, and no other value.
+    const keyed = (key: string) =>
+      `{"providers": {"{provider}": {"apiKey": "${key}", "models": ["{declared_model}"]}}}`;
+    expect(sourceRecord(part("custom", keyed("$CUSTOM_API_KEY"))).id).toBe("pi");
+    for (const key of ["$OPENAI_API_KEY", "sk-own", "$CUSTOM_API_KEY_2"]) {
+      expect(refused(part("custom", keyed(key))), key)
+        .toMatch(/sets apiKey: a settings file carries no credential/);
+    }
+    expect(refused(cli((s) => {
+      at(s, "files")["{home}/.pi/agent/own.json"] = '{"apiKey": "$CUSTOM_API_KEY"}'; }, pi)))
+      .toMatch(/sets apiKey: a settings file carries no credential/);
+    expect(refused(cli((s) => {
+      at(s, "api_key_env.custom")["stray"] = 1; }, pi))).toMatch(/cli\.api_key_env\.custom/);
   });
 
 

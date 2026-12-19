@@ -76,6 +76,14 @@
         "base_url": null,
         "api_key": "OPENROUTER_API_KEY",
         "base": "sealed"
+      },
+      "custom": {
+        "base_url": null,
+        "api_key": "CUSTOM_API_KEY",
+        "base": "sealed",
+        "files": {
+          "{home}/.pi/agent/models.json": "{\"providers\": {\"{provider}\": {\"apiKey\": \"$CUSTOM_API_KEY\", \"models\": [\"{declared_model}\"]}}}"
+        }
       }
     },
     "unattended": {

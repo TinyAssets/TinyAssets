@@ -40,11 +40,14 @@ import type { PlacesPolicy, PolicyDocument } from "../../contract/src/policy-doc
 import { LEASE_TTL_S, PLACE_BYTES } from "../../contract/src/limits";
 import { slotted } from "../../contract/src/slots";
 import { Refusal, refusalOf } from "../../contract/src/refusal";
-import { modelApi } from "../../contract/src/egress-scope";
-import { bundledSources } from "../../sources/src/catalog";
+import { DECLARED_PROVIDER, modelApi } from "../../contract/src/egress-scope";
+import type { ModelRecord } from "../../contract/src/model-record";
+import {
+  bundledSources, ownerRecordBytes, ownerRecordFits, withOwnerRecords,
+} from "../../sources/src/catalog";
 import { type Ranking, rankingOf, shippedRanking } from "../../sources/src/ranking";
 import { runEnv } from "../../sources/src/run-env";
-import { SourceRecordError } from "../../sources/src/schema";
+import { type SourceRecord, SourceRecordError, type Sources } from "../../sources/src/schema";
 
 import {
   AGENT_FILES, AGENT_UNDEFINED, type AgentFile, agentFile, type AgentHooks, agentHooks,
@@ -60,7 +63,7 @@ import type { OwnerEnv } from "./env";
 import { type Files, type Lease, type SandboxLease } from "./files";
 import { type Delivery, type Ledger, type MailAuthority, mailInput } from "./ledger";
 import { nativeId, type Origin } from "../../contract/src/binding";
-import { RANKING } from "../../contract/src/paths";
+import { RANKING, sourceFile } from "../../contract/src/paths";
 import { clock, inTime } from "./clock";
 import { agentServers, connectorsOf, networkDocument, throughConnectors } from "./network";
 import { type Notices, SAID_BESIDE, WAITING_ON_HOME } from "./notices";
@@ -116,12 +119,14 @@ export const NETWORK_UNCONFIRMED = "network_unconfirmed";
 
 /**
  * What a run is admitted on (`readAgent`): its `agent.json` at its etag, its servers and its
- * hooks.
+ * hooks, and the records its keys run by: the platform's, and the owner's own of each declared
+ * endpoint connected.
  */
 export interface AgentRead {
   readonly file: AgentFile;
   readonly etag: string;
   readonly ranking: Ranking;
+  readonly sources: Sources;
   readonly mcp: AgentMcp;
   readonly hooks: AgentHooks;
 }
@@ -223,7 +228,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
 }
 
 /** A run's ask as its caller makes it: what its agent's read adds is left out. */
-type Asked = Omit<Ask, "file" | "ranking" | "connectors" | "hooked">;
+type Asked = Omit<Ask, "file" | "ranking" | "sources" | "connectors" | "hooked">;
 
 export class Launcher implements RunHost {
   readonly #o: LauncherNeeds;
@@ -511,7 +516,8 @@ export class Launcher implements RunHost {
   /**
    * What a run of `agent` is admitted on: its `agent.json`, read whole, the etag it was read
    * at, the ranking its `auto` ranks by (the owner's own file, `RANKING`, whole, else the
-   * platform's), its `mcp.json` (none, no servers) and its `hooks.json` (none, no hooks). An
+   * platform's), its `mcp.json` (none, no servers), its `hooks.json` (none, no hooks) and the
+   * owner's own record of each declared endpoint an active key connects (`#ownRecords`). An
    * owner's file that is no ranking
    * refuses the run (`invalid`), never a silent fall back to the platform's; a definition
    * file that does not fit refuses it too (`agent_file_invalid`), never half-read. A door's
@@ -539,10 +545,44 @@ export class Launcher implements RunHost {
     const hooks = await wholeFile(this.#o, agentPath(agent, AGENT_FILES.hooks), hold);
     return { file: agentFile(definitionText(agentPath(agent, AGENT_FILES.agent), read.bytes)),
              etag: read.etag, ranking: await this.#ranking(hold),
+             sources: withOwnerRecords(await this.#ownRecords(hold)),
              mcp: servers === null ? { servers: {} }
                : agentMcp(definitionText(agentPath(agent, AGENT_FILES.mcp), servers.bytes)),
              hooks: agentHooks(hooks === null ? '{"hooks": {}}'
                : definitionText(agentPath(agent, AGENT_FILES.hooks), hooks.bytes)) };
+  }
+
+  /**
+   * The owner's own record (`sourceFile`, the record check `ownerRecordFits` and
+   * `ownerRecordBytes`, as the key door reads it) of each declared endpoint an active key
+   * connects, by source: the engines its key runs on are the file's as it now stands
+   * (Direction 3). A file not there is no record, so its key runs on no engine; one that does
+   * not fit is its refusal (`invalid`, the check's words), which refuses only a run its pick
+   * would place on that key (`withOwnerRecords`), never one a plan or another key takes.
+   */
+  async #ownRecords(hold: PoolHold): Promise<Map<string, SourceRecord | Error>> {
+    const own = new Map<string, SourceRecord | Error>();
+    for (const { source, provider } of this.#o.connections.usable()) {
+      if (provider !== DECLARED_PROVIDER || own.has(source)) {
+        continue;
+      }
+      try {
+        const read = await wholeFile(this.#o, sourceFile(source), hold);
+        if (read !== null) {
+          ownerRecordFits(source, read.bytes.length);
+          own.set(source, ownerRecordBytes(source, read.bytes));
+        }
+      } catch (error) {
+        if (error instanceof SourceRecordError) {
+          own.set(source, new Refusal("invalid", error.message));
+        } else if (refusalOf(error)?.transient === false) {
+          own.set(source, error as Error);
+        } else {
+          throw error;
+        }
+      }
+    }
+    return own;
   }
 
   async #ranking(hold: PoolHold): Promise<Ranking> {
@@ -627,7 +667,8 @@ export class Launcher implements RunHost {
     return read === null ? NO_CHOICES : this.#o.door(() => {
       const ask = this.runs.waitingAsk(run);
       return ask === null ? NO_CHOICES : this.runs.choices(run, {
-        ...ask, file: read.file, ranking: read.ranking, hooked: carriesHooks(read.hooks),
+        ...ask, file: read.file, ranking: read.ranking, sources: read.sources,
+        hooked: carriesHooks(read.hooks),
       }, clock());
     });
   }
@@ -681,12 +722,13 @@ export class Launcher implements RunHost {
       if (this.#o.files.stat(agentPath(made.agent, AGENT_FILES.agent))?.etag !== read.etag) {
         throw new Refusal("agent_changed", AGENT_CHANGED);
       }
-      const { file, ranking } = read;
+      const { file, ranking, sources } = read;
       // The servers under the policy the run's network is made by, in this same unit, each
       // one an owner's connector is sealed for bound to it, reached through the egress door.
       const kept = agentServers(read.mcp, this.#o.policy.read().document.egress);
       const bound = connectorsOf(kept.servers, this.#o.connections.egressible());
-      const admitted = this.runs.admit({ ...made, file, ranking, hooked: carriesHooks(read.hooks),
+      const admitted = this.runs.admit({ ...made, file, ranking, sources,
+                                         hooked: carriesHooks(read.hooks),
                                          connectors: [...new Set(Object.values(bound))] },
                                        clock(), (chosen) =>
         this.#runConfig({ run: chosen.run, secret: chosen.secret,
@@ -1442,22 +1484,24 @@ export class Launcher implements RunHost {
   }
 
   /**
-   * The API of the model an API-key run is given (`EngineRun.api`), whose base it is handed:
-   * the one its connection lists it on, as its admission chose it in this unit. Null on the
-   * vendor's own sign-in, and for a model its connection does not list on an API it is sealed
-   * for: an API-key run given none `sandboxEnv` refuses.
+   * The model an API-key run is given, as its connection lists it, as its admission chose it in
+   * this unit: its record (`EngineRun.model_record`, which a run on a declared endpoint is
+   * handed whole) and the API whose base it is handed (`EngineRun.api`), the one its connection
+   * lists it on. Both null on the vendor's own sign-in; the API null for a model its connection
+   * does not list on an API it is sealed for: an API-key run given none `sandboxEnv` refuses.
    */
-  #runApi(run: SandboxRun): string | null {
+  #runModel(run: SandboxRun): { api: string | null; record: ModelRecord | null } {
     if (run.connection === undefined) {
-      return null;
+      return { api: null, record: null };
     }
     const egress = this.#o.connections.egressible()
       .find((entry) => entry.connection === run.connection)?.egress;
     const model = this.#o.connections.usable()
       .find((entry) => entry.connection === run.connection)?.models
       .find((entry) => entry.id === run.model);
-    return egress === undefined || "kind" in egress || model === undefined ? null
-      : modelApi(egress, model)?.api ?? null;
+    return { api: egress === undefined || "kind" in egress || model === undefined ? null
+               : modelApi(egress, model)?.api ?? null,
+             record: model ?? null };
   }
 
   /**
@@ -1472,10 +1516,12 @@ export class Launcher implements RunHost {
     } catch (error) {
       throw error instanceof SourceRecordError ? new Refusal("run_config_invalid", error.message) : error;
     }
+    const model = this.#runModel(run);
     const keyed = sandboxEnv(this.#o.connections.egressible(),
                              () => randomHex(16),
                              { ...engine, run: run.run, secret: run.secret,
-                               connection: run.connection ?? null, api: this.#runApi(run) });
+                               connection: run.connection ?? null, api: model.api,
+                               model_record: model.record });
     // The record's own variables are never shaped like a key's, so the two never meet.
     const shared = Object.keys(keyed).find((name) => Object.hasOwn(engine.env, name));
     if (shared !== undefined) {

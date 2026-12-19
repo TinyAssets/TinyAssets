@@ -98,7 +98,7 @@ import { CONVERSATION_ID, randomHex, RUN_ID, SCHEDULE_ID } from "../../contract/
 import { sha256Hex } from "../../contract/src/digest";
 import { whole } from "../../contract/src/checks";
 
-import { bundledSources } from "../../sources/src/catalog";
+import { bundledSources, providerVendor } from "../../sources/src/catalog";
 import {
   placesAt, planProvider, servedRecord, signsIn, tierCovers,
 } from "../../sources/src/served";
@@ -106,7 +106,7 @@ import {
   definitionDirs, EVENTS_RACED, type Frame, FRAME_VERSION, QUIT_FRAME, readEvent, RUN_REFUSALS,
   type RunRefusalCode, SESSION_ID, VENDOR_LIMIT,
 } from "../../contract/src/run-events";
-import type { CliSpec } from "../../sources/src/schema";
+import type { CliSpec, Sources } from "../../sources/src/schema";
 
 import {
   AGENT_DISABLED, type AgentFile, agentOfFile, AUTO, carriesHooks,
@@ -502,6 +502,11 @@ export interface Ask {
   readonly file: AgentFile;
   /** What `auto` ranks the sources by: the owner's ranking file, else the platform's. */
   readonly ranking: Ranking;
+  /**
+   * The records a key's engines are read from: the platform's, and the owner's own of each
+   * declared endpoint connected, as the admission read them (`launch.ts` `readAgent`).
+   */
+  readonly sources: Sources;
   /** The conversation continued, or null for a new one. */
   readonly conversation: string | null;
   /** The retry key (a hash of the client and its send id), or null. */
@@ -1770,7 +1775,7 @@ export class Runs {
    * whole (`admit` with its id) when its turn comes. Null when it no longer waits. A read.
    */
   waitingAsk(runId: string):
-      Omit<Ask, "file" | "ranking" | "tiers" | "connectors" | "hooked"> | null {
+      Omit<Ask, "file" | "ranking" | "sources" | "tiers" | "connectors" | "hooked"> | null {
     const row = this.#sql.exec<RunRow & { prompt: string; origin: string | null;
                                           due: number | null }>(
       "SELECT r.*, i.prompt, i.origin, o.due FROM runs r JOIN run_inputs i ON i.run = r.id " +
@@ -1832,7 +1837,7 @@ export class Runs {
    * it no longer waits for a place. A read.
    */
   choices(run: string,
-          turn: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin"
+          turn: Pick<Ask, "agent" | "file" | "ranking" | "sources" | "unattended" | "origin"
                       | "conversation" | "hooked" | "due" | "prompt">,
           now: number): Choices {
     const row = this.#run(run);
@@ -1978,7 +1983,8 @@ export class Runs {
    * refused, saying why, before anything is told or written: the run waits on as it waited
    * (ADR-040 decision 2: that run, once).
    */
-  choose(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin" | "tiers"
+  choose(ask: Pick<Ask, "agent" | "file" | "ranking" | "sources" | "unattended" | "origin"
+                   | "tiers"
                    | "conversation" | "hooked" | "due" | "prompt">,
          now: number, moved: Moved | null): Source | Unplaced {
     const picked = this.#pick(ask, ask.tiers, now, moved);
@@ -2017,10 +2023,10 @@ export class Runs {
    * attended and unattended: `choose`'s pick, each its engine, model, source and place, or why
    * it would wait and its code. A read: it tells nothing.
    */
-  preview(agent: string, file: AgentFile, ranking: Ranking, hooked: boolean, prompt: string,
-          now: number): { attended: ModelPreview; unattended: ModelPreview } {
+  preview(agent: string, file: AgentFile, ranking: Ranking, sources: Sources, hooked: boolean,
+          prompt: string, now: number): { attended: ModelPreview; unattended: ModelPreview } {
     const one = (unattended: boolean): ModelPreview => {
-      const picked = this.#pick({ agent, file, ranking, unattended, origin: null,
+      const picked = this.#pick({ agent, file, ranking, sources, unattended, origin: null,
                                   conversation: null, hooked, due: null, prompt },
                                 this.#host.tiers(), now, null);
       return "code" in picked ? { waits: picked.why, code: picked.code }
@@ -2053,7 +2059,7 @@ export class Runs {
    * why no place can take the run now. `tiers` are the numbers its sandbox's room is counted
    * against (none kept: no room). A read.
    */
-  #pick(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin"
+  #pick(ask: Pick<Ask, "agent" | "file" | "ranking" | "sources" | "unattended" | "origin"
                  | "conversation" | "hooked" | "due" | "prompt">,
         tiers: Tiers | null, now: number, moved: Moved | null):
       (Source & { readonly unranked: Candidate | null }) | Unplaced {
@@ -2061,7 +2067,7 @@ export class Runs {
     const policy = this.#host.places();
     const authority = authorityOf(ask.origin);
     const client = authority !== OWNER;
-    const sources = bundledSources();
+    const { sources } = ask;
     const keys = this.#host.reachable();
     const fits = (can: readonly Can[]) => file.needs.every((need) => can.includes(need));
     const abilities = placeCan();
@@ -2207,19 +2213,20 @@ export class Runs {
     // (`model-fallbacks.md`): the rest of that connection's that it may pick there (`offered`,
     // `auto`'s order), each a call on which is charged no more than one reserved for the
     // chosen, as many as its source's vendor takes in a request (`most`; none where it names
-    // no list), and none its record says may not share the request with the chosen or another
-    // kept (`joins`); none on a plan, or for a model the agent names, its own choice. The door
-    // holds a mate wider than the chosen only while the owner sets no `run_tokens`
-    // (`#reserve`, at each call), so the slots go first to the mates no wider, then to the
-    // wider, and are listed in `auto`'s order: a cap never leaves a call fewer mates than the
-    // narrow ones.
+    // no list; read by its key's provider, as the runner and the gateway read it, so a
+    // declared endpoint's key gets none), and none its record says may not share the request
+    // with the chosen or another kept (`joins`); none on a plan, or for a model the agent
+    // names, its own choice. The door holds a mate wider than the chosen only while the owner
+    // sets no `run_tokens` (`#reserve`, at each call), so the slots go first to the mates no
+    // wider, then to the wider, and are listed in `auto`'s order: a cap never leaves a call
+    // fewer mates than the narrow ones.
     const fallbacksOf = (chosen: Offered, offered: readonly Offered[]): string[] => {
       if (chosen.connection === null || file.model !== null) {
         return [];
       }
       const key = keys.find((one) => one.connection === chosen.connection)!;
       const record = sources.get(key.source);
-      const most = record?.fallbacks?.most ?? 0;
+      const most = providerVendor(bundledSources(), key.provider).fallbacks?.most ?? 0;
       const modelOf = (id: string) => key.models.find((model) => model.id === id)!;
       const window = modelOf(chosen.model).contextWindow;
       const narrow: Offered[] = [];
@@ -3789,8 +3796,8 @@ export const runsDoors = Object.freeze({
     const read = await o.launcher.readAgent(asked.agent);
     return o.door(() => {
       door.check();
-      return o.runs.preview(asked.agent, read.file, read.ranking, carriesHooks(read.hooks),
-                            asked.prompt, clock());
+      return o.runs.preview(asked.agent, read.file, read.ranking, read.sources,
+                            carriesHooks(read.hooks), asked.prompt, clock());
     });
   },
   /**
