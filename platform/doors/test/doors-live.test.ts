@@ -524,6 +524,21 @@ describe("/hooks/inbound, a capability URL", () => {
       .toEqual([429, "5", { error: "mailbox_full" }]);
   });
 
+  it("takes an event's id and time as wide as its request holds them: no width of their own " +
+     "(Fact 15), a time in milliseconds too", async () => {
+    const { who, url: hookUrl } = await hooked();
+    const id = "e".repeat(1000);
+    const at = Date.now();
+    expect((await call(hookEvent(hookUrl, id, undefined, {}, at))).status).toBe(202);
+    const [taken] = await crossed(who, "inboundAccept");
+    expect(taken!.request).toMatchObject({ event_id: id, event_at: at });
+    // A time is a whole number JavaScript holds exactly, its one ceiling.
+    for (const stamp of ["9".repeat(16), "1.5", "-1", ""]) {
+      expect((await call(hookEvent(hookUrl, "e", undefined,
+                                   { "X-Event-Timestamp": stamp }))).status).toBe(400);
+    }
+  });
+
   it("refuses an event with no identity, an unknown token, and every method but POST", async () => {
     const { url: hookUrl } = await hooked();
     expect((await call(new Request(hookUrl, { method: "POST", body: "{}" }))).status).toBe(400);
@@ -609,6 +624,24 @@ describe("/hooks/inbound, a shared app (Slack's HMAC)", () => {
     const [taken] = await crossed(who, "inboundAccept");
     expect(taken!.binding).toMatchObject({ inbound: { binding, revision: 1 } });
     expect(taken!.request).toMatchObject({ event_id: "Ev1" });
+  });
+
+  it("echoes a challenge and takes an install's identity and an event's id and time as wide " +
+     "as the signed body holds them: no width of their own (Fact 15)", async () => {
+    const who = owner();
+    await signInApp({ owner: who });
+    const team = `T${"t".repeat(300)}`;
+    await slackInstall(who, team);
+    const long = "c".repeat(2000);
+    const challenge = await call(slackRequest({ type: "url_verification", challenge: long }));
+    expect(await challenge.json()).toEqual({ challenge: long });
+    await accepts(who, ADMITTED);
+    const id = `Ev${"e".repeat(300)}`;
+    const at = Date.now();
+    const delivered = await call(slackRequest({ ...slackEvent(team, id), event_time: at }));
+    expect([delivered.status, await delivered.json()]).toEqual([202, ADMITTED]);
+    const [taken] = await crossed(who, "inboundAccept");
+    expect(taken!.request).toMatchObject({ event_id: id, event_at: at });
   });
 
   it("refuses a bad HMAC, another secret's, and a replay past the five minutes' skew", async () => {

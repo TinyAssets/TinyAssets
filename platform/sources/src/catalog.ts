@@ -107,13 +107,14 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
  * as compact JSON it is under 48 KiB in any record that connects; the largest measured, 24
  * models of 16 price tiers filling the blob, is a 48 KB file compact, 121 KB at indent 4 and
  * 223 KB at indent 10, the most `JSON.stringify` writes. The fields not sealed that an owner's
- * record may hold are each bounded by the check: its id (64 characters), name (128), `connect`
- * and `curated` (a pasted key, uncurated: `ownerRecord`), `suggested`, `help_url` at most
- * `URL_MAX` (2,048, the gateway's), `not_interactive` (16 patterns of 200), and `engines` at
- * most `["pi"]`, the one CLI record that runs a declared key (the catalog's rule); the rest are
- * carried by the platform's records alone, so an owner's carries none (`PLATFORM_ONLY`,
- * `VENDOR_KEYS`). At their widest, every pattern of `"` and a backslash (two characters each in
- * JSON) and the name of lone surrogates (six each, `\ud800`), they are 9,423 bytes compact, and
+ * record may hold are each bounded by the check: its id (`SOURCE_ID`), name (`TEXT_MAX`),
+ * `connect` and `curated` (a pasted key, uncurated: `ownerRecord`), `suggested`, `help_url` at
+ * most `URL_MAX` (the gateway's), `not_interactive` (`MODEL_PATTERNS_MAX` patterns, each a
+ * model id's pattern, contract's `MODEL_ID`), and `engines` at most `["pi"]`, the one CLI
+ * record that runs a declared key (the catalog's rule); the rest are carried by the
+ * platform's records alone, so an owner's carries none (`PLATFORM_ONLY`, `VENDOR_KEYS`). At
+ * their widest, every pattern of `"` and a backslash (two characters each in JSON) and the
+ * name of lone surrogates (six each, `\ud800`), they are 9,423 bytes compact, and
  * the whole record beside models filling the blob 57,471
  * (`sources/guards/sources-attacks.test.ts` takes it, and refuses one more of each). The
  * unsealed part is exact; the blob's fill is measured, its
