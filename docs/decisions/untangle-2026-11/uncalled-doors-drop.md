@@ -68,9 +68,9 @@ The whole research, with file and line for each claim:
    said a grant change "never deletes a row to make room"; the refusal at the live bound names
    revoking one, not forgetting revoked clients, and a revoked row never counts toward it. The
    bound test now pins that refusal whole. No other spec, doc or skill names the deleted door.
-7. **The `limits` row** stays owed on the three sibling lines still open in `limits-guard.md`'s
-   Owed (`untangle/inbound-agent-width` landed first); its state names three caps and no longer
-   this branch. No row changes state, so `commitments-table.md` decision 3's counts stand.
+7. **The `limits` row** stays owed on the two sibling lines still open in `limits-guard.md`'s
+   Owed (`untangle/inbound-agent-width` and `untangle/fallbacks-vendor-limit` landed first); its
+   state names two caps and no longer this branch. No row changes state, so `commitments-table.md` decision 3's counts stand.
 
 ## As built
 
@@ -124,4 +124,4 @@ Each run once on this branch, restored with `sed`, the file's hash compared befo
 
 ## Owed
 
-None. The `limits` row stays owed on `limits-guard.md`'s three open lines.
+None. The `limits` row stays owed on `limits-guard.md`'s two open lines.
