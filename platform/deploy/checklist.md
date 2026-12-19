@@ -190,7 +190,8 @@ It never counts as "absent".
    mode `rollback`'s rules over the run's own rollout record (below), runs the platform canary
    as `rollback` does, then stops the run red, its message the failure, each Worker's way back
    and the canary's answer: every Worker the run moved, callers first, to the version its
-   rollout line in the plan names, stopping at the first that line says a rollback stops at.
+   rollout line in the plan names, stopping at the first that line says a rollback stops at,
+   and going on past each it says a rollback leaves.
    A rollback that itself stops says so beside the failure (no canary, as in `rollback`), naming
    the Workers it took back and those left where they stand; `rollback` of the run takes the
    rest back. Any other stop (a deployment Cloudflare refused, or one read back otherwise) is
@@ -395,13 +396,16 @@ It never counts as "absent".
 - **Mode `rollback`: a deploy's Workers taken back.** Dispatch it with `record` set to the
   id a `dark` or `routes` run's summary names. Its plan job reads the rollout record and
   each Worker's deployment and changes nothing. The apply job takes the Workers back to the
-  versions they served before the run, callers first (the doors, then the owner, ...), each
-  a deployment of that one version, read back, then runs the canary. It touches no route
-  (that is `handback`'s), no secret and no storage. It stops at the first Worker the run made
-  **forward-only** that something reaches, which stays on the run's version with every
-  Worker before it in the deploy order, each named. A Worker nothing reaches (no Worker binds
-  it, and it serves no route, cron or queue: `facts.ts` `UNREACHED`, the postmaster) runs no
-  request, so it stops none: it goes back where it can, and is left alone where it cannot.
+  versions they served before the run, callers first (the postmaster, then the doors, then
+  the owner, ...), each a deployment of that one version, read back, then runs the canary.
+  It touches no route (that is `handback`'s), no secret and no storage. It stops at the
+  first Worker the run made **forward-only** that something reaches, which stays on the
+  run's version with every Worker before it in the deploy order, each named. A Worker
+  nothing reaches (no Worker binds it, and it serves no route, workers.dev or preview URL,
+  cron or queue: `facts.ts` `UNREACHED`, the postmaster) runs no request, so it stops none:
+  it goes back where it can, and is left alone where it cannot. The plan's line for each
+  Worker says which, from the same rule (`deploy.ts` `rollbackAt`). The facts fail to load
+  on a config key they neither read nor know to reach nothing (`unreachedOf`).
   What makes a Worker forward-only:
   - the run deployed it first, or whole (`migrate`): there is no version to go back to, or
     Cloudflare rolls back across no Durable Object class change;

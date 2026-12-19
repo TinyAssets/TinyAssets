@@ -58,9 +58,11 @@ summarised here.
    own rules decide. A room spanning owners is a copy in each member's object, private rows never
    leaving their writer's. Which of the visitor door's reads stay is the first sender's call, a
    product behaviour of S6.
-2. **The cut.** The Worker, its outbox and its delivery have no sender yet, and a new Worker moves
-   the deploy kit, the config guards, `handed.json` and the recorders, so it lands with its first
-   sender (owed below). This PR closes the one direct path and guards it:
+2. **The cut.** The Worker, its outbox and its delivery had no sender yet, and a new Worker moves
+   the deploy kit, the config guards, `handed.json` and the recorders, so it was to land with its
+   first sender. Narrowed by `untangle/postmaster-worker` (`postmaster-worker.md`): the Worker and
+   its delivery landed ahead of their senders, and the sender's half, with the outbox, lands with
+   the first sender (Owed below). This PR closes the one direct path and guards it:
    - **The binder derives the caller once** (`doors/src/binder.ts` `built`): the platform's at the
      reserved and import kinds, its owner at every other, over whatever a carried binding held
      (`withAccount`). No binder function writes a caller any more, so all 18 writes go and no
@@ -88,8 +90,9 @@ summarised here.
      each builds again its stub's own binding", "reaches no bound door through the object of a
      call with no binding". On the wire nothing changes.
    - **The guard holds what the binder's hold rests on** (`doors/guards/binder.test.ts`): no
-     source but the binder names an owner's object (`OWNER.getByName`; codemode and the sandbox
-     name their own namespaces' objects, `OWN_OBJECTS`), and in the binder only `bound` and
+     source but the binder names an owner's object (`OWNER.getByName`), but where a Worker's
+     rules name it (`NAMED_OBJECTS`: codemode's and the sandbox's own namespaces' objects, and
+     the postmaster's `this.env.OWNER`), and in the binder only `bound` and
      `ownerObject` do; no source names `idFromName`, `idFromString` or `newUniqueId`. A bound stub exposes no
      `id`. So the only way to an owner's object is what the binder hands, and a new cross-owner
      path needs a source a Worker's rules name (decision 3), the postmaster's alone, by review,
@@ -103,8 +106,9 @@ summarised here.
    and review 428fef6a1 of #6092, below). A path between owners needs one of three things:
    - a binding naming a second owner, which `built` never hands;
    - a source reaching an owner's object, which the guard refuses until a Worker's rules name
-     it (`OWN_OBJECTS`, pinned by its case "takes each Worker's own objects from its own
-     rules, for its own sources alone"), the postmaster's alone, by review;
+     it (`NAMED_OBJECTS`, pinned by its case "pins where each Worker's rules let its sources
+     name objects, the postmaster's owner objects among them"), the postmaster's alone, by
+     review;
    - or a door that takes no binding. This one is open. `ownerObject` takes a bare owner
      name, any doors source may call it, and its three doors act on that owner and answer
      from its state: `sandboxBilled` adds a well-shaped event inside its window to its meter,
@@ -126,10 +130,10 @@ summarised here.
    the Worker, which no sender is sure to call before the cutover (review 6091b): the census
    may count no published app (`s6-app-serving.md` decision 4), and the package directory
    follows the cutover (`packages.md` decision 5).
-   The Worker rides its first sender's own line (Owed below), whose branch moves the row's
-   proof to the Worker's tests. If S6's visiting players come before the cutover, the window
-   waits for the Worker through the `app-serving` row, owed on `untangle/s6-app-serving-2`,
-   whose line lands the Worker with it or before it.
+   The Worker landed ahead of its senders (`untangle/postmaster-worker`); the sender's half
+   rides its first sender's own line (Owed below), whose branch moves the row's proof to the
+   Worker's tests. If S6's visiting players come before the cutover, the window waits for that
+   half through the `app-serving` row, owed on `untangle/s6-app-serving-2`.
 4. **Checked against the intent:** ADR-032 d2 (only the edge binds a credential, and only to its
    own owner), d1 (unchanged: no object reaches another), founder call 16 (decision 3: the row
    owed until no path between owners is left but the postmaster's, the unbound doors too), Direction 5 (the direct path closes now,
@@ -284,5 +288,6 @@ driver), and the doors' tests that call `doorsEnv.OWNER.getByName`.
   calls that one door, no bound stub carries one, and the guard refuses a new namer, the
   routing keyring named outside the binder, and `RING` outside the queue entry and the binder.
   The ring stays a queue delivery, not a signed credential (`unbound-doors.md`, research). The
-  `postmaster` row is `proven-by-test-only`; the Worker stays owed on its first sender's line
+  `postmaster` row is `proven-by-test-only`; the Worker landed with
+  `untangle/postmaster-worker`, and the sender's half stays owed on its first sender's line
   above.

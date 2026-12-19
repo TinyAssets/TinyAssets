@@ -62,15 +62,18 @@ function workerNamed(name: string, by: string): string {
   return worker;
 }
 
-/** The Workers `worker` binds: its services, and the scripts its Durable Objects live in. */
-export function boundBy(worker: string): string[] {
-  const config = configOf(worker);
+/** The scripts `config` binds: its services, and the scripts its Durable Objects live in. */
+function boundNames(config: Config): string[] {
   const services = (config["services"] ?? []) as { service: string }[];
   const objects = ((config["durable_objects"] as { bindings?: { script_name?: string }[] }
                     | undefined)?.bindings ?? []);
   return [...new Set([...services.map((service) => service.service),
-                      ...objects.flatMap((object) => object.script_name ?? [])])]
-    .map((name) => workerNamed(name, worker));
+                      ...objects.flatMap((object) => object.script_name ?? [])])];
+}
+
+/** The Workers `worker` binds: its services, and the scripts its Durable Objects live in. */
+export function boundBy(worker: string): string[] {
+  return boundNames(configOf(worker)).map((name) => workerNamed(name, worker));
 }
 
 /** The Workers in deploy order: each after every Worker it binds, ties by folder name. */
@@ -288,21 +291,64 @@ export const IDENTITY = (() => {
 /** The doors Worker, which serves the identity: the routes are handed to it. */
 export const DOORS = NAMES[IDENTITY]!;
 
+/** The keys of a Worker config `unreachedOf` reads, each with the way it reaches a Worker. */
+const REACHES: Readonly<Record<string, string>> = {
+  services: "a service binding calls the Worker it names",
+  durable_objects: "a binding's script_name calls an object in that Worker",
+  routes: "a route sends the zone's requests to it", route: "as routes",
+  triggers: "a cron runs it (crons, its only key)",
+  queues: "a consumer runs it on a queue's messages (consumers; producers send to a queue)",
+  workers_dev: "its workers.dev URL serves it unless false",
+  preview_urls: "its preview URLs serve each version unless false",
+};
+
+/** The keys of a Worker config known to reach no Worker, each with its reason. */
+const NO_REACH: Readonly<Record<string, string>> = {
+  $schema: "the editor's schema", name: "the script's name, which a binding reads",
+  main: "its entry", compatibility_date: "its runtime", compatibility_flags: "its runtime",
+  observability: "the logs it writes", limits: "its own CPU limit",
+  build: "its build command", rules: "its module rules",
+  migrations: "its own Durable Object classes", secrets: "the secrets it needs",
+  vars: "its values", version_metadata: "its version's own facts",
+  kv_namespaces: "namespaces it reads and writes", r2_buckets: "buckets it reads and writes",
+  assets: "files it serves on its own routes, which routes reads",
+};
+
 /**
- * The Workers nothing reaches, by script: no Worker binds one (`boundBy`), and it serves no
- * route (the identity's, or a config's), runs no cron and consumes no queue; every config
- * refuses workers.dev and preview URLs (`ci/kit/config.ts`). A version of one runs no request,
- * so one a rollback leaves on a run's version holds no other Worker to the run's
- * (`deploy.ts` `rollbackOf`).
+ * The Workers nothing reaches, by script, of `configs` (by folder), `identity` the folder that
+ * serves the identity's routes: no config binds one, and it serves no route, workers.dev or
+ * preview URL, runs no cron and consumes no queue. A version of one runs no request, so one a
+ * rollback leaves on a run's version holds no other Worker to the run's (`deploy.ts`
+ * `rollbackAt`). It fails closed: a config key, or a key of its triggers or queues, it neither
+ * reads (`REACHES`) nor knows to reach nothing (`NO_REACH`) throws, named, as a new way to
+ * reach a Worker (a tail consumer, say) would otherwise count as none.
  */
-export const UNREACHED: readonly string[] = Object.freeze(WORKERS.filter((worker) => {
-  const config = configOf(worker);
-  const crons = (config["triggers"] as { crons?: unknown[] } | undefined)?.crons ?? [];
-  const consumes = (config["queues"] as { consumers?: unknown[] } | undefined)?.consumers ?? [];
-  return !WORKERS.some((each) => boundBy(each).includes(worker)) && worker !== IDENTITY
-    && !("routes" in config || "route" in config) && crons.length === 0
-    && consumes.length === 0;
-}).map((worker) => NAMES[worker]!));
+export function unreachedOf(configs: ReadonlyMap<string, Config>, identity: string): string[] {
+  const read = { triggers: ["crons"], queues: ["consumers", "producers"] };
+  for (const [worker, config] of configs) {
+    const unknown = [...Object.keys(config).filter((key) => !(key in REACHES || key in NO_REACH)),
+      ...Object.entries(read).flatMap(([key, known]) => Object.keys(config[key] ?? {})
+        .filter((each) => !known.includes(each)).map((each) => `${key}.${each}`))];
+    if (unknown.length > 0) {
+      throw new Error(`platform/${worker}'s Worker config holds ${unknown.join(", ")}, which ` +
+                      "the deploy facts neither read as a way to reach a Worker nor know to " +
+                      "reach none: name each in facts.ts REACHES or NO_REACH, with its reason");
+    }
+  }
+  const bound = new Set([...configs.values()].flatMap(boundNames));
+  return [...configs].filter(([worker, config]) => {
+    const crons = (config["triggers"] as { crons?: unknown[] } | undefined)?.crons ?? [];
+    const consumes = (config["queues"] as { consumers?: unknown[] } | undefined)?.consumers
+      ?? [];
+    return worker !== identity && !bound.has(config["name"] as string)
+      && !("routes" in config || "route" in config) && config["workers_dev"] === false
+      && config["preview_urls"] === false && crons.length === 0 && consumes.length === 0;
+  }).map(([, config]) => config["name"] as string);
+}
+
+/** The Workers nothing reaches, by script, in deploy order (`unreachedOf`). */
+export const UNREACHED: readonly string[] = Object.freeze(unreachedOf(
+  new Map(WORKERS.map((worker) => [worker, configOf(worker)])), IDENTITY));
 
 /** The doors' public routes (mode `routes`, the cutover's), on the doors' host. */
 export const ROUTES: readonly string[] = Object.freeze(

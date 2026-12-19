@@ -68,10 +68,17 @@ Researched first (Fact 14); the research is summed up here.
    doors included, stayed (review 6113). Researched, two rules were open: a Worker that stays
    pins only what it binds, which rewrites every rollback's plan; or a Worker nothing reaches
    pins nothing, since it runs no request. The second is the clean one: `facts.ts`
-   `UNREACHED` (no Worker binds it, and it serves no route, cron or queue; every config
-   refuses workers.dev), today the postmaster alone. A Worker nothing reaches never becomes
-   the rollback's stop: it goes back where it can and is left alone where it cannot, and the
-   rest go back as before. Every Worker with no secret is listed in the held world, and
+   `UNREACHED` (no Worker binds it, and it serves no route, workers.dev or preview URL, cron
+   or queue), today the postmaster alone. A Worker nothing reaches never becomes the
+   rollback's stop: it goes back where it can and is left alone where it cannot, and the rest
+   go back as before. One function says so, `deploy.ts` `rollbackAt`, which the plan's line
+   (`rolledLine`) and the rollback (`rollbackOf`, a failed gate's `takenBack` too) both read
+   (review 6113a: the plan still said a rollback stopped at the postmaster). `UNREACHED` is
+   `unreachedOf` over the configs, and fails closed: a config key, or a key of `triggers` or
+   `queues`, that it neither reads (`REACHES`) nor knows to reach nothing (`NO_REACH`, each
+   with its reason) fails the facts' load, named, so a new way to reach a Worker (a tail
+   consumer, say) is never read as none (review 6113a). Every Worker with no secret is listed
+   in the held world, and
    `platform.json`'s secret order says the postmaster holds none. The apply job's arithmetic
    counts seven Workers; its timeout stays 50.
 7. **Budgets**: one `node ci/budgets.mjs` call, each set of reports after its own
@@ -103,11 +110,18 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
   postmaster, "carries an owner's bound doors alone ...".
 - The binder guard lets the postmaster's entry name any namespace: its `this.env.SLOTS` and
   `env.OWNER` "sees" cases.
-- The postmaster's `NAMED_OBJECTS` entry taken out of its rules: "takes each Worker's own
-  objects from its own rules, for its own sources alone" and its "allows" case.
+- The postmaster's `NAMED_OBJECTS` entry taken out of its rules: "pins where each Worker's
+  rules let its sources name objects, the postmaster's owner objects among them" and its
+  "allows" case.
 - The rollback treats every Worker as reached (`alone` always false): "leaves a Worker the run
   made first that nothing reaches, and takes the rest back; one something reaches stops it".
 - `UNREACHED` without the bindings check: the same case, its pin of `UNREACHED`.
+- `rolledLine` keeps the old rule, every first deploy a stop (review 6113a): "a dark run >
+  checks everything before any change, ..." and the pinned plan line in "leaves a Worker the
+  run made first that nothing reaches, ...".
+- `unreachedOf` never throws on a key it does not know (review 6113a): "knows each Worker
+  nothing reaches, and fails the facts' load on a way to reach one it does not read".
+- `unreachedOf` without its `workers_dev` read: the same case, its `workers_dev` reach.
 - `derive` names every figure by the runner's first set of reports: "names, beside each
   figure, the reports its slowest test was in".
 - `notTaken` lets a visitor through: postmaster, "hands back the recipient's refusal

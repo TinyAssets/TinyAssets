@@ -237,7 +237,8 @@ describe("binder guard", () => {
     expect(workerSources().get(BINDER)).toContain("getByName");
   });
 
-  it("takes each Worker's own objects from its own rules, for its own sources alone", () => {
+  it("pins where each Worker's rules let its sources name objects, the postmaster's owner " +
+     "objects among them", () => {
     expect([...NAMED_OBJECTS]).toEqual([
       [CODEMODE_ENTRY, ["this.env.CODEMODE"]],
       [POSTMASTER_ENTRY, ["this.env.OWNER"]],
