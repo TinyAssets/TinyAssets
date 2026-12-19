@@ -222,3 +222,20 @@ and the probes, not the image, so the tag stays `sf3784618f138a34a` and a new pa
 `hold` and `held`, and all twelve route probes, each with `mcp: "answered"`: the pair
 `tinyassets-sandbox:sf3784618f138a34a-r5051925e9c4ad9e3-p9aa6a4409e08819d`. `passed.json` is
 that run's `passed-json` artifact byte for byte. The pin and `forward.changes` do not move.
+
+## The pin to s3f36f8dae01ad1cd (2026-12-19)
+
+`homeDirs` makes a home's temporary folder by `homeTmp` alone, and `engineEnv` tells every
+engine's own command (sign-in, sign-out, status check, the install's check of its CLI) that
+folder as `TMPDIR`, over the runner's own (#6142, `home-tmp-image.md`). Both are in the
+image's install bundle, so the image's tag moved. `sandbox-template.yml mode=build` on main
+805c57979 (run 50537846663) built `tinyassets-sandbox:s3f36f8dae01ad1cd` and passed every
+standing check: `door-probe` (665 ms, its forwarded leg 199 ms), three logins, the `egress`
+sandbox's `edge`, `hold` and `held` (`held_ms` 408), and all thirteen route probes (pi on an
+owner's declared endpoint, #6120, the thirteenth), each ok with `mcp: "answered"`. The pair is
+`tinyassets-sandbox:s3f36f8dae01ad1cd-r403b366539410f9d-p13adfb2dd8b0e23d`. `passed.json` is
+that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins the tag;
+`platform.json` `forward.changes` gains its eighth entry, the sixth naming the sandbox (`-f6`).
+
+- [ ] live: the next stage deploy runs its pair check on s3f36f8dae01ad1cd and deploys the
+  sandbox at 100% at once, marked `-f6`; the canary's full run then ends `completed`.
