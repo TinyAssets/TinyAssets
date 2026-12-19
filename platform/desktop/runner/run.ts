@@ -91,6 +91,7 @@ import { type Confinement, type Reach, runReach } from "./confine.ts";
 import { heldFolders, ownPaths, runnerOwn } from "./folders.ts";
 import { Fence } from "./fence.ts";
 import { type DeviceLayout, type DeviceSystem, deviceSystem, engineHomeName } from "./layout.ts";
+import type { Serial } from "./serial.ts";
 import { engineHome, homeKeychain, policyTier, statusesOnce } from "./signins.ts";
 
 /** Whether a start carries the agent's own hooks. */
@@ -342,25 +343,6 @@ function busyAgents(layout: DeviceLayout, live: readonly StartDoc[]): Set<string
     }
   }
   return agents;
-}
-
-/** Work that runs one at a time by its key (one sync here). */
-export class Serial {
-  readonly #tails = new Map<string, Promise<unknown>>();
-
-  async run<T>(key: string, work: () => Promise<T>): Promise<T> {
-    const before = this.#tails.get(key) ?? Promise.resolve();
-    const done = before.then(work, work);
-    const tail = done.then(() => undefined, () => undefined);
-    this.#tails.set(key, tail);
-    try {
-      return await done;
-    } finally {
-      if (this.#tails.get(key) === tail) {
-        this.#tails.delete(key);
-      }
-    }
-  }
 }
 
 /** What a run here is handed by its device. */
