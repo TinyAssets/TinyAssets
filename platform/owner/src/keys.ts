@@ -13,7 +13,9 @@
  *   client's grant (`grantSet`), and its agent is the card it files (`agent_register`), as an
  *   MCP client's is; a key's agent goes with its key's revoke (`grants.ts`). A mint naming
  *   scopes is refused (`KEY_FULL`): only the doors' version before still hands a caller's on,
- *   and the refusal goes with the field (`untangle-2026-11/key-agent-change.md`, Owed).
+ *   and the refusal goes with the field (`untangle-2026-11/key-agent-change.md`, Owed). A mint
+ *   may name the AI app the key is for (`app`, one of `apps.json`'s), its grant's vendor, so
+ *   that app reads connected while the key is live (`grants.ts` `apps`).
  * - **The platform canary's keys** (`probeKeyMint`, `grants.ts`): a full key the platform
  *   mints for a canary owner through the operator channel, named `PROBE_KEY_NAME`, which the
  *   owner's own mint refuses, and retired by a later one once `PROBE_KEY_S` old
@@ -35,6 +37,7 @@ import type { Scope } from "./authority";
 import { type Call, type LiveSession, type ObjectReads, type PlatformLine, widened } from "./door";
 import { apiKeyOrigin } from "../../contract/src/binding";
 import { clock } from "./clock";
+import type { DoorRequests } from "../../contract/src/requests";
 
 /** How stale a key's `last_used_at` may be before a call marks it again. */
 const USE_INTERVAL_S = 60;
@@ -166,13 +169,6 @@ export class Keys {
   }
 }
 
-/** A key's mint (`keyMint`): its id and name; `scopes` none, as the doors hand it. */
-export interface KeyMintRequest {
-  readonly key_id: string;
-  readonly name: string;
-  readonly scopes: readonly unknown[];
-}
-
 // -- THE DOORS: the `keys` rows' handlers (`owner/doors.json`) ------------------------------------
 
 /** What the `keys` doors reach: the keys, and the grant a mint sets. */
@@ -181,7 +177,8 @@ export interface KeysDoorNeeds extends Pick<ObjectReads, "storage"> {
   readonly grants: {
     set(session: LiveSession, change: { readonly client: string; readonly source: "api_key";
                                         readonly mode: "full"; readonly scopes: readonly [];
-                                        readonly expected_revision: 0; readonly name: string },
+                                        readonly expected_revision: 0; readonly name: string;
+                                        readonly vendor: string | undefined },
         now: number): { readonly scopes: Scope[]; readonly revision: number };
   };
 }
@@ -193,7 +190,7 @@ export const keysDoors = Object.freeze({
    * the key's row. The binder then writes the key's directory entry and shows its secret once
    * (`doors/src/api-keys.ts`); the object never sees the secret.
    */
-  keyMint(o: KeysDoorNeeds, { session, r, request }: Call<KeyMintRequest, "session">):
+  keyMint(o: KeysDoorNeeds, { session, r, request }: Call<DoorRequests["keyMint"], "session">):
       ApiKey & { scopes: Scope[]; revision: number } {
     if (request.scopes.length > 0) {
       throw new Refusal("invalid", KEY_FULL);
@@ -206,7 +203,7 @@ export const keysDoors = Object.freeze({
       const row = o.keys.add(session, key, origin.client, name, now);
       const set = o.grants.set(session, {
         client: origin.client, source: "api_key", mode: "full", scopes: [],
-        expected_revision: 0, name,
+        expected_revision: 0, name, vendor: request.app,
       }, now);
       return { ...row, scopes: set.scopes, revision: set.revision };
     });

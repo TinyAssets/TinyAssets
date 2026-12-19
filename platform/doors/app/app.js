@@ -1959,18 +1959,29 @@ async function apps(arg = null) {
 
 // -- API keys -------------------------------------------------------------------------
 
+/**
+ * The owner's API keys, and a new one: named, and made for one of their AI apps or for none.
+ * A key made for an app (any of theirs, typically one that connects by a key) is that app's
+ * connection, so the app reads connected while the key is live.
+ */
 async function keys(arg = null) {
   const turn = turnOf("keys", arg);
-  const { clients } = await call("grants");
+  const [{ clients }, { apps: known }] = await Promise.all([call("grants"),
+                                                           call("tools/agents_list")]);
   const listed = clients.filter((c) => c.source === "api_key" && c.mode !== "revoked");
+  const apps = known.filter((app) => app.id !== null);
   const name = h("input", { type: "text", placeholder: w`laptop` });
+  const app = h("select", {}, h("option", { value: "" }, w`No app: my own use`),
+                apps.map((each) => h("option", { value: each.id }, each.name)));
   const minted = h("div", {});
+  const appOf = (c) => apps.find((each) => each.id === c.vendor)?.name;
   paint(turn,
        h("h1", {}, w`API keys`),
        h("section", {},
          h("h2", {}, w`Your keys`),
          listed.length === 0 ? h("p", { class: "muted" }, w`No keys.`)
-           : h("ul", {}, listed.map((c) => h("li", {}, h("b", {}, c.name), w` `,
+           : h("ul", {}, listed.map((c) => h("li", {}, h("b", {}, c.name),
+             appOf(c) === undefined ? null : w` for ${appOf(c)}`, w` `,
              h("small", {}, w`Made ${when(c.first_seen)}; ${
                c.mode === "full" ? w`everything` : w`${c.scopes.length} scopes`}`),
              action(w`Turn off`, async () => {
@@ -1983,8 +1994,10 @@ async function keys(arg = null) {
          h("p", { class: "muted" }, [w`A key does what a connected app may: everything but `,
            w`what needs you signed in here. Turn it off when you no longer use it.`]),
          field(w`Name`, name),
+         field(w`For`, app, w`The app this key is for, if any: typically one that uses a key.`),
          action(w`Make the key`, async () => {
-           const key = await call("keys", { name: name.value.trim(), scopes: [] });
+           const key = await call("keys", { name: name.value.trim(), scopes: [],
+                                            ...app.value === "" ? {} : { app: app.value } });
            fill(minted, h("p", {}, w`Copy this key now. It is not shown again.`),
                 h("p", { class: "secret" }, key.key));
          }, report),

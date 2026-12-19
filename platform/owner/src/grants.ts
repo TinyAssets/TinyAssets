@@ -146,8 +146,8 @@ export type Client = {
   readonly first_seen: number;
   readonly last_seen: number;
   /**
-   * Which of `apps.json`'s vendors the client is, as its sign-in knew it (migration 4),
-   * or null; `vendor_verified` 1 when its CIMD host verified it.
+   * Which of `apps.json`'s vendors the client is, as its sign-in or its key's mint named it
+   * (migration 4), or null; `vendor_verified` 1 when its CIMD host verified it.
    */
   readonly vendor: string | null;
   readonly vendor_verified: number;
@@ -176,6 +176,12 @@ export interface GrantChange {
   readonly profile?: unknown;
   /** The owner's agent the client is; omitted, the grant keeps its own (a new one, `main`). */
   readonly agent?: unknown;
+  /**
+   * The `apps.json` app the client is, as the owner names it (a key's mint: the app the key is
+   * for), unverified: written with the grant's first row and kept, as a sign-in's is; a set
+   * naming one for a row that is there already is refused.
+   */
+  readonly vendor?: unknown;
 }
 
 /**
@@ -208,6 +214,14 @@ export function scopes(value: unknown): Scope[] {
                       `a grant's scopes are at most ${GRANT_LIMITS.maxScopesBytes} bytes of JSON`);
   }
   return value as Scope[];
+}
+
+/** `id`, when it is one of `apps.json`'s apps: the only vendor a grant records. */
+function appId(id: unknown): string {
+  if (typeof id !== "string" || !appList().some((app) => app.id === id)) {
+    throw new Refusal("invalid", "a client's vendor is one of apps.json's");
+  }
+  return id;
 }
 
 /** `_outside_client`: a verified client is 64 hex, from an MCP client or an API key. */
@@ -271,8 +285,8 @@ export class Grants {
   admit(client: string, source: string, authenticatedAt: number | null, now: number,
         vendor: Vendor | null = null): Grant {
     outsideClient(client, source);
-    if (vendor !== null && !appList().some((app) => app.id === vendor.id)) {
-      throw new Refusal("invalid", "a client's vendor is one of apps.json's");
+    if (vendor !== null) {
+      appId(vendor.id);
     }
     const sql = this.#sql;
     return this.#storage.transactionSync(() => {
@@ -303,7 +317,7 @@ export class Grants {
         sql.exec("UPDATE outside_clients SET last_seen = ? WHERE client = ?", now, client);
       }
       if (row !== undefined && row.vendor === null && vendor !== null) {
-        // A row recorded before its sign-in named its vendor (an API key's never does).
+        // A row recorded before its sign-in named its vendor.
         sql.exec("UPDATE outside_clients SET vendor = ?, vendor_verified = ? WHERE client = ?",
                  vendor.id, vendor.verified ? 1 : 0, client);
       }
@@ -376,26 +390,30 @@ export class Grants {
 
   /**
    * The owner's connected AI apps, by vendor (`agents_list`'s `apps`): each of `apps.json`'s
-   * apps, connected when a live MCP grant names it, with how many and when last seen; and,
-   * when there are any, the live MCP grants no app matched, as one line. Bounded by the
-   * apps, not the grants. A read.
+   * apps, connected when a live grant names it (a sign-in's, or a key the owner made for it),
+   * with how many and when last seen; and, when there are any, the live signed-in (MCP)
+   * clients no listed app matched, as one line. A key for no app, or for an app no longer
+   * listed, is the owner's own: no app's, and no signed-in client's. Bounded by the apps and
+   * the vendors the grants name. A read.
    */
   apps(): ConnectedApp[] {
-    const rows = this.#sql.exec<{ vendor: string | null; n: number; verified: number;
-                                  seen: number }>(
-      "SELECT vendor, count(*) AS n, max(vendor_verified) AS verified, max(last_seen) AS seen " +
-      "FROM outside_clients WHERE source = 'mcp' AND mode != 'revoked' GROUP BY vendor")
+    const rows = this.#sql.exec<{ vendor: string | null; mcp: number; n: number;
+                                  verified: number; seen: number }>(
+      "SELECT vendor, source = 'mcp' AS mcp, count(*) AS n, max(vendor_verified) AS verified, " +
+      "max(last_seen) AS seen FROM outside_clients " +
+      "WHERE mode != 'revoked' AND (source = 'mcp' OR vendor IS NOT NULL) GROUP BY vendor, mcp")
       .toArray();
-    const by = new Map(rows.map((row) => [row.vendor, row]));
     const listed: ConnectedApp[] = appList().map((app) => {
-      const row = by.get(app.id);
-      return { id: app.id, name: app.name, connected: row !== undefined,
-               connections: row?.n ?? 0, verified: row !== undefined && row.verified === 1,
-               last_used: row === undefined ? null : iso(row.seen),
+      const mine = rows.filter((row) => row.vendor === app.id);
+      const seen = Math.max(0, ...mine.map((row) => row.seen));
+      return { id: app.id, name: app.name, connected: mine.length > 0,
+               connections: mine.reduce((sum, row) => sum + row.n, 0),
+               verified: mine.some((row) => row.verified === 1),
+               last_used: mine.length === 0 ? null : iso(seen),
                connect_url: connectUrl(app.id) };
     });
-    const other = rows.filter((row) => row.vendor === null
-                                       || !appList().some((app) => app.id === row.vendor));
+    const other = rows.filter((row) => row.mcp === 1 && (row.vendor === null
+                                       || !appList().some((app) => app.id === row.vendor)));
     const others = other.reduce((sum, row) => sum + row.n, 0);
     if (others > 0) {
       listed.push({ id: null, name: "Other apps", connected: true, connections: others,
@@ -406,8 +424,8 @@ export class Grants {
   }
 
   /**
-   * Which of `apps.json`'s vendors a client is, as its sign-in knew it, and whether its CIMD
-   * host verified it; null when its sign-in named none. A read.
+   * Which of `apps.json`'s vendors a client is, as its sign-in or its key's mint named it, and
+   * whether its CIMD host verified it; null when neither named one. A read.
    */
   vendor(client: string): Vendor | null {
     const row = this.#row(client);
@@ -460,6 +478,7 @@ export class Grants {
       throw new Refusal("invalid", `a grant's profile is one of ${CLIENT_PROFILES.join(", ")}`);
     }
     const asked = change.agent === undefined ? undefined : agentId(change.agent);
+    const vendor = change.vendor === undefined ? null : appId(change.vendor);
     const sql = this.#sql;
     return this.#storage.transactionSync(() => {
       const row = this.#row(client);
@@ -468,6 +487,9 @@ export class Grants {
       }
       if (row !== undefined && row.source !== source) {
         throw new Refusal("refused", "outside client source changed");
+      }
+      if (row !== undefined && vendor !== null) {
+        throw new Refusal("refused", "a client's app is named with its first row, never after");
       }
       const live = row?.owner_set === 1 && row.mode !== "revoked";
       if (mode !== "revoked" && !live && this.#liveSet() >= GRANT_LIMITS.maxOwnerClients) {
@@ -487,15 +509,15 @@ export class Grants {
       const named = name === "" ? row?.name ?? "" : name;
       sql.exec(
         "INSERT INTO outside_clients (client, source, mode, scopes, generation, revision, " +
-          "revoked_at, name, first_seen, last_seen, owner_set, profile, agent) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?) " +
+          "revoked_at, name, first_seen, last_seen, owner_set, profile, agent, vendor) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?) " +
           "ON CONFLICT (client) DO UPDATE SET mode = excluded.mode, scopes = excluded.scopes, " +
           "profile = excluded.profile, agent = excluded.agent, " +
           "generation = excluded.generation, revision = excluded.revision, " +
           "revoked_at = excluded.revoked_at, owner_set = 1, " +
           "name = CASE WHEN excluded.name = '' THEN name ELSE excluded.name END",
         client, source, mode, canonical(held), generation, revision, revokedAt, name, now, now,
-        profile, agent,
+        profile, agent, vendor,
       );
       // The receipt's digest names the set whole, so a rename's differs from a set that
       // changes nothing; its generation is the authority's.

@@ -199,3 +199,15 @@ export function providerVendor(sources: Sources, provider: string): Vendor {
   }
   return Object.freeze({});
 }
+
+/**
+ * The most fallback models a request to `vendor` may list beside its model: its record's
+ * `fallbacks.most`, the vendor's own documented limit, past which it refuses the whole
+ * request; none where its record names no list. The owner hands a run no more
+ * (`owner/src/runs.ts` `#pick`), its egress door reserves a call over no more
+ * (`owner/src/egress.ts` `reserve`) and the gateway sends none listing more
+ * (`gateway/src/forward.ts`).
+ */
+export function fallbacksMost(vendor: Vendor | undefined): number {
+  return vendor?.fallbacks?.most ?? 0;
+}

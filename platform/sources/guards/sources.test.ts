@@ -28,9 +28,9 @@ import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { describe, expect, it } from "vitest";
 
 import { PLATFORM } from "../../ci/paths";
-import { RUN_FALLBACKS } from "../../contract/src/limits";
 import {
-  bundledRecords, bundledSources, catalogOf, ownerOrigin, ownerRecord, providerVendor,
+  bundledRecords, bundledSources, catalogOf, fallbacksMost, ownerOrigin, ownerRecord,
+  providerVendor,
 } from "../src/catalog";
 import { sealedSource, sealedValues, sourceRecord } from "../src/check";
 import { LOCKS as LOCK_JSON } from "../src/locks";
@@ -219,10 +219,13 @@ describe("the source records", () => {
     // The Messages API lists its own `fallbacks` field; the completions API does not.
     expect(sourceRecord({ ...anthropic, fallbacks: { ...fallbacks, path: ["fallbacks"] } })
       .fallbacks?.path).toEqual(["fallbacks"]);
+    // Its count is the vendor's own page's, whatever that documents: no platform bound.
+    expect(sourceRecord({ ...openrouter, fallbacks: { ...fallbacks, most: 10 } })
+      .fallbacks?.most).toBe(10);
     for (const bad of [{ path: ["fallbacks"] }, { path: ["route"] }, { path: [] },
                        { path: ["models", "list"] }, { path: "models" },
                        { cite: "http://openrouter.ai/docs" }, { most: 0 }, { most: 2.5 },
-                       { most: "3" }, { most: RUN_FALLBACKS + 1 }, { most: undefined },
+                       { most: "3" }, { most: undefined }, { most: Number.MAX_SAFE_INTEGER + 1 },
                        { said: undefined }, { said: "" }, { read: undefined },
                        { read: "13 December" }]) {
       expect(() => sourceRecord({ ...openrouter, fallbacks: { ...fallbacks, ...bad } }),
@@ -238,6 +241,11 @@ describe("the source records", () => {
       .toThrow("its fallbacks are not its provider's other records'");
     expect(providerVendor(bundledSources(), "groq").fallbacks).toBeUndefined();
     expect(providerVendor(bundledSources(), "custom").fallbacks).toBeUndefined();
+    // As many as its vendor takes in a request, the one rule the owner's hand, its reserve
+    // and the gateway hold a list to: none where its record names no list.
+    expect(fallbacksMost(providerVendor(bundledSources(), "openrouter"))).toBe(3);
+    expect(fallbacksMost(providerVendor(bundledSources(), "groq"))).toBe(0);
+    expect(fallbacksMost(undefined)).toBe(0);
   });
 
   it("say when a vendor's limit resets only as a gateway source's header or answer path, or " +
