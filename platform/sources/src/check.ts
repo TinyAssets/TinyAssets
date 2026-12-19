@@ -13,7 +13,8 @@ import { apiRules } from "../../contract/src/api-rules.ts";
 import { object, valueAtPath, whole } from "../../contract/src/checks.ts";
 import { RUN_HEADER } from "../../contract/src/egress.ts";
 import {
-  allows, answerPath, type CreditRead, creditRead, HEADER, ID as PROVIDER, keyExchangeSource,
+  allows, answerPath, type CreditRead, creditRead, DECLARED_PROVIDER, HEADER, ID as PROVIDER,
+  keyExchangeSource,
   type Source,
   type ListingRead, listingRead, source as gatewaySource, URL_MAX,
 } from "../../contract/src/egress-scope.ts";
@@ -187,7 +188,7 @@ const PLACEHOLDERS: readonly string[] = Object.freeze([
   "{matcher}", "{decide}", "{decide_argv}", "{decide_url}", "{decide_header}", "{decide_env}",
   "{skill}", "{dispatcher}", "{dispatcher_argv}", "{hook_events}", "{event}", "{native}",
   "{on_failure}", "{inline}", "{instructions}", "{fallbacks}", "{session_file}", "{folder}",
-  "{cut_s}", "{cut_ms}",
+  "{cut_s}", "{cut_ms}", "{model_record}",
 ]);
 /** The placeholders only the hook's template takes (`cli.decide.template`). */
 const HOOK_PLACEHOLDERS: readonly string[] = Object.freeze([
@@ -262,11 +263,12 @@ const BASE_URL_ARG = /^(?:--[A-Za-z0-9][A-Za-z0-9-]*=\{base_url\}|[A-Za-z_][A-Za
 const BARE_KEY = /^[A-Za-z0-9_{}-]+(?:\.[A-Za-z0-9_{}-]+)*$/;
 /**
  * The path of the settings file a template (`what`) is the text of: the record's files', the
- * credential's, or the MCP file's template's; null for any other template.
+ * credential's, a key provider's, or the MCP file's template's; null for any other template.
  */
 function settingsPath(what: string, mcp: { readonly file?: string }): string | null {
   return what === "cli.mcp.template" ? mcp.file ?? ""
-    : what.startsWith("cli.files.") || /^cli\.per_credential\.[a-z_]+\.files\./.test(what)
+    : what.startsWith("cli.files.")
+      || /^cli\.(?:per_credential|api_key_env)\.[^.]+\.files\./.test(what)
       ? what.slice(what.indexOf(".files.") + ".files.".length) : null;
 }
 
@@ -284,7 +286,8 @@ function wholeJsonValue(path: string | null, text: string, placeholder: string):
 }
 
 /**
- * A settings template's real keys and string values, so no spelling hides one: a `.json`
+ * A settings template's real keys and string values, and each key beside its value
+ * (`entries`), so no spelling hides one: a `.json`
  * file's from its parse (escapes decoded), walked whole; any other file's from its lines,
  * which may each be blank, a `#` comment, a table header or a `key = value` pair whose key
  * is bare and whose value holds no `=` (no inline table) and no backslash (no escape).
@@ -292,9 +295,11 @@ function wholeJsonValue(path: string | null, text: string, placeholder: string):
  * refused (null), never read past.
  */
 function settingsOf(path: string, text: string):
-    { readonly keys: readonly string[]; readonly values: readonly string[] } | null {
+    { readonly keys: readonly string[]; readonly values: readonly string[];
+      readonly entries: readonly { readonly key: string; readonly value: unknown }[] } | null {
   const keys: string[] = [];
   const values: string[] = [];
+  const entries: { key: string; value: unknown }[] = [];
   if (path.endsWith(".json")) {
     let parsed: unknown;
     try {
@@ -310,12 +315,13 @@ function settingsOf(path: string, text: string):
       } else if (object(node)) {
         for (const [key, item] of Object.entries(node)) {
           keys.push(key);
+          entries.push({ key, value: item });
           walk(item);
         }
       }
     };
     walk(parsed);
-    return { keys, values };
+    return { keys, values, entries };
   }
   if (text.includes("\\")) {
     return null;
@@ -331,12 +337,16 @@ function settingsOf(path: string, text: string):
     if (key === undefined || !BARE_KEY.test(key)) {
       return null;
     }
-    keys.push(...key.split("."));
+    const segments = key.split(".");
+    keys.push(...segments);
+    const last = pair !== null && table === null ? pair[2] : undefined;
+    entries.push(...segments.map((segment, at) => ({
+      key: segment, value: at === segments.length - 1 ? last : undefined })));
     if (pair !== null && table === null) {
       values.push(pair[2]!);
     }
   }
-  return { keys, values };
+  return { keys, values, entries };
 }
 
 
@@ -633,12 +643,15 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     apiKeyEnv = {};
     for (const [provider, entry] of Object.entries(map as Record<string, unknown>)) {
       const what = `cli.api_key_env.${provider}`;
-      const vars = check.keys(entry, what, ["base_url", "api_key", "base"]);
+      const vars = check.keys(entry, what, ["base_url", "api_key", "base"], ["files"]);
       if ((vars["base_url"] !== null && !ENV_NAME.test(String(vars["base_url"])))
           || !ENV_NAME.test(String(vars["api_key"]))
           || (vars["base"] !== "sealed" && vars["base"] !== "connection")) {
         check.fail(`${what} names its base-URL variable (or null) and its key variable, and ` +
                    "a base of sealed or connection");
+      }
+      if (vars["files"] !== undefined) {
+        vars["files"] = Object.freeze(fileMap(vars["files"], `${what}.files`));
       }
       apiKeyEnv[provider] = Object.freeze(vars as unknown as ApiKeyEnv);
     }
@@ -692,17 +705,23 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   // Its settings files carry no credential either: no environment block, no key shaped
   // like a credential or a credential helper, no variable a credential forbids, and, in a
   // file a signed-in run gets, no key that moves where its calls go.
+  // A credential-shaped key in a provider's own file whose value is exactly a reference to
+  // that provider's key variable (`$NAME`) carries none: it points the engine at the run's
+  // placeholder, which `sandboxEnv` sets, as pi reads a provider it does not ship (`apiKey`).
   const settings = templates.filter(([what]) => settingsPath(what, mcp) !== null);
   for (const [what, text] of settings) {
+    const provider = what.startsWith("cli.api_key_env.") ? what.split(".")[2]! : null;
+    const ownKey = provider === null ? null : `$${apiKeyEnv![provider]!.api_key}`;
     const kinds = what.startsWith("cli.per_credential.")
-      ? [what.split(".")[2] as CredentialKind] : credential;
+      ? [what.split(".")[2] as CredentialKind]
+      : provider !== null ? ["api_key" as const] : credential;
     const read = settingsOf(settingsPath(what, mcp)!, text);
     if (read === null) {
       return check.fail(`${what} is a settings file read whole: a .json file that parses, or ` +
                         "lines of bare keys (no quoted key, escape or inline table)");
     }
-    for (const key of read.keys) {
-      if (CREDENTIAL_KEY.test(key)) {
+    for (const { key, value } of read.entries) {
+      if (CREDENTIAL_KEY.test(key) && (ownKey === null || value !== ownKey)) {
         check.fail(`${what} sets ${key}: a settings file carries no credential, credential ` +
                    "helper or environment block");
       }
@@ -820,6 +839,15 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
         check.fail(`${what} uses {fallbacks}, which only a .json file the record writes ` +
                    "carries, as a whole string value (\"{fallbacks}\")");
       }
+      // The run's declared model (`engine.ts`), a JSON value too, which only a declared
+      // endpoint's run carries: so only that provider's own file names it.
+      if (found === "{model_record}"
+          && (!what.startsWith(`cli.api_key_env.${DECLARED_PROVIDER}.files.`)
+              || !wholeJsonValue(settingsPath(what, mcp), text, found))) {
+        check.fail(`${what} uses {model_record}, which only ` +
+                   `cli.api_key_env.${DECLARED_PROVIDER}.files carries, as a whole string value ` +
+                   "of a .json file (\"{model_record}\")");
+      }
       if (found === "{mcp_config}" && mcp.file === undefined) {
         check.fail(`${what} uses {mcp_config}, which names cli.mcp.file, and there is none`);
       }
@@ -834,7 +862,8 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     if (!text.includes("{base_url}")) {
       continue;
     }
-    if (!keyOnly && !what.startsWith("cli.per_credential.api_key.")) {
+    if (!keyOnly && !what.startsWith("cli.per_credential.api_key.")
+        && !what.startsWith("cli.api_key_env.")) {
       check.fail(`${what} carries {base_url}, which only an API-key run reads: put it under ` +
                  "cli.per_credential.api_key");
     }
@@ -914,10 +943,14 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   // A file a device's run writes into the engine's home at every start is one the run could
   // change before the CLI reads it again: the device's fence watches each (`device-hooks.md`
   // §3), so what the record writes is what the run's CLI reads. The files are the writer's
-  // own list (`runFiles`), for every credential the record runs on.
+  // own list (`runFiles`), for every credential the record runs on, and every provider's key.
   const fence = "unsupported" in decide ? undefined : decide.device?.fence;
-  for (const kind of fence === undefined ? [] : spec.credential) {
-    for (const file of runFiles(spec, "device", kind)) {
+  const runs = fence === undefined ? [] : spec.credential.flatMap(
+    (kind): [CredentialKind, string | null][] => kind === "api_key"
+      ? Object.keys(spec.api_key_env ?? {}).map((provider) => [kind, provider])
+      : [[kind, null]]);
+  for (const [kind, provider] of runs) {
+    for (const file of runFiles(spec, "device", kind, provider)) {
       if (file.path.startsWith("{home}/")
           && !fence!.some((watched) => file.path === watched
                                      || file.path.startsWith(`${watched}/`))) {

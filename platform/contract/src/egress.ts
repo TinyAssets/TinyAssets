@@ -26,12 +26,15 @@
  * record declares them (`cli.api_key_env`). A base URL is the door, the run, the connection,
  * then the path of the sealed base URL: `https://egress.tinyassets.io/r/<run>/c/<connection>/`
  * for Anthropic's, `…/r/<run>/c/<connection>/v1` for OpenAI's, so a client appends its own
- * API path.
+ * API path. A run on a declared endpoint (`DECLARED_PROVIDER`) also carries its model's record
+ * with the API it speaks (`DECLARED_MODEL_ENV`), since no engine ships a catalog of one.
  */
 import egress from "../egress.json" with { type: "json" };
 
 import { object } from "./checks.ts";
-import type { EgressScope } from "./egress-scope.ts";
+import { DECLARED_PROVIDER, type EgressScope } from "./egress-scope.ts";
+import { base64 } from "./envelope.ts";
+import type { ModelRecord } from "./model-record.ts";
 import type { CredentialKind, NetworkRule } from "./sandbox.ts";
 import { type EgressCode, Refusal } from "./refusal.ts";
 import { CONNECTION_ID, HEX64, RUN_ID, SIGNIN_ID } from "./ids.ts";
@@ -394,11 +397,25 @@ export interface EngineRun {
    * the run's on a source that speaks several. Null on the vendor's own sign-in.
    */
   readonly api: string | null;
+  /**
+   * The record of the model an API-key run is given, as its connection keeps it (null on the
+   * vendor's own sign-in): a run on a declared endpoint carries it (`DECLARED_MODEL_ENV`).
+   */
+  readonly model_record: ModelRecord | null;
   readonly api_key_env: Readonly<Record<string, {
     readonly base_url: string | null; readonly api_key: string;
     readonly base: "sealed" | "connection" }>>;
   readonly forbid_env: readonly string[];
 }
+
+/**
+ * Where a run on a declared endpoint finds its model's record, with the API it speaks
+ * (`{...record, api}`, the model as the gateway serves the endpoint by it), for its engine's
+ * own file (`{model_record}`): the JSON's UTF-8 in base64, since the runner fills every
+ * variable's value as a template, and the owner's own text in it must reach the engine as
+ * written.
+ */
+export const DECLARED_MODEL_ENV = "TA_DECLARED_MODEL";
 
 /**
  * The sealed base URL a run on `egress` is given: a service's one URL; a model source's, that
@@ -453,10 +470,11 @@ export function connectorUrl(connection: string, run: string, secret: string,
  * One engine run's environment (`run`), from the owner's egress-able `connections`:
  * nothing on the vendor's own sign-in; on an API key, its one connection's base URL on the
  * door (its model's API's) and a placeholder key, `random()` making the placeholder's random
- * part (hex), under the rule's names and the engine's own. A placeholder carries no secret.
+ * part (hex), under the rule's names and the engine's own; on a declared endpoint, its model's
+ * record (`DECLARED_MODEL_ENV`). A placeholder carries no secret.
  * A connection that is not the owner's egress-able one, a provider the engine runs no key of,
- * a run given no API, two names for one variable that disagree, or a variable the credential
- * forbids fails loudly.
+ * a run given no API (or, on a declared endpoint, no model record), two names for one variable
+ * that disagree, or a variable the credential forbids fails loudly.
  */
 export function sandboxEnv(connections: readonly Egressible[], random: () => string,
                            run: EngineRun): Readonly<Record<string, string>> {
@@ -514,5 +532,13 @@ export function sandboxEnv(connections: readonly Egressible[], random: () => str
     set(run.secret_header.env, run.secret_header.value.replace("{run_secret}", run.secret));
   }
   set(names.api_key, placeholder);
+  if (provider === DECLARED_PROVIDER) {
+    if (run.model_record === null) {
+      throw new Refusal("run_config_invalid",
+                        "a run on a declared endpoint is given its model's record");
+    }
+    const model = JSON.stringify({ ...run.model_record, api: run.api });
+    set(DECLARED_MODEL_ENV, base64(new TextEncoder().encode(model)));
+  }
   return Object.freeze(env);
 }
