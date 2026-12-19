@@ -85,7 +85,7 @@ to its profile's tools).
 
 ## Owed
 
-- [ ] live: the stage and its rollback target serve doors from this tree; then
+- [x] live: the stage and its rollback target serve doors from this tree; then
   `grantForgetRevoked` goes whole: both rows, `Grants.forgetRevoked`, `MAX_FORGET`, the rule
   `outside_forget`, its tests in `grants.test.ts` and `proofs.test.ts`, and the grants module's
   lines naming it as the one lift of an MCP revoke (untangle/uncalled-doors-drop).

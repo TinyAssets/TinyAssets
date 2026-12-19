@@ -174,7 +174,6 @@ export interface DoorRequests {
   };
   readonly grantRevoke: { readonly client: string };
   readonly grantForget: { readonly client: string };
-  readonly grantForgetRevoked: { readonly clients: readonly unknown[] };
   readonly keyMint: {
     readonly key_id: string;
     readonly name: string;
