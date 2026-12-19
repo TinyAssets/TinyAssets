@@ -6,8 +6,9 @@
  * run's secret and none the sandbox's, the key in no CLI's environment, its CLI's doors the
  * forwarder's; posts held while the link is down and sent at the reattach; `cancel`; its stop
  * at a quit, each run told that TinyAssets quit, then ended through its own end, by its host's
- * `stop` and by a SIGTERM alike (`desktop-quit-settles.md`); a fresh link when the capacity is
- * set; an engine not installed refused loudly; and the layout under the data folder's real path.
+ * `stop` and by a SIGTERM alike (`desktop-quit-settles.md`); a run's end stopping its hooks
+ * wherever its engine put their dispatcher; a fresh link when the capacity is set; an engine not
+ * installed refused loudly; and the layout under the data folder's real path.
  */
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
          realpathSync, renameSync, rmSync, statSync, symlinkSync, watch,
@@ -32,6 +33,7 @@ import { KILL_GRACE_MS } from "../../sandbox/runner/core/spawn.ts";
 import { markInstalled, scratchOf } from "../../sandbox/runner/core/layout.ts";
 import { markUsed, readIndex } from "../../sandbox/runner/core/scratch.ts";
 import { homeTmp } from "../../sandbox/runner/core/engine-env.ts";
+import { held, WAITS } from "../../sandbox/runner/test/held.ts";
 
 import { until } from "../../ci/wait.ts";
 import { SIGNIN_PASTE_MAX } from "../../contract/src/limits.ts";
@@ -598,6 +600,34 @@ console.log(JSON.stringify({ type: "view", text }));`);
     await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
     await until("the run's end posted", () => doors.posted().end !== undefined);
     expect(doors.posted().end).toEqual({ exit_code: 128 + 15 });
+    await closed(device);
+  });
+
+  it("stops at a run's end each hook its CLI's dispatcher runs, in a session of its own",
+     async () => {
+    // The fake CLI starts its hooks' dispatcher on `pre_tool` in a session of its own, as Codex
+    // does, which no signal to the CLI's group reaches, and waits.
+    installFake(layout, "pi", `const { spawn } = require("node:child_process");
+const file = process.argv.find((arg) => arg.endsWith("/hooks.mjs"));
+const text = require("node:fs").readFileSync(file, "utf8");
+const [command, ...args] = JSON.parse(JSON.parse(
+  text.match(/JSON\\.parse\\(("(?:[^"\\\\]|\\\\.)*")\\)/)[1]));
+const dispatcher = spawn(command, [...args, "pre_tool"],
+                         { detached: true, stdio: ["pipe", "ignore", "ignore"] });
+dispatcher.stdin.end(JSON.stringify({ tool_name: "bash", tool_input: {} }));
+setInterval(() => undefined, 1000);`);
+    const fifo = join(root, "hook-held");
+    const { started, ended } = held(fifo);
+    const hook = join(root, "waits.sh");
+    writeFileSync(hook, `#!/bin/sh\nHELD='${fifo}'\n${WAITS}\n`);
+    chmodSync(hook, 0o755);
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart({ hooks: { pre_tool: [{ run: [hook] }] } })));
+    await started;
+    await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(await ended).toBe("started\n");
     await closed(device);
   });
 
