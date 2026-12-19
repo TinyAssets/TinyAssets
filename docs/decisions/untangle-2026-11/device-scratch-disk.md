@@ -23,7 +23,7 @@ disk, the device also failed before it pruned (design item 6).
    scratch, least recently used first: `main` (the run's own agent, live at its own start,
    `device.ts` `#launch` puts it among the live runs before it runs), `locked` (a file its user
    locked, `chflags uchg`), `idle` (half the disk), `recent` (written a MiB at a time, each
-   synced, until the rule's own `low(diskOf(...))` reads the disk low, then a MiB more). The
+   synced, until the rule's own `low(diskOf(...))` reads the disk low). The
    threshold is never written in the test. One run of `main` on a fake pi CLI. Held: it ends 0;
    it tells exactly one `ta.scratch_cleared` with `place: "device"`, `evicted: ["idle"]`,
    `uncleared: ["locked"]`, freed bytes above zero and the disk's total; the disk no longer
@@ -90,7 +90,9 @@ disk, the device also failed before it pruned (design item 6).
 - macOS CI (`scratch-disk`): the test failed on main's order (design item 6), the run's
   failure in its first assertion; a diagnostic commit, since removed, ran the device on the
   image before the fill (ended 0, 32.8 MB free) to tell SQLite on APFS from a disk short of
-  room. With the order fixed, the test passes at `e818d3c5e` (722 ms). One
+  room. With the order fixed, the test passes at `e818d3c5e` (722 ms), where it wrote a MiB
+  past low; review 6125b dropped that margin, since nothing between the fill and the pruning
+  frees room (a fresh layout, and the pruning reads the disk before it removes anything). One
   mutation was pushed as its own commit, its job read red, and restored; the others were run
   by hand only, to keep CI pushes few.
 - By hand on Linux, uncommitted: the same test with a 32 MiB tmpfs for the image and

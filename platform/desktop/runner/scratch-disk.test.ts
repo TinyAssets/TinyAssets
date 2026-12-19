@@ -72,11 +72,9 @@ describe.skipIf(process.platform !== "darwin")(
     execFileSync("/usr/bin/chflags", ["uchg", locked]);
     const half = diskOf(layout.scratch).total_bytes / 2;
     write(join(scratch("idle", OLD + 2000), "build"), (written) => written >= half);
-    // Filled until the rule reads the disk low, then a MiB past it, so nothing the run writes
-    // or removes before its prune (its sync-in, its home) lifts it back.
+    // Filled until the rule reads the disk low.
     const recent = join(scratch("recent", OLD + 3000), "build");
     write(recent, () => low(diskOf(layout.scratch)));
-    write(recent, (written) => written >= MIB);
     expect(low(diskOf(layout.scratch))).toBe(true);
 
     const device = await DeviceRunner.open({ layout, key: KEY, fetch: doors.fetch,
