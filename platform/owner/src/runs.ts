@@ -3410,11 +3410,13 @@ export class Runs {
    * where only that source can take it then, it starts there and may be refused again
    * (owed, `untangle/vendor-limit-held-wait`).
    */
-  held(row: ScheduleRow, ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin"
-                                   | "tiers" | "conversation" | "hooked" | "due" | "prompt">,
+  held(row: ScheduleRow, ask: Pick<Ask, "agent" | "file" | "ranking" | "sources" | "unattended"
+                                   | "origin" | "tiers" | "conversation" | "hooked" | "due"
+                                   | "prompt">,
        now: number): boolean {
     const picked = this.#pick(ask, ask.tiers, now, null);
-    const on = "code" in picked ? []
+    // Placed nowhere, or refused (its admission refuses it as `choose` does): held by nothing.
+    const on = "code" in picked || "refused" in picked ? []
       : limitsOn(this.#atLimit(ask.agent, ask.origin?.client ?? null, ask.unattended, now),
                  picked);
     if (on.length === 0) {

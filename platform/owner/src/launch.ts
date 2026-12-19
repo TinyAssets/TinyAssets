@@ -1130,7 +1130,8 @@ export class Launcher implements RunHost {
             due: row.due_s === null ? null : row.next_at! + row.due_s,
             prompt: row.input, mail: null };
           if (!this.runs.stands(row) || this.runs.held(row, {
-            ...asked, file: read.file, ranking: read.ranking, hooked: carriesHooks(read.hooks),
+            ...asked, file: read.file, ranking: read.ranking, sources: read.sources,
+            hooked: carriesHooks(read.hooks),
           }, clock())) {
             gone = true;
             throw new Refusal("no_schedule", NO_SCHEDULE);
