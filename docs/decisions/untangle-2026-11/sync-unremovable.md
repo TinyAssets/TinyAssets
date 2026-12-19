@@ -179,7 +179,8 @@ its folder is read-only: that write now fails the resume naming the session and 
   newer copy (the left one neither moved nor fetched over it, and let go again), the next
   staging sends neither and lets the left one go again, and a resume whose own home holds the
   left copy fails while its folder is read-only, naming the session and the copy, the copy as
-  it was and the run's `in/` gone (review 6126b), and, its folder writable again, fetches the
+  it was, the run's `in/` gone, and the session's file it put in its own writable folder
+  before the failure reported taken (review 6126b); its folder writable again, it fetches the
   owner's version over it.
 - `sandbox/runner/runner.test.ts` (root suite, a real sandbox run, its sync agent `ta-sync`): a
   run user's 0555 folder in a folder the owner deleted: the next run ends `exit_code: 0`, the
@@ -219,7 +220,7 @@ mutation, then the tests that failed):
 - every session let-go by plain `remove` (`letGo`): the core's session tests, the sandbox's
   store test, the device's resume test.
 - a stale copy at a staging removed by plain `remove` (`stageSessions`): the core's staging
-  test, the sandbox's store test.
+  and row-moved-on tests, the sandbox's store test.
 - a gone copy at a resume removed by plain `remove` (`storeResume`): the core's session tests,
   the sandbox's store test, the device's resume test.
 - a gone copy left at a resume has its row moved (`storeResume`): the core's resume test.
@@ -244,8 +245,8 @@ mutation, then the tests that failed):
   again there (review 6126b).
 - a resume's refused write thrown as it came (`placeIn`): the core's row-moved-on test, the
   device's 6126b test.
-- a refused write taken for any error (`placeIn`): the core's synced test.
-- the run's `in/` kept at a failed resume (`storeResume`): the core's row-moved-on test.
+- a failed resume's `took` dropped (`storeResume`): the core's row-moved-on test.
+- a failed resume's run `in/` kept (`storeResume`): the core's row-moved-on test.
 - the app has no words for it (`view.js`): the words' test.
 
 ## Untangle check
