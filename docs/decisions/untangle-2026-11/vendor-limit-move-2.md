@@ -201,8 +201,12 @@ subscription at its own time, and is held only where nothing else can take it.
        each goes with that sandbox (`revoked-sandbox-notices.md`), its schedules'
        `VENDOR_HELD` saying why.
      - The store's prune to the newest `NOTICES_KEPT` (1,000) notices of every type. Left: a
-       holding notice past it goes as any does, and the held schedule's `VENDOR_HELD` still
-       says why.
+       holding notice past it goes as any does; the next fire its limit holds tells it again
+       (`Runs.held`, review 6096j), the held schedule's `VENDOR_HELD` saying why meanwhile.
+     - Migration 55's delete (`schema.ts`): every `vendor_limit` notice told under the old
+       key, the record's name, which no end of its limit reaches by the engine's id (review
+       6096i). Left: none; the next fire its limit holds tells it again (`Runs.held`, review
+       6096j), as does its source's next refusal.
      - `restore.ts`: replaces the whole table with the backup's, every type alike, and
        `vendor_limits` with it, so each holding notice comes back with its row; its fence
        ends a fenced client's and computer's rows through `#end` (review 6096g).
@@ -296,29 +300,32 @@ subscription at its own time, and is held only where nothing else can take it.
    of the runs whose limit holds the source where any does, else of all, as `standing` merges
    them, review 6096g), exported, its three capture triggers made after its rows, as migrations
    51 and 53 make theirs. It lets go every `vendor_limit` notice told before it, keyed by the
-   record's name, which no end of its limit reaches by the engine's id (review 6096i); its
-   source's next refusal tells it again. `run_schedules` and `runs` are exported, so a
-   generation from before it is not brought forward (`SCHEDULES_HELD`). This is declared before
-   the cutover, when no owner keeps a generation, as migrations 48, 49 and 52 were. It was 53
-   until #6115 (`inbound-agent-width.md`) took 53 first, then 54 until #6121 (`pairing-life.md`)
-   took 54; it touches neither one's tables, so it follows them unchanged. Its digest is pinned
-   in the owner's lock, again from main's copy after reviews 6096e to 6096i and after #6115 and
-   #6121, as only this branch pins it.
+   record's name, which no end of its limit reaches by the engine's id (review 6096i); the next
+   fire its limit holds tells it again (`Runs.held`, review 6096j), as does its source's next
+   refusal, so a standing limit whose fires never reach its source is told at its next fire.
+   `run_schedules` and `runs` are exported, so a generation from before it is not brought
+   forward (`SCHEDULES_HELD`). This is declared before the cutover, when no owner keeps a
+   generation, as migrations 48, 49 and 52 were. It was 53 until #6115
+   (`inbound-agent-width.md`) took 53 first, then 54 until #6121 (`pairing-life.md`) took 54; it
+   touches neither one's tables, so it follows them unchanged. Its digest is pinned in the
+   owner's lock, again from main's copy after reviews 6096e to 6096i and after #6115 and #6121,
+   as only this branch pins it.
 5. **ADR-034 decision 7** now says a vendor's limit stops the agent's scheduled runs "where
    nothing else acceptable can take them: another subscription, or a key only by the owner's
    policy", citing this log, as the `place-limit` row does. ADR-040 decision 2 is what this
    builds.
 6. **Against the Direction.** Direction 4: the strongest acceptable source ranks first and a
    limited one last. Direction 2: nothing engine-specific. Fact 15: only the vendor's stated
-   reset or a run served on the source ends a limit (`vendor_limits`), or the end of what it
-   was the limit of (an outside client's sandbox, a computer or a key, revoked or fenced), past
-   a recorded technical ceiling of the owner's database (`VENDOR_LIMITS_KEPT`, its eviction
-   told), and only the owner's policy admits a key. Fact 8: every held fire keeps
-   `VENDOR_HELD`; the notice is told from the rows alone (`#letGo`), its row kept before it is
-   told (`#limited`) and every end of a row telling again (`#end`), so holding words stand
-   exactly while a row that holds stands, at any place (`guards/vendor-notices.test.ts`); its
-   words say a fire is held only where `limitHolds` holds it; and the store throws on any
-   other way to keep or let go a `vendor_limit` notice.
+   reset or a run served on the source ends a limit (`vendor_limits`), or the end of what it was
+   the limit of (an outside client's sandbox, a computer or a key, revoked or fenced), past a
+   recorded technical ceiling of the owner's database (`VENDOR_LIMITS_KEPT`, its eviction told),
+   and only the owner's policy admits a key. Fact 8: every held fire keeps `VENDOR_HELD`; the
+   notice is told from the rows alone (`#letGo`), its row kept before it is told (`#limited`),
+   every end of a row telling again (`#end`), and every fire a row holds telling again
+   (`Runs.held`, review 6096j), so holding words stand while a row that holds stands, at any
+   place (`guards/vendor-notices.test.ts`), save from the store's bound or migration 55's delete
+   until the next fire it holds; its words say a fire is held only where `limitHolds` holds it;
+   and the store throws on any other way to keep or let go a `vendor_limit` notice.
 
 ## What the recorders show
 

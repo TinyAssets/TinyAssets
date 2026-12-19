@@ -3358,7 +3358,11 @@ export class Runs {
    * agent's runs met that limit on (`#pick` tries such a source after every other acceptable
    * one, a key only by the owner's policy): a cron's fire claimed with no run, its next one
    * decided again; a one-off moved to the latest reset its vendor stated, decided again there,
-   * and with none stated it cannot wait for one, so it fires. Each held keeps `VENDOR_HELD`.
+   * and with none stated it cannot wait for one, so it fires. Each held keeps `VENDOR_HELD`,
+   * and tells the notice of the limit it held on again (`#letGo`, from the rows alone, so in
+   * the holding words its limit's refusal told), which writes only a change: a fire the limit
+   * holds always says why, whatever let the notice go meanwhile (the notices' bound,
+   * `NOTICES_KEPT`, or migration 55's change of their key).
    * False, writing nothing, where it fires: wherever the rule places it, or waiting for room,
    * as any run. So no fire starts a run on that source before the reset, nor, with none
    * stated, a cron's before a run is served there (`#atLimit`), and another plan takes it at
@@ -3387,6 +3391,8 @@ export class Runs {
       this.#sql.exec("UPDATE run_schedules SET next_at = ? WHERE id = ?", reset, row.id);
     }
     this.ran(row.id, null, VENDOR_HELD);
+    this.#letGo({ agent: ask.agent, client: ask.origin?.client ?? null, source: on[0]!.source,
+                  credential: on[0]!.credential }, now, null);
     return true;
   }
 

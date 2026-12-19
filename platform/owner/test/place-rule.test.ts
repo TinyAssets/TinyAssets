@@ -710,6 +710,27 @@ describe("a vendor's limit", () => {
     expect(await told(r, "vendor_limit")).toEqual([]);
   });
 
+  it("tells a limit's notice again at each fire it holds, once something let the notice go " +
+     "while the limit stood, and writes nothing more at the next", async () => {
+    const r = await gated();
+    await claudePlan(r);
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
+    const reset = Math.floor(Date.now() / 1000) + 7 * 86_400;
+    await refusedOnPlan(r, window(reset));
+    const holding = await noticed(r.stub, r);
+    expect(holding).toEqual([{ detail: expect.stringMatching(/the fire starts no run before /),
+                            said: new Date(reset * 1000).toISOString() }]);
+    // Let go while its limit stands: by the notices' bound, or migration 55's change of key.
+    await r.sql("DELETE FROM owner_notices WHERE type = 'vendor_limit'");
+    expect(await fired(r.stub, r)).toEqual({ starts: [], errors: [{ last_error: VENDOR_HELD }] });
+    expect(await noticed(r.stub, r)).toEqual(holding);
+    const [kept] = await r.sql("SELECT seq, at FROM owner_notices WHERE type = 'vendor_limit'");
+    expect(await fired(r.stub, r)).toEqual({ starts: [], errors: [{ last_error: VENDOR_HELD }] });
+    expect(await r.sql("SELECT seq, at FROM owner_notices WHERE type = 'vendor_limit'"))
+      .toEqual([kept]);
+  });
+
   it("keeps a plan's limit at the batch that reports it, however its run then ends: a run " +
      "the owner stopped holds the next fire until the reset, as its notice says", async () => {
     const r = await gated();
