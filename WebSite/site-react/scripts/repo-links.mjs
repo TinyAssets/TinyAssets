@@ -22,16 +22,15 @@
  * spellings the check reads (`spellings`: script escapes, CSS escapes and references decoded in
  * any order and to any depth, up to a bound past which the text fails as too deeply encoded): it
  * fails as a string the builder did not make. So the check reads no URL: it knows the builder's
- * strings and refuses any other. A script's literal
- * naming one that the script joins more onto (`joinedAfter`, as a classic script and as a
- * module) fails as built in the browser, and a script that does not parse, or holds `<!--` as
- * code, fails. In markup, a character reference other than the five React writes (`UNREAD`)
- * fails, as does a script in any form but those the site's build writes (`SCRIPT`: in a page,
- * with Next's attributes each once, its `src` a `.js` file the export holds, its body opening no
- * reference, tag or comment: `OPENER`), and markup that runs, rebases or embeds a link (`MOVES`:
- * a `<base>`, `xml:base`, an `on…` handler, an `srcdoc` attribute, an XML stylesheet, a
- * `javascript:` or a `data:` URL), as the export has none. What stays outside the rule:
- * `site-spec-links.md` decision 3's "Where the rule ends".
+ * strings and refuses any other. A script's literal naming one that the script joins more onto
+ * (`joinedAfter`, as a classic script and as a module) fails as built in the browser, and a
+ * script that does not parse, or holds `<!--` as code, fails. In markup, a character reference
+ * other than the five React writes (`UNREAD`) fails, as does a script in any form but those the
+ * site's build writes (`SCRIPT`: in a page, with Next's attributes each once, its `src` a `.js`
+ * file the export holds, its body opening no reference, tag or comment: `OPENER`), and markup
+ * that runs, rebases or embeds a link (`MOVES`: a `<base>`, `xml:base`, an `on…` handler, an
+ * `srcdoc` attribute, an XML stylesheet, a `javascript:` or a `data:` URL), as the export has
+ * none. What stays outside the rule: `site-spec-links.md` decision 3's "Where the rule ends".
  *
  *   npm run check:links    (after `npm run build`)
  */
@@ -295,8 +294,8 @@ const DECODINGS = [(text) => text.replace(ESCAPE, escape),
                    (text) => text.replace(ENTITY, entity)];
 /**
  * The most texts `spellings` reads one text as, a bound on its work: a text that decodes to more
- * fails as too deeply encoded rather than being read in part. Today's export reads its deepest
- * file as 14 (`site-spec-links.md` decision 3).
+ * fails as too deeply encoded rather than being read in part. Today's export's deepest file:
+ * `site-spec-links.md` decision 3.
  */
 const SPELLINGS = 32;
 /**

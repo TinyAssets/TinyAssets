@@ -123,11 +123,11 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      today's export reads its deepest file as 14, in four rounds. Each text read is then taken with
      tabs, CRs and LFs dropped, `%xx` decoded, NFKC, default-ignorable characters dropped,
      ideographic full stops made dots, and lowercased. These are not every spelling a browser
-     reads: a reference outside the three's (`&period;`) is not decoded, which markup may not
-     hold (below) and a script may write (where the rule ends). What is found fails as
-     named "outside lib/site.ts's strings". So the check reads no URL: a dot segment, whitespace, an
-     entity, `%xx`, a backslash, a port or a user, a quote of another kind, an owner split across
-     texts or a route standing apart is no allowed string between a pair, and fails.
+     reads: another reference (`&period;`) is not decoded, which markup may not hold (below) and a
+     script may write (where the rule ends). What is found fails as named "outside lib/site.ts's
+     strings". So the check reads no URL: a dot segment, whitespace, an entity, `%xx`, a
+     backslash, a port or a user, a quote of another kind, an owner split across texts or a route
+     standing apart is no allowed string between a pair, and fails.
    - **Built in the browser (`joinedAfter`):** a script's literal (a bundle's, or one of the scripts
      markup may hold, but JSON: see `SCRIPT`, below) that names one of those, and that the script
      joins more onto, fails, whichever repository it names. Each script is read both ways a browser
@@ -162,10 +162,9 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      payload runs as one: the host serves a folder's `index.html` to a script's fetch and sends no
      `nosniff`, and a missing file or another spelling of a path fails too) or the JSON-LD's
      `type` (only `application/ld+json`, so that script alone is data and every other is read as a
-     script), each
-     double-quoted and each attribute once (in any case: the browser keeps the first and drops the
-     rest, so a second `type` could make a running script look like JSON), parted by HTML's
-     whitespace, then `>`, a body, and the first `</script>`. The body may open nothing the
+     script), each double-quoted and each attribute once (in any case: the browser keeps the first
+     and drops the rest, so a second `type` could make a running script look like JSON), parted by
+     HTML's whitespace, then `>`, a body, and the first `</script>`. The body may open nothing the
      tokenizer reads (`OPENER`): no `&`, and no `<` before `!`, `/`, `?` or an ASCII letter. Such a
      body reads the same as HTML's script data and as an SVG script's text (in which a comment or a
      child element would otherwise drop part of the raw text), so the check reads each such script
@@ -176,18 +175,18 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      which an XML parser reads. Today's export writes 319 bare scripts (Next's payload), 233 loaders
      with `src` and 27 JSON-LD ones, all in pages, none with an `&` or any `<` in its body, none
      naming an attribute twice; every `src` is a `.js` file the export holds, under
-     `/_next/static/chunks/` (29 of them), and every
-     `type` is `application/ld+json`. Its cost: a page can hand-write no other script form, nor a
-     body with such a `<` (`a<b` is written `a < b`), and an SVG no script; none does.
+     `/_next/static/chunks/` (29 distinct), and every `type` is `application/ld+json`. Its cost:
+     a page can hand-write no other script form, nor a body with such a `<` (`a<b` is written
+     `a < b`), and an SVG no script; none does.
    - **Markup that runs, rebases or embeds its links (`MOVES`):** in a page, an SVG or XML, a
      `<base>` element, `xml:base`, an event handler's attribute (`on` and letters, then `=`), an
      `<iframe>`'s `srcdoc`, an XML stylesheet (`<?xml-stylesheet`), a `javascript:` URL or a `data:`
      URL fails outright, in the text or any of its spellings, whatever it names. Each runs, resolves
      or holds a link the pairs cannot see: a handler joins onto an allowed string
      (`onclick='location="…/tree/main/x"+"/gone.md"'`), a `<base>` set to one makes a relative link
-     a path of the tree (`<a href="openspec/specs">`), an `srcdoc` attribute is a whole document,
-     with its own `<base>`, handlers and scripts the check does not read, a stylesheet transforms the
-     document, and a `data:` URL is a whole document, base64 or not. Today's markup has none of the
+     a path of the tree (`<a href="openspec/specs">`), an `srcdoc` attribute is a whole document
+     with its own `<base>`, handlers and scripts, a stylesheet transforms the document, and a
+     `data:` URL is a whole document, base64 or not. Today's markup has none of the
      seven, so each is refused rather than read. Bundles and payloads are not held to it: React DOM
      holds `<base`, `xml:base`, handlers and `javascript:`, and the bundles 85 `data:` texts.
    - **Each file as a browser decodes it (`textOf`):** every file is read as UTF-8, the charset the
