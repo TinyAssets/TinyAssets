@@ -125,7 +125,7 @@ import type {
 } from "../../contract/src/owner";
 import { Refusal } from "../../contract/src/refusal";
 
-import { clock } from "./clock";
+import { clock, Deadline } from "./clock";
 import { exported, NOT_EXPORTED } from "./export";
 import type { OwnerStorage } from "./gate";
 import type { Backups } from "./backup";
@@ -1199,9 +1199,9 @@ export const restoreDoors = Object.freeze({
    */
   async restoreStep(o: RestoreDoorNeeds, door: Door<undefined>): Promise<RestoreAnswer> {
     await o.door(() => door.check());
-    const until = clock() + RESTORE_PASS_MS / 1000;
+    const until = Deadline.afterMs(RESTORE_PASS_MS);
     const source: Bucket = o.env.FILES;
-    while (await piece(o, door, source) && clock() < until) {
+    while (await piece(o, door, source) && !until.passed()) {
       // the next piece
     }
     await o.sync();
@@ -1268,7 +1268,7 @@ export const restoreDoors = Object.freeze({
       }
     });
     if (!await o.door(() => holdOf(o, record(o.storage.sql)!).written)) {
-      await o.backups.run(clock(), clock() * 1000 + RESTORE_PASS_MS);
+      await o.backups.run(clock(), Deadline.afterMs(RESTORE_PASS_MS));
     }
     return o.door(() => {
       door.check();

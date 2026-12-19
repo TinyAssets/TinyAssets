@@ -124,7 +124,7 @@ import {
 } from "./file-search";
 import { PAGE_BYTES, windowEnd } from "./bodies";
 import { joined } from "./bytes";
-import { clock, inTime } from "./clock";
+import { clock, Deadline, inTime } from "./clock";
 import { fitted, jsonBytes } from "../../contract/src/encoded";
 import { slotted } from "../../contract/src/slots";
 import { appPage } from "../../contract/src/identity";
@@ -2741,7 +2741,7 @@ export class Files {
    * is a unit of the gate of its own, between the calls, never the whole pass. The `files`
    * lane's pass.
    */
-  async run(now: number, until: number): Promise<void> {
+  async run(now: number, until: Deadline): Promise<void> {
     const sql = this.#sql;
     await this.#write(() => this.#change(null, () => {
       this.#reretain();
@@ -2756,7 +2756,7 @@ export class Files {
         this.#prune(now);
       }
     }));
-    if ((until - clock()) * 1000 < DELETE_FLOOR_MS) {
+    if (until.leftMs() < DELETE_FLOOR_MS) {
       return;  // too little of this pass left: the chunks stay due for a later one
     }
     const landing = Promise.withResolvers<void>();
@@ -2774,7 +2774,7 @@ export class Files {
    * The housekeeping pass's chunk delete: the due chunks marked `deleting`, each added to
    * `marked` in the unit that marks it, deleted from `FILES`, and their rows removed.
    */
-  async #deleteDue(now: number, until: number, marked: Set<string>): Promise<void> {
+  async #deleteDue(now: number, until: Deadline, marked: Set<string>): Promise<void> {
     const sql = this.#sql;
     // Read and marked in one unit: a chunk read due outside it could be held again (an
     // upload's begin) before the mark, and its bytes then deleted under a live file.
@@ -2817,7 +2817,7 @@ export class Files {
       // Bounded by the pass's budget: a late delete is tried again, as a failed one is.
       const { ns, key } = await this.space();
       if (await inTime(this.#store.deleteChunks(ns, key, due),
-                       (until - clock()) * 1000) === "late") {
+                       until.leftMs()) === "late") {
         throw new Error("the chunk delete ran past its pass");
       }
     } catch {
