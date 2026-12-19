@@ -209,14 +209,6 @@ const RESET = "the object was wiped for a restore; its next call starts it afres
 export const INBOUND_ONLY = "an inbound event's route reaches the inbound door alone";
 export const INBOUND_DOOR = "the inbound door takes an inbound event's route alone";
 
-/**
- * Who else an account door serves. `visitors`: another owner may call, as itself (the
- * collection doors), named only by the postmaster: the binder names no second owner.
- */
-interface Serves {
-  readonly visitors?: boolean;
-}
-
 /** A bound binding the bind step held: its kind, and the binding as that kind's parser read it. */
 type Held = { [K in TakenBy<Binds>]: { readonly kind: K; readonly binding: BindingOf<K> } }[
   TakenBy<Binds>];
@@ -243,6 +235,10 @@ const TOKENS: readonly BindingKind[] = Object.freeze(["egress", "sync", "run"]);
 function notTaken(presented: BindingKind, takes: readonly BindingKind[], tier: boolean): Refusal {
   if (presented === "none") {
     return new Refusal("invalid", "invalid owner principal");
+  }
+  // Another owner, at a door its owner's account takes; at any other, the door's own answer.
+  if (presented === "visitor" && takes.includes("account")) {
+    return new Refusal("refused", OWN_CALLERS);
   }
   if (presented === "import" || takes.includes("import")) {
     return new Refusal("refused",
@@ -311,6 +307,8 @@ function unaccounted(owner: string, caller: string): Account {
 type RunNeed = "converse" | "run_agents" | null;
 
 const OUTSIDE_SESSION = "an outside client's call never carries the owner's session";
+/** Another owner, a visitor, at a door whose caller takes none. */
+const OWN_CALLERS = "the account answers its owner's own callers only";
 export const OWN_CARD = "only an outside client files its own agent's registration";
 /** A sandbox token's binding at any door but its own, and any other binding at those. */
 export const SANDBOX_DOORS = "a sandbox's token reaches its own doors only";
@@ -849,21 +847,19 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
   }
 
   /**
-   * An account call's owner, origin and grant. The account is its owner's own: the
-   * caller must be the owner's account, acting itself (`origin` null) or through a
+   * An account call's owner, origin and grant. The account is its owner's own (its parser
+   * holds the caller to the owner): acting itself (`origin` null) or through a
    * verified outside client, which is admitted here against its grant before any
    * door acts. A refusal here leaves no receipt: the call never reached the account.
+   * Another owner visiting, as the postmaster delivers it, carries no origin, so it is that
+   * owner acting itself here, with no grant.
    */
-  #account(held: HeldBy<"account">, serves: Serves = {}): Account {
+  #account(held: HeldBy<"visitors">): Account {
     if (held.kind === "run") {
       return this.#runAccount(held.binding);
     }
     const binding = held.binding;
     const { owner, caller, origin } = binding;
-    if (caller !== owner && !(serves.visitors === true && origin === null)) {
-      throw new Refusal("refused", "the account answers its owner's own callers only");
-    }
-    const signedIn = binding.authenticated_at ?? null;
     if (origin === null) {
       return { owner, caller, origin, grant: null, run: null };
     }
@@ -878,6 +874,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     if (vendor !== null && source.kind !== "mcp") {
       throw new Refusal("invalid", "invalid outside client vendor");
     }
+    const signedIn = binding.authenticated_at ?? null;
     const grant = this.#grants.admit(origin.client, source.kind, signedIn, clock(), vendor);
     if (source.kind === "api_key") {
       this.#keys.used(source.ref, Math.floor(clock()));  // the key store's last use, coarse
@@ -1145,13 +1142,10 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     const capability = row.capability!;
     switch (row.caller) {
       case "account":
-      case "session": {
-        const held = this.#bind(binding, row.caller, row);
-        return bound(held.binding, this.#account(held));
-      }
+      case "session":
       case "visitors": {
         const held = this.#bind(binding, row.caller, row);
-        return bound(held.binding, this.#account(held, { visitors: true }));
+        return bound(held.binding, this.#account(held));
       }
       case "owner": {
         const held = this.#bind(binding, row.caller, row);

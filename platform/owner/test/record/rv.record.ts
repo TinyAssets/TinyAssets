@@ -261,7 +261,7 @@ async function callers(r: Gated, setup: string[]): Promise<Caller[]> {
                       session: r.cookie }],
     ["badorigin", { owner, caller: owner, origin: { client: "x" }, source: MCP }],
     ["noorigin", { owner, caller: owner }],
-    ["visitor", { owner, caller: "owner-visitor", origin: null, control: OPEN_RECORD }],
+    ["visitor", { owner, caller: "owner-visitor", origin: null }],
     ["platform", { owner, caller: "platform", origin: null }],
     ["platform+session", { owner, caller: "platform", origin: null, session: r.cookie }],
     ["platform+source", { owner, caller: "platform", origin: null, source: MCP }],

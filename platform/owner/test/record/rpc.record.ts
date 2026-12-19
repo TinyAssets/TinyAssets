@@ -11,7 +11,6 @@ import { rpcReserved } from "../../../contract/src/doors";
 import { gated } from "../gateway-support";
 import { DOT, MCP, MUSE, rig } from "../ledger-support";
 import { ALL_SCOPES, keyPin, ownerRun, runBinding, runnerBinding } from "../runs-support";
-import { OPEN_RECORD } from "../support";
 import { asked } from "./support";
 
 const METHODS = Object.getOwnPropertyNames(OwnerDO.prototype)
@@ -67,8 +66,7 @@ describe("rpc: every door", () => {
   for (const method of METHODS) {
     it(`door ${method}`, async () => {
       const r = await rig();
-      const visitor = { owner: r.owner, caller: `owner-visitor`, origin: null,
-                        control: OPEN_RECORD };
+      const visitor = { owner: r.owner, caller: `owner-visitor`, origin: null };
       await record(r.stub, method, [
         ["own", r.bind(null)],
         ["session", r.session(null)],
