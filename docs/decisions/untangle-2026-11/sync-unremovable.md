@@ -177,10 +177,9 @@ Review 6126d found the rule's words missed `gather`'s move of a newer copy: they
    the rows of what its home took before the failure in a `finally`. The copy's folder
    markers are written before it, so a refused write, a marker's or the copy's, places no
    copy, and the error names the path refused (review 6126c).
-7. **Cut** (owed below): a sync write a run's read-only folder refuses in the workspace
-   (`fetchInto`'s `safeStream`, `theirs`' `safeDirs`) still throws. Its design is its own: what
-   the row says so sync-out takes the owner's file once it can, without sending the place's
-   stale copy over it. The same design may let a resume go on where point 6 fails it.
+7. **Cut**, since built (`sync-unwritable.md`): a sync write a run's read-only folder refuses
+   is told and left by this rule, which moved to `core/left.ts`, its report `Unmade` and its
+   events told by `reportUnmade`; a resume's refused write still fails it, named (point 6).
 
 ## How it was proved
 
@@ -354,14 +353,18 @@ that failed):
 
 ## Owed
 
-- [ ] A sync write a run's read-only folder refuses (the owner's file into a folder a run made
+- [x] ~~A sync write a run's read-only folder refuses (the owner's file into a folder a run made
   0555: `core/sync.ts` `fetchInto`'s `safeStream` and `theirs`' `safeDirs`, `EACCES`) throws,
   so every later run fails at its sync-in as a refused removal did. And a resume's write of a
   session's latest copy into a session home (`placeIn`, from `storeResume` and `gather`) where
   a run made the folder read-only fails the resume, named (design point 6), at every resume
   until the owner makes it writable. Its fix, designed from its own research: told and left,
   the owner's file taken once the place can hold it, never the place's stale copy sent over
-  it, and a resume going on if that design allows it (`untangle/sync-unwritable`).
+  it, and a resume going on if that design allows it (`untangle/sync-unwritable`).~~ Done:
+  `sync-unwritable.md`. The workspace's writes and the skills projection's are told
+  (`ta.sync_unwritten`) and left through this rule, now in `core/left.ts`, the owner's file
+  marked at its base and taken by a sync-out once it can be; the resume stays failed, named,
+  as its research found that going on from the copy left loses or forks the conversation.
 
 ## Sources (read 2026-12-19)
 
