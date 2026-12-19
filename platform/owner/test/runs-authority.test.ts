@@ -31,7 +31,8 @@ import { eraseBegun, finished, wipedWhole } from "./erasure-support";
 import { gated, type Gated } from "./gateway-support";
 import { MCP, MUSE, signedIn, dm } from "./ledger-support";
 import {
-  ALL_SCOPES, answeredEnd, cancelled, defineAgent, hashed, keyPin, later, meteredFallback,
+  ALL_SCOPES, answeredEnd, cancelled, claudeAnswer, defineAgent, framed, hashed, keyPin, later,
+  meteredFallback,
   OPEN_RECORD, openRecord, ownerRun, recorder, runBinding, runnerBinding, runnerSandbox,
   sandboxOf, scripted, startOf, syncOf,
 } from "./runs-support";
@@ -528,7 +529,7 @@ describe("the runners' events posts", () => {
     // its settle's schedule sync is done, so the gate fills; a busy one posts again.
     const starts = await Promise.all(runs.map((run) => startOf(r.stub, run.run_id)));
     const bindings = starts.map((start) => runnerBinding(r, start));
-    const body = { frames: [{ seq: 1, at: 1, event: { type: "result", result: "done" } }],
+    const body = { frames: framed(claudeAnswer("done")),
                    end: { exit_code: 0 } };
     const busy = await r.in(async (instance) => {
       let refused = 0;
@@ -667,7 +668,7 @@ describe("a long run's receipt", () => {
       }
     });
     await r.stub.runEvents(runnerBinding(r, long.start), {
-      frames: [{ seq: 1, at: 1, event: { type: "result", result: "the long answer" } }],
+      frames: framed(claudeAnswer("the long answer")),
       end: { exit_code: 0 } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: long.run.run_id }))
       .toMatchObject({ state: "succeeded", result: "the long answer" });

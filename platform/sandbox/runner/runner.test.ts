@@ -30,7 +30,7 @@ import { runEnv } from "../../sources/src/run-env";
 import { FOLDERS_ENV } from "../../contract/src/device";
 import { EGRESS_ORIGIN, runUrls, sandboxEnv } from "../../contract/src/egress";
 import { HEARTBEAT_MS, LEASE_TTL_S } from "../../contract/src/limits";
-import { readEvent } from "../../contract/src/run-events";
+import { answerAfter, NO_ANSWER, readEvent } from "../../contract/src/run-events";
 import { AUTOMATON_STATES, LIST_BYTES } from "../../contract/src/sync-ignore";
 import { sha256Hex } from "../../contract/src/digest";
 import type { ModelRecord } from "../../contract/src/model-record";
@@ -147,10 +147,22 @@ const dispatcherLine = (event: string) => expect.stringMatching(new RegExp(
 
 /** Each record's own event shapes: a session id, a tool call, the final text, usage. */
 const SHAPES: Record<string, { lines: unknown[]; session: string; text: string }> = {
+  // Its answer continued past its output cap: the answer is both segments, `result` the last.
   "claude-code": {
     lines: [{ type: "system", subtype: "init", session_id: "cs-1" },
-            { type: "assistant", message: { content: [{ type: "tool_use", name: "Bash" }] } },
-            { type: "result", subtype: "success", is_error: false, result: "all done",
+            { type: "assistant", parent_tool_use_id: null,
+              message: { content: [{ type: "tool_use", name: "Bash" }] } },
+            { type: "stream_event", parent_tool_use_id: null,
+              event: { type: "message_delta", delta: { stop_reason: "tool_use" } } },
+            { type: "assistant", parent_tool_use_id: null,
+              message: { content: [{ type: "text", text: "all " }] } },
+            { type: "stream_event", parent_tool_use_id: null,
+              event: { type: "message_delta", delta: { stop_reason: "max_tokens" } } },
+            { type: "assistant", parent_tool_use_id: null,
+              message: { content: [{ type: "text", text: "done" }] } },
+            { type: "stream_event", parent_tool_use_id: null,
+              event: { type: "message_delta", delta: { stop_reason: "end_turn" } } },
+            { type: "result", subtype: "success", is_error: false, result: "done",
               usage: { input_tokens: 3 } }],
     session: "cs-1", text: "all done" },
   codex: {
@@ -320,11 +332,11 @@ describe.each(Object.keys(SHAPES))("a run of %s", (engine) => {
     const events = sources.get(engine)!.cli!.engine.events;
     const reads = frames.map((frame) => readEvent(events, frame.event));
     expect(reads.find((read) => read.session_id !== null)?.session_id).toBe(shape.session);
-    const texts = reads.filter((read) => read.text !== null).map((read) => read.text!);
-    const result = texts.some((text) => text.accumulate)
-      ? texts.map((text) => text.value).join("") : texts.at(-1)?.value;
-    expect(result).toBe(shape.text);
-    expect(reads.some((read) => read.kind === "tool_call")).toBe(true);
+    expect(reads.reduce(answerAfter, NO_ANSWER))
+      .toEqual({ text: shape.text, cut: false, unfinished: false });
+    // Its tool call is read: as one, or as Claude Code's answer's, whose assistant events carry
+    // both and meet its `final_text` first.
+    expect(["tool_call", "result"]).toContain(reads[1]!.kind);
     // The CLI ran as a pool user of its own, in group ta, on the allow-list alone, its
     // HOME a home of its own.
     const seen = box.ran(engine).at(-1)!;

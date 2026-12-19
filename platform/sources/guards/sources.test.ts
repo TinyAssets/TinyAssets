@@ -45,7 +45,7 @@ import { signinShape } from "../src/signin";
 import { supportedApis } from "../../contract/src/api-rules";
 import { DECLARED_PROVIDER, source } from "../../contract/src/egress-scope";
 import { Refusal } from "../../contract/src/refusal";
-import { readEvent } from "../../contract/src/run-events";
+import { answerAfter, NO_ANSWER, readEvent } from "../../contract/src/run-events";
 import { CREDENTIAL_NAME, forbids } from "../../contract/src/text";
 import { RECORDS_DIR, recordFiles } from "../write-records";
 
@@ -1038,10 +1038,20 @@ describe("the engine records", () => {
   // 2026-12-19): the event that says its answer finished, and what does not.
   const FINISHED: Record<string, { finished: unknown[]; not: unknown[] }> = {
     "claude-code": {
-      finished: [{ type: "result", subtype: "success", is_error: false, result: "all done" }],
-      not: [{ type: "assistant", message: { content: [{ type: "text", text: "all" }] } },
-            { type: "stream_event", event: { type: "message_delta",
-                                             delta: { stop_reason: "max_tokens" } } }],
+      // Its turn's end, and each reply's own stop that ends its answer
+      // (`untangle-2026-11/claude-cap-continuation.md`).
+      finished: [{ type: "result", subtype: "success", is_error: false, result: "all done" },
+                 ...["end_turn", "tool_use", "refusal"].map((stop) => ({ type: "stream_event",
+                   parent_tool_use_id: null, event: { type: "message_delta",
+                                                      delta: { stop_reason: stop } } }))],
+      // A reply it continues: its output cap's stop, a server tool's pause; a subagent's stop.
+      not: [{ type: "assistant", parent_tool_use_id: null,
+              message: { content: [{ type: "text", text: "all" }] } },
+            ...["max_tokens", "pause_turn"].map((stop) => ({ type: "stream_event",
+              parent_tool_use_id: null, event: { type: "message_delta",
+                                                 delta: { stop_reason: stop } } })),
+            { type: "stream_event", parent_tool_use_id: "toolu_1",
+              event: { type: "message_delta", delta: { stop_reason: "end_turn" } } }],
     },
     codex: {
       finished: [{ type: "turn.completed", usage: { input_tokens: 3 } }],
@@ -1101,6 +1111,33 @@ describe("the engine records", () => {
       .text).toEqual({ value: "all done", accumulate: false, cut: false });
     expect(readEvent(events, final({ type: "toolCall", id: "c-1", name: "bash",
                                      arguments: { command: "ls" } })).text?.value).toBe("");
+  });
+
+  it("read Claude Code's answer as its main thread's assistant text, continued while unfinished, " +
+     "never a subagent's or its result's last block", () => {
+    const events = engines.find((record) => record.id === "claude-code")!.cli!.engine.events;
+    const said = (parent: string | null, ...content: unknown[]) => ({ type: "assistant",
+      parent_tool_use_id: parent, message: { role: "assistant", content } });
+    expect(readEvent(events, said(null, { type: "text", text: "all" })).text)
+      .toEqual({ value: "all", accumulate: true, cut: false });
+    expect(readEvent(events, said(null, { type: "tool_use", id: "t", name: "Read", input: {} }))
+      .text?.value).toBe("");
+    expect(readEvent(events, said("toolu_1", { type: "text", text: "the subagent's" })).text)
+      .toBeNull();
+    // A field that is absent is not null.
+    expect(readEvent(events, { type: "assistant", message: { role: "assistant",
+                                                             content: [{ type: "text",
+                                                                         text: "x" }] } }).text)
+      .toBeNull();
+    expect(readEvent(events, { type: "result", subtype: "success", result: "last block" }).text)
+      .toBeNull();
+    const stop = (reason: string) => readEvent(events, { type: "stream_event",
+      parent_tool_use_id: null, event: { type: "message_delta", delta: { stop_reason: reason } } });
+    const text = (words: string) => readEvent(events, said(null, { type: "text", text: words }));
+    expect([text("Head "), stop("max_tokens"), text("tail.")].reduce(answerAfter, NO_ANSWER))
+      .toEqual({ text: "Head tail.", cut: false, unfinished: true });
+    expect([text("Let me look."), stop("tool_use"), text("All done.")]
+      .reduce(answerAfter, NO_ANSWER)).toEqual({ text: "All done.", cut: false, unfinished: true });
   });
 });
 
@@ -1273,6 +1310,9 @@ describe("an engine record that does not fit", () => {
       at(s, "engine.events")["finished"] = []; })],
     ["an event matcher with no match", cli((s) => {
       at(s, "engine.events")["usage"] = [{ match: {}, path: "usage" }]; })],
+    ["an event match on a value that is not a scalar or null", cli((s) => {
+      at(s, "engine.events")["usage"] = [{ match: { type: "result", usage: {} },
+                                           path: "usage" }]; })],
     ["an event path that is not dotted", cli((s) => {
       at(s, "engine.events")["usage"] = [{ match: { type: "result" }, path: "a..b" }]; })],
     ["an event format that is not one", cli((s) => { at(s, "engine.events")["format"] = "xml"; })],

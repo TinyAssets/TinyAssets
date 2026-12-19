@@ -244,13 +244,14 @@ describe("an event past a frame's bound", () => {
      () => {
     const claude = bundledSources().get("claude-code")!.cli!.engine.events;
     const long = "y".repeat(100_000);
-    const frame = fitted(4, 1, { type: "result", result: "ok", "": long, "result.x": long,
-                                 "a/b~c": long });
+    const frame = fitted(4, 1, { type: "assistant", parent_tool_use_id: null,
+                                 message: { content: [{ type: "text", text: "ok" }] },
+                                 "": long, "message.content": long, "a/b~c": long });
     expect(within(frame)).toBe(true);
     expect((frame.event as { ta_cut: unknown }).ta_cut)
-      .toEqual({ "/": 100_000, "/result.x": 100_000, "/a~1b~0c": 100_000 });
+      .toEqual({ "/": 100_000, "/message.content": 100_000, "/a~1b~0c": 100_000 });
     expect(readEvent(claude, frame.event).text)
-      .toEqual({ value: "ok", accumulate: false, cut: false });
+      .toEqual({ value: "ok", accumulate: true, cut: false });
   });
 
   it("whose shape alone is past it, of a type the record's answer is read from, is read as an " +

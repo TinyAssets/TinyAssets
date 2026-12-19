@@ -1151,8 +1151,9 @@ function matchers(check: ReturnType<typeof checker>, value: unknown, what: strin
     if (!object(match) || Object.keys(match).length === 0
         || Object.keys(match).length > MATCH_PATHS_MAX
         || !Object.entries(match).every(([key, item]) => DOTTED.test(key)
-          && ["string", "number", "boolean"].includes(typeof item))) {
-      check.fail(`${what}[${index}].match maps 1 to ${MATCH_PATHS_MAX} dotted paths to scalars`);
+          && (item === null || ["string", "number", "boolean"].includes(typeof item)))) {
+      check.fail(`${what}[${index}].match maps 1 to ${MATCH_PATHS_MAX} dotted paths to scalars ` +
+                 "or null");
     }
     const pattern = fields["pattern"];
     if (pattern !== undefined && (!object(pattern) || Object.keys(pattern).length === 0

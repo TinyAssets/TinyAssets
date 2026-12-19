@@ -11,10 +11,10 @@
  * as `event` until a record matches them.
  *
  * What an event changes durably is read here too, once, by the same matchers: the
- * conversation's session id (`init`), the run's result text (`final_text`, the last match,
- * or every match joined where the matcher says `accumulate`; of a list of blocks, its text
- * blocks' alone; cut, when the runner cut it to fit a frame, its `ta_cut`), whether the engine
- * said that answer finished (`finished`, `unfinishedAfter`), its first error,
+ * conversation's session id (`init`), the run's answer (`final_text`, of a list of blocks its
+ * text blocks' alone; cut, when the runner cut it to fit a frame, its `ta_cut`), whether the
+ * engine said that answer finished (`finished`; the two read together by `answerAfter`), its
+ * first error,
  * and whether the engine stopped at a tool call it deferred (`deferred`: Claude Code's
  * `defer`, the turn ended `tool_deferred`), which a resume of its session answers, and whether
  * the vendor refused it for its own rate limit, quota or billing (`vendor_limit`, ADR-034
@@ -27,16 +27,22 @@ import { Refusal } from "./refusal.ts";
 
 /**
  * One event matcher, as a source record's `engine.events` holds it: an event whose fields at
- * `match` equal those values, and whose fields at `pattern` are text those regular
+ * `match` equal those values (null a field that is present and null, as Claude Code's main
+ * thread's `parent_tool_use_id`), and whose fields at `pattern` are text those regular
  * expressions find (case-insensitive: an engine that reports a limit only in prose), read at
  * `path`.
  */
 export interface EventMatcher {
-  readonly match: Readonly<Record<string, string | number | boolean>>;
+  readonly match: Readonly<Record<string, string | number | boolean | null>>;
   readonly pattern?: Readonly<Record<string, string>>;
   /** A dotted path into the event; empty for the event itself. */
   readonly path: string;
-  /** Every match's value is joined in order (a streamed text), not only the last. */
+  /**
+   * A match's value continues the answer before it while that answer is unfinished, with no
+   * `finished` word since it (`answerAfter`): a streamed text (Gemini's deltas), or a message
+   * its engine prints a block at a time and continues past its model's output cap (Claude
+   * Code's). Without it, each match is a new answer.
+   */
   readonly accumulate?: true;
 }
 
@@ -50,7 +56,7 @@ export interface EngineEvents {
   readonly tool_call: readonly EventMatcher[];
   /**
    * The engine's word that its answer finished: its turn's end, or its model's own stop. An
-   * answer read with none at or after it was cut short (`unfinishedAfter`): its model's
+   * answer read with none at or after it was cut short (`answerAfter`): its model's
    * output cap stopped it, or its CLI exited before its output drained.
    */
   readonly finished: readonly EventMatcher[];
@@ -314,12 +320,31 @@ export function readEvent(events: EngineEvents, event: unknown): Read {
 }
 
 /**
- * Whether a run's answer stands unfinished after `read`, from `unfinished` before it: an answer
- * read leaves it so, until the engine's word that it finished, in the same event or a later one
- * (its record's `finished`). The run and the route probe read an answer by it alike.
+ * A run's answer as its events read so far: its text (null, none yet), whether the runner cut
+ * any of it, and whether it stands unfinished, its engine's word that it finished not read since.
  */
-export function unfinishedAfter(unfinished: boolean, read: Read): boolean {
-  return !read.finished && (read.text !== null || unfinished);
+export interface Answer {
+  readonly text: string | null;
+  readonly cut: boolean;
+  readonly unfinished: boolean;
+}
+
+export const NO_ANSWER: Answer = Object.freeze({ text: null, cut: false, unfinished: false });
+
+/**
+ * The answer after `read`, from `before`. An answer read continues the one before when its
+ * matcher accumulates and that one is unfinished, else it is a new answer; it leaves the answer
+ * unfinished until the engine's word that it finished, in the same event or a later one (its
+ * record's `finished`). The run and the route probe read an answer by it alike.
+ */
+export function answerAfter(before: Answer, read: Read): Answer {
+  const unfinished = !read.finished && (read.text !== null || before.unfinished);
+  if (read.text === null) {
+    return { ...before, unfinished };
+  }
+  const continued = read.text.accumulate && before.unfinished;
+  return { text: continued ? `${before.text ?? ""}${read.text.value}` : read.text.value,
+           cut: read.text.cut || (continued && before.cut), unfinished };
 }
 
 /**

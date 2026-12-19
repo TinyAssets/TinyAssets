@@ -264,24 +264,48 @@ export function runnerOf(start: SandboxStart): { runner: string } {
 }
 
 /**
+ * Claude Code's assistant event as its CLI prints it (2.1.309,
+ * `untangle-2026-11/claude-cap-continuation.md`): one content block, a text, of the main
+ * thread's (`parent` null) or a subagent's.
+ */
+export function claudeSaid(text: string, parent: string | null = null): unknown {
+  return { type: "assistant", parent_tool_use_id: parent,
+           message: { role: "assistant", stop_reason: null, content: [{ type: "text", text }] } };
+}
+
+/**
+ * Claude Code's answer as its CLI prints it: its main thread's assistant text, then its turn's
+ * `result`, which ends it (its own `result`, the last block's text, is not the answer).
+ */
+export function claudeAnswer(text: string): unknown[] {
+  return [claudeSaid(text), { type: "result", subtype: "success", is_error: false, result: text,
+                              usage: { output_tokens: 3 } }];
+}
+
+/** `events` as one batch of a runner's frames, from `seq` on. */
+export function framed(events: readonly unknown[], seq = 1):
+    { seq: number; at: number; event: unknown }[] {
+  return events.map((event, i) => ({ seq: seq + i, at: 1_800_000_000 + seq + i, event }));
+}
+
+/**
  * A run's end with its answer, from `seq`: each engine's last message as its CLI prints it, and
- * its word that it finished (its record's `final_text` and `finished`: Claude Code's `result`,
- * pi's own stop, Codex's turn's end, Gemini's `result`), so it is what a run that served its
- * asker posts, whatever its engine. An end with none fails `no_answer`; with no finish,
- * `unfinished`.
+ * its word that it finished (its record's `final_text` and `finished`: Claude Code's assistant
+ * text and `result`, pi's own stop, Codex's turn's end, Gemini's `result`), so it is what a run
+ * that served its asker posts, whatever its engine. An end with none fails `no_answer`; with no
+ * finish, `unfinished`.
  */
 export function answeredEnd(seq = 1): { frames: { seq: number; at: number; event: unknown }[];
                                         end: { exit_code: number } } {
   const events = [
-    { type: "result", result: "done" },
+    ...claudeAnswer("done"),
     { type: "message_end", message: { role: "assistant", stopReason: "stop",
                                       content: [{ type: "text", text: "done" }] } },
     { type: "item.completed", item: { type: "agent_message", text: "done" } },
     { type: "turn.completed", usage: { input_tokens: 1 } },
     { type: "message", role: "assistant", content: "done" },
     { type: "result", status: "success" }];
-  return { frames: events.map((event, i) => ({ seq: seq + i, at: seq + i, event })),
-           end: { exit_code: 0 } };
+  return { frames: framed(events, seq), end: { exit_code: 0 } };
 }
 
 /** The run's own MCP binding on the egress host, by its own secret (`bindRun`). */
