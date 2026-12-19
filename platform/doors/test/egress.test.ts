@@ -417,8 +417,9 @@ describe("the egress door", () => {
     }
   });
 
-  it("prices a dated snapshot as the model the call named, and keeps its id; a call that " +
-     "listed fallbacks stays unknown", async () => {
+  it("prices a dated snapshot as the model the call named, and keeps its id", async () => {
+    // A call that listed fallbacks stays unknown: `gateway/test/meter.test.ts`, since Groq,
+    // the one source these calls reach, takes no fallback list (below).
     const box = await sandbox();
     const named = await send(egressRequest(box, COMPLETIONS, {
       headers: { "user-agent": "snapshot" } }));
@@ -427,13 +428,6 @@ describe("the egress door", () => {
     const [settled] = await receipts(box.owner);
     expect(settled).toMatchObject({ charge: "succeeded", served: `${box.model}-2026-01-01` });
     expect(settled!["cost"] as number).toBeGreaterThan(0);
-    const other = await sandbox();
-    const listed = await send(egressRequest(other, COMPLETIONS, {
-      headers: { "user-agent": "snapshot" },
-      body: bodyOf(other, { models: [other.model] }) }));
-    await listed.text();
-    await settledOf(other.owner);
-    expect(await spends(other.owner)).toMatchObject([{ state: "unknown", cost: null }]);
   });
 
   it("reserves the model the gateway's parse read through the door's callback, and refuses " +
@@ -491,11 +485,11 @@ describe("the egress door", () => {
                egressSettle: (binding: Binding, request: SettleSent) =>
                  real.egressSettle(binding, request) } as unknown as typeof real;
     });
-    // The model the last key, after the messages, as JSON allows anywhere in an object;
-    // the models it lists as fallbacks handed on with it.
+    // The model the last key, after the messages, as JSON allows anywhere in an object. (The
+    // fallbacks a call lists are handed on with it: `gateway/test/entry.test.ts`, on
+    // OpenRouter; Groq takes none.)
     const body = `{"messages":[{"role":"user","content":"hi"}],"stream":true,` +
-      `"max_completion_tokens":10,"models":[${JSON.stringify(box.model)}],` +
-      `"model":${JSON.stringify(box.model)}}`;
+      `"max_completion_tokens":10,"model":${JSON.stringify(box.model)}}`;
     const response = await send(egressRequest(box, COMPLETIONS, { body }));
     expect(response.status).toBe(200);
     await response.text();
@@ -504,7 +498,7 @@ describe("the egress door", () => {
                                   path: COMPLETIONS,
                                   bytes_hint: new TextEncoder().encode(body).byteLength }]);
     expect(asked.reserve).toEqual([{ reservation: expect.any(String), model: box.model,
-                                     tier: null, fallbacks: [box.model] }]);
+                                     tier: null, fallbacks: [] }]);
     await settledOf(box.owner);
     expect(await spends(box.owner)).toMatchObject([{ state: "succeeded" }]);
   });
@@ -563,6 +557,8 @@ describe("the egress door", () => {
      "server-side tool", async () => {
     const box = await sandbox();
     for (const [extra, status, code] of [
+      // A fallback list where its vendor takes none: Groq's record names no list.
+      [{ models: [box.model] }, 403, "unmetered"],
       [{ n: 3 }, 400, "egress_multiple_choices"],
       [{ web_search_options: {} }, 403, "egress_unmetered_tool"],
       [{ tools: [{ type: "browser_search" }] }, 403, "egress_unmetered_tool"],
