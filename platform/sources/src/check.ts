@@ -1120,7 +1120,7 @@ function verdict(check: ReturnType<typeof checker>, value: unknown, what: string
 }
 
 /** A CLI record's event pattern, in UTF-16 units. */
-const PATTERN_MAX = 512;
+export const PATTERN_MAX = 512;
 /** The matchers a CLI record lists for one kind of engine event. */
 const MATCHERS_MAX = 8;
 /** The dotted paths one matcher's `match` or `pattern` maps. */
@@ -1160,7 +1160,7 @@ function matchers(check: ReturnType<typeof checker>, value: unknown, what: strin
         || !Object.entries(pattern).every(([key, item]) => DOTTED.test(key)
           && compiles(item, PATTERN_FLAGS)))) {
       check.fail(`${what}[${index}].pattern maps 1 to ${MATCH_PATHS_MAX} dotted paths to ` +
-                 "regular expressions");
+                 `regular expressions of 1 to ${PATTERN_MAX} units`);
     }
     if (fields["path"] !== "" && !DOTTED.test(String(fields["path"]))) {
       check.fail(`${what}[${index}].path is a dotted path, or empty for the event itself`);
@@ -1611,7 +1611,8 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
         || !SERVER_CARRY[transport].every((item) => carried.includes(item))
         || Object.values(entry).some((item) => !prose(REASON_MAX).test(item))) {
       check.fail(`${what}.${transport} carries ${SERVER_CARRY[transport].join(", ")} once ` +
-                 "each, and otherwise fixed text");
+                 `each, and otherwise fixed text of 1 to ${REASON_MAX} characters, none a ` +
+                 "control character");
     }
     return [transport, Object.freeze({ ...entry })];
   })) as Record<"http" | "stdio", Readonly<Record<string, string>>>;
@@ -1669,8 +1670,9 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
                                               || !prose(REASON_MAX).test(item))
         || Object.keys(entry).some((key) => Object.hasOwn(entries.http, key)
                                             || doorTemplate.includes(key))) {
-      check.fail(`${what}.door adds fixed text under keys of its own to the door's http entry, ` +
-                 "none its template sets: the template's would win");
+      check.fail(`${what}.door adds fixed text, 1 to ${REASON_MAX} characters, none a control ` +
+                 "character, under keys of its own to the door's http entry, none its template " +
+                 "sets: the template's would win");
     }
     door = Object.freeze({ ...entry });
   }
@@ -2047,7 +2049,7 @@ function loginPrompt(check: ReturnType<typeof checker>, fields: Record<string, u
   for (const key of ["url_pattern", "code_pattern"] as const) {
     const pattern = fields[key];
     if (pattern !== undefined && !compiles(pattern, "")) {
-      check.fail(`${what}.${key} is a regular expression`);
+      check.fail(`${what}.${key} is a regular expression of 1 to ${PATTERN_MAX} units`);
     }
   }
   if (fields["accepts_code"] !== undefined && fields["accepts_code"] !== true) {

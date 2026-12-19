@@ -658,7 +658,8 @@ method and a private method a row names.
     and a model pattern's widths are contract's patterns (`SOURCE_ID`, `MODEL_ID`), owed;
   - a platform record's caps in it are named where the audit's Not caps table lists
     `check.ts`, or gone where no fact forced them (decision 4); every other literal count or
-    width in it is owed;
+    width in it is owed to `untangle/limits-literals-rest`, done when the guard
+    `untangle/limits-literals-guard` builds finds none there, so `-rest` lands after `-guard`;
   - the validators' literal `max` defaults are removed (`contract/src/checks.ts` `text`) or
     named (`contract/src/apps.ts` `text`, `APP_TEXT_MAX`);
   - an inbound HMAC profile's and proof secret's widths are named

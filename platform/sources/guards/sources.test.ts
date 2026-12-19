@@ -33,7 +33,9 @@ import {
   bundledRecords, bundledSources, catalogOf, fallbacksMost, ownerOrigin, ownerRecord,
   providerVendor, withOwnerRecords,
 } from "../src/catalog";
-import { sealedSource, sealedValues, sourceRecord, TEXT_MAX } from "../src/check";
+import {
+  PATTERN_MAX, REASON_MAX, sealedSource, sealedValues, sourceRecord, TEXT_MAX,
+} from "../src/check";
 import { LOCKS as LOCK_JSON } from "../src/locks";
 import { lockDigest, scriptProblems } from "../src/lock";
 import { RUN_BASICS, runEnv } from "../src/run-env";
@@ -159,6 +161,27 @@ describe("the source records", () => {
       .toHaveLength(2 * TEXT_MAX);
     expect(() => at("\u{1F511}".repeat(TEXT_MAX + 1)))
       .toThrow(`each value is 1 to ${TEXT_MAX} printable characters`);
+  });
+
+  it("bound an MCP entry's and a door's fixed text at REASON_MAX code points, each refusal " +
+     "naming the width", () => {
+    const wide = (n: number) => "\u{1F511}".repeat(n);
+    const said = `1 to ${REASON_MAX} characters, none a control character`;
+    for (const transport of ["http", "stdio"]) {
+      const note = (n: number) => cli((s) => { at(s, `mcp.${transport}`)["note"] = wide(n); });
+      expect(() => sourceRecord(note(REASON_MAX)), transport).not.toThrow();
+      expect(refused(note(REASON_MAX + 1)), transport).toContain(said);
+    }
+    const door = (n: number) => cli((s) => { at(s, "mcp.door")["note"] = wide(n); }, codexRecord);
+    expect(() => sourceRecord(door(REASON_MAX))).not.toThrow();
+    expect(refused(door(REASON_MAX + 1))).toContain(said);
+  });
+
+  it("bound a login's patterns at PATTERN_MAX units, the refusal naming the width", () => {
+    const login = (n: number) => cli((s) => { at(s, "login")["url_pattern"] = "a".repeat(n); });
+    expect(() => sourceRecord(login(PATTERN_MAX))).not.toThrow();
+    expect(refused(login(PATTERN_MAX + 1)))
+      .toContain(`url_pattern is a regular expression of 1 to ${PATTERN_MAX} units`);
   });
 
   it("mark models not interactive only as a gateway source's list of model patterns", () => {

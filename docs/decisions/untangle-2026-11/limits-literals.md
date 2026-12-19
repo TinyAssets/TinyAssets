@@ -79,9 +79,12 @@ What decided the build, each claim about our code read at that commit:
   `INBOUND_SECRET_LEAST` in `contract/src/limits.ts`, with its own row.
 - **Spelled figures** (review of #6122 at e57a8ec01). The `authorize_params` refusal still
   spelled `TEXT_MAX`'s figure beside it, a copy that reads true only until the constant changes;
-  it now reads `${TEXT_MAX}`, and every refusal of the source record's widths names its width
-  (`display_name`, the reasons, `credit.refused`, `routers`, the limit values, a profile's
-  header). The limits guard's `spelledFigures` fails a refusal's text in Worker and runner
+  it now reads `${TEXT_MAX}`. Every refusal `sources/src/check.ts` gives for a width or count
+  a constant holds names that constant (`display_name`, the reasons, `credit.refused`,
+  `routers`, the limit values; an MCP entry's and a door's fixed text and a login's patterns
+  since review 6122j), as `inbound-proof.ts`' do (a profile's header, prefix and version);
+  `contract/src/checks.ts` `text` refuses with the bare code `invalid_source`, which spells
+  no figure. The limits guard's `spelledFigures` fails a refusal's text in Worker and runner
   source that spells, as a literal figure, the value of a constant its module defines or
   reads, directly or through a constant built from it (`LIMIT_VALUE`, a pattern of
   `LIMIT_VALUE_MAX`). Its first run, a function's scope, found four more copies, fixed here
@@ -198,6 +201,8 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
 | `refusal` taking no answer's `refused` field | fails: the guard's own test, `refused: 'a name past 128'` (line 24) unfound |
 | `engines` held to 16 again | fails: `sources-attacks.test.ts`, "holds its engines by the catalog's rule, not a count": `engines is a list of at most 16 valid strings` |
 | `fallbacks.path` held to 4 keys of `BODY_KEY`'s 64 again | fails: `sources.test.ts`, "say where a vendor reads a request's fallback models ...": `fallbacks.path is a list of at most 4 valid strings` |
+| the MCP entry's and the door's refusals without `${REASON_MAX}` | fails: `sources.test.ts`, "bound an MCP entry's and a door's fixed text at REASON_MAX code points, each refusal naming the width": `expected 'source record "claude-code": cli.mcp.…' to contain '1 to 512 characters, none a control c…'` |
+| `url_pattern`'s refusal without `${PATTERN_MAX}` | fails: `sources.test.ts`, "bound a login's patterns at PATTERN_MAX units, the refusal naming the width" |
 
 ## Owed
 
@@ -218,12 +223,12 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `contract/src/model-record.ts` (`MODEL_ID`'s and `NAME`'s 200, copies of `NAME_UNITS`, and
   the attacks test's `PATTERN = 200` with them), every literal count or width
   `sources/src/check.ts` still spells (each on a platform record, as `limits-guard.md`'s
-  `untangle/limits-literals` line says; with a few that are not caps, they are what
-  `git grep -nE "$CAPS" platform/sources/src/check.ts` lists, given
-  `CAPS='\{[0-9]+,[0-9]+\}|, [0-9]+\)|= [0-9]+,|[<>]=? [1-9][0-9]*[);]'`;
-  for example `cli.secret_paths`' count, an `argv(..., max)` and `CLIENT_ID`'s width), a route
-  token's width (`doors/src/inbound.ts` `TOKEN`, against what `randomToken` mints), and the
-  names row of `limits-audit.md` tying each.
+  `untangle/limits-literals` line says; for example `cli.secret_paths`' count, an
+  `argv(..., max)`, `CLIENT_ID`'s width and a `{home}` path's), a route token's width
+  (`doors/src/inbound.ts` `TOKEN`, against what `randomToken` mints), and the names row of
+  `limits-audit.md` tying each. Done when the guard `untangle/limits-literals-guard` builds
+  finds no unnamed literal cap in `sources/src/check.ts` nor in the files above, so this lands
+  after that branch; no list or pattern here defines what is left.
 - [ ] `untangle/model-pattern-match`: a model pattern matched in linear time, no backtracking
   `RegExp` of `.*`s (`sources/src/ranking.ts`), then its 256 removed or given its reason.
 - [ ] `untangle/limits-literals-guard`: research first (Fact 14) on the limits guard reading
@@ -231,4 +236,6 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   it ignores), then the guard failing an unnamed literal cap in any file, so a new one is no
   longer the reviewer's to find; and `spelledFigures`' bounds (decision 7): a figure in a
   converted unit (`4 KiB`), a figure in JSON, a constant read only in another module, and an
-  answer's refusal in a field other than `refused`, `why` or `error`.
+  answer's refusal in a field other than `refused`, `why` or `error`. It lands before
+  `untangle/limits-literals-rest`, whose done is this guard finding no unnamed literal cap in
+  `sources/src/check.ts` and the files that line names.
