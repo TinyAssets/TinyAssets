@@ -785,11 +785,11 @@ export interface Unremoved {
   readonly unremoved_count: number;
 }
 
-/** What a removal's user is refused by: a folder it may not write, or an entry's flag. */
+/** What a removal's or a write's user is refused by: a folder it may not write, or a flag. */
 const REFUSALS: readonly string[] = ["EACCES", "EPERM"];
 
 /**
- * Whether a removal's `error` is its user's refusal (`REFUSALS`). The runners' Node 22
+ * Whether a removal's or a write's `error` is its user's refusal (`REFUSALS`). The runners' Node 22
  * (`desktop/install/runtime.ts`, `sandbox/template/image.ts`) reports EPERM on a file as
  * ENOTDIR from `scandir`: its `rmSync` takes a file whose unlink is refused EPERM for a folder,
  * whose rmdir the kernel refuses EPERM too, then reads it as one (`lib/internal/fs/rimraf.js`).
@@ -1255,7 +1255,7 @@ async function gather(layout: Layout, session: string, rec: Served, folder: stri
         if (!stillAt(home, at, mine?.copy)) {
           return false;
         }
-        placeIn(rec, home, folder, at, bytes);
+        placeIn(session, rec, home, folder, at, bytes);
         return true;
       });
       if (!placed) {
@@ -1277,15 +1277,32 @@ function owned(rec: Served, home: SessionHome, copies: ReadonlyMap<string, Hashe
 }
 
 /**
- * `bytes` written at `rel` in `home`, under its lock, and the folder's markers the CLI would
- * write claiming its id for `folder` (`folderMarks`), so it reads them there.
+ * `bytes` of `session` written at `rel` in `home`, under its lock, and the folder's markers
+ * the CLI would write claiming its id for `folder` (`folderMarks`), so it reads them there.
+ * The one place a resume writes a session's copy into a home. A write its user is refused
+ * (`refusal`: a run made the folder read-only) fails the resume, naming the session and the
+ * path, no mode changed: what the home holds there is not the session's latest, and its CLI
+ * would resume it as if it were, a staging then sending its turns over the newer
+ * (`device-sync.md`'s trace 1).
  */
-function placeIn(rec: Served, home: SessionHome, folder: string, rel: string,
+function placeIn(session: string, rec: Served, home: SessionHome, folder: string, rel: string,
                  bytes: Uint8Array): void {
-  safeDirs("/", home.dir, 0o700);
-  safeWrite(home.dir, join(home.dir, rel), bytes, 0o600);
-  for (const mark of folderMarks(rec, home.dir, folder, rel)) {
-    safeWrite(home.dir, mark, new TextEncoder().encode(resolve(folder)), 0o600);
+  const at = join(home.dir, rel);
+  try {
+    safeDirs("/", home.dir, 0o700);
+    safeWrite(home.dir, at, bytes, 0o600);
+    for (const mark of folderMarks(rec, home.dir, folder, rel)) {
+      safeWrite(home.dir, mark, new TextEncoder().encode(resolve(folder)), 0o600);
+    }
+  } catch (error) {
+    if (!refusal(error)) {
+      throw error;
+    }
+    throw new Error(`session ${session} is not resumed: its user may not write ${at} ` +
+                    `(${(error as NodeJS.ErrnoException).code}), a folder of it read-only, ` +
+                    "so its latest copy may not go where its CLI reads it, and the copy there " +
+                    "is not resumed in its place; once that folder is writable, a resume puts " +
+                    "it there", { cause: error });
   }
 }
 
@@ -1302,6 +1319,8 @@ function placeIn(rec: Served, home: SessionHome, folder: string, rel: string,
  * A copy its user may not remove (a run made its folder read-only) stays, its row unmoved, and
  * is returned to be told (`Left`); its hash is kept (`letGo`), as `gather`'s and a staging's
  * are, so no later resume or staging takes it for a run's change, and each tries it again.
+ * One whose row moved on since is fetched over, and where its folder is read-only that
+ * write fails the resume, naming it (`placeIn`).
  */
 export async function storeResume(layout: Layout, run: string, rec: Served, authority: string,
                                   session: string | null, folder: string, home: SessionHome,
@@ -1329,32 +1348,36 @@ export async function storeResume(layout: Layout, run: string, rec: Served, auth
     .map(([path, { copy }]) => [`${prefix}${path}`, copy.digest])));
   const staged = `${sessionsIn(layout, run)}/${rec.id}`;
   const took: Fetch[] = [];
-  await home.hold(() => {
-    for (const each of fetched) {
-      const path = each.path.slice(prefix.length);
-      const mine = hashed.get(path);
-      const rel = mine?.rel ?? homeRel(rec, home.dir, folder, path);
-      if (!each.path.startsWith(prefix) || !isKept(resumed, path)
-          || !stillAt(home, rel, mine?.copy)) {
-        continue;
-      }
-      if (each.got === null) {
-        if (mine === undefined || letGo(layout, left, each.path, join(home.dir, rel),
-                                        mine.copy.digest)) {
+  try {
+    await home.hold(() => {
+      for (const each of fetched) {
+        const path = each.path.slice(prefix.length);
+        const mine = hashed.get(path);
+        const rel = mine?.rel ?? homeRel(rec, home.dir, folder, path);
+        if (!each.path.startsWith(prefix) || !isKept(resumed, path)
+            || !stillAt(home, rel, mine?.copy)) {
+          continue;
+        }
+        if (each.got === null) {
+          if (mine === undefined || letGo(layout, left, each.path, join(home.dir, rel),
+                                          mine.copy.digest)) {
+            took.push(each);
+          }
+          continue;
+        }
+        const bytes = safeRead(staged, join(staged, path));
+        if (bytes !== null) {
+          placeIn(session, rec, home, folder, rel, bytes);
           took.push(each);
         }
-        continue;
       }
-      const bytes = safeRead(staged, join(staged, path));
-      if (bytes !== null) {
-        placeIn(rec, home, folder, rel, bytes);
-        took.push(each);
-      }
-    }
+    });
+  } finally {
+    // A resume failed at a write (`placeIn`) still moves the rows of what the home took.
     remove(sessionsIn(layout, run));
-  });
-  if (took.length > 0) {
-    await door.took(took, cursor);
+    if (took.length > 0) {
+      await door.took(took, cursor);
+    }
   }
   return left.report();
 }

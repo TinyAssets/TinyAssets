@@ -1945,6 +1945,41 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     await closed(device);
   });
 
+  it("tells a copy the gather left in the other home again at the run's staging; its row moved " +
+     "on, a resume in that home fails, naming the session and its folder, till it is writable",
+     async () => {
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
+    newSession("c-1");
+    const { device } = await runner();
+    device.link(true);
+    expect((await ran(device, vendor(RUN, { prompt: "first" }))).end).toEqual({ exit_code: 0 });
+    const left = inHome(vendorHome(), "c-1");
+    const told = (events: Record<string, unknown>[]) =>
+      events.filter((event) => event["type"] === "ta.sync_unremoved");
+    const undo = unremovable(dirname(left));
+    try {
+      const keyed2 = await ran(device, keyed(RUN2, { session_id: "c-1", prompt: "second" }));
+      const back = await ran(device, vendor(RUN3, { session_id: "c-1", prompt: "third" }));
+      const error = back.events.find((event) => event["type"] === "ta.runner_error");
+      expect([keyed2.end, told(keyed2.events), back.end,
+              back.events.some((event) => event["type"] === "recalled"),
+              readFileSync(left, "utf8"), doors.files.get(owners("c-1"))?.text])
+        .toEqual([{ exit_code: 0 },
+                  [1, 2].map(() => ({ type: "ta.sync_unremoved", count: 1,
+                                      paths: [owners("c-1")] })),
+                  { exit_code: 1 }, false, "first\n", "first\nsecond\n"]);
+      expect(error?.["message"]).toContain("session c-1 is not resumed");
+      expect(error?.["message"]).toContain(left);
+    } finally {
+      undo();
+    }
+    const again = await ran(device, vendor(`run_${"9".repeat(32)}`,
+                                           { session_id: "c-1", prompt: "fourth" }));
+    expect([again.end, recalled(again.events), doors.files.get(owners("c-1"))?.text])
+      .toEqual([{ exit_code: 0 }, "first\nsecond\n", "first\nsecond\nfourth\n"]);
+    await closed(device);
+  });
+
   it("never replaces a home's copy holding changes of its own, sent as a conflict copy",
      async () => {
     installFake(layout, "claude-code", CLAUDE_SESSIONS);

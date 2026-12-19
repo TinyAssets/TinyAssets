@@ -1900,9 +1900,12 @@ out.push(left, told(left));`);
   // `device-sync.md`'s trace 1, with a copy the gather could not let go: once the run's newer
   // copy is sent (the row moves on), the left one must never go over it, nor be sent.
   it("left in the other home, its row moved on since: the next resume and staging keep the " +
-     "newer copy, and a resume in its own home fetches the owner's over it", async () => {
+     "newer copy; a resume in its own home fails, named, till its folder is writable, then " +
+     "fetches the owner's over it", async () => {
     const root = mkdtempSync(join(tmpdir(), "ta-sync-user-"));
+    const sub = path.replace(".jsonl", "/x.jsonl");
     try {
+      mkdirSync(join(root, "other", folder, "c-1"), { recursive: true });
       const ran = asTheUser(root, ["other"], `const fs = await import("node:fs");
 let row = "${sha("synced")}";
 const known = async (paths) => Object.fromEntries(
@@ -1924,21 +1927,32 @@ const staged = await stageSessions(layout, "owner", "r3", [], known, sources);
 const out3 = root + "/sync/out/r3";
 out.push(staged.unsent.length, staged.unremoved,
          fs.existsSync(out3) ? fs.readdirSync(out3, { recursive: true }) : []);
-// A run whose home holds the left copy, its folder made writable: the owner's is fetched.
-fs.chmodSync(root + "/other/${folder}", 0o755);
-const fetching = door((have) => {
+// A run whose home holds the left copy: the owner's is fetched, and may not be put there
+// while its folder is read-only, so the resume fails, naming it; once writable, it goes in.
+// Its own folder is writable: what the home took before the failure has its row moved.
+const took = [];
+const fetching = (run) => ({ ...door((have) => {
   if (have["${path}"] !== undefined) {
     return [];
   }
-  const at = root + "/sync/in/r4/claude-code/${folder}";
-  fs.mkdirSync(at, { recursive: true });
+  const at = root + "/sync/in/" + run + "/claude-code/${folder}";
+  fs.mkdirSync(at + "/c-1", { recursive: true });
+  fs.writeFileSync(at + "/c-1/x.jsonl", "sub");
   fs.writeFileSync(at + "/c-1.jsonl", "newer");
-  return [{ path: "${path}", got: { version: 3, size: 5, sha256: row },
+  return [{ path: "${sub}", got: { version: 1, size: 3, sha256: "${sha("sub")}" },
+            against: { version: 0, sha256: "" } },
+          { path: "${path}", got: { version: 3, size: 5, sha256: row },
             against: { version: 2, sha256: row } }];
-});
-await resume("r4", "other", "home", fetching);
+}), took: async (each) => { took.push(each.map((one) => one.path)); } });
+const failed = await resume("r4", "other", "home", fetching("r4"))
+  .then(() => "resumed", (error) => error.message);
+out.push(failed.startsWith("session c-1 is not resumed: ") && failed.includes(file("other")),
+         fs.readFileSync(file("other"), "utf8"), fs.existsSync(root + "/sync/in/r4"), [...took]);
+fs.chmodSync(root + "/other/${folder}", 0o755);
+await resume("r5", "other", "home", fetching("r5"));
 out.push(fs.readFileSync(file("other"), "utf8"));`);
-      expect(ran).toEqual([[path], [path], "newer", 0, [path], [], "newer"]);
+      expect(ran).toEqual([[path], [path], "newer", 0, [path], [], true, "synced", false,
+                           [[sub]], "newer"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

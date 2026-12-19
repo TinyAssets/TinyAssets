@@ -7,7 +7,10 @@ failed at its sync-in until the user fixed the modes by hand. Built from the res
 found the same throw in the sync's removals of a session's copy, and an `EPERM` no test ran:
 both are in the rule now (cites of this branch marked "here"). Review 6126a found that a copy
 the gather could not let go came back over a newer one once its row moved on: the sync now
-keeps the hash of each copy it let go and could not remove (design point 5).
+keeps the hash of each copy it let go and could not remove (design point 5). Review 6126b
+found that a resume then fetching the owner's version over such a copy failed, unnamed, where
+its folder is read-only: that write now fails the resume naming the session and its folder
+(design point 6), and the device's staging report is held by a test.
 
 ## The research, in brief
 
@@ -21,8 +24,8 @@ keeps the hash of each copy it let go and could not remove (design point 5).
   `:1797`), so sync-out threw the same way, at every sync while the owner's file waited at
   such a path. The feed's cursor stayed before the page, so every later run met it again. The
   sync also removes a session's copy in a session home (here: `stageSessions`' stale copy,
-  `:287`; `storeResume`'s copy the owner's files no longer hold, `:1285`; `gather`'s in the
-  other home, `:1217`). A run's engine writes those homes, and at a device as the runner's own
+  `storeResume`'s copy the owner's files no longer hold, `gather`'s in the other home). A
+  run's engine writes those homes, and at a device as the runner's own
   user, so a run that made `~/.claude/projects/<p>` 0555 failed every later resume and
   sync-out the same way (review 6126). Its other removals are of its own `out/<run>` and
   `in/<run>` (`layout.sync`), which no run reaches (the Untangle check below).
@@ -47,10 +50,31 @@ keeps the hash of each copy it let go and could not remove (design point 5).
   in the place's state, which no run reaches, written by the let-go itself under its home's
   lock, which the home's two readers carry into each copy, so `synced` (the question every
   reader already asks) answers it, and no reader gains a branch.
+- **A refused write into a session home** (review 6126b; the full research beside the brief):
+  a resume puts the owner's version of a session where its CLI reads it by `placeIn`
+  (`storeResume`, `gather`), whose `safeStream` makes a temp file beside the copy and renames
+  it over. A folder a run made read-only refuses the temp file, so the resume threw its raw
+  `EACCES` or `EPERM`, naming only the temp file. It is reached once a copy let go falls
+  behind its row (design point 5 fetches over it). The CLI resumes whatever its home holds,
+  and a stale copy resumed gains the run's turns, so its staging sends it against the newer
+  row (trace 1): a resume may never go on from it. Considered: one rule for every write into
+  a home a run can make read-only, told and left, the workspace's (`fetchInto`, `theirs`'
+  `safeDirs`) and a session home's alike. Its outcome differs by place: a workspace file left
+  stale needs a row saying what the place holds, so sync-out sends a change to it as a
+  conflict (`untangle/sync-unwritable`'s own design), and a session copy left stale is resumed
+  as current, the loss itself. So it would be one predicate with a branch per place, and the
+  predicate is already one (`refusal`). A write in place, not a temp file and a rename: an
+  immutable folder or a read-only copy refuses it too, and a crash leaves half a session.
+  Chosen: the resume fails, named, as `gather`'s two-copies case already does: `placeIn`, the
+  one place a resume writes a copy into a home, turns its user's refusal into an error naming
+  the session, the path and the code, and saying a resume once the folder is writable puts
+  the latest there. The run ends `exit_code: 1` with `ta.runner_error`. What the home took
+  before it still has its row moved, and the run's `in/` goes, in a `finally`.
 - **Market leaders** (read 2026-12-19): Syncthing records a failed deletion as that item's pull
   error (`newPullError(file.Name, fmt.Errorf("delete dir: %w", err))`), kept a path at a time
   (`tempPullErrors`), syncs the rest and tries it again at the next pull [ST1]; git's
-  checkout warns `unable to unlink '<path>'` and goes on (`unlink_or_warn`) [GIT1]; rsync ends
+  checkout warns `unable to unlink '<path>'` and goes on (`unlink_or_warn`), and a file it
+  may not create is that entry's error, never marked up to date (`write_entry`) [GIT1]; rsync ends
   a transfer that could not do everything with exit 23, "Partial transfer due to error" [RS1].
   None changes an entry's modes to force it.
 
@@ -83,7 +107,9 @@ keeps the hash of each copy it let go and could not remove (design point 5).
    (`desktop/runner/run.ts:737`, `:639`, `:717`). The app says it (`doors/app/view.js`):
    where the run ran, the sync tried to remove these paths and may not, something there it may
    not remove stays as it was, the run went on, a conversation resumed from one goes on from
-   it, and making it writable and deleting it there lets it go. It names no reason the sync
+   it while the owner's files hold no newer version of it, and once they do its resume fails,
+   saying so, until that folder is writable (point 6); making it writable and deleting it
+   there lets it go. It names no reason the sync
    tried (the owner's removal, a stale copy, a second copy of a session), and no one who can
    (no run reaches the sandbox's store).
 4. **The next sync while it is still there**: the feed's cursor moved past the removal, so the
@@ -93,9 +119,12 @@ keeps the hash of each copy it let go and could not remove (design point 5).
    sync-out (its row marked), so it is told at each sync-out until it can be put there. Nothing
    throws for it at any of them. A session's copy left keeps its row as it was, so each later
    staging (a stale copy, marked) or resume (a copy gone from the owner's files, its row still
-   marked) tries it again and tells it while refused. A resume reads the copy left, as its CLI
-   reads any copy in its home: a turn the run adds is sent, so the owner's files hold that
-   conversation again; one it adds none to is tried again by that run's staging. A copy left in
+   marked) tries it again and tells it while refused. A resume reads the copy left while its
+   row has not moved on, as its CLI reads any copy in its home: a turn the run adds is sent,
+   so the owner's files hold that conversation again; one it adds none to is tried again by
+   that run's staging. Once its row has moved on, a resume in its home fetches the owner's
+   version over it, and while its folder is read-only that fails the resume, named (point 6),
+   at every resume until the folder is writable. A copy left in
    the other home (`gather`) holds nothing of its own (design point 5), so a staging never
    sends it and lets it go again, and the next resume never moves it and lets it go again,
    whatever the row has become since.
@@ -108,13 +137,23 @@ keeps the hash of each copy it let go and could not remove (design point 5).
    never moves such a copy (it lets it go again), and moves a run's change over one; a staging
    never sends one (it lets it go again); the carry-out never carries one; and `storeResume`
    names one whose hash is not its row's as none (`have`), so the owner's version is fetched
-   over it, never the CLI resuming it to be sent against the newer row. A copy a run changed
+   over it, never the CLI resuming it to be sent against the newer row (where its folder is
+   read-only, the resume fails: point 6). A copy a run changed
    since is a run's change, as any. A record whose copy a run changed or a fetch replaced
    matches nothing; one whose copy returns to that hash names a version the owner's files
    held, so treating it as let go loses nothing.
-6. **Cut** (owed below): a sync write a run's read-only folder refuses (`fetchInto`'s
-   `safeStream`, `safeDirs`) still throws. Its design is its own: what the row says so sync-out
-   takes the owner's file once it can, without sending the place's stale copy over it.
+6. **A refused write into a session home fails the resume, named** (`core/sync.ts`
+   `placeIn`): the one place a resume writes a session's copy into a home (`storeResume`'s
+   fetched version, `gather`'s move). A write its user is refused (`refusal`) fails the resume
+   with an error naming the session, the path and its code, saying the copy there is not
+   resumed in its place and that a resume once the folder is writable puts the latest there;
+   no mode is changed. The run ends `exit_code: 1` with `ta.runner_error`, as a resume of two
+   copies holding changes of their own does. `storeResume` removes the run's `in/` and moves
+   the rows of what its home took before the failure in a `finally`.
+7. **Cut** (owed below): a sync write a run's read-only folder refuses in the workspace
+   (`fetchInto`'s `safeStream`, `theirs`' `safeDirs`) still throws. Its design is its own: what
+   the row says so sync-out takes the owner's file once it can, without sending the place's
+   stale copy over it. The same design may let a resume go on where point 6 fails it.
 
 ## How it was proved
 
@@ -139,7 +178,9 @@ keeps the hash of each copy it let go and could not remove (design point 5).
   then the run's newer copy in its home and the row moved to it: the next resume keeps the
   newer copy (the left one neither moved nor fetched over it, and let go again), the next
   staging sends neither and lets the left one go again, and a resume whose own home holds the
-  left copy, its folder writable again, fetches the owner's version over it.
+  left copy fails while its folder is read-only, naming the session and the copy, the copy as
+  it was and the run's `in/` gone (review 6126b), and, its folder writable again, fetches the
+  owner's version over it.
 - `sandbox/runner/runner.test.ts` (root suite, a real sandbox run, its sync agent `ta-sync`): a
   run user's 0555 folder in a folder the owner deleted: the next run ends `exit_code: 0`, the
   event names the folder, the folder keeps its mode, and the synced file beside it goes. The
@@ -150,7 +191,12 @@ keeps the hash of each copy it let go and could not remove (design point 5).
   that its user may not empty (0555 for a user; for root, whom no mode refuses, immutable,
   `chattr +i`): it ends `exit_code: 0`, the event names the folder, its mode as it was. A
   synced Claude Code session the owner deleted, its vendor-home folder made so: its resume
-  tells it, reads the copy left, and ends `exit_code: 0`.
+  tells it, reads the copy left, and ends `exit_code: 0`. Review 6126b's case: a key run
+  resumes a session whose synced vendor-home copy is in such a folder: the gather leaves it,
+  told at the resume and again at the run's staging (the device's staging report), and the
+  run's turn moves the row on; a vendor-login run then resumes it: it ends `exit_code: 1`, its
+  `ta.runner_error` naming the session and the copy, which stays as it was and is not
+  resumed; once writable, the next resume recalls the newer version and sends its turn.
 - `doors/guards/app-words.test.ts`: the words; an event not of its shape shown as it came; what
   the VM wrote never in the words.
 
@@ -192,9 +238,14 @@ mutation, then the tests that failed):
 - the sandbox runner tells nothing of a resume, or of a staging (`runner.ts`): the store test.
 - the device tells nothing of sync-in (`run.ts`): the device's workspace test.
 - the device tells nothing of a resume (`run.ts`): the device's resume test.
-- the device tells nothing of a staging (`run.ts`): none. A device stages only its run's own
-  and owed sessions, and reaches a stale copy of one only after a resume whose fetch over it
-  is refused, the write owed below; the sandbox's same call is caught.
+- the device tells nothing of a staging (`run.ts`): the device's 6126b test. Round two's
+  reason for its survival was false: a device's staging takes both of its engine's homes for
+  every owed session (`run.ts` `#stage`), so `gather`'s copy left in the other home is told
+  again there (review 6126b).
+- a resume's refused write thrown as it came (`placeIn`): the core's row-moved-on test, the
+  device's 6126b test.
+- a refused write taken for any error (`placeIn`): the core's synced test.
+- the run's `in/` kept at a failed resume (`storeResume`): the core's row-moved-on test.
 - the app has no words for it (`view.js`): the words' test.
 
 ## Untangle check
@@ -221,18 +272,26 @@ mutation, then the tests that failed):
   `EPERM` met only a refused folder, and no CI test ran either. Fixed: `refusal` names it, and
   the core's sticky-folder test (uid 65534) runs each.
 - Outside the rule, each for its reason: the sync's other removals are of its own `out/<run>`
-  (here `core/sync.ts:322`, `runner.ts:1860`, `run.ts:497`) and `in/<run>` (`core/sync.ts:1354`),
+  (here `stageSessions`, `runner.ts` `runCommand`, `run.ts` `run`) and `in/<run>`
+  (`storeResume`),
   under `layout.sync`, which no run reaches: in the sandbox `/var/lib/ta-sync` (`sandbox.ts:26`,
   `:34`), the `ta-sync` user's own 0700 folder (`sandbox/template/image.ts:11`); at a device
   `<data>/sync` (`desktop/runner/layout.ts:120`), outside a run's write reach (`confine.ts:209`:
   its workspace, home and scratch) and never grantable to one (`folders.ts:94`). A refusal there
-  is the place broken, not a run's doing, so it throws (Fact 8). `letGo`'s drop of a record
-  (`core/sync.ts:183`) is in `layout.state`, which no run reaches either. A `git grep` of
+  is the place broken, not a run's doing, so it throws (Fact 8). `letGo`'s drop of a record is
+  in `layout.state`, which no run reaches either. A `git grep` of
   `remove(` and `removeEmpty(` finds no other removal the sync makes.
 - Found (review 6126a): a copy the sync let go and could not remove read as a run's change
   once its row moved on, so the gather moved it over the newer copy and a staging sent it
   against the newer row (`device-sync.md`'s trace 1 again). Fixed: its hash kept, so `synced`,
   the one question every reader asks, says it holds nothing of its own.
+- Found (review 6126b): a resume fetching the owner's version over such a copy, its folder
+  read-only, threw the temp file's raw `EACCES`, naming neither the session nor why, and the
+  words and design points 3 and 4 said a resume goes on from a copy left. Fixed: `placeIn`
+  fails the resume naming both, and the words and points say when a resume goes on and when
+  it fails. The workspace's refused write, a different outcome, stays owed with its design.
+- Found (review 6126b): the log's research cited this branch's lines, which each push moves.
+  Fixed: it cites functions.
 - The device test's `unremovable` makes a folder its suite's user may not empty by the one
   means that refuses each (a mode for a user, the immutable flag for root): a fact of the
   system, not a special case of the code.
@@ -243,9 +302,12 @@ mutation, then the tests that failed):
 
 - [ ] A sync write a run's read-only folder refuses (the owner's file into a folder a run made
   0555: `core/sync.ts` `fetchInto`'s `safeStream` and `theirs`' `safeDirs`, `EACCES`) throws,
-  so every later run fails at its sync-in as a refused removal did. Its fix, designed from its
-  own research: told and left, the owner's file taken once the place can hold it, never the
-  place's stale copy sent over it (`untangle/sync-unwritable`).
+  so every later run fails at its sync-in as a refused removal did. And a resume's write of a
+  session's latest copy into a session home (`placeIn`, from `storeResume` and `gather`) where
+  a run made the folder read-only fails the resume, named (design point 6), at every resume
+  until the owner makes it writable. Its fix, designed from its own research: told and left,
+  the owner's file taken once the place can hold it, never the place's stale copy sent over
+  it, and a resume going on if that design allows it (`untangle/sync-unwritable`).
 
 ## Sources (read 2026-12-19)
 
