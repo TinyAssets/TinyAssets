@@ -100,8 +100,17 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    migration up and opens a fresh one in the same unit, so none binds to it or comes between.
    A finished one stands while `currentAt`, as before: of an older schema it is reused only
    while a restore brings it forward (Decided 3, `adopt`), which a generation under way never
-   is, since its base and log would mix two schemas. A reader already bound keeps its own
-   (`openExports.named`). `#abandon`'s body is now `#giveUp`, in the caller's unit.
+   is, since its base and log would mix two schemas. A reader already bound to a finished
+   generation keeps it (`openExports.named`); one bound to a generation under way that is given
+   up is refused with "this export is not open: begin it again", as `#giveUp` deletes its row
+   (review 6127b; tested). `#abandon`'s body is now `#giveUp`, in the caller's unit.
+   `ownerExport`'s doc cites `forExport` for the rule instead of restating it.
+8. **A pass that ends on a replacement goes on later** (review 6127b, from before this PR).
+   `#run` set "go on later" by the generation it handed `#carry`, which may be the one given
+   up for a migration, so the fresh one kept no `retry_at` and the lane came back at once.
+   Every "go on later" (continue, busy, failed) is now one rule, `#later`: the generation under
+   way, of which there is one. Tested: a pass with no time left on the replacement leaves the
+   lane due `MANIFEST_CONTINUE_S` later.
 
 ## Retro-check (Fact 17)
 
@@ -115,7 +124,8 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
   PR ticks #6096's owed line for it (`vendor-limit-move-2.md`, Owed).
 - #6123 (`FORWARD` null, a table not exported), now at 56 (`e9923ad1`): its generation from
   before stays current and is reused, and it makes this PR's quiet `migrate` branch live
-  (Decided 3): merged into a scratch copy, all 13 restart cases pass and M9 fails one.
+  (Decided 3): merged into a scratch copy, all 12 restart cases and the gate test pass, and
+  M9 fails one.
 - #6124, #6034: hunks in `owner-do.ts`, `backup.ts` and `export.test.ts` that do not meet
   these.
 

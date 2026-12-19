@@ -632,30 +632,33 @@ export class Backups {
         writing = this.#rows().find((row) => row.gen === gen);
       }
       if (writing !== undefined && !await this.#carry(writing, until)) {
-        await this.#write(() => this.#sql.exec(
-          "UPDATE owner_backups SET retry_at = ? WHERE gen = ? AND state = 'writing'",
-          clock() + MANIFEST_CONTINUE_S, writing.gen));
+        await this.#later(MANIFEST_CONTINUE_S);
       }
     } catch (error) {
       if (isSlotBusy(error)) {
         // A burst or a segment's ship found the pool full: nothing of it was read or put; it
         // goes on once units turn over, never counted a failure.
-        await this.#write(() => this.#sql.exec(
-          "UPDATE owner_backups SET retry_at = ? WHERE state = 'writing'",
-          clock() + MANIFEST_BUSY_RETRY_S));
+        await this.#later(MANIFEST_BUSY_RETRY_S);
         return;
       }
       // An R2 call that failed, kept in the rows: the lane comes back after its retry.
       console.error("the generation's pass failed; it is tried again later");
-      await this.#write(() => this.#sql.exec(
-        "UPDATE owner_backups SET retry_at = ? WHERE state = 'writing'",
-        clock() + MANIFEST_RETRY_S));
+      await this.#later(MANIFEST_RETRY_S);
     } finally {
       // After what the pass did, so a give-up's own notice, the more telling one, comes first.
       if (!this.#parts.halted()) {
         await this.#write(() => this.#tellUnrestorable(clock()));
       }
     }
+  }
+
+  /**
+   * The generation under way, whichever the pass ended on (`#carry` may have begun it in place
+   * of the one it was given, `#writing`), goes on `seconds` from now (`retry_at`, `next`).
+   */
+  async #later(seconds: number): Promise<void> {
+    await this.#write(() => this.#sql.exec(
+      "UPDATE owner_backups SET retry_at = ? WHERE state = 'writing'", clock() + seconds));
   }
 
   /**
@@ -796,7 +799,9 @@ export class Backups {
    * binds to it; undefined while none is. One begun before a migration is the old schema's in
    * its base and log, so the writer would give it up: it is given up here, loudly
    * (`MANIFEST_SCHEMA`), and a fresh one begun under the new, in this one unit, so no reader
-   * binds to it or comes between. A reader already bound keeps its own (`openExports`).
+   * binds to it or comes between. A reader already bound to a finished generation keeps it
+   * (`openExports.named`); one bound to the generation given up here is refused, told to
+   * begin again ("this export is not open"), as its row is gone.
    */
   #writing(now: number): GenerationRow | undefined {
     const row = this.#rows().find((each) => each.state === "writing");

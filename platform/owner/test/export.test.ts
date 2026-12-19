@@ -1240,13 +1240,15 @@ describe("a generation once the object starts again", () => {
 
   /**
    * An owner's generation begun and left under way at the schema before, `parted` with its
-   * parts recorded and its root's put failed, the object then started at the newest: a
-   * generation the writer gives up, as its base and log are the old schema's (`#carry`).
+   * parts recorded and its root's put failed, a reader bound to it first if `read` (its first
+   * page), the object then started at the newest: a generation the writer gives up, as its
+   * base and log are the old schema's (`#carry`).
    */
-  async function writingFrom(parted: boolean) {
+  async function writingFrom(parted: boolean, read = false) {
     const o = await owner();
     await write(o, `${W}/one.txt`, filled(10, 1));
     const { gen } = await generate(o.stub, { onePass: true });
+    const bound = read ? await o.stub.ownerExport(o.session(), { cursor: null }) : null;
     if (parted) {
       await runInDurableObject(o.stub, (_instance: OwnerDO, state) =>
         storesOn(state, through({ putManifestRoot: () => Promise.reject(new Error("R2 down")) }))
@@ -1263,8 +1265,32 @@ describe("a generation once the object starts again", () => {
     if (retry !== null) {
       vi.setSystemTime(retry * 1000);
     }
-    return { o, gen };
+    return { o, gen, bound };
   }
+
+  it("being written at the schema before when a reader bound to it, is given up: that reader " +
+     "is told to begin again, and a new one reads a fresh one to its end", async () => {
+    const { o, gen, bound } = await writingFrom(false, true);
+    expect(bound).toMatchObject({ pending: true });
+    await expect(exportFrom(o, bound!.next, bound!.export_id))
+      .rejects.toThrow("this export is not open: begin it again");
+    const fresh = await exportedWhole(o);
+    expect(fresh.gen).not.toBe(gen);
+    expect(fresh.lines.at(-1)).toMatchObject({ t: "end" });
+  });
+
+  it("being written at the schema before, its replacement not finished in the pass, goes on " +
+     "MANIFEST_CONTINUE_S later, not at once", async () => {
+    const { o, gen } = await writingFrom(false);
+    const next = await runInDurableObject(o.stub, async (_instance: OwnerDO, state) => {
+      const { backups } = storesOn(state);
+      await backups.run(clock(), clock());  // no time left: the replacement begun, not carried
+      return backups.next(clock());
+    });
+    expect(await sqlIn(o.stub, "SELECT gen FROM owner_backups WHERE state = 'writing'"))
+      .not.toEqual([{ gen }]);
+    expect(next).toBe(clock() + MANIFEST_CONTINUE_S);
+  });
 
   for (const parted of [false, true]) {
     it(`being written at the schema before, ${parted ? "its parts recorded" : "no part yet"}, ` +

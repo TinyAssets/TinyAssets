@@ -514,10 +514,12 @@ export interface ExportDoorNeeds extends Pick<DoorUnits, "door" | "quiet" | "syn
 export const exportDoors = Object.freeze({
   /**
    * One object of the owner's export from `cursor` (null: the start, which opens the export
-   * on a generation, `backup.ts`: the one running, the newest finished while nothing changed
-   * since, or a new one, begun at once): its lines, and the next object's cursor, or null
-   * after its end line. Every object is immutable once R2 holds it, so any cursor resumes;
-   * one not yet written answers `pending`, its cursor the same, to ask again. The owner's
+   * on the generation `Backups.forExport` names): its lines, and the next object's cursor, or
+   * null after its end line. Every object is immutable once R2 holds it, so a cursor resumes
+   * while its generation is kept: one of a finished generation does; one of a generation
+   * under way that is given up (a migration, `Backups.#writing`) is refused, its reader told
+   * to begin again. One not yet written answers `pending`, its cursor the same, to ask again.
+   * The owner's
    * alone, in its live session: no outside client, no run, and no request without the
    * session cookie reaches it. A `read` door, so a billing suspension still lets the owner
    * take its data; its writes (the export's own rows) are quiet: they mark nothing changed.
