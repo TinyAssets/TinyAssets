@@ -278,13 +278,14 @@
         },
         "file": "{system}/gemini-settings.json",
         "template": "{\"hooksConfig\": {\"enabled\": true}}",
-        "each": "{\"hooks\": {\"{native}\": [{\"hooks\": [{\"name\": \"tinyassets-hooks-{event}\", \"type\": \"command\", \"command\": \"{dispatcher} {event}\", \"timeout\": 600000}]}]}}",
+        "each": "{\"hooks\": {\"{native}\": [{\"hooks\": [{\"name\": \"tinyassets-hooks-{event}\", \"type\": \"command\", \"command\": \"{dispatcher} {event}\", \"timeout\": {cut_ms}}]}]}}",
         "runs": {
           "shell": [
             "bash",
             "-c"
           ]
         },
+        "cut_s": 2147483,
         "fails": "open",
         "cite": "https://github.com/google-gemini/gemini-cli/blob/v0.66.0/docs/hooks/reference.md",
         "read": "2026-11-21"

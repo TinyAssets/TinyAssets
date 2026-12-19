@@ -306,8 +306,8 @@ export const LAYERS: readonly Layer[] = Object.freeze([
           ...SOURCES, ...NOT_TESTS],
     names: { "platform/sandbox/runner/protocol.ts": ["COMMAND", "COMMAND_MS", "StartDoc",
                                                      "DocHook", "DocMcpServer"] },
-    packages: ["node:child_process", "node:crypto", "node:fs", "node:http", "node:path",
-               "node:sqlite", "node:stream", "node:zlib"],
+    packages: ["node:child_process", "node:crypto", "node:fs", "node:http", "node:net",
+               "node:path", "node:sqlite", "node:stream", "node:zlib"],
   },
   {
     // The sandbox's shell, bundled into the runner the Worker ships. Of packages, Node's own
@@ -463,10 +463,11 @@ export const LAYERS: readonly Layer[] = Object.freeze([
   },
   {
     // The device's runner syncs on folding disks only a Mac has (`runner/fold.test.ts`),
-    // against the sync agent's own stand-in owner, moved there for both disks' tests.
+    // against the sync agent's own stand-in owner, moved there for both disks' tests; its hooks
+    // are held to their run's end by the core's tests' own hook (`held.ts`).
     name: "the device runner's tests",
     files: ["platform/desktop/runner/**/*.test.*"],
-    may: [...TESTS_MAY, "platform/sandbox/runner/test/sync-door.ts"],
+    may: [...TESTS_MAY, "platform/sandbox/runner/test/{sync-door,held}.ts"],
     inherits: true,
     packages: { unlisted: "they are tests, never shipped" },
   },

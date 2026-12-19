@@ -347,13 +347,14 @@
         },
         "file": "/etc/claude-code/managed-settings.json",
         "template": "{\"disableAllHooks\": false, \"cleanupPeriodDays\": 100000000}",
-        "each": "{\"hooks\": {\"{native}\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"{dispatcher} {event}\", \"shell\": \"bash\", \"timeout\": 600, \"onFailure\": \"{on_failure}\"}]}]}}",
+        "each": "{\"hooks\": {\"{native}\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"{dispatcher} {event}\", \"shell\": \"bash\", \"timeout\": {cut_s}, \"onFailure\": \"{on_failure}\"}]}]}}",
         "runs": {
           "shell": [
             "bash",
             "-c"
           ]
         },
+        "cut_s": 2147483,
         "fails": "closed",
         "cite": "https://code.claude.com/docs/en/hooks",
         "read": "2026-11-22"

@@ -63,6 +63,7 @@ import { relocated } from "../../sandbox/runner/core/forwarder.ts";
 import { FLUSH_MS, lineEvent, Outbox, Poster } from "../../sandbox/runner/core/frames.ts";
 import { listed, remove, safeDirs, safeRead, safeWrite, sweepAside }
   from "../../sandbox/runner/core/fsafe.ts";
+import { holdRun } from "../../sandbox/runner/core/hooks.ts";
 import { installedAt, runnerOnly, scratchOf } from "../../sandbox/runner/core/layout.ts";
 import { markUsed, pruneScratch, readIndex } from "../../sandbox/runner/core/scratch.ts";
 import {
@@ -851,14 +852,22 @@ export class DeviceRun {
       return tierCovers(rec.cli.decide, this.start.credential, reported)
         && tierCovers(rec.cli.definition.hooks, this.start.credential, reported);
     };
+    // Held until its CLI's end: its hooks' dispatchers end at its close, wherever its engine
+    // put them (a session of their own, outside the CLI's group, `core/hooks.ts`).
+    const release = await holdRun(system, null);
     // The fence first: who is signed in, the files' digests and their watches are its
     // baseline, so a change from here on is a change it sees.
-    const fence = new Fence([system, ...(program === null ? [] : [program]), ...fenced.paths],
-                            () => {
-      altered = true;
-      this.cancel();
-    }, undefined, fenced.signin.length === 0 ? null : {
-      paths: fenced.signin, holds, ...(fenced.who === null ? {} : { who: fenced.who }) });
+    let fence: Fence;
+    try {
+      fence = new Fence([system, ...(program === null ? [] : [program]), ...fenced.paths], () => {
+        altered = true;
+        this.cancel();
+      }, undefined, fenced.signin.length === 0 ? null : {
+        paths: fenced.signin, holds, ...(fenced.who === null ? {} : { who: fenced.who }) });
+    } catch (error) {
+      release();
+      throw error;
+    }
     try {
       // Then the start's judgement of its tier, the one that counts (`#hookOf`'s is the fast
       // refusal): a switch before the baseline, during the sync-in, is read here. No await
@@ -876,6 +885,7 @@ export class DeviceRun {
       return code;
     } finally {
       fence.close();
+      release();
     }
   }
 
