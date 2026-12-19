@@ -38,11 +38,11 @@ import {
   replay, standing,
 } from "./generation-support";
 import { MUSE } from "./ledger-support";
-import { erasedWhole } from "./erasure-support";
-import { clock } from "../src/clock";
+import { eraseBegun, erasedWhole } from "./erasure-support";
+import { clock, Deadline } from "../src/clock";
 import { markErasing } from "../src/erasure";
 import {
-  drainDue, failure, laneAt, olderObject, starterSeed, storesOn, through,
+  drainDue, failure, gateFor, laneAt, olderObject, starterSeed, storesOn, through,
 } from "./support";
 import { carried } from "../src/starter-package";
 
@@ -977,7 +977,7 @@ describe("the sweep of generations no row names", () => {
     const pass = (store: (state: DurableObjectState) => ChunkStore) =>
       runInDurableObject(o.stub, async (_instance: OwnerDO, state) => {
         const { backups } = storesOn(state, store(state));
-        await backups.run(clock(), clock() + 60);
+        await backups.run(clock(), Deadline.afterMs(60_000));
         return { next: backups.next(clock()), now: clock(), ...state.storage.sql.exec<{
           sweep: number; sweep_retry: number | null }>(
           "SELECT sweep, sweep_retry FROM owner_backup_state").one() };
@@ -1031,13 +1031,288 @@ describe("the sweep of generations no row names", () => {
                                  fresh, clock());
           return { deleted: 0, cursor: "the next page" };
         } }));
-      await backups.run(clock(), clock() + 60);
+      await backups.run(clock(), Deadline.afterMs(60_000));
     });
     expect(pages).toBe(1);
     for (const gen of [pinned.gen, fresh]) {
       expect([gen, await objectsOf(ns, gen)]).toEqual([gen, expect.arrayContaining([
         "root"])]);
     }
+  });
+});
+
+/** The pass a restore's pin and a lane give the generation here: 30 s. */
+const PASS_MS = 30_000;
+
+/** The offsets into a pass at which a call lands: inside it, at its end, and past it. */
+const LANDS = [[0, true], [29_999, true], [PASS_MS, false], [PASS_MS + 1, false]] as const;
+
+/** One captured row, a notice: the change log ships it in a segment. */
+const captured = (sql: SqlStorage, detail: string) =>
+  sql.exec("INSERT INTO owner_notices (at, type, detail) VALUES (0, 'x', ?)", detail);
+
+/**
+ * One pass of `PASS_MS` on a held clock, over the object's own storage; the generation's
+ * outside calls it begun, in order. Once a call of `moves` lands, the clock is moved `afterMs`
+ * from the pass's start; `during` runs as each segment's or part's put begins (its kind's
+ * count from 1). A
+ * sweep's page `lost` lands, then its answer is lost. With `erases`, the owner's erasure is
+ * marked, in a unit of the object's gate, as that call lands.
+ */
+async function heldPass(o: Owner, moves: "segment" | "part" | "sweep" | "delete",
+                        afterMs: number,
+                        during: (sql: SqlStorage, kind: "segment" | "part",
+                                 n: number) => void = () => undefined,
+                        lost = false, erases = false): Promise<string[]> {
+  const start = Date.now();
+  vi.useFakeTimers({ toFake: ["Date"], now: start });
+  const begun: string[] = [];
+  let erase = () => undefined as unknown;
+  const landed = <R>(kind: typeof moves, put: Promise<R>) => put.then(async (answer) => {
+    if (kind === moves) {
+      vi.setSystemTime(start + afterMs);
+      if (erases) {
+        await erase();
+      }
+    }
+    return answer;
+  });
+  try {
+    await runInDurableObject(o.stub, async (_instance: OwnerDO, state) => {
+      const { backups, gate } = storesOn(state, through({
+        putManifestSegment: (...args) => {
+          begun.push("segment");
+          during(state.storage.sql, "segment",
+                 begun.filter((each) => each === "segment").length);
+          return landed("segment", env.FILES.putManifestSegment(...args));
+        },
+        putManifestPart: (...args) => {
+          begun.push("part");
+          during(state.storage.sql, "part", begun.filter((each) => each === "part").length);
+          return landed("part", env.FILES.putManifestPart(...args));
+        },
+        putManifestRoot: (...args) => {
+          begun.push("root");
+          return env.FILES.putManifestRoot(...args);
+        },
+        deleteSegments: (...args) => {
+          begun.push("delete");
+          return landed("delete", env.FILES.deleteSegments(...args));
+        },
+        sweepManifests: (...args) => {
+          begun.push("sweep");
+          return landed("sweep", env.FILES.sweepManifests(...args)).then((answer) => {
+            if (lost) {
+              throw new Error("the sweep's answer was lost");
+            }
+            return answer;
+          });
+        },
+      }));
+      erase = () => gate.write(() => markErasing(gate.storage, clock()));
+      await backups.run(clock(), Deadline.afterMs(PASS_MS));
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+  return begun;
+}
+
+/**
+ * A generation whose base a pass read whole and ended in its burst, its cursor `ended`: a
+ * notice written while its first segment was out falls before E and is left unshipped. Its id.
+ */
+async function endedWithOneLeft(o: Owner): Promise<string> {
+  const { gen } = await generate(o.stub, { onePass: true });
+  await sqlIn(o.stub, "INSERT INTO owner_notices (at, type, detail) VALUES (0, 'x', 'a')");
+  const first = await heldPass(o, "part", PASS_MS, (sql, kind, n) => {
+    if (kind === "segment" && n === 1) {
+      captured(sql, "b");
+    }
+  });
+  expect(first.filter((each) => each !== "part")).toEqual(["segment"]);
+  const [row] = await sqlIn(o.stub, "SELECT cursor FROM owner_backups WHERE gen = ?", gen);
+  expect(row!["cursor"]).toBe("ended");
+  return gen;
+}
+
+describe("a pass's end, where one step hands the pass to the next", () => {
+  it.each(LANDS)("begins the burst after a segment lands %i ms into the pass: %s",
+                 async (afterMs, begins) => {
+    const o = await owner();
+    const { gen } = await generate(o.stub, { onePass: true });
+    await sqlIn(o.stub, "INSERT INTO owner_notices (at, type, detail) VALUES (0, 'x', 'a')");
+    const begun = await heldPass(o, "segment", afterMs);
+    expect(begun[0]).toBe("segment");
+    expect(begun.includes("part")).toBe(begins);
+    // The segment that landed is kept, acknowledged, whether or not the pass went on.
+    const [row] = await sqlIn(o.stub, "SELECT segments FROM owner_backups WHERE gen = ?", gen);
+    expect(row!["segments"] as number).toBeGreaterThanOrEqual(1);
+  });
+
+  it.each(LANDS)("puts the root after the last segment lands %i ms into the pass: %s",
+                 async (afterMs, puts) => {
+    const o = await owner();
+    await endedWithOneLeft(o);
+    // The next pass ships that segment, the generation's last, and only then may put its root.
+    expect(await heldPass(o, "segment", afterMs))
+      .toEqual(puts ? ["segment", "root"] : ["segment"]);
+  });
+
+  it.each(LANDS)("puts the root after its tail's delete lands %i ms into the pass: %s",
+                 async (afterMs, puts) => {
+    const o = await owner();
+    const gen = await endedWithOneLeft(o);
+    // A tail past E, as a generation whose E was fixed again after a crash lists one.
+    await sqlIn(o.stub, "UPDATE owner_backups SET retry_at = NULL, segment_list = " +
+                  "segment_list || ',' || e || '-' || (e + 1) || ':' || ? || ':1' WHERE gen = ?",
+                "0".repeat(64), gen);
+    expect(await heldPass(o, "delete", afterMs))
+      .toEqual(puts ? ["segment", "delete", "root"] : ["segment", "delete"]);
+    // Done, or still writing and gone on with shortly (`MANIFEST_CONTINUE_S`).
+    const [row] = await sqlIn(o.stub, "SELECT state, retry_at FROM owner_backups WHERE gen = ?",
+                              gen);
+    expect([row!["state"], row!["retry_at"] !== null])
+      .toEqual(puts ? ["done", false] : ["writing", true]);
+    if (!puts) {
+      // Its tail still listed: the next pass deletes it again, harmlessly, and puts the root.
+      expect(await heldPass(o, "delete", 0)).toEqual(["delete", "root"]);
+    }
+  });
+
+  it.each([0, PASS_MS, PASS_MS + 1])("puts no root once the owner's erasure begins as its " +
+                                     "tail's delete lands %i ms into the pass, and ends the " +
+                                     "lane", async (afterMs) => {
+    const o = await owner();
+    const gen = await endedWithOneLeft(o);
+    await sqlIn(o.stub, "UPDATE owner_backups SET retry_at = NULL, segment_list = " +
+                  "segment_list || ',' || e || '-' || (e + 1) || ':' || ? || ':1' WHERE gen = ?",
+                "0".repeat(64), gen);
+    expect(await heldPass(o, "delete", afterMs, undefined, false, true))
+      .toEqual(["segment", "delete"]);
+    // The root carries the key: none once the erasure began, and nothing goes on later.
+    expect(await sqlIn(o.stub, "SELECT state, retry_at FROM owner_backups WHERE gen = ?", gen))
+      .toEqual([{ state: "writing", retry_at: null }]);
+  });
+
+  it("puts no root once the owner's erasure begins at its door while the tail's delete is " +
+     "out, the object serving its doors meanwhile", async () => {
+    const o = await owner();
+    const gen = await endedWithOneLeft(o);
+    await sqlIn(o.stub, "UPDATE owner_backups SET segment_list = segment_list || ',' || e || " +
+                  "'-' || (e + 1) || ':' || ? || ':1' WHERE gen = ?", "0".repeat(64), gen);
+    const files = gateFor(env.FILES_GATE, (await spaceOf(o)).ns);
+    await files.arm("deleteSegments", { hold: "after" });
+    const roots: unknown[] = [];
+    const pass = runInDurableObject(o.stub, (_instance: OwnerDO, state) =>
+      storesOn(state, through({ putManifestRoot: (...args) => {
+        roots.push(args[2]);
+        return env.FILES.putManifestRoot(...args);
+      } })).backups.run(clock(), Deadline.afterMs(PASS_MS)));
+    await files.held("deleteSegments");
+    await o.stub.fileMkdir(o.session(), { path: `${W}/meanwhile`, expected_etag: null });
+    expect(await eraseBegun(o.stub, o.session())).toEqual({ erasing: true });
+    await files.release("deleteSegments");
+    await pass;
+    expect(roots).toEqual([]);
+  });
+
+  it("ships no more once the owner's erasure begins as a segment lands with time left, and " +
+     "ends the lane", async () => {
+    const o = await owner();
+    const { gen } = await generate(o.stub, { onePass: true });
+    // A log of two segments: 5,000 rows of about 1 kB, past one part's size.
+    await sqlIn(o.stub, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n " +
+                  "WHERE i < 5000) INSERT INTO owner_notices (at, type, detail) SELECT i, " +
+                  "'x', printf('%.1000c', 'a') FROM n");
+    await sqlIn(o.stub, "UPDATE owner_backups SET retry_at = NULL WHERE gen = ?", gen);
+    expect(await heldPass(o, "segment", 0, undefined, false, true)).toEqual(["segment"]);
+    expect(await sqlIn(o.stub, "SELECT state, retry_at FROM owner_backups WHERE gen = ?", gen))
+      .toEqual([{ state: "writing", retry_at: null }]);
+  });
+
+  it("ends the lane, no retry set, once the owner's erasure begins as the log written during " +
+     "a burst lands at the pass's end", async () => {
+    const o = await owner();
+    const { gen } = await generate(o.stub, { onePass: true });
+    await sqlIn(o.stub, "UPDATE owner_backups SET retry_at = NULL WHERE gen = ?", gen);
+    // Nothing to ship first; a row written while the burst's first part is out is shipped
+    // after it, and its segment lands at the pass's end as the erasure is marked.
+    const begun = await heldPass(o, "segment", PASS_MS, (sql, kind, n) => {
+      if (kind === "part" && n === 1) {
+        captured(sql, "c");
+      }
+    }, false, true);
+    expect([begun[0], begun.filter((each) => each === "segment").length, begun.at(-1)])
+      .toEqual(["part", 1, "segment"]);
+    expect(await sqlIn(o.stub, "SELECT state, retry_at FROM owner_backups WHERE gen = ?", gen))
+      .toEqual([{ state: "writing", retry_at: null }]);
+  });
+
+  it("puts no root once the owner's erasure begins as the last segment lands with time left, " +
+     "and ends the lane", async () => {
+    const o = await owner();
+    const gen = await endedWithOneLeft(o);
+    await sqlIn(o.stub, "UPDATE owner_backups SET retry_at = NULL WHERE gen = ?", gen);
+    expect(await heldPass(o, "segment", 0, undefined, false, true)).toEqual(["segment"]);
+    expect(await sqlIn(o.stub, "SELECT state, retry_at FROM owner_backups WHERE gen = ?", gen))
+      .toEqual([{ state: "writing", retry_at: null }]);
+  });
+
+  it.each(LANDS.flatMap(([afterMs, opens]) => [false, true].map((retrying) =>
+    [afterMs, opens, retrying] as const)))("opens tonight's generation with no sweep to make, " +
+                                           "the pass %i ms in: %s (a failed sweep's retry not " +
+                                           "yet due: %s)", async (afterMs, opens, retrying) => {
+    const o = await owner();
+    await write(o, `${W}/a.bin`, filled(INLINE_BYTES + 10, 61));
+    await sqlIn(o.stub, LAST_YEARS);
+    await sqlIn(o.stub, "UPDATE owner_backups SET changed_at = ?", Date.now() / 1000);
+    if (retrying) {
+      await sqlIn(o.stub, "UPDATE owner_backup_state SET sweep = 1, sweep_retry = ?",
+                  Date.now() / 1000 + 3600);
+    }
+    const start = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
+    try {
+      await runInDurableObject(o.stub, (_instance: OwnerDO, state) => {
+        const until = Deadline.afterMs(PASS_MS);
+        vi.setSystemTime(start + afterMs);  // as if a unit before tonight's took that long
+        return storesOn(state).backups.run(clock(), until);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    const fresh = await sqlIn(o.stub, "SELECT gen FROM owner_backups WHERE gen != ?",
+                              "ffffffffffffffff");
+    expect(fresh.length).toBe(opens ? 1 : 0);
+    // No sweep stood in the way: none owed, or one not yet due, still owed and backed off.
+    const [state] = await sweepState(o);
+    expect([(state!["sweep"] as number) > 0, state!["sweep_retry"] !== null])
+      .toEqual([retrying, retrying]);
+  });
+
+  it.each(LANDS.flatMap(([afterMs, opens]) => [false, true].map((lost) =>
+    [afterMs, opens, lost] as const)))("opens tonight's generation after the sweep's last page " +
+                                       "lands %i ms into the pass: %s (its answer lost: %s)",
+                                       async (afterMs, opens, lost) => {
+    const o = await owner();
+    await write(o, `${W}/a.bin`, filled(INLINE_BYTES + 10, 61));
+    // Then tonight's made due and a sweep owed by SQL alone, so no door syncs the schedule
+    // and no alarm's pass races the held one.
+    const { ns, key } = await spaceOf(o);
+    await unnamed(ns, key, "4".repeat(16));
+    await sqlIn(o.stub, LAST_YEARS);
+    await sqlIn(o.stub, "UPDATE owner_backups SET changed_at = ?", Date.now() / 1000);
+    await sqlIn(o.stub, "UPDATE owner_backup_state SET sweep = 1");
+    const begun = await heldPass(o, "sweep", afterMs, undefined, lost);
+    expect(begun[0]).toBe("sweep");
+    const fresh = await sqlIn(o.stub, "SELECT gen FROM owner_backups WHERE gen != ?",
+                              "ffffffffffffffff");
+    expect(fresh.length).toBe(opens ? 1 : 0);
+    // The sweep that landed is settled, or one whose answer was lost backs off, either way.
+    const [state] = await sweepState(o);
+    expect([(state!["sweep"] as number) > 0, state!["sweep_retry"] !== null])
+      .toEqual([lost, lost]);
   });
 });
 
@@ -1211,7 +1486,7 @@ describe("a generation once the object starts again", () => {
   /** One lane pass now whose generation's parts R2 refuses: no replacement finishes. */
   const failingPass = (o: Owner) => runInDurableObject(o.stub, (_instance: OwnerDO, state) =>
     storesOn(state, through({ putManifestPart: () => Promise.reject(new Error("R2 down")) }))
-      .backups.run(clock(), Date.now() + 60_000));
+      .backups.run(clock(), Deadline.afterMs(60_000)));
 
   /**
    * An owner's generation from before the newest migration a restore refuses, read by an
@@ -1284,7 +1559,7 @@ describe("a generation once the object starts again", () => {
     if (parted) {
       await runInDurableObject(o.stub, (_instance: OwnerDO, state) =>
         storesOn(state, through({ putManifestRoot: () => Promise.reject(new Error("R2 down")) }))
-          .backups.run(clock(), Date.now() + 60_000));
+          .backups.run(clock(), Deadline.afterMs(60_000)));
     }
     const [{ parts }] = await sqlIn(o.stub,
       "SELECT parts FROM owner_backups WHERE gen = ? AND state = 'writing'", gen) as
@@ -1316,7 +1591,8 @@ describe("a generation once the object starts again", () => {
     const { o, gen } = await writingFrom(false);
     const next = await runInDurableObject(o.stub, async (_instance: OwnerDO, state) => {
       const { backups } = storesOn(state);
-      await backups.run(clock(), clock());  // no time left: the replacement begun, not carried
+      // No time left: the replacement begun, not carried.
+      await backups.run(clock(), Deadline.afterMs(0));
       return backups.next(clock());
     });
     expect(await sqlIn(o.stub, "SELECT gen FROM owner_backups WHERE state = 'writing'"))
@@ -1367,7 +1643,7 @@ describe("a generation once the object starts again", () => {
         return value;
       };
       stores = ownerStores({ storage: gate.storage, write: gate.write, quiet }, env, state.id);
-      await stores.backups.run(clock(), Date.now() + 60_000);
+      await stores.backups.run(clock(), Deadline.afterMs(60_000));
       return { reader, most };
     });
     expect(seen.most).toBe(1);

@@ -63,7 +63,7 @@ import {
   type LifecycleOptions,
 } from "agents/lifecycle";
 
-import { clock } from "./clock";
+import { clock, Deadline } from "./clock";
 import type { Write } from "./gate";
 
 /**
@@ -104,14 +104,14 @@ export interface Lane {
   /** When the lane next has work it can do, never before `now`; null for none. */
   next(now: number): number | null;
   /**
-   * One short, bounded pass over what is due at `now`, taking no new row once the owner's
-   * clock (`clock()`) reaches `until`. Each outside call's failure is kept in its
-   * own row, backed off there; a throw is a bug, and fails the whole pass. Each of its
-   * writes is a unit of the object's write gate. A pass that can take no more of its due
+   * One short, bounded pass over what is due at `now`, taking no new row once `until` has
+   * passed. Each outside call's failure is kept in its own row, backed off there; a throw is a
+   * bug, and fails the whole pass. Each of its writes is a unit of the object's write gate.
+   * A pass that can take no more of its due
    * rows for a reason outside them (the `wakes` lane's kill switch, closed; a refusal for the
    * moment the `runs` lane's rows meet) answers {@link Held}, and its job waits until then.
    */
-  run(now: number, until: number): Promise<unknown>;
+  run(now: number, until: Deadline): Promise<unknown>;
 }
 
 /** A pass's answer that holds its lane's job until `hold` (seconds), its rows untouched. */
@@ -207,7 +207,7 @@ export class Schedule extends LifecycleCapability {
     if (lane === undefined || job.id !== laneJob(job.fn) || this.#halted()) {
       return undefined;  // no lane of this code's, or none runs: done
     }
-    const answer = await lane.run(clock(), clock() + LANE_PASS_S);
+    const answer = await lane.run(clock(), Deadline.afterMs(LANE_PASS_S * 1000));
     await this.#set(job.fn, heldUntil(answer));
     await this.sync();
     return undefined;  // superseded by the set above
