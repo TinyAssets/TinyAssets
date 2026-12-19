@@ -3958,7 +3958,67 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
       "'{\"t\":\"wide\"}'); END",
   ]),
-  // 53 (`runs.ts`; `untangle-2026-11/vendor-limit-move-2.md`): a schedule the vendor's limit
+  // 53 (`inbound.ts`; `untangle-2026-11/inbound-agent-width.md`): an inbound binding's agent
+  // is an agent id by its one definition (`contract/src/text.ts` `AGENT_ID`) alone, so its
+  // column names no width of its own: the 64 it held goes (the founder's answer of 2026-12-19,
+  // `limits-guard.md`). SQLite changes no CHECK in place, so the table is made again as 51
+  // made `outside_agents`: its capture triggers dropped first, since a rename rewrites their
+  // references, the rows copied with none of them firing, then each made again as it stood.
+  // Exported, so held to a reason, though a generation's lines are the same either side.
+  Object.freeze([
+    "DROP TRIGGER inbound_bindings_logged_insert",
+    "DROP TRIGGER inbound_bindings_logged_update",
+    "DROP TRIGGER inbound_bindings_logged_delete",
+    "ALTER TABLE inbound_bindings RENAME TO inbound_bindings_old",
+    "CREATE TABLE inbound_bindings (binding_id TEXT PRIMARY KEY CHECK (length(binding_id) = 32), " +
+      "kind TEXT NOT NULL CHECK (kind IN ('capability', 'shared')), agent TEXT NOT NULL, enabled " +
+      "INTEGER NOT NULL CHECK (enabled IN (0, 1)), revision INTEGER NOT NULL CHECK (revision >= " +
+      "1), route TEXT NOT NULL UNIQUE CHECK (length(route) <= 160), profile TEXT CHECK (profile " +
+      "IS NULL OR length(profile) <= 1024), secret TEXT CHECK (secret IS NULL OR length(secret) " +
+      "<= 4096), failures TEXT NOT NULL DEFAULT '[]' CHECK (length(failures) <= 64), tripped " +
+      "INTEGER NOT NULL DEFAULT 0 CHECK (tripped IN (0, 1)), created_at INTEGER NOT NULL, " +
+      "changed_at INTEGER NOT NULL)",
+    "INSERT INTO inbound_bindings (binding_id, kind, agent, enabled, revision, route, profile, " +
+      "secret, failures, tripped, created_at, changed_at) SELECT binding_id, kind, agent, " +
+      "enabled, revision, route, profile, secret, failures, tripped, created_at, changed_at FROM " +
+      "inbound_bindings_old",
+    "DROP TABLE inbound_bindings_old",
+    "CREATE TRIGGER inbound_bindings_logged_insert AFTER INSERT ON inbound_bindings WHEN (SELECT " +
+      "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'row', 'table', 'inbound_bindings', 'row', " +
+      "json_object('binding_id', NEW.binding_id, 'kind', NEW.kind, 'agent', NEW.agent, " +
+      "'enabled', NEW.enabled, 'revision', NEW.revision, 'profile', NEW.profile, 'failures', " +
+      "NEW.failures, 'tripped', NEW.tripped, 'created_at', NEW.created_at, 'changed_at', " +
+      "NEW.changed_at)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT " +
+      "bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, overflow = 1 " +
+      "WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = " +
+      "log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER inbound_bindings_logged_update AFTER UPDATE ON inbound_bindings WHEN (SELECT " +
+      "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'gone', 'table', 'inbound_bindings', 'key', " +
+      "json_array(OLD.binding_id)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND " +
+      "(SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.binding_id IS NEW.binding_id); " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 " +
+      "THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', " +
+      "'inbound_bindings', 'row', json_object('binding_id', NEW.binding_id, 'kind', NEW.kind, " +
+      "'agent', NEW.agent, 'enabled', NEW.enabled, 'revision', NEW.revision, 'profile', " +
+      "NEW.profile, 'failures', NEW.failures, 'tripped', NEW.tripped, 'created_at', " +
+      "NEW.created_at, 'changed_at', NEW.changed_at)) AS image) WHERE (SELECT capturing FROM " +
+      "log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET " +
+      "capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line " +
+      "FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER inbound_bindings_logged_delete AFTER DELETE ON inbound_bindings WHEN (SELECT " +
+      "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'gone', 'table', 'inbound_bindings', 'key', " +
+      "json_array(OLD.binding_id)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND " +
+      "(SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, " +
+      "overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log " +
+      "WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+  ]),
+  // 54 (`runs.ts`; `untangle-2026-11/vendor-limit-move-2.md`): a schedule the vendor's limit
   // holds is decided at each fire (`Runs.held`), no longer at the settle that brought the
   // limit, so every cron that settle's hold stopped or moved (its last error the hold's fixed
   // text, `VENDOR_HELD` as it was written) is due since it was made, and its next fire decides
@@ -4192,6 +4252,17 @@ const RUNS_MOVED = "adds whether the owner moved a run, which a generation's run
   "hold";
 
 /**
+ * Why no generation from before its migration can be brought forward. A generation's lines are
+ * unchanged by it: it drops a width from a CHECK. But it remakes the inbound bindings' table,
+ * which is exported, and the migrations guard refuses a null entry for a migration that
+ * reaches one. Declared before the cutover, when no owner keeps a generation
+ * (`untangle-2026-11/inbound-agent-width.md`).
+ */
+const AGENTS_WIDENED = "remakes the inbound bindings' table to take an agent id of any width " +
+  "the id takes, so it is held to a reason, though the lines of a generation from just before " +
+  "it are otherwise unchanged";
+
+/**
  * Why no generation from before its migration can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/vendor-limit-move-2.md`).
  */
@@ -4266,7 +4337,8 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   CALLS_LIMITED,  // 50
   METHODS_ADMITTED,  // 51
   RUNS_MOVED,  // 52
-  SCHEDULES_HELD,  // 53
+  AGENTS_WIDENED,  // 53
+  SCHEDULES_HELD,  // 54
 ]);
 
 /**

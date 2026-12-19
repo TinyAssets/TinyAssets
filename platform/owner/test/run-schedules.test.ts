@@ -485,13 +485,13 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
   });
 });
 
-describe("the schedules the settle's hold left (migration 53)", () => {
+describe("the schedules the settle's hold left (migration 54)", () => {
   it("are due at once, every cron it stopped or moved, so the rule decides each at its next " +
      "fire; a one-off one, and any other schedule, keeps its time", async () => {
     const { stub } = await ownerObject();
     const rows = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
       const sql = state.storage.sql;
-      olderObject(state, 52);
+      olderObject(state, 53);
       const row = (n: number, trigger: string, next: number | null, error: string | null) =>
         sql.exec("INSERT INTO run_schedules (id, agent, input, trigger, cron, next_at, " +
                  "last_error, created_at) VALUES (?, 'main', 'brief', ?, ?, ?, ?, 0)",
@@ -520,7 +520,7 @@ describe("the schedules the settle's hold left (migration 53)", () => {
     const later = Math.floor(Date.now() / 1000) + 86_400;
     const { limits, kinds } = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
       const sql = state.storage.sql;
-      olderObject(state, 52);
+      olderObject(state, 53);
       const run = (n: number, source: string, credential: string, state: string,
                    settled: number, reset: number | null) =>
         sql.exec("INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
