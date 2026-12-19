@@ -56,6 +56,19 @@ Each claim about our code read at that commit:
   after a page's call ended at the pass's end, settled or failed, it answered `true`, and
   `#run` went on to open tonight's generation. Before the fix, the new tests below fail at
   30,000 and 30,001 ms into a 30 s pass, and pass at 0 and 29,999 ms.
+- **Found: the root put after the tail's delete** (review 6134 at 4558e31d2, Important; and
+  the Codex session's PR comment 7870676635, verified here). `#finish` deletes a
+  generation's tail (segments past E, which a generation whose E was fixed again after a
+  crash lists) and then puts the root, with no check between: a delete that landed at the
+  pass's end still had the root put, and so did one during which the owner's erasure began,
+  though the root carries the key and `#carry` puts none once the lane is halted. Before the
+  fix the tail cases fail at 30,000 and 30,001 ms, and the erasure cases at 0, 30,000 and
+  30,001 ms.
+- **Found: no clock read before tonight's generation opens** (review nit 4; the Codex
+  session's comment 7870711087). `#sweep`'s exits after a page stopped `#run` opening one
+  only when a sweep was made: with none owed, or a failed one's retry not yet due, it
+  answered `true` without reading the clock, and `#run` opened tonight's generation past the
+  pass's end.
 
 ## What was built
 
@@ -71,10 +84,21 @@ Each claim about our code read at that commit:
 - **Docs**: `Backups.run`, `clock.ts` `clockMs`, `Lane.run` and `runWakes` no longer name a
   unit for `until`; `o4b.md`'s bullet is corrected to point here.
 - **A step's leave** (`owner/src/backup.ts`): `#ship` answers `!until.passed()` at its one
-  exit that gives leave, its "nothing left" exit a `break` into it; `#sweep` answers
-  `!until.passed()` at the two exits that follow a page's call, settled or failed. The
-  segment or page that landed is kept (acknowledged, or settled or backed off), and what
-  follows is the next pass's.
+  exit that gives leave, its "nothing left" exit a `break` into it. `#finish` takes `until`
+  and answers what stopped it after its tail's delete landed: `"halted"` (an erasure begun:
+  no root, and `#carry` ends the lane, no retry set) or `"passed"` (the pass's end: no root,
+  and `#carry` answers false, so the same generation goes on `MANIFEST_CONTINUE_S` later and
+  deletes the tail its row still lists again, harmlessly), or null once the root is put.
+  `#run` reads the clock once before it opens tonight's generation. `#sweep`'s exits are
+  main's again (decision 7). The segment or page that landed is kept, and what follows is
+  the next pass's.
+- **The restore's wait, held** (`deploy/guards/operator.test.ts`): a guard reads
+  `RESTORE_PASS_MS`, `LANE_HUNG_S` and `LANE_PASS_S` from the owner's sources as text (the
+  kit may not import them) and holds a call's pass, a lane's pass it may join (with its last
+  call's allowance) and its own last step's allowance under the kit's `WAIT_MS`: 30 + 60 +
+  15 s against 120 s. `RESTORE_PASS_MS`'s doc names both callers, the wait and the guard. A
+  step under way at a pass's end is not cut short, and a burst's puts carry no bound of
+  their own; that is stated in the doc, not checked.
 
 ## Decisions
 
@@ -100,6 +124,18 @@ Each claim about our code read at that commit:
    end): a burst's parts land and are recorded together, so a call may only be refused
    before an operation begins, which the step knows and the store does not. `#sweep`'s
    "hold begun" exit stays `true`: it follows only the loop's own check and a local write.
+7. **Decided: the rule, once.** After each awaited outside call, before the next outside
+   write, a step checks both the lane's halt and the pass's end: a halt ends the lane (the
+   root carries the key), the end leaves what follows to the next pass. Swept over every
+   step: `#ship` checks both before each segment, and its callers check the halt after its
+   leave; `#sweep` checks both before each page; `#finish` checks both after its tail's
+   delete (the one place that lacked it); a burst checks the halt before each part put, and
+   the end only before it begins, as its parts are one operation (decision 6). Opening
+   tonight's generation is new work but no outside call, so `#run` checks the end once
+   before it, and `#sweep`'s two exits that read the clock after a page (this PR's earlier
+   form) go: they stood in for that check only when a sweep was made. #6127's replacement of
+   a generation begun before a migration is not new work: it is given up and begun again in
+   one unit in `#carry`, before its loop, and its zero-budget tests still pass.
 
 ## Tests
 
@@ -119,6 +155,15 @@ Each claim about our code read at that commit:
   the end, the generation still writing); tonight's generation opened after the sweep's last
   page lands, its answer kept or lost (none opened at the end; the sweep settled, or still
   owed and backed off). The 30,000 and 30,001 ms cases fail before the fix.
+- The same block, after review 6134: the root put after its tail's delete lands (no root at
+  the end, the generation writing with its retry set, then finished by the next pass); no
+  root once the erasure is marked as that delete lands, at 0, 30,000 and 30,001 ms (the
+  generation writing, no retry set); the same with the erasure begun at its door
+  (`ownerErase`, after a `fileMkdir`) while the files gate holds the delete, as the Codex
+  session reproduced it; the root after the unit that sizes a segment ends and finds
+  nothing left (a stand-in for a log emptied under the pass, which no writer does today);
+  and tonight's generation opened with no sweep to make, none owed or a failed one's retry
+  not yet due, the clock moved on after the pass began.
 
 ## Mutations
 
@@ -136,18 +181,22 @@ Each run once on the built tree by its killer, the file put back byte for byte a
   `files-upload.test.ts` "being deleted is never held; ...".
 - A sandbox start's wait taken while it fits in `bound.leftMs() * 1000`: fails
   `runs.test.ts` "sends a start refused for the moment again, ...".
-- `#ship`'s end answering `true` again (main's): fails the burst and root cases at 30,000
-  and 30,001 ms (4).
-- `#sweep`'s settled end answering `true` again: fails the sweep cases at 30,000 and
-  30,001 ms (2); its failed page's exit answering `true` again: fails the lost-answer cases
-  at the same offsets (2).
-- `#ship`'s "nothing left" exit answering `true` again survives, an equivalent mutant: no
-  outside call comes between the loop's own check and that exit. The `break` keeps one exit
-  that gives leave, so the rule holds whatever `#shipOne` does before it later.
+- `#ship`'s end answering `true` again (main's): fails the burst, root and nothing-left
+  cases at 30,000 and 30,001 ms (6).
+- `#ship`'s "nothing left" exit answering `true` again: fails the nothing-left cases at
+  30,000 and 30,001 ms (2). An earlier form of this log called it equivalent, as no outside
+  call comes between the loop's check and that exit; review 6134 showed it is not: the
+  wait for the unit that sizes the segment comes between, and can end past the pass.
+- `#finish` without its halt check: fails the erasure cases (3) and the door's (1).
+  Without its end check: fails the tail cases at 30,000 and 30,001 ms (2). `#carry`
+  ignoring its answer: fails the same 2, by the retry left unset. `#carry` answering false
+  on a halt: fails the erasure cases (3), by the retry set.
+- `#run` opening tonight's generation without its check: fails the sweep cases at 30,000 and
+  30,001 ms (4) and the no-sweep cases at the same offsets (4).
+- `RESTORE_PASS_MS` raised to 60 s: fails the deploy guard (135 s against 120 s).
 
 ## Owed
 
-- [ ] `untangle/restore-pass-wait`: tie `RESTORE_PASS_MS` (`owner/src/restore.ts`, 30 s)
-  under the deploy kit's `WAIT_MS` (`deploy/operator.ts`, 120 s), which `r5r.md` relies on
-  ("well inside the kit's 120 s wait") but nothing checks: one constant the kit's wait is
-  held against by a guard, its `limits-audit.md` row with it.
+None. The restore's wait, owed here before as `untangle/restore-pass-wait`, landed in this PR
+(What was built); `limits-audit.md` already lists `RESTORE_PASS_MS` as a timing, which the
+audit does not bound.

@@ -264,7 +264,14 @@ type Held = {
 type Step = "pinned" | "wiped" | "index" | "log" | "apply" | "check" | "chunks" | "names"
   | "sweep" | "clear" | "done" | "failed";
 
-/** How long one `restoreStep` call takes new work: its answer is well inside the kit's wait. */
+/**
+ * How long one restore call takes new work: `restoreStep`'s pieces, and `restorePin`'s pass
+ * carrying its fresh generation, which may join a lane's pass under way instead (`LANE_PASS_S`).
+ * The deploy kit waits `WAIT_MS` (`deploy/operator.ts`, 120 s) for each answer: this pass, a
+ * lane's joined and the step each leaves under way fit inside it, each step at a lane's
+ * allowance for one outside call (`deploy/guards/operator.test.ts`). A step under way at a
+ * pass's end is not cut short: a burst's puts carry no bound of their own.
+ */
 const RESTORE_PASS_MS = 30_000;
 /** Logged rows one apply, check or clear unit takes (a base part's are one unit's). */
 const SLICE_ROWS = 500;

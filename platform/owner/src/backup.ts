@@ -607,10 +607,11 @@ export class Backups {
 
   /**
    * One pass: the rows of generations no longer kept deleted and any sweep owed made, then the
-   * one due begun or carried on, until `until` has passed. One it did not finish goes on
-   * `MANIFEST_CONTINUE_S` later; an R2 call that fails backs the lane off in its row
-   * (`MANIFEST_RETRY_S`); the pass itself completes. One at a time: a pass asked while one runs
-   * (the lane's, or a restore's pin carrying its fresh generation) joins it.
+   * one due begun or carried on, until `until` has passed, after which nothing new begins
+   * (`#run` opens none, and each step gives the next leave only with time left). One it did
+   * not finish goes on `MANIFEST_CONTINUE_S` later; an R2 call that fails backs the lane off
+   * in its row (`MANIFEST_RETRY_S`); the pass itself completes. One at a time: a pass asked
+   * while one runs (the lane's, or a restore's pin carrying its fresh generation) joins it.
    */
   run(now: number, until: Deadline): Promise<void> {
     this.#pass ??= this.#run(now, until).finally(() => {
@@ -628,7 +629,9 @@ export class Backups {
       const due = this.next(now);
       let writing = this.#rows().find((row) => row.state === "writing");
       const newest = this.#rows().filter((row) => row.state === "done").at(-1);
-      if (writing === undefined && due !== null && now >= due && !currentAt(newest, now)) {
+      // Nothing new begins once the pass has ended: tonight's generation is the next pass's.
+      if (writing === undefined && due !== null && now >= due && !currentAt(newest, now)
+          && !until.passed()) {
         const gen = await this.#write(() => this.#open(now));
         writing = this.#rows().find((row) => row.gen === gen);
       }
@@ -702,8 +705,7 @@ export class Backups {
    * the sweep off in its row (`sweep_retry`). None is made while a restore holds the owner,
    * the names read in the unit that asks: its wipe deletes every row, and only its record
    * names what it restores from. Whether the pass goes on: false when it ran out of time or
-   * the lane halted, the sweep still owed, and false once a page's call ends at the pass's
-   * end, settled or not, so nothing new begins after it.
+   * the lane halted, the sweep still owed.
    */
   async #sweep(until: Deadline): Promise<boolean> {
     const { sweep: owed, sweep_retry: retry } = this.#sweepState();
@@ -727,12 +729,12 @@ export class Backups {
         console.error("the sweep of generations no longer named failed; it is tried again later");
         await this.#write(() => this.#sql.exec("UPDATE owner_backup_state SET sweep_retry = ?",
                                                clock() + MANIFEST_RETRY_S));
-        return !until.passed();
+        return true;
       }
     } while (cursor !== null);
     await this.#write(() => this.#sql.exec(
       "UPDATE owner_backup_state SET sweep = 0, sweep_retry = NULL WHERE sweep = ?", owed));
-    return !until.passed();
+    return true;
   }
 
   /**
@@ -819,14 +821,24 @@ export class Backups {
    * The generation finished: its tail (segments past E) deleted, its root put naming the
    * segments through E, its row done (its lists in the root) with what a restore stages of its
    * log (the capture's peak), its log gone; from here on none restorable is told (`lost`, 0
-   * while this one can be restored).
+   * while this one can be restored). Null once it is; else what stopped it after its tail's
+   * delete landed, as after every outside call before the next outside write: "halted", an
+   * erasure begun (the root carries the key, so none is put, and the lane ends), or "passed",
+   * the pass's end (the next pass deletes the tail its row still lists again, then puts it).
    */
-  async #finish(ns: string, key: string, gen: string): Promise<void> {
+  async #finish(ns: string, key: string, gen: string,
+                until: Deadline): Promise<"halted" | "passed" | null> {
     const row = this.#rows().find((each) => each.gen === gen)!;
     const segments = segmentsOf(row.segment_list);
     const tail = segments.filter((segment) => segment.b > row.e!);
     if (tail.length > 0) {
       await this.#parts.store.deleteSegments(ns, gen, tail);  // no root is put yet
+      if (this.#parts.halted()) {
+        return "halted";
+      }
+      if (until.passed()) {
+        return "passed";
+      }
     }
     const logged = segments.filter((segment) => segment.b <= row.e!);
     await this.#parts.store.putManifestRoot(ns, key, gen, partsOf(row.part_list), logged,
@@ -841,6 +853,7 @@ export class Backups {
                        "ELSE coalesce(lost, 0) END", restorableAt(done, now) ? 1 : 0);
       this.#parts.log.stop();
     }));
+    return null;
   }
 
   /**
@@ -987,7 +1000,10 @@ export class Backups {
         if (this.#parts.halted()) {
           return true;  // the root carries the key: none is written once the erasure began
         }
-        await this.#finish(ns, key, at.gen);
+        const stopped = await this.#finish(ns, key, at.gen, until);
+        if (stopped !== null) {
+          return stopped === "halted";  // an erasure ends the lane; the pass's end defers
+        }
         // What it supersedes goes in the same pass.
         await this.#write(() => this.#prune(clock()));
         await this.#sweep(until);
