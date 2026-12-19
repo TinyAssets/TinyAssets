@@ -107,6 +107,8 @@ export const MCP_BODY_MAX = 4 * 1024 * 1024;
  * definition is refused, never cut.
  */
 export const DEFINITION_BYTES_MAX = MCP_BODY_MAX / 2;
+/** A DNS name's most characters (RFC 1035): an egress destination's host, a callback's. */
+export const HOST_MAX = 253;
 /** The consent form's body: its handle and decision, a few short fields. */
 export const AUTHORIZE_BODY_MAX = 4 * 1024;
 /** An E2B lifecycle event's body: a few hundred bytes in practice, the metadata's included. */
@@ -174,7 +176,7 @@ export const MAX_DEVICES = 100;
  */
 export const MAX_PAIRINGS = 16;
 
-/** Chunks one upload intent may hold: a 40 GiB file, policy's highest `max_file_bytes`. */
+/** Chunks one upload intent may hold: a 40,000 MiB file, policy's highest `max_file_bytes`. */
 export const MAX_INTENT_CHUNKS = 10_000;
 
 /**
