@@ -7,7 +7,8 @@
  * limits-audit.md`); this guard keeps none of its own.
  *
  * - **The findings** are every module constant whose value is a number, each class's
- *   `static readonly` field (`MoveTable.KEPT`), and every number field of a module record
+ *   `static readonly` field (`MoveTable.KEPT`), each const enum's member (`Width.Name`), and
+ *   every number field of a module record
  *   (`EGRESS_LIMITS.open`) or element of a list (`READS.0`), nested records and lists too, in
  *   each Worker project's `src/` and the two runners (`sandbox/runner/`, `desktop/runner/`),
  *   their tests aside, as the vendor-name guard reads; each key of a Worker config's
@@ -31,7 +32,8 @@
  *   or default of a parameter its function bounds by (`printable(v, 128)`, `cut(max = 1024)`),
  *   TypeScript's checker resolving each call. A literal or a parameter is read where its value
  *   stands, climbed through what carries it (`carries`: `room - 1`, `wide ? max : 8`,
- *   `Math.floor(max / 2)`); never 0 or 1, a hex, octal or binary spelling, an offset or a ratio
+ *   `Math.floor(max / 2)`), and where a name the audit never sees holds it, at each use of
+ *   that name (`holder`: a local, an instance field, an object literal's field); never 0 or 1, a hex, octal or binary spelling, an offset or a ratio
  *   of another value (`v.length - 3`), an equality, an exact quantifier, or a comparison with a
  *   code or a position
  *   (`limits-literals-guard.md`, its research). It reads today's tree: the
@@ -191,6 +193,15 @@ class Modules {
           if (ts.isPropertyDeclaration(member) && ts.isIdentifier(member.name)
               && member.initializer !== undefined && (flags & ts.ModifierFlags.Static) !== 0
               && (flags & ts.ModifierFlags.Readonly) !== 0) {
+            constants.set(`${statement.name.text}.${member.name.text}`, member.initializer);
+          }
+        }
+      }
+      if (ts.isEnumDeclaration(statement) && (ts.getModifiers(statement) ?? [])
+        .some((modifier) => modifier.kind === ts.SyntaxKind.ConstKeyword)) {
+        classes.add(statement.name.text);
+        for (const member of statement.members) {
+          if (ts.isIdentifier(member.name) && member.initializer !== undefined) {
             constants.set(`${statement.name.text}.${member.name.text}`, member.initializer);
           }
         }
@@ -761,49 +772,86 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     return at !== undefined && !ts.isJSDocSignature(at) && "body" in at
       && at.body !== undefined && ours(at.getSourceFile()) ? at : null;
   };
-  const bounds = new Map<ts.Symbol, boolean>();
-  /** Whether the value `symbol` names is a bound within `body`, by any of its uses. */
-  const bound = (symbol: ts.Symbol | undefined, body: ts.Node | undefined): boolean => {
-    if (symbol === undefined || body === undefined) {
-      return false;
-    }
-    if (!bounds.has(symbol)) {
-      bounds.set(symbol, false);
-      const visit = (node: ts.Node): boolean =>
-        (ts.isIdentifier(node) && checker.getSymbolAtLocation(node) === symbol
-         && bounding(climbed(node))) || ts.forEachChild(node, visit) === true;
-      bounds.set(symbol, visit(body));
-    }
-    return bounds.get(symbol)!;
-  };
-  /** Whether the name `symbol` is assigned again within `scope` (`=`, `+=`, `++`, ...). */
-  const reassigned = (symbol: ts.Symbol, scope: ts.Node): boolean => {
-    const assigned = (node: ts.Identifier) => {
-      const parent = node.parent;
-      return (ts.isBinaryExpression(parent) && parent.left === node
-              && parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment
-              && parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment)
-        || ((ts.isPrefixUnaryExpression(parent) || ts.isPostfixUnaryExpression(parent))
-            && (parent.operator === ts.SyntaxKind.PlusPlusToken
-                || parent.operator === ts.SyntaxKind.MinusMinusToken));
+  /** Each symbol's answer, by `bound`'s two readings: any order, or an order with a measure. */
+  const bounds = [new Map<ts.Symbol, boolean>(), new Map<ts.Symbol, boolean>()] as const;
+  /** The use of a name: `this.#most` for `#most`, `o.most` for `most`, else the name. */
+  const use = (node: ts.Node): ts.Node =>
+    ts.isPropertyAccessExpression(node.parent) && node.parent.name === node ? node.parent : node;
+  /**
+   * Whether `each` holds of a node in `scope` that names `symbol`: an identifier or a private
+   * name, by its symbol or its declaration (an object literal's field read through the
+   * literal's type is another symbol of the same declaration).
+   */
+  const naming = (symbol: ts.Symbol, scope: ts.Node, each: (node: ts.Node) => boolean) => {
+    const names = (node: ts.Node) => {
+      const named = checker.getSymbolAtLocation(node);
+      return named === symbol || (named?.valueDeclaration !== undefined
+                                  && named.valueDeclaration === symbol.valueDeclaration);
     };
     const visit = (node: ts.Node): boolean =>
-      (ts.isIdentifier(node) && checker.getSymbolAtLocation(node) === symbol && assigned(node))
+      ((ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) && names(node) && each(node))
       || ts.forEachChild(node, visit) === true;
     return visit(scope);
   };
   /**
-   * The local name that holds the value `at` (`climbed`) at each use: a `const`, or a `let`
-   * never assigned again, declared in a function or a block, which the audit, reading a
-   * module's statements, never sees. Null for any other place.
+   * Whether the value `symbol` names is a bound within `body`, by any of its uses; `measured`,
+   * as a literal in place is, only where an order compares it with a measure.
    */
-  const holder = (at: ts.Node): ts.Identifier | null => {
+  const bound = (symbol: ts.Symbol | undefined, body: ts.Node | undefined,
+                 measured = false): boolean => {
+    if (symbol === undefined || body === undefined) {
+      return false;
+    }
+    const memo = bounds[measured ? 1 : 0];
+    if (!memo.has(symbol)) {
+      memo.set(symbol, false);
+      memo.set(symbol, naming(symbol, body, (node) => bounding(climbed(use(node)), measured)));
+    }
+    return memo.get(symbol)!;
+  };
+  /**
+   * Whether the name `symbol` is assigned again within `scope`: `=`, `+=`, `++`, or a place
+   * in a destructuring assignment's pattern (`[bytes] = [size]`, `({ bytes } = next)`).
+   */
+  const reassigned = (symbol: ts.Symbol, scope: ts.Node): boolean => naming(symbol, scope,
+    (node) => {
+      let target = use(node);
+      while (ts.isArrayLiteralExpression(target.parent) || ts.isObjectLiteralExpression(target.parent)
+             || ts.isSpreadElement(target.parent) || ts.isSpreadAssignment(target.parent)
+             || ts.isShorthandPropertyAssignment(target.parent)
+             || ts.isParenthesizedExpression(target.parent)
+             || (ts.isPropertyAssignment(target.parent) && target.parent.initializer === target)) {
+        target = target.parent;
+      }
+      const parent = target.parent;
+      return (ts.isBinaryExpression(parent) && parent.left === target
+              && parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment
+              && parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment)
+        || ((ts.isForOfStatement(parent) || ts.isForInStatement(parent))
+            && parent.initializer === target)
+        || ((ts.isPrefixUnaryExpression(parent) || ts.isPostfixUnaryExpression(parent))
+            && (parent.operator === ts.SyntaxKind.PlusPlusToken
+                || parent.operator === ts.SyntaxKind.MinusMinusToken));
+    });
+  /**
+   * The name that holds the value `at` (`climbed`) at each use, where the audit, reading a
+   * module's statements, never sees it: a local `const` or `let`, a class's instance field
+   * (read in its class), or an object literal's field in a function; none assigned again.
+   * Null for any other place (`limits-literals-guard.md` decision 4 lists each).
+   */
+  const holder = (at: ts.Node): ts.Identifier | ts.PrivateIdentifier | null => {
     const parent = at.parent;
-    const symbol = ts.isVariableDeclaration(parent) && parent.initializer === at
-      && ts.isIdentifier(parent.name) && local(parent)
-      ? checker.getSymbolAtLocation(parent.name) : undefined;
-    return symbol !== undefined && !reassigned(symbol, scopeOf(parent))
-      ? (parent as ts.VariableDeclaration).name as ts.Identifier : null;
+    const [name, scope] = ts.isVariableDeclaration(parent) && parent.initializer === at
+        && ts.isIdentifier(parent.name) && local(parent) ? [parent.name, scopeOf(parent)]
+      : ts.isPropertyDeclaration(parent) && parent.initializer === at
+        && (ts.isIdentifier(parent.name) || ts.isPrivateIdentifier(parent.name))
+        && (ts.getCombinedModifierFlags(parent) & ts.ModifierFlags.Static) === 0
+        ? [parent.name, parent.parent]
+      : ts.isPropertyAssignment(parent) && parent.initializer === at
+        && ts.isIdentifier(parent.name) && !ts.isSourceFile(scopeOf(parent))
+        ? [parent.name, scopeOf(parent)] : [null, null];
+    const symbol = name === null ? undefined : checker.getSymbolAtLocation(name);
+    return symbol !== undefined && !reassigned(symbol, scope!) ? name : null;
   };
   /** How the argument `at` of a call bounds, or null where it does not. */
   const argument = (at: ts.Node, call: ts.CallExpression | ts.NewExpression): string | null => {
@@ -822,15 +870,20 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       && bound(checker.getSymbolAtLocation(parameter.name), target!.body)
       ? `binds ${nameOf(target!)}'s bound ${parameter.name.text}` : null;
   };
-  /** Whether the value `at` (`climbed`) bounds: compared by order, a cut's end, a quantifier. */
-  const bounding = (at: ts.Node): boolean => {
+  /**
+   * Whether the value `at` (`climbed`) bounds: compared by order (with a measure, where
+   * `measured`), a cut's end, a quantifier, or held by a name (`holder`) whose uses bound.
+   */
+  const bounding = (at: ts.Node, measured = false): boolean => {
     const parent = at.parent;
     const name = holder(at);
     if (name !== null) {
-      return bound(checker.getSymbolAtLocation(name), scopeOf(name));
+      return bound(checker.getSymbolAtLocation(name),
+                   ts.isPropertyDeclaration(name.parent) ? name.parent.parent : scopeOf(name),
+                   measured);
     }
     if (ts.isBinaryExpression(parent) && ORDERS.has(parent.operatorToken.kind)) {
-      return true;
+      return !measured || measure(parent.left === at ? parent.right : parent.left);
     }
     if ((ts.isCallExpression(parent) || ts.isNewExpression(parent))
         && argumentsOf(parent).includes(at as ts.Expression)) {
@@ -881,17 +934,12 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     }
     if ((ts.isParameter(parent) || ts.isBindingElement(parent)) && parent.initializer === at
         && ts.isIdentifier(parent.name)) {
-      let body: ts.Node | undefined = parent.parent;
-      while (body !== undefined && !ts.isFunctionLike(body)) {
-        body = body.parent;
-      }
-      const within = body !== undefined && "body" in body ? body.body as ts.Node : undefined;
-      return bound(checker.getSymbolAtLocation(parent.name), within)
+      return bound(checker.getSymbolAtLocation(parent.name), scopeOf(parent))
         ? `is the default of ${parent.name.text}, a bound` : null;
     }
     const name = holder(at);
     if (name !== null) {
-      return bounding(at) ? `is held by ${name.text}, a bound` : null;
+      return bounding(at, true) ? `is held by ${name.text}, a bound` : null;
     }
     const quantifier = ts.isTemplateSpan(parent) || joins(parent) ? quantified(at) : null;
     return quantifier === null ? null : `bounds a quantifier ${quantifier[0]}${at.getText()}${
@@ -1780,6 +1828,33 @@ describe("the limits guard", () => {
         "  held(v, 120); grown = grown * 2; return v.length > grown ? 'long' : 'short';",
         "}",
       ].join("\n")],
+      ["w/src/c.ts", [
+        "const enum Width { Name = 128 }",
+        "export class Box {",
+        "  readonly #most = 512; wide = 2048; static readonly KEPT = 9; grown = 4; shown = 70;",
+        "  fits(v: string) { this.grown += 1; return v.length <= this.#most && v.length < this.wide",
+        "    && v.length < this.grown && v.length < Box.KEPT ? this.shown : 0; }",
+        "}",
+        "export function k(v: string, status: number, next: { bytes: number }) {",
+        "  const o = { most: 300, code: 99 }; const code = 400; let a = 16; let b = 24;",
+        "  [a] = [v.length]; ({ bytes: b } = next);",
+        "  return v.length > o.most || status >= o.code || status >= code || v.length > a",
+        "    || v.length > b || v.length <= Width.Name;",
+        "}",
+        "const { deep = 4096 } = {} as { deep?: number };",
+        "export const shallow = (v: string) => v.length > deep;",
+        "export default 8192;",
+        "export const make = () => ({ cap: 640 });",
+        "export const listed = (v: string) => { const caps = [128]; return v.length > caps[0]!; };",
+        "export const typed = (v: string, o: { max: number }) => v.length > o.max;",
+        "typed('', { max: 777 });",
+        "export class Late { #max: number; constructor() { this.#max = 999; }",
+        "  fits(v: string) { return v.length > this.#max; } }",
+        "export const pack = (v: string, max: number) => { const o = { max }; return v.length > o.max; };",
+        "pack('', 55);",
+        "export const local = (v: string) => {",
+        "  const { lim = 333 } = {} as { lim?: number }; return v.length > lim; };",
+      ].join("\n")],
     ]);
     expect(literalCaps(files).map((each) => `${each.file}:${each.line} ${each.figure} ` +
                                     each.how)).toEqual([
@@ -1828,6 +1903,11 @@ describe("the limits guard", () => {
       "w/src/a.ts:41 64 is held by wide, a bound",
       "w/src/a.ts:41 1024 is held by wide, a bound",
       "w/src/a.ts:43 120 binds held's bound max",
+      "w/src/c.ts:3 512 is held by #most, a bound",
+      "w/src/c.ts:3 2048 is held by wide, a bound",
+      "w/src/c.ts:8 300 is held by most, a bound",
+      "w/src/c.ts:13 4096 is the default of deep, a bound",
+      "w/src/c.ts:25 333 is the default of lim, a bound",
       "w/src/checks.ts:15 8 is compared with v.length",
       "w/src/checks.ts:17 99 is compared with v.length",
     ]);
@@ -1974,6 +2054,7 @@ describe("the limits guard", () => {
         "function local() { const INNER = 5; return INNER; }",
         "class Q { static readonly MOST = 3; static TOLD = 4; } const PAIR = [1, -2];",
         "const ODD = Math.random() > 0.5 ? 1 : 2; const SAID = Number(\"9\");",
+        "const enum Width { Name = 128, Auto }",
       ].join("\n")],
     ]);
     const modules = new Modules((file) => files.get(file) ?? null);
@@ -1993,6 +2074,7 @@ describe("the limits guard", () => {
       "owner/src/c.ts PAIR.1 -2",
       "owner/src/c.ts ODD null",
       "owner/src/c.ts SAID null",
+      "owner/src/c.ts Width.Name 128",
     ]);
   });
 

@@ -77,7 +77,7 @@ What decided the build, each claim about our code read at that commit:
   path a line names for another reason, as `-frozen` named the contract's limits module, the
   place its widths go, excused the next cap written there; and a file cleaned stays on the
   line no longer.
-- **Today's tree**: 288 findings in 77 files, every one in a file those lines name: the
+- **Today's tree**: 287 findings in 77 files, every one in a file those lines name: the
   frozen widths' seven files on `-frozen` (closed re-scoped and owed anew, its destination
   named in words), `sources/src/ranking.ts`' 256 on `model-pattern-match`, the rest on
   `-rest`, which now lists its files. Review 6140's two shapes added four: `owner/src/pages.ts`'
@@ -88,7 +88,10 @@ What decided the build, each claim about our code read at that commit:
   `sandbox/runner/core/install.ts`' `kind === "folder" ? 1 : 2`: 287 in 77 files. Review
   6140c's local names added one, a real cap in a file `-rest` names: `owner/src/sandbox-time.ts`'
   `const days = request?.days ?? 31`, a day count's default checked against `DAYS_KEPT`:
-  288 in 77.
+  288 in 77. Review 6140d took it out again: compared only with `1` and `DAYS_KEPT`, no
+  measure, it is no cap in place (`days > 31` is not one), so not held either: 287 in 77. The
+  kinds 6140d added to the net (a class's instance field, an object literal's field in a
+  function, a module's destructured default) find nothing on today's tree.
 - The audit's intro, the commitments row and the guard's header say the same.
 
 ## Decisions
@@ -148,10 +151,7 @@ What decided the build, each claim about our code read at that commit:
    | `& \| ^ ~ >> >>>` | no | bits and masks, as a hex spelling is |
    | `Math.min`, `Math.max` | no | a clamp: its argument is a bound already (`CLAMPS`) |
    | any other call | no | the callee's parameter, which `argument` reads |
-   | a local `const`, or a local `let` never assigned again (`const most = 4096`, `const room = max - 1`) | followed, each use read as a parameter's is (`holder`, `bound`) | in a function or a block the audit, reading a module's statements, never sees it; the name is no cure there (review 6140c) |
-   | a module's constant | no | the audit's to tie or list as no cap |
-   | a `let` assigned again (`let bytes = 64; bytes += size`) | no, owed | its value at a use is not what it was declared with: an accumulator's start (`sandbox/runner/core/frames.ts`' and `contract/src/encoded.ts`' `bytes`); owed below |
-   | an object's field, an array's element, a function's result | no, owed | a value stored or returned, not carried: owed below |
+   | a name that holds the value | the binding-kind check below | |
    | `++`, `--`, `,`, `void`, `typeof` | no | no number carried |
 
    A literal is a cap only where every operand the climb combines it with is a figure too
@@ -159,6 +159,51 @@ What decided the build, each claim about our code read at that commit:
    `v.length - 3`). Measured on today's tree, dropping that rule fails 12 sites in files no
    line owes, all offsets, ratios and units (`job.time / 1000`, `at + 2`, `3 * chain.length`,
    `wait * 2`).
+
+   **Where a value can be held: the binding-kind check (review 6140d).** Rounds 6140c and
+   6140d each found one more place a cap can be held (a local, a const enum's member), so the
+   places are listed from the compiler, not from findings. `ts.SyntaxKind` (TypeScript 6.0.3,
+   396 names) was filtered for every kind that can bind a name or a slot to a value (names
+   ending in Declaration, Assignment, Member, Element, Parameter, Specifier, Signature, Clause,
+   Import, Export, Attribute, Property or Binding: 69), and each was read for whether it holds a
+   runtime value; to those, the two places a value is bound without a declaration (an
+   assignment's target, a function's result). Each holding kind, by who reads it; the
+   fixture line is in `limits.test.ts`' net fixture (`w/src/c.ts`, `w/src/a.ts`) or its
+   audit fixture (`owner/src/c.ts`):
+
+   | Kind (`SyntaxKind`) | Read by | Fixture |
+   |---|---|---|
+   | `VariableDeclaration`, a module's `const` | the audit | the audit's `UNIT`, `HALF` |
+   | `VariableDeclaration`, a module's `let` or `var` | refused by module-state ("not const") | module-state's own |
+   | `VariableDeclaration`, a local `const` or `let` never assigned again | the net (`holder`) | `most = 4096`, `wide = 64 * 1024` |
+   | `VariableDeclaration`, a local `let` assigned again, by `=`, `+=`, `++` or a destructuring pattern | owed | `grown`, `[a] = [...]`, `({ bytes: b } = next)` unfound |
+   | `VariableDeclaration` in `for`/`catch`, no initializer | none to hold | |
+   | `Parameter`'s default | the net | `max = 1024` |
+   | `BindingElement`'s default, a parameter's, a local's or a module's | the net | `most = 9`, `lim = 333`, `deep = 4096` |
+   | `EnumMember` of a `const enum` | the audit (review 6140d), as a class's static: `Width.Name` | the audit's `Width.Name 128`; the net leaves it |
+   | `EnumMember` of a plain `enum` | refused by module-state ("use a const enum or a union") | module-state's own |
+   | `PropertyDeclaration`, `static readonly` | the audit | the audit's `Q.MOST`; the net leaves `Box.KEPT` |
+   | `PropertyDeclaration`, `static`, not `readonly` | refused by module-state ("shared mutable state") | the audit's `Q.TOLD` unread |
+   | `PropertyDeclaration`, an instance field never assigned again, read in its class | the net | `#most = 512`, `wide = 2048`; `grown` (`+=`) unfound |
+   | `PropertyDeclaration` with no initializer, assigned in the constructor | owed | `Late`'s `this.#max = 999` unfound |
+   | `PropertyAssignment` in a module record | the audit | the audit's `LIMITS.most` |
+   | `PropertyAssignment` in an object literal in a function, read through that literal | the net | `o.most`'s 300 |
+   | `PropertyAssignment` in an object passed to a parameter typed apart from it | owed | `typed`'s 777 unfound |
+   | `ShorthandPropertyAssignment` (`{ max }`) | owed | `pack`'s 55 unfound |
+   | `ArrayLiteralExpression`'s element: a module list's, a local's | the audit (`PAIR.0`); owed | `caps[0]`'s 128 unfound |
+   | `SpreadElement`, `SpreadAssignment` | no name: the spread value's own place | |
+   | `ExportAssignment` (`export default 8192`) | owed | unfound |
+   | a function's, method's, getter's or arrow's result (`ReturnStatement`) | owed | `make`'s 640 unfound |
+   | `ModuleDeclaration` (a namespace) | refused by module-state ("a top-level statement") | |
+   | `ImportSpecifier`, `ImportClause`, `NamespaceImport`, `ExportSpecifier`, `ImportEqualsDeclaration` | an alias: the audit follows it to its constant | the audit's `SOON` |
+   | `JsxAttribute` | none: no TSX in Worker or runner source | |
+   | `TypeParameter`, `PropertySignature`, `MethodSignature`, `IndexSignature`, `CallSignature`, `ConstructSignature`, `TypeAliasDeclaration`, `InterfaceDeclaration`, `NamedTupleMember`, `ImportType` | none: types, no runtime value | |
+   | `FunctionDeclaration`, `MethodDeclaration`, `ClassDeclaration`, `ClassStaticBlockDeclaration` | a function or a class, no number (its result above) | |
+   | `JSDoc*` | none: comments | |
+
+   A held literal bounds as it would in place (review 6140d): an order counts only with a
+   measure on its other side, so `const code = 400; status >= code` is no cap, as
+   `status >= 400` is none. A parameter's default is read as its parameter is.
 5. **Owed by file, as the rows are, and only a file that holds one.** A finding passes in a
    file an open `LITERALS` line names, as a row's owed literal does: the line's done is the
    guard passing with it ticked, so a cap added to such a file while it is open is still that
@@ -225,6 +270,13 @@ Then each mutation, run once on the built tree, restored after:
 | (review 6140c) local names not followed | fails: the fixture, `most`'s 4096, `bytes`' 64, `wide`'s 64 and 1024, `held`'s 120 unfound |
 | (review 6140c) a reassigned `let` read as holding its value | fails: the fixture, `grown`'s 8 found; the tree test, `contract/src/encoded.ts:132: 2 is held by used` |
 | (review 6140c) a module's constant read as local | fails: the tree test, 47 module constants the audit ties found (`contract/src/paths.ts:36: 255 is held by MAX_NAME_BYTES`) |
+| (review 6140d) a const enum's members not read by the audit | fails: the audit's fixture, `owner/src/c.ts Width.Name 128` unfound |
+| (review 6140d) a class's instance field not a holder | fails: the fixture, `#most`'s 512 and `wide`'s 2048 unfound |
+| (review 6140d) an object literal's field not a holder | fails: the fixture, `o.most`'s 300 unfound |
+| (review 6140d) a name matched by its symbol alone | fails: the fixture, `o.most`'s 300 unfound (read through the literal's type, another symbol) |
+| (review 6140d) a destructuring pattern not an assignment | fails: the fixture, `a`'s 16 and `b`'s 24 found |
+| (review 6140d) a held literal bounding by any order | fails: the fixture, `code`'s 400 and `o.code`'s 99 found |
+| (review 6140d) a default read only in a function | fails: the fixture, the module's `deep = 4096` unfound |
 
 ## Owed
 
@@ -235,10 +287,11 @@ Then each mutation, run once on the built tree, restored after:
   `literalCaps`' (decision 4 here: a literal compared with a name holding no measure it reads,
   a parameter, a `let` or a callback's index; a bound passed through an interface's method or
   bound into SQL's `LIMIT ?`; a pattern's text held in a constant before `new RegExp`; the
-  value climb's owed parents: a value held in a `let` assigned again (an accumulator's start:
-  `sandbox/runner/core/frames.ts`' `let bytes = 64`, `contract/src/encoded.ts`' `let bytes = 2`),
-  in an object's field or an array's element (an options object's `{ max: 64 }`), or returned by
-  a function), and a
+  binding-kind check's owed kinds: a value held in a `let` assigned again (an accumulator's
+  start: `sandbox/runner/core/frames.ts`' `let bytes = 64`, `contract/src/encoded.ts`'
+  `let bytes = 2`), in an instance field assigned in the constructor, in an object passed to a
+  parameter typed apart from it (an options object's `{ max: 64 }`), in a shorthand field, in a
+  local array's element, in a default export, or returned by a function), and a
   figure in SQL text a source spells (#6137's `log_capture` triggers, where they land). With
   them, the caps found so, each named or removed with its row once the net reads its shape:
   the owner's files module's fetch cut tags' 16 (`index < 16`) and a sync writer's named

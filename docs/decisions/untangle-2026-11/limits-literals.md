@@ -260,7 +260,7 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   (`doors/src/inbound.ts` `TOKEN`, against what `randomToken` mints). The two caps of the
   owner's files module the net cannot see are owed in `limits-literals-guard.md` (decision
   4), not here, where the guard would clear them with the file. The rest the net
-  finds, on main 41cc0dc6e 282 in 72 files: `contract/src/acts.ts`,
+  finds, on main 41cc0dc6e 281 in 72 files: `contract/src/acts.ts`,
   `contract/src/agent-definition.ts`, `contract/src/api-rules.ts`, `contract/src/apps.ts`,
   `contract/src/canary.ts`, `contract/src/control.ts`, `contract/src/doors.ts`,
   `contract/src/egress-scope.ts`, `contract/src/egress.ts`, `contract/src/envelope.ts`,
