@@ -7,8 +7,8 @@
  * forgetting it before the owner's object revokes it, and each step of a drop that fails is
  * said apart. A cancel before the claim starts starts none. Once the pairing holds its device
  * nothing is a cancel: a step after it that fails, the app's own poll's as the helper's, drops
- * nothing and ends nothing, and its record is forgotten only while it is its own
- * (`untangle-2026-11/pairing-claim-retry.md` decisions 3 and 4).
+ * nothing and ends nothing. A pairing's record is forgotten only by what it names, and ended
+ * otherwise (`untangle-2026-11/pairing-claim-retry.md` decisions 3 and 4).
  */
 import { EventEmitter } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -175,7 +175,7 @@ function account(revoke: "taken" | "unreached" = "taken"): Owner {
         ? { device_code: code(asks), user_code: "BBBB-BBBB", interval: 5,
             verification_uri: `${ORIGIN}/app#devices`,
             verification_uri_complete: `${ORIGIN}/app#devices/BBBB-BBBB` }
-        : {};
+        : path === "devices" ? { devices: [{ device_id: DEVICE.device_id }] } : {};
     },
   } as unknown as Owner;
 }
@@ -394,5 +394,42 @@ describe("a pairing that holds its device", () => {
     await expect(second).rejects.toEqual(new PairingFailed("The pairing was cancelled."));
     await vi.waitFor(() => expect(steps.filter((step) => step === `doors ${DEVICE_CANCEL_PATH}`))
       .toHaveLength(2));
+  });
+
+  it("ends a record naming no kept device at the start: Unpair unforgotten, Pair, quit",
+     async () => {
+    const helper = helperStore("fails");
+    const kept: Store = { ...helper.store, open: async () => DEVICE };
+    const file = join(folder, "pairing.txt");
+    const first = await Pairing.open(kept, account(), file);
+    await expect(first.unpair()).rejects.toThrow("the protected copy's helper did not answer");
+    const asking = first.pair();
+    await helper.claimed;
+    expect(readFileSync(file, "utf8")).toBe(code(1));
+    // The app quits here, its pairing's claim sent; the next start opens the device kept.
+    const next = await Pairing.open(kept, account(), file);
+    await vi.waitFor(() => expect(steps).toContain(`doors ${DEVICE_CANCEL_PATH}`));
+    expect(steps).toEqual(["owner devices", "owner devices/revoke", "helper forget",
+                           "owner devices/pair", `doors ${DEVICE_CANCEL_PATH}`]);
+    expect((await next.view()).state).toBe("paired");
+    first.cancel();
+    helper.answer({ said: "the claim was cancelled, or another took its place" });
+    await expect(asking).rejects.toEqual(new PairingFailed("The pairing was cancelled."));
+  });
+
+  it("forgets at the start a record naming the device kept, a quit before its forget",
+     async () => {
+    const helper = helperStore();
+    helper.store.keep = () => new Promise<boolean>(() => undefined);
+    const file = join(folder, "pairing.txt");
+    const first = await Pairing.open(helper.store, account(), file);
+    void first.pair();
+    await helper.claimed;
+    helper.answer(DEVICE);
+    await vi.waitFor(() => expect(readFileSync(file, "utf8")).toContain(DEVICE.device_id));
+    // The app quits here, its device held and kept by the helper, its record not forgotten.
+    await Pairing.open({ ...helper.store, open: async () => DEVICE }, account(), file);
+    expect(() => readFileSync(file, "utf8")).toThrow("ENOENT");
+    expect(steps).toEqual(["owner devices/pair"]);
   });
 });

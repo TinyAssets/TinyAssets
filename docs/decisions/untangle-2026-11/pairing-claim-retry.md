@@ -84,8 +84,9 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
      the helper keeps a revoked device, and the app says REMOVED at its link's attach, the
      next start at the latest.
    - **The rule: a pairing holds its device at one point** (`pairing.ts` `pair`, `held`),
-     the app's own poll and the helper's claim alike: the device answered and no cancel yet.
-     Before it, a cancel or a failure drops the claim (a helper's device dropped as above)
+     the app's own poll and the helper's claim alike: the device answered, its record naming
+     it (decision 4), and no cancel yet. Before it, a cancel or a failure (the record's write
+     among them) drops the claim (a helper's device dropped as above)
      and ends the pairing at the doors. At it, the device is attached, the code and Cancel go
      (`changed`), and the pairing can be cancelled no more. After it, nothing is a cancel: a
      step that fails (the keep, the record's forget, a replaced pairing's forget) is that
@@ -95,16 +96,26 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
      code hidden and a Pair waiting while it settles (6123d), a cancel before the claim
      starts (6123e), a device answered in the same turn as a cancel (dropped: the point reads
      the cancel), and a cancel or failure after it (6123f: no drop, no end).
-4. **The app forgets its record once it holds the device, sealed or not.** `pair()` deletes
-   `pairing.txt` after the keep, whatever the keep answers, while it still names that
-   pairing (an Unpair and a new Pair during a slow keep leave the new one's record, review
-   6123g; `#ending` orders every touch of the record), and ends at the doors only a
-   pairing that never held its device (3's rule); a keep that fails leaves the device held
-   unsealed, sealed again at its link's attach, and the record kept, so a quit before then
-   ends the pairing at the next start, revoking a device no keychain held; at
-   the app's start, a record beside a kept device (a quit between the keep and the forget) is
-   forgotten, never cancelled. A lost answer, then a quit or a cancel before the retry, now
-   revokes the device at the app's next cancel: no stray computer. One case still strays, as
+4. **The pairing's record names what it is for, and only what it names removes it.**
+   `pairing.txt` holds the pairing's device code from the ask, and its device's id from the
+   claim's answer on, written before the app holds the device (`pair`). Both claimers know
+   the id then: the app's poll composes the device from the doors' `{ device_id, name }`
+   (`deviceClaim`), and the helper's claim answers `paired: { device_id, name, claimed_at }`
+   (`helper.ts` `#claim`). Every write, read and removal of the record runs in one chain
+   (`pairing.ts` `#touched`), so no touch comes between another's read and its removal. A
+   removal takes only a record that names its caller: the pairing whose device is held
+   forgets the one naming its code once the keep is done, sealed or not (`#claimedHeld`), and
+   the start forgets one naming the device it opened kept. Any other record is an unheld
+   pairing's and is ended at the doors (by the next ask, or at the start), which revokes the
+   device its claimed row made, as main's start ended any record. So a keep that fails
+   leaves the record, ended at the next start unless that device was kept by then; an Unpair
+   and a new Pair during a slow keep leave the new record (review 6123g); and a record a quit
+   left beside an older device that an Unpair could not forget is ended, not forgotten
+   (review 6123h). The one cost: the helper keeps its device as it claims it, before its
+   answer names the device to the app, so a quit in that moment leaves a record naming no
+   device beside the helper's. It is ended, which revokes that device only if its link has
+   not attached yet (the doors' cancel revokes only a claimed row's device); the helper's
+   link then says REMOVED, loudly, and the owner pairs again. One case still strays, as
    before: a key the keychain refuses to seal is held for its run and its record forgotten, so
    a quit before a seal holds leaves its row for the owner to remove (`desktop-pairing.md`),
    owed below as `untangle/pairing-seal-refused`.
@@ -179,6 +190,10 @@ Each mutation was applied by a script, its test file run once, and the file rest
 | M23 | `pair`: the keep and the record's forget before the held point (b32cd1fdf's order) | same | fails (a failed record forget ends the pairing) |
 | M24 | `pair`: the held point not reading the cancel | same | fails (a device answered in the cancel's turn is kept) |
 | M25 | `#claimedHeld`: the record forgotten whichever pairing it names (e9923ad14's) | same | fails (an Unpair and a Pair during a slow keep lose the new Pair's record) |
+| 553 | `pairing.ts` as at 553d38516 (the start forgets any record beside a kept device) | same | fails 2 (a record naming no kept device is forgotten, not ended; the other only because its record never names the device) |
+| M26 | `open`: the start forgets a record whatever it names | same | fails (an Unpair that could not forget, a Pair, a quit: its pairing is never ended) |
+| M27 | `pair`: the record never names the device | same | fails (a quit before the forget: the start ends the kept device's pairing) |
+| M28 | `pair`: the ask's record written outside the chain | same | survives: every Pair ends the record in the chain before it writes, so its write follows every touch queued before that end, and a touch queued after it finds no older pairing's record, only this one's or none; the chain keeps the rule true by construction |
 | M8 | `pair`: claimed rows counted toward `MAX_PAIRINGS` | `owner/test/devices.test.ts` | fails (15 shown) |
 | M9 | `pairingKey`: no key for a claimed row, so no proof checked | same | fails (another key retries) |
 
@@ -203,7 +218,9 @@ claim; a claim cancelled before any answer only ends the pairing; a device answe
 cancel's turn is dropped; and once the device is held (review 6123f), a Cancel while a
 replaced pairing's forget fails drops nothing, the app's own poll whose record's forget
 fails never ends its pairing, and an Unpair and a new Pair during a slow keep leave the new
-Pair's record (review 6123g).
+Pair's record (review 6123g); at the start, a record naming no kept device is ended (an Unpair
+that could not forget, a Pair, a quit), and one naming the device kept is forgotten (a quit
+before its forget, review 6123h).
 
 ## Owed
 
