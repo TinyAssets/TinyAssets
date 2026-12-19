@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { doorbellInput, metering, ringRequest } from "../src/gateway";
 import { manifestLists, objectPrefix } from "../src/files";
-import { MANIFEST_PARTS, RUN_FALLBACKS } from "../src/limits";
+import { MANIFEST_PARTS } from "../src/limits";
 import { acceptanceOf, type OperatorMessage } from "../src/operator-message";
 import { refusalOf } from "../src/refusal";
 import { doorbellRequest, subscriptionId, type WakeContent } from "../src/wake-kinds";
@@ -38,8 +38,7 @@ describe("metering", () => {
     [{ ...fixture, extra: 1 }], [{ ...fixture, input_bytes: 0 }], [{ ...fixture, model: "" }],
     [{ ...fixture, model: "a b" }], [{ ...fixture, tier: 7 }], [{ ...fixture, routed: 1 }],
     [{ ...fixture, model: "m".repeat(257) }], [{ ...fixture, fallbacks: null }],
-    [{ ...fixture, fallbacks: ["a b"] }],
-    [{ ...fixture, fallbacks: Array<string>(RUN_FALLBACKS + 1).fill("a/b") }], [null], [[]],
+    [{ ...fixture, fallbacks: ["a b"] }], [null], [[]],
   ])("refuses %j as the object's bug", (value) => {
     expect(code(() => metering(value))).toBe("internal");
   });

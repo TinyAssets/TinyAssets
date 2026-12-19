@@ -36,7 +36,7 @@ import { held, WAITS } from "../../sandbox/runner/test/held.ts";
 
 import { until } from "../../ci/wait.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
-import { RUN_FALLBACKS, SIGNIN_PASTE_MAX } from "../../contract/src/limits.ts";
+import { SIGNIN_PASTE_MAX } from "../../contract/src/limits.ts";
 import { QUIT_FRAME } from "../../contract/src/run-events.ts";
 // @ts-expect-error: the build's script is JavaScript, typed by its use here.
 import { build, buildHooks } from "../build/runner.mjs";
@@ -370,9 +370,7 @@ describe("this computer's runner", () => {
                        { ...start, mcp_servers: { own: { command: "x", args: [1], env: {} } } },
                        { ...start, mcp_servers: { own: { url: "https://x", command: "x" } } },
                        { ...start, fallbacks: [""] }, { ...start, fallbacks: "m-1" },
-                       { ...start, session_moved: "yes" }, { ...start, session_moved: null },
-                       { ...start, fallbacks: Array.from({ length: RUN_FALLBACKS + 1 },
-                                                         (_, at) => `m-${at}`) }]) {
+                       { ...start, session_moved: "yes" }, { ...start, session_moved: null }]) {
       await device.frame({ v: LINK_VERSION, type: "launch", start: bad });
     }
     expect(device.runs.size).toBe(0);
@@ -382,6 +380,10 @@ describe("this computer's runner", () => {
     const { fallbacks: _none, session_moved: _moved, ...before } = start;
     expect(launchStart(before)).toMatchObject({ fallbacks: [], session_moved: false });
     expect(launchStart({ ...start, session_moved: true })?.session_moved).toBe(true);
+    // Its fallbacks as many as the owner hands: the count is its vendor's, held at each call
+    // by the gateway, so an app older than the owner's records refuses no longer list.
+    const many = Array.from({ length: 16 }, (_, at) => `m-${at}`);
+    expect(launchStart({ ...start, fallbacks: many })?.fallbacks).toEqual(many);
     await device.frame({ v: LINK_VERSION, type: "launch", start: { ...before, mcp_servers: {
       own: { url: "https://mcp.example/x" }, cmd: { command: "x", args: ["a"], env: {} } } } });
     expect(device.runs.size).toBe(1);
