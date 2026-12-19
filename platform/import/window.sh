@@ -616,7 +616,7 @@ case "$mode" in
         [[ ! -e "$work/bundle/private/held.private.json" ]] \
           || refuse "this run's bundle held an owner whose published app no door serves after" \
                     "routes (the bundle step's held counts): the window stays open until" \
-                    "untangle/s6-app-serving-2 serves each app and stops holding its slug"
+                    "untangle/s6-app-serving-3 serves each app and stops holding its slug"
         job - close --facts "$facts"
         ;;
       admit)
