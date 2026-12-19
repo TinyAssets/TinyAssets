@@ -38,7 +38,7 @@ import { join } from "node:path";
 import { sha256Hex } from "../contract/src/digest";
 
 import { intact, isStore, nameText, openStore, readSmall, tablesOf } from "./backup";
-import { CENTER_NAME, ROOT, ruleOf } from "./rules";
+import { CENTER_NAME } from "./rules";
 
 /** One digest's facts: which sources name it, and its principal where any does. */
 export interface Fact {
@@ -155,12 +155,11 @@ export type ImageRead = { readonly digests: readonly string[] } | { readonly pro
  * rule names it. The old daemon knows a universe by its ownership rows
  * (`daemon_server.owned_universe_ids`: `universe_acl` and `founder_home`), never a dotted
  * name; reading every such folder is the safe superset of those, so no folder a row could
- * name, or a rule claims (`scratch`), holds a tombstone unread. An entry no rule names that
- * is not a file or a folder, or a folder whose name no center has, is a problem. Each store
- * is read whole or not at all: a link in a store's place,
- * a log beside it not merged (`-wal` or `-journal`, whose rows an immutable read never
- * sees), a store that fails `integrity_check` or cannot be opened is a problem, never a
- * store with no tombstones.
+ * name, or a rule claims (`scratch`), holds a tombstone unread. An entry there that is not a
+ * file or a folder, or a name that is not UTF-8, is a problem. Each store is read whole or
+ * not at all: a link in a store's place, a log beside it not merged (`-wal` or `-journal`,
+ * whose rows an immutable read never sees), a store that fails `integrity_check` or cannot
+ * be opened is a problem, never a store with no tombstones.
  */
 export function imageTombstones(root: string): ImageRead {
   type Read = { rows: Record<string, unknown>[] } | { problem: string };
@@ -208,9 +207,10 @@ export function imageTombstones(root: string): ImageRead {
       folders.push(folder);
     }
   }
-  // Every other folder at the root that is not dotted. One a root rule claims (`scratch`,
-  // `wiki`) is read too, its own rule aside. A file is no universe; anything else that is no
-  // folder (a link above all: the old stack makes none) is not told, whatever rule names it.
+  // Every other folder at the root that is not dotted, whatever its name: one a root rule
+  // claims (`scratch`, `wiki`) is read too, its own rule aside, and one the owner or their
+  // agent named (`OWNER_NAMED`), since a row may name any folder. A file is no universe;
+  // anything else that is no folder (a link above all: the old stack makes none) is not told.
   for (const entry of readdirSync(root, { encoding: "buffer" })) {
     const name = nameText(entry);
     if (entry[0] === 0x2e || (name !== null && listed.has(name))) {
@@ -221,17 +221,10 @@ export function imageTombstones(root: string): ImageRead {
     }
     const stray = join(root, name);
     const stat = lstatSync(stray);
-    if (ruleOf(ROOT, name) !== null && !stat.isFile()) {
-      if (!stat.isDirectory()) {
-        return { problem: "unreadable" };
-      }
-      folders.push(join(root, name));
-      continue;
-    }
     if (stat.isFile()) {
       continue;
     }
-    if (!stat.isDirectory() || !CENTER_NAME.test(name)) {
+    if (!stat.isDirectory()) {
       return { problem: "unreadable" };
     }
     folders.push(stray);
