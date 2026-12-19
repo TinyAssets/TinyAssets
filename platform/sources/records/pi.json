@@ -149,6 +149,24 @@
             "path": "message.content"
           }
         ],
+        "finished": [
+          {
+            "match": {
+              "type": "message_end",
+              "message.role": "assistant",
+              "message.stopReason": "stop"
+            },
+            "path": ""
+          },
+          {
+            "match": {
+              "type": "message_end",
+              "message.role": "assistant",
+              "message.stopReason": "toolUse"
+            },
+            "path": ""
+          }
+        ],
         "error": [
           {
             "match": {
