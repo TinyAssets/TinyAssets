@@ -37,7 +37,8 @@ export const DIGESTS = "bundles.private.json";
 /**
  * Written only when the run met an owner with a link no door serves after `routes`
  * (`UNSERVED`), imported or excluded alike, counted by problem (`Summary.held`): while it
- * stands, `window.sh` refuses the run's `close`, so the window does not reach `routes` past it.
+ * stands, `window.sh` refuses the run's `close`, which the checklist runs by hand before
+ * `routes` (no code makes `routes` wait for it).
  */
 export const HELD = "held.private.json";
 
