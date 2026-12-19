@@ -1609,12 +1609,13 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
 
   /**
    * In a unit: a device socket's attach, as a `read` door of the device's key: the owner's
-   * own device, marked seen, and its check's lease epoch taken (`DeviceState.check`).
+   * own device, marked attached (`Devices.attached`), and its check's lease epoch taken
+   * (`DeviceState.check`).
    */
   #deviceAdmit(binding: unknown): DeviceState {
     const { given, name } = this.#device(binding, DEVICE);
     const now = clock();
-    this.#devices.seen(given.device, now);
+    this.#devices.attached(given.device, now);
     return { v: 1, owner: given.owner, device: given.device, name, attached_at: now,
              check: this.#files.nextEpoch(), capacity: null, installed: [], hooks: false,
              parent_tier: [] };
