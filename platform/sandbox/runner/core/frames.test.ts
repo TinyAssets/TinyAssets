@@ -253,6 +253,17 @@ describe("an event past a frame's bound", () => {
       .toEqual({ value: "ok", accumulate: false, cut: false });
   });
 
+  it("whose shape alone is past it, of a type the record's answer is read from, is read as an " +
+     "answer lost, so no earlier text stands for it; one of another type is no answer", () => {
+    const blocks = Array.from({ length: 20_000 }, () => ({ type: "text", text: "x" }));
+    const final = fitted(9, 1, ended("stop", blocks));
+    expect(final.event).toMatchObject({ type: "message_end", ta_cut: { "": expect.any(Number) } });
+    expect(readEvent(pi, final.event).text).toEqual({ value: "", accumulate: false, cut: true });
+    const tool = fitted(2, 1, { type: "tool_execution_end", result: blocks });
+    expect(tool.event).toMatchObject({ ta_cut: { "": expect.any(Number) } });
+    expect(readEvent(pi, tool.event).text).toBeNull();
+  });
+
   it("within it is posted as it is, unmarked", () => {
     const event = ended("stop", [{ type: "text", text: "all done" }]);
     expect(fitted(1, 1, event)).toEqual({ seq: 1, at: 1, event });

@@ -24,7 +24,14 @@ three. A final message stopped by the output cap is owed below.
   both read 2026-12-19, cut each string value and keep the record's shape. The runner ships per
   deploy by digest (`sandbox/src/control.ts` `#install`, `runnerBytes()`), and
   `sandbox/guards/template.test.ts` proves a runner change keeps the image tag: no template
-  build is owed.
+  build is owed. A device's runner posts by the same `frames.ts` (`desktop/runner/run.ts`
+  imports its `Poster`), bundled into the desktop app, so a device's cut changes only as its
+  app updates (review 6129a). An older app posts `{ta_cut: true, type, units, head}`, which
+  the new reader reads as no cut and no answer: such a run fails `no_answer` where the cut
+  event held its answer and no earlier text stood, and succeeds with the earlier text where
+  one did, as before this change. No signed release has shipped (`docs/commitments.md`
+  place-desktop: the first Developer ID release is owed), so the reach is the ad hoc builds
+  on hand until each updates; no reader keeps the old marker.
 - **The blocks.** pi-ai 1.6.0 (`dist/types.d.ts`): `text` blocks carry `text`; `thinking`,
   `toolCall` and `image` blocks do not. `textOf` returned the whole list's JSON unless every
   block had `text`.
@@ -54,6 +61,18 @@ three. A final message stopped by the output cap is owed below.
      `KILLED_BY_TERM`, and a hand-off's stop settles it at once, so its reply settles nothing.
    - A vendor's limit only names a failed run's code: its engine may be served after it, by
      its own retry or a fallback.
+   - Each fact its batches read that its end decides by is kept apart on the run, 1 once read:
+     its device's quit (`quit`), its engine's deferred stop (`deferred`), its engine's report
+     of its vendor's limit (`limited`); `ending` alone makes the one code of them, at the end
+     (review 6129a: the one `code` held them between batches, the last batch's winning, so a
+     limit or a deferred stop beside a quit hid it and the run settled `succeeded`). A column
+     each, as migration 52's `moved`: typed and checked, read by every `SELECT *` of a run, no
+     join; one kept set (a JSON column, or a table of a run's facts) would be parsed or joined
+     at each of the three readers (`batch`, the lapse's quit, `vendorRefused`'s live limit).
+     Migration 57 is additive (three columns, default 0; the capture triggers remade with them
+     as 55 made them), takes each live run's facts from the code it holds, and refuses a
+     generation from before it (`FORWARD`, before the cutover, as 52, 53 and 55 did), so a
+     restore brings one forward from 57 on, no longer 55.
    - A no-answer run ends no vendor limit and lets go no notice: #6096's `#standing` ends
      them for a `succeeded` run alone, and the vendor served no answer.
    - The app words `no_answer` (`doors/app/app.js` `RUN_ENDED`; `view.js` maps no codes).
@@ -68,8 +87,11 @@ three. A final message stopped by the output cap is owed below.
    key a map. Keys and short
    values stay, so the matchers read the type, role, stop, error and a short answer. An event
    whose shape alone is past a frame (a top-level list, or more keys and items than one holds)
-   keeps the head form, marked `{"": length}`: rare and loud, and decision 1 fails such a run
-   if its answer was in it.
+   keeps the head form, marked `{"": length}`: rare and loud. Its answer, if it held one, is
+   lost, and so read (review 6129a): `readEvent` reads a head form a `final_text` matcher may
+   have met (the head keeps its `type` alone: the matcher's own, or a matcher naming none) as
+   the answer `""`, cut, so no earlier text stands for it, and the run fails `no_answer`, or
+   by `ending` for what else it read.
 3. **The owner reads the cut of the answer alone.** `readEvent`'s text says `cut` when a cut
    pointer is at, above or under a pointer the text was read from (`textAt`'s `from`, a
    record's dotted path made a pointer by the same `pointerTo`), and `batch` marks the

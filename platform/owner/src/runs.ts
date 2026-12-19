@@ -896,6 +896,14 @@ type RunRow = {
   vendor_limit: RunLimit | null;
   /** 1 where the owner's "Move to…" placed it (`Turn.moved`), else 0. */
   moved: number;
+  /**
+   * The facts its batches read that its end decides by, each kept apart, 1 once read (`batch`):
+   * its device said TinyAssets quit there, its engine stopped at a deferred call, its engine
+   * reported its vendor's limit. `ending` alone makes its code of them.
+   */
+  quit: number;
+  deferred: number;
+  limited: number;
 };
 
 type GrantRow = {
@@ -954,7 +962,7 @@ export const SESSION_REFUSED = "session_id_refused: the engine named a session i
 /**
  * The code a run settles with when its engine stopped at a tool call it deferred (its
  * record's `deferred` matcher, R5 P-resume): it ended, and its call waits on the owner's
- * card, so its result is no reply. Kept on the row from the batch that brought the stop.
+ * card, so its result is no reply. Kept on the row as it is read (`deferred`).
  */
 export const TOOL_DEFERRED = "tool_deferred";
 /**
@@ -1018,9 +1026,9 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
   let resultCut = row.result_cut === 1;
   let error = row.error;
   let session: string | null = null;
-  let deferred = row.code === TOOL_DEFERRED;
+  let deferred = row.deferred === 1;
   // Its device's word that TinyAssets quit there, from its runner alone: a VM's never quits so.
-  let quit = row.code === DEVICE_QUIT;
+  let quit = row.quit === 1;
   // The vendor's refusals in this batch, and the latest reset they state.
   let limit: { reset: number | null } | null = null;
   const relayed: Frame[] = [];
@@ -1065,7 +1073,7 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
                                  kind: read.kind, event: frame.event }));
   }
   return { last, result, resultCut, error, session, deferred, limit,
-           limited: limit !== null || row.code === VENDOR_LIMIT, quit, relayed };
+           limited: limit !== null || row.limited === 1, quit, relayed };
 }
 
 /**
@@ -2893,19 +2901,18 @@ export class Runs {
     // The batch is this run's own heartbeat, as it renews the lease; an away run's, its device
     // back under its lease (its outbox's frames, ADR-040 decision 7).
     this.#sql.exec("UPDATE runs SET last_seq = ?, result = ?, result_cut = ?, error = ?, " +
-                     "code = ?, vendor_reset = ?, " +
+                     "quit = ?, deferred = ?, limited = ?, vendor_reset = ?, " +
                      "state = CASE WHEN state IN ('queued', 'away') THEN 'running' ELSE " +
                      "state END, " +
                      "started_at = coalesce(started_at, ?), beat_at = ? WHERE id = ?",
                    last, result, resultCut ? 1 : 0, error,
-                   deferred ? TOOL_DEFERRED : limited ? VENDOR_LIMIT : quit ? DEVICE_QUIT
-                     : row.code, reset,
+                   quit ? 1 : 0, deferred ? 1 : 0, limited ? 1 : 0, reset,
                    now, now, runId);
     // The vendor's limit is kept at its key, and the owner told, from the batch that brings
     // it, with the run's reset (a refused call's settle may have stated one first), and again
     // where a later batch states the vendor's reset, as a later settle does (`vendorRefused`):
     // so however the run then ends, cancelled, lost or revoked, its limit stands.
-    if (limit !== null && (row.code !== VENDOR_LIMIT || limit.reset !== null)) {
+    if (limit !== null && (row.limited !== 1 || limit.reset !== null)) {
       this.#limited({ ...row, vendor_reset: reset }, now, true);
     }
     // A session is the place's that named it: a run elsewhere is told it moved.
@@ -3153,8 +3160,8 @@ export class Runs {
       .map((lease) => `${lease.lease_id}/${lease.epoch}`));
     const beating = this.#sql.exec<{ run: string; lease_id: string; epoch: number;
                                      beat_at: number; place: string; cancel_requested: number;
-                                     code: string | null; error: string | null }>(
-      "SELECT id AS run, lease_id, epoch, beat_at, place, cancel_requested, code, error " +
+                                     quit: number; error: string | null }>(
+      "SELECT id AS run, lease_id, epoch, beat_at, place, cancel_requested, quit, error " +
         `FROM runs WHERE ${BEATING} ORDER BY seq`).toArray();
     const lost = beating.filter((row) => !atDevice(row.place)
       && (!leases.has(`${row.lease_id}/${row.epoch}`) || row.beat_at + LEASE_TTL_S <= now));
@@ -3173,7 +3180,7 @@ export class Runs {
       if (atDevice(row.place) && row.beat_at + LEASE_TTL_S <= now) {
         if (row.cancel_requested === 1) {
           this.settle(row.run, "unknown", "cancelled", null, now);
-        } else if (row.code === DEVICE_QUIT) {
+        } else if (row.quit === 1) {
           this.settle(row.run, "unknown", DEVICE_QUIT, null, now);
         } else {
           this.#sql.exec("UPDATE runs SET state = 'away' WHERE id = ?", row.run);
@@ -3496,7 +3503,7 @@ export class Runs {
    * kept on the run with its others (`whoseLimit`), and the reset it stated, if any, kept on
    * the run where it is its latest; and the limit at the run's key kept, the owner told again
    * in the words of whose limit stands there (`#limited`), as a later batch does: a live run's
-   * where its engine has reported the vendor's limit (its code `vendor_limit`), as a refusal;
+   * where its engine has reported the vendor's limit (`limited`), as a refusal;
    * a run that ended unserved, however (refused, cancelled, lost, revoked), only where a limit
    * still stands there, which it changes and never starts (a run served there since, or another
    * end, ended it). So a settle and the batch that reports the limit leave the same row, notice
@@ -3515,7 +3522,7 @@ export class Runs {
                      kind, runId);
     }
     const live = LIVE_STATES.includes(row.state);
-    if (live ? row.code === VENDOR_LIMIT : row.state === "failed" || row.state === "unknown") {
+    if (live ? row.limited === 1 : row.state === "failed" || row.state === "unknown") {
       this.#limited({ ...row, vendor_reset: reset, vendor_limit: kind }, now, live);
     }
   }

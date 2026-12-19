@@ -847,6 +847,15 @@ describe("a run's settle", () => {
       end: { exit_code: 0 } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: whole.run.run_id }))
       .toMatchObject({ state: "succeeded", result: "all done", result_cut: false });
+    // Its final answer cut whole to its head, after an earlier answer: the answer is lost, and
+    // the earlier one never stands for it.
+    const lost = await ownerRun(r.stub, r.bind());
+    await r.stub.runEvents(runnerBinding(r, lost.start), {
+      frames: frames(RESULT("half way"), { type: "result", ta_cut: { "": 300_000 },
+                                           head: "{\"type\":\"result\",\"result\":\"all" }),
+      end: { exit_code: 0 } });
+    expect(await r.stub.agentStatus(r.bind(), { run_id: lost.run.run_id }))
+      .toMatchObject({ state: "failed", code: "no_answer", result_cut: true });
   });
 
   it("fails on a call the engine gave up on, never one it retried itself and recovered",

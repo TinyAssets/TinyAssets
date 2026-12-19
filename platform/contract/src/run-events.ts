@@ -212,12 +212,27 @@ function textAt(event: unknown, path: string): { text: string; from: string[] } 
  * (`sandbox/runner/core/frames.ts` `fitted`; `""`, the whole event's, cut to its head).
  */
 function cutUnder(event: unknown, pointers: readonly string[]): boolean {
-  const cut = typeof event === "object" && event !== null && !Array.isArray(event)
-    ? (event as { ta_cut?: unknown }).ta_cut : undefined;
   const within = (outer: string, inner: string) =>
     inner === outer || inner.startsWith(`${outer}/`);
-  return typeof cut === "object" && cut !== null && Object.keys(cut).some((at) => pointers.some(
-    (read) => within(at, read) || within(read, at)));
+  return cutOf(event).some((at) => pointers.some((read) => within(at, read) || within(read, at)));
+}
+
+/** The pointers of what the runner cut of `event` (its `ta_cut`'s keys), or none. */
+function cutOf(event: unknown): string[] {
+  const cut = typeof event === "object" && event !== null && !Array.isArray(event)
+    ? (event as { ta_cut?: unknown }).ta_cut : undefined;
+  return typeof cut === "object" && cut !== null && !Array.isArray(cut) ? Object.keys(cut) : [];
+}
+
+/**
+ * Whether `event` was cut whole to its head (`ta_cut` at `""`, `fitted`) and a `final_text`
+ * matcher may have met it: the head keeps the event's `type` alone, so a matcher may have met
+ * it unless its own `type` is another. Its answer, if it was one, is lost.
+ */
+function answerLost(events: EngineEvents, event: unknown): boolean {
+  const type = (event as { type?: unknown }).type;
+  return cutOf(event).includes("") && events.final_text.some((matcher) =>
+    !Object.hasOwn(matcher.match, "type") || matcher.match["type"] === type);
 }
 
 /**
@@ -270,12 +285,15 @@ export function readEvent(events: EngineEvents, event: unknown): Read {
       : first(events.usage, event) !== undefined ? "usage" : "event";
   const session = init === undefined ? undefined : valueAt(event, init.path);
   const text = result === undefined ? null : textAt(event, result.path);
+  // An answer cut whole is no answer: a run's earlier text never stands for it.
+  const lost = answerLost(events, event);
   return {
     kind,
     session_id: typeof session === "string" && session.length > 0 && session.length <= 256
       ? session : null,
-    text: text === null ? null : { value: text.text, accumulate: result?.accumulate === true,
-                                   cut: cutUnder(event, text.from) },
+    text: lost ? { value: "", accumulate: false, cut: true } : text === null ? null
+      : { value: text.text, accumulate: result?.accumulate === true,
+          cut: cutUnder(event, text.from) },
     error: error === undefined ? null
       : textAt(event, error.path)?.text ?? "the engine reported an error",
     deferred: first(events.deferred, event) !== undefined,
@@ -288,7 +306,7 @@ export function readEvent(events: EngineEvents, event: unknown): Read {
  * The code a run settles with when it failed and its engine reported the vendor's refusal for
  * its own rate limit, quota or billing (its record's `vendor_limit` matcher, ADR-034 decision
  * 7), as every client reads it: the canary waits on one whose vendor stated its reset
- * (`deploy/canary.ts`). Kept on the run from the batch that brought the refusal.
+ * (`deploy/canary.ts`). The run keeps that its engine reported it (`runs.limited`).
  */
 export const VENDOR_LIMIT = "vendor_limit";
 
