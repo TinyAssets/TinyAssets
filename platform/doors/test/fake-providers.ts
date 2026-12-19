@@ -30,7 +30,7 @@
  *   other `invalid_grant`. OpenAI's model list (`api.openai.com/v1/models`): `200` for
  *   the bearer `at-good`.
  * - An owner's declared endpoint (`llm.example.com/v1/models`): `200` for a bearer key
- *   starting `own-good`.
+ *   starting `own-good`; its chat completions (`/v1/chat/completions`) as Groq's below.
  * - Groq's chat completions (`api.groq.com/openai/v1/chat/completions`) and OpenRouter's
  *   (`openrouter.ai/api/v1/chat/completions`), for the egress door: `401` but for a bearer
  *   key starting `gsk-good` (Groq's) or `sk-or-` (OpenRouter's); else, by its `user-agent`
@@ -378,6 +378,8 @@ export default {
         return completions(request, KEY_PREFIXES.groq);
       case "openrouter.ai/api/v1/chat/completions":
         return completions(request, KEY_PREFIXES.openrouter);
+      case "llm.example.com/v1/chat/completions":
+        return completions(request, "own-good");
       default:
         return new Response(`no fake for ${where}`, { status: 599 });
     }

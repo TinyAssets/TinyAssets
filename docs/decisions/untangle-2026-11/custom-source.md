@@ -66,12 +66,13 @@ to add it. The gateway already seals one."
    keys (a pin, the one-run move, the fallback). Its models rank as any key's do: every
    `model-ranking.json` entry is any provider's (`"provider": "*"`), so a declared id the
    ranking names takes that entry's tier, and an unnamed one sorts by its score, then the
-   output price the record declares. Today a key run on it is dropped unless pinned, since no
-   source record gives it an engine (`owner/src/runs.ts` `keysAt`).
+   output price the record declares. A key run on it takes the engine the owner's record
+   names, read at admission (`custom-source-run.md`; before it, no record gave one an engine,
+   so a key run on it was dropped unless pinned).
 
 ## Owed
 
-- [ ] A run on an owner's record: research pi's file for a provider it does not ship (and each
+- [x] A run on an owner's record: research pi's file for a provider it does not ship (and each
   key engine's) at the pinned version, then map provider `custom` on an engine record and take
   the run's engine from the owner's record, read at admission as the ranking is; and decide
   how an owner-declared model id and price rank, since a declared id the ranking names takes

@@ -912,9 +912,12 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     release (built in `untangle/desktop-release-signed`, `desktop-release-signed.md`: its first
     release waits on the founder's Developer ID certificate, `live:`; the helper installing the
     app is `untangle/device-install-macos-signed`).
-    - [ ] A device's scratch cleared when its disk is low, by the sandbox's rule, the owner and
+    - [x] A device's scratch cleared when its disk is low, by the sandbox's rule, the owner and
       agent told, the pruning taking the place's `Layout` and naming each agent's folder by
-      `scratchOf` (`untangle/device-scratch-clear`, owed in `device-scratch.md`).
+      `scratchOf` (`untangle/device-scratch-clear`, owed in `device-scratch.md`). Done:
+      `device-scratch-clear.md`.
+      - [ ] A device run on a real small disk in CI, so its told event is held by a test
+        (`untangle/device-scratch-disk`, owed in `device-scratch-clear.md`).
     - [ ] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
       needs (`untangle/home-tmp-image`, owed in `device-scratch.md`).
     - [ ] The first Developer ID release and the founder's signed install, a write into the app
@@ -1023,8 +1026,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     any metered source, the strongest within each (ADR-040 decision 2); its `about` corrected.
     Merged into PL2 (`untangle/place-rule`, done: `place-rule.md`).
   - [x] 5. An endpoint the owner declares: an owner-written `custom` record under the same check,
-    and its door (`untangle/custom-source`, done: `custom-source.md`; the run owed there), and
-    the app's half (`untangle/custom-source-app`, done: `custom-source-app.md`).
+    and its door (`untangle/custom-source`, done: `custom-source.md`), the app's half
+    (`untangle/custom-source-app`, done: `custom-source-app.md`), and a run on it
+    (`untangle/custom-source-run`, done: `custom-source-run.md`; its live check owed there).
   - [x] 6. `/mcp` takes an owner-minted key through the `/api` door's key check, and `apps.json`
     and `wake-kinds.json` agree on Muse's two ways in (`untangle/mcp-keys`, done: `mcp-keys.md`;
     its live check owed there).

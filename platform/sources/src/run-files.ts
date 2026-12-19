@@ -25,16 +25,21 @@ export function mcpFileAt(cli: CliSpec, place: "device" | "sandbox"): string | u
 
 /**
  * Every file a run of `cli` at `place` on `credential` writes from the record, in the order it
- * writes them: the record's files, the credential's own, then the MCP servers and the MCP
+ * writes them: the record's files, the credential's own, an API-key run's provider's own
+ * (`provider`, its key's; null on the vendor's own sign-in), then the MCP servers and the MCP
  * file's template. A hook file is the run's own (`{system}`) or none here, so it is not one.
  */
 export function runFiles(cli: CliSpec, place: "device" | "sandbox",
-                         credential: CredentialKind): RunFile[] {
+                         credential: CredentialKind, provider: string | null): RunFile[] {
+  const own = credential === "api_key" && provider !== null
+    ? cli.api_key_env?.[provider]?.files ?? {} : {};
   const files: RunFile[] = [
     ...Object.entries(cli.files ?? {}).map(([path, template]) =>
       ({ path, template, what: "cli.files" })),
     ...Object.entries(cli.per_credential?.[credential]?.files ?? {}).map(([path, template]) =>
-      ({ path, template, what: `cli.per_credential.${credential}.files` }))];
+      ({ path, template, what: `cli.per_credential.${credential}.files` })),
+    ...Object.entries(own).map(([path, template]) =>
+      ({ path, template, what: `cli.api_key_env.${provider}.files` }))];
   const mcp = mcpFileAt(cli, place);
   if (mcp !== undefined) {
     const what = mcp === cli.mcp.file ? "cli.mcp.file" : "cli.mcp.device_file";
