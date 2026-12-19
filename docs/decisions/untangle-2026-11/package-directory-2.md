@@ -61,12 +61,13 @@ Each read 2026-12-19.
    `owner-do.ts` beside `boundSandbox`). A ring grants nothing: the postmaster reads the
    outbox of the owner it names, so a ring naming another owner carries that owner's own
    messages and no one else's.
-2. **The outbox** (owner migration 59): `outbox(id, recipient, door)`, never exported (a
+2. **The outbox** (owner migration 59): `outbox(id, recipient, door, carried)`, never exported (a
    message in flight is no part of the owner's data). `Outbox.post` writes its row in one unit
    (refused `busy` past `MAX_LIST`, one page of the postmaster's read), rings, waits on its
    answer at most `POST_WAIT_MS` (half `CLIENT_WAIT_MS`, as a run door's wait), and deletes its
    row in a unit whatever came of it. A message never answered fails its act loudly,
    `unavailable` (Fact 8). `POST_WAIT_MS` lives in `outbox.ts`, the owner's alone (Found 5).
+   Each message goes to one read alone (`carried`; Fixed (review 6143), 3).
 3. **A `postmaster` binding kind**, `{owner, caller: "platform", origin: null, postmaster:
    true}`: built by the postmaster alone (`handed.json`), taken by the `postmaster` caller step
    alone, which only `outboxRead` and `outboxAnswer` have; `notTaken` refuses it everywhere
@@ -85,8 +86,10 @@ Each read 2026-12-19.
 6. **The postmaster** is a queue handler and nothing else: its `call` entrypoint, which no
    Worker could reach, is gone with `PostmasterService`. Each ring: `outboxRead`, each message
    carried as the sender visiting its recipient (the visitor binding and the door check
-   unchanged), each answer back. A ring out of shape is acked and logged; one it could not
-   carry is retried by the queue.
+   unchanged), to an owner the platform admitted alone, each answer back. A ring out of shape
+   is acked and logged; a message it could not carry is answered `unavailable` and the rest
+   carried, and a ring whose outbox it could not read or answer is retried by the queue (Fixed
+   (review 6143), 1 and 2).
 7. **The listing**, `package_list` (`packageList`, step `account`, units): the publisher's
    principal, posted to its `publishedPackages`; its answer or refusal, the caller's. One more
    tool of the one door, on every profile `package_copy` is on (Direction 2).
@@ -164,15 +167,69 @@ outbox, and main's harness names `fake-erasures.ts`).
   out `POST_WAIT_MS` (the wire recorder's `package_list` timed out on it). The real postmaster
   Worker now consumes the ring there as its config says, and the act gets its recipient's
   answer, as deployed. The owner suite keeps its test as the postmaster (the outbox's tests
-  hold a message unanswered), so its recorders play it too: a call still running after 50 ms
-  has each message its outbox holds answered `unavailable` in the recorders' own words
-  (`test/record/support.ts` `answered`), and `packageList` records its post and its answer
+  hold a message unanswered), so its recorders play it too: once a call rings for its owner
+  (the ring the suite's queue fake records), each message its outbox hands out is answered
+  `unavailable` in the recorders' own words (`test/record/support.ts` `answered`), and
+  `packageList` records its post and its answer
   rather than waiting out `POST_WAIT_MS` on each line (the rv recorder timed out on it).
 - Fixed, a stale proof: the `postmaster` commitment cited tests of the removed `call`; it now
   cites the queue's.
 - Left, owed: Found 4 and 5 below.
 - The diff adds no shim, alias, copy of a value, one-caller parameter, test-only hook,
   optional binding or special case.
+
+## Fixed (review 6143)
+
+Research first (Fact 14), each read 2026-12-19:
+- How the platform knows an admitted owner: the owner's own admission row
+  (`owner/src/admission.ts`), which only a call to its object reads, and whose constructor runs
+  every migration first, so reading it makes the object; and the owner directory's `o:` record
+  (`doors/src/directory.ts`), the platform's record of each owner it admitted at sign-up or
+  import, written `erased` first at an erasure, read by the doors at sign-in. The doors' binder
+  names an owner only from a credential the platform issued; the postmaster's recipient is an
+  act's word.
+- A Durable Object id or stub makes nothing; the object is made on its first call
+  (developers.cloudflare.com/durable-objects/api/namespace/). So a name refused before any call
+  leaves no object (`listDurableObjectIds`, developers.cloudflare.com/workers/testing/
+  vitest-integration/test-apis/).
+- KV is read with a lag of up to 60 s or more, a negative lookup cached the same
+  (developers.cloudflare.com/kv/concepts/how-kv-works/).
+- Queue consumers run concurrently by default, scaling with the backlog up to the platform's
+  maximum unless `max_concurrency` caps them
+  (developers.cloudflare.com/queues/configuration/consumer-concurrency/).
+
+1. **A visit names an admitted owner alone.** The postmaster reads the directory's `o:` record
+   of the recipient before it names the object, and carries only to `admitted`; a name never
+   admitted, or erased, is refused `not_found` (`NO_OWNER`) in one set of words, so it says
+   nothing of which, and no object is made. Chosen over a name the platform issues for each
+   recipient (no such handle exists, and the installer names a publisher by its principal)
+   and over the object's own admission row (reading it makes the object). The record's reader
+   moved from the doors to `contract/src/owner-record.ts`, which both read through, and the
+   postmaster binds `DIRECTORY` by the doors' placeholder id (its guard admits that namespace
+   alone). KV's lag errs toward a refusal: a name admitted moments ago reads absent and is
+   refused, and one erased moments ago reaches only its tombstone, which makes nothing.
+2. **A carry's failure stays with its message.** A carry that fails with no refusal is logged
+   and answered `unavailable` (`CARRY_FAILED`), that message's alone, and the rest of the
+   outbox is carried; only a failed read of the outbox, or an answer back, retries the ring.
+3. **One ring carries a message.** Migration 59's `outbox` gains `carried`: a read hands out,
+   in its own unit, only the messages no read handed out, and marks them, so K concurrent posts
+   cost their recipients K carries, not K(K+1)/2. A marked message never answered ends at its
+   act's bound, loudly. A read also drops each row no act of this instance waits on (its act's
+   instance ended), which would otherwise hold a place under `MAX_LIST` for good; the act
+   registers its wait in the unit that writes its row, so no read finds one between.
+4. The owner recorders answer the outbox on the ring a call caused (`QUEUES_SENT`), through the
+   kit's `until`, with no timer of their own.
+5. `limits-audit.md` names the outbox's migration, 59.
+
+Mutations, one a finding, each run once and restored from git:
+1. The postmaster names a recipient the directory does not admit: "visits no name the platform
+   has not admitted, and makes no object there".
+2. A carry's failure with no refusal rethrown: "carries the rest of an outbox past a message
+   whose carry failed, ...".
+3. A read hands out what another read handed out: the outbox's "hands each message to one read
+   alone, and none whose act is gone, which it drops".
+4. The recorders never see a call's ring: the rv recorder's `door packageList` times out.
+5. Prose: none.
 
 ## Owed
 
