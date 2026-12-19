@@ -196,6 +196,11 @@ export function exported(): Readonly<Record<string, ExportTable>> {
             "result_cut error code exit_code created_at started_at settled_at epoch beat_at " +
             "sandbox_ms held vendor_reset moved vendor_limit",
             "seq", { lease_id: "the sandbox lease's claim token" }),
+    // The vendors' limits standing on the agents' sources, at most `VENDOR_LIMITS_KEPT`, so a
+    // restored owner's fires stay held until the resets the vendors stated; the fence ends an
+    // outside client's and a computer's (`Runs.fenced`).
+    vendor_limits: t("agent client source credential place kind reset at",
+                     "agent client source credential place"),
     run_inputs: t("run prompt bytes origin", "run"),
     run_schedules: t("id agent input trigger cron next_at client stamp origin last_run " +
                      "last_error created_at due_s", "id"),
@@ -237,8 +242,6 @@ export const NOT_EXPORTED: Readonly<Record<string, string>> = Object.freeze({
   run_grants: "a live run's grant and its secret's hash",
   run_offers: "a run's due and the mail its input was handed in, which live only while the " +
     "run does: a restored run is placed again with no due",
-  vendor_limits: "the vendors' limits standing on the agents' sources, each until its reset " +
-    "or a run served there: run state, and a restored owner's next refusal keeps one again",
   sandbox_leases: "the sandbox leases' token hashes",
   client_signins: "an outside client's sandbox's sign-ins, presence only, which its runner " +
     "reports again at its next run there",

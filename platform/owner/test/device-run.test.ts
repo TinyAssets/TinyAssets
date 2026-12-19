@@ -458,7 +458,8 @@ describe("a device's run away", () => {
     expect(await status(r, run)).toMatchObject({ state: "unknown", code: AWAY_BOUND });
   });
 
-  it("is settled unknown by its computer's revoke, which takes its sign-ins too", async () => {
+  it("is settled unknown by its computer's revoke, which takes its sign-ins and its vendors' " +
+     "limits too", async () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", CLAUDE);
     const device = await paired(r);
@@ -467,10 +468,17 @@ describe("a device's run away", () => {
     const { run } = await placedAt(r, device, link);
     later();
     await lanePass(r);
+    // Its plan at its vendor's limit there, and in the owner's sandbox.
+    await sqlIn(r.stub, "INSERT INTO vendor_limits (agent, client, source, credential, place, " +
+                "kind, reset, at) VALUES ('main', '', 'claude-code', 'vendor_login', ?, NULL, " +
+                "NULL, 1), ('main', '', 'claude-code', 'vendor_login', 'sandbox', NULL, NULL, 1)",
+                `device:${device}`);
     expect(await r.stub.deviceRevoke(r.bind(), { device_id: device }))
       .toEqual({ device_id: device, revoked: true, runs: 1 });
     expect(await status(r, run)).toMatchObject({ state: "unknown", code: DEVICE_REVOKED });
     expect(await sqlIn(r.stub, "SELECT COUNT(*) AS n FROM engine_signins")).toEqual([{ n: 0 }]);
+    // Its limits go with it; the sandbox's stays.
+    expect(await sqlIn(r.stub, "SELECT place FROM vendor_limits")).toEqual([{ place: "sandbox" }]);
   });
 });
 

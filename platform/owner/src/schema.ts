@@ -4029,8 +4029,11 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   // image the column. And each limit that stands is a row of its own (`vendor_limits`, one an
   // agent, authority, source, credential and place), which the fire's hold and the notice
   // read, so no prune of runs or receipts ends one: each from the refused runs that stand now,
-  // as `Runs.#atLimit` read them, its latest reset and refusal, and whose limit by
-  // `whoseLimit`'s order. Not exported (`export.ts`): a restored owner's next refusal keeps one.
+  // as `Runs.#atLimit` read them, whose limit by `whoseLimit`'s order, and its reset and
+  // refusal the latest of the runs whose limit holds the source where any does, else of all,
+  // as `standing` merges them (`limitHolds`: a sign-in's, or a key's account or unknown one).
+  // It is exported (`export.ts`), so its capture triggers are made after its rows, as
+  // migrations 51 and 53 make theirs, and a restore keeps every limit its fence does not end.
   Object.freeze([
     "UPDATE run_schedules SET next_at = created_at WHERE trigger = 'cron' AND last_error = " +
       "'vendor_limit: the vendor refused one of this agent''s runs for its own rate limit, " +
@@ -4098,13 +4101,53 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "SELECT agent, coalesce(client, ''), source, credential, place, CASE WHEN " +
       "SUM(vendor_limit = 'account') > 0 THEN 'account' WHEN SUM(vendor_limit = 'unknown') > 0 " +
       "THEN 'unknown' WHEN SUM(vendor_limit = 'upstream') > 0 THEN 'upstream' END, " +
-      "MAX(vendor_reset), MAX(settled_at) FROM runs AS r WHERE state = 'failed' AND " +
+      "CASE WHEN SUM(credential = 'vendor_login' OR vendor_limit IN ('account', 'unknown')) " +
+      "> 0 THEN MAX(CASE WHEN credential = 'vendor_login' OR vendor_limit IN ('account', " +
+      "'unknown') THEN vendor_reset END) ELSE MAX(vendor_reset) END, CASE WHEN " +
+      "SUM(credential = 'vendor_login' OR vendor_limit IN ('account', 'unknown')) > 0 THEN " +
+      "MAX(CASE WHEN credential = 'vendor_login' OR vendor_limit IN ('account', 'unknown') " +
+      "THEN settled_at END) ELSE MAX(settled_at) END FROM runs AS r WHERE state = 'failed' " +
+      "AND " +
       "code = 'vendor_limit' AND source IS NOT NULL AND credential IS NOT NULL AND place IS " +
       "NOT NULL AND (vendor_reset IS NULL OR vendor_reset > unixepoch('subsec')) AND NOT " +
       "EXISTS (SELECT 1 FROM runs AS s WHERE s.agent = r.agent AND s.client IS r.client AND " +
       "s.source = r.source AND s.credential = r.credential AND s.place = r.place AND " +
       "s.state = 'succeeded' AND s.settled_at >= r.settled_at) " +
       "GROUP BY agent, coalesce(client, ''), source, credential, place",
+    "CREATE TRIGGER vendor_limits_logged_insert AFTER INSERT ON vendor_limits WHEN (SELECT " +
+      "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'row', 'table', 'vendor_limits', 'row', json_object('agent', " +
+      "NEW.agent, 'client', NEW.client, 'source', NEW.source, 'credential', NEW.credential, " +
+      "'place', NEW.place, 'kind', NEW.kind, 'reset', NEW.reset, 'at', NEW.at)) AS image) WHERE " +
+      "(SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= " +
+      "71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
+      "'{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER vendor_limits_logged_update AFTER UPDATE ON vendor_limits WHEN (SELECT " +
+      "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'gone', 'table', 'vendor_limits', 'key', json_array(OLD.agent, " +
+      "OLD.client, OLD.source, OLD.credential, OLD.place)) AS image) WHERE (SELECT capturing " +
+      "FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.agent " +
+      "IS NEW.agent AND OLD.client IS NEW.client AND OLD.source IS NEW.source AND OLD.credential " +
+      "IS NEW.credential AND OLD.place IS NEW.place); INSERT INTO change_log (line) SELECT CASE " +
+      "WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'row', 'table', 'vendor_limits', 'row', json_object('agent', " +
+      "NEW.agent, 'client', NEW.client, 'source', NEW.source, 'credential', NEW.credential, " +
+      "'place', NEW.place, 'kind', NEW.kind, 'reset', NEW.reset, 'at', NEW.at)) AS image) WHERE " +
+      "(SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= " +
+      "71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
+      "'{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER vendor_limits_logged_delete AFTER DELETE ON vendor_limits WHEN (SELECT " +
+      "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'gone', 'table', 'vendor_limits', 'key', json_array(OLD.agent, " +
+      "OLD.client, OLD.source, OLD.credential, OLD.place)) AS image) WHERE (SELECT capturing " +
+      "FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture " +
+      "SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT " +
+      "line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
   ]),
 ]);
 

@@ -468,7 +468,7 @@ export class Launcher implements RunHost {
    * over, its lease given back with it, so no lease of a revoked client's sandbox lives on.
    */
   clientRevoked(client: string): void {
-    this.runs.clientRevoked(client);
+    this.runs.clientRevoked(client, clock());
     const signins = this.#o.signins.list().filter((one) => one.authority === client);
     for (const row of signins) {
       this.#o.signins.end(row.id);

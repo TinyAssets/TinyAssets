@@ -58,8 +58,8 @@ subscription at its own time, and is held only where nothing else can take it.
   decision 3 keeps one agent's untrusted sandbox from holding another's schedules. The key's
   product is no bound the owner's database holds (a thousand agents at 101 places is 101,000
   rows a source, each outside client's authority as many again, against the owner-bound
-  guard's 427 MB of headroom), nor is sparing refused runs in `#prune`, which is the same
-  product of whole run rows; so the table's bound is a recorded ceiling (Fact 15).
+  guard's 415.9 MB of headroom on this branch), nor is sparing refused runs in `#prune`, which
+  is the same product of whole run rows; so the table's bound is a recorded ceiling (Fact 15).
 - **Connectors' refusals (review 6096f, Fact 17).** The fold of whose a key's limit was read
   every refused receipt of the run, its MCP connectors' calls among them: a connector's 404
   read as `unknown`, which holds, beside a model call its vendor refused for an upstream
@@ -69,6 +69,15 @@ subscription at its own time, and is held only where nothing else can take it.
 - **The reset beside a notice (review 6096e).** The reset told beside a holding notice was the
   last run's, while `held` waits for the latest of its subject's limits that stand: a
   five-hour window after a seven-day one showed three hours while fires were held for days.
+- **The notice and the row (review 6096g, 2026-12-19).** The holding notice was told at the
+  batch that reported the limit, and its row written at the run's settle, only a settle
+  `failed`/`vendor_limit`, so the two drifted: a run cancelled, lost or revoked after its report
+  told the limit and kept no row; a restore brought the notice back (`owner_notices` is
+  exported) and not the row (`vendor_limits` was not); the ceiling's eviction and a revoked
+  client's or computer's rows ended nothing of the notice, or nothing at all. The settle's code
+  is final, but the report is the moment the vendor refused, and a refused model call's settle
+  lands before or after the run's. Researched in
+  `ta-work/untangle/vendor-limit-move-2.research.md` section 7.
 
 ## Decided
 
@@ -110,12 +119,15 @@ subscription at its own time, and is held only where nothing else can take it.
    refuses the type by throwing (`add`, `once`, `refused`, `state`, `outdated`), so no call
    reaches one by any spelling. `limitNotice` is reached through one run-host method,
    `noticeVendorLimit`, which only `Runs.#letGo` calls:
-   - words told (a batch's or a refused call's settle's, `#limited`) are kept, replacing the
-     subject's notice, when their limit holds (`#limited` passes it, `holds`, as data: no
-     notice's words are read to decide it, review 6096c), or when `#atLimit` lists no limit
-     of that engine and credential at any place;
-   - a run served on the source, once settled, lets the subject's notice go, holding or
-     upstream, only where `#atLimit` then lists no limit of it at any place.
+   - the notice is read from the limits' rows alone (`#atLimit`, review 6096g): holding words,
+     with the latest reset of the subject's holding rows beside them, while one holds at any
+     place; else the words just told (`#limited`) where their limit holds nothing; else none.
+     No notice's words are read to decide it (review 6096c);
+   - `#limited` keeps the row first (`#keep`) and only then tells, by the row it kept, so no
+     notice is told before its row;
+   - every end of a row runs through `#end`, which tells each subject that lost one again from
+     the rows that remain, so a run served on the source lets the subject's notice go only
+     where no limit of it holds at another place, and no end leaves holding words behind.
    So a notice of a limit that holds nothing ("none of its runs is kept off it") is never
    told while a limit of its subject stands: the owner sees one notice a key, never two that
    disagree (review 6096b). Whether a limit holds is one function, `limitHolds` (a
@@ -124,28 +136,36 @@ subscription at its own time, and is held only where nothing else can take it.
    `#atLimit` holds by it, and `#limited`'s `holds` and `vendorNotice`'s words tell by it, so
    no notice says a fire is held that is not (review 6096d). A limit that stands is a row of
    its own (`vendor_limits`, migration 54; review 6096f), one an agent, authority, source,
-   credential and place, holding whose limit it is and its reset. The refused settle writes it
-   (`Runs.settle`, `#standing`, `#keep`), merged with the one standing there: the latest reset
+   credential and place, holding whose limit it is and its reset. The batch that reports the
+   limit writes it (`#limited`, `#keep`), as does a refused model call's settle on a live run
+   that reported it, never the run's settle, so a run cancelled, lost or revoked after its report
+   keeps it (review 6096g). It is merged with the one standing there: the latest reset
    (`latest`), whose by `whoseLimit` (the account's where any says so, else unknown where any
-   names none, else an upstream provider's), and the refusal's time. A later refused model
-   call's settle (`vendorRefused`) changes a row that stands and never starts one, so a limit
-   a served run ended stays ended. It ends by the event that ends it: a run served at its key,
-   with or without a reset (the vendor served it), or its reset passing (reads hold only a
-   reset ahead, and each settle deletes the passed ones). The merge is one function,
+   names none, else an upstream provider's), and the refusal's time. A refused model call's
+   settle on a run that ended unserved, however it ended (`vendorRefused`), changes a row that
+   stands and never starts one, so a limit a served run ended stays ended. It ends only by
+   `#end`, at the event that ends it: a run served at its key, with or without a reset (the
+   vendor served it); its reset passing (reads hold only a reset ahead, and each settle deletes
+   the passed ones); the ceiling; its outside client revoked (`Runs.clientRevoked`, as its
+   sandbox's sign-ins go; a change of its grant keeps both); its computer revoked
+   (`Runs.endPlace`); its key revoked (`Runs.keyRevoked`, the `api_key` rows of each engine the
+   connection's source feeds: a key's limit is its billing's, and another key of that source
+   is tried again, its next refusal kept); and a restore's fence (`Runs.fenced`, every client's
+   and computer's). The merge is one function,
    `standing`: whose by `whoseLimit`, and the reset and the refusal's time of whichever holds
    (`limitHolds`), the latest where both or neither do, so an upstream refusal on a key never
    moves the reset of the key's own limit. `#atLimit`, so `held`, `#pick` and `#letGo`, reads
    the table, `limitHolds` of its `kind`: the notice is kept or let go, and its reset told,
-   from the table. `#limited`'s words stay the run's own (`vendor_limit`): where they hold
-   nothing and a limit stands, `#letGo` keeps the standing one's, so reading the key's row
-   there too changed no notice (a mutation of it survived every test). A refused call's
-   settle after the run settled tells only while its limit stands. Past `VENDOR_LIMITS_KEPT` (2,000)
-   standing at once, the oldest refusal's goes and the owner is told once
-   (`VENDOR_LIMITS_FULL`): a technical ceiling of the owner's database (`limits-audit.md`),
-   as the key's product is none it holds. The run keeps its own record (`runs.vendor_limit`,
-   each refused model call's settle folding its class in, review 6096e), which its receipt and
-   the canary's probe read; the hold reads the table. `Egress.limitOf` and the run host's
-   `limitOf` go. Beside a holding notice is the latest
+   from the table. `#limited` tells by the row `#keep` merged, whose its `kind` says, not the
+   run's own words. A refused call's settle after the run settled tells only while its limit
+   stands. Past `VENDOR_LIMITS_KEPT` (2,000) standing at once, the oldest refusal's goes with
+   its notice (`#end`) and the owner is told once (`VENDOR_LIMITS_FULL`): a technical ceiling
+   of the owner's database (`limits-audit.md`), as the key's product is none it holds. The
+   table is exported (review 6096g), at most that many rows, so a restore keeps every limit
+   its fence does not end, beside the notice the backup brings back. The run keeps its own
+   record (`runs.vendor_limit`, each refused model call's settle folding its class in, review
+   6096e), which its receipt and the canary's probe read; the hold reads the table.
+   `Egress.limitOf` and the run host's `limitOf` go. Beside a holding notice is the latest
    reset its subject's limits stated, the run's own and every other standing at any place,
    which is what a held fire waits for (review 6096e). The notice names no place, and a limit is a
    place's (one sign-in in the sandbox and on the owner's computer may be two accounts,
@@ -160,9 +180,12 @@ subscription at its own time, and is held only where nothing else can take it.
      only that `limitNotice` and `noticeVendorLimit` are named nowhere but their one caller
      each, each place named by its member's exact syntax kind, its class or interface and its
      name, so a method or a class's property of an allowed name does not pass for it
-     (reviews 6096c and 6096d), and that no member of the store or the run host is computed
-     from anything but a literal (review 6096e). It reads syntax, not types, so a store or
-     host held under another name and then computed passes it.
+     (reviews 6096c and 6096d), that no member of the store or the run host is computed
+     from anything but a literal (review 6096e), and that text naming `vendor_limits` is
+     written only in `#atLimit`, `#keep` and `#end`, beside the migrations and restore's load
+     list (review 6096g), so no row is written or ended where the notice is not told again. It
+     reads syntax, not types, so a store or host held under another name and then computed
+     passes it, as does a table name built from pieces.
    - **Every other remover of a notice, and why it cannot reach a `vendor_limit` one:**
      - `notices.ts`: `add`, `once`, `refused`, `state` and `outdated` throw on the type
        before any write; `saidGone`, whose only caller was the let-go, is gone; the private
@@ -180,8 +203,23 @@ subscription at its own time, and is held only where nothing else can take it.
      - The store's prune to the newest `NOTICES_KEPT` (1,000) notices of every type. Left: a
        holding notice past it goes as any does, and the held schedule's `VENDOR_HELD` still
        says why.
-     - `restore.ts`: replaces the whole table with the backup's, every type alike.
+     - `restore.ts`: replaces the whole table with the backup's, every type alike, and
+       `vendor_limits` with it, so each holding notice comes back with its row; its fence
+       ends a fenced client's and computer's rows through `#end` (review 6096g).
      - A frozen migration's `agent_registration` delete (`schema.ts`): a fixed type.
+   - **Not ends of a limit (review 6096g):** an agent's `agent.json` going, which keeps its
+     identity ("live again as itself"): the limit is its vendor account's at that place, and
+     the agent is in the key only so a forged event isolates (`vendor-limit-stop.md` decision
+     3), and a retired agent runs nothing meanwhile; a sign-in signing out, a lapse whose
+     account's limit is the same when signed in again; and a change of an outside client's
+     grant, which keeps its sandbox and its logins. Each such row still ends by its reset, a
+     run served there or the ceiling, told.
+   - **Considered: keeping the row at any settle of a run the vendor refused** (review 6096g),
+     or holding the words until that settle. It still tells before the row, so a fire between
+     the two, or a run never settled, meets words with no row; held words would leave the owner
+     untold while the run stalls, when Stop is pressed.
+   - **Considered: rebuilding the rows at a restore from the runs.** A second writer, reading
+     runs `#prune` may have taken: the gap review 6096f closed.
    - **Considered: naming the place in the subject.** It splits one notice an agent, engine
      and credential into one a place, a second key to keep beside `#atLimit`'s.
    - **Considered: rewording the upstream notice** to stand beside a holding one. Two notices
@@ -204,14 +242,26 @@ subscription at its own time, and is held only where nothing else can take it.
        served; once the stated one has passed, the next refusal starts afresh;
      - an attended run's week (`VENDOR_WINDOW_S`) runs from the key's latest refusal, not each
        refusal's own;
-     - a served run and a refusal in the same second are ordered as they settled, where
-       before the served one counted as after;
+     - a served run and a refusal are ordered as each happened, the refusal when its engine
+       reported it and the served run at its settle, where before a served one in the same
+       second counted as after;
      - only a model call's refusal says whose a key's limit is, so a run whose refused calls
        were only its connectors' or free reads keeps no record of whose (`null`), and its
        key's limit holds nothing, told in the no-record words;
-     - past 2,000 limits standing at once, the oldest goes, told (`VENDOR_LIMITS_FULL`);
-     - a restored owner keeps no standing limit: the table is not exported, and the next
-       refusal keeps one again.
+     - past 2,000 limits standing at once, the oldest goes with its notice, told
+       (`VENDOR_LIMITS_FULL`).
+   - Behaviour changed by keeping the row where it is told (review 6096g), against main and
+     59a961882:
+     - a limit is kept when its run's engine reports it, not when its run settles, so a run
+       cancelled, lost or revoked after its report keeps it, and a cron that fires while the
+       reporting run is still live is held;
+     - a refused call's settle on a run that ended unserved, however, changes the limit
+       standing at its key;
+     - a restore keeps every standing limit but its fenced clients' and computers';
+     - an outside client's revoke, a computer's revoke and a key's revoke end their limits,
+       with their notices;
+     - every end of a limit tells its subject again from the rows, so no holding words
+       outlive their rows, and a report whose own reset has already passed is told none.
 3. **The words.** The holding notice says where the agent's runs go until the reset or a run
    served on the refused source, scheduled runs among them, and what a schedule does where none
    can: "Where none can when a schedule fires, the fire starts no run before the reset, a
@@ -231,26 +281,31 @@ subscription at its own time, and is held only where nothing else can take it.
    `runs.vendor_limit` (decision 2), each run's from its refused model calls' receipts (`charge`
    set) as they were read until now, its capture triggers rebuilt to image it; and the
    `vendor_limits` table, one row a key from the refused runs `#atLimit` listed at the
-   migration (its latest reset, by the clock as migration 44's `archive_purges` reads it;
-   whose by `whoseLimit`'s order; the latest refusal), not exported. `run_schedules` and
-   `runs` are exported, so a generation from before it is not brought forward
+   migration (whose by `whoseLimit`'s order; its reset, by the clock as migration 44's
+   `archive_purges` reads it, and its refusal, the latest of the runs whose limit holds the
+   source where any does, else of all, as `standing` merges them, review 6096g), exported, its
+   three capture triggers made after its rows, as migrations 51 and 53 make theirs.
+   `run_schedules` and `runs` are exported, so a generation from before it is not brought forward
    (`SCHEDULES_HELD`). This is declared before the cutover, when no owner keeps a generation,
    as migrations 48, 49 and 52 were. It was 53 until #6115 (`inbound-agent-width.md`) took 53
    first; it touches none of that migration's tables, so it follows it unchanged. Its digest
-   is pinned in the owner's lock, again from main's copy after reviews 6096e and 6096f and
-   after #6115, as only this branch pins it.
+   is pinned in the owner's lock, again from main's copy after reviews 6096e, 6096f and
+   6096g and after #6115, as only this branch pins it.
 5. **ADR-034 decision 7** now says a vendor's limit stops the agent's scheduled runs "where
    nothing else acceptable can take them: another subscription, or a key only by the owner's
    policy", citing this log, as the `place-limit` row does. ADR-040 decision 2 is what this
    builds.
 6. **Against the Direction.** Direction 4: the strongest acceptable source ranks first and a
    limited one last. Direction 2: nothing engine-specific. Fact 15: only the vendor's stated
-   reset or a run served on the source ends a limit (`vendor_limits`), past a recorded
-   technical ceiling of the owner's database (`VENDOR_LIMITS_KEPT`, told), and only the owner's
-   policy admits a key. Fact 8: every held fire keeps `VENDOR_HELD`, the notice stands while a
-   limit of its engine and credential does, at any place, its words say a fire is held only
-   where `limitHolds` holds it, and the store throws on any other way to keep or let go a
-   `vendor_limit` notice.
+   reset or a run served on the source ends a limit (`vendor_limits`), or the end of what it
+   was the limit of (an outside client's sandbox, a computer or a key, revoked or fenced), past
+   a recorded technical ceiling of the owner's database (`VENDOR_LIMITS_KEPT`, its eviction
+   told), and only the owner's policy admits a key. Fact 8: every held fire keeps
+   `VENDOR_HELD`; the notice is told from the rows alone (`#letGo`), its row kept before it is
+   told (`#limited`) and every end of a row telling again (`#end`), so holding words stand
+   exactly while a row that holds stands, at any place (`guards/vendor-notices.test.ts`); its
+   words say a fire is held only where `limitHolds` holds it; and the store throws on any
+   other way to keep or let go a `vendor_limit` notice.
 
 ## What the recorders show
 
@@ -268,15 +323,21 @@ holding notice go, or told an upstream one that contradicted it, while its limit
 into `#atLimit`, `#limited` and the notice's words and disagreeing for a key's limit with no
 refusal on record (one function, `limitHolds`); whose a key's limit was, read from receipts
 the egress door prunes apart from the runs (kept on the run, `vendor_limit`), then the limit
-itself kept on run rows `#prune` deletes by count (a table of its own, `vendor_limits`, written
-and ended in `Runs.settle` alone); the fold counting a connector's refused call or a free read
+itself kept on run rows `#prune` deletes by count (a table of its own, `vendor_limits`); the
+notice and that row written at two moments and ended in places that told nobody, so a cancel,
+a restore, the ceiling or a revoke left one without the other (one writer, `#keep`, reached
+where the limit is told, `#limited`, and one ender, `#end`, which tells again; review 6096g);
+the fold counting a connector's refused call or a free read
 as a model call's (only a metered call's, by its receipt's `charge`); the reset beside
 a holding notice, the last run's rather than the latest its standing limits stated;
 `#pick`'s match of a limit to a source, now one function (`limitsOn`) that the hold reads
-too. Gone: `#atLimit`'s correlated `NOT EXISTS` over the runs, `#hold`, `#lift`, `heldSubject`,
-`VENDOR_BUSY`, `VENDOR_HOLDS` (each with one reader left, inlined), `Notices.saidGone`, the host's
-`noticeOutdated` and `noticeSaidGone`, `Egress.limitOf` and the run host's `limitOf`; the
-call-site deny-list guard shrinks to holding the one
+too. Found and fixed beside it (Fact 17): a restore failed on any run live at E, as the
+export leaves out `runs.lease_id` and the table's CHECK requires one of a live run; its load
+now makes one held by no one (`Load.live`), so the runs lane settles it lost
+(`restore.test.ts`). Gone: `#atLimit`'s correlated `NOT EXISTS` over the runs, `#hold`, `#lift`,
+`heldSubject`, `VENDOR_BUSY`, `VENDOR_HOLDS` (each with one reader left, inlined),
+`Notices.saidGone`, the host's `noticeOutdated` and `noticeSaidGone`, `Egress.limitOf` and the
+run host's `limitOf`; the call-site deny-list guard shrinks to holding the one
 method's one caller, the store's refusal closing its evasions. The store's refusal of
 `VENDOR_LIMIT` in its general methods is the one place that type's rule lives, so no caller
 carries a check of its own. Left: a run a fire wrote waiting, placed at its turn as any waiting

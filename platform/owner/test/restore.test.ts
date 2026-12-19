@@ -330,6 +330,29 @@ describe("a restore", () => {
                           "UTF-8." }]);
   });
 
+  it("loads a run live at E with a lease held by no one, which the runs lane settles lost once " +
+     "the owner is admitted", async () => {
+    const o = await owner();
+    await shaped(o);
+    const run = `run_${"7".repeat(32)}`;
+    await sqlIn(o.stub, "INSERT INTO runs (id, agent, conversation, source, credential, place, " +
+                "state, initiator, unattended, created_at, started_at, lease_id, epoch, " +
+                "beat_at) VALUES (?, 'main', ?, 'pi', 'vendor_login', 'sandbox', 'running', " +
+                "'owner', 0, 1, 1, ?, 1, 1)", run, `cv_${"9".repeat(32)}`, "l".repeat(32));
+    const gen = await generate(o.stub);
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const stub = await lose(o);
+    await stub.restoreBegin(platform(o.name), { namespace: space!["ns"] as string, gen: gen.gen });
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done" });
+    const [loaded] = await sqlIn(stub, "SELECT state, lease_id FROM runs WHERE id = ?", run);
+    expect(loaded).toMatchObject({ state: "running",
+                                   lease_id: expect.stringMatching(/^[0-9a-f]{32}$/) });
+    expect(loaded!["lease_id"]).not.toBe("l".repeat(32));
+    await drainDue(stub);
+    expect(await sqlIn(stub, "SELECT state, code FROM runs WHERE id = ?", run))
+      .toEqual([{ state: "unknown", code: "lost" }]);
+  });
+
   it("fences what the backup never held: clients, keys, grants, inbound routes, connections; " +
      "and gives no allocator's value again", async () => {
     const { o, gen, ns } = await source();

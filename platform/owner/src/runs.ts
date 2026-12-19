@@ -79,10 +79,12 @@
  * `lost`, `deviceReported`): a run whose device said so (`QUIT_FRAME`) is `failed`
  * (`device_quit`) at its end, or `unknown` once its heartbeat lapses, never `away`. Unknown is
  * never replayed. The run grant goes with it (a cancel revokes it at once), and the lease when no
- * live run holds it any more; every settle prunes the receipts to `RUNS_KEPT`. A refused
- * settle (`vendor_limit`) keeps its vendor's limit as a row of its own, one an agent,
- * authority, source, credential and place (`vendor_limits`), and a served one ends its
- * key's (`#standing`), so no prune of the runs ends a limit.
+ * live run holds it any more; every settle prunes the receipts to `RUNS_KEPT`. The batch that
+ * reports its vendor's limit keeps it as a row of its own, one an agent, authority, source,
+ * credential and place (`vendor_limits`, `#limited`), whatever the run's end, and every end of
+ * a row (a run served there, its reset passed, the ceiling, its sandbox's client, computer or
+ * key gone) tells its notice again from the rows (`#end`), so no prune of the runs ends a
+ * limit and no notice outlives its row.
  * There is no platform deadline: a run's lease's tokens live while its heartbeat renews it
  * (`LEASE_LIVED`), so its only time bound is the sandbox's own, the vendor's.
  *
@@ -138,6 +140,7 @@ import { periods } from "./money";
 import { heldAtMost } from "./egress";
 import { joins } from "../../sources/src/routers";
 import { refuseRestoring } from "./restore";
+import { LIVE_STATES } from "./run-states";
 import type { RunMeter } from "./sandbox-time";
 import { SIGNIN_OFF, switchedOn } from "./signins";
 import type { TierName, Tiers } from "../../contract/src/control";
@@ -171,13 +174,14 @@ import {
 export const RUNS_KEPT = 2000;
 
 /**
- * The most vendor limits that stand at once (`vendor_limits`, `#standing`): each an agent,
+ * The most vendor limits that stand at once (`vendor_limits`, `#keep`): each an agent,
  * authority, source, credential and place refused and neither reset nor served since, kept
  * apart from the runs, which are pruned by count. The five's product is no bound the owner's
  * database holds (a thousand agents at a hundred and one places is 101,000 rows a source,
  * every outside client's authority as many again, `vendor-limit-move-2.md`), so a technical
- * ceiling of it (`limits-audit.md`): past it the oldest refusal's goes, and the owner is told
- * (`VENDOR_LIMITS_FULL`), its source tried again and its next refusal kept.
+ * ceiling of it (`limits-audit.md`): past it the oldest refusal's goes with its notice
+ * (`#end`), and the owner is told (`VENDOR_LIMITS_FULL`), its source tried again and its next
+ * refusal kept. A backup carries every row (`export.ts`), at most this many.
  */
 export const VENDOR_LIMITS_KEPT = 2000;
 
@@ -588,14 +592,22 @@ type Offered = Omit<Source, "fallbacks"> & { readonly unranked: Candidate | null
 
 /**
  * A source an agent's runs met their vendor's limit on (`#atLimit`): its engine, credential
- * and place, and the reset its vendor stated, if any.
+ * and place, the reset its vendor stated, if any, and whose limit its refused calls said it
+ * was (`kind`).
  */
 type Limit = {
   readonly source: string;
   readonly credential: CredentialKind;
   readonly place: string;
   readonly reset: number | null;
+  readonly kind: RunLimit | null;
 };
+
+/**
+ * Whose vendor's limit one notice tells (`vendorSubject`): an agent, its authority (an outside
+ * client's, or null, the owner's), and the engine and credential refused.
+ */
+type Subject = Pick<RunRow, "agent" | "client" | "source" | "credential">;
 
 /** The limits of `limits` on the source `offer` gives at its place. */
 function limitsOn(limits: readonly Limit[],
@@ -862,7 +874,7 @@ type RunRow = {
   /**
    * Whose limit its vendor refused its model calls for, as its egress door settled each
    * (`vendorRefused`, `whoseLimit`); null, none refused. The run's own record, its receipt's
-   * and the canary's; the hold reads its key's standing row (`vendor_limits`, `#standing`).
+   * and the canary's; the hold reads its key's standing row (`vendor_limits`, `#keep`).
    */
   vendor_limit: RunLimit | null;
   /** 1 where the owner's "Move to…" placed it (`Turn.moved`), else 0. */
@@ -884,7 +896,7 @@ type ScheduleRow = {
 };
 
 /** A run not settled and placed: queued, running, or a device's away. */
-const LIVE = "state IN ('queued', 'running', 'away')";
+const LIVE = `state IN (${LIVE_STATES.map((state) => `'${state}'`).join(", ")})`;
 /**
  * A live run whose heartbeat is still read: every live one but an away one, and one handed to
  * a vendor's own agent, which has none (its reply settles it).
@@ -1291,10 +1303,10 @@ export class Runs {
 
   /**
    * The sources `agent`'s runs under `client`'s authority met their vendor's limit on (ADR-034
-   * decision 7): each engine, credential and place a run settled `vendor_limit` on, with no run
-   * of theirs served there since, while the reset its vendor stated is ahead: the limits that
-   * stand (`vendor_limits`), one a key, each written by its refused settle and ended by a
-   * served one (`#standing`), in the order the runs settle, so no prune of runs ends one.
+   * decision 7): each engine, credential and place a run's engine reported the limit on, with
+   * no run of theirs served there since, while the reset its vendor stated is ahead: the
+   * limits that stand (`vendor_limits`), one a key, each kept when its run reported it
+   * (`#limited`) and ended by `#end` alone, so no prune of runs ends one.
    * With no reset
    * stated, only for an unattended run (a schedule's, a run's own launch, an inbound event's,
    * mail the owner did not post): an attended one, a run a person waits on (the app's,
@@ -1313,7 +1325,7 @@ export class Runs {
    */
   #atLimit(agent: string, client: string | null, unattended: boolean, now: number):
       readonly Limit[] {
-    return this.#sql.exec<Limit & { kind: RunLimit | null }>(
+    return this.#sql.exec<Limit>(
       "SELECT source, credential, place, reset, kind FROM vendor_limits WHERE agent = ? AND " +
         "client = ? AND (reset > ? OR (reset IS NULL AND ? = 1)) AND (? = 1 OR at > ?)",
       agent, client ?? "", now, unattended ? 1 : 0, unattended ? 1 : 0, now - VENDOR_WINDOW_S)
@@ -1321,26 +1333,23 @@ export class Runs {
   }
 
   /**
-   * In a unit: the vendor's limit `run`'s settle starts or ends at its key, its agent,
-   * authority, source, credential and place (`vendor_limits`), the limits whose stated reset
-   * has passed gone first: a served run ends its key's, with or without a reset, as the vendor
-   * served it; a refused one (`vendor_limit`) keeps one (`#keep`). A run never placed has no
-   * key. So a limit ends only by its reset or a served run, never by a prune of the runs.
+   * In a unit: what `run`'s settle ends of the vendors' limits (`vendor_limits`, `#end`): every
+   * limit whose stated reset has passed, and, where its vendor served it, its key's (its agent,
+   * authority, source, credential and place), with or without a reset, its subject's notice let
+   * go where no other place's limit holds it (`#letGo`). A refused run's limit was kept when its
+   * engine reported it (`#limited`), so its end, refused, cancelled, lost or revoked, changes
+   * none. A run never placed has no key.
    */
-  #standing(run: Pick<RunRow, "agent" | "client" | "source" | "credential" | "place" | "code"
-                               | "vendor_reset" | "vendor_limit">,
+  #standing(run: Pick<RunRow, "agent" | "client" | "source" | "credential" | "place">,
             state: RunState, now: number): void {
-    this.#sql.exec("DELETE FROM vendor_limits WHERE reset <= ?", now);
-    if (run.source === null || run.credential === null || run.place === null) {
+    this.#end(now, "reset <= ?", now);
+    if (run.source === null || run.credential === null || run.place === null
+        || state !== "succeeded") {
       return;
     }
-    if (state === "succeeded") {
-      this.#sql.exec("DELETE FROM vendor_limits WHERE agent = ? AND client = ? AND source = ? " +
-                       "AND credential = ? AND place = ?", run.agent, run.client ?? "",
-                     run.source, run.credential, run.place);
-    } else if (state === "failed" && run.code === VENDOR_LIMIT) {
-      this.#keep(run, now, true);
-    }
+    this.#end(now, "agent = ? AND client = ? AND source = ? AND credential = ? AND place = ?",
+              run.agent, run.client ?? "", run.source, run.credential, run.place);
+    this.#letGo(run, now, null);
   }
 
   /**
@@ -1348,37 +1357,65 @@ export class Runs {
    * ahead or none; one whose reset passed is none, and a refusal replaces it): whose limit,
    * by `whoseLimit`, and its latest reset (`latest`), the refusal's time the latest where it
    * is one (`refused`), else as it was. Only a refusal writes a key none stands at, and past
-   * `VENDOR_LIMITS_KEPT` the oldest refusal's goes and the owner is told: a later refused call's
-   * settle (`vendorRefused`) changes a limit that stands and never starts one, so a limit a
-   * served run ended stays ended. Whether a limit stands there now.
+   * `VENDOR_LIMITS_KEPT` the oldest refusal's goes with its notice (`#end`) and the owner is
+   * told: a later refused call's settle (`vendorRefused`) changes a limit that stands and never
+   * starts one, so a limit a served run ended stays ended. The limit standing there now, or
+   * null, none (or a run never placed, which has no key).
    */
   #keep(run: Pick<RunRow, "agent" | "client" | "source" | "credential" | "place"
                            | "vendor_reset" | "vendor_limit">,
-        now: number, refused: boolean): boolean {
+        now: number, refused: boolean): Standing | null {
+    if (run.source === null || run.credential === null || run.place === null) {
+      return null;
+    }
     // The limit standing at the key: its reset ahead or none (one whose reset passed is none).
     const kept = this.#sql.exec<Standing>(
       "SELECT kind, reset, at FROM vendor_limits WHERE agent = ? AND client = ? AND source = ? " +
         "AND credential = ? AND place = ? AND (reset IS NULL OR reset > ?)", run.agent,
       run.client ?? "", run.source, run.credential, run.place, now).toArray()[0];
     if (kept === undefined && !refused) {
-      return false;
+      return null;
     }
     if (kept === undefined && this.#sql.exec<{ n: number }>(
       "SELECT COUNT(*) AS n FROM vendor_limits").one().n >= VENDOR_LIMITS_KEPT) {
-      this.#sql.exec("DELETE FROM vendor_limits WHERE (agent, client, source, credential, " +
-                       "place) = (SELECT agent, client, source, credential, place FROM " +
-                       "vendor_limits ORDER BY at, agent LIMIT 1)");
+      this.#end(now, "(agent, client, source, credential, place) = (SELECT agent, client, " +
+                  "source, credential, place FROM vendor_limits ORDER BY at, agent LIMIT 1)");
       this.#host.noticeOnce(VENDOR_LIMITS_FULL, `More than ${VENDOR_LIMITS_KEPT} of your ` +
                               "agents' sources are at their vendor's limit at once, the most " +
                               "kept: the oldest refusal's was let go, so a run may go to its " +
                               "source and be refused there again, which keeps it again.");
     }
     const row = standing(kept, run, refused ? now : null);
-    this.#sql.exec("INSERT OR REPLACE INTO vendor_limits (agent, client, source, credential, " +
-                     "place, kind, reset, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", run.agent,
-                   run.client ?? "", run.source, run.credential, run.place, row.kind, row.reset,
-                   row.at ?? now);
-    return true;
+    // An upsert, never a replace: the table is exported, and a replace's delete is no
+    // delete its capture trigger sees (`guards/migrations.test.ts`).
+    this.#sql.exec("INSERT INTO vendor_limits (agent, client, source, credential, place, kind, " +
+                     "reset, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (agent, client, " +
+                     "source, credential, place) DO UPDATE SET kind = excluded.kind, reset = " +
+                     "excluded.reset, at = excluded.at", run.agent, run.client ?? "", run.source,
+                   run.credential, run.place, row.kind, row.reset, row.at ?? now);
+    return row;
+  }
+
+  /**
+   * In a unit: the one way a vendor's limit ends (`vendor_limits`): the rows `where` names
+   * gone, and each subject that lost one told again from the rows that remain (`#letGo`), its
+   * holding notice kept, with its latest reset, while another place's limit holds it, else let
+   * go. So no notice says a fire is held once its row is gone, however the row went
+   * (`guards/vendor-notices.test.ts`).
+   */
+  #end(now: number, where: string, ...args: SqlStorageValue[]): void {
+    const gone = this.#sql.exec<{ agent: string; client: string; source: string;
+                                  credential: CredentialKind }>(
+      `DELETE FROM vendor_limits WHERE ${where} RETURNING agent, client, source, credential`,
+      ...args).toArray();
+    const told = new Set<string>();
+    for (const one of gone) {
+      const key = JSON.stringify([one.agent, one.client, one.source, one.credential]);
+      if (!told.has(key)) {
+        told.add(key);
+        this.#letGo({ ...one, client: one.client === "" ? null : one.client }, now, null);
+      }
+    }
   }
 
 
@@ -2458,9 +2495,32 @@ export class Runs {
                        checked_at: row.checked_at, changed_at: row.changed_at }));
   }
 
-  /** In the revoke's unit: what `client`'s sandbox reported of its sign-ins, gone with it. */
-  clientRevoked(client: string): void {
+  /**
+   * In the revoke's unit: what `client`'s sandbox reported of its sign-ins, and the vendors'
+   * limits its runs met there, gone with it (`#end`), as a change of its grant keeps both.
+   */
+  clientRevoked(client: string, now: number): void {
     this.#sql.exec("DELETE FROM client_signins WHERE client = ?", client);
+    this.#end(now, "client = ?", client);
+  }
+
+  /**
+   * In a unit: the vendors' limits on the owner's keys of the engines `engines` ended
+   * (`#end`), as its connection `connectionRevoke` revoked feeds them: a key's limit is its
+   * billing's. Another key that feeds one is tried again, and its next refusal kept.
+   */
+  keyRevoked(engines: readonly string[], now: number): void {
+    for (const engine of engines) {
+      this.#end(now, "source = ? AND credential = 'api_key'", engine);
+    }
+  }
+
+  /**
+   * In a restore's fence: the vendors' limits of every outside client's sandbox and every
+   * computer ended (`#end`), as the fence revokes each, to pair again.
+   */
+  fenced(now: number): void {
+    this.#end(now, "client <> '' OR place GLOB ?", `${devicePlace("")}*`);
   }
 
   /**
@@ -2593,12 +2653,11 @@ export class Runs {
          exitCode: number | null, now: number): boolean {
     const settled = this.#sql.exec<Pick<RunRow, "conversation" | "lease_id" | "epoch" | "mail"
                                               | "agent" | "place" | "client" | "source"
-                                              | "credential" | "code" | "vendor_reset"
-                                              | "vendor_limit">>(
+                                              | "credential">>(
       "UPDATE runs SET state = ?, code = CASE WHEN cancel_requested = 1 AND ? = 'failed' " +
         "THEN 'cancelled' ELSE ? END, exit_code = ?, settled_at = ?, held = NULL WHERE " +
         `id = ? AND ${UNSETTLED} RETURNING conversation, lease_id, epoch, mail, agent, place, ` +
-        "client, source, credential, code, vendor_reset, vendor_limit",
+        "client, source, credential",
       state,
       state,
       code, exitCode, now, runId).toArray();
@@ -2754,11 +2813,12 @@ export class Runs {
                    deferred ? TOOL_DEFERRED : limited ? VENDOR_LIMIT : quit ? DEVICE_QUIT
                      : row.code, reset,
                    now, now, runId);
-    // The owner is told of the vendor's limit from the batch that brings it, with the run's
-    // reset (a refused call's settle may have stated one first), and again where a later
-    // batch states the vendor's reset, as a later settle does (`vendorRefused`).
+    // The vendor's limit is kept at its key, and the owner told, from the batch that brings
+    // it, with the run's reset (a refused call's settle may have stated one first), and again
+    // where a later batch states the vendor's reset, as a later settle does (`vendorRefused`):
+    // so however the run then ends, cancelled, lost or revoked, its limit stands.
     if (limit !== null && (row.code !== VENDOR_LIMIT || limit.reset !== null)) {
-      this.#limited({ ...row, vendor_reset: reset }, now);
+      this.#limited({ ...row, vendor_reset: reset }, now, true);
     }
     // A session is the place's that named it: a run elsewhere is told it moved.
     if (session !== null) {
@@ -2776,11 +2836,6 @@ export class Runs {
       this.settle(runId, settled, failed && limited ? VENDOR_LIMIT : failed && quit ? DEVICE_QUIT
         : end.exit_code !== 0 ? "exit" : error !== null ? "engine_error"
           : deferred ? TOOL_DEFERRED : null, end.exit_code, now);
-      // The vendor served it, settled so: its place's limit has passed (`#atLimit`), and its
-      // notice goes where no other place's stands (`#letGo`).
-      if (!failed) {
-        this.#letGo(row, now, null);
-      }
     }
     return { conversation: row.conversation, frames: relayed, settled };
   }
@@ -2847,8 +2902,8 @@ export class Runs {
 
   /**
    * In a unit: every live run at `place` settled `unknown` with `code`, never replayed: its
-   * place is gone (a device revoked, ADR-040 decision 7), so what it did is not known. Their
-   * ids.
+   * place is gone (a device revoked, ADR-040 decision 7), so what it did is not known; and the
+   * vendors' limits its runs met there with it (`#end`). Their ids.
    */
   endPlace(place: string, code: string, now: number): string[] {
     const ended = this.#sql.exec<{ id: string }>(
@@ -2857,6 +2912,7 @@ export class Runs {
     for (const run of ended) {
       this.settle(run, "unknown", code, null, now);
     }
+    this.#end(now, "place = ?", place);
     return ended;
   }
 
@@ -3344,12 +3400,13 @@ export class Runs {
    * In a unit: a model call of `runId` its vendor refused, as the egress door settled it
    * (`egress.ts` `egressSettle`), for `limit`, whose limit the gateway named (null, none),
    * kept on the run with its others (`whoseLimit`), and the reset it stated, if any, kept on
-   * the run where it is its latest; where the run settled refused, on the limit standing at
-   * its key too (`#keep`); and where the run's engine has reported the vendor's limit, the
-   * owner told of it again in the words of whose limit it is (`#limited`), as a later batch
-   * does, a settled run's only while its limit stands (a run served there since ended it).
-   * So a settle and the batch that reports the limit leave the same notice and reset in
-   * either order, and no prune changes either.
+   * the run where it is its latest; and the limit at the run's key kept, the owner told again
+   * in the words of whose limit stands there (`#limited`), as a later batch does: a live run's
+   * where its engine has reported the vendor's limit (its code `vendor_limit`), as a refusal;
+   * a run that ended unserved, however (refused, cancelled, lost, revoked), only where a limit
+   * still stands there, which it changes and never starts (a run served there since, or another
+   * end, ended it). So a settle and the batch that reports the limit leave the same row, notice
+   * and reset in either order, and no prune changes any.
    */
   vendorRefused(runId: string, stated: number | null, limit: VendorLimit | null,
                 now: number): void {
@@ -3363,56 +3420,51 @@ export class Runs {
       this.#sql.exec("UPDATE runs SET vendor_reset = ?, vendor_limit = ? WHERE id = ?", reset,
                      kind, runId);
     }
-    if (row.code === VENDOR_LIMIT) {
-      // A settled run's limit is told only while it stands: a served run may have ended it.
-      const run = { ...row, vendor_reset: reset, vendor_limit: kind };
-      if (row.state !== "failed" || this.#keep(run, now, false)) {
-        this.#limited(run, now);
-      }
+    const live = LIVE_STATES.includes(row.state);
+    if (live ? row.code === VENDOR_LIMIT : row.state === "failed" || row.state === "unknown") {
+      this.#limited({ ...row, vendor_reset: reset, vendor_limit: kind }, now, live);
     }
   }
 
   /**
-   * In a unit: the owner told of the vendor's limit on `run` (`#letGo`), in the words of
-   * whether its limit holds the source (`limitHolds`, as `#atLimit` reads it) and whose it
-   * was (`vendor_limit`, the run's own). Where it holds nothing and a limit stands at its key,
-   * `#letGo` keeps that limit's notice, read from the table, so the words of the key's
-   * standing row need no second read here. Its schedules are decided at each fire (`held`).
+   * In a unit: the one way a vendor's limit is told: kept at `run`'s key first (`#keep`, as a
+   * refusal where `refused`, else only as a change to the limit standing there), and only then
+   * the owner told of it (`#letGo`) in the words of whose limit stands there, so no notice is
+   * told before its row, and none where no limit stands. Its schedules are decided at each
+   * fire (`held`).
    */
-  #limited(run: RunRow, now: number): void {
-    this.#letGo(run, now, {
-      words: vendorNotice(run, servedRecord(run.source!)!.display_name, run.vendor_limit),
-      holds: limitHolds(run.credential, run.vendor_limit) });
+  #limited(run: RunRow, now: number, refused: boolean): void {
+    const kept = this.#keep(run, now, refused);
+    if (kept !== null) {
+      this.#letGo(run, now, { limit: kept.kind });
+    }
   }
 
   /**
-   * In a unit: the one way the notice of `run`'s vendor's limit is kept or let go
+   * In a unit: the one way the notice of a vendor's limit on `subject` is kept or let go
    * (`RunHost.noticeVendorLimit`), one a `vendorSubject` (an agent, authority, engine and
-   * credential): `told`, its words, kept as that notice, or, with none told (a run served on
-   * its source), the notice let go. Beside a holding notice is the latest reset its subject's
-   * limits stated, the run's own and every other standing at any place, which is what a held
-   * fire waits for (`held`), not the last run's: a five-hour window after a seven-day one
-   * leaves the seven days' reset beside it. A holding notice told (`holds`,
-   * `limitHolds`'s, never read from its words) is always kept. Anything else, words of a limit
-   * that holds nothing or a let-go, is written only where `#atLimit` lists no limit of that
-   * engine and credential
-   * at any place, read from the limit's own rows: a limit is a place's and the notice names
-   * none. So neither a run served elsewhere nor an upstream refusal leaves a fire the limit
-   * holds without its notice, and no upstream notice says nothing is kept off a source whose
-   * fires are held (Fact 8).
+   * credential), read from its limits' rows alone (`#atLimit`; a limit is a place's, and the
+   * notice names none). Where one holds its source (`limitHolds`), the holding words, beside
+   * them the latest reset of every such row, which is what a held fire waits for (`held`), so
+   * a five-hour window after a seven-day one leaves the seven days' reset. Else the words of
+   * `told`, a limit just kept (`#limited`) that holds nothing (an upstream provider's, or no
+   * refused call of its key on record); or, with none told (a row's end, `#end`, or a run
+   * served), the notice let go. So no notice says a fire is held that no row holds, nor that
+   * none is held where one is (Fact 8), and a telling that changes nothing keeps its date
+   * (`Notices.limitNotice`).
    */
-  #letGo(run: RunRow, now: number,
-         told: { readonly words: string; readonly holds: boolean } | null): void {
-    const limits = this.#atLimit(run.agent, run.client, true, now).filter((one) =>
-      one.source === run.source && one.credential === run.credential);
-    if (told?.holds === true || limits.length === 0) {
-      const resets = [run.vendor_reset, ...limits.map(({ reset }) => reset)]
-        .filter((reset) => reset !== null);
-      this.#host.noticeVendorLimit(vendorSubject(run, servedRecord(run.source!)!.display_name),
-                                   told?.words ?? null,
-                                   told?.holds !== true || resets.length === 0 ? null
-                                     : new Date(Math.max(...resets) * 1000).toISOString());
-    }
+  #letGo(subject: Subject, now: number,
+         told: { readonly limit: RunLimit | null } | null): void {
+    const engine = servedRecord(subject.source!)!.display_name;
+    const holding = this.#atLimit(subject.agent, subject.client, true, now).filter((one) =>
+      one.source === subject.source && one.credential === subject.credential);
+    const resets = holding.map(({ reset }) => reset).filter((reset) => reset !== null);
+    this.#host.noticeVendorLimit(
+      vendorSubject(subject, engine),
+      holding.length > 0 ? vendorNotice(subject, engine, holding[0]!.kind)
+        : told !== null && !limitHolds(subject.credential, told.limit)
+          ? vendorNotice(subject, engine, told.limit) : null,
+      resets.length === 0 ? null : new Date(Math.max(...resets) * 1000).toISOString());
   }
 }
 
@@ -3472,11 +3524,11 @@ function whoseLimit(one: RunLimit | null, other: RunLimit | null): RunLimit | nu
  * they name one of the key's own. An upstream provider's holds nothing, and with no refused
  * model call of the key's (a batch's report alone) nothing says whose it was, so it holds
  * nothing either: the key is tried again, and its next refusal is kept. The one rule:
- * `Runs.#atLimit` holds by it, `standing` merges by it, and `#limited` and `vendorNotice`
- * tell by it, words that hold nothing told only where no limit of the subject stands
- * (`#letGo`), so no notice says a fire is held that is not, or not held that is, while the
- * limit stands: until its reset or a run served there, or, past `VENDOR_LIMITS_KEPT`
- * standing at once, the oldest's going, told.
+ * `Runs.#atLimit` holds by it, `standing` merges by it, and `#letGo` tells by it from the rows
+ * alone: holding words while a row that holds stands, words that hold nothing only where none
+ * does. Every end of a row (its reset, a run served there, the ceiling `VENDOR_LIMITS_KEPT`,
+ * its client, computer or key gone) tells again (`#end`), so no notice says a fire is held
+ * that is not, or not held that is.
  */
 function limitHolds(credential: string | null, limit: RunLimit | null): boolean {
   return credential !== "api_key" || (limit !== null && limit !== "upstream");
@@ -3493,7 +3545,7 @@ function limitHolds(credential: string | null, limit: RunLimit | null): boolean 
  * (`resetAt`), is data beside the notice once a batch states it, never its words: one notice
  * an agent, sandbox, engine and credential, however many runs and batches meet the limit.
  */
-function vendorNotice(row: RunRow, engine: string, limit: RunLimit | null): string {
+function vendorNotice(row: Subject, engine: string, limit: RunLimit | null): string {
   const subject = vendorSubject(row, engine);
   if (!limitHolds(row.credential, limit) && limit !== "upstream") {
     return `${subject}: its report named a limit, but no call of its key that its vendor ` +
@@ -3523,7 +3575,7 @@ function vendorNotice(row: RunRow, engine: string, limit: RunLimit | null): stri
  * What `vendorNotice`'s words of `row` start with, whatever its limit: its agent and its
  * authority's sandbox, its engine and its credential.
  */
-function vendorSubject(row: RunRow, engine: string): string {
+function vendorSubject(row: Subject, engine: string): string {
   const on = row.credential === "api_key" ? "its API key" : "its plan's sign-in";
   return `${row.agent}${row.client === null ? "" : ` (in ${row.client}'s sandbox)`}: ${
     engine} refused a run on ${on}`;

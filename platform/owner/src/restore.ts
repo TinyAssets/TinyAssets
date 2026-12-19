@@ -141,6 +141,8 @@ import type { Notices } from "./notices";
 import type { Launcher } from "./launch";
 import type { DeviceLink, Devices } from "./devices";
 import type { Relay } from "./relay";
+import type { Runs } from "./runs";
+import { LIVE_STATES } from "./run-states";
 import { addNames, emptyFilter, filterOf, mayHold } from "./names-filter";
 import { MIGRATIONS, unforwardable } from "./schema";
 import LOCK from "../migrations.json" with { type: "json" };
@@ -154,13 +156,17 @@ type Bucket = Pick<ChunkStore, "getManifestRoot" | "getManifestPart" | "getManif
 
 /**
  * One exported table as a restore loads it: its name, the columns a trigger keeps as a
- * reference count (`refs`: 0 at insert, rebuilt by the rows that name it, then checked), and
- * the columns held back until the check passes (`held`).
+ * reference count (`refs`: 0 at insert, rebuilt by the rows that name it, then checked), the
+ * columns held back until the check passes (`held`), and the columns the export leaves out
+ * that the schema requires of a run live at E by a CHECK, not `NOT NULL` (`live`: a lease),
+ * each made afresh for such a run as `required` makes one, held by no one, so the runs lane
+ * settles it lost once the owner is admitted (`Runs.lost`).
  */
 interface Load {
   readonly table: string;
   readonly refs?: readonly string[];
   readonly held?: readonly string[];
+  readonly live?: readonly string[];
 }
 
 /**
@@ -212,9 +218,10 @@ export function loadOrder(): readonly Load[] {
     { table: "ledger_ids" },
     { table: "egress_reservations" },
     { table: "model_spend" },
-    { table: "runs" },
+    { table: "runs", live: ["lease_id"] },
     { table: "run_inputs" },
     { table: "run_schedules" },
+    { table: "vendor_limits" },
     { table: "conversations" },
     { table: "owner_keys" },
     { table: "devices" },
@@ -625,10 +632,12 @@ function insert(sql: Pick<SqlStorage, "exec">, load: Load,
   const refs = load.refs ?? [];
   const loaded = columns.filter((column) => !held.includes(column));
   const fresh = required(sql, load.table);
+  const live = load.live ?? [];
   const updated = loaded.filter((column) => !key.includes(column) && !refs.includes(column));
   // A seeded row, or one a trigger of a table loaded before made, takes the stream's values.
-  const statement = `INSERT INTO ${load.table} (${[...loaded, ...fresh, ...held].join(", ")}) ` +
-    `VALUES (${[...loaded, ...fresh].map(() => "?").concat(held.map((column) =>
+  const statement = `INSERT INTO ${load.table} (${
+    [...loaded, ...fresh, ...live, ...held].join(", ")}) ` +
+    `VALUES (${[...loaded, ...fresh, ...live].map(() => "?").concat(held.map((column) =>
       `(SELECT ${column} FROM ${load.table})`)).join(", ")}) ON CONFLICT DO ${
       updated.length === 0 ? "NOTHING"
         : `UPDATE SET ${updated.map((column) => `${column} = excluded.${column}`).join(", ")}`}`;
@@ -639,7 +648,8 @@ function insert(sql: Pick<SqlStorage, "exec">, load: Load,
       sql.exec("UPDATE owner_restore SET held = ?", JSON.stringify(kept));
     }
     sql.exec(statement, ...loaded.map((column) => refs.includes(column) ? 0 : cell(row[column])),
-             ...fresh.map(() => randomHex(32)));
+             ...fresh.map(() => randomHex(32)),
+             ...live.map(() => LIVE_STATES.includes(String(row["state"])) ? randomHex(16) : null));
   }
 }
 
@@ -681,7 +691,9 @@ const START = "{\"p\":0,\"n\":0}";
  * the owner's own revoke revokes one, its API key, its agent and its sandbox's notices with it
  * (`clientGone`), and every MCP grant before now is fenced (`Grants.revokeAll`); no sandbox
  * of a client's, nor its sign-ins, is kept in a generation, so nothing else of it is here; every paired device is
- * revoked, to pair again (`Devices.fenced`); every inbound binding is disabled at a new revision, so
+ * revoked, to pair again (`Devices.fenced`), the vendors' limits of those clients' sandboxes and
+ * those computers ended with their notices (`Runs.fenced`); every inbound binding is disabled at
+ * a new revision, so
  * no route the directory still holds for it reaches it (`Inbound.disableAll`); every connection
  * is marked failed, for its owner to connect again (`Connections.secretsLost`). Runs live at E
  * have no lease here, so the runs lane settles them `unknown` once the owner is admitted
@@ -693,6 +705,7 @@ function fence(o: RestoreDoorNeeds, now: number): void {
     clientGone(o, client, now);
   }
   o.devices.fenced(now);
+  o.launcher.runs.fenced(now);
   o.inbound.disableAll(now);
   o.connections.secretsLost();
 }
@@ -1031,7 +1044,7 @@ export interface RestoreDoorNeeds extends Pick<DoorUnits, "door" | "quiet" | "sy
   readonly grants: { revokeAll(now: number): string[] };
   readonly inbound: Pick<Inbound, "disableAll">;
   readonly keys: Pick<Keys, "ids" | "revoked">;
-  readonly launcher: Pick<Launcher, "endAll">;
+  readonly launcher: Pick<Launcher, "endAll"> & { readonly runs: Pick<Runs, "fenced"> };
   readonly ledger: { restored(): void; removeKeyAgents(client: string, now: number): unknown };
   readonly relay: Pick<Relay, "closeAll">;
   readonly link: Pick<DeviceLink, "closeAll">;

@@ -563,6 +563,36 @@ describe("the schedules the settle's hold left (migration 54)", () => {
       { agent: "main", client: "", source: "claude-code", credential: "vendor_login",
         place: "sandbox", kind: null, reset: null, at: 100 }]);
   });
+
+  it("keep a key's limit to the reset and refusal of the runs whose limit holds it, as a " +
+     "settle merges them: a later upstream refusal moves neither", async () => {
+    const { stub } = await ownerObject();
+    const now = Math.floor(Date.now() / 1000);
+    const limits = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
+      const sql = state.storage.sql;
+      olderObject(state, 53);
+      // A key's account refused at 100 to three hours off, then an upstream provider at 200
+      // to three days off: each run's refused model call on record.
+      for (const [n, settled, reset, limit] of [[1, 100, now + 3 * 3_600, "account"],
+                                                [2, 200, now + 3 * 86_400, "upstream"]] as const) {
+        sql.exec("INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
+                 "initiator, unattended, created_at, settled_at, code, vendor_reset) VALUES " +
+                 "(?, 'main', ?, 'pi', 'api_key', 'sandbox', 'failed', 'schedule', 1, 0, ?, " +
+                 "'vendor_limit', ?)", `run_${String(n).repeat(32)}`,
+                 `cnv_${String(n).repeat(31)}`, settled, reset);
+        sql.exec("INSERT INTO egress_reservations (id, lease_id, epoch, run, token, source, " +
+                 "charge, max_output_tokens, est_tokens, est_cost, tokens, cost, day, month, " +
+                 "connection_id, method, path, generation, opened_at, state, outcome, status, " +
+                 "settled_at, limit_class) VALUES (?, ?, 1, ?, ?, 'anthropic', 'failed', 1, 1, " +
+                 "1, 0, 0, 'd:1', 'm:1', ?, 'POST', '/x', 1, 0, 'settled', 'complete', 429, 1, ?)",
+                 String(n).repeat(32), "l".repeat(32), `run_${String(n).repeat(32)}`,
+                 "t".repeat(64), "c".repeat(25), limit);
+      }
+      migrate(state.storage, MIGRATIONS, LOCK);
+      return sql.exec("SELECT source, kind, reset, at FROM vendor_limits").toArray();
+    });
+    expect(limits).toEqual([{ source: "pi", kind: "account", reset: now + 3 * 3_600, at: 100 }]);
+  });
 });
 
 describe("an agent's runs given a model it does not name", () => {

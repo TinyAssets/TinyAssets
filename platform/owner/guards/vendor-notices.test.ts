@@ -8,8 +8,13 @@
  * string, so an alias of the method, a `.call` or an element access by its name is found as
  * a call is. A member of the store or the run host computed from anything but a literal (an
  * expression named `notices`, `#notices` or `#host`, as the owner's sources reach them) is
- * refused, so no name built from pieces reaches either. What it cannot see: the guard reads
- * syntax, not types, so a store or host held under another name and then computed passes it.
+ * refused, so no name built from pieces reaches either. And the notice is told from the limits'
+ * rows alone, so every row is written and ended where it is told again: text naming the table
+ * `vendor_limits` is written only in `Runs.#atLimit` (the read), `Runs.#keep` (the one writer)
+ * and `Runs.#end` (the one ender, which tells each subject again), beside the migrations and
+ * restore's load list, which names it alone. What it cannot see: the guard reads syntax, not
+ * types, so a store or host held under another name and then computed passes it, as does a
+ * table name built from pieces.
  */
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -31,6 +36,14 @@ const ALLOWED: Readonly<Record<string, readonly { file: string; in: string }[]>>
                         in: "MethodDeclaration Launcher.noticeVendorLimit" },
                       { file: "owner/src/runs.ts", in: "MethodDeclaration Runs.#letGo" }],
 };
+
+/** The members a text naming the limits' table may be written in, as `within` names them. */
+const TABLE_ALLOWED: ReadonlySet<string> = new Set([
+  "MethodDeclaration Runs.#atLimit", "MethodDeclaration Runs.#keep",
+  "MethodDeclaration Runs.#end"]);
+
+/** The table whose rows the notice is told from. */
+const TABLE = /\bvendor_limits\b/;
 
 /** The members a name is placed in, each by its exact syntax kind. */
 const MEMBERS = new Set([ts.SyntaxKind.MethodDeclaration, ts.SyntaxKind.MethodSignature,
@@ -87,6 +100,13 @@ function strays(fileName: string, source: string): string[] {
         && !allowed.some((one) => one.file === fileName && within(node) === one.in)) {
       report(node, `${name} written outside its one caller`);
     }
+    const text = ts.isStringLiteralLike(node) || ts.isTemplateHead(node)
+      || ts.isTemplateMiddle(node) || ts.isTemplateTail(node) ? node.text : undefined;
+    if (text !== undefined && TABLE.test(text) && fileName !== "owner/src/schema.ts"
+        && !(fileName === "owner/src/restore.ts" && text === "vendor_limits")
+        && !(fileName === "owner/src/runs.ts" && TABLE_ALLOWED.has(within(node) ?? ""))) {
+      report(node, "vendor_limits written outside Runs.#atLimit, #keep and #end");
+    }
     if (ts.isElementAccessExpression(node) && !ts.isStringLiteralLike(node.argumentExpression)
         && !ts.isNumericLiteral(node.argumentExpression)) {
       const of = holder(node.expression);
@@ -101,12 +121,28 @@ function strays(fileName: string, source: string): string[] {
 }
 
 describe("the one way to a vendor's limit's notice", () => {
-  it("is Notices.limitNotice, named by the host's noticeVendorLimit, named by Runs.#letGo",
+  it("is Notices.limitNotice, named by the host's noticeVendorLimit, named by Runs.#letGo, " +
+     "told from rows kept only by Runs.#keep and ended only by Runs.#end",
      () => {
     const problems = [...workerSources()]
       .filter(([fileName]) => fileName.startsWith("owner/src/"))
       .flatMap(([fileName, source]) => strays(fileName, source));
     expect(problems).toEqual([]);
+  });
+
+  it("finds a write or end of a limit's row outside #keep and #end", () => {
+    const runs = "class Runs {\n  #end(now, where) {\n" +
+      "    this.#sql.exec(`DELETE FROM vendor_limits WHERE ${where}`);\n  }\n" +
+      "  endClient(client) {\n" +
+      "    this.#sql.exec(\"DELETE FROM vendor_limits WHERE client = ?\", client);\n" +
+      "    this.#sql.exec(`DELETE FROM ${t} WHERE x IN (SELECT y FROM vendor_limits)`);\n  }\n}\n";
+    expect(strays("owner/src/runs.ts", runs)).toEqual([
+      "owner/src/runs.ts:6: vendor_limits written outside Runs.#atLimit, #keep and #end",
+      "owner/src/runs.ts:7: vendor_limits written outside Runs.#atLimit, #keep and #end"]);
+    const restore = "const LOADS = [{ table: \"vendor_limits\" }];\n" +
+      "sql.exec(\"DELETE FROM vendor_limits\");\n";
+    expect(strays("owner/src/restore.ts", restore)).toEqual([
+      "owner/src/restore.ts:2: vendor_limits written outside Runs.#atLimit, #keep and #end"]);
   });
 
   it("finds a stray however it is spelled", () => {

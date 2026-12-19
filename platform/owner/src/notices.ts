@@ -164,10 +164,11 @@ export class Notices {
    * The notice of a vendor's limit on `subject` (`Runs` `vendorSubject`'s: an agent, its
    * authority, an engine and a credential), the one way such a notice is kept or let go
    * (every other way refuses its type, `general`): `detail`, which starts with `subject`,
-   * kept as its one notice, `said` beside it, the subject's others let go and a repeat
+   * kept as its one notice, `said` beside it, the subject's others let go and a change
    * newest, dated now, as `once` keeps one; or, with none, the subject's notice let go.
-   * Whether to is its one caller's to decide (`Runs.#letGo`). Writes only when there is
-   * one to keep or let go.
+   * Whether to is its one caller's to decide (`Runs.#letGo`), which tells again at every end
+   * of a limit, so writes only what changes: the same words and reset standing alone keep
+   * their date, and with none to let go nothing is written.
    */
   limitNotice(subject: string, detail: string | null, said: string | null, at: number): void {
     if (detail !== null && !detail.startsWith(subject)) {
@@ -177,7 +178,12 @@ export class Notices {
     const of = "FROM owner_notices WHERE type = ? AND substr(detail, 1, ?) = ?";
     const args = [cutType, [...cutSubject].length, cutSubject] as const;
     const sql = this.#storage.sql;
-    if (detail === null && sql.exec(`SELECT 1 ${of}`, ...args).toArray().length === 0) {
+    const standing = sql.exec<{ detail: string; said: string | null }>(
+      `SELECT detail, said ${of}`, ...args).toArray();
+    const same = detail === null ? standing.length === 0 : standing.length === 1
+      && standing[0]!.detail === kept(VENDOR_LIMIT, detail)[1]
+      && standing[0]!.said === (said === null ? null : cut(said));
+    if (same) {
       return;
     }
     this.#storage.transactionSync(() => {

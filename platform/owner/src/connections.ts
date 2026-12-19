@@ -1113,6 +1113,15 @@ export class Connections {
              provider: row.provider, models: this.#runnable(row).map(([model]) => model) };
   }
 
+  /**
+   * The engines connection `id`'s source feeds (its record's `engines`), whose vendors' limits
+   * on a key its revoke ends (`Runs.keyRevoked`); none for no such connection or source.
+   */
+  enginesOf(id: string): readonly string[] {
+    const row = this.#row(id);
+    return row === undefined ? [] : bundledSources().get(row.source)?.engines ?? [];
+  }
+
   /** The active connections the sandbox may reach, oldest first, each with its scope. */
   egressible(): readonly { readonly connection: string; readonly provider: string;
                           readonly egress: EgressScope }[] {
@@ -1821,7 +1830,7 @@ export interface ConnectionsDoorNeeds extends Pick<DoorUnits, "door" | "synced">
   readonly notices: Pick<Notices, "types">;
   readonly egress: Pick<Egress, "end" | "refusedOf">;
   readonly doorbell: Pick<Doorbell, "reseal">;
-  readonly runs: Pick<Runs, "limitOf" | "resetOf">;
+  readonly runs: Pick<Runs, "limitOf" | "resetOf" | "keyRevoked">;
 }
 //
 // Each door is the owner's own, in its live session: an outside client's call carries
@@ -1845,8 +1854,14 @@ export const connectionsDoors = Object.freeze({
    */
   async connectionRevoke(o: ConnectionsDoorNeeds, door: Door<ConnectionRequest>):
       Promise<{ connection: string; revoked: boolean; provider_revoke: boolean }> {
-    const revoked = await o.synced(() => door.within(() =>
-      o.connections.revoke(door.request, clock())));
+    // In its unit, the vendors' limits on the key its revoke ends, their notices with them.
+    const revoked = await o.synced(() => door.within(() => {
+      const ended = o.connections.revoke(door.request, clock());
+      if (ended.revoked) {
+        o.runs.keyRevoked(o.connections.enginesOf(ended.connection), clock());
+      }
+      return ended;
+    }));
     await o.door(() => o.egress.end("connection",
                                             (live) => live.connection === revoked.connection));
     return revoked;
