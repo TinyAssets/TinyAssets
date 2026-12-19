@@ -185,7 +185,7 @@ export interface DoorRequests {
   readonly devicePair: {
     readonly name: string;
     readonly os: string;
-    readonly key: string;
+    readonly key?: string;
     readonly helper?: boolean;
     readonly replaces?: string;
   };
@@ -583,6 +583,7 @@ export interface UnreadAnswers {
   readonly agentSubmit: { readonly result: string | null };
   readonly agentCancel: { readonly result?: string | null } & object;
   readonly keyMint: { readonly scopes: readonly (string | number | boolean | object | null)[] };
+  readonly devicePair: { readonly expires_at: number };
   readonly toolProfile: { readonly profile: string };
   readonly fileRead: {
     readonly chunks?: readonly (string | number | boolean | object | null)[];

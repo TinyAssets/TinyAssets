@@ -50,8 +50,8 @@ describe("a device's pairing", () => {
   it("names a key its device holds, and is claimed only by that key's proof, whatever its " +
      "state, so a copy of its code claims nothing", async () => {
     const r = await rig();
-    expect((await failure(() => r.stub.devicePair(r.bind(null), { name: "Desk", os: "linux" } as
-      never))).message).toMatch(/key is required/);
+    expect((await failure(() => r.stub.devicePair(r.bind(null), { name: "Desk", os: "linux" })))
+      .message).toMatch(/^a pairing's key is/);
     expect((await failure(() => r.stub.devicePair(r.bind(null), { name: "Desk", os: "linux",
                                                                   key: "not-a-key" }))).message)
       .toMatch(/^a pairing's key is/);

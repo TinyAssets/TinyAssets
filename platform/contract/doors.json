@@ -942,17 +942,20 @@
       "door": "devicePair", "class": "work", "capability": null,
       "args": {
         "refused": "invalid device request",
-        "required": {
-          "name": { "type": "string" }, "os": { "type": "string" }, "key": { "type": "string" }
+        "required": { "name": { "type": "string" }, "os": { "type": "string" } },
+        "optional": {
+          "key": { "type": "string" }, "helper": { "type": "boolean" },
+          "replaces": { "type": "string" }
         },
-        "optional": { "helper": { "type": "boolean" }, "replaces": { "type": "string" } }
+        "dropped": ["helper_key"]
       },
       "answer": {
         "required": {
           "device_code": { "type": "string" }, "user_code": { "type": "string" },
-          "interval": { "type": "integer" }
+          "expires_at": { "type": "integer" }, "interval": { "type": "integer" }
         },
-        "optional": {}
+        "optional": {},
+        "unread": ["expires_at"]
       }
     },
     {

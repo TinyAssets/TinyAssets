@@ -603,8 +603,12 @@ function close(connection: Connection, kind: DeviceCloseKind): void {
 export interface PairRequest {
   readonly name: string;
   readonly os: string;
-  /** The public half of the key its device holds, whose proof claims it (`PAIRING_KEY`). */
-  readonly key: string;
+  /**
+   * The public half of the key its device holds, whose proof claims it (`PAIRING_KEY`): one
+   * with none is refused. Optional in the door's table only while the stage may serve the
+   * doors' version before, which hands none.
+   */
+  readonly key?: string;
   /** Whether `key` is its protected install's helper's, which then claims it. */
   readonly helper?: boolean;
   /** The device this pairing replaces once claimed (its helper's), revoked then. */
@@ -742,13 +746,15 @@ export const devicesDoors = Object.freeze({
    * hash is kept), and the user code the device shows and the owner answers. Both once.
    */
   devicePair(o: DevicesDoorNeeds, { r }: Call<PairRequest>):
-      { device_code: string; user_code: string; interval: number } {
+      { device_code: string; user_code: string; expires_at: number; interval: number } {
     const name = deviceName(r["name"]);
     const os = osOf(r["os"]);
     const held = pairingKeyOf(o.devices, os, r["key"], r["helper"], r["replaces"]);
     const minted = mintToken(o.env.ROUTING_KEYRING, "pair", o.owner(), ROW_LIVED);
     const user = o.devices.pair(minted.hash, name, os, Math.floor(clock()), held);
-    return { device_code: minted.token, user_code: shownUserCode(user),
+    // `expires_at` is the code's expiry as minted, none of its own (`ROW_LIVED`), answered
+    // only while the stage may serve the doors' version before, which reads it (`unread`).
+    return { device_code: minted.token, user_code: shownUserCode(user), expires_at: ROW_LIVED,
              interval: PAIR_INTERVAL_S };
   },
   /** The owner's devices, each present or not, and the pairings not claimed. */

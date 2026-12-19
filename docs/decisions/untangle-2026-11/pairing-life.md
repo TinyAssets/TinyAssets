@@ -67,7 +67,17 @@ The research is `ta-work/untangle/pairing-life.research.md`.
    - `LINK_PING_S` moved from the no-cap table to a technical-ceiling row. A linked device
      already pings at that cadence, and RFC 8628 sets no ceiling.
    - `desktop-pairing.md` now says the poll ends only by an answer or the owner's cancel.
-6. **Rows rewritten.**
+6. **Deploy order (`deploy/guards/handed.test.ts`).** The owner deploys before the doors, so
+   for one release the owner still takes what the doors' version before hands, and still
+   answers what it reads.
+   - `devicePair`'s `key` is optional in `contract/doors.json`. The handler still refuses a
+     pairing with no key, so a pairing asked through the old doors during the deploy fails,
+     and says why.
+   - `helper_key` is `dropped`: it is taken and left out.
+   - The answer keeps `expires_at`, marked `unread`. Its value is `ROW_LIVED`, the code's
+     expiry as minted. The new doors never forward it.
+   - Owed below.
+7. **Rows rewritten.**
    - The `PAIR_S` row is gone.
    - The `MAX_PAIRINGS` row now says the oldest gives way, and the `MAX_DEVICES` row says a
      claim is refused.
@@ -104,4 +114,8 @@ list.
 
 ## Owed
 
-None. The `limits` row of `docs/commitments.md` stays owed on the other limits lines.
+- [ ] live: once the stage serves no doors version before this PR, take out `devicePair`'s
+  `expires_at` and its `dropped` `helper_key`, and require its `key` (`contract/doors.json`,
+  `owner/src/devices.ts` `PairRequest` and `devicePair`), as `deploy/handed.ts` says.
+
+The `limits` row of `docs/commitments.md` stays owed on the other limits lines.
