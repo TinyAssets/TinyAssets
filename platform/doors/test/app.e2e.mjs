@@ -731,6 +731,34 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   assert.equal(cut, `The first half (${unfinished})`);
   assert.ok((await page.locator("main").innerText())
     .includes(`Failed in your TinyAssets sandbox, with pi (${capped.model}): ${unfinished}`));
+  // A run whose runner was lost after part of its answer came settles `unknown` (`lost`,
+  // `owner/src/runs.ts` `lost`): what it gave is said, and after it why it is not known
+  // whole. Its lease lapses only after `LEASE_TTL_S`, so its status is answered as the owner
+  // settles it then, with its reason (`LOST_WHY.lease`); then the run is ended for real.
+  await page.getByPlaceholder(talkTo("helper")).fill("and lost");
+  await page.getByRole("button", { name: "Send" }).click();
+  const gone = await startBeyond([start.run, again.run, third.run, silent.run, capped.run]);
+  await report(gone, { frames: [{ seq: 1, at: 1, event: { type: "message_end",
+    message: { role: "assistant", stopReason: "stop", content: "Half of it" } } }] });
+  const lapsed = "its sandbox's lease lapsed: no report from its sandbox was taken within the " +
+    "lease's life";
+  // The list carries no run's result: a lost run's status keeps what its batches read.
+  const lost = async (route) => {
+    const { run_id: id } = route.request().postDataJSON();
+    const { body: { runs } } = await api("runs");
+    await route.fulfill({ json: { ...runs.find((run) => run.run_id === id),
+                                  state: "unknown", code: "lost", error: lapsed,
+                                  result: "Half of it" } });
+  };
+  await page.route("**/app/api/agent/status", lost);
+  try {
+    await page.locator(".said.agent", { hasText: lapsed }).waitFor();
+    assert.equal(await page.locator(".said.agent").last().textContent(),
+                 `Half of it (${lapsed})`);
+  } finally {
+    await page.unroute("**/app/api/agent/status", lost);
+    await report(gone, { frames: [], end: { exit_code: 0 } });
+  }
 });
 
 /** pi's final message, as its `--mode json` prints it: the answer a run that is done gives. */

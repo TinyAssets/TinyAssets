@@ -3,10 +3,14 @@
 #6129 failed a run that answered nothing (`no_answer`); an answer the model's output cap
 stopped, or a stream cut before its end, still settled `succeeded` with the head of it. This
 branch fails such a run `unfinished`, from a word each engine's record names as data. Which
-engines' cap stops now fail: pi's (`length`, newly) and Claude Code's and Codex's (by their
-error matchers, as before), and Gemini's when it gave no text (its error, as before). A
-cut stream fails for every engine. Gemini's cap stop after text still settles `succeeded`
-with its head: its CLI prints no sign of it but in its telemetry file (owed below).
+engines' cap stops now fail: pi's (`length`, newly), Codex's (its error matcher, as before),
+Claude Code's once its continuations are spent (its error matcher, as before), and Gemini's
+when it gave no text (its error, as before). A cut stream fails for every engine. Two still
+settle `succeeded` with part of the answer, both owed below: Claude Code's, when a
+continuation after `max_tokens` ends the turn, with its last segment alone, the answer's
+start lost (`untangle/claude-cap-continuation`); and Gemini's cap stop after text, with its
+head, since its CLI prints no sign of it but in its telemetry file
+(`untangle/gemini-cap-signal`).
 
 ## Found
 
@@ -75,8 +79,9 @@ with its head: its CLI prints no sign of it but in its telemetry file (owed belo
    covers every cut stream and every cap stop an engine's stdout tells.
 3. **`unfinished` is kept on the run** (migration 58, its capture triggers and the export's
    column), since batches settle one at a time; `ending` fails such a run `unfinished`
-   after `no_answer`, and a deferred stop still stands. The app says a failed run's answer
-   with why it failed after it (`RUN_ENDED`), never as if it were whole.
+   after `no_answer`, and a deferred stop still stands. The app says the answer of a run
+   that did not succeed (failed, or `unknown`) with why after it (`RUN_ENDED`), never as if
+   it were whole.
 4. **The checker's kinds are `EngineEvents`' keys.** `check.ts` listed them apart from the
    type it casts the record to, so a kind the type gained could go unchecked; the list is
    now held to the type (`satisfies`), and the typecheck refuses one missing or extra.

@@ -1088,10 +1088,11 @@ async function agent(name) {
     talk.run = run;
     if (["succeeded", "failed", "unknown"].includes(run.state)
         && !["succeeded", "failed", "unknown"].includes(was)) {
-      // A failed run's answer is said with why it failed after it, never as if it were whole.
+      // The answer of a run that did not succeed (failed, or `unknown`: its end not known) is
+      // said with why after it, never as if it were whole.
       const why = runWhy(run) ?? w`the run ${run.state}`;
       talk.said.push(["agent", run.result === null ? [w`(`, why, w`)`]
-        : run.state === "failed" ? [run.result, w` (`, why, w`)`] : run.result]);
+        : run.state !== "succeeded" ? [run.result, w` (`, why, w`)`] : run.result]);
       showSaid();
     }
     showRun();
