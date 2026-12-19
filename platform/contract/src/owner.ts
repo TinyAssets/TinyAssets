@@ -183,10 +183,10 @@ export interface ProbedRun {
 }
 
 /**
- * Whose limit a run's vendor refused its calls for, as its egress door settled them
- * (`owner/src/egress.ts` `limitOf`): the account's where any refused call says so; else
- * `unknown` where any states none (another vendor's, an unmapped value, a gateway before
- * `limit_class`); else an upstream provider's.
+ * Whose limit a run's vendor refused its calls for, as its egress door settled them, kept
+ * on the run (`owner/src/runs.ts` `whoseLimit`): the account's where any refused call says
+ * so; else `unknown` where any states none (another vendor's, an unmapped value, a gateway
+ * before `limit_class`); else an upstream provider's.
  */
 export type RunLimit = VendorLimit | "unknown";
 

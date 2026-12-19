@@ -2983,7 +2983,8 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   // exported, so it is logged as the rest are. `device_pairings` holds each pairing in flight until its
   // device claims it or it lapses: the SHA-256 of its device code's secret, its user code,
   // what the device names itself, the owner's answer, and its poll's last time and interval.
-  // A pairing is never exported: it is a code in flight, gone in `PAIR_S`.
+  // A pairing is never exported: it is a code in flight, which a restored owner asks again
+  // (its life since migration 54 its row's, no fixed one).
   Object.freeze([
     "CREATE TABLE devices (key_id TEXT PRIMARY KEY CHECK (length(key_id) = 16 AND key_id " +
       "NOT GLOB '*[^0-9a-f]*'), name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80), " +
@@ -3958,6 +3959,302 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
       "'{\"t\":\"wide\"}'); END",
   ]),
+  // 53 (`inbound.ts`; `untangle-2026-11/inbound-agent-width.md`): an inbound binding's agent
+  // is an agent id by its one definition (`contract/src/text.ts` `AGENT_ID`) alone, so its
+  // column names no width of its own: the 64 it held goes (the founder's answer of 2026-12-19,
+  // `limits-guard.md`). SQLite changes no CHECK in place, so the table is made again as 51
+  // made `outside_agents`: its capture triggers dropped first, since a rename rewrites their
+  // references, the rows copied with none of them firing, then each made again as it stood.
+  // Exported, so held to a reason, though a generation's lines are the same either side.
+  Object.freeze([
+    "DROP TRIGGER inbound_bindings_logged_insert",
+    "DROP TRIGGER inbound_bindings_logged_update",
+    "DROP TRIGGER inbound_bindings_logged_delete",
+    "ALTER TABLE inbound_bindings RENAME TO inbound_bindings_old",
+    "CREATE TABLE inbound_bindings (binding_id TEXT PRIMARY KEY CHECK (length(binding_id) = 32), " +
+      "kind TEXT NOT NULL CHECK (kind IN ('capability', 'shared')), agent TEXT NOT NULL, enabled " +
+      "INTEGER NOT NULL CHECK (enabled IN (0, 1)), revision INTEGER NOT NULL CHECK (revision >= " +
+      "1), route TEXT NOT NULL UNIQUE CHECK (length(route) <= 160), profile TEXT CHECK (profile " +
+      "IS NULL OR length(profile) <= 1024), secret TEXT CHECK (secret IS NULL OR length(secret) " +
+      "<= 4096), failures TEXT NOT NULL DEFAULT '[]' CHECK (length(failures) <= 64), tripped " +
+      "INTEGER NOT NULL DEFAULT 0 CHECK (tripped IN (0, 1)), created_at INTEGER NOT NULL, " +
+      "changed_at INTEGER NOT NULL)",
+    "INSERT INTO inbound_bindings (binding_id, kind, agent, enabled, revision, route, profile, " +
+      "secret, failures, tripped, created_at, changed_at) SELECT binding_id, kind, agent, " +
+      "enabled, revision, route, profile, secret, failures, tripped, created_at, changed_at FROM " +
+      "inbound_bindings_old",
+    "DROP TABLE inbound_bindings_old",
+    "CREATE TRIGGER inbound_bindings_logged_insert AFTER INSERT ON inbound_bindings WHEN (SELECT " +
+      "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'row', 'table', 'inbound_bindings', 'row', " +
+      "json_object('binding_id', NEW.binding_id, 'kind', NEW.kind, 'agent', NEW.agent, " +
+      "'enabled', NEW.enabled, 'revision', NEW.revision, 'profile', NEW.profile, 'failures', " +
+      "NEW.failures, 'tripped', NEW.tripped, 'created_at', NEW.created_at, 'changed_at', " +
+      "NEW.changed_at)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT " +
+      "bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, overflow = 1 " +
+      "WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = " +
+      "log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER inbound_bindings_logged_update AFTER UPDATE ON inbound_bindings WHEN (SELECT " +
+      "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'gone', 'table', 'inbound_bindings', 'key', " +
+      "json_array(OLD.binding_id)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND " +
+      "(SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.binding_id IS NEW.binding_id); " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 " +
+      "THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', " +
+      "'inbound_bindings', 'row', json_object('binding_id', NEW.binding_id, 'kind', NEW.kind, " +
+      "'agent', NEW.agent, 'enabled', NEW.enabled, 'revision', NEW.revision, 'profile', " +
+      "NEW.profile, 'failures', NEW.failures, 'tripped', NEW.tripped, 'created_at', " +
+      "NEW.created_at, 'changed_at', NEW.changed_at)) AS image) WHERE (SELECT capturing FROM " +
+      "log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET " +
+      "capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line " +
+      "FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER inbound_bindings_logged_delete AFTER DELETE ON inbound_bindings WHEN (SELECT " +
+      "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'gone', 'table', 'inbound_bindings', 'key', " +
+      "json_array(OLD.binding_id)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND " +
+      "(SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, " +
+      "overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log " +
+      "WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+  ]),
+  // 54 (`devices.ts`; `untangle-2026-11/pairing-life.md`): a pairing's life is its row's, no
+  // fixed one, and every pairing names the key its device holds, whose proof claims it, the
+  // helper's (`helper` 1) or the app's own for that pairing. Its rowid is the order pairings
+  // were asked in, which a second's `created_at` cannot tell apart, so the oldest gives way past
+  // `MAX_PAIRINGS`. The table is never exported, so it is made again empty: a pairing in flight
+  // at the migration is gone, its device hearing `expired_token`, and its owner pairs it again.
+  Object.freeze([
+    "DROP TABLE device_pairings",
+    "CREATE TABLE device_pairings (code TEXT PRIMARY KEY CHECK (length(code) = 64 AND code " +
+      "NOT GLOB '*[^0-9a-f]*'), user_code TEXT NOT NULL UNIQUE CHECK (length(user_code) = 8 " +
+      "AND user_code NOT GLOB '*[^BCDFGHJKLMNPQRSTVWXZ]*'), name TEXT NOT NULL CHECK " +
+      "(length(name) BETWEEN 1 AND 80), os TEXT NOT NULL CHECK (os IN ('macos', " +
+      "'windows', 'linux')), state TEXT NOT NULL CHECK (state IN ('pending', 'approved', " +
+      "'denied')), created_at INTEGER NOT NULL, polled_at REAL, interval INTEGER NOT NULL " +
+      "CHECK (interval >= 1), key TEXT NOT NULL CHECK (length(key) = 43 AND key NOT GLOB " +
+      "'*[^A-Za-z0-9_-]*'), helper INTEGER NOT NULL CHECK (helper IN (0, 1)), replaces TEXT " +
+      "CHECK (replaces IS NULL OR (length(replaces) = 16 AND replaces NOT GLOB " +
+      "'*[^0-9a-f]*')))",
+  ]),
+  // 55 (`runs.ts`; `untangle-2026-11/vendor-limit-move-2.md`): a schedule the vendor's limit
+  // holds is decided at each fire (`Runs.held`), no longer at the settle that brought the
+  // limit, so every cron that settle's hold stopped or moved (its last error the hold's fixed
+  // text, `VENDOR_HELD` as it was written) is due since it was made, and its next fire decides
+  // it. A one-off one it moved keeps its time, as the fire's hold would move it. Whose limit
+  // a run's vendor refused its model calls for is kept on the run (`vendor_limit`,
+  // `Runs.vendorRefused`), each run's from its refused model calls' receipts (`charge` set:
+  // never a connector's call or a free read); its table is exported, so its capture triggers
+  // image the column. And each limit that stands is a row of its own (`vendor_limits`, one an
+  // agent, authority, source, credential and place), which the fire's hold and the notice
+  // read, so no prune of runs or receipts ends one: each from the refused runs that stand now,
+  // as `Runs.#atLimit` read them, and the live ones whose batch reported the limit (code
+  // `vendor_limit`; their settle keeps none, `Runs.#limited` keeping it at the report, and a
+  // live run's time is its last batch's), whose limit by `whoseLimit`'s order, and its reset and
+  // refusal the latest of the runs whose limit holds the source where any does, else of all,
+  // as `standing` merges them (`limitHolds`: a sign-in's, or a key's account or unknown one).
+  // It is exported (`export.ts`), so its capture triggers are made after its rows, as
+  // migrations 51 and 53 make theirs, and a restore keeps every limit its fence does not end.
+  // A limit's notice is keyed by its engine's id, no longer by the name its record gave it
+  // (`vendorSubject`), so each told before is let go here, as no end of its limit reaches its
+  // old key; its source's next refusal tells it again.
+  Object.freeze([
+    "UPDATE run_schedules SET next_at = created_at WHERE trigger = 'cron' AND last_error = " +
+      "'vendor_limit: the vendor refused one of this agent''s runs for its own rate limit, " +
+      "quota or billing; its schedules wait for the vendor'",
+    "DELETE FROM owner_notices WHERE type = 'vendor_limit'",
+    "ALTER TABLE runs ADD COLUMN vendor_limit TEXT CHECK (vendor_limit IS NULL OR " +
+      "vendor_limit IN ('account', 'unknown', 'upstream'))",
+    "DROP TRIGGER runs_logged_insert",
+    "DROP TRIGGER runs_logged_update",
+    "CREATE TRIGGER runs_logged_insert AFTER INSERT ON runs WHEN (SELECT capturing FROM " +
+      "log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image " +
+      "AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT " +
+      "json_object('t', 'row', 'table', 'runs', 'row', json_object('seq', NEW.seq, 'id', " +
+      "NEW.id, 'agent', NEW.agent, 'conversation', NEW.conversation, 'source', NEW.source, " +
+      "'credential', NEW.credential, 'place', NEW.place, 'model', NEW.model, 'state', " +
+      "NEW.state, 'initiator', NEW.initiator, 'client', NEW.client, 'stamp', NEW.stamp, " +
+      "'request', NEW.request, 'unattended', NEW.unattended, 'mail', NEW.mail, " +
+      "'cancel_requested', NEW.cancel_requested, 'requests', NEW.requests, 'tokens', " +
+      "NEW.tokens, 'cost', NEW.cost, 'last_seq', NEW.last_seq, 'result', NEW.result, " +
+      "'result_cut', NEW.result_cut, 'error', NEW.error, 'code', NEW.code, 'exit_code', " +
+      "NEW.exit_code, 'created_at', NEW.created_at, 'started_at', NEW.started_at, " +
+      "'settled_at', NEW.settled_at, 'epoch', NEW.epoch, 'beat_at', NEW.beat_at, 'sandbox_ms', " +
+      "NEW.sandbox_ms, 'held', NEW.held, 'vendor_reset', NEW.vendor_reset, 'moved', " +
+      "NEW.moved, 'vendor_limit', NEW.vendor_limit)) AS image) WHERE " +
+      "(SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= " +
+      "71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
+      "'{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER runs_logged_update AFTER UPDATE ON runs WHEN (SELECT capturing FROM " +
+      "log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image " +
+      "AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT " +
+      "json_object('t', 'gone', 'table', 'runs', 'key', json_array(OLD.seq)) AS image) WHERE " +
+      "(SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 " +
+      "AND NOT (OLD.seq IS NEW.seq); INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'row', 'table', 'runs', 'row', json_object('seq', NEW.seq, " +
+      "'id', NEW.id, 'agent', NEW.agent, 'conversation', NEW.conversation, 'source', " +
+      "NEW.source, 'credential', NEW.credential, 'place', NEW.place, 'model', NEW.model, " +
+      "'state', NEW.state, 'initiator', NEW.initiator, 'client', NEW.client, 'stamp', " +
+      "NEW.stamp, 'request', NEW.request, 'unattended', NEW.unattended, 'mail', NEW.mail, " +
+      "'cancel_requested', NEW.cancel_requested, 'requests', NEW.requests, 'tokens', " +
+      "NEW.tokens, 'cost', NEW.cost, 'last_seq', NEW.last_seq, 'result', NEW.result, " +
+      "'result_cut', NEW.result_cut, 'error', NEW.error, 'code', NEW.code, 'exit_code', " +
+      "NEW.exit_code, 'created_at', NEW.created_at, 'started_at', NEW.started_at, " +
+      "'settled_at', NEW.settled_at, 'epoch', NEW.epoch, 'beat_at', NEW.beat_at, 'sandbox_ms', " +
+      "NEW.sandbox_ms, 'held', NEW.held, 'vendor_reset', NEW.vendor_reset, 'moved', " +
+      "NEW.moved, 'vendor_limit', NEW.vendor_limit)) AS image) WHERE " +
+      "(SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= " +
+      "71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
+      "'{\"t\":\"wide\"}'); END",
+    "UPDATE runs SET vendor_limit = (SELECT CASE WHEN SUM(limit_class = 'account') > 0 THEN " +
+      "'account' WHEN SUM(limit_class IS NULL) > 0 THEN 'unknown' ELSE 'upstream' END FROM " +
+      "egress_reservations WHERE run = runs.id AND state = 'settled' AND charge IS NOT NULL " +
+      "AND (status < 200 OR status > 299)) WHERE id IN (SELECT run FROM egress_reservations " +
+      "WHERE state = 'settled' AND charge IS NOT NULL AND (status < 200 OR status > 299))",
+    "CREATE TABLE vendor_limits (agent TEXT NOT NULL CHECK (length(agent) BETWEEN 1 AND 128), " +
+      "client TEXT NOT NULL CHECK (client = '' OR length(client) = 64), " +
+      "source TEXT NOT NULL CHECK (length(source) BETWEEN 1 AND 64), " +
+      "credential TEXT NOT NULL CHECK (credential IN ('vendor_login', 'api_key')), " +
+      "place TEXT NOT NULL CHECK (length(place) <= 160 AND place <> ''), " +
+      "kind TEXT CHECK (kind IS NULL OR kind IN ('account', 'unknown', 'upstream')), " +
+      "reset REAL, at REAL NOT NULL, " +
+      "PRIMARY KEY (agent, client, source, credential, place)) WITHOUT ROWID",
+    "INSERT INTO vendor_limits (agent, client, source, credential, place, kind, reset, at) " +
+      "SELECT agent, coalesce(client, ''), source, credential, place, CASE WHEN " +
+      "SUM(vendor_limit = 'account') > 0 THEN 'account' WHEN SUM(vendor_limit = 'unknown') > 0 " +
+      "THEN 'unknown' WHEN SUM(vendor_limit = 'upstream') > 0 THEN 'upstream' END, " +
+      "CASE WHEN SUM(credential = 'vendor_login' OR vendor_limit IN ('account', 'unknown')) " +
+      "> 0 THEN MAX(CASE WHEN credential = 'vendor_login' OR vendor_limit IN ('account', " +
+      "'unknown') THEN vendor_reset END) ELSE MAX(vendor_reset) END, CASE WHEN " +
+      "SUM(credential = 'vendor_login' OR vendor_limit IN ('account', 'unknown')) > 0 THEN " +
+      "MAX(CASE WHEN credential = 'vendor_login' OR vendor_limit IN ('account', 'unknown') " +
+      "THEN t END) ELSE MAX(t) END FROM (SELECT *, coalesce(settled_at, beat_at, created_at) " +
+      "AS t FROM runs WHERE code = 'vendor_limit' AND state IN ('failed', 'queued', " +
+      "'running', 'away')) AS r WHERE source IS NOT NULL AND credential IS NOT NULL AND place " +
+      "IS NOT NULL AND (vendor_reset IS NULL OR vendor_reset > unixepoch('subsec')) AND NOT " +
+      "EXISTS (SELECT 1 FROM runs AS s WHERE s.agent = r.agent AND s.client IS r.client AND " +
+      "s.source = r.source AND s.credential = r.credential AND s.place = r.place AND " +
+      "s.state = 'succeeded' AND s.settled_at >= r.t) " +
+      "GROUP BY agent, coalesce(client, ''), source, credential, place",
+    "CREATE TRIGGER vendor_limits_logged_insert AFTER INSERT ON vendor_limits WHEN (SELECT " +
+      "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'row', 'table', 'vendor_limits', 'row', json_object('agent', " +
+      "NEW.agent, 'client', NEW.client, 'source', NEW.source, 'credential', NEW.credential, " +
+      "'place', NEW.place, 'kind', NEW.kind, 'reset', NEW.reset, 'at', NEW.at)) AS image) WHERE " +
+      "(SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= " +
+      "71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
+      "'{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER vendor_limits_logged_update AFTER UPDATE ON vendor_limits WHEN (SELECT " +
+      "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'gone', 'table', 'vendor_limits', 'key', json_array(OLD.agent, " +
+      "OLD.client, OLD.source, OLD.credential, OLD.place)) AS image) WHERE (SELECT capturing " +
+      "FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.agent " +
+      "IS NEW.agent AND OLD.client IS NEW.client AND OLD.source IS NEW.source AND OLD.credential " +
+      "IS NEW.credential AND OLD.place IS NEW.place); INSERT INTO change_log (line) SELECT CASE " +
+      "WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'row', 'table', 'vendor_limits', 'row', json_object('agent', " +
+      "NEW.agent, 'client', NEW.client, 'source', NEW.source, 'credential', NEW.credential, " +
+      "'place', NEW.place, 'kind', NEW.kind, 'reset', NEW.reset, 'at', NEW.at)) AS image) WHERE " +
+      "(SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= " +
+      "71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
+      "'{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER vendor_limits_logged_delete AFTER DELETE ON vendor_limits WHEN (SELECT " +
+      "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'gone', 'table', 'vendor_limits', 'key', json_array(OLD.agent, " +
+      "OLD.client, OLD.source, OLD.credential, OLD.place)) AS image) WHERE (SELECT capturing " +
+      "FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture " +
+      "SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT " +
+      "line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+  ]),
+  // 56 (`devices.ts`; `untangle-2026-11/pairing-claim-retry.md`): a claimed pairing stays,
+  // naming the device its claim made, until that device's first attach, its removal or its
+  // cancel, so a claim whose answer was lost is answered again. The table is never exported,
+  // so it is made again empty, as at 54: a pairing in flight at the migration is gone, its
+  // device hearing `expired_token`, and its owner pairs it again.
+  Object.freeze([
+    "DROP TABLE device_pairings",
+    "CREATE TABLE device_pairings (code TEXT PRIMARY KEY CHECK (length(code) = 64 AND code " +
+      "NOT GLOB '*[^0-9a-f]*'), user_code TEXT NOT NULL UNIQUE CHECK (length(user_code) = 8 " +
+      "AND user_code NOT GLOB '*[^BCDFGHJKLMNPQRSTVWXZ]*'), name TEXT NOT NULL CHECK " +
+      "(length(name) BETWEEN 1 AND 80), os TEXT NOT NULL CHECK (os IN ('macos', " +
+      "'windows', 'linux')), state TEXT NOT NULL CHECK (state IN ('pending', 'approved', " +
+      "'denied', 'claimed')), created_at INTEGER NOT NULL, polled_at REAL, interval INTEGER " +
+      "NOT NULL CHECK (interval >= 1), key TEXT NOT NULL CHECK (length(key) = 43 AND key NOT " +
+      "GLOB '*[^A-Za-z0-9_-]*'), helper INTEGER NOT NULL CHECK (helper IN (0, 1)), replaces " +
+      "TEXT CHECK (replaces IS NULL OR (length(replaces) = 16 AND replaces NOT GLOB " +
+      "'*[^0-9a-f]*')), device TEXT CHECK ((device IS NULL) = (state != 'claimed') AND " +
+      "(device IS NULL OR (length(device) = 16 AND device NOT GLOB '*[^0-9a-f]*'))))",
+  ]),
+  // 57 (`runs.ts`; `untangle-2026-11/run-answer.md`, review 6129a): each fact a run's batches
+  // read that its end decides by is kept apart on the run, so no fact overwrites another:
+  // whether its device said TinyAssets quit there (`quit`), its engine stopped at a deferred
+  // call (`deferred`), and its engine reported its vendor's limit (`limited`). The one `code`
+  // held them before, the last batch's winning, so a deferred stop or a limit read beside a
+  // quit hid it, and the run settled `succeeded`. `ending` alone derives a run's code from
+  // them at its end. Each live run's is taken from the code it holds now; a settled run's code
+  // is its end's. Its table is exported, so its capture triggers image the columns.
+  Object.freeze([
+    "ALTER TABLE runs ADD COLUMN quit INTEGER NOT NULL DEFAULT 0 CHECK (quit IN (0, 1))",
+    "ALTER TABLE runs ADD COLUMN deferred INTEGER NOT NULL DEFAULT 0 CHECK (deferred IN (0, 1))",
+    "ALTER TABLE runs ADD COLUMN limited INTEGER NOT NULL DEFAULT 0 CHECK (limited IN (0, 1))",
+    "UPDATE runs SET quit = 1 WHERE code = 'device_quit' AND state IN ('queued', 'running', " +
+      "'away')",
+    "UPDATE runs SET deferred = 1 WHERE code = 'tool_deferred' AND state IN ('queued', " +
+      "'running', 'away')",
+    "UPDATE runs SET limited = 1 WHERE code = 'vendor_limit' AND state IN ('queued', 'running', " +
+      "'away')",
+    "DROP TRIGGER runs_logged_insert",
+    "DROP TRIGGER runs_logged_update",
+    "CREATE TRIGGER runs_logged_insert AFTER INSERT ON runs WHEN (SELECT capturing FROM " +
+      "log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image " +
+      "AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', " +
+      "'row', 'table', 'runs', 'row', json_object('seq', NEW.seq, 'id', NEW.id, 'agent', " +
+      "NEW.agent, 'conversation', NEW.conversation, 'source', NEW.source, 'credential', " +
+      "NEW.credential, 'place', NEW.place, 'model', NEW.model, 'state', NEW.state, 'initiator', " +
+      "NEW.initiator, 'client', NEW.client, 'stamp', NEW.stamp, 'request', NEW.request, " +
+      "'unattended', NEW.unattended, 'mail', NEW.mail, 'cancel_requested', NEW.cancel_requested, " +
+      "'requests', NEW.requests, 'tokens', NEW.tokens, 'cost', NEW.cost, 'last_seq', " +
+      "NEW.last_seq, 'result', NEW.result, 'result_cut', NEW.result_cut, 'error', NEW.error, " +
+      "'code', NEW.code, 'exit_code', NEW.exit_code, 'created_at', NEW.created_at, 'started_at', " +
+      "NEW.started_at, 'settled_at', NEW.settled_at, 'epoch', NEW.epoch, 'beat_at', NEW.beat_at, " +
+      "'sandbox_ms', NEW.sandbox_ms, 'held', NEW.held, 'vendor_reset', NEW.vendor_reset, " +
+      "'moved', NEW.moved, 'vendor_limit', NEW.vendor_limit, 'quit', NEW.quit, 'deferred', " +
+      "NEW.deferred, 'limited', NEW.limited)) AS image) WHERE (SELECT capturing FROM " +
+      "log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET " +
+      "capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line " +
+      "FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER runs_logged_update AFTER UPDATE ON runs WHEN (SELECT capturing FROM " +
+      "log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image " +
+      "AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', " +
+      "'gone', 'table', 'runs', 'key', json_array(OLD.seq)) AS image) WHERE (SELECT capturing " +
+      "FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.seq IS " +
+      "NEW.seq); INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= " +
+      "1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', " +
+      "'table', 'runs', 'row', json_object('seq', NEW.seq, 'id', NEW.id, 'agent', NEW.agent, " +
+      "'conversation', NEW.conversation, 'source', NEW.source, 'credential', NEW.credential, " +
+      "'place', NEW.place, 'model', NEW.model, 'state', NEW.state, 'initiator', NEW.initiator, " +
+      "'client', NEW.client, 'stamp', NEW.stamp, 'request', NEW.request, 'unattended', " +
+      "NEW.unattended, 'mail', NEW.mail, 'cancel_requested', NEW.cancel_requested, 'requests', " +
+      "NEW.requests, 'tokens', NEW.tokens, 'cost', NEW.cost, 'last_seq', NEW.last_seq, 'result', " +
+      "NEW.result, 'result_cut', NEW.result_cut, 'error', NEW.error, 'code', NEW.code, " +
+      "'exit_code', NEW.exit_code, 'created_at', NEW.created_at, 'started_at', NEW.started_at, " +
+      "'settled_at', NEW.settled_at, 'epoch', NEW.epoch, 'beat_at', NEW.beat_at, 'sandbox_ms', " +
+      "NEW.sandbox_ms, 'held', NEW.held, 'vendor_reset', NEW.vendor_reset, 'moved', NEW.moved, " +
+      "'vendor_limit', NEW.vendor_limit, 'quit', NEW.quit, 'deferred', NEW.deferred, 'limited', " +
+      "NEW.limited)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes " +
+      "FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, overflow = 1 WHERE " +
+      "capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = " +
+      "log_capture.last) = '{\"t\":\"wide\"}'); END",
+  ]),
 ]);
 
 /**
@@ -4104,6 +4401,33 @@ const RUNS_MOVED = "adds whether the owner moved a run, which a generation's run
   "hold";
 
 /**
+ * Why no generation from before its migration can be brought forward. A generation's lines are
+ * unchanged by it: it drops a width from a CHECK. But it remakes the inbound bindings' table,
+ * which is exported, and the migrations guard refuses a null entry for a migration that
+ * reaches one. Declared before the cutover, when no owner keeps a generation
+ * (`untangle-2026-11/inbound-agent-width.md`).
+ */
+const AGENTS_WIDENED = "remakes the inbound bindings' table to take an agent id of any width " +
+  "the id takes, so it is held to a reason, though the lines of a generation from just before " +
+  "it are otherwise unchanged";
+
+/**
+ * Why no generation from before its migration can be brought forward. Declared before the
+ * cutover, when no owner keeps a generation (`untangle-2026-11/vendor-limit-move-2.md`).
+ */
+const SCHEDULES_HELD = "makes due each repeating schedule the vendor's limit held, which a " +
+  "generation's schedule lines may hold as held, and keeps on each run whose limit its " +
+  "vendor refused it for, which a generation's run lines do not hold";
+
+/**
+ * Why no generation from before its migration can be brought forward. Declared before the
+ * cutover, when no owner keeps a generation (`untangle-2026-11/run-answer.md`).
+ */
+const RUN_FACTS = "keeps on each run, apart, whether its device quit, its engine stopped at a " +
+  "deferred call and its engine reported its vendor's limit, which a generation's run lines " +
+  "do not hold";
+
+/**
  * How a generation of an older schema is brought forward across each migration, one entry a
  * migration in `MIGRATIONS`' order (`restore.ts`; `untangle-2026-11/r-restore-schema.md`):
  * null where the migration changes no exported table (`export.ts` `exported`), so each line
@@ -4170,6 +4494,11 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   CALLS_LIMITED,  // 50
   METHODS_ADMITTED,  // 51
   RUNS_MOVED,  // 52
+  AGENTS_WIDENED,  // 53
+  null,  // 54
+  SCHEDULES_HELD,  // 55
+  null,  // 56
+  RUN_FACTS,  // 57
 ]);
 
 /**

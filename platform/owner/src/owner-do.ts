@@ -190,15 +190,14 @@ import { Signins, signinsDoors } from "./signins";
 import { packagesDoors } from "./packages";
 import { Starter, starterDoors } from "./starter";
 import { carried } from "./starter-package";
-import { migrate } from "../../contract/src/migrate";
+import { appliedVersion, migrate } from "../../contract/src/migrate";
 import { Archive } from "./archive";
-import { MIGRATIONS } from "./schema";
+import { MIGRATIONS, unforwardable } from "./schema";
 import LOCK from "../migrations.json" with { type: "json" };
 import { Backups } from "./backup";
 import { OpenExports } from "./open-exports";
 import { ChangeLog } from "./changelog";
-import { ControlGate, objectKeeper } from "./control-gate";
-import { SqlKeeper } from "../../contract/src/control";
+import { ControlGate, keepControl, objectKeeper } from "./control-gate";
 import { storageFull, storageFullRefusal } from "./storage-full";
 import { Doorbell, type WakeSender } from "./wakes";
 import { serverUnreached } from "./network";
@@ -208,14 +207,6 @@ const RESET = "the object was wiped for a restore; its next call starts it afres
 /** An inbound event's binding at any door but `inboundAccept`, and the reverse. */
 export const INBOUND_ONLY = "an inbound event's route reaches the inbound door alone";
 export const INBOUND_DOOR = "the inbound door takes an inbound event's route alone";
-
-/**
- * Who else an account door serves. `visitors`: another owner may call, as itself (the
- * collection doors), named only by the postmaster: the binder names no second owner.
- */
-interface Serves {
-  readonly visitors?: boolean;
-}
 
 /** A bound binding the bind step held: its kind, and the binding as that kind's parser read it. */
 type Held = { [K in TakenBy<Binds>]: { readonly kind: K; readonly binding: BindingOf<K> } }[
@@ -243,6 +234,10 @@ const TOKENS: readonly BindingKind[] = Object.freeze(["egress", "sync", "run"]);
 function notTaken(presented: BindingKind, takes: readonly BindingKind[], tier: boolean): Refusal {
   if (presented === "none") {
     return new Refusal("invalid", "invalid owner principal");
+  }
+  // Another owner, at a door its owner's account takes; at any other, the door's own answer.
+  if (presented === "visitor" && takes.includes("account")) {
+    return new Refusal("refused", OWN_CALLERS);
   }
   if (presented === "import" || takes.includes("import")) {
     return new Refusal("refused",
@@ -311,6 +306,8 @@ function unaccounted(owner: string, caller: string): Account {
 type RunNeed = "converse" | "run_agents" | null;
 
 const OUTSIDE_SESSION = "an outside client's call never carries the owner's session";
+/** Another owner, a visitor, at a door whose caller takes none. */
+const OWN_CALLERS = "the account answers its owner's own callers only";
 export const OWN_CARD = "only an outside client files its own agent's registration";
 /** A sandbox token's binding at any door but its own, and any other binding at those. */
 export const SANDBOX_DOORS = "a sandbox's token reaches its own doors only";
@@ -765,23 +762,22 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       if (this.#tombstone) {
         return;  // an erased owner: nothing is made here again
       }
-      await write(() => migrate(storage, MIGRATIONS, LOCK));
+      // Every unit that changes a row (not a quiet one) marks the owner changed for the nightly
+      // manifest, the start's own too.
+      this.#gate.onChange((sql) => this.#changed(sql, false));
+      // Across a migration a restore refuses (a non-null `FORWARD` entry), no generation from
+      // before it can stand as the owner any more: the unit that applies one marks, so such a
+      // generation stands `RESTORABLE_LIFE_S` from it (`backup.ts`). One a restore brings
+      // forward (null, so it changes no exported table) leaves them the owner: its unit is quiet.
+      const unit = unforwardable(appliedVersion(storage.sql)) === null
+        ? <T>(act: () => T) => this.#quiet(act) : write;
+      await unit(() => migrate(storage, MIGRATIONS, LOCK));
       // This code may be a new deploy's: its records and orders (`objectStarted`), and its
       // models read's code and source records, which a connection's blob is brought forward
       // to (`readCodeMoved`).
       await write(() => {
         objectStarted(storage.sql, this.#notices, clock());
         this.#connections.readCodeMoved(clock());
-      });
-      // From here on, a unit that writes (not a quiet one) marks the owner changed for the
-      // nightly manifest.
-      this.#gate.onChange((sql) => {
-        if (this.#backups.mark(sql)) {
-          // The first change since the last manifest: its job set again, once the unit is done.
-          queueMicrotask(() => {
-            this.#schedule.sync().catch(() => console.error("the schedule's sync failed"));
-          });
-        }
       });
       if (erasing(storage)) {
         // An erasure a crash cut short, from its recorded step: its alarm may be gone.
@@ -835,10 +831,25 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
 
   /**
    * A door's synchronous body as a quiet unit: it writes only what no export reads (an
-   * export's own row, a session's renewal), so it marks nothing changed (`gate.ts`).
+   * export's own row, a session's renewal), so it marks nothing changed (`gate.ts`), but
+   * for a changed control record its binding keeps, which marks at once (`keepControl`).
    */
   #quiet<T>(act: () => T): Promise<T> {
     return this.#gate.quiet(act);
+  }
+
+  /**
+   * The owner's rows changed, at a unit's end (the write gate's `onChange`) or at once (a
+   * changed control record, `keepControl`, in any unit): the owner marked changed
+   * (`Backups.mark`), and the schedule synced once the unit is done when that was the first
+   * change since the last manifest (its job set again) or the change is `due` on a lane.
+   */
+  #changed(sql: Pick<SqlStorage, "exec">, due: boolean): void {
+    if (this.#backups.mark(sql) || due) {
+      queueMicrotask(() => {
+        this.#schedule.sync().catch(() => console.error("the schedule's sync failed"));
+      });
+    }
   }
 
   /** A door's unit, then the one schedule synced from the rows it changed. */
@@ -849,21 +860,19 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
   }
 
   /**
-   * An account call's owner, origin and grant. The account is its owner's own: the
-   * caller must be the owner's account, acting itself (`origin` null) or through a
+   * An account call's owner, origin and grant. The account is its owner's own (its parser
+   * holds the caller to the owner): acting itself (`origin` null) or through a
    * verified outside client, which is admitted here against its grant before any
    * door acts. A refusal here leaves no receipt: the call never reached the account.
+   * Another owner visiting, as the postmaster delivers it, carries no origin, so it is that
+   * owner acting itself here, with no grant.
    */
-  #account(held: HeldBy<"account">, serves: Serves = {}): Account {
+  #account(held: HeldBy<"visitors">): Account {
     if (held.kind === "run") {
       return this.#runAccount(held.binding);
     }
     const binding = held.binding;
     const { owner, caller, origin } = binding;
-    if (caller !== owner && !(serves.visitors === true && origin === null)) {
-      throw new Refusal("refused", "the account answers its owner's own callers only");
-    }
-    const signedIn = binding.authenticated_at ?? null;
     if (origin === null) {
       return { owner, caller, origin, grant: null, run: null };
     }
@@ -878,6 +887,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     if (vendor !== null && source.kind !== "mcp") {
       throw new Refusal("invalid", "invalid outside client vendor");
     }
+    const signedIn = binding.authenticated_at ?? null;
     const grant = this.#grants.admit(origin.client, source.kind, signedIn, clock(), vendor);
     if (source.kind === "api_key") {
       this.#keys.used(source.ref, Math.floor(clock()));  // the key store's last use, coarse
@@ -1145,13 +1155,10 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     const capability = row.capability!;
     switch (row.caller) {
       case "account":
-      case "session": {
-        const held = this.#bind(binding, row.caller, row);
-        return bound(held.binding, this.#account(held));
-      }
+      case "session":
       case "visitors": {
         const held = this.#bind(binding, row.caller, row);
-        return bound(held.binding, this.#account(held, { visitors: true }));
+        return bound(held.binding, this.#account(held));
       }
       case "owner": {
         const held = this.#bind(binding, row.caller, row);
@@ -1357,8 +1364,8 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
 
   /** The platform's gates as this object reads them (`control-gate.ts`), from `CONTROL`. */
   #control(): ControlGate {
-    return new ControlGate(this.env.CONTROL,
-                           objectKeeper(this.#storage, (unit) => this.#quiet(unit)));
+    return new ControlGate(this.env.CONTROL, objectKeeper(
+      this.#storage, (unit) => this.#quiet(unit), (sql) => this.#changed(sql, true)));
   }
 
   /**
@@ -1431,18 +1438,11 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     // The control record as the binder read it fresh (an account's, an inbound event's and
     // the import's bindings carry it): the object's one copy, whose tier numbers the files byte
     // quota and every run read, and whose sign-in switches every sign-in and run, written only
-    // when it changed.
+    // when it changed (`keepControl`): then the owner is changed at once, in this unit, before
+    // an export's in it picks a generation. A changed record is due on the lane: its first
+    // numbers, a new owner's seed waited for; its sign-in switches, a run held for a place.
     if (given.control !== undefined) {
-      const keeper = new SqlKeeper(this.#storage.sql);
-      const before = keeper.kept()?.text ?? null;
-      keeper.keep(given.control, clockMs());
-      // A changed record is due on the lane: its first numbers, a new owner's seed waited for;
-      // its sign-in switches, a run held for a place (rung by migration 38's triggers).
-      if (before !== given.control) {
-        queueMicrotask(() => {
-          this.#schedule.sync().catch(() => console.error("the schedule's sync failed"));
-        });
-      }
+      keepControl(this.#storage.sql, given.control, clockMs(), (sql) => this.#changed(sql, true));
     }
     return held;
   }
@@ -1615,12 +1615,13 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
 
   /**
    * In a unit: a device socket's attach, as a `read` door of the device's key: the owner's
-   * own device, marked seen, and its check's lease epoch taken (`DeviceState.check`).
+   * own device, marked attached (`Devices.attached`), and its check's lease epoch taken
+   * (`DeviceState.check`).
    */
   #deviceAdmit(binding: unknown): DeviceState {
     const { given, name } = this.#device(binding, DEVICE);
     const now = clock();
-    this.#devices.seen(given.device, now);
+    this.#devices.attached(given.device, now);
     return { v: 1, owner: given.owner, device: given.device, name, attached_at: now,
              check: this.#files.nextEpoch(), capacity: null, installed: [], hooks: false,
              parent_tier: [] };

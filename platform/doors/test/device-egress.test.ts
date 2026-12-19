@@ -90,10 +90,15 @@ async function mcp(box: Box, method: string, headers: Record<string, string>) {
                "MCP-Protocol-Version": "2025-11-25", ...headers } })));
 }
 
-/** The run's end, posted on its event door by the device's key and the run's own secret. */
+/**
+ * The run's end with pi's answer, posted on its event door by the device's key and the run's
+ * own secret.
+ */
 function ended(box: Box, headers: Record<string, string>): Promise<Response> {
+  const answer = { type: "message_end", message: { role: "assistant", content: "done" } };
   return call(new Request(`${EGRESS_ORIGIN}/r/${box.run}/events`, {
-    method: "POST", body: JSON.stringify({ frames: [], end: { exit_code: 0 } }),
+    method: "POST", body: JSON.stringify({ frames: [{ seq: 1, at: 1, event: answer }],
+                                           end: { exit_code: 0 } }),
     headers: { "Content-Type": "application/json", ...headers } }));
 }
 

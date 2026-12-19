@@ -23,6 +23,8 @@
                  "required": ["owner", "caller", "origin", "inbound"], "optional": ["control"] },
     "inbound_route": { "from": "doors", "to": "owner", "required": ["binding", "revision"],
                        "optional": [] },
+    "visitor": { "from": "postmaster", "to": "owner", "required": ["owner", "caller", "origin"],
+                 "optional": [] },
     "reserved": { "from": "doors", "to": "owner", "required": ["owner", "caller", "origin"],
                   "optional": [] },
     "import": { "from": "doors", "to": "owner",

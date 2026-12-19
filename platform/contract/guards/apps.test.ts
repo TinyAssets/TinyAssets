@@ -17,13 +17,15 @@ describe("apps.json", () => {
      "and the vendor page it was read from", () => {
     const apps = appList();
     expect(apps.map((app) => app.id)).toEqual(["claude", "chatgpt", "grok", "muse", "gemini",
-                                               "cursor"]);
+                                               "cursor", "copilot"]);
     for (const app of apps) {
       expect(app.connect.steps.length, app.id).toBeGreaterThan(0);
       expect(app.source, app.id).toMatch(/^https:\/\//);
     }
     expect(apps.filter((app) => app.registration === "dcr").map((app) => app.id))
       .toEqual(["grok", "muse", "gemini", "cursor"]);
+    expect(apps.filter((app) => app.registration === "key").map((app) => app.id))
+      .toEqual(["copilot"]);
   });
 
   it("refuses a file out of shape, loudly", () => {
@@ -44,6 +46,13 @@ describe("apps.json", () => {
       ["a cut with no page", [{ ...one, cuts: [{ ...cut, cite: undefined }] }]],
       ["a surface cut twice", [{ ...one, cuts: [cut, cut] }]],
       ["an empty list of cuts", [{ ...one, cuts: [] }]],
+      // A key app never signs in, so nothing of it is matched at a sign-in.
+      ["a key app matched by a host", [{ ...one, registration: "key", cuts: undefined,
+                                        match: { hosts: ["claude.ai"], names: [],
+                                                 redirects: [] } }]],
+      ["a key app matched by a name", [{ ...one, registration: "key", cuts: undefined,
+                                        match: { hosts: [], names: ["Claude"],
+                                                 redirects: [] } }]],
     ] as const) {
       expect(() => checkedApps({ ...raw, apps }), what).toThrow(/^apps\.json: /);
     }
@@ -89,7 +98,8 @@ describe("apps.json", () => {
              name).toMatch(/is off until its redirect URIs are recorded/);
     }
     for (const metadata of [{ client_name: "ChatGPT" }, { client_name: "Claude Code" },
-                            { client_name: "Unknown" }, {}, { client_name: 7 }]) {
+                            { client_name: "GitHub Copilot" }, { client_name: "Unknown" }, {},
+                            { client_name: 7 }]) {
       expect(registrationRefusal(metadata)).toMatch(/^Dynamic registration is only for/);
     }
     // Once a vendor's redirects are recorded (the live test reads them), only those.
@@ -160,5 +170,20 @@ describe("apps.json", () => {
     // The page's address is the identity's alone: a copy of it in the file is refused.
     expect(() => checkedApps({ ...raw, page: "https://example.com/connect/" }))
       .toThrow("apps.json: an object with exactly about and apps");
+  });
+
+  it("gives Copilot's repository settings this host's door and the header its Agents secret " +
+     "fills, the secret its steps name", () => {
+    const copilot = appList().find((app) => app.id === "copilot")!;
+    const servers = Object.values((JSON.parse(copilot.connect.code!) as {
+      mcpServers: Record<string, { type: string; url: string; tools: string[];
+                                   headers: Record<string, string> }> }).mcpServers);
+    expect(servers.length).toBe(1);
+    const [server] = servers;
+    expect([server!.type, server!.url, server!.tools]).toEqual(["http", MCP_RESOURCE, ["*"]]);
+    const secret = /^\$(COPILOT_MCP_[A-Z0-9_]+)$/.exec(server!.headers["Authorization"]!);
+    expect(secret).not.toBeNull();
+    expect(copilot.connect.steps.some((step) => step.includes(secret![1]!))).toBe(true);
+    expect(copilot.match).toEqual({ hosts: [], names: [], redirects: [] });
   });
 });

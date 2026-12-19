@@ -4,12 +4,17 @@
  * a scheduled run's result posted to the owner's room with its agent, never into the owner's
  * rooms for a client's schedule; and a run's run tools held to its agent's `run_agents`.
  */
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import { LEDGER_LIMITS } from "../src/ledger";
 import { SAID_BESIDE } from "../src/notices";
 import { MODEL_CHOSEN, VENDOR_HELD } from "../src/runs";
+import { MIGRATIONS } from "../src/schema";
+import type { OwnerDO } from "../src/owner-do";
+import { migrate } from "../../contract/src/migrate";
+import LOCK from "../migrations.json" with { type: "json" };
 import { nativeId } from "../../contract/src/binding";
 import { RUN_STARTS_NONE } from "../src/owner-do";
 import { gated, type Gated } from "./gateway-support";
@@ -18,7 +23,7 @@ import {
   ALL_SCOPES, defineAgent, OPEN_RECORD, ownerRun, recorder, runBinding, runnerBinding, startOf,
   whileOut,
 } from "./runs-support";
-import { drainDue, failure } from "./support";
+import { drainDue, failure, olderObject, ownerObject } from "./support";
 
 const SIGNED_IN = Object.freeze({ engine: "claude-code",
                                   scopes: ALL_SCOPES });
@@ -332,6 +337,7 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
     await r.stub.fileMkdir(r.bind(), { path: "/workspace/limited", expected_etag: null });
     await drainDue(r.stub);
     const start = await startOf(r.stub, (await recorder(r.stub)).starts.at(-1)!.run);
+    const fired = await held(r, "main");
     const reset = Math.floor(Date.now() / 1000) + 3 * 86_400;
     // Claude Code's own report: the window rejected, then the turn's error and its result.
     await r.stub.runEvents(runnerBinding(r, start), { frames: [
@@ -345,20 +351,37 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
       end: { exit_code: 1 } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: start.run }))
       .toMatchObject({ state: "failed", code: "vendor_limit" });
-    const [main] = await r.sql("SELECT next_at, last_error FROM run_schedules WHERE " +
-                               "agent = 'main' AND client IS NULL") as
-      { next_at: number; last_error: string }[];
-    expect(main!.next_at).toBeGreaterThanOrEqual(reset);
-    expect(main!.last_error).toBe(VENDOR_HELD);
+    // The settle holds nothing: each schedule keeps its time, and is decided at its fire.
+    expect(await held(r, "main")).toEqual(fired);
+    // Its cron at its next time, and a one-off one, due before the reset: no other plan can
+    // take their runs, so none starts. The cron's fire passes, its next one decided again;
+    // the one-off waits for the reset.
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "once",
+                                      at: Date.now() / 1000 + 3600 });
+    await r.sql("UPDATE run_schedules SET next_at = ? WHERE agent = 'main' AND client IS NULL",
+                Date.now() / 1000 - 1);
+    const starts = (await recorder(r.stub)).starts.length;
+    await r.stub.fileMkdir(r.bind(), { path: "/workspace/held", expected_etag: null });
+    await drainDue(r.stub);
+    expect((await recorder(r.stub)).starts).toHaveLength(starts);
+    const kept = await r.sql("SELECT trigger, next_at, last_error FROM run_schedules WHERE " +
+                             "agent = 'main' AND client IS NULL ORDER BY trigger") as
+      { trigger: string; next_at: number; last_error: string }[];
+    expect(kept.map(({ trigger, last_error }) => [trigger, last_error]))
+      .toEqual([["at", VENDOR_HELD], ["cron", VENDOR_HELD]]);
+    expect(kept[0]!.next_at).toBe(reset);
+    expect(kept[1]!.next_at).toBeGreaterThan(Date.now() / 1000);
+    expect(kept[1]!.next_at).toBeLessThan(reset);
     expect([await held(r, "other"),
             await r.sql("SELECT next_at, last_error FROM run_schedules WHERE client IS " +
                         "NOT NULL")]).toEqual(before);
     const told = await notices(r);
     expect(told.map((notice) => notice.type)).toEqual(["vendor_limit"]);
-    expect(told[0]!.detail).toContain("main: Claude refused a run on its plan's sign-in");
-    expect(told[0]!.detail).toContain("Where the vendor stated its reset, it is beside this " +
-                                      "notice: none of its scheduled runs starts before it, a " +
-                                      "repeating one next at its first time after it.");
+    expect(told[0]!.detail)
+      .toContain("main, claude-code on its plan's sign-in: Claude refused a run");
+    expect(told[0]!.detail).toContain("Where none can, a schedule's fire starts no run " +
+                                      "before the reset: a repeating one next fires after " +
+                                      "it, a waiting run of it starts at it.");
     // The reset the platform parsed is data beside the words, never in them.
     expect(told[0]!.detail).not.toMatch(/[0-9]/);
     expect(told[0]!.said).toBe(new Date(reset * 1000).toISOString());
@@ -379,7 +402,8 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
     const told = await notices(r);
     expect(told.map(({ type, said }) => [type, said]))
       .toEqual([["vendor_limit", new Date(reset * 1000).toISOString()]]);
-    expect(told[0]!.detail).toContain("A run started before then may be refused again.");
+    expect(told[0]!.detail).toContain("Runs started before then, or waiting ones no " +
+                                      "schedule started, may be refused again.");
   });
 
   it("tells the owner the reset a later batch of the run states, in its notice's place",
@@ -387,47 +411,64 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
     const r = await gated();
     const { start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
     await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: CRON });
+    const due = await held(r, "main");
     // The first batch meets the limit with no reset: the notice, nothing beside it.
     await r.stub.runEvents(runnerBinding(r, start), { frames: [
       { seq: 1, at: 1, event: { type: "assistant", message: { content: [] },
                                 error: "rate_limit" } }] });
     const first = await notices(r);
     expect(first.map(({ type, said }) => [type, said])).toEqual([["vendor_limit", null]]);
-    // A later batch states the reset: the schedules held to it, and the one notice says it.
+    // A later batch states the reset: the one notice says it, and no schedule moves.
     const reset = Math.floor(Date.now() / 1000) + 2 * 86_400;
     await r.stub.runEvents(runnerBinding(r, start), { frames: [
       { seq: 2, at: 2, event: { type: "rate_limit_event", session_id: "s", rate_limit_info: {
         status: "rejected", resetsAt: reset, rateLimitType: "seven_day",
         isUsingOverage: false } } }], end: { exit_code: 1 } });
-    expect((await held(r, "main"))[0]!.next_at).toBeGreaterThanOrEqual(reset);
+    expect(await held(r, "main")).toEqual(due);
     const told = await notices(r);
     expect(told.map(({ type, detail, said }) => [type, detail, said]))
       .toEqual([["vendor_limit", first[0]!.detail, new Date(reset * 1000).toISOString()]]);
   });
 
-  it("stops a cron where the vendor states no reset, until a run of the agent is served",
-     async () => {
+  /** The lane's pass with every schedule of `main` due: the runs it started. */
+  async function fired(r: Gated): Promise<string[]> {
+    const starts = (await recorder(r.stub)).starts.length;
+    await r.sql("UPDATE run_schedules SET next_at = ? WHERE agent = 'main'",
+                Date.now() / 1000 - 1);
+    await r.stub.fileMkdir(r.bind(), { path: `/workspace/d-${crypto.randomUUID()}`,
+                                       expected_etag: null });
+    await drainDue(r.stub);
+    return (await recorder(r.stub)).starts.slice(starts).map((start) => start.run);
+  }
+
+  it("holds a cron's fires where the vendor states no reset, until a run of the agent is " +
+     "served on the refused plan", async () => {
     const r = await gated();
     const { start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
     await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: CRON });
+    const due = await held(r, "main");
     await r.stub.runEvents(runnerBinding(r, start), { frames: [
       { seq: 1, at: 1, event: { type: "assistant", message: { content: [] },
                                 error: "billing_error" } },
       { seq: 2, at: 2, event: { type: "result", is_error: true, result: "usage limit" } }],
       end: { exit_code: 1 } });
-    expect(await held(r, "main")).toEqual([{ next_at: null, last_error: VENDOR_HELD }]);
+    expect(await held(r, "main")).toEqual(due);
     expect((await r.stub.noticeList(r.bind())).notices[0]!.detail)
-      .toContain("until one of its runs is served again");
+      .toContain("With none stated, a repeating schedule waits for a run served on it;");
+    expect(await fired(r)).toEqual([]);
+    const [skipped] = await held(r, "main");
+    expect(skipped!.last_error).toBe(VENDOR_HELD);
+    expect(skipped!.next_at).toBeGreaterThan(Date.now() / 1000);
+    // The owner's own run is the try: served on the plan, the cron's next fire runs there.
     const served = (await ownerRun(r.stub, r.bind())).start;
     await r.stub.runEvents(runnerBinding(r, served), { frames: [
       { seq: 1, at: 1, event: { type: "result", is_error: false, result: "done" } }],
       end: { exit_code: 0 } });
-    const [lifted] = await held(r, "main");
-    expect(lifted!.last_error).toBeNull();
-    expect(lifted!.next_at).toBeGreaterThan(Date.now() / 1000);
+    expect(await fired(r)).toHaveLength(1);
+    expect((await held(r, "main"))[0]!.last_error).toBeNull();
   });
 
-  it("keeps the hold of a scheduled run the vendor refused before its start was answered",
+  it("holds the next fire of a scheduled run the vendor refused before its start was answered",
      async () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
@@ -440,7 +481,153 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
         { seq: 1, at: 1, event: { type: "assistant", message: { content: [] },
                                   error: "billing_error" } }], end: { exit_code: 1 } });
     });
-    expect(await held(r, "main")).toEqual([{ next_at: null, last_error: VENDOR_HELD }]);
+    expect(await fired(r)).toEqual([]);
+    expect((await held(r, "main"))[0]!.last_error).toBe(VENDOR_HELD);
+  });
+});
+
+describe("the schedules the settle's hold left (migration 55)", () => {
+  it("are due at once, every cron it stopped or moved, so the rule decides each at its next " +
+     "fire; a one-off one, and any other schedule, keeps its time", async () => {
+    const { stub } = await ownerObject();
+    const rows = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
+      const sql = state.storage.sql;
+      olderObject(state, 54);
+      const row = (n: number, trigger: string, next: number | null, error: string | null) =>
+        sql.exec("INSERT INTO run_schedules (id, agent, input, trigger, cron, next_at, " +
+                 "last_error, created_at) VALUES (?, 'main', 'brief', ?, ?, ?, ?, 0)",
+                 `sch_${String(n).repeat(32)}`, trigger,
+                 trigger === "cron" ? "0 7 * * *" : null, next, error);
+      const later = Date.now() / 1000 + 86_400;
+      row(1, "cron", null, VENDOR_HELD);  // stopped: no reset stated
+      row(2, "cron", later, VENDOR_HELD);  // moved to its first time after the reset
+      row(3, "at", later, VENDOR_HELD);  // a one-off moved to the reset
+      row(4, "cron", later, null);
+      row(5, "cron", later, "some other refusal");
+      migrate(state.storage, MIGRATIONS, LOCK);
+      // Due since it was made (each was made at 0): a constant, so no seed reads a clock.
+      return sql.exec<{ next_at: number | null; last_error: string | null }>(
+        "SELECT next_at, last_error FROM run_schedules ORDER BY id").toArray()
+        .map(({ next_at, last_error }) => [next_at === later ? "kept" : next_at, last_error]);
+    });
+    expect(rows).toEqual([[0, VENDOR_HELD], [0, VENDOR_HELD], ["kept", VENDOR_HELD],
+                          ["kept", null], ["kept", "some other refusal"]]);
+  });
+
+  it("let go each vendor's-limit notice told under its record's name, which no end of its " +
+     "limit reaches by its engine's id; every other notice stays", async () => {
+    const { stub } = await ownerObject();
+    const left = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
+      const sql = state.storage.sql;
+      olderObject(state, 54);
+      sql.exec("INSERT INTO owner_notices (at, type, detail, said) VALUES (1, 'vendor_limit', " +
+               "?, ?), (2, 'probe', 'main: Claude refused a run elsewhere', NULL)",
+               "main: Claude refused a run on its plan's sign-in for the vendor's own rate limit",
+               "2026-12-14T00:00:00.000Z");
+      migrate(state.storage, MIGRATIONS, LOCK);
+      return sql.exec("SELECT type, detail FROM owner_notices").toArray();
+    });
+    expect(left).toEqual([{ type: "probe", detail: "main: Claude refused a run elsewhere" }]);
+  });
+
+  it("keep whose limit each run's refused model calls named, never a connector's call, and " +
+     "each limit that stands a row of its own: none a served run or a passed reset ended",
+     async () => {
+    const { stub } = await ownerObject();
+    const later = Math.floor(Date.now() / 1000) + 86_400;
+    const { limits, kinds } = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
+      const sql = state.storage.sql;
+      olderObject(state, 54);
+      const run = (n: number, source: string, credential: string, state: string,
+                   settled: number, reset: number | null) =>
+        sql.exec("INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
+                 "initiator, unattended, created_at, settled_at, code, vendor_reset) VALUES " +
+                 "(?, 'main', ?, ?, ?, 'sandbox', ?, 'schedule', 1, 0, ?, ?, ?)",
+                 `run_${String(n).repeat(32)}`, `cnv_${String(n).repeat(31)}`, source,
+                 credential, state, settled, state === "failed" ? "vendor_limit" : null, reset);
+      // A refused call of run 1's: a connector's (never charged) or a model call's.
+      const call = (n: number, charged: boolean, limit: string | null) =>
+        sql.exec("INSERT INTO egress_reservations (id, lease_id, epoch, run, token, source, " +
+                 "charge, max_output_tokens, est_tokens, est_cost, tokens, cost, day, month, " +
+                 "connection_id, method, path, generation, opened_at, state, outcome, status, " +
+                 "settled_at, limit_class) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
+                 "'POST', '/x', 1, 0, 'settled', 'complete', ?, 1, ?)",
+                 String(n).repeat(32), "l".repeat(32), `run_${"1".repeat(32)}`, "t".repeat(64),
+                 charged ? "anthropic" : null, charged ? "failed" : null, charged ? 1 : null,
+                 charged ? 1 : null, charged ? 1 : null, charged ? 0 : null,
+                 charged ? 0 : null, charged ? "d:1" : null, charged ? "m:1" : null,
+                 "c".repeat(25), charged ? 429 : 404, limit);
+      run(1, "anthropic", "api_key", "failed", 100, later);
+      call(1, false, null);
+      call(2, true, "upstream");
+      run(2, "claude-code", "vendor_login", "failed", 100, null);
+      // Codex's plan refused, then served: ended. Gemini's, its reset passed: ended.
+      run(3, "codex", "vendor_login", "failed", 50, later);
+      run(4, "codex", "vendor_login", "succeeded", 60, null);
+      run(5, "gemini", "vendor_login", "failed", 100, 1);
+      migrate(state.storage, MIGRATIONS, LOCK);
+      return {
+        kinds: sql.exec("SELECT vendor_limit FROM runs ORDER BY id").toArray()
+          .map((row) => row["vendor_limit"]),
+        limits: sql.exec("SELECT agent, client, source, credential, place, kind, reset, at " +
+                         "FROM vendor_limits ORDER BY source").toArray(),
+      };
+    });
+    expect(kinds).toEqual(["upstream", null, null, null, null]);
+    expect(limits).toEqual([
+      { agent: "main", client: "", source: "anthropic", credential: "api_key",
+        place: "sandbox", kind: "upstream", reset: later, at: 100 },
+      { agent: "main", client: "", source: "claude-code", credential: "vendor_login",
+        place: "sandbox", kind: null, reset: null, at: 100 }]);
+  });
+
+  it("keep a key's limit to the reset and refusal of the runs whose limit holds it, as a " +
+     "settle merges them: a later upstream refusal moves neither", async () => {
+    const { stub } = await ownerObject();
+    const now = Math.floor(Date.now() / 1000);
+    const limits = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
+      const sql = state.storage.sql;
+      olderObject(state, 54);
+      // A key's account refused at 100 to three hours off, then an upstream provider at 200
+      // to three days off: each run's refused model call on record.
+      for (const [n, settled, reset, limit] of [[1, 100, now + 3 * 3_600, "account"],
+                                                [2, 200, now + 3 * 86_400, "upstream"]] as const) {
+        sql.exec("INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
+                 "initiator, unattended, created_at, settled_at, code, vendor_reset) VALUES " +
+                 "(?, 'main', ?, 'pi', 'api_key', 'sandbox', 'failed', 'schedule', 1, 0, ?, " +
+                 "'vendor_limit', ?)", `run_${String(n).repeat(32)}`,
+                 `cnv_${String(n).repeat(31)}`, settled, reset);
+        sql.exec("INSERT INTO egress_reservations (id, lease_id, epoch, run, token, source, " +
+                 "charge, max_output_tokens, est_tokens, est_cost, tokens, cost, day, month, " +
+                 "connection_id, method, path, generation, opened_at, state, outcome, status, " +
+                 "settled_at, limit_class) VALUES (?, ?, 1, ?, ?, 'anthropic', 'failed', 1, 1, " +
+                 "1, 0, 0, 'd:1', 'm:1', ?, 'POST', '/x', 1, 0, 'settled', 'complete', 429, 1, ?)",
+                 String(n).repeat(32), "l".repeat(32), `run_${String(n).repeat(32)}`,
+                 "t".repeat(64), "c".repeat(25), limit);
+      }
+      migrate(state.storage, MIGRATIONS, LOCK);
+      return sql.exec("SELECT source, kind, reset, at FROM vendor_limits").toArray();
+    });
+    expect(limits).toEqual([{ source: "pi", kind: "account", reset: now + 3 * 3_600, at: 100 }]);
+  });
+
+  it("keep the limit a run still live reported, at its last batch, as its settle keeps none",
+     async () => {
+    const { stub } = await ownerObject();
+    const now = Math.floor(Date.now() / 1000);
+    const limits = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
+      const sql = state.storage.sql;
+      olderObject(state, 54);
+      // A plan's run whose batch at 300 reported the limit to an hour off, not yet settled.
+      sql.exec("INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
+               "initiator, unattended, created_at, started_at, lease_id, epoch, beat_at, code, " +
+               "vendor_reset) VALUES (?, 'main', ?, 'claude-code', 'vendor_login', 'sandbox', " +
+               "'running', 'schedule', 1, 0, 1, ?, 1, 300, 'vendor_limit', ?)",
+               `run_${"3".repeat(32)}`, `cnv_${"3".repeat(31)}`, "l".repeat(32), now + 3_600);
+      migrate(state.storage, MIGRATIONS, LOCK);
+      return sql.exec("SELECT source, kind, reset, at FROM vendor_limits").toArray();
+    });
+    expect(limits).toEqual([{ source: "claude-code", kind: null, reset: now + 3_600, at: 300 }]);
   });
 });
 

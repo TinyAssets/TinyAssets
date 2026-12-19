@@ -28,7 +28,9 @@
  * - Files: the record's own templates, the credential's, the MCP servers and their file's
  *   template, each filled (a `.json`, `.toml` or `.mjs` file's values escaped as a quoted
  *   string's; a `.json` file's `"{fallbacks}"` the run's fallbacks as a JSON value, the body
- *   its key's vendor reads them in), several parts of one file joined (`joined`: a JSON
+ *   its key's vendor reads them in, and `"{model_record}"` a declared endpoint's model
+ *   record, as `sandboxEnv` carries it), its key provider's own files after the record's and
+ *   the credential's, several parts of one file joined (`joined`: a JSON
  *   file's merged, its lists one after the other; any other's texts one after the other).
  * - The CLI's own pre-tool hook (R5 P-hooks), where its record has one: the run's decide
  *   credential in its environment (`DECIDE_ENV`), and, when the owner's rules name tools it
@@ -61,11 +63,13 @@ import { mcpFileAt, runFiles } from "../../../sources/src/run-files";
 import type { Served } from "../../../sources/src/served";
 import { type HookKind, toolPatterns, type ToolNames } from "../../../contract/src/acts";
 import {
-  HOOK_EVENTS, HOOK_TIMEOUT_S, type HookEvent, RUN_DOOR_SERVER,
+  HOOK_EVENTS, type HookEvent, RUN_DOOR_SERVER,
 } from "../../../contract/src/agent-definition";
 import { object } from "../../../contract/src/checks";
 import { FOLDERS_ENV } from "../../../contract/src/device";
-import { DECIDE_HEADER, decideDoor, egressDoor, envStem } from "../../../contract/src/egress";
+import {
+  DECIDE_HEADER, DECLARED_MODEL_ENV, decideDoor, egressDoor, envStem,
+} from "../../../contract/src/egress";
 import { SESSION_ID } from "../../../contract/src/run-events";
 import type { EnginePlace } from "../../../contract/src/sandbox";
 import { forbids } from "../../../contract/src/text";
@@ -138,7 +142,8 @@ export function dispatcherCommand(layout: Layout, digest: string): string {
 /** One hook, as the run's file holds it: its argv, its timeout, the calls it matches. */
 export interface RunHook {
   readonly run: readonly string[];
-  readonly timeout_s: number;
+  /** Its own `timeout_s`; null, none (`hooks.ts`). */
+  readonly timeout_s: number | null;
   /** The anchored pattern of the CLI's tool names it runs on; null, every call. */
   readonly matcher: string | null;
 }
@@ -146,6 +151,11 @@ export interface RunHook {
 /** The run's own hooks on one event (`hooksFile`): its engine, the agent's directory, the kinds. */
 export interface RunHooks {
   readonly engine: string;
+  /**
+   * Its engine's cut of the dispatcher's entry, whole seconds (its record's `cut_s`), before
+   * which the dispatcher answers (`hooks.ts`); null, the engine has none.
+   */
+  readonly cut_s: number | null;
   readonly cwd: string;
   /** The kind of each of the CLI's tools that is one (`decide.kinds`, by name). */
   readonly kinds: Readonly<Record<string, HookKind>>;
@@ -156,9 +166,9 @@ export interface RunHooks {
  * The run's own hooks files, one for each event its start has hooks on (`hooks`), from its
  * CLI's tool names (`names`, its decide hook's): a hook's `match` made the anchored pattern of
  * the CLI's own names of its kinds and tools (`toolPatterns`, the one rule a rule's tools take
- * too), its timeout its own or `HOOK_TIMEOUT_S`.
+ * too), its timeout its own, or none; its engine's cut of the dispatcher (`cut_s`) its record's.
  */
-export function runHooks(engine: string, names: ToolNames, cwd: string,
+export function runHooks(engine: string, names: ToolNames, cut_s: number | null, cwd: string,
                          hooks: Readonly<Record<string, readonly DocHook[]>>):
     Partial<Record<HookEvent, RunHooks>> {
   const kinds = Object.fromEntries(Object.entries(names.kinds).flatMap(([kind, tools]) =>
@@ -166,9 +176,9 @@ export function runHooks(engine: string, names: ToolNames, cwd: string,
   return Object.fromEntries((Object.keys(HOOK_EVENTS) as HookEvent[]).flatMap((event) => {
     const own = hooks[event] ?? [];
     return own.length === 0 ? [] : [[event, {
-      engine, cwd, kinds,
+      engine, cut_s, cwd, kinds,
       hooks: own.map((hook) => ({
-        run: hook.run, timeout_s: hook.timeout_s ?? HOOK_TIMEOUT_S,
+        run: hook.run, timeout_s: hook.timeout_s ?? null,
         matcher: hook.match === undefined ? null : matcherOf(toolPatterns(
           names, (hook.match.kinds ?? []) as HookKind[], hook.match.tools ?? [])),
       })) }]];
@@ -198,8 +208,9 @@ export function fill(text: string, values: Readonly<Record<string, string>>,
  * The run's fallbacks as the request body its key's vendor reads them in (`{fallbacks}`, a
  * JSON value): the list at its source's `fallbacks.path`; none (`{}`) for a run given none, or
  * on a provider whose source names no place. Its length is the owner's, by the source's
- * `fallbacks.most` (`runs.ts` `fallbacksOf`); the start's check (`startFallbacks`) holds only
- * the ceiling, `RUN_FALLBACKS`, so this writes whatever the start carries.
+ * `fallbacks.most` (`runs.ts` `fallbacksOf`), which the gateway holds each call's list to;
+ * the start's check (`startFallbacks`) holds no count, so this writes whatever the start
+ * carries.
  */
 function fallbackBody(start: StartDoc, provider: string | null): string {
   const place = provider === null ? undefined
@@ -430,7 +441,11 @@ export function invocation(record: Served, start: StartDoc,
     values["provider"] = key.provider;
     values["base_url"] = key.base_url;
   }
-  const json = { fallbacks: fallbackBody(start, key?.provider ?? null) };
+  // A declared endpoint's model record (`sandboxEnv`), for the engine's file of its provider.
+  const declared = start.config.env[DECLARED_MODEL_ENV];
+  const json = { fallbacks: fallbackBody(start, key?.provider ?? null),
+                 ...(declared === undefined ? {}
+                   : { model_record: Buffer.from(declared, "base64").toString("utf8") }) };
   // The environment: the allow-list, filled, and the basics kept; nothing else.
   const forbidden = cli.per_credential?.[start.credential]?.forbid_env ?? [];
   const env: Record<string, string> = {};
@@ -548,10 +563,13 @@ export function invocation(record: Served, start: StartDoc,
       : [fill(hooks!.template, dispatchValues, quoted(hookPath!))]),
     ...(hooks!.each === undefined ? [] : carried.map((event) => fill(hooks!.each!, {
       ...dispatchValues, event, native: hooks!.events[event],
-      on_failure: HOOK_EVENTS[event].block ? "block" : "continue" }, quoted(hookPath!))))];
-  // The record's files, the credential's, then the MCP servers and their file's template: the
-  // one list the record check holds a device's fence to (`runFiles`).
-  for (const file of runFiles(cli, place, start.credential)) {
+      on_failure: HOOK_EVENTS[event].block ? "block" : "continue",
+      ...(hooks!.cut_s === undefined ? {}
+        : { cut_s: String(hooks!.cut_s), cut_ms: String(hooks!.cut_s * 1000) }) },
+      quoted(hookPath!))))];
+  // The record's files, the credential's, the key provider's, then the MCP servers and their
+  // file's template: the one list the record check holds a device's fence to (`runFiles`).
+  for (const file of runFiles(cli, place, start.credential, key?.provider ?? null)) {
     if (file.template === null) {
       put(fill(file.path, values), JSON.stringify(serversFile(mcp, servers)));
     } else {
@@ -563,7 +581,8 @@ export function invocation(record: Served, start: StartDoc,
     write(decide!.file, decide!.template);
   }
   if (hooks !== null && options.hook !== undefined) {
-    for (const [event, file] of Object.entries(runHooks(record.id, decide!, agentDir,
+    for (const [event, file] of Object.entries(runHooks(record.id, decide!,
+                                                        hooks.cut_s ?? null, agentDir,
                                                         start.hooks))) {
       put(`${system}/${hooksFile(event)}`, JSON.stringify(file));
     }

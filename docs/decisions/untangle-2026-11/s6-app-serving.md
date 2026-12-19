@@ -125,7 +125,7 @@ The research, with every cite, is the PR body's.
   founder wants it, an input that takes their word to let an app go, which the census then
   stops holding (`untangle/s6-app-serving-2`, the census's count first).~~ Reworded below: the room's visitors are other owners, so they reach it
   only through the postmaster's Worker, which this line did not say (review 6321149828).
-- [ ] S6's app serving for each app the real backup's census counts, before the window: on an
+- [x] ~~S6's app serving for each app the real backup's census counts, before the window: on an
   origin of its own (the founder picks the domain), the doors' `/app/<slug>` a redirect there,
   its room on the owner's collections, which its visiting players (other owners) reach only
   through the postmaster's Worker and outbox (`postmaster.md`'s Owed line,
@@ -133,7 +133,19 @@ The research, with every cite, is the PR body's.
   counting none, the `app-serving` row moved to the window's own checks. It also stops holding each slug it serves
   (the census, the bundle and the close hold every binding in `apps.json` again in every run
   until then); and, if the founder wants it, an input that takes their word to let an app go,
-  which the census then stops holding (`untangle/s6-app-serving-2`, the census's count first).
+  which the census then stops holding (`untangle/s6-app-serving-2`, the census's count first).~~
+  The postmaster's Worker landed (`untangle/postmaster-worker`, `postmaster-worker.md`); the
+  rest is owed anew below, its visitors needing the sender's half.
+- [ ] S6's app serving for each app the real backup's census counts, before the window: on an
+  origin of its own (the founder picks the domain), the doors' `/app/<slug>` a redirect there,
+  its room on the owner's collections, which its visiting players (other owners) reach only
+  through the postmaster's Worker (`postmaster-worker.md`) and the sender's half with its
+  outbox (`postmaster-worker.md`'s Owed line), landing with `untangle/s6-app-serving-2` unless
+  another sender lands it first; or, counting none, the `app-serving` row moved to the
+  window's own checks. It also stops holding each slug it serves (the census, the bundle and
+  the close hold every binding in `apps.json` again in every run until then); and, if the
+  founder wants it, an input that takes their word to let an app go, which the census then
+  stops holding (`untangle/s6-app-serving-2`, the census's count first).
 - [ ] The commons' listings (`/app/run/<id>`): the census counts them by author and holds each
   owner with one, as `published_app` does, until a package's page answers the link
   (`untangle/s6-listings`).

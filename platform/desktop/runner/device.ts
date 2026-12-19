@@ -57,8 +57,9 @@ import { runnerPath } from "../install/env.ts";
 import type { Confinement } from "./confine.ts";
 import { type DeviceLayout, deviceSystem } from "./layout.ts";
 import {
-  DeviceRun, type HookProgram, reclaimHomes, runSecret, Serial, Writing,
+  DeviceRun, type HookProgram, reclaimHomes, runSecret, Writing,
 } from "./run.ts";
+import { Serial } from "./serial.ts";
 import { launchStart } from "./start.ts";
 import { type Signing, signIn, type SigninReport, signOut, signsInHere } from "./signin.ts";
 import {
@@ -183,7 +184,7 @@ export class DeviceRunner {
   static async open(o: DeviceOptions): Promise<DeviceRunner> {
     // Before it takes any run (so none is live): the key runs' homes a stopped runner left,
     // kept back, and each install an update cut short between its renames left aside.
-    await reclaimHomes(o.layout, () => false);
+    await reclaimHomes(o.layout, []);
     for (const rec of served().values()) {
       if (npmInstalled(rec)) {
         putBack(o.layout.engines, rec);
@@ -460,7 +461,8 @@ export class DeviceRunner {
                                                [RUN_HEADER]: secret } });
     const run = new DeviceRun(start, { layout: this.#o.layout, send, serial: this.#serial,
                                        writing: this.#writing, doors: this.#forwarder.origin,
-                                       live: (each) => this.#runs.has(each),
+                                       live: () => [...this.#runs.values()]
+                                         .map((each) => each.start),
                                        program: this.#o.program,
                                        confinement: this.#o.confinement,
                                        folders: this.#folders });
