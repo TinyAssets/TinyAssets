@@ -36,7 +36,7 @@ import {
 import { PLATFORM_TIER_ONLY } from "../src/admission";
 import { TIER_UNREAD } from "../src/files";
 import { ANTHROPIC, catalog, gated, type Gated, OPENAI } from "./gateway-support";
-import { OPENROUTER_FIRST } from "../../ci/fixtures";
+import { OPEN, OPENROUTER_FIRST, writeControl } from "../../ci/fixtures";
 import { MCP, MUSE, signedIn } from "./ledger-support";
 import {
   ALL_SCOPES, answeredEnd, defineAgent, hashed, inSession, keyPin, later, meteredFallback,
@@ -828,6 +828,61 @@ describe("a run's settle", () => {
       frames: frames({ type: "result", stop_reason: "tool_deferred" }), end: { exit_code: 0 } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: deferred.run.run_id }))
       .toMatchObject({ state: "succeeded", code: "tool_deferred", result: null });
+  });
+
+  it("fails a run whose answer its engine never said finished (unfinished): pi's last message " +
+     "stopped by its output cap, a stream cut before its end; one pi went on from, and a word " +
+     "of its finish in a later batch, stand", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", { engine: "pi",
+                                                  pin: keyPin(await r.connect("sk-pi")),
+                                                  scopes: [] });
+    // pi's `--mode json` lines (pi 1.6.0): its JSON mode exits 0 at its output cap's stop.
+    const said = (stopReason: string, ...content: unknown[]) => ({ type: "message_end",
+      message: { role: "assistant", stopReason, content } });
+    const text = (words: string) => ({ type: "text", text: words });
+    const settled = async (events: unknown[], code: string | null, result: string,
+                           agent = "main") => {
+      const run = await ownerRun(r.stub, r.bind(), undefined, agent);
+      await r.stub.runEvents(runnerBinding(r, run.start), { frames: frames(...events),
+                                                            end: { exit_code: 0 } });
+      expect(await r.stub.agentStatus(r.bind(), { run_id: run.run.run_id }), code ?? "stands")
+        .toMatchObject({ state: code === null ? "succeeded" : "failed", code, result,
+                         error: null });
+    };
+    await settled([said("length", text("all do")), { type: "agent_end", messages: [] }],
+                  "unfinished", "all do");
+    // A cap before tool calls: pi fails each call and goes on, its last answer whole.
+    await settled([said("length", text("first "), { type: "toolCall", id: "c-1", name: "bash",
+                                                   arguments: {} }),
+                   { type: "tool_execution_start", toolCallId: "c-1", toolName: "bash" },
+                   said("stop", text("all done")), { type: "agent_end", messages: [] }],
+                  null, "all done");
+    // Gemini's stream-json: its deltas, then its `result`, which a CLI that exits before its
+    // output drains leaves out, its last line cut (gemini 0.66.0, read 2026-12-19).
+    await writeControl(env.CONTROL, { ...OPEN, signins: { gemini: true } });
+    await defineAgent(r.stub, r.bind(), "gem", { engine: "gemini", scopes: [] });
+    const delta = (words: string) => ({ type: "message", role: "assistant", content: words,
+                                        delta: true });
+    await settled([delta("all "), { type: "ta.line", text: "{\"type\":\"message\",\"ro" }],
+                  "unfinished", "all ", "gem");
+    // Its answer in one batch, its `result` in the next, with the end.
+    const split = await ownerRun(r.stub, r.bind(), undefined, "gem");
+    await r.stub.runEvents(runnerBinding(r, split.start),
+                           { frames: frames(delta("all "), delta("done")) });
+    expect(await r.stub.runEvents(runnerBinding(r, split.start), {
+      frames: [{ seq: 3, at: 1_800_000_003, event: { type: "result", status: "success" } }],
+      end: { exit_code: 0 } })).toEqual({ accepted: 1, settled: "succeeded" });
+    expect(await r.stub.agentStatus(r.bind(), { run_id: split.run.run_id }))
+      .toMatchObject({ state: "succeeded", code: null, result: "all done" });
+    // Its answer in one batch, and an end with no `result` in the next.
+    const cut = await ownerRun(r.stub, r.bind(), undefined, "gem");
+    await r.stub.runEvents(runnerBinding(r, cut.start), { frames: frames(delta("all ")) });
+    expect(await r.stub.runEvents(runnerBinding(r, cut.start), {
+      frames: [{ seq: 2, at: 1_800_000_002, event: { type: "ta.line", text: "{\"ty" } }],
+      end: { exit_code: 0 } })).toEqual({ accepted: 1, settled: "failed" });
+    expect(await r.stub.agentStatus(r.bind(), { run_id: cut.run.run_id }))
+      .toMatchObject({ state: "failed", code: "unfinished", result: "all " });
   });
 
   it("keeps an answer the runner cut to a frame as its result, said to be cut", async () => {

@@ -226,6 +226,14 @@
             "path": "item.text"
           }
         ],
+        "finished": [
+          {
+            "match": {
+              "type": "turn.completed"
+            },
+            "path": ""
+          }
+        ],
         "error": [
           {
             "match": {

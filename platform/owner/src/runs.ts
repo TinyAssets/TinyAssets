@@ -70,8 +70,9 @@
  * no CLI holds.
  *
  * **Settle** (`settle`), once, in a unit: `succeeded` from the runner's end with exit 0, no
- * error event, no device quit and an answer or a deferred stop (`ending`), or a hand-off's
- * reply that is an answer; `failed` otherwise (`no_answer` for no answer alone; a cancelled
+ * error event, no device quit and an answer its engine said finished or a deferred stop
+ * (`ending`), or a hand-off's reply that is an answer; `failed` otherwise (`no_answer` for no
+ * answer alone, `unfinished` for one its engine never said finished; a cancelled
  * run's is `cancelled`, whatever failed it after the cancel; a revoked or changed client
  * grant's `revoked`, at once), `unknown` when the runner was lost (its lease lapsed, its own
  * heartbeat lapsed, or a start whose answer never came). A device's run whose heartbeat lapsed
@@ -111,7 +112,7 @@ import {
 } from "../../sources/src/served";
 import {
   definitionDirs, EVENTS_RACED, type Frame, FRAME_VERSION, QUIT_FRAME, readEvent, RUN_REFUSALS,
-  type RunRefusalCode, SESSION_ID, VENDOR_LIMIT,
+  type RunRefusalCode, SESSION_ID, unfinishedAfter, VENDOR_LIMIT,
 } from "../../contract/src/run-events";
 import type { CliSpec, Sources } from "../../sources/src/schema";
 
@@ -908,6 +909,11 @@ type RunRow = {
   quit: number;
   deferred: number;
   limited: number;
+  /**
+   * 1 while its answer read last has no word from its engine that it finished
+   * (`unfinishedAfter`), as `result` is replaced by each answer read.
+   */
+  unfinished: number;
 };
 
 type GrantRow = {
@@ -975,6 +981,13 @@ export const TOOL_DEFERRED = "tool_deferred";
  * no deferred stop. Its asker would get nothing, so it never stands as a success (Fact 8).
  */
 export const NO_ANSWER = "no_answer";
+/**
+ * The code a run fails with when it answered, though its CLI exited 0 and its engine reported
+ * no error, but its engine never said that answer finished (its record's `finished`): its
+ * model's output cap stopped it, or its CLI exited before its output drained, so its asker
+ * would get part of an answer as the whole (Fact 8).
+ */
+export const UNFINISHED = "unfinished";
 
 /**
  * Whether a run's result is an answer: some text that is not blank. A blank result posts
@@ -988,21 +1001,22 @@ function answered(result: string | null): result is string {
  * How a run ends at its runner's end, by what its batches read (`batch`): failed when it was
  * stopped before its end (its CLI exited other than 0, its owner cancelled it, or its device
  * said TinyAssets quit there), whatever it said before the stop, when its engine reported an
- * error, or when it neither answered nor stopped at a deferred call. Its code is the first
- * that holds of the vendor's limit, its device's quit, the exit, the error, the deferred stop
- * and no answer (`settle` makes a cancelled one's `cancelled`). A vendor's limit only names a
- * failed run's code, never fails one: its engine may be served after it, by a retry or a
- * fallback. `events` settles by it, and `answering` reads it ahead.
+ * error, or when it did not stop at a deferred call and either answered nothing or never said
+ * its answer finished. Its code is the first that holds of the vendor's limit, its device's
+ * quit, the exit, the error, the deferred stop, no answer and an unfinished one (`settle`
+ * makes a cancelled one's `cancelled`). A vendor's limit only names a failed run's code, never
+ * fails one: its engine may be served after it, by a retry or a fallback. `events` settles by
+ * it, and `answering` reads it ahead.
  */
 function ending(row: RunRow, exit: number | null, read: ReturnType<typeof batch>):
     { failed: boolean; code: string | null } {
   const stopped = exit !== 0 || row.cancel_requested === 1 || read.quit;
-  const unanswered = !read.deferred && !answered(read.result);
-  const failed = stopped || read.error !== null || unanswered;
+  const unanswered = read.deferred ? null : !answered(read.result) ? NO_ANSWER
+    : read.unfinished ? UNFINISHED : null;
+  const failed = stopped || read.error !== null || unanswered !== null;
   return { failed, code: failed && read.limited ? VENDOR_LIMIT
     : read.quit ? DEVICE_QUIT : exit !== 0 ? "exit"
-      : read.error !== null ? "engine_error" : read.deferred ? TOOL_DEFERRED
-        : unanswered ? NO_ANSWER : null };
+      : read.error !== null ? "engine_error" : read.deferred ? TOOL_DEFERRED : unanswered };
 }
 
 /**
@@ -1021,13 +1035,14 @@ export const VENDOR_HELD = "vendor_limit: the vendor refused one of this agent's
  */
 function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
                held: (path: string) => boolean): {
-  last: number; result: string | null; resultCut: boolean; error: string | null;
-  session: string | null; deferred: boolean; limit: { reset: number | null } | null;
-  limited: boolean; quit: boolean; relayed: Frame[];
+  last: number; result: string | null; resultCut: boolean; unfinished: boolean;
+  error: string | null; session: string | null; deferred: boolean;
+  limit: { reset: number | null } | null; limited: boolean; quit: boolean; relayed: Frame[];
 } {
   let last = row.last_seq;
   let result = row.result;
   let resultCut = row.result_cut === 1;
+  let unfinished = row.unfinished === 1;
   let error = row.error;
   let session: string | null = null;
   let deferred = row.deferred === 1;
@@ -1054,6 +1069,7 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
       result = kept.text;
       resultCut = kept.cut || read.text.cut || (read.text.accumulate && resultCut);
     }
+    unfinished = unfinishedAfter(unfinished, read);
     if (read.error !== null && error === null) {
       error = cut(read.error, ERROR_BYTES).text;
     }
@@ -1076,7 +1092,7 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
     relayed.push(Object.freeze({ v: FRAME_VERSION, run: row.id, seq: frame.seq, at: frame.at,
                                  kind: read.kind, event: frame.event }));
   }
-  return { last, result, resultCut, error, session, deferred, limit,
+  return { last, result, resultCut, unfinished, error, session, deferred, limit,
            limited: limit !== null || row.limited === 1, quit, relayed };
 }
 
@@ -2867,8 +2883,8 @@ export class Runs {
       throw new Error(`run ${runId}'s engine ${row.source} has no record`);
     }
     const read = batch(row, record.cli, frames, (path) => this.#host.held(path));
-    const { last, result, resultCut, error, session, deferred, limit, limited, quit, relayed } =
-      read;
+    const { last, result, resultCut, unfinished, error, session, deferred, limit, limited, quit,
+            relayed } = read;
     // A state of the run's place, a sandbox or a device, which each sync-out reports, zero
     // included (`unnamedReport`): some tells it, none lets it go, each only when newer by its
     // sync's start than the last its place applied, as another run's sync there can land first,
@@ -2926,12 +2942,12 @@ export class Runs {
     const reset = latest(row.vendor_reset, limit?.reset ?? null);
     // The batch is this run's own heartbeat, as it renews the lease; an away run's, its device
     // back under its lease (its outbox's frames, ADR-040 decision 7).
-    this.#sql.exec("UPDATE runs SET last_seq = ?, result = ?, result_cut = ?, error = ?, " +
-                     "quit = ?, deferred = ?, limited = ?, vendor_reset = ?, " +
+    this.#sql.exec("UPDATE runs SET last_seq = ?, result = ?, result_cut = ?, unfinished = ?, " +
+                     "error = ?, quit = ?, deferred = ?, limited = ?, vendor_reset = ?, " +
                      "state = CASE WHEN state IN ('queued', 'away') THEN 'running' ELSE " +
                      "state END, " +
                      "started_at = coalesce(started_at, ?), beat_at = ? WHERE id = ?",
-                   last, result, resultCut ? 1 : 0, error,
+                   last, result, resultCut ? 1 : 0, unfinished ? 1 : 0, error,
                    quit ? 1 : 0, deferred ? 1 : 0, limited ? 1 : 0, reset,
                    now, now, runId);
     // The vendor's limit is kept at its key, and the owner told, from the batch that brings
