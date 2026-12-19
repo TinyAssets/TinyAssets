@@ -87,11 +87,13 @@ describe("budgets.mjs", () => {
   // A workspace's first figures, from a local run until CI's reports measure it, name that
   // run alone: every other figure names the reports it came from.
   it("names, beside each figure, the reports its slowest test was in", () => {
-    const local = row("new", 5, 20, "c/guards", false, "a local run");
-    const next = derive(budgets, [row("b", 20, 20), ...rest, local]);
+    const local = (test: string, ms: number, project: string) =>
+      row(test, ms, 20, project, false, "a local run");
+    const next = derive(budgets, [row("b", 20, 20), ...rest, local("new", 5, "c/guards"),
+                                  local("slower", 30, "b/guards")]);
     expect(next.runner.measured).toEqual(["run 2", "a local run"]);
     expect(Object.fromEntries(Object.entries(next.medium).map(([project, figure]) =>
-      [project, figure.measured]))).toEqual({ "a/guards": "run 2", "b/guards": "run 2",
+      [project, figure.measured]))).toEqual({ "a/guards": "run 2", "b/guards": "a local run",
                                               "c/guards": "a local run" });
     expect(next.large.measured).toBe("run 2");
   });

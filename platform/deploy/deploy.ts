@@ -35,10 +35,10 @@
  * - `rollback`: the rollout record `--record` names, which `dark` and `routes` keep before
  *   their first Worker deploy (`RolloutRecord`): the run's Workers taken back to the versions
  *   they served before it, callers first, each read back, stopping at the first the run made
- *   forward-only (`forwardOnly`); the record held whole to Cloudflare before any change, and
- *   refused there for a version no later plan could read (`servedHold`): `rollbackOf` and
- *   `rollBack`, which a deploy's failed gate runs too (`takenBack`). Its routes are
- *   `handback`'s.
+ *   forward-only (`forwardOnly`) that something reaches (`UNREACHED`); the record held whole
+ *   to Cloudflare before any change, and refused there for a version no later plan could
+ *   read (`servedHold`): `rollbackOf` and `rollBack`, which a deploy's failed gate runs too
+ *   (`takenBack`). Its routes are `handback`'s.
  * - `edge`: the edge kill (`platform.json` `edge_kill`), two WAF custom rules on the zone that
  *   block the doors at Cloudflare's edge, before any Worker or KV read: `--kill`'s rule on and
  *   the other off, or both off, each made when absent and set to the tree's expression, then
@@ -3790,24 +3790,23 @@ interface Rollback {
 /**
  * The rollback of the run `id`'s rollout record (`RolloutRecord`), its Workers taken back to the
  * versions they served before it, in the reverse of its deploy order, each a deployment of that
- * version alone. So, as in the middle of every deploy, the Workers a caller binds are never
- * older than it. It stops at the first Worker the run made forward-only (`forwardOnly`): that one
- * and every Worker before it stay on the run's versions, each named, and with none to take back
- * it throws. A Worker the run left at 0% beside its version before, which already serves all its
- * traffic, is taken back whatever its version carries. Each is held to the record first:
- * every version it serves is the one before or one
- * tagged with the run's commit (a split of the two, which a run stopped mid-rollout leaves,
- * included), and anything else (a deploy since) throws, named; so
- * does a record that is not Cloudflare's word: its Workers not this tree's, in its deploy
- * order; its tag before, counts or forward count not Cloudflare's tags; or, for a Worker it
- * takes back, its version before one Cloudflare's deployments listing never has it serving
- * just before a run of the commit (`servedBefore`). So does a version it takes a Worker back
- * to whose code is unknown (`codeOf`) or whose commit's side is (`sideAt`): every later plan
- * reads it (`servedHold`), and none could deploy forward from it. It reads only: mode
- * `rollback` (`rollbackAsk`) and a deploy's failed gate (`takenBack`) each take it back
- * (`rollBack`). The record's namespace is bound,
- * writable, by the doors, owner and sandbox; tags and deployments only the deploy's token
- * writes.
+ * version alone. So, as in the middle of every deploy, the Workers a caller binds are never older
+ * than it. It stops at the first Worker the run made forward-only (`forwardOnly`) that something
+ * reaches: that one and every Worker before it stay on the run's versions, each named, and with
+ * none to take back it throws. A Worker nothing reaches (`UNREACHED`) runs no request, so it stops
+ * none: it goes back where it can, and is left alone where it cannot, a first deploy among them. A
+ * Worker the run left at 0% beside its version before, which already serves all its traffic, is
+ * taken back whatever its version carries. Each is held to the record first: every version it
+ * serves is the one before or one tagged with the run's commit (a split of the two, which a run
+ * stopped mid-rollout leaves, included), and anything else (a deploy since) throws, named; so does
+ * a record that is not Cloudflare's word: its Workers not this tree's, in its deploy order; its tag
+ * before, counts or forward count not Cloudflare's tags; or, for a Worker it takes back, its
+ * version before one Cloudflare's deployments listing never has it serving just before a run of the
+ * commit (`servedBefore`). So does a version it takes a Worker back to whose code is unknown
+ * (`codeOf`) or whose commit's side is (`sideAt`): every later plan reads it (`servedHold`), and
+ * none could deploy forward from it. It reads only: mode `rollback` (`rollbackAsk`) and a deploy's
+ * failed gate (`takenBack`) each take it back (`rollBack`). The record's namespace is bound,
+ * writable, by the doors, owner and sandbox; tags and deployments only the deploy's token writes.
  */
 async function rollbackOf(run: Run, got: Pick<Values, "cloudflare" | "account">, id: string):
     Promise<Rollback> {

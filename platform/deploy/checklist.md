@@ -398,8 +398,11 @@ It never counts as "absent".
   versions they served before the run, callers first (the doors, then the owner, ...), each
   a deployment of that one version, read back, then runs the canary. It touches no route
   (that is `handback`'s), no secret and no storage. It stops at the first Worker the run made
-  **forward-only**, which stays on the run's version with every Worker before it in the
-  deploy order, each named:
+  **forward-only** that something reaches, which stays on the run's version with every
+  Worker before it in the deploy order, each named. A Worker nothing reaches (no Worker binds
+  it, and it serves no route, cron or queue: `facts.ts` `UNREACHED`, the postmaster) runs no
+  request, so it stops none: it goes back where it can, and is left alone where it cannot.
+  What makes a Worker forward-only:
   - the run deployed it first, or whole (`migrate`): there is no version to go back to, or
     Cloudflare rolls back across no Durable Object class change;
   - the run set its secrets: its version before holds the old values, and Cloudflare

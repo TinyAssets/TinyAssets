@@ -57,17 +57,30 @@ Researched first (Fact 14); the research is summed up here.
    bound door of the contract's table, and calls the recipient's object, handing back its
    answer or refusal unchanged (Fact 8). It binds `OWNER` alone, by the owner Worker's
    `script_name`, and serves no URL: its own config, isolation and layers rules hold that.
-5. **The binder guard** lets `getByName` appear outside the binder only in the postmaster's
-   entry, on `this.env.OWNER`.
-6. **The deploy kit** takes it by its folder, after the doors (it binds the owner); a rollback
-   takes it back first. Every Worker with no secret is listed in the held world, and
+5. **The binder guard** reads where each Worker names objects from its own rules
+   (`NAMED_OBJECTS`, its `guards/rules.ts`, renamed from `OWN_OBJECTS`): codemode's and the
+   sandbox's own classes', and the postmaster's entry the owner's, `this.env.OWNER` (review
+   6113: a one-file case for the postmaster first).
+6. **The deploy kit** takes it by its folder. It binds the owner alone, so it comes after the
+   owner; it is last only as the tie with the doors, which bind the owner too, falls by folder
+   name. A rollback reads it first, and in the run that first deploys it, it has no version
+   to go back to: as first built, it stopped the rollback there, and every other Worker, the
+   doors included, stayed (review 6113). Researched, two rules were open: a Worker that stays
+   pins only what it binds, which rewrites every rollback's plan; or a Worker nothing reaches
+   pins nothing, since it runs no request. The second is the clean one: `facts.ts`
+   `UNREACHED` (no Worker binds it, and it serves no route, cron or queue; every config
+   refuses workers.dev), today the postmaster alone. A Worker nothing reaches never becomes
+   the rollback's stop: it goes back where it can and is left alone where it cannot, and the
+   rest go back as before. Every Worker with no secret is listed in the held world, and
    `platform.json`'s secret order says the postmaster holds none. The apply job's arithmetic
    counts seven Workers; its timeout stays 50.
-7. **Budgets**: one `node ci/budgets.mjs` call over the three merge-group runs main's figures
-   came from (they reproduce main's file exactly) and a local report of this branch's
-   postmaster workspace. The runner's calibration is unchanged (21.37 ms); the two new
-   figures are 641 ms (`postmaster/guards`) and 139 ms (`postmaster/workerd`), under the
-   5 s floor either way.
+7. **Budgets**: one `node ci/budgets.mjs` call, each set of reports after its own
+   `--measured`: the three merge-group runs main's figures came from (they reproduce main's
+   file exactly), and a local report of this branch's postmaster workspace. Each figure names
+   the reports its slowest test was in, and the runner every set it read (review 6113: every
+   figure claimed the local run first). The runner's calibration is unchanged (21.37 ms); the
+   two new figures are 1136 ms (`postmaster/guards`) and 106 ms (`postmaster/workerd`), under
+   the 5 s floor either way.
 
 Tests: `postmaster/test/postmaster.test.ts` (in workerd, the owner Worker auxiliary): a write
 carried to bob's collection as alice; the recipient's refusal unchanged; no second owner but
@@ -90,6 +103,13 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
   postmaster, "carries an owner's bound doors alone ...".
 - The binder guard lets the postmaster's entry name any namespace: its `this.env.SLOTS` and
   `env.OWNER` "sees" cases.
+- The postmaster's `NAMED_OBJECTS` entry taken out of its rules: "takes each Worker's own
+  objects from its own rules, for its own sources alone" and its "allows" case.
+- The rollback treats every Worker as reached (`alone` always false): "leaves a Worker the run
+  made first that nothing reaches, and takes the rest back; one something reaches stops it".
+- `UNREACHED` without the bindings check: the same case, its pin of `UNREACHED`.
+- `derive` names every figure by the runner's first set of reports: "names, beside each
+  figure, the reports its slowest test was in".
 - `notTaken` lets a visitor through: postmaster, "hands back the recipient's refusal
   unchanged, at a door no visitor takes"; owner `files.test.ts`, "is admitted through the
   binding: another owner, a visitor and a nameless object refused".
