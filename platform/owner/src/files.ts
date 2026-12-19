@@ -911,19 +911,21 @@ export class Files {
   }
 
   /**
-   * The workspace's entries in (directory, name) order after the stored path `after` (null
-   * from the start), at most `limit` (a key range of the entries' own key), each file with
-   * its bytes when they are inline; and the next cursor, null at the end.
+   * The entries below the folder `dir`, any depth, in (directory, name) order, so a folder comes
+   * before what it holds, after the stored path `after` (null from the start), at most `limit`
+   * (a key range of the entries' own key), each file with its bytes when they are inline; and
+   * the next cursor, null at the end. Search walks `/workspace`; a published package's read, its
+   * folder (`packages.ts`).
    */
-  scan(after: string | null, limit: number):
+  scan(dir: string, after: string | null, limit: number):
       { entries: (Entry & { inline: Uint8Array | null })[]; next: string | null } {
-    const [parent, name] = after === null ? [WORKSPACE, ""]
+    const [parent, name] = after === null ? [dir, ""]
       : [parentOf(storedPath(after)), nameOf(after)];
     const rows = this.#sql.exec<StoredEntry & { inline: ArrayBuffer | null }>(
       "SELECT e.*, c.inline FROM file_entries e LEFT JOIN file_contents c " +
         "ON c.content_id = e.content_id WHERE (e.parent = ? OR (e.parent >= ? AND " +
         "e.parent < ?)) AND (e.parent, e.name) > (?, ?) ORDER BY e.parent, e.name LIMIT ?",
-      WORKSPACE, `${WORKSPACE}/`, `${WORKSPACE}0`, parent, name, limit + 1).toArray();
+      dir, `${dir}/`, `${dir}0`, parent, name, limit + 1).toArray();
     const page = rows.slice(0, limit);
     return {
       entries: page.map((row) => ({
@@ -3364,7 +3366,7 @@ function searched(o: FilesDoorNeeds, { r }: Call):
     throw new Refusal("invalid", "a query has at least one word");
   }
   const cursor = r["cursor"] === undefined ? null : storedPath(cursorPath(r["cursor"]));
-  const scanned = o.files.scan(cursor, SEARCH_SCAN);
+  const scanned = o.files.scan(WORKSPACE, cursor, SEARCH_SCAN);
   const page = searchPage(scanned.entries, scanned.next !== null, terms, fileUrl);
   const answer = page.resume === null ? { results: [...page.results], next_cursor: null }
     : { results: [...page.results], next_cursor: pathCursor(page.resume),

@@ -1,15 +1,19 @@
 /**
  * A package installed by copy (`src/packages.ts`, ADR-039 decision 3): an agent's folder with a
  * `manifest.json`, copied whole as a new agent, never over anything, and nothing written for a
- * package that does not read; and the files plane's copy beneath it (`Files.copy`).
+ * package that does not read; and the files plane's copy beneath it (`Files.copy`). And a
+ * published package as another owner reads it (`publishedPackages`, `publishedFiles`): only the
+ * folders `published.json` names, whole and verbatim, and nothing else of the publisher's.
  */
 import { describe, expect, it } from "vitest";
 
 import { OWNER } from "../src/authority";
+import type { Binding } from "../../contract/src/binding";
+import { PUBLISHED } from "../../contract/src/paths";
 import { FILE_INDEX_FULL, FILE_SHARE } from "../src/files";
 import { INDEX_BYTES } from "../src/manifest";
 import { PACKAGE_MANIFEST_MAX } from "../../contract/src/agent-definition";
-import { MAX_PATH_BYTES } from "../../contract/src/limits";
+import { BATCH_BYTES, CHUNK_BYTES, MAX_PATH_BYTES } from "../../contract/src/limits";
 import { carried } from "../src/starter-package";
 import { AGENTS_OWNER_ONLY } from "../src/paths";
 import { MUSE, rig, type Rig } from "./ledger-support";
@@ -171,6 +175,155 @@ describe("a package's install", () => {
     expect((await failure(() => install(r, MAIN, "other", client))).message)
       .toBe(AGENTS_OWNER_ONLY);
     expect(await stat(r, "/workspace/agents/other")).toBeNull();
+  });
+});
+
+/** What another owner reads of `r`'s published packages: its binding, as the postmaster's. */
+const visitor = (r: Rig): Binding => ({ owner: r.owner, caller: "user_visitor", origin: null });
+const publish = (r: Rig, names: readonly string[]) =>
+  r.stub.fileWrite(r.session(null), { path: PUBLISHED, expected_etag: null,
+                                      content: JSON.stringify({ packages: names }) });
+
+/** One piece of a published package's page, as `publishedFiles` answers it. */
+type Piece = { path: string; kind: string; size?: number; mode?: number; etag?: string;
+               offset?: number; bytes?: Uint8Array };
+type Next = { after: string; offset: number; etag?: string } | null;
+
+/** Every page of the published package `name`, as a visitor reads them, in order. */
+async function pages(r: Rig, name: string, binding = visitor(r)):
+    Promise<{ entries: Piece[]; next: Next }[]> {
+  const read: { entries: Piece[]; next: Next }[] = [];
+  let next: Next = null;
+  do {
+    const page = await r.stub.publishedFiles(binding, { package: name, ...next }) as
+      unknown as { entries: Piece[]; next: Next };
+    read.push(page);
+    next = page.next;
+  } while (next !== null);
+  return read;
+}
+
+/** The files the pages make, each file's pieces joined in order, by path. */
+function joined(read: readonly { entries: Piece[] }[]): Map<string, Uint8Array> {
+  const files = new Map<string, Uint8Array>();
+  for (const piece of read.flatMap((page) => page.entries)) {
+    if (piece.kind === "file") {
+      const had = files.get(piece.path) ?? new Uint8Array(0);
+      expect(piece.offset).toBe(had.length);
+      const whole = new Uint8Array(had.length + piece.bytes!.length);
+      whole.set(had);
+      whole.set(piece.bytes!, had.length);
+      files.set(piece.path, whole);
+    }
+  }
+  return files;
+}
+
+describe("a published package, as another owner reads it", () => {
+  it("lists the packages the owner publishes, each by its folder and description, and the " +
+     "ones that are none in the package rule's words", async () => {
+    const r = await rig();
+    expect(await r.stub.publishedPackages(visitor(r))).toEqual({ packages: [], refused: [] });
+    await install(r, MAIN, "writer");
+    await write(r, "/workspace/agents/writer/manifest.json", JSON.stringify(MANIFEST));
+    await install(r, MAIN, "private");
+    await publish(r, ["writer", "main", "gone"]);
+    const is = "a package is an agent's folder holding its agent.json and a manifest.json";
+    expect(await r.stub.publishedPackages(visitor(r))).toEqual({
+      packages: [{ package: "writer", description: MANIFEST.description },
+                 { package: "main", description: (JSON.parse(await textOf(
+                   r, `${MAIN}/manifest.json`)) as typeof MANIFEST).description }],
+      refused: [{ package: "gone",
+                  why: `/workspace/agents/gone holds no manifest.json: ${is}` }],
+    });
+    await write(r, PUBLISHED, JSON.stringify({ packages: ["main", "main"] }));
+    expect(await failure(() => r.stub.publishedPackages(visitor(r)))).toMatchObject({
+      code: "agent_file_invalid",
+      message: "published.json: names each package once, by its folder's name: an agent's id" });
+  });
+
+  it("reads a published package's files whole and verbatim, a page at a time, and nothing " +
+     "of the publisher's but the package", async () => {
+    const r = await rig();
+    // Three chunks, the last short, and bytes no text decoder keeps.
+    const large = new Uint8Array(2 * CHUNK_BYTES + 7).map((_, at) => (at * 31 + 7) % 256);
+    await inFiles(r.stub, (files) => files.write(`${MAIN}/data/big.bin`, large,
+                                                 { expected: null, writer: OWNER }));
+    await write(r, `${MAIN}/bin/post.sh`, "#!/bin/sh\necho posted", 1);
+    await write(r, "/workspace/notes/private.md", "the owner's own");
+    await publish(r, ["main"]);
+    const read = await pages(r, "main");
+    expect(read.length).toBeGreaterThan(1);
+    for (const page of read) {
+      expect(page.entries.reduce((sum, piece) => sum + (piece.bytes?.length ?? 0), 0))
+        .toBeLessThanOrEqual(BATCH_BYTES);
+    }
+    const files = joined(read);
+    const names = [...MAIN_FILES, "data/big.bin", "bin/post.sh"].sort();
+    expect([...files.keys()].sort()).toEqual(names);
+    expect(files.get("data/big.bin")).toEqual(large);
+    for (const name of MAIN_FILES) {
+      expect(new TextDecoder().decode(files.get(name))).toBe(await textOf(r, `${MAIN}/${name}`));
+    }
+    const pieces = read.flatMap((page) => page.entries);
+    expect(pieces.filter((piece) => piece.kind === "dir").map((piece) => piece.path))
+      .toEqual(expect.arrayContaining(["data", "bin"]));
+    expect(pieces.find((piece) => piece.path === "bin/post.sh")).toMatchObject({ mode: 1 });
+    // Nothing of the publisher's own crosses: who wrote a file, when, or its versions.
+    for (const piece of pieces) {
+      expect(Object.keys(piece).filter((key) => !["path", "kind", "size", "mode", "etag",
+                                                   "offset", "bytes"].includes(key))).toEqual([]);
+    }
+  });
+
+  it("serves no folder it does not publish, in one set of words, and no caller but a visitor",
+     async () => {
+    const r = await rig();
+    await install(r, MAIN, "private");
+    const unpublished = async (name: string) => {
+      const refused = await failure(() => r.stub.publishedFiles(visitor(r), { package: name }));
+      return [refused.code, refused.message];
+    };
+    const words = (name: string) => ["not_found", `no published package ${name}`];
+    expect(await unpublished("private")).toEqual(words("private"));
+    expect(await unpublished("absent")).toEqual(words("absent"));
+    await publish(r, ["main"]);
+    expect(await unpublished("private")).toEqual(words("private"));
+    expect((await failure(() => r.stub.publishedFiles(visitor(r), { package: "../notes" })))
+      .code).toBe("invalid");
+    // Only another owner reads them: the owner's own callers read their files as files.
+    for (const own of [r.bind(null), r.session(null)]) {
+      expect(await failure(() => r.stub.publishedFiles(own, { package: "main" })))
+        .toMatchObject({ code: "refused", message: "only another owner, visiting through the " +
+                         "postmaster, reads this door" });
+    }
+    // Withdrawn, it is gone at the next page.
+    await publish(r, []);
+    expect(await unpublished("main")).toEqual(words("main"));
+  });
+
+  it("refuses a page that goes on in a file changed since: read it again", async () => {
+    const r = await rig();
+    // Two chunks of a page's two: the second goes on the next page.
+    const large = new Uint8Array(2 * CHUNK_BYTES).fill(1);
+    const put = (bytes: Uint8Array) => inFiles(r.stub, async (files) => files.write(
+      `${MAIN}/data/big.bin`, bytes, { expected: null, writer: OWNER }));
+    await put(large);
+    await publish(r, ["main"]);
+    let next: Next = null;
+    for (;;) {
+      const page = await r.stub.publishedFiles(visitor(r), { package: "main", ...next }) as
+        unknown as { next: Next };
+      next = page.next;
+      if (next === null || next.offset > 0) {
+        break;
+      }
+    }
+    expect(next).toMatchObject({ after: "data/big.bin", offset: CHUNK_BYTES });
+    await put(large.map(() => 2));
+    expect(await failure(() => r.stub.publishedFiles(visitor(r), { package: "main", ...next })))
+      .toMatchObject({ code: "conflict", message: "data/big.bin changed as it was read; read " +
+                       "the package again" });
   });
 });
 

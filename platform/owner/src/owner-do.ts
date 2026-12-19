@@ -240,6 +240,9 @@ function notTaken(presented: BindingKind, takes: readonly BindingKind[], tier: b
   if (presented === "visitor" && takes.includes("account")) {
     return new Refusal("refused", OWN_CALLERS);
   }
+  if (takes.includes("visitor") && !takes.includes("account")) {
+    return new Refusal("refused", VISITORS_ONLY);
+  }
   if (presented === "import" || takes.includes("import")) {
     return new Refusal("refused",
                        presented === "import" ? IMPORT_DOORS_ONLY : IMPORT_PLATFORM_ONLY);
@@ -309,6 +312,8 @@ type RunNeed = "converse" | "run_agents" | null;
 const OUTSIDE_SESSION = "an outside client's call never carries the owner's session";
 /** Another owner, a visitor, at a door whose caller takes none. */
 const OWN_CALLERS = "the account answers its owner's own callers only";
+/** Any caller but another owner visiting, at a door only a visitor takes. */
+const VISITORS_ONLY = "only another owner, visiting through the postmaster, reads this door";
 export const OWN_CARD = "only an outside client files its own agent's registration";
 /** A sandbox token's binding at any door but its own, and any other binding at those. */
 export const SANDBOX_DOORS = "a sandbox's token reaches its own doors only";
@@ -1143,7 +1148,8 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     switch (row.caller) {
       case "account":
       case "session":
-      case "visitors": {
+      case "visitors":
+      case "visitor": {
         const held = this.#bind(binding, row.caller, row);
         return bound(held.binding, this.#account(held));
       }

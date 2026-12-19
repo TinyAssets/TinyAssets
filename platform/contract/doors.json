@@ -585,6 +585,20 @@
       }
     },
     {
+      "door": "publishedPackages", "class": "read", "capability": "read_files", "args": "none"
+    },
+    {
+      "door": "publishedFiles", "class": "read", "capability": "read_files",
+      "args": {
+        "refused": "invalid package request",
+        "required": { "package": { "type": "string" } },
+        "optional": {
+          "after": { "type": "string" }, "offset": { "type": "integer" },
+          "etag": { "type": "string" }
+        }
+      }
+    },
+    {
       "door": "agentSubmit", "class": "work", "capability": "converse",
       "args": {
         "refused": "invalid run request",

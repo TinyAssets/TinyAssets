@@ -12,7 +12,7 @@ import { SEARCH_ANSWER_BYTES, searchPage, type Scanned } from "../src/file-searc
 import { MCP, MUSE, rig, signedIn } from "./ledger-support";
 import { TIERS } from "./runs-support";
 import { APP_RESOURCE } from "../../contract/src/identity";
-import { nameOf } from "../../contract/src/paths";
+import { nameOf, WORKSPACE } from "../../contract/src/paths";
 import { failure, inFiles, starterSeed, text } from "./support";
 
 const decode = (bytes: Uint8Array | undefined) => new TextDecoder().decode(bytes);
@@ -152,13 +152,16 @@ describe("the MCP door's file readers", () => {
                                                             .toString("base64url") });
     expect(after.results.map((hit) => hit.id)).toEqual(["/workspace/z/r/s/c.md"]);
     const pages = await inFiles(r.stub, (files) => {
-      const first = files.scan(seedEnd, 2);
-      return [first, files.scan(first.next, 2)].map((page) => ({
-        paths: page.entries.map((entry) => entry.path), next: page.next }));
+      const first = files.scan(WORKSPACE, seedEnd, 2);
+      return [first, files.scan(WORKSPACE, first.next, 2), files.scan("/workspace/z/r", null, 9)]
+        .map((page) => ({ paths: page.entries.map((entry) => entry.path), next: page.next }));
     });
     expect(pages).toEqual([
       { paths: ["/workspace/z/q.md", "/workspace/z/r"], next: "/workspace/z/r" },
-      { paths: ["/workspace/z/r/b.md", "/workspace/z/r/s"], next: "/workspace/z/r/s" }]);
+      { paths: ["/workspace/z/r/b.md", "/workspace/z/r/s"], next: "/workspace/z/r/s" },
+      // A folder's own walk: what it holds, at any depth, and nothing beside it.
+      { paths: ["/workspace/z/r/b.md", "/workspace/z/r/s", "/workspace/z/r/s/c.md"],
+        next: null }]);
     expect((await failure(() => r.stub.fileSearch(r.bind(null), { query: "  ,; " }))).message)
       .toMatch(/at least one word/);
   });
