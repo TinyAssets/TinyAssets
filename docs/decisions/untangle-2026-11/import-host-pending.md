@@ -156,15 +156,27 @@ with no message, the step dies, and the Droplet stays off. The status loop and i
   `-sf`, so a refused request prints its HTTP status instead of exiting 22 with no message.
   The resize request keeps no wait of its own. If it is refused, the step fails with curl's
   message, and the power-on step after it brings the Droplet back.
-- Checked locally, not committed:
-  - `actionlint` and `yaml.safe_load` pass, and `bash -n` passes on every step.
-  - The power-on step was run as the runner runs it, in real time, against a fake `curl`, with
-    its 30-minute deadline made 6 s, `--max-time 30` made 2 s and its pause 0.1 s.
+- The step is `bash scripts/droplet_power_on.sh`, no longer inline (review of 1698a0190).
+  Its body moved unchanged, but for two bounds read from the environment with the same
+  defaults: `POWER_ON_SECONDS` (1800) and `REQUEST_SECONDS` (curl's `--max-time`, 30). Only
+  the test sets them. The other steps' waits stay inline: they share none of its helpers.
+  - The job checks out first, before the shutdown, so the script is there whenever the
+    Droplet can be off. A failed checkout stops the job before it shuts anything down.
+  - `platform/cutover.json` deletes the script with the old stack, as it does the workflow and
+    the `tests` suite.
+- `tests/test_droplet_power_on.py` holds it, in the old stack's suite, which
+  `affected_tests.py` selects whenever the script or the workflow changes (they are named in
+  its text). Before this it was checked locally and never committed, so a later edit could
+  have brought back `-e` or dropped `--max-time` with CI still green.
+  - It runs the workflow's own step text as the runner runs it (`bash -e`, from the checkout)
+    in real time, against a fake `curl` and a fake `sleep` (0.1 s), with the 30-minute
+    deadline made 4 s and `--max-time` 1 s. Every case runs at once, so the file takes about
+    5 s. It is not on `.github/heavy-test-files.txt`, so the required gate runs it.
   - That fake answers 422 to a `power_on` while the Droplet reads locked, the resize runs, or
     another `power_on` runs. Its history, if read, has a next page. Its reads can answer a
-    failure once or every time, and can be slow: past `--max-time` they end as curl's do,
-    with 000.
-  - Twenty cases:
+    failure once or every time, can be slow (past `--max-time` they end as curl's do, with
+    000), and can answer 200 with a body that is not JSON.
+  - Twenty-one cases:
     - no resize id, locked then idle;
     - the resize in progress, then completed;
     - a history longer than one page (never read);
@@ -178,21 +190,25 @@ with no message, the step dies, and the Droplet stays off. The status loop and i
     - a 404 on the Droplet's read and on the action's (refused at once, after one read);
     - locked for the whole bound;
     - a resize that never ends;
-    - a slow failure (1.5 s, then 504) on every read, and a read that hangs every time (cut at
+    - a 200 that is not JSON on every read (refused after the bound, naming the recovery);
+    - a slow failure (0.6 s, then 504) on every read, and a read that hangs every time (cut at
       `--max-time`, 000), each refused by the clock, naming the last;
     - a slow failure once and a hang once, each then answering (recovers).
-  - The new step passes all twenty. Every run ends within the shrunk bound, one read's limit
-    and 2 s, and the history is never read.
-  - This PR's previous head (fad98c4) fails eight:
-    - each bound case runs its 180 rounds well past the bound;
-    - the slow failure and both hangs are killed at 40 s with no refusal printed.
-  - Each mutation fails at least one case:
-    - the loop by count, not the clock: 3 fail;
+  - Every run ends within the shrunk bound, one request's limit and 2 s; each refusal's last
+    line holds `MANUAL RECOVERY NEEDED`; the history is never read. One more test holds the
+    wiring: the step runs the script `if: always()`, and the checkout comes first.
+  - Each mutation of the script fails the committed test (of 22):
+    - the loop by count, not the clock: 8 fail;
     - `request`'s `--max-time` dropped: 2;
     - a 000, 429 or 5xx read refused at once: 10;
     - every failed read asked again: 2;
     - the resize's action not waited out: 5;
     - `locked` unread: 2;
-    - the `power_on`'s own action untracked: 1.
+    - the `power_on`'s own action untracked: 1;
+    - `-e` brought back: 1 (the body that is not JSON ends the step with no refusal).
+  - Checked locally besides: `actionlint`, `yaml.safe_load`, and `bash -n` on every step.
+    Before the move, the same cases (in a local harness, then twenty) failed eight against
+    fad98c4: each bound case ran its 180 rounds past the bound, and the slow failure and both
+    hangs were killed at 40 s with no refusal printed.
   - The resize step, run with a stub `curl`, writes `RESIZE_ACTION=7` for an action with id 7,
     and nothing for an answer with no id (an earlier round).
