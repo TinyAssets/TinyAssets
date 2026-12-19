@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Refusal } from "../../contract/src/refusal";
 import { guarded } from "../src/failure";
 import {
-  EGRESS_BODY_MAX, METERED_COST_MAX, RESET_LATEST_S, RUN_FALLBACKS,
+  EGRESS_BODY_MAX, METERED_COST_MAX, RESET_LATEST_S,
 } from "../../contract/src/limits";
 import { GATEWAY_POOL_SLOTS, GATEWAY_WAITERS, gatewaySlots } from "../src/held";
 import Gateway, { ConnectGateway, EgressGateway } from "../src/index";
@@ -27,7 +27,7 @@ import { steer } from "./fake-upstream";
 import type { Metering, Reserve } from "../../contract/src/gateway";
 import { serviceSource, type Source, type Upstream } from "../../contract/src/egress-scope";
 import { builtinCatalog } from "../src/catalog";
-import { bundledSources } from "../../sources/src/catalog";
+import { bundledSources, fallbacksMost, providerVendor } from "../../sources/src/catalog";
 import { sealedValues } from "../../sources/src/check";
 import { isModelType } from "@earendil-works/pi-ai/models";
 
@@ -375,7 +375,8 @@ describe("the gateway Worker", () => {
   });
 
   it("reserves a call for every model it lists as a fallback, and refuses a list the " +
-     "reservation cannot bound before any reserve", async () => {
+     "reservation cannot bound, or longer than its vendor takes, before any reserve",
+     async () => {
     const egress = new EgressGateway(createExecutionContext(), env);
     const blob = (await connect.seal("alice", C1, 1, "sk-or", OPENROUTER)).blob;
     const paid = builtinCatalog().provider("openrouter")!.getModels()
@@ -389,8 +390,12 @@ describe("the gateway Worker", () => {
       "alice", C1, 1, blob, posted("/api/v1/chat/completions", JSON.stringify({
         model: paid.id, stream: true, messages: [{ role: "user", content: "hi" }], ...fields })),
       refusing, new ReadableStream())).response.json();
+    // As many as OpenRouter takes in a request (its record's `most`), and no more.
+    const most = fallbacksMost(providerVendor(bundledSources(), "openrouter"));
+    const full = Array.from({ length: most }, (_, at) => `a/m-${at}`);
     const listed: [Record<string, unknown>, string[]][] = [
-      [{}, []], [{ models: null }, []], [{ models: ["a/b", { model: "c/d" }] }, ["a/b", "c/d"]]];
+      [{}, []], [{ models: null }, []], [{ models: ["a/b", { model: "c/d" }] }, ["a/b", "c/d"]],
+      [{ models: full }, full]];
     for (const [fields, fallbacks] of listed) {
       asked.length = 0;
       expect(await call(fields)).toMatchObject({ error: { code: "egress_reserve_refused" } });
@@ -400,7 +405,7 @@ describe("the gateway Worker", () => {
     for (const [fields, code] of [
       [{ models: "a/b" }, "unmetered"],
       [{ models: [{ model: "a/b", max_tokens: 999_999 }] }, "unmetered"],
-      [{ models: Array<string>(RUN_FALLBACKS + 1).fill("a/b") }, "unmetered"],
+      [{ models: [...full, "a/b"] }, "unmetered"],
       [{ models: ["a b"] }, "unknown_model"]] as const) {
       expect(await call(fields), JSON.stringify(fields)).toMatchObject({ error: { code } });
     }
@@ -447,6 +452,29 @@ describe("the gateway Worker", () => {
       granting([], { fallbacks: ["e/unlisted"] }), new ReadableStream());
     expect([other.response.status, await other.response.json()])
       .toEqual([500, { error: { code: "internal", message: "internal" } }]);
+  });
+
+  it("prices an answer by a dated snapshot of its model as that model only when its " +
+     "reservation held no fallback, whatever the call listed", async () => {
+    const egress = new EgressGateway(createExecutionContext(), env);
+    const blob = (await connect.seal("alice", C1, 1, "sk-or", OPENROUTER)).blob;
+    const paid = builtinCatalog().provider("openrouter")!.getModels()
+      .find((model) => model.api === "openai-completions" && model.cost.output > 0)!;
+    const snapshot = `${paid.id}-2026-01-01`;
+    const settled = async (listed: string[] | null, held: string[]) => {
+      const answer = await egress.forward("alice", C1, 1, blob, posted("/api/v1/chat/completions",
+        JSON.stringify({ model: paid.id, stream: true, messages: [{ role: "user", content: "hi" }],
+                         ...listed === null ? {} : { models: listed } }),
+        steer({ served: snapshot })), granting([], { fallbacks: held }), new ReadableStream());
+      await answer.response.text();
+      return outcome(answer);
+    };
+    // Named alone, the snapshot is the named model's, at its price.
+    expect(await settled(null, [])).toMatchObject({ state: "succeeded", served: snapshot });
+    // A fallback held may have served it: the snapshot could be the fallback's, so unknown.
+    expect(await settled(["a/b"], ["a/b"])).toEqual({ state: "unknown" });
+    // Listed but none held: the body sent lists none, so it is the named model's again.
+    expect(await settled(["a/b"], [])).toMatchObject({ state: "succeeded", served: snapshot });
   });
 
   it("settles a router's call at the model its answer says served it, as its reservation says",
