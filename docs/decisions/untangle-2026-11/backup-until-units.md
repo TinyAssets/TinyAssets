@@ -227,8 +227,7 @@ Each run once on the built tree by its killer, the file put back byte for byte a
 - `#finish` without its check: fails the tail cases at 30,000 and 30,001 ms (2), the
   erasure cases (3) and the door's (1). `#carry` ignoring its answer: fails the tail cases
   (2), by the retry left unset; deferring on its halt: fails the erasure cases (3), by the
-  retry set. `#stop` reading the end before the halt: fails the erasure cases at 30,000
-  and 30,001 ms (2).
+  retry set.
 - `#run` opening tonight's generation without its check: fails the sweep cases at 30,000 and
   30,001 ms (4) and the no-sweep cases at the same offsets (4).
 - `RESTORE_PASS_MS` raised to 60 s: fails the deploy guard (135 s against 120 s).
