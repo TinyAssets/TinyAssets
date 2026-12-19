@@ -59,27 +59,45 @@ export const FUSES = Object.freeze({
 export const OWN_ENTITLEMENTS = Object.freeze({ [`Contents/${APP_NODE}`]: RUNTIME_ENTITLEMENTS });
 
 /**
- * Each kind of signature, by the name the release workflow gives it: the identity `codesign`
- * signs with (`-` is ad hoc), the entitlements every piece of code is signed with, whether it
- * is timestamped, and what `codesign --display` says of a bundle signed so. Every kind signs
- * with the hardened runtime and V8's JIT. A kind with no identity signs nothing.
+ * Each kind of signature, by the name the workflows give it: the identity `codesign` signs with
+ * (`-` is ad hoc), the entitlements every piece of code is signed with, whether it is
+ * timestamped, and what `codesign --display` says of a bundle signed so; the GitHub environment
+ * whose secrets it needs and those secrets by name, or none; and what Gatekeeper's assessment
+ * (`spctl --assess`) says of the app, or null where Gatekeeper accepts nothing so signed. Every
+ * kind signs with the hardened runtime and V8's JIT. A kind with secrets signs with the
+ * certificate they hold and has the app notarized and its ticket stapled (`sign-app.mjs`).
  */
 export const SIGNING = Object.freeze({
-  // Before any Apple certificate. Ad-hoc code has no Team ID, but signed by one identity
-  // inside-out, Electron's frameworks load in its helpers with library validation on: the
-  // package check launches it without `disable-library-validation` (desktop-release.md).
+  // The package check's, on every pull request, which holds no secret. Ad-hoc code has no Team
+  // ID, but signed by one identity inside-out, Electron's frameworks load in its helpers with
+  // library validation on: the package check launches it without
+  // `disable-library-validation` (desktop-release.md).
   "ad-hoc": Object.freeze({
     identity: "-",
     entitlements: Object.freeze(["com.apple.security.cs.allow-jit"]),
     timestamp: false,
     says: /^Signature=adhoc$/m,
+    environment: null,
+    secrets: null,
+    assessed: null,
   }),
-  // The founder's Developer ID Application certificate, which the signed release
-  // (`untangle/desktop-release-signed`) names here, with notarization.
+  // The release's: the founder's Developer ID Application certificate, the only one in the
+  // keychain the signer makes for it, and Apple's notarization by the App Store Connect key the
+  // iOS release uploads with, both in `app-store`, the environment of Apple's signing, whose
+  // every use waits for its review (`desktop-release-signed.md`).
   "developer-id": Object.freeze({
-    identity: null,
+    identity: "Developer ID Application",
     entitlements: Object.freeze(["com.apple.security.cs.allow-jit"]),
     timestamp: true,
     says: /^Authority=Developer ID Application: /m,
+    environment: "app-store",
+    secrets: Object.freeze({
+      certificate: "APPLE_DEVELOPER_ID_CERT_P12_B64",
+      password: "APPLE_DEVELOPER_ID_CERT_PASSWORD",
+      notaryKey: "APP_STORE_CONNECT_API_KEY_B64",
+      notaryKeyId: "APP_STORE_CONNECT_API_KEY_ID",
+      notaryIssuer: "APP_STORE_CONNECT_API_ISSUER_ID",
+    }),
+    assessed: /^source=Notarized Developer ID$/m,
   }),
 });

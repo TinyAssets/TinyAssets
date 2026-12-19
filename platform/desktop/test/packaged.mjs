@@ -9,6 +9,11 @@
 //   node desktop/test/packaged.mjs user-data --packaged <dir>   its lock in the runner's folder
 //   node desktop/test/packaged.mjs runtime --packaged <dir>     it carries the pinned Node
 //   node desktop/test/packaged.mjs as-node-off --packaged <dir> its binary runs no script
+//   node desktop/test/packaged.mjs sealed --kind <kind> --packaged <dir>
+//                                     its signature seals the runner, refusing it rewritten
+//
+// The package check runs them on the app signed ad hoc; the release runs `sealed`, `launch` and
+// `runtime` on the app it signs Developer ID, before it is attested (`desktop-release-signed.md`).
 //
 // The app's lock is read on a home of its own, new, as is its start as Node. Its window opens
 // on the runner's own home, where a hosted runner, new each job, has never run it: a new home
@@ -18,6 +23,7 @@
 // Electron launch needs.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync,
 } from "node:fs";
@@ -25,13 +31,15 @@ import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { extractFile, listPackage } from "@electron/asar";
+import {
+  createPackageWithOptions, extractAll, extractFile, getRawHeader, listPackage,
+} from "@electron/asar";
 import { FuseState, FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
 import { chromium } from "playwright";
 
 import { checkRunner, digestOf, RUNNER_BUNDLE, runnerAt } from "../app/runner-bundle.ts";
 import { stageApp } from "../build/app.mjs";
-import { FUSES, PRODUCT } from "../build/mac.mjs";
+import { FUSES, PRODUCT, SIGNING } from "../build/mac.mjs";
 import { build } from "../build/runner.mjs";
 import { NODE_RELEASE } from "../install/runtime.ts";
 import { entitlementKeys, RUNTIME_ENTITLEMENTS, runtimeOpen } from "../install/system.ts";
@@ -351,16 +359,123 @@ async function asNodeOff(app) {
   }, "SIGKILL");
 }
 
+/** The SHA-256 of an archive's header, as Electron's integrity check reads it from `Info.plist`. */
+function headerHash(asar) {
+  return createHash("sha256").update(getRawHeader(asar).headerString).digest("hex");
+}
+
+/** `app`'s `Info.plist` as JSON (`plutil`), or written back from it when `data` is given. */
+function infoPlist(app, data) {
+  const path = join(app, "Contents", "Info.plist");
+  if (data === undefined) {
+    const read = spawnSync("plutil", ["-convert", "json", "-o", "-", path], { encoding: "utf8" });
+    assert.equal(read.status, 0, `plutil could not read ${path}: ${read.stderr}`);
+    return JSON.parse(read.stdout);
+  }
+  const json = `${path}.json`;
+  writeFileSync(json, JSON.stringify(data));
+  const written = spawnSync("plutil", ["-convert", "xml1", "-o", path, json], { encoding: "utf8" });
+  rmSync(json);
+  assert.equal(written.status, 0, `plutil could not write ${path}: ${written.stderr}`);
+  return data;
+}
+
+/**
+ * What macOS's checks say of the app at `path`: whether its signature holds, sealed resources and
+ * all (`codesign --verify --deep --strict`), and whether Gatekeeper accepts it as the kind says
+ * (`spctl --assess`, its source read: an assessment turned off accepts anything, as no kind).
+ */
+function judged(path, signing) {
+  const verified = spawnSync("codesign", ["--verify", "--deep", "--strict", path],
+                             { encoding: "utf8" });
+  const assessed = spawnSync("spctl", ["--assess", "--type", "execute", "--verbose=4", path],
+                             { encoding: "utf8" });
+  return { sealed: verified.status === 0,
+           accepted: assessed.status === 0 && signing.assessed !== null
+             && signing.assessed.test(assessed.stderr),
+           said: `${verified.stderr.trim()} / ${assessed.stderr.trim()}` };
+}
+
+/**
+ * The app's signature, of the kind it was signed as, seals the runner it starts: the app as
+ * signed holds, and Gatekeeper accepts it as its kind says; a copy with the runner's bundle
+ * swapped (a writer between `runner-host.ts`'s check and the fork), and a copy with `app.asar`
+ * rebuilt around a swapped bundle, its staged SHA-256 and `Info.plist`'s integrity hash made to
+ * match (which the app's own checks then pass), are each refused by both. Signed ad hoc (the
+ * PR check), no assessment counts as accepted, so only `codesign`'s refusal is shown; the
+ * Gatekeeper half is shown on the Developer ID app alone (the release's `check-app`). The
+ * rewrite is the one Electron's integrity reads: the hash is checked first against the app's
+ * own. Whether
+ * macOS refuses such a write, or the launch it makes, is the founder's Mac's to show
+ * (`desktop-release-signed.md`, Owed): a runner may hold Full Disk Access, which lets it.
+ */
+async function sealed(app, { kind }) {
+  assert.ok(Object.hasOwn(SIGNING, kind), `no signature is of the kind ${JSON.stringify(kind)}`);
+  const signing = SIGNING[kind];
+  const asar = join(app, "Contents", "Resources", "app.asar");
+  const integrity = infoPlist(app).ElectronAsarIntegrity?.["Resources/app.asar"];
+  assert.deepEqual(integrity, { algorithm: "SHA256", hash: headerHash(asar) },
+                   "Info.plist's integrity is not the archive header's SHA-256");
+  const signed = judged(app, signing);
+  console.log(`as signed: ${signed.said}`);
+  assert.ok(signed.sealed, "the app's signature does not hold");
+  assert.equal(signed.accepted, signing.assessed !== null,
+               `Gatekeeper's assessment is not a ${kind} signature's`);
+  const work = mkdtempSync(join(tmpdir(), "ta-sealed-"));
+  try {
+    const runner = readFileSync(runnerAt(asar).bundle);
+    const swapped = Buffer.concat([runner, Buffer.from("\n// rewritten after signing\n")]);
+    /** A copy of the app in `work`, by `ditto`, which keeps its signature, and its archive. */
+    const copied = (name) => {
+      const copy = join(work, name, `${PRODUCT}.app`);
+      assert.equal(spawnSync("ditto", [app, copy]).status, 0, "ditto could not copy the app");
+      return { copy, asar: join(copy, "Contents", "Resources", "app.asar") };
+    };
+    const bundleOnly = copied("bundle");
+    writeFileSync(runnerAt(bundleOnly.asar).bundle, swapped);
+    const rebuilt = copied("archive");
+    const tree = join(work, "tree");
+    extractAll(rebuilt.asar, tree);
+    writeFileSync(join(tree, RUNNER_BUNDLE), swapped);
+    writeFileSync(join(tree, digestOf(RUNNER_BUNDLE)),
+                  `${createHash("sha256").update(swapped).digest("hex")}\n`);
+    rmSync(rebuilt.asar);
+    rmSync(`${rebuilt.asar}.unpacked`, { recursive: true });
+    await createPackageWithOptions(tree, rebuilt.asar, { unpack: `**/${RUNNER_BUNDLE}` });
+    const plist = infoPlist(rebuilt.copy);
+    plist.ElectronAsarIntegrity["Resources/app.asar"].hash = headerHash(rebuilt.asar);
+    infoPlist(rebuilt.copy, plist);
+    // The rewrite passes the app's own check of its runner: only the signature is left.
+    const sealedCopy = join(work, "sealed.sha256");
+    writeFileSync(sealedCopy, extractFile(rebuilt.asar, digestOf(RUNNER_BUNDLE)));
+    checkRunner({ ...runnerAt(rebuilt.asar), digest: sealedCopy });
+    for (const [what, { copy }] of [["its runner swapped", bundleOnly],
+                                    ["app.asar, its SHA-256 and Info.plist rewritten", rebuilt]]) {
+      const judgedCopy = judged(copy, signing);
+      console.log(`${what}: ${judgedCopy.said}`);
+      assert.deepEqual([judgedCopy.sealed, judgedCopy.accepted], [false, false],
+                       `the app with ${what} is not refused`);
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
 const CHECKS = Object.freeze({ fuses, archive, launch, "user-data": userData, runtime,
-                               "as-node-off": asNodeOff });
+                               "as-node-off": asNodeOff, sealed });
 
 if (process.argv[1] !== undefined
     && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const [check, ...args] = process.argv.slice(2);
-  const at = args.indexOf("--packaged");
-  if (!Object.hasOwn(CHECKS, check) || at < 0) {
-    console.error(`usage: packaged.mjs ${Object.keys(CHECKS).join("|")} --packaged <dir>`);
+  const flag = (name) => {
+    const at = args.indexOf(name);
+    return at >= 0 ? args[at + 1] : undefined;
+  };
+  if (!Object.hasOwn(CHECKS, check) || flag("--packaged") === undefined) {
+    console.error(`usage: packaged.mjs ${Object.keys(CHECKS).join("|")} [--kind <kind>] ` +
+                  "--packaged <dir>");
     process.exit(2);
   }
-  await CHECKS[check](join(resolve(args[at + 1]), `${PRODUCT}.app`));
+  await CHECKS[check](join(resolve(flag("--packaged")), `${PRODUCT}.app`),
+                      { kind: flag("--kind") });
 }
