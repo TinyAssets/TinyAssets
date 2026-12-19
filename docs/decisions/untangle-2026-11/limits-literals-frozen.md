@@ -32,9 +32,9 @@ What the widths' code and its callers held, each under the fix that removes it:
   part of the shape (`SESSION_ID`), so `readEvent` reads the id as named. The owner
   (`owner/src/runs.ts`) and the desktop's runner (`desktop/runner/run.ts`) hold it to
   `SESSION_ID`; the sandbox's runner (`sandbox/runner/runner.ts`, `probes.ts`) keeps it
-  unchecked, so a wider id it would resume by is refused at the resume
-  (`core/engine.ts` `resumePaths`, "is not one name") where main resumed by the id held
-  before: still loud, the run still refused by the owner's `session_id_refused` (review 6150).
+  unchecked, so where main resumed by the id held before, it now resumes by (or, where its
+  resume goes through `core/engine.ts` `resumePaths`, refuses) the wider one. Either way the
+  owner refuses the run `session_id_refused`, so it fails loudly (reviews 6150, 6150a).
 - Left, and owed below: an E2B sandbox's id (`sandbox_live.sandbox_id`, 128) and a model's 256
   (`MODEL_NAME`), both in files the rest's line names; the owner-bound guard's terms, which
   spell widths as figures.
