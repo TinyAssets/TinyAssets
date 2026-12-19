@@ -204,10 +204,19 @@ no founder choice is left on them:
   against guessing a user code and a phish, both of a flow anyone may start and anyone may
   answer; here only the owner's own token asks a pairing and only the owner's own session
   answers it, so neither applies. The device code's life becomes its row's, as a lease's tokens'
-  is, and its row ends by events: the claim, the owner's deny, the device's cancel, an erasure,
-  and a new pairing past `MAX_PAIRINGS` taking the oldest unclaimed one's slot. No security
-  needs a fixed life, so nothing is left for the founder. (900 s was not RFC 8628's example,
-  which is 1800; it was GitHub's and Microsoft's.)
+  is. Review 6069m found an approved pairing nobody claims ended by nothing once the lapse goes
+  (the deny and the owner's list reach only `pending` rows, `owner/src/devices.ts:230`,
+  `:251-254`), its code claimable by any process that copied it. So, as research section 11's
+  addendum chose: every pairing names a key its device holds and its claim proves it, as the
+  helper's does (`claimMessage`; `devices.ts:748-753`), so a copied code claims nothing at any
+  age; and every row, pending or approved, ends by an event the owner sees or the device takes:
+  the claim; the owner's withdrawal of any unclaimed pairing, each shown in the owner's list
+  whatever its state; the app's cancel of the pairing it recorded, when it next starts or asks
+  another; an erasure; and a new pairing past `MAX_PAIRINGS` taking the oldest unclaimed one's
+  slot. A poll that gets no answer doubles its wait up to `LINK_PING_S` (30 s), a technical
+  ceiling: a linked device pings at that cadence, and RFC 8628 §3.5 sets none. No security needs
+  a fixed life, so nothing is left for the founder. (900 s was not RFC 8628's example, which is
+  1800; it was GitHub's and Microsoft's.)
 - `contract/src/limits.ts` `RUN_FALLBACKS`, 7: removed, owed to `untangle/fallbacks-vendor-limit`.
   No platform fact forces 7: the vendor's own list limit (its record's `Fallbacks.most`, a
   vendor limit) is what binds, and a call through the gateway naming more than 7 is refused
@@ -640,22 +649,34 @@ method and a private method a row names.
   (`owner/guards/frozen-bounds.test.ts`, `owner/test/admit.test.ts`, `owner/src/inbound.ts`);
   `INBOUND_AGENT_MAX` and its row gone.
 - [ ] `untangle/fallbacks-vendor-limit`: a call's and a start's fallbacks held to the vendor's own
-  list limit (its record's `Fallbacks.most`) at the gateway (`gateway/src/forward.ts`), the
-  owner's reserve (`owner/src/egress.ts`) and the sandbox (`contract/src/sandbox.ts`),
+  list limit (its record's `Fallbacks.most`) at the gateway (`gateway/src/forward.ts`,
+  `contract/src/gateway.ts:129`), the owner's reserve (`owner/src/egress.ts`) and the sandbox
+  (`contract/src/sandbox.ts`); a record's `fallbacks.most` (`sources/src/check.ts:2123`) a
+  whole number of 1 or more, bounded only by the vendor's documented limit its own `said`,
+  `cite` and `read` record (a vendor limit), so a vendor documenting 10 is recorded at 10;
   `RUN_FALLBACKS` and its row gone.
 - [ ] `untangle/hook-timeout-setting`: a hook's `timeout_s` off by default (`sandbox/runner/core/
   engine.ts` `runHooks`, `core/hooks.ts`), the dispatcher stopping its hooks when its engine
   ends it, after research on how each engine ends a hook past its own timeout;
   `HOOK_TIMEOUT_S` and its row gone.
 - [ ] `untangle/pairing-life`: a pairing's life its row's, no fixed one (the founder's answer of
-  2026-12-19; research section 11): the `pair` token minted with no expiry of its own and
-  refused once its row is gone (`contract/src/routing-mac.ts`, `doors/src/binder.ts`
-  `pairCode`); `device_pairings` rebuilt without `expires_at` (`owner/src/schema.ts`,
-  `owner/src/devices.ts`); past `MAX_PAIRINGS` the oldest unclaimed pairing gives way, never
-  refused; the device's cancel ends its pairing at the doors (`desktop/app/pairing.ts`
-  `cancel`); the pair answer has no `expires_in` and `devicePoll` polls until answered or
-  cancelled (`contract/src/device.ts`, `doors/src/device.ts`, `desktop/helper/helper.ts`);
-  `PAIR_S` and its row gone.
+  2026-12-19; research section 11 and its review-6069m addendum): the `pair` token minted with
+  no expiry of its own and refused once its row is gone (`contract/src/routing-mac.ts`,
+  `doors/src/binder.ts` `pairCode`); `device_pairings` rebuilt without `expires_at`
+  (`owner/src/schema.ts`, `owner/src/devices.ts`); every pairing names a key its device holds
+  and its claim proves it, as the helper's does (the keychain's app making its own Ed25519
+  pair, `desktop/app/store.ts`, `owner/src/devices.ts` `devicePairClaim`); the owner's list
+  shows every unclaimed pairing, pending and approved, and the owner can withdraw any
+  (`owner/src/devices.ts` `pairings`, `answer`; the app's devices page); the app records the
+  pairing it asked for and cancels it at the doors when it next starts or asks another
+  (`desktop/app/pairing.ts`, a door beside the token door); past `MAX_PAIRINGS` the oldest
+  unclaimed pairing gives way, never refused; the pair answer has no `expires_in`, and its
+  readers go with it (`contract/src/device.ts` `devicePoll`, `doors/src/device.ts`,
+  `desktop/app/store.ts:68-73` and `:599-602`, `desktop/app/pairing.ts:74`,
+  `desktop/helper/helper.ts`); `devicePoll`'s doubling wait (`contract/src/device.ts:107`) held
+  at `LINK_PING_S`, a technical ceiling with its row (a linked device pings at that cadence;
+  RFC 8628 §3.5 sets none), and `desktop-pairing.md:72` saying the poll ends only by an answer
+  or the owner's cancel; `PAIR_S` and its row gone.
 - [x] The commitments table's `limits` row (#6065, merged during this PR's CI) cites
   `platform/ci/guards/limits.test.ts` "ties every number in Worker and runner source to
   limits-audit.md, as a cap or no cap" for what it holds, and stays `owed` on the five lines
