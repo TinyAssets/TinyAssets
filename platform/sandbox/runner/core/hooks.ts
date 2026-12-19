@@ -121,7 +121,9 @@ export function runHeld(run: string, owner: number): { ended: Promise<void>; clo
     held.on("error", () => resolve());
   });
   held.resume();
-  return { ended, close: () => held.destroy() };
+  return { ended, close: () => {
+    held.destroy();
+  } };
 }
 
 /**
