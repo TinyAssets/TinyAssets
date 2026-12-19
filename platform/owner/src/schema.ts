@@ -3962,11 +3962,15 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   // holds is decided at each fire (`Runs.held`), no longer at the settle that brought the
   // limit, so every cron that settle's hold stopped or moved (its last error the hold's fixed
   // text, `VENDOR_HELD` as it was written) is due since it was made, and its next fire decides
-  // it. A one-off one it moved keeps its time, as the fire's hold would move it. And whose
-  // limit a run's vendor refused its calls for is kept on the run (`vendor_limit`,
-  // `Runs.vendorRefused`), which the fire's hold reads, so the receipts' prune (`egress.ts`)
-  // changes neither the hold nor its notice: each run's from its refused calls' receipts, as
-  // they are read until now. Its table is exported, so its capture triggers image the column.
+  // it. A one-off one it moved keeps its time, as the fire's hold would move it. Whose limit
+  // a run's vendor refused its model calls for is kept on the run (`vendor_limit`,
+  // `Runs.vendorRefused`), each run's from its refused model calls' receipts (`charge` set:
+  // never a connector's call or a free read); its table is exported, so its capture triggers
+  // image the column. And each limit that stands is a row of its own (`vendor_limits`, one an
+  // agent, authority, source, credential and place), which the fire's hold and the notice
+  // read, so no prune of runs or receipts ends one: each from the refused runs that stand now,
+  // as `Runs.#atLimit` read them, its latest reset and refusal, and whose limit by
+  // `whoseLimit`'s order. Not exported (`export.ts`): a restored owner's next refusal keeps one.
   Object.freeze([
     "UPDATE run_schedules SET next_at = created_at WHERE trigger = 'cron' AND last_error = " +
       "'vendor_limit: the vendor refused one of this agent''s runs for its own rate limit, " +
@@ -4019,9 +4023,28 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "'{\"t\":\"wide\"}'); END",
     "UPDATE runs SET vendor_limit = (SELECT CASE WHEN SUM(limit_class = 'account') > 0 THEN " +
       "'account' WHEN SUM(limit_class IS NULL) > 0 THEN 'unknown' ELSE 'upstream' END FROM " +
-      "egress_reservations WHERE run = runs.id AND state = 'settled' AND (status < 200 OR " +
-      "status > 299)) WHERE id IN (SELECT run FROM egress_reservations WHERE state = " +
-      "'settled' AND (status < 200 OR status > 299))",
+      "egress_reservations WHERE run = runs.id AND state = 'settled' AND charge IS NOT NULL " +
+      "AND (status < 200 OR status > 299)) WHERE id IN (SELECT run FROM egress_reservations " +
+      "WHERE state = 'settled' AND charge IS NOT NULL AND (status < 200 OR status > 299))",
+    "CREATE TABLE vendor_limits (agent TEXT NOT NULL CHECK (length(agent) BETWEEN 1 AND 128), " +
+      "client TEXT NOT NULL CHECK (client = '' OR length(client) = 64), " +
+      "source TEXT NOT NULL CHECK (length(source) BETWEEN 1 AND 64), " +
+      "credential TEXT NOT NULL CHECK (credential IN ('vendor_login', 'api_key')), " +
+      "place TEXT NOT NULL CHECK (length(place) <= 160 AND place <> ''), " +
+      "kind TEXT CHECK (kind IS NULL OR kind IN ('account', 'unknown', 'upstream')), " +
+      "reset REAL, at REAL NOT NULL, " +
+      "PRIMARY KEY (agent, client, source, credential, place)) WITHOUT ROWID",
+    "INSERT INTO vendor_limits (agent, client, source, credential, place, kind, reset, at) " +
+      "SELECT agent, coalesce(client, ''), source, credential, place, CASE WHEN " +
+      "SUM(vendor_limit = 'account') > 0 THEN 'account' WHEN SUM(vendor_limit = 'unknown') > 0 " +
+      "THEN 'unknown' WHEN SUM(vendor_limit = 'upstream') > 0 THEN 'upstream' END, " +
+      "MAX(vendor_reset), MAX(settled_at) FROM runs AS r WHERE state = 'failed' AND " +
+      "code = 'vendor_limit' AND source IS NOT NULL AND credential IS NOT NULL AND place IS " +
+      "NOT NULL AND (vendor_reset IS NULL OR vendor_reset > unixepoch('subsec')) AND NOT " +
+      "EXISTS (SELECT 1 FROM runs AS s WHERE s.agent = r.agent AND s.client IS r.client AND " +
+      "s.source = r.source AND s.credential = r.credential AND s.place = r.place AND " +
+      "s.state = 'succeeded' AND s.settled_at >= r.settled_at) " +
+      "GROUP BY agent, coalesce(client, ''), source, credential, place",
   ]),
 ]);
 

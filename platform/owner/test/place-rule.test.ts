@@ -17,8 +17,8 @@ import { KEY_OFFERED, SANDBOX_NOT_LAST } from "../../contract/src/placement";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { SANDBOX_WAITING, type SandboxStart } from "../../contract/src/sandbox";
 import {
-  PLACE_WAITING, PREFERENCE_UNMET, type RunHost, type RunReceipt, Runs, SOURCE_MOVED,
-  VENDOR_HELD, VENDOR_WINDOW_S,
+  PLACE_WAITING, PREFERENCE_UNMET, type RunHost, type RunReceipt, Runs, RUNS_KEPT,
+  SOURCE_MOVED, VENDOR_HELD, VENDOR_LIMITS_FULL, VENDOR_LIMITS_KEPT, VENDOR_WINDOW_S,
 } from "../src/runs";
 import { GRANT_LIMITS } from "../src/grants";
 import { served, signsIn } from "../../sources/src/served";
@@ -583,6 +583,75 @@ describe("a vendor's limit", () => {
       .toEqual([new Date((now + 3 * 86_400) * 1000).toISOString()]);
   });
 
+  it("holds a plan's fires until the reset its vendor stated, however many of the owner's " +
+     "other runs settle after its refused run and prune it, its notice unchanged", async () => {
+    const r = await gated();
+    await claudePlan(r);
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
+    const reset = Math.floor(Date.now() / 1000) + 7 * 86_400;
+    const limited = await refusedOnPlan(r, window(reset));
+    const notice = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter(({ type }) => type === "vendor_limit").map(({ detail, said }) => ({ detail, said }));
+    const before = await notice();
+    expect(before).toEqual([{ detail: expect.stringMatching(/the fire starts no run before /),
+                              said: new Date(reset * 1000).toISOString() }]);
+    // `RUNS_KEPT` runs of another agent settled after it, as a five-minute cron's settle in a
+    // week, then one more of it admitted and served: the prune takes the refused run's row.
+    const kept = (await r.sql(
+      "SELECT name FROM pragma_table_info('runs') WHERE name NOT IN ('seq', 'id', 'agent', " +
+        "'state', 'code', 'settled_at', 'request', 'vendor_reset', 'vendor_limit')"))
+      .map(({ name }) => String(name)).join(", ");
+    await r.sql(
+      `INSERT INTO runs (id, agent, state, settled_at, ${kept}) SELECT printf('%s-%04d', ` +
+        `substr(id, 1, 31), i), 'other', 'succeeded', ?, ${kept} FROM runs, (WITH RECURSIVE ` +
+        "n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) SELECT i FROM n) " +
+        "WHERE id = ?", Date.now() / 1000 + 1, RUNS_KEPT, limited.run_id);
+    const other = await ownerRun(r.stub, r.bind(), CLAUDE, "other");
+    await r.stub.runEvents(runnerBinding(r, other.start), { frames: [], end: { exit_code: 0 } });
+    expect(await r.sql("SELECT COUNT(*) AS n FROM runs WHERE id = ?", limited.run_id))
+      .toEqual([{ n: 0 }]);
+    // The next fire, before the reset, starts no run; the notice and its reset are as told.
+    const starts = (await recorder(r.stub)).starts.length;
+    await r.sql("UPDATE run_schedules SET next_at = ?", Date.now() / 1000 - 1);
+    await lanePass(r);
+    expect((await recorder(r.stub)).starts.slice(starts)).toEqual([]);
+    expect(await r.sql("SELECT last_error FROM run_schedules"))
+      .toEqual([{ last_error: VENDOR_HELD }]);
+    expect(await notice()).toEqual(before);
+  });
+
+  it("keeps at most VENDOR_LIMITS_KEPT limits standing at once: past it the oldest refusal's " +
+     "goes, the owner told once, and the newest is kept", async () => {
+    const r = await gated();
+    await claudePlan(r);
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const reset = Math.floor(Date.now() / 1000) + 86_400;
+    // Another agent's plan at its limit on as many of the owner's computers as are kept, each
+    // refused a second apart.
+    await r.sql(
+      "INSERT INTO vendor_limits (agent, client, source, credential, place, kind, reset, at) " +
+        "SELECT 'other', '', 'claude-code', 'vendor_login', printf('device:%04d', i), NULL, ?, " +
+        "i FROM (WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) " +
+        "SELECT i FROM n)", reset, VENDOR_LIMITS_KEPT);
+    await refusedOnPlan(r, window(reset));
+    expect(await r.sql("SELECT COUNT(*) AS n, MIN(place) AS oldest FROM vendor_limits WHERE " +
+                       "agent = 'other'"))
+      .toEqual([{ n: VENDOR_LIMITS_KEPT - 1, oldest: "device:0002" }]);
+    expect(await r.sql("SELECT place, reset FROM vendor_limits WHERE agent = 'main'"))
+      .toEqual([{ place: "sandbox", reset }]);
+    await refusedOnPlan(r, window(reset));
+    expect(await told(r, VENDOR_LIMITS_FULL)).toEqual([
+      `More than ${VENDOR_LIMITS_KEPT} of your agents' sources are at their vendor's limit at ` +
+        "once, the most kept: the oldest refusal's was let go, so a run may go to its source " +
+        "and be refused there again, which keeps it again."]);
+    // Their resets passed: the next settle lets them go, so none counts toward the ceiling.
+    await r.sql("UPDATE vendor_limits SET reset = 1 WHERE agent = 'other'");
+    await refusedOnPlan(r, window(reset));
+    expect(await r.sql("SELECT agent, COUNT(*) AS n FROM vendor_limits GROUP BY agent"))
+      .toEqual([{ agent: "main", n: 1 }]);
+  });
+
   it("moves the agent's next run off a plan at its limit to another plan of the owner's until " +
      "the reset its vendor stated; with none stated, the owner's own run tries it again",
      async () => {
@@ -591,7 +660,7 @@ describe("a vendor's limit", () => {
     await r.stub.signinReport(runnerSandbox(r, plan), { signins: [
       { engine: "claude-code", signed_in: true }, { engine: "codex", signed_in: true }] });
     await defineAgent(r.stub, r.bind(), "main", CLAUDE);
-    const limited = await refusedOnPlan(r, window(Math.floor(Date.now() / 1000) + 3600));
+    await refusedOnPlan(r, window(Math.floor(Date.now() / 1000) + 3600));
     // Placed again by the one rule with Claude's plan at its limit: Codex's plan takes it.
     const moved = await ownerRun(r.stub, r.bind());
     expect(moved.run).toMatchObject({ engine: "codex", credential: "vendor_login",
@@ -600,8 +669,7 @@ describe("a vendor's limit", () => {
     expect(await told(r, SOURCE_MOVED)).toEqual([
       "main (attended): its runs now run on your codex plan, in your sandbox."]);
     // Its reset passed: the agent's own plan again.
-    await r.sql("UPDATE runs SET vendor_reset = ? WHERE id = ?", Date.now() / 1000 - 1,
-                limited.run_id);
+    await r.sql("UPDATE vendor_limits SET reset = ?", Date.now() / 1000 - 1);
     await refusedOnPlan(r, billing);
     // No reset stated: the owner's own run is the try that tells whether it is cleared.
     expect((await ownerRun(r.stub, r.bind())).run)
@@ -616,13 +684,12 @@ describe("a vendor's limit", () => {
       { engine: "claude-code", signed_in: true }, { engine: "codex", signed_in: true }] });
     await defineAgent(r.stub, r.bind(), "main", CLAUDE);
     // A reset ten years off, as a forged report might state one.
-    const limited = await refusedOnPlan(r, window(Math.floor(Date.now() / 1000) + 315_360_000));
+    await refusedOnPlan(r, window(Math.floor(Date.now() / 1000) + 315_360_000));
     const moved = await ownerRun(r.stub, r.bind());
     expect(moved.run).toMatchObject({ engine: "codex", place: "sandbox" });
     await r.stub.runEvents(runnerBinding(r, moved.start), { frames: [], end: { exit_code: 0 } });
     // A week after the refusal, and the reset still ahead: the owner's own run tries the plan.
-    await r.sql("UPDATE runs SET settled_at = ? WHERE id = ?",
-                Date.now() / 1000 - VENDOR_WINDOW_S - 1, limited.run_id);
+    await r.sql("UPDATE vendor_limits SET at = ?", Date.now() / 1000 - VENDOR_WINDOW_S - 1);
     expect((await ownerRun(r.stub, r.bind())).run)
       .toMatchObject({ engine: "claude-code", credential: "vendor_login" });
   });

@@ -512,6 +512,57 @@ describe("the schedules the settle's hold left (migration 53)", () => {
     expect(rows).toEqual([[0, VENDOR_HELD], [0, VENDOR_HELD], ["kept", VENDOR_HELD],
                           ["kept", null], ["kept", "some other refusal"]]);
   });
+
+  it("keep whose limit each run's refused model calls named, never a connector's call, and " +
+     "each limit that stands a row of its own: none a served run or a passed reset ended",
+     async () => {
+    const { stub } = await ownerObject();
+    const later = Math.floor(Date.now() / 1000) + 86_400;
+    const { limits, kinds } = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
+      const sql = state.storage.sql;
+      olderObject(state, 52);
+      const run = (n: number, source: string, credential: string, state: string,
+                   settled: number, reset: number | null) =>
+        sql.exec("INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
+                 "initiator, unattended, created_at, settled_at, code, vendor_reset) VALUES " +
+                 "(?, 'main', ?, ?, ?, 'sandbox', ?, 'schedule', 1, 0, ?, ?, ?)",
+                 `run_${String(n).repeat(32)}`, `cnv_${String(n).repeat(31)}`, source,
+                 credential, state, settled, state === "failed" ? "vendor_limit" : null, reset);
+      // A refused call of run 1's: a connector's (never charged) or a model call's.
+      const call = (n: number, charged: boolean, limit: string | null) =>
+        sql.exec("INSERT INTO egress_reservations (id, lease_id, epoch, run, token, source, " +
+                 "charge, max_output_tokens, est_tokens, est_cost, tokens, cost, day, month, " +
+                 "connection_id, method, path, generation, opened_at, state, outcome, status, " +
+                 "settled_at, limit_class) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
+                 "'POST', '/x', 1, 0, 'settled', 'complete', ?, 1, ?)",
+                 String(n).repeat(32), "l".repeat(32), `run_${"1".repeat(32)}`, "t".repeat(64),
+                 charged ? "anthropic" : null, charged ? "failed" : null, charged ? 1 : null,
+                 charged ? 1 : null, charged ? 1 : null, charged ? 0 : null,
+                 charged ? 0 : null, charged ? "d:1" : null, charged ? "m:1" : null,
+                 "c".repeat(25), charged ? 429 : 404, limit);
+      run(1, "anthropic", "api_key", "failed", 100, later);
+      call(1, false, null);
+      call(2, true, "upstream");
+      run(2, "claude-code", "vendor_login", "failed", 100, null);
+      // Codex's plan refused, then served: ended. Gemini's, its reset passed: ended.
+      run(3, "codex", "vendor_login", "failed", 50, later);
+      run(4, "codex", "vendor_login", "succeeded", 60, null);
+      run(5, "gemini", "vendor_login", "failed", 100, 1);
+      migrate(state.storage, MIGRATIONS, LOCK);
+      return {
+        kinds: sql.exec("SELECT vendor_limit FROM runs ORDER BY id").toArray()
+          .map((row) => row["vendor_limit"]),
+        limits: sql.exec("SELECT agent, client, source, credential, place, kind, reset, at " +
+                         "FROM vendor_limits ORDER BY source").toArray(),
+      };
+    });
+    expect(kinds).toEqual(["upstream", null, null, null, null]);
+    expect(limits).toEqual([
+      { agent: "main", client: "", source: "anthropic", credential: "api_key",
+        place: "sandbox", kind: "upstream", reset: later, at: 100 },
+      { agent: "main", client: "", source: "claude-code", credential: "vendor_login",
+        place: "sandbox", kind: null, reset: null, at: 100 }]);
+  });
 });
 
 describe("an agent's runs given a model it does not name", () => {

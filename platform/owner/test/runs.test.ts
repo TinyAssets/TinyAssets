@@ -1517,24 +1517,68 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
     const reset = Math.floor(Date.now() / 1000) + 3 * 3_600;
     await refused({ state: "failed", limit: "account", reset });
     expect(await vendorNotices()).toEqual([expect.stringMatching(holds)]);
-    // The owner's own run, which the pin places on A, refused by an upstream provider: A's
-    // limit stands, so its notice does, alone: none says nothing is kept off A while its
+    // The owner's own run, which the pin places on A, refused by an upstream provider, to a
+    // later reset of the provider's: A's limit stands, so its notice does, alone, its reset
+    // A's own, which the provider's does not move: none says nothing is kept off A while its
     // fires are held, and a fire is held.
-    await refused({ state: "failed", limit: "upstream" });
+    await refused({ state: "failed", limit: "upstream", reset: reset + 86_400 });
     expect(await vendorNotices()).toEqual([expect.stringMatching(holds)]);
+    expect((await r.stub.noticeList(r.bind())).notices
+      .filter(({ type }) => type === "vendor_limit").map(({ said }) => said))
+      .toEqual([new Date(reset * 1000).toISOString()]);
+    expect(await r.sql("SELECT kind, reset FROM vendor_limits"))
+      .toEqual([{ kind: "account", reset }]);
     expect(await vendorNotices()).not.toContainEqual(
       expect.stringMatching(/none of its runs is kept off it/));
     expect(await fired(r)).toEqual([]);
     expect(await r.sql("SELECT last_error FROM run_schedules"))
       .toEqual([{ last_error: VENDOR_HELD }]);
     // A's reset passed: no limit of it stands, and the next upstream refusal replaces it.
-    await r.sql("UPDATE runs SET vendor_reset = ? WHERE vendor_reset IS NOT NULL",
-                Date.now() / 1000 - 1);
+    await r.sql("UPDATE vendor_limits SET reset = ?", Date.now() / 1000 - 1);
     await refused({ state: "failed", limit: "upstream" });
     expect(await vendorNotices()).toEqual([expect.stringMatching(/provider was busy/)]);
     // A's own limit told again: its notice replaces the upstream one.
     await refused({ state: "failed", limit: "account", reset: reset + 60 });
     expect(await vendorNotices()).toEqual([expect.stringMatching(holds)]);
+  });
+
+  it("starts no limit at a refused call's settle that lands after a run served on the key " +
+     "ended its run's, and tells none", async () => {
+    const [model] = await catalog(ANTHROPIC);
+    const r = await gated();
+    const a = await r.connect("sk-good");
+    await defineAgent(r.stub, r.bind(), "main", { engine: "pi", pin: keyPin(a), scopes: [] });
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
+    // A run on key A whose model call is still out when pi reports the limit and ends.
+    const { start } = await ownerRun(r.stub, r.bind());
+    const egress = r.bind({ sandbox: {
+      kind: "egress", generation: 1, secret: hashed(secretOf(start)), token: verifyToken(
+        env.ROUTING_KEYRING, "egress", egressTokenOf(start.network!.network)!)!.hash } });
+    const { reservation } = await r.stub.egressOpen(egress, {
+      run: start.run, connection: a, method: "POST", path: "/v1/messages",
+      bytes_hint: 120 }) as { reservation: string };
+    expect(await r.stub.egressReserve(egress, { reservation, model: model!.id, tier: null,
+                                                fallbacks: [] })).toMatchObject({ ok: true });
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [
+      { seq: 1, at: 1, event: { type: "auto_retry_end", success: false,
+                                finalError: "429 Rate limit exceeded" } }],
+      end: { exit_code: 1 } });
+    // A run served on key A since: no limit of it stands, and no notice.
+    const served = await ownerRun(r.stub, r.bind());
+    await r.stub.runEvents(runnerBinding(r, served.start), { frames: [], end: { exit_code: 0 } });
+    const vendorNotices = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter(({ type }) => type === "vendor_limit");
+    expect(await vendorNotices()).toEqual([]);
+    // The first run's call settles now, refused for the key's own limit: it is that run's
+    // record, and starts no limit after the run served on the key.
+    expect(await r.stub.egressSettle(egress, {
+      reservation, outcome: "complete", status: 429, bytes: 0,
+      spend: { state: "failed", limit: "account", reset: Math.floor(Date.now() / 1000) + 3_600 },
+    })).toEqual({ settled: true });
+    expect(((await r.stub.agentStatus(r.bind(), { run_id: start.run })) as { limit?: unknown })
+      .limit).toBe("account");
+    expect(await vendorNotices()).toEqual([]);
+    expect(await fired(r)).toHaveLength(1);
   });
 });
 

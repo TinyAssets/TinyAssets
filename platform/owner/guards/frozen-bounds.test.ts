@@ -184,7 +184,8 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
                 [/^CREATE TABLE engine_signins \(.* place TEXT /, 1,
                  (n) => `length(place) <= ${n} `],
                 [/^ALTER TABLE conversations ADD COLUMN session_place /, 1,
-                 (n) => `length(session_place) <= ${n} `]],
+                 (n) => `length(session_place) <= ${n} `],
+                ...TABLE("vendor_limits", (n) => `length(place) <= ${n} `)],
   NATIVE_ID_CHARS: TABLE("native_agents", ID("agent_id")),
   AUTHORITY_CHARS: TABLE("ledger_messages", (n) => `length(authority) <= ${n} `),
   RESULT_BYTES: MADE("runs", 4, (n) => `length(CAST(result AS BLOB)) <= ${n})`),
@@ -266,7 +267,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  * - 64 also the cap of `engine_signins_full`, dropped by migration 40 (its rows bounded by
  *   structure since): frozen text in migrations 12 and 36.
  */
-const SHARED: Values = Object.freeze({ 16: 13, 35: 1, 36: 13, 64: 307, 256: 12, 1000: 8,
+const SHARED: Values = Object.freeze({ 16: 13, 35: 1, 36: 13, 64: 309, 256: 12, 1000: 8,
                                        1024: 8, 2048: 1, 4096: 356 });
 
 /**
@@ -501,7 +502,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(849);
+    expect(places).toBe(850);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {
