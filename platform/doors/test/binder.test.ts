@@ -13,7 +13,7 @@ import { PAIR_STATES } from "../../contract/src/device";
 import { UNBOUND_DOORS, type UnboundDoor } from "../../contract/src/doors";
 import type { BilledEvent } from "../../contract/src/owner";
 import { QUEUES } from "../../contract/src/queue-names";
-import { mintToken, sealRoute } from "../../contract/src/routing-mac";
+import { mintToken, ROW_LIVED, sealRoute } from "../../contract/src/routing-mac";
 import { BINDING_HEADER, SOCKET_URL } from "../../contract/src/socket-shape";
 import {
   bindApiKey, bindDevice, bindImport, bindInbound, bindMcp, bindOwner, bindPlatformFor, bindRun,
@@ -320,19 +320,25 @@ describe("a second owner", () => {
     // an owner with nothing pending (no pairing, an event older than its window, no run held).
     const who = owner();
     const later = Math.floor(Date.now() / 1000) + 600;
+    // A pairing's code lives as its row (`ROW_LIVED`): one minted with an expiry is no code.
+    const pairing = () => {
+      for (const code of [who, mintToken(keyring("k3"), "pair", who, ROW_LIVED).token,
+                          mintToken(doorsEnv.ROUTING_KEYRING, "egress", who, ROW_LIVED).token,
+                          mintToken(doorsEnv.ROUTING_KEYRING, "pair", who, later).token]) {
+        expect(pairCode(doorsEnv, code)).toBeNull();
+      }
+      const code = pairCode(doorsEnv, mintToken(doorsEnv.ROUTING_KEYRING, "pair", who,
+                                                ROW_LIVED).token);
+      expect(code?.owner).toBe(who);
+      return code!;
+    };
     const cases: Record<UnboundDoor, () => Promise<void>> = {
       devicePairClaim: async () => {
-        for (const code of [who, mintToken(keyring("k3"), "pair", who, later).token,
-                            mintToken(doorsEnv.ROUTING_KEYRING, "socket", who, later).token]) {
-          expect(pairCode(doorsEnv, code)).toBeNull();
-        }
-        const past = mintToken(doorsEnv.ROUTING_KEYRING, "pair", who, later - 1200).token;
-        expect(pairCode(doorsEnv, past)).toBe("expired");
-        const code = pairCode(doorsEnv, mintToken(doorsEnv.ROUTING_KEYRING, "pair", who,
-                                                  later).token);
-        expect(code === null || code === "expired" ? code : code.owner).toBe(who);
-        expect(await (code as Exclude<typeof code, null | "expired">)
-          .claim({ key_id: "0".repeat(16) })).toEqual({ state: PAIR_STATES.expired });
+        expect(await pairing().claim({ key_id: "0".repeat(16), proof: undefined }))
+          .toEqual({ state: PAIR_STATES.expired });
+      },
+      devicePairCancel: async () => {
+        expect(await pairing().cancel()).toEqual({ cancelled: false });
       },
       sandboxBilled: async () => {
         const stale: Omit<BilledEvent, "authority"> = {

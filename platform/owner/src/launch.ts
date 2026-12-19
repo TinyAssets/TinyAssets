@@ -32,7 +32,7 @@ import type { HookKind } from "../../contract/src/acts";
 import { handedRun, handOffId, randomHex } from "../../contract/src/ids";
 import { sha256Hex } from "../../contract/src/digest";
 import { utf8Bytes, utf8Decoder } from "../../contract/src/text";
-import { LEASE_LIVED, mintToken, sealRoute } from "../../contract/src/routing-mac";
+import { ROW_LIVED, mintToken, sealRoute } from "../../contract/src/routing-mac";
 import {
   type Egressible, runUrls, sandboxEnv, withEgressToken,
 } from "../../contract/src/egress";
@@ -1300,7 +1300,7 @@ export class Launcher implements RunHost {
   /**
    * In a unit, as a run's admission finds no live lease of its authority: that sandbox's
    * lease taken, its egress and sync tokens minted (they live while the lease is renewed,
-   * by its heartbeat, with no deadline of their own, `LEASE_LIVED`, so no run meets a fixed
+   * by its heartbeat, with no deadline of their own, `ROW_LIVED`, so no run meets a fixed
    * one) and the runner's own secret, and the owner's network made with the egress token in
    * its transform. A lease that lapsed is replaced: its streams and tokens end with it.
    *
@@ -1317,8 +1317,8 @@ export class Launcher implements RunHost {
    */
   openLease(now: number, authority: string):
       { lease: Lease; tokens: OpenedTokens; network: NetworkPlan } {
-    const egress = mintToken(this.#o.env.ROUTING_KEYRING, "egress", this.#o.owner(), LEASE_LIVED);
-    const sync = mintToken(this.#o.env.ROUTING_KEYRING, "sync", this.#o.owner(), LEASE_LIVED);
+    const egress = mintToken(this.#o.env.ROUTING_KEYRING, "egress", this.#o.owner(), ROW_LIVED);
+    const sync = mintToken(this.#o.env.ROUTING_KEYRING, "sync", this.#o.owner(), ROW_LIVED);
     const runner = randomHex(32);
     const generation = this.#o.policy.egressGeneration();
     const lease = this.#o.files.leaseAcquire(authority, "sandbox", {

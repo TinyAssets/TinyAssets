@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { ringText } from "../../contract/src/envelope";
 import { Refusal } from "../../contract/src/refusal";
 import {
-  LEASE_LIVED, mintToken, tokenHash, verifyToken,
+  ROW_LIVED, mintToken, tokenHash, verifyToken,
 } from "../../contract/src/routing-mac";
 
 import { bundledRecords, bundledSources } from "../../sources/src/catalog";
@@ -236,9 +236,9 @@ describe("a sandbox token", () => {
       expect(() => mintToken(KEY, "egress", owner, bad)).toThrow(/expiry/);
     }
     // A lease's token has no expiry of its own (its lease's); a socket ticket always has.
-    expect(verifyToken(KEY, "egress", mintToken(KEY, "egress", owner, LEASE_LIVED).token))
+    expect(verifyToken(KEY, "egress", mintToken(KEY, "egress", owner, ROW_LIVED).token))
       .toMatchObject({ owner, expires: 0 });
-    expect(() => mintToken(KEY, "socket", owner, LEASE_LIVED)).toThrow(/expiry/);
+    expect(() => mintToken(KEY, "socket", owner, ROW_LIVED)).toThrow(/expiry/);
   });
 
   it("is refused forged, altered (its expiry and kid too), of the other kind or under another " +

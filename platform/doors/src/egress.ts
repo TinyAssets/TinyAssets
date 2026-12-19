@@ -72,7 +72,7 @@ import { verifiedOf } from "./api-keys";
 import type { DoorsEnv } from "./env";
 import { ownerRead } from "./control";
 import { answer, jsonObject } from "./kit";
-import { LEASE_LIVED } from "../../contract/src/routing-mac";
+import { ROW_LIVED } from "../../contract/src/routing-mac";
 import { serveMcp } from "./mcp";
 import { answered, asEgress, asEgressFault } from "./refused";
 
@@ -162,7 +162,7 @@ async function sandboxToken(request: Request, env: DoorsEnv): Promise<Sandbox> {
   }
   // A lease's token lives while its lease is renewed, which the object checks; one minted
   // with a time of its own is refused past it, reaching no object.
-  if (parsed.expires !== LEASE_LIVED && parsed.expires <= Date.now() / 1000) {
+  if (parsed.expires !== ROW_LIVED && parsed.expires <= Date.now() / 1000) {
     throw refused("egress_token_expired");
   }
   const generation = generationIn(request.headers.get(GENERATION_HEADER));
@@ -419,7 +419,7 @@ async function syncBound(request: Request, env: DoorsEnv): Promise<Bound> {
     throw refused("sync_token_unknown");
   }
   // As the egress token: a lease's lives while its lease is renewed, which the object checks.
-  if (parsed.expires !== LEASE_LIVED && parsed.expires <= Date.now() / 1000) {
+  if (parsed.expires !== ROW_LIVED && parsed.expires <= Date.now() / 1000) {
     throw refused("sync_token_expired");
   }
   // From inside the sandbox: its egress token, verified as the egress doors verify it (its
