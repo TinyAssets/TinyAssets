@@ -156,7 +156,8 @@ export function keyStart(engine: string, provider: string, over: Partial<StartDo
     [{ connection, provider,
        egress: { apis: [{ api: "x", base_url: "https://api.example/v1", meter: null }],
                  endpoints: [] } }],
-    () => "4".repeat(32), { ...made, run, secret: SECRET, connection, api: "x" });
+    () => "4".repeat(32),
+    { ...made, run, secret: SECRET, connection, api: "x", model_record: null });
   return { run, agent: "main", conversation: `cv_${"c".repeat(32)}`, engine,
            credential: "api_key", model: "model-1", fallbacks: [], session_id: null,
            session_moved: false, prompt: "hello",
