@@ -34,8 +34,8 @@
  *   (`keychain.ts`), as the sign-in is: a computer with neither cannot be paired, since a key
  *   it could not keep would leave a paired computer behind at every quit. One the keychain
  *   refuses to seal now is held in memory, and sealed again each time the link attaches, until
- *   it holds. The store lands its keeps and forgets in the order asked (`DeviceStore`), so a
- *   forget asked while a keep still seals lands after it.
+ *   it holds. The keychain's file lands its keeps and forgets in the order asked (`Kept`), so
+ *   a forget asked while a keep still seals lands after it; the helper's keep writes nothing.
  * - **The link** opens with the key, whether the owner is signed in or not: a sign-in that
  *   lapses does not stop what the computer runs. The app holds it where the keychain keeps
  *   the key (`link.ts`); the helper holds it where the helper does. When the doors
@@ -50,8 +50,8 @@
  *   token), so its key opens nothing and what it runs is settled, then forgets the key. A
  *   computer this account no longer has is forgotten; doors that cannot be reached leave it
  *   paired, and the refusal is the caller's to show. Unpair (and so a sign-out), a removal and
- *   a pairing not this account's each end once the key's forget landed, and the window says
- *   unpaired only then (`view`): no forgotten key outlives them.
+ *   a pairing not this account's each resolve once the key's forget landed, and a draw while
+ *   unpaired waits for the last forget asked (`view`).
  */
 import { generateKeyPairSync, type KeyObject, sign } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -352,11 +352,8 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   /**
    * What the window shows, once the account signed in is known to have this computer, or
    * not (then the pairing is forgotten here). A read that fails leaves it unknown, and the
-   * window shows no Unpair until it is. While unpaired, it waits for the store's last forget
-   * asked (`#storeForget`), behind any keep still sealing: the window is drawn again at any
-   * change, its own or another's, and never says unpaired while a forget asked is pending. A
-   * cancelled pairing says unpaired while its helper's claim settles, before that claim's
-   * forget is asked (`#claimCancelled`).
+   * window shows no Unpair until it is. While unpaired, a draw waits for the last forget
+   * asked (`#forgetting`), so the window keeps whatever it drew last until that forget lands.
    */
   async view(): Promise<PairingView> {
     if (this.#paired !== null && this.#owner.signedIn) {
@@ -692,9 +689,8 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
 
   /**
    * `paired`'s device kept by its store, and whether it is sealed said while it is held. One
-   * unpaired, or paired again, while it seals is left to what came after: the store lands its
-   * keeps and forgets in the order asked (`DeviceStore`), and that forget or keep was asked
-   * after this keep, so no forgotten key outlives its Unpair.
+   * unpaired, or paired again, while it seals is left to what came after: that forget or keep
+   * was asked after this keep, and the keychain's file lands them in the order asked (`Kept`).
    */
   async #seal(paired: Paired): Promise<void> {
     const kept = await this.#store.keep(paired.device);
@@ -705,8 +701,8 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   }
 
   /**
-   * Unpaired here, `said` why: the link closed and the key forgotten by its store, resolved
-   * once that forget landed, after any keep still sealing.
+   * Unpaired here, `said` why, and the key's forget asked in the same step: resolved once
+   * that forget landed, behind any keep asked before it, or rejected with its failure.
    */
   async #forget(said: string | null): Promise<void> {
     this.#paired?.link.close();

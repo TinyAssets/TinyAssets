@@ -77,8 +77,8 @@ export interface DeviceStore {
   can(): Promise<boolean>;
   open(): Promise<Opened>;
   /**
-   * The device kept, and whether it was. Keeps and forgets land in the order asked: the
-   * keychain's file orders its writes (`keychain.ts` `Kept`); the helper's keep writes nothing.
+   * The device kept, and whether it was. The keychain's keeps and forgets land in the order
+   * asked (`keychain.ts` `Kept`); the helper's keep writes nothing.
    */
   keep(device: Device): Promise<boolean>;
   forget(): Promise<void>;
