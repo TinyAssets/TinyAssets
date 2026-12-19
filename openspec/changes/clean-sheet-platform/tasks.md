@@ -1036,8 +1036,8 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     `untangle/packages`: the format and install by copy, done (`packages.md`); 8, the template
     picker, done (`untangle/template-picker`, `template-picker.md`); "published by any owner",
     one owner's package found and installed by another through the postmaster
-    (`postmaster.md`), owed on its package-directory line (`untangle/package-directory`, with or
-    after the postmaster's Worker, `untangle/postmaster-worker`).
+    (`postmaster.md`), owed on its package-directory line (`untangle/package-directory`,
+    through the postmaster's Worker, landed in `untangle/postmaster-worker`).
   - [x] 10. Code mode off by default until H2 passes (§5; `untangle/codemode-off`): the owner's
     switch off by default, `code` withheld and refused saying why (`codemode-off.md`).
   - [ ] 11. Fact 15: each retention an owner setting, off keeping forever, or a ceiling with its
@@ -1068,9 +1068,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [x] ~~16. The postmaster for cross-owner traffic, researched first (`untangle/postmaster`).~~
     Split by `untangle/postmaster` (`postmaster.md`): researched, and the one direct path closed
     and guarded, every caller derived in the binder, its owner's, or the platform's at its two
-    kinds. The postmaster Worker, its outbox and its delivery door are owed by that log's Owed
-    line, with their first sender, whenever that lands (`untangle/postmaster-worker`); S6's
-    visitors, the one sender that may come before the window, hold it through the
+    kinds. The postmaster Worker and its delivery to a recipient's own door landed ahead of
+    their senders (`untangle/postmaster-worker`, `postmaster-worker.md`); the sender's half, with
+    its outbox, is owed by that log's Owed line, with its first sender, whenever that lands;
+    S6's visitors, the one sender that may come before the window, hold it through the
     `app-serving` row. The doors that take no binding are each reached only through what names
     their owner for it (`untangle/unbound-doors`, `unbound-doors.md`), so the `postmaster` row
     is `proven-by-test-only` (`postmaster.md` decision 3).
