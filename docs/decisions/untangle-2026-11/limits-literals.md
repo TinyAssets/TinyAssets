@@ -42,7 +42,7 @@ What decided the build, each claim about our code read at that commit:
 
 ## What was built
 
-- **The owner's source record** (`sources/src/check.ts`): `TEXT_MAX` 128, `REASON_MAX` 512,
+- **The source record, as first built** (`sources/src/check.ts`): `TEXT_MAX` 128, `REASON_MAX` 512,
   `MODEL_PATTERNS_MAX` 16 (`credit.free`, each router's `models` and `to`,
   `not_interactive`), `STATUSES_MAX` 8, `ROUTERS_MAX` 8, `LIMIT_VALUE_MAX` 64 and
   `LIMIT_VALUES_MAX` 8, each read by the check and its refusal, which names the width (a

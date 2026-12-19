@@ -366,8 +366,9 @@ const SEGMENT = /^(?:\*|(?!\.{1,2}$)[A-Za-z0-9._-]{1,128})$/;
 const RESUME_SEGMENT = /^(?!\.{1,2}$)(?:[A-Za-z0-9._*-]|\{sid(?::[1-9][0-9]?)?\}){1,128}$/;
 const DATE = /^20\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
 /**
- * Why a record says what it says, in code points: a CLI record's reasons, and an owner's
- * record's `fallbacks.said`, its share of `SOURCE_RECORD_MAX`.
+ * Why a record says what it says, in code points: a CLI record's reasons, and a platform
+ * record's `fallbacks.said` (a field only the platform's records carry, `catalog.ts`
+ * `VENDOR_KEYS`).
  */
 export const REASON_MAX = 512;
 const TEMPLATE_MAX = 64 * 1024;
@@ -2089,7 +2090,9 @@ function loginSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv
 /**
  * The model patterns one list of a gateway source holds (`not_interactive`, `credit.free`, a
  * router's `models` and `to`), each a model id's characters (`*` among them), the gateway's
- * rule: each list its share of `SOURCE_RECORD_MAX` in an owner's record.
+ * rule. Of those lists an owner's record carries only `not_interactive`, its share of
+ * `SOURCE_RECORD_MAX`; the rest are the platform's records' alone (`catalog.ts`
+ * `PLATFORM_ONLY`).
  */
 export const MODEL_PATTERNS_MAX = 16;
 /** The HTTP error statuses a source's `credit.refused` lists. */
