@@ -34,7 +34,9 @@
  *   (`keychain.ts`), as the sign-in is: a computer with neither cannot be paired, since a key
  *   it could not keep would leave a paired computer behind at every quit. One the keychain
  *   refuses to seal now is held in memory, and sealed again each time the link attaches, until
- *   it holds.
+ *   it holds. The keychain's file runs its keeps and forgets one at a time in the order asked
+ *   (`Kept`), so a forget asked while a keep still seals runs after it; the helper's keep writes
+ *   nothing.
  * - **The link** opens with the key, whether the owner is signed in or not: a sign-in that
  *   lapses does not stop what the computer runs. The app holds it where the keychain keeps
  *   the key (`link.ts`); the helper holds it where the helper does. When the doors
@@ -48,7 +50,10 @@
  * - **Unpair** removes this computer at the doors first (`devices/revoke`, on the owner's
  *   token), so its key opens nothing and what it runs is settled, then forgets the key. A
  *   computer this account no longer has is forgotten; doors that cannot be reached leave it
- *   paired, and the refusal is the caller's to show.
+ *   paired, and the refusal is the caller's to show. An Unpair (and so a sign-out), a removal
+ *   or a pairing not this account's that asks the key's forget resolves once its forget landed,
+ *   or rejects with its failure; one made while nothing is held returns at once. A draw while
+ *   unpaired waits for the last forget asked (`view`).
  */
 import { generateKeyPairSync, type KeyObject, sign } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -63,6 +68,7 @@ import {
 import { ORIGIN } from "../../contract/src/identity.ts";
 import { KEY_NAME_MAX } from "../../contract/src/limits.ts";
 import { DEVICE_OS } from "../install/system.ts";
+import { Serial } from "../runner/serial.ts";
 import type { InstallState } from "../../contract/src/device.ts";
 import { type Owner, Refused } from "./account.ts";
 import type { Link, LinkState } from "./link.ts";
@@ -234,8 +240,13 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   readonly #store: DeviceStore;
   /** Where the pairing this app asked is recorded (`PairingRecord`) until it is ended. */
   readonly #asking: string;
-  /** The last touch of the record in `#asking` (`#touched`), which the next comes after. */
-  #ending: Promise<unknown> = Promise.resolve();
+  /**
+   * Every write, read and removal of the record in `#asking`, each after the one before it,
+   * whether that one failed or not, so none comes between another's read and its removal.
+   */
+  readonly #touched = new Serial();
+  /** The store's last forget asked (`#storeForget`), settled once it lands or fails. */
+  #forgetting: Promise<void> = Promise.resolve();
   #paired: Paired | null = null;
   #asked: Asked | null = null;
   #cancel: AbortController | null = null;
@@ -293,7 +304,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
    * waits on. Its failure is said in the app's output; the next start or ask tries again.
    */
   #end(): Promise<void> {
-    const end = this.#touched(() => ended(this.#asking));
+    const end = this.#touched.run(this.#asking, () => ended(this.#asking));
     end.catch((error: unknown) => {
       console.error(`this computer's last pairing was not ended at the doors: ${
         error instanceof Error ? error.message : String(error)}`);
@@ -301,20 +312,9 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     return end;
   }
 
-  /**
-   * `touch` of the record in `#asking`, after the one before it, whether that one failed or
-   * not: every write, read and removal of the record is one, so none comes between another's
-   * read and its removal.
-   */
-  #touched<T>(touch: () => Promise<T>): Promise<T> {
-    const touched = this.#ending.catch(() => undefined).then(touch);
-    this.#ending = touched;
-    return touched;
-  }
-
   /** The record written to name the pairing of `code`, and its device once its claim answers. */
   #record(code: string, device: string | null): Promise<void> {
-    return this.#touched(() => writeFile(this.#asking, device === null ? code
+    return this.#touched.run(this.#asking, () => writeFile(this.#asking, device === null ? code
       : `${code}\n${device}`, { mode: 0o600 }));
   }
 
@@ -324,7 +324,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
    * if it names that pairing's `code`, so a newer pairing's record stays.
    */
   #claimedHeld(code: string): Promise<void> {
-    return this.#touched(async () => {
+    return this.#touched.run(this.#asking, async () => {
       if ((await recorded(this.#asking))?.code === code) {
         await rm(this.#asking, { force: true });
       }
@@ -338,7 +338,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
    * app's output and tried again by the next ask or start: the start never waits on it.
    */
   #leftover(kept: string | null): void {
-    this.#touched(async () => {
+    this.#touched.run(this.#asking, async () => {
       const record = await recorded(this.#asking);
       if (record === null) {
         return;
@@ -354,7 +354,9 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   /**
    * What the window shows, once the account signed in is known to have this computer, or
    * not (then the pairing is forgotten here). A read that fails leaves it unknown, and the
-   * window shows no Unpair until it is.
+   * window shows no Unpair until it is. While unpaired, a draw waits for the last forget
+   * asked (`#forgetting`), so the window keeps whatever it drew last until that forget lands
+   * or fails.
    */
   async view(): Promise<PairingView> {
     if (this.#paired !== null && this.#owner.signedIn) {
@@ -363,6 +365,9 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
       } catch {
         // unknown for now; the window's own reads show why
       }
+    }
+    if (this.#paired === null) {
+      await this.#forgetting;
     }
     if (this.#paired !== null) {
       const { device, link, sealed: kept, mine } = this.#paired;
@@ -555,7 +560,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     const why = (error: unknown) => error instanceof Error ? error.message : String(error);
     const failed: string[] = [];
     try {
-      await this.#store.forget();
+      await this.#storeForget();
     } catch (error) {
       failed.push(`the protected copy did not forget the computer it had paired (${
         why(error)}), so it may say the computer was removed`);
@@ -686,29 +691,38 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   }
 
   /**
-   * `paired`'s device kept by its store, and whether it is sealed said. Unpaired, or paired
-   * again, while the keychain sealed it: the file is put back to what is held now, so no
-   * forgotten key outlives its Unpair there.
+   * `paired`'s device kept by its store, and whether it is sealed said while it is held. One
+   * unpaired, or paired again, while it seals is left to what came after: that forget or keep
+   * was asked after this keep, and the keychain's file runs them in the order asked (`Kept`).
    */
   async #seal(paired: Paired): Promise<void> {
     const kept = await this.#store.keep(paired.device);
-    if (this.#paired !== paired) {
-      const now = this.#paired;
-      await (now === null ? this.#store.forget() : this.#store.keep(now.device));
-      return;
+    if (this.#paired === paired) {
+      paired.sealed = kept;
+      this.emit("changed");
     }
-    paired.sealed = kept;
-    this.emit("changed");
   }
 
+  /**
+   * Unpaired here, `said` why, and the key's forget asked in the same step: resolved once
+   * that forget landed, or rejected with its failure; the keychain's runs after any keep asked
+   * before it.
+   */
   async #forget(said: string | null): Promise<void> {
     this.#paired?.link.close();
     this.#paired = null;
     this.#said = said;
     try {
-      await this.#store.forget();
+      await this.#storeForget();
     } finally {
       this.emit("changed");
     }
+  }
+
+  /** The store's forget, which an unpaired view waits for, landed or failed (`view`). */
+  #storeForget(): Promise<void> {
+    const forgot = this.#store.forget();
+    this.#forgetting = forgot.catch(() => undefined);
+    return forgot;
   }
 }
