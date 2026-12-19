@@ -213,6 +213,10 @@ export interface Instructions {
  *   the run has hooks on the event (`dispatcherCommand`), `{dispatcher_argv}` its argv as JSON, and
  *   `{hook_events}` the run's events as JSON. Several parts of one JSON file merge, lists
  *   joined; of any other file, their texts are joined.
+ * - `cut_s`: where the engine ends a hook entry past a timeout, the one `each` sets on the
+ *   dispatcher's (`{cut_s}` in seconds, `{cut_ms}` in milliseconds), whole seconds; the
+ *   dispatcher answers before it (`sandbox/runner/core/hooks.ts`), so no engine's own reading
+ *   of a timed-out hook (Codex's and Gemini CLI's let the call through) is ever reached.
  * - `argv`: what loads a file of the run's own, added whenever the file is written.
  * - `runs`: how the engine runs the dispatcher (a shell and its arguments, or `exec`, the
  *   record's own file starting it by its argv), which its start check runs it through.
@@ -281,7 +285,7 @@ export interface DevicePlacement {
 export type DefinitionHooks =
   | { readonly events: Readonly<Record<HookEvent, string>>; readonly file: string;
       readonly template?: string; readonly each?: string; readonly argv?: readonly string[];
-      readonly device?: DevicePlacement;
+      readonly cut_s?: number; readonly device?: DevicePlacement;
       readonly runs: { readonly shell: readonly string[] } | { readonly exec: true };
       readonly fails: "open" | "closed"; readonly alterable?: string;
       readonly cite: string; readonly read: string }

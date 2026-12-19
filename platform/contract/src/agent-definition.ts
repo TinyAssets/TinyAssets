@@ -447,8 +447,10 @@ export interface Hook {
   readonly match?: HookMatch;
   readonly run: readonly string[];
   /**
-   * Whole seconds, the owner's own setting; absent, none: the hook runs until it ends, its
-   * engine ends it past the engine's own hook timeout, or the run ends.
+   * Whole seconds, the owner's own setting; absent, none: the hook runs until it ends, the
+   * run ends or its engine's cut of the dispatcher nears (each record's `cut_s`, the most
+   * Node's timer takes, about 24.8 days), where the dispatcher stops it and fails, so a call it
+   * would block is held on every engine.
    */
   readonly timeout_s?: number;
 }

@@ -4,7 +4,8 @@
 its Owed) after the founder's answer of 2026-12-19: each of the five caps of no Fact 15 kind
 removed or made an owner setting, off by default. A hook's `timeout_s` is already the owner's
 own setting, in the agent's `hooks.json`; only its 60 s default was a platform cap. Read at main
-94b08afa8 (#6069); review 6421981344 of #6119 answered at main 1d8a37e2f (#6115).
+94b08afa8 (#6069); review 6421981344 of #6119 answered at main 1d8a37e2f (#6115), review
+6119a at 080d62a71.
 
 ## Research (Fact 14), in short
 
@@ -41,20 +42,54 @@ and fails open when the runner dies; the run's own record of its dispatchers (a 
 needs the dispatcher to write where the run's user may not (the sandbox's root-owned `{system}`)
 or where the device's fence would see a change, has a pid's reuse, and a dead runner signals
 nothing. A FIFO the place holds open for the run's life needs neither: its readers see its end
-when the place closes it, or when the kernel does, however the place's process dies. The research
-in full: `/home/user/ta-work/untangle/hook-timeout-setting.research.md`.
+when the place closes it, or when the kernel does, however the place's process dies. Probed on
+Linux: a reader opened while it is held reads nothing yet (`EAGAIN`), then its end at the close;
+a reader opened with no writer is told nothing by a poll, so it reads once at its open (0 bytes:
+ended). POSIX says the same of macOS; not run on a Mac here.
+
+What each engine makes of a hook entry that runs past its cut (review 6119a), so a call the
+agent's hook would block:
+
+- **Claude Code**: cancels it; with `onFailure: "block"`, which the record sets on a blocking
+  event, it does what exit 2 does, so the call is held (code.claude.com/docs/en/hooks, read
+  2026-12-19). Its `timeout` has no documented maximum; 2.1.353 took 2147483 and 99999999999 s
+  and ran a 3 s hook whole under each, and cut it at 1 s (probed 2026-12-19, no model reached).
+- **Codex 0.166.0**: an outcome `timeout`, no exit code and no output, which blocks nothing:
+  the call goes through (`command_runner.rs`). `timeout_sec` is any `u64`, `unwrap_or(600).max(1)`,
+  but SessionEnd's capped at 3 s (`discovery.rs` `normalize_command_hook`).
+- **Gemini CLI 0.66.0**: `success: false` with an error, no decision, so the call goes through.
+  `timeout ?? 60000` ms, not checked, into Node's `setTimeout` (`hookRunner.ts`), which fires at
+  once past 2^31 - 1 ms (nodejs.org/api/timers.html, read 2026-12-19): no larger cut can be set.
+- **pi 1.6.0**: no cut; our extension awaits the dispatcher.
+
+So with no default of ours, a hung hook on `pre_tool` or `prompt` let the call through on Codex
+and Gemini CLI at the records' 600 s (Fact 8), where main had stopped it at 60 s and held.
+Weighed: no cut short of the run, where the engine allows it, cannot hold on Gemini CLI (its
+largest is about 24.8 days, and a run has no limit) and rests on undocumented behaviour on the
+others; the dispatcher answering before its entry's cut, read as data, holds on every engine
+whatever it makes of a timeout. Both together: each entry's cut the most every engine and the
+dispatcher's own Node timer take, and the dispatcher answers before it.
 
 ## Decisions
 
 1. **`timeout_s` absent is none.** `HOOK_TIMEOUT_S` and its `limits-audit.md` row are gone; the
    run's hooks file carries `timeout_s: null` (`engine.ts` `runHooks`, `RunHook`), and
-   `hooks.ts` `runOne` starts a timer only for a number. A hook with none runs until it ends, its
-   engine ends the dispatcher past the engine's own hook timeout (each record's dispatcher entry),
-   or the run ends: the place holds the run's `held` FIFO (`RUN_HELD`) open for the run's life
-   (`holdRun`: `run-user.ts`, `desktop/runner/run.ts` `#runCli`), and at its close each
-   dispatcher stops each hook and fails, so a blocking event holds (`runHeld`, `watchHooks`),
-   wherever its engine put the dispatcher. A dispatcher whose run has no such FIFO, the rule
-   owner's, fails loudly; one opened after the run's end stops its hooks at once.
+   `hooks.ts` `runOne` starts a timer only for a number. A hook with none runs until it ends,
+   the run ends, or its engine's cut of the dispatcher nears; at either end the dispatcher
+   stops each hook still running and fails, so a blocking event holds on every engine
+   (`dispatch`), and answers at once, its watcher left to finish the stopping.
+   - **The run's end**: the place holds the run's `held` FIFO (`RUN_HELD`) open for the run's
+     life (`holdRun`: `run-user.ts`, `desktop/runner/run.ts` `#runCli`), and each dispatcher
+     reads it (`runHeld`), wherever its engine put it. A run with no such FIFO, the rule
+     owner's, fails the dispatch loudly; one opened after the run's end stops its hooks at once;
+     a byte written to it ends the run as the dispatcher sees it, so it holds.
+   - **The engine's cut**: each record's `definition.hooks.cut_s` is its dispatcher entry's
+     timeout, set by `each` (`{cut_s}`, `{cut_ms}`, `sources/src/check.ts`), and the run's hooks
+     file carries it (`RunHooks.cut_s`); the dispatcher answers `CUT_MARGIN_MS` (10 s) before
+     it. Claude Code's, Codex's and Gemini CLI's are 2,147,483 s (about 24.8 days), the most
+     Node's timer takes (`CUT_MOST_S`), Gemini CLI's and the dispatcher's own; pi has none.
+     Both numbers have their `limits-audit.md` rows (technical ceilings). No engine is named:
+     the engines differ only in their records.
 2. **The dispatcher's hooks end with it, however it is ended** (`hooks.ts` `watchHooks`). Each
    dispatch with a hook to run starts a watcher, a `/bin/sh` in a group of its own
    (`spawnBounded`), told `+ <group>` as each hook starts and `- <group>` as each closes. Its
@@ -83,7 +118,12 @@ in full: `/home/user/ta-work/untangle/hook-timeout-setting.research.md`.
    processes started. `device.test.ts` "stops at a run's end each hook its CLI's dispatcher runs,
    in a session of its own" runs a fake CLI that starts the dispatcher in a session of its own, as
    Codex does, and cancels the run. Each waits on a FIFO that the hook and its child hold open, so
-   it ends only once both are gone. `runner.test.ts` holds the run's file to `timeout_s: null`.
+   it ends only once both are gone. "holds a call whose hook runs on ... before <engine>'s cut"
+   runs a hung hook with no `timeout_s` on each engine with a cut, at a cut just past the margin,
+   and "holds once its run's FIFO is written to" writes a byte. `runner.test.ts` holds the run's
+   file to `timeout_s: null` and to its record's `cut_s`, and each engine's entry to that cut in
+   its own unit; `sources.test.ts` refuses a `cut_s` no entry sets, an entry cut by none, one
+   past Node's timer and one of no whole seconds.
 
 Each change proven by a mutation, run once and restored:
 
@@ -101,6 +141,14 @@ Each change proven by a mutation, run once and restored:
   "stops each group still open, and ends once each is gone, not at its grace" times out.
 - `if (hooks.length === 0)` dropped: "starts nothing on a call none of its hooks match" fails.
 - The watcher's exit code unread: "holds on a watcher that fails" fails (code 0).
+- The engine's cut never raced (`dispatch`): the three "holds a call whose hook runs on" cases
+  time out.
+- `runHeld`'s `data` listener dropped: "holds once its run's FIFO is written to" times out.
+- `check.ts`'s `cut_s` rule silenced: four `sources.test.ts` refusals fail.
+- `runHooks` writing `cut_s: null`: `runner.test.ts` "writes each run the dispatcher's own file
+  ..." fails.
+- `{cut_ms}` filled in seconds: `runner.test.ts` "puts the dispatcher in a run's own file ..."
+  fails (Gemini CLI's entry).
 - Not proven by a test: the watcher's stdin `error` listener. Its EPIPE needs a `- <group>` write
   after the watcher died but before its exit is read, which no test can order; the listener
   stays, as Node ends a process at an `error` event no one hears.
@@ -120,3 +168,6 @@ Each change proven by a mutation, run once and restored:
   FIFO's reader) is one `node:child_process` loads itself, so the list and the core's layer
   (`ci/kit/layers.ts`) gain it. The tests' FIFO reader is one helper (`sandbox/runner/test/
   held.ts`), the device runner's tests let to import it.
+- Review 6119a: a hung hook failed open on Codex and Gemini CLI once the default was gone
+  (decision 1, the engine's cut); `runHeld` ignored a byte written after its open (decision 1);
+  and this log pointed at a host's scratch file for its research, now here in full.

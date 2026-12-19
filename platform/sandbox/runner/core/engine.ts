@@ -147,6 +147,11 @@ export interface RunHook {
 /** The run's own hooks on one event (`hooksFile`): its engine, the agent's directory, the kinds. */
 export interface RunHooks {
   readonly engine: string;
+  /**
+   * Its engine's cut of the dispatcher's entry, whole seconds (its record's `cut_s`), before
+   * which the dispatcher answers (`hooks.ts`); null, the engine has none.
+   */
+  readonly cut_s: number | null;
   readonly cwd: string;
   /** The kind of each of the CLI's tools that is one (`decide.kinds`, by name). */
   readonly kinds: Readonly<Record<string, HookKind>>;
@@ -157,9 +162,9 @@ export interface RunHooks {
  * The run's own hooks files, one for each event its start has hooks on (`hooks`), from its
  * CLI's tool names (`names`, its decide hook's): a hook's `match` made the anchored pattern of
  * the CLI's own names of its kinds and tools (`toolPatterns`, the one rule a rule's tools take
- * too), its timeout its own, or none.
+ * too), its timeout its own, or none; its engine's cut of the dispatcher (`cut_s`) its record's.
  */
-export function runHooks(engine: string, names: ToolNames, cwd: string,
+export function runHooks(engine: string, names: ToolNames, cut_s: number | null, cwd: string,
                          hooks: Readonly<Record<string, readonly DocHook[]>>):
     Partial<Record<HookEvent, RunHooks>> {
   const kinds = Object.fromEntries(Object.entries(names.kinds).flatMap(([kind, tools]) =>
@@ -167,7 +172,7 @@ export function runHooks(engine: string, names: ToolNames, cwd: string,
   return Object.fromEntries((Object.keys(HOOK_EVENTS) as HookEvent[]).flatMap((event) => {
     const own = hooks[event] ?? [];
     return own.length === 0 ? [] : [[event, {
-      engine, cwd, kinds,
+      engine, cut_s, cwd, kinds,
       hooks: own.map((hook) => ({
         run: hook.run, timeout_s: hook.timeout_s ?? null,
         matcher: hook.match === undefined ? null : matcherOf(toolPatterns(
@@ -550,7 +555,10 @@ export function invocation(record: Served, start: StartDoc,
       : [fill(hooks!.template, dispatchValues, quoted(hookPath!))]),
     ...(hooks!.each === undefined ? [] : carried.map((event) => fill(hooks!.each!, {
       ...dispatchValues, event, native: hooks!.events[event],
-      on_failure: HOOK_EVENTS[event].block ? "block" : "continue" }, quoted(hookPath!))))];
+      on_failure: HOOK_EVENTS[event].block ? "block" : "continue",
+      ...(hooks!.cut_s === undefined ? {}
+        : { cut_s: String(hooks!.cut_s), cut_ms: String(hooks!.cut_s * 1000) }) },
+      quoted(hookPath!))))];
   // The record's files, the credential's, then the MCP servers and their file's template: the
   // one list the record check holds a device's fence to (`runFiles`).
   for (const file of runFiles(cli, place, start.credential)) {
@@ -565,7 +573,8 @@ export function invocation(record: Served, start: StartDoc,
     write(decide!.file, decide!.template);
   }
   if (hooks !== null && options.hook !== undefined) {
-    for (const [event, file] of Object.entries(runHooks(record.id, decide!, agentDir,
+    for (const [event, file] of Object.entries(runHooks(record.id, decide!,
+                                                        hooks.cut_s ?? null, agentDir,
                                                         start.hooks))) {
       put(`${system}/${hooksFile(event)}`, JSON.stringify(file));
     }

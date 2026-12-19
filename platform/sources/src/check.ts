@@ -187,16 +187,27 @@ const PLACEHOLDERS: readonly string[] = Object.freeze([
   "{matcher}", "{decide}", "{decide_argv}", "{decide_url}", "{decide_header}", "{decide_env}",
   "{skill}", "{dispatcher}", "{dispatcher_argv}", "{hook_events}", "{event}", "{native}",
   "{on_failure}", "{inline}", "{instructions}", "{fallbacks}", "{session_file}", "{folder}",
+  "{cut_s}", "{cut_ms}",
 ]);
 /** The placeholders only the hook's template takes (`cli.decide.template`). */
 const HOOK_PLACEHOLDERS: readonly string[] = Object.freeze([
   "{matcher}", "{decide}", "{decide_argv}", "{decide_url}", "{decide_header}", "{decide_env}"]);
 /**
- * The placeholders only the dispatcher's file takes (`cli.definition.hooks`), `{event}`,
- * `{native}` and `{on_failure}` only its `each`.
+ * The placeholders only the dispatcher's file takes (`cli.definition.hooks`), `EACH_PLACEHOLDERS`
+ * only its `each`.
  */
 const DISPATCH_PLACEHOLDERS: readonly string[] = Object.freeze([
-  "{dispatcher}", "{dispatcher_argv}", "{hook_events}", "{event}", "{native}", "{on_failure}"]);
+  "{dispatcher}", "{dispatcher_argv}", "{hook_events}", "{event}", "{native}", "{on_failure}",
+  "{cut_s}", "{cut_ms}"]);
+/** The placeholders only the dispatcher's `each` takes. */
+const EACH_PLACEHOLDERS: readonly string[] = Object.freeze([
+  "{event}", "{native}", "{on_failure}", "{cut_s}", "{cut_ms}"]);
+/**
+ * The most whole seconds a hook entry's cut may be: Node's timer takes at most 2^31 - 1 ms and
+ * fires a longer one at once, the dispatcher's own and Gemini CLI's
+ * (https://nodejs.org/api/timers.html#settimeoutcallback-delay-args, read 2026-12-19).
+ */
+const CUT_MOST_S = 2_147_483;
 /** What each way a CLI runs its hook carries in its template, beside `{matcher}`. */
 const RUNS_CARRY = Object.freeze({
   http: Object.freeze(["{decide_url}", "{decide_header}", "{decide_env}"]),
@@ -804,7 +815,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
         check.fail(`${what} uses ${found}, which only cli.decide.template carries`);
       }
       if (DISPATCH_PLACEHOLDERS.includes(found) && (!["cli.definition.hooks.template",
-        "cli.definition.hooks.each"].includes(what) || (["{event}", "{native}", "{on_failure}"].includes(found)
+        "cli.definition.hooks.each"].includes(what) || (EACH_PLACEHOLDERS.includes(found)
           && what !== "cli.definition.hooks.each"))) {
         check.fail(`${what} uses ${found}, which only cli.definition.hooks's file carries`);
       }
@@ -1420,7 +1431,7 @@ function definitionHooks(check: ReturnType<typeof checker>, value: unknown, argv
     check.fail(`${what} is unsupported where cli.decide is: no root-owned layer holds them`);
   }
   const fields = check.keys(value, what, ["events", "file", "runs", "fails", "cite", "read"],
-                            ["template", "each", "argv", "alterable", "device"]);
+                            ["template", "each", "argv", "cut_s", "alterable", "device"]);
   const events = check.keys(fields["events"], `${what}.events`, Object.keys(HOOK_EVENTS));
   const names = Object.values(events) as string[];
   if (!names.every((name) => typeof name === "string" && NATIVE_KEY.test(name))
@@ -1450,7 +1461,8 @@ function definitionHooks(check: ReturnType<typeof checker>, value: unknown, argv
     const settings = [...(text === undefined ? [] : [text]),
                       ...names.map((name, at) => each === undefined ? ""
                         : each.replaceAll("{native}", name)
-                          .replaceAll("{event}", Object.keys(events)[at]!))];
+                          .replaceAll("{event}", Object.keys(events)[at]!)
+                          .replaceAll("{cut_s}", "1").replaceAll("{cut_ms}", "1000"))];
     if (each === undefined || !each.includes("{dispatcher}") || settings.some((part) => {
       const read = settingsOf(String(file), part);
       return read === null || read.keys.some((key) => CREDENTIAL_KEY.test(key));
@@ -1478,6 +1490,13 @@ function definitionHooks(check: ReturnType<typeof checker>, value: unknown, argv
   if (fields["fails"] !== "open" && fields["fails"] !== "closed") {
     check.fail(`${what}.fails is open or closed`);
   }
+  const cut = fields["cut_s"];
+  const cuts = (each ?? "").includes("{cut_s}") !== (each ?? "").includes("{cut_ms}");
+  if (cut === undefined ? /\{cut_(?:s|ms)\}/.test(each ?? "")
+      : !cuts || !Number.isInteger(cut) || (cut as number) < 1 || (cut as number) > CUT_MOST_S) {
+    check.fail(`${what}.cut_s is the whole seconds from 1 to ${CUT_MOST_S} each sets on the ` +
+               "dispatcher's entry by {cut_s} or {cut_ms}, exactly where it sets one");
+  }
   if (fields["alterable"] !== undefined) {
     check.text(fields["alterable"], REASON, `${what}.alterable`);
   }
@@ -1489,6 +1508,7 @@ function definitionHooks(check: ReturnType<typeof checker>, value: unknown, argv
     ...(text === undefined ? {} : { template: text }),
     ...(each === undefined ? {} : { each }),
     ...(loads === undefined ? {} : { argv: Object.freeze(loads) }),
+    ...(cut === undefined ? {} : { cut_s: cut as number }),
     ...placedAtDevice(check, fields["device"], what, String(file), argv,
                       "unsupported" in decide || decide.file !== file ? null
                         : decide.device ?? "none"),

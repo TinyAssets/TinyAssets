@@ -50,9 +50,10 @@ and pi's template maps it onto its own events.
    `prompt`, `context` on `prompt` and `session_start`, nothing on the rest, so no engine's own
    reading of an answer there (a stop refused, a compaction blocked, a tool result replaced) is
    ever reached. A hook with no `timeout_s` ran `HOOK_TIMEOUT_S` (60 s); since
-   `untangle/hook-timeout-setting` it runs until its engine ends the dispatcher (the engine's
-   own hook timeout, each record's), its hooks ending with it, or the run ends, which each
-   dispatcher sees wherever its engine put it (`hook-timeout-setting.md`).
+   `untangle/hook-timeout-setting` it runs until it ends, the run ends, or its engine's cut of
+   the dispatcher nears (each record's `cut_s`, the most Node's timer takes), where the
+   dispatcher stops it and fails, so a call it would block is held on every engine
+   (`hook-timeout-setting.md`).
 2. **The admission reads `hooks.json` whole beside `mcp.json` (`launch.ts` `readAgent`)**:
    absent, no hooks; not `agentHooks`'s shape, `agent_file_invalid`, so the run is refused. The
    start carries them (`SandboxStart.hooks`), and the sandbox Worker maps them into the start

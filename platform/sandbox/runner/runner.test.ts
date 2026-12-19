@@ -132,6 +132,9 @@ const CLAUDE_USER_LAYER = JSON.stringify(JSON.parse(
 const CLAUDE_EVENTS = (served().get("claude-code")!.cli.definition.hooks as
   { events: Record<string, string> }).events;
 /** What Claude Code does to `event` if the dispatcher fails: blocks a call or a prompt. */
+/** `engine`'s cut of the dispatcher's entry, its record's (`definition.hooks.cut_s`). */
+const cutOf = (engine: string) =>
+  (served().get(engine)!.cli.definition.hooks as { cut_s?: number }).cut_s ?? null;
 const onFailure = (event: string) => ["pre_tool", "prompt"].includes(event) ? "block"
   : "continue";
 /** The agent's hooks' dispatcher's command line on `event`, as a hook file names it. */
@@ -740,7 +743,9 @@ describe("the agent's own hooks (D5)", () => {
           .filter((path) => engine === "pi" || !path.endsWith(".mjs")));
       const [pre, prompt] = ["pre_tool", "prompt"].map((event) =>
         JSON.parse(made.get(`/s/hooks.${event}.json`)!));
-      expect(pre, engine).toMatchObject({ engine, cwd: "/workspace/agents/main" });
+      // The cut the dispatcher answers before is the one its engine's entry is set to, below.
+      expect(pre, engine).toMatchObject({ engine, cut_s: cutOf(engine),
+                                          cwd: "/workspace/agents/main" });
       expect(pre.kinds[shellOf(engine)[0]!], engine).toBe("shell");
       expect([pre.hooks, prompt.hooks], engine).toEqual([
         [{ run: ["./hooks/guard.sh"], timeout_s: 30,
@@ -755,7 +760,7 @@ describe("the agent's own hooks (D5)", () => {
       JSON.parse(call("claude-code", hooks, tools).shared!.text!);
     const entries = Object.fromEntries(Object.entries(CLAUDE_EVENTS).map(([event, native]) =>
       [native, [{ hooks: [{ type: "command", command: dispatcher(event), shell: "bash",
-                            timeout: 600, onFailure: onFailure(event) }] }]]));
+                            timeout: cutOf("claude-code"), onFailure: onFailure(event) }] }]]));
     // With no owner hooks either: the file is shared, so another run's agent may have one.
     for (const hooks of [HOOKS, {}]) {
       expect(managed([], hooks)).toEqual({ disableAllHooks: false,
@@ -773,7 +778,7 @@ describe("the agent's own hooks (D5)", () => {
       { events: Record<string, string> }).events)) {
       expect(codex([])).toContain(`[[hooks.${native}.hooks]]\ntype = "command"\n` +
                                   `command = ${JSON.stringify(dispatcher(event))}\n` +
-                                  "timeout = 600\n");
+                                  `timeout = ${cutOf("codex")}\n`);
     }
     // R5's own block first, the features table once.
     expect(codex(["Bash"])).toMatch(/^\[\[hooks\.PreToolUse\]\]\nmatcher = "\^\(\?:Bash\)\$"/);
@@ -785,7 +790,7 @@ describe("the agent's own hooks (D5)", () => {
     const gemini = (hooks: StartDoc["hooks"], tools: string[] = []) =>
       JSON.parse(call("gemini", hooks, tools).files.get("/s/gemini-settings.json")!);
     const entry = (event: string) => ({ hooks: [{ name: `tinyassets-hooks-${event}`,
-      type: "command", command: ownDispatcher(event), timeout: 600000 }] });
+      type: "command", command: ownDispatcher(event), timeout: cutOf("gemini")! * 1000 }] });
     expect(gemini(HOOKS).hooks).toEqual({ BeforeTool: [entry("pre_tool")],
                                           BeforeAgent: [entry("prompt")] });
     expect(gemini(HOOKS).hooksConfig).toEqual({ enabled: true });
@@ -884,8 +889,9 @@ describe("the agent's own hooks (D5)", () => {
       chownSync(box.path(other), 0, POOL_GIDS[1]!);
       chmodSync(box.path(other), 0o755);
       writeFileSync(box.path(`${other}/hooks.pre_tool.json`), JSON.stringify({
-        engine, cwd: "/", kinds: {}, hooks: [{ run: ["sh", "-c", "echo theirs >&2; exit 2"],
-                                               timeout_s: 30, matcher: null }] }),
+        engine, cut_s: null, cwd: "/", kinds: {},
+        hooks: [{ run: ["sh", "-c", "echo theirs >&2; exit 2"], timeout_s: 30,
+                  matcher: null }] }),
                     { mode: 0o644 });
       const program = /exec (.*) "\$run" "\$1"; \}; ta_hooks/.exec(command("pre_tool"))![1]!;
       const theirs = box.exec(["setpriv", `--reuid=${POOL_UIDS[0]}`, `--regid=${POOL_GIDS[0]}`,
@@ -933,7 +939,7 @@ describe("the agent's own hooks (D5)", () => {
       }
       const file = { ...JSON.parse(withOwn.files.get("/s/hooks.pre_tool.json")!), cwd: "/" };
       expect(await dispatch(file, "pre_tool", { tool_name: tools[0], tool_input: {} },
-                            { PATH: process.env["PATH"] }, new Promise(() => {})), engine)
+                            { PATH: process.env["PATH"] }, new Promise<string>(() => {})), engine)
         .toEqual({ code: 0, out: "", err: "" });
     }
   });
@@ -956,7 +962,7 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
   const credentialOf = (start: StartDoc) => `${start.run}:${"e".repeat(64)}`;
   /** The agent's hooks' dispatcher's entry on each event, in the same file (D5). */
   const dispatchers = Object.fromEntries(Object.entries(CLAUDE_EVENTS).map(([event, native]) =>
-    [native, [{ hooks: [{ type: "command", shell: "bash", timeout: 600,
+    [native, [{ hooks: [{ type: "command", shell: "bash", timeout: cutOf("claude-code"),
                           onFailure: onFailure(event), command: dispatcherLine(event) }] }]]));
 
   it("is Claude Code's own post to the door, from the root-owned file, for the tools the " +

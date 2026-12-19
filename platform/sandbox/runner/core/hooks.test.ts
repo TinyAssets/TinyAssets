@@ -5,8 +5,8 @@
  * and nothing a hook answers ever an allow or a rewrite.
  */
 import { spawn } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
-         symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync,
+         symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
@@ -22,7 +22,9 @@ import type { Decide } from "../../../sources/src/schema";
 import { held, WAITS } from "../test/held";
 
 import { hooksFile, runHooks, type RunHooks } from "./engine";
-import { dispatch, holdRun, hooksCommand, RUN_HELD, unrunnable, WATCHER } from "./hooks";
+import {
+  CUT_MARGIN_MS, dispatch, holdRun, hooksCommand, RUN_HELD, unrunnable, WATCHER,
+} from "./hooks";
 import { spawnBounded } from "./spawn";
 
 // Each process the dispatcher starts, counted.
@@ -33,7 +35,6 @@ vi.mock("./spawn", async (real) => {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 let dir = "";
-const CLAUDE = served().get("claude-code")!.cli.decide as Exclude<Decide, { unsupported: string }>;
 const ENV = { PATH: process.env["PATH"] };
 /** A run that never ends. */
 const LIVE = new Promise<never>(() => undefined);
@@ -46,12 +47,18 @@ function script(name: string, body: string): string {
   return `./${name}`;
 }
 
+/** `engine`'s cut of the dispatcher's entry, its record's; null, none. */
+const cutOf = (engine: string) =>
+  (served().get(engine)!.cli.definition.hooks as { cut_s?: number }).cut_s ?? null;
+
 /**
- * The run's file of `event`'s hooks for `hooks.json` text, on Claude Code's tool names, in the
- * test's directory.
+ * The run's file of `event`'s hooks for `hooks.json` text, on `engine`'s tool names and its cut
+ * (Claude Code's), in the test's directory.
  */
-function file(event: HookEvent, hooks: readonly unknown[]): RunHooks {
-  return runHooks("claude-code", CLAUDE, dir,
+function file(event: HookEvent, hooks: readonly unknown[], engine = "claude-code",
+              cut = cutOf(engine)): RunHooks {
+  const names = served().get(engine)!.cli.decide as Exclude<Decide, { unsupported: string }>;
+  return runHooks(engine, names, cut, dir,
                   agentHooks(JSON.stringify({ hooks: { [event]: hooks } })).hooks)[event]!;
 }
 
@@ -171,6 +178,23 @@ describe("the dispatcher", () => {
     }
     expect(readFileSync(count, "utf8")).toBe("x\nx\nx\n");
   });
+
+  // Codex and Gemini CLI let the call through past their cut, Claude Code holds it (`fails`
+  // closed): the dispatcher answers first on each, its cut the record's (`runner.test.ts`),
+  // here one just past the margin.
+  it.each(["claude-code", "codex", "gemini"])(
+    "holds a call whose hook runs on, its own timeout none, before %s's cut", async (engine) => {
+      const cut = CUT_MARGIN_MS / 1000 + 1;
+      const hook = script(`hangs-${engine}.sh`, "sleep 1000");
+      expect(cutOf(engine)).not.toBeNull();
+      const at = Date.now();
+      expect(await dispatch(file("pre_tool", [{ run: [hook] }], engine, cut), "pre_tool",
+                            { ...BASH, tool_name: "x" }, ENV, LIVE)).toEqual({ code: 2, out: "",
+        err: `the agent's pre_tool hook ./hangs-${engine}.sh failed, so it holds: neared its ` +
+             `engine's cut of ${cut} s\n` });
+      // A liveness bound: it answered before the cut, not at it.
+      expect(Date.now() - at).toBeLessThan(cut * 1000);
+    });
 
   it("starts nothing on a call none of its hooks match, not even their watcher", async () => {
     const hook = script("unstarted.sh", "exit 2");
@@ -348,6 +372,23 @@ describe("the run's end", () => {
     expect(await answer).toEqual(
       [2, "the agent's pre_tool hook ./run-held.sh failed, so it holds: its run ended\n"]);
     expect(await ended).toBe("started\n");
+  });
+
+  it("holds once its run's FIFO is written to, its hooks stopped", async () => {
+    const fifo = join(dir, "run-written");
+    const { started, ended } = held(fifo);
+    const hook = script("run-written.sh", WAITS);
+    const { systems, at } = run("written", [{ run: [hook] }]);
+    const release = await holdRun(at, null);
+    const answer = call(systems, at, { ...ENV, HELD: fifo });
+    await started;
+    const writer = openSync(join(at, RUN_HELD), constants.O_WRONLY | constants.O_NONBLOCK);
+    writeSync(writer, "x");
+    closeSync(writer);
+    expect(await answer).toEqual([2, "the agent's pre_tool hook ./run-written.sh failed, so it " +
+                                     `holds: ${join(at, RUN_HELD)} was written to\n`]);
+    expect(await ended).toBe("started\n");
+    release();
   });
 
   it("holds at once on a run no one holds, and on one it cannot tell the end of", async () => {

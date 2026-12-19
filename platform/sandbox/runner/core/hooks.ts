@@ -26,11 +26,14 @@
  * above, so an `allow`, an `updatedInput` or any field but those two is dropped, and the decide
  * hook beside it (R5) decides every call on every engine, whatever each engine's precedence.
  *
- * A hook with no `timeout_s` runs until it ends, its engine ends the dispatcher past the
- * engine's own hook timeout (each record's), its hooks ending with it (`watchHooks`), or its
- * run ends: the place holds the run's `RUN_HELD` open for the run's life (`holdRun`), and at
- * its close the dispatcher stops each hook and fails (`runHeld`), wherever its engine put it.
- * One the dispatcher cannot hold to its run's end (no such FIFO) fails loudly.
+ * A hook with no `timeout_s` runs until it ends, its run ends, or its engine's cut of the
+ * dispatcher's entry nears (`RunHooks.cut_s`, its record's, the most Node's timer takes): at
+ * either end the dispatcher stops each hook still running and fails (`dispatch`), so a blocking
+ * event holds whatever its engine makes of a timeout (Codex and Gemini CLI let the call
+ * through). The run's end it reads from the run's `RUN_HELD`, which the place holds open for the
+ * run's life (`holdRun`, `runHeld`), wherever its engine put the dispatcher; one it cannot hold
+ * to its run's end (no such FIFO) fails loudly. A dispatcher ended anyway takes its hooks with it
+ * (`watchHooks`).
  *
  * `hooks check` is its start check: the run's file found and read, and each hook's program
  * found and executable, as the run's user, in the CLI's environment.
@@ -63,6 +66,13 @@ const BLOCK = 2;
  * as the place's process dies, however (`runHeld`).
  */
 export const RUN_HELD = "held";
+const RUN_ENDED = "its run ended";
+
+/**
+ * How long before its engine's cut (`RunHooks.cut_s`) the dispatcher answers: its start after
+ * the engine's timer, and its answer, fit in it.
+ */
+export const CUT_MARGIN_MS = 10_000;
 
 /**
  * The run's `RUN_HELD` made in its directory `system` and held open until the returned close:
@@ -86,11 +96,12 @@ export async function holdRun(system: string, group: number | null): Promise<() 
 }
 
 /**
- * The run's end, as its dispatcher sees it: `RUN_HELD` in its directory `run`, the rule owner's
- * (`owner`) and a FIFO, read until its holder closes it; ended at once when no one holds it.
- * Anything else fails loudly.
+ * The run's end, as its dispatcher sees it, and why: `RUN_HELD` in its directory `run`, the rule
+ * owner's (`owner`) and a FIFO, read until its holder closes it; ended at once when no one holds
+ * it. Anything else fails loudly, and a byte written to it ends the run as its dispatcher sees
+ * it, so its hooks stop and the dispatch fails.
  */
-export function runHeld(run: string, owner: number): { ended: Promise<void>; close(): void } {
+export function runHeld(run: string, owner: number): { ended: Promise<string>; close(): void } {
   const path = join(run, RUN_HELD);
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (stat === undefined || !stat.isFIFO() || stat.uid !== owner) {
@@ -113,12 +124,13 @@ export function runHeld(run: string, owner: number): { ended: Promise<void>; clo
     if (read > 0) {
       throw new Error(`${path} was written to`);
     }
-    return { ended: Promise.resolve(), close: () => undefined };
+    return { ended: Promise.resolve(RUN_ENDED), close: () => undefined };
   }
   const held = new Socket({ fd, readable: true, writable: false });
-  const ended = new Promise<void>((resolve) => {
-    held.on("close", () => resolve());
-    held.on("error", () => resolve());
+  const ended = new Promise<string>((resolve) => {
+    held.on("data", () => resolve(`${path} was written to`));
+    held.on("close", () => resolve(RUN_ENDED));
+    held.on("error", () => resolve(RUN_ENDED));
   });
   held.resume();
   return { ended, close: () => {
@@ -142,10 +154,15 @@ export const WATCHER = 'live=; while read -r op id; do if [ "$op" = + ]; then ' 
 
 /** A dispatch's watcher: each hook's group told it as it starts and as it closes, and its end. */
 interface Watch {
-  /** `group` started, `stop` stopping it (at the run's end). */
+  /** `group` started, `stop` stopping it. */
   started(group: number, stop: (why: string) => void): void;
   closed(group: number): void;
-  /** Every hook closed: the watcher ends, stopping nothing; why it failed, or null. */
+  /** Each hook still open stopped, for `why`. */
+  stop(why: string): void;
+  /**
+   * Its stdin ended: every hook closed, it stops nothing, or it stops those still open, as at
+   * the dispatcher's death; why it failed, or null.
+   */
   end(): Promise<string | null>;
 }
 
@@ -155,12 +172,11 @@ interface Watch {
  * which pi's and Gemini's dispatcher is in), to its tree (Claude Code), or by SIGKILL to its
  * group (Codex), which no handler catches. Each hook is in a group of its own (`spawnBounded`),
  * and so is the watcher, which no signal to the dispatcher or its group reaches: the dispatcher
- * dead, the kernel closes the watcher's stdin, and the watcher stops the groups still open. At
- * the run's end (`ended`) the dispatcher stops each hook itself, wherever its engine put it. A
+ * dead, the kernel closes the watcher's stdin, and the watcher stops the groups still open. A
  * watcher that fails (cannot start, its input refused, an exit but 0, as at a kill) is said
  * at its end, so the dispatch fails (Fact 8).
  */
-function watchHooks(ended: Promise<unknown>): Watch {
+function watchHooks(): Watch {
   const watcher = spawnBounded(
     ["/bin/sh", "-c", WATCHER, "sh", String(KILL_GRACE_MS / 1000)],
     { stdio: ["pipe", "ignore", "ignore"] }, Number.POSITIVE_INFINITY);
@@ -177,15 +193,9 @@ function watchHooks(ended: Promise<unknown>): Watch {
     failed ??= `it could not start: ${(error as Error).message}`;
   });
   const stops = new Map<number, (why: string) => void>();
-  let runEnded = false;
-  void ended.then(() => {
-    runEnded = true;
-    for (const stop of stops.values()) {
-      stop("its run ended");
-    }
-  });
+  let ending = false;
   const tell = (line: string) => {
-    if (failed === null) {
+    if (failed === null && !ending) {
       watcher.child.stdin!.write(`${line}\n`);
     }
   };
@@ -193,15 +203,18 @@ function watchHooks(ended: Promise<unknown>): Watch {
     started: (group, stop) => {
       tell(`+ ${group}`);
       stops.set(group, stop);
-      if (runEnded) {
-        stop("its run ended");
-      }
     },
     closed: (group) => {
       stops.delete(group);
       tell(`- ${group}`);
     },
+    stop: (why) => {
+      for (const stop of stops.values()) {
+        stop(why);
+      }
+    },
     end: async () => {
+      ending = true;
       watcher.child.stdin!.end();
       await exited;
       return failed;
@@ -318,11 +331,13 @@ export interface Dispatched {
  * `event` dispatched: the run's hooks on it whose matcher the call's tool name matches, run at
  * once on the input the engine handed (`native`: `tool_name`, `tool_input`, `prompt`,
  * `session_id` and `hook_event_name`, as every engine here hands them), answered as the header
- * says; each hook stopped, and failed, once its run has `ended`.
+ * says. It answers before either end that would cut it short: its run's (`ended`, why), and its
+ * engine's cut of its entry (`cut_s`, `CUT_MARGIN_MS` before it), each hook still running
+ * stopped and failed then, so a blocking event holds, whatever the engine makes of a timeout.
  */
 export async function dispatch(file: RunHooks, event: HookEvent, native: unknown,
                                env: Readonly<Record<string, string | undefined>>,
-                               ended: Promise<unknown>): Promise<Dispatched> {
+                               ended: Promise<string>): Promise<Dispatched> {
   const call = (typeof native === "object" && native !== null ? native : {}) as
     Record<string, unknown>;
   const text = (value: unknown) => typeof value === "string" ? value : null;
@@ -339,14 +354,34 @@ export async function dispatch(file: RunHooks, event: HookEvent, native: unknown
   if (hooks.length === 0) {
     return { code: NOTHING, out: "", err: "" };
   }
-  const watch = watchHooks(ended);
-  const ran = await Promise.all(hooks.map(async (hook) => ({
-    label: `the agent's ${event} hook ${hook.run[0]!}`,
-    outcome: outcomeOf(event, await runOne(hook, file.cwd, env, JSON.stringify(input),
-                                           watch)) })));
-  const watched = await watch.end();
-  const outcomes = watched === null ? ran
-    : [...ran, { label: `the agent's ${event} hooks' watcher`, outcome: { failed: watched } }];
+  const watch = watchHooks();
+  const labels = hooks.map((hook) => `the agent's ${event} hook ${hook.run[0]!}`);
+  const done: ({ label: string; outcome: Outcome } | undefined)[] = [];
+  const running = Promise.all(hooks.map(async (hook, at) => {
+    done[at] = { label: labels[at]!, outcome: outcomeOf(event, await runOne(
+      hook, file.cwd, env, JSON.stringify(input), watch)) };
+  }));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cut = file.cut_s;
+  const short = await Promise.race([running.then(() => null), ended, ...(cut === null ? []
+    : [new Promise<string>((resolve) => {
+      timer = setTimeout(() => resolve(`neared its engine's cut of ${cut} s`),
+                         cut * 1000 - CUT_MARGIN_MS);
+    })])]);
+  clearTimeout(timer);
+  let outcomes: { label: string; outcome: Outcome }[];
+  if (short === null) {
+    const watched = await watch.end();
+    outcomes = watched === null ? done as { label: string; outcome: Outcome }[]
+      : [...done as { label: string; outcome: Outcome }[],
+         { label: `the agent's ${event} hooks' watcher`, outcome: { failed: watched } }];
+  } else {
+    // Answered now, each hook still open stopped: the watcher, its stdin ended, stops what is
+    // still open once the grace is past, as at the dispatcher's death.
+    watch.stop(short);
+    void watch.end();
+    outcomes = labels.map((label, at) => done[at] ?? { label, outcome: { failed: short } });
+  }
   // Each reason under its hook's label, so the stderr is never JSON: Gemini takes a hook's
   // stderr as its answer when its stdout is empty (`hookRunner.ts`), a `tool_input` there a
   // rewrite.
