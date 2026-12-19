@@ -12,8 +12,10 @@ const REPO = "TinyAssets/TinyAssets";
 const URL = `https://github.com/${REPO}`;
 const UNMADE = "it names the repository, GitHub or a tree route outside lib/site.ts's strings " +
   "(a bundled package's own link goes in repo-links.mjs's THIRD_PARTY)";
-const MOVED = "it runs or rebases a link in markup (a <base>, xml:base, an on… handler or " +
-  "javascript:), which the check does not read";
+const MOVED = "it runs, rebases or embeds a link in markup (a <base>, xml:base, an on… " +
+  "handler, javascript: or data:), which the check does not read";
+const UNWRITTEN = "it writes a character reference React does not (only &amp; &lt; &gt; &quot; " +
+  "&apos; and ;-closed numeric ones are read)";
 const BUILT = "it goes on with a part built in the browser";
 /** A builder's strings for the tests, with made-up paths, and the paths main holds of them. */
 const STRINGS = [URL, `github.com/${REPO}`, `git clone ${URL}.git`, `${URL}/tree/main/docs`,
@@ -21,10 +23,10 @@ const STRINGS = [URL, `github.com/${REPO}`, `git clone ${URL}.git`, `${URL}/tree
                  "https://tinyassets.io"];
 const held = (path) => ["docs", "docs/x", "openspec"].includes(path);
 const { allowed } = allowedOf(STRINGS, URL, held);
-/** How `code`, the export's file `file`, fails: `unmade`, `built` or `moved` for each problem. */
+/** How `code`, the export's file `file`, fails: `unmade`, `built`, `unwritten` or `moved`. */
 const fails = (code, file = "index.html") => [...new Set(scan(file, code, allowed, REPO).found
   .map((each) => (each.endsWith(UNMADE) ? "unmade" : each.endsWith(BUILT) ? "built"
-    : each.endsWith(MOVED) ? "moved" : each)))];
+    : each.endsWith(UNWRITTEN) ? "unwritten" : each.endsWith(MOVED) ? "moved" : each)))];
 const BUNDLE = "_next/static/chunks/a.js";
 const PAYLOAD = "developers/index.txt";
 /** A payload row of `value`, as Next writes one. */
@@ -116,8 +118,10 @@ function counts(open, close, plain) {
 }
 const FILES = [["index.html", false], [PAYLOAD, false], ["llms.txt", true]];
 const SAMPLE = `${URL}/tree/main/docs`;
-const promise = (open, close) => FILES.map(([, plain]) =>
-  (counts(open, close, plain) ? [] : ["unmade"]));
+// A page's `&` starts no reference React writes here (no side holds `#` or `;`), so it fails too.
+const promise = (open, close) => FILES.map(([file, plain]) =>
+  (counts(open, close, plain) ? [] : ["unmade"])
+    .concat(file.endsWith(".html") && `${open}${close}`.includes("&") ? ["unwritten"] : []));
 const read = (open, close) => FILES.map(([file]) => fails(`${open}${SAMPLE}${close}`, file));
 
 test("counts an allowed string only between a pair, for every two characters each side", () => {
@@ -191,6 +195,47 @@ test("refuses markup that runs or rebases a link, in any spelling, and only mark
   ]) {
     assert.deepEqual(fails(code, file), [], `${file}: ${code}`);
   }
+});
+
+test("refuses every character reference React does not write, in markup only", () => {
+  // Review 6322978037: HTML's other named references and an unclosed numeric one are decoded by
+  // the browser, not by the check, so each fails instead of being read.
+  for (const [code, file] of [
+    ['<a href="https://github&period;com/TinyAssets&sol;TinyAssets/tree&sol;main/gone">x</a>',
+     "index.html"],
+    ['<a href="javascript&colon;go()">x</a>', "index.html"],
+    ['<a href="java&Tab;script:go()">x</a>', "index.html"],
+    ['<a href="java&NewLine;script:go()">x</a>', "a.svg"],
+    ['<a href="https://github&#46com/x">x</a>', "index.html"],
+    ['<a href="https://github&#x2ecom/x">x</a>', "a.xml"], ["<p>R&D</p>", "index.html"],
+    ["<p>a & b</p>", "index.html"], ["<p>&AMP</p>", "index.html"], ["<p>&#X2e;</p>", "index.html"],
+    ["<p>&AMP;</p>", "index.html"], ["<p>&Lt;</p>", "index.html"],
+    ['<script>x="&period;"</script>', "index.html"],
+    ['<svg><script>x="&sol;"</script></svg>', "a.svg"],
+  ]) {
+    assert.ok(fails(code, file).includes("unwritten"), `${file}: ${code}`);
+  }
+  // React's own: the four it escapes with, `&#x27;`, XML's `&apos;` and `;`-closed numeric ones.
+  assert.deepEqual(fails("<p>&amp;&lt;&gt;&quot;&#x27;&apos;&#46;&#x2E;</p>"), []);
+  // Not markup: a bundle, a payload or prose may hold any `&`.
+  for (const [code, file] of [['x="&period;"&&y', BUNDLE], ["0:\"R&D &sol;\"" + "\n", PAYLOAD],
+                              ["- R&D &period;\n", "llms.txt"]]) {
+    assert.deepEqual(fails(code, file), [], `${file}: ${code}`);
+  }
+});
+
+test("refuses every data: URL in markup, which embeds a document the check does not read", () => {
+  // Review 6322978037: a base64 document, of any type, in any element.
+  for (const [code, file] of [
+    ['<iframe src="data:text/html;base64,PGEgaHJlZj0iIj4="></iframe>', "index.html"],
+    ['<object data="data:image/svg+xml;base64,PHN2Zz4="></object>', "index.html"],
+    ['<img src="data:image/png;base64,iVBORw0=">', "index.html"],
+    ['<image href="DATA:image/svg+xml,%3Csvg%3E"/>', "a.svg"],
+    ['<a href="da&#9;ta:text/html,x">x</a>', "index.html"], ["<p>metadata: x</p>", "a.xml"],
+  ]) {
+    assert.ok(fails(code, file).includes("moved"), `${file}: ${code}`);
+  }
+  assert.deepEqual(fails('e.src="data:image/png;base64,iVBORw0="', BUNDLE), []);
 });
 
 test("refuses every earlier round's link, which is no allowed string between a pair", () => {

@@ -14,14 +14,16 @@
  * before it on both sides; a tag's `>` and `<`; and in a plain text file, a line's start or a
  * space and a line feed, a space or the file's end. Each opener stands right before the string,
  * so where it delimits nothing, the value starts with it and does not reach GitHub. Whatever is
- * left must not name the repository, a GitHub host or a route that names a path, spelled as the
- * browser and GitHub may read it (`spellings`): it fails as a string the builder did not make. So
- * the check reads no URL: it knows the builder's strings and refuses any other. A script's
- * literal naming one that the script joins more onto (`joinedAfter`) fails as built in the
- * browser, and a script that does not parse fails. Markup that runs or rebases its links
- * (`MOVES`: a `<base>`, `xml:base`, an `on…` handler or a `javascript:` URL) fails outright, as
- * the export has none. What stays outside the rule: `site-spec-links.md` decision 3's "Where the
- * rule ends".
+ * left must not name the repository, a GitHub host or a route that names a path in any of the
+ * spellings the check reads (`spellings`): it fails as a string the builder did not make. So the
+ * check reads no URL: it knows the builder's strings and refuses any other. A script's literal
+ * naming one that the script joins more onto (`joinedAfter`) fails as built in the browser, and a
+ * script that does not parse fails. The check holds the site's own builders' output, and refuses
+ * every encoding React does not write rather than decoding it: in markup, a character reference
+ * other than the ones React writes (`UNREAD`) fails, and so does markup that runs, rebases or
+ * embeds a link (`MOVES`: a `<base>`, `xml:base`, an `on…` handler, a `javascript:` or a `data:`
+ * URL), as the export has none. What stays outside the rule: `site-spec-links.md` decision 3's
+ * "Where the rule ends".
  *
  *   npm run check:links    (after `npm run build`)
  */
@@ -79,15 +81,16 @@ const UNMADE = "it names the repository, GitHub or a tree route outside lib/site
 /** The files read as markup, for their inline scripts and `MOVES`. */
 const MARKUP = [".html", ".svg", ".xml"];
 /**
- * Markup that runs or rebases its links, in any spelling: a `<base>` element, `xml:base`, an
- * event handler's attribute (`on` and letters, then `=`, with no letter, digit, `_` or `-`
- * before) or a `javascript:` URL, looked for in the text and its spellings, which are
- * lowercased. The export's markup has none, so each fails outright rather than being read.
+ * Markup that runs, rebases or embeds its links: a `<base>` element, `xml:base`, an event
+ * handler's attribute (`on` and letters, then `=`, with no letter, digit, `_` or `-` before), a
+ * `javascript:` URL or a `data:` URL (a whole document, in any type and encoding), looked for in
+ * the text and its spellings, which are lowercased. The export's markup has none, so each fails
+ * outright rather than being read.
  */
-const MOVES = /<base(?![\w-])|xml:base|(?<![\w-])on[a-z]+\s*=|javascript:/g;
-/** What the check makes of markup that runs or rebases its links. */
-const MOVED = "it runs or rebases a link in markup (a <base>, xml:base, an on… handler or " +
-  "javascript:), which the check does not read";
+const MOVES = /<base(?![\w-])|xml:base|(?<![\w-])on[a-z]+\s*=|javascript:|data:/g;
+/** What the check makes of markup that runs, rebases or embeds its links. */
+const MOVED = "it runs, rebases or embeds a link in markup (a <base>, xml:base, an on… " +
+  "handler, javascript: or data:), which the check does not read";
 /** What the check makes of a script's literal that the script joins more onto. */
 const BUILT = "it goes on with a part built in the browser";
 
@@ -178,9 +181,26 @@ function paired(text, at, end, plain) {
     || (plain && side(PAIRS.plain.before, at - 1, true) && side(PAIRS.plain.after, end, true));
 }
 
-const ENTITY = /&(?:#(\d+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos));/gi;
+/**
+ * The character references React writes in markup (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#x27;`),
+ * the one more XML names (`&apos;`) and `;`-closed numeric ones, written as React writes them
+ * (lower case, `x` before hex): the only ones `spellings` decodes.
+ */
+const WRITTEN = String.raw`#(\d+)|#x([\da-fA-F]+)|(amp|lt|gt|quot|apos)`;
+const ENTITY = new RegExp(`&(?:${WRITTEN});`, "g");
+/**
+ * In markup, an `&` that starts no reference `WRITTEN` holds: a reference React does not write
+ * (HTML's other named ones, such as `&period;`, `&colon;` or `&Tab;`, or one with no `;`), or a
+ * bare `&`, which React escapes. The whole text is held to it, inline scripts too: Next escapes
+ * their `&` as `\u0026`, and an SVG script's references are decoded. The export has none, so each
+ * fails rather than being decoded.
+ */
+const UNREAD = new RegExp(`&(?!(?:${WRITTEN});)`, "g");
+/** What the check makes of a reference React does not write. */
+const UNWRITTEN = "it writes a character reference React does not (only &amp; &lt; &gt; &quot; " +
+  "&apos; and ;-closed numeric ones are read)";
 const NAMED = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-const entity = (_, decimal, hex, name) => (name ? NAMED[name.toLowerCase()]
+const entity = (_, decimal, hex, name) => (name ? NAMED[name]
   : String.fromCodePoint(decimal ? Number(decimal) : Number.parseInt(hex, 16)));
 /** A script's or JSON's escape: of a code point, a line feed, tab or CR, or a mark. */
 const ESCAPE = /\\(?:u\{([\da-f]+)\}|u([\da-f]{4})|x([\da-f]{2})|([ntr])|([\\/"'`]))/gi;
@@ -199,10 +219,12 @@ function decoded(text) {
 /**
  * `text` as the browser and GitHub may read a name, host or route in it, once for each depth of
  * script and JSON escapes it holds (none decoded, one level, an escape escaped decoded twice, and
- * on while any is left), since a text may be read at any of them: each with markup's entities
- * decoded (numeric ones and the five React writes), tabs, CRs and LFs dropped (the URL standard
- * drops them anywhere), `%xx` decoded, NFKC-normalized, the default-ignorable characters UTS 46
- * maps to nothing dropped, the ideographic full stops it maps to `.` made dots, and lowercased.
+ * on while any is left), since a text may be read at any of them: each with the references
+ * `WRITTEN` holds decoded (markup may hold no other: `UNREAD`), tabs, CRs and LFs dropped (the
+ * URL standard drops them anywhere), `%xx` decoded, NFKC-normalized, the default-ignorable
+ * characters UTS 46 maps to nothing dropped, the ideographic full stops it maps to `.` made dots,
+ * and lowercased. These are the spellings the check reads, not every one a browser may: what
+ * markup could encode otherwise fails (`UNREAD`, `MOVES`).
  */
 export function spellings(text) {
   const depths = [text];
@@ -329,7 +351,8 @@ function scriptsOf(file, code) {
 /**
  * How the export's file `file`, holding `code`, fails: each text naming the repository, GitHub
  * or a tree route outside every allowed string between a pair, each script literal naming one
- * that the script joins more onto, and, in markup, each of `MOVES` in its text or any spelling.
+ * that the script joins more onto, and, in markup, each reference React does not write
+ * (`UNREAD`) and each of `MOVES` in its text or any spelling.
  * Also how many allowed strings it holds between a pair.
  */
 export function scan(file, code, allowed, repository) {
@@ -356,6 +379,12 @@ export function scan(file, code, allowed, repository) {
     for (const match of unseen.matchAll(named)) {
       const near = unseen.slice(Math.max(0, match.index - 20), match.index + 40);
       found.add(`${file}: …${near}…: ${UNMADE}`);
+    }
+  }
+  if (MARKUP.includes(extname(file))) {
+    for (const match of code.matchAll(UNREAD)) {
+      found.add(`${file}: …${code.slice(Math.max(0, match.index - 20), match.index + 40)}…: ` +
+                UNWRITTEN);
     }
   }
   // The first of the text and its spellings that holds one of `MOVES`, so each is named once.
