@@ -27,7 +27,7 @@ import { ANTHROPIC, catalog, gated, type Gated } from "./gateway-support";
 import { verifyToken } from "../../contract/src/routing-mac";
 import { egressTokenOf } from "../../contract/src/egress";
 import { secretOf } from "../../ci/workerd";
-import { generate } from "./generation-support";
+import { restored } from "./generation-support";
 import { dm, MCP, MUSE, signedIn } from "./ledger-support";
 import {
   ALL_SCOPES, defineAgent, hashed, inboundEvent, keyPin, meteredFallback, ownerFile, ownerPlaces,
@@ -742,26 +742,8 @@ describe("a vendor's limit", () => {
     await refusedOnPlan(r, window(reset));
     expect((await noticed(r.stub, r)).map(({ said }) => said))
       .toEqual([new Date((reset + 86_400) * 1000).toISOString()]);
-    const gen = await generate(r.stub);
-    const [space] = await r.sql("SELECT ns FROM file_space");
-    // The object lost, then restored from the generation.
-    await runInDurableObject(r.stub, async (_instance: OwnerDO, state) => {
-      await state.storage.deleteAlarm();
-      await state.storage.deleteAll();
-    });
-    try {
-      await runInDurableObject(r.stub, (_instance: OwnerDO, state) => state.abort("reset"));
-    } catch {
-      // the reset's own error, as a crash's
-    }
-    const stub = env.OWNER.getByName(r.name);
-    const platform: Binding = { owner: r.name, caller: PLATFORM_CALLER, origin: null };
-    await stub.restoreBegin(platform, { namespace: space!["ns"] as string, gen: gen.gen });
-    let step = await stub.restoreStep(platform);
-    for (let n = 0; n < 50 && step.step !== "done" && step.step !== "failed"; n++) {
-      step = await stub.restoreStep(platform);
-    }
-    expect(step).toMatchObject({ step: "done" });
+    // The object lost, then restored from a generation of it.
+    const stub = await restored(r.stub, r.name);
     expect(await runInDurableObject(stub, (_instance: OwnerDO, state) => state.storage.sql
       .exec("SELECT client, place, reset FROM vendor_limits").toArray()))
       .toEqual([{ client: "", place: "sandbox", reset }]);

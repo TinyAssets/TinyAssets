@@ -31,6 +31,7 @@ import {
   asRun, attach, cancelled, CLAUDE, deviceToken, helper, keyed, lanePass, launched, paired,
   placedAt, report, signedReport, status, submit,
 } from "./device-support";
+import { restored } from "./generation-support";
 import { gated, type Gated } from "./gateway-support";
 import {
   defineAgent, keyPin, later, meteredFallback, ownerFile, ownerPlaces, ownerRun, pinSource,
@@ -480,6 +481,50 @@ describe("a device's run away", () => {
     // Its limits go with it; the sandbox's stays.
     expect(await sqlIn(r.stub, "SELECT place FROM vendor_limits")).toEqual([{ place: "sandbox" }]);
   });
+
+  for (const state of ["queued", "running", "away"] as const) {
+    it(`${state} at an export, is settled unknown by the restore's fence, which revokes its ` +
+       "computer, and its conversation goes on at a computer paired again", async () => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+      const device = await paired(r);
+      const link = await attach(r, device);
+      await report(r, device, link);
+      const { run, epoch, start } = await placedAt(r, device, link);
+      // The run as its computer's runner holds it: its own token, under its computer's key.
+      const own = (at: Gated) => asRun(at, deviceToken("device", device, secretOf(start)),
+                                       start.run);
+      if (state === "running") {
+        await r.stub.runEvents(own(r), { frames: framed(1, { type: "system" }) });
+      } else if (state === "away") {
+        later();
+        await lanePass(r);
+      }
+      expect(await status(r, run)).toMatchObject({ state, settled_at: null });
+      await restored(r.stub, r.name);
+      const again = await gated(r.name);
+      expect(await status(again, run)).toMatchObject({ state: "unknown", code: DEVICE_REVOKED });
+      // No authority of the export's comes back: its computer is revoked, its report of the
+      // run refused, and so is the run's own token; the run holds no grant and no lease.
+      expect(await sqlIn(again.stub, "SELECT revoked_at IS NOT NULL AS revoked FROM devices"))
+        .toEqual([{ revoked: 1 }]);
+      expect((await failure(() => report(again, device, link, {
+        runs: [{ run_id: run.run_id, epoch }] }))).message).toBe(NOT_DEVICE);
+      expect((await failure(() => again.stub.runEvents(own(again), {
+        frames: framed(2, { type: "system" }) }))).message).toBe(NOT_DEVICE);
+      expect(await sqlIn(again.stub, "SELECT (SELECT COUNT(*) FROM run_grants) AS grants, " +
+                         "(SELECT COUNT(*) FROM sandbox_leases) AS leases"))
+        .toEqual([{ grants: 0, leases: 0 }]);
+      // Its conversation's next input runs at the computer the owner paired again.
+      const desk = await paired(again, "Desk again");
+      const relinked = await attach(again, desk);
+      await report(again, desk, relinked);
+      const { run: next } = await placedAt(again, desk, relinked, "main", run.conversation_id);
+      expect(next).toMatchObject({ conversation_id: run.conversation_id });
+      await lanePass(again);
+      expect(await status(again, next)).toMatchObject({ state: "queued", settled_at: null });
+    });
+  }
 });
 
 describe("a device's run whose TinyAssets quit", () => {

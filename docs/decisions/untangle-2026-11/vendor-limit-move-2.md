@@ -342,7 +342,9 @@ export leaves out `runs.lease_id` and the table's CHECK requires one of a live r
 now makes one held by no one (`Load.live`), so the runs lane settles a sandbox's run lost, and
 the fence settles a computer's (`device_revoked`) and a vendor's own agent's (`lost`), which
 nothing reports or answers again once every computer is revoked and no hand-off's record is
-in the backup (`Runs.fenced`, review 6096h; `restore.test.ts`). Gone: `#atLimit`'s correlated
+in the backup (`Runs.fenced`, review 6096h; `restore.test.ts`); its conversation's next input
+then runs, at a computer paired again or on the owner's plan, and no authority of the backup's
+comes back (`device-run.test.ts`, `place-unattended.test.ts`). Gone: `#atLimit`'s correlated
 `NOT EXISTS` over the runs, `#hold`, `#lift`, `heldSubject`, `VENDOR_BUSY`, `VENDOR_HOLDS` (each
 with one reader left, inlined), `Notices.saidGone`, the host's `noticeOutdated` and
 `noticeSaidGone`, `Egress.limitOf` and the run host's `limitOf`; the call-site deny-list guard

@@ -116,11 +116,13 @@ export async function doorbellOpensRetired(owner: string, subscription: string,
 
 /**
  * A fresh owner, signed in once, a binder's calls on its object, and its calls at the GATEWAY
- * gate (`gateway`: armed, held and read back for this owner alone).
+ * gate (`gateway`: armed, held and read back for this owner alone). Given `restored`, that
+ * owner's object again (as a restore brought it back), signed in afresh.
  */
-export async function gated() {
-  const name = `owner-${crypto.randomUUID()}`;
-  const stub: DurableObjectStub<OwnerDO> = await admittedOwner(name);
+export async function gated(restored?: string) {
+  const name = restored ?? `owner-${crypto.randomUUID()}`;
+  const stub: DurableObjectStub<OwnerDO> = restored === undefined ? await admittedOwner(name)
+    : env.OWNER.getByName(name);
   const bind = (extra: Partial<Binding> = {}): Binding =>
     ({ owner: name, caller: name, origin: null,
        ...("sandbox" in extra ? {} : { control: EVERY_SIGNIN_RECORD }), ...extra });
