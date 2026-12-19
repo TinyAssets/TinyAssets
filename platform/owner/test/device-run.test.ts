@@ -386,7 +386,7 @@ describe("a scheduled run waiting when the vendor's limit met its plan", () => {
       .toEqual([{ last_error: VENDOR_HELD }]);
     expect((await sqlIn(r.stub, "SELECT detail, said FROM owner_notices WHERE type = ?",
                         VENDOR_LIMIT)).map(({ detail, said }) => ({
-      holds: String(detail).includes("a waiting run of it at the reset"), said })))
+      holds: String(detail).includes("a waiting run of it starts at it"), said })))
       .toEqual([{ holds: true, said: new Date(reset * 1000).toISOString() }]);
     // The reset passes, and nothing else happens: the lane's own alarm starts it on the plan.
     later(reset - Date.now() / 1000 + 1);

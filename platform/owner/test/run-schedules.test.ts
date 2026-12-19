@@ -379,10 +379,9 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
     expect(told.map((notice) => notice.type)).toEqual(["vendor_limit"]);
     expect(told[0]!.detail)
       .toContain("main, claude-code on its plan's sign-in: Claude refused a run");
-    expect(told[0]!.detail).toContain("Where none can when a schedule fires, the fire starts " +
-                                      "no run before the reset, a repeating one next at its " +
-                                      "first time after it, a waiting run of it at the " +
-                                      "reset;");
+    expect(told[0]!.detail).toContain("Where none can, a schedule's fire starts no run " +
+                                      "before the reset: a repeating one next fires after " +
+                                      "it, a waiting run of it starts at it.");
     // The reset the platform parsed is data beside the words, never in them.
     expect(told[0]!.detail).not.toMatch(/[0-9]/);
     expect(told[0]!.said).toBe(new Date(reset * 1000).toISOString());
@@ -403,7 +402,7 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
     const told = await notices(r);
     expect(told.map(({ type, said }) => [type, said]))
       .toEqual([["vendor_limit", new Date(reset * 1000).toISOString()]]);
-    expect(told[0]!.detail).toContain("A run started before then, or a waiting one no " +
+    expect(told[0]!.detail).toContain("Runs started before then, or waiting ones no " +
                                       "schedule started, may be refused again.");
   });
 
@@ -455,7 +454,7 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
       end: { exit_code: 1 } });
     expect(await held(r, "main")).toEqual(due);
     expect((await r.stub.noticeList(r.bind())).notices[0]!.detail)
-      .toContain("its repeating schedules wait for a run served on it");
+      .toContain("With none stated, a repeating schedule waits for a run served on it;");
     expect(await fired(r)).toEqual([]);
     const [skipped] = await held(r, "main");
     expect(skipped!.last_error).toBe(VENDOR_HELD);

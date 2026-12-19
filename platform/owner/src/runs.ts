@@ -1530,7 +1530,8 @@ export class Runs {
     // A schedule's waiting run is decided at its turn by its fire's rule (`#vendorHeld`), but
     // it is written already: held, it waits for a place, rung by what could place it, by its
     // limit's end and at the reset (`#end`, `next`). It repeats where its cron's row stands and
-    // names it, a one-off's row being gone with its fire. The owner's move places it once.
+    // names it; a run whose schedule no longer repeats (a one-off's row gone with its fire, a
+    // cron cancelled) is decided as a one-off. The owner's move places it once.
     const scheduled = waiting !== null && turn!.moved === null && ask.initiator === "schedule";
     const cron = !scheduled ? undefined : this.#sql.exec<{ id: string }>(
       "SELECT id FROM run_schedules WHERE last_run = ? AND trigger = 'cron'", waiting)
@@ -3642,13 +3643,17 @@ function limitHolds(credential: string | null, limit: RunLimit | null): boolean 
  * of its runs is kept off it, and why: an upstream provider was busy (`limit`), or no refused
  * call of its key is on record. Else where the agent's runs go until the reset or a run
  * served on the refused source (`#atLimit`), and, where none can take them, what its
- * schedules and their waiting runs do (`#vendorHeld`). Each stays whole under
- * `NOTICE_DETAIL` for the longest subject (`place-rule.test.ts`). The reset, a time the
+ * schedules and their waiting runs do (`#vendorHeld`), what holds first and detail last.
+ * Each stays whole within `NOTICE_DETAIL` for the widest subject its parts allow, derived
+ * from what bounds each (the agent's and an engine's id grammars, a client's id, every served
+ * record and its name, each credential, an engine no record serves), not picked
+ * (`place-rule.test.ts` "is told whole, never cut"); were one to overflow, the store marks the
+ * cut (`Notices` `CUT_SHORT`). Exported for that test alone. The reset, a time the
  * platform parsed from the VM's report (`resetAt`), is data beside the notice once a batch
  * states it, never its words: one notice an agent, sandbox, engine and credential, however
  * many runs and batches meet the limit.
  */
-function vendorNotice(row: Subject, limit: RunLimit | null): string {
+export function vendorNotice(row: Subject, limit: RunLimit | null): string {
   // An engine no record serves any more (a deploy dropped it, or a restore brought back its
   // row) is named by its id.
   const refused = `${vendorSubject(row)} ${
@@ -3664,15 +3669,13 @@ function vendorNotice(row: Subject, limit: RunLimit | null): string {
       "runs is kept off it. A run may be refused again while the provider is busy.";
   }
   return `${refused} for the vendor's own rate limit, usage limit, quota or billing. ` +
-    "Until its reset, beside this notice if stated, or a run served on the refused one, its " +
-    "runs go to another plan, or to a key only where you let one when no plan can. " +
-    "Where none can when a schedule fires, the fire starts no run before the reset, a " +
-    "repeating one next at its first time after it, a waiting run of it at the reset; with " +
-    "none stated, its repeating schedules wait for a run served on it, and its other runs go " +
-    "to it. A run someone waits on goes back to it with none stated, or a week after the " +
-    "refusal; scheduled runs, runs started by a run, and mail or events from agents and apps " +
-    "stay off it. A run started before then, or a waiting one no schedule started, may be " +
-    "refused again.";
+    "Until its reset (beside this notice, if stated) or a run served on it, its runs go to " +
+    "another plan, or to a key only where you let one when no plan can. Where none can, a " +
+    "schedule's fire starts no run before the reset: a repeating one next fires after it, a " +
+    "waiting run of it starts at it. With none stated, a repeating schedule waits for a run " +
+    "served on it; only a one-off's run and a run someone waits on go to it, the latter also " +
+    "a week after the refusal whatever the reset. Runs started before then, or waiting ones " +
+    "no schedule started, may be refused again.";
 }
 
 /**

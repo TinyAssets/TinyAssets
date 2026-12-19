@@ -15,14 +15,18 @@ import { INLINE_BYTES, NOTICE_DETAIL } from "../../contract/src/limits";
 import { AGENTS_DIR } from "../../contract/src/paths";
 import { KEY_OFFERED, SANDBOX_NOT_LAST } from "../../contract/src/placement";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
-import { SANDBOX_WAITING, type SandboxStart } from "../../contract/src/sandbox";
+import { CREDENTIAL_KINDS, SANDBOX_WAITING, type SandboxStart } from "../../contract/src/sandbox";
+import { AGENT_ID, SOURCE_ID } from "../../contract/src/text";
+import { VENDOR_LIMITS } from "../../contract/src/gateway";
+import { HEX64 } from "../../contract/src/ids";
 import {
   PLACE_WAITING, PREFERENCE_UNMET, type RunHost, type RunReceipt, Runs, RUNS_KEPT,
   SOURCE_MOVED, VENDOR_HELD, VENDOR_LIMITS_FULL, VENDOR_LIMITS_KEPT, VENDOR_WINDOW_S,
+  vendorNotice,
 } from "../src/runs";
 import { GRANT_LIMITS } from "../src/grants";
 import type { OwnerDO } from "../src/owner-do";
-import { served, signsIn } from "../../sources/src/served";
+import { served, servedRecord, signsIn } from "../../sources/src/served";
 import { ANTHROPIC, catalog, gated, type Gated } from "./gateway-support";
 import { verifyToken } from "../../contract/src/routing-mac";
 import { egressTokenOf } from "../../contract/src/egress";
@@ -516,6 +520,30 @@ describe("the owner's places", () => {
 });
 
 describe("a vendor's limit", () => {
+  it("is told whole, never cut, for the widest subject its grammars allow, on every served " +
+     "engine and on one no record serves", () => {
+    // Each part at its widest, derived from what bounds it, never a guessed worst case: the
+    // agent's id and an engine's at their grammars' widest, an outside client's id, every
+    // served record (its id and its own name) on each credential, and an engine no record
+    // serves, named by its id twice. A record or grammar that breaks the fit fails here.
+    const widest = (grammar: RegExp) => {
+      let n = 1;
+      while (grammar.test("a".repeat(n + 1))) { n++; }
+      return n;
+    };
+    const unserved = "a".repeat(widest(SOURCE_ID));
+    expect(servedRecord(unserved)).toBeUndefined();
+    const subjects = [...served().keys(), unserved].flatMap((source) =>
+      CREDENTIAL_KINDS.map((credential) => ({
+        agent: "a".repeat(widest(AGENT_ID)), client: "f".repeat(64), source, credential })));
+    expect(subjects.every(({ client }) => HEX64.test(client))).toBe(true);
+    const notices = subjects.flatMap((subject) =>
+      [null, ...VENDOR_LIMITS, "unknown" as const].map((limit) => vendorNotice(subject, limit)));
+    expect(Math.max(...notices.map((notice) => [...notice].length)))
+      .toBeLessThanOrEqual(NOTICE_DETAIL);
+    expect(notices.some((notice) => notice.includes(`${unserved} refused a run`))).toBe(true);
+  });
+
   it("tells an outside client's sandbox's apart from the owner's own, as each is held",
      async () => {
     const r = await gated();
@@ -541,20 +569,13 @@ describe("a vendor's limit", () => {
     // Each tells where the runs someone waits on go, the client's as the owner's: none says
     // "you start" or "directly", which a person's mail and a run's own launch would belie.
     for (const detail of await told(r, "vendor_limit")) {
-      expect(detail).toContain("A run someone waits on goes back to it with none stated, or a " +
-                               "week after the refusal; scheduled runs, runs started by a run, " +
-                               "and mail or events from agents and apps stay off it. A run " +
-                               "started before then, or a waiting one no schedule started, may " +
-                               "be refused again.");
+      expect(detail).toContain("With none stated, a repeating schedule waits for a run " +
+                               "served on it; only a one-off's run and a run someone waits on " +
+                               "go to it, the latter also a week after the refusal whatever " +
+                               "the reset. Runs started before then, or waiting ones no " +
+                               "schedule started, may be refused again.");
       expect(detail).not.toMatch(/you start|run it yourself|directly/);
     }
-    // Told whole, never cut, for the longest agent id (`AGENT_ID`'s 128) on a plan's sign-in
-    // in a client's sandbox, the longest subject.
-    const clients = (await told(r, "vendor_limit"))
-      .find((detail) => detail.startsWith(`main (in ${MUSE.client}'s sandbox)`))!;
-    expect([...clients.replace(/^main/, "a".repeat(128))
-      .replace("on its API key", "on its plan's sign-in")].length)
-      .toBeLessThanOrEqual(NOTICE_DETAIL);
     // The client revoked: its limits go with it, the owner's own stays.
     await r.stub.grantRevoke(r.bind(), { client: MUSE.client });
     expect(await r.sql("SELECT client, source FROM vendor_limits"))
@@ -609,7 +630,7 @@ describe("a vendor's limit", () => {
     const notice = async () => (await r.stub.noticeList(r.bind())).notices
       .filter(({ type }) => type === "vendor_limit").map(({ detail, said }) => ({ detail, said }));
     const before = await notice();
-    expect(before).toEqual([{ detail: expect.stringMatching(/the fire starts no run before /),
+    expect(before).toEqual([{ detail: expect.stringMatching(/fire starts no run before /),
                               said: new Date(reset * 1000).toISOString() }]);
     // `RUNS_KEPT` runs of another agent settled after it, as a five-minute cron's settle in a
     // week, then one more of it admitted and served: the prune takes the refused run's row.
@@ -726,7 +747,7 @@ describe("a vendor's limit", () => {
     const reset = Math.floor(Date.now() / 1000) + 7 * 86_400;
     await refusedOnPlan(r, window(reset));
     const holding = await noticed(r.stub, r);
-    expect(holding).toEqual([{ detail: expect.stringMatching(/the fire starts no run before /),
+    expect(holding).toEqual([{ detail: expect.stringMatching(/fire starts no run before /),
                             said: new Date(reset * 1000).toISOString() }]);
     // Let go while its limit stands: by the notices' bound, or migration 55's change of key.
     await r.sql("DELETE FROM owner_notices WHERE type = 'vendor_limit'");
@@ -754,7 +775,7 @@ describe("a vendor's limit", () => {
     expect(await r.sql("SELECT place, reset FROM vendor_limits"))
       .toEqual([{ place: "sandbox", reset }]);
     expect(await noticed(r.stub, r)).toEqual([{
-      detail: expect.stringMatching(/the fire starts no run before /),
+      detail: expect.stringMatching(/fire starts no run before /),
       said: new Date(reset * 1000).toISOString() }]);
     expect(await fired(r.stub, r)).toEqual({ starts: [], errors: [{ last_error: VENDOR_HELD }] });
   });
@@ -783,7 +804,7 @@ describe("a vendor's limit", () => {
       .exec("SELECT client, place, reset FROM vendor_limits").toArray()))
       .toEqual([{ client: "", place: "sandbox", reset }]);
     expect(await noticed(stub, r)).toEqual([{
-      detail: expect.stringMatching(/the fire starts no run before /),
+      detail: expect.stringMatching(/fire starts no run before /),
       said: new Date(reset * 1000).toISOString() }]);
     expect(await fired(stub, r)).toEqual({ starts: [], errors: [{ last_error: VENDOR_HELD }] });
   });

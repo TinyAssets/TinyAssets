@@ -1393,7 +1393,7 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       expect.stringMatching(/^main, claude-code on its API key: Claude refused a run: its report /),
       expect.stringMatching(/provider was busy/)]);
     expect(await vendorNotices()).not.toContainEqual(
-      expect.stringMatching(/the fire starts no run before the reset/));
+      expect.stringMatching(/fire starts no run before the reset/));
     expect((await r.stub.noticeList(r.bind())).notices
       .filter(({ type }) => type === "vendor_limit").map(({ said }) => said))
       .toEqual([null, null]);
@@ -1436,7 +1436,7 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
     };
     const told = async () => (await r.stub.noticeList(r.bind())).notices
       .filter(({ type }) => type === "vendor_limit").map(({ detail, said }) => ({ detail, said }));
-    const holds = /^main, pi on its API key: pi refused a run .*the fire starts no run before /;
+    const holds = /^main, pi on its API key: pi refused a run .*fire starts no run before /;
     const unheld = /its report named a limit, .* none of its runs is kept off it/;
     // No refused call of key B on record: its limit holds nothing, and its notice says so.
     await limited(null);
@@ -1492,7 +1492,7 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       .filter((notice) => notice.type === "vendor_limit").map(({ detail }) => detail);
     // A holding notice, told by words apart from its limit's kind, which `#letGo` reads as
     // data: rewording either notice changes no notice kept.
-    const holds = /^main, pi on its API key: pi refused a run .*Until its reset, beside this /;
+    const holds = /^main, pi on its API key: pi refused a run .*Until its reset \(beside /;
     // A run of `main` on key A, one call its vendor refused as `spend` says, then pi's report.
     const refused = async (spend: Record<string, unknown>) => {
       const { start } = await ownerRun(r.stub, r.bind());

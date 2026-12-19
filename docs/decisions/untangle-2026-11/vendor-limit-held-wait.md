@@ -18,11 +18,18 @@ a source at its vendor's limit before the reset.
   Kubernetes CronJob with no `startingDeadlineSeconds` has no deadline
   (kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/). So a job already queued waits
   for the limit and runs late; skipping is for an occurrence not yet made (the fire).
-- **The notice's words** (Fact 17, found here). A holding notice's words are cut to
-  `NOTICE_DETAIL` (1,024 characters) by the store, silently. With the longest subject (an agent
-  id of 128, an outside client's 64-character id, a plan's sign-in) main's words came to about
-  1,100: the last sentences were cut. The words are shortened so that subject fits whole, and a
-  test holds it.
+- **The notice's words** (Fact 17, found here and in review). The store cut every notice's
+  text to `NOTICE_DETAIL` (1,024 characters) silently (`notices.ts` `cut`), so a long subject
+  lost the holding notice's closing sentences with nothing to say so. Its callers read a notice
+  in two ways: the app and the `noticeList` door show it whole, and the store finds a state's or
+  a limit's notice by its subject's first characters (`state`, `outdated`, `limitNotice`), an
+  event's by its whole cut text (`#keyed`), a sandbox's by its client's id (`forgetSandbox`).
+  The widest subject is not one engine's: it is derived from what bounds each part. An agent's
+  id is at most 128 characters (`AGENT_ID`), an outside client's 64 (`HEX64`), an engine's id 64
+  (`SOURCE_ID`), its name a served record's `display_name` (up to 128 by `sources/src/check.ts`,
+  16 among today's: "Google AI Studio"), the credential's words at most 18 ("its plan's
+  sign-in"), and an engine no record serves any more is named by its id twice. So the widest is
+  an unserved 64-character id: 376 characters before the words, which came to 1,132 in all.
 
 Researched in `ta-work/untangle/vendor-limit-held-wait.research.md`.
 
@@ -54,12 +61,24 @@ Researched in `ta-work/untangle/vendor-limit-held-wait.research.md`.
 3. **The owner told** as the fire tells them: a cron's schedule keeps `VENDOR_HELD`, the
    holding notice is told again with the reset beside it, and the run's code `place_waiting`
    reads in the app "your notices say what it waits for".
-4. **The words** say what a waiting run does, and fit whole: "Where none can when a schedule
-   fires, the fire starts no run before the reset, a repeating one next at its first time
-   after it, a waiting run of it at the reset; with none stated, its repeating schedules wait
-   for a run served on it, and its other runs go to it. ... A run started before then, or a
-   waiting one no schedule started, may be refused again." The rest is shortened in words, not
-   in meaning; `place-rule.test.ts` holds the longest subject's notice under `NOTICE_DETAIL`.
+4. **The words, and a cut never silent.**
+   - The holding notice says what a waiting run does, what holds first and detail last:
+     "Where none can, a schedule's fire starts no run before the reset: a repeating one next
+     fires after it, a waiting run of it starts at it. With none stated, a repeating schedule
+     waits for a run served on it; only a one-off's run and a run someone waits on go to it,
+     the latter also a week after the refusal whatever the reset. Runs started before then, or
+     waiting ones no schedule started, may be refused again." Shortened in words, not meaning,
+     to 1,008 characters at the widest subject.
+   - That widest is derived, not picked: `place-rule.test.ts` "is told whole, never cut" builds
+     every notice `vendorNotice` tells (exported for it, a pure function) for the agent's and
+     an engine's ids at their grammars' widest, a client's id, every served record on each
+     credential and an engine no record serves, and holds the longest within `NOTICE_DETAIL`.
+     A record, grammar or rewording that breaks the fit fails there.
+   - The store's cut says it cut: past `NOTICE_DETAIL` a text keeps its first characters and
+     ends in `CUT_SHORT` ("… (cut short)"), within `NOTICE_DETAIL` in all, the same for `said`.
+     A subject is matched by its first characters before that marker's room, so a cut notice
+     is still found by its subject. Every notice's words put the subject and what holds first,
+     so a cut loses only detail.
 5. **Rejected.**
    - *Ending the waiting run with a told code* (`refuseWaiting`). It loses a one-off its fire
      would have moved to the reset, drops the catch-up `caughtUp` keeps, and shows a failure for
@@ -75,9 +94,12 @@ Researched in `ta-work/untangle/vendor-limit-held-wait.research.md`.
 6. **Against the Direction.** Direction 2: the rule reads `vendor_limits` rows, nothing
    engine-specific. Direction 4: the strongest acceptable source still ranks first. Direction 8:
    the lane's own alarm carries the reset. Fact 8: the run is never dropped or failed for a
-   limit that lifts; it waits, told. Fact 15: only the stated reset, a run served there, or the
-   end of what it was the limit of releases it. ADR-034 decision 7 now holds for a scheduled
-   run already waiting.
+   limit that lifts; it waits, told; and no notice is cut without saying so. Fact 15: only the
+   stated reset, a run served there, or the end of what it was the limit of releases it; and a
+   run whose schedule no longer repeats is decided as a one-off (a cron cancelled while its
+   run waits with no reset stated: at its turn it starts where the rule places it, as a
+   one-off's fire would, `admit`'s `repeats`). ADR-034 decision 7 now holds for a scheduled run
+   already waiting.
 
 ## What the recorders show
 
@@ -91,8 +113,11 @@ decider beside the fire's rule (one method, `#vendorHeld`, both call); a passed 
 at a settle (one sweep, `resetsPassed`, at each settle and each pass); a limit's end ringing
 nothing, which nothing needed while a limited source was always taken last (`#end` rings);
 `choose`'s and `held`'s copies of one long `Pick` of the admission (one type, `Placing`); the
-holding notice cut by the store for long subjects (Fact 17, decision 4). Left: none. The diff
-adds no shim, alias, copied value, one-caller parameter, test-only hook or optional binding.
+holding notice cut by the store for long subjects, and every notice's cut silent (Fact 17,
+decision 4: `CUT_SHORT`); a worst case picked by hand where it can be derived (decision 4).
+Left: none. One export is for a test: `vendorNotice`, a pure function, so the widest notice is
+built by the code that tells it. The diff adds no shim, alias, copied value, one-caller
+parameter or optional binding.
 
 ## Owed
 
