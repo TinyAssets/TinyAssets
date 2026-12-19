@@ -19,7 +19,7 @@
 // (`untangle/desktop-keep-awake`). Its quit asks its runner to stop and waits for it, the runner
 // exiting 0 by its `stop`, not killed at `END_MS`, a utility process's network still answering
 // while the quit is held (`untangle/desktop-quit-settles`). The test answers in the doors'
-// place only a poll's `slow_down` and a pairing gone before its approval, each once. Electron
+// place only a poll's `slow_down` and a pairing gone before its claim, each once. Electron
 // runs with no display (`--ozone-platform=headless`) and without Chromium's OS sandbox
 // (`--no-sandbox`), which a CI runner's user namespaces and a root user refuse; the window's
 // own renderer sandbox (`sandbox: true`) is unchanged.
@@ -733,7 +733,7 @@ process.parentPort.once("message", async ({ data }) => {
     assert.equal(existsSync(device), false);
   });
 
-  test("a pairing the owner refuses, or that is gone before its approval, stops and says so; " +
+  test("a pairing the owner refuses, or that is gone before its claim, stops and says so; " +
        "one a quit left is ended at the app's next start", { timeout: 90_000 }, async () => {
     let { asked, code } = await askToPair();
     await answer(asked, code, "Not mine");
@@ -741,7 +741,7 @@ process.parentPort.once("message", async ({ data }) => {
     await doorsAnswer(app, { poll: { status: 400, type: "application/json",
                                      body: JSON.stringify({ error: "expired_token" }) } });
     ({ asked, code } = await askToPair());
-    assert.match(await shown("The pairing ended before it was approved", page),
+    assert.match(await shown("The pairing ended before this computer claimed it", page),
                  /Pair this computer/);
     await doorsAnswer(app, {});
     assert.equal(existsSync(device), false);

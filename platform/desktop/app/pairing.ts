@@ -186,8 +186,8 @@ interface Paired {
   mine: number | null;
 }
 
-const GONE = "The pairing ended before it was approved: a newer one took its place, or it " +
-  "was cancelled. Pair again.";
+const GONE = "The pairing ended before this computer claimed it: a newer one took its place, " +
+  "it was cancelled, or the account was erased. Pair again.";
 
 export class Pairing extends EventEmitter<{ changed: [] }> {
   /** Whether this computer has a keychain, or a helper, to keep a device key in. */
