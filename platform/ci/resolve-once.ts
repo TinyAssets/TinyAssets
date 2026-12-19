@@ -17,22 +17,15 @@
  * worker Vitest reuses for the next file (`isolate: false`) keeps one module runner and
  * evaluates its setup files again, so the transport is wrapped once; a `ctx` whose files
  * change in place, which no new request would show, fails the call. That behaviour and these
- * fields were read in Vitest `READ`, so another installed Vitest fails every workerd project at
- * setup, sending its bump here (`deps.ts` refuses only an install that is not the lockfile's);
- * a missing field fails by name too, rather than leave the wait in place or keep a resolution
- * past a change.
+ * fields were read in Vitest `READ`. `guards/vitest-read.test.ts` holds every Vitest the
+ * lockfile installs, nested ones too, and every workspace's pin to it, and `deps.ts` holds the
+ * install to the lockfile, so no other Vitest runs a project and a bump fails that guard,
+ * which sends it here. A missing field fails by name too, rather than leave the wait in place
+ * or keep a resolution past a change.
  */
-import installed from "vitest/package.json" with { type: "json" };
 
 /** The Vitest whose run requests and module runner this file was read against. */
-const READ = "5.0.5";
-if (installed.version !== READ) {
-  throw new Error(`Vitest is ${installed.version}, and ci/resolve-once.ts keeps module ` +
-                  `resolutions on what Vitest ${READ} was read to do: read again where this ` +
-                  "Vitest invalidates modules in a run request and where its runner resolves " +
-                  "(docs/decisions/untangle-2026-11/workerd-node-wait.md, Decided 1), then set " +
-                  "READ");
-}
+export const READ = "5.0.5";
 
 type Resolve = (id: string, importer?: string) => Promise<unknown>;
 

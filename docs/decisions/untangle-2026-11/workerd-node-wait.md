@@ -71,9 +71,13 @@ and the published packages read beside it in `untangle/workerd-node-wait/`.
    place would fail the next call, by name. It wraps
    `vitestOptions.transport.resolveId`, the one call that leaves, not `import`; the mocker keeps
    the unwrapped resolver. Another Vitest without that field, or without `ctx` and its files'
-   `filepath`s, fails every workerd project at setup, naming what to find (Fact 8). So does
-   any installed Vitest but 5.0.5, the one read, which `deps.ts` does not: it refuses only an
-   install that is not the lockfile's, so a bump passes it. With it, the
+   `filepath`s, fails every workerd project at setup, naming what to find (Fact 8). Any Vitest
+   but 5.0.5, the one read, fails `ci/guards/vitest-read.test.ts`, which holds every `vitest`
+   entry in `package-lock.json`, nested ones too, and every workspace's pin to `READ`, naming
+   `resolve-once.ts`. `deps.ts` holds the install to the lockfile, so no other copy runs; a
+   check at setup could not do it: the import it reads resolves from `ci/` to the hoisted copy,
+   not a workspace's nested one, and the Vitest that runs is the one the pool finds by its
+   `distPath`, past any hook a bump could rename. With it, the
    same cycles leave own-object calls at most 65 ms, and the 15 s stop, landing 1.2 s and
    0.6 s into the file, left all 27 tests passing, the slowest 120 ms.
    Weighed: naming the wait in a timeout's message instead, which needs the same internal field
