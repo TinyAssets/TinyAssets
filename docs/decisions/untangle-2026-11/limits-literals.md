@@ -131,7 +131,14 @@ What decided the build, each claim about our code read at that commit:
    API rules list, so both were surplus. First left to the rest's line, since
    `untangle/fallbacks-vendor-limit` edited the lines beside them; that merged (#6116)
    before this PR's review, so they land here (Fact 17). No other site was left for a
-   conflict.
+   conflict. The same holds for `engines`' 16, a count on a field an owner's record holds
+   (review 6122e, after #6120 left an owner `engines`): each engine must be a CLI record that
+   runs a key of the record's provider, once (`catalog.ts` `catalogOf`, and the repeat check
+   beside it), so the list is never longer than those records, and 8 or 64 changed nothing;
+   it goes, and the attacks test sends 17 distinct engines, refused by that rule. `connect`'s
+   2 goes too: it is a shape, api_key and oauth or cli alone, each once, which the check
+   beside it states whole. `check.strings` takes a count only where its caller names one. A
+   sweep of `check.ts` finds no other bare count on a field `ownerRecord` admits.
 5. **`ranking.ts`'s 256 waits on its matcher.** A model pattern is matched by a backtracking
    `RegExp` of `.*`s (`sources/src/ranking.ts`), so the width is the only thing bounding its
    cost; it is decided once the match is linear (`untangle/model-pattern-match`).
@@ -188,6 +195,7 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
 | `ringText`'s refusal back to "64 kids" | fails: the limits guard, `envelope.ts:170: a text spells 64, KIDS_MAX's figure, which its module reads` |
 | `refusal` taking no function's returned text a refusal names | fails: the guard's own test, `said`'s and `told`'s 128 (lines 21, 22) unfound |
 | `refusal` taking no answer's `refused` field | fails: the guard's own test, `refused: 'a name past 128'` (line 24) unfound |
+| `engines` held to 16 again | fails: `sources-attacks.test.ts`, "holds its engines by the catalog's rule, not a count": `engines is a list of at most 16 valid strings` |
 | `fallbacks.path` held to 4 keys of `BODY_KEY`'s 64 again | fails: `sources.test.ts`, "say where a vendor reads a request's fallback models ...": `fallbacks.path is a list of at most 4 valid strings` |
 
 ## Owed

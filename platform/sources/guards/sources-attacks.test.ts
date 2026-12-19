@@ -413,6 +413,15 @@ describe("an owner's record's fields the seal does not carry", () => {
     expect(refusal(own({ ...fields, ...sealed, ...change }))).toContain(why);
   });
 
+  it("holds its engines by the catalog's rule, not a count: each a CLI record running a key " +
+     "of its provider, once", () => {
+    const more = ["pi", ...Array.from({ length: 16 }, (_, at) => `engine-${at}`)];
+    expect(refusal(own({ ...fields, ...sealed, engines: more })))
+      .toContain('engine "engine-0" is a CLI record that runs on an API key of provider');
+    expect(refusal(own({ ...fields, ...sealed, engines: ["pi", "pi"] })))
+      .toContain("engines names each CLI record once");
+  });
+
   it.each(Object.entries(platformOnly))("refuses its %s, which only the platform's records carry",
                                   (key, value) => {
     expect(refusal(own({ ...fields, ...sealed, [key]: value })))

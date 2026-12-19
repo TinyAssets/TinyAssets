@@ -103,10 +103,12 @@ function checker(id: string) {
     }
     return value as string;
   };
-  const strings = (value: unknown, what: string, pattern: RegExp, max: number): string[] =>
-    Array.isArray(value) && value.length <= max
+  /** A list of strings `pattern` takes, at most `max` of them where a count bounds it. */
+  const strings = (value: unknown, what: string, pattern: RegExp, max?: number): string[] =>
+    Array.isArray(value) && (max === undefined || value.length <= max)
       && value.every((item) => typeof item === "string" && pattern.test(item))
-      ? value as string[] : fail(`${what} is a list of at most ${max} valid strings`);
+      ? value as string[]
+      : fail(`${what} is a list of ${max === undefined ? "" : `at most ${max} `}valid strings`);
   const stringMap = (value: unknown, what: string, keyPattern: RegExp, max: number):
       Record<string, string> => {
     if (!object(value) || Object.keys(value).length > max
@@ -2288,7 +2290,8 @@ export function sourceRecord(value: unknown): SourceRecord {
   if (!object(copy) || !SOURCE_ID.test(id)) {
     return check.fail("a record is an object whose id is a source id");
   }
-  const connect = check.strings(copy["connect"], "connect", /^(?:api_key|oauth|cli)$/, 2)
+  // A shape, not a width: api_key and oauth, or cli alone, each once.
+  const connect = check.strings(copy["connect"], "connect", /^(?:api_key|oauth|cli)$/)
     .map((method) => method as ConnectMethod);
   if (connect.length === 0 || new Set(connect).size !== connect.length
       || (connect.includes("cli") && connect.length !== 1)) {
@@ -2341,7 +2344,9 @@ export function sourceRecord(value: unknown): SourceRecord {
       && new Set(checked.endpoints.map((entry) => entry.origin)).size !== 1) {
     check.fail("a record the platform does not curate sends its key to one origin");
   }
-  const engines = check.strings(fields["engines"], "engines", SOURCE_ID, 16);
+  // No count: each is a CLI record that runs a key of this record's provider, once (the
+  // catalog's rule, `catalog.ts` `catalogOf`), so the list is never longer than those records.
+  const engines = check.strings(fields["engines"], "engines", SOURCE_ID);
   if (new Set(engines).size !== engines.length) {
     check.fail("engines names each CLI record once");
   }
