@@ -1825,20 +1825,27 @@ console.log(JSON.stringify(out));`, [root]).out) as unknown[];
      readFileSync(join(root, name, folder, "c-1.jsonl"), "utf8")];
 
   // A stale copy (the owner's files changed it since it synced) leaves its home at sync-out.
-  it("stale at a sync-out, is told and left, mode and all, and the next sync-out tells it again",
-     async () => {
+  it("stale at a sync-out, is told and left, mode and all, and the next sync-out tells it " +
+     "again; made writable, the next lets it go and keeps nothing of it", async () => {
     const root = mkdtempSync(join(tmpdir(), "ta-sync-user-"));
     try {
-      const ran = asTheUser(root, ["home"], `const known = async (paths) => Object.fromEntries(
+      const ran = asTheUser(root, ["home"], `const fs = await import("node:fs");
+const known = async (paths) => Object.fromEntries(
   paths.map((each) => [each, { sha256: "${sha("synced")}", unread: true }]));
 const sources = [{ rec, home: home("home"), kept: keptPaths(rec).sessions }];
+const folder = root + "/home/${folder}";
 const staged = await stageSessions(layout, "owner", "r1", [], known, sources);
 out.push(staged, told(staged),
-         (await stageSessions(layout, "owner", "r2", [], known, sources)).unremoved);`);
-      expect([ran, kept(root, "home")]).toEqual([[
+         (await stageSessions(layout, "owner", "r2", [], known, sources)).unremoved,
+         fs.statSync(folder).mode & 0o777, fs.readFileSync(folder + "/c-1.jsonl", "utf8"));
+fs.chmodSync(folder, 0o755);
+out.push((await stageSessions(layout, "owner", "r3", [], known, sources)).unremoved,
+         fs.existsSync(folder + "/c-1.jsonl"), fs.readdirSync(root + "/state/sessions-let-go"));`);
+      expect(ran).toEqual([
         { refused: [], unsent: [], unremoved: [path], unremoved_count: 1 },
-        [{ type: "ta.sync_unremoved", count: 1, paths: [path] }], [path],
-      ], [0o555, "synced"]]);
+        [{ type: "ta.sync_unremoved", count: 1, paths: [path] }], [path], 0o555, "synced",
+        [], false, [],
+      ]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -1885,6 +1892,53 @@ out.push(left, told(left));`);
         { unremoved: [path], unremoved_count: 1 },
         [{ type: "ta.sync_unremoved", count: 1, paths: [path] }],
       ], [0o555, "synced"]]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // `device-sync.md`'s trace 1, with a copy the gather could not let go: once the run's newer
+  // copy is sent (the row moves on), the left one must never go over it, nor be sent.
+  it("left in the other home, its row moved on since: the next resume and staging keep the " +
+     "newer copy, and a resume in its own home fetches the owner's over it", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ta-sync-user-"));
+    try {
+      const ran = asTheUser(root, ["other"], `const fs = await import("node:fs");
+let row = "${sha("synced")}";
+const known = async (paths) => Object.fromEntries(
+  paths.map((each) => [each, { sha256: row, unread: false }]));
+const door = (fetched) => ({ fetch: async (have) => ({ cursor: 2, fetched: fetched(have) }),
+                             took: async () => {}, known });
+const none = door(() => []);
+const file = (name) => root + "/" + name + "/${folder}/c-1.jsonl";
+const resume = (run, at, from, by) => storeResume(layout, run, rec, "owner", "c-1",
+                                                  root + "/ws", home(at), home(from), by);
+out.push((await resume("r1", "home", "other", none)).unremoved);
+fs.writeFileSync(file("home"), "newer");  // the run's turn, sent: the row is its hash
+row = "${sha("newer")}";
+out.push((await resume("r2", "home", "other", none)).unremoved,
+         fs.readFileSync(file("home"), "utf8"));
+const sources = ["home", "other"].map((name) =>
+  ({ rec, home: home(name), kept: keptPaths(rec).sessions }));
+const staged = await stageSessions(layout, "owner", "r3", [], known, sources);
+const out3 = root + "/sync/out/r3";
+out.push(staged.unsent.length, staged.unremoved,
+         fs.existsSync(out3) ? fs.readdirSync(out3, { recursive: true }) : []);
+// A run whose home holds the left copy, its folder made writable: the owner's is fetched.
+fs.chmodSync(root + "/other/${folder}", 0o755);
+const fetching = door((have) => {
+  if (have["${path}"] !== undefined) {
+    return [];
+  }
+  const at = root + "/sync/in/r4/claude-code/${folder}";
+  fs.mkdirSync(at, { recursive: true });
+  fs.writeFileSync(at + "/c-1.jsonl", "newer");
+  return [{ path: "${path}", got: { version: 3, size: 5, sha256: row },
+            against: { version: 2, sha256: row } }];
+});
+await resume("r4", "other", "home", fetching);
+out.push(fs.readFileSync(file("other"), "utf8"));`);
+      expect(ran).toEqual([[path], [path], "newer", 0, [path], [], "newer"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

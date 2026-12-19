@@ -5,7 +5,9 @@ refused (a run made a folder 0555 and the owner deleted its folder) threw, so ev
 failed at its sync-in until the user fixed the modes by hand. Built from the research (Fact 14,
 2026-12-19, read against `main` at `bbd2e2f68`), summed up below with its sources. Review 6126
 found the same throw in the sync's removals of a session's copy, and an `EPERM` no test ran:
-both are in the rule now (cites of this branch marked "here").
+both are in the rule now (cites of this branch marked "here"). Review 6126a found that a copy
+the gather could not let go came back over a newer one once its row moved on: the sync now
+keeps the hash of each copy it let go and could not remove (design point 5).
 
 ## The research, in brief
 
@@ -30,6 +32,21 @@ both are in the rule now (cites of this branch marked "here").
   `EPERM` too, as its folder, sticky and immutable checks come before its `ENOTDIR`
   (`may_delete_dentry`) [LNX1], and `rmSync` then reads it as a folder, throwing `ENOTDIR` from
   `scandir` [NODE1]. So a refused file's `EPERM` reaches the sync as `ENOTDIR`.
+- **A copy let go but left** (review 6126a; the full research beside the brief):
+  `device-sync.md:167-215` chose one copy of a session per device, because a copy whose hash
+  differs from a row not unread reads as changes of its own (`fetchSessions`, `gather`,
+  `stageSessions` by `synced`), and its trace 1 loses a run's turns exactly so. A refused
+  let-go leaves that second copy, so once the row moves on (the home's copy sent) the gather
+  moved it over the newer copy (`placeIn`) and a staging sent it against the newer row. The
+  place must know which copy here it let go, by its hash. Considered: a second hash on the
+  mirror's row (a schema change of the sync agent's database and its jobs, one slot a path for
+  two homes, and the row is the owner's path's, not a copy's); `sessions-seen.json` (a cache
+  `readSeen` drops on any error by design, keyed per owner path, written only at a staging);
+  the copy's base found again (its mtime is a run's to set; the owner's history is a door read
+  a copy a resume). Chosen: a record of each copy let go and left, its hash by its path here,
+  in the place's state, which no run reaches, written by the let-go itself under its home's
+  lock, which the home's two readers carry into each copy, so `synced` (the question every
+  reader already asks) answers it, and no reader gains a branch.
 - **Market leaders** (read 2026-12-19): Syncthing records a failed deletion as that item's pull
   error (`newPullError(file.Name, fmt.Errorf("delete dir: %w", err))`), kept a path at a time
   (`tempPullErrors`), syncs the rest and tries it again at the next pull [ST1]; git's
@@ -63,10 +80,12 @@ both are in the rule now (cites of this branch marked "here").
    resume and the staging call: the sandbox's sync agent prints sync-in's `Unremoved` (it
    printed `{ ok: true }`) and the runner tells it and the root's `storeResume` and
    `stageSessions` (`runner.ts:1695`, `:1710`, `:1857`); the device tells its own
-   (`desktop/runner/run.ts:726`, `:628`, `:706`). The app says it (`doors/app/view.js`): the
-   paths were removed or changed in the owner's files, something there the sync may not remove
-   stays as it was, the run went on, a conversation resumed from one goes on from it, and making
-   it writable and deleting it there lets it go.
+   (`desktop/runner/run.ts:726`, `:628`, `:706`). The app says it (`doors/app/view.js`):
+   where the run ran, the sync tried to remove these paths and may not, something there it may
+   not remove stays as it was, the run went on, a conversation resumed from one goes on from
+   it, and making it writable and deleting it there lets it go. It names no reason the sync
+   tried (the owner's removal, a stale copy, a second copy of a session), and no one who can
+   (no run reaches the sandbox's store).
 4. **The next sync while it is still there**: the feed's cursor moved past the removal, so the
    next sync-in does not apply it again: it is not told again, and nothing fails. A reset of the
    feed (the listing read again) applies the removal of each row still held, and tells each
@@ -77,9 +96,23 @@ both are in the rule now (cites of this branch marked "here").
    marked) tries it again and tells it while refused. A resume reads the copy left, as its CLI
    reads any copy in its home: a turn the run adds is sent, so the owner's files hold that
    conversation again; one it adds none to is tried again by that run's staging. A copy left in
-   the other home (`gather`) is synced as it is, so a staging passes it, and the next resume
-   tries it again.
-5. **Cut** (owed below): a sync write a run's read-only folder refuses (`fetchInto`'s
+   the other home (`gather`) holds nothing of its own (design point 5), so a staging never
+   sends it and lets it go again, and the next resume never moves it and lets it go again,
+   whatever the row has become since.
+5. **A copy let go, by its hash** (`core/sync.ts` `sessionsLetGo`, `letGo`): each session
+   copy the sync let go and could not remove has its hash kept, by its path here, in the
+   place's state (`layout.state`, which no run reaches), written by `letGo` under the copy's
+   home lock and dropped when a later let-go goes. The home's readers (`hashedIn`,
+   `storeSessions`) carry it into each copy (`letGo`), and `synced` says a copy holds nothing of
+   its own when its hash is its row's or the one let go. So, whatever the row since: `gather`
+   never moves such a copy (it lets it go again), and moves a run's change over one; a staging
+   never sends one (it lets it go again); the carry-out never carries one; and `storeResume`
+   names one whose hash is not its row's as none (`have`), so the owner's version is fetched
+   over it, never the CLI resuming it to be sent against the newer row. A copy a run changed
+   since is a run's change, as any. A record whose copy a run changed or a fetch replaced
+   matches nothing; one whose copy returns to that hash names a version the owner's files
+   held, so treating it as let go loses nothing.
+6. **Cut** (owed below): a sync write a run's read-only folder refuses (`fetchInto`'s
    `safeStream`, `safeDirs`) still throws. Its design is its own: what the row says so sync-out
    takes the owner's file once it can, without sending the place's stale copy over it.
 
@@ -99,9 +132,14 @@ both are in the rule now (cites of this branch marked "here").
   file), both told and left, modes as they were, the next sync-in telling nothing.
 - The same suite, as uid 65534, a session home's folder 0555 (`.claude/projects/main`): a
   stale copy at `stageSessions` (its row's hash, marked): told and left, and told again at the
-  next staging; a copy the owner's files no longer hold at `storeResume`: told and left, its row
-  not moved (`took` never called); a copy in the other home the owner's files hold as it is, at
-  `gather`: told and left there.
+  next staging, then, its folder made writable, let go at the next with no record left of it;
+  a copy the owner's files no longer hold at `storeResume`: told and left, its row not moved
+  (`took` never called); a copy in the other home the owner's files hold as it is, at
+  `gather`: told and left there. Review 6126a's case: a copy the gather left in the other home,
+  then the run's newer copy in its home and the row moved to it: the next resume keeps the
+  newer copy (the left one neither moved nor fetched over it, and let go again), the next
+  staging sends neither and lets the left one go again, and a resume whose own home holds the
+  left copy, its folder writable again, fetches the owner's version over it.
 - `sandbox/runner/runner.test.ts` (root suite, a real sandbox run, its sync agent `ta-sync`): a
   run user's 0555 folder in a folder the owner deleted: the next run ends `exit_code: 0`, the
   event names the folder, the folder keeps its mode, and the synced file beside it goes. The
@@ -132,12 +170,22 @@ mutation, then the tests that failed):
 - the owner's folder made where a file was left (`theirs`): the core's folder-of-its-file test.
 - the walk's passed entry removed by plain `remove` (`goneFolder`): the core's synced test.
 - the walk's unnamed entry removed by plain `remove` (`goneFolder`): the core's synced test.
+- every session let-go by plain `remove` (`letGo`): the core's session tests, the sandbox's
+  store test, the device's resume test.
 - a stale copy at a staging removed by plain `remove` (`stageSessions`): the core's staging
   test, the sandbox's store test.
-- a gone copy at a resume removed by plain `remove` (`storeResume`): the core's resume test,
+- a gone copy at a resume removed by plain `remove` (`storeResume`): the core's session tests,
   the sandbox's store test, the device's resume test.
 - a gone copy left at a resume has its row moved (`storeResume`): the core's resume test.
-- the other home's copy removed by plain `remove` (`gather`): the core's gather test.
+- the other home's copy removed by plain `remove` (`gather`): the core's gather test and its
+  row-moved-on test.
+- `synced` ignores a copy let go (`synced`): the core's row-moved-on test.
+- nothing kept of a copy let go and left (`letGo`): the core's row-moved-on and staging tests.
+- a copy's record kept once its let-go went (`letGo`): the core's staging test.
+- a staging lets a let-go copy stay (`stageSessions`): the core's row-moved-on test.
+- a resume names a let-go copy behind its row as held (`storeResume`): the row-moved-on test.
+- `hashedIn` reads no record: the core's row-moved-on test.
+- `storeSessions` reads no record: the core's row-moved-on test.
 - sync-out's report tells nothing (`reportSync`): the core's synced test.
 - the sandbox's sync agent prints `{ ok: true }` again (`runner.ts`): the sandbox's.
 - the sandbox runner tells nothing of sync-in (`runner.ts`): the sandbox's.
@@ -173,13 +221,18 @@ mutation, then the tests that failed):
   `EPERM` met only a refused folder, and no CI test ran either. Fixed: `refusal` names it, and
   the core's sticky-folder test (uid 65534) runs each.
 - Outside the rule, each for its reason: the sync's other removals are of its own `out/<run>`
-  (here `core/sync.ts:273`, `runner.ts:1860`, `run.ts:486`) and `in/<run>` (`core/sync.ts:1296`),
+  (here `core/sync.ts:322`, `runner.ts:1860`, `run.ts:486`) and `in/<run>` (`core/sync.ts:1354`),
   under `layout.sync`, which no run reaches: in the sandbox `/var/lib/ta-sync` (`sandbox.ts:26`,
   `:34`), the `ta-sync` user's own 0700 folder (`sandbox/template/image.ts:11`); at a device
   `<data>/sync` (`desktop/runner/layout.ts:120`), outside a run's write reach (`confine.ts:209`:
   its workspace, home and scratch) and never grantable to one (`folders.ts:94`). A refusal there
-  is the place broken, not a run's doing, so it throws (Fact 8). A `git grep` of `remove(` and
-  `removeEmpty(` in `core/sync.ts` and its callers finds no other.
+  is the place broken, not a run's doing, so it throws (Fact 8). `letGo`'s drop of a record
+  (`core/sync.ts:183`) is in `layout.state`, which no run reaches either. A `git grep` of
+  `remove(` and `removeEmpty(` finds no other removal the sync makes.
+- Found (review 6126a): a copy the sync let go and could not remove read as a run's change
+  once its row moved on, so the gather moved it over the newer copy and a staging sent it
+  against the newer row (`device-sync.md`'s trace 1 again). Fixed: its hash kept, so `synced`,
+  the one question every reader asks, says it holds nothing of its own.
 - The device test's `unremovable` makes a folder its suite's user may not empty by the one
   means that refuses each (a mode for a user, the immutable flag for root): a fact of the
   system, not a special case of the code.
