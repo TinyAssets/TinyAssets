@@ -71,11 +71,10 @@
  *
  * **Settle** (`settle`), once, in a unit: `succeeded` from the runner's end with exit 0, no
  * error event, no device quit and an answer or a deferred stop (`ending`), or a hand-off's
- * reply that is an answer; `failed` otherwise (`no_answer` for no answer alone; a cancelled run's is
- * `cancelled`, whatever failed it after the cancel; a revoked or changed client grant's
- * `revoked`, at once), `unknown` when
- * the runner was lost (its lease lapsed, its own heartbeat lapsed, or a start whose answer
- * never came). A device's run whose heartbeat lapsed is `away` instead, unsettled, and is
+ * reply that is an answer; `failed` otherwise (`no_answer` for no answer alone; a cancelled
+ * run's is `cancelled`, whatever failed it after the cancel; a revoked or changed client
+ * grant's `revoked`, at once), `unknown` when the runner was lost (its lease lapsed, its own
+ * heartbeat lapsed, or a start whose answer never came). A device's run whose heartbeat lapsed is `away` instead, unsettled, and is
  * settled `unknown` only by its device's report without it, a revoke, a Stop, the owner's
  * own bound on away, or its device's own word that TinyAssets quit there (ADR-040 decision 7;
  * `lost`, `deviceReported`): a run whose device said so (`QUIT_FRAME`) is `failed`

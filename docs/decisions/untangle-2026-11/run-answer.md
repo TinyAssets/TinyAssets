@@ -40,8 +40,9 @@ three. A final message stopped by the output cap is owed below.
    runner's end, for sandbox and device alike, which `events` settles by and `answering` reads
    ahead: failed when the run was stopped before its end (the exit is not 0, the owner
    cancelled, or its device said TinyAssets quit there), whatever it said before the stop, an
-   error was read, or the run neither answered nor stopped at a deferred call; its code `vendor_limit`, `device_quit`,
-   `exit`, `engine_error`, `tool_deferred` or `no_answer` (new), in that order. `answered`
+   error was read, or the run neither answered nor stopped at a deferred call; its code
+   `vendor_limit`, `device_quit`, `exit`, `engine_error`, `tool_deferred` or `no_answer`
+   (new), in that order. `answered`
    (a result that is not blank) is the one rule of an answer, read by `ending`, `#answerOf`
    and a hand-off's `replied`, so a blank reply fails `no_answer` there too and nothing blank
    is ever posted. A blank result is no answer because its asker gets nothing; `NO_REPLY` is a
