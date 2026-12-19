@@ -1,155 +1,216 @@
 """droplet-resize.yml's power-on step never leaves the droplet off without saying so.
 
 The step (`bash scripts/droplet_power_on.sh`) runs as the runner runs it, against a fake
-DigitalOcean `curl`, in real time with its bounds shrunk: the 30-minute deadline to BOUND s
-(`POWER_ON_SECONDS`), each request's 30 s to LIMIT s (`REQUEST_SECONDS`), and its pause to
-0.1 s (a fake `sleep`). Every case runs at once, so the file takes about BOUND s.
+DigitalOcean, on a fake clock: its own 30-minute deadline and 30 s requests, unshrunk.
+
+`curl` and `sleep` are bash functions handed to the step in its environment (as bash exports
+them), so the script's own words call them. Each asks this file's server, over bash's
+`/dev/tcp`, as its case:
+- `curl` answers from the case's droplet and actions, and records how long the request took:
+  its delay, or, past the `--max-time` its own arguments give, that limit, then no answer (000).
+- `sleep N` moves the case's clock by N and by the requests' time since the last pause, and
+  sets the script's own `SECONDS` to that clock. `pause` and the loop read `SECONDS` in the
+  script's main shell, so the bounds are measured on the clock.
+No assertion reads wall time: a refusal after 30 minutes takes well under a second.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import os
-import shutil
+import socketserver
 import subprocess
-import sys
-import time
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 import yaml
 
-# No row names the resize workflow; its power-on is the production host's bounded recovery
-# from off the box.
-pytestmark = pytest.mark.verifies("uptime-and-alarms:Layered Bounded Host Recovery")
+pytestmark = pytest.mark.verifies(
+    "uptime-and-alarms:A Resize Never Leaves The Production Droplet Off Silently"
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/droplet-resize.yml"
 SCRIPT = ROOT / "scripts/droplet_power_on.sh"
-BOUND, LIMIT = 4, 1
-SLOW = 0.6
+BOUND, LIMIT = 1800, 30
+FOREVER = 10**6
+SLOW = 20
 
-# State (FAKE_STATE, JSON):
-#   reads    the droplet's successive {status, locked}; the last repeats.
-#   glitch   {"droplet"|"action": [codes]}: the next reads of that kind answer these first,
-#            one each (0: no answer at all).
-#   stuck    {"droplet"|"action": code}: every read of that kind answers it (0: none).
-#   junk     every droplet read answers 200 with a body that is not JSON.
-#   slow     {"droplet": [seconds]}: the next droplet reads take these, one each, really;
-#            `slow_always` every one. Past curl's --max-time, curl gives up then: 000.
-#   resize   {id, left}: GET /v2/actions/<id> reads in-progress `left` more times.
-#   power    the HTTP statuses successive power_on answer (default 201).
-#   ends     how successive accepted power_on end: completed (the droplet reads active
-#            after) or errored (it stays as it was). Each reads in-progress once first.
-#   listed   set when the droplet's action history is read: it has a next page.
-#   asked    how many power_on were asked; `droplet_reads`, how many droplet reads.
-# power_on answers 422 while the last read was locked, the resize or another power_on runs.
-FAKE_CURL = '''
-import json
-import os
-import sys
-import time
-
-path = os.environ["FAKE_STATE"]
-state = json.load(open(path))
-args = sys.argv[1:]
-url = args[-1]
-limit = float(args[args.index("--max-time") + 1]) if "--max-time" in args else None
+# A call: its case, its kind, its count of arguments and the arguments, each NUL-ended.
+# The answer: the exit status, a newline, what it prints, then a NUL.
+CURL = r"""() {
+  local reply
+  exec 3<>"/dev/tcp/127.0.0.1/$FAKE_PORT" || return 7
+  printf '%s\0' "$FAKE_CASE" curl "$#" "$@" >&3
+  IFS= read -r -d '' reply <&3
+  exec 3<&-
+  printf '%s' "${reply#*$'\n'}"
+  return "${reply%%$'\n'*}"
+}"""
+SLEEP = r"""() {
+  local reply
+  exec 3<>"/dev/tcp/127.0.0.1/$FAKE_PORT" || return 1
+  printf '%s\0' "$FAKE_CASE" sleep 1 "$1" >&3
+  IFS= read -r -d '' reply <&3
+  exec 3<&-
+  SECONDS="${reply#*$'\n'}"
+}"""
 
 
-def save():
-    json.dump(state, open(path, "w"))
+class World:
+    """One case's DigitalOcean and clock.
+
+    State:
+      reads    the droplet's successive {status, locked}; the last repeats.
+      glitch   {"droplet"|"action": [codes]}: the next reads of that kind answer these first,
+               one each (0: no answer at all).
+      stuck    {"droplet"|"action": code}: every read of that kind answers it (0: none).
+      junk     every droplet read answers 200 with a body that is not JSON.
+      slow     {"droplet": [seconds]}: the next droplet reads take these, one each;
+               `slow_always` every one. Past curl's --max-time, curl gives up then: 000.
+      resize   {id, left}: GET /v2/actions/<id> reads in-progress `left` more times.
+      power    the HTTP statuses successive power_on answer (default 201).
+      ends     how successive accepted power_on end: completed (the droplet reads active
+               after) or errored (it stays as it was). Each reads in-progress once first.
+      listed   set when the droplet's action history is read: it has a next page.
+      asked    how many power_on were asked; `droplet_reads`, how many droplet reads.
+    power_on answers 422 while the last read was locked, the resize or another power_on runs.
+    """
+
+    def __init__(self, state: dict) -> None:
+        self.state = copy.deepcopy(state)
+        self.clock = 0
+        self.pending = 0
+        self.longest = 0
+        self.lock = threading.Lock()
+
+    def sleep(self, seconds: int) -> int:
+        self.clock += seconds + self.pending
+        self.pending = 0
+        return self.clock
+
+    def take(self, args: list[str], seconds: float) -> bool:
+        """The request takes `seconds`, or, past its --max-time, that limit: True if cut."""
+        limit = int(args[args.index("--max-time") + 1]) if "--max-time" in args else None
+        cut = limit is not None and seconds > limit
+        took = limit if cut else seconds
+        self.pending += took
+        self.longest = max(self.longest, took)
+        return cut
+
+    def failure(self, kind: str):
+        state = self.state
+        if kind in state.get("stuck", {}):
+            return state["stuck"][kind]
+        queue = state.get("glitch", {}).get(kind) or []
+        if queue:
+            state["glitch"][kind] = queue[1:]
+            return queue[0]
+        return None
+
+    def curl(self, args: list[str]) -> tuple[int, str]:
+        state = self.state
+        url = args[-1]
+
+        def out(body, code: int) -> tuple[int, str]:
+            if code == 0:
+                return 7, "\n000"
+            text = body if isinstance(body, str) else json.dumps(body)
+            return 0, text + ("\n" + str(code) if "-w" in args else "")
+
+        resize = state.get("resize") or {}
+        actions = state.setdefault("actions", {})
+        if "-X" in args and args[args.index("-X") + 1] == "POST":
+            state["asked"] = state.get("asked", 0) + 1
+            if (state.get("last", {}).get("locked") or resize.get("left", 0) > 0
+                    or any(each["left"] > 0 for each in actions.values())):
+                return out({"id": "unprocessable_entity", "message": "pending event"}, 422)
+            powers = state.get("power") or [201]
+            code = powers[0]
+            state["power"] = powers[1:] or powers
+            if code != 201:
+                return out({"id": "unprocessable_entity", "message": "x"}, code)
+            ends = state.get("ends") or ["completed"]
+            end = ends[0]
+            state["ends"] = ends[1:] or ends
+            action = 100 + state["asked"]
+            actions[str(action)] = {"left": 1, "end": end}
+            if end == "completed":
+                state["reads"] = [{"status": "active", "locked": False}]
+            return out({"action": {"id": action, "status": "in-progress",
+                                   "type": "power_on"}}, 201)
+        if "/droplets/" in url and url.split("?")[0].rstrip("/").endswith("/actions"):
+            state["listed"] = True
+            return out({"actions": [{"status": "completed"}] * 200,
+                        "links": {"pages": {"next": url + "&page=2"}}}, 200)
+        if "/v2/actions/" in url:
+            bad = self.failure("action")
+            if bad is not None:
+                return out({"id": "x", "message": "x"}, bad)
+            action = url.rsplit("/", 1)[1]
+            if resize and str(resize["id"]) == action:
+                status = "in-progress" if resize["left"] > 0 else "completed"
+                resize["left"] = max(resize["left"] - 1, 0)
+                return out({"action": {"id": int(action), "status": status}}, 200)
+            if action in actions:
+                mine = actions[action]
+                status = "in-progress" if mine["left"] > 0 else mine["end"]
+                mine["left"] = max(mine["left"] - 1, 0)
+                return out({"action": {"id": int(action), "status": status}}, 200)
+            return out({"id": "not_found", "message": "x"}, 404)
+        state["droplet_reads"] = state.get("droplet_reads", 0) + 1
+        slow = state.get("slow", {}).get("droplet") or []
+        delay = 0
+        if slow:
+            state["slow"]["droplet"] = slow[1:]
+            delay = slow[0]
+        elif "slow_always" in state:
+            delay = state["slow_always"]
+        if self.take(args, delay):
+            return 28, "\n000"
+        bad = self.failure("droplet")
+        if bad is not None:
+            return out({"id": "x", "message": "x"}, bad)
+        if state.get("junk"):
+            return out("<html>upstream error</html>", 200)
+        read = state["reads"][0]
+        state["last"] = read
+        if len(state["reads"]) > 1:
+            state["reads"] = state["reads"][1:]
+        return out({"droplet": read}, 200)
 
 
-def out(body, code):
-    save()
-    if code == 0:
-        sys.stdout.write("\\n000")
-        sys.exit(7)
-    text = body if isinstance(body, str) else json.dumps(body)
-    sys.stdout.write(text + ("\\n" + str(code) if "-w" in args else ""))
-    sys.exit(0)
+WORLDS: dict[str, World] = {}
 
 
-def take(seconds):
-    """The read takes `seconds`, or curl gives up at its --max-time: 000, exit 28."""
-    if limit is not None and seconds > limit:
-        save()
-        time.sleep(limit)
-        sys.stdout.write("\\n000")
-        sys.exit(28)
-    time.sleep(seconds)
+class Handler(socketserver.BaseRequestHandler):
+    def handle(self) -> None:
+        data = b""
+        while True:
+            chunk = self.request.recv(65536)
+            if not chunk:
+                return
+            data += chunk
+            fields = data.split(b"\0")[:-1]
+            if len(fields) >= 3 and len(fields) >= 3 + int(fields[2]):
+                break
+        case, kind, count, *rest = (field.decode() for field in fields)
+        args = rest[: int(count)]
+        world = WORLDS[case]
+        with world.lock:
+            if kind == "sleep":
+                status, printed = 0, str(world.sleep(int(args[0])))
+            else:
+                status, printed = world.curl(args)
+        self.request.sendall(f"{status}\n{printed}\0".encode())
 
 
-def failure(kind):
-    """The code this read answers in place of its own, or None."""
-    if kind in state.get("stuck", {}):
-        return state["stuck"][kind]
-    queue = state.get("glitch", {}).get(kind) or []
-    if queue:
-        state["glitch"][kind] = queue[1:]
-        return queue[0]
-    return None
+class Server(socketserver.ThreadingTCPServer):
+    daemon_threads = True
 
-
-resize = state.get("resize") or {}
-actions = state.setdefault("actions", {})
-if "-X" in args and args[args.index("-X") + 1] == "POST":
-    state["asked"] = state.get("asked", 0) + 1
-    if (state.get("last", {}).get("locked") or resize.get("left", 0) > 0
-            or any(each["left"] > 0 for each in actions.values())):
-        out({"id": "unprocessable_entity", "message": "pending event"}, 422)
-    powers = state.get("power") or [201]
-    code = powers[0]
-    state["power"] = powers[1:] or powers
-    if code != 201:
-        out({"id": "unprocessable_entity", "message": "x"}, code)
-    ends = state.get("ends") or ["completed"]
-    end = ends[0]
-    state["ends"] = ends[1:] or ends
-    action = 100 + state["asked"]
-    actions[str(action)] = {"left": 1, "end": end}
-    if end == "completed":
-        state["reads"] = [{"status": "active", "locked": False}]
-    out({"action": {"id": action, "status": "in-progress", "type": "power_on"}}, 201)
-if "/droplets/" in url and url.split("?")[0].rstrip("/").endswith("/actions"):
-    state["listed"] = True
-    out({"actions": [{"status": "completed"}] * 200,
-         "links": {"pages": {"next": url + "&page=2"}}}, 200)
-if "/v2/actions/" in url:
-    bad = failure("action")
-    if bad is not None:
-        out({"id": "x", "message": "x"}, bad)
-    action = url.rsplit("/", 1)[1]
-    if resize and str(resize["id"]) == action:
-        status = "in-progress" if resize["left"] > 0 else "completed"
-        resize["left"] = max(resize["left"] - 1, 0)
-        out({"action": {"id": int(action), "status": status}}, 200)
-    if action in actions:
-        mine = actions[action]
-        status = "in-progress" if mine["left"] > 0 else mine["end"]
-        mine["left"] = max(mine["left"] - 1, 0)
-        out({"action": {"id": int(action), "status": status}}, 200)
-    out({"id": "not_found", "message": "x"}, 404)
-state["droplet_reads"] = state.get("droplet_reads", 0) + 1
-slow = state.get("slow", {}).get("droplet") or []
-if slow:
-    state["slow"]["droplet"] = slow[1:]
-    take(slow[0])
-elif "slow_always" in state:
-    take(state["slow_always"])
-bad = failure("droplet")
-if bad is not None:
-    out({"id": "x", "message": "x"}, bad)
-if state.get("junk"):
-    out("<html>upstream error</html>", 200)
-read = state["reads"][0]
-state["last"] = read
-if len(state["reads"]) > 1:
-    state["reads"] = state["reads"][1:]
-out({"droplet": read}, 200)
-'''
 
 OFF_LOCKED = {"status": "off", "locked": True}
 OFF = {"status": "off", "locked": False}
@@ -194,20 +255,20 @@ CASES = {
     "locked for good: refused after the bound":
         ({"reads": [OFF_LOCKED]}, None, 1, 0, BOUNDED, None),
     "resize never ends: refused after the bound":
-        ({"reads": [OFF], "resize": {"id": 7, "left": 100000}}, "7", 1, 0, BOUNDED, None),
+        ({"reads": [OFF], "resize": {"id": 7, "left": FOREVER}}, "7", 1, 0, BOUNDED, None),
     "a 200 that is not JSON every read: refused after the bound, naming the recovery":
         ({"reads": [OFF], "junk": True}, None, 1, 0, BOUNDED, None),
-    "a slow failure (then 504) every read: refused by the clock, naming it":
+    "a slow failure (20 s, then 504) every read: refused by the clock, naming it":
         ({"reads": [OFF], "slow_always": SLOW, "stuck": {"droplet": 504}}, None, 1, 0,
          f"{BOUNDED} (last: reading the droplet answered HTTP 504)", None),
     "a read that hangs every time: cut at --max-time (000), refused by the clock":
-        ({"reads": [OFF], "slow_always": 60}, None, 1, 0,
+        ({"reads": [OFF], "slow_always": FOREVER}, None, 1, 0,
          f"{BOUNDED} (last: reading the droplet answered HTTP 000)", None),
-    "a slow failure once (then 504), then answers: recovers":
+    "a slow failure once (20 s, then 504), then answers: recovers":
         ({"reads": [OFF], "slow": {"droplet": [SLOW]}, "glitch": {"droplet": [504]}},
          None, 0, 1, "", None),
     "a hang once, then answers: recovers":
-        ({"reads": [OFF], "slow": {"droplet": [60]}}, None, 0, 1, "", None),
+        ({"reads": [OFF], "slow": {"droplet": [FOREVER]}}, None, 0, 1, "", None),
 }
 
 
@@ -216,43 +277,41 @@ def _step() -> dict:
     return next(s for s in steps if s.get("name", "").startswith("Power on, ALWAYS"))
 
 
-def _run(tmp: Path, state: dict, resize: str | None) -> dict:
-    bin_dir = tmp / "bin"
-    bin_dir.mkdir(parents=True)
-    curl = bin_dir / "curl"
-    curl.write_text(f"#!{sys.executable}\n{FAKE_CURL}")
-    sleep = bin_dir / "sleep"
-    sleep.write_text(f"#!/bin/sh\nexec {shutil.which('sleep')} 0.1\n")
-    for fake in (curl, sleep):
-        fake.chmod(0o755)
-    state_file = tmp / "state.json"
-    state_file.write_text(json.dumps(state))
-    env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_STATE": str(state_file),
-           "DO_TOKEN": "fake", "DROPLET_ID": "1",
-           "POWER_ON_SECONDS": str(BOUND), "REQUEST_SECONDS": str(LIMIT)}
+def _run(port: int, case: str, resize: str | None) -> dict:
+    env = {"PATH": os.environ["PATH"], "FAKE_PORT": str(port), "FAKE_CASE": case,
+           "BASH_FUNC_curl%%": CURL, "BASH_FUNC_sleep%%": SLEEP,
+           "DO_TOKEN": "fake", "DROPLET_ID": "1"}
     if resize:
         env["RESIZE_ACTION"] = resize
-    started = time.monotonic()
-    # As the runner runs a step: bash -e, its default shell, from the checkout.
+    # As the runner runs a step: bash -e, its default shell, from the checkout. The timeout
+    # only keeps a broken script from hanging the suite; no assertion reads wall time.
     try:
         run = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c",
                               _step()["run"]], cwd=ROOT, capture_output=True, text=True,
-                             env=env, timeout=BOUND + LIMIT + 10)
+                             env=env, timeout=120)
         status, stdout = run.returncode, run.stdout
     except subprocess.TimeoutExpired as exc:
         status, stdout = "killed", (exc.stdout or b"").decode()
-    after = json.loads(state_file.read_text())
-    return {"status": status, "took": time.monotonic() - started,
-            "last": (stdout.strip().splitlines() or [""])[-1], "after": after}
+    world = WORLDS[case]
+    return {"status": status, "last": (stdout.strip().splitlines() or [""])[-1],
+            "after": world.state, "clock": world.clock + world.pending,
+            "longest": world.longest}
 
 
 @pytest.fixture(scope="module")
-def runs(tmp_path_factory) -> dict:
-    root = tmp_path_factory.mktemp("power-on")
-    with ThreadPoolExecutor(max_workers=len(CASES)) as pool:
-        futures = {name: pool.submit(_run, root / str(i), state, resize)
-                   for i, (name, (state, resize, *_)) in enumerate(CASES.items())}
-        return {name: future.result() for name, future in futures.items()}
+def runs() -> dict:
+    server = Server(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        for i, (state, *_) in enumerate(CASES.values()):
+            WORLDS[str(i)] = World(state)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futures = {name: pool.submit(_run, server.server_address[1], str(i), resize)
+                       for i, (name, (_, resize, *_)) in enumerate(CASES.items())}
+            return {name: future.result() for name, future in futures.items()}
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 @pytest.mark.parametrize("name", CASES)
@@ -268,8 +327,13 @@ def test_power_on_case(runs: dict, name: str) -> None:
         assert "MANUAL RECOVERY NEEDED" in run["last"], run
     if most_reads is not None:
         assert after.get("droplet_reads", 0) <= most_reads, run
-    # Every run, refused or not, ends within the bound and one request's limit, and a bit.
-    assert run["took"] <= BOUND + LIMIT + 2, run
+    # On the clock: no request runs past 30 s, and every run, refused or not, ends within
+    # the 30 minutes, its last round's three requests and a pause.
+    assert run["longest"] <= LIMIT, run
+    assert run["clock"] <= BOUND + 3 * LIMIT + 10, run
+    if BOUNDED in want_line:
+        # It waited the whole bound (a few seconds of a round's own real time aside).
+        assert run["clock"] >= BOUND - 10, run
 
 
 def test_workflow_powers_on_always_from_the_checkout() -> None:

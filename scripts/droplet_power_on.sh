@@ -7,16 +7,13 @@ set +e -uo pipefail
 # the machine off: an outage with no automatic recovery is far worse than a resize that simply
 # did not happen.
 #
-# Reads DO_TOKEN, DROPLET_ID and, from the resize step, RESIZE_ACTION. The two bounds below
-# are 30 minutes and 30 s; only the test sets them, to shrink them.
-deadline_seconds="${POWER_ON_SECONDS:-1800}"
-request_seconds="${REQUEST_SECONDS:-30}"
+# Reads DO_TOKEN, DROPLET_ID and, from the resize step, RESIZE_ACTION.
 api="https://api.digitalocean.com/v2/droplets/${DROPLET_ID}"
 recover() { echo "::error::$1 — MANUAL RECOVERY NEEDED"; exit 1; }
 # One request: its body in $body, its HTTP status in $code (000: none came back).
 request() {
   local out
-  out=$(curl -sS --connect-timeout 10 --max-time "$request_seconds" -w '\n%{http_code}' \
+  out=$(curl -sS --connect-timeout 10 --max-time 30 -w '\n%{http_code}' \
           -H "Authorization: Bearer $DO_TOKEN" \
           -H "Content-Type: application/json" "$@") || out=$'\n000'
   code="${out##*$'\n'}"
@@ -46,7 +43,7 @@ fetch() {
 # 30 minutes by the clock (the resize's own bound, since a timed-out resize may still be
 # running), not a count of rounds: each request is bounded (30 s), and a pause never runs past
 # the deadline, so the refusal below always prints.
-deadline=$((SECONDS + deadline_seconds))
+deadline=$((SECONDS + 1800))
 pause() {
   local left=$((deadline - SECONDS))
   if [ "$left" -gt 10 ]; then left=10; fi

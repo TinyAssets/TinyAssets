@@ -157,9 +157,10 @@ with no message, the step dies, and the Droplet stays off. The status loop and i
   The resize request keeps no wait of its own. If it is refused, the step fails with curl's
   message, and the power-on step after it brings the Droplet back.
 - The step is `bash scripts/droplet_power_on.sh`, no longer inline (review of 1698a0190).
-  Its body moved unchanged, but for two bounds read from the environment with the same
-  defaults: `POWER_ON_SECONDS` (1800) and `REQUEST_SECONDS` (curl's `--max-time`, 30). Only
-  the test sets them. The other steps' waits stay inline: they share none of its helpers.
+  Its body moved unchanged, its 30 minutes and 30 s written in it. A first version read both
+  from the environment, which only the test set, a binding for a test alone; the test now
+  supplies time instead, on a fake clock (review of 7df611dd). The other steps' waits stay
+  inline: they share none of its helpers.
   - The job checks out first, before the shutdown, so the script is there whenever the
     Droplet can be off. A failed checkout stops the job before it shuts anything down.
   - `platform/cutover.json` deletes the script with the old stack, as it does the workflow and
@@ -169,9 +170,18 @@ with no message, the step dies, and the Droplet stays off. The status loop and i
   its text). Before this it was checked locally and never committed, so a later edit could
   have brought back `-e` or dropped `--max-time` with CI still green.
   - It runs the workflow's own step text as the runner runs it (`bash -e`, from the checkout)
-    in real time, against a fake `curl` and a fake `sleep` (0.1 s), with the 30-minute
-    deadline made 4 s and `--max-time` 1 s. Every case runs at once, so the file takes about
-    5 s. It is not on `.github/heavy-test-files.txt`, so the required gate runs it.
+    on a fake clock, with the script's own 30 minutes and 30 s. `curl` and `sleep` are bash
+    functions handed to the step in its environment (`BASH_FUNC_curl%%`), so the script's
+    own words call them. Each asks the test's server, over bash's `/dev/tcp`, as its case.
+    `curl` records how long each request took: its delay or, past the `--max-time` read from
+    its own arguments, that limit, then 000. `sleep N` moves the case's clock by N and the
+    requests' time since the last pause, and sets the script's `SECONDS` to it. `pause` and
+    the loop read `SECONDS` in the script's main shell, so the function moves the clock they
+    read.
+  - No assertion reads wall time, so a loaded runner only slows it. The file takes about 5 s
+    of CPU (the real `jq`, 180 rounds a bound case). Three runs beside `scripts/tests` and
+    four busy loops on four cores (load 6 to 10) passed, in 13 to 19 s. The file is not on
+    `.github/heavy-test-files.txt`, so the required gate runs it.
   - That fake answers 422 to a `power_on` while the Droplet reads locked, the resize runs, or
     another `power_on` runs. Its history, if read, has a next page. Its reads can answer a
     failure once or every time, can be slow (past `--max-time` they end as curl's do, with
@@ -191,15 +201,25 @@ with no message, the step dies, and the Droplet stays off. The status loop and i
     - locked for the whole bound;
     - a resize that never ends;
     - a 200 that is not JSON on every read (refused after the bound, naming the recovery);
-    - a slow failure (0.6 s, then 504) on every read, and a read that hangs every time (cut at
+    - a slow failure (20 s, then 504) on every read, and a read that hangs every time (cut at
       `--max-time`, 000), each refused by the clock, naming the last;
     - a slow failure once and a hang once, each then answering (recovers).
-  - Every run ends within the shrunk bound, one request's limit and 2 s; each refusal's last
-    line holds `MANUAL RECOVERY NEEDED`; the history is never read. One more test holds the
-    wiring: the step runs the script `if: always()`, and the checkout comes first.
+  - On the clock, no request runs past 30 s, and every run ends within 30 minutes, its last
+    round's three requests and a pause; each refused at the bound waited the whole 30
+    minutes. Each refusal's last line holds `MANUAL RECOVERY NEEDED`, and the history is
+    never read. One more test holds the wiring: the step runs the script `if: always()`, and
+    the checkout comes first.
+  - The tests claim `uptime-and-alarms:A Resize Never Leaves The Production Droplet Off
+    Silently`, a requirement this PR adds to `openspec/specs/uptime-and-alarms/spec.md` with
+    four scenarios. "Layered Bounded Host Recovery", claimed first, is the on-box watchdogs'
+    (review of 7df611dd). `openspec/specs/` is the retiring stack's as-built record
+    (`openspec/config.yaml`), not frozen; the cutover deletes it with `tests/` and the
+    workflow. No `docs/commitments.md` row: that table holds the Direction's and the ADRs'
+    commitments, and its proofs must outlast the cutover, which deletes this test.
   - Each mutation of the script fails the committed test (of 22):
-    - the loop by count, not the clock: 8 fail;
+    - the loop by count, not the clock: 2 fail;
     - `request`'s `--max-time` dropped: 2;
+    - `--max-time` 60, not 30: 2;
     - a 000, 429 or 5xx read refused at once: 10;
     - every failed read asked again: 2;
     - the resize's action not waited out: 5;
