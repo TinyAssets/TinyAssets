@@ -1994,7 +1994,7 @@ async function keys(arg = null) {
          h("p", { class: "muted" }, [w`A key does what a connected app may: everything but `,
            w`what needs you signed in here. Turn it off when you no longer use it.`]),
          field(w`Name`, name),
-         field(w`For`, app, w`The AI app this key is for, if any: typically one that connects with a key, as its steps say.`),
+         field(w`For`, app, w`The app this key is for, if any: typically one that uses a key.`),
          action(w`Make the key`, async () => {
            const key = await call("keys", { name: name.value.trim(), scopes: [],
                                             ...app.value === "" ? {} : { app: app.value } });
