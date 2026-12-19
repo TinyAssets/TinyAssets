@@ -10,7 +10,8 @@ the gather could not let go came back over a newer one once its row moved on: th
 keeps the hash of each copy it let go and could not remove (design point 5). Review 6126b
 found that a resume then fetching the owner's version over such a copy failed, unnamed, where
 its folder is read-only: that write now fails the resume naming the session and its folder
-(design point 6), and the device's staging report is held by a test.
+(design point 6), and the device's staging report is held by a test. Review 6126c found a
+copy placed before a refused folder marker: the markers now go first (design point 6).
 
 ## The research, in brief
 
@@ -72,6 +73,18 @@ its folder is read-only: that write now fails the resume naming the session and 
   the session, the path and the code, and saying a resume once the folder is writable puts
   the latest there. The run ends `exit_code: 1` with `ta.runner_error`. What the home took
   before it still has its row moved, and the run's `in/` goes, in a `finally`.
+- **A copy and its folder markers** (review 6126c): `placeIn` writes, beside the copy, the
+  markers its CLI would write claiming the copy's folder id for the run's working folder
+  (`engine.ts` `folderMarks`, each missing one; Gemini's `.project_root` in `tmp/<id>/` and in
+  `history/<id>/`, another folder than the copy's). It wrote the copy first, so a refused
+  marker left the copy placed but not taken: its row unmoved, and the error ("the copy there
+  is not resumed in its place", naming the copy) false. Considered: making "placed" mean the
+  copy and its markers, recording a copy placed before a refused marker as taken; but the
+  resume still fails, and the next resume finds a copy taken with a marker missing, which
+  `folderMarks` writes then anyway. Chosen: the markers first, then the copy, the error
+  naming the path refused. A refusal then places no copy, so nothing is half done. A marker
+  written before a refused copy claims for the id only the folder the registry or the
+  copy's own markers already give it (`folderId`, `ownerRel`), what the copy's placing would.
 - **Market leaders** (read 2026-12-19): Syncthing records a failed deletion as that item's pull
   error (`newPullError(file.Name, fmt.Errorf("delete dir: %w", err))`), kept a path at a time
   (`tempPullErrors`), syncs the rest and tries it again at the next pull [ST1]; git's
@@ -152,7 +165,9 @@ its folder is read-only: that write now fails the resume naming the session and 
    resumed in its place and that a resume once the folder is writable puts the latest there;
    no mode is changed. The run ends `exit_code: 1` with `ta.runner_error`, as a resume of two
    copies holding changes of their own does. `storeResume` removes the run's `in/` and moves
-   the rows of what its home took before the failure in a `finally`.
+   the rows of what its home took before the failure in a `finally`. The copy's folder
+   markers are written before it, so a refused write, a marker's or the copy's, places no
+   copy, and the error names the path refused (review 6126c).
 7. **Cut** (owed below): a sync write a run's read-only folder refuses in the workspace
    (`fetchInto`'s `safeStream`, `theirs`' `safeDirs`) still throws. Its design is its own: what
    the row says so sync-out takes the owner's file once it can, without sending the place's
@@ -184,7 +199,10 @@ its folder is read-only: that write now fails the resume naming the session and 
   left copy fails while its folder is read-only, naming the session and the copy, the copy as
   it was, the run's `in/` gone, and the session's file it put in its own writable folder
   before the failure reported taken (review 6126b); its folder writable again, it fetches the
-  owner's version over it.
+  owner's version over it. A Gemini session (review 6126c), the home's registry giving the
+  working folder its own id, its row marked unread and its `history/<id>/` folder read-only:
+  the resume fails naming that marker, the copy as it was and nothing taken; writable again,
+  the next resume places the copy and both markers, and takes it.
 - `sandbox/runner/runner.test.ts` (root suite, a real sandbox run, its sync agent `ta-sync`): a
   run user's 0555 folder in a folder the owner deleted: the next run ends `exit_code: 0`, the
   event names the folder, the folder keeps its mode, and the synced file beside it goes. The
@@ -200,7 +218,11 @@ its folder is read-only: that write now fails the resume naming the session and 
   told at the resume and again at the run's staging (the device's staging report), and the
   run's turn moves the row on; a vendor-login run then resumes it: it ends `exit_code: 1`, its
   `ta.runner_error` naming the session and the copy, which stays as it was and is not
-  resumed; once writable, the next resume recalls the newer version and sends its turn.
+  resumed; once writable, the next resume recalls the newer version and sends its turn. A
+  synced session the owner's files then hold newer (its row only marked unread, review
+  6126c), its vendor-home folder so: its resume fetches the newer version over the copy, fails
+  naming the session and the copy, which stays as it was; once writable, the next resume
+  recalls the newer version.
 - `doors/guards/app-words.test.ts`: the words; an event not of its shape shown as it came; what
   the VM wrote never in the words.
 
@@ -246,10 +268,12 @@ mutation, then the tests that failed):
   reason for its survival was false: a device's staging takes both of its engine's homes for
   every owed session (`run.ts` `#stage`), so `gather`'s copy left in the other home is told
   again there (review 6126b).
-- a resume's refused write thrown as it came (`placeIn`): the core's row-moved-on test, the
-  device's 6126b test.
+- a resume's refused write thrown as it came (`placeIn`): the core's row-moved-on and Gemini
+  tests, the device's 6126b and marked-unread tests.
 - a failed resume's `took` dropped (`storeResume`): the core's row-moved-on test.
 - a failed resume's run `in/` kept (`storeResume`): the core's row-moved-on test.
+- a session's copy written before its folder markers (`placeIn`): the core's Gemini test.
+- the refusal named as the copy, not the path refused (`placeIn`): the core's Gemini test.
 - the app has no words for it (`view.js`): the words' test.
 
 ## Untangle check
@@ -296,6 +320,13 @@ mutation, then the tests that failed):
   it fails. The workspace's refused write, a different outcome, stays owed with its design.
 - Found (review 6126b): the log's research cited this branch's lines, which each push moves.
   Fixed: it cites functions.
+- Found (review 6126c): design point 4, the research and `storeResume`'s comment said a
+  resume reads a copy left while its row has not moved on, false for a row only marked
+  unread, which `fetchSessions` fetches over too. Fixed: all three state the words' rule,
+  once the owner's files hold a newer version.
+- Found (review 6126c, from `main`'s resume): `placeIn` wrote a copy before its folder
+  markers, so a refused marker left the copy placed and untaken. Fixed: the markers first,
+  the error naming the path refused.
 - The device test's `unremovable` makes a folder its suite's user may not empty by the one
   means that refuses each (a mode for a user, the immutable flag for root): a fact of the
   system, not a special case of the code.
