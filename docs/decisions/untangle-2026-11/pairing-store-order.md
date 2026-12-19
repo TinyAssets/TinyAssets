@@ -12,7 +12,10 @@ The research is `ta-work/untangle/pairing-store-order/research.md`.
 
 - **Where a kept key is written.** `pairing.ts` `#seal` keeps it, from `pair` (awaited) and from
   the link's `online` while it is not yet sealed (not awaited), so two keeps can be in flight:
-  the window shows "Online" before the pair's keep lands. `#forget` forgets it, from Unpair (and
+  the window shows "Online" before the pair's keep lands (corrected by
+  `pairing-seal-refused.md`: `#seal` and the re-seal at `online` are gone; the pairing keeps its
+  device once, before it holds it, so one keep at most is in flight and "Online" follows it).
+  `#forget` forgets it, from Unpair (and
   so a sign-out), the link's `revoked` and a pairing not this account's; `#claimCancelled`
   forgets the helper's (now `#dropped`, any device answered but not held:
   `pairing-seal-refused.md`); the start forgets an unreadable seal before the pairing exists; a

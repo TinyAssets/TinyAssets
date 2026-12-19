@@ -113,8 +113,10 @@ export interface DeviceStore {
 
 /** The keychain's store: the app keeps the key and holds the link. */
 export class KeychainStore implements DeviceStore {
-  readonly notKept = "This computer's keychain did not keep its key, so it was not paired: it " +
-    "may be locked, or its prompt refused. Pair again once it can keep it.";
+  /** Its seal refused, or its file's write or rename failed: `Kept.keep` answers false for both. */
+  readonly notKept = "This computer did not keep its key, so it was not paired: its keychain " +
+    "may be locked or its prompt refused, or its disk refused the write. Pair again once it " +
+    "can keep it.";
   readonly #kept: Kept;
 
   constructor(file: string) {

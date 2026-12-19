@@ -47,9 +47,10 @@ The research is `ta-work/untangle/pairing-seal-refused.research.md`.
 2. **A keep that fails fails the pairing, loudly** (Fact 8), before the device is held, and
    the device is dropped (decision 3). A store that answers it did not keep the key fails the
    pairing in that store's own words (`DeviceStore.notKept`, data, not a branch): the
-   keychain's "This computer's keychain did not keep its key, so it was not paired: it may be
-   locked, or its prompt refused. Pair again once it can keep it." (its seal refused or its
-   write failing: `Kept.keep` answers false and never throws), and the helper's "The protected
+   keychain store's "This computer did not keep its key, so it was not paired: its keychain
+   may be locked or its prompt refused, or its disk refused the write. Pair again once it can
+   keep it." (its seal refused, or its file's write or rename failed: `Kept.keep` answers false
+   for both and never throws; review 6136a), and the helper's "The protected
    copy did not keep this computer's pairing, so it was not paired. Pair again." (the helper
    says it is not paired), so no keychain is blamed where none was asked (review 6136). A keep
    that throws (the helper's connection lost, `HelperGone`) fails it as any failure before the
@@ -153,7 +154,8 @@ Each line below carries a note "corrected by `pairing-seal-refused.md`" saying w
   - The design, "A key the keychain refuses to seal": a refused seal fails the pairing.
   - Left, "A claim answered once and lost": its one case left.
 - `pairing-store-order.md`:
-  - Research, "Where a kept key is written": `#claimCancelled`, now `#dropped`.
+  - Research, "Where a kept key is written": `#seal` and its re-seal at `online` gone, the
+    device kept once before it is held (review 6136a); `#claimCancelled`, now `#dropped`.
   - Decision 3 (review 6136): `#seal` gone.
   - Decision 4, "A cancel" (review 6136): the drop's forget asked before the code goes.
   - Decision 4, "The wait is new": the re-seal's prompt gone.
