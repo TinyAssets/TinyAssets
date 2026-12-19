@@ -125,7 +125,7 @@ import type {
 } from "../../contract/src/owner";
 import { Refusal } from "../../contract/src/refusal";
 
-import { clock } from "./clock";
+import { clock, Deadline } from "./clock";
 import { exported, NOT_EXPORTED } from "./export";
 import type { OwnerStorage } from "./gate";
 import type { Backups } from "./backup";
@@ -264,7 +264,15 @@ type Held = {
 type Step = "pinned" | "wiped" | "index" | "log" | "apply" | "check" | "chunks" | "names"
   | "sweep" | "clear" | "done" | "failed";
 
-/** How long one `restoreStep` call takes new work: its answer is well inside the kit's wait. */
+/**
+ * How long one restore call takes new work: `restoreStep`'s pieces, and `restorePin`'s pass
+ * carrying its fresh generation, which may join a lane's pass under way instead (`LANE_PASS_S`).
+ * The deploy kit waits `WAIT_MS` (`deploy/operator.ts`, 120 s) for each answer: this pass, a
+ * lane's joined and the step each leaves under way fit inside it as budgeted, each step at a
+ * lane's allowance for one outside call (`deploy/guards/operator.test.ts`). The budgets, not
+ * the worst case: a step under way at a pass's end is not cut short, and a burst's puts
+ * carry no bound of their own.
+ */
 const RESTORE_PASS_MS = 30_000;
 /** Logged rows one apply, check or clear unit takes (a base part's are one unit's). */
 const SLICE_ROWS = 500;
@@ -1199,9 +1207,9 @@ export const restoreDoors = Object.freeze({
    */
   async restoreStep(o: RestoreDoorNeeds, door: Door<undefined>): Promise<RestoreAnswer> {
     await o.door(() => door.check());
-    const until = clock() + RESTORE_PASS_MS / 1000;
+    const until = Deadline.afterMs(RESTORE_PASS_MS);
     const source: Bucket = o.env.FILES;
-    while (await piece(o, door, source) && clock() < until) {
+    while (await piece(o, door, source) && !until.passed()) {
       // the next piece
     }
     await o.sync();
@@ -1268,7 +1276,7 @@ export const restoreDoors = Object.freeze({
       }
     });
     if (!await o.door(() => holdOf(o, record(o.storage.sql)!).written)) {
-      await o.backups.run(clock(), clock() * 1000 + RESTORE_PASS_MS);
+      await o.backups.run(clock(), Deadline.afterMs(RESTORE_PASS_MS));
     }
     return o.door(() => {
       door.check();
