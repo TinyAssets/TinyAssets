@@ -159,6 +159,11 @@ outbox, and main's harness names `fake-erasures.ts`).
   as `boundSandbox` is the one place it reaches its sandbox.
 - One shape a side: the postmaster parses what it reads (`outboxRead`, `posted`) and the
   owner what it is answered (`postAnswer`), each strictly.
+- Fixed, a hidden link: the doors' test env runs the real owner Worker with every binding its
+  config gives it, the ring among them, but ran no postmaster, so an act posting there waited
+  out `POST_WAIT_MS` (the wire recorder's `package_list` timed out on it). The real postmaster
+  Worker now consumes the ring there as its config says, and the act gets its recipient's
+  answer, as deployed.
 - Fixed, a stale proof: the `postmaster` commitment cited tests of the removed `call`; it now
   cites the queue's.
 - Left, owed: Found 4 and 5 below.
