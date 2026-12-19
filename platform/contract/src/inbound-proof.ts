@@ -18,9 +18,20 @@ import { keyed, object, whole } from "./checks.ts";
 import { sha256 } from "./digest.ts";
 import { Refusal } from "./refusal.ts";
 import { HEX64 } from "./ids.ts";
+import { INBOUND_SECRET_MAX } from "./limits.ts";
 
-const HEADER = /^[a-z0-9][a-z0-9-]{0,127}$/;
-const STAMP = /^[0-9]{1,12}$/;
+/**
+ * A profile's widths, in characters: a header's name, its signature's prefix and its version.
+ * The profile is kept as JSON in its binding's row, whose column the owner's schema holds to
+ * 1,024 characters; two names, a prefix escaped and a version fit it at these widths.
+ */
+export const PROOF_HEADER_MAX = 128;
+export const PREFIX_MAX = 32;
+export const VERSION_MAX = 16;
+const HEADER = new RegExp(`^(?=.{1,${PROOF_HEADER_MAX}}$)[a-z0-9][a-z0-9-]*$`);
+const VERSION = new RegExp(`^[A-Za-z0-9]{1,${VERSION_MAX}}$`);
+/** A timestamp header's digits: the profile's skew of now is its bound. */
+const STAMP = /^[0-9]+$/;
 /** The longest skew a profile may allow: Slack's own five minutes. */
 export const MAX_SKEW_S = 300;
 
@@ -44,7 +55,8 @@ export type Profile = HmacProfile | TokenProfile;
 
 function header(value: unknown): string {
   if (typeof value !== "string" || !HEADER.test(value)) {
-    throw new Refusal("invalid", "a proof header is a lowercase header name");
+    throw new Refusal("invalid", "a proof header is a lowercase header name of 1 to " +
+                      `${PROOF_HEADER_MAX} characters`);
   }
   return value;
 }
@@ -74,11 +86,14 @@ export function profile(value: unknown): Profile {
   if (encoding !== "hex" && encoding !== "base64") {
     throw new Refusal("invalid", "an HMAC profile's encoding is hex or base64");
   }
-  if (typeof prefix !== "string" || prefix.length > 32 || !/^[\x21-\x7e]*$/.test(prefix)) {
-    throw new Refusal("invalid", "an HMAC profile's prefix is at most 32 visible ASCII characters");
+  if (typeof prefix !== "string" || prefix.length > PREFIX_MAX
+      || !/^[\x21-\x7e]*$/.test(prefix)) {
+    throw new Refusal("invalid", `an HMAC profile's prefix is at most ${PREFIX_MAX} visible ` +
+                      "ASCII characters");
   }
-  if (version !== undefined && (typeof version !== "string" || !/^[A-Za-z0-9]{1,16}$/.test(version))) {
-    throw new Refusal("invalid", "an HMAC profile's version is 1 to 16 letters or digits");
+  if (version !== undefined && (typeof version !== "string" || !VERSION.test(version))) {
+    throw new Refusal("invalid", `an HMAC profile's version is 1 to ${VERSION_MAX} letters or ` +
+                      "digits");
   }
   const timed = fields["timestamp_header"] !== undefined;
   if (timed !== (fields["max_skew_seconds"] !== undefined)) {
@@ -112,7 +127,8 @@ export function proves(checked: Profile, headers: Headers, body: Uint8Array,
                        secret: string | null, now: number): boolean {
   if (checked.method === "token") {
     const value = headers[checked.header];
-    if (typeof value !== "string" || value.length > 4096) {
+    // The token is the owner's proof secret, as wide as an HMAC's key may be.
+    if (typeof value !== "string" || value.length > INBOUND_SECRET_MAX) {
       return false;
     }
     return equal(sha256(value), Buffer.from(checked.digest, "hex"));

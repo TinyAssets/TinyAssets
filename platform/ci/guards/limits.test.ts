@@ -22,10 +22,10 @@
  *   constant or field that only renames another (`archiveBytes: SEGMENT_MIN_BYTES`) is that
  *   one's: tied or listed where that one is, and a row naming it names that one too. A number
  *   spelled only as a literal in a call, a comparison, a parameter's default
- *   (`text(max = 1024)`) or a regular expression's quantifier (`/^[^\p{Cc}]{1,128}$/u`) is no
+ *   (`cut(max = 1024)`) or a regular expression's quantifier (`/^[^\p{Cc}]{1,128}$/u`) is no
  *   finding: the guard reads none of them, mostly shapes, statuses and ids, so a cap among them
- *   is the reviewer's to find until it is named (`limits-guard.md`, Owed,
- *   `untangle/limits-literals`).
+ *   is the reviewer's to find until it is named (`limits-literals.md`, Owed,
+ *   `untangle/limits-literals-guard`).
  * - **A row** of the audit's tables (a line of six cells) ties what its Where cell names: each
  *   code span that is a path sets the file for the names after it (`{a,b}` expanded, each name
  *   then for each file in turn), and each name is resolved in that file, through its imports
@@ -49,7 +49,7 @@
  *   `docs/decisions/` names, in backticks or not (`owedBranches`).
  * - **Every row** ties a number (a constant, field or JSON key path the guard checks); or is
  *   owed, opening its Where cell `a literal, owed its name: ` (`LITERAL_HEAD`), each file the
- *   cell names named in backticks on an unticked owed line of `untangle/limits-literals`; or
+ *   cell names named in backticks on an unticked owed line of `LITERALS`; or
  *   declares its bound no number in our source, opening its Where cell `none in source
  *   (<kind>, <what>): `, a kind of `NONE_IN_SOURCE` with what it names, its Class cell the
  *   class the kind fixes where it fixes one (a vendor's bound is a `vendor limit`). A row that
@@ -63,6 +63,16 @@
  * - **The cutover**: the same check runs on the tree the cutover's manifest leaves, its deletes
  *   and edits made, the audit's anchored edit too, each moved file at its new path, and every
  *   source, config and the audit read through the kit's scoped move rule (`repointed`).
+ * - **Spelled figures** (`spelledFigures`): no refusal's text in Worker and runner source (an
+ *   error's, a `Refusal`'s, a `fail`'s, an answer's `refused`, `why` or `error` field's, or a
+ *   constant's or a function's result one throws) spells, as a literal figure,
+ *   the value of a constant its module defines or reads, directly or through a constant built
+ *   from it (`LIMIT_VALUE`, a pattern of `LIMIT_VALUE_MAX`), a hyphenated unit after it too
+ *   (`32-byte`): a refusal's "1 to 64" beside `LIMIT_VALUE_MAX` reads true only until the
+ *   constant changes, so it is written `${LIMIT_VALUE_MAX}`. Outside it (`limits-literals.md`,
+ *   decision 7, owed to `untangle/limits-literals-guard`): a figure in a converted unit
+ *   (`4 KiB` for 4,096), JSON, a constant read only in another module, and an answer's
+ *   refusal in another field (`{ message: ... }`, an `answer(400, ...)` body's own keys).
  *
  * A finding neither tied nor listed fails, naming its file, line and value; so does a row or an
  * entry naming a constant, field or key its file does not hold, a tied number no marker names,
@@ -348,6 +358,149 @@ function sourceFindings(files: readonly string[], modules: Modules): Finding[] {
   });
 }
 
+/**
+ * A figure a text spells on its own: grouped or not, no part of a word, a name or a number,
+ * a hyphenated unit after it taken (`32-byte`). A width in hex (`64 lowercase hex`) is an
+ * id's or a digest's shape, which its pattern holds (`ids.ts`), no cap's figure.
+ */
+const FIGURE_IN_TEXT =
+  /(?<![\w.,-])(?:\d{1,3}(?:,\d{3})+|\d+)(?!\w|-\d|[.,]\d|[\s-]+(?:lowercase\s+)?hex\b)/g;
+/** A constant's name, as the source spells one (`TEXT_MAX`, `LIMITS.most`). */
+const CONSTANT_NAME = /^[A-Z][A-Z0-9_]*$/;
+/** What makes a refusal of its text: an error (`new Refusal`, `new Error`) or a `fail`. */
+const REFUSER = /(?:^|\.)(?:\w*Error|Refusal|fail)$/;
+
+/** The refusing call or construction `at` is, or null (`new Refusal(...)`, `check.fail(...)`). */
+const refuser = (at: ts.Node): ts.CallExpression | ts.NewExpression | null =>
+  (ts.isNewExpression(at) || ts.isCallExpression(at)) && REFUSER.test(at.expression.getText())
+    ? at : null;
+
+/** The fields an answer carries its refusal in (`{ refused: "..." }`, `{ error: "..." }`). */
+const REFUSAL_FIELDS: ReadonlySet<string> = new Set(["refused", "why", "error"]);
+
+/** The name a function is called by: its declaration's, or the constant's it is the value of. */
+function calledBy(at: ts.SignatureDeclaration): string | null {
+  const name = at.name ?? (ts.isVariableDeclaration(at.parent) ? at.parent.name : undefined);
+  return name !== undefined && ts.isIdentifier(name) ? name.text : null;
+}
+
+/**
+ * Whether `node` is (part of) a refusal's text, as a whole and not an argument of another call
+ * within it (`const done = spawnSync(...)`, its `done.stderr` refused): an argument of what
+ * `REFUSER` names, within its statement; the value of a field an answer refuses in
+ * (`REFUSAL_FIELDS`); or the value of a constant, or what a function returns, that a refusal
+ * names (`named`, each name a refusal's argument holds: `throw new Error(said(w))`). A query's
+ * or a command's text (`LIMIT 3`, `2>&1`) is none.
+ */
+function refusal(node: ts.Node, named: ReadonlySet<string>): boolean {
+  let whole = true;
+  let returned = false;
+  for (let at = node.parent; at !== undefined && !ts.isSourceFile(at); at = at.parent) {
+    const by = refuser(at);
+    if (by !== null && (by.arguments ?? []).some((each) => each.pos <= node.pos
+                                                           && node.end <= each.end)) {
+      return true;
+    }
+    whole &&= !ts.isCallExpression(at) && !ts.isNewExpression(at);
+    if (ts.isPropertyAssignment(at) && ts.isIdentifier(at.name)
+        && REFUSAL_FIELDS.has(at.name.text) && whole) {
+      return true;
+    }
+    if (ts.isVariableDeclaration(at) && ts.isIdentifier(at.name)) {
+      return whole && named.has(at.name.text);
+    }
+    returned ||= ts.isReturnStatement(at) && whole;
+    if (ts.isFunctionLike(at)) {
+      const body = ts.isArrowFunction(at) && !ts.isBlock(at.body) && whole;
+      const name = calledBy(at);
+      return (body || returned) && name !== null && named.has(name);
+    }
+    if (ts.isStatement(at) && !returned) {
+      return false;
+    }
+  }
+  return false;
+}
+
+/** Each name an argument of a refusal in `source` holds: the constants its text may be. */
+function refusalNames(source: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  const visit = (node: ts.Node, within: boolean): void => {
+    if (within && ts.isIdentifier(node)) {
+      names.add(node.text);
+    }
+    const by = refuser(node);
+    ts.forEachChild(node, (child) =>
+      visit(child, within || (by !== null && child !== by.expression)));
+  };
+  visit(source, false);
+  return names;
+}
+
+/**
+ * Each text in `files` that spells, as a literal figure, the value of a constant its module
+ * defines or reads (`fail("1 to 128 characters")` in the module of `TEXT_MAX`): a copy of the
+ * number that reads true only until the constant changes. A constant built from another
+ * (`LIMIT_VALUE`, a pattern of `LIMIT_VALUE_MAX`) reads that one. A pattern's source
+ * (`new RegExp`'s) is no message, and 0 and 1, the ends every range starts from, are no figure
+ * of a cap. Outside it: a figure in another unit (`4 KiB` for 4,096), JSON, a constant only
+ * another module reads, and an answer's refusal in a field `REFUSAL_FIELDS` does not name
+ * (`limits-literals.md`, decision 7).
+ */
+function spelledFigures(files: readonly string[], modules: Modules): string[] {
+  return [...files].sort().flatMap((file) => {
+    const module = modules.module(file)!;
+    const values = new Map<number, string>();
+    const seen = new Set<string>();
+    /** The constants `node`, in `at`, names, by value: directly, or those it is built from. */
+    const reads = (at: string, node: ts.Node): void => {
+      const head = ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)
+        ? node.expression : node;
+      if ((ts.isIdentifier(node) || ts.isPropertyAccessExpression(node))
+          && ts.isIdentifier(head) && CONSTANT_NAME.test(head.text)) {
+        const name = node.getText();
+        const value = modules.value(at, node as ts.Expression);
+        const built = value === undefined && ts.isIdentifier(node)
+          ? modules.defined(at, node.text) : null;
+        if (value !== undefined && value > 1 && !values.has(value)) {
+          values.set(value, name);
+        } else if (built !== null && !seen.has(`${built[0]} ${name}`)) {
+          seen.add(`${built[0]} ${name}`);
+          reads(built[0], built[1]);
+        }
+      }
+      ts.forEachChild(node, (child) => reads(at, child));
+    };
+    reads(file, module.source);
+    const named = refusalNames(module.source);
+    const out: string[] = [];
+    const visit = (node: ts.Node): void => {
+      if (ts.isNewExpression(node) && node.expression.getText(module.source) === "RegExp") {
+        return;
+      }
+      const texts = ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)
+        ? [node.text] : ts.isTemplateExpression(node)
+          ? [node.head.text, ...node.templateSpans.map((span) => span.literal.text)] : [];
+      if (texts.length > 0 && refusal(node, named)) {
+        for (const text of texts) {
+          for (const match of text.matchAll(FIGURE_IN_TEXT)) {
+            const name = values.get(Number(match[0].replaceAll(",", "")));
+            if (name !== undefined) {
+              const line = module.source.getLineAndCharacterOfPosition(
+                node.getStart(module.source)).line + 1;
+              out.push(`${file}:${line}: a text spells ${match[0]}, ${name}'s figure, which ` +
+                       `its module reads: write it as \${${name}}`);
+            }
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(module.source);
+    return out;
+  });
+}
+
 /** Whether `expression` is a value that is plainly no number: null, a boolean, a string. */
 function plain(expression: ts.Expression): boolean {
   const at = bare(expression);
@@ -517,7 +670,7 @@ const NONE_DECLARED = /^none in source \(([a-z]+), ([^()]*[^\s()][^()]*)\): \S/;
  * `LITERALS` names each file the cell names.
  */
 const LITERAL_HEAD = /^a literal, owed its name: /;
-const LITERALS = "untangle/limits-literals";
+const LITERALS = "untangle/limits-literals-rest";
 
 /** A code span that is a path: a file a row's names are in. */
 const PATH = /^[\w.{},-]+(?:\/[\w.{},-]+)*\.(?:[cm]?[jt]sx?|jsonc?|toml|py|md)$/;
@@ -1019,6 +1172,57 @@ const fromDisk: Read = (file) => {
 };
 
 describe("the limits guard", () => {
+  it("finds no text in Worker and runner source spelling a constant its module reads",
+     () => {
+    const files = sources();
+    const modules = new Modules((file) => files.get(file) ?? fromDisk(file));
+    expect(spelledFigures([...files.keys()], modules)).toEqual([]);
+  });
+
+  it("finds a constant's figure copied into a refusal's text in the module that reads it, " +
+     "directly, through a pattern built from it, a constant or a function's result it throws, " +
+     "or an answer's refused field, and nothing else", () => {
+    const files = new Map([
+      ["w/src/limits.ts", "export const WIDE_MAX = 4_096;\n"],
+      ["w/src/a.ts", [
+        "import { WIDE_MAX } from './limits';",
+        "const NAME_MAX = 128;",
+        "const NAME = new RegExp(`^.{1,${NAME_MAX}}$`);",
+        "const SAID = 'a name is 1 to 128 code points';",
+        "export function wide(v: string) {",
+        "  if (v.length > WIDE_MAX) { throw new Error('at most 4,096 bytes, sha256 of 64-hex'); }",
+        "}",
+        "export function named(v: string) {",
+        "  if (!NAME.test(v)) { throw new Error(`a name is 1 to 128 ${'x'}`); }",
+        "}",
+        "export function told(v: string) {",
+        "  if (v.length > WIDE_MAX) { throw new Error(`at most ${WIDE_MAX} bytes, 1 or 4097`); }",
+        "}",
+        "export function nested(v: string[]) {",
+        "  v.forEach((each) => { if (!each) { check.fail('a key is a 128-byte name'); } });",
+        "  throw new Error(SAID);",
+        "}",
+        "export function other(v: string) { return v.length > 2 ? 'past 128 or 4096' : v; }",
+        "export const query = 'SELECT name FROM t LIMIT 128';",
+        "const done = spawn('mount', ['hidepid=128']); throw new Error(`${done.err}`);",
+        "const said = (w: string) => `${w} is at most 128`; throw new Error(said('x'));",
+        "function told(w: string) { if (w) { return 'at most 128 here'; } return w; }",
+        "throw new Error(told('y'));",
+        "export const answer = { refused: 'a name past 128', count: 'name 128 rows' };",
+        "const shown = (w: string) => `${w} shows 128`; console.log(shown('z'));",
+      ].join("\n")],
+    ]);
+    const modules = new Modules((file) => files.get(file) ?? null);
+    const spelled = (line: number, figure: string, name: string) => `w/src/a.ts:${line}: a ` +
+      `text spells ${figure}, ${name}'s figure, which its module reads: write it as \${${name}}`;
+    expect(spelledFigures(["w/src/a.ts"], modules)).toEqual([
+      spelled(4, "128", "NAME_MAX"), spelled(6, "4,096", "WIDE_MAX"),
+      spelled(9, "128", "NAME_MAX"), spelled(15, "128", "NAME_MAX"),
+      spelled(21, "128", "NAME_MAX"), spelled(22, "128", "NAME_MAX"),
+      spelled(24, "128", "NAME_MAX"),
+    ]);
+  });
+
   it("ties every number in Worker and runner source to limits-audit.md, as a cap or no cap",
      () => {
     const decisions = [...treeFiles(["docs/decisions"])]
@@ -1372,16 +1576,16 @@ describe("the limits guard", () => {
       row("none in source (measured, on a template): a disk", "14 GiB", "vendor limit"),
       row("a literal, owed its name: `owner/src/gone.ts` in `fitted`", "64"),
     ], []);
-    const owed = new Map([["untangle/limits-literals",
+    const owed = new Map([["untangle/limits-literals-rest",
                            new Set(["owner/src/m.ts", "owner/src/gone.ts"])]]);
     const at = (line: number) => `${AUDIT_PATH}:${line}`;
     const tiesNone = (line: number) => `${at(line)}: ties no number: name its constant or key ` +
       "path, or declare \"a literal, owed its name: \" (its file on the " +
-      "untangle/limits-literals owed line) or \"none in source (<kind>, <what>): \"";
+      "untangle/limits-literals-rest owed line) or \"none in source (<kind>, <what>): \"";
     const misread = (line: number) => `${at(line)}: its declaration reads no "none in source ` +
       "(<kind>, <what>): \", a kind of vendor, measured, standard, behaviour";
     const unowed = (line: number, file: string) => `${at(line)}: declares a literal owed its ` +
-      `name, but the untangle/limits-literals owed line names no ${file}`;
+      `name, but the untangle/limits-literals-rest owed line names no ${file}`;
     expect(check(owned, new Map(), text, () => null, new Map(), owed)
       .filter((each) => each.startsWith(AUDIT_PATH))).toEqual([
       // A file that is none, the owed line not naming it either; a row naming only a method; a
