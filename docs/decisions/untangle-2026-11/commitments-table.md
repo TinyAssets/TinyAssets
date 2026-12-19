@@ -80,7 +80,8 @@ the runner refuse on the table, `rules.ts` and the manifest too (`window-owed-ch
 2. **What is not a row**, and why, is in the table's header: Direction 1's measure and
    Direction 7's listings, which the founder put after the cutover (shortfall 4, "the cutover's
    bar is that the shapes exist"), and the cutover itself.
-3. **46 rows: 1 `proven`, 38 `proven-by-test-only`, 7 `owed`** (as of
+3. **46 rows: 1 `proven`, 39 `proven-by-test-only`, 6 `owed`** (as of
+   `untangle/custom-source-run`, which proved `custom-source` by test, after
    `untangle/unbound-doors`, which proved `postmaster` by test, after
    `untangle/deploy-splits`, which proved `gradual` by test, after
    `untangle/place-app-overrides`, which proved `place-overrides` by test; `untangle/place-app-2`
@@ -94,7 +95,7 @@ the runner refuse on the table, `rules.ts` and the manifest too (`window-owed-ch
      (`doors`); `sandbox-template.yml` pair run 49073124450 (2026-12-13, recorded by #6066 in
      `passed.json`) shows every route probe's MCP answer, not a full run on each CLI
      (`engines`). Each names that run and the live check it still owes.
-   - `owed`: `packages`, `custom-source`, `limits`, `app-serving`, `place-copilot`,
+   - `owed`: `packages`, `limits`, `app-serving`, `place-copilot`,
      `place-desktop`, `place-limit`. Each names its branch, and each was
      already a `tasks.md` line or an owed line of its own log. `no-model-call` was owed too,
      opened by this PR after review 6318432475 because its one test held the gateway's door

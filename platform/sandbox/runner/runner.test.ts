@@ -33,6 +33,8 @@ import { HEARTBEAT_MS, LEASE_TTL_S } from "../../contract/src/limits";
 import { readEvent } from "../../contract/src/run-events";
 import { AUTOMATON_STATES, LIST_BYTES } from "../../contract/src/sync-ignore";
 import { sha256Hex } from "../../contract/src/digest";
+import type { ModelRecord } from "../../contract/src/model-record";
+import { DECLARED_PROVIDER } from "../../contract/src/egress-scope";
 import { AGENTS_DIR } from "../../contract/src/paths";
 
 import { DECIDE_ENV } from "./core/decide";
@@ -589,7 +591,8 @@ function pureStart(engine: string, over: Partial<StartDoc> = {}): StartDoc {
     [{ connection, provider: "openai",
        egress: { apis: [{ api: "x", base_url: "https://api.example/v1", meter: null }],
                  endpoints: [] } }],
-    () => "4".repeat(32), { ...made, run: PURE_RUN, secret: PURE_SECRET, connection, api: "x" });
+    () => "4".repeat(32),
+    { ...made, run: PURE_RUN, secret: PURE_SECRET, connection, api: "x", model_record: null });
   return { run: PURE_RUN, agent: "main", conversation: `cv_${"c".repeat(32)}`, engine,
            credential, model: "model-1", fallbacks: [], session_id: null, session_moved: false,
            prompt: "p",
@@ -1792,16 +1795,24 @@ describe("an API-key run's base URL", () => {
   const SECRET = "2".repeat(64);
   const CONNECTION = `c${"3".repeat(24)}`;
 
+  /** The record of the model a key run is given, as its connection keeps it. */
+  const MODEL_RECORD = Object.freeze({
+    id: "model-1", name: "Model 1", reasoning: false, input: ["text" as const],
+    contextWindow: 64000, maxTokens: 4096,
+    cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } });
+
   /** A key run's start for `engine` on `provider`, its environment as the owner makes it. */
   function keyStart(engine: string, provider: string, credential: "api_key"
-                    | "vendor_login" = "api_key"): StartDoc {
+                    | "vendor_login" = "api_key", model: ModelRecord = MODEL_RECORD):
+      StartDoc {
     const made = runEnv(sources, engine, credential);
     const keyed = credential === "vendor_login" ? {} : sandboxEnv(
       [{ connection: CONNECTION, provider,
          egress: { apis: [{ api: "x", base_url: "https://api.example/v1", meter: null }],
                    endpoints: [] } }],
       () => "4".repeat(32), { ...made, run: RUN, secret: SECRET, api: "x",
-                              connection: credential === "api_key" ? CONNECTION : null });
+                              connection: credential === "api_key" ? CONNECTION : null,
+                              model_record: credential === "api_key" ? model : null });
     return { run: RUN, agent: "main", conversation: `cv_${"c".repeat(32)}`, engine, credential,
              model: "model-1", fallbacks: [], session_id: null, session_moved: false,
              prompt: "p", unattended: false,
@@ -1844,6 +1855,24 @@ describe("an API-key run's base URL", () => {
       expect(overrides(provider, list), provider)
         .toEqual({ "free/m-1:free": { samplingParams: {} } });
     }
+  });
+
+  it("writes pi a declared endpoint as a provider of its own: the key by the run's variable, " +
+     "and the model's record as the connection keeps it with the API it speaks; a provider pi " +
+     "ships gets neither", () => {
+    const providerOf = (provider: string, model: ModelRecord = MODEL_RECORD) =>
+      (JSON.parse(call(keyStart("pi", provider, "api_key", model))
+        .files.get("/h/.pi/agent/models.json")!) as {
+          providers: Record<string, unknown> }).providers[provider];
+    const door = `${EGRESS_ORIGIN}/r/${RUN}/${SECRET}/c/${CONNECTION}/v1`;
+    const overrides = { "model-1": { samplingParams: {} } };
+    expect(providerOf("custom")).toEqual({
+      baseUrl: door, apiKey: "$CUSTOM_API_KEY", models: [{ ...MODEL_RECORD, api: "x" }],
+      modelOverrides: overrides });
+    expect(providerOf("openai")).toEqual({ baseUrl: door, modelOverrides: overrides });
+    // The owner wrote its name: text that reads as a placeholder reaches pi as written.
+    const named = { ...MODEL_RECORD, name: "Model {prompt} {zzz}" };
+    expect(providerOf("custom", named)).toMatchObject({ models: [{ ...named, api: "x" }] });
   });
 
   it("hands every key record's CLI the door in its declared channel", () => {
@@ -1900,6 +1929,12 @@ describe("the route probe", () => {
     expect(ROUTE_STEPS.length).toBeGreaterThan(0);
     for (const [, engine, provider, api, model] of ROUTE_STEPS) {
       const what = `${engine} ${provider} ${api} ${model}`;
+      if (provider === DECLARED_PROVIDER) {
+        // A declared key's step: the probe's own endpoint, as an owner declares one, its one
+        // model on its one API.
+        expect([api, model], what).toEqual(["openai-completions", "probe-model"]);
+        continue;
+      }
       const record = records.find((each) => each.upstream?.provider === provider
         && each.connect.includes("api_key") && (each.engines ?? []).includes(engine!));
       const onApi = catalog.provider(provider!)!.getModels().filter((listed) =>
