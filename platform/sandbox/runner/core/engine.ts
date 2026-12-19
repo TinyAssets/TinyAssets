@@ -558,8 +558,8 @@ export function invocation(record: Served, start: StartDoc,
     ...(hooks!.each === undefined ? [] : carried.map((event) => fill(hooks!.each!, {
       ...dispatchValues, event, native: hooks!.events[event],
       on_failure: HOOK_EVENTS[event].block ? "block" : "continue" }, quoted(hookPath!))))];
-  // The record's files, the credential's, then the MCP servers and their file's template: the
-  // one list the record check holds a device's fence to (`runFiles`).
+  // The record's files, the credential's, the key provider's, then the MCP servers and their
+  // file's template: the one list the record check holds a device's fence to (`runFiles`).
   for (const file of runFiles(cli, place, start.credential, key?.provider ?? null)) {
     if (file.template === null) {
       put(fill(file.path, values), JSON.stringify(serversFile(mcp, servers)));
