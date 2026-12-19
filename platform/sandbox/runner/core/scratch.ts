@@ -21,8 +21,8 @@ import type { EnginePlace } from "../../../contract/src/sandbox";
 
 // Spelled with its `.ts`: the desktop's scripts load the core in Node as it is
 // (`desktop/guards/node.test.ts`).
-import { listed, remove, sweepAside } from "./fsafe.ts";
-import { type Layout, scratchOf } from "./layout.ts";
+import { listed, removeWithin, sweepAside } from "./fsafe.ts";
+import { type Layout, runnerOnly, scratchOf } from "./layout.ts";
 
 /**
  * The free share of the disk below which old scratch is let go before a run: a tenth. A
@@ -119,7 +119,8 @@ export interface ScratchCleared {
  */
 export function pruneScratch(layout: Layout, index: ScratchIndex, now: number,
                              live: ReadonlySet<string>): ScratchCleared | null {
-  sweepAside(layout.scratch);
+  const area = runnerOnly(layout, "scratch");
+  sweepAside(area);
   const agents = listed(layout.scratch);
   for (const agent of agents) {
     if (index.used[agent] === undefined || live.has(agent)) {
@@ -144,7 +145,7 @@ export function pruneScratch(layout: Layout, index: ScratchIndex, now: number,
       break;
     }
     try {
-      remove(scratchOf(layout, agent));
+      removeWithin(area, scratchOf(layout, agent));
     } catch (error) {
       // Its folder holds what its user may not remove (another's files): told, its error in
       // the log, and the agent marked used, so the next agent's goes and the next run is not

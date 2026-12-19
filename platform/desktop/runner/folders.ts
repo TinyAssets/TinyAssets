@@ -38,9 +38,9 @@ export interface OwnPaths {
  * TinyAssets' own folders of the runner at `layout`, which no grant may be, lie in or hold: its
  * data folder (its runs' homes, its state, the engines installed there), its cache folder
  * (every agent's scratch), and with them each folder a tree is moved aside in to be removed
- * (`layout.homes`, `layout.scratch`; `core/fsafe.ts` `remove`), and what every engine's command
- * reads (`layout.ts` `engineReads`). Each run judges its grants by these; the window by these
- * and the app's own (`app/folders.ts` `appOwnPaths`).
+ * (`layout.homes`, `layout.scratch`; `core/fsafe.ts` `removeWithin`), and what every engine's
+ * command reads (`layout.ts` `engineReads`). Each run judges its grants by these; the window by
+ * these and the app's own (`app/folders.ts` `appOwnPaths`).
  */
 export function runnerOwn(layout: DeviceLayout): string[] {
   return [layout.root, dirname(layout.scratch), ...engineReads(layout)];

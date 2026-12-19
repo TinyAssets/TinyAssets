@@ -196,7 +196,8 @@ The full notes, with their probes, were the builder's; what decides the build is
   pathname Unix socket is not held at all, and below ABI 6 nor an abstract one; a seccomp
   filter on socket families closes both at every ABI (probed on kernel 6.18, ABI 7). Node has
   no Landlock, seccomp or `prctl`, so a static C launcher applies them before `exec`; its
-  floor is ABI 3 (Debian 12's stock kernel is refused). That is `untangle/device-confine-linux`.
+  floor is ABI 6, Linux 6.12, for its signal scope (Owed: Debian 12's stock kernel and
+  Ubuntu 24.04's GA kernel are refused). That is `untangle/device-confine-linux`.
 - **The network (the coordinator's option A).** Making the forwarder a run's only socket means
   routing all its IP through it, which changes ADR-040 decision 8's "a device run's other
   network traffic is the user's own machine's". So IP stays the user's own, and local IPC is
@@ -417,21 +418,33 @@ under the device's own profile (`device-signin-macos-store.md` Owed).
 
 - [ ] Linux: the `ta-confine` launcher (Landlock and seccomp, static, x64 and arm64), its
   build and pin, its ABI floor and reasons (`untangle/device-confine-linux`).
-- [ ] Linux: before it takes runs, its own answer to `core/fsafe.ts` `remove`'s move aside
-  (`untangle/device-confine-linux`, review 6102b), which holds only under a confinement that matches
-  paths (Seatbelt): Landlock keys a rule to a file hierarchy, and a moved tree keeps its root, so a
-  CLI a stopped runner left could still swap a folder in `.going-…/tree` while the runner walks it
-  (review 6102b). The answer named here, the simplest that is closed: no process of a run outlives
-  its launcher. The launcher makes itself the run's child subreaper (`PR_SET_CHILD_SUBREAPER`, Linux
-  3.4: an orphan "will be reparented to the nearest still living ancestor subreaper", so a double
-  fork or `setsid` escapes to no one else), and exits only once it has no child left, killing what
-  remains when its CLI ends; its CLI's record names the launcher, so `busyAgents` keeps the agent
-  and `reclaimHomes` the home while any process of the run lives, and nothing walks a tree a process
-  of a run can still write. Weighed and not taken: a run in its own PID namespace (closed by the
-  kernel, but it needs unprivileged user namespaces, which Ubuntu 24.04 restricts by default,
-  `apparmor_restrict_unprivileged_userns`), its own cgroup killed whole (`cgroup.kill`: it needs a
-  delegated cgroup, systemd's user manager, not on every Linux), and a rule refusing `.going-` trees
-  (Landlock's rules only grant: none takes back what the scratch's own rule gives beneath it).
+- [ ] Linux: before it takes runs, its own answer to `core/fsafe.ts` `removeWithin`'s move aside
+  (`untangle/device-confine-linux`, reviews 6102b and 6102c), which holds only under a confinement
+  that matches paths (Seatbelt): Landlock keys a rule to a file hierarchy, and a moved tree keeps
+  its root, so a process of a run a stopped runner left could still swap a folder in
+  `.going-…/tree` while the runner walks it. The answer, closed: no tree is walked while a process
+  of its run may live. (1) The launcher makes itself the run's child subreaper
+  (`PR_SET_CHILD_SUBREAPER`, Linux 3.4: an orphan "will be reparented to the nearest still living
+  ancestor subreaper", so a double fork or `setsid` comes back to it), waits for every descendant
+  (`waitpid(-1)` until `ECHILD`), and kills what remains when its CLI ends. (2) No process of the
+  run may signal it: the run's Landlock ruleset, applied to the CLI's process after the fork and
+  before `exec`, takes `LANDLOCK_SCOPE_SIGNAL` (ABI 6, Linux 6.12), which refuses `kill`, `tgkill`,
+  `pidfd_send_signal`, and SIGIO or SIGURG through a file's owner, aimed at any process outside the
+  run's domain (the launcher, the runner, the user's own). So the floor is ABI 6: Debian 13 (6.12)
+  and Ubuntu 24.04 on its HWE kernel (6.14, 6.17) run; 24.04's GA kernel (6.8) is refused, as every
+  Linux is today. (3) No process of the run may trace it: Landlock lets a process ptrace only one
+  in its own domain or a nested one (`ptrace_access_check`, every ABI), which holds attach,
+  `/proc/<pid>/mem`, `process_vm_writev` and `pidfd_getfd`. (4) A launcher that dies of anything
+  else (the OOM killer, the user's own kill) is not read as its run gone: its record says so only
+  once it reaped its last process, or after a reboot (`boot_id`), so until then `busyAgents` keeps
+  the agent and `reclaimHomes` the home. Weighed and not taken: a seccomp filter on the signal
+  calls (it sees a pid, a group or a pidfd, never whether the target is in the run),
+  `PR_SET_DUMPABLE` 0 or Yama's `ptrace_scope` (Landlock's rule already refuses; Yama's is the
+  host's), a run in its own PID namespace (closed by the kernel, but it needs unprivileged user
+  namespaces, which Ubuntu 24.04 restricts by default, `apparmor_restrict_unprivileged_userns`),
+  its own cgroup killed whole (`cgroup.kill`: it needs a delegated cgroup, systemd's user manager,
+  not on every Linux), and a rule refusing `.going-` trees (Landlock's rules only grant: none takes
+  back what the scratch's own rule gives beneath it).
 - [ ] Linux: the launcher opens each granted folder (`confine.ts` `Reach.granted`, the
   contract every wrapper keeps) with `O_PATH|O_NOFOLLOW` on every component (`openat2`'s
   `RESOLVE_NO_SYMLINKS`) for its Landlock rule, and refuses a link anywhere in it, so the

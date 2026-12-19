@@ -58,20 +58,24 @@ home has no cleaner.
 9. **One remover, which frees what its user owns** (review 6102, Important): on the device the
    runner is the user, and Go's module cache makes its folders 0555, so `rmSync` was refused an
    entry (`EACCES`), the run failed, and the agent, forgotten only after the removal, stayed
-   first in line. The pruning now removes by `fsafe.ts` `remove`, the core's one way to remove
-   a tree, and `remove`, refused so, gives each directory its user owns its owner's read,
-   write and search, as `go clean -modcache` does, then removes again. Root, the sandbox's
-   runner, is never refused, so nothing changes there; every other removal by `remove` on the
-   device (its homes) gains it.
+   first in line. The pruning now removes by `fsafe.ts` `removeWithin`, which, refused so,
+   gives each directory its user owns its owner's read, write and search, as
+   `go clean -modcache` does, then removes again. Root, the sandbox's runner, is never
+   refused, so nothing changes there. Its one other caller is a home's removal (`session.ts`
+   `dropHome`). Every other removal is `remove`, main's plain `rmSync`, refused loudly: the
+   sync's in the workspace (`sync.ts`), a home before it is made and a staging file
+   (`session.ts`), a run's own folders and records (`desktop/runner/run.ts`, `run-user.ts`)
+   (item 15).
 
    **The tree is moved out of reach before any mode changes** (review 6102a, Important). The
    walk (`writable`) names each directory by its path: Node has no `openat`, and `O_NOFOLLOW`
    refuses a link only as a path's last part. So a process still writing in the tree (a CLI a
    stopped runner left, escaped from its group) could swap a folder on the walk's path for a
    link to the user's own folders, and the runner, unconfined, would make them writable. Now
-   `remove`, refused, first moves the tree into a folder it makes beside it (`.going-<random>`,
-   0700) and walks it only there; one it still cannot remove is moved back, where its owner
-   finds it, and its error thrown. A tree's parent (`layout.scratch`, `layout.homes`) is in no
+   `removeWithin`, refused, first moves the tree into a folder it makes in the folder holding
+   it (`.going-<random>`, 0700) and walks it only there; one it still cannot remove is moved
+   back, where its owner finds it, and its error thrown. That folder (`layout.scratch` or
+   `layout.homes`, typed `RunnerOnly`, item 15) is in no
    run's reach, which holds its home and its agent's scratch, never the folders above them, nor
    any grant (item 13), and the device's Seatbelt matches each access's resolved path
    (`confine.ts` `Reach`), so once moved nothing a run started can change the tree, through a
@@ -83,8 +87,10 @@ home has no cleaner.
    before it prunes), so no confined process there can write a tree; the only processes there
    are an engine's own sign-in commands, unconfined, which already have the user's whole
    reach. Its own answer is owed before it takes runs, named in `device-confine.md` (Owed): the
-   launcher the run's child subreaper, outliving every process of its run [SR1]. The move
-   stays in the tree's parent, so on its filesystem: a holding
+   launcher the run's child subreaper [SR1], which no process of its run may signal or trace
+   (Landlock's signal scope, ABI 6, and its ptrace rule) [LL2], and a run read gone only once
+   its launcher reaped every process of it. The move
+   stays in that folder, so on its filesystem: a holding
    folder in the place's state would not be (the sandbox's `/scratch` and `/var/lib/ta`, or
    XDG's cache and data homes, may be different disks). An agent's name never starts with a dot
    (`AGENT_ID`), so a holding folder is never an agent's. Weighed and not taken: a walk by
@@ -125,14 +131,29 @@ home has no cleaner.
 14. **A tree left aside is swept, and never read as an agent's or a run's** (review 6102b): a
     crash between the move and the removal, or a move back refused, left `.going-…`, which the
     pruning listed as an agent (told by the wrong name) and nothing removed. Now
-    `sweepAside(dir)` (`fsafe.ts`) removes each one in a folder as `remove` would, saying
-    loudly any it cannot; `remove`, refused, sweeps its parent first, the pruning sweeps the
-    scratch area and the runner's start (`reclaimHomes`) the homes. The pruning and the homes'
-    readers list by `listed(dir)`, which leaves out every dot name, as no agent's, run's or
-    home's name starts with one: one rule, in `fsafe.ts` beside the name it keeps out.
-    `remove` does not sweep on every call: it is called once a file in some folders (the
-    inbox, a store), where listing the parent each time would cost the folder's size again
-    and again; only its refused path makes a folder aside.
+    `sweepAside(dir)` (`fsafe.ts`) removes each one in a folder as `removeWithin` would,
+    saying loudly any it cannot; `removeWithin`, refused, sweeps its folder first, the pruning
+    sweeps the scratch area and the runner's start (`reclaimHomes`) the homes. The pruning and
+    the homes' readers list by `listed(dir)`, which leaves out every dot name, as no agent's,
+    run's or home's name starts with one: one rule, in `fsafe.ts` beside the name it keeps out.
+    `removeWithin` sweeps only when refused, the one path that makes a folder aside, and
+    `sweepAside` takes only a `RunnerOnly` folder: a run could plant a `.going-…` folder
+    anywhere it writes, and the owner's own folder may have that name.
+15. **Only the scratch area and the homes walk** (review 6102c, Important): `remove` had become
+    the walking remover for every caller, so the sync's removals in the workspace, which every
+    run writes (`confine.ts` `runReach`), moved a tree aside within the workspace and walked it
+    there, where a run's process could still swap a folder of it for a link (the 6102a race
+    again), and swept `.going-…` folders a run could plant. Now `remove` is main's plain
+    `rmSync` again: no walk, no move, no sweep, so a tree in the workspace its user may not
+    empty fails the sync loudly, as it did before this change, and no mode changes. The walker
+    is `removeWithin(folder: RunnerOnly, tree)`: `tree` an entry directly in `folder`, its name
+    no dot name, or it throws; `RunnerOnly` a branded string made only by `layout.ts`
+    `runnerOnly(layout, "scratch" | "homes")`, so a workspace path is no `RunnerOnly` without a
+    cast (a test holds it with `@ts-expect-error`); its holding folder and its sweep are in
+    `folder`. Its callers are the pruning and `dropHome`, the two the move's premise holds for.
+    Weighed and not taken: one remover whose holding folder is a runner-owned folder on the
+    tree's filesystem (every caller would still walk, and the workspace may share no
+    filesystem with the scratch or homes), and a comment naming the allowed callers.
 
 ## The research, in brief
 
@@ -168,7 +189,15 @@ home has no cleaner.
   read-only folders the moment its mode changes (a second uid-65534 process watching it) leaves
   every one of their modes as it was. A tree left aside is swept at the prune, freeing the
   disk; one it cannot remove (root's folder in it) is said and never read as an agent's;
-  `remove`, refused, sweeps its parent's first, though that one's folders are 0555.
+  `removeWithin`, refused, sweeps its folder's first, though that one's folders are 0555; a
+  home whose CLI's cache is 0555 is dropped (`dropHome`); `remove` is refused a 0555 tree
+  loudly, every mode as it was; `removeWithin` takes only an entry of its folder, and a plain
+  path is no `RunnerOnly` (`@ts-expect-error`, held by the typecheck).
+- `sandbox/runner/core/sync.test.ts` (root suite, as uid 65534): a folder gone from the owner's
+  files, not synced, holding a 0555 folder of 4000 folders, fails sync-in with `EACCES`, every
+  mode as it was, while a second uid-65534 process (a run) swaps a folder of it for a link to
+  4000 of the user's read-only folders the moment a mode in it changes, where it was or in any
+  `.going-…` folder in the workspace.
 - `desktop/runner/device.test.ts`: the device runs the rule before each run at its layout: a
   run live at another's start has its agent marked in use, the starting run's agent marked,
   scratch it never saw marked, a stamp of scratch gone forgotten, the index in its state; a
@@ -185,37 +214,56 @@ home has no cleaner.
   agent's 40 MiB scratch and the disk at 5% free let it go and posted
   `ta.scratch_cleared` with `place: "device"` and `evicted: ["idle"]`.
 
-Each mutation was applied with `sed`, run against its tests, and restored with `sed`:
+Each mutation was applied with `sed`, run against its tests, and restored with `sed` (the
+mutation, then the tests that failed):
 
-| Mutation | Failed |
-|---|---|
-| the device never prunes (`run.ts`) | the device's rule test |
-| the device hands no live agents (`run.ts`) | the device's rule test |
-| the runner hands the run the newest live run alone (`device.ts`) | the device's rule test |
-| most recently used first (`core/scratch.ts`) | the core's let-go test |
-| a live run's agent let go (`core/scratch.ts`) | the core's live-kept test |
-| a live run's agent not marked used (`core/scratch.ts`) | the core's marked-now test; the device's rule test |
-| the event names the sandbox wherever it went (`core/scratch.ts`) | the core's let-go test |
-| the words name the sandbox's disk wherever (`view.js`) | the words' scratch test |
-| `join(layout.scratch, agent)` for `scratchOf` (`core/scratch.ts`) | none: the same string, so no behaviour tells them apart; one spelling is held by there being one |
-| the device pushes nothing it cleared (`run.ts`) | none in CI (no low disk in the unprivileged suite); the hand run above failed. Owed below |
-| the pruning removes by `rmSync`, not `remove` (`core/scratch.ts`) | the core's 0555 test |
-| `remove` never makes the tree writable (`fsafe.ts`) | the core's 0555 test |
-| `writable` adds read and search, not write (`fsafe.ts`) | the core's 0555 test |
-| a removal that fails is thrown (`core/scratch.ts`) | the core's said-loudly test |
-| a removal that fails leaves the agent's stamp old (`core/scratch.ts`) | the core's said-loudly test |
-| the busy agents ignore the CLI records (`run.ts`) | the device's stopped-runner test |
-| the tree walked where it is, not moved aside (`fsafe.ts`) | the core's swapped-link test: all 4000 outside folders made writable |
-| a tree that cannot be removed is not moved back (`fsafe.ts`) | the core's could-not-free test |
-| the agents not cleared never named (`core/scratch.ts`) | the core's could-not-free and none-went tests |
-| nothing told unless something went (`core/scratch.ts`) | the core's none-went test |
-| the words never say what could not be cleared (`view.js`) | the words' scratch test |
-| a runner's own folders leave out the cache folder (`folders.ts` `runnerOwn`) | the folders' cache test |
-| the window's own paths leave out a runner's but its data folder (`app/folders.ts`) | the folders' cache test; the packaged Mac app's test |
-| every name listed, dot names too (`fsafe.ts` `listed`) | the core's held-aside-not-an-agent test |
-| the pruning sweeps nothing (`core/scratch.ts`) | the core's swept-at-prune and held-aside-not-an-agent tests |
-| the runner's start sweeps no home (`run.ts` `reclaimHomes`) | the device's reclaim test |
-| `remove`, refused, sweeps nothing (`fsafe.ts`) | the core's remove-sweeps-first test |
+- the device never prunes (`run.ts`): the device's rule test.
+- the device hands no live agents (`run.ts`): the device's rule test.
+- the runner hands the run the newest live run alone (`device.ts`): the device's rule test.
+- most recently used first (`core/scratch.ts`): the core's let-go test.
+- a live run's agent let go (`core/scratch.ts`): the core's live-kept test.
+- a live run's agent not marked used (`core/scratch.ts`): the core's marked-now test; the device's
+  rule test.
+- the event names the sandbox wherever it went (`core/scratch.ts`): the core's let-go test.
+- the words name the sandbox's disk wherever (`view.js`): the words' scratch test.
+- `join(layout.scratch, agent)` for `scratchOf` (`core/scratch.ts`): none: the same string, so no
+  behaviour tells them apart; one spelling is held by there being one.
+- the device pushes nothing it cleared (`run.ts`): none in CI (no low disk in the unprivileged
+  suite); the hand run above failed. Owed below.
+- the pruning removes by `rmSync`, not `remove` (`core/scratch.ts`): the core's 0555 test.
+- `removeWithin` never makes the tree writable (`fsafe.ts`): the core's 0555, sweep-first, home and
+  swapped-link tests.
+- `writable` adds read and search, not write (`fsafe.ts`): the core's 0555 test.
+- a removal that fails is thrown (`core/scratch.ts`): the core's said-loudly test.
+- a removal that fails leaves the agent's stamp old (`core/scratch.ts`): the core's said-loudly
+  test.
+- the busy agents ignore the CLI records (`run.ts`): the device's stopped-runner test.
+- the tree walked where it is, not moved aside (`fsafe.ts`): the core's swapped-link test: all 4000
+  outside folders made writable.
+- the tree walked where it is, then moved (`fsafe.ts` `removeWithin`): the core's swapped-link test.
+- a tree that cannot be removed is not moved back (`fsafe.ts`): the core's could-not-free test.
+- the agents not cleared never named (`core/scratch.ts`): the core's could-not-free and none-went
+  tests.
+- nothing told unless something went (`core/scratch.ts`): the core's none-went test.
+- the words never say what could not be cleared (`view.js`): the words' scratch test.
+- a runner's own folders leave out the cache folder (`folders.ts` `runnerOwn`): the folders' cache
+  test.
+- the window's own paths leave out a runner's but its data folder (`app/folders.ts`): the folders'
+  cache test; the packaged Mac app's test.
+- every name listed, dot names too (`fsafe.ts` `listed`): the core's held-aside-not-an-agent test.
+- the pruning sweeps nothing (`core/scratch.ts`): the core's swept-at-prune and
+  held-aside-not-an-agent tests.
+- the runner's start sweeps no home (`run.ts` `reclaimHomes`): the device's reclaim test.
+- `removeWithin`, refused, sweeps nothing (`fsafe.ts`): the core's sweep-first test.
+- the sync's gone folder removed by the walker, its folder the workspace (`sync.ts`): the sync's
+  swapped-link test: all 4000 outside folders made writable, 3 runs of 3.
+- `remove` walks again, in the tree's parent (`fsafe.ts`): the core's refused-loudly test; the
+  sync's swapped-link and entry-at-a-time tests.
+- `removeWithin` takes any path, not only an entry of its folder (`fsafe.ts`): the core's entry-only
+  test.
+- a home dropped by `remove`, not `removeWithin` (`session.ts`): the core's home test.
+- the pruning removes by `remove`, not `removeWithin` (`core/scratch.ts`): the core's 0555 and
+  swapped-link tests.
 
 ## Untangle check
 
@@ -240,8 +288,16 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
   also keeps a stopped runner's CLIs' homes. Fixed: the CLI record names its agent, and both
   read the same records by `groupLeft`.
 - Found (review 6102a): `remove`'s walk resolved paths a process in the tree could change.
-  Fixed: the tree moved out of every run's reach first, in `remove`, so its every caller (the
-  device's homes too) is held.
+  Fixed: the tree moved out of every run's reach first.
+- Found (review 6102c): that fix gave the walk to every caller of `remove`, a hidden link from
+  the scratch's need to the sync's workspace removals, where its premise is false. Fixed: two
+  removers, `remove` plain and `removeWithin` typed to a `RunnerOnly` folder, so the premise
+  is in the type, not a comment.
+- Found (review 6102c): the scratch test's run-as-the-user helper and its racer's spawn were
+  its own; the sync's test needed both. Fixed: `runner/test/as-user.ts` (`asUser`,
+  `racing`), which both use.
+- Found: the brand's maker would have made `fsafe.ts`, the stable module, import the layout.
+  Fixed: `runnerOnly` is `layout.ts`'s, beside the folders it names; `fsafe.ts` keeps the type.
 - Found (review 6102a): a scratch that could not be cleared reached only the runner's log.
   Fixed: the told event names it, and the app says so.
 - Found (review 6102b): TinyAssets' own folders were two lists (a run's, the window's), and
@@ -265,7 +321,7 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
   a macOS `hdiutil` image, as `runner/fold.test.ts` makes one, in a job of
   `platform-desktop-macos.yml` (`untangle/device-scratch-disk`).
 
-## Sources (read 2026-12-13; [GNU1], [LL1], [SR1], [UB1] 2026-12-19)
+## Sources (read 2026-12-13; [GNU1], [LL1], [LL2], [SR1], [UB1] 2026-12-19)
 
 - [N1] https://raw.githubusercontent.com/nodejs/node/v22.23.0/doc/api/fs.md (`fs.statfsSync`,
   `fs.StatFs`)
@@ -278,5 +334,8 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
   https://sources.debian.org/src/coreutils/9.7-3/lib/fchmodat.c (gnulib's fallback)
 - [LL1] https://docs.kernel.org/userspace-api/landlock.html ("The rule key is a file
   hierarchy"; a move "implies propagation of the hierarchy constraints"; rules only grant)
+- [LL2] https://raw.githubusercontent.com/torvalds/linux/master/security/landlock/task.c
+  (`hook_task_kill`, `hook_file_send_sigiotask`, `hook_ptrace_access_check`), and
+  https://lkml.iu.edu/hypermail/linux/kernel/2409.2/06095.html (signal scoping, Linux 6.12)
 - [SR1] https://man7.org/linux/man-pages/man2/PR_SET_CHILD_SUBREAPER.2const.html
 - [UB1] https://discourse.ubuntu.com/t/understanding-apparmor-user-namespace-restriction/58007

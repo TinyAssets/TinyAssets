@@ -381,40 +381,66 @@ function escapedName(raw: Buffer): string {
 }
 
 /**
- * A tree removed, links removed as links (Node's `rm` never follows one). A remover that is not
- * root is refused an entry of a directory it may not write (`EACCES`; Go's module cache makes
- * its folders 0555, and `go clean -modcache` makes each writable before removing it): then the
- * tree is first moved into a folder made beside it (`.going-…`, 0700), and only there is each
- * directory of it that its user owns given its owner's read, write and search (`writable`)
- * and the tree removed again. Root's removal needs none of it.
+ * A tree removed, links removed as links (Node's `rm` never follows one), and nothing else: an
+ * entry it is refused (`EACCES`, a remover not root in a directory it may not write) is thrown,
+ * no mode changed. Its callers are the sync's, in the workspace a run writes (`sync.ts`: a
+ * folder gone from the owner's files, one whose kind changed, a folder not synced, staging),
+ * a home before it is made and a staging file (`session.ts`), a run's own folders and records
+ * (`desktop/runner/run.ts`, `../run-user.ts`): each a path a run may reach, so none may make
+ * a folder writable (`removeWithin` is the one remover that does, in a folder no run reaches).
+ */
+export function remove(path: string | Buffer): void {
+  rmSync(path, { recursive: true, force: true });
+}
+
+declare const RUNNER_ONLY: unique symbol;
+
+/**
+ * A folder only the runner reaches: the scratch area or the homes, which hold each agent's
+ * scratch and each run's home, never reached themselves by a run (it reaches its own folder in
+ * them) and never held by a grant (`desktop/runner/folders.ts` `runnerOwn`). Made only by
+ * `layout.ts` `runnerOnly`, so a workspace path is never one without a cast.
+ */
+export type RunnerOnly = string & { readonly [RUNNER_ONLY]: true };
+
+/**
+ * `tree`, an entry directly in `folder` (its name no dot name), removed even where its own user
+ * may not write a directory of it (Go's module cache makes its folders 0555, and
+ * `go clean -modcache` makes each writable before removing it): the scratch pruning's
+ * (`scratch.ts`) and a home's (`session.ts` `dropHome`), its only callers. Where `rmSync` is
+ * refused an entry (`EACCES`), the tree is first moved into a folder made in `folder`
+ * (`.going-…`, 0700), and only there is each directory of it that its user owns given its
+ * owner's read, write and search (`writable`) and the tree removed again. Root's removal needs
+ * none of it.
  *
  * The move is what keeps the walk to the tree. The walk names each directory by its path, as
  * Node has no `openat`, and `O_NOFOLLOW` refuses a link only as a path's last part: a process
  * still writing in the tree could swap a folder on that path for a link, and the walk would
- * change the modes of what the link leads to. A tree's parent is its remover's, in no run's
- * reach: a run reaches its home and its agent's scratch, never the folders that hold them,
- * and no grant may be, hold or lie in TinyAssets' own folders (`desktop/runner/folders.ts`
- * `runnerOwn`). That holds under a confinement that matches each access's resolved path, as
- * macOS's Seatbelt does (`desktop/runner/confine.ts`): once moved, no run's process can change
- * anything in the tree, through a folder of it it holds open included. It does not hold under
- * one that keys its rules to a folder's inode, as Linux's Landlock does, since the moved tree
- * keeps its root's; Linux takes no runs until its launcher answers that
- * (`device-confine.md`, Owed). The move stays in that parent, so on its filesystem. A tree that
- * still cannot be removed is moved back, where its owner finds it, and its error thrown; one
- * left aside (by a crash, or a move back refused) goes at the next `sweepAside` of its parent.
+ * change the modes of what the link leads to. `folder` is in no run's reach (`RunnerOnly`).
+ * That holds under a confinement that matches each access's resolved path, as macOS's Seatbelt
+ * does (`desktop/runner/confine.ts`): once moved, no run's process can change anything in the
+ * tree, through a folder of it it holds open included. It does not hold under one that keys
+ * its rules to a folder's inode, as Linux's Landlock does, since the moved tree keeps its
+ * root's; Linux takes no runs until its launcher answers that (`device-confine.md`, Owed). The
+ * move stays in `folder`, so on its filesystem. A tree that still cannot be removed is moved
+ * back, where its owner finds it, and its error thrown; one left aside (by a crash, or a move
+ * back refused) goes at the next `sweepAside` of `folder`.
  */
-export function remove(path: string | Buffer): void {
+export function removeWithin(folder: RunnerOnly, tree: string): void {
+  const name = tree.startsWith(`${folder}${sep}`) ? tree.slice(folder.length + 1) : "";
+  if (name === "" || name.includes(sep) || name.startsWith(".")) {
+    throw new Error(`${tree} is not an entry of ${folder}, so it is not removed there`);
+  }
   try {
-    rmSync(path, { recursive: true, force: true });
+    rmSync(tree, { recursive: true, force: true });
     return;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EACCES") {
       throw error;
     }
   }
-  const tree = path.toString();
-  sweepAside(join(tree, ".."));
-  const holding = join(tree, "..", `.going-${randomBytes(8).toString("hex")}`);
+  sweepAside(folder);
+  const holding = join(folder, `.going-${randomBytes(8).toString("hex")}`);
   const held = join(holding, "tree");
   mkdirSync(holding, { mode: 0o700 });
   try {
@@ -439,7 +465,7 @@ export function remove(path: string | Buffer): void {
   }
 }
 
-/** A folder `remove` holds a tree aside in, beside where the tree was. */
+/** A folder `removeWithin` holds a tree aside in, in the folder only the runner reaches. */
 const ASIDE = /^\.going-[0-9a-f]{16}$/;
 
 /** The names in `dir`, none where it is not there. */
@@ -467,18 +493,19 @@ function names(dir: string): string[] {
 /**
  * The names in `dir` a caller's own entries have (none where it is not there): every one but
  * a dot name, as no agent's, run's or home's name starts with a dot (`AGENT_ID`, `RUN_ID`), so
- * a tree `remove` left aside (`.going-…`) is never read as one of them.
+ * a tree `removeWithin` left aside (`.going-…`) is never read as one of them.
  */
 export function listed(dir: string): string[] {
   return names(dir).filter((name) => !name.startsWith("."));
 }
 
 /**
- * Each tree `remove` left aside in `dir` (`.going-…`: by a crash between its move and its
- * removal, or a move back refused) removed, as `remove` would, each it still cannot said
- * loudly and left. Nothing else is touched.
+ * Each tree `removeWithin` left aside in `dir` (`.going-…`: by a crash between its move and
+ * its removal, or a move back refused) removed, as `removeWithin` would, each it still cannot
+ * said loudly and left. Nothing else is touched. Only in a folder no run reaches
+ * (`RunnerOnly`): a run could plant a `.going-…` folder anywhere it writes.
  */
-export function sweepAside(dir: string): void {
+export function sweepAside(dir: RunnerOnly): void {
   for (const name of names(dir).filter((each) => ASIDE.test(each))) {
     const aside = join(dir, name);
     try {
@@ -524,8 +551,8 @@ function ownerAll(dir: string): boolean {
 /**
  * Each directory of the tree at `root` that this user owns given its owner's read, write and
  * search (`ownerAll`), a parent before its entries are listed. It names each by its path, so
- * it runs only on a tree no other process can change (`remove` moves the tree out of reach
- * first).
+ * it runs only on a tree no other process can change (`removeWithin` moves the tree out of
+ * reach first).
  */
 function writable(root: string): void {
   for (const dirs = [root]; dirs.length > 0;) {

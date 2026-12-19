@@ -61,7 +61,7 @@ import { relocated } from "../../sandbox/runner/core/forwarder.ts";
 import { FLUSH_MS, lineEvent, Outbox, Poster } from "../../sandbox/runner/core/frames.ts";
 import { listed, remove, safeDirs, safeRead, safeWrite, sweepAside }
   from "../../sandbox/runner/core/fsafe.ts";
-import { installedAt, scratchOf } from "../../sandbox/runner/core/layout.ts";
+import { installedAt, runnerOnly, scratchOf } from "../../sandbox/runner/core/layout.ts";
 import { markUsed, pruneScratch, readIndex } from "../../sandbox/runner/core/scratch.ts";
 import {
   alive, bootId, processLine, processNamed,
@@ -294,7 +294,7 @@ export async function reclaimHomes(layout: DeviceLayout,
     }
   }
   const records = served();
-  sweepAside(layout.homes);
+  sweepAside(runnerOnly(layout, "homes"));
   for (const name of listed(layout.homes).sort()) {
     const [, engine = "", run = ""] = KEY_HOME.exec(name) ?? [];
     const rec = records.get(engine);

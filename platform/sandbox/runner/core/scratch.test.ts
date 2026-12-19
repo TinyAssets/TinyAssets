@@ -5,20 +5,22 @@
  * alone and never a live run's agent, each agent's folder its layout's (`scratchOf`), and what
  * went is told with the place it went at.
  */
-import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync,
-         writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import { SANDBOX } from "../sandbox";
+import { asUser, giveUser, racing } from "../test/as-user";
 import { disk } from "../test/harness";
 
-import type { Layout } from "./layout";
+import { removeWithin, type RunnerOnly } from "./fsafe";
+import { type Layout, runnerOnly } from "./layout";
 import { markUsed, pruneScratch, readIndex } from "./scratch";
+
+/** This folder, which the code run as the user names its imports from. */
+const HERE = import.meta.dirname;
 
 const DAY = 86_400_000;
 const NOW = 1_800_000_000_000;
@@ -125,37 +127,9 @@ describe("a tree held aside to be removed", () => {
   });
 });
 
-/** An unprivileged user's id, as a device's runner is its user's, not root. */
-const USER = 65534;
-
-/** The place's scratch and state made `USER`'s. */
+/** The place's scratch and state made the user's (`USER`), as a device's runner is. */
 function owned(layout: Layout): void {
-  expect(spawnSync("chown", ["-R", `${USER}:${USER}`, layout.scratch, layout.state]).status)
-    .toBe(0);
-}
-
-/**
- * `code`, a module beside this file's sources, run as `USER` in a Node of its own with `args`:
- * its stdout and what it logged. It runs bundled into a folder of its own that `USER` may read,
- * and from there, so it reads nothing of a checkout it may not (a CI runner's home is its own
- * alone).
- */
-function asUser(code: string, args: readonly string[]): { out: string; logged: string } {
-  const out = mkdtempSync(join(tmpdir(), "ta-scratch-user-"));
-  try {
-    chmodSync(out, 0o755);
-    const { buildSync } = createRequire(import.meta.url)("esbuild") as typeof import("esbuild");
-    buildSync({ stdin: { contents: code, resolveDir: import.meta.dirname, loader: "ts" },
-                bundle: true, platform: "node", format: "esm", logLevel: "error",
-                outfile: join(out, "entry.mjs") });
-    const ran = spawnSync("setpriv", [`--reuid=${USER}`, `--regid=${USER}`, "--clear-groups",
-                                      process.execPath, join(out, "entry.mjs"), ...args],
-                          { cwd: out, encoding: "utf8" });
-    expect(ran.status, ran.stderr).toBe(0);
-    return { out: ran.stdout, logged: ran.stderr };
-  } finally {
-    rmSync(out, { recursive: true, force: true });
-  }
+  giveUser(layout.scratch, layout.state);
 }
 
 /**
@@ -163,7 +137,7 @@ function asUser(code: string, args: readonly string[]): { out: string; logged: s
  * after, and what it logged.
  */
 function prunedAsUser(layout: Layout, live: readonly string[]) {
-  const ran = asUser(`import { pruneScratch, readIndex } from "./scratch.ts";
+  const ran = asUser(HERE, `import { pruneScratch, readIndex } from "./scratch.ts";
 const layout = JSON.parse(process.argv[2]);
 const index = readIndex(layout);
 const cleared = pruneScratch(layout, index, ${NOW}, new Set(JSON.parse(process.argv[3])));
@@ -177,8 +151,8 @@ console.log(JSON.stringify({ cleared, used: index.used }));`,
 }
 
 describe("a tree removed by its own user, refused an entry", () => {
-  it("sweeps first a tree held aside beside it that a crash left, though its folders are 0555",
-     () => {
+  it("in a folder only the runner reaches, sweeps first a tree held aside there that a crash " +
+     "left, though its folders are 0555", () => {
     const { layout } = place({ go: 1 }, 0, "device");
     const stuck = join(layout.scratch, ASIDE, "tree", "pkg");
     mkdirSync(stuck, { recursive: true });
@@ -186,9 +160,55 @@ describe("a tree removed by its own user, refused an entry", () => {
     owned(layout);
     chmodSync(stuck, 0o555);
     chmodSync(tree, 0o555);
-    asUser(`import { remove } from "./fsafe.ts";
-remove(process.argv[2]);`, [join(layout.scratch, "go")]);
+    asUser(HERE, `import { removeWithin } from "./fsafe.ts";
+import { runnerOnly } from "./layout.ts";
+const layout = JSON.parse(process.argv[2]);
+removeWithin(runnerOnly(layout, "scratch"), process.argv[3]);`,
+           [JSON.stringify({ scratch: layout.scratch }), join(layout.scratch, "go")]);
     expect(readdirSync(layout.scratch)).toEqual([]);
+  });
+
+  it("anywhere else is refused it loudly, every mode as it was (`remove`, the sync's)", () => {
+    const { layout } = place({ go: 1 }, 0, "device");
+    const tree = join(layout.scratch, "go", "repo");
+    owned(layout);
+    chmodSync(tree, 0o555);
+    const ran = asUser(HERE, `import { remove } from "./fsafe.ts";
+try {
+  remove(process.argv[2]);
+  console.log("removed");
+} catch (error) {
+  console.log(error.code);
+}`,
+                       [join(layout.scratch, "go")]);
+    expect(ran.out.trim()).toBe("EACCES");
+    expect([statSync(tree).mode & 0o777, readdirSync(layout.scratch)]).toEqual([0o555, ["go"]]);
+  });
+
+  it("is only ever an entry of that folder, the folder a layout's scratch area or homes", () => {
+    const { layout } = place({ go: 1 }, 0, "device");
+    const area = runnerOnly(layout, "scratch");
+    for (const tree of [join(area, "go", "repo"), join(area, "..", "state"), join(area, ASIDE),
+                        layout.scratch, `${area}x/go`, join(layout.workspace, "go")]) {
+      expect(() => removeWithin(area, tree)).toThrow("is not an entry of");
+    }
+    // @ts-expect-error: a path (the workspace's) is no folder only the runner reaches.
+    const workspace: RunnerOnly = layout.workspace;
+    expect([workspace, readdirSync(layout.scratch)]).toEqual([layout.workspace, ["go"]]);
+  });
+
+  it("is a home's as its run ends (`dropHome`), its CLI's cache in it 0555", () => {
+    const { layout } = place({}, 0, "device");
+    const homes = join(layout.scratch, "..", "homes");
+    const cache = join(homes, "key-claude-code-r1", "go", "pkg");
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(join(cache, "go.mod"), "module example.com");
+    giveUser(homes, layout.state);
+    chmodSync(cache, 0o555);
+    asUser(HERE, `import { dropHome } from "./session.ts";
+dropHome(JSON.parse(process.argv[2]), process.argv[3]);`,
+           [JSON.stringify({ homes, state: layout.state }), join(homes, "key-claude-code-r1")]);
+    expect(readdirSync(homes)).toEqual([]);
   });
 });
 
@@ -267,21 +287,19 @@ describe("old scratch let go by its own user, not root", () => {
       mkdirSync(join(outside, name), { recursive: true });
     }
     owned(layout);
-    expect(spawnSync("chown", ["-R", `${USER}:${USER}`, outside]).status).toBe(0);
+    giveUser(outside);
     for (const name of names) {
       chmodSync(join(outside, name), 0o555);  // the user's, read-only by their choice
     }
     chmodSync(a, 0o555);
-    const swapper = spawn("setpriv", [`--reuid=${USER}`, `--regid=${USER}`, "--clear-groups",
-                                      process.execPath, "-e", `const fs = require("node:fs");
+    const swapper = await racing(`const fs = require("node:fs");
 const [a, outside] = process.argv.slice(1);
 const watcher = fs.watch(a, () => {
   watcher.close();
   try { fs.renameSync(a, a + "-was"); fs.symlinkSync(outside, a); } catch {}
 });
-console.log("watching");`, a, outside], { cwd: "/", stdio: ["ignore", "pipe", "inherit"] });
+console.log("watching");`, [a, outside]);
     try {
-      await new Promise((resolve) => swapper.stdout.once("data", resolve));
       const ran = prunedAsUser(layout, []);
       const changed = names.filter((name) =>
         (statSync(join(outside, name)).mode & 0o777) !== 0o555);
