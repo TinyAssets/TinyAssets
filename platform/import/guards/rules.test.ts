@@ -165,7 +165,10 @@ describe("rule 0", () => {
     ["a copy under any suffix the old code appends (a platform file's name, then `.` or `-`)",
      [".workflow.db.legacy-20261102T030405Z", ".workflow.db.legacy-20261102T030405Z-wal",
       ".effector_consents.db.premigration", "provider_definitions.json.cutover",
-      "status.json.sha256", ".credential-vault.json.draft"],
+      "status.json.sha256", ".credential-vault.json.draft",
+      // A trailing dot, which a Windows computer cannot hold: refused at the top, never made
+      // portable into the platform's own name.
+      "status.json."],
      // No platform file's name begins these: a plain word (`state`, `runs`, `scratch`,
      // `reviews`) or a bare stem (`status`) is no base.
      ["notes.md", "state.md", "runs.txt", "scratch-notes.md", "reviews-q3.md", "status.md",
@@ -196,6 +199,21 @@ describe("rule 0", () => {
     expect([platformNamed(CENTER, name), ownerNamed(CENTER, name)]).toEqual([true, null]);
     for (const other of [".provdef-ab12.json.tmp", ".provdef-AB12CD_9.json.tmp"]) {
       expect(ruleOf(CENTER, other), other).toBeNull();
+    }
+  });
+
+  it("takes a store's backup under its stem, a tag and a stamp for the platform's " +
+     "(`memory/episodic.py`), and no owner's name built on a bare stem", () => {
+    // `{source.stem}.episodic-neutral.{stamp}.bak` beside the root's `episodic.db`.
+    const name = "episodic.episodic-neutral.20261102T030405Z.bak";
+    expect([platformNamed(ROOT, name), ownerNamed(ROOT, name), ownerNamed(CENTER, name)])
+      .toEqual([true, null, null]);
+    expect(platformNamed(CENTER, name)).toBe(false);
+    // A bare stem then `.` takes ordinary names, so it is no base: these stay the owner's.
+    for (const owner of
+      ["episodic.md", "status.md.bak", "status.notes", "chapter.v2.final.bak"]) {
+      expect([ownerNamed(ROOT, owner), ownerNamed(CENTER, owner)], owner)
+        .toEqual([OWNER_NAMED, OWNER_NAMED]);
     }
   });
 

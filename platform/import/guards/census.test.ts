@@ -287,14 +287,17 @@ describe("rule 0", () => {
     writeFileSync(join(center, `${legacy}-wal`), "pages");
     makeStore(join(center, ".effector_consents.db.premigration"), "CREATE TABLE c (x)", {});
     writeFileSync(join(center, "notes.md"), "the owner's notes");
+    // `memory/episodic.py`: a backup under the root store's stem, a tag and a stamp.
+    makeStore(join(f.tree(BOB), "episodic.episodic-neutral.20261102T030405Z.bak"),
+              "CREATE TABLE e (x)", {});
     const { report, fleet } = census(f.copy, TIERS);
-    expect(report["problems"]).toEqual({ unknown_entry: 3 });
-    expect(report["unknown_entries"]).toEqual({ "center/#": 3 });
+    expect(report["problems"]).toEqual({ unknown_entry: 4 });
+    expect(report["unknown_entries"]).toEqual({ "center/#": 3, "root/#": 1 });
     expect(report["files"]).toMatchObject({ owner_named: { root: 0, center: 1 } });
     const bob = fleet.owners.find((owner) => owner.principal === BOB)!;
     const paths = bob.tree.carried.map((item) => item.path);
     expect(paths).toContain(`${IMPORTED}/main/notes.md`);
-    expect(paths.filter((path) => /legacy|premigration/.test(path))).toEqual([]);
+    expect(paths.filter((path) => /legacy|premigration|episodic/.test(path))).toEqual([]);
   });
 
   it("drops the packages' blobs, the box's HOME and the rollback log at the image root, and " +

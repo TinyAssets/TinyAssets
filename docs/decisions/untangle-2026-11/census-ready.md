@@ -166,12 +166,15 @@ the engines' and tools' documented files, read here.
     `<name>.cutover`, `<name>.sha256`), each a whole store carried past its table rules. The
     rule now is the prefix itself (`rules.ts` `fromPlatform`): a name that begins with a
     platform file's name (one holding a `.`: a store, a record, a dotted folder), then `.` or
-    `-`, is made from it, whatever follows, so no list of suffixes can fall behind the code.
+    `-`, is made from it, whatever follows, so a new suffix after a full platform name needs
+    no new row.
     A plain word is no base (`runs`, `state`, `scratch`, `reviews`, `accounts`, `import`):
     the platform copies files, and its files are dotted, while an owner's `state.md` or
     `runs.txt` is an ordinary name. A bare stem is no base either: `status.md`,
     `universe.md`, `ledger.xlsx`, `requests.md`, `activity.md` are ordinary owner names, so a
-    stem matches only with Python's `with_suffix` suffixes (the rows left, below).
+    stem matches only with the shapes the old code builds on one (`with_suffix`'s suffixes
+    and `memory/episodic.py`'s backup, the rows left, below), and those rows are only as whole
+    as the sweep below.
     `platformNamed(at, name)` holds for a name made from one a rule of `at` gives the
     platform (a name `at` rules exactly keeps its own rule); `ownerNamed` refuses one made
     from a name any platform rule gives (`published`) or its own level's rule does (`ruleOf`:
@@ -183,9 +186,11 @@ the engines' and tools' documented files, read here.
 ## Derived names (the check)
 
 The suffixes the old code and SQLite append to a name of the platform's own, swept from
-`tinyassets/` (`mkstemp`, `with_suffix`, `with_name`, `+ ".tmp"`, `.lock`, `.bak`, `.new`,
-`.partial`, `.legacy-`, `.premigration`, `.cutover`, `.sha256`) and SQLite's own files. Each is
-a platform file's name, then `.` or `-`, so the one prefix rule takes them all, with a test
+`tinyassets/` (`mkstemp`, `with_suffix`, `with_name`, `backup_dir`, f-strings building a name
+beside a store, `+ ".tmp"`, `.lock`, `.bak`, `.new`, `.partial`, `.legacy-`, `.premigration`,
+`.cutover`, `.sha256`) and SQLite's own files; swept again at `546628f46` for every write
+beside a `ROOT_STORES` or `CENTER` store (the review of `c9a6540b4`). Each below is a
+platform file's name, then `.` or `-`, so the one prefix rule takes them all, with a test
 row each in `guards/rules.test.ts` ("takes a name derived from a platform name for the
 platform's"), holding for platform bases and not for an owner's:
 
@@ -196,7 +201,10 @@ platform's"), holding for platform bases and not for an owner's:
 | `.bak-<tag>`, `.<tag>.bak` | `classify` (`BACKUP_COPY`); a repair's copy | a store's backup copy |
 | `.legacy-<stamp>` and its log | `storage/__init__.py` `_legacy_backup_path` | a copy under any suffix |
 | `.premigration` | `storage/platform_state_move.py` | a copy under any suffix |
-| `.cutover`, `.sha256` | `box_layout_migration.py`, `agent_file_migration.py` | a copy under any suffix |
+| `.cutover`, `.sha256` | `box_layout_migration.py`, `agent_file_migration.py`, `restore_credentials.py` | a copy under any suffix |
+| `.legacy`, `.restore`, a store's sidecars | `restore_credentials.py` (`.legacy`, `.restore`, `target_db` suffixes), `agent_file_migration.py`, `storage/__init__.py` (an adopted store's), `memory/episodic.py`, `conversation_custody.py`, `sqlite_readonly.py` | a copy under any suffix; SQLite's log |
+| `.<pid>.tmp` | `box_layout_migration.py` | the name kept |
+| `.gz`, `.1`, `.pid` | `storage/rotation.py` (a log's archive and rotation), `singleton_lock.py` (a lock's owner) | a copy under any suffix |
 | `.<tag>.tmp`, `.tmp`, `.partial`, `.new` | `mkstemp` with the name as prefix, `control_plane/tick.py`, `boxes/session_key.py` | the name kept |
 | `.lock` | locks beside a name | a lock beside a name |
 | any of these stacked | `<store>.bak-1-wal`, a temporary's lock | shapes stacked |
@@ -205,10 +213,31 @@ platform's"), holding for platform bases and not for an owner's:
 Two shapes are no prefix and separator, so they stay as rows (`rules.ts` `DERIVED`):
 
 - `dot`, a leading dot before the name (`.<name>.<tag>.tmp`, `.subscriptions.json.lock`:
-  `subscription_lease.py`, `universe_files.py`): the name is read without it too.
-- `stem`, the extension replaced by `with_suffix` (`published_apps.py`, `engine_mcp_http.py`,
-  `scoped_reset.py`, `starter/muse/checkins.py`, `boxes/images.py`, `boxes/state.py`):
-  `<stem>.tmp`, `<stem>.json.tmp`, `<stem>.new`, `<stem>.lock`, and only these four.
+  `subscription_lease.py`, `universe_files.py`, `activity_shape_migration.py`): the name is
+  read without it too.
+- `stem`, a name built on the stem, the store's extension gone:
+
+  | Built | Made by | Test |
+  |---|---|---|
+  | `<stem>.tmp` | `with_suffix`: `scoped_reset.py`, `starter/muse/checkins.py`, `onboarding/session_store.py` | `rules.test.ts` "the name kept" |
+  | `<stem>.json.tmp` | `with_suffix`: `published_apps.py`, `engine_mcp_http.py` | the name kept |
+  | `<stem>.new`, `<stem>.lock` | `with_suffix`: `boxes/images.py`, `boxes/state.py` | the name kept |
+  | `<stem>.<tag>.<stamp>.bak` | `memory/episodic.py` `migrate_episodic_schema_to_domain_neutral` (`episodic.episodic-neutral.<stamp>.bak` beside the root's `episodic.db`, its `backup_dir` the store's folder unless given) | "takes a store's backup under its stem"; `census.test.ts` "refuses a copy the old code made" |
+
+  Matched only in these shapes: a stem then `.` as a base was checked and fails, since it
+  refuses ordinary owner names at the root and a center's top (`status.md` beside
+  `status.json`, `universe.md`, `ledger.xlsx`, `requests.md`, `activity.md`, `episodic.md`).
+  So this row is the one list here that can fall behind the code: the sweep above found no
+  other stem-built name beside a store, and a new one needs a row (`rules.ts` says so).
+
+The sweep's other writes beside a store or at a level's top land where no owner name is
+carried or are covered already: `platform_state_move.py`'s `.consents-move.json` and
+`starter_release.py`'s `.failed-provision-<hex>` in `.universe-sidecars`, and
+`restore_credentials.py`'s `connection.restore` in `.ta-cli`, all dropped whole;
+`broker/browser_vault.py`'s `.key-<hex>` in the broker's; `api/universe.py`'s
+`.<name>.meta.json` and `ingestion/extractors.py`'s `.<name>.reviewed` in the owner's
+`canon` folder, below a folder of theirs; `boxes/volumes.py`'s `.<uid>.<step>` in the box
+host's volume store, no owner's image.
 
 And one temporary under a fixed prefix, not a name: `.provdef-<8>.json.tmp` at a center's
 top (`providers/definition.py`), a minted `CENTER` family (`MINTED_IN`, `drop`). The other
@@ -229,8 +258,9 @@ is the rare case, and carrying it would be the irreversible one. Not refused: a 
 a plain platform word (`state.md`, `runs.txt`, `scratch-notes.md`, `reviews-q3.md`,
 `accounts.xlsx`, `import.csv`) and one built on a bare stem (`status.md`, `status-report.md`,
 `universe.md`), since matching those would take ordinary owner names: the stem matches only
-with the four `with_suffix` suffixes (`status.lock`, `universe.new`), where a refusal of an
-owner's name is as rare as the dotted case. A name no platform name begins (`notes.md`) is
+with the `stem` row's shapes (`status.lock`, `universe.new`, `status.v2.final.bak` where
+`status` is a platform stem), where a refusal of an owner's name is as rare as the dotted
+case; `status.md.bak` and `chapter.v2.final.bak` stay theirs. A name no platform name begins (`notes.md`) is
 carried (`guards/census.test.ts`, "refuses a copy the old code made of a store under any
 suffix").
 
@@ -260,6 +290,8 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
 - The prefix rule (its two tests written first, failing): cut, 11 fail; `-` not a separator,
   5; a plain word taken as a base, 1 (the owner's `state.md`, `runs.txt`); a bare stem taken
   as a base, 1 (`status.md`); no leading dot read off, 1; no `with_suffix` stem row, 2.
+- At the review of `c9a6540b4`, the `stem` row's `<stem>.<tag>.<stamp>.bak` cut (its two
+  tests written first, failing): 2 fail.
 - `holdsCenterEntry`'s bare catch back (every error read as the file system's): no test fails.
   A file system error cannot be made here cheaply (the tests run as root, so no folder is
   unreadable), and an error of the code's own would need a hook only a test uses; the rethrow
@@ -289,7 +321,8 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
 - One predicate for the platform's own rules: `platforms` in `rules.ts`, which `published`'s
   names and `platformNamed` both use.
 - One derivation: `fromPlatform`, which `platformNamed` and `ownerNamed` both go through. Its
-  prefix rule replaced seven suffix rows; the two shapes it cannot see are `DERIVED`'s rows.
+  prefix rule replaced seven suffix rows; the two shapes it cannot see are `DERIVED`'s rows,
+  the episodic backup one alternative in `stem`, not a rule of its own.
   `SIDECAR` stays for `visitLevel`'s claim and `BACKUP_COPY` for `ruleOf`'s, each one place.
 - No special case, shim or test-only hook added.
 
@@ -314,9 +347,11 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   top is an `unknown_entry`; a root folder holding one is an `unknown_center`. Below an
   owner-named folder at a center's top, as below a ruled `user` folder there (`workspace`),
   every name is carried: the daemon writes its own entries only at a center's top, so what
-  lies below is the agent's own act, carried on main for the ruled folders alike. A name made
-  portable (`status.json.` to `status.json`) is carried under `imported/`, never read as the
-  platform's.
+  lies below is the agent's own act, carried on main for the ruled folders alike. A name
+  ending in a dot (`status.json.`) is refused at the root or a center's top, the prefix rule
+  taking it as made from `status.json` (the safer side; `rules.test.ts` "a copy under any
+  suffix"); only below an owner's folder is it made portable (`status.json`) and carried
+  under `imported/`, never read as the platform's.
 - The README lists each center and archived store; an owner's own entries need no line, being
   their files where they were.
 - PR #6138 (`untangle/s6-app-serving-2`) merged as `502a8053e`, and this branch merged it:

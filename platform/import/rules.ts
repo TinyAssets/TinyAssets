@@ -550,9 +550,10 @@ const platforms = (rule: EntryRule | null): boolean => rule !== null && rule.kin
  * `storage/__init__.py`'s `.legacy-<stamp>` and its siblings, `platform_state_move.py`'s
  * `.premigration`), a move's `.cutover` (`box_layout_migration.py`), a digest's `.sha256`
  * (`agent_file_migration.py`), an atomic write's `.tmp`, `.<tag>.tmp`, `.partial`, `.new`,
- * and a lock's `.lock`, stacked or not; so the list cannot fall behind the code. A plain word
- * (`runs`, `state`, `scratch`) is no base: an owner's `state.md` or `scratch-notes.md` is
- * theirs, never a copy the platform made (it copies files, and its files are dotted).
+ * and a lock's `.lock`, stacked or not, under any tag or stamp: a new suffix after a full
+ * platform name needs no new row. A plain word (`runs`, `state`, `scratch`) is no base: an
+ * owner's `state.md` or `scratch-notes.md` is theirs, never a copy the platform made (it
+ * copies files, and its files are dotted).
  *
  * The shapes the rule cannot see stay as rows (`DERIVED`):
  *
@@ -560,12 +561,16 @@ const platforms = (rule: EntryRule | null): boolean => rule !== null && rule.kin
  *   `subscription_lease.py`, `universe_files.py`): the name is read without it too;
  * - the extension replaced (Python's `with_suffix`: `published_apps.py`, `engine_mcp_http.py`,
  *   `scoped_reset.py`, `starter/muse/checkins.py`, `boxes/images.py`, `boxes/state.py`):
- *   `<stem>.tmp`, `<stem>.json.tmp`, `<stem>.new`, `<stem>.lock`, the stem matched only with
- *   one of these four, since a bare stem would take ordinary names (`status.md`).
+ *   `<stem>.tmp`, `<stem>.json.tmp`, `<stem>.new`, `<stem>.lock`; and a backup built on the
+ *   stem beside the store (`memory/episodic.py` `migrate_episodic_schema_to_domain_neutral`:
+ *   `<stem>.<tag>.<stamp>.bak`). The stem is matched only in these shapes, since a bare stem
+ *   followed by `.` would take ordinary names (`status.md` beside `status.json`), so these
+ *   rows are only as whole as the sweep of the old code's stem-built names (the decision
+ *   log's "Derived names"): a new one there needs a row here.
  */
 const DERIVED = Object.freeze({
   dot: /^\.(.+)$/,
-  stem: /^(.+?)\.(?:json\.tmp|tmp|new|lock)$/,
+  stem: /^(.+?)\.(?:json\.tmp|tmp|new|lock|[^.]+\.[^.]+\.bak)$/,
 });
 
 /** A name less its last extension (`.db`, `.json`); a name with none, or a dotted one's own. */
