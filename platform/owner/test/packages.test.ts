@@ -302,6 +302,17 @@ describe("a published package, as another owner reads it", () => {
     expect(await unpublished("private")).toEqual(words("private"));
     expect((await failure(() => r.stub.publishedFiles(visitor(r), { package: "../notes" })))
       .code).toBe("invalid");
+    // A next page carries its first page's version, a first page none, and none the owner's
+    // object has not reached.
+    const asked = (cursor: object) => failure(() => r.stub.publishedFiles(
+      visitor(r), { package: "main", ...cursor }));
+    for (const cursor of [{ after: "agent.json" }, { version: 1 },
+                          { after: "agent.json", version: -1 }]) {
+      expect(await asked(cursor)).toMatchObject({
+        code: "invalid", message: "a next page carries its first page's version, and only it" });
+    }
+    expect(await asked({ after: "agent.json", version: 2 ** 40 })).toMatchObject({
+      code: "invalid", message: `version ${2 ** 40} is past the owner's own` });
     // Only another owner reads them: the owner's own callers read their files as files.
     for (const own of [r.bind(null), r.session(null)]) {
       expect(await failure(() => r.stub.publishedFiles(own, { package: "main" })))
