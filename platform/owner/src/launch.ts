@@ -81,7 +81,6 @@ import { type Held, LANE_CALL_MS } from "./schedule";
 import type { Starter } from "./starter";
 import type { Signins } from "./signins";
 import type { TierName, Tiers } from "../../contract/src/control";
-import type { RunLimit } from "../../contract/src/owner";
 import {
   type CredentialKind, type NetworkPlan, type RunConfig, SANDBOX_WAITING, type SandboxStart,
   SIGNIN_REQUIRED,
@@ -194,7 +193,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
     usable(): readonly Usable[];
     egressible(): readonly Egressible[];
   };
-  readonly egress: Pick<Egress, "end" | "limitOf" | "spent">;
+  readonly egress: Pick<Egress, "end" | "spent">;
   readonly files: Pick<Files, "held" | "leaseAcquire" | "leaseRelease" | "leaseRenew"
     | "leasesLapsed" | "liveLeases" | "networkAnswered" | "networkSent" | "nextEpoch"
     | "openFile" | "range" | "sandboxLease" | "stat" | "syncReported">;
@@ -372,10 +371,6 @@ export class Launcher implements RunHost {
 
   noticeVendorLimit(subject: string, detail: string | null, said: string | null): void {
     this.#o.notices.limitNotice(subject, detail, said, clock());
-  }
-
-  limitOf(run: string): RunLimit | null {
-    return this.#o.egress.limitOf(run);
   }
 
   devices(now: number): readonly DevicePlace[] {

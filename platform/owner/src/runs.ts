@@ -147,6 +147,7 @@ import type { Notices } from "./notices";
 import type { Relay } from "./relay";
 import type { Binding, Origin } from "../../contract/src/binding";
 import type { RunLimit } from "../../contract/src/owner";
+import type { VendorLimit } from "../../contract/src/gateway";
 import type { Bodies, Placed } from "./bodies";
 import {
   AWAY_BOUND, DEVICE_LOST, DEVICE_QUIT, type ReportedRun,
@@ -342,8 +343,6 @@ export interface RunHost {
    * `Runs.#letGo` calls it (`guards/vendor-notices.test.ts`).
    */
   noticeVendorLimit(subject: string, detail: string | null, said: string | null): void;
-  /** Whose limit `run`'s vendor refused its calls for (`egress.ts` `limitOf`). A read. */
-  limitOf(run: string): RunLimit | null;
   /** In the unit: the owner's notice of a state `subject` is in, or null (`Notices.state`). */
   noticeState(type: string, subject: string, detail: string | null): void;
   /** In the unit: a run settled lost or revoked, whose CLI the sandbox stops, once over. */
@@ -746,7 +745,7 @@ export interface RunReceipt {
   readonly sandbox_s: number | null;
   /**
    * Whose limit its vendor refused its calls for, as its egress door settled them
-   * (`RunLimit`; `egress.ts` `limitOf`); null, none refused. A single run's read alone: a
+   * (`RunLimit`; `vendor_limit`); null, none refused. A single run's read alone: a
    * list leaves it out, as it does the result.
    */
   readonly limit: RunLimit | null;
@@ -832,6 +831,12 @@ type RunRow = {
   sandbox_ms: number | null; held: "line" | "place" | "room" | null;
   /** The latest reset its vendor stated, by its engine or at its egress door (`latest`). */
   vendor_reset: number | null;
+  /**
+   * Whose limit its vendor refused its calls for, as its egress door settled each
+   * (`vendorRefused`, `whoseLimit`); null, none refused. Kept on the run, so the receipts'
+   * prune (`egress.ts`) changes neither the limit's hold nor its notice.
+   */
+  vendor_limit: RunLimit | null;
   /** 1 where the owner's "Move to…" placed it (`Turn.moved`), else 0. */
   moved: number;
 };
@@ -1272,17 +1277,17 @@ export class Runs {
    * the reset is the untrusted VM's report, so one past the longest window a vendor states is
    * no hold of theirs but a try again.
    *
-   * A key's limit is whose its egress door's receipts say (`RunHost.limitOf`): an upstream
-   * provider's holds nothing (`#limited`), and one whose refused calls' receipts are gone
-   * (`egress.ts` prunes them apart from the runs) holds nothing either, since nothing then says
-   * whose it was; the key is tried again, and its next refusal is on record. A settled run keeps
+   * Only a limit that holds its source (`limitHolds`, of the run's own record of whose it was,
+   * `vendor_limit`): a key's only where its refused calls named one of the key's own, not an
+   * upstream provider's and not none. A settled run keeps
    * no connection (its grant goes), so a key is told apart by its engine and place. Each with
    * the latest reset its vendor stated, or null. A read.
    */
   #atLimit(agent: string, client: string | null, unattended: boolean, now: number):
       readonly Limit[] {
-    return this.#sql.exec<Limit & { id: string }>(
-      "SELECT id, source, credential, place, vendor_reset AS reset FROM runs AS r WHERE " +
+    return this.#sql.exec<Limit & { kind: RunLimit | null }>(
+      "SELECT source, credential, place, vendor_reset AS reset, vendor_limit AS kind FROM runs " +
+        "AS r WHERE " +
         "agent = ? AND client IS ? AND state = 'failed' AND code = ? AND place IS NOT NULL " +
         "AND (vendor_reset > ? OR " +
         "(vendor_reset IS NULL AND ? = 1)) AND (? = 1 OR settled_at > ?) AND NOT EXISTS " +
@@ -1292,7 +1297,7 @@ export class Runs {
         "s.settled_at >= r.settled_at)",
       agent, client, VENDOR_LIMIT, now, unattended ? 1 : 0, unattended ? 1 : 0,
       now - VENDOR_WINDOW_S).toArray()
-      .filter((row) => limitHolds(row.credential, this.#host.limitOf(row.id)));
+      .filter((row) => limitHolds(row.credential, row.kind));
   }
 
   /** How many runs are live at `place` (a device's away ones among them). A read. */
@@ -2663,7 +2668,7 @@ export class Runs {
     // reset (a refused call's settle may have stated one first), and again where a later
     // batch states the vendor's reset, as a later settle does (`vendorRefused`).
     if (limit !== null && (row.code !== VENDOR_LIMIT || limit.reset !== null)) {
-      this.#limited(row, reset, now);
+      this.#limited({ ...row, vendor_reset: reset }, now);
     }
     // A session is the place's that named it: a run elsewhere is told it moved.
     if (session !== null) {
@@ -2809,7 +2814,7 @@ export class Runs {
     if (row === undefined || (client !== null && row.client !== client)) {
       throw new Refusal("no_run", NO_RUN);
     }
-    return { ...receipt(row, this.#placed(row)), limit: this.#host.limitOf(row.id) };
+    return { ...receipt(row, this.#placed(row)), limit: row.vendor_limit };
   }
 
   /**
@@ -3239,47 +3244,56 @@ export class Runs {
     return this.#run(runId)?.vendor_reset;
   }
 
+  /** Whose limit `runId`'s vendor refused its calls for (`vendor_limit`), or null. A read. */
+  limitOf(runId: string): RunLimit | null | undefined {
+    return this.#run(runId)?.vendor_limit;
+  }
+
   /**
    * In a unit: a call of `runId` its vendor refused, as the egress door settled it (`egress.ts`
-   * `egressSettle`), its limit kept on its row (`limitOf`) and the reset it stated, if any,
-   * kept on the run where it is its latest; and where the run's engine has reported the
-   * vendor's limit, the owner told of it again in the words of whose limit it was, with the
-   * reset now (`#limited`), as a later batch does. So a settle and the batch that reports
-   * the limit leave the same notice and reset in either order.
+   * `egressSettle`), for `limit`, whose limit the gateway named (null, none), kept on the run
+   * with its others (`whoseLimit`), and the reset it stated, if any, kept on the run where it
+   * is its latest; and where the run's engine has reported the vendor's limit, the owner told
+   * of it again in the words of whose limit it was (`#limited`), as a later batch does. So a
+   * settle and the batch that reports the limit leave the same notice and reset in either
+   * order, and the receipts' prune changes neither.
    */
-  vendorRefused(runId: string, stated: number | null, now: number): void {
+  vendorRefused(runId: string, stated: number | null, limit: VendorLimit | null,
+                now: number): void {
     const row = this.#run(runId);
     if (row === undefined) {
       return;
     }
     const reset = latest(row.vendor_reset, stated);
-    if (reset !== row.vendor_reset) {
-      this.#sql.exec("UPDATE runs SET vendor_reset = ? WHERE id = ?", reset, runId);
+    const kind = whoseLimit(row.vendor_limit, limit ?? "unknown");
+    if (reset !== row.vendor_reset || kind !== row.vendor_limit) {
+      this.#sql.exec("UPDATE runs SET vendor_reset = ?, vendor_limit = ? WHERE id = ?", reset,
+                     kind, runId);
     }
     if (row.code === VENDOR_LIMIT) {
-      this.#limited(row, reset, now);
+      this.#limited({ ...row, vendor_reset: reset, vendor_limit: kind }, now);
     }
   }
 
   /**
    * In a unit: the owner told of the vendor's limit on `run` (`#letGo`), in the words of
    * whether it holds the source (`limitHolds`, as `#atLimit` reads it) and whose it was
-   * (`RunHost.limitOf`), the reset beside the notice of one that holds once one is stated.
-   * Its schedules are decided at each fire (`held`).
+   * (`vendor_limit`). Its schedules are decided at each fire (`held`).
    */
-  #limited(run: RunRow, reset: number | null, now: number): void {
-    const limit = this.#host.limitOf(run.id);
-    const holds = limitHolds(run.credential, limit);
+  #limited(run: RunRow, now: number): void {
     this.#letGo(run, now, {
-      words: vendorNotice(run, servedRecord(run.source!)!.display_name, limit),
-      said: !holds || reset === null ? null : new Date(reset * 1000).toISOString(), holds });
+      words: vendorNotice(run, servedRecord(run.source!)!.display_name, run.vendor_limit),
+      holds: limitHolds(run.credential, run.vendor_limit) });
   }
 
   /**
    * In a unit: the one way the notice of `run`'s vendor's limit is kept or let go
    * (`RunHost.noticeVendorLimit`), one a `vendorSubject` (an agent, authority, engine and
-   * credential): `told`, its words and what is beside them, kept as that notice, or, with
-   * none told (a run served on its source), the notice let go. A holding notice told (`holds`,
+   * credential): `told`, its words, kept as that notice, or, with none told (a run served on
+   * its source), the notice let go. Beside a holding notice is the latest reset its subject's
+   * limits stated, the run's own and every other standing at any place, which is what a held
+   * fire waits for (`held`), not the last run's: a five-hour window after a seven-day one
+   * leaves the seven days' reset beside it. A holding notice told (`holds`,
    * `limitHolds`'s, never read from its words) is always kept. Anything else, words of a limit
    * that holds nothing or a let-go, is written only where `#atLimit` lists no limit of that
    * engine and credential
@@ -3288,13 +3302,17 @@ export class Runs {
    * holds without its notice, and no upstream notice says nothing is kept off a source whose
    * fires are held (Fact 8).
    */
-  #letGo(run: RunRow, now: number, told: { readonly words: string; readonly said: string | null;
-                                           readonly holds: boolean } | null): void {
-    if (told?.holds === true
-        || !this.#atLimit(run.agent, run.client, true, now).some((one) =>
-          one.source === run.source && one.credential === run.credential)) {
+  #letGo(run: RunRow, now: number,
+         told: { readonly words: string; readonly holds: boolean } | null): void {
+    const limits = this.#atLimit(run.agent, run.client, true, now).filter((one) =>
+      one.source === run.source && one.credential === run.credential);
+    if (told?.holds === true || limits.length === 0) {
+      const resets = [run.vendor_reset, ...limits.map(({ reset }) => reset)]
+        .filter((reset) => reset !== null);
       this.#host.noticeVendorLimit(vendorSubject(run, servedRecord(run.source!)!.display_name),
-                                   told?.words ?? null, told?.said ?? null);
+                                   told?.words ?? null,
+                                   told?.holds !== true || resets.length === 0 ? null
+                                     : new Date(Math.max(...resets) * 1000).toISOString());
     }
   }
 }
@@ -3308,12 +3326,22 @@ function latest(one: number | null, other: number | null): number | null {
 }
 
 /**
+ * Whose limit a run's vendor refused its calls for, `kept` the run's so far and `call` the
+ * one now refused (`unknown` where the gateway named none): the account's where any says so,
+ * else unknown where any names none, else an upstream provider's.
+ */
+function whoseLimit(kept: RunLimit | null, call: RunLimit): RunLimit {
+  return kept === "account" || call === "account" ? "account"
+    : kept === "unknown" || call === "unknown" ? "unknown" : "upstream";
+}
+
+/**
  * Whether a vendor's limit on a run with `credential` holds its source (ADR-034 decision 7),
- * `limit` whose its key's egress door's receipts say it was (`RunHost.limitOf`): a sign-in's
- * always, its vendor's own; a key's only where they name one of the key's own. An upstream
- * provider's holds nothing, and with no refused call of the key's on record (a batch's report
- * alone, or receipts `egress.ts` pruned) nothing says whose it was, so it holds nothing
- * either: the key is tried again, and its next refusal is on record. The one rule:
+ * `limit` whose the run's refused calls said it was (`vendor_limit`, kept on the run): a
+ * sign-in's always, its vendor's own; a key's only where they name one of the key's own. An
+ * upstream provider's holds nothing, and with no refused call of the key's (a batch's report
+ * alone) nothing says whose it was, so it holds nothing either: the key is tried again, and
+ * its next refusal is kept. The one rule:
  * `Runs.#atLimit` holds by it, and `#limited` and `vendorNotice` tell by it, so no notice
  * says a fire is held that is not, or not held that is.
  */

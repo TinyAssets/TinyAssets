@@ -569,6 +569,20 @@ describe("a vendor's limit", () => {
   const billing = [{ seq: 1, at: 1, event: { type: "assistant", message: { content: [] },
                                              error: "billing_error" } }];
 
+  it("tells beside a plan's notice the latest reset its standing limits stated, which its " +
+     "fires wait for, not the last run's", async () => {
+    const r = await gated();
+    await claudePlan(r);
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const now = Math.floor(Date.now() / 1000);
+    // A seven-day window to three days off, then a five-hour one to three hours off.
+    await refusedOnPlan(r, window(now + 3 * 86_400));
+    await refusedOnPlan(r, window(now + 3 * 3_600));
+    expect((await r.stub.noticeList(r.bind())).notices
+      .filter(({ type }) => type === "vendor_limit").map(({ said }) => said))
+      .toEqual([new Date((now + 3 * 86_400) * 1000).toISOString()]);
+  });
+
   it("moves the agent's next run off a plan at its limit to another plan of the owner's until " +
      "the reset its vendor stated; with none stated, the owner's own run tries it again",
      async () => {

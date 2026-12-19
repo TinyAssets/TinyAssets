@@ -70,8 +70,8 @@
  * provider's status, the bytes it streamed and the gateway's metered outcome, which settles
  * the charge once: `succeeded` at the cost pi-ai read and the catalog priced, `failed`
  * (nothing sent, or the provider refused before any output), or `unknown`, keeping the
- * whole charge; a refused call is its run's, with the reset and the limit its vendor stated
- * (`Runs.vendorRefused`, `limitOf`).
+ * whole charge; a refused call is its run's, with the reset and the limit its vendor stated,
+ * kept on the run (`Runs.vendorRefused`), so the receipts' prune below changes neither.
  * While it streams, its door beats it every `EGRESS_BEAT_S`; a reservation
  * whose beats stop (its door's invocation lost: a deploy, an isolate's restart) is settled
  * `lost` past `LOST_AFTER_S` without one, its charge `unknown`, and any open one past its
@@ -830,20 +830,6 @@ export class Egress {
       run).toArray();
   }
 
-  /**
-   * Whose limit `run`'s vendor refused its calls for, as its door settled them (`RunLimit`):
-   * null where none was refused, as `refusedOf` counts them. A read.
-   */
-  limitOf(run: string): RunLimit | null {
-    const { refused, account, unnamed } = this.#sql.exec<{ refused: number; account: number;
-                                                           unnamed: number }>(
-      "SELECT COUNT(*) AS refused, coalesce(SUM(limit_class = 'account'), 0) AS account, " +
-        "coalesce(SUM(limit_class IS NULL), 0) AS unnamed FROM egress_reservations WHERE " +
-        "run = ? AND state = 'settled' AND (status < 200 OR status > 299)", run).one();
-    return refused === 0 ? null : account > 0 ? "account" : unnamed > 0 ? "unknown"
-      : "upstream";
-  }
-
   #count(statement: string, ...params: SqlStorageValue[]): number {
     return this.#sql.exec<{ n: number }>(statement, ...params).one().n;
   }
@@ -1004,7 +990,7 @@ export const egressDoors = Object.freeze({
    * and the bytes it streamed; a blob the gateway resealed meanwhile is kept by the
    * connection's compare-and-swap, a status that says its key pays for nothing is the
    * connection's to keep (`Connections.refused`), and a call its vendor refused is its run's,
-   * with the reset it stated (`Runs.vendorRefused`), its limit kept on its row (`limitOf`).
+   * with the reset it stated and whose limit it was, kept on the run (`Runs.vendorRefused`).
    */
   egressSettle(o: EgressDoorNeeds, { binding, request }: Call<Record<string, unknown>, "egress">):
       { settled: boolean } {
@@ -1014,7 +1000,8 @@ export const egressDoors = Object.freeze({
       o.connections.refused(settled.connection, ended.status, clock());
       if (ended.status !== null && refusedStatus(ended.status)) {
         o.runs.vendorRefused(settled.run, ended.spend.state === "failed"
-          ? ended.spend.reset ?? null : null, clock());
+          ? ended.spend.reset ?? null : null, ended.spend.state === "failed"
+          ? ended.spend.limit ?? null : null, clock());
       }
     }
     const resealed = request?.["resealed"];

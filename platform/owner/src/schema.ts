@@ -3962,11 +3962,66 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   // holds is decided at each fire (`Runs.held`), no longer at the settle that brought the
   // limit, so every cron that settle's hold stopped or moved (its last error the hold's fixed
   // text, `VENDOR_HELD` as it was written) is due since it was made, and its next fire decides
-  // it. A one-off one it moved keeps its time, as the fire's hold would move it.
+  // it. A one-off one it moved keeps its time, as the fire's hold would move it. And whose
+  // limit a run's vendor refused its calls for is kept on the run (`vendor_limit`,
+  // `Runs.vendorRefused`), which the fire's hold reads, so the receipts' prune (`egress.ts`)
+  // changes neither the hold nor its notice: each run's from its refused calls' receipts, as
+  // they are read until now. Its table is exported, so its capture triggers image the column.
   Object.freeze([
     "UPDATE run_schedules SET next_at = created_at WHERE trigger = 'cron' AND last_error = " +
       "'vendor_limit: the vendor refused one of this agent''s runs for its own rate limit, " +
       "quota or billing; its schedules wait for the vendor'",
+    "ALTER TABLE runs ADD COLUMN vendor_limit TEXT CHECK (vendor_limit IS NULL OR " +
+      "vendor_limit IN ('account', 'unknown', 'upstream'))",
+    "DROP TRIGGER runs_logged_insert",
+    "DROP TRIGGER runs_logged_update",
+    "CREATE TRIGGER runs_logged_insert AFTER INSERT ON runs WHEN (SELECT capturing FROM " +
+      "log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image " +
+      "AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT " +
+      "json_object('t', 'row', 'table', 'runs', 'row', json_object('seq', NEW.seq, 'id', " +
+      "NEW.id, 'agent', NEW.agent, 'conversation', NEW.conversation, 'source', NEW.source, " +
+      "'credential', NEW.credential, 'place', NEW.place, 'model', NEW.model, 'state', " +
+      "NEW.state, 'initiator', NEW.initiator, 'client', NEW.client, 'stamp', NEW.stamp, " +
+      "'request', NEW.request, 'unattended', NEW.unattended, 'mail', NEW.mail, " +
+      "'cancel_requested', NEW.cancel_requested, 'requests', NEW.requests, 'tokens', " +
+      "NEW.tokens, 'cost', NEW.cost, 'last_seq', NEW.last_seq, 'result', NEW.result, " +
+      "'result_cut', NEW.result_cut, 'error', NEW.error, 'code', NEW.code, 'exit_code', " +
+      "NEW.exit_code, 'created_at', NEW.created_at, 'started_at', NEW.started_at, " +
+      "'settled_at', NEW.settled_at, 'epoch', NEW.epoch, 'beat_at', NEW.beat_at, 'sandbox_ms', " +
+      "NEW.sandbox_ms, 'held', NEW.held, 'vendor_reset', NEW.vendor_reset, 'moved', " +
+      "NEW.moved, 'vendor_limit', NEW.vendor_limit)) AS image) WHERE " +
+      "(SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= " +
+      "71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
+      "'{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER runs_logged_update AFTER UPDATE ON runs WHEN (SELECT capturing FROM " +
+      "log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image " +
+      "AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT " +
+      "json_object('t', 'gone', 'table', 'runs', 'key', json_array(OLD.seq)) AS image) WHERE " +
+      "(SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 " +
+      "AND NOT (OLD.seq IS NEW.seq); INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'row', 'table', 'runs', 'row', json_object('seq', NEW.seq, " +
+      "'id', NEW.id, 'agent', NEW.agent, 'conversation', NEW.conversation, 'source', " +
+      "NEW.source, 'credential', NEW.credential, 'place', NEW.place, 'model', NEW.model, " +
+      "'state', NEW.state, 'initiator', NEW.initiator, 'client', NEW.client, 'stamp', " +
+      "NEW.stamp, 'request', NEW.request, 'unattended', NEW.unattended, 'mail', NEW.mail, " +
+      "'cancel_requested', NEW.cancel_requested, 'requests', NEW.requests, 'tokens', " +
+      "NEW.tokens, 'cost', NEW.cost, 'last_seq', NEW.last_seq, 'result', NEW.result, " +
+      "'result_cut', NEW.result_cut, 'error', NEW.error, 'code', NEW.code, 'exit_code', " +
+      "NEW.exit_code, 'created_at', NEW.created_at, 'started_at', NEW.started_at, " +
+      "'settled_at', NEW.settled_at, 'epoch', NEW.epoch, 'beat_at', NEW.beat_at, 'sandbox_ms', " +
+      "NEW.sandbox_ms, 'held', NEW.held, 'vendor_reset', NEW.vendor_reset, 'moved', " +
+      "NEW.moved, 'vendor_limit', NEW.vendor_limit)) AS image) WHERE " +
+      "(SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= " +
+      "71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
+      "'{\"t\":\"wide\"}'); END",
+    "UPDATE runs SET vendor_limit = (SELECT CASE WHEN SUM(limit_class = 'account') > 0 THEN " +
+      "'account' WHEN SUM(limit_class IS NULL) > 0 THEN 'unknown' ELSE 'upstream' END FROM " +
+      "egress_reservations WHERE run = runs.id AND state = 'settled' AND (status < 200 OR " +
+      "status > 299)) WHERE id IN (SELECT run FROM egress_reservations WHERE state = " +
+      "'settled' AND (status < 200 OR status > 299))",
   ]),
 ]);
 
@@ -4118,7 +4173,8 @@ const RUNS_MOVED = "adds whether the owner moved a run, which a generation's run
  * cutover, when no owner keeps a generation (`untangle-2026-11/vendor-limit-move-2.md`).
  */
 const SCHEDULES_HELD = "makes due each repeating schedule the vendor's limit held, which a " +
-  "generation's schedule lines may hold as held";
+  "generation's schedule lines may hold as held, and keeps on each run whose limit its " +
+  "vendor refused it for, which a generation's run lines do not hold";
 
 /**
  * How a generation of an older schema is brought forward across each migration, one entry a

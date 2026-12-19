@@ -101,7 +101,7 @@ describe("no REPLACE against an exported table (review L5-2)", () => {
  * would read two ways. Pinned again, with its count, at each new migration.
  */
 const EXPORT_SHAPE = { schema: 53, sha256:
-  "b0d54a1677504c25b5754ee3b0821b36ada1cb440ce63b1c04832a60184409bc" };
+  "f9e02c3fc37b1c4abf79251e213d5f9346371933df45d64a8bed1bcef740da1a" };
 
 describe("every migration says how a generation from before it is brought forward", () => {
   it("one entry a migration, null only where its text names no exported table, nor reaches " +
@@ -145,7 +145,7 @@ describe("every migration says how a generation from before it is brought forwar
   });
 
   it("brings a generation forward from schema 53 on (migration 53 makes due the schedules the " +
-     "vendor's limit held), and none before it or newer than the code",
+     "vendor's limit held and keeps each run's limit), and none before it or newer than the code",
      () => {
     const schemas = Array.from({ length: MIGRATIONS.length + 1 }, (_, at) => at + 1);
     expect(schemas.filter((schema) => unforwardable(schema) === null))

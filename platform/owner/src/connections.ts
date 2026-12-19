@@ -1819,9 +1819,9 @@ export class Connections {
 export interface ConnectionsDoorNeeds extends Pick<DoorUnits, "door" | "synced"> {
   readonly connections: Connections;
   readonly notices: Pick<Notices, "types">;
-  readonly egress: Pick<Egress, "end" | "limitOf" | "refusedOf">;
+  readonly egress: Pick<Egress, "end" | "refusedOf">;
   readonly doorbell: Pick<Doorbell, "reseal">;
-  readonly runs: Pick<Runs, "resetOf">;
+  readonly runs: Pick<Runs, "limitOf" | "resetOf">;
 }
 //
 // Each door is the owner's own, in its live session: an outside client's call carries
@@ -1866,7 +1866,7 @@ export const connectionsDoors = Object.freeze({
    * which asks it only for an owner the control record names a canary owner): its notices'
    * types, its active connections' (`Connections.probe`), and the run it names: how its
    * vendor refused its calls (`Egress.refusedOf`), the reset it stated (`Runs.resetOf`) and
-   * whose limit it refused them for (`Egress.limitOf`), so every failed full run names its
+   * whose limit it refused them for (`Runs.limitOf`), so every failed full run names its
    * owner's state (`deploy/canary.ts` `stateLine`). A read in one unit, so it changes nothing.
    */
   async probeState(o: ConnectionsDoorNeeds, door: Door<unknown>): Promise<ProbeStateAnswer> {
@@ -1876,7 +1876,7 @@ export const connectionsDoors = Object.freeze({
       return { at: clock(), notices: o.notices.types(), connections: o.connections.probe(),
                run: named === undefined || reset === undefined ? null
                  : { refused: o.egress.refusedOf(named), reset,
-                     limit: o.egress.limitOf(named) } };
+                     limit: o.runs.limitOf(named) ?? null } };
     });
   },
   /** Every connection, newest first, never its blob. */

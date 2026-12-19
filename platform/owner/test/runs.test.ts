@@ -28,6 +28,7 @@ import { KEY_OFFERED } from "../../contract/src/placement";
 import { clock } from "../src/clock";
 import { SAID_BESIDE } from "../src/notices";
 import { periods } from "../src/money";
+import { EGRESS_LIMITS } from "../src/egress";
 import {
   NO_CONVERSATION, NO_RUN, PLACE_WAITING, PREFERENCE_UNMET, QUEUE_FULL, RUN_ENDED,
   SESSION_REFUSED, VENDOR_HELD,
@@ -1228,7 +1229,7 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
 
   it("places an agent's next unattended run on the key an upstream provider refused, no limit " +
      "of the key's, and off one its vendor's own limit refused, onto the owner's other key, " +
-     "until the receipts that say whose limit it was are pruned", async () => {
+     "its refused calls' receipts pruned or not", async () => {
     for (const limit of ["upstream", "account"] as const) {
       const r = await gated();
       const a = await r.connect("sk-good");
@@ -1268,10 +1269,10 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
         return granted!.connection;
       };
       expect(await fired() !== a, limit).toBe(limit === "account");
-      // Its refused calls' receipts pruned (the egress door keeps fewer than the runs): nothing
-      // says whose limit it was, so it holds nothing, and the key is tried again.
+      // Its refused calls' receipts pruned (the egress door keeps fewer than the runs): the run
+      // keeps whose limit it was (`vendor_limit`), so the key it is given is unchanged.
       await r.sql("DELETE FROM egress_reservations WHERE run = ?", start.run);
-      expect(await fired(), limit).toBe(a);
+      expect(await fired() !== a, limit).toBe(limit === "account");
     }
   });
 
@@ -1400,7 +1401,7 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
 
   it("tells of a key's limit only a batch reported, with no refused call on record, in words " +
      "that keep nothing off it, as its next fire is not held; and keeps the notice that holds " +
-     "while a limit of the key on record stands", async () => {
+     "while a limit of the key on record stands, its receipt pruned or not", async () => {
     const [model] = await catalog(ANTHROPIC);
     const r = await gated();
     const b = await r.connect("sk-good");
@@ -1408,8 +1409,9 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
     await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
     const reset = Math.floor(Date.now() / 1000) + 3 * 86_400;
     // A run of `main` on key B whose vendor's limit its batch reports, after a call of it its
-    // vendor refused as `spend` says, or none.
-    const limited = async (spend: Record<string, unknown> | null) => {
+    // vendor refused as `spend` says, a call only opened (its receipt the egress door's newest,
+    // so the oldest past `receiptsKept` goes), or none.
+    const limited = async (spend: Record<string, unknown> | "opened" | null) => {
       const { start } = await ownerRun(r.stub, r.bind());
       if (spend !== null) {
         const egress = r.bind({ sandbox: {
@@ -1418,11 +1420,14 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
         const { reservation } = await r.stub.egressOpen(egress, {
           run: start.run, connection: b, method: "POST", path: "/v1/messages",
           bytes_hint: 120 }) as { reservation: string };
-        expect(await r.stub.egressReserve(egress, { reservation, model: model!.id, tier: null,
-                                                    fallbacks: [] })).toMatchObject({ ok: true });
-        expect(await r.stub.egressSettle(egress, {
-          reservation, outcome: "complete", status: 429, bytes: 0, spend }))
-          .toEqual({ settled: true });
+        if (spend !== "opened") {
+          expect(await r.stub.egressReserve(egress, { reservation, model: model!.id, tier: null,
+                                                      fallbacks: [] }))
+            .toMatchObject({ ok: true });
+          expect(await r.stub.egressSettle(egress, {
+            reservation, outcome: "complete", status: 429, bytes: 0, spend }))
+            .toEqual({ settled: true });
+        }
       }
       await r.stub.runEvents(runnerBinding(r, start), { frames: [
         { seq: 1, at: 1, event: { type: "auto_retry_end", success: false,
@@ -1449,6 +1454,24 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
     // Another run on key B, its limit reported with none on record, while that limit stands:
     // its words, which hold nothing, are not told, and the fire is held.
     await limited(null);
+    expect(await told()).toEqual([{ detail: expect.stringMatching(holds),
+                                    said: new Date(reset * 1000).toISOString() }]);
+    expect(await fired(r)).toEqual([]);
+    expect(await r.sql("SELECT last_error FROM run_schedules"))
+      .toEqual([{ last_error: VENDOR_HELD }]);
+    // The egress door's settled receipts filled with newer ones: the next call's receipt prunes
+    // the refused one (`receiptsKept`), and the limit is the run's own record, so the next
+    // fire is still held before the reset, and the notice and its reset are unchanged.
+    await r.sql(
+      "INSERT INTO egress_reservations (id, lease_id, run, token, connection_id, method, path, " +
+        "generation, opened_at, state, outcome, settled_at) SELECT lower(hex(randomblob(16))), " +
+        "lease_id, run, token, connection_id, 'GET', '/x', 1, ?, 'settled', 'complete', ? FROM " +
+        "egress_reservations, (WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n " +
+        "WHERE i < ?) SELECT i FROM n) WHERE status = 429", Date.now() / 1000 + 1,
+      Date.now() / 1000 + 1, EGRESS_LIMITS.receiptsKept);
+    await limited("opened");
+    expect(await r.sql("SELECT COUNT(*) AS n FROM egress_reservations WHERE status = 429"))
+      .toEqual([{ n: 0 }]);
     expect(await told()).toEqual([{ detail: expect.stringMatching(holds),
                                     said: new Date(reset * 1000).toISOString() }]);
     expect(await fired(r)).toEqual([]);
