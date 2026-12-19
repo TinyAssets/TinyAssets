@@ -71,8 +71,9 @@
  * provider's status, the bytes it streamed and the gateway's metered outcome, which settles
  * the charge once: `succeeded` at the cost pi-ai read and the catalog priced, `failed`
  * (nothing sent, or the provider refused before any output), or `unknown`, keeping the
- * whole charge; a refused call is its run's, with the reset and the limit its vendor stated
- * (`Runs.vendorRefused`, `limitOf`).
+ * whole charge; a refused model call (`metered`, never a connector's call or a free read) is
+ * its run's, with the reset and the limit its vendor stated, kept on the run and on the limit
+ * standing at its key (`Runs.vendorRefused`), so the receipts' prune below changes neither.
  * While it streams, its door beats it every `EGRESS_BEAT_S`; a reservation
  * whose beats stop (its door's invocation lost: a deploy, an isolate's restart) is settled
  * `lost` past `LOST_AFTER_S` without one, its charge `unknown`, and any open one past its
@@ -738,11 +739,13 @@ export class Egress {
 
   /**
    * In the door's unit: a reservation's one end, as the door and the gateway's meter saw
-   * it; its charge settled with it. False for one already settled, lost or
-   * refused, or presented by another token.
+   * it; its charge settled with it, and whether it was a model call (`metered`: one the
+   * gateway's parse reserved a charge for, which a connector's call and a free read never
+   * are). False for one already settled, lost or refused, or presented by another token.
    */
   settle(sandbox: SandboxToken, request: SettleRequest, now: number):
-      { settled: false } | { settled: true; connection: string; version: number; run: string } {
+      { settled: false } | { settled: true; connection: string; version: number; run: string;
+                             metered: boolean } {
     this.#recover(now);
     const row = this.#sql.exec<Row>("SELECT * FROM egress_reservations WHERE id = ?",
                                     request.reservation).toArray()[0];
@@ -776,7 +779,8 @@ export class Egress {
     }
     this.#release(request.reservation);
     this.#prune();
-    return { settled: true, connection: row.connection_id, version: row.version, run: row.run };
+    return { settled: true, connection: row.connection_id, version: row.version, run: row.run,
+             metered: row.charge !== null };
   }
 
   /**
@@ -835,20 +839,6 @@ export class Egress {
       "SELECT status, COUNT(*) AS count FROM egress_reservations WHERE run = ? AND " +
         "state = 'settled' AND (status < 200 OR status > 299) GROUP BY status ORDER BY status",
       run).toArray();
-  }
-
-  /**
-   * Whose limit `run`'s vendor refused its calls for, as its door settled them (`RunLimit`):
-   * null where none was refused, as `refusedOf` counts them. A read.
-   */
-  limitOf(run: string): RunLimit | null {
-    const { refused, account, unnamed } = this.#sql.exec<{ refused: number; account: number;
-                                                           unnamed: number }>(
-      "SELECT COUNT(*) AS refused, coalesce(SUM(limit_class = 'account'), 0) AS account, " +
-        "coalesce(SUM(limit_class IS NULL), 0) AS unnamed FROM egress_reservations WHERE " +
-        "run = ? AND state = 'settled' AND (status < 200 OR status > 299)", run).one();
-    return refused === 0 ? null : account > 0 ? "account" : unnamed > 0 ? "unknown"
-      : "upstream";
   }
 
   #count(statement: string, ...params: SqlStorageValue[]): number {
@@ -1010,8 +1000,10 @@ export const egressDoors = Object.freeze({
    * One reservation's end, as the egress door saw it: its outcome, the provider's status
    * and the bytes it streamed; a blob the gateway resealed meanwhile is kept by the
    * connection's compare-and-swap, a status that says its key pays for nothing is the
-   * connection's to keep (`Connections.refused`), and a call its vendor refused is its run's,
-   * with the reset it stated (`Runs.vendorRefused`), its limit kept on its row (`limitOf`).
+   * connection's to keep (`Connections.refused`), and a model call its vendor refused is its
+   * run's, with the reset it stated and whose limit it was, kept on the run
+   * (`Runs.vendorRefused`): a connector's call or a free read says nothing of the model's
+   * limit, and the gateway names whose limit only on a model call it meters.
    */
   egressSettle(o: EgressDoorNeeds, { binding, request }: Call<Record<string, unknown>, "egress">):
       { settled: boolean } {
@@ -1019,9 +1011,10 @@ export const egressDoors = Object.freeze({
     const settled = o.egress.settle(binding.sandbox, ended, clock());
     if (settled.settled) {
       o.connections.refused(settled.connection, ended.status, clock());
-      if (ended.status !== null && refusedStatus(ended.status)) {
+      if (settled.metered && ended.status !== null && refusedStatus(ended.status)) {
         o.runs.vendorRefused(settled.run, ended.spend.state === "failed"
-          ? ended.spend.reset ?? null : null, clock());
+          ? ended.spend.reset ?? null : null, ended.spend.state === "failed"
+          ? ended.spend.limit ?? null : null, clock());
       }
     }
     const resealed = request?.["resealed"];

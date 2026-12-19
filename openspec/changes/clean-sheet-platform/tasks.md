@@ -916,8 +916,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
       agent told, the pruning taking the place's `Layout` and naming each agent's folder by
       `scratchOf` (`untangle/device-scratch-clear`, owed in `device-scratch.md`). Done:
       `device-scratch-clear.md`.
-      - [ ] A device run on a real small disk in CI, so its told event is held by a test
-        (`untangle/device-scratch-disk`, owed in `device-scratch-clear.md`).
+      - [x] A device run on a real small disk in CI, so its told event is held by a test
+        (`untangle/device-scratch-disk`, owed in `device-scratch-clear.md`). Done:
+        `scratch-disk.test.ts`, `device-scratch-disk.md`.
     - [ ] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
       needs (`untangle/home-tmp-image`, owed in `device-scratch.md`).
     - [ ] The first Developer ID release and the founder's signed install, a write into the app
@@ -1098,9 +1099,13 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     place rule tries a source an agent's runs met their vendor's limit on after every other
     acceptable one, a key only by the owner's policy (`vendor-limit-move.md`). A held schedule
     moving too is owed on its own line below.
-  - [ ] A schedule the vendor's limit holds is decided at its fire by the place rule, so it
-    moves to another subscription where one can take it, not only after a run of its agent is
-    served (`untangle/vendor-limit-move-2`, `vendor-limit-move.md`).
+  - [x] ~~A schedule the vendor's limit holds is decided at its fire by the place rule, so it
+    moves to another subscription where one can take it, not only after a run of its agent
+    is served (`untangle/vendor-limit-move-2`, `vendor-limit-move.md`).~~ Done by
+    `untangle/vendor-limit-move-2` (`vendor-limit-move-2.md`); its live check is owed there.
+    - [ ] A run a schedule's fire wrote waiting is decided at its turn by the fire's rule, so
+      it never starts on a source at its vendor's limit before the reset
+      (`untangle/vendor-limit-held-wait`, `vendor-limit-move-2.md` decision 1).
   - [x] The canary's full run asks for a bash call and a TinyAssets tool call and reads the run's
     receipts (`untangle/canary-full-run`, done: `canary-full-run.md`, proven live by stage deploy
     run 49069307961).
