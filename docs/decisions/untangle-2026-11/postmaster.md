@@ -131,8 +131,9 @@ summarised here.
    follows the cutover (`packages.md` decision 5).
    The Worker landed ahead of its senders (`untangle/postmaster-worker`); the sender's half
    rides its first sender's own line (Owed below), whose branch moves the row's proof to the
-   Worker's tests. If S6's visiting players come before the cutover, the window waits for that
-   half through the `app-serving` row, owed on `untangle/s6-app-serving-2`.
+   Worker's tests. If S6's visiting players come before the cutover (only for an app a census
+   counts, `untangle/s6-app-serving-3`), the window waits for that half through the window's
+   `close`, which refuses while an app has no door (`s6-app-serving-2.md`).
 4. **Checked against the intent:** ADR-032 d2 (only the edge binds a credential, and only to its
    own owner), d1 (unchanged: no object reaches another), founder call 16 (decision 3: the row
    owed until no path between owners is left but the postmaster's, the unbound doors too), Direction 5 (the direct path closes now,
@@ -245,7 +246,7 @@ driver), and the doors' tests that call `doorsEnv.OWNER.getByName`.
 
 ## Found while building (Fact 17)
 
-- The visitor door's direct reach is what S6's visitors (`untangle/s6-app-serving-2`), the package directory
+- The visitor door's direct reach is what S6's visitors (`untangle/s6-app-serving-3`), the package directory
   (`untangle/package-directory`) and S4's group rooms would have built on. Their `tasks.md` lines now say
   their cross-owner traffic goes through the postmaster.
 - `tasks.md`'s item 16 is ticked, the Worker owed by this log's Owed line alone; items 7 and 9
