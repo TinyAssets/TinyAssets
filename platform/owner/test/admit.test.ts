@@ -5,6 +5,7 @@
  * the key store's and inbound bindings' rows follow their grants and routes; and the
  * platform canary's key is the platform's alone to mint, and retired an hour on.
  */
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
@@ -20,13 +21,19 @@ import { sha256Hex } from "../../contract/src/digest";
 import { INBOUND_SECRET_LEAST, INBOUND_SECRET_MAX } from "../../contract/src/limits";
 import { PROBE_KEY_NAME, TOO_MANY_KEYS } from "../src/keys";
 import { KEY_FULL } from "../../contract/src/refusal";
-import { INBOUND_AGENT_MAX, MAX_KEYS, PROBE_KEY_S } from "../../contract/src/limits";
+import { MAX_KEYS, PROBE_KEY_S } from "../../contract/src/limits";
+import { migrate } from "../../contract/src/migrate";
+import { AGENT_ID } from "../../contract/src/text";
 import { GRANT_LIMITS } from "../src/grants";
 import { LEDGER_LIMITS } from "../src/ledger";
-import { INBOUND_DOOR, INBOUND_ONLY } from "../src/owner-do";
+import { INBOUND_DOOR, INBOUND_ONLY, type OwnerDO } from "../src/owner-do";
+import { MIGRATIONS } from "../src/schema";
+import LOCK from "../migrations.json" with { type: "json" };
 import { sqlIn } from "../../ci/workerd";
 import { rig } from "./ledger-support";
-import { atClock, failure, inGate, OPEN_RECORD, storesOn } from "./support";
+import {
+  atClock, failure, inGate, olderObject, OPEN_RECORD, ownerObject, storesOn,
+} from "./support";
 
 function pending(): { stub: DurableObjectStub; owner: string } {
   const owner = `owner-${crypto.randomUUID()}`;
@@ -258,14 +265,52 @@ describe("an inbound binding", () => {
     expect(await r.stub.inboundList(r.bind(null))).toEqual({ bindings: [] });
   });
 
-  it("names an agent by its id, at most INBOUND_AGENT_MAX long", async () => {
+  it("names an agent by its id alone, as wide as an agent id is", async () => {
     const r = await rig();
     const create = (agent: string) => r.stub.inboundCreate(r.session(null), {
       kind: "capability", agent, route: `h:${crypto.randomUUID().replace(/-/g, "").repeat(2)}` });
+    const widest = `R${"a".repeat(127)}`;
+    expect(AGENT_ID.test(widest)).toBe(true);
     expect((await create("Research.v2")).agent).toBe("Research.v2");
-    for (const agent of ["a".repeat(INBOUND_AGENT_MAX + 1), "-lead", "a/b"]) {
-      expect((await failure(() => create(agent))).code).toBe("invalid");
+    const made = await create(widest);
+    expect(made.agent).toBe(widest);
+    expect((await r.stub.inboundSet(r.session(null), {
+      binding_id: made.binding_id, expected_revision: 1, agent: `S${"b".repeat(127)}` }))
+      .agent).toBe(`S${"b".repeat(127)}`);
+    for (const agent of [`${widest}a`, "-lead", "a/b"]) {
+      expect(await failure(() => create(agent)))
+        .toMatchObject({ code: "invalid", message: expect.stringContaining("an agent id is") });
     }
+  });
+
+  it("keeps each binding as migration 53 makes its table again, which takes a wider agent",
+     async () => {
+    const made = await runInDurableObject((await ownerObject()).stub,
+                                          (_instance: OwnerDO, state) => {
+      const sql = state.storage.sql;
+      olderObject(state, 53 - 1);
+      const route = `h:${"c".repeat(64)}`;
+      sql.exec("INSERT INTO inbound_bindings (binding_id, kind, agent, enabled, revision, " +
+               "route, profile, secret, failures, tripped, created_at, changed_at) VALUES " +
+               "(?, 'capability', ?, 1, 3, ?, NULL, NULL, '[2]', 0, 5, 6)", "d".repeat(32),
+               "a".repeat(64), route);
+      const rows = () => sql.exec("SELECT * FROM inbound_bindings").toArray();
+      const before = rows();
+      migrate(state.storage, MIGRATIONS, LOCK);
+      const after = rows();
+      // The remade table still logs its changes, as every exported table does.
+      sql.exec("UPDATE log_capture SET capturing = 1");
+      sql.exec("UPDATE inbound_bindings SET agent = ?", `R${"a".repeat(127)}`);
+      return { before, after, agent: rows()[0]!["agent"],
+               logged: sql.exec("SELECT line FROM change_log").toArray()
+                 .map((row) => JSON.parse(row["line"] as string) as Record<string, unknown>) };
+    });
+    expect(made.after).toEqual(made.before);
+    expect(made.agent).toBe(`R${"a".repeat(127)}`);
+    expect(made.logged).toEqual([
+      { t: "row", table: "inbound_bindings",
+        row: expect.objectContaining({ binding_id: "d".repeat(32),
+                                       agent: `R${"a".repeat(127)}`, revision: 3 }) }]);
   });
 
   it("trips its breaker at BREAKER_FAILURES in its window, and a change re-arms it", async () => {

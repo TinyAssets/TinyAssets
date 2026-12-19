@@ -37,9 +37,7 @@
 import { HEX32, INBOUND_ROUTE, randomHex } from "../../contract/src/ids";
 
 import { Refusal } from "../../contract/src/refusal";
-import {
-  INBOUND_AGENT_MAX, INBOUND_ROUTE_MAX, INBOUND_SECRET_MAX,
-} from "../../contract/src/limits";
+import { INBOUND_ROUTE_MAX, INBOUND_SECRET_MAX } from "../../contract/src/limits";
 import { agentId } from "../../contract/src/text";
 import type { OwnerStorage } from "./gate";
 import { type Profile, profile as checkedProfile, proves } from "../../contract/src/inbound-proof";
@@ -111,16 +109,6 @@ function shown(row: Row): InboundBinding {
            changed_at: row.changed_at };
 }
 
-/** The agent an inbound binding names: an agent id, at most `INBOUND_AGENT_MAX` long. */
-export function agentName(value: unknown): string {
-  const agent = agentId(value);
-  if (agent.length > INBOUND_AGENT_MAX) {
-    throw new Refusal("invalid", "an inbound binding names an agent id of at most " +
-                      `${INBOUND_AGENT_MAX} characters`);
-  }
-  return agent;
-}
-
 export function bindingId(value: unknown): string {
   if (typeof value !== "string" || !BINDING_ID.test(value)) {
     throw new Refusal("invalid", "binding_id is 32 hex");
@@ -174,7 +162,7 @@ export function created(request: unknown): Created {
   if ((proof?.method === "hmac-sha256") !== (secret !== null)) {
     throw new Refusal("invalid", "an HMAC proof holds a secret, and only an HMAC proof does");
   }
-  return { kind: r["kind"], agent: agentName(r["agent"]), route: r["route"], profile: proof,
+  return { kind: r["kind"], agent: agentId(r["agent"]), route: r["route"], profile: proof,
            secret: secret as string | null };
 }
 
@@ -244,7 +232,7 @@ export class Inbound {
       throw new Refusal("invalid", "enabled is true or false");
     }
     const enabled = r["enabled"] === undefined ? row.enabled : r["enabled"] ? 1 : 0;
-    const agent = r["agent"] === undefined ? row.agent : agentName(r["agent"]);
+    const agent = r["agent"] === undefined ? row.agent : agentId(r["agent"]);
     this.#storage.sql.exec(
       "UPDATE inbound_bindings SET enabled = ?, agent = ?, revision = revision + 1, " +
         "failures = '[]', tripped = 0, changed_at = ? WHERE binding_id = ?",
