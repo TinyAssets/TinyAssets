@@ -77,21 +77,32 @@ three. A final message stopped by the output cap is owed below.
      them for a `succeeded` run alone, and the vendor served no answer.
    - The app words `no_answer` (`doors/app/app.js` `RUN_ENDED`; `view.js` maps no codes).
 2. **The cut keeps the event's shape.** `fitted` cuts the strings over a cap to their first
-   `cap` units, the largest cap that fits (binary search), never splitting a surrogate pair,
-   and marks `ta_cut` as each cut string's JSON Pointer (RFC 6901,
-   https://www.rfc-editor.org/rfc/rfc6901, read 2026-12-19; `pointerTo`) to its length before:
-   `~` and `/` in a key are `~0` and `~1`, so a dotted key, a slashed one and an empty one
-   (`/`) each have their own, and `""` is the whole event alone (review 6129: dotted paths
-   read `result.x` as under `result`, and an empty key as the whole event). RFC 9535's
-   normalized JSONPath is as exact, but longer and quote-escaped; a list of segments cannot
-   key a map. Keys and short
-   values stay, so the matchers read the type, role, stop, error and a short answer. An event
-   whose shape alone is past a frame (a top-level list, or more keys and items than one holds)
-   keeps the head form, marked `{"": length}`: rare and loud. Its answer, if it held one, is
-   lost, and so read (review 6129a): `readEvent` reads a head form a `final_text` matcher may
-   have met (the head keeps its `type` alone: the matcher's own, or a matcher naming none) as
-   the answer `""`, cut, so no earlier text stands for it, and the run fails `no_answer`, or
-   by `ending` for what else it read.
+   `cap` units, the largest cap that fits, never splitting a surrogate pair, and marks
+   `ta_cut` as each cut string's JSON Pointer (RFC 6901,
+   https://www.rfc-editor.org/rfc/rfc6901, read 2026-12-19; `pointerTo`) to its length
+   before: `~` and `/` in a key are `~0` and `~1`, so a dotted key, a slashed one and an
+   empty one (`/`) each have their own, and `""` is the whole event alone (review 6129:
+   dotted paths read `result.x` as under `result`, and an empty key as the whole event). RFC
+   9535's normalized JSONPath is as exact, but longer and quote-escaped; a list of segments
+   cannot key a map. Keys and short values stay, so the matchers read the type, role, stop,
+   error and a short answer. An event whose shape alone is past a frame (a top-level list,
+   or more keys and items than one holds) keeps the head form, marked `{"": length}`: rare
+   and loud. Its answer, if it held one, is lost, and so read (review 6129a): `readEvent`
+   reads a head form a `final_text` matcher may have met (the head keeps its `type` alone:
+   the matcher's own, or a matcher naming none) as the answer `""`, cut, so no earlier text
+   stands for it, and the run fails `no_answer`, or by `ending` for what else it read.
+   - The largest cap is found by band (review 6129b). Found: a binary search over every cap
+     missed it, since each cut string adds a `ta_cut` entry, so a lower cap can fit again. A
+     pi `message_end` of 250 texts of 100 units, with room for 100 to about 120 units of its
+     reasoning, fits at caps to about 70 and from 100 to about 120; the search took 68 and cut
+     every text of the answer. Where no low band fits, the same miss can fall to the head form
+     and fail the run `no_answer`. Decided: between two strings' lengths a cap cuts the same
+     strings, so the frame grows with it; `fitted` reads the bands from the highest, takes the
+     first whose foot fits and searches it. A band whose foot's lower bound (the event with no
+     string's text, plus the units its strings keep) is past a frame is skipped unread, so at
+     most about 256 feet are tried (distinct lengths a frame holds whole). 5000 distinct
+     lengths took 104 ms to the old search's 237. The test is the reviewer's case; M20, M21,
+     M21b and M22 are killed.
 3. **The owner reads the cut of the answer alone.** `readEvent`'s text says `cut` when a cut
    pointer is at, above or under a pointer the text was read from (`textAt`'s `from`, a
    record's dotted path made a pointer by the same `pointerTo`), and `batch` marks the

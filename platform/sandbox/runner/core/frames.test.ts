@@ -264,6 +264,23 @@ describe("an event past a frame's bound", () => {
     expect(readEvent(pi, tool.event).text).toBeNull();
   });
 
+  it("cuts its strings to the largest cap that fits, though a lower cap's cuts would fit too " +
+     "(review 6129b: pi's 250 texts of 100 units kept whole, its reasoning cut)", () => {
+    const texts = Array.from({ length: 250 }, () => ({ type: "text", text: "x".repeat(100) }));
+    const event = (thinking: number, pad: number) => ended("stop",
+      [{ type: "thinking", thinking: "t".repeat(thinking) }, ...texts],
+      { usage: Array.from({ length: pad }, () => 1) });
+    const cut = { "/message/content/0/thinking": 50_000 };
+    // Room for 100 to about 120 of the reasoning's units; under 70 or so, every text cut fits.
+    const at100 = JSON.stringify({ seq: 1, at: 1, event: { ...event(100, 0), ta_cut: cut } });
+    const pad = Math.floor((FRAME_UNITS_MAX - at100.length - 20) / 2);
+    const frame = fitted(1, 1, event(50_000, pad));
+    expect((frame.event as { ta_cut: unknown }).ta_cut).toEqual(cut);
+    expect(JSON.stringify(frame)).toHaveLength(FRAME_UNITS_MAX);
+    expect(readEvent(pi, frame.event).text)
+      .toEqual({ value: "x".repeat(100 * 250), accumulate: false, cut: false });
+  });
+
   it("is read from whatever the VM posts as an event, so a value that is no object is no answer",
      () => {
     for (const event of [null, "x", 3, true, [{ type: "message_end" }]]) {

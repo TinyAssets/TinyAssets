@@ -51,20 +51,35 @@ export function fitted(seq: number, at: number, event: unknown): PostedFrame {
     return whole;
   }
   if (typeof event === "object" && event !== null && !Array.isArray(event)) {
-    let best: PostedFrame | null = null;
-    for (let low = 0, high = FRAME_UNITS_MAX; low <= high;) {
-      const cap = Math.floor((low + high) / 2);
+    const atCap = (cap: number): PostedFrame => {
       const cut: Record<string, number> = {};
-      const frame = { seq, at, event: { ...capped(event, cap, "", cut) as object, ta_cut: cut } };
-      if (fits(frame)) {
-        best = frame;
-        low = cap + 1;
-      } else {
-        high = cap - 1;
+      return { seq, at, event: { ...capped(event, cap, "", cut) as object, ta_cut: cut } };
+    };
+    // Between two of its strings' lengths a cap cuts the same strings, so the frame grows
+    // with it; below one a string's new entry can cost more than the units its cut saves. So
+    // the cap is the highest fit of the highest band whose foot fits. A band is skipped
+    // unread when its foot's bound (the event with no string's text, and the units its
+    // strings keep, one fewer a cut where that would split a pair) is past a frame.
+    const lengths: Record<string, number> = {};
+    const bare = JSON.stringify({ seq, at,
+      event: { ...capped(event, 0, "", lengths) as object, ta_cut: {} } }).length;
+    const all = Object.values(lengths).sort((a, b) => a - b);
+    const feet = [...new Set([0, ...all])];
+    // `all`'s first `under` lengths are the strings a band's foot keeps whole, `kept` units.
+    let [under, kept] = [all.length, all.reduce((sum, length) => sum + length, 0)];
+    for (let band = feet.length - 2; band >= 0; band--) {
+      let [low, high] = [feet[band]!, feet[band + 1]! - 1];
+      for (; under > 0 && all[under - 1]! > low; under--) {
+        kept -= all[under - 1]!;
       }
-    }
-    if (best !== null) {
-      return best;
+      if (bare + kept + (low - 1) * (all.length - under) > FRAME_UNITS_MAX || !fits(atCap(low))) {
+        continue;
+      }
+      while (low < high) {
+        const cap = Math.ceil((low + high) / 2);
+        [low, high] = fits(atCap(cap)) ? [cap, high] : [low, cap - 1];
+      }
+      return atCap(low);
     }
   }
   const type = typeof event === "object" && event !== null && !Array.isArray(event)

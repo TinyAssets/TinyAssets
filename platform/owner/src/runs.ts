@@ -2782,13 +2782,6 @@ export class Runs {
   }
 
   /**
-   * In a unit: the runner's frames for a live run under the live lease, renewing it (each
-   * batch is the runner's heartbeat); each new frame (`seq` past the last) read by the run's
-   * record, its session id, result and error kept; the frames to relay, and the settle the
-   * runner's `end` brings. A mail's run that succeeded with a result answers it before it
-   * settles, while its mail is still held (`RunHost.answer`).
-   */
-  /**
    * A read, before an events batch's unit: the reply its settle would post
    * (`RunHost.answer`), or null, so the door can place a long one in R2 first (ADR-035).
    */
@@ -2807,7 +2800,7 @@ export class Runs {
   /**
    * The post a settled run's result makes: its reply to the mail it answers, or a scheduled
    * run's to its owner's room with its agent; null for none (a failed run, one stopped at a
-   * deferred call, an empty result).
+   * deferred call, a blank result).
    */
   #answerOf(row: RunRow, unanswered: boolean, result: string | null): MailAnswer | null {
     const grant = this.#sql.exec<GrantRow>(`${GRANTS} WHERE g.run = ?`, row.id).toArray()[0];
@@ -2826,6 +2819,13 @@ export class Runs {
              origin: granted.origin };
   }
 
+  /**
+   * In a unit: the runner's frames for a live run under the live lease, renewing it (each
+   * batch is the runner's heartbeat); each new frame (`seq` past the last) read by the run's
+   * record, its session id, result and error kept; the frames to relay, and the settle the
+   * runner's `end` brings. A mail's run that succeeded with a result answers it before it
+   * settles, while its mail is still held (`RunHost.answer`).
+   */
   events(runId: string, lease: LiveLease, frames: readonly PostedFrame[],
          end: { readonly exit_code: number | null } | null, sent: number | null, now: number):
       { conversation: string; frames: Frame[]; settled: RunState | null } {
