@@ -153,10 +153,53 @@ the engines' and tools' documented files, read here.
     no second list. An owner's folder that holds a common platform word at its top (`runs`,
     `status.json`) is refused too: a refusal is settled on the host and undone, a credential
     carried into the owner's files is not.
+12. **A name derived from a platform name is the platform's, through one derivation** (the
+    review of `85b495465`, and its root cause). An orphan SQLite log (`.auth.db-wal` at the
+    image root, `.subscription_state.db-wal` at a center's top, its store gone) reached
+    `OWNER_NAMED`: `visitLevel` claims a sidecar only while its store is there, and the exact
+    names alone were tested. Now `rules.ts` `DERIVED` lists every shape in which the platform
+    or SQLite makes a name from one of its own (below, "Derived names"), and one function,
+    `fromPlatform`, derives a name's bases through them, again and again for stacked shapes,
+    with a leading dot tried off, by the whole name or by its stem (`with_suffix`).
+    `platformNamed(at, name)` holds for a name made from one a rule of `at` gives the
+    platform; `ownerNamed` refuses one made from a name any platform rule gives
+    (`published`) or a rule of its own level does (`ruleOf`: a minted heartbeat, a store's
+    backup copy). So `OWNER_NAMED` can never take a derived name, and a root folder holding
+    only an orphan log is an `unknown_center`. `published` itself stays the exact names: it
+    is what the census prints, and a derived name can carry a tag no rule publishes (a pid, a
+    random part), so a derived name is refused by its digest (`<level>/#`).
 11. **The erasure read takes every folder at the root that is not dotted, whatever its name**
     (`erasure.ts` `imageTombstones`): a carried owner's folder is read for tombstones, never a
     stop. A link or a special entry there is still unreadable (its target cannot be told), and
     so is a name that is not UTF-8.
+
+## Derived names (the check)
+
+Every shape the old code or SQLite makes a name in from another, swept from `tinyassets/`
+(`mkstemp`, `with_suffix`, `with_name`, `+ ".tmp"`, `.lock`, `.bak`, `.new`, `.partial`) and
+SQLite's own files, with a test each in `guards/rules.test.ts` ("takes a name derived from a
+platform name for the platform's"), each holding for platform bases and not for an owner's:
+
+| Shape | Made by | Test |
+|---|---|---|
+| `<store>-wal`, `-shm`, `-journal` | SQLite (`SIDECAR`); claimed only while the store is there | SQLite's log, shared memory and rollback journal |
+| `<store>-mj<hex>` | SQLite's super-journal | SQLite's super-journal |
+| `<store>.bak-<tag>` | `classify`'s backup family (`BACKUP_COPY`) | a store's backup copy |
+| `<name>.<tag>.bak` | a repair's copy (`.tinyassets.db.prebudgetrepair.bak`) | a store's backup copy |
+| `<name>.<tag>.tmp`, `.<name>.<tag>.tmp` | `mkstemp` with the name as prefix; `<name>.<pid>.tmp` | the name kept |
+| `<name>.tmp`, `<name>.partial`, `<name>.new` | `control_plane/tick.py`, `boxes/session_key.py` | the name kept |
+| `<stem>.tmp`, `<stem>.json.tmp`, `<stem>.new` | `with_suffix` (`published_apps.py`, `scoped_reset.py`, `boxes/images.py`) | the extension replaced |
+| `<name>.lock`, `.<name>.lock`, `<stem>.lock` | locks beside a name (`.subscriptions.json.lock`, `boxes/state.py`) | a lock beside a name |
+| any of these stacked | `<store>.bak-1-wal`, a temporary's lock | shapes stacked |
+| a minted family's member, derived | `.worker_supervisor.<q>.json.tmp` (`ruleOf`'s `MINTED`) | the name kept |
+| `.provdef-<8>.json.tmp` at a center's top | `providers/definition.py`: a temporary under a fixed prefix, not the base's name | a temporary under a prefix the platform names (`MINTED_IN`, `CENTER`) |
+
+The other temporaries under a fixed prefix land where no owner name is carried:
+`.assignment.*.tmp` in `.provider-authority` and `.fence.*` in the broker's state, both
+dropped whole; `.vault-*.tmp` in the broker's; `.cutover-*` and `.platform-layout-*` in the
+shared data root the deployment owns (`cutover_control.py`, `restore_recovery.py`), where a
+name no rule gives is refused. A name made from an owner's name stays theirs, whatever its
+shape (`AGENTS.md.bak-1`, `chapter-1.md.tmp`, `.Activities.md.<pid>.tmp`).
 
 ## Mutations
 
@@ -175,6 +218,12 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
 - No center-by-content check: 3 fail. The check by a center's stores alone (as at
   `c70ea1017`): 1 fails, the credential and runtime cases. `platforms` counting `user` rules:
   4 fail.
+- Each `DERIVED` shape cut alone: the sidecars, 4 fail; the super-journal, 1; the backup copy,
+  2; a repair's copy, 1; the tagged temporary, 2; the name kept with `.tmp`, `.partial`,
+  `.new`, `.lock`, 3; the stem shape, 2. No leading dot tried off: 1. No base derived again:
+  9. `ownerNamed` by `published` alone (no level rule): 1; by the exact name alone: 9;
+  `platformNamed` by the exact name alone: 9. Without the `.provdef-` family: 1 (its test
+  written first, failing).
 - `holdsCenterEntry`'s bare catch back (every error read as the file system's): no test fails.
   A file system error cannot be made here cheaply (the tests run as root, so no folder is
   unreadable), and an error of the code's own would need a hook only a test uses; the rethrow
@@ -203,6 +252,8 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   both use, so neither reads a bug's error as an unreadable folder.
 - One predicate for the platform's own rules: `platforms` in `rules.ts`, which `published`'s
   names and `platformNamed` both use.
+- One derivation: `DERIVED` and `fromPlatform`, which `platformNamed` and `ownerNamed` both go
+  through; `SIDECAR` and `BACKUP_COPY` are its rows, not copies of them.
 - No special case, shim or test-only hook added.
 
 ## Checked and left
@@ -231,8 +282,9 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   platform's.
 - The README lists each center and archived store; an owner's own entries need no line, being
   their files where they were.
-- Open PR #6138 (`untangle/s6-app-serving-2`) edits `census.ts`'s `published_app` words,
-  `checklist.md`'s close and `tasks.md`'s S6 lines; this branch touches none of those lines.
+- PR #6138 (`untangle/s6-app-serving-2`) merged as `502a8053e`, and this branch merged it:
+  its edits to `census.ts`'s `published_app` words, `checklist.md`'s close and `tasks.md`'s
+  S6 lines touched none of this PR's lines.
 
 ## Owed
 

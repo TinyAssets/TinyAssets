@@ -368,22 +368,6 @@ export const SESSIONS: Level = level([
 ]);
 
 /**
- * The names a level's own code mints, each family by its exact pattern (the minted part's
- * own grammar), never a looser one.
- */
-const MINTED_IN: ReadonlyMap<Level, readonly (readonly [RegExp, EntryRule])[]> = new Map([
-  [SESSIONS, [
-    // `bound_requests.py` `execution_attempt`: `request-<sha256 of the request id>.lock`.
-    [/^request-[0-9a-f]{64}\.lock$/, drop("one bound request's execution lock: empty")],
-    // `agent_sessions.py` `_record_path`: `<sha256 of the thread key, 32 hex>.json`, which
-    // native session a thread resumed. An engine's session cannot be carried (Fact 8), and
-    // only readers of these remain: records earlier code left.
-    [/^[0-9a-f]{32}\.json$/, drop("which engine session a thread resumed: an engine's " +
-                                  "session is never carried (Fact 8)")],
-  ]],
-]);
-
-/**
  * What the box's tools keep in their HOME, which was the image root: the box ran every owner
  * process with `HOME=/home/owner` (`boxes/gvisor_runtime.py`), the owner mount
  * (`owner_runtime.py` `OWNER_MOUNT`). The tools are the box image's (`Dockerfile`): pip's
@@ -497,6 +481,28 @@ export const CENTER: Level = level(
         store("drop", RUNTIME)),
 );
 
+/**
+ * The names a level's own code mints, each family by its exact pattern (the minted part's
+ * own grammar), never a looser one.
+ */
+const MINTED_IN: ReadonlyMap<Level, readonly (readonly [RegExp, EntryRule])[]> = new Map([
+  [SESSIONS, [
+    // `bound_requests.py` `execution_attempt`: `request-<sha256 of the request id>.lock`.
+    [/^request-[0-9a-f]{64}\.lock$/, drop("one bound request's execution lock: empty")],
+    // `agent_sessions.py` `_record_path`: `<sha256 of the thread key, 32 hex>.json`, which
+    // native session a thread resumed. An engine's session cannot be carried (Fact 8), and
+    // only readers of these remain: records earlier code left.
+    [/^[0-9a-f]{32}\.json$/, drop("which engine session a thread resumed: an engine's " +
+                                  "session is never carried (Fact 8)")],
+  ]],
+  [CENTER, [
+    // `providers/definition.py` `_write`: `mkstemp(prefix=".provdef-", suffix=".json.tmp")`
+    // beside `provider_definitions.json`, its eight characters Python's temporary names'.
+    [/^\.provdef-[a-z0-9_]{8}\.json\.tmp$/, drop("the provider definitions' write a stop cut " +
+                                                 "short: a temporary of what drops")],
+  ]],
+]);
+
 /** A center's name, as the old stack minted it (`owner_centers.py`). */
 export const CENTER_NAME = /^[A-Za-z0-9_-]{1,128}$/;
 /** A broker account's folder: the owner's principal's SHA-256. */
@@ -535,11 +541,87 @@ export function ruleOf(at: Level, name: string): EntryRule | null {
 const platforms = (rule: EntryRule | null): boolean => rule !== null && rule.kind !== "user";
 
 /**
+ * The shapes in which the platform, or SQLite, makes a name beside one of its own from that
+ * name: never one an owner chose, so it is the platform's whenever its base is. Each captures
+ * the base, by its whole name (`name`) or by its name less the last extension (`stem`,
+ * Python's `with_suffix`); a base with a leading dot is tried without it too (`.<name>.lock`).
+ * Swept from the old code (the decision log's "Derived names"):
+ *
+ * - SQLite's log, shared memory and rollback journal (`SIDECAR`), and its super-journal,
+ *   `-mj` and hex, beside a store; claimed by the store only while it is there (`survey.ts`
+ *   `visitLevel`), so an orphan is this shape alone;
+ * - a store's backup copy (`BACKUP_COPY`, `classify`'s `.bak-*`), and a repair's
+ *   `<store>.<tag>.bak` (`ROOT_ENTRIES`' `.tinyassets.db.prebudgetrepair.bak`);
+ * - an atomic write's temporary: `<name>.<tag>.tmp` and `.<name>.<tag>.tmp` (`mkstemp` with
+ *   the name as prefix, `subscription_lease.py`, `storage_layout.py`, `universe_files.py`,
+ *   `activity_shape_migration.py`, `box_layout_migration.py`), `<name>.tmp`
+ *   (`control_plane/tick.py`), `<name>.partial` (`boxes/session_key.py`), and with the
+ *   extension replaced, `<stem>.tmp`, `<stem>.json.tmp`, `<stem>.new` (`published_apps.py`,
+ *   `engine_mcp_http.py`, `scoped_reset.py`, `starter/muse/checkins.py`, `boxes/images.py`);
+ * - a lock beside a name: `<name>.lock`, `.<name>.lock` (`.subscriptions.json.lock`) and
+ *   `<stem>.lock` (`boxes/state.py`).
+ *
+ * Shapes stack (`<store>.bak-1-wal`): every base is derived again.
+ */
+const DERIVED: readonly (readonly [RegExp, "name" | "stem"])[] = [
+  [SIDECAR, "name"],
+  [/^(.+)-mj[0-9A-Fa-f]+$/, "name"],
+  [BACKUP_COPY, "name"],
+  [/^(.+)\.[A-Za-z0-9_-]+\.bak$/, "name"],
+  [/^(.+)\.[^.]+\.tmp$/, "name"],
+  [/^(.+)\.(?:tmp|partial|new|lock)$/, "name"],
+  [/^(.+?)\.(?:json\.tmp|tmp|new|lock)$/, "stem"],
+];
+
+/** A name less its last extension (`.db`, `.json`); a name with none, or a dotted one's own. */
+const stemOf = (name: string): string => {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(0, dot) : name;
+};
+
+/**
+ * Whether `name` is, or is made in a `DERIVED` shape from, a name `holds` takes, or from one
+ * whose stem is in `stems`: the one derivation every test of a platform name goes through.
+ */
+function fromPlatform(name: string, holds: (base: string) => boolean,
+                      stems: ReadonlySet<string>): boolean {
+  const names = new Set([name]);
+  const found = new Set<string>();
+  // A set's iteration visits what is added while it runs: each base is derived again.
+  for (const each of names) {
+    if (holds(each)) {
+      return true;
+    }
+    for (const [shape, kind] of DERIVED) {
+      const base = shape.exec(each)?.[1];
+      for (const made of base === undefined ? [] : base.startsWith(".") ? [base, base.slice(1)]
+        : [base]) {
+        (kind === "name" ? names : found).add(made);
+      }
+    }
+  }
+  return [...found].some((stem) => stems.has(stem));
+}
+
+/** The stems of the names a level's rules give the platform (`fromPlatform`), once each. */
+const STEMS = new Map<Level, ReadonlySet<string>>();
+function stemsAt(at: Level): ReadonlySet<string> {
+  let stems = STEMS.get(at);
+  if (stems === undefined) {
+    stems = new Set(Object.entries(at).flatMap(([name, rule]) =>
+      platforms(rule) ? [stemOf(name)] : []));
+    STEMS.set(at, stems);
+  }
+  return stems;
+}
+
+/**
  * Whether a rule of `at` gives `name` to the platform's own entries (`ruleOf`, so a store's
- * backup copy and a minted heartbeat too): at a center, its stores, credentials and runtime.
+ * backup copy and a minted heartbeat too), or `name` is made from one (`DERIVED`): at a
+ * center, its stores, credentials and runtime, and their logs, copies, temporaries and locks.
  */
 export function platformNamed(at: Level, name: string): boolean {
-  return platforms(ruleOf(at, name));
+  return fromPlatform(name, (base) => platforms(ruleOf(at, base)), stemsAt(at));
 }
 
 /** Every name the platform's own rules give, at every level and in every folder one walks. */
@@ -551,6 +633,7 @@ function namesOf(at: Level): string[] {
 }
 const PUBLISHED_NAMES: ReadonlySet<string> =
   new Set([SHARED, ACCOUNT, ROOT, CENTER, SESSIONS].flatMap(namesOf));
+const PUBLISHED_STEMS: ReadonlySet<string> = new Set([...PUBLISHED_NAMES].map(stemOf));
 
 /**
  * Whether a rule for the platform's own entries (any but `user`, whose names are the ones an
@@ -567,8 +650,10 @@ export function published(name: string): boolean {
  * the two folders the owner's agent worked in (the box's HOME, its tools' working folder):
  * the owner's files, as the old stack's own owner-box move carried every center entry it had
  * no rule for (`box_layout_migration.py`). A name a platform rule gives anywhere (`published`)
- * is the platform's out of place, never taken by it: refused, by its name. At every other
- * level a name no rule gives is refused.
+ * is the platform's out of place, never taken by it: refused, by its name; and so is a name
+ * made from one in a `DERIVED` shape (an orphan store's log, a temporary, a lock), by its
+ * digest, since the shape may carry a tag no rule publishes. At every other level a name no
+ * rule gives is refused.
  */
 export const OWNER_NAMED: UserRule = user("what the owner or their agent named: owner-made " +
   "names are the owner's files, carried verbatim (Fact 9), since dropping them cannot be " +
@@ -581,7 +666,9 @@ const OWNED_AT: ReadonlySet<Level> = new Set([ROOT, CENTER]);
  * erasure's read) is not misled.
  */
 export function ownerNamed(at: Level, name: string): UserRule | null {
-  return OWNED_AT.has(at) && ruleOf(at, name) === null && !published(name) ? OWNER_NAMED : null;
+  return OWNED_AT.has(at) && ruleOf(at, name) === null
+    && !fromPlatform(name, (base) => published(base) || platforms(ruleOf(at, base)),
+                     PUBLISHED_STEMS) ? OWNER_NAMED : null;
 }
 
 /** A table's use under `rule`, or `null` when the rule names no such table. */

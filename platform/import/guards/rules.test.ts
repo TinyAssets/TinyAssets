@@ -135,6 +135,72 @@ describe("rule 0", () => {
       expect(platformNamed(CENTER, name), name).toBe(false);
     }
   });
+
+  /**
+   * Each shape the platform or SQLite derives from a name of its own (`DERIVED`): a name so
+   * made from a platform name is the platform's, at the level that rules the name, and never
+   * the owner's at any level; one made from an owner's name stays theirs.
+   */
+  const SHAPES: [string, string[], string[]][] = [
+    ["SQLite's log, shared memory and rollback journal",
+     [".subscription_state.db-wal", ".conversation_memory.db-shm", ".authoring.db-journal"],
+     ["chapter-1.md-wal", "workspace-journal"]],
+    ["SQLite's super-journal", [".conversation_memory.db-mj1A2B3C49F"], ["notes-mj0A1B2C3D"]],
+    ["a store's backup copy", [".subscription_state.db.bak-premigrate",
+                               ".conversation_memory.db.prerepair.bak"],
+     ["AGENTS.md.bak-1", "AGENTS.md.old.bak"]],
+    ["an atomic write's temporary, the name kept", [".credential-vault.json.tmp",
+                                                    "subscriptions.json.k3j2x9.tmp",
+                                                    ".subscriptions.json.k3j2x9.tmp",
+                                                    ".credentials.json.partial",
+                                                    "status.json.new",
+                                                    ".worker_supervisor.queue-7.json.tmp"],
+     ["chapter-1.md.tmp", ".AGENTS.md.k3j2x9.tmp", "notes.json.partial"]],
+    ["an atomic write's temporary, the extension replaced", ["status.tmp", "requests.json.tmp",
+                                                             "universe.new"],
+     ["chapter-1.tmp", "goals.new"]],
+    ["a lock beside a name", [".credentials.json.lock", ".subscriptions.json.lock",
+                              "status.lock"],
+     ["notes.lock", "AGENTS.md.lock"]],
+    ["shapes stacked", [".subscription_state.db.bak-1-wal", ".credentials.json.4821.tmp.lock"],
+     ["AGENTS.md.bak-1-wal"]],
+  ];
+  for (const [shape, platform, owner] of SHAPES) {
+    it(`takes a name derived from a platform name for the platform's: ${shape}`, () => {
+      for (const name of platform) {
+        expect(platformNamed(CENTER, name), name).toBe(true);
+        expect([ownerNamed(ROOT, name), ownerNamed(CENTER, name)], name).toEqual([null, null]);
+      }
+      for (const name of owner) {
+        expect(platformNamed(CENTER, name), name).toBe(false);
+        expect([ownerNamed(ROOT, name), ownerNamed(CENTER, name)], name)
+          .toEqual([OWNER_NAMED, OWNER_NAMED]);
+      }
+    });
+  }
+
+  it("takes a temporary under a prefix the platform names for the platform's, where it writes it",
+     () => {
+    // `providers/definition.py`: `mkstemp(prefix=".provdef-", suffix=".json.tmp")` beside the
+    // center's `provider_definitions.json`, eight of Python's temporary name characters.
+    const name = ".provdef-ab12cd_9.json.tmp";
+    expect(ruleOf(CENTER, name)?.kind).toBe("drop");
+    expect([platformNamed(CENTER, name), ownerNamed(CENTER, name)]).toEqual([true, null]);
+    for (const other of [".provdef-ab12.json.tmp", ".provdef-AB12CD_9.json.tmp"]) {
+      expect(ruleOf(CENTER, other), other).toBeNull();
+    }
+  });
+
+  it("takes a name derived from any level's platform name out of the owner's at the top", () => {
+    // The shared root's credentials store, its log at the image root: never the owner's.
+    for (const name of [".auth.db-wal", ".auth.db-journal", ".hosted-model-auth.db-shm"]) {
+      expect([ownerNamed(ROOT, name), ownerNamed(CENTER, name)], name).toEqual([null, null]);
+      expect(platformNamed(CENTER, name), name).toBe(false);
+    }
+    // Printed only as the exact names the rules give: a derived name may carry a tag no rule
+    // publishes.
+    expect([published(".auth.db"), published(".auth.db-wal")]).toEqual([true, false]);
+  });
 });
 
 /**

@@ -248,6 +248,11 @@ describe("rule 0", () => {
       expect(bob.tree.carried.filter((item) => item.path.startsWith(`${IMPORTED}/old`)), what)
         .toEqual([]);
     }
+    // A center's store's log alone, its store gone: a center's all the same.
+    const w = fresh();
+    mkdirSync(join(w.tree(BOB), "old"));
+    writeFileSync(join(w.tree(BOB), "old", ".subscription_state.db-wal"), "pages");
+    expect(census(w.copy, TIERS).report["problems"]).toEqual({ unknown_center: 1 });
     // A folder of the owner's names alone is theirs.
     const f = fresh();
     mkdirSync(join(f.tree(BOB), "old"));
@@ -255,6 +260,20 @@ describe("rule 0", () => {
     const { report } = census(f.copy, TIERS);
     expect(report["problems"]).toEqual({});
     expect(report["files"]).toMatchObject({ owner_named: { root: 1, center: 0 } });
+  });
+
+  it("refuses a store's log whose store is gone, at the image root or a center's top, never " +
+     "carrying it as the owner's", () => {
+    const f = fresh();
+    writeFileSync(join(f.tree(BOB), ".auth.db-wal"), "a credentials store's pages");
+    writeFileSync(join(f.tree(BOB), "main", ".subscription_state.db-wal"), "pages");
+    writeFileSync(join(f.tree(BOB), "main", ".conversation_memory.db-journal"), "pages");
+    const { report, fleet } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({ unknown_entry: 3 });
+    expect(report["unknown_entries"]).toEqual({ "center/#": 2, "root/#": 1 });
+    expect(report["files"]).toMatchObject({ owner_named: { root: 0, center: 0 } });
+    const bob = fleet.owners.find((owner) => owner.principal === BOB)!;
+    expect(bob.tree.carried.filter((item) => /-(wal|journal)$/.test(item.path))).toEqual([]);
   });
 
   it("drops the packages' blobs, the box's HOME and the rollback log at the image root, and " +
