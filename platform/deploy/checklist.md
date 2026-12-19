@@ -806,6 +806,33 @@ stack, so no deletion request can arrive after an `admit` has read the jobs. At 
 doors' erase door takes them. The canaries' old side reads red from the stop, as expected. A
 rehearsal stops nothing. A handback's restart is its step 2 above.
 
+**Then every box sleeps, its snapshot published, before the backup.** The stop ends requests,
+not the boxes' work. A box mid-turn finishes, stops once no work runs, and its snapshot is
+published 15 minutes after the stop (`SNAPSHOT_QUIET`, `tinyassets/broker/owner_volumes.py`), or
+at once when its newest is a day old; a scheduled wake can still start one. The backup pins
+each owner's published snapshot alone, so the census refuses an owner whose volume row still
+holds work (`pending_work`). The old broker's readiness cannot show it: it skips `running`.
+On the droplet, run this read until it prints nothing (each line is a work kind and how many
+boxes hold it; a box never run, or an erased one's, holds none the census counts:
+`platform/import/survey.ts` `noImage`):
+```sh
+sudo python3 - <<'EOF'
+import sqlite3
+db = sqlite3.connect("file:/var/lib/docker/volumes/tinyassets-data/_data/.broker/state/"
+                     "owner-identities.db?mode=ro", uri=True)
+for kind, boxes in db.execute(
+        "SELECT json_extract(work, '$.kind'), COUNT(*) FROM owner_volumes "
+        "WHERE work IS NOT NULL AND NOT (snapshot_id IS NULL "
+        "AND json_extract(work, '$.kind') IN ('create', 'erase')) GROUP BY 1"):
+    print(kind, boxes)
+EOF
+```
+Then take the full backup at once, `sudo systemctl start tinyassets-backup.service`: it
+publishes the newest manifest, the one `census` copies. A line that does not clear (a box
+still `running`, a `restore` or `evict`, a lifecycle fault) stops the window: go to the
+founder. A wake between the read and the backup shows as `pending_work` in the census, whose
+words say so: read again, and back up again.
+
 | `production` secret | What it is | Scope |
 |---|---|---|
 | `IMPORT_RESERVED_IP` | One reserved IPv4 in `sfo3` (step 1). | Every run's import host is given it in turn. Free while assigned, $0.01 an hour while not. |
@@ -854,10 +881,11 @@ command line. **Reserve the IP first:** the job's two Cloudflare tokens are mint
    - your WorkOS user id (`user_…`, WorkOS → Users);
    - the core canary's, the Actions variable `TINYASSETS_CANARY_USER_ID` (the
      repository's or the `production` environment's);
-   - the literal `canary`, the probe service principal's owner, whose box its `/mcp`
-     reaches (`tinyassets/auth/provider.py` `CANARY`), when the census report's
-     `owners.not_authkit` (owners whose principal is no WorkOS id) is 1. At 0 the backup
-     holds no `canary` box: leave the line out. Above 1 it holds an owner no line names,
+   - **the literal line `canary` whenever the census report's `owners.not_authkit` (owners
+     whose principal is no WorkOS id) is 1**, as the rehearsal `reh2`'s was: the probe service
+     principal's owner, whose box its `/mcp` reaches (`tinyassets/auth/provider.py`
+     `CANARY`). At 0 the backup holds no `canary` box: leave the line out. Above 1 it holds
+     an owner no line names,
      which `bundle` imports unless it is erased or pending erasure: stop and find whose it is
      first. At 1, if `bundle` refuses the list while the other two lines are right, that one
      owner is not `canary`: stop the same way.
