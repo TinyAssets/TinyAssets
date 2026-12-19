@@ -566,7 +566,8 @@ describe("the manifest's queries", () => {
     }
   });
 
-  it("read a folder's state once, then the owner's writes since, no more than its entries", async () => {
+  it("read a folder's state once, then the owner's writes since, no more than its entries",
+     async () => {
     const r = await rig();
     const reads = await runInDurableObject(r.stub, async (_i: OwnerDO, state) => {
       const count = counted(state.storage);
