@@ -149,6 +149,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
       doors: { packages: ["@cloudflare/workers-oauth-provider", "@modelcontextprotocol/server",
                           "node:crypto"] },
       files: { packages: ["cloudflare:workers"] },
+      postmaster: { packages: ["cloudflare:workers"] },
       gateway: { packages: ["@earendil-works/pi-ai", "cloudflare:workers"] },
       owner: { may: ["platform/starter/starter.json"],
                packages: ["@earendil-works/pi-ai", "@earendil-works/pi-codemode", "agents",
@@ -187,8 +188,10 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // §13), and which system's install this is (where its helper's socket and key's file are):
     // it never installs from its own files. Of the runner's layout, only its data folder, which
     // holds the app's own data too (`userData`), so one name decides both
-    // (`desktop-release.md`); of the runner itself, only the owner's asks it takes (`Ask`), and
-    // how long its stop may take before it is killed (`END_MS`, `desktop-quit-settles.md`).
+    // (`desktop-release.md`); of the runner itself, only the owner's asks it takes (`Ask`),
+    // how long its stop may take before it is killed (`END_MS`, `desktop-quit-settles.md`), and
+    // its one-at-a-time order (`Serial`), which orders a kept file's writes and the pairing's
+    // record (`pairing-store-order.md`).
     // Of the install's environments, only the PATH its runner runs on,
     // which the helper sets alike (`device-node.md`). Of the source records, only an engine's
     // sign-in page as its record pins it, which it checks again before the owner's browser
@@ -200,14 +203,17 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     may: ["platform/desktop/app/**", "platform/desktop/runner/link.ts",
           "platform/desktop/runner/layout.ts", "platform/desktop/runner/device.ts",
           "platform/desktop/runner/stop.ts", "platform/desktop/runner/folders.ts",
-          "platform/desktop/helper/paths.ts",
+          "platform/desktop/runner/serial.ts", "platform/desktop/helper/paths.ts",
           "platform/desktop/install/release.ts", "platform/desktop/install/system.ts",
           "platform/desktop/install/env.ts", "platform/sources/src/signin.ts",
           "platform/sources/src/served.ts", ...CONTRACT, ...NOT_TESTS],
-    names: { "platform/desktop/runner/layout.ts": ["dataFolder", "deviceSystem"],
+    names: { "platform/desktop/runner/layout.ts": ["cacheFolder", "dataFolder", "deviceLayout",
+                                                   "DeviceLayout", "deviceSystem"],
              "platform/desktop/runner/device.ts": ["Ask"],
              "platform/desktop/runner/stop.ts": ["END_MS"],
-             "platform/desktop/runner/folders.ts": ["grantRefused", "OwnPaths", "ownPaths"],
+             "platform/desktop/runner/serial.ts": ["Serial"],
+             "platform/desktop/runner/folders.ts": ["grantRefused", "OwnPaths", "ownPaths",
+                                                    "runnerOwn"],
              "platform/desktop/install/release.ts": ["RELEASES_PAGE"],
              "platform/desktop/install/system.ts": ["DEVICE_OS", "InstallSystem", "systemOf"],
              "platform/desktop/install/env.ts": ["runnerPath"],
@@ -303,8 +309,8 @@ export const LAYERS: readonly Layer[] = Object.freeze([
           ...SOURCES, ...NOT_TESTS],
     names: { "platform/sandbox/runner/protocol.ts": ["COMMAND", "COMMAND_MS", "StartDoc",
                                                      "DocHook", "DocMcpServer"] },
-    packages: ["node:child_process", "node:crypto", "node:fs", "node:http", "node:path",
-               "node:sqlite", "node:stream", "node:zlib"],
+    packages: ["node:child_process", "node:crypto", "node:fs", "node:http", "node:net",
+               "node:path", "node:sqlite", "node:stream", "node:zlib"],
   },
   {
     // The sandbox's shell, bundled into the runner the Worker ships. Of packages, Node's own
@@ -460,10 +466,11 @@ export const LAYERS: readonly Layer[] = Object.freeze([
   },
   {
     // The device's runner syncs on folding disks only a Mac has (`runner/fold.test.ts`),
-    // against the sync agent's own stand-in owner, moved there for both disks' tests.
+    // against the sync agent's own stand-in owner, moved there for both disks' tests; its hooks
+    // are held to their run's end by the core's tests' own hook (`held.ts`).
     name: "the device runner's tests",
     files: ["platform/desktop/runner/**/*.test.*"],
-    may: [...TESTS_MAY, "platform/sandbox/runner/test/sync-door.ts"],
+    may: [...TESTS_MAY, "platform/sandbox/runner/test/{sync-door,held}.ts"],
     inherits: true,
     packages: { unlisted: "they are tests, never shipped" },
   },

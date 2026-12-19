@@ -1,0 +1,24 @@
+// The postmaster Worker (ADR-032 decision 2; `docs/decisions/untangle-2026-11/postmaster.md`,
+// `postmaster-worker.md`): the one carrier of traffic between owners, and the one Worker
+// beside the doors' binder that names an owner's object. It binds OWNER, the owner Worker's
+// `OwnerDO` namespace by that Worker's own name as `script_name`, and nothing else: no
+// service, no bucket, no store, no secret, so it holds no owner's data and reaches nothing
+// but the object it delivers a visitor's call to. It serves no URL (no route, no workers.dev
+// or preview URL): only a service binding reaches it (guards/config.test.ts).
+// - compatibility_date: every Worker's one date (`ci/kit/config.ts` `dateProblems`).
+// - disable_ctx_exports: no way to the Worker's own namespaces but its bindings.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "tinyassets-postmaster",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-23",
+  "observability": { "enabled": true },
+  "compatibility_flags": ["disable_ctx_exports"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [
+      { "name": "OWNER", "class_name": "OwnerDO", "script_name": "tinyassets-owner" }
+    ]
+  }
+}

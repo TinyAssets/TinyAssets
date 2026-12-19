@@ -28,7 +28,7 @@ import {
 import { batchOf, hotSources, noRead } from "./archive-support";
 import { MUSE, rig, dm } from "./ledger-support";
 import { referenceSegment, storedContent, streamed } from "./segment-support";
-import { storesOn, TIERS, tiersAt } from "./support";
+import { atClock, storesOn, TIERS, tiersAt } from "./support";
 
 describe("segments", () => {
   it("encode records as export lines with a trailer, each read back by its range", () => {
@@ -183,11 +183,19 @@ describe("a message's counted bytes", () => {
         .toBe(counted!["lines"]);
       return held;
     };
-    const asked = (await r.post(null, dm(muse), { body: "hello" })).message_id;
-    const posted = await exact(asked);
-    const [mail] = (await r.read(MUSE)).messages;
-    const read = await exact(asked);
-    expect(read).toBeGreaterThan(posted);  // its read time, in its recipient row
+    // A read need not change a record's size: its times print in the fewest digits, so a read
+    // on a whole second shortens `changed_at` by as much as its read time and state word add.
+    // The clock is held so both cases run: `asked`'s record the same size, `later`'s not, so a
+    // read that counted nothing again fails `exact`.
+    const post = (at: number, cmid: string) => atClock(at, async () =>
+      (await r.post(null, dm(muse), { body: "hello", cmid })).message_id);
+    const asked = await post(1_700_000_000.123, "c1");
+    const later = await post(1_700_000_000.5, "c2");
+    await exact(asked);
+    const unread = await exact(later);
+    const [mail] = (await atClock(1_700_000_001, () => r.read(MUSE))).messages;
+    await exact(asked);
+    expect(await exact(later)).not.toBe(unread);
     await r.ack(MUSE, mail!.seq);
     await r.post(MUSE, dm(muse), { body: "hi", cmid: "r", parent: asked });
     await exact(asked);  // replied, while acked

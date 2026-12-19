@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import type { Served } from "../../sources/src/served";
 
 import { remove, safeDirs, safeWrite } from "./core/fsafe";
+import { holdRun } from "./core/hooks";
 import { dropHome, keepHome, makeHome, systemOf } from "./core/session";
 import { SANDBOX } from "./sandbox";
 import { give, type Identity, killAll, take } from "./users";
@@ -98,6 +99,7 @@ export async function withRunUser<T>(rec: Served, name: string,
   const as = await take(SANDBOX.state);
   const system = systemOf(SANDBOX, name);
   let home: string | null = null;
+  let release: (() => void) | null = null;
   try {
     home = await makeHome(SANDBOX, name, rec, opts.signedIn, opts.resumes);
     safeDirs("/", SANDBOX.systems, 0o755);
@@ -112,6 +114,8 @@ export async function withRunUser<T>(rec: Served, name: string,
     }
     mkdirSync(system, { mode: 0o750 });
     chownSync(system, 0, as.gid);
+    // Held for the run's life: its hooks' dispatchers end at its close (`core/hooks.ts`).
+    release = await holdRun(system, as.gid);
     const files = opts.files ?? new Map<string, string>();
     for (const [path, text] of files) {
       const inSystem = path.startsWith(`${system}/`);
@@ -132,6 +136,7 @@ export async function withRunUser<T>(rec: Served, name: string,
     return await act({ as, home, system });
   } finally {
     try {
+      release?.();
       await killAll(as);
       cleanScratch(as.uid);
       if (home !== null && opts.keeps) {

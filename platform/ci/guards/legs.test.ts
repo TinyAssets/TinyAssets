@@ -1414,16 +1414,17 @@ describe("required-tests", () => {
                     APP_RESULT: "${{ needs.platform-app.result }}",
                     SIZES_RESULT: "${{ needs.platform-sizes.result }}",
                     RECORDERS_RESULT: "${{ needs.platform-recorders.result }}",
-                    PROCESS_RESULT: "${{ needs.process.result }}" };
+                    PROCESS_RESULT: "${{ needs.process.result }}",
+                    SITE_RESULT: "${{ needs.site.result }}" };
 
-  it("needs the platform's jobs and the process leg, each run on every event and never " +
+  it("needs the platform's jobs, the process leg and the site, each run on every event and never " +
      "allowed to fail", () => {
     const jobs = tests().jobs;
     const agg = jobs["required-tests"];
     expect(agg.if).toBe("always()");
     expect(agg["continue-on-error"]).toBeUndefined();
     for (const name of [...LEG_JOBS, "platform-app", "platform-sizes", "platform-recorders",
-                        "process"]) {
+                        "process", "site"]) {
       expect(agg.needs).toContain(name);
       expect(jobs[name].if, `${name} must run on every event`).toBeUndefined();
       expect(jobs[name].needs, `${name} must wait on no other job`).toBeUndefined();
@@ -1447,7 +1448,7 @@ describe("required-tests", () => {
     const status = (values: string[]): number | null => spawnSync("bash", ["-s"], {
       input: names.map((name, i) => `${name}=${values[i]}\n`).join("") + gate[0].run,
     }).status;
-    // Every pair of results at every value, the rest succeeding: 250 runs of the script.
+    // Every pair of results at every value, the rest succeeding: 525 runs of the script.
     for (let a = 0; a < names.length; a++) {
       for (let b = a + 1; b < names.length; b++) {
         for (const first of results) {

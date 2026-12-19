@@ -20,7 +20,8 @@ import { app } from "electron";
 
 import { grantedFolders } from "../../contract/src/device.ts";
 import { systemOf } from "../install/system.ts";
-import { grantRefused, type OwnPaths, ownPaths } from "../runner/folders.ts";
+import { grantRefused, type OwnPaths, ownPaths, runnerOwn } from "../runner/folders.ts";
+import type { DeviceLayout } from "../runner/layout.ts";
 import { type Read, Setting, type SettingView } from "./setting.ts";
 
 /** Each folder granted, and why a run here would go without it now (null: it takes it). */
@@ -80,13 +81,15 @@ function appFiles(): string {
 }
 
 /**
- * Every runner's own paths on this computer, as the window judges a pick against them: the data
- * folder at `data` (the app's runner's engines among it), the app's pinned Node at `node`, the
- * protected install (its engines and Node among it), and the app's own files (`appFiles`).
+ * Every runner's own paths on this computer, as the window judges a pick against them: the app's
+ * runner's at `layout` (`runnerOwn`: its data and cache folders, its engines and its pinned
+ * Node), the protected install (its engines and Node among it), and the app's own files
+ * (`appFiles`).
  */
-export function appOwnPaths(data: string, node: string): OwnPaths {
+export function appOwnPaths(layout: DeviceLayout): OwnPaths {
   const install = systemOf();
-  return ownPaths([data, dirname(node), appFiles(), ...install === null ? [] : [install.root]]);
+  return ownPaths([...runnerOwn(layout), appFiles(),
+                   ...install === null ? [] : [install.root]]);
 }
 
 /** Why a folder was not granted: the owner's pick refused, in the window's words. */

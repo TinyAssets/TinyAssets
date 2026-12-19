@@ -46,6 +46,12 @@ export interface UpstreamApi {
 }
 
 /**
+ * The provider of a declared endpoint (founder call 5): no pi-ai provider, so its upstream
+ * names its one API and its own models, and no engine ships a catalog of it.
+ */
+export const DECLARED_PROVIDER = "custom";
+
+/**
  * A model source's data, sealed with its secret: the vendor's (its provider, how its key is
  * sent, its setup check) once, and each API its models speak, all at one origin, since a call
  * through the egress door names its path alone. A declared endpoint speaks one.
@@ -329,7 +335,7 @@ function modelUpstream(value: unknown, endpoints: readonly Endpoint[]): Upstream
   if (verify !== undefined && !allows(endpoints, "GET", httpsUrl(verify, true))) {
     throw new Refusal("invalid_source");
   }
-  const custom = provider === "custom";
+  const custom = provider === DECLARED_PROVIDER;
   if (custom !== (fields["models"] !== undefined)
       || (custom && (apis.length !== 1 || !declaredApi(apis[0]!.api)))) {
     throw new Refusal("invalid_source");

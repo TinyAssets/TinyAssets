@@ -83,11 +83,11 @@ import { AUTHORITY, HEX32, HEX64, randomHex } from "../../contract/src/ids";
 import type { RewrapAnswer, SyncOp } from "../../contract/src/owner";
 
 import { chunkedId, chunkPlan, cut, inlineId } from "../../contract/src/content";
-import { sha256Hex } from "../../contract/src/digest";
+import { sha256Hex, sha256Stream } from "../../contract/src/digest";
 import { blobMax, KEY_BYTES, parseBlob } from "../../contract/src/envelope";
 import {
-  BATCH_BYTES, CHUNK_BYTES, DELETE_BATCH, GC_GRACE_S, INLINE_BYTES, INTENT_ID_BYTES, LEASE_TTL_S,
-  MAX_INTENT_CHUNKS, MAX_LIST, MAX_PATH_BYTES, MAX_SYNC_OPS,
+  BATCH_BYTES, CHUNK_BYTES, DELETE_BATCH, GC_GRACE_S, INLINE_BYTES, INTENT_ID_BYTES,
+  LEASE_TTL_S, MAX_INTENT_CHUNKS, MAX_LIST, MAX_PATH_BYTES, MAX_SYNC_OPS,
 } from "../../contract/src/limits";
 
 import { letGo, planEdit } from "./edit";
@@ -182,6 +182,26 @@ export const HOUSEKEEPING_SLACK_S = 3600;
  */
 export const DELETE_FLOOR_MS = 1000;
 /**
+ * A folder's entries as its state reads them (`Files.stateOf`), in the walk's order, by key:
+ * those it holds itself (`parent = ?`), then those below them (`parent` in `[dir/, dir0)`).
+ */
+export const FOLDER_ENTRIES = Object.freeze([
+  "SELECT parent, name, kind, content_id, mode FROM file_entries WHERE parent = ? " +
+    "ORDER BY name",
+  "SELECT parent, name, kind, content_id, mode FROM file_entries WHERE parent >= ? AND " +
+    "parent < ? ORDER BY parent, name",
+] as const);
+/**
+ * Whether a change after a version, up to the owner's newest, touched anything below a
+ * folder (`Files.stateOf`): the history after the version, by its key (the rowid), the path
+ * matched on each row, never by the path index, which would read every kept version below.
+ * The folder's own row is not asked: its state holds only what is below it, and a rename or
+ * delete of it writes a row for each entry below.
+ */
+export const CHANGED_IN =
+  "SELECT 1 FROM file_history WHERE version > ? AND version <= ? AND +path >= ? AND " +
+  "+path < ? LIMIT 1";
+/**
  * A live path's current version, which retention never lets go: what `keep_versions` keeps
  * while it is off (its range's least, `FILE_SETTINGS`).
  */
@@ -199,6 +219,8 @@ function bands(live: boolean, limits: FileLimits): { keep: number; cap: number |
 }
 /** Rows one alarm run prunes or expires per kind, and paths it re-marks for retention. */
 const HOUSEKEEPING_BATCH = 500;
+/** The chunks one `FILES` call moves, `BATCH_BYTES` in whole chunks: a chunk read's most. */
+export const BATCH_CHUNKS = BATCH_BYTES / CHUNK_BYTES;
 /** Open upload intents, and the chunks they hold in all. */
 export const MAX_OPEN_INTENTS = 64;
 export const MAX_HELD_CHUNKS = 20_000;
@@ -667,6 +689,11 @@ export class Files {
   /** What the sync commit in hand says its sync agent counted held back (`heldBackOf`). */
   #heldBack: HeldBack | null = null;
   /**
+   * Each folder's last state (`stateOf`), the owner's version it stood at and the folder's
+   * entry count, in this instance's memory alone: one a folder read since the object woke.
+   */
+  readonly #states = new Map<string, { seq: number; entries: number; state: string }>();
+  /**
    * The housekeeping passes' chunk deletes in flight on this instance (`run`): each one's
    * chunks, from the unit that marks them `deleting`, and its end (their rows removed, or left
    * `deleting` for a later pass), which a placed write that met one waits for (`deleteLanded`).
@@ -911,19 +938,21 @@ export class Files {
   }
 
   /**
-   * The workspace's entries in (directory, name) order after the stored path `after` (null
-   * from the start), at most `limit` (a key range of the entries' own key), each file with
-   * its bytes when they are inline; and the next cursor, null at the end.
+   * The entries below the folder `dir`, any depth, in (directory, name) order, so a folder comes
+   * before what it holds, after the stored path `after` (null from the start), at most `limit`
+   * (a key range of the entries' own key), each file with its bytes when they are inline; and
+   * the next cursor, null at the end. Search walks `/workspace`; a published package's read, its
+   * folder (`packages.ts`).
    */
-  scan(after: string | null, limit: number):
+  scan(dir: string, after: string | null, limit: number):
       { entries: (Entry & { inline: Uint8Array | null })[]; next: string | null } {
-    const [parent, name] = after === null ? [WORKSPACE, ""]
+    const [parent, name] = after === null ? [dir, ""]
       : [parentOf(storedPath(after)), nameOf(after)];
     const rows = this.#sql.exec<StoredEntry & { inline: ArrayBuffer | null }>(
       "SELECT e.*, c.inline FROM file_entries e LEFT JOIN file_contents c " +
         "ON c.content_id = e.content_id WHERE (e.parent = ? OR (e.parent >= ? AND " +
         "e.parent < ?)) AND (e.parent, e.name) > (?, ?) ORDER BY e.parent, e.name LIMIT ?",
-      WORKSPACE, `${WORKSPACE}/`, `${WORKSPACE}0`, parent, name, limit + 1).toArray();
+      dir, `${dir}/`, `${dir}0`, parent, name, limit + 1).toArray();
     const page = rows.slice(0, limit);
     return {
       entries: page.map((row) => ({
@@ -1204,6 +1233,44 @@ export class Files {
       cursor: rows.length === most ? rows.at(-1)!.version : space.seq,
       reset: from < space.feed_floor,
     };
+  }
+
+  /**
+   * The state of the folder `dir`: a SHA-256 over each entry below it in the walk's order, its
+   * path relative to `dir`, its kind, content id and mode, and nothing else (no version,
+   * writer or time). It moves only when what the folder holds moves, whatever else the owner
+   * writes, and tells nothing but what the folder holds. The state last read stands while the
+   * history after its version is whole (at or past the feed's floor, as `changes` holds it),
+   * no longer than the folder's entries, and touches nothing below it (`CHANGED_IN`); else
+   * the folder's entries are read again, no bytes (`FOLDER_ENTRIES`). So a call reads at
+   * most twice the folder's size (as many history rows as it has entries, then its entries),
+   * and while nothing below it changes and the owner writes no more times than it has
+   * entries, the owner's writes since the last call, each once. Read before any write of its
+   * unit: a unit undone takes back its versions, never this memory.
+   */
+  stateOf(dir: string): string {
+    const { seq, feed_floor: floor } = this.#space();
+    const last = this.#states.get(dir);
+    if (last !== undefined && last.seq >= floor && seq - last.seq <= last.entries
+        && this.#sql.exec(CHANGED_IN, last.seq, seq, `${dir}/`, `${dir}0`)
+          .toArray().length === 0) {
+      last.seq = seq;
+      return last.state;
+    }
+    const state = sha256Stream();
+    let entries = 0;
+    const [held, below] = FOLDER_ENTRIES;
+    for (const [query, ...range] of [[held, dir], [below, `${dir}/`, `${dir}0`]] as const) {
+      for (const { parent, name, kind, content_id, mode } of
+           this.#sql.exec<StoredEntry>(query, ...range)) {
+        entries += 1;
+        state.update(`${JSON.stringify([`${parent}/${name}`.slice(dir.length + 1), kind,
+                                         content_id, mode])}\n`);
+      }
+    }
+    const read = state.digest("hex");
+    this.#states.set(dir, { seq, entries, state: read });
+    return read;
   }
 
   /**
@@ -2593,7 +2660,8 @@ export class Files {
       const copy = storedPath(`${parentOf(at)}/${conflictName(nameOf(at), epoch, n)}`);
       if (!taken.has(nameOf(copy))) {
         return rebased(copy, rest, () => new Refusal("refused", "the conflict copy's path " +
-          "would pass 4096 bytes; the sandbox keeps this file and reports it each sync"));
+          `would pass ${MAX_PATH_BYTES} bytes; the sandbox keeps this file and reports it ` +
+          "each sync"));
       }
     }
     throw new Refusal("refused", "too many conflict copies of this path in this epoch");
@@ -2616,7 +2684,8 @@ export class Files {
           const bytes = op["inline"];
           if (!(bytes instanceof Uint8Array) || bytes.byteLength > INLINE_BYTES
               || op["intent_id"] !== undefined) {
-            throw new Refusal("invalid", "an inline sync write is at most 4096 bytes");
+            throw new Refusal("invalid",
+                              `an inline sync write is at most ${INLINE_BYTES} bytes`);
           }
           contentId = this.#inline(bytes);
           size = bytes.byteLength;
@@ -3365,7 +3434,7 @@ function searched(o: FilesDoorNeeds, { r }: Call):
     throw new Refusal("invalid", "a query has at least one word");
   }
   const cursor = r["cursor"] === undefined ? null : storedPath(cursorPath(r["cursor"]));
-  const scanned = o.files.scan(cursor, SEARCH_SCAN);
+  const scanned = o.files.scan(WORKSPACE, cursor, SEARCH_SCAN);
   const page = searchPage(scanned.entries, scanned.next !== null, terms, fileUrl);
   const answer = page.resume === null ? { results: [...page.results], next_cursor: null }
     : { results: [...page.results], next_cursor: pathCursor(page.resume),
@@ -3988,9 +4057,10 @@ export const filesDoors = Object.freeze({
       const first = r["first"];
       const many = r["count"];
       if (typeof first !== "number" || typeof many !== "number" || !Number.isSafeInteger(first)
-          || !Number.isSafeInteger(many) || first < 0 || many < 1 || many > 2
+          || !Number.isSafeInteger(many) || first < 0 || many < 1 || many > BATCH_CHUNKS
           || first + many > chunks.length) {
-        throw new Refusal("invalid", "first and count name 1 or 2 of the version's chunks");
+        throw new Refusal("invalid",
+          `first and count name 1 to ${BATCH_CHUNKS} of the version's chunks`);
       }
       return chunks.slice(first, first + many).map(({ sha256 }) => ({ sha256 }));
     });

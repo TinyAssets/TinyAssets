@@ -9,26 +9,22 @@
  *   own disk, a vendor limit (E2B's per plan, the same on every tier). It is kept between runs
  *   in the paused sandbox as a cache. A run's engine is told where it is, and its tools'
  *   caches go there, by the run's one environment (`core/engine.ts` `SCRATCH_ENV`).
- * - **Pressure.** Before a run starts, the disk's free space is read (`statfs`). Below the
- *   low water (a tenth of the disk, past the runner's reserve), the least recently used
- *   agents' scratch goes first, never a live run's agent, until the free space is back above
- *   it. Nothing goes by age alone: scratch is a cache, and only the disk's own pressure
- *   lets it go. What went is told to the agent and the user in plain words, and their
- *   storage is unaffected: a full working disk never offers an upgrade, since every tier has
- *   the same disk. Still low, the engines' stores' copies of sessions the owner's files hold
- *   as they are go next (`letGoSessions`), least recently changed first, never one a live run
- *   resumes: a resume fetches its own again. Still low after both, the run says so, loudly,
- *   with the stores' size (`diskLow`).
+ * - **Pressure.** Before a run starts, old scratch is let go by the rule every place runs
+ *   (`core/scratch.ts` `pruneScratch`), and what went is told; a full working disk never
+ *   offers an upgrade, since every tier has the same disk. Still low, the engines' stores'
+ *   copies of sessions the owner's files hold as they are go next (`letGoSessions`), least
+ *   recently changed first, never one a live run resumes: a resume fetches its own again.
+ *   Still low after both, the run says so, loudly, with the stores' size (`diskLow`).
  * - **The reserve.** The runner keeps `RESERVE_BYTES` of the disk as a ballast file in its own
  *   state directory. When a write of the runner's own state meets `ENOSPC`, the ballast goes
  *   and the write is tried again (`writeOrRelease`), so a full disk never leaves a run's state
  *   unwritten, nor the run `unknown`; the ballast is made again once there is room.
  */
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, renameSync, rmSync,
-         statfsSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { closeSync, existsSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
+import { dirname } from "node:path";
 
 import { scratchOf } from "./core/layout";
+import { type Disk, diskOf, low } from "./core/scratch";
 import { safeDirs } from "./core/fsafe";
 import { SANDBOX } from "./sandbox";
 import { shared } from "./users";
@@ -43,149 +39,17 @@ import { shared } from "./users";
  * reserve, ext4 keeps its blocks for root (320 MB on our template), where root stages.
  */
 export const RESERVE_BYTES = 256 * 1024 * 1024;
-/**
- * The free share of the disk below which old scratch is let go before a run: a tenth. A
- * chosen threshold (`limits-audit.md`), refusing nothing: room for a run's working files
- * (a tenth of 14.4 GB, about 1.4 GB, holds a large clone and its build) before it starts.
- */
-const LOW_WATER_SHARE = 0.1;
-
-/** The scratch area made where it is not, root's alone to change (0755). Its path. */
-export function scratchArea(): string {
-  safeDirs("/", SANDBOX.scratch, 0o755);
-  return SANDBOX.scratch;
-}
 
 /**
- * `agent`'s scratch made where it is not, in the area (`scratchArea`): root's and group `ta`'s
- * (setgid, group-writable), so every run user of the sandbox may work in it. Its path.
+ * `agent`'s scratch made where it is not, in the area (`SANDBOX.scratch`, root's alone to
+ * change, 0755): root's and group `ta`'s (setgid, group-writable), so every run user of the
+ * sandbox may work in it. Its path.
  */
 export function madeScratch(agent: string): string {
   const dir = scratchOf(SANDBOX, agent);
-  safeDirs(scratchArea(), dir, 0o2775, { uid: 0, gid: shared() });
+  safeDirs("/", SANDBOX.scratch, 0o755);
+  safeDirs(SANDBOX.scratch, dir, 0o2775, { uid: 0, gid: shared() });
   return dir;
-}
-
-export interface Disk {
-  readonly free_bytes: number;
-  readonly total_bytes: number;
-  readonly free_inodes: number;
-  readonly total_inodes: number;
-}
-
-/** The disk `path` is on, as `statfs` reads it (space an unprivileged user may take). */
-export function diskOf(path: string): Disk {
-  const fs = statfsSync(path);
-  return { free_bytes: fs.bavail * fs.bsize, total_bytes: fs.blocks * fs.bsize,
-           free_inodes: fs.ffree, total_inodes: fs.files };
-}
-
-/**
- * When each agent's scratch was last used: one stamp file an agent in the runner's own state
- * directory (`dir`), its modification time the last use. Each runner writes its own agent's
- * stamp alone, so runners at once never lose each other's (no file read, changed and written
- * back).
- */
-export interface ScratchIndex {
-  readonly dir: string;
-  used: Record<string, number>;
-}
-
-/** The stamps under `dir`, made when missing. */
-export function readIndex(dir: string): ScratchIndex {
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const used: Record<string, number> = {};
-  for (const agent of readdirSync(dir)) {
-    try {
-      used[agent] = statSync(join(dir, agent)).mtimeMs;
-    } catch {
-      // gone meanwhile: another runner let that scratch go
-    }
-  }
-  return { dir, used };
-}
-
-/** `agent`'s scratch used at `now`: its stamp alone written. */
-export function markUsed(index: ScratchIndex, agent: string, now: number): void {
-  index.used[agent] = now;
-  const stamp = join(index.dir, agent);
-  writeFileSync(stamp, "", { mode: 0o600 });
-  utimesSync(stamp, now / 1000, now / 1000);
-}
-
-function forget(index: ScratchIndex, agent: string): void {
-  delete index.used[agent];
-  rmSync(join(index.dir, agent), { force: true });
-}
-
-export interface Pruned {
-  /** Agents whose scratch went, least recently used first, to free the disk. */
-  readonly evicted: readonly string[];
-  readonly freed_bytes: number;
-  readonly disk: Disk;
-}
-
-/**
- * Old scratch let go under `scratch` (the area's local path) while the disk's free space is
- * under the low water: the least recently used first, never one in `live`. An agent the index
- * has never seen counts as used now (its scratch came before the index did).
- */
-export function pruneScratch(scratch: string, index: ScratchIndex, now: number,
-                             live: ReadonlySet<string>): Pruned {
-  const agents = existsSync(scratch) ? readdirSync(scratch) : [];
-  for (const agent of agents) {
-    if (index.used[agent] === undefined) {
-      markUsed(index, agent, now);
-    }
-  }
-  for (const known of Object.keys(index.used)) {
-    if (!agents.includes(known)) {
-      forget(index, known);
-    }
-  }
-  const before = diskOf(scratch);
-  const evicted: string[] = [];
-  const oldest = Object.entries(index.used).filter(([agent]) => !live.has(agent))
-    .sort(([, a], [, b]) => a - b).map(([agent]) => agent);
-  for (const agent of oldest) {
-    if (!low(diskOf(scratch))) {
-      break;
-    }
-    rmSync(join(scratch, agent), { recursive: true, force: true });
-    forget(index, agent);
-    evicted.push(agent);
-  }
-  const after = diskOf(scratch);
-  return { evicted, freed_bytes: Math.max(0, after.free_bytes - before.free_bytes),
-           disk: after };
-}
-
-/** When scratch went: which agents', and the disk after, which the app says in words. */
-export interface ScratchCleared {
-  readonly type: "ta.scratch_cleared";
-  readonly evicted: readonly string[];
-  readonly freed_bytes: number;
-  readonly free_bytes: number;
-  readonly total_bytes: number;
-}
-
-/**
- * What the agent and the user are told when scratch went, as its facts: the app's words
- * (`doors/app/view.js`) say the working disk is temporary and the same on every plan, so
- * they never offer an upgrade, and that the owner's storage is unaffected. Null when none
- * went.
- */
-export function scratchCleared(pruned: Pruned): ScratchCleared | null {
-  if (pruned.evicted.length === 0) {
-    return null;
-  }
-  return { type: "ta.scratch_cleared", evicted: pruned.evicted, freed_bytes: pruned.freed_bytes,
-           free_bytes: pruned.disk.free_bytes, total_bytes: pruned.disk.total_bytes };
-}
-
-/** Whether the disk's free space is under the low water. */
-export function low(disk: Disk): boolean {
-  return disk.free_bytes < disk.total_bytes * LOW_WATER_SHARE;
 }
 
 /** A store's copy of a session the owner's files hold as it is: where, its size, its time. */

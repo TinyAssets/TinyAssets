@@ -2,17 +2,30 @@
  * A package's install by copy (ADR-039 decision 3; the founder's call 9 of 2026-11-21): a
  * package is a folder `folderPackage` takes, the one rule the owner app's list keeps too, and
  * installing it copies the folder whole as a new agent, `/workspace/agents/<agent>/`, which is
- * then the owner's own to change as files. The starter's `main` is one, and is published by
- * sharing the folder. The one way a package is installed: the MCP door's `package_copy`, which
- * the owner app's New agent picker calls through `tools/package_copy`, the one way the app
- * makes an agent.
+ * then the owner's own to change as files. The starter's `main` is one. The one way a package is
+ * installed: the MCP door's `package_copy`, which the owner app's New agent picker calls through
+ * `tools/package_copy`, the one way the app makes an agent.
+ *
+ * Any owner publishes a package by naming its folder in `/workspace/published.json`
+ * (`PUBLISHED`, `publishedPackages`), and withdraws it by taking the name out. Another owner
+ * reaches only those, as a visitor the postmaster carries (ADR-032 d2; `package-directory.md`):
+ * `publishedPackages`, the directory, and `publishedFiles`, the package's files a page at a time,
+ * their bytes as stored, which the installer writes as its own copy, every page of one read
+ * of the folder as the first found it (its `state`). Nothing else of the publisher's
+ * crosses: no path outside the folder, no kept version but the current one, and no entry's
+ * version, writer or time.
  */
 import {
   AGENT_FILES, agentPath, checkDefinitionFile, definitionText, folderPackage, type PackageEntry,
-  packageRead,
+  packageRead, publishedPackages,
 } from "../../contract/src/agent-definition";
-import { AGENTS_DIR, storedPath } from "../../contract/src/paths";
+import { whole } from "../../contract/src/checks";
+import type { ChunkGet } from "../../contract/src/files";
+import { BATCH_BYTES, MAX_LIST } from "../../contract/src/limits";
+import { AGENTS_DIR, PUBLISHED, storedPath } from "../../contract/src/paths";
+import { Refusal, refusalOf } from "../../contract/src/refusal";
 import { slotted } from "../../contract/src/slots";
+import { HEX64 } from "../../contract/src/ids";
 import { agentId } from "../../contract/src/text";
 import type { Door } from "./door";
 import { type Entry, fileWriter, type FilesDoorNeeds, ownersTree } from "./files";
@@ -32,11 +45,77 @@ async function held(o: FilesDoorNeeds, path: string, reads: (entry: Entry | null
   return { entry: whole && { kind: "file", size: whole.bytes.length }, whole };
 }
 
+/**
+ * The package `folder` is, by `folderPackage`, and its manifest as read: `agent.json`'s entry
+ * alone, as the rule reads it, so a directory of many reads no agent's file.
+ */
+async function packageAt(o: FilesDoorNeeds, folder: string) {
+  const manifest = await held(o, `${folder}/${AGENT_FILES.package}`, packageRead);
+  const agent = await held(o, `${folder}/${AGENT_FILES.agent}`, () => false);
+  const found = folderPackage(folder, { agent: agent.entry, manifest: manifest.entry,
+                                        bytes: manifest.whole?.bytes ?? null });
+  return { found, manifest: manifest.whole! };
+}
+
+/** The folders the owner publishes, by its `published.json`: none where it has none. */
+async function publishedMark(o: FilesDoorNeeds): Promise<readonly string[]> {
+  const read = await wholeFile(o, PUBLISHED, slotted);
+  return read === null ? [] : publishedPackages(definitionText(PUBLISHED, read.bytes));
+}
+
+/** The refusals of a published folder that is no package, which the directory tells. */
+const NOT_A_PACKAGE: readonly string[] = Object.freeze(["not_found", "invalid",
+                                                        "agent_file_invalid"]);
+
 /** What an install is asked: the package's folder, and the new agent's name. */
 export interface PackageCopyRequest {
   readonly package: string;
   readonly agent: string;
 }
+
+/**
+ * What a published package's page is asked: the package by its folder's name, and where the
+ * last page left off (its `next`).
+ */
+export interface PublishedFilesRequest {
+  readonly package: string;
+  readonly after?: string;
+  readonly offset?: number;
+  readonly state?: string;
+}
+
+/** A file of a published package as a page shows it, its path relative to the folder. */
+interface ShownFile {
+  readonly path: string;
+  readonly kind: "file";
+  readonly size: number;
+  readonly mode: number;
+  readonly offset: number;
+}
+
+/**
+ * One entry of a published package's page, its path relative to the package's folder: a
+ * folder, or a piece of a file, its bytes as stored from `offset` (a small file whole, a larger
+ * one a stored chunk a piece), with the file's size and mode.
+ */
+export type PublishedPiece = { readonly path: string; readonly kind: "dir" }
+  | (ShownFile & { readonly bytes: Uint8Array });
+
+/**
+ * Where the next page starts: after the path `after`, or, with `offset` past 0, inside that
+ * file, from `offset`; and the folder's `state` as the first page read it
+ * (`Files.stateOf`), which a next page refuses (`conflict`) once the folder's own moved.
+ */
+export interface PublishedNext {
+  readonly after: string;
+  readonly offset: number;
+  readonly state: string;
+}
+
+/** A page as its unit lays it out: each chunked piece's bytes still to fetch, by index. */
+type Laid = { readonly path: string; readonly kind: "dir" }
+  | (ShownFile & { readonly bytes: Uint8Array })
+  | (ShownFile & { readonly chunk: number });
 
 export const packagesDoors = Object.freeze({
   /**
@@ -56,16 +135,11 @@ export const packagesDoors = Object.freeze({
       return { agent, target, from: storedPath(r["package"]) };
     });
     const at = (name: string) => `${asked.from}/${name}`;
-    const manifest = await held(o, at(AGENT_FILES.package), packageRead);
-    const agent = await held(o, at(AGENT_FILES.agent), (entry) => entry?.kind === "file");
-    folderPackage(asked.from, { agent: agent.entry, manifest: manifest.entry,
-                                bytes: manifest.whole?.bytes ?? null });
-    const read = new Map<string, string | null>([
-      [at(AGENT_FILES.package), manifest.whole!.content_id]]);
+    const { manifest } = await packageAt(o, asked.from);
+    const read = new Map<string, string | null>([[at(AGENT_FILES.package), manifest.content_id]]);
     // The agent's JSON files an install checks by their readers before it copies.
     for (const name of [AGENT_FILES.agent, AGENT_FILES.mcp, AGENT_FILES.hooks]) {
-      const whole = name === AGENT_FILES.agent ? agent.whole
-        : await wholeFile(o, at(name), slotted);
+      const whole = await wholeFile(o, at(name), slotted);
       read.set(at(name), whole?.content_id ?? null);
       if (whole !== null) {
         checkDefinitionFile(agentPath(asked.agent, name), definitionText(at(name), whole.bytes));
@@ -81,5 +155,145 @@ export const packagesDoors = Object.freeze({
     } finally {
       await o.sync();
     }
+  },
+
+  /**
+   * The directory of the owner's published packages: each folder `published.json` names, by its
+   * name and its manifest's description, a package by `folderPackage` as the install reads it;
+   * one the rule refuses is `refused` in its words. None where the owner publishes none.
+   */
+  async publishedPackages(o: FilesDoorNeeds, door: Door):
+      Promise<{ packages: { package: string; description: string }[];
+                refused: { package: string; why: string }[] }> {
+    await o.door(() => door.check());
+    const packages: { package: string; description: string }[] = [];
+    const refused: { package: string; why: string }[] = [];
+    for (const name of await publishedMark(o)) {
+      try {
+        const { found } = await packageAt(o, `${AGENTS_DIR}/${name}`);
+        packages.push({ package: name, description: found.description });
+      } catch (error) {
+        const refusal = refusalOf(error);
+        if (refusal === null || !NOT_A_PACKAGE.includes(refusal.code)) {
+          throw error;
+        }
+        refused.push({ package: name, why: refusal.message });
+      }
+    }
+    return { packages, refused };
+  },
+
+  /**
+   * A page of the published package `package`: its entries below its folder, a folder before
+   * what it holds, from where the last page left off, each file's bytes as stored, verbatim:
+   * at most `MAX_LIST` entries and `BATCH_BYTES` of bytes, a page's first piece whatever its
+   * size, so a page crosses the postmaster's two calls well inside Workers RPC's 32 MiB. A
+   * folder `published.json` does not name is `not_found` in one set of words whether or not it
+   * is there; one that is no package is refused in the package rule's words; one withdrawn
+   * between pages, at the next. The pages are one read of the folder as the first page found
+   * it: a next page after any change to what it holds, or a folder holding other files under
+   * its name, is `conflict` (`Files.stateOf`), so an install never mixes two states of it;
+   * a rewrite of equal bytes, or a folder holding the same files, reads on into the same copy.
+   * A page reads at most twice the folder's size for it, whatever the cursor or when it
+   * comes: as many history rows as it has entries, then its entries (`Files.stateOf`).
+   */
+  async publishedFiles(o: FilesDoorNeeds, door: Door<PublishedFilesRequest>):
+      Promise<{ entries: PublishedPiece[]; next: PublishedNext | null }> {
+    const { r } = await o.door(() => door.check());
+    const name = agentId(r["package"]);
+    if (!(await publishedMark(o)).includes(name)) {
+      throw new Refusal("not_found", `no published package ${name}`);
+    }
+    const folder = `${AGENTS_DIR}/${name}`;
+    await packageAt(o, folder);
+    const from = r["after"] === undefined ? null : storedPath(`${folder}/${r["after"]}`);
+    const offset = r["offset"] ?? 0;
+    if (!whole(offset, 0) || (offset > 0 && from === null)) {
+      throw new Refusal("invalid", "offset is a whole number, past 0 only inside a file");
+    }
+    const asked = r["state"] === undefined ? undefined : String(r["state"]);
+    if ((from === null) !== (asked === undefined) || (asked !== undefined && !HEX64.test(asked))) {
+      throw new Refusal("invalid", "a next page carries its first page's state, and only it");
+    }
+    const fetched: ChunkGet[] = [];
+    const page = await o.door((): { entries: Laid[]; next: PublishedNext | null } => {
+      const state = o.files.stateOf(folder);
+      if (asked !== undefined && asked !== state) {
+        throw new Refusal("conflict", `${name} changed as it was read; read the package again`);
+      }
+      const entries: Laid[] = [];
+      let bytes = 0;
+      const relative = (path: string) => path.slice(folder.length + 1);
+      const fits = (size: number) => entries.length < MAX_LIST
+        && (entries.length === 0 || bytes + size <= BATCH_BYTES);
+      /**
+       * The file's pieces from `start` laid out: null once the file is in the page, "full"
+       * where its first piece is not, or where the next page goes on inside it.
+       */
+      const take = (entry: Entry, inline: Uint8Array | null, start: number):
+          PublishedNext | "full" | null => {
+        const shown = { path: relative(entry.path), kind: "file" as const, size: entry.size,
+                        mode: entry.mode };
+        const content = inline === null ? o.files.open(entry.path) : null;
+        const stored = inline ?? content?.inline;
+        let at = 0;
+        const pieces = stored !== undefined ? [{ at: 0, size: entry.size, sha256: null }]
+          : (content!.chunks ?? []).map(({ sha256, size }) => {
+            at += size;
+            return { at: at - size, size, sha256 };
+          });
+        if (start > 0 && !pieces.some((piece) => piece.at === start)) {
+          throw new Refusal("invalid", `offset ${start} starts no piece of ${shown.path}`);
+        }
+        for (const piece of pieces.filter((each) => each.at >= start)) {
+          if (!fits(piece.size)) {
+            return piece.at === 0 ? "full" : { after: shown.path, offset: piece.at, state };
+          }
+          bytes += piece.size;
+          entries.push(piece.sha256 === null ? { ...shown, offset: 0, bytes: stored! }
+            : { ...shown, offset: piece.at, chunk: fetched.push({ sha256: piece.sha256 }) - 1 });
+        }
+        return null;
+      };
+      if (offset > 0) {
+        const entry = o.files.stat(from);
+        if (entry?.kind !== "file") {
+          throw new Refusal("invalid", `${relative(from!)} is no file a page goes on in`);
+        }
+        const left = take(entry, null, offset);
+        if (left !== null) {
+          return { entries, next: left as PublishedNext };
+        }
+      }
+      const scanned = o.files.scan(folder, from, MAX_LIST);
+      let last = from === null ? null : relative(from);
+      for (const entry of scanned.entries) {
+        const left = entry.kind === "dir" ? (fits(0) ? null : "full")
+          : take(entry, entry.inline, 0);
+        if (left === "full") {
+          return { entries, next: { after: last!, offset: 0, state } };
+        }
+        if (left !== null) {
+          return { entries, next: left };
+        }
+        if (entry.kind === "dir") {
+          entries.push({ path: relative(entry.path), kind: "dir" });
+        }
+        last = relative(entry.path);
+      }
+      return { entries, next: scanned.next === null ? null
+        : { after: relative(scanned.next), offset: 0, state } };
+    });
+    const chunks = fetched.length === 0 ? [] : await o.files.fetch(fetched);
+    return {
+      entries: page.entries.map((entry): PublishedPiece => {
+        if (!("chunk" in entry)) {
+          return entry;
+        }
+        const { chunk, ...shown } = entry;
+        return { ...shown, bytes: chunks[chunk]! };
+      }),
+      next: page.next,
+    };
   },
 });
