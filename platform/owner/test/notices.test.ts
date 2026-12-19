@@ -113,7 +113,7 @@ describe("a vendor's limit's notices", () => {
     const seen = await runInDurableObject(r.stub, async (_instance: OwnerDO, state) => {
       const gate = new WriteGate(state.storage);
       const notices = new Notices(gate.storage);
-      const subject = "main: pi refused a run on its API key";
+      const subject = "main, pi on its API key:";
       const read = () => notices.list().map(({ type, detail, said }) => [type, detail, said]);
       // Every other way to a notice refuses the type, whatever it would do.
       const refusals = [
@@ -154,13 +154,13 @@ describe("a vendor's limit's notices", () => {
     expect(seen.refusals).toEqual(Array(6).fill(
       `a ${VENDOR_LIMIT} notice is kept and let go only by limitNotice`));
     expect(seen.holding).toEqual([
-      [VENDOR_LIMIT, "main: pi refused a run on its API key holds", "2026-12-14T00:00:00.000Z"],
-      ["probe", "main: pi refused a run on its API key another type", null]]);
+      [VENDOR_LIMIT, "main, pi on its API key: holds", "2026-12-14T00:00:00.000Z"],
+      ["probe", "main, pi on its API key: another type", null]]);
     expect(seen.replaced).toEqual([
-      [VENDOR_LIMIT, "main: pi refused a run on its API key upstream", null],
-      ["probe", "main: pi refused a run on its API key another type", null]]);
+      [VENDOR_LIMIT, "main, pi on its API key: upstream", null],
+      ["probe", "main, pi on its API key: another type", null]]);
     expect(seen.gone).toEqual([
-      ["probe", "main: pi refused a run on its API key another type", null]]);
+      ["probe", "main, pi on its API key: another type", null]]);
     expect(seen.after).toEqual(seen.gone);
     expect(seen.wrong).toBe(`a ${VENDOR_LIMIT} notice's detail does not start with its subject`);
   });

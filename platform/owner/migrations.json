@@ -58,7 +58,7 @@
     "7e29536229992e4851f406e5befdf5cd6ef256615f0a869d37abcbdf7e2f4889",
     "baa03f459690aede804d1cbd3e609eab49794037cd0958e3f304bfbb708ea7b4",
     "dedb424c11d317cc77a74c6d1a3a30ddd217c00cc0c4dfb4419d34efdfa661a9",
-    "d6c7997d1a9c2bbeedb1271136e9a9b97dce8554c154f7e11305a6b8b95e48e6"
+    "6fc375c4b69b0b8646a8370056357d0a3cece5e050e3b217d693c188eb38e8ba"
   ],
   "born": [
     "CREATE TABLE object_owner (only INTEGER PRIMARY KEY CHECK (only = 1), owner TEXT NOT NULL)",

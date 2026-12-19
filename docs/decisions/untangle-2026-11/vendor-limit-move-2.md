@@ -207,10 +207,15 @@ subscription at its own time, and is held only where nothing else can take it.
        `vendor_limits` with it, so each holding notice comes back with its row; its fence
        ends a fenced client's and computer's rows through `#end` (review 6096g).
      - A frozen migration's `agent_registration` delete (`schema.ts`): a fixed type.
-   - **An engine no record serves** (review 6096h): `#letGo` names the subject by its source
-     id where no record serves it any more (a deploy dropped it, or a restore brought back its
-     row), so ending such a row, the reset's sweep at every settle among them, never waits on
-     a record; before, the sweep threw and rolled back every settle and admission.
+   - **An engine no record serves** (reviews 6096h and 6096i): a notice's key, which its words
+     start with (`vendorSubject`), is its agent, authority, engine's id and credential, and
+     the record's name is in the words alone (`vendorNotice`, the engine's id where no record
+     serves it: a deploy dropped it, or a restore brought back its row). So ending such a row,
+     the reset's sweep at every settle among them, never waits on a record (before 6096h the
+     sweep threw and rolled back every settle and admission), and lets go the notice told
+     while a record named the engine (before 6096i the name in the key kept it, matched by
+     exact prefix, until `NOTICES_KEPT` pushed it out). Rejected: matching the let-go by name
+     and id both, a second key for one case.
    - **Not ends of a limit (review 6096g):** an agent's `agent.json` going, which keeps its
      identity ("live again as itself"): the limit is its vendor account's at that place, and
      the agent is in the key only so a forged event isolates (`vendor-limit-stop.md` decision
@@ -279,24 +284,26 @@ subscription at its own time, and is held only where nothing else can take it.
    `place-rule.test.ts` holds gains the waiting run: "A run started before then, or a
    waiting one no other can take, may be refused again." Each stays under the notice's
    1,024 characters (`NOTICE_DETAIL`).
-4. **Migration 55**: every cron whose last error is the old hold's text is due since it was
-   made (`next_at = created_at`, a constant: no seed reads a clock), so its next fire decides
-   it. A one-off the old hold moved keeps its time, as the new hold would move it. It adds
+4. **Migration 55**: every cron whose last error is the old hold's text is due since it was made
+   (`next_at = created_at`, a constant: no seed reads a clock), so its next fire decides it. A
+   one-off the old hold moved keeps its time, as the new hold would move it. It adds
    `runs.vendor_limit` (decision 2), each run's from its refused model calls' receipts (`charge`
    set) as they were read until now, its capture triggers rebuilt to image it; and the
-   `vendor_limits` table, one row a key from the refused runs `#atLimit` listed at the
-   migration and the runs still live whose batch reported the limit (code `vendor_limit`,
-   their time their last batch's, as their settle keeps none; review 6096h) (whose by
-   `whoseLimit`'s order; its reset, by the clock as migration 44's
-   `archive_purges` reads it, and its refusal, the latest of the runs whose limit holds the
-   source where any does, else of all, as `standing` merges them, review 6096g), exported, its
-   three capture triggers made after its rows, as migrations 51 and 53 make theirs.
-   `run_schedules` and `runs` are exported, so a generation from before it is not brought forward
-   (`SCHEDULES_HELD`). This is declared before the cutover, when no owner keeps a generation,
-   as migrations 48, 49 and 52 were. It was 53 until #6115 (`inbound-agent-width.md`) took 53
-   first, then 54 until #6121 (`pairing-life.md`) took 54; it touches neither one's tables, so
-   it follows them unchanged. Its digest is pinned in the owner's lock, again from main's copy
-   after reviews 6096e to 6096h and after #6115 and #6121, as only this branch pins it.
+   `vendor_limits` table, one row a key from the refused runs `#atLimit` listed at the migration
+   and the runs still live whose batch reported the limit (code `vendor_limit`, their time their
+   last batch's, as their settle keeps none; review 6096h) (whose by `whoseLimit`'s order; its
+   reset, by the clock as migration 44's `archive_purges` reads it, and its refusal, the latest
+   of the runs whose limit holds the source where any does, else of all, as `standing` merges
+   them, review 6096g), exported, its three capture triggers made after its rows, as migrations
+   51 and 53 make theirs. It lets go every `vendor_limit` notice told before it, keyed by the
+   record's name, which no end of its limit reaches by the engine's id (review 6096i); its
+   source's next refusal tells it again. `run_schedules` and `runs` are exported, so a
+   generation from before it is not brought forward (`SCHEDULES_HELD`). This is declared before
+   the cutover, when no owner keeps a generation, as migrations 48, 49 and 52 were. It was 53
+   until #6115 (`inbound-agent-width.md`) took 53 first, then 54 until #6121 (`pairing-life.md`)
+   took 54; it touches neither one's tables, so it follows them unchanged. Its digest is pinned
+   in the owner's lock, again from main's copy after reviews 6096e to 6096i and after #6115 and
+   #6121, as only this branch pins it.
 5. **ADR-034 decision 7** now says a vendor's limit stops the agent's scheduled runs "where
    nothing else acceptable can take them: another subscription, or a key only by the owner's
    policy", citing this log, as the `place-limit` row does. ADR-040 decision 2 is what this
@@ -344,18 +351,19 @@ the fence settles a computer's (`device_revoked`) and a vendor's own agent's (`l
 nothing reports or answers again once every computer is revoked and no hand-off's record is
 in the backup (`Runs.fenced`, review 6096h; `restore.test.ts`); its conversation's next input
 then runs, at a computer paired again or on the owner's plan, and no authority of the backup's
-comes back (`device-run.test.ts`, `place-unattended.test.ts`). Gone: `#atLimit`'s correlated
-`NOT EXISTS` over the runs, `#hold`, `#lift`, `heldSubject`, `VENDOR_BUSY`, `VENDOR_HOLDS` (each
-with one reader left, inlined), `Notices.saidGone`, the host's `noticeOutdated` and
-`noticeSaidGone`, `Egress.limitOf` and the run host's `limitOf`; the call-site deny-list guard
-shrinks to holding the one method's one caller, the store's refusal closing its evasions. The
-store's refusal of `VENDOR_LIMIT` in its general methods is the one place that type's rule
-lives, so no caller carries a check of its own. Left: a run a fire wrote waiting, placed at its
-turn as any waiting run (decision 1, owed below); the notice store's bound, a revoked sandbox's
-notices and a restore (decision 2); the table's ceiling, past which the oldest limit goes, told
-(decision 2). The diff adds no shim, alias, copied value, one-caller parameter, test-only hook
-or optional binding. The migration's literal is the old `VENDOR_HELD` text as it was written,
-frozen with the migration, not a copy that must follow the constant.
+comes back (`device-run.test.ts`, `place-unattended.test.ts`). `r5r.md`'s line that runs live at
+E need no fence is corrected to this (review 6096i). Gone: `#atLimit`'s correlated `NOT EXISTS`
+over the runs, `#hold`, `#lift`, `heldSubject`, `VENDOR_BUSY`, `VENDOR_HOLDS` (each with one
+reader left, inlined), `Notices.saidGone`, the host's `noticeOutdated` and `noticeSaidGone`,
+`Egress.limitOf` and the run host's `limitOf`; the call-site deny-list guard shrinks to holding
+the one method's one caller, the store's refusal closing its evasions. The store's refusal of
+`VENDOR_LIMIT` in its general methods is the one place that type's rule lives, so no caller
+carries a check of its own. Left: a run a fire wrote waiting, placed at its turn as any waiting
+run (decision 1, owed below); the notice store's bound, a revoked sandbox's notices and a
+restore (decision 2); the table's ceiling, past which the oldest limit goes, told (decision 2).
+The diff adds no shim, alias, copied value, one-caller parameter, test-only hook or optional
+binding. The migration's literal is the old `VENDOR_HELD` text as it was written, frozen with
+the migration, not a copy that must follow the constant.
 
 ## Owed
 

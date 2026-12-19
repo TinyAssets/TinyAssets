@@ -536,7 +536,7 @@ describe("a vendor's limit", () => {
     const { start } = await ownerRun(r.stub, r.bind());
     await refusedCall(r, start, key);
     await r.stub.runEvents(runnerBinding(r, start), { frames: [limited], end: { exit_code: 1 } });
-    expect((await told(r, "vendor_limit")).map((detail) => detail.split(": ")[0]).sort())
+    expect((await told(r, "vendor_limit")).map((detail) => detail.split(", ")[0]).sort())
       .toEqual(["main", `main (in ${MUSE.client}'s sandbox)`]);
     // Each tells where the runs someone waits on go, the client's as the owner's: none says
     // "you start" or "directly", which a person's mail and a run's own launch would belie.
@@ -552,7 +552,7 @@ describe("a vendor's limit", () => {
     await r.stub.grantRevoke(r.bind(), { client: MUSE.client });
     expect(await r.sql("SELECT client, source FROM vendor_limits"))
       .toEqual([{ client: "", source: "claude-code" }]);
-    expect((await told(r, "vendor_limit")).map((detail) => detail.split(": ")[0]))
+    expect((await told(r, "vendor_limit")).map((detail) => detail.split(", ")[0]))
       .toEqual(["main"]);
   });
 
@@ -642,7 +642,7 @@ describe("a vendor's limit", () => {
     await r.stub.runEvents(runnerBinding(r, start), { frames: window(reset) as never,
                                                       end: { exit_code: 1 } });
     await r.sql("UPDATE vendor_limits SET at = 0 WHERE agent = 'gone'");
-    expect((await told(r, "vendor_limit")).map((detail) => detail.split(":")[0]))
+    expect((await told(r, "vendor_limit")).map((detail) => detail.split(",")[0]))
       .toEqual(["gone"]);
     await r.sql(
       "INSERT INTO vendor_limits (agent, client, source, credential, place, kind, reset, at) " +
@@ -653,7 +653,7 @@ describe("a vendor's limit", () => {
     // The oldest, gone's, went, and its notice with it: no fire of its is held now.
     expect(await r.sql("SELECT agent, COUNT(*) AS n FROM vendor_limits GROUP BY agent"))
       .toEqual([{ agent: "main", n: 1 }, { agent: "other", n: VENDOR_LIMITS_KEPT - 1 }]);
-    expect((await told(r, "vendor_limit")).map((detail) => detail.split(":")[0]))
+    expect((await told(r, "vendor_limit")).map((detail) => detail.split(",")[0]))
       .toEqual(["main"]);
     expect(await r.sql("SELECT place, reset FROM vendor_limits WHERE agent = 'main'"))
       .toEqual([{ place: "sandbox", reset }]);
@@ -687,16 +687,23 @@ describe("a vendor's limit", () => {
              errors: await sql("SELECT last_error FROM run_schedules") };
   };
 
-  it("sweeps a passed limit of an engine no record serves any more, and the owner's runs " +
-     "still settle", async () => {
+  it("sweeps a passed limit of an engine no record serves any more, with the notice told " +
+     "while a record named it, and the owner's runs still settle", async () => {
     const r = await gated();
     await claudePlan(r);
     await defineAgent(r.stub, r.bind(), "main", CLAUDE);
-    // A row a restore brought back, or one kept before a deploy dropped its engine.
-    await r.sql("INSERT INTO vendor_limits (agent, client, source, credential, place, kind, " +
-                "reset, at) VALUES ('main', '', 'retired-engine', 'vendor_login', 'sandbox', " +
-                "NULL, ?, ?)", Date.now() / 1000 - 1, Date.now() / 1000 - 60);
-    const { run, start } = await ownerRun(r.stub, r.bind());
+    await defineAgent(r.stub, r.bind(), "other", CLAUDE);
+    const now = Math.floor(Date.now() / 1000);
+    await refusedOnPlan(r, window(now + 3600));
+    expect(await told(r, "vendor_limit"))
+      .toEqual([expect.stringContaining("Claude refused a run")]);
+    // Its engine's record gone since (a deploy dropped it, or a restore brought back its row):
+    // its row and its notice as they stood, told under the record's name, its reset passed.
+    await r.sql("UPDATE vendor_limits SET source = 'retired-engine', reset = ?", now - 1);
+    await r.sql("UPDATE owner_notices SET detail = replace(detail, 'claude-code', " +
+                "'retired-engine') WHERE type = 'vendor_limit'");
+    // Another agent's run settles, so only the sweep can let main's notice go.
+    const { run, start } = await ownerRun(r.stub, r.bind(), undefined, "other");
     await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
     expect(await status(r, run)).toMatchObject({ state: "succeeded" });
     expect(await r.sql("SELECT source FROM vendor_limits")).toEqual([]);

@@ -3465,17 +3465,14 @@ export class Runs {
    */
   #letGo(subject: Subject, now: number,
          told: { readonly limit: RunLimit | null } | null): void {
-    // An engine no record serves any more (a deploy dropped it, or a restore brought back its
-    // row) is named by its id: ending its limit never waits on a record.
-    const engine = servedRecord(subject.source!)?.display_name ?? subject.source!;
     const holding = this.#atLimit(subject.agent, subject.client, true, now).filter((one) =>
       one.source === subject.source && one.credential === subject.credential);
     const resets = holding.map(({ reset }) => reset).filter((reset) => reset !== null);
     this.#host.noticeVendorLimit(
-      vendorSubject(subject, engine),
-      holding.length > 0 ? vendorNotice(subject, engine, holding[0]!.kind)
+      vendorSubject(subject),
+      holding.length > 0 ? vendorNotice(subject, holding[0]!.kind)
         : told !== null && !limitHolds(subject.credential, told.limit)
-          ? vendorNotice(subject, engine, told.limit) : null,
+          ? vendorNotice(subject, told.limit) : null,
       resets.length === 0 ? null : new Date(Math.max(...resets) * 1000).toISOString());
   }
 }
@@ -3557,19 +3554,22 @@ function limitHolds(credential: string | null, limit: RunLimit | null): boolean 
  * (`resetAt`), is data beside the notice once a batch states it, never its words: one notice
  * an agent, sandbox, engine and credential, however many runs and batches meet the limit.
  */
-function vendorNotice(row: Subject, engine: string, limit: RunLimit | null): string {
-  const subject = vendorSubject(row, engine);
+function vendorNotice(row: Subject, limit: RunLimit | null): string {
+  // An engine no record serves any more (a deploy dropped it, or a restore brought back its
+  // row) is named by its id.
+  const refused = `${vendorSubject(row)} ${
+    servedRecord(row.source!)?.display_name ?? row.source} refused a run`;
   if (!limitHolds(row.credential, limit) && limit !== "upstream") {
-    return `${subject}: its report named a limit, but no call of its key that its vendor ` +
+    return `${refused}: its report named a limit, but no call of its key that its vendor ` +
       "refused is on record, so nothing says whose limit it was and none of its runs is kept " +
       "off it. A run may be refused again; its next refused call is kept on record.";
   }
   if (!limitHolds(row.credential, limit)) {
-    return `${subject}: its vendor said the model's provider was busy, a limit of the ` +
+    return `${refused}: its vendor said the model's provider was busy, a limit of the ` +
       "provider's, not of this key or its billing, so nothing needs clearing and none of its " +
       "runs is kept off it. A run may be refused again while the provider is busy.";
   }
-  return `${subject} for the vendor's own rate limit, usage limit, quota or billing. ` +
+  return `${refused} for the vendor's own rate limit, usage limit, quota or billing. ` +
     "Until its reset, beside this notice where the vendor " +
     "stated one, or until a run is served on the refused one, its runs go to another plan of " +
     "yours that can take them, or to a key only where you let one run when no plan can. " +
@@ -3584,13 +3584,15 @@ function vendorNotice(row: Subject, engine: string, limit: RunLimit | null): str
 }
 
 /**
- * What `vendorNotice`'s words of `row` start with, whatever its limit: its agent and its
- * authority's sandbox, its engine and its credential.
+ * What `vendorNotice`'s words of `row` start with, whatever its limit, and so the one key its
+ * telling and its letting go meet by (`Notices.limitNotice`): its agent and its authority's
+ * sandbox, its engine's id and its credential. No record's name, which the words carry after
+ * it: a notice told while a record named its engine is let go once none does.
  */
-function vendorSubject(row: Subject, engine: string): string {
+function vendorSubject(row: Subject): string {
   const on = row.credential === "api_key" ? "its API key" : "its plan's sign-in";
-  return `${row.agent}${row.client === null ? "" : ` (in ${row.client}'s sandbox)`}: ${
-    engine} refused a run on ${on}`;
+  return `${row.agent}${row.client === null ? "" : ` (in ${row.client}'s sandbox)`}, ${
+    row.source} on ${on}:`;
 }
 
 /** A schedule row's stamp and origin, as the lane admits its run. */

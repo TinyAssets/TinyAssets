@@ -1316,7 +1316,7 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       const vendorNotices = async () => (await r.stub.noticeList(r.bind())).notices
         .filter((notice) => notice.type === "vendor_limit").map(({ detail }) => detail);
       expect(await vendorNotices(), what).toEqual([
-        expect.stringMatching(/^main: Claude refused a run on its plan's sign-in for the /)]);
+        expect.stringMatching(/^main, claude-code on its plan's sign-in: Claude refused a run /)]);
       // `main` again, on an API key: served, or refused by an upstream provider.
       const second = await ownerRun(r.stub, r.bind(), { engine: "pi", pin: keyPin(b, "openai"),
                                                         scopes: [] });
@@ -1328,7 +1328,7 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
                      { state: "failed", limit: "upstream" });
       }
       // Neither ends the plan's limit, so its notice stands; the upstream one is told beside.
-      const plans = /^main: Claude refused a run on its plan's sign-in for the /;
+      const plans = /^main, claude-code on its plan's sign-in: Claude refused a run for /;
       expect(await vendorNotices(), what).toEqual(served ? [expect.stringMatching(plans)]
         : [expect.stringMatching(/provider was busy/), expect.stringMatching(plans)]);
       // A run served on the plan, the owner's pin now, ends its limit, and lets its notice go,
@@ -1390,7 +1390,7 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
     // it holds nothing (`#atLimit`), and its notice says so, not that a fire is held.
     expect(await schedules()).toEqual(due);
     expect(await vendorNotices()).toEqual([
-      expect.stringMatching(/^main: Claude refused a run on its API key: its report named a /),
+      expect.stringMatching(/^main, claude-code on its API key: Claude refused a run: its report /),
       expect.stringMatching(/provider was busy/)]);
     expect(await vendorNotices()).not.toContainEqual(
       expect.stringMatching(/the fire starts no run before the reset/));
@@ -1436,7 +1436,7 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
     };
     const told = async () => (await r.stub.noticeList(r.bind())).notices
       .filter(({ type }) => type === "vendor_limit").map(({ detail, said }) => ({ detail, said }));
-    const holds = /^main: pi refused a run on its API key .*the fire starts no run before /;
+    const holds = /^main, pi on its API key: pi refused a run .*the fire starts no run before /;
     const unheld = /its report named a limit, .* none of its runs is kept off it/;
     // No refused call of key B on record: its limit holds nothing, and its notice says so.
     await limited(null);
@@ -1492,7 +1492,7 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       .filter((notice) => notice.type === "vendor_limit").map(({ detail }) => detail);
     // A holding notice, told by words apart from its limit's kind, which `#letGo` reads as
     // data: rewording either notice changes no notice kept.
-    const holds = /^main: pi refused a run on its API key .*Until its reset, beside this /;
+    const holds = /^main, pi on its API key: pi refused a run .*Until its reset, beside this /;
     // A run of `main` on key A, one call its vendor refused as `spend` says, then pi's report.
     const refused = async (spend: Record<string, unknown>) => {
       const { start } = await ownerRun(r.stub, r.bind());

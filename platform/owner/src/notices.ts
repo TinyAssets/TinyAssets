@@ -162,7 +162,7 @@ export class Notices {
 
   /**
    * The notice of a vendor's limit on `subject` (`Runs` `vendorSubject`'s: an agent, its
-   * authority, an engine and a credential), the one way such a notice is kept or let go
+   * authority, an engine's id and a credential), the one way such a notice is kept or let go
    * (every other way refuses its type, `general`): `detail`, which starts with `subject`,
    * kept as its one notice, `said` beside it, the subject's others let go and a change
    * newest, dated now, as `once` keeps one; or, with none, the subject's notice let go.

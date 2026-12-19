@@ -4056,10 +4056,14 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   // as `standing` merges them (`limitHolds`: a sign-in's, or a key's account or unknown one).
   // It is exported (`export.ts`), so its capture triggers are made after its rows, as
   // migrations 51 and 53 make theirs, and a restore keeps every limit its fence does not end.
+  // A limit's notice is keyed by its engine's id, no longer by the name its record gave it
+  // (`vendorSubject`), so each told before is let go here, as no end of its limit reaches its
+  // old key; its source's next refusal tells it again.
   Object.freeze([
     "UPDATE run_schedules SET next_at = created_at WHERE trigger = 'cron' AND last_error = " +
       "'vendor_limit: the vendor refused one of this agent''s runs for its own rate limit, " +
       "quota or billing; its schedules wait for the vendor'",
+    "DELETE FROM owner_notices WHERE type = 'vendor_limit'",
     "ALTER TABLE runs ADD COLUMN vendor_limit TEXT CHECK (vendor_limit IS NULL OR " +
       "vendor_limit IN ('account', 'unknown', 'upstream'))",
     "DROP TRIGGER runs_logged_insert",

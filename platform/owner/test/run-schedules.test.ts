@@ -377,7 +377,8 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
                         "NOT NULL")]).toEqual(before);
     const told = await notices(r);
     expect(told.map((notice) => notice.type)).toEqual(["vendor_limit"]);
-    expect(told[0]!.detail).toContain("main: Claude refused a run on its plan's sign-in");
+    expect(told[0]!.detail)
+      .toContain("main, claude-code on its plan's sign-in: Claude refused a run");
     expect(told[0]!.detail).toContain("Where none can when a schedule fires, the fire starts " +
                                       "no run before the reset, a repeating one next at its " +
                                       "first time after it;");
@@ -511,6 +512,22 @@ describe("the schedules the settle's hold left (migration 55)", () => {
     });
     expect(rows).toEqual([[0, VENDOR_HELD], [0, VENDOR_HELD], ["kept", VENDOR_HELD],
                           ["kept", null], ["kept", "some other refusal"]]);
+  });
+
+  it("let go each vendor's-limit notice told under its record's name, which no end of its " +
+     "limit reaches by its engine's id; every other notice stays", async () => {
+    const { stub } = await ownerObject();
+    const left = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
+      const sql = state.storage.sql;
+      olderObject(state, 54);
+      sql.exec("INSERT INTO owner_notices (at, type, detail, said) VALUES (1, 'vendor_limit', " +
+               "?, ?), (2, 'probe', 'main: Claude refused a run elsewhere', NULL)",
+               "main: Claude refused a run on its plan's sign-in for the vendor's own rate limit",
+               "2026-12-14T00:00:00.000Z");
+      migrate(state.storage, MIGRATIONS, LOCK);
+      return sql.exec("SELECT type, detail FROM owner_notices").toArray();
+    });
+    expect(left).toEqual([{ type: "probe", detail: "main: Claude refused a run elsewhere" }]);
   });
 
   it("keep whose limit each run's refused model calls named, never a connector's call, and " +
