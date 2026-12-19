@@ -115,6 +115,7 @@ copies are kept as they came, not written to.
 
 ## Owed
 
-- None of its own. The census re-run on `reh2` is `census-ready.md`'s one open owed line,
-  which now says its first run (50543007894) was refused at `tablesCopy` and waits on this
-  PR.
+- None of its own. The census re-run on `reh2` is `census-ready.md`'s one open owed line
+  ("Re-run `census` on `reh2` once this merges"), kept word for word as the scope guard
+  holds an open item. Its first run, 50543007894 on `db37ff6`, was refused at `tablesCopy`
+  ("no such table: main.universes"); that line waits on this PR.
