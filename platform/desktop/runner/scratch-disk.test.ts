@@ -93,10 +93,13 @@ describe.skipIf(process.platform !== "darwin")(
     }
 
     const posted = doors.posted();
-    expect(posted.end).toEqual({ exit_code: 0 });
+    const events = posted.frames.map((frame) => frame.event);
+    // Its end, beside why it failed when it did: read, not guessed.
+    expect({ end: posted.end, failed: events.filter((event) =>
+      ["ta.runner_error", "ta.refused", "ta.sync_fenced"].includes(String(event["type"]))) })
+      .toEqual({ end: { exit_code: 0 }, failed: [] });
     const after = diskOf(layout.scratch);
-    const told = posted.frames.map((frame) => frame.event)
-      .filter((event) => event["type"] === "ta.scratch_cleared");
+    const told = events.filter((event) => event["type"] === "ta.scratch_cleared");
     expect(told).toEqual([{ type: "ta.scratch_cleared", place: "device", evicted: ["idle"],
                             uncleared: ["locked"], freed_bytes: expect.any(Number),
                             free_bytes: expect.any(Number), total_bytes: after.total_bytes }]);
