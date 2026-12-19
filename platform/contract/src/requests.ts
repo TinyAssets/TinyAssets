@@ -179,6 +179,7 @@ export interface DoorRequests {
     readonly key_id: string;
     readonly name: string;
     readonly scopes: readonly unknown[];
+    readonly app?: string;
   };
   readonly probeKeyMint: { readonly key_id: string };
   readonly probeKeyRevoke: { readonly key_id: string };

@@ -1701,12 +1701,18 @@ test("every screen opens on the doors' answers, and says plainly what is not her
   await page.getByLabel(/^Message/).fill("good morning");
   await page.getByRole("button", { name: "Post" }).click();
   await page.locator(".message.good", { hasText: "Posted." }).waitFor();
-  // A key, shown once, that writes in the owner's workspace as the platform canary's does.
+  // A key, shown once, that writes in the owner's workspace as the platform canary's does,
+  // made for an AI app that connects by a key, which then reads connected.
   await page.goto(`${ORIGIN}/app#keys`);
   await page.getByLabel(/^Name/).fill("laptop");
+  await page.getByLabel(/^For/).selectOption("copilot");
   await page.getByRole("button", { name: "Make the key" }).click();
   const key = await page.locator(".secret").innerText();
   assert.match(key, /^ta_key_[0-9a-f]{16}_/);
+  await page.goto(`${ORIGIN}/app#sources`);
+  await page.getByText("GitHub Copilot: connected", { exact: true }).waitFor();
+  await page.goto(`${ORIGIN}/app#keys`);
+  await page.locator("li", { hasText: "laptop" }).getByText("for GitHub Copilot").waitFor();
   // The key is the afterEach's to delete; the file it writes goes after this test.
   cleanUp(t, () => removeFile("/workspace/beat.txt"));
   const keyed = await mf.dispatchFetch(`${ORIGIN}/api/tools/file_write`, { method: "POST",
