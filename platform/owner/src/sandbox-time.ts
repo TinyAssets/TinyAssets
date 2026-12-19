@@ -38,7 +38,7 @@
  */
 import { sha256 } from "../../contract/src/digest";
 
-import { clock, clockMs } from "./clock";
+import { clock, clockMs, Deadline } from "./clock";
 import type { OwnerStorage, Write } from "./gate";
 import type { Call, Door, DoorUnits, ObjectReads } from "./door";
 import { keyed, whole } from "../../contract/src/checks";
@@ -153,7 +153,7 @@ export class SandboxTime {
    * time until the pass's end, each applied in a unit. A read that fails backs the lane
    * off in its row; the pass completes.
    */
-  async run(_now: number, until: number): Promise<void> {
+  async run(_now: number, until: Deadline): Promise<void> {
     do {
       const { after } = this.cursor();
       let read: { events: ReturnType<typeof meterRead>["events"]; next: number };
@@ -170,7 +170,7 @@ export class SandboxTime {
       if (read.events.length < METER_BATCH) {
         return;
       }
-    } while (clock() < until);
+    } while (!until.passed());
   }
 
   get #sql(): OwnerStorage["sql"] {
