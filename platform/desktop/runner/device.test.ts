@@ -890,6 +890,39 @@ fs.writeFileSync("note.md", "a note");`);
     }
   });
 
+  it("tells the owner's file and a skill's link into a folder it may not write, the file at " +
+     "its sync-in and sync-out, leaves each folder as it was, and the run goes on", async () => {
+    installFake(layout, "gemini");
+    const cache = join(layout.workspace, "agents", "main", "build", "cache");
+    const skills = join(layout.workspace, "agents", "main", ".agents", "skills");
+    mkdirSync(join(cache, "mod"), { recursive: true });
+    mkdirSync(skills, { recursive: true });
+    const undo = [unremovable(cache), unremovable(skills)];
+    try {
+      const modes = [statSync(cache).mode, statSync(skills).mode];
+      const out = "/workspace/agents/main/build/cache/out.md";
+      doors.files.set(out, { version: 90, text: "the owner's" });
+      doors.files.set("/workspace/skills/owners/SKILL.md", { version: 91, text: "owner's" });
+      const { device } = await runner();
+      device.link(true);
+      await device.frame(launch(loginStart("gemini")));
+      await until("the run's end posted", () => doors.posted().end !== undefined);
+      const { frames, end } = doors.posted();
+      expect([end, frames.map((frame) => frame.event)
+                .filter((event) => event["type"] === "ta.sync_unwritten"),
+              [statSync(cache).mode, statSync(skills).mode], readdirSync(cache),
+              readdirSync(skills)])
+        .toEqual([{ exit_code: 0 },
+                  [{ type: "ta.sync_unwritten", count: 2,
+                     paths: [out, "/workspace/agents/main/.agents/skills/owners"] },
+                   { type: "ta.sync_unwritten", count: 1, paths: [out] }],
+                  modes, ["mod"], []]);
+      await closed(device);
+    } finally {
+      undo.forEach((each) => { each(); });
+    }
+  });
+
   it("runs the scratch's rule before each run at its layout: a live run's agent in use, its " +
      "own marked used, scratch it never saw marked, a stamp of scratch gone forgotten",
      async () => {
