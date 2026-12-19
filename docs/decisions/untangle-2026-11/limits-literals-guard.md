@@ -53,8 +53,9 @@ What decided the build, each claim about our code read at that commit:
 - **The net** (`platform/ci/guards/limits.test.ts` `literalCaps`): a number literal of 2 or
   more, spelled in decimal, is a literal cap where its value bounds a measure. Its value is
   what carries it (`climbed`, decision 4: `64 - 1`, `wide ? max : 8`, `max ?? 99`); a figure
-  that offsets or scales another value (`max - 2`, `v.length - 3`) is none. It bounds where it
-  is compared by order
+  that offsets or scales another value (`max - 2`, `v.length - 3`) is none. A value a local
+  name holds (a `const`, or a `let` never assigned again) is read at each use of the name, as
+  a parameter's is (`holder`). It bounds where it is compared by order
   with a `.length`, `.size` or `.byteLength`, a call's result, a constant holding one, or a
   value carrying one (`a.length + b.length`, `Date.now() - started`); the
   end of a `.slice`, `.substring` or `.subarray`; an argument of `Math.min` or `Math.max`; a
@@ -76,7 +77,7 @@ What decided the build, each claim about our code read at that commit:
   path a line names for another reason, as `-frozen` named the contract's limits module, the
   place its widths go, excused the next cap written there; and a file cleaned stays on the
   line no longer.
-- **Today's tree**: 287 findings in 77 files, every one in a file those lines name: the
+- **Today's tree**: 288 findings in 77 files, every one in a file those lines name: the
   frozen widths' seven files on `-frozen` (closed re-scoped and owed anew, its destination
   named in words), `sources/src/ranking.ts`' 256 on `model-pattern-match`, the rest on
   `-rest`, which now lists its files. Review 6140's two shapes added four: `owner/src/pages.ts`'
@@ -84,7 +85,10 @@ What decided the build, each claim about our code read at that commit:
   difference of measures) and `sandbox/runner/core/pid-lock.ts`' `{1,2}`, the last file now
   on `-rest`. Review 6140b's climb added six, all in files `-rest` names: `doors/src/e2b-hooks.ts`'
   `31 * 86_400_000` and `16 * 1024 * 1024` (each figure binds `count`'s bound) and
-  `sandbox/runner/core/install.ts`' `kind === "folder" ? 1 : 2`: 287 in 77 files.
+  `sandbox/runner/core/install.ts`' `kind === "folder" ? 1 : 2`: 287 in 77 files. Review
+  6140c's local names added one, a real cap in a file `-rest` names: `owner/src/sandbox-time.ts`'
+  `const days = request?.days ?? 31`, a day count's default checked against `DAYS_KEPT`:
+  288 in 77.
 - The audit's intro, the commitments row and the guard's header say the same.
 
 ## Decisions
@@ -144,7 +148,9 @@ What decided the build, each claim about our code read at that commit:
    | `& \| ^ ~ >> >>>` | no | bits and masks, as a hex spelling is |
    | `Math.min`, `Math.max` | no | a clamp: its argument is a bound already (`CLAMPS`) |
    | any other call | no | the callee's parameter, which `argument` reads |
-   | a declaration or an assignment (`const room = max - 1`) | no, owed | a literal held so is named, the cure; a bound held so is owed below |
+   | a local `const`, or a local `let` never assigned again (`const most = 4096`, `const room = max - 1`) | followed, each use read as a parameter's is (`holder`, `bound`) | in a function or a block the audit, reading a module's statements, never sees it; the name is no cure there (review 6140c) |
+   | a module's constant | no | the audit's to tie or list as no cap |
+   | a `let` assigned again (`let bytes = 64; bytes += size`) | no, owed | its value at a use is not what it was declared with: an accumulator's start (`sandbox/runner/core/frames.ts`' and `contract/src/encoded.ts`' `bytes`); owed below |
    | an object's field, an array's element, a function's result | no, owed | a value stored or returned, not carried: owed below |
    | `++`, `--`, `,`, `void`, `typeof` | no | no number carried |
 
@@ -216,6 +222,9 @@ Then each mutation, run once on the built tree, restored after:
 | (review 6140b) no comma asked of a joined quantifier | fails: the fixture, `hex`'s 64 and `"{" + 64 + "}"` found |
 | (review 6140b) an offset of another value read as a cap | fails: the fixture, `v.length - 3`, `max * 2`, `max / 2` found; the tree test, 12 offsets in unowed files |
 | (review 6140b) `measure` reads no carried operand | fails: the fixture, 4096, 30_000 and 9 unfound |
+| (review 6140c) local names not followed | fails: the fixture, `most`'s 4096, `bytes`' 64, `wide`'s 64 and 1024, `held`'s 120 unfound |
+| (review 6140c) a reassigned `let` read as holding its value | fails: the fixture, `grown`'s 8 found; the tree test, `contract/src/encoded.ts:132: 2 is held by used` |
+| (review 6140c) a module's constant read as local | fails: the tree test, 47 module constants the audit ties found (`contract/src/paths.ts:36: 255 is held by MAX_NAME_BYTES`) |
 
 ## Owed
 
@@ -226,9 +235,10 @@ Then each mutation, run once on the built tree, restored after:
   `literalCaps`' (decision 4 here: a literal compared with a name holding no measure it reads,
   a parameter, a `let` or a callback's index; a bound passed through an interface's method or
   bound into SQL's `LIMIT ?`; a pattern's text held in a constant before `new RegExp`; the
-  value climb's owed parents: a bound held in a local by a declaration or an assignment
-  (`const room = max - 1`), in an object's field or an array's element (an options object's
-  `{ max: 64 }`), or returned by a function), and a
+  value climb's owed parents: a value held in a `let` assigned again (an accumulator's start:
+  `sandbox/runner/core/frames.ts`' `let bytes = 64`, `contract/src/encoded.ts`' `let bytes = 2`),
+  in an object's field or an array's element (an options object's `{ max: 64 }`), or returned by
+  a function), and a
   figure in SQL text a source spells (#6137's `log_capture` triggers, where they land). With
   them, the caps found so, each named or removed with its row once the net reads its shape:
   the owner's files module's fetch cut tags' 16 (`index < 16`) and a sync writer's named

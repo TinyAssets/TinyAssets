@@ -645,6 +645,27 @@ function climbed(node: ts.Node): ts.Node {
   return at;
 }
 
+/**
+ * Whether `declaration` names a value inside a function or a block, which the audit, reading a
+ * module's statements, never sees: a module's constant is the audit's to tie.
+ */
+function local(declaration: ts.VariableDeclaration): boolean {
+  const statement = declaration.parent.parent;
+  return !(ts.isVariableStatement(statement) && ts.isSourceFile(statement.parent));
+}
+
+/** The body of the function `node` stands in, or its file: where a local name is read. */
+function scopeOf(node: ts.Node): ts.Node {
+  let at = node.parent;
+  while (!ts.isSourceFile(at)) {
+    if (ts.isFunctionLike(at) && "body" in at && at.body !== undefined) {
+      return at.body;
+    }
+    at = at.parent;
+  }
+  return at;
+}
+
 /** The operands `node` carries (`carries`), the way `measure` reads down. */
 function carried(node: ts.Node): ts.Node[] {
   const children: ts.Node[] = [];
@@ -755,6 +776,35 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     }
     return bounds.get(symbol)!;
   };
+  /** Whether the name `symbol` is assigned again within `scope` (`=`, `+=`, `++`, ...). */
+  const reassigned = (symbol: ts.Symbol, scope: ts.Node): boolean => {
+    const assigned = (node: ts.Identifier) => {
+      const parent = node.parent;
+      return (ts.isBinaryExpression(parent) && parent.left === node
+              && parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment
+              && parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment)
+        || ((ts.isPrefixUnaryExpression(parent) || ts.isPostfixUnaryExpression(parent))
+            && (parent.operator === ts.SyntaxKind.PlusPlusToken
+                || parent.operator === ts.SyntaxKind.MinusMinusToken));
+    };
+    const visit = (node: ts.Node): boolean =>
+      (ts.isIdentifier(node) && checker.getSymbolAtLocation(node) === symbol && assigned(node))
+      || ts.forEachChild(node, visit) === true;
+    return visit(scope);
+  };
+  /**
+   * The local name that holds the value `at` (`climbed`) at each use: a `const`, or a `let`
+   * never assigned again, declared in a function or a block, which the audit, reading a
+   * module's statements, never sees. Null for any other place.
+   */
+  const holder = (at: ts.Node): ts.Identifier | null => {
+    const parent = at.parent;
+    const symbol = ts.isVariableDeclaration(parent) && parent.initializer === at
+      && ts.isIdentifier(parent.name) && local(parent)
+      ? checker.getSymbolAtLocation(parent.name) : undefined;
+    return symbol !== undefined && !reassigned(symbol, scopeOf(parent))
+      ? (parent as ts.VariableDeclaration).name as ts.Identifier : null;
+  };
   /** How the argument `at` of a call bounds, or null where it does not. */
   const argument = (at: ts.Node, call: ts.CallExpression | ts.NewExpression): string | null => {
     const index = argumentsOf(call).indexOf(at as ts.Expression);
@@ -775,6 +825,10 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
   /** Whether the value `at` (`climbed`) bounds: compared by order, a cut's end, a quantifier. */
   const bounding = (at: ts.Node): boolean => {
     const parent = at.parent;
+    const name = holder(at);
+    if (name !== null) {
+      return bound(checker.getSymbolAtLocation(name), scopeOf(name));
+    }
     if (ts.isBinaryExpression(parent) && ORDERS.has(parent.operatorToken.kind)) {
       return true;
     }
@@ -834,6 +888,10 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       const within = body !== undefined && "body" in body ? body.body as ts.Node : undefined;
       return bound(checker.getSymbolAtLocation(parent.name), within)
         ? `is the default of ${parent.name.text}, a bound` : null;
+    }
+    const name = holder(at);
+    if (name !== null) {
+      return bounding(at) ? `is held by ${name.text}, a bound` : null;
     }
     const quantifier = ts.isTemplateSpan(parent) || joins(parent) ? quantified(at) : null;
     return quantifier === null ? null : `bounds a quantifier ${quantifier[0]}${at.getText()}${
@@ -1671,12 +1729,13 @@ describe("the limits guard", () => {
         "export const plusOne = (v: string, max: number) => v.length > max + 1;",
         "export const hex = (n: number) => new RegExp(`^[0-9a-f]{${n}}$`);",
         "export const tail = (v: string, max: number) => v.length > max % 7;",
+        "export const held = (v: string, max: number) => { const most = max - 1; return v.slice(0, most); };",
         "export class Clamp { constructor(readonly at: number, high: number) {",
         "  this.at = Math.min(at, high); } }",
       ].join("\n")],
       ["w/src/a.ts", [
         "import { Clamp, cast, cut, fewer, half, hex, joined, orElse, passes, pattern, pick, " +
-          "plusOne, printable, short, status, tail, twice, under } from './checks.ts';",
+          "plusOne, printable, held, short, status, tail, twice, under } from './checks.ts';",
         "const NAME_MAX = 128;",
         "export function a(value: string, items: string[], code: number, c: number) {",
         "  printable(value, NAME_MAX, 'named'); status(404, 'gone'); printable(value, 1, 'x');",
@@ -1714,6 +1773,11 @@ describe("the limits guard", () => {
         "  if (v.length > 2 ** 10 || v.length >= 1 << 12 || v.length > (n & 255)) { return; }",
         "  if (v.length > (n && 30)) { return; }",
         "  return new RegExp('{1,' + (12 * 2) + '}{' + 64 + '}' + `{${n}}`).test(v);",
+        "}",
+        "export function h(v: string, items: string[]) {",
+        "  const most = 4096; let bytes = 64; const wide = 64 * 1024; let grown = 8; const shown = 300;",
+        "  if (v.length <= most || items.length > bytes || v.length > wide) { return shown; }",
+        "  held(v, 120); grown = grown * 2; return v.length > grown ? 'long' : 'short';",
         "}",
       ].join("\n")],
     ]);
@@ -1759,6 +1823,11 @@ describe("the limits guard", () => {
       "w/src/a.ts:37 30 is compared with v.length",
       "w/src/a.ts:38 12 bounds a quantifier {1,(12 * 2)}",
       "w/src/a.ts:38 2 bounds a quantifier {1,(12 * 2)}",
+      "w/src/a.ts:41 4096 is held by most, a bound",
+      "w/src/a.ts:41 64 is held by bytes, a bound",
+      "w/src/a.ts:41 64 is held by wide, a bound",
+      "w/src/a.ts:41 1024 is held by wide, a bound",
+      "w/src/a.ts:43 120 binds held's bound max",
       "w/src/checks.ts:15 8 is compared with v.length",
       "w/src/checks.ts:17 99 is compared with v.length",
     ]);
