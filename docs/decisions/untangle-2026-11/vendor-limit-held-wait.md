@@ -68,7 +68,8 @@ Researched in `ta-work/untangle/vendor-limit-held-wait.research.md`.
      waits for a run served on it; only a one-off's run and a run someone waits on go to it,
      the latter also a week after the refusal whatever the reset. Runs started before then, or
      waiting ones no schedule started, may be refused again." Shortened in words, not meaning,
-     to 1,008 characters at the widest subject.
+     to fit the widest subject: the test computes the longest notice (1,003 characters at this
+     head, 376 before the words and 627 of them), so no figure here is the check.
    - That widest is derived, not picked: `place-rule.test.ts` "is told whole, never cut" builds
      every notice `vendorNotice` tells (exported for it, a pure function) for the agent's and
      an engine's ids at their grammars' widest, a client's id, every served record on each

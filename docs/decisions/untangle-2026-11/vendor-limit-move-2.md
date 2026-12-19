@@ -100,12 +100,13 @@ subscription at its own time, and is held only where nothing else can take it.
    - **A run a fire wrote waiting** (for room at another place) was placed at its turn by
      `choose` alone, as any waiting run: where only the source at its limit could take it then
      (that other place gone meanwhile), it started there before the reset (review 6096). Its
-     turn is now decided by the same rule, and it waits to the reset
-     (`vendor-limit-held-wait.md`).
+     turn is now decided by the same rule, and it waits to the reset, or as its fire would
+     with none stated (`vendor-limit-held-wait.md`).
    - **Considered: the fire settling waiting**, a waiting run held until the reset, a served run
-     or a place change. It needs a new waiting code, a ring at the reset that `next()` has no
-     reset to read for, and a cron would run its catch-up at the reset instead of at its first
-     time after it. Wider than it buys, since the next fire decides again.
+     or a place change. It needs a new waiting code, a ring at the reset that `next()` read no
+     reset for until `vendor-limit-held-wait.md`, and a cron would run its catch-up at the reset
+     instead of at its first time after it. Wider than it buys, since the next fire decides
+     again.
    - **Considered: deciding in a unit of its own before admission**, as `caughtUp` is. A source
      gone between the two units would start a scheduled run on the refused plan before its
      reset.
@@ -143,12 +144,12 @@ subscription at its own time, and is held only where nothing else can take it.
    stands and never starts one, so a limit a served run ended stays ended. It ends only by
    `#end`, at the event that ends it: a run served at its key, with or without a reset (the
    vendor served it); its reset passing (reads hold only a reset ahead, and each settle deletes
-   the passed ones); the ceiling; its outside client revoked (`Runs.clientRevoked`, as its
-   sandbox's sign-ins go; a change of its grant keeps both); its computer revoked
-   (`Runs.endPlace`); its key revoked (`Runs.keyRevoked`, the `api_key` rows of each engine the
-   connection's source feeds: a key's limit is its billing's, and another key of that source
-   is tried again, its next refusal kept); and a restore's fence (`Runs.fenced`, every client's
-   and computer's). The merge is one function,
+   the passed ones, and each runs-lane pass since `vendor-limit-held-wait.md`); the ceiling; its
+   outside client revoked (`Runs.clientRevoked`, as its sandbox's sign-ins go; a change of its
+   grant keeps both); its computer revoked (`Runs.endPlace`); its key revoked (`Runs.keyRevoked`,
+   the `api_key` rows of each engine the connection's source feeds: a key's limit is its billing's,
+   and another key of that source is tried again, its next refusal kept); and a restore's fence
+   (`Runs.fenced`, every client's and computer's). The merge is one function,
    `standing`: whose by `whoseLimit`, and the reset and the refusal's time of whichever holds
    (`limitHolds`), the latest where both or neither do, so an upstream refusal on a key never
    moves the reset of the key's own limit. `#atLimit`, so `held`, `#pick` and `#letGo`, reads
