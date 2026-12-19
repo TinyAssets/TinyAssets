@@ -45,8 +45,6 @@ async function widenings() {
     const proofs = {
       // In the owner's session (`LiveSession`).
       "grants.set": refusals((proof) => grants.set(proof, CHANGE, now), "session"),
-      "grants.forgetRevoked": refusals((proof) => grants.forgetRevoked(proof, ["1".repeat(64)],
-                                                                       now), "session"),
       "keys.add": refusals((proof) => keys.add(proof, "0".repeat(16), "2".repeat(64), "k", now),
                            "session"),
       "policy.write": refusals((proof) => policy.write(proof, policy.read().generation,
@@ -82,8 +80,6 @@ function untyped({ grants, keys, policy, registrations, sessions, admission }: T
   grants.set(undefined, CHANGE, now);
   // @ts-expect-error the owner itself is no live session
   grants.set(self, CHANGE, now);
-  // @ts-expect-error a revoke is forgotten only in it
-  grants.forgetRevoked("session", [], now);
   // @ts-expect-error a key is minted only in it
   keys.add(null, "0".repeat(16), "2".repeat(64), "k", now);
   // @ts-expect-error the owner's policy is written only in it
@@ -111,7 +107,7 @@ describe("a widening's proof", () => {
      async () => {
     const without = (kind: string) => Array(3).fill(`a widening without its ${kind} proof`);
     expect(await widenings()).toEqual({
-      "grants.set": without("session"), "grants.forgetRevoked": without("session"),
+      "grants.set": without("session"),
       "keys.add": without("session"), "policy.write": without("session"),
       "policy.apply": without("session"),
       "policy.changed": without("session"),
