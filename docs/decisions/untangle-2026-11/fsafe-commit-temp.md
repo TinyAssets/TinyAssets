@@ -37,10 +37,12 @@ summed up below with its sources.
 
 1. **`commit` lets its temp file go at any failure** (`fsafe.ts`): the mode and owner, the
    look for a directory at the path and the rename are one `try`, whose `catch` is `failed`
-   (close, unlink the temp, throw the error). The refusal is thrown as it was, by the same
-   error (`syscall` `rename`, its code), so `Left`'s `refusal` reads it as before. Where the
-   unlink itself is refused (a folder made read-only between the open and the rename), that
-   refusal is thrown, as `committed`'s `abort` did, and as a refused mode's was.
+   (close, its own failure dropped; unlink the temp; throw the error). The refusal is thrown
+   as it was, by the same error (`syscall` `rename`, its code), so `Left`'s `refusal` reads it
+   as before. Where the unlink itself is refused (a folder made read-only between the open and
+   the rename), the first failure is still the one thrown, with the kept temp file named in
+   its message, and the stream is settled, so a caller's later `abort` does nothing (the
+   reviews' fixes below; `committed`'s `abort` threw the unlink's refusal instead).
 2. **`committed` goes** (`core/sync.ts`): `fetchInto`'s `put` is `out.commit()`, and `placeIn`
    writes each marker and the copy by `safeWrite`, as before #6141.
 3. **The recipe moves** (`sandbox/guards/template.test.ts` `RECIPE`, from `4efc0280…` to
@@ -100,6 +102,10 @@ only the refusal's code, and the runner reports a failure's message, not its cau
 refusal's own words, which name a kept temporary file where there is one. Test: the sticky
 folder's refused rename (`sync.test.ts`) now also expects `it there: EPERM: ... rename` in the
 reported message. Mutation: the old message restored, and the test fails.
+
+Fixed (reviews 6149f, 6149g): `placeIn`'s doc and design point 1 above still said the temp file
+always goes, and that the unlink's refusal is thrown; both now say what the fixes above made
+true.
 
 ## Untangle check
 
