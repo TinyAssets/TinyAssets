@@ -359,6 +359,11 @@ describe("a published package, as another owner reads it", () => {
     ["a delete of a file a page sent", (r) => inFiles(r.stub, (files, unit) => unit(
       () => files.remove(`${MAIN}/SOUL.md`, { expected: files.stat(`${MAIN}/SOUL.md`)!.etag,
                                               writer: OWNER })))],
+    ["a delete of a file a page sent, its history let go", async (r) => {
+      await inFiles(r.stub, (files, unit) => unit(() => files.remove(`${MAIN}/SOUL.md`, {
+        expected: files.stat(`${MAIN}/SOUL.md`)!.etag, writer: OWNER })));
+      return inFiles(r.stub, (files, unit) => unit(() => files.purge(`${MAIN}/SOUL.md`)));
+    }],
     ["another folder under its name", (r) => inFiles(r.stub, (files, unit) => unit(() => {
       const moved = (from: string, to: string) => files.rename(from, to, {
         expected: files.stat(from)!.etag, replace: false, writer: OWNER });
@@ -396,6 +401,17 @@ describe("a published package, as another owner reads it", () => {
                                               expected_etag: hooks.etag,
                                               content: await textOf(r, `${MAIN}/hooks.json`) });
     expect((await stat(r, `${MAIN}/hooks.json`))!.version).toBeGreaterThan(hooks.version);
+    expect((await again() as unknown as { entries: Piece[] }).entries[0]!.path)
+      .toBe("data/b.bin");
+    // Another folder holding the same files, under its name, reads on into the same copy.
+    await inFiles(r.stub, (files, unit) => unit(() => {
+      const twin = "/workspace/agents/twin";
+      files.copy(MAIN, twin, { writer: OWNER, expected: new Map() });
+      const moved = (from: string, to: string) => files.rename(from, to, {
+        expected: files.stat(from)!.etag, replace: false, writer: OWNER });
+      moved(MAIN, "/workspace/agents/first");
+      return moved(twin, MAIN);
+    }));
     expect((await again() as unknown as { entries: Piece[] }).entries[0]!.path)
       .toBe("data/b.bin");
     // Another package holding other files refuses the cursor of this one's read.

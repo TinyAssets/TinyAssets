@@ -192,6 +192,14 @@ export const FOLDER_ENTRIES = Object.freeze([
     "parent < ? ORDER BY parent, name",
 ] as const);
 /**
+ * Whether a change after a version, up to the owner's newest, touched the folder or anything
+ * below it (`Files.stateOf`): the history after the version, by its key (the rowid), the path
+ * matched on each row, never by the path index, which would read every kept version below.
+ */
+export const CHANGED_IN =
+  "SELECT 1 FROM file_history WHERE version > ? AND version <= ? AND (+path = ? OR " +
+  "(+path >= ? AND +path < ?)) LIMIT 1";
+/**
  * A live path's current version, which retention never lets go: what `keep_versions` keeps
  * while it is off (its range's least, `FILE_SETTINGS`).
  */
@@ -676,6 +684,11 @@ export class Files {
   #pastFigure = false;
   /** What the sync commit in hand says its sync agent counted held back (`heldBackOf`). */
   #heldBack: HeldBack | null = null;
+  /**
+   * Each folder's last state (`stateOf`), the owner's version it stood at and the folder's
+   * entry count, in this instance's memory alone: one a folder read since the object woke.
+   */
+  readonly #states = new Map<string, { seq: number; entries: number; state: string }>();
   /**
    * The housekeeping passes' chunk deletes in flight on this instance (`run`): each one's
    * chunks, from the unit that marks them `deleting`, and its end (their rows removed, or left
@@ -1222,20 +1235,37 @@ export class Files {
    * The state of the folder `dir`: a SHA-256 over each entry below it in the walk's order, its
    * path relative to `dir`, its kind, content id and mode, and nothing else (no version,
    * writer or time). It moves only when what the folder holds moves, whatever else the owner
-   * writes, and tells nothing but what the folder holds. A read of the folder's entries, no
-   * bytes (`FOLDER_ENTRIES`).
+   * writes, and tells nothing but what the folder holds. The state last read stands while the
+   * history after its version is whole (at or past the feed's floor, as `changes` holds it),
+   * no longer than the folder's entries, and touches nothing at or below it (`CHANGED_IN`);
+   * else the folder's entries are read again, no bytes (`FOLDER_ENTRIES`). So a call reads
+   * at most the folder's own size, and while nothing below it changes, the owner's writes
+   * since the last call, each once. Read before any write of its unit: a unit undone takes
+   * back its versions, never this memory.
    */
   stateOf(dir: string): string {
+    const { seq, feed_floor: floor } = this.#space();
+    const last = this.#states.get(dir);
+    if (last !== undefined && last.seq >= floor && seq - last.seq <= last.entries
+        && this.#sql.exec(CHANGED_IN, last.seq, seq, dir, `${dir}/`, `${dir}0`)
+          .toArray().length === 0) {
+      last.seq = seq;
+      return last.state;
+    }
     const state = sha256Stream();
+    let entries = 0;
     const [held, below] = FOLDER_ENTRIES;
     for (const [query, ...range] of [[held, dir], [below, `${dir}/`, `${dir}0`]] as const) {
       for (const { parent, name, kind, content_id, mode } of
            this.#sql.exec<StoredEntry>(query, ...range)) {
+        entries += 1;
         state.update(`${JSON.stringify([`${parent}/${name}`.slice(dir.length + 1), kind,
                                          content_id, mode])}\n`);
       }
     }
-    return state.digest("hex");
+    const read = state.digest("hex");
+    this.#states.set(dir, { seq, entries, state: read });
+    return read;
   }
 
   /**

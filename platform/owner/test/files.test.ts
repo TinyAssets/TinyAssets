@@ -9,7 +9,9 @@ import { describe, expect, it } from "vitest";
 
 import { sqlIn } from "../../ci/workerd";
 import { CHUNK_BYTES, INLINE_BYTES } from "../../contract/src/limits";
-import { type Entry, FILE_CONFLICT, FOLDER_ENTRIES, UPLOAD_LARGER } from "../src/files";
+import {
+  CHANGED_IN, type Entry, FILE_CONFLICT, FOLDER_ENTRIES, UPLOAD_LARGER,
+} from "../src/files";
 import { sha256Hex } from "../../contract/src/digest";
 import type { OwnerDO } from "../src/owner-do";
 import type { Binding } from "../../contract/src/binding";
@@ -17,7 +19,8 @@ import { FILE_DEFAULTS } from "../../contract/src/file-defaults";
 import { apiKeyOrigin } from "../../contract/src/binding";
 import { MUSE, rig, type Rig } from "./ledger-support";
 import {
-  failure, fileCounters, inFiles, laneAt, ownerObject, passEnd, setFiles, starterSeed, text,
+  counted, failure, fileCounters, inFiles, laneAt, ownerObject, passEnd, setFiles, starterSeed,
+  storesOn, text,
 } from "./support";
 
 const W = "/workspace";
@@ -554,10 +557,51 @@ describe("the manifest's queries", () => {
         // `stateOf`: a folder's own entries, by key.
         plan(FOLDER_ENTRIES[0], W),
         plan(FOLDER_ENTRIES[1], `${W}/d/`, `${W}/d0`),
+        plan(CHANGED_IN, 0, 10, `${W}/d`, `${W}/d/`, `${W}/d0`),
       ];
     });
     for (const plan of plans) {
       expect(plan).not.toMatch(/SCAN (?!.*USING)|TEMP B-TREE/);
+    }
+  });
+
+  it("read a folder's state once, then the owner's writes since, at most its size", async () => {
+    const r = await rig();
+    const reads = await runInDurableObject(r.stub, async (_i: OwnerDO, state) => {
+      const count = counted(state.storage);
+      const { files } = storesOn({ id: state.id, storage: count.storage });
+      const put = (path: string) => files.write(path, new Uint8Array([1]),
+                                                { expected: null, writer: "t" });
+      for (let at = 0; at < 40; at += 1) {
+        await put(`${W}/pkg/f${at}`);
+      }
+      await put(`${W}/beside/first`);
+      const read = () => {
+        count.take();
+        return { state: files.stateOf(`${W}/pkg`), rows: count.take().read };
+      };
+      const first = read();
+      const quiet = read();
+      for (let at = 0; at < 5; at += 1) {
+        await put(`${W}/beside/few${at}`);
+      }
+      const few = read();
+      const settled = read();
+      for (let at = 0; at < 60; at += 1) {
+        await put(`${W}/beside/many${at}`);
+      }
+      return { first, quiet, few, settled, many: read() };
+    });
+    // The folder's 40 entries; then the space row and an empty range; then 5 history rows,
+    // and after them an empty range again; then, past its size, the folder again, never
+    // the 60 rows written beside it.
+    expect(reads.first.rows).toBeGreaterThanOrEqual(40);
+    expect(reads.quiet.rows).toBeLessThanOrEqual(2);
+    expect(reads.few.rows).toBeLessThanOrEqual(2 + 5);
+    expect(reads.settled.rows).toBeLessThanOrEqual(2);
+    expect(reads.many.rows).toBeLessThanOrEqual(reads.first.rows);
+    for (const each of [reads.quiet, reads.few, reads.settled, reads.many]) {
+      expect(each.state).toBe(reads.first.state);
     }
   });
 

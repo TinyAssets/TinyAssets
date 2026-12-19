@@ -194,7 +194,7 @@ export const packagesDoors = Object.freeze({
    * it: a next page after any change to what it holds, or a folder holding other files under
    * its name, is `conflict` (`Files.stateOf`), so an install never mixes two states of it;
    * a rewrite of equal bytes, or a folder holding the same files, reads on into the same copy.
-   * A page reads the folder's entries for it, the folder's own size, whatever the cursor.
+   * A page reads at most the folder's own size for it, whatever the cursor or when it comes.
    */
   async publishedFiles(o: FilesDoorNeeds, door: Door<PublishedFilesRequest>):
       Promise<{ entries: PublishedPiece[]; next: PublishedNext | null }> {

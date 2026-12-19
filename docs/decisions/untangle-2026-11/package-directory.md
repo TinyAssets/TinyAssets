@@ -93,27 +93,46 @@ copies it") and ADR-032 decision 2 (traffic between owners goes only through the
    or another folder holding the same files, reads on, into the same copy. A write beside the
    folder moves nothing in it. It is a function of what the visitor reads
    anyway (content ids are made from the bytes), so it tells nothing more, and pages of one
-   state make one copy even across a rewrite of equal bytes. It needs no key, no history and
-   no bookkeeping on any write. Its cost is a read of the folder's entries (two key ranges,
-   `FOLDER_ENTRIES`, held by the manifest's plan test; no bytes) a page, the folder's own
-   size, the publisher's, whatever the cursor says: the entries `Files.copy`, the install it
-   is for, reads in one unit. Over a whole read it is quadratic where the install is linear:
-   a folder of N entries takes at least ceil(N / MAX_LIST) pages, each reading all N, so
-   about N^2 / 1,000 entry reads. Measured in workerd (2026-12-19): 25 to 28 ms a state over
-   10,100 entries, about 2.6 us an entry; so a 1,000-entry package's read costs about 3 ms a
-   page, 10,000 entries 26 ms a page and 0.26 s in all, 100,000 entries 0.26 s a page and
-   about 26 s over its 100 pages, each page far inside a request's 30 s. Acceptable, because
-   it is the publisher's own folder's size (a package is an agent's files; the starter's
-   `main` is under 30 entries), never the visitor's to raise, and because no linear shape
-   comes without what decision 9 removed or worse (research, section 9): a state held for
-   the read and dropped on each write below the folder is a hidden link to every writer,
-   whose miss serves a mixed copy silently (Fact 8); a history read is the leak and the
-   visitor-chosen cost just removed; a sum of served entries checked at the last page is new
-   cryptography that finds a mix only after the whole read. Weighed (research, section 8):
-   a sealed cursor with at most N history rows read after it (a key the owner object does
-   not hold, a nonce so the seal does not move with outside writes, and N, past which a busy
-   owner's slow reader gets `conflict`); the folder's highest history row (its value is
-   still an owner-wide count).
+   state make one copy even across a rewrite of equal bytes. It needs no key and no
+   bookkeeping on any write.
+
+   Its cost (review 6124c corrected the total 6124b had this decision give, which counted
+   pages by entries alone). A page holds at most `MAX_LIST` pieces and `BATCH_BYTES` (8 MiB),
+   its first piece whatever its size, and a piece is a folder, an inline file (4 KiB at
+   most) or one chunk (`CHUNK_BYTES`, 4 MiB at most). So a folder of N entries, P pieces and
+   B bytes takes pages >= max(ceil(P / MAX_LIST), ceil(B / BATCH_BYTES)), and at most
+   ceil(P / MAX_LIST) + ceil(B / 4 MiB) (a page closed by bytes holds over 4 MiB). Read whole
+   on each page, the state cost pages x N entry reads: within the publisher's own limits (N
+   to about 350,000 at the file index's ceiling, B to the paid tier's 250 GB) that is 29,802
+   to 59,605 pages of about 0.9 s each (2.6 us an entry, measured in workerd 2026-12-19:
+   25 to 28 ms over 10,100 entries), 7.5 to 15 hours of the publisher's object for one
+   visitor's read. A real cost, so the shape changed (research, section 10): the object
+   keeps each folder's last state in its memory, with the owner's version (`seq`) it stood
+   at and the folder's entry count. A later call reads the space row; the held state stands
+   while its version is at or past the feed's floor (`feed_floor`, below which the history is
+   not whole, as `Files.changes`' `reset` holds it), the versions since number at most its
+   entries, and no history row since is at or below the folder (`CHANGED_IN`, a range on
+   the history's rowid, plan-tested). Else the folder's entries are read again. So a call
+   reads at most the folder's own size, whatever the visitor does or when it comes, and the
+   read costs N once, then per page the space row and the owner's own writes since its last
+   page (each read once), or N again only past the floor, after the object slept, or after
+   the owner wrote at or below the folder (the next page then `conflict`s, unless the bytes
+   are equal). Its worst case is N a page only while the owner itself writes inside the
+   folder between every page: its own writes, never the visitor's. No writer drops or keeps
+   anything for it: it reads the record every change already appends (`#record`, the version
+   a trigger keeps rising), under the contract the sync feed rests on (letting go of a path's
+   newest row raises the floor: `#expire`, `purge`; a restore loads rows only into a pending,
+   empty object). The mark never leaves the object; the cursor still carries the content
+   state alone. Its memory is one small record a folder read since the object woke, and only
+   published folders are read. An exact rows-read test holds it: 40 entries, then 2 rows
+   quiet, at most 7 after 5 writes beside, 2 again, and the 40 entries, not 60 history rows,
+   after 60 writes beside.
+   Weighed before (research, sections 8 and 9): a sealed cursor with at most N history rows
+   read after it (a key the owner object does not hold, a nonce, and N, past which a busy
+   owner's slow reader gets `conflict`); the folder's highest history row (still an
+   owner-wide count); a state dropped by each writer below the folder (a hidden link to every
+   writer, whose miss serves a mixed copy silently, Fact 8); a sum of served entries checked
+   at the last page (new cryptography).
    The pieces drop `etag` too: it is `sha256(version:kind:content_id:mode)`, so a visitor
    holding the bytes recovers each file's version by trying integers.
 
