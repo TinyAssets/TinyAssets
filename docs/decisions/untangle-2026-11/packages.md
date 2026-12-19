@@ -143,6 +143,12 @@ one, and installing it copies it. The format and install by copy come before the
   through the postmaster, once it lands (`tasks.md` Step 5, call 16, `untangle/postmaster`),
   on branch `untangle/package-directory`.~~ The postmaster's rule landed (call 16, `untangle/postmaster`);
   its Worker did not, so the directory's wait moves to the line below.
-- [ ] A package directory: one owner's published package found and installed by another,
+- [x] ~~A package directory: one owner's published package found and installed by another,
   through the postmaster's Worker, which lands with its first sender (`postmaster.md`'s Owed
-  line, `untangle/postmaster-worker`), on branch `untangle/package-directory`.
+  line, `untangle/postmaster-worker`), on branch `untangle/package-directory`.~~ The Worker
+  landed (`untangle/postmaster-worker`, `postmaster-worker.md`); the directory is owed anew below.
+- [ ] A package directory: one owner's published package found and installed by another,
+  through the postmaster's Worker (`postmaster-worker.md`): its doors on the publisher's
+  object, each at a step whose caller takes the `visitor` kind; the sender's half, unless
+  another sender lands it first (`postmaster-worker.md`'s Owed line); and how a package's bytes
+  cross owners, researched first; on branch `untangle/package-directory`.

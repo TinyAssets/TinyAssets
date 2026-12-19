@@ -470,7 +470,10 @@ export interface Owner {
   /** The owner, unique to the test, so no test sees another's rows. */
   readonly name: string;
   readonly stub: Stub;
-  /** The binder's binding: `caller` on `owner`'s object (this owner by default). */
+  /**
+   * `caller` on `owner`'s object (this owner by default): its own account as the binder binds
+   * it, or another owner visiting, as the postmaster binds it (a visitor binding).
+   */
   as(caller: string, owner?: string): Binding;
 }
 
@@ -572,7 +575,8 @@ export async function unseededObject(): Promise<Owner> {
   return {
     name,
     stub: await admitted(name),
-    as: (caller, owner = name) => ({ owner, caller, origin: null, control: OPEN_RECORD }),
+    as: (caller, owner = name) => caller === owner
+      ? { owner, caller, origin: null, control: OPEN_RECORD } : { owner, caller, origin: null },
   };
 }
 
