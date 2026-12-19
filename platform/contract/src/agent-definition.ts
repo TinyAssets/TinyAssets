@@ -28,7 +28,8 @@ import { DEFAULT_NEEDS } from "./placement.ts";
 import { keyed, object, whole } from "./checks.ts";
 import { TIMER_MOST_MS } from "./deadline.ts";
 import { MODEL_ID } from "./model-record.ts";
-import { ABILITIES_DIR, AGENTS_DIR, SKILLS_DIR } from "./paths.ts";
+import { MAX_LIST } from "./limits.ts";
+import { ABILITIES_DIR, AGENTS_DIR, nameOf, PUBLISHED, SKILLS_DIR } from "./paths.ts";
 import { Refusal } from "./refusal.ts";
 import { AGENT_ID, CREDENTIAL_NAME, isPrintable, utf8Bytes, utf8Text } from "./text.ts";
 
@@ -652,6 +653,33 @@ export function folderPackage(folder: string, held: PackageHeld): AgentPackage {
     throw new Error(`${folder}'s ${AGENT_FILES.package} is within its bound and was not read`);
   }
   return agentPackage(definitionText(`${folder}/${AGENT_FILES.package}`, bytes));
+}
+
+// ---- published.json ----
+
+/**
+ * The owner's `published.json` (`PUBLISHED`), checked whole: `{"packages": [<folder>, ...]}`, the
+ * folders of `/workspace/agents/` another owner may find and install (`owner/src/packages.ts`),
+ * each an agent's id, named once, and nothing else. At most `MAX_LIST`, the files plane's one
+ * page: the directory reads each one's manifest in one answer, as the app's list does a page.
+ * The owner publishes by naming a folder and withdraws by taking it out.
+ */
+export function publishedPackages(text: string): readonly string[] {
+  const name = nameOf(PUBLISHED);
+  const file = parsed(text, name);
+  const { packages } = file;
+  if (!keyed(file, ["packages"]) || !Array.isArray(packages)) {
+    refuse(name, "holds only packages, a list of folders of /workspace/agents");
+  }
+  const listed = packages as unknown[];
+  if (listed.length > MAX_LIST) {
+    refuse(name, `names at most ${MAX_LIST} packages`);
+  }
+  if (!listed.every((each) => typeof each === "string" && AGENT_ID.test(each))
+      || new Set(listed).size !== listed.length) {
+    refuse(name, "names each package once, by its folder's name: an agent's id");
+  }
+  return Object.freeze(listed as string[]);
 }
 
 // ---- the definition's files ----
