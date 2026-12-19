@@ -107,8 +107,13 @@ environment table against `ci/guards/release-signing.test.ts` and `environment.t
 | G7 a new secret not in `app-store`'s list | "every production job declares …" |
 | G8 `check-app` running another check | "packages, signs Developer ID and checks" |
 | C1 `security import` not set apart | "leaves no file that names what goes", "finds what …" |
+| M9 `sealed`'s swapped runner left as it was | step 9 on both Macs (CI, 46e928434) |
 
-The package check's step 9 runs on both Macs on this PR; its own mutation is in the PR body.
+M9 is `packaged.mjs` on CI, pushed as its own commit and restored by the next: "the app with
+its runner swapped is not refused". Unmutated, both Macs refuse both copies: `codesign`
+answers "a sealed resource is missing or invalid" for the swapped runner and "invalid
+Info.plist (plist or signature have been modified)" for the rebuilt archive. The hosted Macs
+run Gatekeeper, which rejects the ad-hoc app as signed, as `assessed: null` expects.
 
 ## Owed
 
