@@ -1225,8 +1225,9 @@ function owned(rec: Served, home: SessionHome, copies: ReadonlyMap<string, Hashe
  * The one place a resume writes a session's copy into a home. A write its user is refused
  * (`refusal`: a run made the folder read-only) fails the resume, naming the session and the
  * path refused, no mode changed, its temporary file let go, or named in the failure where that
- * too is refused (`safeStream`): what the home holds there is not the session's latest, and its CLI would resume it as if it were, its turns then
- * sent over the newer (`device-sync.md`'s trace 1, a copy let go behind its row), into a
+ * too is refused (`safeStream`): what the home holds there is not the session's latest, and
+ * its CLI would resume it as if it were, its turns then sent over the newer (`device-sync.md`'s
+ * trace 1, a copy let go behind its row), into a
  * conflict copy no resume reads, or left a second copy every later resume fails on (`gather`;
  * `untangle-2026-11/sync-unwritable.md`). The markers, which can sit in another folder (Gemini's
  * `history/<id>/`), are written before the copy, so a refused write places no copy: the home
