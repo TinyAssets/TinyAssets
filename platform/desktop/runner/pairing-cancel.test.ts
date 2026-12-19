@@ -9,8 +9,8 @@
  * nothing is a cancel: a step after it that fails, the app's own poll's as the helper's, drops
  * nothing and ends nothing. A pairing's record is forgotten only by what it names, and ended
  * otherwise (`untangle-2026-11/pairing-claim-retry.md` decisions 3 and 4). A kept file's writes
- * land in the order asked, so an Unpair while the key still seals ends, and the window says
- * unpaired, only once the key is forgotten (`untangle-2026-11/pairing-store-order.md`).
+ * run one at a time in the order asked, so an Unpair while the key still seals resolves, and a
+ * view says unpaired, once its forget landed or failed (`untangle-2026-11/pairing-store-order.md`).
  */
 import { EventEmitter } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -574,7 +574,7 @@ describe("a kept file's writes", () => {
 });
 
 describe("an Unpair while the key still seals", () => {
-  it("ends, and the window says unpaired, only once the seal landed and the key is forgotten",
+  it("resolves, and a view says unpaired, with the seal landed and then the key forgotten",
      async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     doors.answer = (path) => path === DEVICE_TOKEN_PATH

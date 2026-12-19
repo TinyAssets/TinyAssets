@@ -10,10 +10,11 @@
  * the keychain cannot open (its entry for the app reset or removed, the profile moved to a
  * computer whose key differs, a file cut short) is removed, so the app opens without it rather
  * than failing at every launch; one sealed under a key the system has since rotated
- * (`shouldReEncrypt`) is sealed again at once. A file's writes (its keeps and forgets) land one
- * at a time, in the order asked, as `write-file-atomic` orders a file's writes: a forget asked
- * after a keep still sealing (the keychain may be waiting on its prompt) lands after it, so the
- * value forgotten is never written back, and two keeps never share the next file.
+ * (`shouldReEncrypt`) is sealed again at once. A `Kept`'s writes (its keeps and forgets) run
+ * one at a time, in the order asked, each after the one before it landed or failed, as
+ * `write-file-atomic` orders a file's writes: a forget asked after a keep still sealing (the
+ * keychain may be waiting on its prompt) runs after it, so a keep asked before the forget cannot
+ * write after it, and two keeps of one `Kept` do not run at once.
  */
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
@@ -34,7 +35,10 @@ export type Opened =
   | { readonly kind: "none" }
   | { readonly kind: "unreadable" };
 
-/** One secret's sealed file, one `Kept` a file. Only call it where `keychain()` is true. */
+/**
+ * One secret's sealed file. Its writes are ordered by this `Kept` alone, so each file has one.
+ * Only call it where `keychain()` is true.
+ */
 export class Kept {
   readonly #file: string;
   readonly #writes = new Serial();

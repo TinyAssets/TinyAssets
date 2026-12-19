@@ -34,8 +34,9 @@
  *   (`keychain.ts`), as the sign-in is: a computer with neither cannot be paired, since a key
  *   it could not keep would leave a paired computer behind at every quit. One the keychain
  *   refuses to seal now is held in memory, and sealed again each time the link attaches, until
- *   it holds. The keychain's file lands its keeps and forgets in the order asked (`Kept`), so
- *   a forget asked while a keep still seals lands after it; the helper's keep writes nothing.
+ *   it holds. The keychain's file runs its keeps and forgets one at a time in the order asked
+ *   (`Kept`), so a forget asked while a keep still seals runs after it; the helper's keep writes
+ *   nothing.
  * - **The link** opens with the key, whether the owner is signed in or not: a sign-in that
  *   lapses does not stop what the computer runs. The app holds it where the keychain keeps
  *   the key (`link.ts`); the helper holds it where the helper does. When the doors
@@ -49,9 +50,10 @@
  * - **Unpair** removes this computer at the doors first (`devices/revoke`, on the owner's
  *   token), so its key opens nothing and what it runs is settled, then forgets the key. A
  *   computer this account no longer has is forgotten; doors that cannot be reached leave it
- *   paired, and the refusal is the caller's to show. Unpair (and so a sign-out), a removal and
- *   a pairing not this account's each resolve once the key's forget landed, and a draw while
- *   unpaired waits for the last forget asked (`view`).
+ *   paired, and the refusal is the caller's to show. An Unpair (and so a sign-out), a removal
+ *   or a pairing not this account's that asks the key's forget resolves once it landed or
+ *   failed; an Unpair made while nothing is held returns at once. A draw while unpaired waits
+ *   for the last forget asked (`view`).
  */
 import { generateKeyPairSync, type KeyObject, sign } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -243,7 +245,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
    * whether that one failed or not, so none comes between another's read and its removal.
    */
   readonly #touched = new Serial();
-  /** The store's last forget asked (`#storeForget`), which an unpaired view waits for. */
+  /** The store's last forget asked (`#storeForget`), settled once it lands or fails. */
   #forgetting: Promise<void> = Promise.resolve();
   #paired: Paired | null = null;
   #asked: Asked | null = null;
@@ -353,7 +355,8 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
    * What the window shows, once the account signed in is known to have this computer, or
    * not (then the pairing is forgotten here). A read that fails leaves it unknown, and the
    * window shows no Unpair until it is. While unpaired, a draw waits for the last forget
-   * asked (`#forgetting`), so the window keeps whatever it drew last until that forget lands.
+   * asked (`#forgetting`), so the window keeps whatever it drew last until that forget lands
+   * or fails.
    */
   async view(): Promise<PairingView> {
     if (this.#paired !== null && this.#owner.signedIn) {
@@ -690,7 +693,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   /**
    * `paired`'s device kept by its store, and whether it is sealed said while it is held. One
    * unpaired, or paired again, while it seals is left to what came after: that forget or keep
-   * was asked after this keep, and the keychain's file lands them in the order asked (`Kept`).
+   * was asked after this keep, and the keychain's file runs them in the order asked (`Kept`).
    */
   async #seal(paired: Paired): Promise<void> {
     const kept = await this.#store.keep(paired.device);
@@ -702,7 +705,8 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
 
   /**
    * Unpaired here, `said` why, and the key's forget asked in the same step: resolved once
-   * that forget landed, behind any keep asked before it, or rejected with its failure.
+   * that forget landed, or rejected with its failure; the keychain's runs after any keep asked
+   * before it.
    */
   async #forget(said: string | null): Promise<void> {
     this.#paired?.link.close();

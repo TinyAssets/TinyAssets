@@ -35,31 +35,33 @@ The research is `ta-work/untangle/pairing-store-order/research.md`.
 
 ## Decisions
 
-1. **A kept file's writes land in the order asked.** `Kept.keep` and `Kept.forget` (and so
-   `open`'s forget and re-seal) each run after the write asked before it, landed or failed, in
-   one `Serial` keyed by the file. A forget asked while a keep seals lands after it, so that
-   keep cannot write the value back after the forget, and two keeps of one `Kept` do not run at
-   once on `<file>.next`. One `Kept` a file: `Owner.open` hands its `Kept` to the `Owner`
-   rather than making a second for the file. This fixes the pairing's key, the sign-in and
-   every setting at once, where the writes are.
+1. **A kept file's writes run one at a time, in the order asked.** `Kept.keep` and
+   `Kept.forget` (and so `open`'s forget and re-seal) each run after the write asked before it,
+   landed or failed, in one `Serial` keyed by the file. A forget asked while a keep seals runs
+   after it, so a keep asked before the forget cannot write after it, and two keeps of one
+   `Kept` do not run at once on `<file>.next`. One `Kept` a file: `Owner.open` hands its `Kept`
+   to the `Owner` rather than making a second for the file. This fixes the pairing's key, the
+   sign-in and every setting at once, where the writes are.
 2. **One `Serial`.** The device runner's keyed `Serial` (`runner/run.ts`) moves to its own module,
    `runner/serial.ts`, and is also the app's: `Kept`'s writes and the pairing record's chain
    (`#touched`, which was a hand-written copy of it). Its `before.then(work, work)` is now
    `before.then(work)`: what it chains on is a tail that never rejects, so the second `work` never
    ran (mutation M4's first form survived, which showed it).
 3. **The pairing relies on the store's order, and drops its put-back.** `DeviceStore` says the
-   keychain's keeps and forgets land in the order asked (`Kept`), and the helper's keep writes
-   nothing. A seal asked for a device then unpaired, or paired again, is followed by the forget
-   or the keep asked after it, so `#seal` only records whether the device it sealed, if still
-   held, is sealed: the special case that forgot or kept again after its keep is gone.
-4. **An unpaired draw waits for the last forget asked** (reviews 6132 to 6132c). While
+   keychain's keeps and forgets run one at a time in the order asked (`Kept`), and the helper's
+   keep writes nothing. A seal asked for a device then unpaired, or paired again, is followed
+   by the forget or the keep asked after it, so `#seal` only records whether the device it
+   sealed, if still held, is sealed: the special case that forgot or kept again after its keep
+   is gone.
+4. **An unpaired draw waits for the last forget asked** (reviews 6132 to 6132d). While
    unpaired, `view()` waits for `#forgetting`, the store's last forget asked (`#storeForget`),
    landed or failed. The page paints only its latest render, so until that forget settles the
    window keeps its last paint, settings and engines too. Who asks a forget:
    - `#forget` (Unpair, and so a sign-out; a removal; a pairing not this account's) unpairs and
      asks its forget in one synchronous step, and resolves once it landed or rejects with its
      failure. The page's last paint is then the paired view drawn before it. Pressing its
-     Unpair, where shown, does nothing more: `unpair` returns when nothing is held.
+     Unpair, where shown, does nothing more: `unpair` returns at once when nothing is held. So
+     does its Sign out's Unpair, and the sign-out then ends while the forget is pending.
    - A cancel: `pair`'s catch draws unpaired at once, the code shown no more, while the
      helper's claim settles (up to `POLL_TIMEOUT_S`). If the claim answered a device,
      `#claimCancelled` then asks its forget, and draws wait for it. The page's last paint is
@@ -68,7 +70,7 @@ The research is `ta-work/untangle/pairing-store-order/research.md`.
      after Cancel and reverse `pairing-claim-retry.md` decision 3, which its test ("shows no
      code while the helper's claim settles") holds, so the code is as it is.
    - **The wait is new.** On main no draw waited for any forget, and the keychain's forget was
-     a bare `rm`. The keychain's forget lands behind any keep asked before it, and a keep can
+     a bare `rm`. The keychain's forget runs after any keep asked before it, and a keep can
      wait on a keychain prompt: the pairing's own, or one the link's re-seal of a key the
      keychain refused before raises. The helper's forget is its answer, with no timeout short
      of the connection's close (`HelperGone`); the helper answers it at once (`helper.ts`
@@ -85,10 +87,11 @@ The research is `ta-work/untangle/pairing-store-order/research.md`.
 
 ### The cases the lane named
 
-- **Sign-out**: the window's sign-out awaits Unpair, which now resolves once its forget
-  landed.
+- **Sign-out**: the window's sign-out awaits Unpair. An Unpair that asks a forget resolves
+  once it landed or failed; one made while nothing is held (a forget already pending) returns
+  at once, and the sign-out goes on.
 - **A revoke from the doors**: the link's `revoked` forgets as Unpair does; a draw while
-  unpaired waits for that forget, then says REMOVED.
+  unpaired waits for that forget to land or fail, then says REMOVED.
 - **Replacing a pairing**: the old keychain copy is its own `KeychainStore`'s file, forgotten
   once the new pairing holds its device; nothing else writes it then, and its `Kept` orders it.
 - **A quit mid-seal**: the rename is atomic, so the key is either kept (the next start opens it
@@ -103,13 +106,12 @@ The research is `ta-work/untangle/pairing-store-order/research.md`.
 holds the next seal until the test lets it go, each kept file's landed keep (its rename) and
 forget a step:
 
-- A keep held, then a forget and a keep asked: they land after it, in order, the later value
-  last (`Kept`, the settings' case).
-- A forget that fails, a keep asked behind it: the keep lands.
+- A keep held, then a forget and a keep asked: the steps are the keep, the forget, the keep,
+  and the file holds the later value (`Kept`, the settings' case).
+- A forget that fails, a keep asked behind it: the keep is kept.
 - The e2e's race, deterministic: the app's own poll pairs, its seal held; Unpair's revoke runs,
-  the pairing unpaired, a view asked; then the seal is let go. Unpair resolves, and the view
-  says `unpaired`, only with the keep and the forget landed, in that order, and nothing is
-  written after.
+  the pairing unpaired, a view asked; then the seal is let go. When Unpair resolves, and when
+  the view says `unpaired`, the steps hold the keep and then the forget, and none follows.
 
 ## Mutation runs
 
