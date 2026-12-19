@@ -11,9 +11,9 @@
  * reaches only those, as a visitor the postmaster carries (ADR-032 d2; `package-directory.md`):
  * `publishedPackages`, the directory, and `publishedFiles`, the package's files a page at a time,
  * their bytes as stored, which the installer writes as its own copy, every page of one read
- * of the folder as the first found it (its `version`). Nothing else of the publisher's
+ * of the folder as the first found it (its `state`). Nothing else of the publisher's
  * crosses: no path outside the folder, no kept version but the current one, and no entry's
- * writer or time.
+ * version, writer or time.
  */
 import {
   AGENT_FILES, agentPath, checkDefinitionFile, definitionText, folderPackage, type PackageEntry,
@@ -25,6 +25,7 @@ import { BATCH_BYTES, MAX_LIST } from "../../contract/src/limits";
 import { AGENTS_DIR, PUBLISHED, storedPath } from "../../contract/src/paths";
 import { Refusal, refusalOf } from "../../contract/src/refusal";
 import { slotted } from "../../contract/src/slots";
+import { HEX64 } from "../../contract/src/ids";
 import { agentId } from "../../contract/src/text";
 import type { Door } from "./door";
 import { type Entry, fileWriter, type FilesDoorNeeds, ownersTree } from "./files";
@@ -80,7 +81,7 @@ export interface PublishedFilesRequest {
   readonly package: string;
   readonly after?: string;
   readonly offset?: number;
-  readonly version?: number;
+  readonly state?: string;
 }
 
 /** A file of a published package as a page shows it, its path relative to the folder. */
@@ -89,27 +90,26 @@ interface ShownFile {
   readonly kind: "file";
   readonly size: number;
   readonly mode: number;
-  readonly etag: string;
   readonly offset: number;
 }
 
 /**
  * One entry of a published package's page, its path relative to the package's folder: a
  * folder, or a piece of a file, its bytes as stored from `offset` (a small file whole, a larger
- * one a stored chunk a piece), with the file's size, mode and etag.
+ * one a stored chunk a piece), with the file's size and mode.
  */
 export type PublishedPiece = { readonly path: string; readonly kind: "dir" }
   | (ShownFile & { readonly bytes: Uint8Array });
 
 /**
  * Where the next page starts: after the path `after`, or, with `offset` past 0, inside that
- * file, from `offset`; and the owner's `version` the first page read the folder at, which
- * every next page refuses (`conflict`) once anything below the folder changed after it.
+ * file, from `offset`; and the folder's `state` as the first page read it
+ * (`Files.stateOf`), which a next page refuses (`conflict`) once the folder's own moved.
  */
 export interface PublishedNext {
   readonly after: string;
   readonly offset: number;
-  readonly version: number;
+  readonly state: string;
 }
 
 /** A page as its unit lays it out: each chunked piece's bytes still to fetch, by index. */
@@ -192,7 +192,8 @@ export const packagesDoors = Object.freeze({
    * is there; one that is no package is refused in the package rule's words; one withdrawn
    * between pages, at the next. The pages are one read of the folder as the first page found
    * it: a next page after any change below it, or another folder under its name, is
-   * `conflict` (`Files.changedSince`), so an install never mixes two states of it.
+   * `conflict` (`Files.stateOf`), so an install never mixes two states of it. A page reads the
+   * folder's entries for it, the folder's own size, the publisher's, whatever the cursor.
    */
   async publishedFiles(o: FilesDoorNeeds, door: Door<PublishedFilesRequest>):
       Promise<{ entries: PublishedPiece[]; next: PublishedNext | null }> {
@@ -208,17 +209,14 @@ export const packagesDoors = Object.freeze({
     if (!whole(offset, 0) || (offset > 0 && from === null)) {
       throw new Refusal("invalid", "offset is a whole number, past 0 only inside a file");
     }
-    const asked = r["version"];
-    if ((from === null) !== (asked === undefined) || (asked !== undefined && !whole(asked, 0))) {
-      throw new Refusal("invalid", "a next page carries its first page's version, and only it");
+    const asked = r["state"] === undefined ? undefined : String(r["state"]);
+    if ((from === null) !== (asked === undefined) || (asked !== undefined && !HEX64.test(asked))) {
+      throw new Refusal("invalid", "a next page carries its first page's state, and only it");
     }
     const fetched: ChunkGet[] = [];
     const page = await o.door((): { entries: Laid[]; next: PublishedNext | null } => {
-      const version = asked ?? o.files.version();
-      if (version > o.files.version()) {
-        throw new Refusal("invalid", `version ${version} is past the owner's own`);
-      }
-      if (asked !== undefined && o.files.changedSince(folder, asked)) {
+      const state = o.files.stateOf(folder);
+      if (asked !== undefined && asked !== state) {
         throw new Refusal("conflict", `${name} changed as it was read; read the package again`);
       }
       const entries: Laid[] = [];
@@ -233,7 +231,7 @@ export const packagesDoors = Object.freeze({
       const take = (entry: Entry, inline: Uint8Array | null, start: number):
           PublishedNext | "full" | null => {
         const shown = { path: relative(entry.path), kind: "file" as const, size: entry.size,
-                        mode: entry.mode, etag: entry.etag };
+                        mode: entry.mode };
         const content = inline === null ? o.files.open(entry.path) : null;
         const stored = inline ?? content?.inline;
         let at = 0;
@@ -247,7 +245,7 @@ export const packagesDoors = Object.freeze({
         }
         for (const piece of pieces.filter((each) => each.at >= start)) {
           if (!fits(piece.size)) {
-            return piece.at === 0 ? "full" : { after: shown.path, offset: piece.at, version };
+            return piece.at === 0 ? "full" : { after: shown.path, offset: piece.at, state };
           }
           bytes += piece.size;
           entries.push(piece.sha256 === null ? { ...shown, offset: 0, bytes: stored! }
@@ -271,7 +269,7 @@ export const packagesDoors = Object.freeze({
         const left = entry.kind === "dir" ? (fits(0) ? null : "full")
           : take(entry, entry.inline, 0);
         if (left === "full") {
-          return { entries, next: { after: last!, offset: 0, version } };
+          return { entries, next: { after: last!, offset: 0, state } };
         }
         if (left !== null) {
           return { entries, next: left };
@@ -282,7 +280,7 @@ export const packagesDoors = Object.freeze({
         last = relative(entry.path);
       }
       return { entries, next: scanned.next === null ? null
-        : { after: relative(scanned.next), offset: 0, version } };
+        : { after: relative(scanned.next), offset: 0, state } };
     });
     const chunks = fetched.length === 0 ? [] : await o.files.fetch(fetched);
     return {

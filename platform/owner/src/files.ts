@@ -83,7 +83,7 @@ import { AUTHORITY, HEX32, HEX64, randomHex } from "../../contract/src/ids";
 import type { RewrapAnswer, SyncOp } from "../../contract/src/owner";
 
 import { chunkedId, chunkPlan, cut, inlineId } from "../../contract/src/content";
-import { sha256Hex } from "../../contract/src/digest";
+import { sha256Hex, sha256Stream } from "../../contract/src/digest";
 import { blobMax, KEY_BYTES, parseBlob } from "../../contract/src/envelope";
 import {
   BATCH_BYTES, CHUNK_BYTES, DELETE_BATCH, GC_GRACE_S, INLINE_BYTES, INTENT_ID_BYTES, LEASE_TTL_S,
@@ -182,12 +182,15 @@ export const HOUSEKEEPING_SLACK_S = 3600;
  */
 export const DELETE_FLOOR_MS = 1000;
 /**
- * A change after a version below a folder (`Files.changedSince`): the rows after the version,
- * the owner's changes since, by their key (`+path` keeps the path index out), never the
- * folder's kept history, which a long-kept package could make large.
+ * A folder's entries as its state reads them (`Files.stateOf`), in the walk's order, by key:
+ * those it holds itself (`parent = ?`), then those below them (`parent` in `[dir/, dir0)`).
  */
-export const CHANGED_BELOW =
-  "SELECT 1 FROM file_history WHERE version > ? AND +path >= ? AND +path < ? LIMIT 1";
+export const FOLDER_ENTRIES = Object.freeze([
+  "SELECT parent, name, kind, content_id, mode FROM file_entries WHERE parent = ? " +
+    "ORDER BY name",
+  "SELECT parent, name, kind, content_id, mode FROM file_entries WHERE parent >= ? AND " +
+    "parent < ? ORDER BY parent, name",
+] as const);
 /**
  * A live path's current version, which retention never lets go: what `keep_versions` keeps
  * while it is off (its range's least, `FILE_SETTINGS`).
@@ -1215,23 +1218,24 @@ export class Files {
     };
   }
 
-  /** The owner's last change's version (`seq`): what a reader marks a read by. A read. */
-  version(): number {
-    return this.#sql.exec<{ seq: number }>("SELECT seq FROM file_space").one().seq;
-  }
-
   /**
-   * Whether anything below `dir` changed after `version`, an earlier `version()`, by the
-   * history the feed reads (`changes`): changed too where history after it was let go (the
-   * feed's floor), since then nothing tells. Every change appends a row at each path it
-   * moves, so a rename or delete of the folder, or of one holding it, has rows below it.
-   * It reads the rows after `version` alone (`CHANGED_BELOW`).
+   * The state of the folder `dir`: a SHA-256 over each entry below it in the walk's order, its
+   * path relative to `dir`, its kind, content id and mode, and nothing else (no version,
+   * writer or time). It moves only when what the folder holds moves, whatever else the owner
+   * writes, and tells nothing but what the folder holds. A read of the folder's entries, no
+   * bytes (`FOLDER_ENTRIES`).
    */
-  changedSince(dir: string, version: number): boolean {
-    const { feed_floor } = this.#sql.exec<{ feed_floor: number }>(
-      "SELECT feed_floor FROM file_space").one();
-    return version < feed_floor || this.#sql.exec(
-      CHANGED_BELOW, version, `${dir}/`, `${dir}0`).toArray().length > 0;
+  stateOf(dir: string): string {
+    const state = sha256Stream();
+    const [held, below] = FOLDER_ENTRIES;
+    for (const [query, ...range] of [[held, dir], [below, `${dir}/`, `${dir}0`]] as const) {
+      for (const { parent, name, kind, content_id, mode } of
+           this.#sql.exec<StoredEntry>(query, ...range)) {
+        state.update(`${JSON.stringify([`${parent}/${name}`.slice(dir.length + 1), kind,
+                                         content_id, mode])}\n`);
+      }
+    }
+    return state.digest("hex");
   }
 
   /**

@@ -186,9 +186,9 @@ const publish = (r: Rig, names: readonly string[]) =>
                                       content: JSON.stringify({ packages: names }) });
 
 /** One piece of a published package's page, as `publishedFiles` answers it. */
-type Piece = { path: string; kind: string; size?: number; mode?: number; etag?: string;
-               offset?: number; bytes?: Uint8Array };
-type Next = { after: string; offset: number; version: number } | null;
+type Piece = { path: string; kind: string; size?: number; mode?: number; offset?: number;
+               bytes?: Uint8Array };
+type Next = { after: string; offset: number; state: string } | null;
 
 /** A page after the package changed below its folder since its first page. */
 const CHANGED = { code: "conflict", message: "main changed as it was read; read the package " +
@@ -272,7 +272,8 @@ describe("a published package, as another owner reads it", () => {
     const files = joined(read);
     const names = [...MAIN_FILES, "data/big.bin", "bin/post.sh"].sort();
     expect([...files.keys()].sort()).toEqual(names);
-    expect(files.get("data/big.bin")).toEqual(large);
+    // Compared as bytes: a deep equality of 8 MiB, element by element, takes down the runtime.
+    expect(Buffer.compare(files.get("data/big.bin")!, large)).toBe(0);
     for (const name of MAIN_FILES) {
       expect(new TextDecoder().decode(files.get(name))).toBe(await textOf(r, `${MAIN}/${name}`));
     }
@@ -282,8 +283,8 @@ describe("a published package, as another owner reads it", () => {
     expect(pieces.find((piece) => piece.path === "bin/post.sh")).toMatchObject({ mode: 1 });
     // Nothing of the publisher's own crosses: who wrote a file, when, or its versions.
     for (const piece of pieces) {
-      expect(Object.keys(piece).filter((key) => !["path", "kind", "size", "mode", "etag",
-                                                   "offset", "bytes"].includes(key))).toEqual([]);
+      expect(Object.keys(piece).filter((key) => !["path", "kind", "size", "mode", "offset",
+                                                   "bytes"].includes(key))).toEqual([]);
     }
   });
 
@@ -302,17 +303,17 @@ describe("a published package, as another owner reads it", () => {
     expect(await unpublished("private")).toEqual(words("private"));
     expect((await failure(() => r.stub.publishedFiles(visitor(r), { package: "../notes" })))
       .code).toBe("invalid");
-    // A next page carries its first page's version, a first page none, and none the owner's
-    // object has not reached.
+    // A next page carries its first page's state, a first page none; one it never told is
+    // refused as a stale one is.
     const asked = (cursor: object) => failure(() => r.stub.publishedFiles(
       visitor(r), { package: "main", ...cursor }));
-    for (const cursor of [{ after: "agent.json" }, { version: 1 },
-                          { after: "agent.json", version: -1 }]) {
+    for (const cursor of [{ after: "agent.json" }, { state: "0".repeat(64) },
+                          { after: "agent.json", state: "a state" }]) {
       expect(await asked(cursor)).toMatchObject({
-        code: "invalid", message: "a next page carries its first page's version, and only it" });
+        code: "invalid", message: "a next page carries its first page's state, and only it" });
     }
-    expect(await asked({ after: "agent.json", version: 2 ** 40 })).toMatchObject({
-      code: "invalid", message: `version ${2 ** 40} is past the owner's own` });
+    expect(await asked({ after: "agent.json", state: "0".repeat(64) })).toMatchObject({
+      code: "conflict", message: "main changed as it was read; read the package again" });
     // Only another owner reads them: the owner's own callers read their files as files.
     for (const own of [r.bind(null), r.session(null)]) {
       expect(await failure(() => r.stub.publishedFiles(own, { package: "main" })))
@@ -352,16 +353,12 @@ describe("a published package, as another owner reads it", () => {
     ["an edit of a file a page sent", async (r) => r.stub.fileWrite(r.session(null), {
       path: `${MAIN}/hooks.json`, expected_etag: (await stat(r, `${MAIN}/hooks.json`))!.etag,
       content: JSON.stringify({ hooks: [] }) })],
+    ["an edit of a file below a folder a page sent", (r) => inFiles(r.stub, (files) =>
+      files.write(`${MAIN}/data/a.bin`, new Uint8Array(CHUNK_BYTES).fill(2),
+                  { expected: files.stat(`${MAIN}/data/a.bin`)!.etag, writer: OWNER }))],
     ["a delete of a file a page sent", (r) => inFiles(r.stub, (files, unit) => unit(
       () => files.remove(`${MAIN}/SOUL.md`, { expected: files.stat(`${MAIN}/SOUL.md`)!.etag,
                                               writer: OWNER })))],
-    // Its history let go too, so no row tells of it: the feed's floor does.
-    ["a delete of a file a page sent, its history purged", (r) => inFiles(r.stub,
-      (files, unit) => unit(() => {
-        files.remove(`${MAIN}/SOUL.md`, { expected: files.stat(`${MAIN}/SOUL.md`)!.etag,
-                                          writer: OWNER });
-        return files.purge(`${MAIN}/SOUL.md`);
-      }))],
     ["another folder under its name", (r) => inFiles(r.stub, (files, unit) => unit(() => {
       const moved = (from: string, to: string) => files.rename(from, to, {
         expected: files.stat(from)!.etag, replace: false, writer: OWNER });
@@ -379,17 +376,23 @@ describe("a published package, as another owner reads it", () => {
                                                    new Uint8Array(CHUNK_BYTES).fill(1),
                                                    { expected: null, writer: OWNER }));
     }
-    await publish(r, ["main"]);
-    const first = await r.stub.publishedFiles(visitor(r), { package: "main" }) as
+    await publish(r, ["main", "other"]);
+    const read = async () => await r.stub.publishedFiles(visitor(r), { package: "main" }) as
       unknown as { entries: Piece[]; next: Next };
+    const first = await read();
     expect(first.entries.map((piece) => piece.path)).toEqual(
       expect.arrayContaining(["agent.json", "hooks.json", "SOUL.md", "data/a.bin"]));
     expect(first.next).toMatchObject({ after: "data/a.bin", offset: 0 });
-    // What the owner changes beside the folder moves nothing of it.
+    // What the owner writes beside the folder moves nothing of it, nor of what a page tells.
     await write(r, "/workspace/notes/beside.md", "beside");
+    expect((await read()).next).toEqual(first.next);
     const again = () => r.stub.publishedFiles(visitor(r), { package: "main", ...first.next });
     expect((await again() as unknown as { entries: Piece[] }).entries[0]!.path)
       .toBe("data/b.bin");
+    // A cursor is its own read's: another package's next page refuses it.
+    expect(await failure(() => r.stub.publishedFiles(visitor(r), {
+      package: "other", ...first.next }))).toMatchObject({
+      code: "conflict", message: "other changed as it was read; read the package again" });
     await change(r);
     expect(await failure(again)).toMatchObject(CHANGED);
   });

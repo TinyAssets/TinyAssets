@@ -594,7 +594,7 @@
         "required": { "package": { "type": "string" } },
         "optional": {
           "after": { "type": "string" }, "offset": { "type": "integer" },
-          "version": { "type": "integer" }
+          "state": { "type": "string" }
         }
       }
     },

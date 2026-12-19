@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { sqlIn } from "../../ci/workerd";
 import { CHUNK_BYTES, INLINE_BYTES } from "../../contract/src/limits";
-import { CHANGED_BELOW, type Entry, FILE_CONFLICT, UPLOAD_LARGER } from "../src/files";
+import { type Entry, FILE_CONFLICT, FOLDER_ENTRIES, UPLOAD_LARGER } from "../src/files";
 import { sha256Hex } from "../../contract/src/digest";
 import type { OwnerDO } from "../src/owner-do";
 import type { Binding } from "../../contract/src/binding";
@@ -551,14 +551,14 @@ describe("the manifest's queries", () => {
         plan("SELECT MIN(prune_after) FROM file_history WHERE prune_after IS NOT NULL"),
         plan("SELECT MIN(gc_after) FROM file_chunks WHERE gc_after IS NOT NULL"),
         plan("SELECT MIN(expires_at) FROM file_intents"),
-        // `changedSince`: the changes after a version, never a folder's kept history.
-        plan(CHANGED_BELOW, 0, `${W}/d/`, `${W}/d0`),
+        // `stateOf`: a folder's own entries, by key.
+        plan(FOLDER_ENTRIES[0], W),
+        plan(FOLDER_ENTRIES[1], `${W}/d/`, `${W}/d0`),
       ];
     });
     for (const plan of plans) {
       expect(plan).not.toMatch(/SCAN (?!.*USING)|TEMP B-TREE/);
     }
-    expect(plans.at(-1)).toMatch(/^SEARCH file_history USING INTEGER PRIMARY KEY \(rowid>\?\)$/);
   });
 
   it("keep every counter equal to a recount", async () => {
