@@ -7,7 +7,7 @@
  */
 import { type HookKind, isHookKind } from "../../contract/src/acts.ts";
 import {
-  HOOK_EVENTS, type HookEvent, RUN_DOOR_SERVER,
+  CUT_MARGIN_MS, CUT_MOST_S, HOOK_EVENTS, type HookEvent, RUN_DOOR_SERVER,
 } from "../../contract/src/agent-definition.ts";
 import { apiRules } from "../../contract/src/api-rules.ts";
 import { object, valueAtPath, whole } from "../../contract/src/checks.ts";
@@ -202,12 +202,6 @@ const DISPATCH_PLACEHOLDERS: readonly string[] = Object.freeze([
 /** The placeholders only the dispatcher's `each` takes. */
 const EACH_PLACEHOLDERS: readonly string[] = Object.freeze([
   "{event}", "{native}", "{on_failure}", "{cut_s}", "{cut_ms}"]);
-/**
- * The most whole seconds a hook entry's cut may be: Node's timer takes at most 2^31 - 1 ms and
- * fires a longer one at once, the dispatcher's own and Gemini CLI's
- * (https://nodejs.org/api/timers.html#settimeoutcallback-delay-args, read 2026-12-19).
- */
-const CUT_MOST_S = 2_147_483;
 /** What each way a CLI runs its hook carries in its template, beside `{matcher}`. */
 const RUNS_CARRY = Object.freeze({
   http: Object.freeze(["{decide_url}", "{decide_header}", "{decide_env}"]),
@@ -1493,9 +1487,11 @@ function definitionHooks(check: ReturnType<typeof checker>, value: unknown, argv
   const cut = fields["cut_s"];
   const cuts = (each ?? "").includes("{cut_s}") !== (each ?? "").includes("{cut_ms}");
   if (cut === undefined ? /\{cut_(?:s|ms)\}/.test(each ?? "")
-      : !cuts || !Number.isInteger(cut) || (cut as number) < 1 || (cut as number) > CUT_MOST_S) {
-    check.fail(`${what}.cut_s is the whole seconds from 1 to ${CUT_MOST_S} each sets on the ` +
-               "dispatcher's entry by {cut_s} or {cut_ms}, exactly where it sets one");
+      : !cuts || !Number.isInteger(cut) || (cut as number) * 1000 <= CUT_MARGIN_MS
+        || (cut as number) > CUT_MOST_S) {
+    check.fail(`${what}.cut_s is the whole seconds past the dispatcher's margin ` +
+               `(${CUT_MARGIN_MS} ms) up to ${CUT_MOST_S} each sets on the dispatcher's entry ` +
+               "by {cut_s} or {cut_ms}, exactly where it sets one");
   }
   if (fields["alterable"] !== undefined) {
     check.text(fields["alterable"], REASON, `${what}.alterable`);

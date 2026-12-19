@@ -233,11 +233,12 @@ no founder choice is left on them:
   definition (`contract/src/text.ts` `AGENT_ID`), as wide as any, by a rebuild of the exported
   `inbound_bindings` table that drops the column's own width.
 - `contract/src/agent-definition.ts` `HOOK_TIMEOUT_S`, 60 s: an owner setting off by default,
-  owed to `untangle/hook-timeout-setting`. A hook with no `timeout_s` runs until its engine's own
-  hook timeout (600 s in Claude Code's and Gemini CLI's records) or the run's end. Not made
-  here: past an engine's timeout the engine ends the dispatcher, whose hook runs in a process
-  group of its own and would outlive it, so the dispatcher must first stop its hooks when it is
-  ended, and how each engine ends a hook is research first (Fact 14).
+  owed to `untangle/hook-timeout-setting`, done there (`hook-timeout-setting.md` decision 1): a
+  hook with no `timeout_s` runs until it ends, the run ends, or the dispatcher answers
+  `CUT_MARGIN_MS` before its engine's cut (each record's `cut_s`). Not made here: an engine that
+  ends the dispatcher leaves its hooks, each in a process group of its own, so the dispatcher
+  first had to stop its hooks when it is ended, after research on how each engine ends a hook
+  (Fact 14).
 
 ### Value matching, the JSON records and the Summary (review 6319086036)
 

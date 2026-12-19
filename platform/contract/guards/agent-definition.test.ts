@@ -161,6 +161,8 @@ describe("hooks.json", () => {
       stop: [], session_end: [], pre_compact: [] });
     expect(Object.keys(read.hooks)).toEqual(Object.keys(HOOK_EVENTS));
     expect(agentHooks(JSON.stringify({ hooks: {} })).hooks.pre_tool).toEqual([]);
+    expect(agentHooks(JSON.stringify({ hooks: { stop: [{ run: ["x"], timeout_s: 2_147_483 }] } }))
+      .hooks.stop).toEqual([{ run: ["x"], timeout_s: 2_147_483 }]);
   });
 
   const on = (event: string, entry: unknown): Json => ({ hooks: { [event]: [entry] } });
@@ -189,6 +191,8 @@ describe("hooks.json", () => {
                                                          match: { tools: ["mcp:.*:.*"] } })],
     ["a timeout of none", on("pre_tool", { run: ["x"], timeout_s: 0 })],
     ["a timeout in fractions", on("pre_tool", { run: ["x"], timeout_s: 1.5 })],
+    // Node's timer fires a longer one at once, so every call it matches would be held.
+    ["a timeout past Node's timer", on("pre_tool", { run: ["x"], timeout_s: 2_147_484 })],
   ])("refuses %s", (_what, value) => {
     expect(refusal(agentHooks, value)).toMatch(/^hooks\.json: /);
   });

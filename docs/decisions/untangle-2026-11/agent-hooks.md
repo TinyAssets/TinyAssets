@@ -107,7 +107,8 @@ and pi's template maps it onto its own events.
    the agent writes, `alterable`), and, mid-run, let a call through where a dispatcher that
    cannot start fails open (`gemini.fails_open`). Claude Code's entries set `onFailure` by the
    event (`{on_failure}`: `block` on a call or a prompt, else `continue`, so no compaction is
-   blocked), so there a dispatcher that cannot start or runs past 600 s blocks (review).
+   blocked), so there a dispatcher that cannot start blocks (review); one that runs on answers,
+   holding, before its record's `cut_s` on every engine (item 1).
 9. **Runner protocol 4**: the runner speaks 4, the Worker 3 and 4. With 2 no longer spoken,
    the sign-in document's `region` goes from `SigninDoc` and `signinDocument`: what
    `runner-protocol-3.md` owed to `untangle/runner-protocol-3-contract`, done here.
@@ -133,11 +134,11 @@ beside the dispatcher's, and a silent hook's dispatch is no decision.
   `hooks-shared-cost.md`: the shared file still carries every event, but its entry's shell
   starts the dispatcher only where its own run has hooks on the event, otherwise costing the
   shell's start: about 2 ms, 5 on Codex's login shell.)
-- **A hook's timeout past what the engine gives the dispatcher's entry** (600 s on Claude
-  Code and Codex, 600 000 ms on Gemini, none on pi; Codex's `SessionEnd` is held to 3 s and
-  Claude Code's to 60 s whatever the entry says) is cut by the engine: a vendor's limit, and on
-  a blocking event the call goes on where the engine fails open (Gemini, Codex), as the note
-  says; Claude Code blocks it (`onFailure`).
+- **A hook that runs on** is stopped by the dispatcher `CUT_MARGIN_MS` before its engine's cut
+  of the entry (each record's `cut_s`, none on pi), which fails it and so holds a blocking
+  event on every engine (item 1; `hook-timeout-setting.md`). Codex's `SessionEnd` is held to
+  3 s and Claude Code's to 60 s whatever the entry says: a vendor's limit, on an event that
+  blocks nothing, the dispatcher's hooks ended with it.
 - **A blocked prompt on pi is `handled`**: pi runs none of it, and its JSON mode carries no
   reason; the owed check below says what the owner sees.
 

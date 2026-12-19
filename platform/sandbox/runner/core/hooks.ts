@@ -30,10 +30,11 @@
  * dispatcher's entry nears (`RunHooks.cut_s`, its record's, the most Node's timer takes): at
  * either end the dispatcher stops each hook still running and fails (`dispatch`), so a blocking
  * event holds whatever its engine makes of a timeout (Codex and Gemini CLI let the call
- * through). The run's end it reads from the run's `RUN_HELD`, which the place holds open for the
- * run's life (`holdRun`, `runHeld`), wherever its engine put the dispatcher; one it cannot hold
- * to its run's end (no such FIFO) fails loudly. A dispatcher ended anyway takes its hooks with it
- * (`watchHooks`).
+ * through). On `session_end` its engine's own shorter hold (Codex's 3 s, Claude Code's 60 s)
+ * ends the dispatcher first, and its hooks with it; that event blocks nothing. The run's end it
+ * reads from the run's `RUN_HELD`, which the place holds open for the run's life (`holdRun`,
+ * `runHeld`), wherever its engine put the dispatcher; one it cannot hold to its run's end (no
+ * such FIFO) fails loudly. A dispatcher ended anyway takes its hooks with it (`watchHooks`).
  *
  * `hooks check` is its start check: the run's file found and read, and each hook's program
  * found and executable, as the run's user, in the CLI's environment.
@@ -44,7 +45,9 @@ import { Socket } from "node:net";
 import { delimiter, dirname, join, resolve } from "node:path";
 
 import type { HookKind } from "../../../contract/src/acts";
-import { HOOK_EVENTS, type HookEvent, isHookEvent } from "../../../contract/src/agent-definition";
+import {
+  CUT_MARGIN_MS, HOOK_EVENTS, type HookEvent, isHookEvent,
+} from "../../../contract/src/agent-definition";
 
 import { hooksFile, type RunHook, type RunHooks } from "./engine";
 import type { Layout } from "./layout";
@@ -67,12 +70,6 @@ const BLOCK = 2;
  */
 export const RUN_HELD = "held";
 const RUN_ENDED = "its run ended";
-
-/**
- * How long before its engine's cut (`RunHooks.cut_s`) the dispatcher answers: its start after
- * the engine's timer, and its answer, fit in it.
- */
-export const CUT_MARGIN_MS = 10_000;
 
 /**
  * The run's `RUN_HELD` made in its directory `system` and held open until the returned close:

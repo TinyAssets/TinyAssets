@@ -1641,6 +1641,9 @@ describe("how the agent's definition reaches an engine", () => {
         .replace("{cut_s}", "600"); })],
     ["a cut_s past Node's timer", cli((s) => { at(s, "definition.hooks")["cut_s"] = 2147484; })],
     ["a cut_s of no whole seconds", cli((s) => { at(s, "definition.hooks")["cut_s"] = 0.5; })],
+    // The dispatcher's timer, its margin before the cut, would fire at once.
+    ["a cut_s within the dispatcher's margin", cli((s) => {
+      at(s, "definition.hooks")["cut_s"] = 10; })],
     ["a cut outside its entry", cli((s) => {
       at(s, "definition.hooks")["template"] = "{\"timeout\": {cut_s}}"; })],
   ])("refuses %s", (_what, record) => {

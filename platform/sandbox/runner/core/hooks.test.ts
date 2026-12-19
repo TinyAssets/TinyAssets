@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { agentHooks, type HookEvent } from "../../../contract/src/agent-definition";
+import { agentHooks, CUT_MARGIN_MS, type HookEvent } from "../../../contract/src/agent-definition";
 import { served } from "../../../sources/src/served";
 import type { Decide } from "../../../sources/src/schema";
 
@@ -23,7 +23,7 @@ import { held, WAITS } from "../test/held";
 
 import { hooksFile, runHooks, type RunHooks } from "./engine";
 import {
-  CUT_MARGIN_MS, dispatch, holdRun, hooksCommand, RUN_HELD, unrunnable, WATCHER,
+  dispatch, holdRun, hooksCommand, RUN_HELD, unrunnable, WATCHER,
 } from "./hooks";
 import { spawnBounded } from "./spawn";
 

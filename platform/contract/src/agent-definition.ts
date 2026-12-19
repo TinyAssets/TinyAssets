@@ -442,15 +442,30 @@ export interface HookMatch {
   readonly tools?: readonly string[];
 }
 
+/**
+ * The most whole seconds a hook's timer may run, its own `timeout_s` or its engine's cut of the
+ * dispatcher (a record's `cut_s`): Node's timer takes at most 2^31 - 1 ms and fires a longer
+ * one at once, the dispatcher's own and Gemini CLI's
+ * (https://nodejs.org/api/timers.html#settimeoutcallback-delay-args, read 2026-12-19).
+ */
+export const CUT_MOST_S = 2_147_483;
+
+/**
+ * How long before its engine's cut (a record's `cut_s`, so longer than this) the dispatcher
+ * answers: its start after the engine's timer, and its answer, fit in it.
+ */
+export const CUT_MARGIN_MS = 10_000;
+
 /** One hook: what it runs (an argv, never a shell line), on which calls, for how long. */
 export interface Hook {
   readonly match?: HookMatch;
   readonly run: readonly string[];
   /**
-   * Whole seconds, the owner's own setting; absent, none: the hook runs until it ends, the
-   * run ends or its engine's cut of the dispatcher nears (each record's `cut_s`, the most
-   * Node's timer takes, about 24.8 days), where the dispatcher stops it and fails, so a call it
-   * would block is held on every engine.
+   * Whole seconds up to `CUT_MOST_S`, the owner's own setting; absent, none: the hook runs
+   * until it ends, the run ends or its engine's cut of the dispatcher nears (each record's
+   * `cut_s`, the most Node's timer takes, about 24.8 days), where the dispatcher stops it and
+   * fails, so a call it would block is held on every engine. On `session_end` its engine's own
+   * shorter hold ends it first: Codex's 3 s, Claude Code's 60 s.
    */
   readonly timeout_s?: number;
 }
@@ -508,8 +523,9 @@ function hook(entry: unknown, event: HookEvent, name: string, what: string): Hoo
     return arg as string;
   });
   const timeout = entry["timeout_s"];
-  if (timeout !== undefined && !whole(timeout, 1)) {
-    refuse(name, `${what}'s timeout_s is whole seconds from 1`);
+  if (timeout !== undefined && !whole(timeout, 1, CUT_MOST_S)) {
+    refuse(name, `${what}'s timeout_s is whole seconds from 1 to ${CUT_MOST_S}, ` +
+                 "the most Node's timer takes");
   }
   const match = entry["match"];
   if (match !== undefined && !HOOK_EVENTS[event].tool) {

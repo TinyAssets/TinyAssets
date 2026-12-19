@@ -77,7 +77,10 @@ dispatcher's own Node timer take, and the dispatcher answers before it.
    `hooks.ts` `runOne` starts a timer only for a number. A hook with none runs until it ends,
    the run ends, or its engine's cut of the dispatcher nears; at either end the dispatcher
    stops each hook still running and fails, so a blocking event holds on every engine
-   (`dispatch`), and answers at once, its watcher left to finish the stopping.
+   (`dispatch`), and answers at once, its watcher left to finish the stopping. On
+   `session_end`, which blocks nothing, its engine's own shorter hold ends the dispatcher first
+   (Codex's 3 s, Claude Code's 60 s), and the watcher its hooks. An owner's `timeout_s` is
+   whole seconds up to `CUT_MOST_S` (`agentHooks`), since a longer timer fires at once.
    - **The run's end**: the place holds the run's `held` FIFO (`RUN_HELD`) open for the run's
      life (`holdRun`: `run-user.ts`, `desktop/runner/run.ts` `#runCli`), and each dispatcher
      reads it (`runHeld`), wherever its engine put it. A run with no such FIFO, the rule
@@ -86,8 +89,10 @@ dispatcher's own Node timer take, and the dispatcher answers before it.
    - **The engine's cut**: each record's `definition.hooks.cut_s` is its dispatcher entry's
      timeout, set by `each` (`{cut_s}`, `{cut_ms}`, `sources/src/check.ts`), and the run's hooks
      file carries it (`RunHooks.cut_s`); the dispatcher answers `CUT_MARGIN_MS` (10 s) before
-     it. Claude Code's, Codex's and Gemini CLI's are 2,147,483 s (about 24.8 days), the most
-     Node's timer takes (`CUT_MOST_S`), Gemini CLI's and the dispatcher's own; pi has none.
+     it, so a `cut_s` is longer than that margin. Claude Code's, Codex's and Gemini CLI's are
+     2,147,483 s (about 24.8 days), the most Node's timer takes (`CUT_MOST_S`), Gemini CLI's and
+     the dispatcher's own; pi has none. Both bounds are one constant each
+     (`contract/src/agent-definition.ts`), read by the dispatcher, `agentHooks` and `check.ts`.
      Both numbers have their `limits-audit.md` rows (technical ceilings). No engine is named:
      the engines differ only in their records.
 2. **The dispatcher's hooks end with it, however it is ended** (`hooks.ts` `watchHooks`). Each
@@ -123,7 +128,8 @@ dispatcher's own Node timer take, and the dispatcher answers before it.
    and "holds once its run's FIFO is written to" writes a byte. `runner.test.ts` holds the run's
    file to `timeout_s: null` and to its record's `cut_s`, and each engine's entry to that cut in
    its own unit; `sources.test.ts` refuses a `cut_s` no entry sets, an entry cut by none, one
-   past Node's timer and one of no whole seconds.
+   past Node's timer, one of no whole seconds and one within the dispatcher's margin;
+   `agent-definition.test.ts` refuses a `timeout_s` past Node's timer and reads one at it.
 
 Each change proven by a mutation, run once and restored:
 
@@ -149,6 +155,9 @@ Each change proven by a mutation, run once and restored:
   ..." fails.
 - `{cut_ms}` filled in seconds: `runner.test.ts` "puts the dispatcher in a run's own file ..."
   fails (Gemini CLI's entry).
+- `check.ts`'s margin floor made `cut_s < 1`: "refuses a cut_s within the dispatcher's
+  margin" fails.
+- `agentHooks`' `CUT_MOST_S` dropped: "refuses a timeout past Node's timer" fails.
 - Not proven by a test: the watcher's stdin `error` listener. Its EPIPE needs a `- <group>` write
   after the watcher died but before its exit is read, which no test can order; the listener
   stays, as Node ends a process at an `error` event no one hears.
@@ -171,3 +180,8 @@ Each change proven by a mutation, run once and restored:
 - Review 6119a: a hung hook failed open on Codex and Gemini CLI once the default was gone
   (decision 1, the engine's cut); `runHeld` ignored a byte written after its open (decision 1);
   and this log pointed at a host's scratch file for its research, now here in full.
+- Review 6119b: a `cut_s` of 10 s or less made the dispatcher's timer fire at once, and an
+  owner's `timeout_s` past Node's timer (pre-existing) stopped its hook at once, each holding
+  every call it matched; both bounds now refuse them (decision 1). `session_end`'s shorter hold
+  is said in each place that says how long a hook runs, and `agent-hooks.md` item 8 and its
+  Departures, and `limits-guard.md`'s line on `HOOK_TIMEOUT_S`, now say what holds.
