@@ -113,6 +113,12 @@ export const HOST_MAX = 253;
 export const AUTHORIZE_BODY_MAX = 4 * 1024;
 /** An E2B lifecycle event's body: a few hundred bytes in practice, the metadata's included. */
 export const HOOK_BODY_MAX = 64 * 1024;
+/**
+ * An inbound binding's owner-held proof secret, an HMAC's key, at least, in characters
+ * (`owner/src/inbound.ts`): RFC 2104 §3 strongly discourages a key shorter than the hash's
+ * output (32 bytes for SHA-256); this refuses only keys far below it, none a vendor mints.
+ */
+export const INBOUND_SECRET_LEAST = 16;
 
 /**
  * An owner's protected session's life, in seconds: the object's session row expires so, and
