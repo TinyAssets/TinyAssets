@@ -98,6 +98,9 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
 - Three deploy docs counted six Workers (`checklist.md`, `deploy.ts`, `facts.ts`); they now
   count none, so the next Worker does not make them stale.
 - `contract/guards/refusal.test.ts` pinned the six folders; it lists seven.
+- `scripts/tests/test_platform_tamper.py` lists the configs whose cases the kit makes; the
+  postmaster's joins it. Its isolation guard has a case of its own, as codemode's does: its
+  closure reaches only its own sources and the contract (narrowed to its own alone, it fails).
 
 ## Owed
 

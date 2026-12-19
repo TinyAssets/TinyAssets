@@ -4,7 +4,9 @@
  * by the platform's isolation checker (`ci/kit/imports.ts`). What it may import is the layer
  * table's (`ci/kit/layers.ts`).
  */
-import { isolationTests } from "../../ci/kit/imports";
+import { describe, expect, it } from "vitest";
+
+import { closure, isolationTests } from "../../ci/kit/imports";
 
 import { IMPORTS } from "./rules";
 
@@ -25,4 +27,13 @@ isolationTests(IMPORTS, {
       "export const f = (env: { OWNER: unknown }) => env.OWNER;",
     ].join("\n")],
   ],
+});
+
+describe("postmaster isolation guards", () => {
+  it("reach only the postmaster's own sources and the contract, no other Worker's", () => {
+    const reached = [...closure("postmaster").keys()];
+    expect(reached).toEqual(expect.arrayContaining(["postmaster/src/index.ts",
+                                                    "contract/src/binding.ts"]));
+    expect(reached.filter((path) => !/^(?:postmaster|contract)[/]src[/]/.test(path))).toEqual([]);
+  });
 });
