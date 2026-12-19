@@ -128,6 +128,12 @@ export interface DoorRequests {
   readonly packageCopy:
     | { readonly package: string; readonly agent: string }
     | { readonly package: string; readonly agent: string };
+  readonly publishedFiles: {
+    readonly package: string;
+    readonly after?: string;
+    readonly offset?: number;
+    readonly state?: string;
+  };
   readonly agentSubmit: {
     readonly message: string;
     readonly client_send_id: string;
