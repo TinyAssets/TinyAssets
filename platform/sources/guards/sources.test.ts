@@ -999,6 +999,18 @@ describe("the engine records", () => {
     expect(readEvent(events, { type: "compaction_start", reason: "threshold" }).retry)
       .toBe(false);
   });
+
+  it("read pi's answer as its text blocks alone, never its reasoning or a tool call", () => {
+    const events = engines.find((record) => record.id === "pi")!.cli!.engine.events;
+    // pi-ai 1.6.0's blocks (`dist/types.d.ts`): text, thinking, toolCall.
+    const final = (...content: unknown[]) => ({ type: "message_end", message: {
+      role: "assistant", stopReason: "stop", content } });
+    expect(readEvent(events, final({ type: "thinking", thinking: "the plan, unsaid" },
+                                   { type: "text", text: "all " }, { type: "text", text: "done" }))
+      .text).toEqual({ value: "all done", accumulate: false, cut: false });
+    expect(readEvent(events, final({ type: "toolCall", id: "c-1", name: "bash",
+                                     arguments: { command: "ls" } })).text?.value).toBe("");
+  });
 });
 
 describe("an engine record that does not fit", () => {

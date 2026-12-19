@@ -46,8 +46,8 @@ import {
 } from "../src/launch";
 import { LANE_CALL_MS } from "../src/schedule";
 import {
-  defineAgent, hashed, keyPin, later, meteredFallback, ownerFile, ownerRun, recorder, released,
-  runnerBinding, runnerSandbox, sandboxOf, scripted, whileOut,
+  answeredEnd, defineAgent, hashed, keyPin, later, meteredFallback, ownerFile, ownerRun,
+  recorder, released, runnerBinding, runnerSandbox, sandboxOf, scripted, whileOut,
 } from "./runs-support";
 import { secretOf } from "../../ci/workerd";
 import {
@@ -236,11 +236,12 @@ async function ended(opened: EgressOpened): Promise<boolean> {
 const held = ({ lease_id, epoch }: Leased) => ({ lease_id, epoch });
 
 /**
- * The lease's run ended, as its runner reports its CLI's exit: the run settles, and its
- * lease, with no run left under it, is given back (its tokens refused, its streams ended).
+ * The lease's run ended with its answer, as its runner reports its CLI's exit: the run settles,
+ * and its lease, with no run left under it, is given back (its tokens refused, its streams
+ * ended).
  */
 async function over(r: Gated, lease: Leased): Promise<void> {
-  await r.stub.runEvents(runnerBinding(r, lease.start), { frames: [], end: { exit_code: 0 } });
+  await r.stub.runEvents(runnerBinding(r, lease.start), answeredEnd());
 }
 
 /** One reservation's state and outcome. */

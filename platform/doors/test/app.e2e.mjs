@@ -703,7 +703,21 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
                                    third.model}): ` +
                                    written });
   assert.deepEqual(shown.bubble, { last: "fact", facts: [written], text: `(${written})` });
+  // A run whose engine ended with no answer, though it exited 0, failed, in the app's words.
+  await page.getByPlaceholder(talkTo("helper")).fill("and again");
+  await page.getByRole("button", { name: "Send" }).click();
+  const silent = await startBeyond([start.run, again.run, third.run]);
+  await report(silent, { frames: [], end: { exit_code: 0 } });
+  const unanswered = "its engine ended without an answer TinyAssets could read, so it gave you " +
+    "nothing";
+  await page.locator(".said.agent", { hasText: unanswered }).waitFor();
+  assert.ok((await page.locator("main").innerText())
+    .includes(`Failed in your TinyAssets sandbox, with pi (${silent.model}): ${unanswered}`));
 });
+
+/** pi's final message, as its `--mode json` prints it: the answer a run that is done gives. */
+const ANSWERED = Object.freeze({ frames: [{ seq: 1, at: 1, event: { type: "message_end",
+  message: { role: "assistant", content: "done" } } }], end: { exit_code: 0 } });
 
 /** The first start the sandbox was asked for whose run is none of `known`, once it comes. */
 async function startBeyond(known) {
@@ -752,7 +766,7 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
     .waitFor();
   const first = await startBeyond(known);
   assert.equal(first.credential, "api_key");
-  await report(first, { frames: [], end: { exit_code: 0 } });
+  await report(first, ANSWERED);
   await page.locator("main p.muted", { hasText: /^Done in your TinyAssets sandbox, with / })
     .waitFor();
   // The next run waits for the owner's word again: nothing of the move was kept.
@@ -766,7 +780,7 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
   assert.deepEqual(held.policy.places.metered, { fallback_agents: ["waiter"] });
   const second = await startBeyond([...known, first.run]);
   assert.equal(second.credential, "api_key");
-  await report(second, { frames: [], end: { exit_code: 0 } });
+  await report(second, ANSWERED);
   await page.locator("main p.muted", { hasText: /^Done in your TinyAssets sandbox, with / })
     .waitFor();
   // The page draws what the offer saved: the agent's fallback ticked, and set again from here,
@@ -792,7 +806,7 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
   assert.equal(await offered.count(), 0);
   const third = await startBeyond([...known, first.run, second.run]);
   assert.equal(third.credential, "api_key");
-  await report(third, { frames: [], end: { exit_code: 0 } });
+  await report(third, ANSWERED);
   await page.locator("main p.muted", { hasText: /^Done in your TinyAssets sandbox, with / })
     .waitFor();
   // Past runs says each run's state and place in words.

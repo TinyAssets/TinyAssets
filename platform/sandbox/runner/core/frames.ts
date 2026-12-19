@@ -3,8 +3,9 @@
  * writes becomes one frame `{seq, at, event}`, `seq` from 1 and rising, and frames go to
  * the run's event door in posts within the object's bounds (`EVENTS_BODY_MAX` bytes,
  * `EVENT_FRAMES_MAX` frames, each frame's JSON at most `FRAME_UNITS_MAX` UTF-16 units). An
- * event longer than a frame may be is cut, marked, before it is posted (`ta_cut`, its
- * type and its head), the engine's own transcript keeping it whole. A line that is not
+ * event longer than a frame may be is cut, marked, before it is posted (`fitted`: its longest
+ * strings cut, its shape kept, `ta_cut` naming each), the engine's own transcript keeping it
+ * whole. A line that is not
  * JSON is the CLI's own text, posted as `{type: "ta.line", text}`. A line shaped as the
  * runner's own event (`runnerShaped`) is never posted as it: it is `{type: "ta.cli_refused",
  * text}`, so every `ta.…` event the doors and the object read is the runner's. A job's posts
@@ -34,24 +35,76 @@ function fits(frame: PostedFrame): boolean {
     && new TextEncoder().encode(text).length <= EVENTS_BODY_MAX - 128;
 }
 
-/** The event, cut to fit one frame and marked, when it does not. */
+/**
+ * The event, cut to fit one frame and marked, when it does not. Its strings over a cap are cut
+ * to their first `cap` units, the largest cap that fits, as OpenTelemetry's attribute value
+ * limit cuts each string and keeps the rest: every key and short value stays, so the record's
+ * matchers read its type, role, stop, error and a short answer, and the long text (reasoning,
+ * a tool's output) is what is cut. `ta_cut` maps each cut string's dotted path to its length
+ * before. An event whose shape alone is past a frame (a list, or more keys and items than one
+ * holds) is its type and the head of its JSON, `ta_cut` mapping `""` to its length.
+ */
 export function fitted(seq: number, at: number, event: unknown): PostedFrame {
   const whole = { seq, at, event };
   if (fits(whole)) {
     return whole;
   }
+  if (typeof event === "object" && event !== null && !Array.isArray(event)) {
+    let best: PostedFrame | null = null;
+    for (let low = 0, high = FRAME_UNITS_MAX; low <= high;) {
+      const cap = Math.floor((low + high) / 2);
+      const cut: Record<string, number> = {};
+      const frame = { seq, at, event: { ...capped(event, cap, "", cut) as object, ta_cut: cut } };
+      if (fits(frame)) {
+        best = frame;
+        low = cap + 1;
+      } else {
+        high = cap - 1;
+      }
+    }
+    if (best !== null) {
+      return best;
+    }
+  }
   const type = typeof event === "object" && event !== null && !Array.isArray(event)
     && typeof (event as { type?: unknown }).type === "string"
     ? (event as { type: string }).type.slice(0, 128) : null;
   const text = JSON.stringify(event);
+  const marker = { "": text.length };
   // Room for the frame's own fields and the marker, with the head's JSON escaping.
   let head = text.slice(0, FRAME_UNITS_MAX - 512);
-  let frame: PostedFrame = { seq, at, event: { ta_cut: true, type, units: text.length, head } };
+  let frame: PostedFrame = { seq, at, event: { ta_cut: marker, type, head } };
   while (!fits(frame)) {
     head = head.slice(0, Math.floor(head.length * 0.9));
-    frame = { seq, at, event: { ta_cut: true, type, units: text.length, head } };
+    frame = { seq, at, event: { ta_cut: marker, type, head } };
   }
   return frame;
+}
+
+/**
+ * `value` with each string over `cap` UTF-16 units cut to its first `cap` (one less where that
+ * would split a surrogate pair), each cut string's dotted path under `path` and its length
+ * before written to `cut`.
+ */
+function capped(value: unknown, cap: number, path: string, cut: Record<string, number>):
+    unknown {
+  const under = (key: string | number) => path === "" ? `${key}` : `${path}.${key}`;
+  if (typeof value === "string") {
+    if (value.length <= cap) {
+      return value;
+    }
+    cut[path] = value.length;
+    const high = cap > 0 && (value.charCodeAt(cap - 1) & 0xfc00) === 0xd800;
+    return value.slice(0, high ? cap - 1 : cap);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item, i) => capped(item, cap, under(i), cut));
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(Object.entries(value)
+      .map(([key, item]) => [key, capped(item, cap, under(key), cut)]));
+  }
+  return value;
 }
 
 /**

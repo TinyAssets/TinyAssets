@@ -12,13 +12,14 @@
  *
  * What an event changes durably is read here too, once, by the same matchers: the
  * conversation's session id (`init`), the run's result text (`final_text`, the last match,
- * or every match joined where the matcher says `accumulate`), its first error, and whether
- * the engine stopped at a tool call it deferred (`deferred`: Claude Code's `defer`, the turn
- * ended `tool_deferred`), which a resume of its session answers, and whether the vendor
- * refused it for its own rate limit, quota or billing (`vendor_limit`, ADR-034 decision 7),
- * with the reset the vendor stated, if any. An engine that reports a failed call and then
- * retries it itself says so (`retry`), which withdraws that error: only a call it gave up on
- * fails the run.
+ * or every match joined where the matcher says `accumulate`; of a list of blocks, its text
+ * blocks' alone; cut, when the runner cut it to fit a frame, its `ta_cut`), its first error,
+ * and whether the engine stopped at a tool call it deferred (`deferred`: Claude Code's
+ * `defer`, the turn ended `tool_deferred`), which a resume of its session answers, and whether
+ * the vendor refused it for its own rate limit, quota or billing (`vendor_limit`, ADR-034
+ * decision 7), with the reset the vendor stated, if any. An engine that reports a failed call
+ * and then retries it itself says so (`retry`), which withdraws that error: only a call it gave
+ * up on fails the run.
  */
 import { RESET_LATEST_S } from "./limits.ts";
 import { Refusal } from "./refusal.ts";
@@ -172,21 +173,38 @@ function first(matchers: readonly EventMatcher[], event: unknown): EventMatcher 
 }
 
 /**
- * A value as text: a string as it is; a list of blocks, their `text` fields joined; anything
- * else as its JSON.
+ * The text at `path` in `event`, and the paths it was read from: a string as it is; a list of
+ * blocks, the `text` of each block that has one, joined (a block with none, as pi's reasoning,
+ * tool call and image blocks, is no text: pi-ai 1.6.0's `dist/types.d.ts`); anything else as
+ * its JSON. Null for none.
  */
-export function textOf(value: unknown): string | null {
+function textAt(event: unknown, path: string): { text: string; from: string[] } | null {
+  const value = valueAt(event, path);
   if (value === undefined || value === null) {
     return null;
   }
   if (typeof value === "string") {
-    return value;
+    return { text: value, from: [path] };
   }
-  if (Array.isArray(value) && value.length > 0 && value.every((block) =>
-    typeof block === "object" && block !== null && typeof block.text === "string")) {
-    return value.map((block: { text: string }) => block.text).join("");
+  if (Array.isArray(value) && value.every((block) => typeof block === "object" && block !== null
+                                          && !Array.isArray(block))) {
+    const texts = value.flatMap((block: { text?: unknown }, i) => typeof block.text === "string"
+      ? [{ text: block.text, from: path === "" ? `${i}.text` : `${path}.${i}.text` }] : []);
+    return { text: texts.map((each) => each.text).join(""), from: texts.map((each) => each.from) };
   }
-  return JSON.stringify(value);
+  return { text: JSON.stringify(value), from: [path] };
+}
+
+/**
+ * Whether the runner cut a value of `event` at or under one of `paths` to fit it in a frame:
+ * its `ta_cut`, each cut value's path to its length before (`sandbox/runner/core/frames.ts`
+ * `fitted`; `""` the whole event, cut to its head).
+ */
+function cutUnder(event: unknown, paths: readonly string[]): boolean {
+  const cut = typeof event === "object" && event !== null && !Array.isArray(event)
+    ? (event as { ta_cut?: unknown }).ta_cut : undefined;
+  return typeof cut === "object" && cut !== null && Object.keys(cut).some((at) => paths.some(
+    (path) => path === "" || at === "" || at === path || at.startsWith(`${path}.`)));
 }
 
 /**
@@ -203,8 +221,12 @@ export interface Read {
   readonly kind: FrameKind;
   /** The session id it names (`init`), if any. */
   readonly session_id: string | null;
-  /** The result text it carries, and whether the matcher accumulates it. */
-  readonly text: { readonly value: string; readonly accumulate: boolean } | null;
+  /**
+   * The result text it carries, whether the matcher accumulates it, and whether the runner cut
+   * it to fit a frame.
+   */
+  readonly text: { readonly value: string; readonly accumulate: boolean;
+                   readonly cut: boolean } | null;
   /** The error it reports. */
   readonly error: string | null;
   /** Whether it is the engine's stop at a deferred tool call. */
@@ -234,14 +256,15 @@ export function readEvent(events: EngineEvents, event: unknown): Read {
     : init !== undefined ? "init" : first(events.tool_call, event) !== undefined ? "tool_call"
       : first(events.usage, event) !== undefined ? "usage" : "event";
   const session = init === undefined ? undefined : valueAt(event, init.path);
-  const text = result === undefined ? null : textOf(valueAt(event, result.path));
+  const text = result === undefined ? null : textAt(event, result.path);
   return {
     kind,
     session_id: typeof session === "string" && session.length > 0 && session.length <= 256
       ? session : null,
-    text: text === null ? null : { value: text, accumulate: result?.accumulate === true },
+    text: text === null ? null : { value: text.text, accumulate: result?.accumulate === true,
+                                   cut: cutUnder(event, text.from) },
     error: error === undefined ? null
-      : textOf(valueAt(event, error.path)) ?? "the engine reported an error",
+      : textAt(event, error.path)?.text ?? "the engine reported an error",
     deferred: first(events.deferred, event) !== undefined,
     vendor_limit: limit === undefined ? null : { reset: resetAt(event, limit.path) },
     retry: first(events.retry, event) !== undefined,

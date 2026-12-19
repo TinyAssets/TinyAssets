@@ -68,9 +68,11 @@
  * The runner's own doors (its events, the sign-in report) take the runner's secret, which
  * no CLI holds.
  *
- * **Settle** (`settle`), once, in a unit: `succeeded` from the runner's end with exit 0 and
- * no error event, `failed` otherwise (a cancelled run's is `cancelled`, whatever failed it
- * after the cancel; a revoked or changed client grant's `revoked`, at once), `unknown` when
+ * **Settle** (`settle`), once, in a unit: `succeeded` from the runner's end with exit 0, no
+ * error event and an answer or a deferred stop (`ending`), or a hand-off's reply that is an
+ * answer; `failed` otherwise (`no_answer` for no answer alone; a cancelled run's is
+ * `cancelled`, whatever failed it after the cancel; a revoked or changed client grant's
+ * `revoked`, at once), `unknown` when
  * the runner was lost (its lease lapsed, its own heartbeat lapsed, or a start whose answer
  * never came). A device's run whose heartbeat lapsed is `away` instead, unsettled, and is
  * settled `unknown` only by its device's report without it, a revoke, a Stop, the owner's
@@ -908,6 +910,37 @@ export const SESSION_REFUSED = "session_id_refused: the engine named a session i
  */
 export const TOOL_DEFERRED = "tool_deferred";
 /**
+ * The code a run fails with when it ended with no answer, though its CLI exited 0 and its
+ * engine reported no error: no final text its record reads, or a blank one (`answered`), and
+ * no deferred stop. Its asker would get nothing, so it never stands as a success (Fact 8).
+ */
+export const NO_ANSWER = "no_answer";
+
+/**
+ * Whether a run's result is an answer: some text that is not blank. A blank result posts
+ * nothing to its asker; a run with nothing to tell says `NO_REPLY`.
+ */
+function answered(result: string | null): result is string {
+  return result !== null && result.trim() !== "";
+}
+
+/**
+ * How a run ends at its runner's end, by what its batches read (`batch`): failed when its CLI
+ * exited other than 0, its engine reported an error, its owner cancelled it, or it neither
+ * answered nor stopped at a deferred call; its code the first that holds of the vendor's
+ * limit, its device's quit, the exit, the error, the deferred stop and no answer (`settle`
+ * makes a cancelled one's `cancelled`). `events` settles by it, and `answering` reads it ahead.
+ */
+function ending(row: RunRow, exit: number | null, read: ReturnType<typeof batch>):
+    { failed: boolean; code: string | null } {
+  const unanswered = !read.deferred && !answered(read.result);
+  const failed = exit !== 0 || read.error !== null || row.cancel_requested === 1 || unanswered;
+  return { failed, code: failed && read.limited ? VENDOR_LIMIT
+    : failed && read.quit ? DEVICE_QUIT : exit !== 0 ? "exit"
+      : read.error !== null ? "engine_error" : read.deferred ? TOOL_DEFERRED
+        : unanswered ? NO_ANSWER : null };
+}
+/**
  * A schedule's `last_error` while the vendor's limit holds it (`Runs.#hold`), a fixed text, so
  * the hold's lift finds the schedules it held, and the owner reads why one waits.
  */
@@ -925,7 +958,7 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
                held: (path: string) => boolean): {
   last: number; result: string | null; resultCut: boolean; error: string | null;
   session: string | null; deferred: boolean; limit: { reset: number | null } | null;
-  quit: boolean; relayed: Frame[];
+  limited: boolean; quit: boolean; relayed: Frame[];
 } {
   let last = row.last_seq;
   let result = row.result;
@@ -954,7 +987,7 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
         : read.text.value;
       const kept = cut(joined, RESULT_BYTES);
       result = kept.text;
-      resultCut = kept.cut || (read.text.accumulate && resultCut);
+      resultCut = kept.cut || read.text.cut || (read.text.accumulate && resultCut);
     }
     if (read.error !== null && error === null) {
       error = cut(read.error, ERROR_BYTES).text;
@@ -978,7 +1011,8 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
     relayed.push(Object.freeze({ v: FRAME_VERSION, run: row.id, seq: frame.seq, at: frame.at,
                                  kind: read.kind, event: frame.event }));
   }
-  return { last, result, resultCut, error, session, deferred, limit, quit, relayed };
+  return { last, result, resultCut, error, session, deferred, limit,
+           limited: limit !== null || row.code === VENDOR_LIMIT, quit, relayed };
 }
 
 /**
@@ -1722,8 +1756,9 @@ export class Runs {
   /**
    * In a unit: a reply `result` from the vendor's own agent `sender` to `runId`'s hand-off
    * `parent` (ADR-040 decision 3): while the run is live and handed to that agent, its result,
-   * posted as any run's answer is, and the run settled `succeeded`. False otherwise: a reply
-   * to a hand-off after its run settled, was offered on or was stopped settles nothing.
+   * posted as any run's answer is, and the run settled `succeeded`, or `failed` (`no_answer`)
+   * for a blank reply. False otherwise: a reply to a hand-off after its run settled, was
+   * offered on or was stopped settles nothing.
    */
   replied(runId: string, parent: string, sender: string, result: string, now: number):
       boolean {
@@ -1738,7 +1773,8 @@ export class Runs {
     if (answer !== null) {
       this.#host.answer(answer);
     }
-    return this.settle(runId, "succeeded", null, null, now);
+    return answered(kept.text) ? this.settle(runId, "succeeded", null, null, now)
+      : this.settle(runId, "failed", NO_ANSWER, null, now);
   }
 
   /**
@@ -2589,10 +2625,9 @@ export class Runs {
     if (row === undefined || end === null || cli === undefined) {
       return null;
     }
-    const { result, error, deferred } = batch(row, cli, frames,
-                                              (path) => this.#host.held(path));
-    return this.#answerOf(row, end.exit_code !== 0 || error !== null
-      || row.cancel_requested === 1 || deferred, result);
+    const read = batch(row, cli, frames, (path) => this.#host.held(path));
+    return this.#answerOf(row, ending(row, end.exit_code, read).failed || read.deferred,
+                          read.result);
   }
 
   /**
@@ -2602,7 +2637,7 @@ export class Runs {
    */
   #answerOf(row: RunRow, unanswered: boolean, result: string | null): MailAnswer | null {
     const grant = this.#sql.exec<GrantRow>(`${GRANTS} WHERE g.run = ?`, row.id).toArray()[0];
-    if (unanswered || result === null || result === "" || grant === undefined
+    if (unanswered || !answered(result) || grant === undefined
         || (row.mail === null && row.initiator !== "schedule")) {
       return null;
     }
@@ -2631,8 +2666,9 @@ export class Runs {
     if (record === undefined) {
       throw new Error(`run ${runId}'s engine ${row.source} has no record`);
     }
-    const { last, result, resultCut, error, session, deferred, limit, quit, relayed } =
-      batch(row, record.cli, frames, (path) => this.#host.held(path));
+    const read = batch(row, record.cli, frames, (path) => this.#host.held(path));
+    const { last, result, resultCut, error, session, deferred, limit, limited, quit, relayed } =
+      read;
     // A state of the run's place, a sandbox or a device, which each sync-out reports, zero
     // included (`unnamedReport`): some tells it, none lets it go, each only when newer by its
     // sync's start than the last its place applied, as another run's sync there can land first,
@@ -2687,7 +2723,6 @@ export class Runs {
           "every run of it is until that changes. The run says which file, why, and what to " +
           "change.");
     }
-    const limited = limit !== null || row.code === VENDOR_LIMIT;
     const reset = latest(row.vendor_reset, limit?.reset ?? null);
     // The batch is this run's own heartbeat, as it renews the lease; an away run's, its device
     // back under its lease (its outbox's frames, ADR-040 decision 7).
@@ -2713,7 +2748,7 @@ export class Runs {
     }
     let settled: RunState | null = null;
     if (end !== null) {
-      const failed = end.exit_code !== 0 || error !== null || row.cancel_requested === 1;
+      const { failed, code } = ending(row, end.exit_code, read);
       settled = failed ? "failed" : "succeeded";
       const answer = this.#answerOf(row, failed || deferred, result);
       if (answer !== null) {
@@ -2722,9 +2757,7 @@ export class Runs {
       if (!failed) {
         this.#lift(row, now);  // the vendor served it: its limit has passed
       }
-      this.settle(runId, settled, failed && limited ? VENDOR_LIMIT : failed && quit ? DEVICE_QUIT
-        : end.exit_code !== 0 ? "exit" : error !== null ? "engine_error"
-          : deferred ? TOOL_DEFERRED : null, end.exit_code, now);
+      this.settle(runId, settled, code, end.exit_code, now);
     }
     return { conversation: row.conversation, frames: relayed, settled };
   }

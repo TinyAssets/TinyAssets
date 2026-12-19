@@ -807,6 +807,45 @@ describe("a run's settle", () => {
       .toMatchObject({ state: "unknown", code: "lost" });
   });
 
+  it("fails a run whose engine ended with no answer read, though it exited 0 (no_answer); a " +
+     "deferred stop stands", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    for (const [why, events] of [["none", [INIT("sess-n")]],
+                                 ["a blank one", [INIT("sess-b"), RESULT(" \n")]]] as const) {
+      const run = await ownerRun(r.stub, r.bind());
+      expect(await r.stub.runEvents(runnerBinding(r, run.start), {
+        frames: frames(...events), end: { exit_code: 0 } }), why)
+        .toEqual({ accepted: events.length, settled: "failed" });
+      expect(await r.stub.agentStatus(r.bind(), { run_id: run.run.run_id }), why)
+        .toMatchObject({ state: "failed", code: "no_answer", error: null, exit_code: 0 });
+    }
+    // Stopped at a call its hook deferred: no reply is its answer, until the card's resume.
+    const deferred = await ownerRun(r.stub, r.bind());
+    await r.stub.runEvents(runnerBinding(r, deferred.start), {
+      frames: frames({ type: "result", stop_reason: "tool_deferred" }), end: { exit_code: 0 } });
+    expect(await r.stub.agentStatus(r.bind(), { run_id: deferred.run.run_id }))
+      .toMatchObject({ state: "succeeded", code: "tool_deferred", result: null });
+  });
+
+  it("keeps an answer the runner cut to a frame as its result, said to be cut", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    // The runner's cut (`sandbox/runner/core/frames.ts`): the event's shape, its text cut.
+    const run = await ownerRun(r.stub, r.bind());
+    await r.stub.runEvents(runnerBinding(r, run.start), {
+      frames: frames({ ...RESULT("all"), ta_cut: { result: 100_000 } }), end: { exit_code: 0 } });
+    expect(await r.stub.agentStatus(r.bind(), { run_id: run.run.run_id }))
+      .toMatchObject({ state: "succeeded", result: "all", result_cut: true });
+    // A cut of another field leaves the answer whole.
+    const whole = await ownerRun(r.stub, r.bind());
+    await r.stub.runEvents(runnerBinding(r, whole.start), {
+      frames: frames({ ...RESULT("all done"), ta_cut: { usage: 100_000 } }),
+      end: { exit_code: 0 } });
+    expect(await r.stub.agentStatus(r.bind(), { run_id: whole.run.run_id }))
+      .toMatchObject({ state: "succeeded", result: "all done", result_cut: false });
+  });
+
   it("fails on a call the engine gave up on, never one it retried itself and recovered",
      async () => {
     const r = await gated();
@@ -1305,8 +1344,10 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       const second = await ownerRun(r.stub, r.bind(), { engine: "pi", pin: keyPin(b, "openai"),
                                                         scopes: [] });
       if (served) {
-        await r.stub.runEvents(runnerBinding(r, second.start), { frames: [],
-                                                                 end: { exit_code: 0 } });
+        await r.stub.runEvents(runnerBinding(r, second.start), { frames: [
+          { seq: 1, at: 1, event: { type: "message_end", message: {
+            role: "assistant", stopReason: "stop", content: [{ type: "text", text: "done" }] } } }],
+          end: { exit_code: 0 } });
       } else {
         await refuse(second.start, b, gpt!.id, "/v1/responses",
                      { state: "failed", limit: "upstream" });

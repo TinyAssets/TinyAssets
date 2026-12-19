@@ -11,8 +11,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LEASE_TTL_S } from "../../../contract/src/limits";
 
 import { HEARTBEAT_MS } from "../../../contract/src/limits";
+import { EVENTS_BODY_MAX, FRAME_UNITS_MAX, readEvent } from "../../../contract/src/run-events";
+import { bundledSources } from "../../../sources/src/catalog";
 
-import { Outbox, Poster } from "./frames";
+import { fitted, Outbox, Poster } from "./frames";
 import type { Send } from "./send";
 
 const TTL_MS = LEASE_TTL_S * 1000;
@@ -164,5 +166,81 @@ describe("a job's posts", () => {
   it("send each post to its door by the place's send", async () => {
     const { poster, send } = await posting({ answer: taken });
     expect(send.mock.calls[0]![0]).toBe(poster.url);
+  });
+});
+
+describe("an event past a frame's bound", () => {
+  const pi = bundledSources().get("pi")!.cli!.engine.events;
+  const within = (frame: unknown) => {
+    const text = JSON.stringify(frame);
+    return text.length <= FRAME_UNITS_MAX
+      && new TextEncoder().encode(text).length <= EVENTS_BODY_MAX - 128;
+  };
+  /** pi's assistant `message_end` (pi-ai 1.6.0's shape), its content `content`. */
+  const ended = (stopReason: string, content: unknown[], extra: object = {}) => ({
+    type: "message_end", message: { role: "assistant", stopReason, content, ...extra } });
+
+  it("keeps its shape, its longest text cut, so pi's answer is still read whole", () => {
+    const frame = fitted(7, 1, ended("stop", [{ type: "thinking", thinking: "t".repeat(200_000) },
+                                              { type: "text", text: "all done" }]));
+    expect(within(frame)).toBe(true);
+    expect(frame.event).toMatchObject({ ta_cut: { "message.content.0.thinking": 200_000 } });
+    expect(readEvent(pi, frame.event).text)
+      .toEqual({ value: "all done", accumulate: false, cut: false });
+  });
+
+  it("cuts an answer that is itself past it, and the read says the answer was cut", () => {
+    const frame = fitted(7, 1, ended("stop", [{ type: "text", text: "é".repeat(100_000) }]));
+    expect(within(frame)).toBe(true);
+    const text = readEvent(pi, frame.event).text!;
+    expect(text.cut).toBe(true);
+    expect(text.value.length).toBeGreaterThan(FRAME_UNITS_MAX / 4);
+    expect(text.value).toBe("é".repeat(text.value.length));
+  });
+
+  it("never cuts a character in half: a cut that would split a surrogate pair is one shorter",
+     () => {
+    // Beside many other long strings, the cap whose cut would split a pair can be the largest
+    // that fits, as the others grow by more than the pair's escape costs.
+    const reasoning = Array.from({ length: 8 }, () => ({ type: "thinking",
+                                                         thinking: "t".repeat(20_000) }));
+    const halves = ["", "x"].map((lead) => {
+      const value = readEvent(pi, fitted(7, 1, ended("stop", [
+        ...reasoning, { type: "text", text: lead + "😀".repeat(20_000) }])).event).text!.value;
+      return value.slice(lead.length);
+    });
+    expect(halves.map((half) => half === "😀".repeat(Math.floor(half.length / 2))))
+      .toEqual([true, true]);
+  });
+
+  it("keeps an engine's error readable, and its vendor limit", () => {
+    const thinking = { type: "thinking", thinking: "t".repeat(100_000) };
+    const error = fitted(3, 1, ended("error", [thinking],
+                                     { errorMessage: "529 overloaded" }));
+    expect(within(error)).toBe(true);
+    expect(readEvent(pi, error.event)).toMatchObject({ kind: "error", error: "529 overloaded" });
+    const limit = fitted(3, 1, ended("error", [thinking],
+                                     { errorMessage: "insufficient credits" }));
+    expect(readEvent(pi, limit.event).vendor_limit).toEqual({ reset: null });
+    // An error whose own text is past the bound is read, cut.
+    const long = fitted(3, 1, ended("error", [], { errorMessage: "x".repeat(100_000) }));
+    expect(within(long)).toBe(true);
+    expect(readEvent(pi, long.event).error).toMatch(/^x{1000,}$/);
+  });
+
+  it("whose shape alone is past it keeps its type and head, marked", () => {
+    const event = { type: "tool_execution_end", result: Array.from({ length: 20_000 },
+                                                                    (_v, i) => i) };
+    const frame = fitted(2, 1, event);
+    expect(within(frame)).toBe(true);
+    expect(frame.event).toMatchObject({ type: "tool_execution_end",
+                                        ta_cut: { "": JSON.stringify(event).length } });
+    expect((frame.event as { head: string }).head)
+      .toBe(JSON.stringify(event).slice(0, (frame.event as { head: string }).head.length));
+  });
+
+  it("within it is posted as it is, unmarked", () => {
+    const event = ended("stop", [{ type: "text", text: "all done" }]);
+    expect(fitted(1, 1, event)).toEqual({ seq: 1, at: 1, event });
   });
 });
