@@ -153,15 +153,18 @@ describe("the MCP door's file readers", () => {
     expect(after.results.map((hit) => hit.id)).toEqual(["/workspace/z/r/s/c.md"]);
     const pages = await inFiles(r.stub, (files) => {
       const first = files.scan(WORKSPACE, seedEnd, 2);
-      return [first, files.scan(WORKSPACE, first.next, 2), files.scan("/workspace/z/r", null, 9)]
-        .map((page) => ({ paths: page.entries.map((entry) => entry.path), next: page.next }));
+      return [first, files.scan(WORKSPACE, first.next, 2)].map((page) => ({
+        paths: page.entries.map((entry) => entry.path), next: page.next }));
     });
     expect(pages).toEqual([
       { paths: ["/workspace/z/q.md", "/workspace/z/r"], next: "/workspace/z/r" },
-      { paths: ["/workspace/z/r/b.md", "/workspace/z/r/s"], next: "/workspace/z/r/s" },
-      // A folder's own walk: what it holds, at any depth, and nothing beside it.
-      { paths: ["/workspace/z/r/b.md", "/workspace/z/r/s", "/workspace/z/r/s/c.md"],
-        next: null }]);
+      { paths: ["/workspace/z/r/b.md", "/workspace/z/r/s"], next: "/workspace/z/r/s" }]);
+    // A folder's own walk: what it holds, at any depth, and nothing beside it or after it.
+    await r.stub.fileWrite(r.session(null), { path: "/workspace/z/u/d.md", expected_etag: null,
+                                           content: text("beside") });
+    const walk = await inFiles(r.stub, (files) => files.scan("/workspace/z/r", null, 9));
+    expect({ paths: walk.entries.map((entry) => entry.path), next: walk.next }).toEqual({
+      paths: ["/workspace/z/r/b.md", "/workspace/z/r/s", "/workspace/z/r/s/c.md"], next: null });
     expect((await failure(() => r.stub.fileSearch(r.bind(null), { query: "  ,; " }))).message)
       .toMatch(/at least one word/);
   });
