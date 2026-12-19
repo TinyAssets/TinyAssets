@@ -11,6 +11,7 @@ import { OWNER } from "../src/authority";
 import type { Binding } from "../../contract/src/binding";
 import { PUBLISHED } from "../../contract/src/paths";
 import { FILE_INDEX_FULL, FILE_SHARE } from "../src/files";
+import { ADMITTED_FILE_BYTES } from "../src/holds";
 import { INDEX_BYTES } from "../src/manifest";
 import { PACKAGE_MANIFEST_MAX } from "../../contract/src/agent-definition";
 import { BATCH_BYTES, CHUNK_BYTES, MAX_PATH_BYTES } from "../../contract/src/limits";
@@ -227,12 +228,18 @@ describe("a published package, as another owner reads it", () => {
     await install(r, MAIN, "writer");
     await write(r, "/workspace/agents/writer/manifest.json", JSON.stringify(MANIFEST));
     await install(r, MAIN, "private");
-    await publish(r, ["writer", "main", "gone"]);
+    // The rule reads an agent's entry alone, and so does the directory: never its file.
+    await write(r, "/workspace/agents/large/manifest.json", JSON.stringify(MANIFEST));
+    await inFiles(r.stub, (files) => files.write(
+      "/workspace/agents/large/agent.json", new Uint8Array(ADMITTED_FILE_BYTES + 1),
+      { expected: null, writer: OWNER }));
+    await publish(r, ["writer", "main", "large", "gone"]);
     const is = "a package is an agent's folder holding its agent.json and a manifest.json";
     expect(await r.stub.publishedPackages(visitor(r))).toEqual({
       packages: [{ package: "writer", description: MANIFEST.description },
                  { package: "main", description: (JSON.parse(await textOf(
-                   r, `${MAIN}/manifest.json`)) as typeof MANIFEST).description }],
+                   r, `${MAIN}/manifest.json`)) as typeof MANIFEST).description },
+                 { package: "large", description: MANIFEST.description }],
       refused: [{ package: "gone",
                   why: `/workspace/agents/gone holds no manifest.json: ${is}` }],
     });
