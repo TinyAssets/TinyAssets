@@ -13,8 +13,8 @@
  *   `AUTOMATON_STATES` at the deepest path, within what the sandbox's heap leaves beside the
  *   agent (`../sizing.ts`).
  */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync,
-         rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
+         rmdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -1739,6 +1739,152 @@ door = (after) => ({ cursor: 2, reset: false,
 out.push(await syncIn(client, place, mirror), mirror.get("${f}")?.version);`);
       expect([ran, statSync(a).mode & 0o777, readFileSync(join(a, "f.md"), "utf8")])
         .toEqual([[{ unremoved: [f], unremoved_count: 1 }, 1], 0o555, "synced"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // A sticky folder (1777, as /tmp is) holding another user's entry: its removal is refused
+  // with EPERM, not EACCES, the folder being writable (Node 22 names a file's ENOTDIR).
+  it("holding another user's file or folder in a sticky folder, is told and left, the sync " +
+     "going on", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ta-sync-user-"));
+    try {
+      const local = join(root, "ws");
+      const t = join(local, "x", "t");
+      const u = join(local, "y", "u");
+      mkdirSync(join(local, ".ta"), { recursive: true });
+      writeFileSync(join(local, ".ta", "sync-ignore"), "x/\ny/\n");  // folders not synced
+      mkdirSync(t, { recursive: true });
+      mkdirSync(join(u, "d"), { recursive: true });
+      writeFileSync(join(t, "f"), "root's");
+      giveUser(root);
+      for (const each of [t, join(t, "f"), u, join(u, "d")]) {
+        chownSync(each, 0, 0);
+      }
+      chmodSync(t, 0o1777);
+      chmodSync(u, 0o1777);
+      const ran = asTheUser(root, `door = (after) => ({ cursor: 2, reset: false,
+  changes: after < 2 ? [{ path: "/workspace/x", kind: null, version: 2 },
+                        { path: "/workspace/y", kind: null, version: 2 }] : [] });
+const left = await syncIn(client, place, mirror);
+out.push(left, told(left, reportUnremoved), await syncIn(client, place, mirror));`);
+      expect([ran, statSync(t).mode & 0o7777, readFileSync(join(t, "f"), "utf8"),
+              statSync(u).mode & 0o7777, readdirSync(u)]).toEqual([[
+        { unremoved: ["/workspace/x", "/workspace/y"], unremoved_count: 2 },
+        [{ type: "ta.sync_unremoved", count: 2, paths: ["/workspace/x", "/workspace/y"] }],
+        { unremoved: [], unremoved_count: 0 },
+      ], 0o1777, "root's", 0o1777, ["d"]]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a session's copy in a home that its user may not remove", () => {
+  const path = "/workspace/.sessions/owner/claude-code/.claude/projects/main/c-1.jsonl";
+  const folder = ".claude/projects/main";
+
+  /**
+   * `run`, the body of a module run as the user (`asUser`), `root` its argument: `home(name)`
+   * the session home `root/name`, `layout` the sync's own folders, `told(report)` the events
+   * `reportUnremoved` pushes of it, and what it put in `out`, returned. Each home of `homes`
+   * holds the session's file in a folder made read-only, as a run's engine can make it.
+   */
+  const asTheUser = (root: string, homes: readonly string[], run: string) => {
+    for (const name of [...homes, "home", "sync", "state", "ws"]) {
+      mkdirSync(join(root, name, folder), { recursive: true });
+    }
+    for (const name of homes) {
+      writeFileSync(join(root, name, folder, "c-1.jsonl"), "synced");
+    }
+    giveUser(root);
+    for (const name of homes) {
+      chmodSync(join(root, name, folder), 0o555);
+    }
+    return JSON.parse(asUser(HERE, `import {
+  reportUnremoved, stageSessions, storeResume } from "./sync.ts";
+import { keptPaths } from "./engine.ts";
+import { Outbox } from "./frames.ts";
+import { served } from "../../../sources/src/served.ts";
+const [root] = process.argv.slice(2);
+const rec = served().get("claude-code");
+const layout = { sync: root + "/sync", state: root + "/state" };
+const home = (name) => ({ dir: root + "/" + name, hold: (act) => Promise.resolve(act()) });
+const told = (report) => {
+  const events = new Outbox();
+  reportUnremoved(events, report);
+  return events.peek().map((frame) => frame.event);
+};
+const out = [];
+${run}
+console.log(JSON.stringify(out));`, [root]).out) as unknown[];
+  };
+  const kept = (root: string, name: string) =>
+    [statSync(join(root, name, folder)).mode & 0o777,
+     readFileSync(join(root, name, folder, "c-1.jsonl"), "utf8")];
+
+  // A stale copy (the owner's files changed it since it synced) leaves its home at sync-out.
+  it("stale at a sync-out, is told and left, mode and all, and the next sync-out tells it again",
+     async () => {
+    const root = mkdtempSync(join(tmpdir(), "ta-sync-user-"));
+    try {
+      const ran = asTheUser(root, ["home"], `const known = async (paths) => Object.fromEntries(
+  paths.map((each) => [each, { sha256: "${sha("synced")}", unread: true }]));
+const sources = [{ rec, home: home("home"), kept: keptPaths(rec).sessions }];
+const staged = await stageSessions(layout, "owner", "r1", [], known, sources);
+out.push(staged, told(staged),
+         (await stageSessions(layout, "owner", "r2", [], known, sources)).unremoved);`);
+      expect([ran, kept(root, "home")]).toEqual([[
+        { refused: [], unsent: [], unremoved: [path], unremoved_count: 1 },
+        [{ type: "ta.sync_unremoved", count: 1, paths: [path] }], [path],
+      ], [0o555, "synced"]]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // A copy the owner's files no longer hold leaves the run's home at a resume.
+  it("gone from the owner's files at a resume, is told and left, its row unmoved", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ta-sync-user-"));
+    try {
+      const ran = asTheUser(root, ["home"], `const took = [];
+const door = {
+  fetch: async () => ({ cursor: 2, fetched: [{ path: "${path}", got: null,
+                                               against: { version: 1, sha256: "s" } }] }),
+  took: async (each) => { took.push(...each); },
+  known: async () => ({}),
+};
+const left = await storeResume(layout, "r1", rec, "owner", "c-1", root + "/ws", home("home"),
+                               null, door);
+out.push(left, told(left), took);`);
+      expect([ran, kept(root, "home")]).toEqual([[
+        { unremoved: [path], unremoved_count: 1 },
+        [{ type: "ta.sync_unremoved", count: 1, paths: [path] }], [],
+      ], [0o555, "synced"]]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // At a device, a resume gathers the session from the other home (its vendor home or its
+  // store): a copy there the owner's files hold as it is is let go.
+  it("held as it is in the other home at a resume, is told and left there", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ta-sync-user-"));
+    try {
+      const ran = asTheUser(root, ["other"], `const door = {
+  fetch: async () => ({ cursor: 2, fetched: [] }),
+  took: async () => {},
+  known: async (paths) => Object.fromEntries(
+    paths.map((each) => [each, { sha256: "${sha("synced")}", unread: false }])),
+};
+const left = await storeResume(layout, "r1", rec, "owner", "c-1", root + "/ws", home("home"),
+                               home("other"), door);
+out.push(left, told(left));`);
+      expect([ran, kept(root, "other")]).toEqual([[
+        { unremoved: [path], unremoved_count: 1 },
+        [{ type: "ta.sync_unremoved", count: 1, paths: [path] }],
+      ], [0o555, "synced"]]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

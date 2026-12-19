@@ -1707,10 +1707,11 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
     if (pressed !== null) {
       outbox.push(pressed);
     }
-    await storeResume(SANDBOX, run, rec, start.authority, start.session_id, agentDir,
-                      storeHome(SANDBOX, rec), null, resumeDoor(start.session_id, (part) =>
+    reportUnremoved(outbox, await storeResume(
+      SANDBOX, run, rec, start.authority, start.session_id, agentDir, storeHome(SANDBOX, rec),
+      null, resumeDoor(start.session_id, (part) =>
         syncAgent({ ...job(part.direction), session: start.session_id!, ...part },
-                  work.poster.lapse), known));
+                  work.poster.lapse), known)));
     const home = homeOf(SANDBOX, run);
     const system = systemOf(SANDBOX, run);
     // The CLI's doors are the forwarder's; the runner's own calls keep `start.urls`.
@@ -1848,11 +1849,12 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
       roomForEnd();
       if (synced) {
         const secrets = atoms();
-        const { refused } = await stageSessions(SANDBOX, start.authority, run, secrets, known,
-                                                storeSources(SANDBOX));
-        for (const path of refused) {
+        const staged = await stageSessions(SANDBOX, start.authority, run, secrets, known,
+                                           storeSources(SANDBOX));
+        for (const path of staged.refused) {
           outbox.push({ type: "ta.sync_refused", path, code: "secret_bytes" });
         }
+        reportUnremoved(outbox, staged);
         const startedAt = Date.now();
         const done = await syncAgent(job("out", secrets), work.poster.lapse);
         remove(sessionsOut(SANDBOX, run));

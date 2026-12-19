@@ -261,15 +261,17 @@ export function heldOf(mirror: Mirror, paths: readonly string[]): Record<string,
  * unsent copies of one path, in two homes, that differ are never staged: the later sent would
  * go against the base the earlier moved, over it (`storeResume` gathers a session into one
  * home); two equal are one copy, staged once. Each unsent copy is returned (`unsent`), staged
- * or not.
+ * or not. A stale copy its user may not remove (a run made its folder read-only) stays, and is
+ * returned to be told (`Left`).
  */
 export async function stageSessions(
   layout: Layout, authority: string, run: string, secrets: readonly string[],
   known: (paths: readonly string[]) => Promise<Record<string, Held>>,
   sources: readonly SessionSource[],
-): Promise<{ refused: string[]; unsent: StoreSession[] }> {
+): Promise<{ refused: string[]; unsent: StoreSession[] } & Unremoved> {
   const out = sessionsOut(layout, run);
   remove(out);
+  const left = new Left();
   const against = sha256Hex(new TextEncoder().encode(JSON.stringify([...secrets].sort())));
   const { sessions, seen } = storeSessions(layout, authority, sources);
   const held = sessions.length === 0 ? {} : await known(sessions.map((each) => each.path));
@@ -282,7 +284,7 @@ export async function stageSessions(
       if (row?.unread === true) {
         await session.home.hold(() => {
           if (stillHashed(local, session)) {
-            remove(local);
+            left.remove(session.path, local);
           }
         });
       }
@@ -317,7 +319,7 @@ export async function stageSessions(
               0o755);
   }
   keepSeen(layout, seen);
-  return { refused, unsent };
+  return { refused, unsent, ...left.report() };
 }
 
 export class SyncFenced extends Error {
@@ -725,9 +727,9 @@ function same(now: Stats | null, was: Stats | null): boolean {
 }
 
 /**
- * The owner's removals a sync could not apply here: each path it was applying (a folder or a
- * file their files no longer hold, or one standing where theirs is), the first `LISTED`, and
- * how many.
+ * What a sync could not remove here, by the path in the owner's files it was applying (a folder
+ * or a file their files no longer hold, one standing where theirs is, or a session's copy to
+ * let go), the first `LISTED`, and how many.
  */
 export interface Unremoved {
   readonly unremoved: readonly string[];
@@ -738,12 +740,27 @@ export interface Unremoved {
 const REFUSALS: readonly string[] = ["EACCES", "EPERM"];
 
 /**
- * A sync's one rule for a removal in the workspace (every one of `theirs` and `goneFolder`):
- * one its user is refused (`REFUSALS`: a run made a folder of the tree read-only, as Go's
- * module cache does, or it is another user's or flagged immutable) is left as it is, no mode
- * changed (a run's process may still swap a folder of it for a link, so the workspace is never
- * walked to free it: `fsafe.ts` `remove`), its error logged, and the owner's path it was
- * applying named once (`Unremoved`); the sync goes on. Any other error is thrown.
+ * Whether a removal's `error` is its user's refusal (`REFUSALS`). The runners' Node 22
+ * (`desktop/install/runtime.ts`, `sandbox/template/image.ts`) reports EPERM on a file as
+ * ENOTDIR from `scandir`: its `rmSync` takes a file whose unlink is refused EPERM for a folder,
+ * whose rmdir the kernel refuses EPERM too, then reads it as one (`lib/internal/fs/rimraf.js`).
+ */
+function refusal(error: unknown): boolean {
+  const { code, syscall } = error as NodeJS.ErrnoException;
+  return REFUSALS.includes(code ?? "") || (code === "ENOTDIR" && syscall === "scandir");
+}
+
+/**
+ * The sync's one rule for a removal where a run writes: the workspace (`theirs`, `goneFolder`)
+ * and a session home, which a run's engine writes and, at a device, is the runner's own user's
+ * (`stageSessions`, `storeResume`, `gather`). One its user is refused (`refusal`: a run made a
+ * folder of it read-only, as Go's module cache does, or it is another user's or flagged
+ * immutable) is left as it is, no mode changed (a run's process may still swap a folder of it
+ * for a link, so nothing is walked to free it: `fsafe.ts` `remove`), its error logged, and the
+ * owner's path it was applying named once (`Unremoved`); the sync goes on. Any other error is
+ * thrown. The sync's other removals are of its own `in/<run>` and `out/<run>` (`layout.sync`),
+ * which no run reaches: a device's run writes only its workspace, home and scratch
+ * (`confine.ts` `runReach`), and the sandbox's folder is the sync agent's own home.
  */
 class Left {
   readonly #paths: string[] = [];
@@ -772,7 +789,7 @@ class Left {
     try {
       return removal();
     } catch (error) {
-      if (!REFUSALS.includes((error as NodeJS.ErrnoException).code ?? "")) {
+      if (!refusal(error)) {
         throw error;
       }
       if (this.#named !== path) {
@@ -1157,7 +1174,7 @@ function stillAt(home: SessionHome, rel: string, was: Hashed | undefined): boole
  */
 async function gather(session: string, rec: Served, folder: string, home: SessionHome,
                       other: SessionHome | null, resumed: readonly string[],
-                      prefix: string, door: ResumeDoor): Promise<void> {
+                      prefix: string, door: ResumeDoor, left: Left): Promise<void> {
   if (other === null) {
     return;
   }
@@ -1197,7 +1214,7 @@ async function gather(session: string, rec: Served, folder: string, home: Sessio
     }
     await other.hold(() => {
       if (stillHashed(there, copy)) {
-        remove(there);
+        left.remove(`${prefix}${path}`, there);
       }
     });
   }
@@ -1232,17 +1249,20 @@ function placeIn(rec: Served, home: SessionHome, folder: string, rel: string,
  * sends it. The sync agent then moves the mirror's rows of what `home` took, and only those
  * (`tookSessions`): a copy a run kept meanwhile is sent against the base it was made on. Each
  * lands where `home`'s CLI reads it for the run's working folder (`folder`, `homeRel`).
+ * A copy its user may not remove (a run made its folder read-only) stays, its row unmoved, and
+ * is returned to be told (`Left`): the next resume tries it again.
  */
 export async function storeResume(layout: Layout, run: string, rec: Served, authority: string,
                                   session: string | null, folder: string, home: SessionHome,
                                   other: SessionHome | null, door: ResumeDoor):
-    Promise<void> {
+    Promise<Unremoved> {
+  const left = new Left();
   if (session === null) {
-    return;
+    return left.report();
   }
   const prefix = `${SESSIONS}/${authority}/${rec.id}/`;
   const resumed = resumePaths(rec, session);
-  await gather(session, rec, folder, home, other, resumed, prefix, door);
+  await gather(session, rec, folder, home, other, resumed, prefix, door, left);
   // Hashed under the home's lock, as a let-go deletes (`sessionsRoom`): a copy it lets go
   // after this is one it sees this run resume. The sync agent fetches over no copy holding
   // changes of its own (`fetchSessions`), and what it fetched goes in only where the home
@@ -1262,8 +1282,9 @@ export async function storeResume(layout: Layout, run: string, rec: Served, auth
         continue;
       }
       if (each.got === null) {
-        remove(join(home.dir, rel));
-        took.push(each);
+        if (left.remove(each.path, join(home.dir, rel))) {
+          took.push(each);
+        }
         continue;
       }
       const bytes = safeRead(staged, join(staged, path));
@@ -1277,6 +1298,7 @@ export async function storeResume(layout: Layout, run: string, rec: Served, auth
   if (took.length > 0) {
     await door.took(took, cursor);
   }
+  return left.report();
 }
 
 /**

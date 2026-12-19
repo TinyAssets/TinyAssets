@@ -3087,6 +3087,32 @@ describe("the engines' stores on the sandbox's disk", () => {
     expect(box.ran("claude-code").at(-1)!.dumps[dumps[0]!]).toBe("edited\n");
   });
 
+  // No run reaches the store, and no mode refuses its root: a folder flagged immutable
+  // (`chattr +i`) stands for a refusal there, told by the one rule as at a device (`Left`).
+  it("tell a store copy they may not let go, at a resume or a staging, leave it, and the run " +
+     "goes on", async () => {
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines, writes: sessions });
+    await run("claude-code");
+    const folder = dirname(store(dumps[0]!));
+    execFileSync("chattr", ["+i", folder]);
+    try {
+      doors.files.write(owners(dumps[0]!), "edited\n");  // cs-1 stale, cs-2 gone
+      doors.files.set(owners(dumps[1]!), { version: nextVersion(), text: null });
+      const before = doors.frames().length;
+      box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines, dumps });
+      const { end } = await run("claude-code", { session_id: "cs-2" });
+      expect([end, doors.frames().slice(before)
+                .filter((each) => each["type"] === "ta.sync_unremoved"),
+              readdirSync(folder).sort()]).toEqual([{ exit_code: 0 }, [
+        { type: "ta.sync_unremoved", count: 1, paths: [owners(dumps[1]!)] },
+        // The staging tries each again: cs-2's row stays marked while its copy stays.
+        { type: "ta.sync_unremoved", count: 2, paths: [owners(dumps[0]!), owners(dumps[1]!)] },
+      ], ["cs-1.jsonl", "cs-2.jsonl"]]);
+    } finally {
+      execFileSync("chattr", ["-i", folder]);
+    }
+  });
+
   it("send a store copy holding a turn of its own though the owner's files changed it " +
      "since, resumed from it, never dropped nor fetched over", async () => {
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines, writes: sessions });

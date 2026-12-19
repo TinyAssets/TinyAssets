@@ -367,11 +367,11 @@ export function eventShown(event) {
   }
   if (type === "ta.sync_unremoved" && whole(event.count) && event.count >= 1
       && texts(event.paths) && event.paths.length >= 1) {
-    return { words: "These paths are gone from your files, but where this run ran each holds " +
-      "something the sync may not remove, such as a folder a run made read-only (Go's module " +
-      "cache makes its folders so), and it never changes a mode to force it. Each stays there " +
-      "and the run went on; your files are unchanged. To let one go, make it writable and " +
-      "delete it there (an agent's run can).",
+    return { words: "These paths were removed or changed in your files, but where this run ran " +
+      "each holds something the sync may not remove, such as a folder a run made read-only " +
+      "(Go's module cache makes its folders so), and it never changes a mode to force it. Each " +
+      "stays there as it was and the run went on; a conversation resumed from one goes on from " +
+      "it. To let one go, make it writable and delete it there (an agent's run can).",
              facts: { type, count: event.count, paths: event.paths } };
   }
   if (type === "ta.sync_ignore_slow" && whole(event.match_ms)) {

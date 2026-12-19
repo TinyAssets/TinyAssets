@@ -1964,6 +1964,28 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     await closed(device);
   });
 
+  it("tells a resume's copy the owner's files no longer hold that it may not let go, a run " +
+     "having made its folder read-only, and resumes it as it was left", async () => {
+    install("claude-code", CLAUDE_SESSIONS);
+    newSession("c-1");
+    const { device } = await runner();
+    device.link(true);
+    expect((await ran(device, vendor(RUN, { prompt: "first" }))).end).toEqual({ exit_code: 0 });
+    doors.files.set(owners("c-1"), { version: 1000, text: null });
+    const undo = unremovable(dirname(inHome(vendorHome(), "c-1")));
+    try {
+      const { events, end } = await ran(device, vendor(RUN2, { session_id: "c-1",
+                                                               prompt: "second" }));
+      expect([end, events.filter((event) => event["type"] === "ta.sync_unremoved"),
+              recalled(events)]).toEqual([{ exit_code: 0 },
+                                          [{ type: "ta.sync_unremoved", count: 1,
+                                             paths: [owners("c-1")] }], "first\n"]);
+    } finally {
+      undo();
+    }
+    await closed(device);
+  });
+
   it("never replaces a home's copy holding changes of its own, sent as a conflict copy",
      async () => {
     install("claude-code", CLAUDE_SESSIONS);

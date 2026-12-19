@@ -625,9 +625,10 @@ export class DeviceRun {
     const homes = sessionHomes(layout, rec);
     const kind = this.#kind();
     const session = this.start.session_id;
-    await storeResume(layout, this.start.run, rec, this.start.authority, session,
-                      agentFolder(layout.workspace, this.start.agent), homes[kind],
-                      homes[kind === "engine" ? "store" : "engine"], {
+    reportUnremoved(this.outbox, await storeResume(
+      layout, this.start.run, rec, this.start.authority, session,
+      agentFolder(layout.workspace, this.start.agent), homes[kind],
+      homes[kind === "engine" ? "store" : "engine"], {
       fetch: (have) => this.#mirrored(async (mirror) => {
         safeDirs("/", place.sessionsIn, 0o700);
         return await fetchSessions(client, place, mirror, rec.id, resumePaths(rec, session),
@@ -635,7 +636,7 @@ export class DeviceRun {
       }),
       took: (took, cursor) => this.#mirrored((mirror) => tookSessions(mirror, took, cursor)),
       known: (paths) => this.#mirrored((mirror) => heldOf(mirror, paths)),
-    });
+    }));
   }
 
   /**
@@ -696,12 +697,14 @@ export class DeviceRun {
       return Object.values(sessionHomes(layout, own))
         .map((home): SessionSource => ({ rec: own, home, kept }));
     });
-    const { refused, unsent } = await stageSessions(
+    const staged = await stageSessions(
       layout, this.start.authority, this.start.run, atoms,
       (paths) => Promise.resolve(heldOf(mirror, paths)), sources);
-    for (const path of refused) {
+    for (const path of staged.refused) {
       this.outbox.push({ type: "ta.sync_refused", path, code: "secret_bytes" });
     }
+    reportUnremoved(this.outbox, staged);
+    const { unsent } = staged;
     const held = unkept(layout);
     writeOwed(layout, [...entries.filter(others), ...ours.filter((each) =>
       (held.get(each.engine) ?? []).some((rel) =>

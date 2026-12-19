@@ -50,16 +50,17 @@ describe("the runner's events, in the app's words", () => {
                    "one beside it is; your files keep both. Rename one to have both here." });
   });
 
-  it("says the paths gone from the owner's files that a run's place could not remove", () => {
+  it("says the paths removed or changed in the owner's files that a run's place could not " +
+     "remove", () => {
     const paths = ["/workspace/x", "/workspace/docs/a/f.md"];
     expect(eventShown({ type: "ta.sync_unremoved", count: 2, paths }))
       .toEqual({ facts: { type: "ta.sync_unremoved", count: 2, paths },
-                 words: "These paths are gone from your files, but where this run ran each " +
-                   "holds something the sync may not remove, such as a folder a run made " +
-                   "read-only (Go's module cache makes its folders so), and it never changes a " +
-                   "mode to force it. Each stays there and the run went on; your files are " +
-                   "unchanged. To let one go, make it writable and delete it there (an agent's " +
-                   "run can)." });
+                 words: "These paths were removed or changed in your files, but where this " +
+                   "run ran each holds something the sync may not remove, such as a folder a " +
+                   "run made read-only (Go's module cache makes its folders so), and it never " +
+                   "changes a mode to force it. Each stays there as it was and the run went on; " +
+                   "a conversation resumed from one goes on from it. To let one go, make it " +
+                   "writable and delete it there (an agent's run can)." });
   });
 
   it("names what scratch went, on which disk, and that the owner's storage is unaffected, " +
