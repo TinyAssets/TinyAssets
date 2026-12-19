@@ -649,9 +649,9 @@ method and a private method a row names.
   `.strings`), and the truncations `owner/src/ledger.ts` (a display name's 80),
   `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64),
   `sandbox/runner/core/frames.ts` (128). Until then a new literal cap is the reviewer's to find.
-  Done in part (`limits-literals.md`): the owner's source record's widths, the validators'
-  defaults and the inbound door's, named or removed; the rest owed anew there, to
-  `untangle/limits-literals-frozen`, `untangle/limits-literals-rest`,
+  Done in part (`limits-literals.md`): the owner's source record's widths (`fallbacks.path`'s
+  among them), the validators' defaults and the inbound door's, named or removed; the rest
+  owed anew there, to `untangle/limits-literals-frozen`, `untangle/limits-literals-rest`,
   `untangle/model-pattern-match` and `untangle/limits-literals-guard`.
 - [x] `untangle/inbound-agent-width`: an inbound binding's agent held to an agent id's one
   definition (`contract/src/text.ts` `AGENT_ID`) alone, by a rebuild of the exported

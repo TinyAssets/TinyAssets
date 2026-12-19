@@ -181,8 +181,6 @@ function oauthSpec(check: ReturnType<typeof checker>, value: unknown): OAuthSpec
   });
 }
 
-/** A request body's key, as a source's `fallbacks.path` names one. */
-const BODY_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 /** An environment variable's name. */
 const ENV_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 /** One argument: any text, a placeholder being `{name}` among `PLACEHOLDERS`. */
@@ -2148,13 +2146,17 @@ function fallbacksSpec(check: ReturnType<typeof checker>, value: unknown,
   if (!Number.isSafeInteger(most) || (most as number) < 1) {
     check.fail("fallbacks.most is a whole number of 1 or more");
   }
-  const path = check.strings(fields["path"], "fallbacks.path", BODY_KEY, 4);
+  // A path is one every API the source speaks lists (`api-rules.ts`), held to those lists
+  // alone: no count or key width of its own (Fact 15), as none bounds what they do not hold.
+  const path = fields["path"];
   const listed = (api: string) => (apiRules(api)?.fallbacks ?? []).some((each) =>
-    each.length === path.length && each.every((key, at) => key === path[at]));
-  if (path.length === 0 || !sealed.upstream.apis.every((api) => listed(api.api))) {
+    Array.isArray(path) && each.length === path.length
+    && each.every((key, at) => key === path[at]));
+  if (!Array.isArray(path) || path.length === 0
+      || !sealed.upstream.apis.every((api) => listed(api.api))) {
     check.fail("fallbacks.path is a field every API the source speaks lists fallbacks in");
   }
-  return Object.freeze({ path: Object.freeze(path), most: most as number,
+  return Object.freeze({ path: Object.freeze([...path as string[]]), most: most as number,
                          said: check.text(fields["said"], REASON, "fallbacks.said"),
                          cite: check.https(fields["cite"], "fallbacks.cite"),
                          read: check.text(fields["read"], DATE, "fallbacks.read") });

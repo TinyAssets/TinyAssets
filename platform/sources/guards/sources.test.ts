@@ -232,6 +232,13 @@ describe("the source records", () => {
              JSON.stringify(bad)).toThrow(SourceRecordError);
     }
     expect(() => sourceRecord({ ...claude, fallbacks })).toThrow(SourceRecordError);
+    // A path is held to the APIs' lists alone, no count or key width of its own: past them it
+    // is one no API lists.
+    for (const path of [["models", "a", "b", "c", "d"], ["m".repeat(65)], [1], "models"]) {
+      expect(() => sourceRecord({ ...openrouter, fallbacks: { ...fallbacks, path } }),
+             JSON.stringify(path))
+        .toThrow("fallbacks.path is a field every API the source speaks lists fallbacks in");
+    }
     // A run finds the place by its key's provider alone, so a provider's records name one.
     const twin = { ...openrouter, id: "openrouter_twin", display_name: "Twin" };
     expect(providerVendor(catalogOf([...bundledRecords(), twin]), "openrouter").fallbacks)

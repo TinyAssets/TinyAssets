@@ -51,6 +51,10 @@ What decided the build, each claim about our code read at that commit:
   widest record and each one-more case from them, so a width changed moves the test with it.
   `CITATION_MAX` 1,024 and `compiles`' `PATTERN_MAX` 512 are a CLI record's, which an owner's
   record cannot hold (`ownerRecord`), so they are listed `operator` beside `TEMPLATE_MAX`.
+  A record's `fallbacks.path` loses its 4 keys and `BODY_KEY`'s 64 characters a key: the
+  path must equal one every API the source speaks lists (`contract/src/api-rules.ts`), so
+  no count or width of its own bounds anything those lists do not, and a path past them is
+  refused as one no API lists (`sources.test.ts`).
 - **The validators' defaults.** `contract/src/checks.ts` `text` takes `max` only where its
   caller names one (`Number.MAX_SAFE_INTEGER` otherwise, as `whole` and its siblings do).
   `contract/src/apps.ts` names `APP_TEXT_MAX`, `APP_URL_MAX` and `APP_NAME_MAX`, listed
@@ -81,10 +85,11 @@ What decided the build, each claim about our code read at that commit:
    (Kubernetes' split) would change every caller for one pattern's sake.
 3. **A cap with no reason goes, not named** (Fact 15). The event's id, identity, challenge and
    time widths are removed, and the tests send each wider than the old cap and see it taken.
-4. **`fallbacks.path`'s 4 and `BODY_KEY`'s 64 stay for now.** The path must equal one the
-   API rules list, so both are surplus; their lines sit beside `fallbacksSpec`'s, which
-   `untangle/fallbacks-vendor-limit` edits now, so they go with the rest's line rather than
-   collide.
+4. **`fallbacks.path`'s 4 and `BODY_KEY`'s 64 go** (Fact 15). The path must equal one the
+   API rules list, so both were surplus. First left to the rest's line, since
+   `untangle/fallbacks-vendor-limit` edited the lines beside them; that merged (#6116)
+   before this PR's review, so they land here (Fact 17). No other site was left for a
+   conflict.
 5. **`ranking.ts`'s 256 waits on its matcher.** A model pattern is matched by a backtracking
    `RegExp` of `.*`s (`sources/src/ranking.ts`), so the width is the only thing bounding its
    cost; it is decided once the match is linear (`untangle/model-pattern-match`).
@@ -119,6 +124,7 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
 | the module-state rule taking a built pattern's `g` flag | fails: `module-state.test.ts`, "sees const built = new RegExp(..., 'gu')" |
 | the `apps.ts` Not caps entry taken out | fails: the limits guard, `APP_TEXT_MAX is 1024, in no row of the limits audit and not listed as no cap` |
 | `LITERALS` back to `untangle/limits-literals` | fails: the limits guard's own test of the owed exit |
+| `fallbacks.path` held to 4 keys of `BODY_KEY`'s 64 again | fails: `sources.test.ts`, "say where a vendor reads a request's fallback models ...": `fallbacks.path is a list of at most 4 valid strings` |
 
 ## Owed
 
@@ -137,9 +143,8 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `owner/src/grants.ts`, `owner/src/collections.ts`, `owner/src/policy.ts`,
   `owner/src/sessions.ts`, `doors/src/session.ts`, `contract/src/wake-kinds.ts`),
   `contract/src/model-record.ts` (`MODEL_ID`'s and `NAME`'s 200, copies of `NAME_UNITS`, and
-  the attacks test's `PATTERN = 200` with them), `sources/src/check.ts`'s `fallbacks.path`
-  (4 keys of `BODY_KEY`'s 64, surplus to the API rules' list), and the names row of
-  `limits-audit.md` tying each.
+  the attacks test's `PATTERN = 200` with them), and the names row of `limits-audit.md`
+  tying each.
 - [ ] `untangle/model-pattern-match`: a model pattern matched in linear time, no backtracking
   `RegExp` of `.*`s (`sources/src/ranking.ts`), then its 256 removed or given its reason.
 - [ ] `untangle/limits-literals-guard`: research first (Fact 14) on the limits guard reading
