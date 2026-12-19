@@ -263,20 +263,26 @@ describe("the change log", () => {
   });
 
   it("past LOG_BYTES lands the write and fails the generation with one notice", async () => {
-    for (const previous of [false, true]) {
+    for (const attempt of ["first", "later", "restarted"]) {
       const o = await owner();
       await sqlIn(o.stub, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n " +
         "WHERE i < 200) INSERT INTO owner_notices (at, type, detail) SELECT 0, 'x', " +
         "printf('%.1000c', 'a') FROM n");
-      if (previous) {
+      if (attempt !== "first") {
         await generate(o.stub);
       }
       const started = await generate(o.stub, { onePass: true });
+      if (attempt === "restarted") {
+        await sqlIn(o.stub, "UPDATE owner_backups SET schema = ? WHERE gen = ?",
+                    MIGRATIONS.length - 1, started.gen);
+      }
+      let writing: string | null = null;
       const made = await generate(o.stub, {
         duringCall: async ({ gate, n }) => {
           if (n !== 1) {
             return;
           }
+          writing = new ChangeLog(gate.storage).state().gen;
           // As R2 refused puts long enough.
           await gate.write(() => {
             gate.storage.sql.exec("UPDATE log_capture SET bytes = ?", LOG_BYTES);
@@ -285,8 +291,9 @@ describe("the change log", () => {
           });
         },
       });
-      expect(made.notices).toEqual([MANIFEST_LOG_OVERFLOW]);
-      expect(made.gen).toBe(started.gen);
+      expect(made.notices).toEqual([attempt === "restarted" ? "manifest_schema"
+                                                             : MANIFEST_LOG_OVERFLOW]);
+      expect(made.gen).toBe(writing);
       expect(made.lines).toEqual([]);
       expect(made.e).toBe(-1);
       // The write that passed it landed.
