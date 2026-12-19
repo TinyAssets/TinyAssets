@@ -418,8 +418,8 @@ describe("the egress door", () => {
   });
 
   it("prices a dated snapshot as the model the call named, and keeps its id", async () => {
-    // A call that listed fallbacks stays unknown: `gateway/test/meter.test.ts`, since Groq,
-    // the one source these calls reach, takes no fallback list (below).
+    // A call whose reservation held a fallback stays unknown: `gateway/test/entry.test.ts`, on
+    // OpenRouter, since Groq, the one source these calls reach, takes no list (below).
     const box = await sandbox();
     const named = await send(egressRequest(box, COMPLETIONS, {
       headers: { "user-agent": "snapshot" } }));

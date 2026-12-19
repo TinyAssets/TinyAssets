@@ -57,9 +57,14 @@ Read at main 94b08afa8 (#6069).
   new sums. Its "one more fallback" case (`most` 8) is now one past a safe integer.
 - **The doors' egress tests** reach Groq, whose record names no list, and two listed a
   fallback there (CI on the first push): a Groq call listing one is now a case of "refuses
-  what the charge cannot bound" (`unmetered`), the snapshot test keeps its named-model half
-  (the listed-fallback half is `gateway/test/meter.test.ts`'s), and the no-hint test lists
-  none (the gateway's test hands a listed one on, on OpenRouter).
+  what the charge cannot bound" (`unmetered`), the snapshot test keeps its named-model half,
+  and the no-hint test lists none (the gateway's test hands a listed one on, on OpenRouter).
+  The listed-fallback half was the one end-to-end check that `forward.ts` prices a call by
+  the fallbacks its reservation held (`pricing.fallbacks`; `meter.test.ts` passes it by hand),
+  review 6421950710: it now lives in `gateway/test/entry.test.ts` "prices an answer by a dated
+  snapshot of its model as that model only when its reservation held no fallback, ...", on
+  OpenRouter: named alone the snapshot is the named model's, a held fallback leaves it
+  `unknown`, and one listed but not held is the named model's again.
 - **Gone:** `RUN_FALLBACKS`, its comment's reasons (`limits-guard.md` decision on the five
   caps) and its audit row; the `fallbacks.most` row names the gateway's and the reserve's
   refusals. The `limits` row of `docs/commitments.md` stays owed on the other lines.
@@ -79,7 +84,13 @@ Each run once against the named test, then restored with `sed`; each fails it:
   whose start is not a run's it may run" (16 not taken);
 - the owner's hand at 7 in place of `fallbacksMost` (`runs.ts`): `owner/test/runs.test.ts`
   "gives an auto run on a key that pays for nothing the rest of the free models its vendor
-  ...".
+  ...";
+- the gateway pricing a call as listing no fallback (`forward.ts` `pricing`, `fallbacks:
+  false`; review 6421950710): `gateway/test/entry.test.ts` "prices an answer by a dated
+  snapshot of its model as that model only when its reservation held no fallback, ..." (a
+  held fallback's snapshot settled `succeeded`, not `unknown`); and pricing by those listed in
+  place of those held (`fallbacks.length > 0`): the same test (one listed, none held, settled
+  `unknown`).
 
 ## Owed
 

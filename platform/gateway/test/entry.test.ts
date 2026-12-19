@@ -454,6 +454,29 @@ describe("the gateway Worker", () => {
       .toEqual([500, { error: { code: "internal", message: "internal" } }]);
   });
 
+  it("prices an answer by a dated snapshot of its model as that model only when its " +
+     "reservation held no fallback, whatever the call listed", async () => {
+    const egress = new EgressGateway(createExecutionContext(), env);
+    const blob = (await connect.seal("alice", C1, 1, "sk-or", OPENROUTER)).blob;
+    const paid = builtinCatalog().provider("openrouter")!.getModels()
+      .find((model) => model.api === "openai-completions" && model.cost.output > 0)!;
+    const snapshot = `${paid.id}-2026-01-01`;
+    const settled = async (listed: string[] | null, held: string[]) => {
+      const answer = await egress.forward("alice", C1, 1, blob, posted("/api/v1/chat/completions",
+        JSON.stringify({ model: paid.id, stream: true, messages: [{ role: "user", content: "hi" }],
+                         ...listed === null ? {} : { models: listed } }),
+        steer({ served: snapshot })), granting([], { fallbacks: held }), new ReadableStream());
+      await answer.response.text();
+      return outcome(answer);
+    };
+    // Named alone, the snapshot is the named model's, at its price.
+    expect(await settled(null, [])).toMatchObject({ state: "succeeded", served: snapshot });
+    // A fallback held may have served it: the snapshot could be the fallback's, so unknown.
+    expect(await settled(["a/b"], ["a/b"])).toEqual({ state: "unknown" });
+    // Listed but none held: the body sent lists none, so it is the named model's again.
+    expect(await settled(["a/b"], [])).toMatchObject({ state: "succeeded", served: snapshot });
+  });
+
   it("settles a router's call at the model its answer says served it, as its reservation says",
      async () => {
     const egress = new EgressGateway(createExecutionContext(), env);
