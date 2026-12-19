@@ -114,9 +114,13 @@ with no message, the step dies, and the Droplet stays off. The status loop and i
     one runs. It asks again only if one ends with the Droplet still off.
   - With no resize id (the resize request failed, or gave none), it waits on `locked` alone.
 - Its bound is 30 minutes, the resize step's own.
-- Any request that fails prints `::error::<what> answered HTTP <status> — MANUAL RECOVERY
-  NEEDED` (`000` when nothing came back), a 422 on `power_on` included, and so does running
-  out of time.
+- A read (the action's or the Droplet's) that answers 000 (nothing came back), 429
+  (DigitalOcean's rate limit) or 5xx (its own outage) is asked again next round, until the
+  bound. A single blip while the resize finishes no longer ends the recovery (review of
+  5c8571a). Any other answer to a read but 200 refuses at once.
+- Every refusal prints `::error::<what> — MANUAL RECOVERY NEEDED`: a read refused at once
+  names its HTTP status, a 422 (or any answer but 201) to `power_on` refuses at once as
+  before, and the bound's refusal names the last failed read, if the last read failed.
 - The workflow's other DigitalOcean reads and its resize request use `curl -sSf` in place of
   `-sf`, so a refused request prints its HTTP status instead of exiting 22 with no message.
   The resize request keeps no wait of its own. If it is refused, the step fails with curl's
@@ -124,16 +128,30 @@ with no message, the step dies, and the Droplet stays off. The status loop and i
 - Checked locally, not committed: `actionlint` and `yaml.safe_load` pass, and `bash -n` passes
   on the extracted step. The step was also run, as the runner runs it, against a fake `curl`.
   That fake answers 422 to a `power_on` while the Droplet reads locked, the resize runs, or
-  another `power_on` runs. Its history, if read, has a next page.
-  - Eleven cases: no resize id, locked then idle; the resize in progress, then completed;
-    a history longer than one page (never read); a `power_on` that ends errored (asked
-    again); already active; `power_on` answering 422; a Droplet read answering 500; the
-    resize's action answering 404; no answer at all; locked for the whole bound; a resize
-    that never ends.
-  - The new step passes all eleven, and never reads the history.
-  - The first version of this PR fails seven, each by refusing the history's second page
-    before asking `power_on`. Main's step fails nine.
-  - Each mutation fails at least one case: the resize's action not waited out (3 fail),
-    `locked` unread (2), the `power_on`'s own action untracked (1).
+  another `power_on` runs. Its history, if read, has a next page. Its reads can answer a
+  failure once, or every time.
+  - Sixteen cases:
+    - no resize id, locked then idle;
+    - the resize in progress, then completed;
+    - a history longer than one page (never read);
+    - a `power_on` that ends errored (asked again);
+    - already active;
+    - `power_on` answering 422 (refused at once);
+    - a 503 once on the Droplet's read, a 429 once on the action's, and no answer once (each
+      recovers);
+    - a 503 on the Droplet's read, a 500 on the action's, and no answer, each until the bound
+      (refused then, naming the last);
+    - a 404 on the Droplet's read and on the action's (refused at once, after one read);
+    - locked for the whole bound;
+    - a resize that never ends.
+  - The new step passes all sixteen and never reads the history.
+  - This PR's previous head (5c8571a) fails the six cases with a failed read, refusing at the
+    first one.
+  - Each mutation fails at least one case:
+    - a 000, 429 or 5xx read refused at once: 6 fail;
+    - every failed read asked again: 2;
+    - the resize's action not waited out: 5;
+    - `locked` unread: 2;
+    - the `power_on`'s own action untracked: 1.
   - The resize step, run with a stub `curl`, writes `RESIZE_ACTION=7` for an action with id 7,
-    and nothing for an answer with no id.
+    and nothing for an answer with no id (the round before).

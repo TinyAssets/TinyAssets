@@ -137,6 +137,21 @@ jobs:
             code="${out##*$'\n'}"
             body="${out%$'\n'*}"
           }
+          # A read: 0 on 200. One that answers 000, 429 or 5xx (no answer, DigitalOcean's
+          # rate limit or its own outage) is 1, asked again next round until the bound, and
+          # named in $failed for the bound's refusal. Any other answer refuses at once.
+          failed=""
+          fetch() {
+            request "$2"
+            case "$code" in
+              200) failed=""; return 0 ;;
+              000|429|5[0-9][0-9])
+                failed="$1 answered HTTP $code"
+                echo "  $failed; asked again"
+                return 1 ;;
+            esac
+            recover "$1 answered HTTP $code"
+          }
           # DigitalOcean (API reference, Droplet Actions): while an action of the droplet's
           # own is uncompleted (a resize that timed out above, say) it is `locked`, and a
           # power_on fails with 422. So the action this workflow started (the resize, then
@@ -148,15 +163,14 @@ jobs:
           action="${RESIZE_ACTION:-}"
           for _ in $(seq 1 180); do
             if [ -n "$action" ]; then
-              request "https://api.digitalocean.com/v2/actions/${action}"
-              [ "$code" = 200 ] || recover "reading action ${action} answered HTTP $code"
+              fetch "reading action ${action}" \
+                    "https://api.digitalocean.com/v2/actions/${action}" || { sleep 10; continue; }
               ran=$(jq -r .action.status <<< "$body")
               echo "  action ${action}=$ran"
               if [ "$ran" = "in-progress" ]; then sleep 10; continue; fi
               action=""
             fi
-            request "$api"
-            [ "$code" = 200 ] || recover "reading the droplet answered HTTP $code"
+            fetch "reading the droplet" "$api" || { sleep 10; continue; }
             st=$(jq -r .droplet.status <<< "$body")
             locked=$(jq -r .droplet.locked <<< "$body")
             echo "  status=$st locked=$locked"
@@ -170,7 +184,7 @@ jobs:
             fi
             sleep 10
           done
-          recover "the droplet is not active after 30 minutes"
+          recover "the droplet is not active after 30 minutes${failed:+ (last: $failed)}"
 
       - name: Report the new shape and prove the public surface came back
         if: always()
