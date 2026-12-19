@@ -26,9 +26,9 @@ function directoryOf(dir: string): string {
 // owner's objects bound to the test alone, admits each test's owners, starts their acts and
 // reads what a call left. DIRECTORY, the owner directory the postmaster reads, is its own
 // config's namespace, bound to the test too, which records the owners the doors would have
-// (`contract/src/owner-record.ts`). Every other binding is the owner's config's own (`auxiliary`), so
-// its files, gateway, codemode and sandbox Workers run beside it, each with the secret its
-// config requires; these tests call none of them. And its static guards.
+// (`contract/src/owner-record.ts`). Every other binding is the owner's config's own
+// (`auxiliary`), so its files, gateway, codemode and sandbox Workers run beside it, each with
+// the secret its config requires; these tests call none of them. And its static guards.
 export default defineConfig({
   test: {
     projects: [
