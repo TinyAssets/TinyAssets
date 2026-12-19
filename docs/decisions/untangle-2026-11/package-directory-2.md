@@ -173,7 +173,8 @@ outbox, and main's harness names `fake-erasures.ts`).
   to its proven state; on branch `untangle/package-directory-3`.
 - [ ] The recipient's dedupe of a visitor's write on (sender, id), recorded in that write's own
   unit (decision 5): with the first sender of a visitor write, S6's visiting players
-  (`untangle/s6-app-serving-2`).
+  (`untangle/s6-app-serving-3`, for an app a census counts: `s6-app-serving-2.md`) or S4's
+  group rooms (`tasks.md` Step 20), whichever lands first.
 - [ ] The image's install takes in `contract/src/limits.ts` and keeps each derived export, so
   a new derived limit moves the image's recipe and its pin (Found 5): the install reads only
   what it needs, researched first; on branch `untangle/image-limits-link`.
