@@ -28,7 +28,9 @@
  * - Files: the record's own templates, the credential's, the MCP servers and their file's
  *   template, each filled (a `.json`, `.toml` or `.mjs` file's values escaped as a quoted
  *   string's; a `.json` file's `"{fallbacks}"` the run's fallbacks as a JSON value, the body
- *   its key's vendor reads them in), several parts of one file joined (`joined`: a JSON
+ *   its key's vendor reads them in, and `"{model_record}"` a declared endpoint's model
+ *   record, as `sandboxEnv` carries it), its key provider's own files after the record's and
+ *   the credential's, several parts of one file joined (`joined`: a JSON
  *   file's merged, its lists one after the other; any other's texts one after the other).
  * - The CLI's own pre-tool hook (R5 P-hooks), where its record has one: the run's decide
  *   credential in its environment (`DECIDE_ENV`), and, when the owner's rules name tools it
@@ -65,7 +67,9 @@ import {
 } from "../../../contract/src/agent-definition";
 import { object } from "../../../contract/src/checks";
 import { FOLDERS_ENV } from "../../../contract/src/device";
-import { DECIDE_HEADER, decideDoor, egressDoor, envStem } from "../../../contract/src/egress";
+import {
+  DECIDE_HEADER, DECLARED_MODEL_ENV, decideDoor, egressDoor, envStem,
+} from "../../../contract/src/egress";
 import { SESSION_ID } from "../../../contract/src/run-events";
 import type { EnginePlace } from "../../../contract/src/sandbox";
 import { forbids } from "../../../contract/src/text";
@@ -431,7 +435,11 @@ export function invocation(record: Served, start: StartDoc,
     values["provider"] = key.provider;
     values["base_url"] = key.base_url;
   }
-  const json = { fallbacks: fallbackBody(start, key?.provider ?? null) };
+  // A declared endpoint's model record (`sandboxEnv`), for the engine's file of its provider.
+  const declared = start.config.env[DECLARED_MODEL_ENV];
+  const json = { fallbacks: fallbackBody(start, key?.provider ?? null),
+                 ...(declared === undefined ? {}
+                   : { model_record: Buffer.from(declared, "base64").toString("utf8") }) };
   // The environment: the allow-list, filled, and the basics kept; nothing else.
   const forbidden = cli.per_credential?.[start.credential]?.forbid_env ?? [];
   const env: Record<string, string> = {};
@@ -550,9 +558,9 @@ export function invocation(record: Served, start: StartDoc,
     ...(hooks!.each === undefined ? [] : carried.map((event) => fill(hooks!.each!, {
       ...dispatchValues, event, native: hooks!.events[event],
       on_failure: HOOK_EVENTS[event].block ? "block" : "continue" }, quoted(hookPath!))))];
-  // The record's files, the credential's, then the MCP servers and their file's template: the
-  // one list the record check holds a device's fence to (`runFiles`).
-  for (const file of runFiles(cli, place, start.credential)) {
+  // The record's files, the credential's, the key provider's, then the MCP servers and their
+  // file's template: the one list the record check holds a device's fence to (`runFiles`).
+  for (const file of runFiles(cli, place, start.credential, key?.provider ?? null)) {
     if (file.template === null) {
       put(fill(file.path, values), JSON.stringify(serversFile(mcp, servers)));
     } else {

@@ -6,12 +6,16 @@
  * record needs no hand-added import.
  */
 import { object } from "../../contract/src/checks.ts";
+import { DECLARED_PROVIDER } from "../../contract/src/egress-scope.ts";
 import { sourceFile } from "../../contract/src/paths.ts";
+import { Refusal } from "../../contract/src/refusal.ts";
 import { SOURCE_ID, utf8Decoder } from "../../contract/src/text.ts";
 
 import { checkedTogether, sourceRecord } from "./check.ts";
 import { RECORDS } from "./records.ts";
-import { type SourceRecord, SourceRecordError, type Sources, type Vendor } from "./schema.ts";
+import {
+  type SourceRecord, SourceRecordError, type Sources, type Vendor, VENDOR_KEYS,
+} from "./schema.ts";
 
 /** `records` as a catalog serves them: each checked whole when it is read. */
 export function catalogOf(records: readonly unknown[]): Sources {
@@ -36,6 +40,7 @@ export function catalogOf(records: readonly unknown[]): Sources {
       }
       return record;
     },
+    refused: () => undefined,
     ids: () => records.map((record) => object(record) ? String(record["id"]) : "?"),
   };
 }
@@ -45,6 +50,16 @@ export function bundledSources(): Sources {
 }
 
 /**
+ * The fields of a source record only the platform's records carry, beside `VENDOR_KEYS` (a
+ * vendor's fallback list, its limit's reset and class): what a key can pay for (`credit`),
+ * which models its vendor lists it (`listing`) and its routers (`routers`). Each is one
+ * vendor's wire fact, cited from its pages, and a declared endpoint has no such vendor, so an
+ * owner's record carrying one is refused: whatever reads one from a key's record (the pick
+ * reads `fallbacks`, `routers` and `credit.free` from the key's own) finds none in an owner's.
+ */
+const PLATFORM_ONLY = Object.freeze(["credit", "listing", "routers"] as const);
+
+/**
  * The owner's own record of source `id` (founder call 5), as its file (`contract/src/paths.ts`
  * `sourceFile`) holds it: held by the same record check and catalog rules as the platform's
  * (`catalogOf` over theirs and it, so its id is none of theirs), and to what an owner's record
@@ -52,7 +67,9 @@ export function bundledSources(): Sources {
  * connected by a pasted key alone (`doors/src/connect.ts`): no OAuth flow serves one, so its
  * `connect` is fixed, and it has no `oauth` block, which no other limit bounds. Refused before
  * the catalog's rules, whose mix-up rule refuses an uncurated client only beside a key
- * exchange. A `SourceRecordError` saying why otherwise, never a record half-read.
+ * exchange; and so is a field only the platform's records carry (`PLATFORM_ONLY`,
+ * `VENDOR_KEYS`), never kept. A `SourceRecordError` saying why otherwise, never a record
+ * half-read.
  */
 export function ownerRecord(id: string, value: unknown): SourceRecord {
   if (!SOURCE_ID.test(id) || !object(value) || value["id"] !== id) {
@@ -64,12 +81,18 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
     throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record ` +
                                 "connects by a pasted key alone, with no oauth");
   }
+  const carried = [...PLATFORM_ONLY, ...VENDOR_KEYS].find((key) => value[key] !== undefined);
+  if (carried !== undefined) {
+    throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record ` +
+                                `carries no ${carried}, which only the platform's ` +
+                                "records carry");
+  }
   const record = catalogOf([...RECORDS, value]).get(id)!;
   if (record.curated !== false) {
     throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record is ` +
                                 "marked curated: false");
   }
-  if (record.upstream?.provider !== "custom") {
+  if (record.upstream?.provider !== DECLARED_PROVIDER) {
     throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record is a ` +
                                 "declared endpoint, its provider custom, with its own models");
   }
@@ -83,22 +106,20 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
  * key as one blob of at most `CONNECTION_BLOB_MAX` characters (`gateway/src/keyring.ts`), so
  * as compact JSON it is under 48 KiB in any record that connects; the largest measured, 24
  * models of 16 price tiers filling the blob, is a 48 KB file compact, 121 KB at indent 4 and
- * 223 KB at indent 10, the most `JSON.stringify` writes. The fields not sealed are each
- * bounded by the check: its id (64 characters), name (128), `connect` and `curated` (a
- * pasted key, uncurated: `ownerRecord`), `suggested`, `help_url`, `not_interactive` (16
- * patterns of 200), `credit` (its url, statuses, `none_when` tests, `free` patterns of 200
- * and page), `listing`, `routers` (8 of 32 patterns), `fallbacks`, `limit_reset` and
- * `limit_class`, each URL and cited page at most `URL_MAX` (2,048, the gateway's), and
- * `engines` empty (no CLI record runs on a custom key).
- * At their widest, every pattern and limit value of `"` and a backslash (two characters each
- * in JSON), the name and the fallbacks' `said` (512, `REASON`'s most) of lone surrogates (six
- * each, `\ud800`) and each number of 25 characters (the fallbacks' `most`, a whole one, 16:
- * `Number.MAX_SAFE_INTEGER`), they are 163,054 bytes compact, and the whole record beside
- * models filling the blob 211,115, a margin of 1.24
+ * 223 KB at indent 10, the most `JSON.stringify` writes. The fields not sealed that an owner's
+ * record may hold are each bounded by the check: its id (64 characters), name (128), `connect`
+ * and `curated` (a pasted key, uncurated: `ownerRecord`), `suggested`, `help_url` at most
+ * `URL_MAX` (2,048, the gateway's), `not_interactive` (16 patterns of 200), and `engines` at
+ * most `["pi"]`, the one CLI record that runs a declared key (the catalog's rule); the rest are
+ * carried by the platform's records alone, so an owner's carries none (`PLATFORM_ONLY`,
+ * `VENDOR_KEYS`). At their widest, every pattern of `"` and a backslash (two characters each in
+ * JSON) and the name of lone surrogates (six each, `\ud800`), they are 9,423 bytes compact, and
+ * the whole record beside models filling the blob 57,471
  * (`sources/guards/sources-attacks.test.ts` takes it, and refuses one more of each). The
- * unsealed half is exact; the blob's fill is measured, its slack under one `MODEL_RECORD_MAX`
- * (`doors/test/connect.test.ts`), so a record that connects is at most about 213 KB, under
- * the ceiling written compact. A file past it (escaped
+ * unsealed part is exact; the blob's fill is measured, its
+ * slack under one `MODEL_RECORD_MAX` (`doors/test/connect.test.ts`), so a record that connects
+ * is at most about 60 KB compact, and the ceiling leaves room for one written indented (the
+ * blob's models are 121 KB at indent 4). A file past it (escaped
  * character by character, padded, or indented deeper) is refused naming the limit; the fix
  * is to write it compact. Far under a chunk, so one list of `MAX_LIST` records reads at most
  * 250 MiB, one at a time (`limits-audit.md`). Kept here, with the records, not in
@@ -131,6 +152,28 @@ export function ownerRecordBytes(id: string, bytes: Uint8Array): SourceRecord {
     throw new SourceRecordError(`${sourceFile(id)} is not JSON text`);
   }
   return ownerRecord(id, value);
+}
+
+/**
+ * The platform's catalog with the owner's own records beside it (`own`, by source id), as a
+ * run's admission read each from its file (`owner/src/launch.ts`): a platform record first,
+ * then the owner's. One whose file did not fit is held apart as its error (`refused`), read by
+ * `get` as no record, so it refuses only the run its key would take, never one another reads.
+ */
+export function withOwnerRecords(own: ReadonlyMap<string, SourceRecord | Refusal>): Sources {
+  const platform = bundledSources();
+  return {
+    get: (id) => {
+      const found = platform.get(id) ?? own.get(id);
+      return found instanceof Refusal ? undefined : found;
+    },
+    refused: (id) => {
+      const found = platform.get(id) === undefined ? own.get(id) : undefined;
+      return found instanceof Refusal ? found : undefined;
+    },
+    ids: () => [...platform.ids(),
+                ...[...own].filter(([, found]) => !(found instanceof Refusal)).map(([id]) => id)],
+  };
 }
 
 /** The one origin an uncurated record sends its key to (`check.ts` holds it to one). */
