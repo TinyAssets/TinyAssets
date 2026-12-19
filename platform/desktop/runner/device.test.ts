@@ -835,7 +835,7 @@ fs.writeFileSync("note.md", "a note");`);
 
   it("tells a folder gone from the owner's files that it may not remove, leaves it as it was, " +
      "and the run goes on", async () => {
-    installPi();
+    installFake(layout, "pi");
     const cache = join(layout.workspace, "agents", "main", "build", "cache");
     mkdirSync(join(cache, "mod"), { recursive: true });
     const undo = unremovable(cache);
@@ -1925,7 +1925,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
 
   it("tells a resume's copy the owner's files no longer hold that it may not let go, a run " +
      "having made its folder read-only, and resumes it as it was left", async () => {
-    install("claude-code", CLAUDE_SESSIONS);
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
     newSession("c-1");
     const { device } = await runner();
     device.link(true);

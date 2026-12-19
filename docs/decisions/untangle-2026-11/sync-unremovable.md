@@ -80,7 +80,7 @@ keeps the hash of each copy it let go and could not remove (design point 5).
    resume and the staging call: the sandbox's sync agent prints sync-in's `Unremoved` (it
    printed `{ ok: true }`) and the runner tells it and the root's `storeResume` and
    `stageSessions` (`runner.ts:1695`, `:1710`, `:1857`); the device tells its own
-   (`desktop/runner/run.ts:726`, `:628`, `:706`). The app says it (`doors/app/view.js`):
+   (`desktop/runner/run.ts:737`, `:639`, `:717`). The app says it (`doors/app/view.js`):
    where the run ran, the sync tried to remove these paths and may not, something there it may
    not remove stays as it was, the run went on, a conversation resumed from one goes on from
    it, and making it writable and deleting it there lets it go. It names no reason the sync
@@ -221,7 +221,7 @@ mutation, then the tests that failed):
   `EPERM` met only a refused folder, and no CI test ran either. Fixed: `refusal` names it, and
   the core's sticky-folder test (uid 65534) runs each.
 - Outside the rule, each for its reason: the sync's other removals are of its own `out/<run>`
-  (here `core/sync.ts:322`, `runner.ts:1860`, `run.ts:486`) and `in/<run>` (`core/sync.ts:1354`),
+  (here `core/sync.ts:322`, `runner.ts:1860`, `run.ts:497`) and `in/<run>` (`core/sync.ts:1354`),
   under `layout.sync`, which no run reaches: in the sandbox `/var/lib/ta-sync` (`sandbox.ts:26`,
   `:34`), the `ta-sync` user's own 0700 folder (`sandbox/template/image.ts:11`); at a device
   `<data>/sync` (`desktop/runner/layout.ts:120`), outside a run's write reach (`confine.ts:209`:
