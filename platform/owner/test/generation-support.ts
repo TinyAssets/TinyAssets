@@ -225,19 +225,23 @@ export function generate(stub: DurableObjectStub<OwnerDO>, harness: Harness = {}
       await gate.write(() => gate.storage.sql.exec(
         "UPDATE owner_backups SET changed_at = ? WHERE changed_at IS NULL", Date.now() / 1000));
     }
-    let gen = await gate.quiet(() => lane().forExport(Date.now() / 1000));
+    const opening = lane();
+    const existing = new Set(opening.manifests().map(({ gen }) => gen));
+    let gen = await gate.quiet(() => opening.forExport(Date.now() / 1000));
     for (let pass = 0; pass < 40; pass++) {
-      await lane().run(Date.now() / 1000, Date.now() / 1000 + (harness.onePass === true ? 0 : 60));
-      const row = state.storage.sql.exec<{ state: string }>(
-        "SELECT state FROM owner_backups WHERE gen = ?", gen).toArray()[0];
-      // One given up for a migration is followed by a fresh one: it is carried on instead.
-      const fresh = row !== undefined ? undefined : state.storage.sql.exec<{ gen: string }>(
-        "SELECT gen FROM owner_backups ORDER BY started_at DESC LIMIT 1").toArray()[0];
-      if (fresh !== undefined && told() > before) {
-        gen = fresh.gen;
-        continue;
+      const backups = lane();
+      const now = Date.now() / 1000;
+      await backups.run(now, now + (harness.onePass === true ? 0 : 60));
+      // A migration can replace the writer and finish its replacement in one pass.
+      // An overflow leaves older backups in place. None is the result of this run.
+      if (!backups.kept(gen)) {
+        gen = backups.writing() ??
+          backups.manifests().find((row) => !existing.has(row.gen))?.gen ?? gen;
       }
-      if (harness.onePass === true || row === undefined || row.state === "done") {
+      // After a give-up, carry out the sweep while it is due.
+      const at = Date.now() / 1000;
+      if (harness.onePass === true || backups.finished(gen) ||
+          (!backups.kept(gen) && backups.next(at) !== at)) {
         break;
       }
     }
