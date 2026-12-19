@@ -240,6 +240,7 @@
         { "delete": "scripts/disk_watch.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
         { "delete": "scripts/do_api_request.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
         { "delete": "scripts/droplet.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
+        { "delete": "scripts/droplet_power_on.sh", "what": "droplet-resize.yml's power-on step" },
         { "delete": "scripts/emergency_dns_flip.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
         { "delete": "scripts/ensure_box_store_volume.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
         { "delete": "scripts/generate_guard_inventories.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },

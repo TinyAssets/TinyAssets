@@ -313,10 +313,16 @@ export function fixture(): Fixture {
   makeStore(join(a, ".tinyassets.db"),
             "CREATE TABLE branch_definitions (branch_def_id TEXT PRIMARY KEY, author TEXT, " +
             "body TEXT);" +
-            "CREATE TABLE universes (id TEXT PRIMARY KEY);" +
+            "CREATE TABLE universes (universe_id TEXT PRIMARY KEY);" +
+            // An archived table whose definition names a dropped one, as the old stack's
+            // (`storage/universes_schema.py`): the archive leaves `universes` out.
+            "CREATE TABLE universe_rules (universe_id TEXT PRIMARY KEY, " +
+            "public_read INTEGER NOT NULL DEFAULT 1, updated_at REAL NOT NULL, " +
+            "FOREIGN KEY(universe_id) REFERENCES universes(universe_id) ON DELETE CASCADE);" +
             "CREATE TABLE deleted_principals (digest TEXT PRIMARY KEY);", {
               branch_definitions: [["bd1", ALICE, "my workflow"]],
               universes: [["novel"]],
+              universe_rules: [["novel", 1, 1.0]],
               // A tombstone in an owner's own store (`account_deletion.py`) names another.
               deleted_principals: [[sha(ERASING.image_deleted_principals)]],
             }, true);

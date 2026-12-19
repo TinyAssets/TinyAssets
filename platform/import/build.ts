@@ -189,9 +189,13 @@ export class Store {
   }
 }
 
-/** A store's kept tables copied into a new SQLite file at `to`: rows verbatim, no index. */
+/**
+ * A store's kept tables copied into a new SQLite file at `to`: rows and definitions verbatim,
+ * no index. A kept table's definition may name a table the archive leaves out
+ * (`universe_rules` names `universes`), so the copy does not enforce foreign keys.
+ */
 function tablesCopy(archived: Archived, to: string): void {
-  const db = new DatabaseSync(to);
+  const db = new DatabaseSync(to, { enableForeignKeyConstraints: false });
   try {
     db.prepare("ATTACH DATABASE ? AS src").run(storeUri(archived.source));
     for (const table of archived.tables) {

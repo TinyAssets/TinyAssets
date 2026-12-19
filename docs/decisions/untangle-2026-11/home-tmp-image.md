@@ -120,11 +120,12 @@ home of its own.
 
 ## Owed
 
-- [ ] `sandbox-template.yml mode=build` on `main` at this PR's merge builds
+- [x] ~~`sandbox-template.yml mode=build` on `main` at this PR's merge builds
   `tinyassets-sandbox:s3f36f8dae01ad1cd` and passes its standing checks, the logins and the
   install's check of each CLI now on the home's temporary folder; then its `passed-json`
   artifact, byte for byte, as `template/passed.json`'s new entry, the pin in
   `sandbox/wrangler.jsonc`, and an eighth `deploy/platform.json` `forward.changes` entry naming
   the sandbox (its sixth, so `-f6`), in `template-pin.md`'s section for it (`land/template-pin-home-tmp`). The build
   runs on `main` alone with the `production` environment's E2B key, and spends: a
-  founder-approved dispatch.
+  founder-approved dispatch.~~ Built and pinned: `template-pin.md`, "The pin to
+  s3f36f8dae01ad1cd" (run 50537846663, the eighth entry, `-f6`).
