@@ -110,7 +110,7 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
    names a device row, one a device row at most, so there are at most `MAX_DEVICES` of them:
    a restore's fence keeps the device row (revoked) and its claimed row, and `#count` counts
    that fenced row toward `MAX_DEVICES` too (`owner/guards/owner-bound.test.ts` counts both).
-6. **Migration 55** makes `device_pairings` again, empty, as 54 did: `state` takes `claimed`,
+6. **Migration 56** makes `device_pairings` again, empty, as 54 did: `state` takes `claimed`,
    and `device` is set exactly while it is. The table is never exported (`FORWARD` null).
 7. **One revoke.** `deviceRevoke`, a replacing claim and a cancel's claimed device each ran
    the same four steps; now one `revoke` (notices let go, the row and what is beside it gone,
@@ -124,7 +124,7 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
    fenced), so there is nothing to remove.
 9. **Rows rewritten.** `desktop-pairing.md`'s Left on a lost claim is corrected to point here;
    `fact15-defaults.md`'s five caps are true today (four built, each naming its log, the hook
-   timeout owed); `limits-audit.md`'s worst case moves with the claimed rows (426.7 MB under
+   timeout owed); `limits-audit.md`'s worst case moves with the claimed rows (415.5 MB under
    half); `docs/commitments.md`'s `place-desktop` row names the pairing logs.
 
 ## Deploy order

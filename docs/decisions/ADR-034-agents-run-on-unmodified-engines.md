@@ -103,7 +103,10 @@ Evidence read for this ADR:
    - **API-key runs:** every model request passes the egress door, which reserves and settles it against the owner's own model-policy limits, per run and per source.
    - **Subscription runs:** the vendor's own limits apply.
    - **On either:** a vendor's rate-limit or billing error stops the agent's scheduled runs
-     and notifies the owner (`untangle-2026-11/vendor-limit-stop.md`). Where the vendor says an
+     where nothing else acceptable can take them: another subscription, or a key only by
+     the owner's policy. It notifies the owner
+     (`untangle-2026-11/vendor-limit-stop.md`,
+     `untangle-2026-11/vendor-limit-move-2.md`). Where the vendor says an
      upstream provider's limit refused it, not the key's, the owner is told and nothing stops
      (`untangle-2026-11/vendor-limit-reset.md` part 7). On a key whose vendor
      takes a fallback list, a run `auto` chose the model for is handed the connection's next
