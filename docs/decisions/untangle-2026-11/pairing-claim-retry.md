@@ -21,10 +21,16 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
   `slow_down`. **GitHub's** and **Microsoft's** device flows (docs read 2026-12-19) say nothing
   either, and give a code 15 minutes; a lost answer costs their user a new sign-in.
 - **RFC 6749 §4.1.2** refuses a second use of an authorization code, and RFC 9700 §4.2.4
-  repeats it, because a bearer code's second use may be a thief's. Ours is not a bearer code:
-  every claim carries its pairing key's proof over the code's hash, and only the device holds
-  that key, so a retry with that proof is the same device. RFC 9700 §4.14.2 names the same
-  reasoning for a refresh token bound to its client.
+  repeats it, because a bearer code's second use may be a thief's. A proof alone does not
+  change that: a signature over a fixed text is the same at every poll (Ed25519 is
+  deterministic), so a copied `{ device_code, proof }` is itself a bearer pair (review 6123).
+  RFC 9449 (DPoP) answers a copied proof with server state (a seen-`jti` set within an `iat`
+  window, or a server nonce), and RFC 9700 §4.14.2 binds a refresh token to its client
+  instance or rotates it. RFC 7636 (PKCE) needs neither: the client makes a secret and sends
+  its hash, and only the secret's holder can finish. Ours takes PKCE's shape on the key
+  itself: the device makes its key's secret, sends its hash, and signs the code's hash and
+  that hash (`claimMessage`). A retry, the device's own or a copy, is then answered only a key
+  whose secret the device alone holds, and a copy with another hash fails the proof.
 - **Refresh-token rotation** is the same problem for a single-use token. Auth0's reuse interval
   answers a retried refresh token "to account for potential network concurrency issues" with
   newly issued tokens, not a replay of the lost ones.
@@ -39,11 +45,18 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
    key), the same pairing key's proof, and the row `claimed` with its device standing. A
    different key's proof is `invalid` (`NOT_DEVICES_CLAIM`), as before; a claim after the
    device was removed hears `expired_token`.
-2. **A retry is keyed with a new secret, the same id.** The doors make a fresh key at every
-   poll and answer the device's id with this poll's secret (`api-key.ts` `presentedKey`),
-   writing `k:<device_id>` again, so the lost secret opens nothing. No secret is kept or
-   derived: ADR-028's hash-only directory holds. A replaced device's revoke runs again,
-   finding it gone, and its directory entry is deleted again.
+2. **The device makes its key's secret; a retry is answered the same key.** The device's
+   claim (`contract/src/device.ts` `deviceClaim`, the app's `#poll` and the helper's
+   `#claim` alike) makes a secret once a claim, keeps it in memory, and sends the same body
+   at every poll: `{ device_code, secret_hash, proof }`, the proof over the code's hash and
+   that hash. The object checks the proof over both (`devicePairClaim`), the doors write
+   `k:<device_id>` with that hash and answer only `{ device_id, name }`, and the device
+   composes its key (`api-key.ts` `presentedKey`). A retry rewrites the same hash, so the
+   lost answer's key is the retry's. A copied body claims a key the copier cannot present; a
+   copy with the copier's own hash is refused `invalid`. No secret crosses the doors, and none
+   is kept or derived there: ADR-028's hash-only directory holds, with no nonce or `jti` set.
+   A replaced device's revoke runs again, finding it gone, and its directory entry is deleted
+   again.
 3. **A claimed row ends by an event.**
    - The device's first attach (`Devices.attached`, which was `seen`): its key is in its
      hands. From then on a retry hears `expired_token`, so no retry rotates a key in use.
@@ -80,12 +93,19 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
 
 ## Deploy order
 
-The owner deploys before the doors (`deploy/handed.ts`). For one release, old doors with the
-new owner key a retry under their fresh id while the object answers the device's own, so that
-answer's key opens nothing (the link says `device_revoked`, and the app says the computer was
-removed): no stray, for retries in a deploy's minutes. Old doors ignore the cancel's `revoked`,
-leaving that device's directory entry, a routing hint the object refuses. The new answer field
-is optional, so `contract/doors.json` needs no deploy-order entry.
+The owner deploys before the doors (`deploy/handed.ts`). Between the two, the old doors
+pass no `secret_hash`, and the new owner refuses their claims `invalid`; the old doors also
+refuse a new client's body, whose fields they do not key (`invalid_request`). So nothing is
+claimed in that window, and nothing strays: a pairing waits, approved, and its device's next
+poll after the doors deploy claims it. Old doors ignore the cancel's `revoked`, leaving that
+device's directory entry, a routing hint the object refuses. The new answer field is optional,
+so `contract/doors.json` needs no deploy-order entry.
+
+A client from before this change claims with `{ device_code, proof }`, which the new doors
+refuse `invalid_request`. The desktop app has no published build, but the protected install's
+release 1 (`desktop-v1`, each asset downloaded once) does: its helper cannot pair against the
+new doors until it is installed again from a release dispatched after this merge. A helper
+already paired is unaffected: the link and the report are unchanged.
 
 ## Mutation runs
 
@@ -100,10 +120,21 @@ Each mutation was applied by a script, its test file run once, and the file rest
 | M5 | `devicePairCancel`: a claimed device not revoked | same | fails |
 | M6 | doors' cancel: the revoked key's entry kept | `doors/test/device.test.ts` | fails |
 | M7 | doors' poll: the key under the fresh id, not the device's | same | fails (retry's key) |
+| M10 | `claimMessage` over the code's hash alone (the first build's) | `doors/test/device.test.ts` | fails (a copy with another hash is answered, and its key written) |
+| M10o | the same | `owner/test/device-run.test.ts` | fails (another hash beside the proof is claimed) |
+| M11 | doors' poll: an entry with a hash other than the signed one | `doors/test/device.test.ts` | fails (no key opens) |
+| M12 | `devicePairClaim`: the proof checked over a fixed hash, not the poll's | `owner/test/device-run.test.ts` | fails |
 | M8 | `pair`: claimed rows counted toward `MAX_PAIRINGS` | `owner/test/devices.test.ts` | fails (15 shown) |
 | M9 | `pairingKey`: no key for a claimed row, so no proof checked | same | fails (another key retries) |
 
-M1 is main's behaviour: the owner's and the doors' retry tests fail on main.
+M1 is main's behaviour: the owner's and the doors' retry tests fail on main. M10 is the first
+build's: the doors' copied-body test (`gives a poll's body copied and sent again after its
+claim no key`) fails on it.
+
+The protected install's root trials (`desktop/test/root.mjs`, run here as root in a mount
+namespace, not Electron) check that the helper's poll carries its proof over the code's hash
+and its secret's hash, and that its report and link bear a key whose secret hashes to that
+poll's: all 26 trials ok.
 
 `desktop/app/pairing.ts`'s forget-on-keep and its one wording are proved only by the desktop
 end-to-end test (Electron, CI only), whose gone and refused texts are unchanged in their

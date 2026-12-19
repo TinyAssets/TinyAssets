@@ -17,8 +17,10 @@ import { MAX_PAIRINGS } from "../../contract/src/limits";
 import { until } from "../../ci/workerd";
 import { served } from "../../sources/src/served";
 import { ORIGIN } from "../../contract/src/identity";
+import { newSecret, presentedKey } from "../../contract/src/api-key";
 import {
-  appPost, call, type DeviceKey, deviceKey, OPEN, pairPoll, serveFirstPartyDocument, setControl,
+  appPost, call, claimedDevice, type DeviceKey, deviceKey, OPEN, pairPoll, pollBody,
+  serveFirstPartyDocument, setControl,
   signInApp, url,
 } from "./support";
 
@@ -83,7 +85,7 @@ async function paired(app: App, name?: string) {
   expect((await answer(app, asked.user_code, true)).status).toBe(200);
   const claimed = await poll(asked);
   expect(claimed.status).toBe(200);
-  return claimed.json<{ device_key: string; device_id: string; name: string }>();
+  return claimedDevice(claimed, asked.held);
 }
 
 /** The device's socket opened with `key`, from `origin` if any (Chromium's is `null`). */
@@ -146,8 +148,8 @@ describe("a device's pairing", () => {
       .toBe(200);
     const claimed = await poll(asked);
     expect(claimed.status).toBe(200);
-    const device = await claimed.json<{ device_key: string; device_id: string; name: string }>();
-    expect(device.device_key).toMatch(/^ta_key_[0-9a-f]{16}_[A-Za-z0-9_-]{43}$/);
+    const device = await claimedDevice(claimed, asked.held);
+    expect(device.device_id).toMatch(/^[0-9a-f]{16}$/);
     expect(device.name).toBe("Studio Mac");
     expect((await devices(app)).devices).toEqual([expect.objectContaining({
       device_id: device.device_id, name: "Studio Mac", os: "macos", present: false })]);
@@ -159,31 +161,52 @@ describe("a device's pairing", () => {
     expect(api.status).not.toBe(200);
   });
 
-  it("answers a claim whose answer was lost again, to its key's proof alone: the same device, " +
-     "a new secret, the lost one opening nothing, until the device attaches", async () => {
+  it("answers a claim whose answer was lost again, to its key's proof alone: the same device " +
+     "and key, until the device attaches", async () => {
     const app = await signInApp({ owner: owner() });
     const asked = await pair(app);
     expect((await answer(app, asked.user_code, true)).status).toBe(200);
-    const lost = await (await poll(asked))
-      .json<{ device_key: string; device_id: string; name: string }>();
+    const lost = await claimedDevice(await poll(asked), asked.held);
     const retried = await poll(asked);
-    expect(retried.status).toBe(200);
-    const device = await retried.json<{ device_key: string; device_id: string; name: string }>();
-    expect(device).toEqual({ device_key: expect.stringMatching(
-      new RegExp(`^ta_key_${lost.device_id}_[A-Za-z0-9_-]{43}$`)) as string,
-                             device_id: lost.device_id, name: "Studio Mac" });
-    expect(device.device_key).not.toBe(lost.device_key);
+    expect([retried.status, await retried.json()])
+      .toEqual([200, { device_id: lost.device_id, name: "Studio Mac" }]);
     expect((await devices(app)).devices.map((one) => one.device_id)).toEqual([lost.device_id]);
     // Another key's proof is no retry.
     expect((await pairPoll(asked.device_code, await deviceKey())).status).toBe(400);
-    // The lost secret opens nothing; the one answered last attaches, and then nothing is left
-    // to answer again.
-    expect(await refused(await open(lost.device_key))).toBe(DEVICE_CLOSE.unknown[0]);
-    const socket = link(await open(device.device_key));
+    // The key attaches, and then nothing is left to answer again.
+    const socket = link(await open(lost.device_key));
     await until(() => socket.seen.length > 0, "the attached frame");
     expect(await (await poll(asked)).json()).toEqual({ error: PAIR_STATES.expired });
-    const attached = link(await open(device.device_key));
+    const attached = link(await open(lost.device_key));
     await until(() => attached.seen.length > 0, "the attached frame");
+  });
+
+  it("gives a poll's body copied and sent again after its claim no key: the device's secret " +
+     "stays its own, and the copy with another secret's hash is refused", async () => {
+    const app = await signInApp({ owner: owner() });
+    const asked = await pair(app);
+    expect((await answer(app, asked.user_code, true)).status).toBe(200);
+    const body = await pollBody(asked.device_code, asked.held);
+    const device = await claimedDevice(await pairPoll(asked.device_code, null, body),
+                                       asked.held);
+    const entry = async () => (await env.DIRECTORY.get<{ h: string }>(
+      `k:${device.device_id}`, "json"))?.h;
+    expect(await entry()).toBe(asked.held.secret.hash);
+    // The copy is answered as a retry: the device's id and name, never a secret.
+    const copied = await pairPoll(asked.device_code, null, body);
+    expect([copied.status, await copied.json()])
+      .toEqual([200, { device_id: device.device_id, name: "Studio Mac" }]);
+    expect(await entry()).toBe(asked.held.secret.hash);
+    // A secret of the copier's own, its hash beside the copied proof: refused, nothing written.
+    const own = newSecret();
+    const swapped = await pairPoll(asked.device_code, null, JSON.stringify(
+      { ...JSON.parse(body) as object, secret_hash: own.hash }));
+    expect(swapped.status).toBe(400);
+    expect(await entry()).toBe(asked.held.secret.hash);
+    expect(await refused(await open(presentedKey(device.device_id, own.secret))))
+      .toBe(DEVICE_CLOSE.unknown[0]);
+    const socket = link(await open(device.device_key));
+    await until(() => socket.seen.length > 0, "the attached frame");
   });
 
   it("revokes, at its device's cancel, the device a claimed pairing made whose answer was " +
@@ -191,7 +214,7 @@ describe("a device's pairing", () => {
     const app = await signInApp({ owner: owner() });
     const asked = await pair(app);
     expect((await answer(app, asked.user_code, true)).status).toBe(200);
-    const lost = await (await poll(asked)).json<{ device_key: string; device_id: string }>();
+    const lost = await claimedDevice(await poll(asked), asked.held);
     const cancelled = await cancel(asked.device_code);
     expect([cancelled.status, await cancelled.json()]).toEqual([200, {}]);
     expect((await devices(app)).devices).toEqual([]);
@@ -207,7 +230,7 @@ describe("a device's pairing", () => {
     expect(await (await poll(asked)).json()).toEqual({ error: PAIR_STATES.expired });
     const notOne = await call(new Request(url("/device/token"), {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ device_code: `${asked.device_code}x`,
+      body: JSON.stringify({ device_code: `${asked.device_code}x`, secret_hash: "0".repeat(64),
                              proof: await asked.held.sign("not its code") }) }));
     expect(await notOne.json()).toEqual({ error: "invalid_grant" });
     expect((await answer(app, "BBBB-BBBB", true)).status).toBe(404);
@@ -462,7 +485,7 @@ describe("a protected install's helper, through the doors (device-root-install.m
     expect((await answer(app, asked.user_code, true)).status).toBe(200);
     const claimed = await pairPoll(asked.device_code, held);
     expect(claimed.status).toBe(200);
-    const device = await claimed.json<{ device_key: string; device_id: string }>();
+    const device = await claimedDevice(claimed, held);
     const socket = link(await open(device.device_key));
     await until(() => socket.seen.length > 1, "the signin-check frame");
     const epoch = (JSON.parse(socket.seen[1]!) as { epoch: number }).epoch;

@@ -654,11 +654,18 @@ export interface AnswerRequest {
   readonly approve: boolean;
 }
 
-/** A device's poll, through the doors: its device code's hash, and the key the doors made. */
+/**
+ * A device's poll, through the doors: its device code's hash, the id the doors made for its
+ * key, and the hash of the key secret the device made, which the doors write as its key's.
+ */
 export interface ClaimRequest {
   readonly code: string;
   readonly key_id: string;
-  /** Its pairing key's signature over the pairing's code hash (`claimMessage`); none refused. */
+  readonly secret_hash: string;
+  /**
+   * Its pairing key's signature over the pairing's code hash and `secret_hash`
+   * (`claimMessage`); none refused.
+   */
   readonly proof?: string;
 }
 
@@ -763,11 +770,15 @@ function revoke(o: Pick<DevicesDoorNeeds, "notices" | "devices" | "runs" | "link
 
 /** A device code's hash, as the doors hand it from a poll or a cancel. */
 function codeHash(request: unknown): string {
-  const code = (request as { code?: unknown } | null)?.code;
-  if (typeof code !== "string" || !HEX64.test(code)) {
-    throw new Refusal("invalid", "a device code's hash is 64 hex");
+  return hash64((request as { code?: unknown } | null)?.code, "a device code's hash");
+}
+
+/** `value`, the SHA-256 hex it names as `what`; else refused. */
+function hash64(value: unknown, what: string): string {
+  if (typeof value !== "string" || !HEX64.test(value)) {
+    throw new Refusal("invalid", `${what} is 64 hex`);
   }
-  return code;
+  return value;
 }
 
 /** Whether `signed` is the helper key `key`'s over device `device`'s report of `epoch`. */
@@ -827,18 +838,22 @@ export const devicesDoors = Object.freeze({
    */
   async devicePairClaim(o: DevicesDoorNeeds, door: Door<ClaimRequest, "none">):
       Promise<Claimed> {
-    const { key_id: keyId, proof } = (door.request ?? {}) as Partial<ClaimRequest>;
+    const { key_id: keyId, secret_hash: secret, proof } =
+      (door.request ?? {}) as Partial<ClaimRequest>;
     const code = codeHash(door.request);
     const key = deviceId(keyId);
+    const secretHash = hash64(secret, "a device key's secret hash");
     if (o.gone()) {
       return { state: PAIR_STATES.expired };
     }
     // A pairing is claimed only with its key's proof over the pairing's own code hash, so a
-    // process that copied the device code claims nothing, however long its row stands.
-    // Checked before the unit (WebCrypto is async); a bad proof leaves it as it was.
+    // process that copied the device code claims nothing, however long its row stands; and
+    // over the hash of the secret the doors key it with, so a proof copied from a poll, its
+    // claim's or a retry's, keys only a secret its device alone holds. Checked before the unit
+    // (WebCrypto is async); a bad proof leaves it as it was.
     const held = await o.door(() => o.devices.pairingKey(code));
     if (held !== null && !(typeof proof === "string"
-        && await keySigned(held, claimMessage(code), proof))) {
+        && await keySigned(held, claimMessage(code, secretHash), proof))) {
       throw new Refusal("invalid", NOT_DEVICES_CLAIM);
     }
     const claimed = await o.door(() => {

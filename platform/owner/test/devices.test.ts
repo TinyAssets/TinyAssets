@@ -9,14 +9,14 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  claimMessage, DEVICE_REVOKED, DEVICE_SOCKET_URL, LINK_PING_S, PAIR_INTERVAL_S, PAIR_STATES,
+  DEVICE_REVOKED, DEVICE_SOCKET_URL, LINK_PING_S, PAIR_INTERVAL_S, PAIR_STATES,
 } from "../../contract/src/device";
 import { BINDING_HEADER } from "../../contract/src/socket-shape";
 import { randomHex } from "../../contract/src/ids";
 import { MAX_PAIRINGS } from "../../contract/src/limits";
 import { ROW_LIVED, verifyToken } from "../../contract/src/routing-mac";
 import { NOT_DEVICE, NOT_DEVICES_CLAIM, NOT_PAIRING } from "../src/devices";
-import { helper, type Helper } from "./device-support";
+import { claimOf, helper, type Helper, SECRET_HASH } from "./device-support";
 import { rig, type Rig } from "./ledger-support";
 import { clockAt, failure, inFiles } from "./support";
 
@@ -30,9 +30,9 @@ async function asked(r: Rig, held: Helper, name = "Desk") {
   return { ...answer, code: verifyToken(env.ROUTING_KEYRING, "pair", answer.device_code)!.hash };
 }
 
-/** The pairing of `code` polled with `held`'s proof, claiming `key` once approved. */
+/** The pairing of `code` polled with `held`'s claim, claiming `key` once approved. */
 async function poll(r: Rig, held: Helper, code: string, key = randomHex(8)) {
-  return r.stub.devicePairClaim({ code, key_id: key, proof: await held.sign(claimMessage(code)) });
+  return r.stub.devicePairClaim({ code, key_id: key, ...await claimOf(held, code) });
 }
 
 /** A device's pairing claimed in the object: asked, approved in the owner's session, claimed. */
@@ -81,10 +81,9 @@ describe("a device's pairing", () => {
     const { user_code: user, code } = await asked(r, held);
     const other = await helper();
     const copies = async () => {
-      for (const proof of [undefined, await other.sign(claimMessage(code))]) {
+      for (const claim of [{ secret_hash: SECRET_HASH }, await claimOf(other, code)]) {
         expect((await failure(() => r.stub.devicePairClaim({
-          code, key_id: randomHex(8), ...proof === undefined ? {} : { proof } }))).message)
-          .toBe(NOT_DEVICES_CLAIM);
+          code, key_id: randomHex(8), ...claim }))).message).toBe(NOT_DEVICES_CLAIM);
       }
     };
     await copies();
@@ -156,8 +155,8 @@ describe("a device's pairing", () => {
                                                 name: "Desk" });
     expect(await devices(r)).toEqual([device]);
     // Another key's proof is no retry: it claims nothing.
-    const proof = await (await helper()).sign(claimMessage(code));
-    expect((await failure(() => r.stub.devicePairClaim({ code, key_id: randomHex(8), proof })))
+    const other = await claimOf(await helper(), code);
+    expect((await failure(() => r.stub.devicePairClaim({ code, key_id: randomHex(8), ...other })))
       .message).toBe(NOT_DEVICES_CLAIM);
     // The claimed pairing is shown to the owner no more, and takes no slot of a pairing in
     // flight.

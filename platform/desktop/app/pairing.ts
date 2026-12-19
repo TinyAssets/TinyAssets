@@ -51,11 +51,10 @@ import { hostname } from "node:os";
 import { net, shell } from "electron";
 
 import {
-  claimMessage, DEVICE_CANCEL_PATH, DEVICE_TOKEN_PATH, devicePoll, PAIR_STATES,
+  DEVICE_CANCEL_PATH, DEVICE_TOKEN_PATH, deviceClaim, devicePoll, PAIR_STATES,
 } from "../../contract/src/device.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
 import { KEY_NAME_MAX } from "../../contract/src/limits.ts";
-import { heldTokenHash } from "../../contract/src/routing-mac.ts";
 import { DEVICE_OS } from "../install/system.ts";
 import type { InstallState } from "../../contract/src/device.ts";
 import { type Owner, Refused } from "./account.ts";
@@ -143,12 +142,6 @@ async function ended(file: string): Promise<void> {
     throw new Error(`the doors answered its cancel ${answer.status}`);
   }
   await rm(file, { force: true });
-}
-
-function isDevice(value: unknown): value is Omit<Device, "claimed_at"> {
-  const given = value as Partial<Device> | null;
-  return typeof given?.device_key === "string" && typeof given.device_id === "string"
-    && typeof given.name === "string";
 }
 
 /** The pairing a keychain kept from before the protected install, which the next replaces. */
@@ -470,28 +463,29 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   }
 
   /**
-   * The device's poll (`devicePoll`), on Chromium's network, each with `key`'s proof over its
-   * pairing's code hash, until it is answered.
+   * The device's poll (`devicePoll`), on Chromium's network, each its claim's (`deviceClaim`:
+   * its key secret's hash and `key`'s proof over it and its pairing's code hash), until it is
+   * answered.
    */
   async #poll(asked: Asked, key: KeyObject, signal: AbortSignal): Promise<Device> {
     let ok = false;
     let status = 0;
-    const hash = heldTokenHash(asked.device_code);
-    if (hash === null) {
+    const claim = deviceClaim(asked.device_code,
+                              (message) => sign(null, Buffer.from(message), key)
+                                .toString("base64url"));
+    if (claim === null) {
       throw new PairingFailed("TinyAssets answered a pairing code that is not one.");
     }
-    const proof = sign(null, Buffer.from(claimMessage(hash)), key).toString("base64url");
     const body = await devicePoll("this computer's", asked, async () => {
       const answer = await net.fetch(TOKEN_URL, {
-        method: "POST", body: JSON.stringify({ device_code: asked.device_code, proof }),
-        headers: { "Content-Type": "application/json" },
+        method: "POST", body: claim.body, headers: { "Content-Type": "application/json" },
         signal: AbortSignal.any([signal, AbortSignal.timeout(POLL_TIMEOUT_S * 1000)]) });
       ({ ok, status } = answer);
       return await json(answer) ?? {};
     }, signal);
-    if (ok && isDevice(body)) {
-      return { device_key: body.device_key, device_id: body.device_id, name: body.name,
-               claimed_at: Date.now() };
+    const device = ok ? claim.paired(body) : null;
+    if (device !== null) {
+      return { ...device, claimed_at: Date.now() };
     }
     const error = body["error"];
     throw new PairingFailed(refused(typeof error === "string" ? error : `status ${status}`));

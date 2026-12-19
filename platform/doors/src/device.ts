@@ -8,21 +8,23 @@
  *   a device code, a user code, where the owner answers it (`verification_uri`, and the same
  *   with the code, `verification_uri_complete`) and `interval`. The owner approves or denies it
  *   in the app, in their own session (`devices/answer`), and may withdraw it until it is
- *   claimed. The device polls `DEVICE_TOKEN_PATH` with `{ device_code, proof }`, its key's
- *   signature over the code's hash: the code's MAC is verified here before any object is
- *   reached (a `pair` routing-MAC token), a fresh key is made, and the object's
- *   `devicePairClaim` answers RFC 8628's `authorization_pending`, `slow_down`, `access_denied`
- *   or `expired_token` (the pairing gone; each a `400`, as RFC 8628 §3.5 answers them), or the
- *   device it now is: then the key's directory entry is written, and the key is answered
- *   once, as an API key's is (`api-keys.ts`). A claim whose answer was lost is answered again
- *   when its device polls again with the same proof: the same device, its id the key's, with
- *   this poll's secret, its entry written again, so the lost secret opens nothing
- *   (`untangle-2026-11/pairing-claim-retry.md`). A code that does not verify is
- *   `invalid_grant` (RFC 6749 §5.2). A device that gives its pairing up POSTs
+ *   claimed. The device polls `DEVICE_TOKEN_PATH` with `{ device_code, secret_hash, proof }`:
+ *   the hash of a key secret it made and holds alone, and its key's signature over the code's
+ *   hash and that hash (`contract/src/device.ts` `deviceClaim`). The code's MAC is verified
+ *   here before any object is reached (a `pair` routing-MAC token), a fresh key id is offered,
+ *   and the object's `devicePairClaim` answers RFC 8628's `authorization_pending`,
+ *   `slow_down`, `access_denied` or `expired_token` (the pairing gone; each a `400`, as RFC
+ *   8628 §3.5 answers them), or the device it now is: then the key's directory entry is
+ *   written with the device's secret hash, and the device's id answered, its key that id's
+ *   with its own secret. No secret of a device's key crosses the doors, so a poll's body copied
+ *   and sent again claims only a key it cannot present. A claim whose answer was lost is
+ *   answered again when its device polls again: the same device, its entry written again
+ *   with the same hash (`untangle-2026-11/pairing-claim-retry.md`). A code that does not verify
+ *   is `invalid_grant` (RFC 6749 §5.2). A device that gives its pairing up POSTs
  *   `{ device_code }` to `DEVICE_CANCEL_PATH`, and the object's `devicePairCancel` ends it:
  *   answered `200` whether or not it stood, as RFC 7009 §2.2 answers a revocation; a device a
- *   claimed one made, which its device never got the key of, is revoked with it, and its key's
- *   directory entry deleted here.
+ *   claimed one made, which its device never kept, is revoked with it, and its key's directory
+ *   entry deleted here.
  * - **The link.** `GET DEVICE_PATH`, a WebSocket upgrade whose bearer is the device's key,
  *   checked as an API key is (`verifiedKey`), forwarded by the binder to the object's
  *   `fetch` (`deviceSocketRequest`). A WebSocket client reads no refused handshake's status
@@ -50,9 +52,8 @@ import {
   DEVICE_CANCEL_PATH, DEVICE_CLOSE, DEVICE_REPORT_MAX, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH,
   REPORT_SIGNATURE_HEADER,
 } from "../../contract/src/device";
-import { newKey, presentedKey } from "../../contract/src/api-key";
 import { keyed } from "../../contract/src/checks";
-import { HEX16 } from "../../contract/src/ids";
+import { HEX16, HEX64, randomHex } from "../../contract/src/ids";
 import { sha256Hex } from "../../contract/src/digest";
 import { ORIGIN } from "../../contract/src/identity";
 import type { JsonBody } from "../../contract/src/owner";
@@ -155,11 +156,18 @@ async function deviceBody(request: Request, fields: readonly string[]):
   return body instanceof Response || !keyed(body, fields) ? oauthError("invalid_request") : body;
 }
 
-/** A device's poll of its pairing, with its device code and its key's proof (`claimMessage`). */
+/**
+ * A device's poll of its pairing, with its device code, the hash of the key secret it made,
+ * and its key's proof over both (`claimMessage`).
+ */
 async function poll(request: Request, env: DoorsEnv): Promise<Response> {
-  const body = await deviceBody(request, ["device_code", "proof"]);
+  const body = await deviceBody(request, ["device_code", "proof", "secret_hash"]);
   if (body instanceof Response) {
     return body;
+  }
+  const secretHash = body["secret_hash"];
+  if (typeof secretHash !== "string" || !HEX64.test(secretHash)) {
+    return oauthError("invalid_request");
   }
   const code = pairCode(env, body["device_code"]);
   if (code === null) {
@@ -167,21 +175,22 @@ async function poll(request: Request, env: DoorsEnv): Promise<Response> {
   }
   try {
     await ownerRead(env, code.owner);
-    const key = newKey();
-    const claimed = await code.claim({ key_id: key.keyId, proof: body["proof"] });
+    const claimed = await code.claim({ key_id: randomHex(8), secret_hash: secretHash,
+                                       proof: body["proof"] });
     if (claimed.state !== "paired") {
       return oauthError(claimed.state);
     }
-    // The device's id is this poll's key's, or, on a retry, the one its first claim made:
-    // either way this poll's secret is now that key's.
+    // The device's id is the one this poll offered, or, on a retry, the one its first claim
+    // made; its key's secret is the device's own, which its proof bound to this hash.
     const device = claimed.device_id!;
-    await putKey(env, device, { o: code.owner, h: key.hash, c: Math.floor(Date.now() / 1000) });
+    await putKey(env, device, { o: code.owner, h: secretHash,
+                                c: Math.floor(Date.now() / 1000) });
     // The device it replaced is revoked at the object: its key opens nothing from here on.
     if (claimed.replaced !== undefined) {
       await deleteKey(env, claimed.replaced);
     }
-    return Response.json({ device_key: presentedKey(device, key.secret), device_id: device,
-                           name: claimed.name }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ device_id: device, name: claimed.name },
+                         { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const refusal = refusalOf(error);
     if (refusal !== null) {

@@ -7,7 +7,7 @@
  *   (`<state>/identity.pem`, 0600), its public half and its fingerprint answered in `status`,
  *   the fingerprint also in a root-owned file anyone can read (`<state>/helper.fingerprint`).
  *   The app's pairing names it; the helper claims the pairing itself with its proof
- *   (`claimMessage`), and signs each report it sends
+ *   (`deviceClaim`), and signs each report it sends
  *   (`reportMessage`), so the owner trusts `install` and `parent_tier` from it alone, never
  *   from a key some earlier process of the user's could have copied.
  * - **It holds each user's device key**, claimed by itself, in a root-only file under its
@@ -57,14 +57,13 @@ import { join } from "node:path";
 import type { Duplex } from "node:stream";
 
 import {
-  claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, devicePoll, helperFingerprint,
+  DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, deviceClaim, devicePoll, helperFingerprint,
   grantedFolders, type InstallState, REPORT_SIGNATURE_HEADER, reportMessage, runCount,
   runsAtOnce,
 } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, egressDoor } from "../../contract/src/egress.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
-import { heldTokenHash } from "../../contract/src/routing-mac.ts";
 import { type Served, served, servedRecord } from "../../sources/src/served.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
 
@@ -469,15 +468,15 @@ export class Helper {
    * comes: a pairing claimed by then is this computer's, not lost.
    */
   async #claim(user: User, ask: Ask): Promise<Record<string, unknown>> {
-    const code = typeof ask.device_code === "string" ? ask.device_code : "";
-    const hash = heldTokenHash(code);
-    if (hash === null) {
+    const made = deviceClaim(typeof ask.device_code === "string" ? ask.device_code : "",
+                             (message) => this.#sign(message));
+    if (made === null) {
       return { ok: false, said: "a claim names its pairing's device code" };
     }
     user.claim?.abort();
     const claim = new AbortController();
     user.claim = claim;
-    const body = JSON.stringify({ device_code: code, proof: this.#sign(claimMessage(hash)) });
+    const body = made.body;
     let answer: Record<string, unknown>;
     try {
       answer = await devicePoll(`user ${user.account.uid}'s`, ask, async () => {
@@ -493,9 +492,10 @@ export class Helper {
         user.claim = null;
       }
     }
-    const { device_key: key, device_id: id, name, error } = answer;
-    if (typeof key === "string" && typeof id === "string" && typeof name === "string") {
-      const device = { device_key: key, device_id: id, name, claimed_at: Date.now() };
+    const paired = made.paired(answer);
+    if (paired !== null) {
+      const { device_id: id, name } = paired;
+      const device = { ...paired, claimed_at: Date.now() };
       this.#keep(user.account, device);
       if (user.session !== null) {
         void this.#stop(user);
@@ -504,6 +504,7 @@ export class Helper {
       return { ok: true, paired: { device_id: id, name, claimed_at: device.claimed_at } };
     }
     // The doors' own word, which the app says as it says its own poll's (`pairing.ts`).
+    const { error } = answer;
     return typeof error === "string" ? { ok: false, error }
       : { ok: false, said: "the claim was refused" };
   }
