@@ -14,6 +14,7 @@ import { env } from "cloudflare:workers";
 import { MADE_TABLES, sqlIn } from "../../ci/workerd";
 import { GENERATION_SIZES } from "../src/backup";
 import { ChangeLog } from "../src/changelog";
+import { Deadline } from "../src/clock";
 import { chunkLine, type Cursor, decodeCursor, exported, readPage } from "../src/export";
 import type { Files } from "../src/files";
 import type { WriteGate } from "../src/gate";
@@ -232,7 +233,7 @@ export function generate(stub: DurableObjectStub<OwnerDO>, harness: Harness = {}
     for (let pass = 0; pass < 40; pass++) {
       const backups = lane();
       const now = Date.now() / 1000;
-      await backups.run(now, now + (harness.onePass === true ? 0 : 60));
+      await backups.run(now, Deadline.afterMs(harness.onePass === true ? 0 : 60_000));
       // After a give-up, carry out the sweep while it is due.
       const at = Date.now() / 1000;
       if (harness.onePass === true || backups.finished(gen)

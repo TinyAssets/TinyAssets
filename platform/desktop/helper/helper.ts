@@ -469,7 +469,7 @@ export class Helper {
    * comes: a pairing claimed by then is kept here, and the app, which waits for this answer
    * after its cancel, drops it in Unpair's order reversed, this helper forgetting it before
    * the owner revokes it, so its link never says it was removed (`pairing.ts`
-   * `#claimCancelled`).
+   * `#dropped`).
    */
   async #claim(user: User, ask: Ask): Promise<Record<string, unknown>> {
     const made = deviceClaim(typeof ask.device_code === "string" ? ask.device_code : "",

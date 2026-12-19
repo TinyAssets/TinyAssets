@@ -21,7 +21,7 @@ import { INLINE_BYTES, PLACE_BYTES } from "../../contract/src/limits";
 import { AGENT_FILES, agentPath } from "../../contract/src/agent-definition";
 import { carried, NEWER } from "../src/starter-package";
 import { LANE_PASS_S, SCHEDULE } from "../src/schedule";
-import { clock } from "../src/clock";
+import { clock, Deadline } from "../src/clock";
 import type { ChunkStore } from "../../contract/src/files";
 import type { FileSettings } from "../../contract/src/policy-document";
 import type { GateControl } from "../../ci/gate";
@@ -44,8 +44,8 @@ export const EVERY_SIGNIN_RECORD = signinRecord();
 export { OPEN_RECORD, openRecord, TIERS };
 
 /** A lane pass's end as the schedule hands it (`Lane.run`'s `until`): `LANE_PASS_S` on. */
-export function passEnd(): number {
-  return clock() + LANE_PASS_S;
+export function passEnd(): Deadline {
+  return Deadline.afterMs(LANE_PASS_S * 1000);
 }
 
 /**
