@@ -284,8 +284,10 @@ export interface RingRequest {
   readonly event_id: string;
 }
 
+/** A wake's own id at most, which the owner's object mints (`wakes.ts`, `wake_id`). */
+const EVENT_ID_CHARS = 128;
 /** A wake's own id, as a ring sends it (`webhook-id`). */
-export const EVENT_ID = /^[A-Za-z0-9_-]{1,128}$/;
+export const EVENT_ID = new RegExp(`^[A-Za-z0-9_-]{1,${EVENT_ID_CHARS}}$`);
 
 /**
  * A ring's request, checked (`invalid_request`): text headers, none of them the auth's,

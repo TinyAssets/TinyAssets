@@ -967,13 +967,17 @@ export const REMEMBERED_NAME_BYTES = 256 * 1024;
  */
 export const NAME_ENTRY_BYTES = 160;
 
+/** V8's shortest sliced string (`SlicedString::kMinLength`, `src/objects/string.h`). */
+const SLICED_LEAST = 13;
+
 /**
- * `text` as a string of its own. A slice of 13 characters or more is V8's sliced string,
- * which keeps the whole string it was cut from alive: a name cut from a path would hold the
- * path (up to about 8 KiB) where its own characters are counted. Under 13, a slice is a copy.
+ * `text` as a string of its own. A slice of `SLICED_LEAST` characters or more is V8's sliced
+ * string, which keeps the whole string it was cut from alive: a name cut from a path would
+ * hold the path (up to about 8 KiB) where its own characters are counted. A shorter slice is
+ * a copy.
  */
 function own(text: string): string {
-  return text.length < 13 ? text : JSON.parse(JSON.stringify(text)) as string;
+  return text.length < SLICED_LEAST ? text : JSON.parse(JSON.stringify(text)) as string;
 }
 
 /**

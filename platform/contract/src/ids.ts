@@ -20,11 +20,17 @@ export const SCHEDULE_ID = /^sch_[0-9a-f]{32}$/;
 export const SIGNIN_ID = /^si_[0-9a-f]{32}$/;
 /** A model connection: `c` and 24 hex. */
 export const CONNECTION_ID = /^c[0-9a-f]{24}$/;
-/** A doorbell subscription: `sub_` and 32 hex of a SHA-256, derived by the server, never sent. */
-export const SUBSCRIPTION_ID = /^sub_[0-9a-f]{32}$/;
+/** A doorbell subscription's hex: the head of a SHA-256's (`wake-kinds.ts` `subscriptionId`). */
+export const SUBSCRIPTION_HEX = 32;
+/** A doorbell subscription: `sub_` and its hex, derived by the server, never sent. */
+export const SUBSCRIPTION_ID = new RegExp(`^sub_[0-9a-f]{${SUBSCRIPTION_HEX}}$`);
+/** A shared inbound app's id, in an `i:` route: the platform's own app list names it. */
+export const INBOUND_APP_CHARS = 32;
+const CAPABILITY_ROUTE = "h:[0-9a-f]{64}";
+const APP_ROUTE = `i:(?=[a-z0-9_]{1,${INBOUND_APP_CHARS}}:)[a-z][a-z0-9_]*:` +
+  "(?:workspace|enterprise):[0-9a-f]{64}";
 /** An inbound binding's directory route: a capability URL's (`h:`) or a shared app's (`i:`). */
-export const INBOUND_ROUTE =
-  /^(?:h:[0-9a-f]{64}|i:[a-z][a-z0-9_]{0,31}:(?:workspace|enterprise):[0-9a-f]{64})$/;
+export const INBOUND_ROUTE = new RegExp(`^(?:${CAPABILITY_ROUTE}|${APP_ROUTE})$`);
 /**
  * The directory's record of an owner: `o:` and the owner's name (`doors/src/directory.ts`),
  * which the deploy kit's key rotation lists to reach every owner (`deploy/operator.ts`).

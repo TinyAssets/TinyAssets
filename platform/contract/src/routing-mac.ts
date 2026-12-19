@@ -45,7 +45,7 @@ import {
   blobMax, type Domain, openBlob, parseRing, type Ring, sealBlob,
 } from "./envelope.ts";
 import { AUTHORITY } from "./ids.ts";
-import { principal, utf8Text } from "./text.ts";
+import { principal, PRINCIPAL_CHARS, utf8Text } from "./text.ts";
 
 /**
  * The expiry of a token with none of its own: a lease's egress or sync token, live while its
@@ -62,9 +62,22 @@ export const ROUTING_KEYRING = "ROUTING_KEYRING";
  */
 export type TokenKind = "egress" | "sync" | "socket" | "pair";
 
+/**
+ * A token's routing part at its widest: the owner's principal, at most `PRINCIPAL_CHARS` code
+ * points of up to 4 UTF-8 bytes each, in base64url: 4 characters for each 3 bytes begun.
+ */
+const ROUTING_BYTES = 4 * PRINCIPAL_CHARS;
+const ROUTING_CHARS = 4 * (ROUTING_BYTES + 2 - (ROUTING_BYTES + 2) % 3) / 3;
+/**
+ * A token's expiry, but `ROW_LIVED`: whole Unix seconds, of 10 digits (from 2001) or 11, as
+ * `mintToken` holds it; the MAC covers it, so a token read back holds what was minted.
+ */
+const EXPIRY_DIGITS_LEAST = 10;
+const EXPIRY_DIGITS_MOST = 11;
 /** A token's parts; its kid is one only when the ring holds it (`verifyToken`). */
-const TOKEN =
-  /^([A-Za-z0-9_-]{1,2732})\.(0|[1-9][0-9]{9,10})\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{43})$/;
+const ROUTING = `([A-Za-z0-9_-]{1,${ROUTING_CHARS}})`;
+const MAC = "([A-Za-z0-9_-]{43})";
+const TOKEN = new RegExp(`^${ROUTING}\\.(0|[1-9][0-9]*)\\.${MAC}\\.([A-Za-z0-9_-]+)\\.${MAC}$`);
 const DOMAIN = "ta-sandbox-token-v3";
 
 /** The routing ring, or a loud failure: a Worker deployed without its secret. */
@@ -105,7 +118,9 @@ export function heldTokenHash(token: string): string | null {
 export function mintToken(keyring: unknown, kind: TokenKind, owner: string, expires: number):
     { readonly token: string; readonly hash: string } {
   const ring = routingRing(keyring);
-  if (!Number.isSafeInteger(expires) || !/^(0|[1-9][0-9]{9,10})$/.test(String(expires))
+  const digits = String(expires).length;
+  if (!Number.isSafeInteger(expires) || (expires !== ROW_LIVED && (expires < 0
+      || digits < EXPIRY_DIGITS_LEAST || digits > EXPIRY_DIGITS_MOST))
       || (expires === ROW_LIVED && kind === "socket")) {
     throw new Error("a token's expiry is whole Unix seconds, or its row's");
   }

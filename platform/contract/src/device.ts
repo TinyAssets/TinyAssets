@@ -200,7 +200,7 @@ export function newUserCode(): string {
  * group it dropped (RFC 8628 §6.1), exactly `USER_CODE_LENGTH` of the alphabet.
  */
 export function userCodeOf(typed: unknown): string | null {
-  if (typeof typed !== "string" || typed.length > 32) {
+  if (typeof typed !== "string") {
     return null;
   }
   const code = typed.toUpperCase().replace(/[\s-]/g, "");
@@ -208,9 +208,10 @@ export function userCodeOf(typed: unknown): string | null {
     ? code : null;
 }
 
-/** A user code as shown: two groups of four (`WDJB-MJHT`). */
+/** A user code as shown: its two halves (`WDJB-MJHT`). */
 export function shownUserCode(code: string): string {
-  return `${code.slice(0, 4)}-${code.slice(4)}`;
+  const half = USER_CODE_LENGTH / 2;
+  return `${code.slice(0, half)}-${code.slice(half)}`;
 }
 
 // -- The commands down the link, and the device's report up (`untangle-2026-11/device-run.md`)
@@ -367,6 +368,8 @@ export function helperFingerprintFile(os: string): string | null {
 
 /** RFC 4648's base32 alphabet: no 0, 1, 8 or 9, so none reads as a letter. */
 const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+/** A fingerprint's bytes of the digest: 80 bits, 16 base32 characters. */
+const FINGERPRINT_BYTES = 10;
 
 /**
  * A helper key's fingerprint, the one way an owner tells the helper's pairing from a forged one
@@ -383,7 +386,7 @@ export function helperFingerprint(key: string): string | null {
   let bits = 0;
   let held = 0;
   let out = "";
-  for (const byte of sha256(raw).subarray(0, 10)) {
+  for (const byte of sha256(raw).subarray(0, FINGERPRINT_BYTES)) {
     held = (held << 8) | byte;
     bits += 8;
     while (bits >= 5) {

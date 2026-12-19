@@ -74,8 +74,10 @@ Not listed, since none refuses or truncates what a user does:
 - **price**: a vendor's price figures the gateway reserves and settles by (a service
   tier's multiple of the standard rate): an owner's spend caps bound the spend;
 - **operator**: bounds on the platform's own records and pins, which no user writes (the
-  maintenance gate's canary owners, the pinned engine packages, the catalog's source records'
-  CLI templates, the import's staged objects). An owner writes source records of their own, but
+  maintenance gate's canary owners and its pages, the pinned engine packages, the catalog's
+  source records' CLI templates, the import's staged objects and runs, the acts and doors
+  tables, the apps and wake kinds files, the inbound apps, the operator's messages, the sign-in
+  upstream's client). An owner writes source records of their own, but
   `ownerRecord` refuses any that runs a CLI (it is a declared endpoint alone), so a template
   bound (`TEMPLATE_MAX`) refuses nothing an owner's record could hold, and nor does a bound on
   a field only the platform's records carry (`catalog.ts` `PLATFORM_ONLY`, `VENDOR_KEYS`: a
@@ -355,7 +357,7 @@ until it is a constant, tied here or listed as no cap, or its file is on such an
 | `owner/src/grants.ts` `GRANT_LIMITS.maxOwnerClients` | <!--GRANT_LIMITS.maxOwnerClients-->1,000 | clients the owner set a grant for | the 1,001st grant refused | technical ceiling | As above. Share: as above; each an owner-set grant, a thousand far past the clients and keys one owner sets. It bounds their sandboxes' sign-ins too (`client_signins`, guard term of that name): one row a client and engine whose record signs in, a revoke taking a client's, so never more than this times those engines and no report refused. |
 | `owner/src/grants.ts` `GRANT_LIMITS.maxScopesBytes` | <!--GRANT_LIMITS.maxScopesBytes SCOPES_JSON_MAX-->65,536 bytes | a grant's scopes as JSON | a larger grant refused | technical ceiling | The 10 GB, inside `outside_clients`; the schema's own check on the column. |
 | `contract/src/limits.ts` `MAX_KEYS` | <!--MAX_KEYS-->1,000 | live API keys an owner holds, counted in the mint's own unit (slice L's key store) | a 1,001st refused | technical ceiling | Each key's grant is an owner-set client: `maxOwnerClients`, held equal by a test. Guard term `owner_keys`, its rows bounded by the grants'. |
-| names and ids a caller gives (`contract/src/text.ts`: a collection, row or writer name 256 characters; a scope field 512; a display name 80; a history op 32; a lease holder 128; a connection's name 128; a model's id and name 200, `contract/src/model-record.ts` `NAME_UNITS`; an API key's name 80, `contract/src/limits.ts` `KEY_NAME_MAX`; an engine's or a source's id 64, `contract/src/text.ts` `SOURCE_ID_CHARS`) | as listed: (`text.ts`'s own checks 256, 512, 80, 32, 128 and 128) <!--NAME_UNITS-->200, <!--KEY_NAME_MAX-->80 and <!--SOURCE_ID_CHARS-->64 characters | each name | a longer name refused | technical ceiling | The 10 GB: the guard costs every row at its validator's widest name. |
+| names and ids a caller gives (`contract/src/text.ts`: a collection, row or writer name `NAME_CHARS`, an owner's or a caller's principal `PRINCIPAL_CHARS`, an agent's id `AGENT_ID_CHARS`, an engine's or a source's id `SOURCE_ID_CHARS`; the owner's own checks: a scope field 512; a display name 80; a history op 32; a lease holder 128; a connection's name 128; a model's id and name, `contract/src/model-record.ts` `NAME_UNITS`; an API key's name, `contract/src/limits.ts` `KEY_NAME_MAX`) | as listed: <!--NAME_CHARS-->256, <!--PRINCIPAL_CHARS-->512, <!--AGENT_ID_CHARS-->128 and <!--SOURCE_ID_CHARS-->64 characters; (the owner's checks 512, 80, 32, 128 and 128) <!--NAME_UNITS-->200 and <!--KEY_NAME_MAX-->80 characters | each name | a longer name refused | technical ceiling | The 10 GB: the guard costs every row at its validator's widest name. |
 | `owner/src/sessions.ts` `SESSION_LIMITS.maxSessions` | <!--SESSION_LIMITS.maxSessions-->64 | signed-in devices at once | the oldest session closed | technical ceiling | The 10 GB, each session a row the guard costs. Share: the newest kept, 0.1 MB: a session a signed-in device, far past one owner's devices. |
 | `contract/src/limits.ts` `SESSION_TTL_S`, the session's life | <!--SESSION_TTL_S-->8 hours | the owner's protected session | the owner signs in again for a widening | technical ceiling | A credential's life: NIST SP 800-63B's reauthentication at AAL2, at most 12 hours. The cookie's `Max-Age`. |
 | `owner/src/sessions.ts` `SESSION_LIMITS.signInMaxAgeS`; `contract/src/signin.ts` `SIGN_IN_MAX_AGE_S`: freshness | <!--SESSION_LIMITS.signInMaxAgeS SIGN_IN_MAX_AGE_S-->600 s | how fresh a sign-in must be to open a session, or to give consent (`doors/src/authorize.ts` takes a consent's upstream sign-in, forced fresh by `max_age=0`, only within it) | the owner signs in again | technical ceiling | S30: a widening needs a sign-in the owner just made. |
@@ -376,7 +378,7 @@ until it is a constant, tied here or listed as no cap, or its file is on such an
 | `owner/src/egress.ts` `EGRESS_LIMITS.receiptsKept`, `EGRESS_LIMITS.refusalsKept` | <!--EGRESS_LIMITS.receiptsKept-->2,000 settled, <!--EGRESS_LIMITS.refusalsKept-->500 refused | egress receipts kept | the oldest let go, never an open call's | technical ceiling | Inside `egress_reservations`. A settled call's charge is on the run and in the spending counters, so letting its receipt go refunds nothing; refusals keep their own count, so they cannot displace settled calls. Share: the newest kept, inside `egress_reservations`' 89.4 MB with the open calls (`EGRESS_LIMITS.open`). |
 | `owner/src/egress.ts` `MIN_OUTPUT` | <!--MIN_OUTPUT-->1,024 tokens | a sandbox call's least output | refused when a cap leaves less | technical ceiling | Only when a cap binds; provider thinking budgets start at 1,024. |
 | `contract/src/limits.ts` `EGRESS_PATH_MAX` | <!--EGRESS_PATH_MAX-->2,048 characters | a sandbox request's path and query | a longer path refused | technical ceiling | The 10 GB: each egress row keeps its path, costed at it in `egress_reservations`. |
-| `contract/src/policy-document.ts` `HOST_MAX`, `contract/src/wake-records.ts` `HOST_MAX`: a host | <!--HOST_MAX-->253 characters | an egress destination's host, and a wake callback's | a longer host refused | technical ceiling | DNS's own bound (RFC 1035). |
+| `contract/src/policy-document.ts` `HOST_MAX`, `contract/src/wake-records.ts` `HOST_MAX`: a host; `contract/src/limits.ts` `DNS_LABEL_MAX`: each label of it (the egress scope's label pattern) | <!--HOST_MAX-->253 characters, a label <!--DNS_LABEL_MAX-->63 | an egress destination's host, and a wake callback's | a longer host or label refused | technical ceiling | DNS's own bounds (RFC 1035; a label's, §2.3.4: "labels 63 octets or less"). |
 | `contract/src/limits.ts` `EGRESS_BODY_MAX` | <!--EGRESS_BODY_MAX-->16 MiB | one sandbox model request's body | refused `egress_too_large` | technical ceiling | The egress door streams the body and holds none of it; the gateway, which parses a metered call once, weighs it by its bytes and its tokens in its pool's slots (`gateway/src/held.ts`), so an ASCII body of 16 MiB fits and one with a non-ASCII character fits to 15 MiB. One ceiling for the egress door, the API and the owner surface (`network.ts`). Providers take more (Anthropic's Messages API, 128 MB), past what one pool holds. |
 | `gateway/src/forward.ts` `EGRESS_BODY_MAX`: a metered call's declared length | <!--EGRESS_BODY_MAX-->16 MiB | a metered call's declared length | refused `invalid_request` | technical ceiling | `EGRESS_BODY_MAX` itself; within it each call is weighed (below). |
 | `gateway/src/held.ts` `GATEWAY_POOL_SLOTS` | <!--GATEWAY_POOL_SLOTS-->16 slots of 4 MiB | what the gateway's metered calls hold at once | a call waits its turn (owners round-robin), `busy` past the pool's wait | technical ceiling | 64 MiB beside the gateway's 12 MiB idle set, within the isolate's 128 MB (egress shape research §2). |
@@ -438,7 +440,7 @@ until it is a constant, tied here or listed as no cap, or its file is on such an
 | `doors/src/{api,app}.ts` `EGRESS_BODY_MAX`: a request body | <!--EGRESS_BODY_MAX-->16 MiB | an `/api/tools/*` or owner-surface request body | refused `413` | technical ceiling | `EGRESS_BODY_MAX` itself. Streaming is not taken: a tool call's arguments are parsed whole as JSON at the door. |
 | `gateway/src/oauth.ts` `ANSWER_MAX`, a token answer | <!--ANSWER_MAX-->64 KiB | a provider's token endpoint answer | the connect fails | technical ceiling | It must fit the sealed blob it becomes (`BLOB_MAX`). |
 | `gateway/src/forward.ts` `LISTING_ANSWER_MAX` | <!--LISTING_ANSWER_MAX-->4 MiB | a vendor's model listing, as read | the listing fails, the models kept as read | technical ceiling | The gateway isolate's 128 MB holds it whole to check it; OpenRouter's 477 models were about 0.9 MB on 2026-11-23, with room for it to grow. |
-| `contract/src/egress-scope.ts` `SECRET_MAX`, `ENDPOINTS_MAX`, `PATHS_MAX`, `MODELS_MAX`, `URL_MAX`, `SCOPE_MAX`, `APIS_MAX`, `PATH_MAX`, `NO_CREDIT_MAX` | <!--SECRET_MAX-->16 KiB secret; <!--ENDPOINTS_MAX-->16 endpoints of <!--PATHS_MAX-->64 paths; <!--MODELS_MAX-->64 declared models; <!--URL_MAX-->2,048-character URLs; a <!--SCOPE_MAX-->4,096-character granted scope; <!--APIS_MAX-->8 APIs, <!--PATH_MAX-->8 keys to a reset and <!--NO_CREDIT_MAX-->8 no-credit tests a source | a pasted credential, its declared endpoints and its source's record | a larger record refused at seal | technical ceiling | Inside the 64 KiB sealed blob (`contract/src/limits.ts` `CONNECTION_BLOB_MAX`, which `keyring.ts` seals within). |
+| `contract/src/egress-scope.ts` `SECRET_MAX`, `ENDPOINTS_MAX`, `PATHS_MAX`, `MODELS_MAX`, `URL_MAX`, `SCOPE_MAX`, `APIS_MAX`, `PATH_MAX`, `NO_CREDIT_MAX`, `ID_CHARS`, `HEADER_CHARS`, `SCHEME_CHARS`, `API_PATH_MAX`, `CLIENT_ID_MAX`, `KEY_MAX`, `FIELD_KEYS_MAX` | <!--SECRET_MAX-->16 KiB secret; <!--ENDPOINTS_MAX-->16 endpoints of <!--PATHS_MAX-->64 paths; <!--MODELS_MAX-->64 declared models; <!--URL_MAX-->2,048-character URLs; a <!--SCOPE_MAX-->4,096-character granted scope; <!--APIS_MAX-->8 APIs, <!--PATH_MAX-->8 keys to a reset and <!--NO_CREDIT_MAX-->8 no-credit tests a source; a provider's or an API's id <!--ID_CHARS-->64 characters, a header's name <!--HEADER_CHARS-->64, an auth scheme <!--SCHEME_CHARS-->32, an endpoint's or a metered call's path <!--API_PATH_MAX-->512, an OAuth client's id <!--CLIENT_ID_MAX-->512, a path's key <!--KEY_MAX-->64, and <!--FIELD_KEYS_MAX-->4 keys to a metered call's model or output field | a pasted credential, its declared endpoints and its source's record | a larger record refused at seal | technical ceiling | Inside the 64 KiB sealed blob (`contract/src/limits.ts` `CONNECTION_BLOB_MAX`, which `keyring.ts` seals within). |
 | `contract/src/codemode.ts` `CODEMODE_INTERRUPT_BUDGET` | <!--CODEMODE_INTERRUPT_BUDGET-->50,000 polls (about 5 s of computing) | a script's total compute in one execution, one count pi-codemode never resets at a tool call | a compute-bound script ends `timeout`, its message the limit and what to do (`CODE_COMPUTE_LIMIT`) | technical ceiling | A script that computes holds no clock (no timers, `Date.now()` stands still: pi-codemode's README, "Limits on Cloudflare", 1.4.0), so this alone ends a loop that never calls a tool, and it must end it before its caller stops waiting (waiting on a tool call spends no poll, handling one about 1/200 to 1/500 of one, measured in workerd, so a long script of tool calls is not cut by it): 60 s, the MCP SDK's and pi's default and claude.ai's (`untangle-2026-11/stage-batch-3.md`). pi measured 100,000 polls at about 10 s of a tight loop on Cloudflare; workerd here took 46 s. So about 5 s on Cloudflare and 23 s at the slowest rate seen, both well within 60 s, and far under the codemode Worker's `cpu_ms` (300 s), whose reach resets the object instead of failing one script. The codemode Worker caps every request at it and the owner asks for it. H2's probe 1 measures it live, before code mode turns on (`tasks.md` §5). |
 | `contract/src/codemode.ts` `CODEMODE_MEMORY_BYTES` | <!--CODEMODE_MEMORY_BYTES-->32 MiB | a script's VM memory | a script past it fails inside itself, its message the cap and what to do instead (`CODE_VM_LIMIT`, after the VM's own "out of memory") | technical ceiling | The isolate's 128 MB (Workers limits), which every VM Cloudflare places in it shares: a VM past its own cap fails alone, where the isolate past its 128 MB would fail every VM in it. A quarter of the isolate, pi-codemode's own default; how many objects of one class an isolate runs at once is not documented, so H2's probe 6 holds eight scripts at the cap at once, twice what one isolate fits, before code mode turns on. |
 | control record `sandbox_runtime_ceiling_s` (`contract/src/control.ts`; `deploy/control.json` `sandbox_runtime_ceiling_s`, the dark record's) | the E2B plan's: Hobby <!--sandbox_runtime_ceiling_s-->3,600 s, Pro 86,400 s; the dark record (`deploy/control.json`) Hobby's | how long one sandbox runs at a stretch | nothing ends: its runs are renewed (paused and resumed with their memory) at a quiet moment before it | vendor limit | E2B's continuous runtime per plan (docs.e2b.dev, sandbox lifetime), which a pause resets (probed, `sandbox-probe.md`); edited in the record with no deploy. The dark record holds the lowest plan's, which holds on any plan; E2B's team API key reads no plan limit (its limits endpoint takes a dashboard or admin token), so a larger plan's is the founder's edit. |
@@ -627,22 +629,33 @@ added later too, so a record is listed by name only where every field it may hol
 
 | File | Not caps | Kind |
 |---|---|---|
+| `contract/src/acts.ts` | `TABLE_NAME_CHARS` | operator |
 | `contract/src/api-rules.ts` | `RESPONSES.tier`, `RESPONSES.served` | price |
 | `contract/src/apps.ts` | `LOGGED_REDIRECTS`, `LOGGED_CHARS` | shown |
 | `contract/src/apps.ts` | `APP_TEXT_MAX`, `APP_URL_MAX`, `APP_NAME_MAX` | operator |
+| `contract/src/apps.ts` | `APP_ID_CHARS`, `MATCH_NAME_CHARS` | operator |
+| `contract/src/canary.ts` | `PUSHOVER_TITLE_MAX`, `PUSHOVER_MESSAGE_MAX` | operator |
 | `contract/src/codemode.ts` | `CLOUDFLARE_POLLS_PER_S` | derived |
 | `contract/src/codemode.ts` | `EXECUTION_NAME_MAX` | layout |
 | `contract/src/control.ts` | `MAX_CANARY` | operator |
+| `contract/src/control.ts` | `UNREAD_KEY_SHOWN` | shown |
 | `contract/src/device.ts` | `WHOLE_DIGITS`, `REPORT_RUN_BYTES`, `REPORT_SIGNIN_BYTES` | derived |
 | `contract/src/device.ts` | `REPORT_ENGINE_BYTES`, `DEVICE_REPORT_MAX` | derived |
 | `contract/src/device.ts` | `USER_CODE_LENGTH` | layout |
+| `contract/src/device.ts` | `FINGERPRINT_BYTES` | layout |
 | `contract/src/device.ts` | `LINK_VERSION` | protocol |
 | `contract/src/device.ts` | `PAIR_INTERVAL_S`, `SLOW_DOWN_S`, `KEY_SETTLED_S` | timing |
 | `contract/src/device.ts` | `LINK_PRESENT_S` | timing |
 | `contract/src/device.ts` | `DEVICE_CLOSE` | protocol |
 | `contract/src/doors.ts` | `CURSOR_NONE` | protocol |
+| `contract/src/doors.ts` | `DOOR_NAME_CHARS` | operator |
 | `contract/src/egress-scope.ts` | `SHOWN_MAX`, `OUTSIDE_HOST_WORDS` | shown |
 | `contract/src/egress.ts` | `EGRESS_BEAT_S` | timing |
+| `contract/src/egress.ts` | `GENERATION_DIGITS`, `PLACEHOLDER_HEX_LEAST` | layout |
+| `contract/src/egress.ts` | `PLACEHOLDER_HEX_MOST` | layout |
+| `contract/src/gateway.ts` | `EVENT_ID_CHARS` | layout |
+| `contract/src/ids.ts` | `SUBSCRIPTION_HEX` | layout |
+| `contract/src/ids.ts` | `INBOUND_APP_CHARS` | operator |
 | `contract/src/encoded.ts` | `FIT_SLACK` | derived |
 | `contract/src/envelope.ts` | `KID_MAX`, `KEY_BYTES`, `NONCE_BYTES`, `TAG_BYTES` | layout |
 | `contract/src/envelope.ts` | `OBJECT_OVERHEAD` | layout |
@@ -653,6 +666,8 @@ added later too, so a record is listed by name only where every field it may hol
 | `contract/src/import-message.ts` | `IMPORT_INTENTS`, `CHECK_FILES`, `CHECK_CHUNKS` | page |
 | `contract/src/import-message.ts` | `CHECK_ROWS` | page |
 | `contract/src/import-message.ts` | `BUNDLE_FORMAT` | protocol |
+| `contract/src/import-message.ts` | `RUN_CHARS`, `PAGE_DIGITS` | operator |
+| `contract/src/import-message.ts` | `REHEARSAL_HEX` | layout |
 | `contract/src/limits.ts` | `RESET_LATEST_S`, `PLACE_CHARS` | derived |
 | `contract/src/limits.ts` | `INLINE_BYTES`, `INTENT_ID_BYTES`, `INBOUND_ROUTE_MAX` | layout |
 | `contract/src/limits.ts` | `PART_ENTRY`, `SEGMENT_ENTRY`, `LOG_ROW_BYTES` | layout |
@@ -660,20 +675,28 @@ added later too, so a record is listed by name only where every field it may hol
 | `contract/src/limits.ts` | `MESSAGE_ID_CHARS`, `NATIVE_ID_CHARS`, `AUTHORITY_CHARS` | layout |
 | `contract/src/limits.ts` | `BATCH_BYTES`, `DELETE_BATCH`, `RUN_WAIT_MS` | page |
 | `contract/src/limits.ts` | `CLIENT_WAIT_MS`, `PROBE_KEY_S` | timing |
+| `contract/src/model-record.ts` | `JPEG_QUALITY_MAX` | protocol |
 | `contract/src/operator-message.ts` | `LOCATE_PAGE` | page |
 | `contract/src/operator-message.ts` | `OPERATOR_VERSION` | protocol |
 | `contract/src/operator-message.ts` | `OPERATOR_WINDOW_S` | timing |
+| `contract/src/operator-message.ts` | `OP_CHARS`, `ARG_CHARS` | operator |
 | `owner/src/policy.ts` | `POLICY_LIMITS.receiptsListed` | page |
 | `contract/src/refusal.ts` | `REFUSED`, `QUIET_REFUSED`, `QUIET_INVALID` | protocol |
 | `contract/src/refusal.ts` | `BAD_GATEWAY` | protocol |
 | `contract/src/refusal.ts` | `INBOUND_RETRY_S` | timing |
 | `contract/src/refusal.ts` | `REFUSALS` | protocol |
+| `contract/src/routing-mac.ts` | `ROUTING_BYTES`, `ROUTING_CHARS` | derived |
+| `contract/src/routing-mac.ts` | `EXPIRY_DIGITS_LEAST`, `EXPIRY_DIGITS_MOST` | layout |
+| `contract/src/signin.ts` | `UPSTREAM_CLIENT_ID_CHARS` | operator |
 | `contract/src/run-events.ts` | `FRAME_VERSION` | protocol |
 | `contract/src/socket-shape.ts` | `SOCKET_VERSION` | protocol |
 | `contract/src/source-lines.ts` | `WIDTH` | layout |
 | `contract/src/sync-ignore.ts` | `REMEMBERED_NAME_BYTES`, `NAME_ENTRY_BYTES` | cache |
 | `contract/src/sync-ignore.ts` | `SLASH` | layout |
+| `contract/src/sync-ignore.ts` | `SLICED_LEAST` | tuning |
 | `contract/src/text.ts` | `COUNTED_UNITS`, `WINDOW_BYTES` | tuning |
+| `contract/src/wake-records.ts` | `ID_CHARS`, `HEADER_CHARS`, `EVENT_NAME_CHARS` | operator |
+| `contract/src/wake-records.ts` | `BODY_LEAST_BYTES` | operator |
 | `contract/wake-kinds.json` | `verify_error_code`, `token_dead` | protocol |
 | `deploy/control.json` | `sandbox_renewal_window_s` | timing |
 | `desktop/runner/confine.ts` | `SELF_TEST_MS` | timing |

@@ -109,6 +109,8 @@ export const MCP_BODY_MAX = 4 * 1024 * 1024;
 export const DEFINITION_BYTES_MAX = MCP_BODY_MAX / 2;
 /** A DNS name's most characters (RFC 1035): an egress destination's host, a callback's. */
 export const HOST_MAX = 253;
+/** A DNS label's most characters (RFC 1035 §2.3.4: "labels 63 octets or less"). */
+export const DNS_LABEL_MAX = 63;
 /** The consent form's body: its handle and decision, a few short fields. */
 export const AUTHORIZE_BODY_MAX = 4 * 1024;
 /** An E2B lifecycle event's body: a few hundred bytes in practice, the metadata's included. */

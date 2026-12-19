@@ -242,7 +242,7 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   after that branch; no list or pattern here defines what is left.~~ Re-scoped by
   `limits-literals-guard.md`: the guard is built, so
   what is left is the guard's findings in the files the next line names, owed anew.
-- [ ] `untangle/limits-literals-rest`: name, or remove where no fact forces it, every literal
+- [x] ~~`untangle/limits-literals-rest`: name, or remove where no fact forces it, every literal
   cap the limits guard's net (`limits-literals-guard.md`) finds in these files: a cap with its
   row, as a constant the guard ties; a shape (a digest's prefix, a date's parts, an address's
   octets, a list's arity) as a constant the audit's Not caps lists under its kind, or written
@@ -282,7 +282,49 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `sandbox/runner/egress-probe.ts`, `sandbox/runner/runner.ts`, `sandbox/src/control.ts`,
   `sandbox/src/e2b.ts`, `sources/src/signin.ts`. Done when the guard's "finds no literal cap
   in Worker and runner source" passes with this line ticked and its branch out of `LITERALS`
-  (`ci/guards/limits.test.ts`); the guard, not this list, says what is left.
+  (`ci/guards/limits.test.ts`); the guard, not this list, says what is left.~~ Done in part
+  (`limits-literals-rest.md`, slice 1): every finding in the contract's source but three, named
+  or removed, each with its row or its Not caps kind; those three, the gateway's and the
+  sources' owed anew with the rest:
+- [ ] `untangle/limits-literals-rest`: name, or remove where no fact forces it, every literal
+  cap the limits guard's net (`limits-literals-guard.md`) finds in these files: a cap with its
+  row, as a constant the guard ties; a shape (a digest's prefix, a date's parts, an address's
+  octets, a list's arity) as a constant the audit's Not caps lists under its kind, or written
+  with no figure. The contract's three left by slice 1, then the rest, on main 1b148735d with
+  slice 1 214 in 50 files (the next slice the gateway's and the sources'):
+  `contract/src/acts.ts` (`TOOL_MATCHER`'s 64 and 128, a server's and a tool's name: the MCP
+  specification's tool names and each engine's bound on a server's, read first),
+  `contract/src/binding.ts` (an MCP client's `ref`, 512, a twin of `owner/src/ledger.ts`'
+  `source_ref`: one name, with what bounds the OAuth provider's client ids),
+  `contract/src/gateway.ts` (`MODEL_NAME`'s 256, a model's width the owner's frozen SQL
+  spells: a frozen bound, as `limits-literals-frozen.md`'s owed line says),
+  `doors/src/api.ts`, `doors/src/binder.ts`, `doors/src/connect.ts`, `doors/src/e2b-hooks.ts`
+  (an E2B sandbox's id's 128, a frozen bound too, which also bounds an event's and an
+  execution's id, as its copy in `owner/src/sandbox-time.ts` does),
+  `doors/src/egress.ts`, `doors/src/file-bytes.ts`, `doors/src/import/index.ts`,
+  `doors/src/inbound.ts` (an app's id, a twin of the contract's `INBOUND_APP_CHARS`, and a route
+  token's width, `TOKEN`, against what `randomToken` mints), `doors/src/oidc.ts`,
+  `doors/src/pages.ts`, `doors/src/session.ts`, `gateway/src/forward.ts`,
+  `gateway/src/meter.ts`, `gateway/src/oauth.ts`, `owner/src/actions.ts`,
+  `owner/src/archive.ts`, `owner/src/backup.ts`, `owner/src/collections.ts`,
+  `owner/src/connections.ts`, `owner/src/cron.ts`, `owner/src/erase.ts`, `owner/src/export.ts`
+  (128), `owner/src/file-search.ts`, `owner/src/files.ts`, `owner/src/grants.ts`,
+  `owner/src/ledger.ts` (the `source_ref` twin above, and a display name's 80, a dead cut),
+  `owner/src/money.ts`, `owner/src/ordered.ts`, `owner/src/pages.ts`, `owner/src/policy.ts`,
+  `owner/src/runs.ts`, `owner/src/sandbox-time.ts`, `owner/src/sandbox.ts`,
+  `owner/src/sessions.ts`, `owner/src/wakes.ts`, `sandbox/runner/core/decide.ts`,
+  `sandbox/runner/core/frames.ts` (128), `sandbox/runner/core/guards.ts`,
+  `sandbox/runner/core/install.ts`, `sandbox/runner/core/pid-lock.ts`,
+  `sandbox/runner/core/sync.ts`, `sandbox/runner/egress-probe.ts`, `sandbox/runner/runner.ts`,
+  `sandbox/src/control.ts`, `sandbox/src/e2b.ts`, `sources/src/check.ts` (every literal count or
+  width it still spells, each on a platform record: `cli.secret_paths`' count, `argv`'s and
+  `check.strings`' counts, `CLIENT_ID`'s width, a `{home}` path's), `sources/src/signin.ts`. The
+  validators' widths among them (`owner/src/grants.ts`, `owner/src/collections.ts`,
+  `owner/src/policy.ts`, `owner/src/sessions.ts`, `doors/src/session.ts`) take the contract's
+  names where one holds the same thing (`NAME_CHARS`, `PRINCIPAL_CHARS`, `AGENT_ID_CHARS`). Done
+  when the guard's "finds no literal cap in Worker and runner source" passes with this line
+  ticked and its branch out of `LITERALS` (`ci/guards/limits.test.ts`); the guard, not this
+  list, says what is left.
 - [ ] `untangle/model-pattern-match`: a model pattern matched in linear time, no backtracking
   `RegExp` of `.*`s (`sources/src/ranking.ts`), then its 256 removed or given its reason.
 - [x] ~~`untangle/limits-literals-guard`: research first (Fact 14) on the limits guard reading
