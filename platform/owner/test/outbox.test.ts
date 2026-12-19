@@ -2,8 +2,9 @@
  * The outbox (`src/outbox.ts`; ADR-032 d2, `package-directory-2.md`), as the postmaster meets
  * it: an act's message posted to it, the ring naming this owner alone, the message read and
  * answered under the postmaster's own binding, the act taking its first answer, or its
- * refusal, unchanged, once; and its doors taking the postmaster alone. The test is the
- * postmaster here: the postmaster's own suite carries one through the queue.
+ * refusal, unchanged, once; each message handed to one read alone, and none whose act is gone;
+ * and its doors taking the postmaster alone. The test is the postmaster here: the postmaster's
+ * own suite carries one through the queue.
  */
 import { env, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -27,13 +28,19 @@ const postmaster = (r: Rig): Binding =>
 const waiting = async (r: Rig) => (await r.stub.outboxRead(postmaster(r))).messages as
   { id: string; recipient: string; door: string }[];
 
-/** `r`'s listing of `publisher`'s packages, begun, and its one message once it is posted. */
+/** The rows `r`'s outbox holds, whatever a read handed out. */
+const rows = async (r: Rig) => (await r.sql("SELECT COUNT(*) AS n FROM outbox"))[0]!["n"];
+
+/**
+ * `r`'s listing of `publisher`'s packages, begun, and its one message, as the read that
+ * found it posted handed it out.
+ */
 async function listing(r: Rig, publisher: string) {
   const listed = r.stub.packageList(r.bind(null), { owner: publisher });
   const settled = listed.then(() => null, (error: unknown) => error);
-  await until(async () => (await waiting(r)).length === 1, "the listing's message");
-  const [message] = await waiting(r);
-  return { listed, settled, message: message! };
+  let read: Awaited<ReturnType<typeof waiting>> = [];
+  await until(async () => (read = await waiting(r)).length === 1, "the listing's message");
+  return { listed, settled, message: read[0]! };
 }
 
 describe("the outbox", () => {
@@ -79,9 +86,27 @@ describe("the outbox", () => {
       expect(await failure(() => r.stub.outboxAnswer(postmaster(r), answer)))
         .toMatchObject({ code: "invalid" });
     }
-    expect(await waiting(r)).toHaveLength(1);
+    expect(await rows(r)).toBe(1);
     await r.stub.outboxAnswer(postmaster(r), { id: message.id, answer: DIRECTORY });
     expect(await settled).toBeNull();
+  });
+
+  it("hands each message to one read alone, and none whose act is gone, which it drops",
+     async () => {
+    const r = await rig();
+    // A row no act of this instance waits on: its act's instance ended, so no answer reaches it.
+    await r.sql("INSERT INTO outbox (id, recipient, door) VALUES (?, ?, ?)", "f".repeat(32),
+                "user_publisher", "publishedPackages");
+    const { listed, message } = await listing(r, "user_publisher");
+    expect(message).toMatchObject({ recipient: "user_publisher", door: "publishedPackages" });
+    expect(message.id).not.toBe("f".repeat(32));
+    // A second ring's read, while the first carries it: nothing to carry twice.
+    expect(await waiting(r)).toEqual([]);
+    expect(await rows(r)).toBe(1);
+    expect(await r.stub.outboxAnswer(postmaster(r), { id: message.id, answer: DIRECTORY }))
+      .toEqual({ taken: true });
+    expect(await listed).toEqual(DIRECTORY);
+    expect(await rows(r)).toBe(0);
   });
 
   it("fails its act loudly when no answer comes in time, and drops one that comes after",
@@ -112,7 +137,9 @@ describe("the outbox", () => {
                        "postmaster has not carried yet" });
     await until(async () => (await env.QUEUES_SENT.of(QUEUES.POSTMASTER, r.owner)).length > 0,
                 "the ring");
-    expect(await waiting(r)).toHaveLength(MAX_LIST);
+    // No act of this instance waits on them, so the postmaster's read drops them all.
+    expect(await waiting(r)).toEqual([]);
+    expect(await rows(r)).toBe(0);
   });
 
   it("is read and answered by the postmaster alone, which reaches no other door", async () => {

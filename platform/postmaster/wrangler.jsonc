@@ -25,6 +25,9 @@
       { "name": "OWNER", "class_name": "OwnerDO", "script_name": "tinyassets-owner" }
     ]
   },
+  "kv_namespaces": [
+    { "binding": "DIRECTORY", "id": "not-provisioned-directory" }
+  ],
   "queues": {
     "consumers": [
       { "queue": "tinyassets-postmaster", "max_batch_timeout": 0 }

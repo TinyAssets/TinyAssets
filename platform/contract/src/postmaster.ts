@@ -41,6 +41,14 @@ export function outboxRead(value: unknown): readonly Posted[] {
   throw new Refusal("invalid", "an outbox is its messages");
 }
 
+/**
+ * The postmaster's own refusals, in the words a sender's act reads (`postmaster/src/index.ts`):
+ * a visit to a name the platform holds no admitted owner under, never or no longer; and a carry
+ * that failed with no refusal, that message's answer alone, the failure logged.
+ */
+export const NO_OWNER = "no owner the platform admitted has that name";
+export const CARRY_FAILED = "the postmaster could not carry this message; ask again";
+
 /** A refusal as it crosses back: every field `Refusal` keeps. */
 export interface RefusedAnswer {
   readonly code: string;

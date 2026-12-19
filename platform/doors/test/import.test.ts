@@ -21,7 +21,7 @@ import {
 } from "../../contract/src/import-message";
 import { type Answers, clean, differences, expectedOf } from "../../import/check";
 import type { DoorsEnv } from "../src/env";
-import { putOwner, readOwner } from "../src/directory";
+import { putOwner, readOwner } from "../../contract/src/owner-record";
 import { IMPORT_HOLD_BYTES, importQueue, type SliceBounds } from "../src/import";
 import { CHUNK_BYTES } from "../../contract/src/limits";
 import { DEFAULT_POLICY_DIGEST } from "../../contract/src/policy-document";

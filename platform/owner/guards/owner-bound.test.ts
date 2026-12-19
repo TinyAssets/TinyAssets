@@ -575,8 +575,9 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     model_spend: { rows: SPEND_KEPT, bytes: ROW, by: "SPEND_KEPT day and month counters" },
     // The messages in flight to other owners: `Outbox.post` posts none past MAX_LIST, and
     // each lives only while its act waits on its answer.
-    outbox: { rows: MAX_LIST, bytes: ROW + 32 + 4 * 512 + 4 * 64,
-              by: "MAX_LIST in flight, each its id, recipient and door at the schema's widest",
+    outbox: { rows: MAX_LIST, bytes: ROW + 32 + 4 * 512 + 4 * 64 + 8,
+              by: "MAX_LIST in flight, each its id, recipient and door at the schema's widest, " +
+                  "and its mark",
               indexes: { sqlite_autoindex_outbox_1: key(32) } },
     // The sandbox's egress: its lease is `file_space`'s one row; each request a row.
     egress_reservations: { rows: E.receiptsKept + E.refusalsKept + E.open,

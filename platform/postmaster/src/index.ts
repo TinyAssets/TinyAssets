@@ -10,20 +10,27 @@
  * `postmaster` binding, which only it builds and only the outbox's doors take), and carries
  * each message as that owner visiting its recipient (the visitor binding,
  * `contract/src/binding.ts`, which no other Worker builds and its parser refuses for an owner
- * calling itself or the platform). Which doors take a visitor, and what a visitor may do
- * there, is the recipient's own steps' (`owner/doors.json`), so it carries any door of the
- * contract that takes a binding. It answers the sender with the recipient's answer or
- * refusal, unchanged (Fact 8). A failure that is no refusal retries the ring (the queue's
- * own), and the sender takes a message's first answer alone, so a ring carried twice is
- * answered once.
+ * calling itself or the platform). It names a recipient's object only when the platform's
+ * record (`contract/src/owner-record.ts`, the owner directory) holds an owner it admitted under
+ * that name, so a visit makes no object, and no storage, under a name no owner holds: one
+ * the platform never admitted, or erased, is refused `not_found` (`NO_OWNER`) in the same
+ * words. Which doors take a visitor, and what a visitor may do there, is the recipient's own
+ * steps' (`owner/doors.json`), so it carries any door of the contract that takes a binding.
+ *
+ * It answers the sender with the recipient's answer or refusal, unchanged (Fact 8). A carry
+ * that fails with no refusal (an outage, a disconnect) is logged and answered `unavailable`
+ * (`CARRY_FAILED`), that message's alone, and the rest of the outbox is carried. Only a failed
+ * read of the outbox, or of an answer back, retries the ring (the queue's own): the sender
+ * hands each message to one read alone (`outbox.ts`), and takes its first answer alone.
  */
 import {
   handBinding, PLATFORM_CALLER, postmasterBinding, visitorBinding,
 } from "../../contract/src/binding";
 import { doorTable, UNBOUND_DOORS } from "../../contract/src/doors";
 import {
-  outboxRead, type PostAnswer, type Posted, refusedAnswer,
+  CARRY_FAILED, NO_OWNER, outboxRead, type PostAnswer, type Posted, refusedAnswer,
 } from "../../contract/src/postmaster";
+import { readOwner } from "../../contract/src/owner-record";
 import { ownerMessage } from "../../contract/src/queues";
 import { Refusal } from "../../contract/src/refusal";
 
@@ -42,12 +49,16 @@ async function carried(env: PostmasterEnv, sender: string, message: Posted):
         || UNBOUND_DOORS.includes(message.door)) {
       throw new Refusal("invalid", "the postmaster carries an owner's bound doors alone");
     }
+    if ((await readOwner(env, binding.owner))?.s !== "admitted") {
+      throw new Refusal("not_found", NO_OWNER);
+    }
     const doors = env.OWNER.getByName(binding.owner) as unknown as Doors;
     return { id: message.id, answer: await doors[message.door]!(binding) };
   } catch (error) {
     const refused = refusedAnswer(error);
     if (refused === null) {
-      throw error;
+      console.error(`a message to ${message.recipient}'s ${message.door} was not carried`, error);
+      return { id: message.id, refused: refusedAnswer(new Refusal("unavailable", CARRY_FAILED))! };
     }
     return { id: message.id, refused };
   }
@@ -66,7 +77,8 @@ async function rung(env: PostmasterEnv, sender: string): Promise<void> {
 export default Object.freeze({
   /**
    * The ring queue's batch: each ring's outbox carried. A ring out of shape is dropped
-   * loudly, never guessed at; one whose carrying failed is retried by the queue.
+   * loudly, never guessed at; one whose outbox could not be read, or answered, is retried by
+   * the queue.
    */
   async queue(batch: MessageBatch<unknown>, env: PostmasterEnv): Promise<void> {
     for (const message of batch.messages) {

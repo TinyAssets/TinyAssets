@@ -76,7 +76,7 @@ import { bindImport, bindPlatformFor, type Bound } from "../binder";
 import { namedSecret, now } from "../config";
 import type { DoorsEnv } from "../env";
 import { controlRead } from "../control";
-import { putOwner, readOwner } from "../directory";
+import { putOwner, readOwner } from "../../../contract/src/owner-record";
 import { held, putChunk } from "../file-bytes";
 
 /** A delivery's slice: at most this long, or this many bytes moved, then its continuation. */

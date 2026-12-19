@@ -52,7 +52,7 @@ const OWNER = Object.freeze({ name: "OWNER", class_name: "OwnerDO",
 
 configTests(CONFIG, {
   problems,
-  refused: ["routes", "route", "kv_namespaces", "r2_buckets", "d1_databases", "services",
+  refused: ["routes", "route", "r2_buckets", "d1_databases", "services",
             "vars", "secrets", "ai", "workflows", "worker_loaders", "migrations",
             "limits", "dispatch_namespaces", "tail_consumers", "unsafe", "env"],
   probes: [

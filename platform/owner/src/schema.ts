@@ -4312,13 +4312,15 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   // 59 (`outbox.ts`; `untangle-2026-11/package-directory-2.md`): the outbox, the messages
   // this owner's acts send another owner, each waiting for the postmaster (ADR-032 d2): its id,
   // the owner it goes to and the door of theirs it calls. Its rowid is the order they were
-  // posted in, which the postmaster reads them by. A row lives while its act waits on its
+  // posted in, which the postmaster reads them by, and `carried` marks one a read handed out,
+  // which no other read hands out again (`Outbox.read`). A row lives while its act waits on its
   // answer, at most `MAX_LIST` of them (`Outbox.post`). The table is never exported: a message
   // in flight is no part of the owner's data.
   Object.freeze([
     "CREATE TABLE outbox (id TEXT NOT NULL UNIQUE CHECK (length(id) = 32 AND id NOT GLOB " +
       "'*[^0-9a-f]*'), recipient TEXT NOT NULL CHECK (length(recipient) BETWEEN 1 AND 512), " +
-      "door TEXT NOT NULL CHECK (length(door) BETWEEN 1 AND 64))",
+      "door TEXT NOT NULL CHECK (length(door) BETWEEN 1 AND 64), carried INTEGER NOT NULL " +
+      "DEFAULT 0 CHECK (carried IN (0, 1)))",
   ]),
 ]);
 

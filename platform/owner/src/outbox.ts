@@ -10,19 +10,25 @@
  * back (`outboxAnswer`). So a ring grants nothing: one naming this owner, from wherever it
  * came, carries this owner's own messages and no one else's.
  *
- * The queue delivers at least once, so a message may be carried twice. Its answer lands once:
- * the first takes the act's waiter in this instance, handing it the answer, and deletes its
- * row; a second finds no waiter and is dropped (`taken: false`). The doors carried here
+ * Rings run at once and side by side (the queue's consumers scale with its backlog), so each
+ * read hands out only the messages no read handed out before, and marks them, in its unit
+ * (`read`): a message is carried by one ring at a time, and K posts cost their recipients K
+ * carries, never K(K+1)/2. A read also drops each row no act of this instance waits on (its
+ * act's instance ended, so no answer reaches it), so such a row is neither carried nor kept.
+ * The act registers its wait in the unit that writes its row, so no read finds one between.
+ *
+ * The queue delivers at least once, so a message may still be carried twice. Its answer lands
+ * once: the first takes the act's waiter in this instance, handing it the answer, and deletes
+ * its row; a second finds no waiter and is dropped (`taken: false`). The doors carried here
  * are reads, so a second carry changes nothing at the recipient; the recipient's own dedupe
  * of a visitor's write, on (sender, id) in that write's unit, is its first sender's
  * (`package-directory-2.md`, Owed).
  *
  * The act waits on its answer at most `POST_WAIT_MS`, a liveness bound, then deletes its row
- * whatever came of it: a message never answered fails its act loudly (`unavailable`), and an
- * answer after that finds no waiter. A row whose instance ended with its act still waiting is
- * carried at the next ring, its answer then dropped. The outbox holds at most `MAX_LIST`
- * messages, one page of the postmaster's read; a post past them is refused `busy`, after a
- * ring, so the postmaster empties it.
+ * whatever came of it: a message never answered fails its act loudly (`unavailable`), its own
+ * or a read's that handed it out and never answered, and an answer after that finds no waiter.
+ * The outbox holds at most `MAX_LIST` messages, one page of the postmaster's read; a post past
+ * them is refused `busy`, after a ring, so the postmaster empties it.
  */
 import { randomHex } from "../../contract/src/ids";
 import { CLIENT_WAIT_MS, MAX_LIST } from "../../contract/src/limits";
@@ -76,16 +82,16 @@ export class Outbox {
    */
   async post(recipient: string, door: string): Promise<unknown> {
     const id = randomHex(16);
-    const posted = await this.#door(() => {
+    // The wait is registered in the row's own unit, wrapped, so the unit hands it back unawaited.
+    const { answered } = await this.#door(() => {
       if (this.#sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM outbox").one().n >= MAX_LIST) {
-        return false;
+        return { answered: null };
       }
       this.#sql.exec("INSERT INTO outbox (id, recipient, door) VALUES (?, ?, ?)", id, recipient,
                      door);
-      return true;
+      return { answered: new Promise<Answered>((resolve) => this.#waiting.set(id, resolve)) };
     });
-    const answered = posted
-      ? new Promise<Answered>((resolve) => this.#waiting.set(id, resolve)) : null;
+    const posted = answered !== null;
     try {
       await this.#ring();
       if (answered === null) {
@@ -108,11 +114,21 @@ export class Outbox {
     }
   }
 
-  /** In a unit: the messages waiting, in the order they were posted. */
+  /**
+   * In a unit: the messages waiting that no read handed out yet, in the order they were posted,
+   * each marked handed out; each row no act of this instance waits on, dropped.
+   */
   read(): Posted[] {
-    return this.#sql.exec<{ id: string; recipient: string; door: string }>(
-      "SELECT id, recipient, door FROM outbox ORDER BY rowid LIMIT ?", MAX_LIST).toArray()
+    for (const { id } of this.#sql.exec<{ id: string }>("SELECT id FROM outbox").toArray()) {
+      if (!this.#waiting.has(id)) {
+        this.#sql.exec("DELETE FROM outbox WHERE id = ?", id);
+      }
+    }
+    const messages = this.#sql.exec<{ id: string; recipient: string; door: string }>(
+      "SELECT id, recipient, door FROM outbox WHERE carried = 0 ORDER BY rowid").toArray()
       .map(({ id, recipient, door }) => ({ id, recipient, door }));
+    this.#sql.exec("UPDATE outbox SET carried = 1 WHERE carried = 0");
+    return messages;
   }
 
   /**

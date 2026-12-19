@@ -7,20 +7,25 @@
  * refusal comes back to the act unchanged. Then its queue handler alone, over owners' objects
  * a test stands in for: what no act posts (a door that takes no binding, a ring out of shape).
  */
+import { listDurableObjectIds } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import { OPEN_RECORD } from "../../ci/fixtures";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import type { OwnerDoors } from "../../contract/src/owner-doors";
+import { CARRY_FAILED, NO_OWNER } from "../../contract/src/postmaster";
+import { putOwner } from "../../contract/src/owner-record";
 import { QUEUES } from "../../contract/src/queue-names";
 import { refusalOf } from "../../contract/src/refusal";
 import postmaster from "../src/index";
 import type { PostmasterEnv } from "../src/env";
 
-const { OWNER } = env as unknown as {
+const { OWNER, DIRECTORY } = env as unknown as {
   /** The owner Worker's objects, bound for the test alone, as the doors' binder names them. */
   OWNER: DurableObjectNamespace<OwnerDoors>;
+  /** The owner directory, the postmaster's own namespace, where the doors record owners. */
+  DIRECTORY: KVNamespace;
 };
 
 /** `owner`'s own account, as the binder binds it. */
@@ -29,15 +34,23 @@ function own(owner: string): Binding {
 }
 
 /**
- * A fresh owner's object, admitted as the doors' sign-up admits one, which has kept the
- * platform's control record from its owner's own first call, as the binder hands it.
+ * A fresh owner's object, admitted as the doors' sign-up admits one (the object's admit, then
+ * the directory's record), which has kept the platform's control record from its owner's own
+ * first call, as the binder hands it.
  */
 async function admitted(): Promise<string> {
   const name = `owner-${crypto.randomUUID()}`;
   const stub = OWNER.getByName(name);
   await stub.admissionSet({ owner: name, caller: PLATFORM_CALLER, origin: null }, { admit: true });
+  await putOwner({ DIRECTORY }, name, { s: "admitted", t: Date.now() });
   await stub.collectionPull(own(name), { collection: "board", limit: 1 });
   return name;
+}
+
+/** Whether any object under `name` holds storage: whether a call ever made one there. */
+async function made(name: string): Promise<boolean> {
+  const id = OWNER.idFromName(name);
+  return (await listDurableObjectIds(OWNER)).some((each) => each.equals(id));
 }
 
 /** What `call` was refused with: its code and message. */
@@ -78,11 +91,23 @@ describe("the postmaster", () => {
   });
 
   it("hands back the recipient's refusal unchanged", async () => {
+    const [alice, bob] = [await admitted(), await admitted()];
+    await OWNER.getByName(bob).admissionSet({ owner: bob, caller: PLATFORM_CALLER, origin: null },
+                                            { reason: "abuse", suspended: true });
+    const answer = await refused(() => listed(alice, bob));
+    expect(answer[0]).toBe("owner_suspended");
+    expect(answer).toEqual(await refused(() => OWNER.getByName(bob).publishedPackages(
+      { owner: bob, caller: alice, origin: null })));
+  });
+
+  it("visits no name the platform has not admitted, and makes no object there", async () => {
     const alice = await admitted();
-    const stranger = `owner-${crypto.randomUUID()}`;
-    expect(await refused(() => listed(alice, stranger)))
-      .toEqual(await refused(() => OWNER.getByName(stranger).publishedPackages(
-        { owner: stranger, caller: alice, origin: null })));
+    const [stranger, erased] = [`owner-${crypto.randomUUID()}`, `owner-${crypto.randomUUID()}`];
+    await putOwner({ DIRECTORY }, erased, { s: "erased", t: Date.now() });
+    for (const name of [stranger, erased]) {
+      expect(await refused(() => listed(alice, name))).toEqual(["not_found", NO_OWNER]);
+      expect(await made(name)).toBe(false);
+    }
   });
 
   it("names no second owner but the sender: an owner to itself is refused", async () => {
@@ -98,20 +123,26 @@ type Message = { readonly id: string; readonly recipient: string; readonly door:
 /**
  * The owners' objects as the queue handler reaches them, stood in for: `outboxes` the messages
  * each sender's outbox holds; each call recorded with what it was handed, and a recipient's
- * door answering whose it is.
+ * door answering whose it is, or failing with no refusal where `fails` says (an outage, a
+ * disconnect). The directory admits every owner.
  */
-function stand(outboxes: Readonly<Record<string, readonly unknown[]>>) {
+function stand(outboxes: Readonly<Record<string, readonly unknown[]>>,
+               fails: (owner: string, door: string) => boolean = () => false) {
   const calls: { owner: string; door: string; args: unknown[] }[] = [];
   const objects = {
     getByName: (owner: string) => new Proxy({}, {
       get: (_target, door: string) => async (...args: unknown[]) => {
         calls.push({ owner, door, args });
+        if (fails(owner, door)) {
+          throw new Error(`${owner}'s ${door} is out`);
+        }
         return door === "outboxRead" ? { messages: outboxes[owner] ?? [] }
           : door === "outboxAnswer" ? { taken: true } : { read: owner };
       },
     }),
   };
-  return { env: { OWNER: objects } as unknown as PostmasterEnv, calls };
+  const directory = { get: async () => ({ s: "admitted", t: 1 }) };
+  return { env: { OWNER: objects, DIRECTORY: directory } as unknown as PostmasterEnv, calls };
 }
 
 /** A batch of rings, each recording whether it was acked or retried. */
@@ -165,6 +196,22 @@ describe("the postmaster's queue", () => {
     expect(calls.filter((call) => call.owner === "user_b")).toEqual([]);
     expect(calls.filter((call) => call.door === "outboxAnswer").map((call) => call.args[1]))
       .toEqual([{ id: "m1", refused: { code: "invalid", message: "invalid visitor binding" } }]);
+  });
+
+  it("carries the rest of an outbox past a message whose carry failed, answering that one " +
+     "unavailable, and retries a ring only for its outbox's read or an answer back", async () => {
+    const { env: stood, calls } = stand({
+      "user_a": [{ id: "m1", recipient: "user_x", door: "publishedPackages" },
+                 { id: "m2", recipient: "user_b", door: "publishedPackages" }],
+      "user_c": [{ id: "m3", recipient: "user_b", door: "publishedPackages" }],
+    }, (owner, door) => owner === "user_x" || (owner === "user_c" && door === "outboxAnswer"));
+    const { rings, settled } = batch({ owner: "user_a" }, { owner: "user_c" });
+    await postmaster.queue(rings, stood);
+    expect(settled).toEqual(["ack 0", "retry 1"]);
+    expect(calls.filter((call) => call.door === "outboxAnswer").map((call) => call.args[1]))
+      .toEqual([{ id: "m1", refused: { code: "unavailable", message: CARRY_FAILED } },
+                { id: "m2", answer: { read: "user_b" } },
+                { id: "m3", answer: { read: "user_b" } }]);
   });
 
   it("drops a ring out of shape, and retries one whose outbox it could not carry", async () => {
