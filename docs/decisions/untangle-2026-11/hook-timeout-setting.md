@@ -153,7 +153,9 @@ Each change proven by a mutation, run once and restored:
 - The engine's cut never raced (`dispatch`): the three "holds a call whose hook runs on" cases
   time out.
 - `runHeld`'s `data` listener dropped: "holds once its run's FIFO is written to" times out.
-- `check.ts`'s `cut_s` rule silenced: four `sources.test.ts` refusals fail.
+- `check.ts`'s `cut_s` rule silenced: five `sources.test.ts` refusals fail (an entry cut by
+  no `cut_s`, a `cut_s` no entry sets, one past Node's timer, one of no whole seconds, one
+  within the dispatcher's margin; "a cut outside its entry" is refused by another rule).
 - `runHooks` writing `cut_s: null`: `runner.test.ts` "writes each run the dispatcher's own file
   ..." fails.
 - `{cut_ms}` filled in seconds: `runner.test.ts` "puts the dispatcher in a run's own file ..."
