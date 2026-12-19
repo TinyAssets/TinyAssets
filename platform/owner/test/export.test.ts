@@ -7,7 +7,7 @@
  */
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MADE_TABLES, sqlIn } from "../../ci/workerd";
 import {
@@ -1010,6 +1010,16 @@ describe("the sweep of generations no row names", () => {
 });
 
 describe("a generation once the object starts again", () => {
+  // The lane's night is the generation's recorded day's (`Backups.next`): each case starts on
+  // the fake clock at noon of one day, so none crosses a midnight between its generation's day
+  // and the night it expects. That day is tomorrow's, as the alarms set on it run on the real
+  // one: a day gone would have every job due at once.
+  const DAY_MS = 86_400_000;
+  const day = Math.floor(Date.now() / DAY_MS) + 1;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: day * DAY_MS + DAY_MS / 2 });
+  });
+
   /** A new export, read whole: its generation, lines, cursors and id. */
   async function exportedWhole(o: Owner) {
     const read = await exportFrom(o, null);
@@ -1020,9 +1030,8 @@ describe("a generation once the object starts again", () => {
   const restorable = (o: Owner, gen: string) => runInDurableObject(o.stub,
     (_instance: OwnerDO, state) => storesOn(state).backups.restorable(gen, clock()));
 
-  /** The night after today, at the owner's own hour of it: the lane's next nightly job. */
-  const tonight = (o: Owner) => Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(),
-                                         new Date().getUTCDate() + 1) / 1000 + spread(o.name);
+  /** The night after the cases' day, at the owner's own hour of it: the lane's nightly job. */
+  const tonight = (o: Owner) => (day + 1) * DAY_MS / 1000 + spread(o.name);
 
   /**
    * The owner's object made again at `schema`, as a deploy that adds the migrations since
@@ -1160,9 +1169,9 @@ describe("a generation once the object starts again", () => {
       .backups.run(clock(), Date.now() + 60_000));
 
   /**
-   * An owner's generation from before the newest migration that changes an exported table,
-   * read by an export first if `read`, the object then started across that migration: the
-   * change its start made is the owner's, from then on.
+   * An owner's generation from before the newest migration a restore refuses, read by an
+   * export first if `read`, the object then started across that migration: its start marks
+   * the generation, which no longer stands as the owner from then on.
    */
   async function acrossRefusal(read: boolean) {
     const o = await owner();
@@ -1176,8 +1185,8 @@ describe("a generation once the object starts again", () => {
   }
 
   for (const read of [false, true]) {
-    it(`whose rows a migration changed, goes ${read ? "though an export read it" : "idle"} ` +
-       "once that change is RESTORABLE_LIFE_S old, while no replacement can finish",
+    it(`across a migration a restore refuses, goes ${read ? "though an export read it" : "idle"} ` +
+       "once that start is RESTORABLE_LIFE_S old, while no replacement can finish",
        async () => {
       const { o, gen, ns, ends } = await acrossRefusal(read);
       vi.useFakeTimers({ toFake: ["Date"], now: (ends - 60) * 1000 });

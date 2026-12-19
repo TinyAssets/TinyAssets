@@ -773,10 +773,10 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
           });
         }
       });
-      // A migration that changes an exported table (its `FORWARD` entry) changes what every
-      // generation from before it holds: the unit that applies one is the owner's change, from
-      // which such a generation stands `RESTORABLE_LIFE_S` (`backup.ts`). Any other leaves
-      // each of their lines as it was: its unit is quiet.
+      // Across a migration a restore refuses (a non-null `FORWARD` entry), no generation from
+      // before it can stand as the owner any more: the unit that applies one marks, so such a
+      // generation stands `RESTORABLE_LIFE_S` from it (`backup.ts`). One a restore brings
+      // forward (null, so it changes no exported table) leaves them the owner: its unit is quiet.
       const unit = unforwardable(appliedVersion(storage.sql)) === null
         ? <T>(act: () => T) => this.#quiet(act) : write;
       await unit(() => migrate(storage, MIGRATIONS, LOCK));

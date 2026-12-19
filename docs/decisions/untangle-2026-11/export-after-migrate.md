@@ -25,10 +25,13 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    (`unforwardable`, the staged log). An older schema alone is not stale: `adopt` keeps a
    restored older-schema generation as the newest, for exports, and the finding's own
    controls show the compatible reuse right (53 to 54, and #6123's 55).
-3. **What a migration changes of a generation is already declared.** `FORWARD` is null only
-   where a migration names no exported table (`guards/migrations.test.ts`), and
-   `unforwardable` refuses a generation across every other. So "a migration changed exported
-   data" is "a restore no longer loads it".
+3. **Whether a generation survives a migration is already declared.** `unforwardable` refuses
+   a generation across every migration with a non-null `FORWARD` entry, and the guard
+   (`guards/migrations.test.ts`) lets an entry be null only where the migration names no
+   exported table. Only that direction holds: a non-null entry does not say the lines changed
+   (`AGENTS_WIDENED`, 53, leaves them otherwise as they were; `UNREPLAYABLE`, 1 to 9, came
+   before a restore could bring one forward). So the fact to read is "a restore no longer loads
+   it", not "a migration changed exported data".
 4. **The start's own writes were never marked, by call order.** `onChange` was installed after
    the start's units because the gate counted any statement but a `SELECT` as a write, and
    every start runs ones that change nothing (`migrate`'s `CREATE TABLE IF NOT EXISTS`,
@@ -50,16 +53,16 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    `objectStarted`'s (exported rows) and `readCodeMoved`'s (the connections lane's own table,
    which its passes write in marking units too). An idle wake changes no row and marks
    nothing.
-3. **The start's `migrate` unit marks only across a migration that changes an exported
-   table.** Its kind is chosen by `unforwardable(appliedVersion(...))`. A stored schema a
-   migration since refuses (Found 3) means what every generation from before holds changed:
-   the unit marks, so `changed_at` is set, the generation is not current, and `wholeAt` lets
-   it go `RESTORABLE_LIFE_S` later even while no replacement finishes. Any other migration
-   leaves each line as it was: the unit is quiet, and such a generation is reused. `mark` sets
-   only a null `changed_at`, so an earlier deadline stands. `appliedVersion` is `migrate`'s own
-   read of the stored version (0 before any), now shared. A migration that changes an exported
-   table but brings each line forward (a form not yet built, `schema.ts`) would then mark too,
-   and its PR decides whether its `FORWARD` entry is null.
+3. **The start's `migrate` unit marks only across a migration a restore refuses.** Its kind is
+   chosen by `unforwardable(appliedVersion(...))`. Across a non-null `FORWARD` entry (Found 3)
+   no generation from before can stand as the owner any more, whether or not its lines
+   changed: the unit marks, so `changed_at` is set, the generation is not current, and
+   `wholeAt` lets it go `RESTORABLE_LIFE_S` later even while no replacement finishes. Across
+   53, whose lines are otherwise unchanged, that only starts the bound of a generation already
+   unrestorable and never reused. A migration a restore brings forward (null, so it names no
+   exported table) leaves each generation the owner: the unit is quiet, and such a generation
+   is reused. `mark` sets only a null `changed_at`, so an earlier deadline stands.
+   `appliedVersion` is `migrate`'s own read of the stored version (0 before any), now shared.
    The first draft ran every migration quiet. Codex's findings on #6096 (7865484491) and on
    #6127 (7865539554) showed the gap: a generation holding rows a migration deleted stood
    unmarked, so `#prunable` kept it as the newest past 30 days while no replacement finished.
@@ -72,6 +75,11 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    (unrestorable) unchanged so that no night tried another: the old behaviour this replaces.
    A fallback now reaches its end only while each night's try is given up, so the test records
    that (`owner_backup_state.began_at`, the last try begun on the fallback's last day).
+6. **The restart cases run on the fake clock** (review 6127). Their expected night took its
+   day from the wall clock while the lane takes it from the generation's recorded `day`
+   (`next`), so a case crossing midnight UTC failed. Each now starts at noon of one day, and
+   that day is tomorrow's: alarms run on the real clock, so on a day gone every job is due at
+   once and the alarm never settles (tried first: the run hung).
 
 ## Retro-check (Fact 17)
 
@@ -80,8 +88,9 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
   found that the schema-before test expected no mark whatever the newest migration was, so it
   failed with #6096 merged. It now expects the mark across a refusal, so whichever of the two
   lands second needs no edit for the other: checked by merging #6096's `6cd03ea9` into this
-  head, where all eight restart cases pass and M8 fails three. Both claim migration 55: the
-  second to land renumbers.
+  head, where all eight restart cases pass. M8 (`migrate`'s unit always quiet) fails two of
+  them on this head alone and three with #6096 merged (the PR body's mutation table). Both
+  claim migration 55: the second to land renumbers.
 - #6123 (`FORWARD` 55 null, a table not exported): the 54 generation stays current and is
   reused. It needs nothing.
 - #6124, #6034: hunks in `owner-do.ts`, `backup.ts` and `export.test.ts` that do not meet
