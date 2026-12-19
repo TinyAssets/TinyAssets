@@ -74,18 +74,18 @@
  * reply that is an answer; `failed` otherwise (`no_answer` for no answer alone; a cancelled
  * run's is `cancelled`, whatever failed it after the cancel; a revoked or changed client
  * grant's `revoked`, at once), `unknown` when the runner was lost (its lease lapsed, its own
- * heartbeat lapsed, or a start whose answer never came). A device's run whose heartbeat lapsed is `away` instead, unsettled, and is
- * settled `unknown` only by its device's report without it, a revoke, a Stop, the owner's
- * own bound on away, or its device's own word that TinyAssets quit there (ADR-040 decision 7;
- * `lost`, `deviceReported`): a run whose device said so (`QUIT_FRAME`) is `failed`
- * (`device_quit`) at its end, or `unknown` once its heartbeat lapses, never `away`. Unknown is
- * never replayed. The run grant goes with it (a cancel revokes it at once), and the lease when no
- * live run holds it any more; every settle prunes the receipts to `RUNS_KEPT`. The batch that
- * reports its vendor's limit keeps it as a row of its own, one an agent, authority, source,
- * credential and place (`vendor_limits`, `#limited`), whatever the run's end, and every end of
- * a row (a run served there, its reset passed, the ceiling, its sandbox's client, computer or
- * key gone) tells its notice again from the rows (`#end`), so no prune of the runs ends a
- * limit and no notice outlives its row.
+ * heartbeat lapsed, or a start whose answer never came). A device's run whose heartbeat lapsed
+ * is `away` instead, unsettled, and is settled `unknown` only by its device's report without
+ * it, a revoke, a Stop, the owner's own bound on away, or its device's own word that
+ * TinyAssets quit there (ADR-040 decision 7; `lost`, `deviceReported`): a run whose device
+ * said so (`QUIT_FRAME`) is `failed` (`device_quit`) at its end, or `unknown` once its
+ * heartbeat lapses, never `away`. Unknown is never replayed. The run grant goes with it (a
+ * cancel revokes it at once), and the lease when no live run holds it any more; every settle
+ * prunes the receipts to `RUNS_KEPT`. The batch that reports its vendor's limit keeps it as a
+ * row of its own, one an agent, authority, source, credential and place (`vendor_limits`,
+ * `#limited`), whatever the run's end, and every end of a row (a run served there, its reset
+ * passed, the ceiling, its sandbox's client, computer or key gone) tells its notice again from
+ * the rows (`#end`), so no prune of the runs ends a limit and no notice outlives its row.
  * There is no platform deadline: a run's lease's tokens live while its heartbeat renews it
  * (`ROW_LIVED`), so its only time bound is the sandbox's own, the vendor's.
  *
