@@ -100,11 +100,6 @@ function piStart(over: Partial<StartDoc> = {}): StartDoc {
   return keyStart("pi", "openai", over);
 }
 
-/** pi installed here as a fake CLI that prints what it was run with, then `then`. */
-function installPi(then = ""): void {
-  installFake(layout, "pi", then);
-}
-
 /**
  * The runner, its asks for a fresh link counted and each count of its live runs it told kept
  * (`told`), started from an install its host proved (`install`, `proven` unless a test says
@@ -241,7 +236,7 @@ describe("this computer's runner", () => {
                              signins: signing.map((rec) => ({ engine: rec.id,
                                                               signed_in: false })) });
     // An engine installed is reported installed, at the next check.
-    installPi();
+    installFake(layout, "pi");
     await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 4 });
     const next = doors.took.filter((call) => call.path === "/device/report").at(-1)!;
     expect(JSON.parse(next.body)).toMatchObject({ epoch: 4, installed: ["pi"] });
@@ -255,7 +250,7 @@ describe("this computer's runner", () => {
     const npm = [...served().values()].filter((rec) => rec.cli.install.manager === "npm");
     expect(device.engines().map((row) => row.engine)).toEqual(npm.map((rec) => rec.id));
     expect(Object.values(states())).toEqual(npm.map(() => "missing"));
-    installPi();
+    installFake(layout, "pi");
     expect(states()["pi"]).toBe("installed");
     // An install of another pin is not this record's: it is not counted installed.
     writeFileSync(join(layout.engines, "pi", ".installed"), "{}\n");
@@ -294,7 +289,7 @@ describe("this computer's runner", () => {
   });
 
   it("puts back an install an update cut short left aside, as it opens", async () => {
-    installPi();
+    installFake(layout, "pi");
     renameSync(join(layout.engines, "pi"), join(layout.engines, ".pi.old"));
     const { device } = await runner();
     expect(device.engines().find((row) => row.engine === "pi")!.state).toBe("installed");
@@ -303,7 +298,7 @@ describe("this computer's runner", () => {
   });
 
   it("installs no engine over a live run of it", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
@@ -319,7 +314,7 @@ describe("this computer's runner", () => {
   });
 
   it("runs no launch whose start is not a run's it may run", async () => {
-    installPi();
+    installFake(layout, "pi");
     const { device } = await runner();
     device.link(true);
     const start = piStart();
@@ -354,7 +349,7 @@ describe("this computer's runner", () => {
 
   it("runs a launch as the user in the agent's folder, by the device's key and the run's " +
      "secret, the key in no CLI's environment", async () => {
-    installPi();
+    installFake(layout, "pi");
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
@@ -392,7 +387,7 @@ describe("this computer's runner", () => {
 
   it("gives a key run's own home the system's keychain view before its CLI runs", async () => {
     const view = SYSTEMS.darwin.homeKeychain!;
-    installPi(`const fs = require("node:fs");
+    installFake(layout, "pi", `const fs = require("node:fs");
 const file = require("node:path").join(process.env.HOME, ${JSON.stringify(view.path)});
 const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
 console.log(JSON.stringify({ type: "view", text }));`);
@@ -414,7 +409,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
   });
 
   it("holds its posts while the link is down, and sends them once it is up", async () => {
-    installPi();
+    installFake(layout, "pi");
     const { device } = await runner();
     device.link(false);
     await device.frame(launch(piStart()));
@@ -429,7 +424,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
   });
 
   it("stops every run's CLI at once as its process ends (halt)", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
@@ -443,7 +438,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
 
   it("at its stop tells each live run TinyAssets quit, ends it through its own end, and " +
      "resolves only once it has; a launch meanwhile starts nothing", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     const { device, told } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
@@ -462,7 +457,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
   });
 
   it("stops at a SIGTERM as at its host's stop: the same frames, and its exit", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
@@ -493,7 +488,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
 
   it("halts on the helper's pipe at its key revoked, and exits at once, sending nothing more " +
      "up, since nothing it holds could be posted; on Linux it takes no run yet", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     // Started as the helper starts it (`helper.ts` `#start`), its data folder under this
     // test's root, each call up the pipe sent on to the fake doors as the helper sends it.
     const home = join(root, "home");
@@ -578,7 +573,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
   });
 
   it("stops a CLI it could not name, and awaits its end, before its run's end", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     const { device } = await runner();
     // The folder its record goes in a file: naming its CLI throws.
     mkdirSync(layout.state, { recursive: true });
@@ -594,7 +589,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
   });
 
   it("stops a run at its cancel, its end posted", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
@@ -607,7 +602,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
   });
 
   it("tells its host how many runs are live here at each launch and each end", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     const { device, told } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
@@ -636,7 +631,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
   it.each(["launcher_missing", "seatbelt_missing", "profile_failed"] as const)(
     "where it can't keep a run to its own paths (%s), says so in its report and refuses every " +
     "run, loudly, before any sync, never running one unconfined", async (state) => {
-      installPi();
+      installFake(layout, "pi");
       const { device } = await runner("proven", { state });
       await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 1 });
       expect(JSON.parse(doors.took.filter((call) => call.path === "/device/report").at(-1)!.body))
@@ -655,7 +650,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
   it("starts its CLI and each hook check kept to the run's own paths: the owner's files, its " +
      "home and its agent's scratch written, the engines, the pinned Node, its system folder " +
      "and the hook program read", async () => {
-    installPi();
+    installFake(layout, "pi");
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart({ hooks: { pre_tool: [{ run: ["true"] }] } })));
@@ -778,7 +773,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
 
   it("gives its CLI and each hook check the home's own temporary folder, which the " +
      "confinement writes", async () => {
-    installPi();
+    installFake(layout, "pi");
     // A confinement that holds and notes, for each command it keeps, the temporary folder
     // it was started with.
     const marks = join(root, "tmpdirs");
@@ -797,7 +792,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
 
   it("gives its run its agent's scratch in the cache folder, named to it and its tools' " +
      "caches, written under its reach, kept after it and never synced", async () => {
-    installPi(`const fs = require("node:fs");
+    installFake(layout, "pi", `const fs = require("node:fs");
 fs.mkdirSync(process.env.TA_SCRATCH + "/repo");
 fs.writeFileSync(process.env.TA_SCRATCH + "/repo/README.md", "a cloned repository");
 fs.writeFileSync("note.md", "a note");`);
@@ -829,7 +824,8 @@ fs.writeFileSync("note.md", "a note");`);
      async () => {
     // A device's let-go on a real low disk, and what it tells, is `scratch-disk.test.ts`'s (a
     // Mac's small image, which this suite cannot mount); here, that the device runs the rule.
-    installPi(`if (process.env.TA_SCRATCH.endsWith("/main")) setInterval(() => undefined, 1000);`);
+    installFake(layout, "pi", 'if (process.env.TA_SCRATCH.endsWith("/main")) ' +
+                "setInterval(() => undefined, 1000);");
     const OLD = Date.now() - 86_400_000;
     markUsed(readIndex(layout), "gone", OLD);
     mkdirSync(scratchOf(layout, "idle"), { recursive: true });
@@ -858,7 +854,7 @@ fs.writeFileSync("note.md", "a note");`);
 
   it("keeps the scratch of an agent a stopped runner's CLI may still be writing for, its " +
      "record naming it, as in use", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
@@ -898,7 +894,7 @@ fs.writeFileSync("note.md", "a note");`);
 
   it("carries the agent's own hooks to its CLI, by the hook program it writes and checks",
      async () => {
-    installPi();
+    installFake(layout, "pi");
     const program = layout.hookProgram(PROGRAM.digest);
     mkdirSync(join(program, ".."), { recursive: true });
     writeFileSync(program, "an agent's change");
@@ -1126,7 +1122,7 @@ setInterval(() => undefined, 1000);`);
   it("stops a run whose rule files change while its CLI runs, refused rules_altered",
      async () => {
     // The fake CLI, as an agent with a shell would, appends to its run's own hooks' list.
-    installPi(`const file = process.argv.find((arg) => arg.endsWith("/hooks.mjs"));
+    installFake(layout, "pi", `const file = process.argv.find((arg) => arg.endsWith("/hooks.mjs"));
 require("node:fs").appendFileSync(file.replace(/hooks.mjs$/, "hooks.pre_tool.json"), " ");
 setInterval(() => undefined, 1000);`);
     const { device } = await runner();
@@ -1996,7 +1992,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
       `${JSON.stringify({ type: "session", id: sid, cwd })}\n`;
 
     it("forks a session written at another place, its fork's new session staged", async () => {
-      installPi(PI_SESSIONS);
+      installFake(layout, "pi", PI_SESSIONS);
       doors.files.set(owned("/workspace/agents/main", "p-1"),
                 { version: 20, text: header("/workspace/agents/main", "p-1") });
       const { device } = await runner();
@@ -2015,7 +2011,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
     it("fails a session not moved whose file is another folder's loudly, never asking on stdin",
        async () => {
       // This device's data folder moved: the session it wrote names a folder no longer there.
-      installPi(PI_SESSIONS);
+      installFake(layout, "pi", PI_SESSIONS);
       const gone = `${root}/moved-from/workspace/agents/main`;
       doors.files.set(owned(gone, "p-1"), { version: 20, text: header(gone, "p-1") });
       const { device } = await runner();
