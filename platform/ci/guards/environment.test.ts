@@ -58,9 +58,13 @@ const ENVIRONMENT_SECRETS: Record<string, string> = {
   // (review.yml). Its environment deploys from main alone, with no reviewer.
   REVIEW_APP_PRIVATE_KEY: "review",
   // The Apple release pipeline's: each use waits for the environment's required review
-  // (docs/host-actions.md), which `production`'s scheduled jobs could not.
+  // (docs/host-actions.md), which `production`'s scheduled jobs could not. The Mac app's
+  // Developer ID certificate signs there too, notarized by the same App Store Connect key
+  // (platform-desktop-release.yml `sign-app`, desktop-release-signed.md).
   APPLE_DISTRIBUTION_CERT_P12_B64: "app-store",
   APPLE_DISTRIBUTION_CERT_PASSWORD: "app-store",
+  APPLE_DEVELOPER_ID_CERT_P12_B64: "app-store",
+  APPLE_DEVELOPER_ID_CERT_PASSWORD: "app-store",
   APPLE_PROVISIONING_PROFILE_B64: "app-store",
   APP_STORE_CONNECT_API_KEY_ID: "app-store",
   APP_STORE_CONNECT_API_KEY_B64: "app-store",
