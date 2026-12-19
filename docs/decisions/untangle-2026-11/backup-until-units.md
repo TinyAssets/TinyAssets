@@ -56,6 +56,11 @@ Each claim about our code read at that commit:
   after a page's call ended at the pass's end, settled or failed, it answered `true`, and
   `#run` went on to open tonight's generation. Before the fix, the new tests below fail at
   30,000 and 30,001 ms into a 30 s pass, and pass at 0 and 29,999 ms.
+- **Found: a halt answered as a pass's end** (review 6134a, on main's code too). `#ship`
+  answered `false` before a segment both when the pass had ended and when the owner's
+  erasure had begun, so an erasure marked while a segment was out had `#carry` answer
+  false and `#run` set a retry: the lane was retried, not ended. Before the fix the case
+  below sets `retry_at`.
 - **Found: the root put after the tail's delete** (review 6134 at 4558e31d2, Important; and
   the Codex session's PR comment 7870676635, verified here). `#finish` deletes a
   generation's tail (segments past E, which a generation whose E was fixed again after a
@@ -83,22 +88,26 @@ Each claim about our code read at that commit:
   doorbell's pass hands only that, its other two being the defaults.
 - **Docs**: `Backups.run`, `clock.ts` `clockMs`, `Lane.run` and `runWakes` no longer name a
   unit for `until`; `o4b.md`'s bullet is corrected to point here.
-- **A step's leave** (`owner/src/backup.ts`): `#ship` answers `!until.passed()` at its one
-  exit that gives leave, its "nothing left" exit a `break` into it. `#finish` takes `until`
-  and answers what stopped it after its tail's delete landed: `"halted"` (an erasure begun:
-  no root, and `#carry` ends the lane, no retry set) or `"passed"` (the pass's end: no root,
-  and `#carry` answers false, so the same generation goes on `MANIFEST_CONTINUE_S` later and
-  deletes the tail its row still lists again, harmlessly), or null once the root is put.
-  `#run` reads the clock once before it opens tonight's generation. `#sweep`'s exits are
-  main's again (decision 7). The segment or page that landed is kept, and what follows is
-  the next pass's.
+- **A step's leave** (`owner/src/backup.ts`): one read, `#stop(until)`, answers what stops
+  the pass before its next outside write: `"halted"` (an erasure begun; checked first),
+  `"passed"` (the pass's end), or null. `#ship` answers it before each segment and after the
+  last (its "nothing left" exit a `break` into that end), and `"ceiling"` past
+  `MANIFEST_PARTS`; `#finish` answers it after its tail's delete, or null once the root is
+  put. On `"halted"` `#carry` ends the lane with no retry; on `"passed"` it answers false, so
+  the same generation goes on `MANIFEST_CONTINUE_S` later (a tail still listed is deleted
+  again, harmlessly). The callers' own `halted()` checks after `#ship` go. `#run` reads the
+  clock once before it opens tonight's generation, and `#sweep` checks `#stop` before each
+  page, its other exits main's again (decision 7). The segment or page that landed is kept,
+  and what follows is the next pass's.
 - **The restore's wait, held** (`deploy/guards/operator.test.ts`): a guard reads
   `RESTORE_PASS_MS`, `LANE_HUNG_S` and `LANE_PASS_S` from the owner's sources as text (the
   kit may not import them) and holds a call's pass, a lane's pass it may join (with its last
   call's allowance) and its own last step's allowance under the kit's `WAIT_MS`: 30 + 60 +
-  15 s against 120 s. `RESTORE_PASS_MS`'s doc names both callers, the wait and the guard. A
-  step under way at a pass's end is not cut short, and a burst's puts carry no bound of
-  their own; that is stated in the doc, not checked.
+  15 s against 120 s. `RESTORE_PASS_MS`'s doc names both callers, the wait and the guard.
+  It holds the budgets, not the worst case: a step under way at a pass's end is not cut
+  short, the backups lane bounds none of its R2 calls (a burst is several puts, none under
+  `inTime`), and the pin's calls before its pass (`ownGeneration`, `holdNamespace`) are not
+  counted. The guard and the doc say so.
 
 ## Decisions
 
@@ -117,20 +126,22 @@ Each claim about our code read at that commit:
 5. **The schedule's test checks behaviour.** It checked the number handed to the lane, which
    repeated the code. It now holds the clock and checks that the deadline has not passed a
    second before `LANE_PASS_S` and has passed at it. That fails on both wrong units.
-6. **Decided: the leave is the step's, given at its handoff.** A step whose `true` lets its
-   caller begin what follows gives it only while the pass has time left, checked once in
+6. **Decided: the leave is the step's, given at its handoff.** A step whose answer lets its
+   caller begin what follows gives it only while nothing stops the pass, checked once in
    the step after its own outside calls, never once a caller: `#ship` has three callers in
-   `#carry`, and `#sweep` two. Not in the store either (a store that refuses a call past the
-   end): a burst's parts land and are recorded together, so a call may only be refused
-   before an operation begins, which the step knows and the store does not. `#sweep`'s
-   "hold begun" exit stays `true`: it follows only the loop's own check and a local write.
+   `#carry`, and `#finish` answers before its root. Not in the store either (a store that
+   refuses a call past the end): a burst's parts land and are recorded together, so a call
+   may only be refused before an operation begins, which the step knows and the store does
+   not. `#sweep` and `#run`: decision 7.
 7. **Decided: the rule, once.** After each awaited outside call, before the next outside
-   write, a step checks both the lane's halt and the pass's end: a halt ends the lane (the
-   root carries the key), the end leaves what follows to the next pass. Swept over every
-   step: `#ship` checks both before each segment, and its callers check the halt after its
-   leave; `#sweep` checks both before each page; `#finish` checks both after its tail's
-   delete (the one place that lacked it); a burst checks the halt before each part put, and
-   the end only before it begins, as its parts are one operation (decision 6). Opening
+   write, a step reads `#stop`: a halt ends the lane (the root carries the key), the end
+   leaves what follows to the next pass, and the two are answered apart. Swept over every
+   step: `#ship` answers `#stop` before each segment and after the last; `#sweep` checks it
+   before each page (its `false` ends the pass, which `#run` neither retries nor goes on
+   from); `#finish` answers it after its tail's delete (the one place that lacked it); a
+   burst checks the halt before each part put, and the end only before it begins, as its
+   parts are one operation (decision 6). `#sweep`'s "hold begun" exit stays `true`: it
+   follows only the loop's own check and a local write. Opening
    tonight's generation is new work but no outside call, so `#run` checks the end once
    before it, and `#sweep`'s two exits that read the clock after a page (this PR's earlier
    form) go: they stood in for that check only when a sweep was made. #6127's replacement of
@@ -160,10 +171,15 @@ Each claim about our code read at that commit:
   root once the erasure is marked as that delete lands, at 0, 30,000 and 30,001 ms (the
   generation writing, no retry set); the same with the erasure begun at its door
   (`ownerErase`, after a `fileMkdir`) while the files gate holds the delete, as the Codex
-  session reproduced it; the root after the unit that sizes a segment ends and finds
-  nothing left (a stand-in for a log emptied under the pass, which no writer does today);
-  and tonight's generation opened with no sweep to make, none owed or a failed one's retry
-  not yet due, the clock moved on after the pass began.
+  session reproduced it; and tonight's generation opened with no sweep to make, none owed
+  or a failed one's retry not yet due, the clock moved on after the pass began.
+- After review 6134a: no more shipped once the erasure is marked as a segment of a
+  two-segment log lands with time left, and no retry set (fails before the fix: the retry
+  is set); and the same as the last segment of an ended generation lands, no root put and
+  no retry set (it passed before, by the callers' own `halted()` check, which this fix
+  removes). The cases of 6134's round that stood a mocked `ChangeLog.pending` in for an
+  empty log are gone: real `pending` never answers null while a seq through `through` is
+  unshipped, so their in-time cases asserted a root put over an unshipped seq.
 
 ## Mutations
 
@@ -181,16 +197,22 @@ Each run once on the built tree by its killer, the file put back byte for byte a
   `files-upload.test.ts` "being deleted is never held; ...".
 - A sandbox start's wait taken while it fits in `bound.leftMs() * 1000`: fails
   `runs.test.ts` "sends a start refused for the moment again, ...".
-- `#ship`'s end answering `true` again (main's): fails the burst, root and nothing-left
-  cases at 30,000 and 30,001 ms (6).
-- `#ship`'s "nothing left" exit answering `true` again: fails the nothing-left cases at
-  30,000 and 30,001 ms (2). An earlier form of this log called it equivalent, as no outside
-  call comes between the loop's check and that exit; review 6134 showed it is not: the
-  wait for the unit that sizes the segment comes between, and can end past the pass.
-- `#finish` without its halt check: fails the erasure cases (3) and the door's (1).
-  Without its end check: fails the tail cases at 30,000 and 30,001 ms (2). `#carry`
-  ignoring its answer: fails the same 2, by the retry left unset. `#carry` answering false
-  on a halt: fails the erasure cases (3), by the retry set.
+- `#ship`'s end answering null, leave whatever `#stop` says (main's `true`): fails the
+  burst and root cases at 30,000 and 30,001 ms (4) and the erasure-during-segment control.
+- `#ship` answering a halt before a segment as the pass's end (main's `false`): fails the
+  two-segment erasure case; `#carry` deferring on the first ship's halt: fails the same;
+  on the ended generation's ship's halt: fails the last-segment erasure case.
+- `#ship`'s "nothing left" exit answering leave outright instead of its `break`: not run.
+  It is equivalent for every reachable input: `pending` answers null only when no seq
+  after `shipped` through `through` is logged, which the loop's own `shipped < through`
+  rules out, as `last` is the newest seq and only `acknowledge` removes lines. Round 6134
+  killed it only with a mocked `pending`, now gone; the `break` stays, so the step keeps one
+  exit that gives leave.
+- `#finish` without its check: fails the tail cases at 30,000 and 30,001 ms (2), the
+  erasure cases (3) and the door's (1). `#carry` ignoring its answer: fails the tail cases
+  (2), by the retry left unset; deferring on its halt: fails the erasure cases (3), by the
+  retry set. `#stop` reading the end before the halt: fails the erasure cases at 30,000
+  and 30,001 ms (2).
 - `#run` opening tonight's generation without its check: fails the sweep cases at 30,000 and
   30,001 ms (4) and the no-sweep cases at the same offsets (4).
 - `RESTORE_PASS_MS` raised to 60 s: fails the deploy guard (135 s against 120 s).

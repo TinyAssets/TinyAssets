@@ -124,10 +124,12 @@ describe("the kit's operator message", () => {
       }
       return Number(found[1]!.replaceAll("_", ""));
     };
-    // A restore's step or pin takes new work for its own pass, or the pin joins a lane's pass
-    // under way instead: counted as if both ran. A lane's ends within `LANE_HUNG_S`, its last
-    // outside call's allowance with it (`LANE_CALL_MS`), and the call's own last step is
-    // given the same allowance.
+    // The budgets, not the worst case: a restore's step or pin takes new work for its own
+    // pass, or the pin joins a lane's pass under way instead, counted as if both ran; a lane's
+    // pass budgets `LANE_HUNG_S` with its last outside call, and the call's own last step is
+    // budgeted the same allowance for one call (`LANE_CALL_MS`). Nothing bounds the backups
+    // lane's R2 calls to it (a burst is several puts, none under `inTime`), and the pin's
+    // calls before its pass (`ownGeneration`, `holdNamespace`) are not counted.
     const pass = constant("restore.ts", "RESTORE_PASS_MS");
     const hungMs = constant("schedule.ts", "LANE_HUNG_S") * 1000;
     const callMs = hungMs - constant("schedule.ts", "LANE_PASS_S") * 1000;

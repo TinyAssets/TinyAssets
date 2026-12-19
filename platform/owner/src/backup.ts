@@ -385,6 +385,16 @@ export class Backups {
   }
 
   /**
+   * What stops the pass before its next outside write, read after each outside call lands:
+   * "halted", an erasure begun (the lane ends, nothing goes on later: the root carries the
+   * key), or "passed", the pass's end (what follows is the next pass's); null to go on. A
+   * read.
+   */
+  #stop(until: Deadline): "halted" | "passed" | null {
+    return this.#parts.halted() ? "halted" : until.passed() ? "passed" : null;
+  }
+
+  /**
    * In a unit that wrote (the write gate's `onChange`, never a quiet unit), or at once where a
    * changed control record is kept (`keepControl`, any unit): the owner changed
    * since each generation that had no change yet began (`changed_at`). Whether this was the
@@ -715,7 +725,7 @@ export class Backups {
     const { ns } = await this.#parts.space();
     let cursor: string | null = null;
     do {
-      if (until.passed() || this.#parts.halted()) {
+      if (this.#stop(until) !== null) {
         return false;
       }
       const names = await this.#write(() => this.#parts.pinned() === null
@@ -822,9 +832,8 @@ export class Backups {
    * segments through E, its row done (its lists in the root) with what a restore stages of its
    * log (the capture's peak), its log gone; from here on none restorable is told (`lost`, 0
    * while this one can be restored). Null once it is; else what stopped it after its tail's
-   * delete landed, as after every outside call before the next outside write: "halted", an
-   * erasure begun (the root carries the key, so none is put, and the lane ends), or "passed",
-   * the pass's end (the next pass deletes the tail its row still lists again, then puts it).
+   * delete landed (`#stop`): no root is put, and after "passed" the next pass deletes the tail
+   * its row still lists again, then puts it.
    */
   async #finish(ns: string, key: string, gen: string,
                 until: Deadline): Promise<"halted" | "passed" | null> {
@@ -833,11 +842,9 @@ export class Backups {
     const tail = segments.filter((segment) => segment.b > row.e!);
     if (tail.length > 0) {
       await this.#parts.store.deleteSegments(ns, gen, tail);  // no root is put yet
-      if (this.#parts.halted()) {
-        return "halted";
-      }
-      if (until.passed()) {
-        return "passed";
+      const stop = this.#stop(until);
+      if (stop !== null) {
+        return stop;
       }
     }
     const logged = segments.filter((segment) => segment.b <= row.e!);
@@ -860,29 +867,30 @@ export class Backups {
    * Ship the generation's log through `through`, a segment at a time, until it is or the pass
    * ends: each pending segment recorded, put, then acknowledged with its list's entry. No
    * segment spans `cut` (E, once fixed): those past it are the tail, which only a base read
-   * again after a crash needs, and which the root never names. Whether the pass goes on: every
-   * seq through `through` shipped with time left to begin what follows (a segment that lands
-   * at the pass's end is kept, and what follows is the next pass's); null once past
-   * `MANIFEST_PARTS`. Each segment built and put holding
-   * `SHIP_UNITS` of the pool, now or refused `busy` (the lane goes on after
+   * again after a crash needs, and which the root never names. Null once every seq through
+   * `through` is shipped and the pass goes on; else what stopped it before a segment or after
+   * the last landed (`#stop`: a segment that lands at the pass's end is kept, and what follows
+   * is the next pass's), or "ceiling" once past `MANIFEST_PARTS`. Each segment built and put
+   * holding `SHIP_UNITS` of the pool, now or refused `busy` (the lane goes on after
    * `MANIFEST_BUSY_RETRY_S`); never inside a burst, which holds its parts meanwhile.
    */
   async #ship(ns: string, key: string, row: GenerationRow, through: number, until: Deadline,
-              cut: number | null = null): Promise<boolean | null> {
+              cut: number | null = null): Promise<"halted" | "passed" | "ceiling" | null> {
     const log = this.#parts.log;
     while (log.state().shipped < through) {
-      if (until.passed() || this.#parts.halted()) {
-        return false;
+      const stop = this.#stop(until);
+      if (stop !== null) {
+        return stop;
       }
       const at = this.#rows().find((each) => each.gen === row.gen)!;
       if (at.parts + at.segments + 1 > MANIFEST_PARTS) {
-        return null;
+        return "ceiling";
       }
       if (!await this.#shipOne(ns, key, row, through, cut)) {
         break;  // nothing left to ship through `through`
       }
     }
-    return !until.passed();
+    return this.#stop(until);
   }
 
   /**
@@ -990,19 +998,16 @@ export class Backups {
       const at = this.#rows().find((each) => each.gen === row.gen)!;
       if (at.cursor === ENDED) {
         const shipped = await this.#ship(ns, key, at, at.e!, until);
-        if (shipped === null) {
+        if (shipped === "ceiling") {
           await this.#abandon(at, MANIFEST_CEILING);
           return true;
         }
-        if (!shipped) {
-          return false;
-        }
-        if (this.#parts.halted()) {
-          return true;  // the root carries the key: none is written once the erasure began
+        if (shipped !== null) {
+          return shipped === "halted";  // an erasure ends the lane; the pass's end defers
         }
         const stopped = await this.#finish(ns, key, at.gen, until);
         if (stopped !== null) {
-          return stopped === "halted";  // an erasure ends the lane; the pass's end defers
+          return stopped === "halted";
         }
         // What it supersedes goes in the same pass.
         await this.#write(() => this.#prune(clock()));
@@ -1012,15 +1017,12 @@ export class Backups {
       // The log so far first: what a pass that ended mid-burst, and the wait for the next,
       // left unshipped never waits on another burst too.
       const first = await this.#ship(ns, key, at, log.state().last, until);
-      if (first === null) {
+      if (first === "ceiling") {
         await this.#abandon(at, MANIFEST_CEILING);
         return true;
       }
-      if (!first) {
-        return false;
-      }
-      if (this.#parts.halted()) {
-        return true;  // an erasure begun while the log shipped: no burst begins
+      if (first !== null) {
+        return first === "halted";  // no burst begins
       }
       // A burst of whole base pages, its parts put and recorded (`#burst`), in a frame of
       // its own, so nothing of it is live once its log ships.
@@ -1031,7 +1033,7 @@ export class Backups {
       const e = burst.e;
       // And the log written while the burst's parts were put and recorded, before the next
       // burst, each segment under its own hold (cut at E once fixed).
-      if (await this.#ship(ns, key, at, log.state().last, until, e) === null) {
+      if (await this.#ship(ns, key, at, log.state().last, until, e) === "ceiling") {
         await this.#abandon(at, MANIFEST_CEILING);
         return true;
       }

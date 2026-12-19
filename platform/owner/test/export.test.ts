@@ -29,7 +29,6 @@ import {
   readPage,
 } from "../src/export";
 import type { ChunkStore } from "../../contract/src/files";
-import { ChangeLog } from "../src/changelog";
 import { CHUNK_GONE, type Files } from "../src/files";
 import type { WriteGate } from "../src/gate";
 import { type OwnerDO, ownerStores, type Stores } from "../src/owner-do";
@@ -1056,26 +1055,16 @@ const captured = (sql: SqlStorage, detail: string) =>
  * One pass of `PASS_MS` on a held clock, over the object's own storage; the generation's
  * outside calls it begun, in order. Once a call of `moves` lands, the clock is moved `afterMs`
  * from the pass's start; `during` runs as each segment's put begins (its count from 1). A
- * sweep's page `lost` lands, then its answer is lost. With `moves` "pending", the first unit
- * that sizes a segment (`ChangeLog.pending`) is held: it ends `afterMs` in and finds nothing
- * left, a stand-in, as no writer in these cases empties a log under a pass. With `erases`, the
- * owner's erasure is marked, in a unit of the object's gate, as that call lands.
+ * sweep's page `lost` lands, then its answer is lost. With `erases`, the owner's erasure is
+ * marked, in a unit of the object's gate, as that call lands.
  */
-async function heldPass(o: Owner,
-                        moves: "segment" | "part" | "sweep" | "delete" | "pending",
+async function heldPass(o: Owner, moves: "segment" | "part" | "sweep" | "delete",
                         afterMs: number,
                         during: (sql: SqlStorage, n: number) => void = () => undefined,
                         lost = false, erases = false): Promise<string[]> {
   const start = Date.now();
   vi.useFakeTimers({ toFake: ["Date"], now: start });
   const begun: string[] = [];
-  const sizing = vi.spyOn(ChangeLog.prototype, "pending");
-  if (moves === "pending") {
-    sizing.mockImplementationOnce(() => {
-      vi.setSystemTime(start + afterMs);
-      return null;
-    });
-  }
   let erase = () => undefined as unknown;
   const landed = <R>(kind: typeof moves, put: Promise<R>) => put.then(async (answer) => {
     if (kind === moves) {
@@ -1120,7 +1109,6 @@ async function heldPass(o: Owner,
       await backups.run(clock(), Deadline.afterMs(PASS_MS));
     });
   } finally {
-    sizing.mockRestore();
     vi.useRealTimers();
   }
   return begun;
@@ -1225,11 +1213,28 @@ describe("a pass's end, where one step hands the pass to the next", () => {
     expect(roots).toEqual([]);
   });
 
-  it.each(LANDS)("puts the root after the unit that finds nothing left ends %i ms into the " +
-                 "pass: %s", async (afterMs, puts) => {
+  it("ships no more once the owner's erasure begins as a segment lands with time left, and " +
+     "ends the lane", async () => {
     const o = await owner();
-    await endedWithOneLeft(o);
-    expect(await heldPass(o, "pending", afterMs)).toEqual(puts ? ["root"] : []);
+    const { gen } = await generate(o.stub, { onePass: true });
+    // A log of two segments: 5,000 rows of about 1 kB, past one part's size.
+    await sqlIn(o.stub, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n " +
+                  "WHERE i < 5000) INSERT INTO owner_notices (at, type, detail) SELECT i, " +
+                  "'x', printf('%.1000c', 'a') FROM n");
+    await sqlIn(o.stub, "UPDATE owner_backups SET retry_at = NULL WHERE gen = ?", gen);
+    expect(await heldPass(o, "segment", 0, undefined, false, true)).toEqual(["segment"]);
+    expect(await sqlIn(o.stub, "SELECT state, retry_at FROM owner_backups WHERE gen = ?", gen))
+      .toEqual([{ state: "writing", retry_at: null }]);
+  });
+
+  it("puts no root once the owner's erasure begins as the last segment lands with time left, " +
+     "and ends the lane", async () => {
+    const o = await owner();
+    const gen = await endedWithOneLeft(o);
+    await sqlIn(o.stub, "UPDATE owner_backups SET retry_at = NULL WHERE gen = ?", gen);
+    expect(await heldPass(o, "segment", 0, undefined, false, true)).toEqual(["segment"]);
+    expect(await sqlIn(o.stub, "SELECT state, retry_at FROM owner_backups WHERE gen = ?", gen))
+      .toEqual([{ state: "writing", retry_at: null }]);
   });
 
   it.each(LANDS.flatMap(([afterMs, opens]) => [false, true].map((retrying) =>
