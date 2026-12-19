@@ -55,6 +55,11 @@ Read at main 94b08afa8 (#6069).
   for the unsealed fields and 211,115 for the whole record (163,039 and 211,100 before), a
   margin of 1.24 under `SOURCE_RECORD_MAX` as before; `catalog.ts` and its audit row state the
   new sums. Its "one more fallback" case (`most` 8) is now one past a safe integer.
+- **The doors' egress tests** reach Groq, whose record names no list, and two listed a
+  fallback there (CI on the first push): a Groq call listing one is now a case of "refuses
+  what the charge cannot bound" (`unmetered`), the snapshot test keeps its named-model half
+  (the listed-fallback half is `gateway/test/meter.test.ts`'s), and the no-hint test lists
+  none (the gateway's test hands a listed one on, on OpenRouter).
 - **Gone:** `RUN_FALLBACKS`, its comment's reasons (`limits-guard.md` decision on the five
   caps) and its audit row; the `fallbacks.most` row names the gateway's and the reserve's
   refusals. The `limits` row of `docs/commitments.md` stays owed on the other lines.
