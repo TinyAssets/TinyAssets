@@ -92,7 +92,7 @@ two lines owed below):
 | Shape | Here | Why |
 |---|---|---|
 | a figure in a converted unit (`4 KiB` for 4,096), in JSON, for a constant only another module reads; an answer's refusal in another field | owed: text | `spelledFigures` reads a refusal's text, another mechanism from the net's |
-| a literal compared with a name holding no measure (a parameter, a `let`, a callback's index: `owner/src/files.ts`' `index < 16`) | owed: values | what a measure is (a list method's index, a `let` measured), not what a value holds |
+| a literal compared with, or clamped beside, a name holding no measure (a parameter, a `let`, a callback's index: `owner/src/files.ts`' `index < 16`; `Math.min(n, 100)` with `n` a parameter) | owed: values | what a measure is (a list method's index, a `let` measured), not what a value holds |
 | a bound passed through an interface's or a type's method or function-typed field (`o.agentsAt(epoch, 4)`) | owed: values | a function given as a value: its callers are calls through a type's signature |
 | a bound into SQL's `LIMIT ?` | owed: text | which `?` a binding fills is the SQL text's |
 | a pattern's text held in a constant before `new RegExp` | owed: text | a pattern is text the quantifier rule reads; on 1b148735d every `new RegExp(name)` takes a record's pattern, no constant's |
@@ -267,7 +267,8 @@ the built tree, and restored after:
   the guard reads its shape.
 - [ ] `untangle/limits-guard-values`: the limits guard's net reading a value given after its
   declaration or through a function value, each read or decided with its reason: a literal
-  compared with a name holding no measure it reads (a parameter, a `let`, a callback's index);
+  compared with, or clamped beside, a name holding no measure it reads (a parameter, a `let`,
+  a callback's index), so the read covers clamps as well as orders;
   an argument of a call through a function value (`run(fn)` calling `fn(128)`, a returned
   function, an interface's or a type's method or function-typed field: `o.agentsAt(epoch, 4)`),
   or through `.call`, `.apply` or `.bind`, or a tagged template; a value a name or field holds
