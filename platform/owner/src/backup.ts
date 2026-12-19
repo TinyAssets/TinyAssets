@@ -522,16 +522,16 @@ export class Backups {
   }
 
   /**
-   * In a quiet unit: the generation an export at `now` reads: the one running; else the
-   * newest finished, while it still is the owner (`currentAt`); else a new one begun now.
+   * In a quiet unit: the generation an export at `now` reads: the one running, at the object's
+   * schema (`#writing`); else the newest finished, while it still is the owner (`currentAt`);
+   * else a new one begun now.
    */
   forExport(now: number): string {
-    const rows = this.#rows();
-    const writing = rows.find((row) => row.state === "writing");
+    const writing = this.#writing(now);
     if (writing !== undefined) {
       return writing.gen;
     }
-    const newest = rows.filter((row) => row.state === "done").at(-1);
+    const newest = this.#rows().filter((row) => row.state === "done").at(-1);
     return currentAt(newest, now) ? newest.gen : this.#open(now);
   }
 
@@ -751,16 +751,21 @@ export class Backups {
     return gen;
   }
 
-  /**
-   * The generation of `gen` given up (past `MANIFEST_PARTS`, its log past `LOG_BYTES`, a
-   * migration while it ran, or its capture lost): its row and its log gone, a sweep owed for
-   * its objects, and the owner told once (`why`, unless null) until one is written again. The
-   * newest still lacks what it would have held, so the lane tries the next night, or at once
-   * after a migration, which begins a fresh one.
-   */
+  /** `#giveUp`, in a unit of its own. */
   async #abandon(row: GenerationRow, why: string | null): Promise<void> {
+    await this.#write(() => this.#giveUp(row, why));
+  }
+
+  /**
+   * In a unit: the generation of `row` given up (past `MANIFEST_PARTS`, its log past
+   * `LOG_BYTES`, a migration while it ran, or its capture lost): its row and its log gone, a
+   * sweep owed for its objects, and the owner told once (`why`, unless null) until one is
+   * written again. The newest still lacks what it would have held, so the lane tries the next
+   * night, or at once after a migration, which begins a fresh one (`#writing`).
+   */
+  #giveUp(row: GenerationRow, why: string | null): void {
     console.error(`a generation was given up (${why ?? "its capture was lost"})`);
-    await this.#write(() => this.#parts.storage.transactionSync(() => {
+    this.#parts.storage.transactionSync(() => {
       this.#sql.exec("DELETE FROM owner_backups WHERE gen = ?", row.gen);
       this.#owe();
       if (this.#parts.log.state().gen === row.gen) {
@@ -783,7 +788,24 @@ export class Backups {
             "unavailable for too long while it ran. Your data is intact; it is tried again " +
             "the next night.");
       }
-    }));
+    });
+  }
+
+  /**
+   * In a unit: the generation under way at `now`, as its writer carries it on and a new reader
+   * binds to it; undefined while none is. One begun before a migration is the old schema's in
+   * its base and log, so the writer would give it up: it is given up here, loudly
+   * (`MANIFEST_SCHEMA`), and a fresh one begun under the new, in this one unit, so no reader
+   * binds to it or comes between. A reader already bound keeps its own (`openExports`).
+   */
+  #writing(now: number): GenerationRow | undefined {
+    const row = this.#rows().find((each) => each.state === "writing");
+    if (row === undefined || row.schema === MIGRATIONS.length) {
+      return row;
+    }
+    this.#giveUp(row, MANIFEST_SCHEMA);
+    const gen = this.#open(now);
+    return this.#rows().find((each) => each.gen === gen)!;
   }
 
   /**
@@ -928,11 +950,8 @@ export class Backups {
     const { ns, key } = await this.#parts.space();
     const log = this.#parts.log;
     if (row.schema !== MIGRATIONS.length) {
-      // A migration ran while it was under way: its base and log are the old schema's, so it
-      // is given up, loudly, and a fresh one begun under the new.
-      await this.#abandon(row, MANIFEST_SCHEMA);
-      const gen = await this.#write(() => this.#open(clock()));
-      return this.#carry(this.#rows().find((each) => each.gen === gen)!, until);
+      // A migration ran while it was under way: given up, and a fresh one begun, in one unit.
+      return this.#carry((await this.#write(() => this.#writing(clock())))!, until);
     }
     if (log.state().gen !== row.gen) {
       await this.#abandon(row, null);  // a generation whose capture is not its own

@@ -30,7 +30,7 @@ import {
 import type { ChunkStore } from "../../contract/src/files";
 import { CHUNK_GONE, type Files } from "../src/files";
 import type { WriteGate } from "../src/gate";
-import type { OwnerDO } from "../src/owner-do";
+import { type OwnerDO, ownerStores, type Stores } from "../src/owner-do";
 import { FORWARD, MIGRATIONS, unforwardable } from "../src/schema";
 import {
   type At, BURST, digest, exportFrom, generate, type Line, objectsOf, type Owner, owner, PAGE,
@@ -1163,6 +1163,19 @@ describe("a generation once the object starts again", () => {
     expect(await restorable(o, newest["gen"] as string)).toBe(true);
   });
 
+  it("is not a new reader's while it cannot be restored, though nothing changed", async () => {
+    const o = await owner();
+    await write(o, `${W}/one.txt`, filled(10, 1));
+    const old = await exportedWhole(o);
+    await sqlIn(o.stub, "UPDATE owner_backups SET staged = ?", LOG_BYTES + 1);
+    await evictDurableObject(o.stub);
+    expect(await sqlIn(o.stub, "SELECT changed_at FROM owner_backups"))
+      .toEqual([{ changed_at: null }]);
+    const fresh = await exportedWhole(o);
+    expect(fresh.gen).not.toBe(old.gen);
+    expect(await restorable(o, fresh.gen)).toBe(true);
+  });
+
   /** One lane pass now whose generation's parts R2 refuses: no replacement finishes. */
   const failingPass = (o: Owner) => runInDurableObject(o.stub, (_instance: OwnerDO, state) =>
     storesOn(state, through({ putManifestPart: () => Promise.reject(new Error("R2 down")) }))
@@ -1223,5 +1236,84 @@ describe("a generation once the object starts again", () => {
     expect(await sqlIn(o.stub, "SELECT state FROM owner_backups"))
       .toEqual([{ state: "writing" }]);
     expect(await env.FILES.getManifestRoot(ns, gen)).toBeNull();
+  });
+
+  /**
+   * An owner's generation begun and left under way at the schema before, `parted` with its
+   * parts recorded and its root's put failed, the object then started at the newest: a
+   * generation the writer gives up, as its base and log are the old schema's (`#carry`).
+   */
+  async function writingFrom(parted: boolean) {
+    const o = await owner();
+    await write(o, `${W}/one.txt`, filled(10, 1));
+    const { gen } = await generate(o.stub, { onePass: true });
+    if (parted) {
+      await runInDurableObject(o.stub, (_instance: OwnerDO, state) =>
+        storesOn(state, through({ putManifestRoot: () => Promise.reject(new Error("R2 down")) }))
+          .backups.run(clock(), Date.now() + 60_000));
+    }
+    const [{ parts }] = await sqlIn(o.stub,
+      "SELECT parts FROM owner_backups WHERE gen = ? AND state = 'writing'", gen) as
+      [{ parts: number }];
+    expect(parts > 0).toBe(parted);
+    await startedFrom(o, MIGRATIONS.length - 1);
+    // Its pass due again, as the lane set it when the last one stopped.
+    const [{ retry }] = await sqlIn(o.stub, "SELECT retry_at AS retry FROM owner_backups " +
+                                    "WHERE gen = ?", gen) as [{ retry: number | null }];
+    if (retry !== null) {
+      vi.setSystemTime(retry * 1000);
+    }
+    return { o, gen };
+  }
+
+  for (const parted of [false, true]) {
+    it(`being written at the schema before, ${parted ? "its parts recorded" : "no part yet"}, ` +
+       "is given up for a new reader, who reads a fresh one to its end", async () => {
+      const { o, gen } = await writingFrom(parted);
+      // The first page a new reader is handed: pending, or a fresh generation's, never one of
+      // the generation the writer gives up (its parts here are this code's, so its header's
+      // schema would not tell).
+      const first = await o.stub.ownerExport(o.session(), { cursor: null });
+      const header = first.lines.length === 0 ? null
+        : JSON.parse(first.lines[0]!) as { gen?: string };
+      expect(header?.gen).not.toBe(gen);
+      const fresh = await exportedWhole(o);
+      expect(fresh.gen).not.toBe(gen);
+      expect(fresh.lines[0]).toMatchObject({ t: "header", schema: MIGRATIONS.length });
+      expect(await sqlIn(o.stub, "SELECT gen, state FROM owner_backups"))
+        .toEqual([{ gen: fresh.gen, state: "done" }]);
+      expect(await sqlIn(o.stub, "SELECT COUNT(*) AS told FROM owner_notices WHERE type = ?",
+                         "manifest_schema")).toEqual([{ told: 1 }]);
+    });
+  }
+
+  it("being written at the schema before, is replaced by the writer in one unit: a reader " +
+     "bound right after it goes gets the replacement, never a second one", async () => {
+    const { o, gen } = await writingFrom(false);
+    const seen = await runInDurableObject(o.stub, async (_instance: OwnerDO, state) => {
+      const { gate } = storesOn(state);
+      const sql = state.storage.sql;
+      const writing = () => sql.exec("SELECT 1 FROM owner_backups WHERE state = 'writing'")
+        .toArray().length;
+      let reader: string | null = null;
+      let most = 0;
+      let stores: Stores | null = null;
+      // After each of the lane's units: once the old one is gone, a new reader binds.
+      const quiet = async <T>(unit: () => T): Promise<T> => {
+        const value = await gate.quiet(unit);
+        if (reader === null && sql.exec("SELECT 1 FROM owner_backups WHERE gen = ?", gen)
+              .toArray().length === 0) {
+          reader = await gate.quiet(() => stores!.backups.forExport(clock()));
+        }
+        most = Math.max(most, writing());
+        return value;
+      };
+      stores = ownerStores({ storage: gate.storage, write: gate.write, quiet }, env, state.id);
+      await stores.backups.run(clock(), Date.now() + 60_000);
+      return { reader, most };
+    });
+    expect(seen.most).toBe(1);
+    expect(await sqlIn(o.stub, "SELECT gen, state FROM owner_backups"))
+      .toEqual([{ gen: seen.reader, state: "done" }]);
   });
 });

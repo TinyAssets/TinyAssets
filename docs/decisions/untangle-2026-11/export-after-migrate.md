@@ -24,7 +24,7 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    `restore.source` and the kept list read, also asks whether a restore loads it
    (`unforwardable`, the staged log). An older schema alone is not stale: `adopt` keeps a
    restored older-schema generation as the newest, for exports, and the finding's own
-   controls show the compatible reuse right (53 to 54, and #6123's 55).
+   controls show the compatible reuse right (53 to 54, and #6123's, to be 56).
 3. **Whether a generation survives a migration is already declared.** `unforwardable` refuses
    a generation across every migration with a non-null `FORWARD` entry, and the guard
    (`guards/migrations.test.ts`) lets an entry be null only where the migration names no
@@ -41,6 +41,14 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    rows included; a RETURNING's rows counted before they are read, as SQLite makes all of a
    statement's changes at its first step. A RETURNING cursor left unread in a unit fails its
    commit (`SQLITE_BUSY`), so every unit reads them.
+6. **A new reader bound to a generation the writer gives up** (comments 7867168160 and
+   7867190520, before this PR). `forExport` handed a new reader any generation under way,
+   while `#carry` gives up one begun before a migration and opens a fresh one, in two units.
+   Verified as failing tests on the merged head: with no part yet, the reader's next page was
+   "this export is not open: begin it again"; with its parts recorded and its root's put
+   failed, the first page was the given-up generation's; and a reader bound between the
+   writer's two units (the lane's units hooked) began a second generation under way beside the
+   writer's, of which only the writer's finished.
 
 ## Decided
 
@@ -80,6 +88,14 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    (`next`), so a case crossing midnight UTC failed. Each now starts at noon of one day, and
    that day is tomorrow's: alarms run on the real clock, so on a day gone every job is due at
    once and the alarm never settles (tried first: the run hung).
+7. **A new reader binds only to a generation that stands as the owner** (Found 6). One under
+   way stands while it is at the object's schema, the writer's own test: `#writing`, which the
+   writer (`#carry`) and a new reader (`forExport`) both call, gives one begun before a
+   migration up and opens a fresh one in the same unit, so none binds to it or comes between.
+   A finished one stands while `currentAt`, as before: of an older schema it is reused only
+   while a restore brings it forward (Decided 3, `adopt`), which a generation under way never
+   is, since its base and log would mix two schemas. A reader already bound keeps its own
+   (`openExports.named`). `#abandon`'s body is now `#giveUp`, in the caller's unit.
 
 ## Retro-check (Fact 17)
 
