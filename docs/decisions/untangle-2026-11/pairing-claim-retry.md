@@ -96,7 +96,9 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
      starts (6123e), a device answered in the same turn as a cancel (dropped: the point reads
      the cancel), and a cancel or failure after it (6123f: no drop, no end).
 4. **The app forgets its record once it holds the device, sealed or not.** `pair()` deletes
-   `pairing.txt` after the keep, whatever the keep answers, and ends at the doors only a
+   `pairing.txt` after the keep, whatever the keep answers, while it still names that
+   pairing (an Unpair and a new Pair during a slow keep leave the new one's record, review
+   6123g; `#ending` orders every touch of the record), and ends at the doors only a
    pairing that never held its device (3's rule); a keep that fails leaves the device held
    unsealed, sealed again at its link's attach, and the record kept, so a quit before then
    ends the pairing at the next start, revoking a device no keychain held; at
@@ -176,6 +178,7 @@ Each mutation was applied by a script, its test file run once, and the file rest
 | M22 | `pair`: the pairing's end run whether or not it holds its device (b32cd1fdf's `finally`) | same | fails (the record is read to end it) |
 | M23 | `pair`: the keep and the record's forget before the held point (b32cd1fdf's order) | same | fails (a failed record forget ends the pairing) |
 | M24 | `pair`: the held point not reading the cancel | same | fails (a device answered in the cancel's turn is kept) |
+| M25 | `#claimedHeld`: the record forgotten whichever pairing it names (e9923ad14's) | same | fails (an Unpair and a Pair during a slow keep lose the new Pair's record) |
 | M8 | `pair`: claimed rows counted toward `MAX_PAIRINGS` | `owner/test/devices.test.ts` | fails (15 shown) |
 | M9 | `pairingKey`: no key for a claimed row, so no proof checked | same | fails (another key retries) |
 
@@ -198,8 +201,9 @@ the cancel's message, the revoke run either way; the code is shown no more while
 settles, and a Pair meanwhile asks once it has; a cancel while the browser opens starts no
 claim; a claim cancelled before any answer only ends the pairing; a device answered in the
 cancel's turn is dropped; and once the device is held (review 6123f), a Cancel while a
-replaced pairing's forget fails drops nothing, and the app's own poll whose record's forget
-fails never ends its pairing.
+replaced pairing's forget fails drops nothing, the app's own poll whose record's forget
+fails never ends its pairing, and an Unpair and a new Pair during a slow keep leave the new
+Pair's record (review 6123g).
 
 ## Owed
 

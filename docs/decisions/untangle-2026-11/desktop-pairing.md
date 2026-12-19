@@ -276,7 +276,8 @@ Left, with reasons:
   row the device never got a key for. Corrected by `pairing-claim-retry.md`: the claim is
   answered again at the next poll, and the app's cancel of a claim whose device it never held
   revokes that device. The one case still left is the refused seal above: the app forgets the
-  pairing's record once it holds the device, sealed or not, so a quit before a seal holds
+  pairing's record once it holds and keeps the device, sealed or not (a keep that fails leaves
+  it, for the next start to end unless a device is kept), so a quit before a seal holds
   leaves the device's row for the owner to remove in "Your computers": shown as seen in that
   run, or as never seen if the quit came before its link attached. Its fix is owed as
   `untangle/pairing-seal-refused` (`pairing-claim-retry.md`, Owed).

@@ -22,9 +22,11 @@
  *   it asks another, which waits until the doors take the cancel. A claim whose answer was
  *   lost is answered again at the next poll (`untangle-2026-11/pairing-claim-retry.md`), and a
  *   cancel of a claimed pairing revokes the device it made, so ending one is never a stray
- *   computer left behind. Once the app holds the device, sealed or not, the record is
- *   forgotten, never ended: its device's first attach ends it at the doors (as one beside a
- *   kept device at the start). A key the keychain refused to seal then strays at a quit
+ *   computer left behind. Once the app holds the device, its pairing never ends it: the
+ *   device's first attach ends it at the doors. The record is forgotten once the device is
+ *   kept, sealed or not, if it is still that pairing's (a newer Pair's is not), as one beside
+ *   a kept device is at the start; a keep that fails leaves it, so the next start ends it
+ *   unless a device was kept by then. A key the keychain refused to seal then strays at a quit
  *   (`untangle/pairing-seal-refused`, owed in `pairing-claim-retry.md`).
  * - **The key** is kept where its store keeps it (`store.ts`): by the protected install's
  *   helper, root's alone, where one runs; else only in the operating system's keychain
@@ -129,14 +131,9 @@ export const NOT_ENDED = "TinyAssets could not be reached to end this computer's
  * names none. Any other answer, or none, throws, and the file stays for the next try.
  */
 async function ended(file: string): Promise<void> {
-  let code: string;
-  try {
-    code = await readFile(file, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return;
-    }
-    throw error;
+  const code = await recorded(file);
+  if (code === null) {
+    return;
   }
   const answer = await net.fetch(CANCEL_URL, {
     method: "POST", body: JSON.stringify({ device_code: code }),
@@ -146,6 +143,18 @@ async function ended(file: string): Promise<void> {
     throw new Error(`the doors answered its cancel ${answer.status}`);
   }
   await rm(file, { force: true });
+}
+
+/** The device code `file` keeps, or null where it keeps none. */
+async function recorded(file: string): Promise<string | null> {
+  try {
+    return await readFile(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
 }
 
 /** The pairing a keychain kept from before the protected install, which the next replaces. */
@@ -217,7 +226,10 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   readonly #store: DeviceStore;
   /** Where the device code of the pairing this app asked is kept until it is ended. */
   readonly #asking: string;
-  /** The ending of the pairing kept in `#asking` under way, each after the one before. */
+  /**
+   * What is done to the record in `#asking` (its pairing ended, or forgotten once its device is
+   * held), each after the one before, so no forget reads it while a newer Pair ends or asks.
+   */
   #ending: Promise<void> = Promise.resolve();
   #paired: Paired | null = null;
   #asked: Asked | null = null;
@@ -254,7 +266,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     // A record beside a kept device is the pairing that made it, a quit or a crash between
     // its keep and its forget: forgotten, since ending it would revoke that device.
     if (pairing.paired) {
-      await pairing.#claimedHeld();
+      await pairing.#claimedHeld(null);
     } else {
       void pairing.#end();
     }
@@ -293,10 +305,19 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
 
   /**
    * The record of the pairing whose device is held forgotten, never ended at the doors, which
-   * would revoke that device: the device's first attach ends its pairing there.
+   * would revoke that device: the device's first attach ends its pairing there. Forgotten only
+   * while it is that pairing's, by its device `code`: an Unpair and a new Pair during the
+   * held pairing's keep leave the new one's record (`#ending` orders the two). `code` is null
+   * at the start, where a record beside a kept device is that device's pairing's.
    */
-  async #claimedHeld(): Promise<void> {
-    await rm(this.#asking, { force: true });
+  #claimedHeld(code: string | null): Promise<void> {
+    const forgot = this.#ending.catch(() => undefined).then(async () => {
+      if (code === null || await recorded(this.#asking) === code) {
+        await rm(this.#asking, { force: true });
+      }
+    });
+    this.#ending = forgot;
+    return forgot;
   }
 
   /**
@@ -425,14 +446,15 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
       }
       // Held: the one point the pairing holds its device. From here nothing is a cancel (it
       // shows no code and has no Cancel), a step that fails is its own failure, the device
-      // stays, and its pairing is never ended at the doors, which would revoke it.
+      // stays, and this pairing never ends it at the doors, which would revoke it: a keep that
+      // fails leaves its record, which the next start ends unless a device is kept by then.
       held = true;
       this.#asked = null;
       this.#cancel = null;
       const paired = this.#attach(device, false, signIn);
       this.emit("changed");
       await this.#seal(paired);
-      await this.#claimedHeld();
+      await this.#claimedHeld(asked.device_code);
       if (replacing !== null) {
         // Its old key opens nothing now: the keychain's copy goes too.
         this.#replacing = null;

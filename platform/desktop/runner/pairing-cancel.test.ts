@@ -7,10 +7,11 @@
  * forgetting it before the owner's object revokes it, and each step of a drop that fails is
  * said apart. A cancel before the claim starts starts none. Once the pairing holds its device
  * nothing is a cancel: a step after it that fails, the app's own poll's as the helper's, drops
- * nothing and ends nothing (`untangle-2026-11/pairing-claim-retry.md` decision 3).
+ * nothing and ends nothing, and its record is forgotten only while it is its own
+ * (`untangle-2026-11/pairing-claim-retry.md` decisions 3 and 4).
  */
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -66,8 +67,8 @@ type Owner = Parameters<typeof Pairing.open>[1];
 type Answer = Awaited<ReturnType<NonNullable<Store["claim"]>>>;
 
 const DEVICE = { device_key: "", device_id: "a".repeat(16), name: "Desk", claimed_at: 1 };
-/** A pairing code of the doors' token shape, which the app's own claim signs. */
-const CODE = `owner_trial.1700000000.${"s".repeat(43)}.k1.${"m".repeat(43)}`;
+/** The `asks`th pairing code an account answers, of the doors' token shape, which a claim signs. */
+const code = (asks: number) => `owner_${asks}.1700000000.${"s".repeat(43)}.k1.${"m".repeat(43)}`;
 let folder = "";
 
 beforeEach(() => {
@@ -154,10 +155,11 @@ function helperStore(forget: "forgets" | "fails" = "forgets") {
 }
 
 /**
- * The owner's account as the app reads it: a pairing asked, a device revoked, or its revoke
- * failing as an unreachable account's does.
+ * The owner's account as the app reads it: a pairing asked (each its own code), a device
+ * revoked, or its revoke failing as an unreachable account's does.
  */
 function account(revoke: "taken" | "unreached" = "taken"): Owner {
+  let asks = 0;
   return {
     signedIn: true,
     signIns: 1,
@@ -166,8 +168,11 @@ function account(revoke: "taken" | "unreached" = "taken"): Owner {
       if (path === "devices/revoke" && revoke === "unreached") {
         throw new Error("TinyAssets could not be reached");
       }
+      if (path === "devices/pair") {
+        asks += 1;
+      }
       return path === "devices/pair"
-        ? { device_code: CODE, user_code: "BBBB-BBBB", interval: 5,
+        ? { device_code: code(asks), user_code: "BBBB-BBBB", interval: 5,
             verification_uri: `${ORIGIN}/app#devices`,
             verification_uri_complete: `${ORIGIN}/app#devices/BBBB-BBBB` }
         : {};
@@ -347,10 +352,47 @@ describe("a pairing that holds its device", () => {
       expect(steps).toContain(`doors ${DEVICE_TOKEN_PATH}`);
     });
     await failed;
-    // Every microtask the pairing's end would take runs before this hop.
+    // The forget's failure is what failed the pairing, so an end ordered after it would have
+    // read the record within the microtasks this hop lets run.
     await new Promise((resolve) => setImmediate(resolve));
-    expect(record.reads).toBe(2);
+    // Read at the start, at the Pair's end of any pairing before it, and by the forget's
+    // check that the record is this pairing's: never by an end of this one.
+    expect(record.reads).toBe(3);
     expect(steps).toEqual(["owner devices/pair", `doors ${DEVICE_TOKEN_PATH}`, "keychain keep"]);
     expect((await pairing.view()).state).toBe("paired");
+  });
+
+  it("leaves a newer Pair's record, an Unpair and a Pair coming during its keep", async () => {
+    const helper = helperStore();
+    let kept: (sealed: boolean) => void = () => undefined;
+    let keeping: () => void = () => undefined;
+    const keeps = new Promise<void>((resolve) => {
+      keeping = resolve;
+    });
+    helper.store.keep = () => {
+      keeping();
+      return new Promise<boolean>((resolve) => {
+        kept = resolve;
+      });
+    };
+    const file = join(folder, "pairing.txt");
+    const pairing = await Pairing.open(helper.store, account(), file);
+    const first = pairing.pair();
+    await helper.claimed;
+    helper.answer(DEVICE);
+    await keeps;
+    await pairing.unpair();
+    helper.store.keep = async () => true;
+    const second = pairing.pair();
+    await vi.waitFor(() => expect(helper.claims.count).toBe(2));
+    expect(readFileSync(file, "utf8")).toBe(code(2));
+    kept(true);
+    await first;
+    expect(readFileSync(file, "utf8")).toBe(code(2));
+    pairing.cancel();
+    helper.answer({ said: "the claim was cancelled, or another took its place" });
+    await expect(second).rejects.toEqual(new PairingFailed("The pairing was cancelled."));
+    await vi.waitFor(() => expect(steps.filter((step) => step === `doors ${DEVICE_CANCEL_PATH}`))
+      .toHaveLength(2));
   });
 });
