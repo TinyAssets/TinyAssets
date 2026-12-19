@@ -931,7 +931,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     that reaches the door, reads its hand-off and replies, and the status a token without
     "Agent tasks" gets recorded, settling the record's `token_dead`
     (`untangle/wake-copilot-connect`).
-  - [ ] PL9, the app: each run's place and state, the devices screen, the overrides and "Move
+  - [x] PL9, the app: each run's place and state, the devices screen, the overrides and "Move
     to…", the steer before a sandbox opens, the vendors' own connects first and an API key
     second, the one question a key-only owner's connect asks, the waiting run's "this run,
     or whenever no plan can?" offer, a pin shown apart ("always use this key"), and the
@@ -944,7 +944,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     `place-app-overrides.md`, `docs/commitments.md`'s `place-overrides` row; naming which AI
     app a run is on, and its hand-off's state, in `untangle/place-app-names`,
     `place-app-names.md`; naming the AI app a move hands a run to in `untangle/place-app-moves`,
-    owed there, which no commitments row holds, so the window does not wait).
+    `place-app-moves.md`).
 - [ ] The data shapes already known to be wrong, fixed before real data, as decided in d3 §P
   (list3 P48), each in its own lane PR:
   - rooms and room members with opaque ids, in lane O after T1c and before S4: built in
@@ -1019,10 +1019,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     published by any owner, installed by copy (`untangle/packages`); then 8, the "New agent" form
     a template picker that writes the agent's files (`untangle/template-picker`).~~ Split by
     `untangle/packages`: the format and install by copy, done (`packages.md`); 8, the template
-    picker, owed on `packages.md`'s template-picker line; "published by any owner", one owner's
-    package found and installed by another through the postmaster (`postmaster.md`), owed on its
-    package-directory line (`untangle/package-directory`, with or after the postmaster's Worker,
-    `untangle/postmaster-worker`).
+    picker, done (`untangle/template-picker`, `template-picker.md`); "published by any owner",
+    one owner's package found and installed by another through the postmaster
+    (`postmaster.md`), owed on its package-directory line (`untangle/package-directory`, with or
+    after the postmaster's Worker, `untangle/postmaster-worker`).
   - [x] 10. Code mode off by default until H2 passes (§5; `untangle/codemode-off`): the owner's
     switch off by default, `code` withheld and refused saying why (`codemode-off.md`).
   - [ ] 11. Fact 15: each retention an owner setting, off keeping forever, or a ceiling with its
