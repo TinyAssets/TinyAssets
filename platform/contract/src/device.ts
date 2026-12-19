@@ -6,13 +6,15 @@
  * contract's.
  *
  * - **Pairing.** The desktop app, signed in as the first-party `desktop` client, asks for a
- *   pairing (`devicePair`): a device code (a `pair` routing-MAC token naming the owner, good
- *   for `PAIR_S`), which only the device holds, and a user code (`USER_CODE_LENGTH` letters of
- *   RFC 8628 §6.1's base-20 alphabet), which the device shows and the owner's app shows beside
- *   the device's name and system. The owner approves or denies it in the app, in their own
- *   session (`devicePairAnswer`). The device polls `DEVICE_TOKEN_PATH` with its device code at
- *   `PAIR_INTERVAL_S`, and once approved is handed its device key once: an ADR-028 key
- *   (`ta_key_<id>_<secret>`), whose object row is the device's.
+ *   pairing (`devicePair`), naming a key its device holds (`PAIRING_KEY`): a device code (a
+ *   `pair` routing-MAC token naming the owner, live while its pairing's row stands), and a user
+ *   code (`USER_CODE_LENGTH` letters of RFC 8628 §6.1's base-20 alphabet), which the device
+ *   shows and the owner's app shows beside the device's name and system. The owner approves or
+ *   denies it in the app, in their own session (`devicePairAnswer`), and may withdraw it until
+ *   it is claimed. The device polls `DEVICE_TOKEN_PATH` with its device code and its key's
+ *   proof (`claimMessage`) at `PAIR_INTERVAL_S`, and once approved is handed its device key
+ *   once: an ADR-028 key (`ta_key_<id>_<secret>`), whose object row is the device's. A device
+ *   that gives its pairing up says so at `DEVICE_CANCEL_PATH`, with its device code.
  * - **The link.** `GET DEVICE_PATH` upgraded, the device key its bearer. The object keeps one
  *   socket a device (a newer one replaces it), answers `LINK_PING` with `LINK_PONG` without
  *   waking (the runtime's auto-response), and counts the device present while its socket is
@@ -29,17 +31,19 @@ import { ENGINE_SIGNINS, RUN_ID_CHARS } from "./limits.ts";
 import { BINDING_HEADER } from "./socket-shape.ts";
 import { SOURCE_ID_CHARS } from "./text.ts";
 
-/** The device's socket door and its pairing's token door, on the doors' public host. */
+/**
+ * The device's socket door, its pairing's token door, and the door its device gives the pairing
+ * up at, on the doors' public host.
+ */
 export const DEVICE_PATH = "/device";
 export const DEVICE_TOKEN_PATH = "/device/token";
+export const DEVICE_CANCEL_PATH = "/device/cancel";
 
 /** The upgrade the binder forwards to the owner's object (`owner/src/devices.ts`). */
 export const DEVICE_SOCKET_URL = "https://owner.internal/device";
 export const DEVICE_SHAPE_HEADERS: readonly string[] = Object.freeze(["upgrade",
                                                                       BINDING_HEADER]);
 
-/** How long a pairing's codes are good: RFC 8628's `expires_in`, as GitHub's 900 s. */
-export const PAIR_S = 900;
 /** The least wait between a device's polls (RFC 8628 §3.2 `interval`, its default 5). */
 export const PAIR_INTERVAL_S = 5;
 /** What a poll sooner than its interval adds to it (RFC 8628 §3.5 `slow_down`). */
@@ -70,31 +74,22 @@ export const PAIR_STATES = Object.freeze({
  * (`desktop/helper/helper.ts`), each with its own `poll`, one POST to `DEVICE_TOKEN_PATH`
  * answered with its body, which throws when no answer comes. It waits `asked.interval` (a
  * whole number of seconds, 1 or more, else `PAIR_INTERVAL_S`) before each poll, `SLOW_DOWN_S`
- * more at each `slow_down`, twice as long after a poll that throws; it polls again at
- * `authorization_pending`, and is answered `expired_token` when `asked.expires_in` (else
- * `PAIR_S`) has passed: a wait that would end at or past the lapse ends at it instead, so a
- * device whose polls all fail still hears its code lapse when it does, not a doubled wait
- * later. Resolves with the first other answer: the device's key, or why not. Each wait is
+ * more at each `slow_down`, twice as long after a poll that throws, each wait at most
+ * `LINK_PING_S`, as the doors hold the pairing's own interval (`owner/src/devices.ts`
+ * `claim`), so the device's never sits below theirs; it polls again at
+ * `authorization_pending`. A pairing has no life of its own: it resolves with the first other
+ * answer, the device's key or why not (the owner's refusal, or its pairing gone). Each wait is
  * said in the device's output, its record of the cadence it chose, as `whose` pairing it is:
  * `this computer's` in the app, `user <uid>'s` in the helper, which claims for every user on
  * the computer into one log. `signal` ends it at its next wait, rejecting with its reason; a
  * poll already sent is answered as it comes.
  */
-export async function devicePoll(whose: string,
-                                 asked: { readonly interval?: unknown;
-                                          readonly expires_in?: unknown },
+export async function devicePoll(whose: string, asked: { readonly interval?: unknown },
                                  poll: () => Promise<Record<string, unknown>>,
                                  signal: AbortSignal): Promise<Record<string, unknown>> {
-  let interval = whole(asked.interval, 1) ? asked.interval : PAIR_INTERVAL_S;
-  const lapses = Date.now() + (whole(asked.expires_in, 1) ? asked.expires_in : PAIR_S) * 1000;
+  let interval = Math.min(whole(asked.interval, 1) ? asked.interval : PAIR_INTERVAL_S,
+                          LINK_PING_S);
   for (;;) {
-    // A poll that comes back past the lapse leaves none: nothing to wait, and none to say.
-    const left = Math.max(lapses - Date.now(), 0);
-    if (left <= interval * 1000) {
-      console.log(`${whose} pairing code lapses in ${Math.ceil(left / 1000)} s`);
-      await waited(left, signal);
-      return { error: PAIR_STATES.expired };
-    }
     console.log(`${whose} pairing polls the doors in ${interval} s`);
     await waited(interval * 1000, signal);
     let answer: Record<string, unknown>;
@@ -104,11 +99,11 @@ export async function devicePoll(whose: string,
       if (signal.aborted) {
         throw error;
       }
-      interval *= 2;
+      interval = Math.min(interval * 2, LINK_PING_S);
       continue;
     }
     if (answer["error"] === PAIR_STATES.slow) {
-      interval += SLOW_DOWN_S;
+      interval = Math.min(interval + SLOW_DOWN_S, LINK_PING_S);
     } else if (answer["error"] !== PAIR_STATES.pending) {
       return answer;
     }
@@ -146,7 +141,10 @@ export const LINK_VERSION = 1;
 /** The device's keepalive, answered by the runtime without waking the object. */
 export const LINK_PING = "ping";
 export const LINK_PONG = "pong";
-/** How often a device pings. */
+/**
+ * How often a device pings, and the longest a pairing device waits between its polls, on its
+ * side and the doors' alike: a linked device already reaches the doors at this cadence.
+ */
 export const LINK_PING_S = 30;
 /** A device is present while its socket is open and its last ping is this recent: 3 pings. */
 export const LINK_PRESENT_S = 3 * LINK_PING_S;
@@ -273,23 +271,25 @@ export const CONFINED_STATES = Object.freeze(
   ["held", "seatbelt_missing", "profile_failed", "launcher_missing", "runner_outdated"] as const);
 export type ConfinedState = (typeof CONFINED_STATES)[number];
 
-// -- The helper's identity (`docs/decisions/untangle-2026-11/device-root-install.md` §12) ----
+// -- A pairing's key, and the helper's identity (`docs/decisions/untangle-2026-11/
+// device-root-install.md` §12, `pairing-life.md`) --------------------------------------------
 
 /**
- * The protected install's helper's own Ed25519 key, made inside it at its first start and
- * never leaving root: its public half, the 32 raw bytes in base64url. A pairing names it
- * (`helper_key`), the helper proves it at the claim, and signs each report with it, so the
- * owner trusts `install` and `parent_tier` only from the helper, never from a bearer key some
- * earlier process of the user's could have copied.
+ * The Ed25519 key a pairing names, its public half's 32 raw bytes in base64url: one its device
+ * holds, which proves the claim (`claimMessage`), so a process that copied the device code
+ * claims nothing. Either the protected install's helper's own, made inside it at its first
+ * start and never leaving root, which also signs each report, so the owner trusts `install` and
+ * `parent_tier` only from the helper, never from a bearer key some earlier process of the
+ * user's could have copied; or one the desktop app makes for that pairing alone.
  */
-export const HELPER_KEY = /^[A-Za-z0-9_-]{43}$/;
+export const PAIRING_KEY = /^[A-Za-z0-9_-]{43}$/;
 /** An Ed25519 signature, its 64 bytes in base64url. */
-export const HELPER_SIGNATURE = /^[A-Za-z0-9_-]{86}$/;
+export const KEY_SIGNATURE = /^[A-Za-z0-9_-]{86}$/;
 /** The header a helper's report carries its signature in. */
 export const REPORT_SIGNATURE_HEADER = "X-TA-Report-Signature";
 
 /**
- * What the helper signs to claim a pairing: the hash the owner's object keeps of its device
+ * What a device signs to claim a pairing: the hash the owner's object keeps of its device
  * code (`routing-mac.ts` `heldTokenHash`), so only the holder of the pairing's key claims it,
  * and the proof names the pairing the object checks it against, whatever hands it on.
  */
@@ -338,7 +338,7 @@ const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
  * a key some process of the user's made itself fails the match. Null for no helper key.
  */
 export function helperFingerprint(key: string): string | null {
-  const raw = HELPER_KEY.test(key) ? bytesOf(key) : null;
+  const raw = PAIRING_KEY.test(key) ? bytesOf(key) : null;
   if (raw === null || raw.length !== 32) {
     return null;
   }
@@ -367,13 +367,13 @@ function bytesOf(text: string): Uint8Array | null {
 }
 
 /**
- * Whether `signature` is the helper key `key`'s over `message` (Ed25519, WebCrypto's in the
+ * Whether `signature` is the pairing key `key`'s over `message` (Ed25519, WebCrypto's in the
  * Workers and in Node alike). Any malformed part is false.
  */
-export async function helperSigned(key: string, message: string, signature: string):
+export async function keySigned(key: string, message: string, signature: string):
     Promise<boolean> {
-  const raw = HELPER_KEY.test(key) ? bytesOf(key) : null;
-  const sig = HELPER_SIGNATURE.test(signature) ? bytesOf(signature) : null;
+  const raw = PAIRING_KEY.test(key) ? bytesOf(key) : null;
+  const sig = KEY_SIGNATURE.test(signature) ? bytesOf(signature) : null;
   if (raw === null || raw.length !== 32 || sig === null || sig.length !== 64) {
     return false;
   }

@@ -39,7 +39,7 @@ import { join } from "node:path";
 
 import {
   claimMessage, DEVICE_CLOSE, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, helperFingerprint,
-  helperSigned, LINK_VERSION,
+  keySigned, LINK_VERSION,
   REPORT_SIGNATURE_HEADER, reportMessage,
 } from "../../contract/src/device.ts";
 import { keyed } from "../../contract/src/checks.ts";
@@ -363,12 +363,12 @@ function doors(): { readonly fetch: typeof fetch; readonly sent: Map<string, Req
  */
 async function claimed(reached: ReturnType<typeof doors>): Promise<{ key: string;
                                                                     proved: boolean }> {
-  const answer = await ask(USER, "claim", { device_code: CODE, interval: 1, expires_in: 60 });
+  const answer = await ask(USER, "claim", { device_code: CODE, interval: 1 });
   const key = ((await ask(USER, "status"))["status"] as { helper_key: string }).helper_key;
   const poll = reached.polls.at(-1);
   const proved = answer["ok"] === true && keyed(poll, ["device_code", "proof"])
     && poll["device_code"] === CODE
-    && await helperSigned(key, claimMessage(heldTokenHash(CODE)!), String(poll["proof"]));
+    && await keySigned(key, claimMessage(heldTokenHash(CODE)!), String(poll["proof"]));
   return { key, proved };
 }
 
@@ -380,7 +380,7 @@ async function reportSignedBy(key: string, init: RequestInit | undefined, epoch:
   }
   const text = Buffer.from(init.body as Uint8Array).toString("utf8");
   const signature = (init.headers as Record<string, string>)[REPORT_SIGNATURE_HEADER] ?? "";
-  return helperSigned(key, reportMessage(DEVICE.device_id, epoch, sha256Hex(text)), signature);
+  return keySigned(key, reportMessage(DEVICE.device_id, epoch, sha256Hex(text)), signature);
 }
 
 /**
@@ -896,7 +896,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   const status = () => helper.status(USER.uid);
   const linkKind = () => (status().link as { kind?: string } | null)?.kind ?? null;
   await until(() => linkKind() === "revoked", 10_000);
-  const claim = await ask(USER, "claim", { device_code: again, interval: 1, expires_in: 60 });
+  const claim = await ask(USER, "claim", { device_code: again, interval: 1 });
   // The old runner, deaf to its stop, still stopping as the claim is answered.
   const stoppingAtClaim = status().runner && !heard.stop().some((line) => KILLED.test(line));
   const after = recorded();
@@ -1233,8 +1233,7 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
   /** How many polls for `device` came after the `from`th poll. */
   const pollsOf = (device: string, from: number) =>
     reached.polls.slice(from).filter((poll) => poll["device_code"] === device).length;
-  const claim = (device: string) => ask(USER, "claim", { device_code: device, interval: 1,
-                                                         expires_in: 30 });
+  const claim = (device: string) => ask(USER, "claim", { device_code: device, interval: 1 });
   /** `answer` if it comes within three of the claim's one-second turns, a liveness bound. */
   const within = (answer: Promise<Record<string, unknown>>) =>
     Promise.race([answer, new Promise<"pending">((resolve) =>
