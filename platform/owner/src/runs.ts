@@ -738,15 +738,26 @@ export interface RunReceipt {
 }
 
 /**
+ * A move of a waiting run the owner could make now: the kind of place it names (`runMove`'s
+ * `place`), the place its turn's own rule would choose given it, and that place's AI app
+ * (`RunReceipt`'s `app` and `app_verified`), so the app names where the move hands the run
+ * from the rule that will place it.
+ */
+export interface Move extends Pick<RunReceipt, "app" | "app_verified"> {
+  readonly kind: PlaceKind;
+  readonly place: string;
+}
+
+/**
  * The owner's choices for a run now (ADR-040 decision 2), as the run doors the owner's app
  * reads show them (`agentStatus`, `runMove`, `runList`; `Launcher.chosen`): `movable`, each
- * place a move to it alone would place the run at now (`Runs.choices`, its turn's own rule
+ * move to one kind of place that would place the run now (`Runs.choices`, its turn's own rule
  * given that move), and `key_offer`, whether their key is offered for it (`KEY_OFFERED`).
  * Empty and false for a run that does not wait for a place, and for an outside client's read,
  * which moves nothing (`runMove` is the owner's).
  */
 export interface Choices {
-  readonly movable: readonly PlaceKind[];
+  readonly movable: readonly Move[];
   readonly key_offer: boolean;
 }
 
@@ -1813,11 +1824,12 @@ export class Runs {
 
   /**
    * The owner's choices for the waiting run `turn` is the turn of (`waitingAsk`, with its
-   * agent's definition and its input read as its turn reads them): each place a move to it
-   * alone would place it at now, by its turn's own rule (`#pick` given that move, so what its
-   * work needs, its due, its input's length, the owner's settings and what is there now all
-   * count, as they would at the move), and whether their key is offered for it, as its last
-   * turn found (`KEY_OFFERED`). None once it no longer waits for a place. A read.
+   * agent's definition and its input read as its turn reads them): each kind of place a move
+   * to it alone would place it at now, with the place its turn's own rule chooses there and
+   * that place's AI app (`#pick` given that move, so what its work needs, its due, its input's
+   * length, the owner's settings and what is there now all count, as they would at the move),
+   * and whether their key is offered for it, as its last turn found (`KEY_OFFERED`). None once
+   * it no longer waits for a place. A read.
    */
   choices(run: string,
           turn: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin"
@@ -1829,8 +1841,11 @@ export class Runs {
     }
     const tiers = this.#host.tiers();
     return {
-      movable: PLACE_KINDS.filter((place) =>
-        !("code" in this.#pick(turn, tiers, now, { place, key: false }))),
+      movable: PLACE_KINDS.flatMap((kind) => {
+        const picked = this.#pick(turn, tiers, now, { place: kind, key: false });
+        return "code" in picked ? []
+          : [{ kind, place: picked.place, ...this.#appAt(picked.place) }];
+      }),
       key_offer: row.code === KEY_OFFERED,
     };
   }
@@ -3781,9 +3796,11 @@ export const runsDoors = Object.freeze({
   /**
    * The platform's line rang this owner (slice S; `sandbox/src/slots.ts`, through the doors
    * Worker's ring consumer): a sandbox freed, so each run waiting for one starts again
-   * through its whole admission, oldest first. It takes no binding: it carries nothing,
-   * reads nothing and grants nothing, and only the doors' consumer, which binds `OWNER`,
-   * reaches it. With no run waiting the owner leaves the line, so the next owner is rung.
+   * through its whole admission, oldest first (`held = 'line'` cleared). It takes no binding
+   * and grants nothing, and answers how many were held: the doors reach it only through the
+   * binder's `sandboxRungBy`, from a message of the ring queue's batch, which only the sandbox
+   * Worker puts, and drop that answer. With no run waiting the owner leaves the line, so the
+   * next owner is rung.
    * An erased or erasing owner does nothing (its erasure takes it out of the line).
    */
   async sandboxRung(o: RunsDoorNeeds, door: Door<undefined, "none">):

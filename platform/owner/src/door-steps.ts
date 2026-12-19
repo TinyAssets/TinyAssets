@@ -46,7 +46,8 @@ const EGRESS = Object.freeze(["egress"] as const);
  * kind it presents, and refuses a kind its caller does not take.
  * - `account`: the owner's own account, acting itself or through a verified outside client
  *   admitted against its grant, or a run on the egress host as its initiator;
- * - `visitors`: `account`, and another owner visiting (origin null): the collections;
+ * - `visitors`: `account`, and another owner visiting (origin null): the collections, the
+ *   postmaster's delivery door, since only the postmaster names a second owner (ADR-032 d2);
  * - `owner`: the owner itself, on its own account, never an outside client nor a run
  *   (`action`: what only the owner may do; `live`: in its live session, receipting nothing);
  * - `session`: the owner in its live session, a widening, whose refusals leave a receipt

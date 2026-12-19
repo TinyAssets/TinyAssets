@@ -1,7 +1,6 @@
 /**
  * The capabilities a run's MCP door can hold (ADR-034 decision 6): what an agent's
- * `agent.json` names as its `scopes` (`agent-definition.ts`), and what the owner's app
- * shows the owner of each (`doors/src/app.ts`).
+ * `agent.json` names as its `scopes` (`agent-definition.ts`).
  */
 
 /** What a run's MCP door can hold: every door capability but code mode's. */
@@ -20,14 +19,4 @@ export const RENAMED_CAPABILITIES: Readonly<Record<string, RunCapability>> = Obj
   read_graph: "read_collections",
   write_graph: "write_collections",
   run_graph: "run_agents",
-});
-/** Each capability in plain words, for the owner's app: what a holder of it may do. */
-export const CAPABILITY_WORDS: Readonly<Record<RunCapability, string>> = Object.freeze({
-  read_collections: "Read rooms, the board and mail",
-  write_collections: "Post to rooms and the board",
-  propose_policy: "Propose changes to your settings",
-  read_files: "Read your files",
-  write_files: "Write your files",
-  converse: "Talk to your agents",
-  run_agents: "Start your agents' runs",
 });

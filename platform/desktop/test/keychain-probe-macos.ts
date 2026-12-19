@@ -77,7 +77,7 @@ import { runnerEnv } from "../helper/helper.ts";
 import { runnerPath, SYSTEM_PATH } from "../install/env.ts";
 import { DAEMON_LABEL, accountOf, helperDaemon, SYSTEMS } from "../install/system.ts";
 import { confinement, engineCommand, homeReach } from "../runner/confine.ts";
-import { dataFolder, deviceLayout, engineHomeName } from "../runner/layout.ts";
+import { cacheFolder, dataFolder, deviceLayout, engineHomeName } from "../runner/layout.ts";
 import { signIn, type SigninReport } from "../runner/signin.ts";
 import { engineHome, engineHomeEnv } from "../runner/signins.ts";
 
@@ -152,7 +152,8 @@ function readPlist(path: string): Record<string, unknown> | null {
 
 /** What the child records in `context`, `engines` the root-owned install, `run` this run's id. */
 async function child(context: string, engines: string, run: string): Promise<unknown> {
-  const layout = deviceLayout(dataFolder("darwin", process.env), process.execPath, engines);
+  const layout = deviceLayout(dataFolder("darwin", process.env), cacheFolder("darwin", process.env),
+                              process.execPath, engines);
   const real = process.env["HOME"] ?? "";
   const shell = (argv: readonly string[]) => timed(argv, { PATH: SYSTEM_PATH, HOME: real })
     .out.trim();

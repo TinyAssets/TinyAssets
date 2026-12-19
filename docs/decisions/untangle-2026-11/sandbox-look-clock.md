@@ -62,6 +62,8 @@ are at 5e06ed312.
    `derive` refuses a read of one project), the slowest is 207 ms ("creates the authority's
    sandbox ..."), so the project's budget is the 5 s floor times the runner's speed (10,712 ms
    before), until `untangle/budgets-remeasure` rewrites the file.
+   Corrected by `budgets-remeasure.md`: rewritten from three merge-group runs (72 ms, "a template
+   move never moves in a start ..."), and a guard now refuses a figure read by hand.
 6. **The untangle skill says what PRs do**: a PR ticks its own `tasks.md` line, adding none
    but owed lines beside or under it (this one's owed stall sits beside its ticked line), and
    `owed-in-decisions.md` is corrected to match. Retro-check: open PRs and `tasks.md` already
@@ -105,10 +107,15 @@ each, and `:2144` failed once (the move made before the `/age`). Unloaded, `:204
 
 ## Owed
 
-- [ ] `sandbox.test.ts`'s look tests stall to their timeout on CI after a first look that
+- [x] ~~`sandbox.test.ts`'s look tests stall to their timeout on CI after a first look that
   logged: `:1005` (job 151041449215, 5 s) and `:1023` (job 151126660159, 11 s), each in or after
   a look that renews (`:1005`'s first look renews too, so start from after the logged line),
   not shown to be the runtime's race (What read the host's clock, 1): find what the
   renewing look waits on (`quiet-wait`, `renew-wait`, the pause, the resume, the line's hold)
   and fix it before a repeat fails `sandbox/workerd`'s budget, now its 5 s floor
-  (`untangle/sandbox-stall-1005`).
+  (`untangle/sandbox-stall-1005`).~~ No wait in the look is shown to hang: the logged line is a
+  batch flushed at the test's end, and the reports past their timeouts (`:1023` 10.6 s, `:1005`
+  0.9 s) are workerd frozen (whether a wait on Node was under either is owed in
+  `untangle/workerd-node-wait`), in windows that line up with the guards' template files
+  finishing; the guards now run in their own leg, unproven, its proof owed in
+  `sandbox-stall-1005.md` (#6089).

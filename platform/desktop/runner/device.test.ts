@@ -10,7 +10,8 @@
  * set; an engine not installed refused loudly; and the layout under the data folder's real path.
  */
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
-         realpathSync, renameSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
+         realpathSync, renameSync, rmSync, statSync, symlinkSync, watch,
+         writeFileSync } from "node:fs";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -19,7 +20,7 @@ import { dirname, join } from "node:path";
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type InstallState, LINK_VERSION } from "../../contract/src/device.ts";
+import { FOLDERS_ENV, type InstallState, LINK_VERSION } from "../../contract/src/device.ts";
 import {
   DEVICE_HEADER, EGRESS_ORIGIN, RUN_HEADER, RUNNER_HEADER, runUrls, SYNC_HEADER,
 } from "../../contract/src/egress.ts";
@@ -28,7 +29,8 @@ import { served, type SignsIn } from "../../sources/src/served.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 import { alive, processLine } from "../../sandbox/runner/core/pid-lock.ts";
 import { KILL_GRACE_MS } from "../../sandbox/runner/core/spawn.ts";
-import { markInstalled } from "../../sandbox/runner/core/layout.ts";
+import { markInstalled, scratchOf } from "../../sandbox/runner/core/layout.ts";
+import { homeTmp } from "../../sandbox/runner/core/engine-env.ts";
 
 import { until } from "../../ci/wait.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
@@ -45,8 +47,10 @@ import { signIn, type SigninReport } from "./signin.ts";
 import { Fence } from "./fence.ts";
 import { launchStart } from "./start.ts";
 import { fencedPaths, whoIn } from "./run.ts";
-import { engineHome, homeTmp } from "./signins.ts";
-import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
+import { engineHome } from "./signins.ts";
+import {
+  cacheFolder, dataFolder, deviceLayout, type DeviceLayout, deviceSystem,
+} from "./layout.ts";
 import { type Call, type Down, KEY_STAND_IN, lines, relayedFetch, type Up } from "./relay.ts";
 import { deviceCall } from "../helper/helper.ts";
 import { stagingFolder } from "../install/release.ts";
@@ -71,11 +75,13 @@ const PROGRAM = Object.freeze({ text: HOOKS, digest: sha256Hex(HOOKS) });
 const doors = new FakeDoors();
 let root = "";
 let layout: DeviceLayout;
+/** The data and cache folders this test's layout is under, as a runner in a child takes them. */
+const folders = () => ({ data: join(root, "data"), cache: join(root, "cache") });
 
 beforeEach(async () => {
   await doors.open();
   root = mkdtempSync(join(tmpdir(), "ta-device-"));
-  layout = deviceLayout(join(root, "data"), process.execPath);
+  layout = deviceLayout(join(root, "data"), join(root, "cache"), process.execPath);
 });
 
 afterAll(() => {
@@ -160,7 +166,7 @@ async function runner(install: InstallState = "proven", confinement: Confinement
  */
 async function quitAfter(start: StartDoc, what: string, ready: () => boolean): Promise<void> {
   const options = join(root, "quit-runner.json");
-  writeFileSync(options, JSON.stringify({ data: join(root, "data"), origin: doors.origin, key: KEY,
+  writeFileSync(options, JSON.stringify({ ...folders(), origin: doors.origin, key: KEY,
                                           program: PROGRAM, start }));
   const child = spawn(process.execPath, [quitRunner(), options],
                       { stdio: ["ignore", "ignore", "inherit"] });
@@ -195,7 +201,7 @@ function quitRunner(): string {
       import { doorsFetch, HELD } from "./test/standins.ts";
       const o = JSON.parse(readFileSync(process.argv[2], "utf8"));
       const device = await DeviceRunner.open({
-        layout: deviceLayout(o.data, process.execPath), key: o.key, program: o.program,
+        layout: deviceLayout(o.data, o.cache, process.execPath), key: o.key, program: o.program,
         install: "proven", capacity: null, confinement: HELD, folders: [],
         reattach: () => undefined, live: () => undefined, fetch: doorsFetch(o.origin) });
       process.on("SIGTERM", () => exitStopped(device));
@@ -500,7 +506,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
     const stopped = doors.posted();
     doors.took.length = 0;
     const options = join(root, "quit-runner.json");
-    writeFileSync(options, JSON.stringify({ data: join(root, "data"), origin: doors.origin,
+    writeFileSync(options, JSON.stringify({ ...folders(), origin: doors.origin,
                                             key: KEY, program: PROGRAM, start: piStart() }));
     const child = spawn(process.execPath, [quitRunner(), options],
                         { stdio: ["ignore", "ignore", "inherit"] });
@@ -680,9 +686,9 @@ console.log(JSON.stringify({ type: "view", text }));`);
       await closed(device);
     });
 
-  it("starts its CLI and each hook check kept to the run's own paths: the owner's files and " +
-     "its home written, the engines, the pinned Node, its system folder and the hook program " +
-     "read", async () => {
+  it("starts its CLI and each hook check kept to the run's own paths: the owner's files, its " +
+     "home and its agent's scratch written, the engines, the pinned Node, its system folder " +
+     "and the hook program read", async () => {
     installPi();
     const { device } = await runner();
     device.link(true);
@@ -694,7 +700,8 @@ console.log(JSON.stringify({ type: "view", text }));`);
     expect(reach).toEqual({
       read: [layout.engines, dirname(process.execPath), `${layout.systems}/${RUN}`,
              layout.hookProgram(PROGRAM.digest)],
-      write: [layout.workspace, `${layout.homes}/key-pi-${RUN}`], granted: [] });
+      write: [layout.workspace, `${layout.homes}/key-pi-${RUN}`, scratchOf(layout, "main")],
+      granted: [] });
     await closed(device);
   });
 
@@ -718,8 +725,11 @@ console.log(JSON.stringify({ type: "view", text }));`);
     const seen = doors.posted().frames.find((frame) => frame.event["type"] === "seen")!.event;
     const reach = JSON.parse((seen["env"] as Record<string, string>)["TA_REACH"]!) as Reach;
     expect(reach.write).toEqual([layout.workspace,
-                                 engineHome(layout, served().get("claude-code")!)]);
+                                 engineHome(layout, served().get("claude-code")!),
+                                 scratchOf(layout, "main")]);
     expect(reach.granted).toEqual([project]);
+    // Its agent is told the folders it took, and only those, whatever its engine.
+    expect(JSON.parse((seen["env"] as Record<string, string>)[FOLDERS_ENV]!)).toEqual([project]);
     const argv = seen["argv"] as string[];
     expect(argv.filter((arg, at) => arg === "--add-dir" || argv[at - 1] === "--add-dir"))
       .toEqual(["--add-dir", project]);
@@ -751,6 +761,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
     const reach = JSON.parse((seen["env"] as Record<string, string>)["TA_REACH"]!) as Reach;
     expect(reach.granted).not.toContain(project);
     expect(seen["argv"]).not.toContain("--add-dir");
+    expect((seen["env"] as Record<string, string>)[FOLDERS_ENV]).toBe("[]");
     // Granted again: the next run takes it.
     const run = `run_${"6".repeat(32)}`;
     device.folders = [project];
@@ -761,6 +772,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
     expect((JSON.parse((next["env"] as Record<string, string>)["TA_REACH"]!) as Reach).granted)
       .toContain(project);
     expect(next["argv"]).toContain("--add-dir");
+    expect((next["env"] as Record<string, string>)[FOLDERS_ENV]).toBe(JSON.stringify([project]));
     await closed(device);
   });
 
@@ -814,6 +826,35 @@ console.log(JSON.stringify({ type: "view", text }));`);
     // The agent's hooks' start check, then the CLI (an unset folder notes an empty line).
     const tmp = homeTmp(`${layout.homes}/key-pi-${RUN}`);
     expect(readFileSync(marks, "utf8")).toBe(`${tmp}\n${tmp}\n`);
+    await closed(device);
+  });
+
+  it("gives its run its agent's scratch in the cache folder, named to it and its tools' " +
+     "caches, written under its reach, kept after it and never synced", async () => {
+    installPi(`const fs = require("node:fs");
+fs.mkdirSync(process.env.TA_SCRATCH + "/repo");
+fs.writeFileSync(process.env.TA_SCRATCH + "/repo/README.md", "a cloned repository");
+fs.writeFileSync("note.md", "a note");`);
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart()));
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(doors.posted().end).toEqual({ exit_code: 0 });
+    const scratch = scratchOf(layout, "main");
+    expect(scratch.startsWith(`${realpathSync.native(root)}/cache/`)).toBe(true);
+    const seen = doors.posted().frames.find((frame) => frame.event["type"] === "seen")!.event;
+    const env = seen["env"] as Record<string, string>;
+    expect([env["TA_SCRATCH"], env["XDG_CACHE_HOME"]]).toEqual([scratch, `${scratch}/.cache`]);
+    expect((JSON.parse(env["TA_REACH"]!) as Reach).write).toContain(scratch);
+    // The user's alone, and kept after the run as a cache.
+    expect(statSync(scratch).mode & 0o777).toBe(0o700);
+    expect(readFileSync(join(scratch, "repo", "README.md"), "utf8")).toBe("a cloned repository");
+    // The owner's files synced out; nothing of scratch named to the sync doors.
+    await until("the agent's note synced out",
+                () => doors.files.get("/workspace/agents/main/note.md") !== undefined);
+    expect(doors.took.filter((call) => call.path.startsWith("/sync/"))
+      .some((call) => call.body.includes("README.md") || call.body.includes(scratch)))
+      .toBe(false);
     await closed(device);
   });
 
@@ -1292,7 +1333,7 @@ process.stdin.on("data", (data) => {
      "group's SIGTERM alone", async () => {
     installSigning();
     const options = join(root, "quit-runner.json");
-    writeFileSync(options, JSON.stringify({ data: join(root, "data"), origin: doors.origin,
+    writeFileSync(options, JSON.stringify({ ...folders(), origin: doors.origin,
                                             key: KEY, program: PROGRAM, login: CLAUDE.id }));
     const quit = spawn(process.execPath, [quitRunner(), options],
                        { stdio: ["ignore", "ignore", "inherit"] });
@@ -2137,13 +2178,28 @@ describe("the device's layout", () => {
     expect(() => deviceSystem("win32")).toThrow(/untangle\/device-windows/);
   });
 
+  it("keeps its runs' scratch in the user's cache folder by system, as the system names it",
+     () => {
+    expect(cacheFolder("darwin", {}, "/Users/u")).toBe("/Users/u/Library/Caches/TinyAssets");
+    expect(cacheFolder("linux", {}, "/home/u")).toBe("/home/u/.cache/tinyassets");
+    expect(cacheFolder("linux", { XDG_CACHE_HOME: "/c" }, "/home/u")).toBe("/c/tinyassets");
+    expect(cacheFolder("linux", { XDG_CACHE_HOME: "rel" }, "/home/u")).toBe(
+      "/home/u/.cache/tinyassets");
+    expect(cacheFolder("linux", { XDG_CACHE_HOME: "" }, "/home/u")).toBe(
+      "/home/u/.cache/tinyassets");
+  });
+
   it("names every folder under the real path of its root, taken once", () => {
     const real = join(root, "real");
     mkdirSync(real);
     symlinkSync(real, join(root, "linked"));
-    const linked = deviceLayout(join(root, "linked", "TinyAssets"), process.execPath);
+    const linked = deviceLayout(join(root, "linked", "TinyAssets"),
+                                join(root, "linked", "cache"), process.execPath);
     expect(linked.root).toBe(`${realpathSync.native(real)}/TinyAssets`);
     expect(linked.workspace.startsWith(linked.root)).toBe(true);
+    // Its scratch in its cache folder, outside the owner's files, under that folder's real path.
+    expect(linked.scratch).toBe(`${realpathSync.native(real)}/cache/scratch`);
+    expect(statSync(dirname(linked.scratch)).mode & 0o777).toBe(0o700);
     expect(linked.ruleOwner).toBe(process.getuid!());
   });
 });

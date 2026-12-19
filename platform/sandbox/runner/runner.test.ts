@@ -27,6 +27,7 @@ import { bundledSources } from "../../sources/src/catalog";
 import { newerFirst, pickable, shippedRanking } from "../../sources/src/ranking";
 import { served } from "../../sources/src/served";
 import { runEnv } from "../../sources/src/run-env";
+import { FOLDERS_ENV } from "../../contract/src/device";
 import { EGRESS_ORIGIN, runUrls, sandboxEnv } from "../../contract/src/egress";
 import { HEARTBEAT_MS, LEASE_TTL_S } from "../../contract/src/limits";
 import { readEvent } from "../../contract/src/run-events";
@@ -37,12 +38,13 @@ import { AGENTS_DIR } from "../../contract/src/paths";
 import { DECIDE_ENV } from "./core/decide";
 import { TRUST_ENV } from "./send";
 import { DOORS } from "./forward";
-import { asText, dispatcherArgv, dispatcherCommand, fill, invocation } from "./core/engine";
+import {
+  asText, dispatcherArgv, dispatcherCommand, fill, invocation, SCRATCH_ENV,
+} from "./core/engine";
 import { dispatch } from "./core/hooks";
 import { lineEvent } from "./core/frames";
 import { fromSchema, mcpLeg, mcpReply, outsideConnects, PROBE_TOOL, reply, routeVerdict,
          underPrefix } from "./route";
-import { SCRATCH_ENV } from "./scratch";
 import { CARRY_FILE, COMMAND, HOOK_COMMANDS, hookProgram, inboxCode, JOB_FILES, LOADER,
          PROTOCOL, RUNNERS, type StartDoc } from "./protocol";
 import { READS, STATE_FORMAT } from "./state-format";
@@ -331,9 +333,12 @@ describe.each(Object.keys(SHAPES))("a run of %s", (engine) => {
     const hooked = !("unsupported" in sources.get(engine)!.cli!.decide);
     expect(Object.keys(seen.env).sort()).toEqual(
       [...new Set([...Object.keys(start.config.env), "PATH", "TMPDIR",
-                   ...Object.keys(SCRATCH_ENV), ...(hooked ? [DECIDE_ENV] : [])])].sort());
+                   ...Object.keys(SCRATCH_ENV), FOLDERS_ENV,
+                   ...(hooked ? [DECIDE_ENV] : [])])].sort());
     // Its working files and its tools' caches go to its agent's scratch, kept between runs.
     expect(seen.env["TA_SCRATCH"]).toBe(`/scratch/${start.agent}`);
+    // No folder of the owner's is granted a sandbox's run, and it is told so.
+    expect(seen.env[FOLDERS_ENV]).toBe("[]");
     const record = sources.get(engine)!.cli!;
     if (record.engine.stdin !== undefined) {
       expect(seen.stdin).toBe("do the thing");
@@ -386,12 +391,19 @@ describe("the invocation", () => {
   });
 
   it("hands each folder its owner granted a run as its record says, each once and in order, " +
-     "and none in a sandbox", () => {
-    const call = (engine: string, folders: string[]) => invocation(served().get(engine)!,
+     "and none in a sandbox; and names them all to the agent alike, on every engine", () => {
+    const made = (engine: string, folders: string[]) => invocation(served().get(engine)!,
       pureStart(engine), {}, { layout: SANDBOX, home: "/h", sessions: "/h", system: "/s",
-                               skills: [], folders }).argv;
+                               skills: [], folders });
+    const call = (engine: string, folders: string[]) => made(engine, folders).argv;
     const granted = ["/Users/me/project", "/Volumes/Disk/x"];
     for (const record of served().values()) {
+      // pi has no flag for them, yet its agent is told them as every other engine's is: a
+      // path holding a character a joined list would split at is still one path.
+      const odd = ["/Users/me/a:b c", "/Users/me/line\nbreak"];
+      expect(JSON.parse(made(record.id, [...granted, ...odd]).env[FOLDERS_ENV]!))
+        .toEqual([...granted, ...odd]);
+      expect(made(record.id, []).env[FOLDERS_ENV]).toBe("[]");
       const each = "argv_each" in record.cli.folders ? record.cli.folders.argv_each : [];
       const handed = granted.flatMap((folder) =>
         each.map((arg) => arg.replace("{folder}", folder)));
@@ -413,6 +425,25 @@ describe("the invocation", () => {
     expect(() => call("gemini", ["/Users/me/a,b"]))
       .toThrow("a granted folder's path holds \",\", which its CLI splits at");
     expect(call("claude-code", ["/Users/me/a,b"])).toContain("/Users/me/a,b");
+  });
+
+  it("gives every run, at either place and on every engine, its home's temporary folder and " +
+     "its agent's scratch, its tools' caches there, over what the runner's own says", () => {
+    const device = { ...SANDBOX, place: "device" as const, scratch: "/Users/me/Caches/scratch" };
+    for (const layout of [SANDBOX, device]) {
+      for (const record of served().values()) {
+        const start = pureStart(record.id);
+        const { env } = invocation(record, start, { TMPDIR: "/tmp", XDG_CACHE_HOME: "/c" },
+                                   { layout, home: "/h", sessions: "/h", system: "/s",
+                                     skills: [], folders: [] });
+        const scratch = `${layout.scratch}/${start.agent}`;
+        expect(env).toMatchObject({ TMPDIR: "/h/tmp", TA_SCRATCH: scratch,
+                                    XDG_CACHE_HOME: `${scratch}/.cache`,
+                                    npm_config_cache: `${scratch}/.cache/npm`,
+                                    PIP_CACHE_DIR: `${scratch}/.cache/pip` });
+      }
+    }
+    expect(SANDBOX.scratch).toBe("/scratch");
   });
 
   it("never hands Claude Code a prompt it would read as one of its own commands, a start's " +
@@ -2148,6 +2179,15 @@ describe("the route probe", () => {
     }
     // A fake sign-in was seeded in the stores and is gone again.
     expect(existsSync(box.path("/var/lib/ta/store/codex/.codex/auth.json"))).toBe(false);
+    // Each turn ran with its agent's scratch, made as a run's is, in the area root's alone,
+    // and gone again at the probe's end.
+    for (const engine of ["claude-code", "codex", "gemini", "pi"]) {
+      expect(new Set(box.ran(engine).map((each) => each.env["TA_SCRATCH"])), engine)
+        .toEqual(new Set(["/scratch/route-probe"]));
+    }
+    const area = statSync(box.path("/scratch"));
+    expect([area.uid, area.gid, area.mode & 0o7777]).toEqual([0, 0, 0o755]);
+    expect(existsSync(box.path("/scratch/route-probe"))).toBe(false);
   });
 
   it("judges every request: a resumed turn's call off the door fails, as a first's would",
@@ -2935,9 +2975,11 @@ describe("the scratch area", () => {
       .toBe("a cloned repository");
     const seen = box.ran("codex").at(-1)!;
     expect(seen.env["XDG_CACHE_HOME"]).toBe(`/scratch/${start.agent}/.cache`);
-    // Group ta's, so every run user of the sandbox works in it.
+    // Group ta's, so every run user of the sandbox works in it, in an area root's alone.
     const dir = statSync(box.path(`/scratch/${start.agent}`));
     expect([dir.uid, dir.gid, dir.mode & 0o7777]).toEqual([0, TA_GID, 0o2775]);
+    const area = statSync(box.path("/scratch"));
+    expect([area.uid, area.gid, area.mode & 0o7777]).toEqual([0, 0, 0o755]);
     box.cli("codex", { lines: SHAPES["codex"]!.lines, dumps: ["$TA_SCRATCH/repo/README.md"] });
     await run("codex");
     expect(box.ran("codex").at(-1)!.dumps["$TA_SCRATCH/repo/README.md"])

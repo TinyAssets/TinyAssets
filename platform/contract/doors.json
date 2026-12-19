@@ -572,7 +572,7 @@
         "outside": {
           "refused": "invalid package request",
           "required": {
-            "package": { "type": "string", "description": "The package's folder in the owner's files: an agent's folder holding a manifest.json, such as /workspace/agents/main" },
+            "package": { "type": "string", "description": "The package's folder in the owner's files: an agent's folder holding its agent.json and a manifest.json, such as /workspace/agents/main" },
             "agent": { "type": "string", "description": "The new agent's name: letters, digits, dots, dashes and underscores, starting with a letter or digit" }
           },
           "optional": {}

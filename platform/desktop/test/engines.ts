@@ -56,7 +56,8 @@ const node = runnerAt(join(app, "Contents", "Resources", "app.asar")).node;
 process.env["PATH"] = runnerPath(node);
 console.log(`on the app's Node, ${node}`);
 
-const layout = deviceLayout(join(temporaryFolder("ta-engines-"), "data"), node);
+const folder = temporaryFolder("ta-engines-");
+const layout = deviceLayout(join(folder, "data"), join(folder, "cache"), node);
 const failed: string[] = [];
 for (const record of [...served().values()].filter(npmInstalled)) {
   const started = Date.now();

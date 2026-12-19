@@ -9,7 +9,6 @@ import type { Files } from "./files";
 import { ADMITTED_FILE_BYTES, ADMITTED_FILE_UNITS, ownerSlots } from "./holds";
 import { Refusal } from "../../contract/src/refusal";
 import type { SlotPool } from "../../contract/src/slots";
-import { utf8Decoder } from "../../contract/src/text";
 
 /** How a read holds the isolate's pool: a door's waits its turn, a lane's takes it now. */
 export type PoolHold = <T>(pool: SlotPool, units: number, work: () => Promise<T>) => Promise<T>;
@@ -38,13 +37,4 @@ export async function wholeFile(o: WholeNeeds, path: string, hold: PoolHold):
   const bytes = content.inline ?? await hold(ownerSlots(), ADMITTED_FILE_UNITS, () =>
     o.files.range(content.chunks ?? [], 0, content.entry.size));
   return { bytes, etag: content.entry.etag, content_id: content.content_id };
-}
-
-/** A definition file's bytes at `path` as text: strict UTF-8, or refused naming it. */
-export function definitionText(path: string, bytes: Uint8Array): string {
-  try {
-    return utf8Decoder("strip").decode(bytes);
-  } catch {
-    throw new Refusal("agent_file_invalid", `${path} is not UTF-8 text`);
-  }
 }

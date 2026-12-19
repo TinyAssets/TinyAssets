@@ -161,10 +161,11 @@ lacked.
   `SOCKET_TICKET_S`, `OWNER_SOCKETS`, `TAIL_FRAME_UNITS`, the gateway's OAuth `ANSWER_MAX`, the
   egress scope's nine bounds, the inbound headers', the OIDC token's and JWKS's,
   `CONNECTION_LIMITS.maxFlowRows` and `pendingTtlS`, `EGRESS_LIMITS.refusalsKept`.
-- New rows, each with its class and reason: `HOOK_ANSWER_BYTES`, `PAIR_S`, `MAX_DEVICES` and
+- New rows, each with its class and reason: `HOOK_ANSWER_BYTES`, `MAX_DEVICES` and
   `MAX_PAIRINGS`, `LISTING_ANSWER_MAX`, `CARRY_MAX_BYTES`, `CONTROL_TEXT_MAX` (technical
   ceilings), `WHSEC`, `RING_MAX` (vendor limits); `HOOK_TIMEOUT_S`, `INBOUND_AGENT_MAX`,
-  `RUN_FALLBACKS` (`none (owed to` its branch `)`, below).
+  `RUN_FALLBACKS` and `PAIR_S` (`none (owed to` its branch `)`, below; `PAIR_S` a technical
+  ceiling until the founder's answer of 2026-12-19).
 - The Summary's counts were wrong: before this change the rows were 215, not the 212 it
   stated (186 technical ceilings, not 183). Review 6319759329 dropped the counts, each a copy
   of the tables the guard reads, so neither the audit nor this log keeps one.
@@ -189,32 +190,38 @@ constants' passes, but the validators' `max = 1024`, owed to `untangle/limits-li
 
 ### The five caps no platform fact stood behind (review 6318768337)
 
-**Decided, not a founder question** (review 6319759329): Fact 4 makes this the agent's call (an
-engineering decision inside the agreed work: no spending, nothing irreversible or outward),
-and Fact 15 already answers it: no cap stands outside its kinds. So each is removed, made a
-recorded technical ceiling with its reason, or owed to a branch that makes it an owner setting
-or removes it. That is what this change does:
-- `doors/src/events.ts` `CACHED_CENTER_MAX`, 512: nothing. The command center an old client
-  cached is stored nowhere, only kept in the subscription's id, and `MCP_BODY_MAX` holds the
-  request, so the bound and its row are gone; a center of any length is taken
+**The founder's decision** (2026-12-19, comment 7859944169 on #6069): "Do as you recomend, get
+us to the cutover", answering "Should each of those five limits be removed or made an owner
+setting (my recommendation), or should your rule allow any of them as they are?" So each is
+removed or becomes an owner setting, off by default (Fact 15); none stays a cap of its own, and
+no founder choice is left on them:
+- `doors/src/events.ts` `CACHED_CENTER_MAX`, 512: removed here. The command center an old
+  client cached is stored nowhere, only kept in the subscription's id, and `MCP_BODY_MAX` holds
+  the request, so the bound and its row are gone; a center of any length is taken
   (`doors/test/events.test.ts` takes 513 units).
-- `contract/src/device.ts` `PAIR_S`, 900 s: a technical ceiling, its reason corrected. A pairing
-  nobody answers holds its row, one of `MAX_PAIRINGS`, and its device code stays a bearer
-  credential until it lapses; only its life ends it. 900 s is RFC 8628's example and GitHub's.
-- `contract/src/limits.ts` `RUN_FALLBACKS`, 7: none of Fact 15's kinds. No platform fact forces
-  7: the vendor's own list limit (its record's `Fallbacks.most`, a vendor limit) is what binds,
-  and a call through the gateway naming more than 7 is refused `unmetered`. Owed to
-  `untangle/fallbacks-vendor-limit`.
-- `contract/src/limits.ts` `INBOUND_AGENT_MAX`, 64: none of Fact 15's kinds while an agent id may
-  be 128. Owed to `untangle/inbound-agent-width`, a rebuild of the exported `inbound_bindings`
-  table that widens its CHECK.
-- `contract/src/agent-definition.ts` `HOOK_TIMEOUT_S`, 60 s: on by default, so no owner setting,
-  and no fact forces 60. The call: off by default, a hook with no `timeout_s` running until its
-  engine's own hook timeout (600 s in Claude Code's and Gemini CLI's records) or the run's end.
-  Not made here: past an engine's timeout the engine ends the dispatcher, whose hook runs in a
-  process group of its own and would outlive it, so the dispatcher must first stop its hooks
-  when it is ended, and how each engine ends a hook is research first (Fact 14). Owed to
-  `untangle/hook-timeout-setting`.
+- `contract/src/device.ts` `PAIR_S`, 900 s: removed, owed to `untangle/pairing-life`. Research
+  (`ta-work/untangle/limits-guard.research.md` section 11): RFC 8628 keeps a fixed life
+  against guessing a user code and a phish, both of a flow anyone may start and anyone may
+  answer; here only the owner's own token asks a pairing and only the owner's own session
+  answers it, so neither applies. The device code's life becomes its row's, as a lease's tokens'
+  is, and its row ends by events: the claim, the owner's deny, the device's cancel, an erasure,
+  and a new pairing past `MAX_PAIRINGS` taking the oldest unclaimed one's slot. No security
+  needs a fixed life, so nothing is left for the founder. (900 s was not RFC 8628's example,
+  which is 1800; it was GitHub's and Microsoft's.)
+- `contract/src/limits.ts` `RUN_FALLBACKS`, 7: removed, owed to `untangle/fallbacks-vendor-limit`.
+  No platform fact forces 7: the vendor's own list limit (its record's `Fallbacks.most`, a
+  vendor limit) is what binds, and a call through the gateway naming more than 7 is refused
+  `unmetered`.
+- `contract/src/limits.ts` `INBOUND_AGENT_MAX`, 64: removed, owed to
+  `untangle/inbound-agent-width`. An inbound binding's agent is an agent id by its one
+  definition (`contract/src/text.ts` `AGENT_ID`), as wide as any, by a rebuild of the exported
+  `inbound_bindings` table that drops the column's own width.
+- `contract/src/agent-definition.ts` `HOOK_TIMEOUT_S`, 60 s: an owner setting off by default,
+  owed to `untangle/hook-timeout-setting`. A hook with no `timeout_s` runs until its engine's own
+  hook timeout (600 s in Claude Code's and Gemini CLI's records) or the run's end. Not made
+  here: past an engine's timeout the engine ends the dispatcher, whose hook runs in a process
+  group of its own and would outlive it, so the dispatcher must first stop its hooks when it is
+  ended, and how each engine ends a hook is research first (Fact 14).
 
 ### Value matching, the JSON records and the Summary (review 6319086036)
 
@@ -615,7 +622,8 @@ method and a private method a row names.
   it, `not_interactive`'s 16, `credit.refused`'s 8 statuses, `credit.free`'s 16 patterns,
   `routers`' 8 and each router's `models` and `to` 16 patterns, `fallbacks.path`'s 4 keys of
   `BODY_KEY`'s 64, `LIMIT_VALUE`'s 64 and `limit_class`'s 8 a key; a pattern's 512 in
-  `compiles` is a CLI record's, which `ownerRecord` refuses); the validators' `text(max = 1024)` defaults (`contract/src/checks.ts`,
+  `compiles` is a CLI record's, which `ownerRecord` refuses); the validators' `text(max = 1024)`
+  defaults (`contract/src/checks.ts`,
   `contract/src/apps.ts`), `doors/src/inbound.ts` (a challenge's 1,024, an identity's and an event
   id's 256), `contract/src/run-events.ts` (a session id's 256), `owner/src/relay.ts` and
   `owner/src/tickets.ts` (128), `owner/src/export.ts` (128), `contract/src/binding.ts` (512),
@@ -626,9 +634,11 @@ method and a private method a row names.
   `.strings`), and the truncations `owner/src/ledger.ts` (a display name's 80),
   `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64),
   `sandbox/runner/core/frames.ts` (128). Until then a new literal cap is the reviewer's to find.
-- [ ] `untangle/inbound-agent-width`: `INBOUND_AGENT_MAX` widened to an agent id's 128 by a
-  rebuild of the exported `inbound_bindings` table (`owner/guards/frozen-bounds.test.ts`,
-  `owner/test/admit.test.ts`), its row a technical ceiling of no number or gone.
+- [ ] `untangle/inbound-agent-width`: an inbound binding's agent held to an agent id's one
+  definition (`contract/src/text.ts` `AGENT_ID`) alone, by a rebuild of the exported
+  `inbound_bindings` table whose column CHECK names no width of its own
+  (`owner/guards/frozen-bounds.test.ts`, `owner/test/admit.test.ts`, `owner/src/inbound.ts`);
+  `INBOUND_AGENT_MAX` and its row gone.
 - [ ] `untangle/fallbacks-vendor-limit`: a call's and a start's fallbacks held to the vendor's own
   list limit (its record's `Fallbacks.most`) at the gateway (`gateway/src/forward.ts`), the
   owner's reserve (`owner/src/egress.ts`) and the sandbox (`contract/src/sandbox.ts`),
@@ -637,8 +647,17 @@ method and a private method a row names.
   engine.ts` `runHooks`, `core/hooks.ts`), the dispatcher stopping its hooks when its engine
   ends it, after research on how each engine ends a hook past its own timeout;
   `HOOK_TIMEOUT_S` and its row gone.
+- [ ] `untangle/pairing-life`: a pairing's life its row's, no fixed one (the founder's answer of
+  2026-12-19; research section 11): the `pair` token minted with no expiry of its own and
+  refused once its row is gone (`contract/src/routing-mac.ts`, `doors/src/binder.ts`
+  `pairCode`); `device_pairings` rebuilt without `expires_at` (`owner/src/schema.ts`,
+  `owner/src/devices.ts`); past `MAX_PAIRINGS` the oldest unclaimed pairing gives way, never
+  refused; the device's cancel ends its pairing at the doors (`desktop/app/pairing.ts`
+  `cancel`); the pair answer has no `expires_in` and `devicePoll` polls until answered or
+  cancelled (`contract/src/device.ts`, `doors/src/device.ts`, `desktop/helper/helper.ts`);
+  `PAIR_S` and its row gone.
 - [x] The commitments table's `limits` row (#6065, merged during this PR's CI) cites
   `platform/ci/guards/limits.test.ts` "ties every number in Worker and runner source to
-  limits-audit.md, as a cap or no cap" for what it holds, and stays `owed` on the four lines
+  limits-audit.md, as a cap or no cap" for what it holds, and stays `owed` on the five lines
   above and on `uncalled-doors.md`'s (`untangle/uncalled-doors-drop`, `MAX_FORGET`; review
   6318768337); `tasks.md` Step 5 item 11 points at this Owed for them.

@@ -4,12 +4,12 @@
  * A test's timeout is its class's, never a number beside the test
  * (`guards/timeouts.test.ts` refuses one):
  * - **medium** is every project's own class: its `testTimeout` (and `hookTimeout`, never under
- *   Vitest's own 10 s on the budgets' runners, since a report measures no hook) is
- *   `FACTOR` times the slowest test that project's measurement (`budgets.json`) found, never
+ *   Vitest's own 10 s on the budgets' runners, since a report measures no `beforeAll`) is
+ *   the factor times the slowest test that project's measurement (`budgets.json`) found, never
  *   under Vitest's own 5 s (the small class: pure logic, one process), times the runner's
  *   speed, rounded up to the second. A test slow enough to need more is a large test.
  * - **large** is a tag (`{ tags: ["large"] }`): production sizes, real-size data, and
- *   anything slower than its project's medium budget. Its timeout is `FACTOR` times the
+ *   anything slower than its project's medium budget. Its timeout is the factor times the
  *   slowest large test measured. The workspace legs run `--tags-filter='!large'`; the
  *   `sizes` leg runs `--tags-filter=large`, sharded (`.github/workflows/tests.yml`).
  *
@@ -17,10 +17,15 @@
  * no CLI flag can drop the check; a measuring run with `--reporter=json` keeps it.
  *
  * The budgets are derived, never chosen: `node ci/budgets.mjs` recomputes `budgets.json` from
- * one run's whole set of Vitest JSON reports. They are measured on CI's usual runners, and a
- * runner slower than those has every budget scaled by how much slower it is (`RUNNER`): about
- * one leg in two thousand lands on a runner four to five times slower than usual, from its
- * first step (`docs/decisions/untangle-2026-11/budgets-variance.md`).
+ * whole runs' sets of Vitest JSON reports, and the factor (`budgets.json`) covers a usual
+ * runner's own variance with a fifth to spare (`untangle-2026-11/budgets-remeasure.md`), so a
+ * budget is as tight as it can be without flaking. They are measured on CI's usual runners, and a
+ * runner whose CPU is slower than those has every budget scaled by how much slower it reads as
+ * the config loads (`RUNNER`; `docs/decisions/untangle-2026-11/budgets-variance.md`). Two things
+ * are not scaled: a runner whose disk is slow, which the calibration (CPU alone) reads as
+ * usual, so the tests' storage and temp files are kept off the disk instead (`temp.ts`
+ * `tempFolder`); and a CPU slowdown that starts after the config loads, seen in no run read
+ * (`untangle-2026-11/ci-runner-drift.md`).
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -76,8 +81,8 @@ export function reading(rounds: readonly number[]): number {
 
 /**
  * A fixed workload of the kind the tests do (V8's strings, maps, sorts and JSON), in fifteen
- * rounds after one warm-up, about half a second on CI, read by `reading`. A slow runner is
- * slow from its first step to its last (`budgets-variance.md`), so this measures it.
+ * rounds after one warm-up, about half a second on CI, read by `reading`: the runner's CPU as
+ * the config loads, and no I/O.
  */
 export function calibrate(): number {
   const round = (): number => {
@@ -144,7 +149,7 @@ export function budget(project: string): number {
 
 /**
  * Vitest's default hook timeout: a hook's floor on the budgets' runners, since a report
- * measures no hook.
+ * measures no `beforeAll` (a test's duration includes its `beforeEach`).
  */
 const HOOK_FLOOR_MS = 10_000;
 

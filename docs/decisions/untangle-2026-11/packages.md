@@ -33,8 +33,9 @@ one, and installing it copies it. The format and install by copy come before the
      `file_rename` would have left stale: a copy of `main` as `writer` still said `main`. The
      vendors' manifests need a name because a plugin lives in a cache or a marketplace's list
      apart from its folder's name; Agent Skills, whose skill is a folder like ours, require
-     the name to equal the folder's. The template picker, once built, will list
-     `/workspace/agents/*/` holding a manifest by folder and description, and the package
+     the name to equal the folder's. The template picker lists the packages of
+     `/workspace/agents/*/` by folder and description (`doors/src/app.ts` `packageList`,
+     `template-picker.md`), and the package
      directory (owed below) will name a published one by its owner and folder; the installer
      names the copy either way.
    - No `version` (a copy is never updated from its package), no list of files (the folder's
@@ -53,8 +54,10 @@ one, and installing it copies it. The format and install by copy come before the
    connector directories' rule), and the install is a copy. It is a write in the owner's
    trees (`ownersTree`, as `file_write` there): the owner in its session, a full grant or its
    runs; never a narrowed grant. It reads the manifest and the agent's JSON files whole and
-   checks each by its reader; a folder with no manifest or no `agent.json` is no package
-   (`invalid`). Then the files plane copies the folder in one transaction (`Files.copy`):
+   checks each by its reader; which folder is a package is `folderPackage`'s one rule, which
+   the app's list keeps too: one whose manifest is no file is none (`not_found`), and one with
+   a manifest but no `agent.json` file is refused `invalid` (`template-picker.md` decision 7).
+   Then the files plane copies the folder in one transaction (`Files.copy`):
    - each file the same stored content, no byte read or sent;
    - as the caller's write under its quota (the owner's index and a client's share alike);
    - never over anything (`exists`), and refused `conflict` when a file it checked changed
@@ -68,8 +71,10 @@ one, and installing it copies it. The format and install by copy come before the
      that, since the skip was a special case (`files.ts` importing the volatile
      `starter-package.ts`) and dropped a file from a copy answered as whole.
    History reads `mkdir` and `write` (no new op, so no migration).
-4. **The whole read is shared.** `Launcher.#whole` and `definitionText` moved to
-   `owner/src/whole.ts`, which the admission and the install both call, under the recorded
+4. **The whole read is shared.** `Launcher.#whole` moved to `owner/src/whole.ts`, and
+   `definitionText` to `contract/src/agent-definition.ts`, since the app's list decodes as the
+   object does (`template-picker.md` decision 5); the admission and the install both call
+   them, the read under the recorded
    ceiling `ADMITTED_FILE_BYTES` (its `limits-audit.md` row and its `holds.ts` comment name
    both). No new limit.
 5. **Publishing is sharing the folder**, as the vendors' plugins are shared outside their
@@ -123,16 +128,21 @@ one, and installing it copies it. The format and install by copy come before the
 - Found, left as decided: `main`'s `AGENTS.md` sits within 20% of two fixed bounds a guard
   holds, the 512 characters (510) and the starter's instructions budget (3,261 of 3,276
   bytes). Both are fixed copy that never grows with use.
-- Kept: the app's "New agent" form, until the template picker replaces it (call 8).
+- Kept: the app's "New agent" form, until the template picker replaced it (call 8,
+  `template-picker.md`).
 - Added: none of the four kinds. `Files.copy`'s `expected` is the install's check that what it
-  copies is what it read; `packageCopy` is `Files.copy`'s one caller, and the picker will
-  call `package_copy`.
+  copies is what it read; `packageCopy` is `Files.copy`'s one caller, and the picker calls
+  `package_copy` (`template-picker.md`).
 
 ## Owed
 
-- [ ] The "New agent" form becomes a template picker over the owner's packages, `main` first,
+- [x] The "New agent" form becomes a template picker over the owner's packages, `main` first,
   calling `package_copy`; its UI-only `AGENT_NAME` goes (call 8, `untangle/template-picker`,
-  `tasks.md` Step 5, before the window).
-- [ ] A package directory: one owner's published package found and installed by another,
+  `tasks.md` Step 5, before the window). Done: `template-picker.md`.
+- [x] ~~A package directory: one owner's published package found and installed by another,
   through the postmaster, once it lands (`tasks.md` Step 5, call 16, `untangle/postmaster`),
-  on branch `untangle/package-directory`.
+  on branch `untangle/package-directory`.~~ The postmaster's rule landed (call 16, `untangle/postmaster`);
+  its Worker did not, so the directory's wait moves to the line below.
+- [ ] A package directory: one owner's published package found and installed by another,
+  through the postmaster's Worker, which lands with its first sender (`postmaster.md`'s Owed
+  line, `untangle/postmaster-worker`), on branch `untangle/package-directory`.

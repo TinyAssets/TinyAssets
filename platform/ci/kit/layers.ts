@@ -242,7 +242,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
              "platform/desktop/build/runner.mjs": ["build"] },
     packages: ["@sigstore/bundle", "@sigstore/protobuf-specs", "@sigstore/verify",
                "node:buffer", "node:child_process", "node:crypto", "node:fs", "node:net",
-               "node:path", "node:url"],
+               "node:path", "node:stream", "node:url"],
   },
   {
     // The device's runner, in the desktop app's utility process (`desktop/runner/main.ts`):

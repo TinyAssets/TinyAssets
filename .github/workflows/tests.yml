@@ -226,8 +226,9 @@ jobs:
   # runtime or in Node. Required through `required-tests`' needs; nothing here deploys.
   # One leg a workspace, in parallel. A matrix job's result is every leg's, so one red leg
   # fails `required-tests`. Every workspace in `platform/package.json` has its leg, the
-  # sandbox's `test` split in two (workerd and guards; the runner as root), the owner's
-  # and the gateway's (each suite here, each memory leg in `platform-checks`), and the
+  # sandbox's `test` split in three (workerd, guards and the runner as root: the guards'
+  # template builds never beside the workerd tests, untangle-2026-11/sandbox-stall-1005.md),
+  # the owner's and the gateway's (each suite here, each memory leg in `platform-checks`), and the
   # desktop app's (its guards here, its end-to-end test in `platform-checks`). Each test's
   # budget is its size class's, one a project (platform/ci/classes.ts); the legs leave the
   # large class out (`--tags-filter=!large`), which `platform-sizes` runs. Each leg names
@@ -241,14 +242,15 @@ jobs:
   # timeout-minutes is a watchdog, never a design figure: about 6 x the slowest leg's
   # measured time, since a runner up to five times slower than usual scales every test's
   # budget (platform/ci/classes.ts) and its leg takes that much longer, with a fifth to
-  # spare, and a job's watchdog is fixed before its first step measures the runner. The
-  # owner's shard 2/2 took 4m50s of job in merge-group run 43761103673, the slowest in runs
-  # 43759409585, 43759511841, 43761103673 and 43762132768
-  # (docs/decisions/untangle-2026-11/budgets-variance.md).
+  # spare, and a job's watchdog is fixed before its first step measures the runner
+  # (docs/decisions/untangle-2026-11/budgets-variance.md); never past the queue's check
+  # timeout less `required-tests`' 5, so 30, where 6 x is more (dry-run-timeout.md). The
+  # sandbox's runner leg took 5m45s of job in merge-group run 49158478547, the slowest in
+  # runs 49151118460, 49156156727 and 49158478547: 6 x is 35, so 30 (budgets-remeasure.md).
   platform-tests:
     name: platform-tests
     runs-on: ubuntu-latest
-    timeout-minutes: 29
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -269,6 +271,8 @@ jobs:
             command: npm run test:guards -w desktop -- --shard=1/1
           - leg: sandbox
             command: npm run test:workerd -w sandbox -- --shard=1/1
+          - leg: sandbox-guards
+            command: npm run test:guards -w sandbox -- --shard=1/1
           - leg: runner
             command: npm run test:root -w sandbox -- --shard=1/1
           - leg: ci
@@ -317,13 +321,13 @@ jobs:
   # the runner's passwordless `sudo`, in a mount namespace of their own). Required through
   # `required-tests`' needs.
   #
-  # timeout-minutes is a watchdog: about 6 x the slowest leg's measured time, as
-  # `platform-tests`' (the owner's memory, 4m11s of job in merge-group run 43759511841, the
-  # slowest in runs 43759409585, 43759511841, 43761103673 and 43762132768).
+  # timeout-minutes is a watchdog: about 6 x the slowest leg's measured time, at most 30, as
+  # `platform-tests`' (the desktop app, 5m43s of job in merge-group run 49151118460, the
+  # slowest in runs 49151118460, 49156156727 and 49158478547: 6 x is 35, so 30).
   platform-checks:
     name: platform-checks
     runs-on: ubuntu-latest
-    timeout-minutes: 26
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -359,13 +363,13 @@ jobs:
   # queue and the hourly run hold main to it. Every workspace with a large test has its
   # `test:sizes` here, every shard, `1/1` when whole (platform/ci/guards/legs.test.ts).
   #
-  # timeout-minutes is a watchdog: about 6 x the slowest shard's measured time, as
-  # `platform-tests`' (the owner's shard 3/3, 4m40s of job in merge-group run 43759511841,
-  # the slowest in runs 43759409585, 43759511841, 43761103673 and 43762132768).
+  # timeout-minutes is a watchdog: about 6 x the slowest shard's measured time, at most 30,
+  # as `platform-tests`' (the sandbox's runner, 6m18s of job in merge-group run 49151118460,
+  # the slowest in runs 49151118460, 49156156727 and 49158478547: 6 x is 38, so 30).
   platform-sizes:
     name: platform-sizes
     runs-on: ubuntu-latest
-    timeout-minutes: 28
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -1214,8 +1218,8 @@ jobs:
       # Whether every platform test ran, read from what ran (platform/ci/coverage.ts): this
       # run's platform-tests and platform-sizes reports against every tracked test file, each
       # test passed in a leg of its class. Steps of the gate, not a job of its own: the queue's
-      # check timeout (35) holds the legs' watchdog (29) and this job's (5) with one minute to
-      # spare, no room for a job between them (platform/ci/guards/required-checks.test.ts).
+      # check timeout (35) holds the legs' watchdog (30) and this job's (5) exactly, no room
+      # for a job between them (platform/ci/guards/required-checks.test.ts).
       # Last, so they run only once every step above passed, the legs' among them. They add
       # about 15 s: the install, as in each leg, and half a second of check. Held by
       # platform/ci/guards/legs.test.ts (ranGateProblems).

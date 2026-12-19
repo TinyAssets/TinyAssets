@@ -353,13 +353,29 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
     test stalled 5.9 s on a usual runner, three fail under load (`untangle/sandbox-look-clock`).~~
     The three under load were the runtime's own looks, now out of the run on the tests' fake
     clock, and `:2048`'s 3 s wait is gone (#6087; `untangle-2026-11/sandbox-look-clock.md`).
-  - [ ] `sandbox.test.ts`'s look tests stall to their timeout on CI ("renews on the last numbers
+  - [x] ~~`sandbox.test.ts`'s look tests stall to their timeout on CI ("renews on the last numbers
     read when the record is malformed", "is armed again when a look fails, before the edge"), not
     shown to be that race: found and fixed before a repeat fails the 5 s floor its budget now
-    is (`untangle/sandbox-stall-1005`).
-  - [ ] `budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
+    is (`untangle/sandbox-stall-1005`).~~ Workerd froze beside the guards' template files, in
+    both (whether a wait on Node was under either is owed in `untangle/workerd-node-wait`); no
+    wait in the look is shown to hang; the guards run in their own leg, unproven, its proof owed
+    (#6089; `untangle-2026-11/sandbox-stall-1005.md`).
+  - [x] ~~`budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
     the factor set from their usual runners' variance; again right after the cutover, whose
-    edit leaves `ci/guards` a deleted test's figure (`untangle/budgets-remeasure`).
+    edit leaves `ci/guards` a deleted test's figure (`untangle/budgets-remeasure`).~~ Every
+    figure re-measured from three merge-group runs and the factor 4 to 2.75; a guard holds the
+    file to one measurement; `platform-tests`, `platform-checks` and `platform-sizes`' watchdogs
+    are 30, the queue's ceiling, where 6 x their slowest is more
+    (`untangle-2026-11/budgets-remeasure.md`).
+  - [ ] `budgets.json` re-measured right after the cutover's run, whose edit leaves `ci/guards`
+    a deleted test's figure (`untangle/budgets-after-cutover`).
+  - [x] ~~The memory legs and the doors' browser test keep workerd's storage on the runner's
+    disk, which their time bounds (the memory legs' scaled by CPU alone, the browser test's
+    fixed) do not cover, as the Vitest runs' did until `untangle/ci-runner-drift`
+    (`untangle-2026-11/ci-runner-drift.md`) put theirs in memory (`untangle/legs-storage-memory`).~~
+    Their storage is in the run's temp folder, chosen first (`legFolder()`, `startDoors()`),
+    so in memory on Linux; no bound changed (`untangle/legs-storage-memory`;
+    `untangle-2026-11/legs-storage-memory.md`).
 
 ### Step 1. Now: B25, T0b, E2
 
@@ -883,9 +899,15 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     read-only window in `untangle/desktop-app`, `desktop-app.md`); pairing (done in
     `untangle/desktop-pairing`, `desktop-pairing.md`); keep-awake by the owner's setting
     (done in `untangle/desktop-keep-awake`, `desktop-keep-awake.md`); folder grants one at a
-    time (done in `untangle/desktop-folders`, `desktop-folders.md`, the agent's being told which
-    it has owed there to `untangle/desktop-folders-told`); and the signed release, owed in
-    `desktop-release.md` to `untangle/desktop-release-signed`.
+    time (done in `untangle/desktop-folders`, `desktop-folders.md`, and the agent's being told
+    which it has in `untangle/desktop-folders-told`, `desktop-folders-told.md`); a run's scratch
+    on the computer (done in `untangle/device-scratch`, `device-scratch.md`); and the signed
+    release, owed in `desktop-release.md` to `untangle/desktop-release-signed`.
+    - [ ] A device's scratch cleared when its disk is low, by the sandbox's rule, the owner and
+      agent told, the pruning taking the place's `Layout` and naming each agent's folder by
+      `scratchOf` (`untangle/device-scratch-clear`, owed in `device-scratch.md`).
+    - [ ] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
+      needs (`untangle/home-tmp-image`, owed in `device-scratch.md`).
   - [x] PL7, the vendors' own agents take runs: a run handed to a main agent (attended to a
     push one, schedules and mail to the owner's own agents by the unattended orders) as mail
     held until it acks, its reply the run's result, each wake record's `can`, `due`, an unread
@@ -906,7 +928,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     that reaches the door, reads its hand-off and replies, and the status a token without
     "Agent tasks" gets recorded, settling the record's `token_dead`
     (`untangle/wake-copilot-connect`).
-  - [ ] PL9, the app: each run's place and state, the devices screen, the overrides and "Move
+  - [x] PL9, the app: each run's place and state, the devices screen, the overrides and "Move
     to…", the steer before a sandbox opens, the vendors' own connects first and an API key
     second, the one question a key-only owner's connect asks, the waiting run's "this run,
     or whenever no plan can?" offer, a pin shown apart ("always use this key"), and the
@@ -919,7 +941,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     `place-app-overrides.md`, `docs/commitments.md`'s `place-overrides` row; naming which AI
     app a run is on, and its hand-off's state, in `untangle/place-app-names`,
     `place-app-names.md`; naming the AI app a move hands a run to in `untangle/place-app-moves`,
-    owed there, which no commitments row holds, so the window does not wait).
+    `place-app-moves.md`).
 - [ ] The data shapes already known to be wrong, fixed before real data, as decided in d3 §P
   (list3 P48), each in its own lane PR:
   - rooms and room members with opaque ids, in lane O after T1c and before S4: built in
@@ -988,14 +1010,16 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [x] ~~7. S6's app serving, so no published app goes dark at `routes`
     (`untangle/s6-app-serving`).~~ Split by `untangle/s6-app-serving`: the import holds every
     owner with a published app and the window's close refuses past one, done; the serving,
-    the commons' listings and the deletion status link are owed on `s6-app-serving.md`'s lines.
+    the commons' listings and the deletion status link are owed on `s6-app-serving.md`'s lines,
+    its visiting players reaching the publisher only through the postmaster (`postmaster.md`).
   - [x] ~~9. The package format: the starter's generalized, a folder of agent files plus a manifest,
     published by any owner, installed by copy (`untangle/packages`); then 8, the "New agent" form
     a template picker that writes the agent's files (`untangle/template-picker`).~~ Split by
     `untangle/packages`: the format and install by copy, done (`packages.md`); 8, the template
-    picker, owed on `packages.md`'s template-picker line; "published by any owner", one owner's
-    package found and installed by another, owed on its package-directory line
-    (`untangle/package-directory`, after call 16).
+    picker, done (`untangle/template-picker`, `template-picker.md`); "published by any owner",
+    one owner's package found and installed by another through the postmaster
+    (`postmaster.md`), owed on its package-directory line (`untangle/package-directory`, with or
+    after the postmaster's Worker, `untangle/postmaster-worker`).
   - [x] 10. Code mode off by default until H2 passes (§5; `untangle/codemode-off`): the owner's
     switch off by default, `code` withheld and refused saying why (`codemode-off.md`).
   - [ ] 11. Fact 15: each retention an owner setting, off keeping forever, or a ceiling with its
@@ -1021,8 +1045,17 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [x] ~~15b. The split stages: a percentage, the canary the promote gate, and a rollback mode
     but across a Durable Object migration (`untangle/deploy-splits`, `deploy-stages.md`).~~
     Done in `untangle/deploy-splits` (`deploy-splits.md`); live once the token reads Workers
-    Logs; its rollback on a failed check is owed in `deploy-splits.md`.
-  - [ ] 16. The postmaster for cross-owner traffic, researched first (`untangle/postmaster`).
+    Logs; its rollback on a failed check done in `untangle/deploy-splits-rollback`
+    (`deploy-splits-rollback.md`).
+  - [x] ~~16. The postmaster for cross-owner traffic, researched first (`untangle/postmaster`).~~
+    Split by `untangle/postmaster` (`postmaster.md`): researched, and the one direct path closed
+    and guarded, every caller derived in the binder, its owner's, or the platform's at its two
+    kinds. The postmaster Worker, its outbox and its delivery door are owed by that log's Owed
+    line, with their first sender, whenever that lands (`untangle/postmaster-worker`); S6's
+    visitors, the one sender that may come before the window, hold it through the
+    `app-serving` row. The doors that take no binding are each reached only through what names
+    their owner for it (`untangle/unbound-doors`, `unbound-doors.md`), so the `postmaster` row
+    is `proven-by-test-only` (`postmaster.md` decision 3).
   - [x] 17. Kimi's record, lock, template install, probes and plan lines dropped, with the
     sign-in regions and the resume in a working directory only it used
     (`untangle/drop-kimi`; `untangle-2026-11/drop-kimi.md` says what brings it back).
@@ -1058,9 +1091,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [x] Every row of `docs/commitments.md` proven before the window opens: the window's runner
     refuses to open while a row is owed (`untangle/window-owed-check`, done:
     `window-owed-check.md`; each owed row's own branch proves it).
-  - [ ] The platform makes no model call of its own, proven: a check that fails when the
+  - [x] The platform makes no model call of its own, proven: a check that fails when the
     gateway or the owner's object calls a model outside a run's metered call
-    (`untangle/no-model-call-guard`, research first; `commitments-table.md`).
+    (`untangle/no-model-call-guard`, done: `no-model-call-guard.md`).
   - [x] The verifiers' smaller shape fixes, two of them: a malformed header from our own gateway
     fails the egress call loudly (`untangle/egress-reseal-loud`); the sync's `fullGrant` default
     deleted, so every caller passes one (`untangle/owner-test-seams`) (`verifier-shapes.md`).
@@ -1337,13 +1370,14 @@ Each needs its research first (Fact 14; list3 P49). The data shapes among them a
 real data, in step 5 (d3 §P).
 
 - [ ] S4, rooms and status: group rooms of three or more (the owner, main agents and TinyAssets
-  agents, one post waking each member it addresses), on step 5's rooms table, re-deriving
-  `maxRooms` and the one-recipient-a-message bound (`shapes.md`); `inbox_digest` over the
-  owner's and outside agents' mailboxes.
+  agents, one post waking each member it addresses, another owner's through the postmaster,
+  `postmaster.md`), on step 5's rooms table, re-deriving `maxRooms` and the
+  one-recipient-a-message bound (`shapes.md`); `inbox_digest` over the owner's and outside
+  agents' mailboxes.
 - [ ] S6, the app manifest and agent players, with the app's view of mail-started runs and
   agents' chains; the owner app is among the interfaces it lets the owner customize, and its app
-  serving comes before the cutover (`s6-app-serving.md`'s first owed line,
-  `untangle/s6-app-serving-2`; `founder-answers.md` call 7).
+  serving comes before the cutover (`s6-app-serving.md`'s `untangle/s6-app-serving-2` owed
+  line; `founder-answers.md` call 7).
 - [ ] S8, real-time tiers. (S7, the device runner, moved to Step 5's placement block.)
 - [ ] ADR-040 decision 5's engineering target that no placement lane holds: a client's run
   on the client's own main agent (`untangle/place-client-main`).
