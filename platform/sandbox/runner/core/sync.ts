@@ -22,9 +22,11 @@
  *   written, removed or fetched through: the owner's file is held, marked (`unread`) with no
  *   bytes, and taken once the disk can hold it. So is a path behind a link or a folder this
  *   user may not search, which the walk never goes past (`entryOf`), until it is the path's
- *   own entry again. An entry the owner's files removed that this user may not remove (a run
- *   made a folder of it read-only) is left as it is, no mode changed, and told (`Left`,
- *   `ta.sync_unremoved`, at sync-out too); the sync goes on. The engines' sessions
+ *   own entry again. An entry the owner's files removed that this user may not remove, or a
+ *   file or folder of theirs it may not write (a run made a folder on the way read-only), is
+ *   left as it is, no mode changed, and told (`left.ts`, `ta.sync_unremoved` and
+ *   `ta.sync_unwritten`, at sync-out too); the sync goes on, and the owner's file is marked,
+ *   taken by a later sync-out once it can be (`theirs`). The engines' sessions
  *   (`/workspace/.sessions/<authority>/<engine>/...`) are never fetched by the feed: a
  *   session path it names is marked changed in the mirror (`unread`), and a resume fetches
  *   its own files (`fetchSessions`, the record's `resume_paths`), only under that engine's
@@ -76,10 +78,11 @@ import { type Served, served } from "../../../sources/src/served";
 import {
   folderMarks, homeRel, isKept, keptFiles, keptPaths, ownerRel, resumePaths,
 } from "./engine";
-import { remove, removeEmpty, safeDirs, safePieces, safeRead, safeReadHead, safeStream,
-         safeWrite, walkFiles, walkTree } from "./fsafe";
+import { remove, safeDirs, safePieces, safeRead, safeReadHead, safeStream, safeWrite,
+         walkFiles, walkTree } from "./fsafe";
 import { heldSecret } from "./guards";
 import type { Layout } from "./layout";
+import { Left, LISTED, refusal, type Unmade } from "./left";
 import { readJson, type SessionHome, storeHome } from "./session";
 import type { Outbox } from "./frames";
 import { failureOf } from "./failure";
@@ -317,7 +320,7 @@ export async function stageSessions(
   layout: Layout, authority: string, run: string, secrets: readonly string[],
   known: (paths: readonly string[]) => Promise<Record<string, Held>>,
   sources: readonly SessionSource[],
-): Promise<{ refused: string[]; unsent: StoreSession[] } & Unremoved> {
+): Promise<{ refused: string[]; unsent: StoreSession[] } & Unmade> {
   const out = sessionsOut(layout, run);
   remove(out);
   const left = new Left();
@@ -448,7 +451,8 @@ export class SyncClient {
  * or wrote, or saved beside the owner's as a conflict copy; a size of 0 and no hash where it
  * holds none), and whether the owner's files hold a version of it this sandbox has not read
  * (`unread`: a session the feed named, or a reset no longer lists, kept for a resume to fetch;
- * a workspace file the sandbox's own unsent files stood in the way of, `theirs`).
+ * a workspace file the sandbox's own unsent files stood in the way of, or its user may not
+ * write, `theirs`).
  */
 interface Known {
   readonly version: number | null;
@@ -738,7 +742,21 @@ async function fetchInto(client: SyncClient, path: string, base: string, local: 
     throw error;
   }
   return { version: entry.version, size, sha256: hash.digest("hex"),
-           put: () => { out.commit(); }, drop: () => { out.abort(); } };
+           put: () => { committed(out); }, drop: () => { out.abort(); } };
+}
+
+/**
+ * `out` put in place; where that is refused (its rename over a file a run flagged immutable, or
+ * another user's in a sticky folder), its temporary file let go, as `fsafe.ts` leaves it
+ * there, and each later try would leave another.
+ */
+function committed(out: ReturnType<typeof safeStream>): void {
+  try {
+    out.commit();
+  } catch (error) {
+    out.abort();
+    throw error;
+  }
 }
 
 /** A row for a path this sandbox holds no bytes of and has read no version of. */
@@ -776,85 +794,6 @@ function same(now: Stats | null, was: Stats | null): boolean {
 }
 
 /**
- * What a sync could not remove here, by the path in the owner's files it was applying (a folder
- * or a file their files no longer hold, one standing where theirs is, or a session's copy to
- * let go), the first `LISTED`, and how many.
- */
-export interface Unremoved {
-  readonly unremoved: readonly string[];
-  readonly unremoved_count: number;
-}
-
-/** What a removal's or a write's user is refused by: a folder it may not write, or a flag. */
-const REFUSALS: readonly string[] = ["EACCES", "EPERM"];
-
-/**
- * Whether a removal's or a write's `error` is its user's refusal (`REFUSALS`). The runners' Node 22
- * (`desktop/install/runtime.ts`, `sandbox/template/image.ts`) reports EPERM on a file as
- * ENOTDIR from `scandir`: its `rmSync` takes a file whose unlink is refused EPERM for a folder,
- * whose rmdir the kernel refuses EPERM too, then reads it as one (`lib/internal/fs/rimraf.js`).
- */
-function refusal(error: unknown): boolean {
-  const { code, syscall } = error as NodeJS.ErrnoException;
-  return REFUSALS.includes(code ?? "") || (code === "ENOTDIR" && syscall === "scandir");
-}
-
-/**
- * The sync's one rule for a removal where a run writes: the workspace (`theirs`, `goneFolder`)
- * and a session home, which a run's engine writes and, at a device, is the runner's own user's
- * (`stageSessions`, `storeResume`, `gather`). One its user is refused (`refusal`: a run made a
- * folder of it read-only, as Go's module cache does, or it is another user's or flagged
- * immutable) is left as it is, no mode changed (a run's process may still swap a folder of it
- * for a link, so nothing is walked to free it: `fsafe.ts` `remove`), its error logged, and the
- * owner's path it was applying named once (`Unremoved`); the sync goes on. Any other error is
- * thrown. The sync's other removals are of its own `in/<run>` and `out/<run>` (`layout.sync`),
- * which no run reaches: a device's run writes only its workspace, home and scratch
- * (`confine.ts` `runReach`), and the sandbox's folder is the sync agent's own home.
- */
-class Left {
-  readonly #paths: string[] = [];
-  #count = 0;
-  /** The path last named: a path's refusals come together, in its one `theirs`. */
-  #named: string | null = null;
-
-  /** `at`, under the owner's `path`, removed whole (`remove`): whether it went. */
-  remove(path: string, at: string | Buffer): boolean {
-    return this.#unless(path, () => {
-      remove(at);
-      return true;
-    });
-  }
-
-  /** `at`, under the owner's `path`, removed while it holds nothing (`removeEmpty`). */
-  empty(path: string, at: string): boolean {
-    return this.#unless(path, () => removeEmpty(at));
-  }
-
-  report(): Unremoved {
-    return { unremoved: [...this.#paths], unremoved_count: this.#count };
-  }
-
-  #unless(path: string, removal: () => boolean): boolean {
-    try {
-      return removal();
-    } catch (error) {
-      if (!refusal(error)) {
-        throw error;
-      }
-      if (this.#named !== path) {
-        this.#named = path;
-        this.#count += 1;
-        if (this.#paths.length < LISTED) {
-          this.#paths.push(path);
-        }
-        console.error(`${path} could not be removed here: ${String(error)}`);
-      }
-      return false;
-    }
-  }
-}
-
-/**
  * The owner's state of a workspace path (`kind`: a file, a folder, or null when gone) into the
  * sandbox, unless the sandbox's file there holds changes not sent: changes sync-out sends
  * (`sends`), bytes other than `sent`'s (the identity the owner's files hold of its bytes;
@@ -877,6 +816,13 @@ class Left {
  * there is held, a marked row with no bytes (`mark`'s row), which sync-out takes once the
  * path's entry is its own (and reports while the disk holds it as another's); a folder is no
  * file, each under it held by its own path; and gone, the hold is let go.
+ *
+ * A write its user is refused (`Left`: a run made a folder on the way read-only) leaves what is
+ * there, and is told. The owner's file is then marked at the base of what the place holds, its
+ * identity that copy's (`sent`'s where one is there): sync-out takes it once the folder can
+ * hold it (`syncOut`), never sends that copy as it is, and sends a change made to it against
+ * its base, so the owner's commit keeps it beside their newer one, never over it. An owner's
+ * folder refused is made by no later sync but a reset; each file under it is its own change.
  */
 async function theirs(client: SyncClient, place: Place, mirror: Mirror,
                       select: () => Selection, left: Left, path: string, kind: string | null,
@@ -911,7 +857,11 @@ async function theirs(client: SyncClient, place: Place, mirror: Mirror,
       }
     }
     mirror.drop(path);
-    safeDirs(place.local, local, dirMode);
+    try {
+      safeDirs(place.local, local, dirMode);
+    } catch (error) {
+      left.unwritten(path, error);
+    }
     return;
   }
   const folder = was === null
@@ -928,19 +878,26 @@ async function theirs(client: SyncClient, place: Place, mirror: Mirror,
     mark(mirror, path);
     return;
   }
-  const got = await fetchInto(client, path, place.local, local, (mode) => readOnly
-    ? (mode === 1 ? 0o555 : 0o444) : (mode === 1 ? 0o775 : 0o664), dirMode);
-  if (got === null) {
-    return;  // gone since the feed was read: a later change says so
+  try {
+    const got = await fetchInto(client, path, place.local, local, (mode) => readOnly
+      ? (mode === 1 ? 0o555 : 0o444) : (mode === 1 ? 0o775 : 0o664), dirMode);
+    if (got === null) {
+      return;  // gone since the feed was read: a later change says so
+    }
+    if (!same(fileStat(local), was)) {
+      got.drop();
+      return;
+    }
+    got.put();
+    mirror.put(path, { version: got.version, size: got.size,
+                       mtime_ms: trusted(lstatSync(local).mtimeMs, Date.now()),
+                       sha256: got.sha256, unread: false });
+  } catch (error) {
+    left.unwritten(path, error);
+    const held = was === null || sent === undefined ? {}
+      : { size: sent.size, mtime_ms: sent.mtime_ms, sha256: sent.sha256 };
+    mirror.put(path, { ...(mirror.get(path) ?? NOTHING), ...held, unread: true });
   }
-  if (!same(fileStat(local), was)) {
-    got.drop();
-    return;
-  }
-  got.put();
-  mirror.put(path, { version: got.version, size: got.size,
-                     mtime_ms: trusted(lstatSync(local).mtimeMs, Date.now()),
-                     sha256: got.sha256, unread: false });
 }
 
 /**
@@ -1064,10 +1021,10 @@ async function listApply(client: SyncClient, place: Place, mirror: Mirror,
 
 /**
  * The owner's files into the sandbox, from the mirror's cursor; the mirror updated. What of
- * the owner's removals its user may not remove is left and returned (`Left`), to be told.
+ * the owner's changes its user may not make is left, and the rule that left it returned
+ * (`Left`), for the agent's projection to apply too (`project.ts`) and its report to be told.
  */
-export async function syncIn(client: SyncClient, place: Place, mirror: Mirror):
-    Promise<Unremoved> {
+export async function syncIn(client: SyncClient, place: Place, mirror: Mirror): Promise<Left> {
   // The sync-ignore is read only where a file is met that may hold changes, as it stands then.
   let selected: Selection | null = null;
   const select = () => selected ??= selection(place, mirror);
@@ -1106,7 +1063,7 @@ export async function syncIn(client: SyncClient, place: Place, mirror: Mirror):
     }
     mirror.setCursor(page.cursor);
     if (changes.length < MAX_LIST) {
-      return left.report();
+      return left;
     }
   }
 }
@@ -1281,9 +1238,11 @@ function owned(rec: Served, home: SessionHome, copies: ReadonlyMap<string, Hashe
  * the CLI would write claiming its id for `folder` (`folderMarks`), so it reads them there.
  * The one place a resume writes a session's copy into a home. A write its user is refused
  * (`refusal`: a run made the folder read-only) fails the resume, naming the session and the
- * path refused, no mode changed: what the home holds there is not the session's latest, and
- * its CLI would resume it as if it were, a staging then sending its turns over the newer
- * (`device-sync.md`'s trace 1). The markers, which can sit in another folder (Gemini's
+ * path refused, no mode changed, its temporary file let go (`committed`): what the home holds
+ * there is not the session's latest, and its CLI would resume it as if it were, its turns then
+ * sent over the newer (`device-sync.md`'s trace 1, a copy let go behind its row), into a
+ * conflict copy no resume reads, or left a second copy every later resume fails on (`gather`;
+ * `untangle-2026-11/sync-unwritable.md`). The markers, which can sit in another folder (Gemini's
  * `history/<id>/`), are written before the copy, so a refused write places no copy: the home
  * holds what it held, and its row is not moved. A marker left alone claims only what the
  * copy's would.
@@ -1298,7 +1257,9 @@ function placeIn(session: string, rec: Served, home: SessionHome, folder: string
     safeDirs("/", home.dir, 0o700);
     for (const [at, content] of writes) {
       writing = at;
-      safeWrite(home.dir, at, content, 0o600);
+      const out = safeStream(home.dir, at, 0o600);
+      out.append(content);
+      committed(out);
     }
   } catch (error) {
     if (!refusal(error)) {
@@ -1332,7 +1293,7 @@ function placeIn(session: string, rec: Served, home: SessionHome, folder: string
 export async function storeResume(layout: Layout, run: string, rec: Served, authority: string,
                                   session: string | null, folder: string, home: SessionHome,
                                   other: SessionHome | null, door: ResumeDoor):
-    Promise<Unremoved> {
+    Promise<Unmade> {
   const left = new Left();
   if (session === null) {
     return left.report();
@@ -1418,7 +1379,7 @@ export function tookSessions(mirror: Mirror, took: readonly Fetch[], cursor: num
   });
 }
 
-export interface SyncReport extends Unremoved {
+export interface SyncReport extends Unmade {
   readonly committed: number;
   readonly conflicts: readonly string[];
   /**
@@ -1467,9 +1428,6 @@ export type Refused = { readonly path: string; readonly reason: string; readonly
 /** Why a file was skipped this sync (the app says each in words). */
 export type SkipCode = "changed" | "gone" | "held_back";
 
-/** Held-back files a report lists by path, at most: past them it counts them. */
-const LISTED = 100;
-
 /**
  * A change time the mirror may trust: one older than the filesystem's coarsest tick before
  * `at` (when it was read). A file changed within that tick of its read could change again,
@@ -1508,13 +1466,18 @@ function syncIgnore(local: string): { lines: readonly string[]; past: number } {
 /**
  * The sync-ignore file written with the defaults where it is missing, so the owner sees and
  * edits them: by sync-out alone, so a sync-in never makes a copy of it the owner's own would
- * meet as one holding changes.
+ * meet as one holding changes. Where its user may not write it (`Left`: a run made its folder
+ * read-only), it is told and left, the defaults applying as read, and tried at each sync-out.
  */
-function keepDefaults(local: string): void {
+function keepDefaults(local: string, left: Left): void {
   const path = localOf({ local }, SYNC_IGNORE);
   if (!existsSync(path)) {
-    safeWrite(local, path, new TextEncoder().encode(`${defaultSyncIgnore().join("\n")}\n`),
-              0o664, undefined, 0o2775);
+    try {
+      safeWrite(local, path, new TextEncoder().encode(`${defaultSyncIgnore().join("\n")}\n`),
+                0o664, undefined, 0o2775);
+    } catch (error) {
+      left.unwritten(SYNC_IGNORE, error);
+    }
   }
 }
 
@@ -1686,7 +1649,8 @@ async function upload(client: SyncClient, op: Op,
  * nor gone, or a row a take on this page let go); report it (`held`: the owner's file the
  * disk holds as the `held` entry's, `foldedOnto`); keep it, never removed (`kept`: a path a
  * custom line keeps out, the owner's as it was); take the owner's (`take`: marked, the owner's
- * file this sandbox could not take, where it now can be); or send its removal (`remove`:
+ * file this sandbox could not take, where it now can be, a custom line's path too, whose
+ * changes are never sent); or send its removal (`remove`:
  * gone, or a name the disk now holds as another's, as a rename in letter case alone leaves
  * it).
  */
@@ -1707,7 +1671,7 @@ function rowOut(place: Pick<Place, "local" | "authority">, ignored: Selection["i
     return { held: kept };
   }
   if (ignored(path.slice(`${WORKSPACE}/`.length)) === "custom") {
-    return "kept";
+    return row?.unread === true ? "take" : "kept";
   }
   if (kept !== null) {
     return "remove";
@@ -1928,7 +1892,7 @@ export async function syncOut(client: SyncClient, place: Place, mirror: Mirror,
     }
   }
   await send();
-  keepDefaults(place.local);
+  keepDefaults(place.local, left);
   // Lines past a ceiling (`AUTOMATON_STATES`, `LIST_BYTES`) are not applied, and said; and
   // how long matching the list took, so a slow list says so in the run's report.
   const { ignored, skip, unapplied, past, matchMs } = select();
@@ -1943,6 +1907,11 @@ export async function syncOut(client: SyncClient, place: Place, mirror: Mirror,
   } })) {
     const path = `${WORKSPACE}/${rel}`;
     mirror.seen(path);
+    if (mirror.get(path)?.unread === true) {
+      // The owner's newer file this place could not write (`theirs`), taken where this copy
+      // holds nothing of its own; one that does is offered, a conflict, and taken then.
+      await theirs(client, place, mirror, select, left, path, "file", mirror.get(path));
+    }
     if (path === SYNC_IGNORE) {
       continue;  // offered last, once what its lines hold back is counted
     }
@@ -1973,8 +1942,14 @@ export async function syncOut(client: SyncClient, place: Place, mirror: Mirror,
           }
         }
       } else if (out === "take") {
-        mirror.drop(path);
-        await theirs(client, place, mirror, select, left, path, "file", undefined);
+        // A file that stands (one a custom line keeps out) keeps its row, the base and identity
+        // of what is there, through a take refused; a row of nothing here goes first.
+        const stands = fileStat(localOf(place, path)) !== null;
+        if (!stands) {
+          mirror.drop(path);
+        }
+        await theirs(client, place, mirror, select, left, path, "file",
+                     stands ? mirror.get(path) : undefined);
       } else if (out === "remove") {
         await add({ op: "remove", path, base: mirror.get(path)!.version });
       }
@@ -2193,17 +2168,22 @@ export function reportSync(outbox: Outbox, report: SyncReport | null,
   if ((report?.match_ms ?? 0) >= SLOW_MATCH_MS) {
     outbox.push({ type: "ta.sync_ignore_slow", match_ms: report!.match_ms });
   }
-  reportUnremoved(outbox, report);
+  reportUnmade(outbox, report);
 }
 
 /**
- * What a sync-in or a sync-out could not remove of the owner's removals (`Left`), to the run's
- * events: the paths, the first `EVENT_PATHS`, and how many; nothing when none. Said at each
- * sync that tried, so the owner hears of one each time it is tried and left.
+ * What a sync could not change here (`Left`), to the run's events: what it could not remove
+ * (`ta.sync_unremoved`) and what it could not write (`ta.sync_unwritten`), each its paths, the
+ * first `EVENT_PATHS`, and how many; nothing of a kind with none. Said at each sync that
+ * tried, so the owner hears of one each time it is tried and left.
  */
-export function reportUnremoved(outbox: Outbox, report: Unremoved | null): void {
+export function reportUnmade(outbox: Outbox, report: Unmade | null): void {
   if ((report?.unremoved_count ?? 0) > 0) {
     outbox.push({ type: "ta.sync_unremoved", count: report!.unremoved_count,
                   paths: report!.unremoved.slice(0, EVENT_PATHS) });
+  }
+  if ((report?.unwritten_count ?? 0) > 0) {
+    outbox.push({ type: "ta.sync_unwritten", count: report!.unwritten_count,
+                  paths: report!.unwritten.slice(0, EVENT_PATHS) });
   }
 }

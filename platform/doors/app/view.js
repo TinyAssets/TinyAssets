@@ -376,6 +376,16 @@ export function eventShown(event) {
       "make it writable and delete it there.",
              facts: { type, count: event.count, paths: event.paths } };
   }
+  if (type === "ta.sync_unwritten" && whole(event.count) && event.count >= 1
+      && texts(event.paths) && event.paths.length >= 1) {
+    return { words: "Where this run ran, the sync tried to write these paths and may not: a " +
+      "folder on the way is one it may not write, such as a folder a run made read-only (Go's " +
+      "module cache makes its folders so), and it never changes a mode to force it. What is " +
+      "there stays as it was and the run went on; it is never sent over your newer version, " +
+      "and a change made to it there goes to your files beside yours. Once that folder is " +
+      "writable, a later sync puts your files there.",
+             facts: { type, count: event.count, paths: event.paths } };
+  }
   if (type === "ta.sync_ignore_slow" && whole(event.match_ms)) {
     return { words: `Matching /workspace/.ta/sync-ignore took ${
       Math.round(event.match_ms / 1000)} s of this sync; its lines with * or ? cost the most.`,
