@@ -1,6 +1,6 @@
 # s6-app-serving-2 as built (2026-12-19)
 
-`untangle/s6-app-serving-2`: decision 4's branch in `s6-app-serving.md`, its owed serving
+`untangle/s6-app-serving-2` (#6138): decision 4's branch in `s6-app-serving.md`, its owed serving
 line, and the `app-serving` row of `docs/commitments.md` that was owed on it (founder call 7,
 ADR-039 2.19: "published apps never go dark at `routes`").
 
