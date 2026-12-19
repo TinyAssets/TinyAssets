@@ -213,9 +213,25 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64), `owner/src/relay.ts` and
   `owner/src/tickets.ts` (a grant id's 128), `owner/src/files.ts` (a lease holder's 128),
   `owner/src/connections.ts` (a connection's name, 128), and any other `SHARED` then shows;
-  each with its row, or removed where no fact forces it. The limits guard's literal net
-  (`limits-literals-guard.md`) holds these files owed while this line is open; their other
-  literal caps are the next line's.
+  each with its row, or removed where no fact forces it.
+- [x] ~~`untangle/limits-literals-rest`: name, or remove where no fact forces it, the rest of
+  the line: `owner/src/export.ts` (128), `contract/src/binding.ts` and `owner/src/ledger.ts`
+  (512, one twin of the other), `contract/src/device.ts` (32),
+  `sandbox/runner/core/frames.ts` (128), `owner/src/ledger.ts` (a display name's 80, a dead
+  cut), the validators' widths (`contract/src/text.ts`, `owner/src/ledger.ts`,
+  `owner/src/grants.ts`, `owner/src/collections.ts`, `owner/src/policy.ts`,
+  `owner/src/sessions.ts`, `doors/src/session.ts`, `contract/src/wake-kinds.ts`),
+  `contract/src/model-record.ts` (`MODEL_ID`'s and `NAME`'s 200, copies of `NAME_UNITS`, and
+  the attacks test's `PATTERN = 200` with them), every literal count or width
+  `sources/src/check.ts` still spells (each on a platform record, as `limits-guard.md`'s
+  `untangle/limits-literals` line says; for example `cli.secret_paths`' count, an
+  `argv(..., max)`, `CLIENT_ID`'s width and a `{home}` path's), a route token's width
+  (`doors/src/inbound.ts` `TOKEN`, against what `randomToken` mints), and the names row of
+  `limits-audit.md` tying each. Done when the guard `untangle/limits-literals-guard` builds
+  finds no unnamed literal cap in `sources/src/check.ts` nor in the files above, so this lands
+  after that branch; no list or pattern here defines what is left.~~ Re-scoped by
+  `limits-literals-guard.md`: the guard is built, so
+  what is left is the guard's findings in the files the next line names, owed anew.
 - [ ] `untangle/limits-literals-rest`: name, or remove where no fact forces it, every literal
   cap the limits guard's net (`limits-literals-guard.md`) finds in these files: a cap with its
   row, as a constant the guard ties; a shape (a digest's prefix, a date's parts, an address's
@@ -232,7 +248,8 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `untangle/limits-literals` line says: `cli.secret_paths`' count, `argv`'s and
   `check.strings`' counts, `CLIENT_ID`'s width, a `{home}` path's), a route token's width
   (`doors/src/inbound.ts` `TOKEN`, against what `randomToken` mints), and two caps of
-  `owner/src/files.ts` the net cannot see (`limits-literals-guard.md` decision 4): a fetch's cut tags' 16
+  `owner/src/files.ts` the net cannot see (`limits-literals-guard.md` decision 4): a fetch's
+  cut tags' 16
   (`index < 16`) and a sync writer's named agents' 4 (`o.agentsAt(..., 4)`). The rest the net
   finds, on main 41cc0dc6e 271 in 71 files: `contract/src/acts.ts`,
   `contract/src/agent-definition.ts`, `contract/src/api-rules.ts`, `contract/src/apps.ts`,
