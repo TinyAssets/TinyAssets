@@ -48,14 +48,14 @@ import { SourceRecordError } from "../../sources/src/schema";
 
 import {
   AGENT_FILES, AGENT_UNDEFINED, type AgentFile, agentFile, type AgentHooks, agentHooks,
-  type AgentMcp, agentMcp, agentPath, carriesHooks, type McpServer,
+  type AgentMcp, agentMcp, agentPath, carriesHooks, definitionText, type McpServer,
 } from "../../contract/src/agent-definition";
 import { OWNER, scopeOf, type Stamped, type StandingGrant } from "./authority";
 import type { Bodies, Placed, Placing } from "./bodies";
 import type { DoorUnits, ObjectReads } from "./door";
 import type { Egress } from "./egress";
 import { slottedNow } from "./gate";
-import { definitionText, type PoolHold, wholeFile } from "./whole";
+import { type PoolHold, wholeFile } from "./whole";
 import type { OwnerEnv } from "./env";
 import { type Files, type Lease, type SandboxLease } from "./files";
 import { type Delivery, type Ledger, type MailAuthority, mailInput } from "./ledger";

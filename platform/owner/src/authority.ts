@@ -21,6 +21,7 @@
 import type { RunCapability } from "../../contract/src/capabilities";
 import type { ProfileName } from "../../contract/src/doors";
 import { Refusal } from "../../contract/src/refusal";
+import { MAIN_AGENT } from "../../contract/src/text";
 import type { Account } from "./door";
 import { sha256Hex } from "../../contract/src/digest";
 
@@ -227,13 +228,6 @@ export class Authority {
     throw first ?? new Refusal("not_granted", NOT_GRANTED);
   }
 }
-
-/**
- * The owner's default agent: the one a grant is until the owner names another, and the
- * owner's own calls act as. Frozen: the owner's schema spells it (the frozen-bounds guard
- * holds the two equal).
- */
-export const MAIN_AGENT = "main";
 
 /**
  * The owner's agent a call acts as where it names none, whose definition an outside client

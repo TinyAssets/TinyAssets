@@ -342,7 +342,7 @@ describe("the owner's Move to… of one run", () => {
     const busy = await placedAt(r, device, link, "desk");
     const waiting = await submit(r, "main");
     expect(await status(r, waiting)).toMatchObject({ state: "waiting", code: DEVICE_BUSY,
-                                                     movable: ["sandbox"] });
+      movable: [{ kind: "sandbox", place: "sandbox", app: null, app_verified: null }] });
     // The owner moves that run to the sandbox, once: placed there, and nothing told.
     expect(await r.stub.runMove({ ...r.session(), control: OPEN_RECORD },
                                 { run_id: waiting.run_id, place: "sandbox" }))
