@@ -76,8 +76,12 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
 ## Retro-check (Fact 17)
 
 - #6096 (`FORWARD` 55 `SCHEDULES_HELD`, exported rows): once this lands, an owner upgraded to
-  its 55 has the 54 generation replaced for a new export and the lane due. It needs a merge of
-  main, nothing else.
+  its 55 has the 54 generation replaced for a new export and the lane due. Codex (7866169000)
+  found that the schema-before test expected no mark whatever the newest migration was, so it
+  failed with #6096 merged. It now expects the mark across a refusal, so whichever of the two
+  lands second needs no edit for the other: checked by merging #6096's `6cd03ea9` into this
+  head, where all eight restart cases pass and M8 fails three. Both claim migration 55: the
+  second to land renumbers.
 - #6123 (`FORWARD` 55 null, a table not exported): the 54 generation stays current and is
   reused. It needs nothing.
 - #6124, #6034: hunks in `owner-do.ts`, `backup.ts` and `export.test.ts` that do not meet

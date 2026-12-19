@@ -1086,19 +1086,20 @@ describe("a generation once the object starts again", () => {
     expect(rest.lines).toEqual(old.lines.slice(old.lines.length - rest.lines.length));
   });
 
-  it("of the schema before, is reused while a restore brings it forward: the start's " +
-     "migration changes nothing it holds", async () => {
+  it("of the schema before, is reused while a restore brings it forward, the start's " +
+     "migration changing nothing it holds; across a refusal, that start marks it", async () => {
     const o = await owner();
     await write(o, `${W}/one.txt`, filled(10, 1));
     const old = await exportedWhole(o);
     await startedFrom(o, MIGRATIONS.length - 1);
     expect(await sqlIn(o.stub, "SELECT version FROM schema_version"))
       .toEqual([{ version: MIGRATIONS.length }]);
-    expect(await sqlIn(o.stub, "SELECT changed_at FROM owner_backups"))
-      .toEqual([{ changed_at: null }]);
-    // Whether it loads is the newest migration's to say (`FORWARD`): on its own it is reused
-    // and no job is set; across a refusal it is replaced, as the case above.
+    // Whether it loads is the newest migration's to say (`FORWARD`): on its own it is reused,
+    // unmarked, and no job is set; across a refusal the start marks it and it is replaced, as
+    // the case above.
     const loads = unforwardable(MIGRATIONS.length - 1) === null;
+    expect(await sqlIn(o.stub, "SELECT changed_at FROM owner_backups"))
+      .toEqual([{ changed_at: loads ? null : expect.any(Number) }]);
     expect(await restorable(o, old.gen)).toBe(loads);
     expect(await laneAt(o.stub, "manifest")).toBe(loads ? null : tonight(o));
     expect((await exportedWhole(o)).gen === old.gen).toBe(loads);
