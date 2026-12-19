@@ -71,7 +71,8 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
      helper's claim to answer before it ends the pairing (the code no longer shown, a new
      Pair waiting for it), and a device the helper got that way is dropped in Unpair's order
      reversed: forgotten by the helper, then revoked through the owner's session
-     (`pairing.ts` `#claimCancelled`), so the user is not told the computer was removed after
+     (`pairing.ts` `#claimCancelled`, now `#dropped`, the app's own poll's device's too:
+     `pairing-seal-refused.md`), so the user is not told the computer was removed after
      their own cancel. The revoke runs whether or not the helper forgot, and each step that
      fails is said apart in the window, as Unpair's failure is (a revoke the doors answer 404
      is of a device gone already: the object's `revoked: false`). The message opens with what
@@ -109,7 +110,9 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
    (`helper.ts` `#claim`). Every write, read and removal of the record runs in one chain
    (`pairing.ts` `#touched`), so no touch comes between another's read and its removal. A
    removal takes only a record that names its caller: the pairing whose device is held
-   forgets the one naming its code once the keep is done, sealed or not (`#claimedHeld`), and
+   forgets the one naming its code once the keep is done, sealed or not (`#claimedHeld`;
+   corrected by `pairing-seal-refused.md`: the device is held only once kept, and its
+   record forgotten then, with no check, since no Pair can come between), and
    the start forgets one naming the device it opened kept. Any other record is an unheld
    pairing's and is ended at the doors (by the next ask, or at the start), which revokes the
    device its claimed row made, as main's start ended any record. The start never waits on
@@ -117,14 +120,17 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
    next start tries again, and the kept device opens (review 6123i). So a keep that fails
    leaves the record for the next start to end, which revokes the device only while its
    claimed row stands; an Unpair
-   and a new Pair during a slow keep leave the new record (review 6123g); and a record a quit
+   and a new Pair during a slow keep leave the new record (review 6123g; now a keep
+   comes before the held point, so that Unpair cancels the pairing, `pairing-seal-refused.md`);
+   and a record a quit
    left beside an older device that an Unpair could not forget is ended, not forgotten
    (review 6123h). The one cost: the helper keeps its device as it claims it, before its
    answer names the device to the app, so a quit in that moment leaves a record naming no
    device beside the helper's. It is ended, which revokes that device only if its link has
    not attached yet (the doors' cancel revokes only a claimed row's device); the helper's
    link then says REMOVED, loudly, and the owner pairs again. A device held but never sealed
-   strays at a quit (Owed: `untangle/pairing-seal-refused`).
+   strayed at a quit: corrected by `pairing-seal-refused.md`, the device kept before it is
+   held, so its link's first attach follows the keep, and a keep refused fails the pairing.
 5. **`MAX_PAIRINGS` counts only pairings not claimed**, and only those give way. A claimed row
    names a device row, one a device row at most, so there are at most `MAX_DEVICES` of them:
    a restore's fence keeps the device row (revoked) and its claimed row, and `#count` counts
@@ -240,7 +246,7 @@ own turn is said beside the cancel (review 6123j).
 
 ## Owed
 
-- [ ] `untangle/pairing-seal-refused`: **a device held but never sealed strays at a quit**,
+- [x] ~~`untangle/pairing-seal-refused`: **a device held but never sealed strays at a quit**,
   whether the keychain refused the seal (locked, its prompt refused) or the keep threw. The
   app holds the device for its run, and its link's first attach ends the claimed row, so a
   re-seal that keeps failing, then a quit, leaves the device's row in "Your computers" (seen
@@ -253,4 +259,8 @@ own turn is said beside the cancel (review 6123j).
   do with a credential they cannot store): record the device's id (no secret) so the next
   signed-in start revokes it, as Unpair does, which covers both; or refuse a pairing whose
   seal is refused or whose keep throws and revoke it at once, the reason the same log gives
-  for a computer with no keychain.
+  for a computer with no keychain.~~ Built in `pairing-seal-refused.md`, the second, sharpened
+  by its research: the device is kept before it is held, so its link (whose first attach
+  ends the claimed row) opens only once the key is kept, and a keep refused or thrown fails
+  the pairing, which drops the device (forgotten, revoked, the pairing ended). The first
+  was rejected: it needs a signed-in start, and recovers a stray rather than preventing it.
