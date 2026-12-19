@@ -12,10 +12,10 @@ import { BUDGETS, type Budgets } from "../classes";
 import { PLATFORM } from "../paths";
 
 interface Row { project: string; test: string; ms: number; large: boolean;
-              calibration_ms: number }
+              calibration_ms: number; where: string }
 const { derive, measured } = await import(join(PLATFORM, "ci", "budgets.mjs")) as
-  { derive: (budgets: Budgets, rows: Row[], where: string) => Budgets;
-    measured: (reports: unknown[]) => Row[] };
+  { derive: (budgets: Budgets, rows: Row[]) => Budgets;
+    measured: (reports: unknown[]) => Omit<Row, "where">[] };
 
 describe("budgets.mjs", () => {
   it("reads a report a CI runner wrote", () => {
@@ -55,20 +55,20 @@ describe("budgets.mjs", () => {
   });
 
   const old = { slowest_ms: 10, test: "a/guards/a.test.ts > a", measured: "run 1" };
-  const budgets = { factor: 4, runner: { calibration_ms: 30, measured: "run 1" },
+  const budgets = { factor: 4, runner: { calibration_ms: 30, measured: ["run 1"] },
                     medium: { "a/guards": old, "b/guards": old }, large: old };
   const row = (test: string, ms: number, calibration_ms: number, project = "b/guards",
-               large = false): Row =>
-    ({ project, test: `${project}/x.test.ts > ${test}`, ms, large, calibration_ms });
+               large = false, where = "run 2"): Row =>
+    ({ project, test: `${project}/x.test.ts > ${test}`, ms, large, calibration_ms, where });
   /** The figures besides `b/guards`, measured too: a whole set of reports. */
   const rest = [row("a", 7, 20, "a/guards"), row("big", 90, 20, "b/guards", true)];
 
   it("names, beside each figure, the run that measured it", () => {
     const rows = [row("b", 20.2, 20), row("c", 9, 20), ...rest];
     const at = (slowest_ms: number, test: string) => ({ slowest_ms, test, measured: "run 2" });
-    expect(derive(budgets, rows, "run 2")).toEqual({
+    expect(derive(budgets, rows)).toEqual({
       factor: 4,
-      runner: { calibration_ms: 20, measured: "run 2" },
+      runner: { calibration_ms: 20, measured: ["run 2"] },
       medium: { "a/guards": at(7, "a/guards/x.test.ts > a"),
                 "b/guards": at(21, "b/guards/x.test.ts > b") },
       large: at(90, "b/guards/x.test.ts > big"),
@@ -78,10 +78,22 @@ describe("budgets.mjs", () => {
   // The runner is every figure's unit: a figure kept from older reports would be read
   // against a runner that never measured it (#5615 set one figure from one report).
   it("refuses reports that leave a figure unmeasured", () => {
-    expect(() => derive(budgets, [row("b", 20, 20), rest[1]!], "run 2"))
+    expect(() => derive(budgets, [row("b", 20, 20), rest[1]!]))
       .toThrow(/measure no a\/guards: read a run's whole set/);
-    expect(() => derive(budgets, [row("b", 20, 20), rest[0]!], "run 2"))
+    expect(() => derive(budgets, [row("b", 20, 20), rest[0]!]))
       .toThrow(/measure no large/);
+  });
+
+  // A workspace's first figures, from a local run until CI's reports measure it, name that
+  // run alone: every other figure names the reports it came from.
+  it("names, beside each figure, the reports its slowest test was in", () => {
+    const local = row("new", 5, 20, "c/guards", false, "a local run");
+    const next = derive(budgets, [row("b", 20, 20), ...rest, local]);
+    expect(next.runner.measured).toEqual(["run 2", "a local run"]);
+    expect(Object.fromEntries(Object.entries(next.medium).map(([project, figure]) =>
+      [project, figure.measured]))).toEqual({ "a/guards": "run 2", "b/guards": "run 2",
+                                              "c/guards": "a local run" });
+    expect(next.large.measured).toBe("run 2");
   });
 
   // The runner is every figure's unit, so the file is one call's output: a figure read by
@@ -89,7 +101,7 @@ describe("budgets.mjs", () => {
   // measured it, which derive refuses.
   it("holds budgets.json to one measurement: every figure names its runner's reads", () => {
     const figures = { ...BUDGETS.medium, large: BUDGETS.large };
-    expect(Object.entries(figures).filter(([, f]) => f.measured !== BUDGETS.runner.measured)
+    expect(Object.entries(figures).filter(([, f]) => !BUDGETS.runner.measured.includes(f.measured))
       .map(([name]) => name)).toEqual([]);
   });
 
@@ -98,7 +110,7 @@ describe("budgets.mjs", () => {
   it("counts a slow runner's test as the budgets' runner measures it", () => {
     const rows = [row("usual", 4_643, 20), row("usual too", 4_000, 20),
                   row("slow", 16_442, 100), ...rest];
-    const next = derive(budgets, rows, "run 2");
+    const next = derive(budgets, rows);
     expect(next.runner.calibration_ms).toBe(20);
     expect(next.medium["b/guards"]?.slowest_ms).toBe(4_643);
   });

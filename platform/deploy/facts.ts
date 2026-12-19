@@ -288,6 +288,22 @@ export const IDENTITY = (() => {
 /** The doors Worker, which serves the identity: the routes are handed to it. */
 export const DOORS = NAMES[IDENTITY]!;
 
+/**
+ * The Workers nothing reaches, by script: no Worker binds one (`boundBy`), and it serves no
+ * route (the identity's, or a config's), runs no cron and consumes no queue; every config
+ * refuses workers.dev and preview URLs (`ci/kit/config.ts`). A version of one runs no request,
+ * so one a rollback leaves on a run's version holds no other Worker to the run's
+ * (`deploy.ts` `rollbackOf`).
+ */
+export const UNREACHED: readonly string[] = Object.freeze(WORKERS.filter((worker) => {
+  const config = configOf(worker);
+  const crons = (config["triggers"] as { crons?: unknown[] } | undefined)?.crons ?? [];
+  const consumes = (config["queues"] as { consumers?: unknown[] } | undefined)?.consumers ?? [];
+  return !WORKERS.some((each) => boundBy(each).includes(worker)) && worker !== IDENTITY
+    && !("routes" in config || "route" in config) && crons.length === 0
+    && consumes.length === 0;
+}).map((worker) => NAMES[worker]!));
+
 /** The doors' public routes (mode `routes`, the cutover's), on the doors' host. */
 export const ROUTES: readonly string[] = Object.freeze(
   identity.routes.map((path) => `${HOST}${path}`));

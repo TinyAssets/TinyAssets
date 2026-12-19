@@ -71,7 +71,8 @@ import {
   FILES_BUCKET, FORWARD, forwardCounts,
   IMPORT_NAMES,
   KEYRINGS, MADE, MIGRATES, NAMES, NAMESPACES, OPERATOR_NAMES, OPTIONAL, QUEUES, RETIRED,
-  retiredWorkers, ROUTES, SECRET_INPUTS, SECRETS, STAGES, stagesOf, WORKERS, workerNames,
+  retiredWorkers, ROUTES, SECRET_INPUTS, SECRETS, STAGES, stagesOf, UNREACHED, WORKERS,
+  workerNames,
 } from "../facts";
 import { INPUTS as CANARY_INPUTS } from "../canary";
 import { BACK_INPUTS, RESTORE_KEY } from "../offsite";
@@ -214,6 +215,8 @@ const LIVE: readonly Route[] = [
 interface WorldOptions {
   /** Everything a dark run makes is there already. */
   readonly held?: boolean;
+  /** The Workers, by folder, a held account holds no version of yet: the run makes them. */
+  readonly unheld?: readonly string[];
   /** E2B holds the pair's tag. */
   readonly paired?: boolean;
   /** This tree's image, as `image.ts` computes it: the pin by default. */
@@ -422,6 +425,9 @@ function world(options: WorldOptions = {}) {
   for (const worker of held ? WORKERS.filter((each) => !(each in SECRETS)) : []) {
     secrets.set(NAMES[worker]!, []);
   }
+  for (const worker of options.unheld ?? []) {
+    secrets.delete(NAMES[worker]!);
+  }
   if (options.windowOpen === true) {
     secrets.get(NAMES["doors"]!)!.push(IMPORT_KEY);
   }
@@ -479,7 +485,9 @@ function world(options: WorldOptions = {}) {
   const versions = new Map<string, { script: string; tag: string | null; trigger?: string }>();
   /** Each Worker's active deployment, by script: a held account's one version before. */
   const deployments = new Deployed(() => clock);
-  for (const [script, serving] of Object.entries(options.serving ?? (held ? HELD_SERVING : {}))) {
+  const unheld = new Set((options.unheld ?? []).map((worker) => NAMES[worker]!));
+  for (const [script, serving] of Object.entries(options.serving ?? (held ? HELD_SERVING : {}))
+    .filter(([script]) => !unheld.has(script))) {
     deployments.set(script, serving.map(({ version, percentage }) => ({ version, percentage })));
     for (const { version, tag } of serving) {
       versions.set(version, { script, tag });
@@ -3281,6 +3289,30 @@ describe("the rollout record and mode rollback", () => {
       `^leave ${NAMES["doors"]} on .*: the run set ROUTING_KEYRING on it, which its version ` +
       "before holds otherwise \\(Cloudflare refuses that rollback, and the kit never forces " +
       "one\\)$")));
+  });
+
+  it("leaves a Worker the run made first that nothing reaches, and takes the rest back; one " +
+     "something reaches stops it", async () => {
+    // The postmaster made by the run: nothing reaches it, so every other Worker goes back.
+    expect(UNREACHED).toEqual([NAMES["postmaster"]]);
+    const made = world({ held: true, unheld: ["postmaster"] });
+    await runMode(made, "dark", ["--yes"], RUN);
+    made.events.splice(0);
+    const work = await runMode(made, "rollback", ["--yes", "--record", "7001"], RUN);
+    expect(deployed(made)).toEqual([...WORKERS].reverse().filter((worker) =>
+      worker !== "postmaster").map((worker) => NAMES[worker]));
+    expect(work.plan).toContainEqual(expect.stringMatching(new RegExp(
+      `^leave ${NAMES["postmaster"]} on .*: the run deployed it first: no version comes ` +
+      "before it; nothing reaches it, so it holds no other Worker to the run's version$")));
+    // The gateway made by the run: the owner and the sandbox bind it, so it stops there.
+    const bound = world({ held: true, unheld: ["gateway"] });
+    await runMode(bound, "dark", ["--yes"], RUN);
+    bound.events.splice(0);
+    const stopped = await runMode(bound, "rollback", ["--yes", "--record", "7001"], RUN);
+    expect(deployed(bound)).toEqual(callersOf("gateway"));
+    expect(stopped.plan).toContainEqual(expect.stringMatching(new RegExp(
+      `^leave ${NAMES["gateway"]} on .*: the run deployed it first: no version comes before ` +
+      "it$")));
   });
 
   it("names why each Worker is forward-only, from the record's facts alone", () => {

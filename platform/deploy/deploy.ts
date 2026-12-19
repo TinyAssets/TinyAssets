@@ -218,7 +218,7 @@ import {
   AUTHORIZE, BUCKET_LOCKS, BUCKETS, CONFIGS, DOORS, E2B_HOOK_URL, EDGE_RULES, type EdgeRule,
   FILES_BUCKET, FORWARD, IDENTITY, IGNORED_OVERRIDE, KEYRINGS, MIGRATES, NAMES, NAMESPACES,
   OPTIONAL, QUEUES, RETIRED, RETIRES, ROTATED, ROUTES, SANDBOXED, SECRET_INPUTS, SECRETS, SHARED,
-  STAGES, WORKER_FACTS, WORKERS,
+  STAGES, UNREACHED, WORKER_FACTS, WORKERS,
 } from "./facts.ts";
 import { type Before, handedHold, sideAt, TREE } from "./handed.ts";
 import { above, errorRate, tallies, type Tally, tallyOf } from "./health.ts";
@@ -3875,11 +3875,19 @@ async function rollbackOf(run: Run, got: Pick<Values, "cloudflare" | "account">,
     // whichever order Cloudflare lists the two: the shares, not the order, say who serves.
     const unserved = serving.length === 2 && serving.every((each) =>
       each.percentage === (each.version === rolled.before?.version ? 100 : 0));
-    if (stop === null && !unserved) {
-      const reason = forwardOnly(rolled);
+    // A Worker nothing reaches holds no other to the run's version (`UNREACHED`): it goes
+    // back where it can, and is left alone where it cannot, a first deploy among them.
+    const alone = UNREACHED.includes(rolled.name);
+    const reason = unserved ? null : forwardOnly(rolled);
+    if (alone && reason !== null) {
+      lines.push(`leave ${rolled.name} on ${versionLine(serving)}: ${reason}; nothing ` +
+                 "reaches it, so it holds no other Worker to the run's version");
+      continue;
+    }
+    if (stop === null && !alone) {
       stop = reason === null ? null : { name: rolled.name, reason };
     }
-    if (stop !== null && !unserved) {
+    if (stop !== null && !unserved && !alone) {
       lines.push(`leave ${rolled.name} on ${versionLine(serving)}: ${rolled.name === stop.name
         ? stop.reason : `it comes before ${stop.name} in the deploy order, and ${stop.name} ` +
           "stays on the run's version"}`);

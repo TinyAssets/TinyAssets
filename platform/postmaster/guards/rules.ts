@@ -23,6 +23,15 @@ export const CONFIG: ConfigRules = Object.freeze({
   flags: Object.freeze({ exactly: Object.freeze(["disable_ctx_exports"]) }),
 });
 
+/**
+ * Where its source names objects (the doors' binder guard, `doors/guards/binder.test.ts`):
+ * its entry, the owner objects (`this.env.OWNER`), the one place beside the doors' binder
+ * that names an owner's object, under the visitor binding it builds.
+ */
+export const NAMED_OBJECTS = Object.freeze({
+  "postmaster/src/index.ts": Object.freeze(["this.env.OWNER"]),
+});
+
 /** The other Workers' namespaces it binds, by binding: each Worker's folder and class. */
 export const OBJECTS = Object.freeze({
   OWNER: Object.freeze({ worker: "owner", class_name: "OwnerDO" }) });
