@@ -503,7 +503,7 @@ export class Helper {
       return { ok: true, paired: { device_id: id, name, claimed_at: device.claimed_at } };
     }
     return { ok: false, said: error === PAIR_STATES.expired
-      ? "the pairing ended before it was claimed"
+      ? "the pairing has ended"
       : typeof error === "string" ? error : "the claim was refused" };
   }
 

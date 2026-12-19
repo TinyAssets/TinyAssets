@@ -186,8 +186,9 @@ interface Paired {
   mine: number | null;
 }
 
-const GONE = "This pairing has ended, and this computer is not paired. Pair again, and remove " +
-  "any computer you do not know under Your computers in TinyAssets.";
+const GONE = "This pairing has ended, and this computer is not paired. Pair again. Under Your " +
+  "computers in TinyAssets, remove any computer you do not know, or one with this computer's " +
+  "name that was never seen.";
 
 export class Pairing extends EventEmitter<{ changed: [] }> {
   /** Whether this computer has a keychain, or a helper, to keep a device key in. */
