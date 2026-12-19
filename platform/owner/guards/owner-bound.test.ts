@@ -188,6 +188,8 @@ const MAX_OPEN_INTENTS = constant("files", "MAX_OPEN_INTENTS");
 const MAX_INTENT_CHUNKS = constant("files", "MAX_INTENT_CHUNKS");
 /** The runs' bounds: live runs, settled receipts kept, and their rows' widths. */
 const RUNS_KEPT = constant("runs", "RUNS_KEPT");
+/** The vendor limits that stand at once (`runs.ts` `#keep`). */
+const VENDOR_LIMITS_KEPT = constant("runs", "VENDOR_LIMITS_KEPT");
 const EXPORTS_OPEN = constant("export", "EXPORTS_OPEN");
 const SPANS_KEPT = constant("sandbox-time", "SPANS_KEPT");
 const DAYS_KEPT = constant("sandbox-time", "DAYS_KEPT");
@@ -593,6 +595,12 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                        runs_live: key(9), runs_by_conversation: key(CONVERSATION_ID_CHARS,
                                                                    NUMBER),
                        runs_waiting: key(NUMBER), runs_settled: key(NUMBER, NUMBER) } },
+    // The vendors' limits that stand: one an agent, authority, source, credential and place,
+    // at most VENDOR_LIMITS_KEPT (`runs.ts` `#keep`), the table its own key (`WITHOUT ROWID`).
+    vendor_limits: { rows: VENDOR_LIMITS_KEPT,
+                     bytes: ROW + 128 * 4 + 64 + 64 + 12 + PLACE_CHARS + 8 + 2 * NUMBER,
+                     by: "VENDOR_LIMITS_KEPT, each its agent, authority, source, credential, " +
+                       "place, whose limit, reset and refusal's time" },
     // The sandbox leases: one an authority, opened only for a live run.
     sandbox_leases: { rows: RUNS_CEILING,
                       bytes: ROW + 64 + 32 + 8 + 128 + 16 + 3 * 64 + 8 + 16 + 5 * NUMBER,

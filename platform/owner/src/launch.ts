@@ -84,7 +84,6 @@ import { type Held, LANE_CALL_MS } from "./schedule";
 import type { Starter } from "./starter";
 import type { Signins } from "./signins";
 import type { TierName, Tiers } from "../../contract/src/control";
-import type { RunLimit } from "../../contract/src/owner";
 import {
   type CredentialKind, type NetworkPlan, type RunConfig, SANDBOX_WAITING, type SandboxStart,
   SIGNIN_REQUIRED,
@@ -199,7 +198,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
     usable(): readonly Usable[];
     egressible(): readonly Egressible[];
   };
-  readonly egress: Pick<Egress, "end" | "limitOf" | "spent">;
+  readonly egress: Pick<Egress, "end" | "spent">;
   readonly files: Pick<Files, "held" | "leaseAcquire" | "leaseRelease" | "leaseRenew"
     | "leasesLapsed" | "liveLeases" | "networkAnswered" | "networkSent" | "nextEpoch"
     | "openFile" | "range" | "sandboxLease" | "stat" | "syncReported">;
@@ -212,7 +211,8 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   readonly ledger: Pick<Ledger, "agent" | "agents" | "answer" | "callbacks" | "handoffRead"
     | "hold" | "mailDue" | "mailFor" | "misses" | "nextMail" | "post" | "postedAs" | "release"
     | "roomOf" | "settled" | "taken" | "undeliverable" | "withdraw">;
-  readonly notices: Pick<Notices, "add" | "once" | "outdated" | "refused" | "saidGone" | "state">;
+  readonly notices: Pick<Notices, "add" | "once" | "outdated" | "refused" | "state"
+                                | "limitNotice">;
   readonly policy: {
     egressGeneration(): number;
     models(): SpendCaps;
@@ -374,16 +374,8 @@ export class Launcher implements RunHost {
     this.#o.notices.state(type, subject, detail, clock());
   }
 
-  noticeOutdated(type: string, subject: string, current: string): void {
-    this.#o.notices.outdated(type, subject, current);
-  }
-
-  noticeSaidGone(type: string, subject: string, words: string): void {
-    this.#o.notices.saidGone(type, subject, words);
-  }
-
-  limitOf(run: string): RunLimit | null {
-    return this.#o.egress.limitOf(run);
+  noticeVendorLimit(subject: string, detail: string | null, said: string | null): void {
+    this.#o.notices.limitNotice(subject, detail, said, clock());
   }
 
   devices(now: number): readonly DevicePlace[] {
@@ -481,7 +473,7 @@ export class Launcher implements RunHost {
    * over, its lease given back with it, so no lease of a revoked client's sandbox lives on.
    */
   clientRevoked(client: string): void {
-    this.runs.clientRevoked(client);
+    this.runs.clientRevoked(client, clock());
     const signins = this.#o.signins.list().filter((one) => one.authority === client);
     for (const row of signins) {
       this.#o.signins.end(row.id);
@@ -1116,8 +1108,8 @@ export class Launcher implements RunHost {
     // it fires once: a run admitted claims it; a terminal refusal claims it with the refusal
     // kept; a transient refusal claims nothing, and it stays due for the lane's next pass.
     // (A unit keeps what it wrote before a throw, `gate.ts`: so the claim is the admission's
-    // last write, never its first; its record beside it, before the run's sandbox can
-    // report a hold, `Runs.#hold`, that a later record would clear.)
+    // last write, never its first.) In the same unit, before it: held where only a source at
+    // its vendor's limit would take its run (`Runs.held`), by the rule that would place it.
     while (clock() < until) {
       const row = await this.#o.door(() => this.#o.admission.unadmitted() !== null
         ? null : this.runs.due(clock()));
@@ -1131,16 +1123,20 @@ export class Launcher implements RunHost {
       try {
         const read = await this.#laneAgent(row.agent);
         await this.#laneLaunch(read, () => {
-          if (!this.runs.stands(row)) {
-            gone = true;
-            throw new Refusal("no_schedule", NO_SCHEDULE);
-          }
-          return {
+          const asked: Asked = {
             initiator: "schedule", ...scheduleAuthority(row), agent: row.agent,
             conversation: null, request: null,
             tiers: this.#o.admission.numbers(), unattended: true,
             due: row.due_s === null ? null : row.next_at! + row.due_s,
             prompt: row.input, mail: null };
+          if (!this.runs.stands(row) || this.runs.held(row, {
+            ...asked, file: read.file, ranking: read.ranking, sources: read.sources,
+            hooked: carriesHooks(read.hooks),
+          }, clock())) {
+            gone = true;
+            throw new Refusal("no_schedule", NO_SCHEDULE);
+          }
+          return asked;
         }, null, (run) => {
           this.runs.claim(row, clock());
           this.runs.ran(row.id, run, null);
@@ -1151,7 +1147,7 @@ export class Launcher implements RunHost {
           throw error;  // a transient refusal holds the lane: unclaimed, the schedule stays due
         }
         if (gone) {
-          continue;  // cancelled, or claimed, since it was read: nothing of it fires now
+          continue;  // cancelled, claimed or held since it was read: nothing of it fires now
         }
         await this.#o.door(() => {
           // A repeating schedule keeps its refusal as its last error; a one-off one is gone
