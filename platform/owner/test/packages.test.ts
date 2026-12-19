@@ -389,7 +389,16 @@ describe("a published package, as another owner reads it", () => {
     const again = () => r.stub.publishedFiles(visitor(r), { package: "main", ...first.next });
     expect((await again() as unknown as { entries: Piece[] }).entries[0]!.path)
       .toBe("data/b.bin");
-    // A cursor is its own read's: another package's next page refuses it.
+    // A rewrite of equal bytes moves the file's version and time, and nothing the state holds:
+    // the next page goes on, the copy still one state's.
+    const hooks = (await stat(r, `${MAIN}/hooks.json`))!;
+    await r.stub.fileWrite(r.session(null), { path: `${MAIN}/hooks.json`,
+                                              expected_etag: hooks.etag,
+                                              content: await textOf(r, `${MAIN}/hooks.json`) });
+    expect((await stat(r, `${MAIN}/hooks.json`))!.version).toBeGreaterThan(hooks.version);
+    expect((await again() as unknown as { entries: Piece[] }).entries[0]!.path)
+      .toBe("data/b.bin");
+    // Another package holding other files refuses the cursor of this one's read.
     expect(await failure(() => r.stub.publishedFiles(visitor(r), {
       package: "other", ...first.next }))).toMatchObject({
       code: "conflict", message: "other changed as it was read; read the package again" });

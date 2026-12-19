@@ -87,18 +87,33 @@ copies it") and ADR-032 decision 2 (traffic between owners goes only through the
    `Files.stateOf`: a SHA-256 over each entry below the folder in the walk's order, its
    relative path, kind, content id and mode, and no version, writer or time. Every `next`
    carries it, `{after, offset, state}`, and a next page is `conflict`, "<name> changed as it
-   was read; read the package again", when the folder's state differs: an edit, a delete,
-   another folder under the name, a cursor of another package's read, or one never told. A
-   write beside the folder moves nothing in it. It is a function of what the visitor reads
+   was read; read the package again", when the folder's state differs: any change to what
+   it holds (an edit, a delete), a folder holding other files under its name, the cursor of
+   another package's read holding other files, or one never told. A rewrite of equal bytes,
+   or another folder holding the same files, reads on, into the same copy. A write beside the
+   folder moves nothing in it. It is a function of what the visitor reads
    anyway (content ids are made from the bytes), so it tells nothing more, and pages of one
    state make one copy even across a rewrite of equal bytes. It needs no key, no history and
    no bookkeeping on any write. Its cost is a read of the folder's entries (two key ranges,
    `FOLDER_ENTRIES`, held by the manifest's plan test; no bytes) a page, the folder's own
    size, the publisher's, whatever the cursor says: the entries `Files.copy`, the install it
-   is for, reads in one unit. Weighed (research, section 8): a sealed cursor with at most N
-   history rows read after it (a key the owner object does not hold, a nonce so the seal
-   does not move with outside writes, and N, past which a busy owner's slow reader gets
-   `conflict`); the folder's highest history row (its value is still an owner-wide count).
+   is for, reads in one unit. Over a whole read it is quadratic where the install is linear:
+   a folder of N entries takes at least ceil(N / MAX_LIST) pages, each reading all N, so
+   about N^2 / 1,000 entry reads. Measured in workerd (2026-12-19): 25 to 28 ms a state over
+   10,100 entries, about 2.6 us an entry; so a 1,000-entry package's read costs about 3 ms a
+   page, 10,000 entries 26 ms a page and 0.26 s in all, 100,000 entries 0.26 s a page and
+   about 26 s over its 100 pages, each page far inside a request's 30 s. Acceptable, because
+   it is the publisher's own folder's size (a package is an agent's files; the starter's
+   `main` is under 30 entries), never the visitor's to raise, and because no linear shape
+   comes without what decision 9 removed or worse (research, section 9): a state held for
+   the read and dropped on each write below the folder is a hidden link to every writer,
+   whose miss serves a mixed copy silently (Fact 8); a history read is the leak and the
+   visitor-chosen cost just removed; a sum of served entries checked at the last page is new
+   cryptography that finds a mix only after the whole read. Weighed (research, section 8):
+   a sealed cursor with at most N history rows read after it (a key the owner object does
+   not hold, a nonce so the seal does not move with outside writes, and N, past which a busy
+   owner's slow reader gets `conflict`); the folder's highest history row (its value is
+   still an owner-wide count).
    The pieces drop `etag` too: it is `sha256(version:kind:content_id:mode)`, so a visitor
    holding the bytes recovers each file's version by trying integers.
 
@@ -150,8 +165,12 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
     file below a folder a page sent" (that case was added for it).
 21. A piece carries its etag: "reads a published package's files whole and verbatim ...".
 22. A malformed state taken: "serves no folder it does not publish ...".
-23. The state moves with something past the folder (the time in each entry's line): each of
-    "refuses the next page after %s", at "nothing in `next` moves with a write beside it".
+23. The state moves with the clock (a time in each entry's line): each of "refuses the next
+    page after %s", at `next` unmoved by a write beside the folder. That kills a clock value
+    only: an entry's own version or time does not move with a write beside the folder (review
+    6124b); 24 holds that.
+24. The state holds each entry's version: each of "refuses the next page after %s", at the
+    next page taken after a rewrite of equal bytes (that case added for it).
 
 ## Untangle
 
