@@ -4,7 +4,8 @@
  * claims on its own connection, so the user's cancel can cross a poll it already sent. The app
  * waits for the helper's answer before it ends the pairing at the doors, the code shown no
  * more; a device the helper got that way is dropped in Unpair's order reversed, the helper
- * forgetting it before the owner's object revokes it, and a drop that fails is said
+ * forgetting it before the owner's object revokes it, and each step of a drop that fails is
+ * said apart. A cancel before the claim starts starts none
  * (`untangle-2026-11/pairing-claim-retry.md` decision 3).
  */
 import { mkdtempSync, rmSync } from "node:fs";
@@ -18,6 +19,8 @@ import { ORIGIN } from "../../contract/src/identity.ts";
 
 /** Each step the doors, the owner and the helper saw, in order. */
 const steps: string[] = [];
+/** The owner's browser as the app opens it on the code: at once, unless a test holds it. */
+const browser = { opened: async (): Promise<void> => undefined };
 vi.mock("electron", () => ({
   net: {
     fetch: async (url: string) => {
@@ -25,7 +28,7 @@ vi.mock("electron", () => ({
       return Response.json({});
     },
   },
-  shell: { openExternal: async () => undefined },
+  shell: { openExternal: () => browser.opened() },
   powerMonitor: { on: () => undefined },
 }));
 
@@ -40,21 +43,27 @@ let folder = "";
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), "ta-pairing-cancel-"));
   steps.length = 0;
+  browser.opened = async () => undefined;
 });
 
 afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-/** A helper's store whose claim answers when the test says, each call a step. */
-function helperStore() {
+/**
+ * A helper's store whose claim answers when the test says, each call a step but the claim,
+ * which is counted; its forget failing where `forget` says so.
+ */
+function helperStore(forget: "forgets" | "fails" = "forgets") {
   let answer: (value: Answer) => void = () => undefined;
   let asked: () => void = () => undefined;
   const claimed = new Promise<void>((resolve) => {
     asked = resolve;
   });
+  const claims = { count: 0 };
   const store: Store = {
     claim: () => {
+      claims.count += 1;
       asked();
       return new Promise<Answer>((settle) => {
         answer = settle;
@@ -65,6 +74,9 @@ function helperStore() {
     keep: async () => true,
     forget: async () => {
       steps.push("helper forget");
+      if (forget === "fails") {
+        throw new Error("the protected copy's helper did not answer");
+      }
     },
     link: () => {
       throw new Error("no link is opened here");
@@ -77,7 +89,7 @@ function helperStore() {
     },
     protectedKey: () => null,
   };
-  return { store, claimed, answer: (value: Answer) => answer(value) };
+  return { store, claimed, claims, answer: (value: Answer) => answer(value) };
 }
 
 /**
@@ -118,7 +130,7 @@ describe("a pairing the helper claims, cancelled", () => {
                            "owner devices/revoke", `doors ${DEVICE_CANCEL_PATH}`]);
   });
 
-  it("says a drop whose revoke fails, for the owner to remove the computer", async () => {
+  it("says a drop whose revoke fails, which the pairing's end tries again", async () => {
     const helper = helperStore();
     const pairing = await Pairing.open(helper.store, account("unreached"),
                                        join(folder, "pairing.txt"));
@@ -128,10 +140,53 @@ describe("a pairing the helper claims, cancelled", () => {
     helper.answer(DEVICE);
     await expect(paired).rejects.toEqual(new PairingFailed(
       "The pairing was cancelled, but the computer it had paired was not removed from your " +
-      "account (TinyAssets could not be reached). Remove it in Your computers."));
+      "account (TinyAssets could not be reached): ending the pairing removes it unless its " +
+      "link attached, so remove it in Your computers if it is still there."));
     await vi.waitFor(() => expect(steps).toContain(`doors ${DEVICE_CANCEL_PATH}`));
     expect(steps).toEqual(["owner devices/pair", "helper cancel", "helper forget",
                            "owner devices/revoke", `doors ${DEVICE_CANCEL_PATH}`]);
+  });
+
+  it("still revokes a device the helper did not forget, and says the helper's failure apart",
+     async () => {
+    const helper = helperStore("fails");
+    const pairing = await Pairing.open(helper.store, owner, join(folder, "pairing.txt"));
+    const paired = pairing.pair();
+    await helper.claimed;
+    pairing.cancel();
+    helper.answer(DEVICE);
+    await expect(paired).rejects.toEqual(new PairingFailed(
+      "The pairing was cancelled, but the protected copy did not forget the computer it had " +
+      "paired (the protected copy's helper did not answer), so it may say the computer was " +
+      "removed."));
+    await vi.waitFor(() => expect(steps).toContain(`doors ${DEVICE_CANCEL_PATH}`));
+    expect(steps).toEqual(["owner devices/pair", "helper cancel", "helper forget",
+                           "owner devices/revoke", `doors ${DEVICE_CANCEL_PATH}`]);
+  });
+
+  it("starts no claim when cancelled while the browser opens, and ends the pairing",
+     async () => {
+    const helper = helperStore();
+    let open: () => void = () => undefined;
+    const opening = new Promise<void>((resolve) => {
+      browser.opened = () => {
+        resolve();
+        return new Promise<void>((done) => {
+          open = done;
+        });
+      };
+    });
+    const pairing = await Pairing.open(helper.store, owner, join(folder, "pairing.txt"));
+    const paired = pairing.pair();
+    await opening;
+    pairing.cancel();
+    open();
+    await expect(paired).rejects.toEqual(new PairingFailed("The pairing was cancelled."));
+    await vi.waitFor(() => expect(steps).toContain(`doors ${DEVICE_CANCEL_PATH}`));
+    expect(helper.claims.count).toBe(0);
+    expect(steps).toEqual(["owner devices/pair", "helper cancel",
+                           `doors ${DEVICE_CANCEL_PATH}`]);
+    expect((await pairing.view()).state).toBe("unpaired");
   });
 
   it("shows no code while the helper's claim settles, and a Pair meanwhile asks after it",

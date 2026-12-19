@@ -156,12 +156,20 @@ export interface Replacing {
   forget(): Promise<void>;
 }
 
-/** A helper's claim's answer, as the pairing takes it: the device, or why not. */
+/**
+ * A helper's claim's answer, as the pairing takes it: the device, or why not; cancelled as
+ * soon as `signal` is, or at once if it already was.
+ */
 async function claimed(claim: Promise<Device | { error: string } | { said: string }>,
                        signal: AbortSignal): Promise<Device> {
-  const answer = await Promise.race([claim, new Promise<never>((_resolve, reject) =>
-    signal.addEventListener("abort", () => reject(new PairingFailed("The pairing was cancelled.")),
-                            { once: true }))]);
+  const answer = await Promise.race([claim, new Promise<never>((_resolve, reject) => {
+    const stop = () => reject(new PairingFailed("The pairing was cancelled."));
+    if (signal.aborted) {
+      stop();
+    } else {
+      signal.addEventListener("abort", stop, { once: true });
+    }
+  })]);
   if ("error" in answer) {
     throw new PairingFailed(refused(answer.error));
   }
@@ -402,6 +410,10 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
                               `${asked.verification_uri} and approve the code ` +
                               `${asked.user_code} there.`);
       }
+      // A cancel while the pairing was asked or the browser opened: no claim starts.
+      if (cancel.signal.aborted) {
+        throw new PairingFailed("The pairing was cancelled.");
+      }
       claim = own === null ? this.#store.claim!(asked) : null;
       const device = claim === null ? await this.#poll(asked, own!.privateKey, cancel.signal)
         : await claimed(claim, cancel.signal);
@@ -437,10 +449,13 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
    * the helper polls no more, but a poll it already sent is answered as it comes
    * (`devicePoll`), so it may hold the device by then. One it holds is dropped in Unpair's
    * order reversed: the helper forgets it, then the owner's object revokes it, so no link of
-   * its says the computer was removed after the user's own cancel. A drop that fails is said
-   * as Unpair's failure is, its revoke's 404 (gone already) aside: the window shows it, and
-   * the owner removes the computer in "Your computers", since its link may have attached (its
-   * claimed row gone, so the pairing's end revokes nothing). A claim not settled in
+   * its says the computer was removed after the user's own cancel. The revoke runs whether or
+   * not the helper forgot, and each step that fails is said apart, as Unpair's failure is:
+   * the window shows it. A revoke the doors answer 404 is of a device gone already (the
+   * object's `revoked: false`, `doors/src/device.ts` `revokeDevice`). Its pairing's record is
+   * ended as any unheld one's, so a failed revoke is tried again by the pairing's end, which
+   * revokes the device while its claimed row stands (not once its link attached), and the
+   * message says both. A claim not settled in
    * `POLL_TIMEOUT_S` is left to the pairing's end, which revokes the device a claimed row
    * made; a late paired answer then leaves the helper holding that revoked device, and its
    * link says so (REMOVED) at its attach.
@@ -456,16 +471,25 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     if (answer === null || !("device_id" in answer)) {
       return;
     }
+    const why = (error: unknown) => error instanceof Error ? error.message : String(error);
+    const failed: string[] = [];
     try {
       await this.#store.forget();
+    } catch (error) {
+      failed.push(`the protected copy did not forget the computer it had paired (${
+        why(error)}), so it may say the computer was removed`);
+    }
+    try {
       await this.#owner.read("devices/revoke", { device_id: answer.device_id });
     } catch (error) {
       if (!(error instanceof Refused && error.status === 404)) {
-        throw new PairingFailed("The pairing was cancelled, but the computer it had paired " +
-                                `was not removed from your account (${
-                                  error instanceof Error ? error.message : String(error)}). ` +
-                                "Remove it in Your computers.");
+        failed.push(`the computer it had paired was not removed from your account (${
+          why(error)}): ending the pairing removes it unless its link attached, so remove it ` +
+          "in Your computers if it is still there");
       }
+    }
+    if (failed.length > 0) {
+      throw new PairingFailed(`The pairing was cancelled, but ${failed.join("; and ")}.`);
     }
   }
 

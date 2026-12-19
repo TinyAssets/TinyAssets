@@ -72,9 +72,13 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
      Pair waiting for it), and a device the helper got that way is dropped in Unpair's order
      reversed: forgotten by the helper, then revoked through the owner's session
      (`pairing.ts` `#claimCancelled`), so the user is not told the computer was removed after
-     their own cancel. A drop that fails is said in the window, as Unpair's failure is, for
-     the owner to remove the computer: its link may have attached, ending its claimed row, so
-     the pairing's end would revoke nothing. A claim that has not answered in 30 s
+     their own cancel. The revoke runs whether or not the helper forgot, and each step that
+     fails is said apart in the window, as Unpair's failure is (a revoke the doors answer 404
+     is of a device gone already: the object's `revoked: false`). The pairing's record is
+     ended as any unheld one's, so the pairing's end tries a failed revoke again while the
+     claimed row stands; the message says so, and to remove the computer if it is still
+     listed, since its link may have attached first. A cancel while the pairing was asked or
+     the browser opened starts no claim at all (review 6123e). A claim that has not answered in 30 s
      (`POLL_TIMEOUT_S`; the helper's poll has no timeout of its own) is left to the pairing's
      end, which revokes the device a claimed row made; if that late poll then answers paired,
      the helper keeps a revoked device, and the app says REMOVED at its link's attach, the
@@ -150,6 +154,9 @@ Each mutation was applied by a script, its test file run once, and the file rest
 | M15 | `#claimCancelled`: a failed revoke only logged (6d94dce20's) | same | fails (the cancel's message says nothing of the computer left) |
 | M16 | `pair`: the code shown until the helper's claim settles (6d94dce20's) | same | fails (the view still says `pairing`) |
 | M17 | `pair`: a Pair during that wait not waiting for it (6d94dce20's) | same | fails (the second Pair asks nothing) |
+| M18 | `#claimCancelled`: a helper that did not forget stops the revoke (57f0fd3e8's) | same | fails (no revoke; the message names no step) |
+| M19 | `pair`: a claim started after a cancel while the browser opened (main's) | same | fails (the helper claims; the pairing never settles) |
+| M20 | `claimed`: an already-aborted signal not read | same | survives: `pair` checks the cancel before it starts a claim, so no aborted signal reaches `claimed` today; the check keeps `claimed` true to its own doc |
 | M8 | `pair`: claimed rows counted toward `MAX_PAIRINGS` | `owner/test/devices.test.ts` | fails (15 shown) |
 | M9 | `pairingKey`: no key for a claimed row, so no proof checked | same | fails (another key retries) |
 
@@ -167,9 +174,10 @@ end-to-end test (Electron, CI only), whose gone and refused texts are unchanged 
 leading words. Its cancel of a helper's claim (decision 3) is proved in Node, Electron's
 network and shell stood in (`desktop/runner/pairing-cancel.test.ts`, review 6123c): a device
 the helper's poll already sent was answered is forgotten by the helper, then revoked, then
-the pairing ended; a revoke that fails is said in the cancel's message; the code is shown no
-more while the claim settles, and a Pair meanwhile asks once it has; a claim cancelled before
-any answer only ends the pairing.
+the pairing ended; a revoke that fails, or a helper that does not forget, is said apart in
+the cancel's message, the revoke run either way; the code is shown no more while the claim
+settles, and a Pair meanwhile asks once it has; a cancel while the browser opens starts no
+claim; a claim cancelled before any answer only ends the pairing.
 
 ## Owed
 
