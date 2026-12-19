@@ -116,7 +116,7 @@ describe.skipIf(process.platform !== "darwin")(
     // Its end, beside why it failed when it did: read, not guessed.
     expect({ roomy, low: diskOf(layout.scratch), end: posted.end, failed: events.filter((event) =>
       ["ta.runner_error", "ta.refused", "ta.sync_fenced"].includes(String(event["type"]))) })
-      .toEqual({ end: { exit_code: 0 }, failed: [], roomy, low: diskOf(layout.scratch) });
+      .toEqual({ end: { exit_code: 0 }, failed: [], roomy: null, low: null });
     const after = diskOf(layout.scratch);
     const told = events.filter((event) => event["type"] === "ta.scratch_cleared");
     expect(told).toEqual([{ type: "ta.scratch_cleared", place: "device", evicted: ["idle"],
