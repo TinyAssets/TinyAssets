@@ -309,7 +309,7 @@ describe("an outside client's grant", () => {
     await set(CHATGPT.client, 2);  // the same row again
     for (const client of [CLAUDE.client, DOT.client]) {
       expect((await failure(() => set(client, client === DOT.client ? 0 : 1))).message)
-        .toContain("the owner's managed outside clients are at their limit");
+        .toBe("the owner's managed outside clients are at their limit; revoke one to make room");
     }
     expect((await r.stub.grantRevoke(r.bind(null), { client: CLAUDE.client })).revoked)
       .toBe(true);  // still lands
@@ -616,7 +616,8 @@ describe("a revoke ends only by the owner's set or the revoked bound", () => {
     const [after] = await r.sql("SELECT owner_clients FROM policy_usage");
     expect([before!["owner_clients"], after!["owner_clients"]]).toEqual([1, 0]);
     const [receipt] = (await kindsOf(r, "outside_grant")).slice(-1);
-    expect([receipt!["decision"], receipt!["rule"]]).toEqual(["forgotten", origin.client]);
+    expect([receipt!["decision"], receipt!["rule"], receipt!["session_id"]])
+      .toEqual(["forgotten", origin.client, null]);
     // A key with no row is refused, never recorded: forgetting it reopens nothing.
     expect((await failure(() => r.stub.outsideAgents(r.bind(origin, { source })))).message)
       .toBe("outside client has no grant");

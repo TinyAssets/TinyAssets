@@ -50,8 +50,8 @@
  * just before it sends (`GrantReader.live`).
  *
  * The rows stay bounded without ever forgetting a fence. A row an agent or stamped work holds is
- * kept: it is what that work is checked against. A row the owner set is kept, and a revoke ends
- * only so:
+ * kept: it is what that work is checked against. A row the owner set is kept while it stands,
+ * and a revoke ends only so:
  * - An API key's revoked row is forgotten when the binder reports the directory deleted
  *   the key (`forgetKey`): a narrowing, since an API key with no row is refused, never
  *   recorded, so it needs no session.

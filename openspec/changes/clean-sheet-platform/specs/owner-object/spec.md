@@ -563,26 +563,30 @@ A call from an outside client that also carries the owner's session cookie SHALL
 - **THEN** the call is refused with "an outside client's call never carries the owner's session" and no receipt or grant is written
 
 ### Requirement: Grant rows stay bounded without forgetting a fence
-A grant row an agent is registered from, or that stamped work or a held registration holds, SHALL never be deleted, and a row the owner set SHALL be kept until the owner's own act forgets it. Any other row SHALL be forgotten, least recently seen first, so a new client's verified call is never refused for the bound. The owner's set rows, revoked ones included, SHALL be bounded at the owner's own grant change, which never deletes a row to make room; a revoke SHALL never be refused for a bound.
+A grant row an agent is registered from, or that stamped work or a held registration holds, SHALL never be deleted, and a row the owner set SHALL be kept while it stands. Any other row SHALL be forgotten, least recently seen first, so a new client's verified call is never refused for the bound. The owner's live set rows SHALL be bounded at the owner's own grant change, refused there with revoking one named as the way to make room, and a revoked row SHALL never count toward that bound. Revoked set rows SHALL be bounded apart: past their bound the oldest revoked row nothing holds SHALL be forgotten, so a revoke SHALL never be refused for a bound.
 
 #### Scenario: A new client at the cap
 - **WHEN** the free grant rows are at their bound and the owner has revoked one client
 - **THEN** a new client is admitted `full`, the least recently seen free row is gone, and the revoked row is kept
 
-### Requirement: Only the owner's own act lifts a revoke
-A revoked API key's row nothing holds MAY be forgotten when the binder reports the directory deleted the key, without a session. A revoked MCP client's row SHALL be forgotten only by the owner in its session, a widening receipted per client, never by time or as a side effect of another change. Every forgotten MCP revoke SHALL move an owner-wide fence to its time, and an MCP client with no row SHALL be recorded only from a sign-in known to be after that fence.
+### Requirement: A revoke ends only by the owner's set or the revoked bound
+A revoked API key's row nothing holds MAY be forgotten when the binder reports the directory deleted the key, without a session; the binder's forget SHALL apply to API keys only. An MCP client's revoke SHALL end in only two ways, never by time: the owner sets its grant again in its session, a widening receipted, which keeps the revoke's time on the row as its fence; or the revoked bound forgets its row as the oldest revoke past it, which moves an owner-wide fence to that revoke's time. After either, the fence SHALL hold: a call from a credential signed in before the revoke, or with no known sign-in time, SHALL be refused, and an MCP client with no row SHALL be recorded only from a sign-in known to be after the fence.
 
 #### Scenario: The binder forgets an old MCP revoke
 - **WHEN** an MCP client signed in a month ago is revoked, and the binder asks to forget its row without a session
 - **THEN** the forget is refused, the row is kept, and the client's pre-revoke credential is still refused
 
 #### Scenario: Another client's grant at the bound
-- **WHEN** the owner's set rows are at their bound, one of them an old MCP revoke, and the owner grants a different client
-- **THEN** the grant is refused, naming forgetting revoked clients as the way to make room, and the revoked row is kept
+- **WHEN** the owner's live set rows are at their bound and the owner grants a different client
+- **THEN** the grant is refused, naming revoking one as the way to make room, a revoke still lands, and a revoked row never holds a live row's place
 
-#### Scenario: The owner forgets a revoked MCP client
-- **WHEN** the owner, in its session, forgets a revoked MCP client
-- **THEN** its row is gone, a call from a credential signed in before the revoke, or with no known sign-in time, is refused, and a call from a sign-in after it is recorded `full`
+#### Scenario: The owner lets a revoked MCP client back
+- **WHEN** the owner, in its session, sets a revoked MCP client's grant again
+- **THEN** a call from a credential signed in before the revoke, or with no known sign-in time, is refused, and a call from a sign-in after it is admitted
+
+#### Scenario: The revoked bound forgets the oldest MCP revoke
+- **WHEN** the owner's revoked set rows pass their bound
+- **THEN** the oldest revoked row nothing holds is gone and every other row is kept, the owner-wide fence moves to that revoke's time, a call from a credential signed in before it, or with no known sign-in time, is refused, and a call from a sign-in after it is recorded `full`
 
 #### Scenario: A revoked key the directory deleted
 - **WHEN** the binder reports that an API key whose grant is revoked has been deleted

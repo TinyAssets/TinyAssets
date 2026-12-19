@@ -55,7 +55,20 @@ The whole research, with file and line for each claim:
    revoke (a restore's fence revokes without ending cards), so that check stays.
 5. **`#forget` takes no session** (review 6421978978): with the door gone, both its callers (the
    binder's forget and the bound) passed `null`, so its receipt writes `session_id: null` itself.
-6. **The `limits` row** stays owed on the three sibling lines still open in `limits-guard.md`'s
+6. **The owner-object spec says what the code does** (review 6422160582). Its requirement
+   "Only the owner's own act lifts a revoke" and its scenario "The owner forgets a revoked MCP
+   client" still required the deleted forget. The requirement is now "A revoke ends only by the
+   owner's set or the revoked bound": the owner's `set` keeps the revoke's time as its fence,
+   the bound's forget moves the owner-wide fence, the fence holds after either, and the binder's
+   forget is an API key's alone. Its scenarios: the owner lets a revoked MCP client back (`set`)
+   and the revoked bound forgets the oldest MCP revoke, in place of the owner's forget. The test
+   describe carries the new title. Two pre-existing errors in the requirement above it went in
+   the same edit (Fact 17): a set row is kept while it stands, not "until the owner's own act
+   forgets it", and the revoked set rows are bounded apart, the oldest forgotten, where the spec
+   said a grant change "never deletes a row to make room"; the refusal at the live bound names
+   revoking one, not forgetting revoked clients, and a revoked row never counts toward it. The
+   bound test now pins that refusal whole. No other spec, doc or skill names the deleted door.
+7. **The `limits` row** stays owed on the three sibling lines still open in `limits-guard.md`'s
    Owed (`untangle/inbound-agent-width` landed first); its state names three caps and no longer
    this branch. No row changes state, so `commitments-table.md` decision 3's counts stand.
 
@@ -70,6 +83,7 @@ The whole research, with file and line for each claim:
   onto `revoke`, which it describes (found pre-existing by review 6421978978, Fact 17).
 - `platform/owner/test/grants.test.ts`, `platform/owner/test/proofs.test.ts`: as decision 4.
 - `openspec/changes/clean-sheet-platform/limits-audit.md`: the `MAX_FORGET` row gone.
+- `openspec/changes/clean-sheet-platform/specs/owner-object/spec.md`: as decision 6.
 - `docs/commitments.md`: the `limits` row's state. `uncalled-doors.md`: its line ticked.
   `fact15-defaults.md`: its ticked line says `MAX_FORGET` is gone.
 
@@ -100,6 +114,11 @@ Each run once on this branch, restored with `sed`, the file's hash compared befo
   stamped work holds`, the delete trigger's refusal in place of the hold's; a revoke keeping its
   key's agents (`removeKeyAgents` commented out in `client-gone.ts`) fails the same test,
   "expected 1 to be +0".
+- Review 6422160582's round: `#forget`'s receipt writing a session id (`session_id: "s"`)
+  fails `forgets an API key's revoke at the binder's word that the key is deleted`, its receipt
+  `['forgotten', …, 's']` against `['forgotten', …, null]`; the live bound's refusal naming
+  another way out ("revoke one to free a place") fails `bounds the rows the owner sets at the
+  owner's own change, never at a revoke`.
 - The fence trigger's `MAX` taken out: not mutable. The trigger is in migration 1, and an
   applied migration whose text changed refuses to run, so every test fails before this one.
 
