@@ -44,6 +44,18 @@ Each claim about our code read at that commit:
   get 'the number of seconds' from an instant"
   (https://doc.rust-lang.org/std/time/struct.Instant.html, read 2026-12-19). A deadline that
   is not a number cannot be built or compared in the wrong unit.
+- **Found: a step's leave at the pass's end** (a peer's check of 772ddbc29, PR comment
+  7869762777, verified here). `Backups.#ship` checked the deadline before each segment, then
+  answered `true` after the last one landed without checking again, and its callers in
+  `#carry` take `true` as leave to begin the next outside call: a burst's part puts
+  (`#burst`) after the log so far, or the root (`#finish`) after the last segment. So a
+  segment that landed at or past the pass's end was followed by a burst or the root put
+  anyway: a pin call or a lane pass ran past its end by one more outside operation, which the
+  `Lane` contract ("taking no new row once `until` has passed") and `RESTORE_PASS_MS` rule
+  out. `#sweep` had the same shape, though its doc said "false when it ran out of time":
+  after a page's call ended at the pass's end, settled or failed, it answered `true`, and
+  `#run` went on to open tonight's generation. Before the fix, the new tests below fail at
+  30,000 and 30,001 ms into a 30 s pass, and pass at 0 and 29,999 ms.
 
 ## What was built
 
@@ -58,6 +70,11 @@ Each claim about our code read at that commit:
   doorbell's pass hands only that, its other two being the defaults.
 - **Docs**: `Backups.run`, `clock.ts` `clockMs`, `Lane.run` and `runWakes` no longer name a
   unit for `until`; `o4b.md`'s bullet is corrected to point here.
+- **A step's leave** (`owner/src/backup.ts`): `#ship` answers `!until.passed()` at its one
+  exit that gives leave, its "nothing left" exit a `break` into it; `#sweep` answers
+  `!until.passed()` at the two exits that follow a page's call, settled or failed. The
+  segment or page that landed is kept (acknowledged, or settled or backed off), and what
+  follows is the next pass's.
 
 ## Decisions
 
@@ -76,6 +93,13 @@ Each claim about our code read at that commit:
 5. **The schedule's test checks behaviour.** It checked the number handed to the lane, which
    repeated the code. It now holds the clock and checks that the deadline has not passed a
    second before `LANE_PASS_S` and has passed at it. That fails on both wrong units.
+6. **Decided: the leave is the step's, given at its handoff.** A step whose `true` lets its
+   caller begin what follows gives it only while the pass has time left, checked once in
+   the step after its own outside calls, never once a caller: `#ship` has three callers in
+   `#carry`, and `#sweep` two. Not in the store either (a store that refuses a call past the
+   end): a burst's parts land and are recorded together, so a call may only be refused
+   before an operation begins, which the step knows and the store does not. `#sweep`'s
+   "hold begun" exit stays `true`: it follows only the loop's own check and a local write.
 
 ## Tests
 
@@ -87,6 +111,14 @@ Each claim about our code read at that commit:
   moved an hour on, the step answers `index`, not done, and stepping on ends `done`. It
   passes on main (`restoreStep` was right) and holds the step's bound.
 - `schedule.test.ts` "gives each pass a wall-clock budget ...": decision 5.
+- `export.test.ts` "a pass's end, where one step hands the pass to the next", each case at 0,
+  29,999, 30,000 and 30,001 ms into a 30 s pass on a held clock, moved as a call lands
+  (`heldPass`, which wraps the store; every write by SQL in the object, so no door syncs
+  the schedule and no alarm's pass races it): the burst begun after a segment lands (no part
+  put at the end, the segment kept); the root put after the last segment lands (no root at
+  the end, the generation still writing); tonight's generation opened after the sweep's last
+  page lands, its answer kept or lost (none opened at the end; the sweep settled, or still
+  owed and backed off). The 30,000 and 30,001 ms cases fail before the fix.
 
 ## Mutations
 
@@ -104,6 +136,14 @@ Each run once on the built tree by its killer, the file put back byte for byte a
   `files-upload.test.ts` "being deleted is never held; ...".
 - A sandbox start's wait taken while it fits in `bound.leftMs() * 1000`: fails
   `runs.test.ts` "sends a start refused for the moment again, ...".
+- `#ship`'s end answering `true` again (main's): fails the burst and root cases at 30,000
+  and 30,001 ms (4).
+- `#sweep`'s settled end answering `true` again: fails the sweep cases at 30,000 and
+  30,001 ms (2); its failed page's exit answering `true` again: fails the lost-answer cases
+  at the same offsets (2).
+- `#ship`'s "nothing left" exit answering `true` again survives, an equivalent mutant: no
+  outside call comes between the loop's own check and that exit. The `break` keeps one exit
+  that gives leave, so the rule holds whatever `#shipOne` does before it later.
 
 ## Owed
 

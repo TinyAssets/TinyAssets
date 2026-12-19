@@ -689,7 +689,8 @@ export class Backups {
    * the sweep off in its row (`sweep_retry`). None is made while a restore holds the owner,
    * the names read in the unit that asks: its wipe deletes every row, and only its record
    * names what it restores from. Whether the pass goes on: false when it ran out of time or
-   * the lane halted, the sweep still owed.
+   * the lane halted, the sweep still owed, and false once a page's call ends at the pass's
+   * end, settled or not, so nothing new begins after it.
    */
   async #sweep(until: Deadline): Promise<boolean> {
     const { sweep: owed, sweep_retry: retry } = this.#sweepState();
@@ -713,12 +714,12 @@ export class Backups {
         console.error("the sweep of generations no longer named failed; it is tried again later");
         await this.#write(() => this.#sql.exec("UPDATE owner_backup_state SET sweep_retry = ?",
                                                clock() + MANIFEST_RETRY_S));
-        return true;
+        return !until.passed();
       }
     } while (cursor !== null);
     await this.#write(() => this.#sql.exec(
       "UPDATE owner_backup_state SET sweep = 0, sweep_retry = NULL WHERE sweep = ?", owed));
-    return true;
+    return !until.passed();
   }
 
   /**
@@ -809,8 +810,10 @@ export class Backups {
    * Ship the generation's log through `through`, a segment at a time, until it is or the pass
    * ends: each pending segment recorded, put, then acknowledged with its list's entry. No
    * segment spans `cut` (E, once fixed): those past it are the tail, which only a base read
-   * again after a crash needs, and which the root never names. Whether every seq through
-   * `through` is shipped; null once past `MANIFEST_PARTS`. Each segment built and put holding
+   * again after a crash needs, and which the root never names. Whether the pass goes on: every
+   * seq through `through` shipped with time left to begin what follows (a segment that lands
+   * at the pass's end is kept, and what follows is the next pass's); null once past
+   * `MANIFEST_PARTS`. Each segment built and put holding
    * `SHIP_UNITS` of the pool, now or refused `busy` (the lane goes on after
    * `MANIFEST_BUSY_RETRY_S`); never inside a burst, which holds its parts meanwhile.
    */
@@ -826,10 +829,10 @@ export class Backups {
         return null;
       }
       if (!await this.#shipOne(ns, key, row, through, cut)) {
-        return true;  // nothing left to ship through `through`
+        break;  // nothing left to ship through `through`
       }
     }
-    return true;
+    return !until.passed();
   }
 
   /**

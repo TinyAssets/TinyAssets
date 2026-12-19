@@ -1005,3 +1005,124 @@ describe("the sweep of generations no row names", () => {
     }
   });
 });
+
+/** The pass a restore's pin and a lane give the generation here: 30 s. */
+const PASS_MS = 30_000;
+
+/** The offsets into a pass at which a call lands: inside it, at its end, and past it. */
+const LANDS = [[0, true], [29_999, true], [PASS_MS, false], [PASS_MS + 1, false]] as const;
+
+/** One captured row, a notice: the change log ships it in a segment. */
+const captured = (sql: SqlStorage, detail: string) =>
+  sql.exec("INSERT INTO owner_notices (at, type, detail) VALUES (0, 'x', ?)", detail);
+
+/**
+ * One pass of `PASS_MS` on a held clock, over the object's own storage; the generation's
+ * outside calls it begun, in order. Once a call of `moves` lands, the clock is moved `afterMs`
+ * from the pass's start; `during` runs as each segment's put begins (its count from 1). A
+ * sweep's page `lost` lands, then its answer is lost.
+ */
+async function heldPass(o: Owner, moves: "segment" | "part" | "sweep", afterMs: number,
+                        during: (sql: SqlStorage, n: number) => void = () => undefined,
+                        lost = false): Promise<string[]> {
+  const start = Date.now();
+  vi.useFakeTimers({ toFake: ["Date"], now: start });
+  const begun: string[] = [];
+  const landed = <R>(kind: typeof moves, put: Promise<R>) => put.then((answer) => {
+    if (kind === moves) {
+      vi.setSystemTime(start + afterMs);
+    }
+    return answer;
+  });
+  try {
+    await runInDurableObject(o.stub, async (_instance: OwnerDO, state) => {
+      const { backups } = storesOn(state, through({
+        putManifestSegment: (...args) => {
+          begun.push("segment");
+          during(state.storage.sql, begun.filter((each) => each === "segment").length);
+          return landed("segment", env.FILES.putManifestSegment(...args));
+        },
+        putManifestPart: (...args) => {
+          begun.push("part");
+          return landed("part", env.FILES.putManifestPart(...args));
+        },
+        putManifestRoot: (...args) => {
+          begun.push("root");
+          return env.FILES.putManifestRoot(...args);
+        },
+        sweepManifests: (...args) => {
+          begun.push("sweep");
+          return landed("sweep", env.FILES.sweepManifests(...args)).then((answer) => {
+            if (lost) {
+              throw new Error("the sweep's answer was lost");
+            }
+            return answer;
+          });
+        },
+      }));
+      await backups.run(clock(), Deadline.afterMs(PASS_MS));
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+  return begun;
+}
+
+describe("a pass's end, where one step hands the pass to the next", () => {
+  it.each(LANDS)("begins the burst after a segment lands %i ms into the pass: %s",
+                 async (afterMs, begins) => {
+    const o = await owner();
+    const { gen } = await generate(o.stub, { onePass: true });
+    await sqlIn(o.stub, "INSERT INTO owner_notices (at, type, detail) VALUES (0, 'x', 'a')");
+    const begun = await heldPass(o, "segment", afterMs);
+    expect(begun[0]).toBe("segment");
+    expect(begun.includes("part")).toBe(begins);
+    // The segment that landed is kept, acknowledged, whether or not the pass went on.
+    const [row] = await sqlIn(o.stub, "SELECT segments FROM owner_backups WHERE gen = ?", gen);
+    expect(row!["segments"] as number).toBeGreaterThanOrEqual(1);
+  });
+
+  it.each(LANDS)("puts the root after the last segment lands %i ms into the pass: %s",
+                 async (afterMs, puts) => {
+    const o = await owner();
+    const { gen } = await generate(o.stub, { onePass: true });
+    await sqlIn(o.stub, "INSERT INTO owner_notices (at, type, detail) VALUES (0, 'x', 'a')");
+    // A pass that reads the base whole and ends in its burst: a notice written while the
+    // first segment is out falls before E, and is left unshipped.
+    const first = await heldPass(o, "part", PASS_MS, (sql, n) => {
+      if (n === 1) {
+        captured(sql, "b");
+      }
+    });
+    expect(first.filter((each) => each !== "part")).toEqual(["segment"]);
+    const [row] = await sqlIn(o.stub, "SELECT cursor FROM owner_backups WHERE gen = ?", gen);
+    expect(row!["cursor"]).toBe("ended");
+    // The next pass ships that segment, the generation's last, and only then may put its root.
+    expect(await heldPass(o, "segment", afterMs))
+      .toEqual(puts ? ["segment", "root"] : ["segment"]);
+  });
+
+  it.each(LANDS.flatMap(([afterMs, opens]) => [false, true].map((lost) =>
+    [afterMs, opens, lost] as const)))("opens tonight's generation after the sweep's last page " +
+                                       "lands %i ms into the pass: %s (its answer lost: %s)",
+                                       async (afterMs, opens, lost) => {
+    const o = await owner();
+    await write(o, `${W}/a.bin`, filled(INLINE_BYTES + 10, 61));
+    // Then tonight's made due and a sweep owed by SQL alone, so no door syncs the schedule
+    // and no alarm's pass races the held one.
+    const { ns, key } = await spaceOf(o);
+    await unnamed(ns, key, "4".repeat(16));
+    await sqlIn(o.stub, LAST_YEARS);
+    await sqlIn(o.stub, "UPDATE owner_backups SET changed_at = ?", Date.now() / 1000);
+    await sqlIn(o.stub, "UPDATE owner_backup_state SET sweep = 1");
+    const begun = await heldPass(o, "sweep", afterMs, undefined, lost);
+    expect(begun[0]).toBe("sweep");
+    const fresh = await sqlIn(o.stub, "SELECT gen FROM owner_backups WHERE gen != ?",
+                              "ffffffffffffffff");
+    expect(fresh.length).toBe(opens ? 1 : 0);
+    // The sweep that landed is settled, or one whose answer was lost backs off, either way.
+    const [state] = await sweepState(o);
+    expect([(state!["sweep"] as number) > 0, state!["sweep_retry"] !== null])
+      .toEqual([lost, lost]);
+  });
+});
