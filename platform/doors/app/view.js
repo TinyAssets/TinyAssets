@@ -383,7 +383,7 @@ export function eventShown(event) {
       "module cache makes its folders so), and it never changes a mode to force it. What is " +
       "there stays as it was and the run went on; it is never sent over your newer version, " +
       "and a change made to it there goes to your files beside yours. Once that folder is " +
-      "writable, a later sync puts yours there.",
+      "writable, a later sync puts your files there.",
              facts: { type, count: event.count, paths: event.paths } };
   }
   if (type === "ta.sync_ignore_slow" && whole(event.match_ms)) {

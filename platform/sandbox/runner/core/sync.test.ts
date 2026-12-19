@@ -1839,7 +1839,7 @@ const told = (report) => {
 const sync = async () => {
   sent.length = 0;
   const report = await syncOut(client, place, mirror, { lease_id: "l", epoch: 1 }, []);
-  return [report.unwritten, [...sent], texts()];
+  return [[...report.unwritten].sort(), [...sent], texts()];
 };
 const out = [];
 ${run}
@@ -1882,10 +1882,12 @@ const rows = () => ["f.md", "g.md", "k.md"].map((name) => {
 texts = () => ["f.md", "k.md"].map((name) => fs.readFileSync(a + "/" + name, "utf8"));
 const first = (await syncIn(client, place, mirror)).report();
 out.push(first, told(first), rows(), (await syncIn(client, place, mirror)).report().unwritten);
-out.push(await sync());
+out.push(await sync(), rows());
 fs.writeFileSync(a + "/f.md", "the run's");
 stale = new Set([at("f.md")]);
 out.push(await sync(), rows()[0], await sync());
+fs.writeFileSync(root + "/ws/.ta/sync-ignore", "");
+out.push(await sync(), rows()[2]);
 fs.chmodSync(a, 0o755);
 out.push(await sync(), rows(), texts(), fs.readFileSync(a + "/g.md", "utf8"));`);
       const [f, g, k] = ["f.md", "g.md", "k.md"].map((name) => `/workspace/docs/a/${name}`);
@@ -1896,11 +1898,15 @@ out.push(await sync(), rows(), texts(), fs.readFileSync(a + "/g.md", "utf8"));`)
            paths: [f!, g!, k!, "/workspace/docs/a/n"] }],
         [[1, sha("synced"), true], [null, "", true], [1, sha("kept here"), true]],
         [],
-        // Sync-out sends the sync-ignore alone, and tells each file again.
+        // Sync-out sends the sync-ignore alone, and tells each file again, each row as it was.
         [[f!, g!, k!], ["/workspace/.ta/sync-ignore"], ["synced", "kept here"]],
+        [[1, sha("synced"), true], [null, "", true], [1, sha("kept here"), true]],
         // A run's change is sent against its base (a conflict), once.
         [[f!, g!, k!], [f!], ["the run's", "kept here"]], [1, sha("the run's"), true],
         [[f!, g!, k!], [], ["the run's", "kept here"]],
+        // The custom line gone, the kept file is never sent as it is: its row is its own.
+        [[f!, g!, k!], ["/workspace/.ta/sync-ignore"], ["the run's", "kept here"]],
+        [1, sha("kept here"), true],
         // Writable, each is taken.
         [[], [], ["theirs f.md", "theirs k.md"]],
         [[2, sha("theirs f.md"), false], [2, sha("theirs g.md"), false],

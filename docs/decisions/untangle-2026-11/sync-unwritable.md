@@ -5,7 +5,11 @@ folder refuses (the owner's file into a folder a run made 0555) threw, so every 
 failed at its sync-in until the user fixed the modes by hand, as a refused removal did before
 #6126; and a resume's write of a session's latest copy into a home a run made read-only
 (`placeIn`) fails the resume, named. Built from the research (Fact 14, 2026-12-19, read
-against `main` at `0cfdf2083`), summed up below with its sources.
+against `main` at `0cfdf2083`), summed up below with its sources. Review 6141 found the
+scan's take of a custom-kept file that stands dropping its row before a take that can be
+refused, so a refused take lost the base and identity of what the place held (design point 3
+now keeps it), and the words promising a refused owner's folder that no later sync makes
+(they promise its files now).
 
 ## The research, in brief
 
@@ -79,13 +83,16 @@ against `main` at `0cfdf2083`), summed up below with its sources.
    the sync tried to write these paths and may not, a folder on the way being one it may not
    write, and it never changes a mode to force it; what is there stays, the run went on, it is
    never sent over the owner's newer version, a change to it goes beside theirs, and once the
-   folder is writable a later sync puts theirs there.
+   folder is writable a later sync puts their files there (a folder of theirs holding none is
+   made at a reset alone: point 4).
 3. **The owner's file refused** (`theirs`): marked at its row's base, its identity what the
    place holds (the copy sent, where a conflict's take is refused; the row's otherwise; none
    with no file), so sync-out never sends that copy as it is, and sends a change made to it
    against its base, a conflict kept beside the owner's newer file. Sync-out takes each marked
    file: one the walk meets, before its offer (`syncOut`), and one it does not, custom-kept or
-   not (`rowOut`'s `take`). A file holding changes of its own is offered first, so the commit
+   not (`rowOut`'s `take`). The scan's take of a file that stands (a custom-kept one) keeps its
+   row, so a take refused again leaves it as it was; only a row of nothing here goes first, as
+   on `main` (review 6141). A file holding changes of its own is offered first, so the commit
    keeps it beside theirs, and taken then. While refused it is told at each sync-out.
 4. **The owner's folder refused** (`theirs`): told; it is made by no later sync but a reset,
    and each file under it is its own change, told and marked as point 3 says.
@@ -116,7 +123,9 @@ to a system call's refusal (the seventh).
   each file's row marked at its base (V1's identity, or none), and the next sync-in tells
   nothing. Sync-out sends only the sync-ignore and tells the three files; the run's change to
   the synced file is sent once against its base (a conflict), its row then the copy sent's,
-  and the next sync-out sends nothing. Writable again, sync-out takes all three, rows at V2.
+  and the next sync-out sends nothing. Each row is as it was after each sync-out, and the
+  custom line then removed, the kept file is not sent (review 6141). Writable again, sync-out
+  takes all three, rows at V2.
   A root-owned sticky (1777) folder holding root's synced file: the rename refused `EPERM`,
   told, marked, the folder holding only that file. The sync-ignore's `.ta` folder 0555: told
   at each sync-out, the rest sent. A door's refusal whose code is `EACCES`: thrown, the sync
@@ -159,6 +168,8 @@ it run once, and the file restored; every one failed its groups:
 - the device's projection given a `Left` of its own, untold (`run.ts`): the device's.
 - the app has no words for it (`view.js`): the words' tests.
 - a resume's refused placement keeps its temp file (`placeIn`): the core's session test.
+- the scan's take drops a standing file's row (`syncOut`, review 6141): the core's folder test.
+- the words promise the folder again (`view.js`, review 6141): the words' test.
 
 ## Untangle check
 
@@ -172,6 +183,10 @@ it run once, and the file restored; every one failed its groups:
 - Found: `refusal` read any error's code, a door's too. Fixed: a system call's only.
 - Found: a mark was taken only where no file stands, so a marked file the walk met, or one a
   custom line keeps out, was never taken. Fixed: sync-out takes every marked row.
+- Found (review 6141): that take of a custom-kept file that stands went through the scan's
+  drop of its row, which `main` kept for a row of nothing here, so a refused take forgot what
+  the place holds. Fixed: the scan drops a row only where no file stands. Every other take
+  (sync-in's, the walk's, a conflict's) passes the row or the copy sent, and drops nothing.
 - Found: `placeIn` and `fetchInto`'s `put` left a temp file at each refused rename. Fixed:
   `committed`, the one commit both use; the same fix in `fsafe.ts`, which would make it go,
   is owed with the next image build.

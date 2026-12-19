@@ -1942,8 +1942,14 @@ export async function syncOut(client: SyncClient, place: Place, mirror: Mirror,
           }
         }
       } else if (out === "take") {
-        mirror.drop(path);
-        await theirs(client, place, mirror, select, left, path, "file", undefined);
+        // A file that stands (one a custom line keeps out) keeps its row, the base and identity
+        // of what is there, through a take refused; a row of nothing here goes first.
+        const stands = fileStat(localOf(place, path)) !== null;
+        if (!stands) {
+          mirror.drop(path);
+        }
+        await theirs(client, place, mirror, select, left, path, "file",
+                     stands ? mirror.get(path) : undefined);
       } else if (out === "remove") {
         await add({ op: "remove", path, base: mirror.get(path)!.version });
       }

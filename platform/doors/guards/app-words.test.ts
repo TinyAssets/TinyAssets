@@ -74,7 +74,7 @@ describe("the runner's events, in the app's words", () => {
                    "mode to force it. What is there stays as it was and the run went on; it is " +
                    "never sent over your newer version, and a change made to it there goes to " +
                    "your files beside yours. Once that folder is writable, a later sync puts " +
-                   "yours there." });
+                   "your files there." });
   });
 
   it("names what scratch went, on which disk, and that the owner's storage is unaffected, " +
