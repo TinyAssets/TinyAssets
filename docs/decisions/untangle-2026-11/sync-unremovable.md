@@ -59,9 +59,9 @@ Review 6126d found the rule's words missed `gather`'s move of a newer copy: they
   only the temp file. It is reached two ways, as design point 4 says. `storeResume` writes the
   owner's version it fetched, once the owner's files hold a newer version of a copy left, its
   row moved on or only marked unread: `fetchSessions` fetches over a held copy whose row is
-  marked, and design point 5 over a let-go copy behind its row. `gather` moves the place's
-  other home's copy holding changes of its own (a run's, unsent) over it, while the owner's
-  files hold nothing newer (review 6126d). The CLI resumes whatever its home holds, and a
+  marked, and design point 5 over a let-go copy behind its row. `gather`, before that, moves
+  the place's other home's copy holding changes of its own (a run's, unsent) over it, whatever
+  the owner's files hold (review 6126d). The CLI resumes whatever its home holds, and a
   stale copy resumed gains the run's turns, so its staging sends it against the newer row
   (trace 1): a resume may never go on from it. Considered: one rule for every write into
   a home a run can make read-only, told and left, the workspace's (`fetchInto`, `theirs`'
