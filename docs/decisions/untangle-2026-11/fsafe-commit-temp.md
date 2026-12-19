@@ -87,6 +87,13 @@ close that threw kept the `.ta-` file and its error replaced the one that ended 
 `abort`: the close's failure is dropped, as the file is let go next. A removal that is refused
 still throws. The design's point 3 named fd4db3eb5's recipe; it names none now.
 
+Fixed (review 6149c): where a write or commit failed and its removal was refused, the caller's
+`finally { out?.abort(); }` (`install.ts` `unpacked`) tried the removal again, and its refusal
+replaced the first failure and its kept-file note. The stream is now settled once committed or
+once `failed` has tried the removal, and `abort` does nothing then. Test, written first: the
+refusal test above calls `abort` after the failed commit; it threw `unlink EACCES` before, and
+now reads `aborted 1`. Mutation: `abort`'s `settled` check removed, the test fails again.
+
 ## Untangle check
 
 - Found: `commit` let its temp file go at two of its three failures, by two spellings (`failed`,

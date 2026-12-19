@@ -109,6 +109,10 @@ export function safeStream(base: string, path: string, mode: number,
   const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL
                       | constants.O_NOFOLLOW, mode);
   let open = true;
+  // Once committed, or once a failure has tried to let the file go (and said so where it was
+  // refused), the stream is settled, and `abort` has nothing left to do: a caller's `finally`
+  // never throws over the first failure.
+  let settled = false;
   const close = () => {
     if (open) {
       open = false;
@@ -127,6 +131,7 @@ export function safeStream(base: string, path: string, mode: number,
   // The first failure is thrown. Where letting the file go is refused too (its folder made
   // read-only since the open), the file is kept, and the thrown failure says so.
   const failed = (error: unknown): never => {
+    settled = true;
     closeToDrop();
     try {
       unlinkSync(temp);
@@ -158,11 +163,16 @@ export function safeStream(base: string, path: string, mode: number,
           throw new LinkRefused(`${path} is a directory`);
         }
         renameSync(temp, path);
+        settled = true;
       } catch (error) {
         failed(error);
       }
     },
     abort() {
+      if (settled) {
+        return;
+      }
+      settled = true;
       closeToDrop();
       rmSync(temp, { force: true });
     },

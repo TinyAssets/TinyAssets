@@ -113,8 +113,9 @@ try {
 } catch (error) {
   console.log(error.syscall, error.code, / is kept: /.test(error.message));
 }
-console.log(readdirSync(dir).length);`, [own]);
-    expect(ran.out).toBe("rename EACCES true\n1\n");
+out.abort();
+console.log("aborted", readdirSync(dir).length);`, [own]);
+    expect(ran.out).toBe("rename EACCES true\naborted 1\n");
   });
 });
 
