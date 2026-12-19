@@ -160,7 +160,7 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
 
 ## Owed
 
-- [ ] The sender's half of the postmaster (`postmaster.md` decision 1): the owner Worker binds
+- [x] ~~The sender's half of the postmaster (`postmaster.md` decision 1): the owner Worker binds
   `POSTMASTER`, its object reaching it only with its own name as the sender (from its
   `ctx.id`, as `boundSandbox` is built), never a caller's word; an outbox in the sender's store
   where the act commits the sender's state, and the recipient's dedupe on (sender, id). It
@@ -168,7 +168,21 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
   tests: S6's visiting players (`untangle/s6-app-serving-2`, before the window), a package
   installed from another owner (`untangle/package-directory`) or S4's group rooms (`tasks.md`
   Step 20), whichever lands first. The package directory also needs its doors at a step whose
-  caller takes `visitor`, and a decision on how a package's bytes cross owners.
+  caller takes `visitor`, and a decision on how a package's bytes cross owners.~~ Corrected
+  by `untangle/package-directory` (`package-directory.md`): the binding cannot deploy, and the
+  directory's doors and its bytes landed; the sender's half is owed anew below.
+- [ ] The sender's half of the postmaster (`postmaster.md` decision 1): the owner's object
+  rings the postmaster through a queue producer bound to its own name (from its `ctx.id`, as
+  `boundSandbox` is built), never a caller's word, and never a `POSTMASTER` service binding:
+  the postmaster binds the owner's objects, so the two Workers would bind each other, a cycle
+  the deploy kit refuses and Cloudflare cannot deploy first (`package-directory.md`, research).
+  An outbox in the sender's store where the act commits the sender's state, which the
+  postmaster reads as the ring's sender, carries to the recipient's door and answers back to;
+  the recipient's dedupe on (sender, id). It lands with the first sender, whose branch moves
+  the `postmaster` row's proof to the Worker's tests: S6's visiting players
+  (`untangle/s6-app-serving-2`, before the window), a package installed from another owner
+  (`untangle/package-directory-2`) or S4's group rooms (`tasks.md` Step 20), whichever lands
+  first.
 - [ ] The postmaster's two budgets measured in CI: the next whole re-measure (`node
   ci/budgets.mjs` over one merge-group run's full set of reports, the postmaster's leg among
   them) replaces this branch's local figures (live: the first merge-group run with the leg).
