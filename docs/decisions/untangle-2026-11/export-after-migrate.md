@@ -58,6 +58,11 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    `23fafb145`: the live hold cleared, the new reader on the old generation. The same quiet
    keep served code mode's own read of the record (`objectKeeper`). The other doors that bind
    in a quiet unit (`sessionExtend`, `exportEnd`, a restore's pin) go through the same keep.
+8. **The doors' keeper wrote what its location already held** (review 6127d, thread
+   4988414831, from before this PR). It compared against the isolate's memory, null until
+   `kept()` runs, which `readControl` calls only on an outage or a malformed record: a fresh
+   isolate's good read put the cache's own text again, and a `keep(null)` deleted from an
+   empty cache, each answering that it wrote, against `ControlKeeper.keep`'s contract.
 
 ## Decided
 
@@ -134,6 +139,13 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    A reader already open keeps its own generation (tested to its end, the run still held).
    Codex's research also leaves open what an existing clean generation can prove about its
    age, and generation forwarding: neither is this finding, and neither changes here.
+   `control-row.md` Decided 4 gave the gate's old any-write rule as `SqlKeeper.keep`'s reason
+   for reading first; it now gives this one (review 6127d).
+10. **The doors' keeper compares against the copy kept, the location's included** (Found 8):
+    `keep` reads `kept()`, which looks in the cache when the isolate holds nothing. The keeper
+    is a factory, `doorsKeeper()`, its memory its own, so a test makes a fresh isolate's;
+    the doors keep one. Tested: a fresh isolate keeping the cached text, and one dropping a
+    copy none holds, write nothing and answer false; M19 (the compare on memory again) fails.
 
 ## Retro-check (Fact 17)
 

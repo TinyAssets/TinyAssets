@@ -23,13 +23,6 @@ import type { DoorsEnv } from "./env";
 import { failTick } from "./pager";
 
 /**
- * The isolate's copy of the record last served (`readControl`): the platform's one record, no
- * owner's, so every request the isolate serves shares it. `"none"`: the last read found no
- * record, so the location's copy is dropped too; null: not yet looked for.
- */
-let held: Kept | "none" | null = null;
-
-/**
  * The location's copy's cache key, on a host no request can name (`.invalid`): the cache is the
  * CDN's, so a key on one of the zone's hosts could be served to a visitor asking for it.
  */
@@ -38,12 +31,17 @@ const KEPT_AT = "https://control.invalid/c:control";
 const READ_AT = "x-control-read-at";
 
 /**
- * The doors' keeper: the isolate's memory, then the location's cache (the Cache API, the CDN's
- * and not KV's backend), written only when the text changes. A location that never read the
- * record, or whose cache evicted it, keeps none.
+ * A doors' keeper: an isolate's memory, then the location's cache (the Cache API, the CDN's
+ * and not KV's backend), written only when the text is not the copy kept, the location's
+ * included: a fresh isolate looks there first, so it never writes the cache's own text again.
+ * A location that never read the record, or whose cache evicted it, keeps none.
  */
-const KEEPER: ControlKeeper = Object.freeze({
-  async kept(): Promise<Kept | null> {
+export function doorsKeeper(): ControlKeeper {
+  // The isolate's copy of the record last served (`readControl`): the platform's one record,
+  // no owner's, so every request the isolate serves shares it. `"none"`: the last read found
+  // no record, so the location's copy is dropped too; null: not yet looked for.
+  let held: Kept | "none" | null = null;
+  const kept = async (): Promise<Kept | null> => {
     if (held !== null) {
       return held === "none" ? null : held;
     }
@@ -53,22 +51,28 @@ const KEEPER: ControlKeeper = Object.freeze({
     }
     held = { text: await hit.text(), read_at: Number(hit.headers.get(READ_AT)) };
     return held;
-  },
-  async keep(text: string | null, at: number): Promise<boolean> {
-    if (held === "none" ? text === null : held?.text === text) {
-      return false;
-    }
-    if (text === null) {
-      held = "none";
-      await caches.default.delete(KEPT_AT);
+  };
+  return Object.freeze({
+    kept,
+    async keep(text: string | null, at: number): Promise<boolean> {
+      if (((await kept())?.text ?? null) === text) {
+        return false;
+      }
+      if (text === null) {
+        held = "none";
+        await caches.default.delete(KEPT_AT);
+        return true;
+      }
+      held = { text, read_at: at };
+      await caches.default.put(KEPT_AT, new Response(text, { headers: {
+        "Cache-Control": "max-age=31536000", [READ_AT]: String(at) } }));
       return true;
-    }
-    held = { text, read_at: at };
-    await caches.default.put(KEPT_AT, new Response(text, { headers: {
-      "Cache-Control": "max-age=31536000", [READ_AT]: String(at) } }));
-    return true;
-  },
-});
+    },
+  });
+}
+
+/** The isolate's keeper, every request's. */
+const KEEPER = doorsKeeper();
 
 /** The control record as the doors read it, kept in their keeper. */
 export function controlRead(env: DoorsEnv): Promise<ControlRead> {
