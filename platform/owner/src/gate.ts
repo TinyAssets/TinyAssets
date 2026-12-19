@@ -22,7 +22,8 @@
  * whose statements changed nothing is not. A `quiet` unit is one that changes nothing a
  * manifest holds: the export's and the manifest's own bookkeeping, a session's renewal, and
  * a migration a restore brings forward, which changes no exported table (`owner-do.ts`); it
- * marks nothing.
+ * marks nothing. A changed control record kept in any unit marks the owner at once, itself
+ * (`control-gate.ts` `keepControl`): its triggers ring held runs, which a manifest holds.
  */
 import { slotBusy, slotted, type SlotPool } from "../../contract/src/slots";
 

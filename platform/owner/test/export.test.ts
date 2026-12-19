@@ -9,6 +9,7 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { OPEN } from "../../ci/fixtures";
 import { MADE_TABLES, sqlIn } from "../../ci/workerd";
 import {
   CHUNK_BYTES, GC_GRACE_S, INLINE_BYTES, LOG_BYTES, MANIFEST_PARTS, PART_ENTRY, SEGMENT_ENTRY,
@@ -247,6 +248,37 @@ describe("the owner export", () => {
     expect(a.lines).toEqual(b.lines);
     expect(await sqlIn(o.stub, "SELECT COUNT(DISTINCT gen) AS n FROM owner_exports"))
       .toEqual([{ n: 1 }]);
+  });
+
+  it("is a new reader's afresh once a changed control record its binding brings rings a run " +
+     "held for a place, though its unit is quiet; a reader already open keeps its own",
+     async () => {
+    const o = await owner();
+    const run = `run_${"4".repeat(32)}`;
+    await sqlIn(o.stub, "INSERT INTO runs (id, agent, conversation, source, credential, place, " +
+                "state, initiator, unattended, created_at, held) VALUES (?, 'main', ?, 'pi', " +
+                "'vendor_login', 'sandbox', 'waiting', 'owner', 0, 1, 'place')",
+                run, `cv_${"4".repeat(32)}`);
+    const made = await generate(o.stub);
+    const heldIn = (lines: Line[]) => Object.values(replay(lines)["runs"]!)
+      .map((row) => JSON.parse(row) as Record<string, unknown>).find(({ id }) => id === run)!
+      ["held"];
+    const first = await o.stub.ownerExport(o.session(), { cursor: null });
+    const page = first.lines.map((line) => JSON.parse(line) as Line);
+    expect(page[0]!["gen"]).toBe(made.gen);
+    // The same record, its text changed: the binding keeps it, whose trigger rings the run.
+    const changed = { ...o, session: () => ({ ...o.session(),
+                                              control: JSON.stringify(OPEN, null, 1) }) };
+    const fresh = await exportFrom(changed, null);
+    expect(await sqlIn(o.stub, "SELECT held FROM runs WHERE id = ?", run))
+      .toEqual([{ held: null }]);
+    expect(fresh.lines[0]!["gen"]).not.toBe(made.gen);
+    expect(heldIn(fresh.lines)).toBe(null);
+    // The reader opened before it reads its own generation to the end, the run held in it.
+    const rest = first.next === null ? []
+      : (await exportFrom(o, first.next, first.export_id)).lines;
+    expect(digest(replay([...page, ...rest]))).toBe(made.atE);
+    expect(heldIn([...page, ...rest])).toBe("place");
   });
 });
 

@@ -385,7 +385,8 @@ export class Backups {
   }
 
   /**
-   * In a unit that wrote (the write gate's `onChange`, never a quiet unit): the owner changed
+   * In a unit that wrote (the write gate's `onChange`, never a quiet unit), or at once where a
+   * changed control record is kept (`keepControl`, any unit): the owner changed
    * since each generation that had no change yet began (`changed_at`). Whether this was the
    * first change since one, which sets the job.
    */

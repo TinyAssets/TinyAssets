@@ -49,6 +49,15 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    failed, the first page was the given-up generation's; and a reader bound between the
    writer's two units (the lane's units hooked) began a second generation under way beside the
    writer's, of which only the writer's finished.
+7. **A changed control record rang a held run unmarked** (comment 7868271970, from before
+   this PR; Codex's `codex/export-control-change` research, no PR, reached the same cause).
+   The binding keeps the record the doors read in the caller's unit, the export's quiet one
+   among them; `control_kept`'s triggers (migration 38) clear a run's `place` or `room` hold,
+   a row the manifest holds, and nothing marked the owner, so `forExport` in the same unit
+   reused the finished generation that still held the run. Verified as a failing test on
+   `23fafb145`: the live hold cleared, the new reader on the old generation. The same quiet
+   keep served code mode's own read of the record (`objectKeeper`). The other doors that bind
+   in a quiet unit (`sessionExtend`, `exportEnd`, a restore's pin) go through the same keep.
 
 ## Decided
 
@@ -113,6 +122,19 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    Every "go on later" (continue, busy, failed) is now one rule, `#later`: the generation under
    way, of which there is one. Tested: a pass with no time left on the replacement leaves the
    lane due `MANIFEST_CONTINUE_S` later.
+9. **A changed control record marks the owner at once, wherever it is kept** (Found 7).
+   One keep, `keepControl` (`control-gate.ts`): it writes the text only when it changed, and
+   then runs `changed` in the caller's unit, before anything after it reads a generation. The
+   binding and `objectKeeper` both go through it, and both hand it the object's one hook,
+   `#changed(sql, due)` (`owner-do.ts`), which the write gate's `onChange` also calls: mark
+   (`Backups.mark`), then sync the schedule on the first change or when `due` (a changed
+   record is due on the lane, as the binding already said). It marks on any text change, not
+   only when a hold was rung: a changed record is rare and costs at most one generation, as
+   the start's `readCodeMoved` does. Telling trigger rows from the keep's own row
+   (`rowsWritten > 1`, or `total_changes()`) would tie the gate to one table's triggers.
+   A reader already open keeps its own generation (tested to its end, the run still held).
+   Codex's research also leaves open what an existing clean generation can prove about its
+   age, and generation forwarding: neither is this finding, and neither changes here.
 
 ## Retro-check (Fact 17)
 
@@ -132,6 +154,10 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
   restart cases and the gate test pass and M9 fails "of the schema before".
 - #6124, #6034: hunks in `owner-do.ts`, `backup.ts` and `export.test.ts` that do not meet
   these.
+- `codex/export-control-change` (Codex's research branch, no PR): its first regression (a
+  changed record rings a held run, and the next export reuses the old generation) is Found 7,
+  fixed here; its restart sign-in case passes on this branch (Decided 2). Its other open
+  questions (age of generations marked clean before adoption, forwarding) are untouched.
 
 ## Owed
 

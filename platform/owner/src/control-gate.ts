@@ -30,12 +30,28 @@ import type { OwnerStorage, Write } from "./gate";
 export const CONTROL_FRESH_MS = 1_000;
 
 /**
- * The object's keeper (`SqlKeeper`, its row `control_kept`), its writes quiet units of the
- * write gate (`quiet`): the record is the platform's, nothing an owner's manifest holds.
+ * The record's text kept in the object's one copy (`SqlKeeper`, its row `control_kept`), in
+ * the caller's unit, and once it changed, `changed` at once in that unit. The record is the
+ * platform's, nothing an owner's manifest holds, yet a change rings a run held for a place or
+ * a room (migration 38's triggers), a row a manifest does hold: so the owner is changed
+ * before anything after it in the unit reads a generation (`Backups.forExport`), quiet unit
+ * or not. Every keep of the object's goes through this.
  */
-export function objectKeeper(storage: OwnerStorage, quiet: Write): ControlKeeper {
+export function keepControl(sql: Pick<SqlStorage, "exec">, text: string | null, at: number,
+                            changed: (sql: Pick<SqlStorage, "exec">) => void): void {
+  const keeper = new SqlKeeper(sql);
+  if ((keeper.kept()?.text ?? null) !== text) {
+    keeper.keep(text, at);
+    changed(sql);
+  }
+}
+
+/** The object's keeper: each keep (`keepControl`) a quiet unit of the write gate (`quiet`). */
+export function objectKeeper(storage: OwnerStorage, quiet: Write,
+                             changed: (sql: Pick<SqlStorage, "exec">) => void): ControlKeeper {
   const kept = new SqlKeeper(storage.sql);
-  return { kept: () => kept.kept(), keep: (text, at) => quiet(() => kept.keep(text, at)) };
+  return { kept: () => kept.kept(),
+           keep: (text, at) => quiet(() => keepControl(storage.sql, text, at, changed)) };
 }
 
 /** One script's view of the control record, read at most once a `CONTROL_FRESH_MS`. */
