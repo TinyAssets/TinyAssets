@@ -111,18 +111,18 @@ more beside two fsync writers: no failure, slowest 1,074 ms); the CI log's pipe 
     and `:1023`, 10.6 s, are freezes), and the guards ran in the same Vitest run as the
     workerd tests, whose main Node process those tests then waited on at every call into a
     test Worker's own object (finding 5; since, only at a test file's first such call and at
-    a module's first load, `workerd-node-wait.md`). So the split
-    was the fix chosen for both, and any timeout in the window undoes it. Its lateness then
-    says where the next step goes. Later than 100 ms past its timeout is workerd's timer
-    running late, a freeze, and goes to the runner's memory and CPU steal recorded beside the
-    sandbox and doors legs, which would cover finding 6's freezes too. Within 100 ms (an
-    on-time timer: 9 to 18 ms late in findings 2 and 5) is a freeze that ended before the
-    timer fired, which goes there too, or a wait on Node, so the test's awaits are read. One
-    that is its test file's first call into a test Worker's own object, or a module's first
-    load, is a wait on Node still left (`workerd-node-wait.md`, Found 6): Node answering
-    late, the same runner busy, so it goes there too, its await named. One that is neither is
-    a wait on Node not yet known, ended as `workerd-node-wait.md` ended the later calls'. A
-    hook timeout is read the same way.
+    a module's first load, `workerd-node-wait.md`). So the split was the fix chosen for both,
+    and any timeout in the window undoes it. Every such timeout goes to one next step, its
+    await named: `tasks.md`'s item, re-opened by the undo below, records the runner's memory
+    and CPU steal beside the sandbox and doors legs, which would cover finding 6's freezes
+    too. Later than 100 ms past its timeout is workerd's timer running late, a freeze. Within
+    100 ms (an on-time timer: 9 to 18 ms late in findings 2 and 5), CI's log cannot tell a
+    freeze that ended before the timer fired from a wait on Node, the one left at a test
+    file's first call into a test Worker's own object or at a module's first load
+    (`workerd-node-wait.md`, Found 7) or one not yet known, and does not rule the wait out. A
+    stamp on each side of the timed-out await, read beside the steal, would: a freeze holds
+    the stamps and the timer alike, a wait on Node only the await. The stamp is that step's
+    work too. A hook timeout is read the same way.
   - **The undo**: `test:workerd` back to `--project workerd --project guards`; `test` back to
     `npm run test:workerd && npm run test:root`; `test:guards` and the `sandbox-guards` leg
     removed; `tests.yml`'s comment back to "split in two"; the struck lines that say the guards

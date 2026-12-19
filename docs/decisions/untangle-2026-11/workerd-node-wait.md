@@ -47,8 +47,8 @@ and the published packages read beside it in `untangle/workerd-node-wait/`.
    test Worker's own object still resolves the Worker's module over RPC, and a module's first
    load in an isolate is resolved and fetched from Node, as Vitest serves every test's code
    (`resolve-once.test.ts`'s second and third cases show both). A near-timer timeout at such
-   an await may be Node answering late, the runner busy; `sandbox-stall-1005.md`'s `live:`
-   window routes it so.
+   an await may be Node answering late or a freeze, which CI's log cannot tell apart;
+   `sandbox-stall-1005.md`'s `live:` window sends it to one next step (Owed).
 
 ## Decided
 
@@ -70,8 +70,10 @@ and the published packages read beside it in `untangle/workerd-node-wait/`.
    the transport wrapped once. A later Vitest that kept one `ctx` and changed its files in
    place would fail the next call, by name. It wraps
    `vitestOptions.transport.resolveId`, the one call that leaves, not `import`; the mocker keeps
-   the unwrapped resolver. Another Vitest without that field, or without `ctx` and its files,
-   fails every workerd project at setup, naming what to find (Fact 8). With it, the
+   the unwrapped resolver. Another Vitest without that field, or without `ctx` and its files'
+   `filepath`s, fails every workerd project at setup, naming what to find (Fact 8). So does
+   any installed Vitest but 5.0.5, the one read, which `deps.ts` does not: it refuses only an
+   install that is not the lockfile's, so a bump passes it. With it, the
    same cycles leave own-object calls at most 65 ms, and the 15 s stop, landing 1.2 s and
    0.6 s into the file, left all 27 tests passing, the slowest 120 ms.
    Weighed: naming the wait in a timeout's message instead, which needs the same internal field
@@ -85,8 +87,9 @@ and the published packages read beside it in `untangle/workerd-node-wait/`.
    A record, no timer; a second case shows the record sees a module new to the isolate asked
    of Node, so the first cannot pass with the record blind; a third, that a new run request
    asks again, once; a fourth, that a request whose files change in place fails the call by
-   name; a fifth, that evaluating the setup file again leaves one wrap. `timeouts.test.ts` pins the
-   setup files and shows `configProblems` sees a workerd project without it.
+   name; a fifth, that one whose files are bare paths fails it by name; a sixth, that
+   evaluating the setup file again leaves one wrap. `timeouts.test.ts` pins the setup files and
+   shows `configProblems` sees a workerd project without it.
 3. **That owner test runs the due pass itself** (`drainDue`, the suite's helper) before its
    door, so the job it reads is the pass's, whichever of it and the runtime's alarm runs it:
    three of three with the change, two of two without.
@@ -104,5 +107,8 @@ and the published packages read beside it in `untangle/workerd-node-wait/`.
 None. Whether `:707` was a wait on Node stays unknown (Found 4) and needs no branch: the wait
 is gone from own-object calls past each file's first, so a repeat of that shape is a freeze
 that ended before its timer, a wait left at a file's first such call or a module's first load
-(Found 7), or one not yet known. The `live:` window in `sandbox-stall-1005.md` routes each by
-its lateness and its await ("What one decides"), this branch no longer.
+(Found 7), or one not yet known, which CI's log cannot tell apart. The `live:` window in
+`sandbox-stall-1005.md` sends every such timeout, its await named, to one next step, `tasks.md`'s
+item re-opened by its undo: the runner's memory and CPU steal beside the legs, and a stamp on
+each side of the await to tell a freeze from a wait on Node ("What one decides"); this branch
+no longer.

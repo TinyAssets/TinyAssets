@@ -16,10 +16,23 @@
  * only as a request begins, so what an import names changes for the isolate only then. A
  * worker Vitest reuses for the next file (`isolate: false`) keeps one module runner and
  * evaluates its setup files again, so the transport is wrapped once; a `ctx` whose files
- * change in place, which no new request would show, fails the call. These are the pinned
- * Vitest's fields (`deps.ts` refuses another install); where they are not, this fails loudly
- * rather than leave the wait in place or keep a resolution past a change.
+ * change in place, which no new request would show, fails the call. That behaviour and these
+ * fields were read in Vitest `READ`, so another installed Vitest fails every workerd project at
+ * setup, sending its bump here (`deps.ts` refuses only an install that is not the lockfile's);
+ * a missing field fails by name too, rather than leave the wait in place or keep a resolution
+ * past a change.
  */
+import installed from "vitest/package.json" with { type: "json" };
+
+/** The Vitest whose run requests and module runner this file was read against. */
+const READ = "5.0.5";
+if (installed.version !== READ) {
+  throw new Error(`Vitest is ${installed.version}, and ci/resolve-once.ts keeps module ` +
+                  `resolutions on what Vitest ${READ} was read to do: read again where this ` +
+                  "Vitest invalidates modules in a run request and where its runner resolves " +
+                  "(docs/decisions/untangle-2026-11/workerd-node-wait.md, Decided 1), then set " +
+                  "READ");
+}
 
 type Resolve = (id: string, importer?: string) => Promise<unknown>;
 
@@ -47,8 +60,15 @@ function request(): RunRequest {
                     "resolution cannot be kept to the run request Vitest invalidates by: find " +
                     "this Vitest's run request, and keep resolutions to it");
   }
-  return { ctx, files: files.map((file: { filepath?: unknown }) => String(file.filepath))
-    .join("\n") };
+  return { ctx, files: files.map((file: unknown) => {
+    const path = (file as { filepath?: unknown } | null)?.filepath;
+    if (typeof path !== "string") {
+      throw new Error("the workerd pool's run request has a file entry with no filepath, so a " +
+                      "change to its files cannot be told: find how this Vitest names a run " +
+                      "request's test files, and compare those");
+    }
+    return path;
+  }).join("\n") };
 }
 
 const transport = vitest.__vitest_mocker__?.moduleRunner?.vitestOptions?.transport;

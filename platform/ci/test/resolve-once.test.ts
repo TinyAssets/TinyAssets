@@ -102,6 +102,21 @@ describe("a call into the test Worker's own object", () => {
     expect(await own.ping()).toBe("pong");
   });
 
+  it("fails loudly where a run request's files are not Vitest's file entries", async () => {
+    // A Vitest whose `files` held bare paths would make every entry read the same.
+    const own = e.OWN.getByName("one");
+    expect(await own.ping()).toBe("pong");
+    const files = worker.ctx.files;
+    worker.ctx.files = files.map((file) => (file as { filepath: string }).filepath);
+    try {
+      expect(await own.ping().then(() => "answered", (error: unknown) => String(error)))
+        .toMatch(/a file entry with no filepath/);
+    } finally {
+      worker.ctx.files = files;
+    }
+    expect(await own.ping()).toBe("pong");
+  });
+
   it("is one wrap of the transport, however often its setup file is evaluated", async () => {
     // Such a reused worker evaluates the setup files again for each file (`invalidate`).
     const transport = runner.vitestOptions.transport;
