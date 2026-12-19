@@ -916,8 +916,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
       agent told, the pruning taking the place's `Layout` and naming each agent's folder by
       `scratchOf` (`untangle/device-scratch-clear`, owed in `device-scratch.md`). Done:
       `device-scratch-clear.md`.
-      - [ ] A device run on a real small disk in CI, so its told event is held by a test
-        (`untangle/device-scratch-disk`, owed in `device-scratch-clear.md`).
+      - [x] A device run on a real small disk in CI, so its told event is held by a test
+        (`untangle/device-scratch-disk`, owed in `device-scratch-clear.md`). Done:
+        `scratch-disk.test.ts`, `device-scratch-disk.md`.
     - [ ] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
       needs (`untangle/home-tmp-image`, owed in `device-scratch.md`).
     - [ ] The first Developer ID release and the founder's signed install, a write into the app
