@@ -4,8 +4,8 @@ import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { PAIRS, allowedOf, builderStrings, indexHolds, problems, repositoryOf, scan, spellings }
-  from "./repo-links.mjs";
+import { PAIRS, allowedOf, builderStrings, indexHolds, problems, repositoryOf, scan, spellings,
+         textOf } from "./repo-links.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO = "TinyAssets/TinyAssets";
@@ -13,12 +13,12 @@ const URL = `https://github.com/${REPO}`;
 const UNMADE = "it names the repository, GitHub or a tree route outside lib/site.ts's strings " +
   "(a bundled package's own link goes in repo-links.mjs's THIRD_PARTY)";
 const MOVED = "it runs, rebases or embeds a link in markup (a <base>, xml:base, an on… " +
-  "handler, javascript: or data:), which the check does not read";
+  "handler, srcdoc, an XML stylesheet, javascript: or data:), which the check does not read";
 const UNWRITTEN = "it writes a character reference React does not (only &amp; &lt; &gt; &quot; " +
   "and &#x27; may stand in markup)";
 const BUILT = "it goes on with a part built in the browser";
 const UNSCRIPTED = "it writes a script the site's build does not (only <script>, with Next's " +
-  "attributes, in a page, its body holding no & and no < before !, /, ? or a letter)";
+  "attributes each once, in a page, its body holding no & and no < before !, /, ? or a letter)";
 /** A builder's strings for the tests, with made-up paths, and the paths main holds of them. */
 const STRINGS = [URL, `github.com/${REPO}`, `git clone ${URL}.git`, `${URL}/tree/main/docs`,
                  `${URL}/blob/main/docs/x`, `${URL}/tree/main/openspec`, `${URL}/pull/1`,
@@ -185,6 +185,12 @@ test("refuses markup that runs or rebases a link, in any spelling, and only mark
     ['<a href="java&#x09;script:go()">x</a>', "index.html"],
     ['<a href="java\nscript:go()">x</a>', "index.html"], ["<p>&lt;base href=x&gt;</p>", "a.html"],
     ['<script>x="\\u003cbase href=/>"</script>', "index.html"],
+    // A document embedded whole, whose references the browser decodes twice
+    // (`&amp;#104;` is `h`), and an XML stylesheet, which transforms the document.
+    ['<iframe srcdoc="&lt;a href=&quot;https://git&amp;#104;ub.com/x&quot;&gt;"></iframe>',
+     "index.html"],
+    ['<iframe SRCDOC =""></iframe>', "index.html"],
+    ['<?xml-stylesheet type="text/xsl" href="/s.xsl"?><urlset/>', "sitemap.xml"],
   ]) {
     assert.ok(fails(code, file).includes("moved"), `${file}: ${code}`);
   }
@@ -194,7 +200,7 @@ test("refuses markup that runs or rebases a link, in any spelling, and only mark
     ["- onclick= and <base> and javascript: are refused\n", "llms.txt"],
     ['0:["$","base",null,{"onClick":"javascript:"}]\n', PAYLOAD],
     ['<a href="/x" data-onclick="y" baseline="w">x</a>', "index.html"],
-    ["<p>on = off, a <basement></p>", "index.html"],
+    ["<p>on = off, a <basement></p>", "index.html"], ['<a data-srcdoc="x">y</a>', "index.html"],
   ]) {
     assert.deepEqual(fails(code, file), [], `${file}: ${code}`);
   }
@@ -232,13 +238,13 @@ test("refuses every character reference React does not write, in markup only", (
 });
 
 test("refuses a reference an SVG script's parser makes an escape, in a page or an SVG", () => {
-  // Review 6421277189: the parser decodes `&#92;` to `\` before the script reads `\u002e`, so
-  // the reference is read first too, and markup may not hold it.
+  // Review 6421277189: the parser decodes `&#92;` to `\` before the script reads `\u002e`.
+  // Markup may not hold the reference, and the script holds an `&`.
   const script = "<svg><script>location=\"https://github&#92;u002ecom/TinyAssets&#92;u002f" +
     "TinyAssets/tre&#92;u0065/main/openspec/specs\"</script></svg>";
   for (const file of ["gone.html", "icon.svg"]) {
     const found = fails(script, file);
-    assert.ok(found.includes("unmade") && found.includes("unwritten"), `${file}: ${found}`);
+    assert.ok(found.includes("unwritten") && found.includes("unscripted"), `${file}: ${found}`);
   }
 });
 
@@ -274,9 +280,32 @@ test("reads markup's scripts only as the site's build writes them, and refuses a
     ["<script>x=1/*<g>*/</script>", "index.html"], ["<script>x=1/*<?x?>*/</script>", "index.html"],
     ["<script>x=1/*</g>*/</script>", "index.html"], ["<script>x=1/*<!x>*/</script>", "index.html"],
     ["<script>x=1/*<Z>*/</script>", "index.html"],
+    // Review 6078zf: the browser keeps a tag's first `type` and drops the second, so this one runs
+    // as a script the check took for JSON. Each attribute is taken once, and `type` only as the
+    // JSON-LD's.
+    [`<script type="text/javascript" type="application/ld+json">${join}</script>`, "x.html"],
+    [`<script type="application/ld+json" type="text/javascript">${join}</script>`, "x.html"],
+    [`<script type="application/ld+json" type="application/ld+json">${join}</script>`, "x.html"],
+    [`<script async="" async="">${join}</script>`, "x.html"],
+    [`<script type="text/javascript">${join}</script>`, "x.html"],
+    [`<script type="module">${join}</script>`, "x.html"],
+    [`<script type="application/json">${join}</script>`, "x.html"],
+    // A source only of the site's own, and attributes parted only by HTML's whitespace.
+    ['<script src="https://cdn.example/x.js"></script>', "x.html"],
+    ['<script src="//cdn.example/x.js"></script>', "x.html"],
+    ['<script src="/\\cdn.example/x.js"></script>', "x.html"],
+    ['<script src="/x.js"></script>', "x.html"],
+    ['<script src="/_next/static/../../x.txt"></script>', "x.html"],
+    ['<script src="/_next/static/chunks/../x.js"></script>', "x.html"],
+    ['<script src="/_next/static/css/a.css"></script>', "x.html"],
+    ['<script src="/_next/static/chunks/a.js.map"></script>', "x.html"],
+    [`<script\u000bid="a">${join}</script>`, "x.html"],
+    [`<script\u00a0id="a">${join}</script>`, "x.html"],
   ]) {
     assert.ok(fails(code, file).includes("unscripted"), `${file}: ${code}`);
   }
+  // A script read as a script, whatever its other attributes say.
+  assert.deepEqual(fails(`<script id="json">${join}</script>`), ["built"]);
   // A script inside an <svg> in a page is read as any other: it runs its raw text there too.
   assert.deepEqual(fails(`<svg><g><script>${join}</script></g></svg>`), ["built"]);
   assert.deepEqual(fails(`<svg><!--</svg>--><script>location="${SAMPLE}"</script></svg>`), []);
@@ -289,6 +318,7 @@ test("reads markup's scripts only as the site's build writes them, and refuses a
     '<script>self.__next_f.push([1,"x"])</script>',
     '<svg><path d="M0"/></svg><script>x=1</script>', '<svg/><script>x=1</script>',
     "<svg><g><script>x=1</script></g></svg>", "<script>x=a< b||a<1||a<=b||a<_</script>",
+    '<script\tsrc="/_next/static/chunks/a.js"\nasync=""></script>',
     "<p>the scripts and <b>prescript</b> words</p>",
   ]) {
     assert.deepEqual(fails(code), [], code);
@@ -404,10 +434,32 @@ test("finds the repository, GitHub or a tree route however the browser may spell
                       "tree", "x.blob", "edit-x/y", "GitHub", "/treehouse/x", "tinyassets.io"]) {
     assert.deepEqual(fails(`<p>${text}</p>`), [], text);
   }
-  assert.deepEqual(spellings("A&amp;\\u0042%43\t\uff24"), ["a&\\u0042cd", "a&bcd"]);
-  // Both orders: references then escapes (an SVG script's parser), and escapes then references.
-  assert.deepEqual(spellings("&#92;u0041"), ["\\u0041", "a"]);
-  assert.deepEqual(spellings("\\u0026quot;"), ["\\u0026quot;", '"']);
+  assert.deepEqual(spellings("A&amp;\\u0042%43\t\uff24"), ["a&\\u0042cd", "a&bcd", "a&u0042cd"]);
+  // References are read once, after escapes, as markup's are: none makes an escape.
+  assert.deepEqual(spellings("&#92;u0041"), ["\\u0041"]);
+  // Every escape a script's string reads: any character, a line continuation and the controls.
+  assert.ok(spellings("git\\hub.co\\m").includes("github.com"));
+  assert.ok(spellings("git\\\nhub.com").includes("github.com"));
+  assert.ok(spellings("git\\\u2028hub.com").includes("github.com"));
+  // CSS reads `\0`, `\b` and `\f` as hex: U+FFFD, U+000B and U+000F.
+  assert.deepEqual(spellings("\\0\\b\\f\\v"), ["\\0\\b\\f\\v", "\0\b\f\v", "\ufffd\u000b\u000fv"]);
+  // And CSS's: up to six hex digits and one space after, and a continuation at a form feed.
+  assert.ok(spellings("\\67 it\\000068 ub.com").includes("github.com"));
+  assert.ok(spellings("git\\\fhub.com").includes("github.com"));
+  // A code point past the last is U+FFFD, not a failure to read.
+  assert.deepEqual(spellings("\\u{110000}&#1114112;"), ["\\u{110000}\ufffd", "\ufffd\ufffd",
+                                                          "u{110000}\ufffd"]);
+  // Each way a script spells a link, in a bundle and a page's script, and a stylesheet's.
+  const gone = "https://git\\hub.com/Tiny\\Assets/Tiny\\Assets/tre\\e/main/gone";
+  const continued = "https://git\\\nhub.com/Tiny\\\nAssets/Tiny\\\nAssets/tre\\\ne/main/gone";
+  for (const link of [gone, continued]) {
+    assert.ok(fails(`location="${link}"`, BUNDLE).includes("unmade"), link);
+    assert.ok(fails(`<script>location="${link}"</script>`).includes("unmade"), link);
+  }
+  const css = 'a{background:url("https://git\\68 ub.com/Tiny\\41 ssets/Tiny\\41 ssets/' +
+    '\\74 ree/main/gone")}';
+  assert.ok(fails(css, "_next/static/css/a.css").includes("unmade"));
+  assert.ok(fails(`<p style='${css}'>x</p>`).includes("unmade"));
 });
 
 test("fails a script's literal naming the repository when the script joins more after it", () => {
@@ -425,6 +477,13 @@ test("fails a script's literal naming the repository when the script joins more 
     '"/tree/main/openspec".concat()+tail', '(x+="/tree/main/openspec")+tail',
     '"https://github.com/"+"Tiny"+"Assets/tree/main/x"', `"github.com/${REPO}"+tail`,
     '"/Tree/main/openspec"+tail',
+    // `await` and an assignment pass the value on; a property read may build on it.
+    '(await "/tree/main/openspec")+tail', '(a="/tree/main/openspec")+tail',
+    '(a||="/tree/main/openspec")+tail', '(a??="/tree/main/openspec").concat(tail)',
+    '(a&&="/tree/main/openspec")+tail', '"/tree/main/openspec".replace(/$/,tail)',
+    '"/tree/main/openspec"[k](tail)', '"/tree/main/openspec".padEnd(40,tail)',
+    // A module reads `await` LF `(…)` as the operator, a classic script as a call.
+    'r=await\n("/tree/main/openspec")+tail',
   ];
   for (const piece of joined) {
     assert.ok(fails(piece, BUNDLE).includes("built"), piece);
@@ -436,7 +495,9 @@ test("fails a script's literal naming the repository when the script joins more 
                        `[].concat([a,"${URL}/blob/main/docs/x",x])`, '`${"/tree/main/openspec"}`',
                        `p=JSON.parse('{"repo":"${URL}"}'),q=1`, '"".concat(d,"/").concat(e.path)',
                        '[d,"tree","main",tail].join("/")', 'x="see "+y',
-                       '[d,"/tree/main/openspec",tail].join("")']) {
+                       '[d,"/tree/main/openspec",tail].join("")', 'a="/tree/main/openspec"',
+                       '(a="/tree/main/openspec",0)+tail', 'x=(a==="/tree/main/openspec")+tail',
+                       'b[a="/tree/main/openspec"]', 'x=a+=await "/tree/main/openspec"']) {
     assert.deepEqual(fails(piece, BUNDLE), [], piece);
   }
   assert.deepEqual(fails('<script>x="".concat(d,"/tree/main/openspec")+tail</script>'),
@@ -457,6 +518,38 @@ test("fails loudly on a script that does not parse, and on an export with no lin
   assert.throws(() => problems([[BUNDLE, `x=("${URL}"`]], allowed, REPO),
                 /_next\/static\/chunks\/a\.js:1:\d+: the script does not parse/);
   assert.throws(() => problems([["index.html", "no link"]], allowed, REPO), /no file links/);
+  // `<!--` as code opens a comment in a browser and is `<`, `!`, `--` to TypeScript, so the
+  // browser joins what TypeScript reads as a comparison.
+  assert.throws(() => fails(`location="${SAMPLE}"<!--x\n+"/gone.md"`, BUNDLE),
+                /_next\/static\/chunks\/a\.js:1:\d+: the script holds <!--/);
+  assert.throws(() => fails(`x=a<!--b`, BUNDLE), /holds <!--/);
+  assert.deepEqual(fails('x=a< !--b,y="<!--",z=/<!--/,w=a<<!--b', BUNDLE), []);
+});
+
+test("reads each file as UTF-8, and fails one a browser reads otherwise", () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+  assert.equal(textOf("icon.svg", Buffer.from(svg)), svg);
+  const sitemap = '<?xml version="1.0" encoding="UTF-8"?><urlset/>';
+  assert.equal(textOf("sitemap.xml", Buffer.from(sitemap)), sitemap);
+  assert.equal(textOf("a.js", Buffer.from("\ufeffx=1")), "\ufeffx=1");
+  for (const [file, bytes] of [
+    ["index.html", Buffer.from("\ufeff<p>x</p>", "utf16le")],
+    ["a.js", Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from("x=1", "latin1")])],
+    ["icon.svg", Buffer.from('<?xml version="1.0" encoding="ISO-2022-JP"?><svg/>')],
+    ["sitemap.xml", Buffer.from("<?xml version='1.0' encoding='windows-1252'?><urlset/>")],
+  ]) {
+    assert.throws(() => textOf(file, bytes), /reads it in an encoding other than UTF-8/, file);
+  }
+  // A kind the check does not read as a browser does: an XHTML page is markup.
+  for (const file of ["a.xhtml", "a.htm", "a.xsl"]) {
+    assert.throws(() => textOf(file, Buffer.from("<p>x</p>")), /does not read a \.\w+ file/, file);
+  }
+  for (const file of ["CNAME", "favicon.ico", "manifest.webmanifest", "a.css", "a.txt"]) {
+    assert.equal(textOf(file, Buffer.from("x")), "x", file);
+  }
+  // A plain file's text that looks like a declaration is not one: the host names its UTF-8.
+  const declared = '<?xml version="1.0" encoding="ISO-8859-1"?>';
+  assert.equal(textOf("a.txt", Buffer.from(declared)), declared);
 });
 
 test("names each file's problem", () => {

@@ -11,7 +11,8 @@
  * repository once in every spelling. A link's part after the URL is allowed too, as a bundle
  * holds it apart (`"".concat(d, "/tree/main/x")`).
  *
- * The export: every file is its raw text. An allowed string counts only where it stands exactly
+ * The export: every file is its raw text, as a browser decodes it (`textOf`: a kind the check
+ * reads, in UTF-8). An allowed string counts only where it stands exactly
  * between a pair that ends it in any context (`PAIRS`): a quote with the same run of backslashes
  * before it on both sides; a tag's `>` and `<`; and in a plain text file, a line's start or a
  * space and a line feed, a space or the file's end. Each opener stands right before the string,
@@ -19,13 +20,14 @@
  * left must not name the repository, a GitHub host or a route that names a path in any of the
  * spellings the check reads (`spellings`): it fails as a string the builder did not make. So the
  * check reads no URL: it knows the builder's strings and refuses any other. A script's literal
- * naming one that the script joins more onto (`joinedAfter`) fails as built in the browser, and a
- * script that does not parse fails. In markup, a character reference other than the five React
- * writes (`UNREAD`) fails, as does a script in any form but those the site's build writes
- * (`SCRIPT`: in a page, with Next's attributes, its body opening no reference, tag or comment:
- * `OPENER`), and markup that runs, rebases or embeds a link (`MOVES`: a `<base>`, `xml:base`, an
- * `on…` handler, a `javascript:` or a `data:` URL), as the export has none. What stays outside
- * the rule: `site-spec-links.md` decision 3's "Where the rule ends".
+ * naming one that the script joins more onto (`joinedAfter`, as a classic script and as a
+ * module) fails as built in the browser, and a script that does not parse, or holds `<!--` as
+ * code, fails. In markup, a character reference other than the five React writes (`UNREAD`)
+ * fails, as does a script in any form but those the site's build writes (`SCRIPT`: in a page,
+ * with Next's attributes each once, its body opening no reference, tag or comment: `OPENER`),
+ * and markup that runs, rebases or embeds a link (`MOVES`: a `<base>`, `xml:base`, an `on…`
+ * handler, `srcdoc`, an XML stylesheet, a `javascript:` or a `data:` URL), as the export has
+ * none. What stays outside the rule: `site-spec-links.md` decision 3's "Where the rule ends".
  *
  *   npm run check:links    (after `npm run build`)
  */
@@ -84,15 +86,18 @@ const UNMADE = "it names the repository, GitHub or a tree route outside lib/site
 const MARKUP = [".html", ".svg", ".xml"];
 /**
  * Markup that runs, rebases or embeds its links: a `<base>` element, `xml:base`, an event
- * handler's attribute (`on` and letters, then `=`, with no letter, digit, `_` or `-` before), a
- * `javascript:` URL or a `data:` URL (a whole document, in any type and encoding), looked for in
- * the text and its spellings, which are lowercased. The export's markup has none, so each fails
- * outright rather than being read.
+ * handler's attribute (`on` and letters, then `=`, with no letter, digit, `_` or `-` before), an
+ * `<iframe>`'s `srcdoc` (a whole document, whose references the browser decodes twice), an XML
+ * stylesheet (`<?xml-stylesheet`, which transforms the document), a `javascript:` URL or a
+ * `data:` URL (a whole document, in any type and encoding), looked for in the text and its
+ * spellings, which are lowercased. The export's markup has none, so each fails outright rather
+ * than being read.
  */
-const MOVES = /<base(?![\w-])|xml:base|(?<![\w-])on[a-z]+\s*=|javascript:|data:/g;
+const MOVES = new RegExp(String.raw`<base(?![\w-])|xml:base|(?<![\w-])(?:on[a-z]+|srcdoc)\s*=|` +
+  String.raw`<\?xml-stylesheet|javascript:|data:`, "g");
 /** What the check makes of markup that runs, rebases or embeds its links. */
 const MOVED = "it runs, rebases or embeds a link in markup (a <base>, xml:base, an on… " +
-  "handler, javascript: or data:), which the check does not read";
+  "handler, srcdoc, an XML stylesheet, javascript: or data:), which the check does not read";
 /** What the check makes of a script's literal that the script joins more onto. */
 const BUILT = "it goes on with a part built in the browser";
 
@@ -199,17 +204,34 @@ const WRITTEN = ["amp", "lt", "gt", "quot", "#x27"];
  */
 const UNREAD = new RegExp(`&(?!(?:${WRITTEN.join("|")});)`, "g");
 /**
- * The attributes the site's build writes on a script in a page: Next's `src`, `async`, `id` and
- * `noModule`, and `type` on `layout.tsx`'s JSON-LD.
+ * The attributes the site's build writes on a script in a page, each with the values it may
+ * hold: Next's `src`, a `.js` file of its own under `/_next/static/` with no dot segment (so no
+ * other script is fetched, and no stylesheet or payload runs as one: the host sends no
+ * `nosniff`), `async`, `id` and `noModule`, and `type` only as `layout.tsx`'s JSON-LD writes it
+ * (so no type is read two ways: that script is data, and every other is read as a script).
  */
-const SCRIPT_ATTRIBUTES = ["src", "async", "id", "noModule", "type"];
+const SCRIPT_ATTRIBUTES = { src: String.raw`/_next/static/(?:[\w-]+/)*[\w-]+\.js`,
+                            async: '[^"<>&]*', id: '[^"<>&]*', noModule: '[^"<>&]*',
+                            type: String.raw`application/ld\+json` };
+/** HTML's whitespace, which alone parts a tag's attributes. */
+const SPACE = "[\t\n\f\r ]";
+/** A script tag's attribute, and its name. */
+const ATTRIBUTE = new RegExp(String.raw`${SPACE}([\w-]+)="[^"]*"`, "g");
 /**
  * A script as the site's build writes it in a page, the only form a script in markup may take:
- * `<script`, then any of `SCRIPT_ATTRIBUTES`, each with a double-quoted value holding no `"`, `<`,
- * `>` or `&`, then `>`, a body, and the first `</script>`, exactly so.
+ * `<script`, then `SCRIPT_ATTRIBUTES`, each double-quoted with a value it may hold (`markupScripts`
+ * takes each attribute once), then `>`, a body, and the first `</script>`, exactly so.
  */
-const SCRIPT = new RegExp(String.raw`<script((?:\s(?:${SCRIPT_ATTRIBUTES.join("|")})="[^"<>&]*")*)>`
-  + String.raw`([\s\S]*?)<\/script>`, "g");
+const SCRIPT = new RegExp(String.raw`<script((?:${SPACE}(?:${Object.entries(SCRIPT_ATTRIBUTES)
+  .map(([name, value]) => `${name}="${value}"`).join("|")}))*)>([\s\S]*?)<\/script>`, "g");
+/** A script's attributes' names, lowercased as the browser reads them. */
+const namesOf = (attributes) => [...attributes.matchAll(ATTRIBUTE)]
+  .map(([, name]) => name.toLowerCase());
+/**
+ * Whether a script's attributes name one twice. The browser keeps the first and drops the rest,
+ * so each is taken once and read only one way.
+ */
+const repeats = (attributes) => new Set(namesOf(attributes)).size < namesOf(attributes).length;
 /** A script's tag in markup, open or close, with any prefix and in any case. */
 const SCRIPT_TAG = /<\/?[\w.-]*:?script(?![\w-])/gi;
 /**
@@ -220,7 +242,7 @@ const SCRIPT_TAG = /<\/?[\w.-]*:?script(?![\w-])/gi;
 const OPENER = /&|<[!/?A-Za-z]/;
 /** What the check makes of a script in markup that the site's build does not write. */
 const UNSCRIPTED = "it writes a script the site's build does not (only <script>, with Next's " +
-  "attributes, in a page, its body holding no & and no < before !, /, ? or a letter)";
+  "attributes each once, in a page, its body holding no & and no < before !, /, ? or a letter)";
 /** What the check makes of a reference React does not write. */
 const UNWRITTEN = "it writes a character reference React does not (only &amp; &lt; &gt; &quot; " +
   "and &#x27; may stand in markup)";
@@ -230,14 +252,28 @@ const UNWRITTEN = "it writes a character reference React does not (only &amp; &l
  */
 const ENTITY = /&(?:#(\d+)|#x([\da-fA-F]+)|(amp|lt|gt|quot|apos));/g;
 const NAMED = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+/** The character a code point names, or U+FFFD past the last, as a browser reads it. */
+const character = (point) => (point <= 0x10ffff ? String.fromCodePoint(point) : "\ufffd");
 const entity = (_, decimal, hex, name) => (name ? NAMED[name]
-  : String.fromCodePoint(decimal ? Number(decimal) : Number.parseInt(hex, 16)));
-/** A script's or JSON's escape: of a code point, a line feed, tab or CR, or a mark. */
-const ESCAPE = /\\(?:u\{([\da-f]+)\}|u([\da-f]{4})|x([\da-f]{2})|([ntr])|([\\/"'`]))/gi;
-const CONTROLS = { n: "\n", t: "\t", r: "\r" };
-const escape = (_, braced, unicode, hex, control, mark) => mark
-  ?? (control ? CONTROLS[control.toLowerCase()]
-    : String.fromCodePoint(Number.parseInt(braced ?? unicode ?? hex, 16)));
+  : character(decimal ? Number(decimal) : Number.parseInt(hex, 16)));
+/**
+ * A script's or JSON's escape, every one a string may hold, read as the script reads it: of a
+ * code point, one of the six controls or NUL, a line continuation (nothing), or any other
+ * character, which is that character (`\h` is `h`). A legacy octal escape does not parse.
+ */
+const ESCAPE = new RegExp(String.raw`\\(?:u\{([\da-fA-F]+)\}|u([\da-fA-F]{4})|x([\da-fA-F]{2})|` +
+  String.raw`([0bfnrtv])|(\r\n|[\n\r\u2028\u2029])|([\s\S]))`, "g");
+const CONTROLS = { 0: "\0", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v" };
+const escape = (_, braced, unicode, hex, control, continued, other) => other
+  ?? (continued !== undefined ? "" : control ? CONTROLS[control]
+    : character(Number.parseInt(braced ?? unicode ?? hex, 16)));
+/**
+ * CSS's escape, which a stylesheet reads (`\67 ` is `g`), unlike a script's: of up to six hex
+ * digits and one whitespace after, a line continuation, or any other character.
+ */
+const CSS_ESCAPE = /\\(?:([\da-fA-F]{1,6})(?:\r\n|[ \t\n\r\f])?|(\r\n|[\n\r\f])|([\s\S]))/g;
+const cssEscape = (_, hex, continued, other) => other
+  ?? (continued !== undefined ? "" : character(Number.parseInt(hex, 16) || 0xfffd));
 /** `text` with its `%xx` decoded, or as it is where they do not decode. */
 function decoded(text) {
   try {
@@ -248,18 +284,19 @@ function decoded(text) {
 }
 /**
  * `text` as the check reads a name, host or route in it. It starts from the text and from the
- * text with `ENTITY`'s references decoded, as an SVG script's parser decodes them before the
- * script reads its escapes. From each, once for each depth of script and JSON escapes it holds
- * (none decoded, one level, an escape escaped decoded twice, and on while any is left), since a
- * text may be read at any of them: each with `ENTITY`'s references decoded, tabs, CRs and LFs
- * dropped (the URL standard drops them anywhere), `%xx` decoded, NFKC-normalized, the
- * default-ignorable characters UTS 46 maps to nothing dropped, the ideographic full stops it maps
- * to `.` made dots, and lowercased. These are the spellings the check reads, not every one a
- * browser may: what markup could encode otherwise fails (`UNREAD`, `MOVES`).
+ * text with CSS's escapes decoded, as a stylesheet reads it. From each, once for each depth of
+ * script and JSON escapes it holds (none decoded, one level, an escape escaped decoded twice, and
+ * on while any is left), since a text may be read at any of them: each with `ENTITY`'s references
+ * decoded once and last (what reads references before escapes, a handler, or twice, an `srcdoc`,
+ * fails `MOVES`), tabs, CRs and LFs dropped (the URL standard drops them anywhere), `%xx` decoded,
+ * NFKC-normalized, the default-ignorable characters UTS 46 maps to nothing dropped, the
+ * ideographic full stops it maps to `.` made dots, and lowercased. These are the spellings the
+ * check reads, not every one a browser may: what markup could encode otherwise fails (`UNREAD`,
+ * `MOVES`).
  */
 export function spellings(text) {
   const depths = new Set();
-  for (const start of [text, text.replace(ENTITY, entity)]) {
+  for (const start of [text, text.replace(CSS_ESCAPE, cssEscape)]) {
     for (let each = start; !depths.has(each); each = each.replace(ESCAPE, escape)) {
       depths.add(each);
     }
@@ -276,6 +313,10 @@ const JOINS = new Set([SyntaxKind.PlusToken, SyntaxKind.PlusEqualsToken]);
 /** The operators whose value is one of their operands, which they pass on. */
 const PASSES = new Set([SyntaxKind.BarBarToken, SyntaxKind.AmpersandAmpersandToken,
                         SyntaxKind.QuestionQuestionToken]);
+/** The assignments whose value is their right operand, when they assign it. */
+const ASSIGNS = new Set([SyntaxKind.EqualsToken, SyntaxKind.BarBarEqualsToken,
+                         SyntaxKind.AmpersandAmpersandEqualsToken,
+                         SyntaxKind.QuestionQuestionEqualsToken]);
 /** Whether `node` is the callee of a `.concat(` call: `x.concat` or `x?.concat`. */
 const isConcat = (node) => ts.isPropertyAccessExpression(node) && node.name.text === "concat";
 
@@ -283,14 +324,15 @@ const isConcat = (node) => ts.isPropertyAccessExpression(node) && node.name.text
  * Whether a script joins more after the text of `literal`: a string literal, a template with no
  * substitution, or a template's head, middle or tail. A head or middle is followed by its `${`.
  * Otherwise the literal's value (a tail's template's) is followed up through what passes it on:
- * parentheses, a `?:` branch, an operand of `||`, `&&` or `??`, and the comma's last operand.
- * More is joined after it when it is the left operand of `+` or `+=`, the object of a `.concat(`
- * call with arguments, a `.concat(` argument other than the last, or a template's substitution
- * with text or another substitution after it. As the right operand of `+` or `+=`, the last
- * argument of `.concat(`, the object of a `.concat()` with none, or a template's last
- * substitution, the join's own value is followed in turn. Any other parent takes the value as
- * it is (a call's argument, an array's element, a property's value, a variable's), so the text
- * is whole.
+ * parentheses, `await`, a `?:` branch, an operand of `||`, `&&` or `??`, the comma's last operand
+ * and an assignment's right operand (`=`, `||=`, `&&=`, `??=`). More is joined after it when it
+ * is the left operand of `+` or `+=`, the object of a `.concat(` call with arguments, a
+ * `.concat(` argument other than the last, a template's substitution with text or another
+ * substitution after it, or the object of any other property read (`"…".replace(…)`, which may
+ * build on it). As the right operand of `+` or `+=`, the last argument of `.concat(`, the object
+ * of a `.concat()` with none, or a template's last substitution, the join's own value is followed
+ * in turn. Any other parent takes the value as it is (a call's argument, an array's element, a
+ * property's value, a variable's), so the text is whole.
  */
 export function joinedAfter(literal) {
   if (ts.isTemplateHead(literal) || ts.isTemplateMiddle(literal)) {
@@ -298,7 +340,7 @@ export function joinedAfter(literal) {
   }
   let node = ts.isTemplateTail(literal) ? literal.parent.parent : literal;
   for (let up = node.parent; up !== undefined; node = up, up = up.parent) {
-    if (ts.isParenthesizedExpression(up)
+    if (ts.isParenthesizedExpression(up) || ts.isAwaitExpression(up)
         || (ts.isConditionalExpression(up) && up.condition !== node)) {
       continue;
     }
@@ -308,7 +350,7 @@ export function joinedAfter(literal) {
         return true;
       }
       if (JOINS.has(operator) || PASSES.has(operator)
-          || (operator === SyntaxKind.CommaToken && up.right === node)) {
+          || ((operator === SyntaxKind.CommaToken || ASSIGNS.has(operator)) && up.right === node)) {
         continue;
       }
       return false;
@@ -320,6 +362,10 @@ export function joinedAfter(literal) {
       }
       up = up.parent;
       continue;
+    }
+    if ((ts.isPropertyAccessExpression(up) || ts.isElementAccessExpression(up))
+        && up.expression === node) {
+      return true;
     }
     if (ts.isCallExpression(up) && isConcat(up.expression) && up.arguments.includes(node)) {
       if (up.arguments.at(-1) !== node) {
@@ -340,20 +386,54 @@ export function joinedAfter(literal) {
 }
 
 /**
- * A script's string literals and template texts, parsed by the site's own TypeScript. It fails
- * loudly on a script that does not parse, which the check could not read.
+ * Where a script holds `<!--` as code, if it does: the one place TypeScript and a browser read a
+ * script that parses differently. A classic script's `<!--` opens a comment to the line's end
+ * (Annex B), which TypeScript reads as `<`, `!` and `--` (`"…"<!--x` LF `+"/x"` joins in the
+ * browser alone). Its other comment, `-->` at a line's start, never parses in TypeScript.
+ */
+function htmlComment(source) {
+  let found;
+  const visit = (node) => {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.LessThanToken
+        && source.text.startsWith("!--", node.operatorToken.end)) {
+      found ??= node.operatorToken.getStart();
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+/**
+ * A script's string literals and template texts, parsed by the site's own TypeScript both ways a
+ * browser may run it: as a classic script and as a module (`import()` runs any file as one), which
+ * read `await` apart (a call, or an operator). It fails loudly on a script that does not parse as
+ * a classic one, which the check could not read, and on one holding `<!--` as code
+ * (`htmlComment`), which a browser reads otherwise.
  */
 function literalsOf(code, file) {
   const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const module = ts.createSourceFile(file, code, {
+    languageVersion: ts.ScriptTarget.Latest, impliedNodeFormat: ts.ModuleKind.ESNext,
+    setExternalModuleIndicator: (each) => { each.externalModuleIndicator = true; },
+  }, true, ts.ScriptKind.JS);
   const host = ts.createCompilerHost({});
   host.getSourceFile = (name) => (name === file ? source : undefined);
   const program = ts.createProgram({ rootNames: [file], host,
                                      options: { allowJs: true, noLib: true, noResolve: true } });
   const [error] = program.getSyntacticDiagnostics(source);
+  const at = (start) => {
+    const { line, character: column } = source.getLineAndCharacterOfPosition(start);
+    return `${file}:${line + 1}:${column + 1}`;
+  };
   if (error !== undefined) {
-    const { line, character } = source.getLineAndCharacterOfPosition(error.start ?? 0);
-    throw new Error(`${file}:${line + 1}:${character + 1}: the script does not parse: ` +
+    throw new Error(`${at(error.start ?? 0)}: the script does not parse: ` +
                     ts.flattenDiagnosticMessageText(error.messageText, " "));
+  }
+  const opened = htmlComment(source);
+  if (opened !== undefined) {
+    throw new Error(`${at(opened)}: the script holds <!--, which a browser reads as a comment ` +
+                    "to the line's end and TypeScript as <, ! and --");
   }
   const texts = [];
   const visit = (node) => {
@@ -364,6 +444,7 @@ function literalsOf(code, file) {
     ts.forEachChild(node, visit);
   };
   visit(source);
+  visit(module);
   return texts;
 }
 
@@ -381,7 +462,7 @@ function markupScripts(file, code) {
   let rest = code;
   if (page) {
     rest = code.replace(SCRIPT, (whole, attributes, body, at) => {
-      if (OPENER.test(body)) {
+      if (OPENER.test(body) || repeats(attributes)) {
         unread.push(code.slice(at, at + 40));
       } else {
         scripts.push([attributes, body]);
@@ -397,7 +478,10 @@ function markupScripts(file, code) {
   return { scripts, unread };
 }
 
-/** A file's scripts: a bundle (`.js`, `.mjs`) whole, and markup's (`markupScripts`) but JSON. */
+/**
+ * A file's scripts: a bundle (`.js`, `.mjs`) whole, and markup's (`markupScripts`) but the one
+ * with a `type`, which `SCRIPT` holds to the JSON-LD's: data, not a script.
+ */
 function scriptsOf(file, code) {
   if ([".js", ".mjs"].includes(extname(file))) {
     return [[code, file]];
@@ -406,7 +490,7 @@ function scriptsOf(file, code) {
     return [];
   }
   return markupScripts(file, code).scripts
-    .filter(([attributes]) => !/\btype="[^"]*json/.test(attributes))
+    .filter(([attributes]) => !namesOf(attributes).includes("type"))
     .map(([, body], at) => [body, `${file} script ${at + 1}`]);
 }
 
@@ -501,6 +585,32 @@ export function indexHolds(root) {
   return (path) => held.has(path);
 }
 
+/**
+ * The kinds of file the export holds, each of which the check reads as a browser reads it:
+ * markup, scripts, stylesheets, text and payloads, the web manifest's JSON, images, and files
+ * with no extension, which the host serves to be saved, not shown.
+ */
+const KINDS = [...MARKUP, ".js", ".mjs", ".css", ".txt", ".webmanifest", ".png", ".ico", ""];
+/**
+ * A file's text as a browser reads it, which fails for a file a browser could read otherwise: one
+ * of a kind outside `KINDS` (an `.xhtml` page would be markup the check reads as prose), one with
+ * a UTF-16 byte order mark, which overrides the UTF-8 the host names for every text it serves but
+ * SVG and XML, and markup that names another encoding itself (`<?xml … encoding=`).
+ */
+export function textOf(file, bytes) {
+  const text = bytes.toString("utf8");
+  const declared = /^\uFEFF?<\?xml[^>]*?\sencoding\s*=\s*["']([^"']*)/.exec(text)?.[1];
+  if (!KINDS.includes(extname(file))) {
+    throw new Error(`${file}: the check does not read a ${extname(file)} file as a browser does`);
+  }
+  if ((bytes[0] === 0xfe && bytes[1] === 0xff) || (bytes[0] === 0xff && bytes[1] === 0xfe)
+      || (MARKUP.includes(extname(file)) && declared !== undefined
+          && declared.toLowerCase() !== "utf-8")) {
+    throw new Error(`${file}: a browser reads it in an encoding other than UTF-8`);
+  }
+  return text;
+}
+
 function filesBelow(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
@@ -520,7 +630,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
                                                                        encoding: "utf8" }).trim();
   const strings = builderStrings(join(siteRoot, "lib"));
   const { allowed, found } = allowedOf(strings, url, indexHolds(root));
-  const files = filesBelow(out).map((file) => [relative(out, file), readFileSync(file, "utf8")]);
+  const files = filesBelow(out).map((file) => [relative(out, file),
+                                                textOf(file, readFileSync(file))]);
   found.push(...problems(files, allowed, repository));
   if (found.length > 0) {
     process.stderr.write(`${found.join("\n")}\n`);
