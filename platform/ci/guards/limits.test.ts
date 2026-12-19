@@ -673,6 +673,28 @@ const wraps = (parent: ts.Node, child: ts.Node): boolean => ts.isExpression(pare
   && ts.isExpression(child) && parent !== child && bare(parent) === bare(child);
 
 /**
+ * Whether the clamp `call`'s result is stored where one of its arguments reads it from: a
+ * running extreme (`o.size = Math.max(o.size, n)`, `m.set(k, Math.max(m.get(k) ?? 0, n))`), a
+ * value changed from its own value, which decision 4 of `limits-guard-bounds.md` reads as an
+ * accumulator: no bound, whatever the other argument (`file-search.ts`' best weight a word).
+ */
+function running(call: ts.CallExpression): boolean {
+  let at: ts.Node = call;
+  while (wraps(at.parent, at)) {
+    at = at.parent;
+  }
+  const up = at.parent;
+  const stored = ts.isBinaryExpression(up) && up.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      && up.right === at ? bare(up.left).getText()
+    : ts.isCallExpression(up) && ts.isPropertyAccessExpression(up.expression)
+      && up.expression.name.text === "set" && up.arguments[1] === at
+      ? `${up.expression.expression.getText()}.get(${up.arguments[0]!.getText()})` : null;
+  const reads = (each: ts.Node): boolean => bare(each as ts.Expression).getText() === stored
+    || carried(bare(each as ts.Expression)).some(reads);
+  return stored !== null && call.arguments.some(reads);
+}
+
+/**
  * The node that holds the record `node` stands in, climbed through the records, fields and
  * wrappers around it: `caps`' declaration for `[128]`'s element, `Top.R`'s for
  * `{ most: 77 }`'s field.
@@ -784,8 +806,9 @@ function nameOf(at: ts.SignatureDeclaration): string {
  * against. The net reads backwards from each place a value bounds (`limits-literals-guard.md`,
  * its research of review 6140f): an order (`<`, `<=`, `>`, `>=`) with a measure (a `.length`,
  * `.size` or `.byteLength`, a call's result, or a constant holding one) on its other side; a
- * cut's end (`.slice(0, 80)`); a clamp (`Math.min`); and a range quantifier a template or a
- * `+` joins a value into (`{1,${max}}`). Each operand there is read down (`value`): through
+ * cut's end (`.slice(0, 80)`); a clamp (`Math.min`) of a measure, never a running extreme
+ * (`running`); and a range quantifier a template or a `+` joins a value into (`{1,${max}}`).
+ * Each operand there is read down (`value`): through
  * what carries it (`carries`), and from a name or a field to its declaration, as the checker
  * resolves it (imports followed), wherever the declaration sits: a holder's initializer, a
  * parameter's default and each call's argument to it (`printable(v, 128)`), a destructured
@@ -1108,17 +1131,29 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     }
   };
   /**
-   * Read what `at` returns, as an operator's operands are read: an arrow's expression body, or
-   * each `return`'s value in its body (none of a function nested in it), each counted only
-   * where every other is spelled in figures (`figured`). A function returning a measure too
-   * computes one (`valueBytes`' 4 for `null` beside `String(value).length`): no cap.
+   * Read what `at` returns: an arrow's expression body, or each `return`'s value in its body
+   * (none of a function nested in it), a returned condition's branches each its own. These are
+   * alternatives, as a condition's branches are, so each is read whole, not as an operand; but
+   * a function returning a measure in any of them computes one, as a call's result is a
+   * measure (`measure`), so each is counted only where no other is a measure: `valueBytes`'
+   * 4 for `null` beside `String(value).length` is no cap, `limit`'s 8 beside `MOST` is one,
+   * spelled `if (wide) { return MOST; } return 8;` or `return wide ? MOST : 8;`.
    */
   const returns = (at: ts.SignatureDeclaration, counted: boolean): void => {
     const body = (at as ts.FunctionLikeDeclaration).body;
-    const returned: ts.Node[] = [];
+    const returned: ts.Expression[] = [];
+    const branches = (each: ts.Expression): void => {
+      const at = bare(each);
+      if (ts.isConditionalExpression(at)) {
+        branches(at.whenTrue);
+        branches(at.whenFalse);
+      } else {
+        returned.push(each);
+      }
+    };
     const visit = (node: ts.Node): void => {
       if (ts.isReturnStatement(node) && node.expression !== undefined) {
-        returned.push(node.expression);
+        branches(node.expression);
       } else if (!ts.isFunctionLike(node) && !ts.isClassLike(node)) {
         ts.forEachChild(node, visit);
       }
@@ -1126,10 +1161,10 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     if (body !== undefined && ts.isBlock(body)) {
       ts.forEachChild(body, visit);
     } else if (body !== undefined) {
-      returned.push(body);
+      branches(body as ts.Expression);
     }
     for (const each of returned) {
-      value(each, counted && returned.every((other) => other === each || figured(other)));
+      value(each, counted && !returned.some((other) => other !== each && measure(other)));
     }
   };
   /**
@@ -1339,7 +1374,10 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
           value(cut, true);
         }
         if (CLAMPS.has(callee.getText())) {
-          argumentsOf(node).forEach((each) => value(each, true));
+          const clamped = argumentsOf(node);
+          const extreme = running(node as ts.CallExpression);
+          clamped.forEach((each) => value(each, !extreme && clamped.some((other) =>
+            other !== each && measure(other))));
         }
       }
       if (ts.isExpression(node) && ((ts.isTemplateSpan(node.parent)
@@ -2205,7 +2243,8 @@ describe("the limits guard", () => {
      "clamp, a quantifier's range, and a default or an argument of a parameter its function " +
      "bounds by, through the calls it passes it to, and a value a name or a field holds below a " +
      "module's top, wherever it is read, by any key its type admits, a call returns or an " +
-     "object a type's field is given; never a name, 0 or 1, a hex, octal or " +
+     "object a type's field is given, a return beside no measure, a clamp of one; never a running " +
+     "extreme, a name, 0 or 1, a hex, octal or " +
      "binary spelling, an equality, an exact quantifier, or a code it compares", () => {
     const files = new Map([
       ["w/src/checks.ts", [
@@ -2366,6 +2405,10 @@ describe("the limits guard", () => {
         "export function loose({ least = 2 } = {}, v = '') { return v.length < least; } loose({ least: 218 });",
         "export const listedCheck = (v: string, i: number) => { const fits = [printable]; return fits[i]!(v, 226, 'x'); };",
         "export const typedClasses = (v: string) => { const b: Base = { most: 234 }; const r: Room = { most: 238, least: 7 }; return viaBase(v, b) || v.length > r.most; };",
+        "const SOME = 242; export const named = (v: string, w: boolean) => v.length > ifs(w) || v.length > either(w); function ifs(w: boolean) { if (w) { return SOME; } return 246; } function either(w: boolean) { return w ? SOME : 250; }",
+        "export const sized = (v: string, w: boolean) => v.length > ifSize(v, w) || v.length > eitherSize(v, w); function ifSize(v: string, w: boolean) { if (w) { return v.length; } return 254; } function eitherSize(v: string, w: boolean) { return w ? v.length : 258; }",
+        "export const clamped = (v: string, at: number, high: number) => Math.min(v.length, high) + Math.max(at, 262); clamped('', 0, 266);",
+        "export const best = (v: string, seen: Map<string, number>, o: { size: number }) => { seen.set(v, Math.max(seen.get(v) ?? 0, 270)); o.size = Math.max(o.size, 274); return Math.max(v.length, 278); };",
       ].join("\n")],
       ["w/src/e.ts", [
         "import fits from './e.ts';",
@@ -2480,6 +2523,10 @@ describe("the limits guard", () => {
       "w/src/d.ts:39 234 is held by most, a bound",
       "w/src/d.ts:39 238 is held by most, a bound",
       "w/src/d.ts:39 7 is held by least, a bound",
+      "w/src/d.ts:40 246 is returned by ifs, a bound",
+      "w/src/d.ts:40 250 is returned by either, a bound",
+      "w/src/d.ts:42 266 binds clamped's bound high",
+      "w/src/d.ts:43 278 clamps (Math.max)",
       "w/src/e.ts:3 132 binds a function's bound max",
     ]);
   });

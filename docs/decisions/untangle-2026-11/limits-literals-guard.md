@@ -124,7 +124,7 @@ each kind). Each, by what it can name:
 | `BinaryExpression`, any other operator (`%`, bits, a compound assignment, a comparison) | none: no bound carried (decision 4's climb) | |
 | `ConditionalExpression` | its branches | `wide ? max : 8` |
 | `CallExpression`, `Math`'s rounding | its first argument | `Math.floor(max / 2)` |
-| `CallExpression`, any other; a getter's read | since `limits-guard-bounds.md`: its declaration's returns, as operands (`returns`) | `Got`'s 180, `limit`'s 202 |
+| `CallExpression`, any other; a getter's read | since `limits-guard-bounds.md`: its declaration's returns, as alternatives (`returns`) | `Got`'s 180, `limit`'s 202 |
 | `TaggedTemplateExpression` | owed (`limits-guard-bounds.md`) | |
 | `AwaitExpression`, `YieldExpression` | none: a promise or a generator's input, a call's result above | |
 | `NewExpression`, `ArrowFunction`, `FunctionExpression`, `ClassExpression`, `ObjectLiteralExpression`, `ArrayLiteralExpression` | none as a number: a record is read through its field or element above | |
@@ -285,7 +285,7 @@ every call). Every way a function can be named at a call:
    | a template span, a text's `+` | handed to `quantified` | text: the value bounds where the text spells a range around it |
    | `%` | no | a remainder: a phase under its divisor (`v.length % 10`), no bound |
    | `& \| ^ ~ >> >>>` | no | bits and masks, as a hex spelling is |
-   | `Math.min`, `Math.max` | no | a clamp: its argument is a bound already (`CLAMPS`) |
+   | `Math.min`, `Math.max` | no | a clamp: its argument is a bound already (`CLAMPS`); since `limits-guard-bounds.md`, beside a measure and in no running extreme (`running`) |
    | any other call | no | the callee's parameter, whose callers' arguments `passed` reads |
    | a name that holds the value | the binding-kind check below | |
    | the right side of `,` or `=` | yes (review 6140g) | the expression's value: `(v.trim(), 54)`, `(x = 58)` |
