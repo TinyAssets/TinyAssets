@@ -111,8 +111,7 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
 - The binder guard lets the postmaster's entry name any namespace: its `this.env.SLOTS` and
   `env.OWNER` "sees" cases.
 - The postmaster's `NAMED_OBJECTS` entry taken out of its rules: "pins where each Worker's
-  rules let its sources name objects, the postmaster's owner objects among them" and its
-  "allows" case.
+  rules let it name objects, the postmaster's owners too" and its "allows" case.
 - The rollback treats every Worker as reached (`alone` always false): "leaves a Worker the run
   made first that nothing reaches, and takes the rest back; one something reaches stops it".
 - `UNREACHED` without the bindings check: the same case, its pin of `UNREACHED`.

@@ -106,9 +106,8 @@ summarised here.
    and review 428fef6a1 of #6092, below). A path between owners needs one of three things:
    - a binding naming a second owner, which `built` never hands;
    - a source reaching an owner's object, which the guard refuses until a Worker's rules name
-     it (`NAMED_OBJECTS`, pinned by its case "pins where each Worker's rules let its sources
-     name objects, the postmaster's owner objects among them"), the postmaster's alone, by
-     review;
+     it (`NAMED_OBJECTS`, pinned by its case "pins where each Worker's rules let it name
+     objects, the postmaster's owners too"), the postmaster's alone, by review;
    - or a door that takes no binding. This one is open. `ownerObject` takes a bare owner
      name, any doors source may call it, and its three doors act on that owner and answer
      from its state: `sandboxBilled` adds a well-shaped event inside its window to its meter,
