@@ -932,8 +932,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
           by its research.
           - [ ] `fsafe.ts` `commit` lets its temp file go where its rename is refused, with the
             next image build (`untangle/fsafe-commit-temp`, owed in `sync-unwritable.md`).
-    - [ ] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
-      needs (`untangle/home-tmp-image`, owed in `device-scratch.md`).
+    - [x] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
+      needs (`untangle/home-tmp-image`, owed in `device-scratch.md`). Done: `home-tmp-image.md`;
+      its image pinned as `template-pin.md`'s "The pin to s3f36f8dae01ad1cd".
     - [ ] The first Developer ID release and the founder's signed install, a write into the app
       refused by macOS (`live:` the first Developer ID release, owed in
       `desktop-release-signed.md`, once the founder stores the certificate).
