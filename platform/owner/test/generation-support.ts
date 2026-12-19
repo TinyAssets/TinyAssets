@@ -208,6 +208,9 @@ export function generate(stub: DurableObjectStub<OwnerDO>, harness: Harness = {}
     let units = 100_000;
     const quiet = async <T>(unit: () => T): Promise<T> => {
       const value = await gate.quiet(unit);
+      // A migration can start and lose a replacement writer in a single pass.
+      // Observe its ID while it still exists, before the next outside call.
+      gen = stores.backups.writing() ?? gen;
       note(value);
       await harness.afterUnit?.({ files, gate, stores, n: ++units });
       return value;
@@ -227,17 +230,13 @@ export function generate(stub: DurableObjectStub<OwnerDO>, harness: Harness = {}
     }
     let gen = await gate.quiet(() => lane().forExport(Date.now() / 1000));
     for (let pass = 0; pass < 40; pass++) {
-      await lane().run(Date.now() / 1000, Date.now() / 1000 + (harness.onePass === true ? 0 : 60));
-      const row = state.storage.sql.exec<{ state: string }>(
-        "SELECT state FROM owner_backups WHERE gen = ?", gen).toArray()[0];
-      // One given up for a migration is followed by a fresh one: it is carried on instead.
-      const fresh = row !== undefined ? undefined : state.storage.sql.exec<{ gen: string }>(
-        "SELECT gen FROM owner_backups ORDER BY started_at DESC LIMIT 1").toArray()[0];
-      if (fresh !== undefined && told() > before) {
-        gen = fresh.gen;
-        continue;
-      }
-      if (harness.onePass === true || row === undefined || row.state === "done") {
+      const backups = lane();
+      const now = Date.now() / 1000;
+      await backups.run(now, now + (harness.onePass === true ? 0 : 60));
+      // After a give-up, carry out the sweep while it is due.
+      const at = Date.now() / 1000;
+      if (harness.onePass === true || backups.finished(gen)
+          || (!backups.kept(gen) && backups.next(at) !== at)) {
         break;
       }
     }
