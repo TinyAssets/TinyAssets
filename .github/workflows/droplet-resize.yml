@@ -37,6 +37,11 @@ jobs:
       EXPECTED_NAME: workflow-daemon-1
       DO_TOKEN: ${{ secrets.DIGITALOCEAN_TOKEN }}
     steps:
+      # First, so the power-on script is here whenever the droplet can be off.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - name: Refuse without explicit confirmation
         env:
           CONFIRM: ${{ inputs.confirm }}
@@ -49,7 +54,7 @@ jobs:
       - name: Identify the droplet, and refuse if it is not the one we mean
         run: |
           set -euo pipefail
-          d=$(curl -sf -H "Authorization: Bearer $DO_TOKEN" \
+          d=$(curl -sSf --connect-timeout 10 --max-time 30 -H "Authorization: Bearer $DO_TOKEN" \
                 "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}")
           name=$(echo "$d" | jq -r .droplet.name)
           echo "droplet=$name size=$(echo "$d" | jq -r .droplet.size_slug) status=$(echo "$d" | jq -r .droplet.status)"
@@ -70,15 +75,17 @@ jobs:
           printf '%s\n' "$SSH_KEY" > key
           # DigitalOcean warns the control panel's power-off can corrupt data. A clean
           # shutdown lets SQLite checkpoint its WALs before the disk goes away.
-          ssh -i key -o StrictHostKeyChecking=no -o IdentitiesOnly=yes -o ConnectTimeout=20 \
+          timeout 300 ssh -i key -o StrictHostKeyChecking=no -o IdentitiesOnly=yes \
+            -o ConnectTimeout=20 \
             "${SSH_USER}@${SSH_HOST}" 'systemctl stop docker || true; sync; shutdown -h now' || true
           rm -f key
 
       - name: Wait for the droplet to be off
         run: |
           set -euo pipefail
-          for _ in $(seq 1 60); do
-            st=$(curl -sf -H "Authorization: Bearer $DO_TOKEN" \
+          deadline=$((SECONDS + 600))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            st=$(curl -sSf --connect-timeout 10 --max-time 30 -H "Authorization: Bearer $DO_TOKEN" \
                   "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}" | jq -r .droplet.status)
             echo "  status=$st"
             if [ "$st" = "off" ]; then exit 0; fi
@@ -94,14 +101,26 @@ jobs:
           set -euo pipefail
           # disk:false is what keeps this REVERSIBLE. A disk resize is permanent and
           # cannot be undone, and there is nothing to gain — the volume is 47% used.
-          a=$(curl -sf -X POST -H "Authorization: Bearer $DO_TOKEN" -H "Content-Type: application/json" \
+          a=$(curl -sSf --connect-timeout 10 --max-time 30 -X POST \
+                -H "Authorization: Bearer $DO_TOKEN" \
+                -H "Content-Type: application/json" \
                 -d "{\"type\":\"resize\",\"disk\":false,\"size\":\"${TARGET}\"}" \
                 "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}/actions")
           id=$(echo "$a" | jq -r .action.id)
           echo "action=$id"
+          # Handed to the power-on step first, so a resize that times out below is still
+          # waited out there.
+          case "$id" in
+            ''|*[!0-9]*) ;;
+            *) echo "RESIZE_ACTION=$id" >> "$GITHUB_ENV" ;;
+          esac
           # DigitalOcean bills roughly a minute per GB of USED disk for the migration.
-          for i in $(seq 1 180); do
-            st=$(curl -sf -H "Authorization: Bearer $DO_TOKEN" \
+          # 30 minutes by the clock, not a count of rounds: each read is bounded too.
+          deadline=$((SECONDS + 1800))
+          i=0
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            i=$((i + 1))
+            st=$(curl -sSf --connect-timeout 10 --max-time 30 -H "Authorization: Bearer $DO_TOKEN" \
                   "https://api.digitalocean.com/v2/actions/${id}" | jq -r .action.status)
             if [ $((i % 6)) -eq 0 ]; then echo "  resize=$st"; fi
             if [ "$st" = "completed" ]; then exit 0; fi
@@ -113,35 +132,13 @@ jobs:
 
       - name: Power on, ALWAYS — even if the resize failed or this job was cancelled
         if: always()
-        run: |
-          set -euo pipefail
-          # The whole reason this workflow exists off-box. A resize that fails halfway
-          # must never leave the machine off: an outage with no automatic recovery is far
-          # worse than a resize that simply did not happen.
-          st=$(curl -sf -H "Authorization: Bearer $DO_TOKEN" \
-                "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}" | jq -r .droplet.status)
-          if [ "$st" = "off" ]; then
-            curl -sf -X POST -H "Authorization: Bearer $DO_TOKEN" -H "Content-Type: application/json" \
-              -d '{"type":"power_on"}' \
-              "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}/actions" > /dev/null
-          fi
-          for _ in $(seq 1 60); do
-            st=$(curl -sf -H "Authorization: Bearer $DO_TOKEN" \
-                  "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}" | jq -r .droplet.status)
-            echo "  status=$st"
-            if [ "$st" = "active" ]; then break; fi
-            sleep 10
-          done
-          if [ "$st" != "active" ]; then
-            echo "::error::droplet is not active — MANUAL RECOVERY NEEDED"
-            exit 1
-          fi
+        run: bash scripts/droplet_power_on.sh
 
       - name: Report the new shape and prove the public surface came back
         if: always()
         run: |
           set -euo pipefail
-          d=$(curl -sf -H "Authorization: Bearer $DO_TOKEN" \
+          d=$(curl -sSf --connect-timeout 10 --max-time 30 -H "Authorization: Bearer $DO_TOKEN" \
                 "https://api.digitalocean.com/v2/droplets/${DROPLET_ID}")
           {
             echo "### Droplet after resize"
@@ -150,8 +147,10 @@ jobs:
           # Containers return on their own (`restart: unless-stopped`); give the
           # Cloudflare tunnel time to redial before calling the surface down.
           code=""
-          for _ in $(seq 1 40); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://tinyassets.io/mcp \
+          deadline=$((SECONDS + 600))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            code=$(curl -s --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code}' \
+                    -X POST https://tinyassets.io/mcp \
                     -H 'content-type: application/json' \
                     -H 'accept: application/json, text/event-stream' \
                     -H 'user-agent: droplet-resize-verify/1.0' \
