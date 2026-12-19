@@ -34,6 +34,7 @@ import {
   CODE_MODE_OFF, DEFAULT_POLICY_JSON, validate,
 } from "../../contract/src/policy-document";
 import { customTools } from "../src/policy";
+import { generate } from "./generation-support";
 import { MUSE, rig, type Rig } from "./ledger-support";
 import { later } from "./runs-support";
 import { failure, gateFor, spaceOf } from "./support";
@@ -314,7 +315,8 @@ describe("the code door", () => {
     const gates = (stub: DurableObjectStub<OwnerDO>, owner: string) => runInDurableObject(stub,
       async (_instance, state) => {
         const write = new WriteGate(state.storage);
-        const keeper = objectKeeper(write.storage, write.quiet);
+        // No generation here to mark: a change the keep makes is followed by nothing.
+        const keeper = objectKeeper(write.storage, write.quiet, () => undefined);
         return [await new ControlGate(down, keeper).refusal("outside", owner),
                 await new ControlGate(down, keeper).refusal("owner", owner),
                 (await new ControlGate(down, keeper).read()).kind];
@@ -334,6 +336,25 @@ describe("the code door", () => {
     expect((await failure(() => ran(r, r.bind(MUSE), { script: "return 1;" })))
       .message).toBe(OUTSIDE_OFF);
     expect(await gates(r.stub, r.owner)).toEqual([OUTSIDE_OFF, null, "kept"]);
+  });
+
+  it("marks the owner changed when a script's read keeps a changed record that rings a run " +
+     "held for a place, its keep a quiet unit", async () => {
+    const r = await onRig();
+    const run = `run_${"5".repeat(32)}`;
+    await r.sql("INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
+                "initiator, unattended, created_at, held) VALUES (?, 'main', ?, 'pi', " +
+                "'vendor_login', 'sandbox', 'waiting', 'owner', 0, 1, 'place')",
+                run, `cv_${"5".repeat(32)}`);
+    const { gen } = await generate(r.stub);
+    // The same record in KV, its text changed: the code door's own read keeps it (a script
+    // with no tool call, whose binding would keep the text it carries again).
+    await writeControl(env.CONTROL, JSON.stringify(OPEN, null, 1));
+    expect(await ran(r, r.bind(null), { script: "return 1;" }))
+      .toMatchObject({ ok: true, value: 1 });
+    expect(await r.sql("SELECT held FROM runs WHERE id = ?", run)).toEqual([{ held: null }]);
+    expect(await r.sql("SELECT changed_at IS NOT NULL AS marked FROM owner_backups WHERE " +
+                       "gen = ?", gen)).toEqual([{ marked: 1 }]);
   });
 
   it("serves a script's calls from one read of the control record within a second",

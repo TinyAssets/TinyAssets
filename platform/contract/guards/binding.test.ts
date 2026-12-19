@@ -22,14 +22,14 @@ const SYNC = { kind: "sync", token: HEX("c", 64), egress: HEX("f", 64) };
 const RECORD = JSON.stringify({ outside: "on", ordinary: "all", canary: [], inbound: false });
 
 /**
- * Each kind's bindings as the binder builds them (`doors/src/binder.ts`), and `none`'s; the
- * account kind's visiting owner (`user_visitor`), whom only the postmaster may name.
+ * Each kind's bindings as the binder builds them (`doors/src/binder.ts`), and `none`'s; and
+ * the visitor's, another owner (`user_visitor`), as the postmaster alone builds it
+ * (`postmaster/src/index.ts`).
  */
 const BUILT: Readonly<Record<BindingKind, readonly unknown[]>> = {
   none: [undefined],
   account: [
     { owner: OWNER, caller: OWNER, origin: null },
-    { owner: OWNER, caller: "user_visitor", origin: null, control: RECORD },
     { owner: OWNER, caller: OWNER, origin: ORIGIN, source: { kind: "mcp", ref: "client-1" },
       authenticated_at: 1_700_000_000, vendor: { id: "claude", verified: true },
       control: null },
@@ -57,6 +57,7 @@ const BUILT: Readonly<Record<BindingKind, readonly unknown[]>> = {
       control: RECORD },
   ],
   reserved: [{ owner: OWNER, caller: PLATFORM_CALLER, origin: null }],
+  visitor: [{ owner: OWNER, caller: "user_visitor", origin: null }],
   import: [
     { owner: OWNER, caller: PLATFORM_CALLER, origin: null, import: { bundle: HEX("4", 64) },
       control: null },
@@ -86,6 +87,9 @@ const MALFORMED: Readonly<Record<BindingKind, readonly [string, unknown][]>> = {
     ["a vendor out of shape", { owner: OWNER, caller: OWNER, origin: ORIGIN,
                                 vendor: { id: "claude" } }],
     ["an untrimmed owner", { owner: " user_owner", caller: OWNER, origin: null }],
+    ["another owner's caller", { owner: OWNER, caller: "user_visitor", origin: null }],
+    ["another owner's caller through an outside client", {
+      owner: OWNER, caller: "user_visitor", origin: ORIGIN, source: { kind: "mcp", ref: "c" } }],
     ["a control record that does not parse", { owner: OWNER, caller: OWNER, origin: null,
                                                control: "{outside" }],
     ["a control record out of shape", { owner: OWNER, caller: OWNER, origin: null,
@@ -150,6 +154,16 @@ const MALFORMED: Readonly<Record<BindingKind, readonly [string, unknown][]>> = {
     ["a session beside it", { owner: OWNER, caller: PLATFORM_CALLER, origin: null,
                               session: "cookie" }],
   ],
+  visitor: [
+    ["the owner's own caller", { owner: OWNER, caller: OWNER, origin: null }],
+    ["the platform's caller", { owner: OWNER, caller: PLATFORM_CALLER, origin: null }],
+    ["an outside origin", { owner: OWNER, caller: "user_visitor", origin: ORIGIN }],
+    ["a control record beside it", { owner: OWNER, caller: "user_visitor", origin: null,
+                                     control: RECORD }],
+    ["a session beside it", { owner: OWNER, caller: "user_visitor", origin: null,
+                              session: "cookie" }],
+    ["an untrimmed caller", { owner: OWNER, caller: " user_visitor", origin: null }],
+  ],
   import: [
     ["a control record that does not parse", { owner: OWNER, caller: PLATFORM_CALLER,
                                                origin: null, import: { bundle: HEX("4", 64) },
@@ -209,6 +223,7 @@ const PLACES: Readonly<Partial<Record<ShapeName, readonly (readonly [BindingKind
   inbound: [["inbound"]],
   inbound_route: [["inbound", "inbound"]],
   reserved: [["reserved"]],
+  visitor: [["visitor"]],
   import: [["import"]],
   import_bundle: [["import", "import"]],
 };
@@ -218,17 +233,20 @@ const AT: Partial<Record<BindingKind, ShapeName>> = Object.fromEntries(
   Object.entries(PLACES).flatMap(([name, places]) => places
     .filter(([, path]) => path === undefined).map(([kind]) => [kind, name])));
 
+/** Who hands each shape: the doors' binder, and the postmaster the visitor alone. */
+const FROM: Partial<Record<ShapeName, string>> = { visitor: "postmaster" };
+
 describe("the shapes a binding is made of (handed.json)", () => {
   it.each(Object.keys(PLACES) as ShapeName[])(
-    "%s, which the doors hand the owner, lists exactly the fields its parser takes from what " +
-    "the binder builds", (name) => {
+    "%s, which the doors or the postmaster hand the owner, lists exactly the fields its " +
+    "parser takes from what its sender builds", (name) => {
       const shape = SHAPES[name];
       const always = [...shape.required, ...shape.always ?? []];
       const built = PLACES[name]!.flatMap(([kind, path]) => BUILT[kind].map((binding) =>
         path === undefined ? binding : (binding as Record<string, unknown>)[path]))
         .filter((value) => typeof value === "object" && value !== null) as object[];
       const fields = new Set(built.flatMap((value) => Object.keys(value)));
-      expect([shape.from, shape.to]).toEqual(["doors", "owner"]);
+      expect([shape.from, shape.to]).toEqual([FROM[name] ?? "doors", "owner"]);
       expect([...fields].sort()).toEqual([...always, ...shape.optional].sort());
       expect(built.every((value) => always.every((field) => field in value))).toBe(true);
     });

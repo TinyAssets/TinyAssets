@@ -36,6 +36,7 @@ import { describe, expect, it } from "vitest";
 import { type Found, type Owed, owedLists, ratchet, vendorBreak } from "../kit/owed";
 import { KINDS, parse, treeFiles, workerSources } from "../kit/sources";
 import { PLATFORM } from "../paths";
+import { DECLARED_PROVIDER } from "../../contract/src/egress-scope";
 
 /** The records' data generated as code, by path from the repository root, and why each is. */
 const HOMES: ReadonlyMap<string, string> = new Map([
@@ -118,7 +119,9 @@ interface Names {
 
 /**
  * The ids `records` name (each record's id, name, provider, binary and key providers), each
- * record's id first, so a finding names it where its display name shares its letters; and
+ * record's id first, so a finding names it where its display name shares its letters, but the
+ * declared provider (`DECLARED_PROVIDER`): the platform's own name for an endpoint an owner
+ * declares, which a CLI record takes a key of (pi's), and no vendor's; and
  * the hosts each names as its vendor's (its APIs', endpoints', key check's and key page's, and
  * its CLI's sign-in and provider hosts; not its CLI's registry, the package registry every CLI
  * installs from).
@@ -127,7 +130,8 @@ function namesOf(records: readonly RecordFile[]): Names {
   const ids = records.flatMap((record) => [
     record.id, record.display_name, ...record.provider === undefined ? [] : [record.provider],
     ...record.cli === undefined ? [] : [record.cli.install.bin,
-                                        ...Object.keys(record.cli.api_key_env ?? {})]]);
+                                        ...Object.keys(record.cli.api_key_env ?? {})
+                                          .filter((key) => key !== DECLARED_PROVIDER)]]);
   const apis = records.flatMap((record) => (record.apis ?? []).map((each) => each.api));
   const hosts = records.flatMap((record) => [
     ...[...(record.apis ?? []).map((each) => each.base_url),

@@ -34,14 +34,14 @@ import { createServer as createHttpServer, type IncomingMessage } from "node:htt
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
-import type { ModelScope, Upstream } from "../../contract/src/egress-scope";
+import { DECLARED_PROVIDER, type ModelScope, type Upstream } from "../../contract/src/egress-scope";
 import { ALL_TRAFFIC, closedNetwork, DNS_SERVERS, egressBaseUrl, runUrls, sandboxEnv,
          sealedBase } from "../../contract/src/egress";
 import { EGRESS_BODY_MAX } from "../../contract/src/limits";
 import { FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
 import type { NetworkDocument } from "../../contract/src/sandbox";
 import { type Catalog, builtinCatalog, modelInfos } from "../../gateway/src/catalog";
-import { bundledSources } from "../../sources/src/catalog";
+import { bundledSources, ownerRecord } from "../../sources/src/catalog";
 import { newerFirst, pickable, shippedRanking } from "../../sources/src/ranking";
 import type { SourceRecord } from "../../sources/src/schema";
 import { runEnv } from "../../sources/src/run-env";
@@ -132,8 +132,36 @@ const STRACE = "(command -v strace || (apt-get -qq update && apt-get -qq install
 /** A gateway record, its upstream named. */
 type Sealing = SourceRecord & { readonly upstream: Upstream };
 
-/** The gateway record that seals `provider`'s key for `engine`. */
+/**
+ * The declared endpoint a probe of a declared key's route (`DECLARED_PROVIDER`) is sealed by,
+ * as an owner declares one (`ownerRecord`, the key door's check): on the one API every engine
+ * that runs a declared key speaks, with one model of its own, which `engine` runs. No request
+ * reaches its origin: the probe's door answers in its place.
+ */
+function declaredEndpoint(engine: string): Sealing {
+  const origin = "https://llm.example.com";
+  return ownerRecord("probe-endpoint", {
+    id: "probe-endpoint", display_name: "Probe endpoint", connect: ["api_key"],
+    curated: false, provider: DECLARED_PROVIDER,
+    apis: [{ api: "openai-completions", base_url: `${origin}/v1` }],
+    auth: { header: "authorization", scheme: "Bearer" }, verify_url: `${origin}/v1/models`,
+    endpoints: [{ origin, paths: ["/v1/chat/completions"], methods: ["POST"] },
+                { origin, paths: ["/v1/models"], methods: ["GET"] }],
+    engines: [engine],
+    models: [{ id: "probe-model", name: "Probe model", reasoning: false, input: ["text"],
+               contextWindow: 128000, maxTokens: 8192,
+               cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }],
+  }) as Sealing;
+}
+
+/**
+ * The gateway record that seals `provider`'s key for `engine`: a declared key's, the probe's
+ * own declared endpoint (`declaredEndpoint`).
+ */
 function sealing(provider: string, engine: string): Sealing {
+  if (provider === DECLARED_PROVIDER) {
+    return declaredEndpoint(engine);
+  }
   const sources = bundledSources();
   const found = [...sources.ids()].sort().map((id) => sources.get(id)!).find((record) =>
     record.upstream?.provider === provider && record.connect.includes("api_key")
@@ -390,8 +418,11 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
   // first turn's history (a CLI that silently starts afresh fails).
   const nonce = `probe${hex(8)}`;
   const engine = runEnv(bundledSources(), rec.id, "api_key");
+  // Its model's record, as the launcher hands a run on a key the one its connection lists.
+  const record = modelInfos(builtinCatalog(), sealing(provider, rec.id).upstream)
+    .find((one) => one.id === model) ?? null;
   const keyed = sandboxEnv([{ connection, provider, egress }], () => hex(16),
-                           { ...engine, run, secret, connection, api });
+                           { ...engine, run, secret, connection, api, model_record: record });
   const placeholder = Object.values(keyed).find((value) => value.startsWith("ta_ph_"))!;
   const names = cli.api_key_env![provider]!;
   const inPath = engine.secret_header === undefined ? secret : undefined;

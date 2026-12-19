@@ -16,10 +16,11 @@
  *   device verifies them, in a job of its own after it (`verify-release.mjs`), which the
  *   publishing job needs; the builder and the verifier name none of the trials' overrides;
  * - the app is packaged and signed on a Mac of each system it is built for (`release.ts`
- *   `APP_SYSTEMS`), by jobs that may only read, in no environment while it is signed ad hoc;
- *   the signing job installs nothing, and its signer loads only `node:` modules, so no
- *   dependency runs beside a certificate once it holds one; the notes fetch each system's zip
- *   by the name `appFile` gives it;
+ *   `APP_SYSTEMS`), by jobs that may only read; the signing job is in its kind's environment
+ *   (`mac.mjs` `SIGNING`: Developer ID's is `app-store`) and is given exactly the secrets the
+ *   kind names, installs nothing, and its signer loads only `node:` modules, so no dependency
+ *   runs beside the certificate; the signed app is checked on each Mac, in no environment,
+ *   before the release is built from it; the notes name each system's zip as `appFile` does;
  * - no job runs code a dependency ships where a token could be taken, as
  *   `desktop-chat-release.yml` holds its own: every action pinned by its commit's SHA, every
  *   checkout keeping no token (`persist-credentials: false`), every `npm ci` with
@@ -29,7 +30,8 @@
  *   Sigstore on every pull request, and publish nothing; the app's package check
  *   (`platform-desktop-package.yml`) packages, signs and launches the app on every pull request
  *   that changes a file it is built or checked from (by esbuild's own account of the app's
- *   bundles), may only read, and uploads and publishes nothing.
+ *   bundles), signs only by a kind with no secret, may only read, and uploads and publishes
+ *   nothing.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -44,10 +46,17 @@ import { type Data, workflow, workflowNames, WORKFLOWS } from "../workflows";
 const { APP_SYSTEMS, appFile } = await import(join(PLATFORM, "desktop/install/release.ts")) as
   { APP_SYSTEMS: readonly string[]; appFile: (system: string) => string };
 
+/** Each kind of the app's signature: its environment, and the secrets it names, or none. */
+const { SIGNING } = await import(join(PLATFORM, "desktop/build/mac.mjs")) as {
+  SIGNING: Record<string, { environment: string | null;
+                            secrets: Record<string, string> | null }>;
+};
+
 const RELEASE = "platform-desktop-release.yml";
 const PACKAGE_CHECK = "platform-desktop-package.yml";
 const PACKAGER = "desktop/build/package.mjs";
 const SIGNER = "desktop/build/sign-app.mjs";
+const CHECKED = "desktop/test/packaged.mjs sealed";
 const CHECKER = "desktop/install/check-release.mjs";
 const BUILDER = "desktop/install/build-release.mjs";
 const VERIFIER = "desktop/install/verify-release.mjs";
@@ -129,15 +138,20 @@ describe("the desktop's attested release", () => {
     expect(String(step.with?.["subject-path"])).toMatch(/^\$\{\{ runner\.temp \}\}\/release\//);
   });
 
-  it("lets the attesting job alone mint the identity token or write attestations", () => {
+  it("lets the attesting job alone mint the identity token or write attestations, and the " +
+     "signing job alone take its kind's environment", () => {
     const data = workflow(RELEASE);
     const attesting = oneStep(data, ATTEST).id;
+    const signing = oneStep(data, SIGNER).id;
+    const kind = SIGNING[String(data.env?.SIGNATURE)]!;
+    expect(kind.environment).not.toBe("production");
     expect(data.permissions).toEqual({ contents: "read" });
     for (const [id, job] of jobs(data)) {
       const permissions = (job.permissions ?? {}) as Record<string, string>;
       expect([permissions["id-token"], permissions["attestations"]], id)
         .toEqual(id === attesting ? ["write", "write"] : [undefined, undefined]);
-      expect(job.environment, id).toBe(id === attesting ? "production" : undefined);
+      expect(job.environment, id).toBe(id === attesting ? "production"
+        : id === signing ? kind.environment ?? undefined : undefined);
     }
   });
 
@@ -210,7 +224,7 @@ describe("the desktop's attested release", () => {
         .toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
     }
     const checkouts = actions.filter((step) => String(step.uses).startsWith("actions/checkout@"));
-    expect(checkouts).toHaveLength(5);
+    expect(checkouts).toHaveLength(6);
     for (const checkout of checkouts) {
       expect(checkout.with?.["persist-credentials"]).toBe(false);
     }
@@ -227,22 +241,37 @@ describe("the desktop's attested release", () => {
     }
   });
 
-  it("packages and signs the app on a Mac of each system it is built for, by jobs that may " +
-     "only read, the signing job installing nothing and loading no dependency", () => {
+  it("packages, signs Developer ID and checks the app on a Mac of each system it is built " +
+     "for, by jobs that may only read, the signing job given its kind's secrets alone, " +
+     "installing nothing and loading no dependency", () => {
     const data = workflow(RELEASE);
     const packaging = oneStep(data, PACKAGER);
     const signing = oneStep(data, SIGNER);
-    expect(data.env?.SIGNATURE).toBe("ad-hoc");
-    for (const { id, job } of [packaging, signing]) {
+    const checking = oneStep(data, CHECKED);
+    expect(data.env?.SIGNATURE).toBe("developer-id");
+    for (const { id, job } of [packaging, signing, checking]) {
       expect(job.permissions, id).toEqual({ contents: "read" });
-      expect(job.environment, id).toBeUndefined();
       expect(((job.strategy?.matrix?.include ?? []) as Data[]).map((row) => row.system), id)
         .toEqual([...APP_SYSTEMS]);
     }
+    expect([packaging.job.environment, checking.job.environment]).toEqual([undefined, undefined]);
     expect(needs(signing.job)).toContain(packaging.id);
-    expect(needs(oneStep(data, BUILDER).job)).toContain(signing.id);
+    expect(needs(checking.job)).toContain(signing.id);
+    expect(needs(oneStep(data, BUILDER).job)).toContain(checking.id);
     expect(running(signing.job, /\b(?:npm|npx|yarn|pnpm)\b/)).toEqual([]);
     expect(String(signing.step.run)).toContain('--kind "$SIGNATURE"');
+    expect(String(checking.step.run)).toContain('--kind "$SIGNATURE"');
+    // The secrets are exactly the kind's, each by its own name, and only in the signing step.
+    const secrets = Object.values(SIGNING[String(data.env?.SIGNATURE)]!.secrets ?? {});
+    expect(secrets.length).toBeGreaterThan(0);
+    expect(signing.step.env).toEqual({ SYSTEM: "${{ matrix.system }}", ...Object.fromEntries(
+      secrets.map((name) => [name, `\${{ secrets.${name} }}`])) });
+    const text = readFileSync(join(WORKFLOWS, RELEASE), "utf8");
+    expect(text.match(/\bsecrets\.\w+/g)).toHaveLength(secrets.length);
+    // The checking job opens each system's zip by the name the release gives it.
+    const opened = String(running(checking.job, /ditto -x -k/)[0]?.run);
+    expect(APP_SYSTEMS.map((system) => opened.match(/\/(TinyAssets-\$SYSTEM\.zip)"/)?.[1]
+      ?.replace("$SYSTEM", system))).toEqual(APP_SYSTEMS.map(appFile));
     const { files, packages } = loaded(SIGNER);
     expect(files).toContain("desktop/install/release.ts");
     expect(packages.filter((name) => !name.startsWith("node:"))).toEqual([]);
@@ -252,6 +281,9 @@ describe("the desktop's attested release", () => {
     const fetched = /curl -fLO "%s\/([^"]+)"/.exec(notes)?.[1] ?? "";
     expect(APP_SYSTEMS.map((system) => fetched.replace("$a", system.split("-")[1]!)))
       .toEqual(APP_SYSTEMS.map(appFile));
+    for (const zip of APP_SYSTEMS.map(appFile)) {
+      expect(notes, "the browser download names each zip").toContain(`\\\`${zip}\\\``);
+    }
     // An app already installed is removed first: `ditto` merges into it, keeping old files.
     const removed = notes.indexOf("echo 'rm -rf /Applications/TinyAssets.app'");
     expect(removed).toBeGreaterThan(-1);
@@ -281,6 +313,11 @@ describe("the desktop's attested release", () => {
     }
     const text = readFileSync(join(WORKFLOWS, PACKAGE_CHECK), "utf8");
     expect(text).not.toMatch(/contents:\s*write|gh release|upload-artifact|secrets\./);
+    // It signs, and checks the seal, by a kind that needs no secret.
+    const kinds = [...text.matchAll(/--kind (\S+)/g)].map(([, kind]) => kind!);
+    expect(kinds).toEqual(["ad-hoc", "ad-hoc"]);
+    expect(kinds.map((kind) => SIGNING[kind]?.secrets)).toEqual([null, null]);
+    expect(text).toContain(CHECKED);
   });
 
   it("checks the app on every pull request that changes a file it is built or checked from",

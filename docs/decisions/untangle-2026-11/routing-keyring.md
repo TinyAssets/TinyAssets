@@ -29,7 +29,7 @@ first (Fact 14), on `origin/main` at `c21c166d0`.
 2. **Every producer and verifier of a routing value** (grep of `ROUTING_MAC_KEY` and
    `routing-mac` over `platform/`):
    - **Egress and sync tokens:** minted by the owner (`launch.ts` `openLease`), lease-lived
-     (`LEASE_LIVED`, no expiry of their own); verified by the doors (`egress.ts` `sandboxToken`,
+     (`ROW_LIVED`, no expiry of their own); verified by the doors (`egress.ts` `sandboxToken`,
      `syncBound`). The egress token is in the sandbox's E2B network transform, the sync token in
      the sandbox's root-only `lease.json`.
    - **The socket ticket:** minted by the owner (`relay.ts`), 30 s (`SOCKET_TICKET_S`);

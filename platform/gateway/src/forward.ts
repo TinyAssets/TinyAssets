@@ -57,7 +57,7 @@ import {
   clamped, meteredRecord, meteredUsage, Meters, type Pricing,
 } from "./meter";
 import { type Binding, type KeyringEnv, open, type Opened, reseal } from "./keyring";
-import { bundledSources, providerVendor } from "../../sources/src/catalog";
+import { bundledSources, fallbacksMost, providerVendor } from "../../sources/src/catalog";
 import type { LimitReset, Vendor } from "../../sources/src/schema";
 import { sealedValues } from "../../sources/src/check";
 import {
@@ -67,7 +67,7 @@ import { timeout } from "../../contract/src/deadline";
 import { redaction } from "./redact";
 import { RESEALED_HEADER } from "../../contract/src/egress";
 import {
-  EGRESS_BODY_MAX, EGRESS_DEADLINE_S, RUN_FALLBACKS, SLOT_WAIT_MS,
+  EGRESS_BODY_MAX, EGRESS_DEADLINE_S, SLOT_WAIT_MS,
 } from "../../contract/src/limits";
 
 /**
@@ -324,9 +324,12 @@ async function serialized(read: Awaited<ReturnType<typeof weighedBody>>, method:
     return { refused: "egress_unpriced_option" };
   }
   // The models the vendor may serve the call on instead, each reserved for as the named one:
-  // a list it cannot read, or longer than any the owner hands a run, is not bounded.
+  // a list it cannot read is not bounded, and one longer than its vendor takes in a request
+  // (none where its record names no list) is one the owner never hands, which the vendor
+  // refuses whole.
   const fallbacks = fallbackModels(rules, parsed);
-  if (fallbacks === null || fallbacks.length > RUN_FALLBACKS) {
+  if (fallbacks === null
+      || fallbacks.length > fallbacksMost(providerVendor(bundledSources(), upstream.provider))) {
     return { refused: "unmetered" };
   }
   if (!fallbacks.every((each) => MODEL_NAME.test(each))) {

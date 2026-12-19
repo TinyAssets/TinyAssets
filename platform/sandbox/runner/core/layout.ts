@@ -14,7 +14,7 @@ import type { Served } from "../../../sources/src/served";
 
 // Spelled with its `.ts`: the desktop's scripts load this module in Node as it is
 // (`desktop/guards/node.test.ts`).
-import { safeWrite } from "./fsafe.ts";
+import { type RunnerOnly, safeWrite } from "./fsafe.ts";
 
 /** What of a record says where its CLI is installed, and which install it is. */
 export interface Installs {
@@ -75,6 +75,14 @@ export interface Layout {
    * holds its forwarder, and each run reads its `origin`.
    */
   readonly doorsPort: number;
+}
+
+/**
+ * `layout`'s scratch area or its homes, as the folder only the runner reaches it is
+ * (`fsafe.ts` `RunnerOnly`): the one maker of one.
+ */
+export function runnerOnly(layout: Layout, which: "scratch" | "homes"): RunnerOnly {
+  return layout[which] as RunnerOnly;
 }
 
 /** `agent`'s scratch at the place (`Layout.scratch`), which each of its runs works in. */

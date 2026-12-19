@@ -70,7 +70,11 @@ export function shape(value: unknown, required: readonly string[],
   return value;
 }
 
-export function text(value: unknown, pattern: RegExp, max = 1024): string {
+/**
+ * `value` as `pattern` holds it, and no longer than `max` where its caller names one (most
+ * patterns bound their own width), or `invalid_source`.
+ */
+export function text(value: unknown, pattern: RegExp, max = Number.MAX_SAFE_INTEGER): string {
   if (typeof value !== "string" || value.length > max || !pattern.test(value)) {
     throw new Refusal("invalid_source");
   }

@@ -129,8 +129,6 @@ export interface DoorRows {
     { readonly module: "grants"; readonly caller: "owner"; readonly gate: "synced" };
   readonly grantForget:
     { readonly module: "grants"; readonly caller: "owner"; readonly gate: "door" };
-  readonly grantForgetRevoked:
-    { readonly module: "grants"; readonly caller: "session"; readonly gate: "door" };
   readonly keyMint:
     { readonly module: "keys"; readonly caller: "session"; readonly gate: "synced" };
   readonly keyList:
@@ -146,6 +144,8 @@ export interface DoorRows {
   readonly devicePairAnswer:
     { readonly module: "devices"; readonly caller: "session"; readonly gate: "door" };
   readonly devicePairClaim:
+    { readonly module: "devices"; readonly caller: "none"; readonly gate: "units" };
+  readonly devicePairCancel:
     { readonly module: "devices"; readonly caller: "none"; readonly gate: "units" };
   readonly deviceRevoke:
     { readonly module: "devices"; readonly caller: "owner"; readonly gate: "units" };
@@ -621,8 +621,6 @@ export interface DoorMethods<H> {
     Promise<AnswerIn<H, "grantRevoke">>;
   grantForget(binding: Binding, request: RequestIn<H, "grantForget">):
     Promise<AnswerIn<H, "grantForget">>;
-  grantForgetRevoked(binding: Binding, request: RequestIn<H, "grantForgetRevoked">):
-    Promise<AnswerIn<H, "grantForgetRevoked">>;
   keyMint(binding: Binding, request: RequestIn<H, "keyMint">): Promise<AnswerIn<H, "keyMint">>;
   keyList(binding: Binding): Promise<AnswerIn<H, "keyList">>;
   probeKeyMint(binding: Binding, request: RequestIn<H, "probeKeyMint">):
@@ -636,6 +634,8 @@ export interface DoorMethods<H> {
     Promise<AnswerIn<H, "devicePairAnswer">>;
   devicePairClaim(request: RequestIn<H, "devicePairClaim">):
     Promise<AnswerIn<H, "devicePairClaim">>;
+  devicePairCancel(request: RequestIn<H, "devicePairCancel">):
+    Promise<AnswerIn<H, "devicePairCancel">>;
   deviceRevoke(binding: Binding, request: RequestIn<H, "deviceRevoke">):
     Promise<AnswerIn<H, "deviceRevoke">>;
   deviceReport(binding: Binding, request: RequestIn<H, "deviceReport">):

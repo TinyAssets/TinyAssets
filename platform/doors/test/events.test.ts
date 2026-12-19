@@ -153,16 +153,16 @@ describe("MCP Events at the MCP door", () => {
       delivery: { mode: "webhook", url: "https://callback.test/echo/old" } });
     expect((await crossed(alice, "wakeUnsubscribe")).map((call) => call.request))
       .toEqual([{ subscription_id: id }]);
-    // A value no object is still refused, and a center no old client could name.
-    for (const args of [7, { command_center_id: 7, board: true }, { command_center_id: "" },
-                        { command_center_id: "c".repeat(513) }]) {
+    // A value no object is still refused, and a center no string or an empty one; a center
+    // past the old schema's 512 units is taken, as no bound of ours holds it.
+    for (const args of [7, { command_center_id: 7, board: true }, { command_center_id: "" }]) {
       expect((await subscribe(tokens, "echo/old", { arguments: args }))["error"])
         .toMatchObject({ code: -32602 });
     }
     expect((await subscribe(tokens, "echo/old",
-                            { arguments: { command_center_id: "c".repeat(512) } }))["result"])
+                            { arguments: { command_center_id: "c".repeat(513) } }))["result"])
       .toMatchObject({ id: subscriptionId(origin.client, "https://callback.test/echo/old", EVENT,
-                                          { command_center_id: "c".repeat(512), board: false,
+                                          { command_center_id: "c".repeat(513), board: false,
                                             rooms: [] }) });
   });
 
