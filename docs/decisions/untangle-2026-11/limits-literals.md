@@ -45,7 +45,8 @@ What decided the build, each claim about our code read at that commit:
 - **The owner's source record** (`sources/src/check.ts`): `TEXT_MAX` 128, `REASON_MAX` 512,
   `MODEL_PATTERNS_MAX` 16 (`credit.free`, each router's `models` and `to`,
   `not_interactive`), `STATUSES_MAX` 8, `ROUTERS_MAX` 8, `LIMIT_VALUE_MAX` 64 and
-  `LIMIT_VALUES_MAX` 8, each read by the check and its message, the patterns built from them.
+  `LIMIT_VALUES_MAX` 8, each read by the check and its refusal, which names the width (a
+  name, a reason and a citation by the checker's `chars`, its text built by `prose(max)`).
   One row of `limits-audit.md`, beside `SOURCE_RECORD_MAX`'s: each is a technical ceiling,
   its field's share of that file's 256 KiB. The attacks test imports them and builds its
   widest record and each one-more case from them, so a width changed moves the test with it.
@@ -68,6 +69,16 @@ What decided the build, each claim about our code read at that commit:
   its prefix all escapes, fits its column's 1,024 (`owner/test/admit.test.ts` holds it). A
   token is held to `INBOUND_SECRET_MAX`, the secret it is, not a copy. The secret's least is
   `INBOUND_SECRET_LEAST` 16 in `contract/src/limits.ts`, with its own row.
+- **Spelled figures** (review of #6122 at e57a8ec01). The `authorize_params` refusal still
+  said "1 to 128" beside `TEXT_MAX`, a copy that reads true only until the constant changes;
+  it now reads `${TEXT_MAX}`, and every refusal of the source record's widths names its width
+  (`display_name`, the reasons, `credit.refused`, `routers`, the limit values, a profile's
+  header). The limits guard's `spelledFigures` fails a string or template in Worker and runner
+  source that spells, as a literal figure, the value of a constant its own function reads,
+  directly or through a constant built from it (`TEXT`, then a pattern of `TEXT_MAX`). Its
+  first run found four more copies, fixed here (Fact 17): `contract/src/envelope.ts` (a data
+  key's 32, `KEY_BYTES`), `contract/src/paths.ts` (`MAX_PATH_BYTES`' 4096, `MAX_NAME_BYTES`'
+  255) and `owner/src/files.ts` (an inline write's 4096, `INLINE_BYTES`).
 - **The guard's owed exit.** `LITERALS` (`ci/guards/limits.test.ts`), the branch whose owed
   line a row declaring `a literal, owed its name: ` must name its files on, is now
   `untangle/limits-literals-rest`, the line that owes the rest of the literals; no row
@@ -99,7 +110,14 @@ What decided the build, each claim about our code read at that commit:
    template, its flags a string without `g` or `y`, is the same object a literal makes; one
    built from another pattern (whose flags it copies) or from flags it cannot read is still
    refused (`module-state.test.ts`).
-7. **A new literal cap is still the reviewer's to find** until the guard reads literal
+7. **A copied figure fails by source, not by a changed value.** A test that rebuilt each
+   constant's messages at another value needs the checker's constants rebound (a module
+   loaded twice, or every width passed in), a refactor for one test; and it holds only the
+   messages its cases reach. The source rule holds every text beside the constant it copies,
+   whoever writes it next, at the value it has; a message built in a function that reads no
+   constant, or a figure joined to a word (`64-hex`, `sha256`), is outside it, and 0 and 1,
+   every range's ends, are no figure of a cap.
+8. **A new literal cap is still the reviewer's to find** until the guard reads literal
    positions, whose net (which positions, which numbers ignored) is its own research
    (`untangle/limits-literals-guard`).
 
@@ -124,6 +142,9 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
 | the module-state rule taking a built pattern's `g` flag | fails: `module-state.test.ts`, "sees const built = new RegExp(..., 'gu')" |
 | the `apps.ts` Not caps entry taken out | fails: the limits guard, `APP_TEXT_MAX is 1024, in no row of the limits audit and not listed as no cap` |
 | `LITERALS` back to `untangle/limits-literals` | fails: the limits guard's own test of the owed exit |
+| `authorize_params`' refusal back to "128", and `paths.ts`' to "4096" | fails: the limits guard, `check.ts:128: a text spells 128, TEXT_MAX's figure, which its function reads` and `paths.ts:116: ... 4096, MAX_PATH_BYTES's figure` |
+| `spelledFigures` reading no constant through one built from it | fails: the guard's own test, `NAME_MAX` through `NAME` unfound |
+| the `routers` refusal naming no width again | fails: `sources-attacks.test.ts`, "refuses it with one more router" |
 | `fallbacks.path` held to 4 keys of `BODY_KEY`'s 64 again | fails: `sources.test.ts`, "say where a vendor reads a request's fallback models ...": `fallbacks.path is a list of at most 4 valid strings` |
 
 ## Owed

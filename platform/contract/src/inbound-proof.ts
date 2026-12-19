@@ -55,7 +55,8 @@ export type Profile = HmacProfile | TokenProfile;
 
 function header(value: unknown): string {
   if (typeof value !== "string" || !HEADER.test(value)) {
-    throw new Refusal("invalid", "a proof header is a lowercase header name");
+    throw new Refusal("invalid", "a proof header is a lowercase header name of 1 to " +
+                      `${PROOF_HEADER_MAX} characters`);
   }
   return value;
 }

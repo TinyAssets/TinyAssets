@@ -63,6 +63,10 @@
  * - **The cutover**: the same check runs on the tree the cutover's manifest leaves, its deletes
  *   and edits made, the audit's anchored edit too, each moved file at its new path, and every
  *   source, config and the audit read through the kit's scoped move rule (`repointed`).
+ * - **Spelled figures** (`spelledFigures`): no string or template in Worker and runner source
+ *   spells, as a literal figure, the value of a constant its own function reads, directly or
+ *   through a constant built from it (a pattern of `TEXT_MAX`): a refusal's "1 to 128" beside
+ *   `TEXT_MAX` reads true only until the constant changes, so it is written `${TEXT_MAX}`.
  *
  * A finding neither tied nor listed fails, naming its file, line and value; so does a row or an
  * entry naming a constant, field or key its file does not hold, a tied number no marker names,
@@ -345,6 +349,92 @@ function sourceFindings(files: readonly string[], modules: Modules): Finding[] {
       return numbered(expression) ? [{ file, name, value: null, line: line(expression) }] : [];
     };
     return [...module.constants].flatMap(([name, initializer]) => walk(name, initializer));
+  });
+}
+
+/** A figure a text spells on its own: grouped or not, no part of a word, a name or a number. */
+const FIGURE_IN_TEXT = /(?<![\w.,-])(?:\d{1,3}(?:,\d{3})+|\d+)(?![\w-]|[.,]\d)/g;
+/** A constant's name, as the source spells one (`TEXT_MAX`, `LIMITS.most`). */
+const CONSTANT_NAME = /^[A-Z][A-Z0-9_]*$/;
+const FUNCTIONS = new Set([
+  ts.SyntaxKind.FunctionDeclaration, ts.SyntaxKind.FunctionExpression,
+  ts.SyntaxKind.ArrowFunction, ts.SyntaxKind.MethodDeclaration, ts.SyntaxKind.Constructor,
+  ts.SyntaxKind.GetAccessor,
+]);
+
+/**
+ * Each text in `files` that spells, as a literal figure, the value of a constant its own
+ * function reads (`fail("1 to 128 characters")` beside `TEXT_MAX`): a copy of the number
+ * that reads true only until the constant changes. A pattern's source (`new RegExp`'s) is no
+ * message, and 0 and 1, the ends every range starts from, are no figure of a cap.
+ */
+function spelledFigures(files: readonly string[], modules: Modules): string[] {
+  return [...files].sort().flatMap((file) => {
+    const module = modules.module(file)!;
+    const read = new Map<ts.Node, Map<number, string>>();
+    /**
+     * The constants `node`, in `at`, reads, by value, each named: directly, or through a
+     * constant built from them (`TEXT`, a pattern of `TEXT_MAX`).
+     */
+    const reads = (at: string, node: ts.Node, values: Map<number, string>,
+                   seen: Set<string>): void => {
+      const head = ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)
+        ? node.expression : node;
+      if ((ts.isIdentifier(node) || ts.isPropertyAccessExpression(node))
+          && ts.isIdentifier(head) && CONSTANT_NAME.test(head.text)) {
+        const name = node.getText();
+        const value = modules.value(at, node as ts.Expression);
+        const built = value === undefined && ts.isIdentifier(node)
+          ? modules.defined(at, node.text) : null;
+        if (value !== undefined && value > 1 && !values.has(value)) {
+          values.set(value, name);
+        } else if (built !== null && !seen.has(`${built[0]} ${name}`)) {
+          seen.add(`${built[0]} ${name}`);
+          reads(built[0], built[1], values, seen);
+        }
+      }
+      ts.forEachChild(node, (child) => reads(at, child, values, seen));
+    };
+    /** The constants `scope` reads, by value: each named, from its first name. */
+    const readBy = (scope: ts.Node): Map<number, string> => {
+      if (!read.has(scope)) {
+        const values = new Map<number, string>();
+        reads(file, scope, values, new Set());
+        read.set(scope, values);
+      }
+      return read.get(scope)!;
+    };
+    const out: string[] = [];
+    const visit = (node: ts.Node): void => {
+      if (ts.isNewExpression(node) && node.expression.getText(module.source) === "RegExp") {
+        return;
+      }
+      const texts = ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)
+        ? [node.text] : ts.isTemplateExpression(node)
+          ? [node.head.text, ...node.templateSpans.map((span) => span.literal.text)] : [];
+      let scope: ts.Node | undefined = node.parent;
+      while (scope !== undefined && !FUNCTIONS.has(scope.kind)) {
+        scope = scope.parent;
+      }
+      if (texts.length > 0 && scope !== undefined
+          && !ts.isImportDeclaration(node.parent) && !ts.isExportDeclaration(node.parent)) {
+        const values = readBy(scope);
+        for (const text of texts) {
+          for (const match of text.matchAll(FIGURE_IN_TEXT)) {
+            const name = values.get(Number(match[0].replaceAll(",", "")));
+            if (name !== undefined) {
+              const line = module.source.getLineAndCharacterOfPosition(
+                node.getStart(module.source)).line + 1;
+              out.push(`${file}:${line}: a text spells ${match[0]}, ${name}'s figure, which ` +
+                       `its function reads: write it as \${${name}}`);
+            }
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(module.source);
+    return out;
   });
 }
 
@@ -1019,6 +1109,41 @@ const fromDisk: Read = (file) => {
 };
 
 describe("the limits guard", () => {
+  it("finds no text in Worker and runner source spelling a constant its function reads",
+     () => {
+    const files = sources();
+    const modules = new Modules((file) => files.get(file) ?? fromDisk(file));
+    expect(spelledFigures([...files.keys()], modules)).toEqual([]);
+  });
+
+  it("finds a constant's figure copied into a text its function reads, directly or through a " +
+     "pattern built from it, and nothing else", () => {
+    const files = new Map([
+      ["w/src/limits.ts", "export const WIDE_MAX = 4_096;\n"],
+      ["w/src/a.ts", [
+        "import { WIDE_MAX } from './limits';",
+        "const NAME_MAX = 128;",
+        "const NAME = new RegExp(`^.{1,${NAME_MAX}}$`);",
+        "export function wide(v: string) {",
+        "  if (v.length > WIDE_MAX) { throw new Error('at most 4,096 bytes, sha256 of 64-hex'); }",
+        "}",
+        "export function named(v: string) {",
+        "  if (!NAME.test(v)) { throw new Error(`a name is 1 to 128 ${'x'}`); }",
+        "}",
+        "export function told(v: string) {",
+        "  if (v.length > WIDE_MAX) { throw new Error(`at most ${WIDE_MAX} bytes, 1 or 4097`); }",
+        "}",
+        "export function other(v: string) { return v.length > 2 ? 'past 128 or 4096' : v; }",
+      ].join("\n")],
+    ]);
+    const modules = new Modules((file) => files.get(file) ?? null);
+    expect(spelledFigures(["w/src/a.ts"], modules)).toEqual([
+      "w/src/a.ts:5: a text spells 4,096, WIDE_MAX's figure, which its function reads: write " +
+      "it as ${WIDE_MAX}",
+      "w/src/a.ts:8: a text spells 128, NAME_MAX's figure, which its function reads: write it " +
+      "as ${NAME_MAX}",
+    ]);
+  });
   it("ties every number in Worker and runner source to limits-audit.md, as a cap or no cap",
      () => {
     const decisions = [...treeFiles(["docs/decisions"])]

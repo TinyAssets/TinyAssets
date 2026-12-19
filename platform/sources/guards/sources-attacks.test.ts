@@ -412,7 +412,8 @@ describe("an owner's record's fields the seal does not carry", () => {
   const { credit, listing, limit_reset: reset, limit_class: limits } = fields;
   it.each<[string, Json, string]>([
     ["a longer id", { id: "m".repeat(SOURCE_ID_CHARS + 1) }, "holds no record of its id"],
-    ["a longer name", { display_name: "\uD800".repeat(TEXT_MAX + 1) }, "display_name is invalid"],
+    ["a longer name", { display_name: "\uD800".repeat(TEXT_MAX + 1) },
+     `display_name is 1 to ${TEXT_MAX} characters`],
     ["a longer help_url", { help_url: url(URL_MAX + 1) }, "help_url is a canonical"],
     ["one more pattern not run interactively",
      { not_interactive: patterns(MODEL_PATTERNS_MAX + 1) },
@@ -423,7 +424,7 @@ describe("an owner's record's fields the seal does not carry", () => {
     ["a longer credit url", { credit: { ...credit, url: url(URL_MAX + 1) } },
      "credit's url and none_when are refused"],
     ["one more refused status", { credit: { ...credit, refused: [...credit.refused, 599] } },
-     "credit.refused lists"],
+     `credit.refused lists 1 to ${STATUSES_MAX} HTTP error statuses`],
     ["one more credit test", { credit: { ...credit, none_when: [...credit.none_when, test] } },
      "credit's url and none_when are refused"],
     ["a credit test's longer path",
@@ -447,7 +448,8 @@ describe("an owner's record's fields the seal does not carry", () => {
        "listing's url and paths are refused"]]),
     ["a longer listing cite", { listing: { ...listing, cite: url(URL_MAX + 1) } },
      "listing.cite is"],
-    ["one more router", { routers: [...fields.routers, router] }, "routers lists routers"],
+    ["one more router", { routers: [...fields.routers, router] },
+     `routers lists 1 to ${ROUTERS_MAX} routers`],
     ...["models", "to"].flatMap((key): [string, Json, string][] => [
       [`one more router ${key} pattern`,
        { routers: [{ ...router, [key]: patterns(MODEL_PATTERNS_MAX + 1) }] },
@@ -462,7 +464,7 @@ describe("an owner's record's fields the seal does not carry", () => {
      "fallbacks.most is a whole number"],
     ["a longer fallbacks said",
      { fallbacks: { ...fields.fallbacks, said: "\uD800".repeat(REASON_MAX + 1) } },
-     "fallbacks.said is invalid"],
+     `fallbacks.said is 1 to ${REASON_MAX} characters`],
     ["a longer fallbacks cite", { fallbacks: { ...fields.fallbacks, cite: url(URL_MAX + 1) } },
      "fallbacks.cite is"],
     ["a longer limit header", { limit_reset: { ...reset, header: "h".repeat(65) } },
@@ -481,11 +483,13 @@ describe("an owner's record's fields the seal does not carry", () => {
       [`one more ${key} value`,
        { limit_class: { ...limits, [key]: escaped(LIMIT_VALUES_MAX + 1, LIMIT_VALUE_MAX,
                                                   2 * LIMIT_VALUES_MAX) } },
-       `limit_class.${key} is a list of at most ${LIMIT_VALUES_MAX}`],
+       `limit_class.${key} lists 1 to ${LIMIT_VALUES_MAX} values, each once, each 1 to ` +
+       `${LIMIT_VALUE_MAX} visible`],
       [`longer ${key} values`,
        { limit_class: { ...limits, [key]: escaped(LIMIT_VALUES_MAX, LIMIT_VALUE_MAX + 1,
                                                   2 * LIMIT_VALUES_MAX) } },
-       `limit_class.${key} is a list of at most ${LIMIT_VALUES_MAX}`]]),
+       `limit_class.${key} lists 1 to ${LIMIT_VALUES_MAX} values, each once, each 1 to ` +
+       `${LIMIT_VALUE_MAX} visible`]]),
     ["a longer limit class cite", { limit_class: { ...limits, cite: url(URL_MAX + 1) } },
      "limit_class.cite is"],
   ])("refuses it with %s", (_what, change, why) => {

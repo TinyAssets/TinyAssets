@@ -32,7 +32,7 @@ import {
   bundledRecords, bundledSources, catalogOf, fallbacksMost, ownerOrigin, ownerRecord,
   providerVendor,
 } from "../src/catalog";
-import { sealedSource, sealedValues, sourceRecord } from "../src/check";
+import { sealedSource, sealedValues, sourceRecord, TEXT_MAX } from "../src/check";
 import { LOCKS as LOCK_JSON } from "../src/locks";
 import { lockDigest, scriptProblems } from "../src/lock";
 import { RUN_BASICS, runEnv } from "../src/run-env";
@@ -150,11 +150,13 @@ describe("the source records", () => {
     }
   });
 
-  it("bound an authorize param at 128 code points", () => {
+  it("bound an authorize param at TEXT_MAX code points, its refusal naming the width", () => {
     const at = (value: string) => sourceRecord({ ...openrouter, oauth: {
       ...(openrouter["oauth"] as object), authorize_params: { key_label: value } } });
-    expect(at("\u{1F511}".repeat(128)).oauth!.authorize_params["key_label"]).toHaveLength(256);
-    expect(() => at("\u{1F511}".repeat(129))).toThrow(SourceRecordError);
+    expect(at("\u{1F511}".repeat(TEXT_MAX)).oauth!.authorize_params["key_label"])
+      .toHaveLength(2 * TEXT_MAX);
+    expect(() => at("\u{1F511}".repeat(TEXT_MAX + 1)))
+      .toThrow(`each value is 1 to ${TEXT_MAX} printable characters`);
   });
 
   it("mark models not interactive only as a gateway source's list of model patterns", () => {
@@ -1740,8 +1742,9 @@ describe("a record that does not fit", () => {
       ...(openrouter["oauth"] as object), authorize_params: { state: "fixed" } } }],
     ["authorize params that set the callback", { ...openrouter, oauth: {
       ...(openrouter["oauth"] as object), authorize_params: { callback_url: "https://evil.test" } } }],
-    ["an authorize param past 128 characters", { ...openrouter, oauth: {
-      ...(openrouter["oauth"] as object), authorize_params: { key_label: "x".repeat(129) } } }],
+    ["an authorize param past TEXT_MAX characters", { ...openrouter, oauth: {
+      ...(openrouter["oauth"] as object),
+      authorize_params: { key_label: "x".repeat(TEXT_MAX + 1) } } }],
     ["an empty authorize param", { ...openrouter, oauth: {
       ...(openrouter["oauth"] as object), authorize_params: { key_label: "" } } }],
     ["an http issuer", { ...rfc6749, oauth: {

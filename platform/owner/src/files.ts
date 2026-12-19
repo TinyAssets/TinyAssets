@@ -2616,7 +2616,8 @@ export class Files {
           const bytes = op["inline"];
           if (!(bytes instanceof Uint8Array) || bytes.byteLength > INLINE_BYTES
               || op["intent_id"] !== undefined) {
-            throw new Refusal("invalid", "an inline sync write is at most 4096 bytes");
+            throw new Refusal("invalid",
+                              `an inline sync write is at most ${INLINE_BYTES} bytes`);
           }
           contentId = this.#inline(bytes);
           size = bytes.byteLength;
