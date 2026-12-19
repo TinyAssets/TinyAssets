@@ -38,7 +38,7 @@ import { DECLARED_PROVIDER, type ModelScope, type Upstream } from "../../contrac
 import { ALL_TRAFFIC, closedNetwork, DNS_SERVERS, egressBaseUrl, runUrls, sandboxEnv,
          sealedBase } from "../../contract/src/egress";
 import { EGRESS_BODY_MAX } from "../../contract/src/limits";
-import { FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
+import { FRAME_UNITS_MAX, readEvent, unfinishedAfter } from "../../contract/src/run-events";
 import type { NetworkDocument } from "../../contract/src/sandbox";
 import { type Catalog, builtinCatalog, modelInfos } from "../../gateway/src/catalog";
 import { bundledSources, ownerRecord } from "../../sources/src/catalog";
@@ -334,7 +334,7 @@ function doorCall(rec: Served): ToolCall {
 
 /**
  * One probe turn's outcome: its working folder, its exit, the session it named, whether it
- * gave its final text.
+ * gave its final text, as a run reads its answer: its engine saying it finished.
  */
 interface ProbeTurn {
   readonly cwd: string;
@@ -493,7 +493,8 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
           stdio: [call.stdin === null ? "ignore" : "pipe", "pipe", "pipe"] }, ROUTE_PROBE_MS);
         const { child } = probe;
         let session: string | null = null;
-        let answered = false;
+        let said = false;
+        let unfinished = false;
         let text = "";
         let stderr = "";
         child.stderr!.on("data", (data: Buffer) => {
@@ -512,11 +513,12 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
           if (read.text !== null) {
             // Its final text, as the run reads it: deltas accumulated where the record says.
             text = read.text.accumulate ? text + read.text.value : read.text.value;
-            answered ||= text.includes("OK");
+            said ||= text.includes("OK");
           }
+          unfinished = unfinishedAfter(unfinished, read);
         });
         const exit = await probe.exit;
-        return { cwd: call.cwd, stderr, exit, session_id: session, answered,
+        return { cwd: call.cwd, stderr, exit, session_id: session, answered: said && !unfinished,
                  resumed: call.resumed,
                  connects: outsideConnects(existsSync(trace) ? readFileSync(trace, "utf8") : "",
                                            resolvers) };
@@ -546,7 +548,7 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
     turns.push(one);
     if (one.exit !== 0 || !one.answered) {
       throw new Error(`the first turn did not complete (exit ${one.exit}${one.answered ? ""
-        : ", no final text"})`);
+        : ", no finished final text"})`);
     }
     if (one.session_id === null) {
       throw new Error("the first turn named no session to resume");
@@ -558,7 +560,7 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
     turns.push(two);
     if (two.exit !== 0 || !two.answered) {
       throw new Error(`the resumed turn did not complete (exit ${two.exit}${two.answered ? ""
-        : ", no final text"})`);
+        : ", no finished final text"})`);
     }
     history = requests.slice(before).some((request) => request.body.includes(nonce));
     if (!history) {
@@ -583,7 +585,7 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
     }
     if (three.exit !== 0 || !three.answered) {
       throw new Error(`the turn at another place did not complete (exit ${three.exit}${
-        three.answered ? "" : ", no final text"})`);
+        three.answered ? "" : ", no finished final text"})`);
     }
     history = requests.slice(beforeMove).some((request) => request.body.includes(nonce));
     if (!history) {

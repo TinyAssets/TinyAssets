@@ -642,7 +642,8 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   assert.deepEqual(await page.locator(".frame b").allInnerTexts(), ["init", "tool_call"]);
   await report(start, { frames: [
     { seq: 3, at: 3, event: { type: "message_end",
-                              message: { role: "assistant", content: "Hello from pi" } } }],
+                              message: { role: "assistant", stopReason: "stop",
+                                         content: "Hello from pi" } } }],
                         end: { exit_code: 0 } });
   await page.locator(".said.agent", { hasText: "Hello from pi" }).waitFor();
   // Every run is given its model, never its engine's own default, and the owner sees which:
@@ -714,11 +715,56 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   await page.locator(".said.agent", { hasText: unanswered }).waitFor();
   assert.ok((await page.locator("main").innerText())
     .includes(`Failed in your TinyAssets sandbox, with pi (${silent.model}): ${unanswered}`));
+  // A run whose answer its model's output limit stopped (pi's `length`) failed: what it gave
+  // is said, and after it that it is only the start of its answer.
+  await page.getByPlaceholder(talkTo("helper")).fill("and once more");
+  await page.getByRole("button", { name: "Send" }).click();
+  const capped = await startBeyond([start.run, again.run, third.run, silent.run]);
+  await report(capped, { frames: [{ seq: 1, at: 1, event: { type: "message_end",
+    message: { role: "assistant", stopReason: "length", content: "The first half" } } }],
+                         end: { exit_code: 0 } });
+  const unfinished = "its engine never said its answer finished: the model's output limit " +
+    "stopped it, or its output was cut before its end, so what it gave is only the start of " +
+    "its answer";
+  await page.locator(".said.agent", { hasText: "The first half" }).waitFor();
+  const cut = await page.locator(".said.agent").last().textContent();
+  assert.equal(cut, `The first half (${unfinished})`);
+  assert.ok((await page.locator("main").innerText())
+    .includes(`Failed in your TinyAssets sandbox, with pi (${capped.model}): ${unfinished}`));
+  // A run whose runner was lost after part of its answer came settles `unknown` (`lost`,
+  // `owner/src/runs.ts` `lost`): what it gave is said, and after it why it is not known
+  // whole. Its lease lapses only after `LEASE_TTL_S`, so its status is answered as the owner
+  // settles it then, with its reason (`LOST_WHY.lease`); then the run is ended for real.
+  await page.getByPlaceholder(talkTo("helper")).fill("and lost");
+  await page.getByRole("button", { name: "Send" }).click();
+  const gone = await startBeyond([start.run, again.run, third.run, silent.run, capped.run]);
+  await report(gone, { frames: [{ seq: 1, at: 1, event: { type: "message_end",
+    message: { role: "assistant", stopReason: "stop", content: "Half of it" } } }] });
+  const lapsed = "its sandbox's lease lapsed: no report from its sandbox was taken within the " +
+    "lease's life";
+  // The list carries no run's result: a lost run's status keeps what its batches read.
+  const lost = async (route) => {
+    const { run_id: id } = route.request().postDataJSON();
+    const { body: { runs } } = await api("runs");
+    await route.fulfill({ json: { ...runs.find((run) => run.run_id === id),
+                                  state: "unknown", code: "lost", error: lapsed,
+                                  result: "Half of it" } });
+  };
+  await page.route("**/app/api/agent/status", lost);
+  try {
+    await page.locator(".said.agent", { hasText: lapsed }).waitFor();
+    assert.equal(await page.locator(".said.agent").last().textContent(),
+                 `Half of it (${lapsed})`);
+  } finally {
+    await page.unroute("**/app/api/agent/status", lost);
+    await report(gone, { frames: [], end: { exit_code: 0 } });
+  }
 });
 
 /** pi's final message, as its `--mode json` prints it: the answer a run that is done gives. */
 const ANSWERED = Object.freeze({ frames: [{ seq: 1, at: 1, event: { type: "message_end",
-  message: { role: "assistant", content: "done" } } }], end: { exit_code: 0 } });
+  message: { role: "assistant", stopReason: "stop", content: "done" } } }],
+  end: { exit_code: 0 } });
 
 /** The first start the sandbox was asked for whose run is none of `known`, once it comes. */
 async function startBeyond(known) {
@@ -1689,7 +1735,8 @@ test("a talk whose socket drops mid-run goes on on a new socket, each frame show
   // The doors sent the run's kept frames again to the new socket: each is shown once.
   await report(start, { frames: [
     { seq: 3, at: 3, event: { type: "message_end",
-                              message: { role: "assistant", content: "Again from pi" } } }],
+                              message: { role: "assistant", stopReason: "stop",
+                                         content: "Again from pi" } } }],
                         end: { exit_code: 0 } });
   await page.locator(".said.agent", { hasText: "Again from pi" }).waitFor();
   assert.equal(await page.locator(".frame", { hasText: "s-drop" }).count(), 1);
@@ -2556,7 +2603,8 @@ test("no payload runs through file names, file text, frames, results, posts or t
     [...frame.querySelectorAll(".fact")].map((fact) => fact.textContent)));
   assert.deepEqual(cuts, [['type: "cut-a"', `a: "${xs}"…`], ['type: "cut-b"', `a: "${xs}"`]]);
   await report(start, { frames: [{ seq: 11, at: 11, event: { type: "message_end",
-    message: { role: "assistant", content: PAYLOAD } } }], end: { exit_code: 0 } });
+    message: { role: "assistant", stopReason: "stop", content: PAYLOAD } } }],
+  end: { exit_code: 0 } });
   await page.locator(".said.agent", { hasText: "onerror" }).waitFor();
   // The view opens again on its kept frames, the eventless one among them.
   await page.goto(`${ORIGIN}/app#home`);

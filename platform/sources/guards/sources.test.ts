@@ -988,18 +988,29 @@ describe("the engine records", () => {
   // call it retries, a warning) is no error; a call it gave up on is.
   const GOES_ON: Record<string, { error: unknown[]; not: unknown[] }> = {
     "claude-code": {
-      error: [{ type: "result", is_error: true, result: "API Error: 529 Overloaded" }],
+      error: [{ type: "result", is_error: true, result: "API Error: 529 Overloaded" },
+              // Its output cap's stop, once it gave up going on past it.
+              { type: "result", subtype: "success", is_error: true,
+                api_error: "max_output_tokens", terminal_reason: "api_error",
+                result: "API Error: Claude's response exceeded the 32000 output token maximum." }],
       not: [{ type: "system", subtype: "api_retry", attempt: 1, error_status: 429,
               error: "rate_limit" }],
     },
     // Its `error` event is also each stream reconnect (app-server `will_retry: true`).
     codex: {
-      error: [{ type: "turn.failed", error: { message: "stream disconnected" } }],
+      error: [{ type: "turn.failed", error: { message: "stream disconnected" } },
+              // Its output cap's stop, never retried.
+              { type: "turn.failed", error: {
+                message: "Incomplete response returned, reason: max_output_tokens" } }],
       not: [{ type: "error", message: "Reconnecting... 2/5 (stream disconnected)" }],
     },
     gemini: {
       error: [{ type: "error", severity: "error", message: "Maximum session turns exceeded" },
-              { type: "result", status: "error", error: { type: "Error", message: "x" } }],
+              { type: "result", status: "error", error: { type: "Error", message: "x" } },
+              // Its output cap's stop with no text, retried, then given up on.
+              { type: "error", severity: "error", message: "Model response was truncated " +
+                "because it exceeded the token limit. Try using /compress to free up context " +
+                "space." }],
       not: [{ type: "error", severity: "warning", message: "Loop detected, stopping execution" }],
     },
     pi: {
@@ -1021,6 +1032,53 @@ describe("the engine records", () => {
       expect(readEvent(events, event).error, JSON.stringify(event)).toBeNull();
     }
     expect(Object.keys(GOES_ON).sort()).toEqual(engines.map((record) => record.id).sort());
+  });
+
+  // Each as its pinned CLI prints it (`untangle-2026-11/run-answer-length.md`, read
+  // 2026-12-19): the event that says its answer finished, and what does not.
+  const FINISHED: Record<string, { finished: unknown[]; not: unknown[] }> = {
+    "claude-code": {
+      finished: [{ type: "result", subtype: "success", is_error: false, result: "all done" }],
+      not: [{ type: "assistant", message: { content: [{ type: "text", text: "all" }] } },
+            { type: "stream_event", event: { type: "message_delta",
+                                             delta: { stop_reason: "max_tokens" } } }],
+    },
+    codex: {
+      finished: [{ type: "turn.completed", usage: { input_tokens: 3 } }],
+      not: [{ type: "item.completed", item: { type: "agent_message", text: "all" } },
+            { type: "turn.failed", error: {
+              message: "Incomplete response returned, reason: max_output_tokens" } }],
+    },
+    gemini: {
+      finished: [{ type: "result", status: "success", stats: { total_tokens: 3 } }],
+      not: [{ type: "message", role: "assistant", content: "all", delta: true },
+            { type: "ta.line", text: "{\"type\":\"message\",\"role\":\"assist" }],
+    },
+    pi: {
+      // A stop the model made itself: its answer's end, or its tool calls'.
+      finished: [{ type: "message_end", message: { role: "assistant", stopReason: "stop",
+                                                   content: [{ type: "text", text: "all" }] } },
+                 { type: "message_end", message: { role: "assistant", stopReason: "toolUse",
+                                                   content: [] } }],
+      // Its output cap's stop, an error's, and the loop's end after either.
+      not: [{ type: "message_end", message: { role: "assistant", stopReason: "length",
+                                              content: [{ type: "text", text: "all" }] } },
+            { type: "message_end", message: { role: "assistant", stopReason: "error",
+                                              content: [], errorMessage: "529" } },
+            { type: "agent_end", messages: [] }],
+    },
+  };
+
+  it.each(Object.keys(FINISHED))("read as %s's finished answer only its own word that it " +
+                                 "finished", (id) => {
+    const events = engines.find((record) => record.id === id)!.cli!.engine.events;
+    for (const event of FINISHED[id]!.finished) {
+      expect(readEvent(events, event).finished, JSON.stringify(event)).toBe(true);
+    }
+    for (const event of FINISHED[id]!.not) {
+      expect(readEvent(events, event).finished, JSON.stringify(event)).toBe(false);
+    }
+    expect(Object.keys(FINISHED).sort()).toEqual(engines.map((record) => record.id).sort());
   });
 
   it("read pi's own retries, and only those, as withdrawing the error it reported", () => {
@@ -1211,6 +1269,8 @@ describe("an engine record that does not fit", () => {
       (at(s, "engine")["argv"] as string[]).push("{prompt}"); })],
     ["no prompt anywhere", cli((s) => { delete at(s, "engine")["stdin"]; })],
     ["no final text", cli((s) => { at(s, "engine.events")["final_text"] = []; })],
+    ["no word that an answer finished", cli((s) => {
+      at(s, "engine.events")["finished"] = []; })],
     ["an event matcher with no match", cli((s) => {
       at(s, "engine.events")["usage"] = [{ match: {}, path: "usage" }]; })],
     ["an event path that is not dotted", cli((s) => {

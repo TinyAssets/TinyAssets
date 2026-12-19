@@ -38,6 +38,7 @@ import { DECLARED_PROVIDER } from "../../contract/src/egress-scope";
 import { AGENTS_DIR } from "../../contract/src/paths";
 
 import { DECIDE_ENV } from "./core/decide";
+import { engineEnv, homeDirs } from "./core/engine-env";
 import { TRUST_ENV } from "./send";
 import { DOORS } from "./forward";
 import {
@@ -166,7 +167,7 @@ const SHAPES: Record<string, { lines: unknown[]; session: string; text: string }
     session: "g-1", text: "all done" },
   pi: {
     lines: [{ type: "session", id: "p-1" }, { type: "tool_execution_start", tool: "bash" },
-            { type: "message_end", message: { role: "assistant",
+            { type: "message_end", message: { role: "assistant", stopReason: "stop",
                                               content: [{ type: "text", text: "all done" }],
                                               usage: { input: 3 } } }],
     session: "p-1", text: "all done" },
@@ -448,6 +449,33 @@ describe("the invocation", () => {
       }
     }
     expect(SANDBOX.scratch).toBe("/scratch");
+  });
+
+  it("makes every engine's home with the temporary folder its own commands are told, the " +
+     "user's alone, over what the runner's own says", () => {
+    const homes = mkdtempSync(join(tmpdir(), "ta-homes-"));
+    const was = process.env["TMPDIR"];
+    try {
+      // The runner's own temporary folder, outside every home.
+      process.env["TMPDIR"] = "/the-runners-own-tmp";
+      for (const record of served().values()) {
+        const home = join(homes, record.id);
+        mkdirSync(home, { mode: 0o700 });
+        homeDirs(home, record);
+        const env = engineEnv(record, home);
+        expect(env["HOME"], record.id).toBe(home);
+        expect(env["TMPDIR"], record.id).toBe(join(home, "tmp"));
+        const made = lstatSync(env["TMPDIR"]!);
+        expect(made.isDirectory() && (made.mode & 0o777), record.id).toBe(0o700);
+      }
+    } finally {
+      if (was === undefined) {
+        delete process.env["TMPDIR"];
+      } else {
+        process.env["TMPDIR"] = was;
+      }
+      rmSync(homes, { recursive: true, force: true });
+    }
   });
 
   it("never hands Claude Code a prompt it would read as one of its own commands, a start's " +
@@ -2277,7 +2305,8 @@ describe("the route probe", () => {
       .toMatch(/none of the first turn's history/);
   });
 
-  it("fails a CLI that does not complete its turn, or does not compact when told", { tags: ["large"] }, () => {
+  it("fails a CLI that does not complete its turn or finish its answer, or does not compact " +
+     "when told", { tags: ["large"] }, () => {
     honest();
     box.cli("claude-code", { lines: [], requests: [...door("claude-code", {
       url: "{env:ANTHROPIC_BASE_URL}/v1/messages",
@@ -2287,6 +2316,12 @@ describe("the route probe", () => {
                        requests: [...door("codex", {
       url: "{argv:model_providers.tinyassets.base_url}/responses", body: "{history}",
       headers: { authorization: "Bearer {env:CODEX_API_KEY}" } })] });
+    // A CLI whose answer it never said finished: Gemini's "OK" cut before its `result`.
+    box.cli("gemini", { lines: said("gemini").slice(0, -1),
+                        history: "~/.gemini/tmp/p/chats/session-t-g-1.jsonl",
+                        requests: [...door("gemini", {
+      url: "{env:GOOGLE_GEMINI_BASE_URL}v1beta/models/m:generateContent", body: "{history}",
+      headers: { "x-goog-api-key": "{env:GEMINI_API_KEY}" } })] });
     // A CLI that refuses its arguments before any request (pi on `--model=<id>`): the verdict
     // names no request, and the turn carries what the CLI said on its stderr.
     const refusal = "Error: Unknown options: --provider, --model";
@@ -2297,6 +2332,8 @@ describe("the route probe", () => {
       .toMatch(/first turn did not complete/);
     expect(lines.find((line) => line.engine === "codex")!.reason)
       .toMatch(/no compaction request/);
+    expect(lines.find((line) => line.engine === "gemini")!.reason)
+      .toBe("the first turn did not complete (exit 0, no finished final text)");
     const pi = lines.filter((each) => each.engine === "pi");
     expect(pi.length).toBe(ROUTE_STEPS.filter((step) => step[1] === "pi").length);
     expect(pi.length).toBeGreaterThan(0);
