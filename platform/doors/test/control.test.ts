@@ -6,7 +6,7 @@
  * the acts that need a fresh read are refused (`FRESH_ONLY`).
  */
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ORIGIN } from "../../contract/src/identity";
 
 import { writeControl } from "../../ci/fixtures";
@@ -14,6 +14,7 @@ import {
   CONTROL_KEY, type Control, CANARY_ONLY, gateClosed, MAINTENANCE, OUTSIDE_OFF, parseControl,
   staleRefusal,
 } from "../../contract/src/control";
+import { doorsKeeper } from "../src/control";
 import type { DoorsEnv } from "../src/env";
 import { mintKeyFor } from "./keys";
 import {
@@ -353,5 +354,36 @@ describe("a malformed record whose gates read, as after a schema move (place-sha
     expect(await refusedFor(await ownerPost("signin/start", app, { engine: "codex" },
                                             doorsEnv)))
       .toEqual([503, "60", { error: staleRefusal("signin").message }]);
+  });
+});
+
+describe("the doors' keeper", () => {
+  it("writes only what is not the copy kept, the location's too: a fresh isolate keeping the " +
+     "text its location holds writes nothing, nor one dropping a copy none holds", async () => {
+    const text = JSON.stringify({ keeper: crypto.randomUUID() });
+    // A first isolate keeps a text in the location's cache, then a second, fresh one is
+    // handed the same text: the copy keeps its first read's time.
+    expect(await doorsKeeper().keep(text, 1)).toBe(true);
+    expect(await doorsKeeper().keep(text, 2)).toBe(false);
+    expect(await doorsKeeper().kept()).toEqual({ text, read_at: 1 });
+    // Dropped by one isolate; a fresh one dropping it again finds none to drop.
+    expect(await doorsKeeper().keep(null, 3)).toBe(true);
+    expect(await doorsKeeper().keep(null, 4)).toBe(false);
+    expect(await doorsKeeper().kept()).toBe(null);
+  });
+
+  it("looks in the location's cache once while no copy is held anywhere", async () => {
+    // A record missing from KV and no copy cached: the first drop looks, every later one not.
+    await doorsKeeper().keep(null, 0);  // whatever copy an earlier test left, dropped
+    const keeper = doorsKeeper();
+    expect(await keeper.keep(null, 1)).toBe(false);
+    const looks = vi.spyOn(caches.default, "match");
+    try {
+      expect(await keeper.keep(null, 2)).toBe(false);
+      expect(await keeper.kept()).toBe(null);
+      expect(looks).not.toHaveBeenCalled();
+    } finally {
+      looks.mockRestore();
+    }
   });
 });
