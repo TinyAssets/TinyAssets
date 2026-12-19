@@ -361,7 +361,7 @@ then runs, at a computer paired again or on the owner's plan, and no authority o
 comes back (`device-run.test.ts`, `place-unattended.test.ts`). `r5r.md`'s line that runs live at
 E need no fence is corrected to this (review 6096i). Found and left to its own PR: after a
 migration the old schema's generation is still served to exports (`backup.ts`, review 6096j),
-fixed in #6127 (`untangle/export-after-migrate`). Gone: `#atLimit`'s correlated `NOT EXISTS`
+owed below (#6127). Gone: `#atLimit`'s correlated `NOT EXISTS`
 over the runs, `#hold`, `#lift`, `heldSubject`, `VENDOR_BUSY`, `VENDOR_HOLDS` (each with one
 reader left, inlined), `Notices.saidGone`, the host's `noticeOutdated` and `noticeSaidGone`,
 `Egress.limitOf` and the run host's `limitOf`; the call-site deny-list guard shrinks to holding
