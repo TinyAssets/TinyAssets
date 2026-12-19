@@ -741,7 +741,7 @@ process.parentPort.once("message", async ({ data }) => {
     await doorsAnswer(app, { poll: { status: 400, type: "application/json",
                                      body: JSON.stringify({ error: "expired_token" }) } });
     ({ asked, code } = await askToPair());
-    assert.match(await shown("The pairing ended before this computer claimed it", page),
+    assert.match(await shown("This pairing has ended, and this computer is not paired", page),
                  /Pair this computer/);
     await doorsAnswer(app, {});
     assert.equal(existsSync(device), false);
