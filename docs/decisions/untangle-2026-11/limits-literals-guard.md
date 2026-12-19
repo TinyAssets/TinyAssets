@@ -51,16 +51,20 @@ What decided the build, each claim about our code read at that commit:
 ## What was built
 
 - **The net** (`platform/ci/guards/limits.test.ts` `literalCaps`): a number literal of 2 or
-  more, spelled in decimal, is a literal cap where it bounds a measure: compared by order
+  more, spelled in decimal, is a literal cap where its value bounds a measure. Its value is
+  what carries it (`climbed`, decision 4: `64 - 1`, `wide ? max : 8`, `max ?? 99`); a figure
+  that offsets or scales another value (`max - 2`, `v.length - 3`) is none. It bounds where it
+  is compared by order
   with a `.length`, `.size` or `.byteLength`, a call's result, a constant holding one, or a
-  sum, difference or product with one (`a.length + b.length`, `Date.now() - started`); the
+  value carrying one (`a.length + b.length`, `Date.now() - started`); the
   end of a `.slice`, `.substring` or `.subarray`; an argument of `Math.min` or `Math.max`; a
   bound of a range quantifier in a pattern literal or `RegExp`'s text, its strings joined as
   a template's or a `+`'s, each value joined in a hole the value's own reading covers; or the
   argument or
-  default of a parameter its function, in Worker or runner source, bounds by (compares by
-  order, cuts or clamps at, builds a quantifier of with a template or a `+`, or passes to such a
-  parameter of another), each call resolved by the checker (`programOf`). Each finding names
+  default of a parameter its function, in Worker or runner source, bounds by: its value,
+  climbed the same way (`room - 1`, `Math.floor(max / 2)`), compared by order, cut or clamped
+  at, joined into a range quantifier by a template or a `+`, or passed to such a parameter of
+  another; each call resolved by the checker (`programOf`). Each finding names
   its file, line, figure as spelled and what it bounds
   (`owner/src/export.ts:312: 128 is compared with text.length`).
 - **The exit** (`unnamedCaps`): a finding passes only in a file an unticked owed line of a
@@ -72,13 +76,15 @@ What decided the build, each claim about our code read at that commit:
   path a line names for another reason, as `-frozen` named the contract's limits module, the
   place its widths go, excused the next cap written there; and a file cleaned stays on the
   line no longer.
-- **Today's tree**: 281 findings in 77 files, every one in a file those lines name: the
+- **Today's tree**: 287 findings in 77 files, every one in a file those lines name: the
   frozen widths' seven files on `-frozen` (closed re-scoped and owed anew, its destination
   named in words), `sources/src/ranking.ts`' 256 on `model-pattern-match`, the rest on
   `-rest`, which now lists its files. Review 6140's two shapes added four: `owner/src/pages.ts`'
   `room - meta + 2 < 2` twice, `owner/src/files.ts`' `room < 8` (a constant holding a
   difference of measures) and `sandbox/runner/core/pid-lock.ts`' `{1,2}`, the last file now
-  on `-rest`.
+  on `-rest`. Review 6140b's climb added six, all in files `-rest` names: `doors/src/e2b-hooks.ts`'
+  `31 * 86_400_000` and `16 * 1024 * 1024` (each figure binds `count`'s bound) and
+  `sandbox/runner/core/install.ts`' `kind === "folder" ? 1 : 2`: 287 in 77 files.
 - The audit's intro, the commitments row and the guard's header say the same.
 
 ## Decisions
@@ -110,13 +116,43 @@ What decided the build, each claim about our code read at that commit:
    6140 found two more it neither read nor owed: arithmetic over a measure
    (`a.length + b.length > 4096`) and a pattern's text joined by `+`
    (`sandbox/runner/core/pid-lock.ts`). Both are read now: a sum, difference or product with
-   a measure operand is a measure, and a `+` joins a pattern's text as a template does. A
-   quotient or a remainder stays no measure: `x.length / 2` is a position, `% 30` a phase.
+   a measure operand is a measure, and a `+` joins a pattern's text as a template does.
    One rule reads both joins (review 6140a, `quantified`): the text's parts joined, each
    value in a hole, and a value is a quantifier's bound where the text before it opens one
    (`{1,`, `{`) and the text after closes it (`}`, `,8}`): a number joined in is found
    (`"{1," + 64 + "}"`), a parameter so joined is a bound (`"{1," + max + "}"`), and a
-   figure after a hole (`{${n},8}`) is read too.
+   figure after a hole (`{${n},8}`) is read too; an exact quantifier so joined (`{${n}}`,
+   `"{" + 64 + "}"`) is a shape, as decision 1 says (review 6140b): a comma on one side.
+
+   **The value climb, which ends the class (review 6140b).** Each round found one more shape a
+   value reaches a bound through (`room - 1`, `"{1," + (max - 1) + "}"`, `max - 2`), so one
+   rule reads them all: `carries(parent, child)`, climbed up from a parameter (`bounding`) or
+   a literal (`literal`) to the value that bounds, and read down by `measure`. Its check, each
+   parent kind:
+
+   | Parent | Climbed | Why |
+   |---|---|---|
+   | parentheses, `as`, `satisfies`, `!`, `<T>` | yes | the same value |
+   | `+ - * /` on numbers | yes | the value changed: `room - 1` bounds where `room` would |
+   | `**`, `<<` | yes | a size spelled in figures (`2 ** 10`, `1 << 12`) |
+   | unary `-`, `+` | yes | a sign |
+   | a conditional's branches | yes | either is the value (`wide ? max : 8`); not its test |
+   | `??`, `\|\|`, `&&` | yes | either side is the value (`max ?? 99`) |
+   | `Math.floor`, `ceil`, `round`, `trunc` | yes | the value rounded |
+   | a template span, a text's `+` | handed to `quantified` | text: the value bounds where the text spells a range around it |
+   | `%` | no | a remainder: a phase under its divisor (`v.length % 10`), no bound |
+   | `& \| ^ ~ >> >>>` | no | bits and masks, as a hex spelling is |
+   | `Math.min`, `Math.max` | no | a clamp: its argument is a bound already (`CLAMPS`) |
+   | any other call | no | the callee's parameter, which `argument` reads |
+   | a declaration or an assignment (`const room = max - 1`) | no, owed | a literal held so is named, the cure; a bound held so is owed below |
+   | an object's field, an array's element, a function's result | no, owed | a value stored or returned, not carried: owed below |
+   | `++`, `--`, `,`, `void`, `typeof` | no | no number carried |
+
+   A literal is a cap only where every operand the climb combines it with is a figure too
+   (`64 - 1`, `12 * 2`): beside another value it is an offset or a ratio (`max / 2`,
+   `v.length - 3`). Measured on today's tree, dropping that rule fails 12 sites in files no
+   line owes, all offsets, ratios and units (`job.time / 1000`, `at + 2`, `3 * chain.length`,
+   `wait * 2`).
 5. **Owed by file, as the rows are, and only a file that holds one.** A finding passes in a
    file an open `LITERALS` line names, as a row's owed literal does: the line's done is the
    guard passing with it ticked, so a cap added to such a file while it is open is still that
@@ -170,6 +206,16 @@ Then each mutation, run once on the built tree, restored after:
 | (review 6140a) a hole no quantifier's bound | fails: the fixture, `{…,8}`'s 8 and `{…,6}`'s 6 unfound |
 | (review 6140a) a `+`'s parts not joined | fails: the fixture, `{1,2}`, `joined`'s 32, `{1,64}` and `{…,8}` unfound; the tree test, `sandbox/runner/core/pid-lock.ts` then holding no literal cap |
 | (review 6140a) each part matched alone, as before | fails: the fixture, `{…,8}`'s 8 and `{…,6}`'s 6 unfound |
+| (review 6140b) arithmetic not climbed | fails: the fixture, `short`'s 80, `fewer`'s 65, `twice`'s 32, `half`'s 200, `plusOne`'s 70, `64 - 1`, `2 ** 10`, `1 << 12`, `(12 * 2)` and the measures' 4096, 30_000, 9 unfound |
+| (review 6140b) `??`, `\|\|`, `&&` not climbed | fails: the fixture, `orElse`'s 60, `max ?? 99`'s 99, `n && 30`'s 30 unfound |
+| (review 6140b) a conditional's branches not climbed | fails: the fixture, `pick`'s 40 and `wide ? max : 8`'s 8 unfound |
+| (review 6140b) a rounding call not climbed | fails: the fixture, `half`'s 200 unfound |
+| (review 6140b) a sign not climbed | fails: the fixture, `under`'s 3 unfound |
+| (review 6140b) `**`, `<<` not climbed | fails: the fixture, `2 ** 10`'s 2 and 10, `1 << 12`'s 12 unfound |
+| (review 6140b) a text's `+` climbed as arithmetic | fails: the fixture, `joined`'s 32, `{1,64}`, `fewer`'s 65, `{1,(12 * 2)}` unfound |
+| (review 6140b) no comma asked of a joined quantifier | fails: the fixture, `hex`'s 64 and `"{" + 64 + "}"` found |
+| (review 6140b) an offset of another value read as a cap | fails: the fixture, `v.length - 3`, `max * 2`, `max / 2` found; the tree test, 12 offsets in unowed files |
+| (review 6140b) `measure` reads no carried operand | fails: the fixture, 4096, 30_000 and 9 unfound |
 
 ## Owed
 
@@ -179,7 +225,10 @@ Then each mutation, run once on the built tree, restored after:
   module; an answer's refusal in a field other than `refused`, `why` or `error`), and
   `literalCaps`' (decision 4 here: a literal compared with a name holding no measure it reads,
   a parameter, a `let` or a callback's index; a bound passed through an interface's method or
-  bound into SQL's `LIMIT ?`; a pattern's text held in a constant before `new RegExp`), and a
+  bound into SQL's `LIMIT ?`; a pattern's text held in a constant before `new RegExp`; the
+  value climb's owed parents: a bound held in a local by a declaration or an assignment
+  (`const room = max - 1`), in an object's field or an array's element (an options object's
+  `{ max: 64 }`), or returned by a function), and a
   figure in SQL text a source spells (#6137's `log_capture` triggers, where they land). With
   them, the caps found so, each named or removed with its row once the net reads its shape:
   the owner's files module's fetch cut tags' 16 (`index < 16`) and a sync writer's named

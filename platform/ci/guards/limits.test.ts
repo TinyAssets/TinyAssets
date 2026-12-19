@@ -29,8 +29,11 @@
  *   (`text.slice(0, 80)`), a clamp, a range quantifier (`/^[a-z]{1,128}$/`, or `RegExp` text
  *   joined by `+`), or an argument
  *   or default of a parameter its function bounds by (`printable(v, 128)`, `cut(max = 1024)`),
- *   TypeScript's checker resolving each call; never 0 or 1, a hex, octal or binary spelling,
- *   an equality, an exact quantifier, or a comparison with a code or a position
+ *   TypeScript's checker resolving each call. A literal or a parameter is read where its value
+ *   stands, climbed through what carries it (`carries`: `room - 1`, `wide ? max : 8`,
+ *   `Math.floor(max / 2)`); never 0 or 1, a hex, octal or binary spelling, an offset or a ratio
+ *   of another value (`v.length - 3`), an equality, an exact quantifier, or a comparison with a
+ *   code or a position
  *   (`limits-literals-guard.md`, its research). It reads today's tree: the
  *   cutover's code edits are checked as the change that makes them.
  * - **A row** of the audit's tables (a line of six cells) ties what its Where cell names: each
@@ -526,9 +529,19 @@ const MEASURES: ReadonlySet<string> = new Set(["length", "size", "byteLength"]);
 const CUTS: ReadonlySet<string> = new Set(["slice", "substring", "subarray"]);
 /** The calls that clamp a value to their other arguments. */
 const CLAMPS: ReadonlySet<string> = new Set(["Math.min", "Math.max"]);
-/** The arithmetic that keeps a measure one: a sum, a difference or a product of one. */
+/**
+ * The arithmetic a value carries through, changed: `room - 1` bounds where `room` would, and
+ * `2 ** 20` or `1 << 20` spells a size in figures.
+ */
 const ARITHMETIC: ReadonlySet<ts.SyntaxKind> = new Set([
-  ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken, ts.SyntaxKind.AsteriskToken]);
+  ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken, ts.SyntaxKind.AsteriskToken,
+  ts.SyntaxKind.SlashToken, ts.SyntaxKind.AsteriskAsteriskToken, ts.SyntaxKind.LessThanLessThanToken]);
+/** The operators whose value is one operand or the other: `max ?? 64` is either. */
+const FALLBACKS: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.AmpersandAmpersandToken]);
+/** The calls that round a value, which they carry: `Math.floor(max / 2)`. */
+const ROUNDS: ReadonlySet<string> = new Set(["Math.floor", "Math.ceil", "Math.round", "Math.trunc"]);
 /** A range quantifier, unescaped, with its bounds (`{1,128}`, `{8,}`); `{64}` is a shape. */
 const QUANTIFIER = /(?<!\\)\{(\d+|\u{E000}),(\d*|\u{E000})\}/gu;
 /**
@@ -536,7 +549,10 @@ const QUANTIFIER = /(?<!\\)\{(\d+|\u{E000}),(\d*|\u{E000})\}/gu;
  * `"{1," + max + "}"`): no figure of its own, the value read where it stands.
  */
 const HOLE = "\u{E000}";
-/** A quantifier the value joined in next bounds: the text before it ends so. */
+/**
+ * A quantifier the value joined in next bounds: the text before it ends so. With
+ * `QUANTIFIER_CLOSE`, the comma on one side or the other makes it a range; `{${n}}` is a shape.
+ */
 const QUANTIFIER_OPEN = /(?<!\\)\{(?:\d+|\u{E000})?,?$/u;
 /** The text after such a value that closes its quantifier. */
 const QUANTIFIER_CLOSE = /^(?:,(?:\d+|\u{E000})?)?\}/u;
@@ -588,33 +604,78 @@ function programOf(files: ReadonlyMap<string, string>): ts.Program {
   return ts.createProgram([...own.keys()], PROGRAM, host);
 }
 
-/** `node` without the wrappers that change no value: parentheses, `as`, `!`, `satisfies`. */
-function unwrapped(node: ts.Node): ts.Node {
+/** Whether `node` joins text with `+`: a string or a template on one side, or such a join. */
+function joins(node: ts.Node): node is ts.BinaryExpression {
+  const text = (side: ts.Expression) => {
+    const at = bare(side);
+    return ts.isStringLiteralLike(at) || ts.isTemplateExpression(at) || joins(at);
+  };
+  return ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken
+    && (text(node.left) || text(node.right));
+}
+
+/**
+ * Whether `parent` carries `child`'s value, as it is or changed by arithmetic, the one climb
+ * `measure` reads down and a bound or a literal reads up (`limits-literals-guard.md` decision
+ * 4): a wrapper (parentheses, `as`, `satisfies`, `!`, `<T>`), `+ - * / ** <<` but a text's
+ * join, a sign, either branch of a conditional, either side of `??`, `||` or `&&`, and a
+ * rounding call. The log lists what it does not climb, and why.
+ */
+function carries(parent: ts.Node, child: ts.Node): boolean {
+  if (ts.isBinaryExpression(parent)) {
+    const kind = parent.operatorToken.kind;
+    return (ARITHMETIC.has(kind) && !joins(parent)) || FALLBACKS.has(kind);
+  }
+  return ts.isParenthesizedExpression(parent) || ts.isAsExpression(parent)
+    || ts.isSatisfiesExpression(parent) || ts.isNonNullExpression(parent)
+    || ts.isTypeAssertionExpression(parent)
+    || (ts.isPrefixUnaryExpression(parent) && (parent.operator === ts.SyntaxKind.MinusToken
+                                               || parent.operator === ts.SyntaxKind.PlusToken))
+    || (ts.isConditionalExpression(parent) && parent.condition !== child)
+    || (ts.isCallExpression(parent) && ROUNDS.has(parent.expression.getText())
+        && parent.arguments[0] === child);
+}
+
+/** The outermost expression carrying `node`'s value (`carries`): where it bounds, if it does. */
+function climbed(node: ts.Node): ts.Node {
   let at = node;
-  while (ts.isParenthesizedExpression(at.parent) || ts.isAsExpression(at.parent)
-         || ts.isNonNullExpression(at.parent) || ts.isSatisfiesExpression(at.parent)) {
+  while (carries(at.parent, at)) {
     at = at.parent;
   }
   return at;
 }
 
-/** Whether `node` joins two values with `+`. */
-const plus = (node: ts.Node): node is ts.BinaryExpression =>
-  ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken;
+/** The operands `node` carries (`carries`), the way `measure` reads down. */
+function carried(node: ts.Node): ts.Node[] {
+  const children: ts.Node[] = [];
+  ts.forEachChild(node, (child) => {
+    if (ts.isExpression(child) && carries(node, child)) {
+      children.push(child);
+    }
+  });
+  return children;
+}
+
+/** Whether `expression` is spelled in figures alone: `64 - 1`, `(12 * 2)`. */
+function figured(expression: ts.Node): boolean {
+  return ts.isNumericLiteral(expression)
+    || (!ts.isConditionalExpression(expression) && carried(expression).length > 0
+        && carried(expression).every(figured));
+}
 
 /**
  * A text's parts as written: each string's or template part's text, and each value a template
  * or a `+` joins in between them.
  */
 function pieces(source: ts.Expression): (string | ts.Expression)[] {
-  if (plus(source)) {
+  if (joins(source)) {
     return [...pieces(source.left), ...pieces(source.right)];
   }
   const at = bare(source);
   return ts.isStringLiteralLike(at) ? [at.text]
     : ts.isTemplateExpression(at) ? [at.head.text, ...at.templateSpans.flatMap((span) =>
       [span.expression, span.literal.text])]
-    : at !== source && plus(at) ? pieces(at) : [source];
+    : at !== source && joins(at) ? pieces(at) : [source];
 }
 
 /** The text `parts` spell, each value joined in a `HOLE`. */
@@ -622,20 +683,21 @@ const joined = (parts: readonly (string | ts.Expression)[]): string =>
   parts.map((part) => typeof part === "string" ? part : HOLE).join("");
 
 /**
- * The quantifier a value (unwrapped) a template or a `+` joins into text bounds, as the text
- * before and after it spells it (`{1,` and `}`), or null where it bounds none: one rule for
- * both joins.
+ * The range quantifier a value (`climbed`) a template or a `+` joins into text bounds, as the
+ * text before and after it spells it (`{1,` and `}`), or null where it bounds none: one rule
+ * for both joins. An exact one (`{${n}}`, no comma either side) is a shape.
  */
 function quantified(at: ts.Node): readonly [string, string] | null {
   let root: ts.Node = ts.isTemplateSpan(at.parent) ? at.parent.parent : at;
-  while (ts.isParenthesizedExpression(root.parent) || plus(root.parent)) {
+  while (ts.isParenthesizedExpression(root.parent) || joins(root.parent)) {
     root = root.parent;
   }
   const parts = root === at ? [] : pieces(root as ts.Expression);
   const i = parts.indexOf(at as ts.Expression);
   const open = i < 0 ? null : QUANTIFIER_OPEN.exec(joined(parts.slice(0, i)));
   const close = i < 0 ? null : QUANTIFIER_CLOSE.exec(joined(parts.slice(i + 1)));
-  return open !== null && close !== null ? [open[0], close[0]] : null;
+  return open !== null && close !== null
+    && (open[0].endsWith(",") || close[0].startsWith(",")) ? [open[0], close[0]] : null;
 }
 
 /** A call's arguments, none where a `new` takes none. */
@@ -688,7 +750,7 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       bounds.set(symbol, false);
       const visit = (node: ts.Node): boolean =>
         (ts.isIdentifier(node) && checker.getSymbolAtLocation(node) === symbol
-         && bounding(unwrapped(node))) || ts.forEachChild(node, visit) === true;
+         && bounding(climbed(node))) || ts.forEachChild(node, visit) === true;
       bounds.set(symbol, visit(body));
     }
     return bounds.get(symbol)!;
@@ -710,7 +772,7 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       && bound(checker.getSymbolAtLocation(parameter.name), target!.body)
       ? `binds ${nameOf(target!)}'s bound ${parameter.name.text}` : null;
   };
-  /** Whether the use `at` (unwrapped) bounds: compared by order, a cut's end, a quantifier. */
+  /** Whether the value `at` (`climbed`) bounds: compared by order, a cut's end, a quantifier. */
   const bounding = (at: ts.Node): boolean => {
     const parent = at.parent;
     if (ts.isBinaryExpression(parent) && ORDERS.has(parent.operatorToken.kind)) {
@@ -720,7 +782,7 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
         && argumentsOf(parent).includes(at as ts.Expression)) {
       return argument(at, parent) !== null;
     }
-    return (ts.isTemplateSpan(parent) || plus(parent)) && quantified(at) !== null;
+    return (ts.isTemplateSpan(parent) || joins(parent)) && quantified(at) !== null;
   };
   /** Whether `expression` is a measure: a size, a call's result, or a constant holding one. */
   const measure = (expression: ts.Expression, depth = 0): boolean => {
@@ -731,17 +793,29 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     if (ts.isCallExpression(at)) {
       return true;
     }
-    if (ts.isBinaryExpression(at) && ARITHMETIC.has(at.operatorToken.kind)) {
-      return measure(at.left, depth + 1) || measure(at.right, depth + 1);
+    const operands = carried(at);
+    if (operands.length > 0) {
+      return operands.some((operand) => measure(operand as ts.Expression, depth + 1));
     }
     const held = ts.isIdentifier(at) ? checker.getSymbolAtLocation(at)?.valueDeclaration : null;
     return held !== undefined && held !== null && ts.isVariableDeclaration(held) && depth < 8
       && (ts.getCombinedNodeFlags(held) & ts.NodeFlags.Const) !== 0
       && held.initializer !== undefined && measure(held.initializer, depth + 1);
   };
-  /** How a number literal bounds where it stands, or null where it is no cap. */
+  /**
+   * How a number literal bounds where its value (`climbed`) stands, or null where it is no
+   * cap: an offset or a ratio of another value (`max - 2`, `v.length - 3`) is none, a value
+   * spelled in figures alone (`64 - 1`) or chosen among others (`wide ? max : 8`) is.
+   */
   const literal = (node: ts.NumericLiteral): string | null => {
-    const at = unwrapped(node);
+    const at = climbed(node);
+    for (let below: ts.Node = node; below !== at; below = below.parent) {
+      const over = below.parent;
+      if (ts.isBinaryExpression(over) && ARITHMETIC.has(over.operatorToken.kind)
+          && !figured(over.left === below ? over.right : over.left)) {
+        return null;
+      }
+    }
     const parent = at.parent;
     if (ts.isBinaryExpression(parent) && ORDERS.has(parent.operatorToken.kind)) {
       const other = parent.left === at ? parent.right : parent.left;
@@ -761,9 +835,9 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       return bound(checker.getSymbolAtLocation(parent.name), within)
         ? `is the default of ${parent.name.text}, a bound` : null;
     }
-    const joins = ts.isTemplateSpan(parent) || plus(parent) ? quantified(at) : null;
-    return joins === null ? null
-      : `bounds a quantifier ${joins[0]}${node.getText()}${joins[1]}`.replaceAll(HOLE, "\u2026");
+    const quantifier = ts.isTemplateSpan(parent) || joins(parent) ? quantified(at) : null;
+    return quantifier === null ? null : `bounds a quantifier ${quantifier[0]}${at.getText()}${
+      quantifier[1]}`.replaceAll(HOLE, "\u2026");
   };
   /** A pattern's text: a literal's, or `RegExp`'s first argument's, each value joined in a hole. */
   const pattern = (node: ts.Node): string[] => {
@@ -1586,11 +1660,23 @@ describe("the limits guard", () => {
         "export function passes(value: string, most: number) { return printable(value, most, 'x'); }",
         "export const pattern = (max: number) => new RegExp(`^[a-z]{1,${max}}$`, 'u');",
         "export const joined = (max: number) => new RegExp('^[a-z]{1,' + max + '}$');",
+        "export const short = (v: string, room: number) => v.slice(0, room - 1) + '…';",
+        "export const fewer = (max: number) => new RegExp('^[a-z]{1,' + (max - 1) + '}$');",
+        "export const twice = (max: number) => new RegExp(`^[a-z]{1,${max * 2}}$`);",
+        "export const half = (v: string, max: number) => v.length > Math.floor(max / 2);",
+        "export const under = (v: string, low: number) => -v.length < -low;",
+        "export const pick = (v: string, max: number, wide: boolean) => v.length > (wide ? max : 8);",
+        "export const cast = (v: string, max?: number) => v.length > (max as number)!;",
+        "export const orElse = (v: string, max?: number) => v.length > (max ?? 99);",
+        "export const plusOne = (v: string, max: number) => v.length > max + 1;",
+        "export const hex = (n: number) => new RegExp(`^[0-9a-f]{${n}}$`);",
+        "export const tail = (v: string, max: number) => v.length > max % 7;",
         "export class Clamp { constructor(readonly at: number, high: number) {",
         "  this.at = Math.min(at, high); } }",
       ].join("\n")],
       ["w/src/a.ts", [
-        "import { Clamp, cut, joined, passes, pattern, printable, status } from './checks.ts';",
+        "import { Clamp, cast, cut, fewer, half, hex, joined, orElse, passes, pattern, pick, " +
+          "plusOne, printable, short, status, tail, twice, under } from './checks.ts';",
         "const NAME_MAX = 128;",
         "export function a(value: string, items: string[], code: number, c: number) {",
         "  printable(value, NAME_MAX, 'named'); status(404, 'gone'); printable(value, 1, 'x');",
@@ -1621,6 +1707,14 @@ describe("the limits guard", () => {
         "  return new RegExp('^[a-z]{' + n + ',8}$').test(v) && new RegExp(`{${n},6}`).test(v)",
         "    && new RegExp('x{1,' + n + 'y}').test(v);",
         "}",
+        "export function g(v: string, n: number) {",
+        "  short(v, 80); fewer(65); twice(32); half(v, 200); under(v, 3);",
+        "  pick(v, 40, true); cast(v, 50); orElse(v, 60); plusOne(v, 70); hex(64); tail(v, 90);",
+        "  if (v.length > 64 - 1 || v.length % 10 > 3) { return v.slice(0, v.length - 3); }",
+        "  if (v.length > 2 ** 10 || v.length >= 1 << 12 || v.length > (n & 255)) { return; }",
+        "  if (v.length > (n && 30)) { return; }",
+        "  return new RegExp('{1,' + (12 * 2) + '}{' + 64 + '}' + `{${n}}`).test(v);",
+        "}",
       ].join("\n")],
     ]);
     expect(literalCaps(files).map((each) => `${each.file}:${each.line} ${each.figure} ` +
@@ -1649,6 +1743,24 @@ describe("the limits guard", () => {
       "w/src/a.ts:28 48 bounds a quantifier {1,48}",
       "w/src/a.ts:29 8 bounds a quantifier {…,8}",
       "w/src/a.ts:29 6 bounds a quantifier {…,6}",
+      "w/src/a.ts:33 80 binds short's bound room",
+      "w/src/a.ts:33 65 binds fewer's bound max",
+      "w/src/a.ts:33 32 binds twice's bound max",
+      "w/src/a.ts:33 200 binds half's bound max",
+      "w/src/a.ts:33 3 binds under's bound low",
+      "w/src/a.ts:34 40 binds pick's bound max",
+      "w/src/a.ts:34 50 binds cast's bound max",
+      "w/src/a.ts:34 60 binds orElse's bound max",
+      "w/src/a.ts:34 70 binds plusOne's bound max",
+      "w/src/a.ts:35 64 is compared with v.length",
+      "w/src/a.ts:36 2 is compared with v.length",
+      "w/src/a.ts:36 10 is compared with v.length",
+      "w/src/a.ts:36 12 is compared with v.length",
+      "w/src/a.ts:37 30 is compared with v.length",
+      "w/src/a.ts:38 12 bounds a quantifier {1,(12 * 2)}",
+      "w/src/a.ts:38 2 bounds a quantifier {1,(12 * 2)}",
+      "w/src/checks.ts:15 8 is compared with v.length",
+      "w/src/checks.ts:17 99 is compared with v.length",
     ]);
   });
 
