@@ -935,8 +935,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
             Done: `fsafe-commit-temp.md`; the image pin follows.
             - [ ] Its image built and pinned (`land/template-pin-fsafe-commit-temp`, owed in
               `fsafe-commit-temp.md`).
-    - [ ] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
-      needs (`untangle/home-tmp-image`, owed in `device-scratch.md`).
+    - [x] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
+      needs (`untangle/home-tmp-image`, owed in `device-scratch.md`). Done: `home-tmp-image.md`;
+      its image pinned as `template-pin.md`'s "The pin to s3f36f8dae01ad1cd".
     - [ ] The first Developer ID release and the founder's signed install, a write into the app
       refused by macOS (`live:` the first Developer ID release, owed in
       `desktop-release-signed.md`, once the founder stores the certificate).
