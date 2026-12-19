@@ -204,6 +204,40 @@ The production host SHALL combine service restart policy with two installed watc
 - **WHEN** the foreground compose service repeatedly exits
 - **THEN** systemd waits ten seconds between restarts and stops automatic attempts after five starts inside five minutes until the limit is reset
 
+### Requirement: A Resize Never Leaves The Production Droplet Off Silently
+
+`droplet-resize.yml` SHALL check out `scripts/droplet_power_on.sh` before it shuts the
+production Droplet down, and SHALL run that script after the resize whatever its outcome
+(`if: always()`), without `-e`. The script SHALL wait out the resize's own action and each
+`power_on` it asks by their ids, never by the Droplet's action history, and SHALL ask
+`power_on` only of a Droplet that reads `off` and unlocked. It SHALL ask a read that answers
+000, 429 or 5xx again next round and refuse any other failed read at once. It SHALL bound each
+request at 30 s and its whole wait at 30 minutes by the clock, so it ends with the Droplet
+`active`, or with a refusal ending `MANUAL RECOVERY NEEDED` by 30 minutes and its last round's
+requests, before the job's own limit.
+
+#### Scenario: A resize still running is waited out, then the Droplet powered on
+
+- **WHEN** the resize step timed out with its action still in progress
+- **THEN** the power-on step waits for that action by its id, asks `power_on` once the Droplet reads
+  `off` and unlocked, and ends when it reads `active`
+
+#### Scenario: A failed read is asked again until the bound
+
+- **WHEN** a read of the Droplet or of an action answers 000, 429 or 5xx
+- **THEN** the step asks again next round, and refuses only at the bound, naming the last failed
+  read and `MANUAL RECOVERY NEEDED`
+
+#### Scenario: Slow or hung requests cannot stretch the bound
+
+- **WHEN** every read hangs, or fails slowly
+- **THEN** each is cut at 30 s, and the step refuses by 30 minutes and its last round's requests
+
+#### Scenario: Any other failure refuses at once
+
+- **WHEN** a read answers any other status, or `power_on` answers anything but 201
+- **THEN** the step refuses at once, naming that status and `MANUAL RECOVERY NEEDED`
+
 ### Requirement: Class-Specific P0 Triage And Re-Probe
 
 When a `p0-outage` issue is opened, the P0 triage workflow SHALL collect a pre-restart diagnostic bundle, classify it with the priority-ordered `env_unreadable`, `tunnel_token`, `provider_exhaustion`, `disk_full`, `oom`, `image_pull_failure`, `watchdog_hotloop`, or `unknown` class, execute the class-specific bounded response, wait for startup where applicable, and re-probe the canonical MCP URL. A bounded class-specific repair, generic restart, or provider-exhaustion page failure SHALL remain visible but SHALL NOT prevent the canonical re-probe. Green SHALL close the outage only when that re-probe is green; persistent red SHALL add `needs-human` with diagnostics and fail the triage run visibly. Tunnel-token repair SHALL remain manual, and provider-exhaustion worker pause SHALL remain gated by `TINYASSETS_REVERT_AUTO_REPAIR` while the existing `scripts/pushover_page.py` CLI pages regardless of that gate. The workflow SHALL preserve issue-scoped concurrency with in-progress runs not cancelled.

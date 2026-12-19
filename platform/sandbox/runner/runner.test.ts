@@ -578,7 +578,7 @@ describe("the invocation", () => {
   });
 
   it("gives Gemini its system settings in a root-owned run directory outside its home, " +
-     "with folder trust", async () => {
+     "with folder trust and auto-update off", async () => {
     const start = startDoc("gemini", { config: config("gemini") });
     const path = `/etc/ta/runs/${start.run}/gemini-settings.json`;
     box.cli("gemini", { lines: SHAPES["gemini"]!.lines, dumps: [path], owners: [path] });
@@ -589,6 +589,9 @@ describe("the invocation", () => {
     expect(seen.env["GEMINI_CLI_SYSTEM_SETTINGS_PATH"]).toBe(path);
     const settings = JSON.parse(seen.dumps[path]!);
     expect(settings.security).toEqual({ folderTrust: { enabled: false } });
+    // By the name 0.66.0 reads: it warns on `disableAutoUpdate` in a read-only system file.
+    expect(settings.general).toMatchObject({ enableAutoUpdate: false });
+    expect(settings.general).not.toHaveProperty("disableAutoUpdate");
     expect(settings.mcpServers.tinyassets.httpUrl).toBe(forwarded(start.urls.mcp));
     // Gemini CLI loads system settings only when the file and every ancestor up to `/` are
     // root's (its "Parent directory is not owned by root" check), as the CLI saw them.
