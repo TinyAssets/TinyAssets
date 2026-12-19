@@ -8,6 +8,7 @@ import { PLATFORM } from "./paths";
 import { project } from "./project";
 import { auxiliary, workerConfig } from "./workers";
 
+const CI = join(PLATFORM, "ci");
 const OWNER = join(PLATFORM, "owner");
 const FILES = join(PLATFORM, "files");
 /** The gates in front of the files Worker and of the owner's objects. */
@@ -29,13 +30,16 @@ export default defineConfig({
       // Worker itself. The gates' `Control` entrypoints are the test Worker's alone. Every
       // other binding is the owner's config's own (`auxiliary`), so its gateway, codemode and
       // sandbox Workers run beside it, each with the secret its config requires; these tests
-      // call none of them.
+      // call none of them. The test Worker is the kit's own (`test/own-worker.ts`), its one
+      // object OWN, reached as the pool reaches every workspace's (`test/resolve-once.test.ts`).
       project("ci", "workerd", {
         pool: async () => ({
+          main: join(CI, "test", "own-worker.ts"),
           miniflare: {
             compatibilityDate: workerConfig(OWNER).compatibility_date,
             compatibilityFlags: ["nodejs_compat"],
             durableObjects: {
+              OWN: { className: "Own", useSQLite: true },
               OWNER: { className: "OwnerDO", scriptName: OWNER_GATE, useSQLite: true },
               REAL_OWNER: { className: "OwnerDO", scriptName: workerConfig(OWNER).name,
                             useSQLite: true },

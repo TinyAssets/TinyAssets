@@ -120,8 +120,8 @@ const ID = (column: string) => (n: number) => `length(${column}) = ${n}`;
 const CAPTURE = /^CREATE TRIGGER \w+_logged_(?:insert|update|delete) /;
 const CAPTURE_UPDATE = /^CREATE TRIGGER \w+_logged_update /;
 /** The capture triggers the migrations make, and the updates among them. */
-const CAPTURES = 193;
-const UPDATES = 68;
+const CAPTURES = 203;
+const UPDATES = 72;
 /** The triggers that count a content's chunk list's rows from its size. */
 const CHUNK_LIST = new RegExp("^CREATE TRIGGER (?:file_contents_(?:added|removed)|" +
   "file_scope_contents_(?:added|removed)|file_content_chunks_planned) ");
@@ -184,7 +184,8 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
                 [/^CREATE TABLE engine_signins \(.* place TEXT /, 1,
                  (n) => `length(place) <= ${n} `],
                 [/^ALTER TABLE conversations ADD COLUMN session_place /, 1,
-                 (n) => `length(session_place) <= ${n} `]],
+                 (n) => `length(session_place) <= ${n} `],
+                ...TABLE("vendor_limits", (n) => `length(place) <= ${n} `)],
   NATIVE_ID_CHARS: TABLE("native_agents", ID("agent_id")),
   AUTHORITY_CHARS: TABLE("ledger_messages", (n) => `length(authority) <= ${n} `),
   RESULT_BYTES: MADE("runs", 4, (n) => `length(CAST(result AS BLOB)) <= ${n})`),
@@ -222,10 +223,9 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
   EGRESS_PATH_MAX: TABLE("egress_reservations", (n) => `length(path) BETWEEN 1 AND ${n} AND`),
   KEY_NAME_MAX: [...TABLE("owner_keys", (n) => `length(name) BETWEEN 1 AND ${n})`),
                  ...TABLE("devices", (n) => `length(name) BETWEEN 1 AND ${n})`),
-                 ...TABLE("device_pairings", (n) => `length(name) BETWEEN 1 AND ${n})`)],
-  INBOUND_SECRET_MAX: TABLE("inbound_bindings", (n) => `length(secret) <= ${n})`),
-  INBOUND_AGENT_MAX: TABLE("inbound_bindings", (n) => `length(agent) BETWEEN 1 AND ${n})`),
-  INBOUND_ROUTE_MAX: TABLE("inbound_bindings", (n) => `length(route) <= ${n})`),
+                 ...MADE("device_pairings", 3, (n) => `length(name) BETWEEN 1 AND ${n})`)],
+  INBOUND_SECRET_MAX: MADE("inbound_bindings", 2, (n) => `length(secret) <= ${n})`),
+  INBOUND_ROUTE_MAX: MADE("inbound_bindings", 2, (n) => `length(route) <= ${n})`),
   NOTICE_DETAIL: [...TABLE("owner_notices", (n) => `length(detail) <= ${n})`),
                   ["ALTER TABLE owner_notices ADD COLUMN said", 1,
                    (n) => `length(said) <= ${n})`]],
@@ -250,12 +250,14 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  * - 256 the checks on a model's (two tables), a served model's, a kept model's, an origin's
  *   (three tables), a session id's and a schedule's last error, which code bounds with no
  *   constant (`runs.ts`; a kept model's id, `MODEL_ID`);
- * - 1024 a stamp's (three tables), a binding's profile and the tier record, the same;
+ * - 1024 a stamp's (three tables), an inbound binding's profile (its table made twice, by
+ *   migrations 1 and 53) and the tier record, the same;
  * A number inside a name (`sha256`) is no number: only one standing alone is counted.
  * - 16 a generation's id (a generation's row, and a restore's twice over: its own and the
  *   one its pin wrote, in migrations 10, 11 and 14), a key id and a readable id (a device's
  *   key id twice more in migration 42: its helper's row, and the device a pairing replaces,
- *   and once more in migration 49's `device_syncs`),
+ *   once more in migration 49's `device_syncs`, and twice in migration 56's pairings: the
+ *   device a pairing replaces, and the device its claim made),
  *   35 a sign-in's id (`si_` and 32 hex)
  *   and 36 a subscription's (`sub_` and 32 hex): ids' lengths, which their grammars hold;
  *   36 also a collection deletion's four numbers in its charge (`collection_erasures`);
@@ -264,10 +266,13 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  *   twice in each make of `runs_live_full` since migration 38 (`RUNS_CEILING`, held by its
  *   own guard);
  * - 64 also the cap of `engine_signins_full`, dropped by migration 40 (its rows bounded by
- *   structure since): frozen text in migrations 12 and 36.
+ *   structure since): frozen text in migrations 12 and 36; an inbound binding's breaker
+ *   list, in both makes of its table (migrations 1 and 53); and the width migration 1's make
+ *   gave its agent, which migration 53's drops (an agent id's is `AGENT_ID`'s alone): frozen
+ *   text.
  */
-const SHARED: Values = Object.freeze({ 16: 13, 35: 1, 36: 13, 64: 307, 256: 12, 1000: 8,
-                                       1024: 8, 2048: 1, 4096: 356 });
+const SHARED: Values = Object.freeze({ 16: 16, 35: 1, 36: 13, 64: 313, 256: 12, 1000: 8,
+                                       1024: 9, 2048: 1, 4096: 356 });
 
 /**
  * The owner modules' names and charges the SQL spells: each place's statements, how many
@@ -501,7 +506,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(841);
+    expect(places).toBe(883);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

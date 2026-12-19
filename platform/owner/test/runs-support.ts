@@ -263,6 +263,23 @@ export function runnerOf(start: SandboxStart): { runner: string } {
   return { runner: hashed(leaseTokens(start).runner) };
 }
 
+/**
+ * A run's end with its answer, from `seq`: each engine's last message as its CLI prints it (its
+ * record's `final_text`: Claude Code's, pi's, Codex's, Gemini's), so it is what a run that
+ * served its asker posts, whatever its engine. An end with none fails `no_answer`.
+ */
+export function answeredEnd(seq = 1): { frames: { seq: number; at: number; event: unknown }[];
+                                        end: { exit_code: number } } {
+  const events = [
+    { type: "result", result: "done" },
+    { type: "message_end", message: { role: "assistant",
+                                      content: [{ type: "text", text: "done" }] } },
+    { type: "item.completed", item: { type: "agent_message", text: "done" } },
+    { type: "message", role: "assistant", content: "done" }];
+  return { frames: events.map((event, i) => ({ seq: seq + i, at: seq + i, event })),
+           end: { exit_code: 0 } };
+}
+
 /** The run's own MCP binding on the egress host, by its own secret (`bindRun`). */
 export function runBinding(r: Binder, start: SandboxStart): Binding {
   return sandboxOf(r, start, { secret: hashed(secretOf(start)) }, start.run);

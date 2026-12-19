@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { RitualLabel } from "@tiny/design-system";
 import { legal } from "../../lib/legal";
+import { SITE } from "../../lib/site";
 import styles from "./page.module.css";
 
 export const metadata: Metadata = {
@@ -157,7 +158,7 @@ export default function LegalPage() {
           <ul>
             <li>
               <strong>Platform code</strong> (engine, MCP gateway, tray, connectors):{" "}
-              <a href="https://github.com/TinyAssets/TinyAssets/blob/main/LICENSE" target="_blank" rel="noreferrer">
+              <a href={SITE.license} target="_blank" rel="noreferrer">
                 MIT
               </a>
               . Fork it, run it, sell services on it. Attribution required.

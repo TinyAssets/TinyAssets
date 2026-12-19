@@ -214,6 +214,9 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
    */
   packageCopy(binding: Binding, request: DoorRequest<"packageCopy">):
     Promise<DoorAnswer<"packageCopy">>;
+  publishedPackages(binding: Binding): Promise<DoorAnswer<"publishedPackages">>;
+  publishedFiles(binding: Binding, request: DoorRequest<"publishedFiles">):
+    Promise<DoorAnswer<"publishedFiles">>;
   /**
    * Send a message to one of the owner's agents: a run of its engine in a new conversation, or in
    * one of yours by conversation_id. A retry with the same client_send_id is the same run. Waits up
@@ -296,6 +299,8 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
   devicePairAnswer(binding: Binding, request: DoorRequest<"devicePairAnswer">):
     Promise<DoorAnswer<"devicePairAnswer">>;
   devicePairClaim(...request: DoorLoose<"devicePairClaim">): Promise<DoorAnswer<"devicePairClaim">>;
+  devicePairCancel(...request: DoorLoose<"devicePairCancel">):
+    Promise<DoorAnswer<"devicePairCancel">>;
   deviceRevoke(binding: Binding, request: DoorRequest<"deviceRevoke">):
     Promise<DoorAnswer<"deviceRevoke">>;
   deviceReport(binding: Binding, request: DoorRequest<"deviceReport">):
@@ -447,12 +452,12 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
 
 /** The doors whose rows leave their parameters to their modules. */
 type Loose =
-    "sandboxBilled" | "sandboxDays" | "exportEnd" | "devicePairClaim" | "inboundCreate"
-      | "inboundSet" | "inboundRevoke" | "connectionPrepare" | "connectionCommit"
+    "sandboxBilled" | "sandboxDays" | "exportEnd" | "devicePairClaim" | "devicePairCancel"
+      | "inboundCreate" | "inboundSet" | "inboundRevoke" | "connectionPrepare" | "connectionCommit"
       | "connectionRevoke" | "flowFinish" | "admissionSet" | "wakeEvents" | "signinEvents"
       | "tierSet" | "egressOpen" | "egressReserve" | "egressBeat" | "egressSettle";
 /** The doors the doors call no more, which the object still takes, its types with it. */
-type Dropped = "grantForgetRevoked";
+type Dropped = never;
 /** What `DoorTypes` may say of a door, by its row. */
 type Parts<D> = (D extends keyof DoorAnswers ? "answer" : never)
   | (D extends keyof DoorRequests ? "values" | "handed"

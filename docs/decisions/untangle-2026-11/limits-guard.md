@@ -199,7 +199,8 @@ no founder choice is left on them:
   client cached is stored nowhere, only kept in the subscription's id, and `MCP_BODY_MAX` holds
   the request, so the bound and its row are gone; a center of any length is taken
   (`doors/test/events.test.ts` takes 513 units).
-- `contract/src/device.ts` `PAIR_S`, 900 s: removed, owed to `untangle/pairing-life`. Research
+- `contract/src/device.ts` `PAIR_S`, 900 s: removed by `untangle/pairing-life`
+  (`pairing-life.md`). Research
   (`ta-work/untangle/limits-guard.research.md` section 11): RFC 8628 keeps a fixed life
   against guessing a user code and a phish, both of a flow anyone may start and anyone may
   answer; here only the owner's own token asks a pairing and only the owner's own session
@@ -232,11 +233,13 @@ no founder choice is left on them:
   definition (`contract/src/text.ts` `AGENT_ID`), as wide as any, by a rebuild of the exported
   `inbound_bindings` table that drops the column's own width.
 - `contract/src/agent-definition.ts` `HOOK_TIMEOUT_S`, 60 s: an owner setting off by default,
-  owed to `untangle/hook-timeout-setting`. A hook with no `timeout_s` runs until its engine's own
-  hook timeout (600 s in Claude Code's and Gemini CLI's records) or the run's end. Not made
-  here: past an engine's timeout the engine ends the dispatcher, whose hook runs in a process
-  group of its own and would outlive it, so the dispatcher must first stop its hooks when it is
-  ended, and how each engine ends a hook is research first (Fact 14).
+  owed to `untangle/hook-timeout-setting`, done there (`hook-timeout-setting.md` decision 1): a
+  hook with no `timeout_s` runs until it ends, the run ends, or the dispatcher answers
+  `CUT_MARGIN_MS` before its engine's cut (each record's `cut_s`); on `session_end` its engine's
+  shorter hold ends it first (Codex's 3 s, Claude Code's 60 s). Not made here: an engine that
+  ends the dispatcher leaves its hooks, each in a process group of its own, so the dispatcher
+  first had to stop its hooks when it is ended, after research on how each engine ends a hook
+  (Fact 14).
 
 ### Value matching, the JSON records and the Summary (review 6319086036)
 
@@ -629,7 +632,7 @@ method and a private method a row names.
 
 ## Owed
 
-- [ ] `untangle/limits-literals`: name each caller-facing literal cap, in a call, a comparison,
+- [x] ~~`untangle/limits-literals`: name each caller-facing literal cap, in a call, a comparison,
   a parameter's default or a regular expression's quantifier (which the guard reads none of),
   as a module constant, so this guard ties it: an owner's own source record's field bounds in
   `sources/src/check.ts`, which `ownerRecord` (`sources/src/catalog.ts`) runs an owner-written
@@ -648,25 +651,53 @@ method and a private method a row names.
   `sources/src/ranking.ts` (256), the validators' widths (`text`, `printable`, `plain`,
   `.strings`), and the truncations `owner/src/ledger.ts` (a display name's 80),
   `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64),
-  `sandbox/runner/core/frames.ts` (128). Until then a new literal cap is the reviewer's to find.
-- [ ] `untangle/inbound-agent-width`: an inbound binding's agent held to an agent id's one
+  `sandbox/runner/core/frames.ts` (128). Until then a new literal cap is the reviewer's to find.~~
+  Done in part (`limits-literals.md`), this line the one place that says how far, as rules:
+  - no count or width `sources/src/check.ts` holds a field `ownerRecord` admits to is a
+    literal: each is a named constant, or gone where no fact forced it (decision 4); an id's
+    and a model pattern's widths are contract's patterns (`SOURCE_ID`, `MODEL_ID`), owed;
+  - a platform record's caps in it are named where the audit's Not caps table lists
+    `check.ts`, or gone where no fact forced them (decision 4); every other literal count or
+    width in it is owed to `untangle/limits-literals-rest`, done when the guard
+    `untangle/limits-literals-guard` builds finds none there, so `-rest` lands after `-guard`;
+  - the validators' literal `max` defaults are removed (`contract/src/checks.ts` `text`) or
+    named (`contract/src/apps.ts` `text`, `APP_TEXT_MAX`);
+  - an inbound HMAC profile's and proof secret's widths are named
+    (`contract/src/inbound-proof.ts`, `INBOUND_SECRET_LEAST`), and an event's id, identity,
+    challenge and time hold none; a route token's width (`doors/src/inbound.ts` `TOKEN`) is
+    owed.
+
+  The rest is owed anew there, to `untangle/limits-literals-frozen`,
+  `untangle/limits-literals-rest`, `untangle/model-pattern-match` and
+  `untangle/limits-literals-guard`.
+- [x] `untangle/inbound-agent-width`: an inbound binding's agent held to an agent id's one
   definition (`contract/src/text.ts` `AGENT_ID`) alone, by a rebuild of the exported
   `inbound_bindings` table whose column CHECK names no width of its own
   (`owner/guards/frozen-bounds.test.ts`, `owner/test/admit.test.ts`, `owner/src/inbound.ts`);
-  `INBOUND_AGENT_MAX` and its row gone.
-- [ ] `untangle/fallbacks-vendor-limit`: a call's and a start's fallbacks held to the vendor's own
-  list limit (its record's `Fallbacks.most`) at the gateway (`gateway/src/forward.ts`,
+  `INBOUND_AGENT_MAX` and its row gone. Done (`inbound-agent-width.md`): migration 53 makes the
+  table again with `agent TEXT NOT NULL`, no CHECK on it.
+- [x] ~~`untangle/fallbacks-vendor-limit`: a call's and a start's fallbacks held to the vendor's
+  own list limit (its record's `Fallbacks.most`) at the gateway (`gateway/src/forward.ts`,
   `contract/src/gateway.ts:129`), the owner's reserve (`owner/src/egress.ts`) and the sandbox
   (`contract/src/sandbox.ts`); a record's `fallbacks.most` (`sources/src/check.ts:2123`) a
   whole number of 1 or more, bounded only by the vendor's documented limit its own `said`,
   `cite` and `read` record (a vendor limit), so a vendor documenting 10 is recorded at 10;
   the comments that state the ceiling rewritten (`sandbox/runner/core/engine.ts:202`,
-  `sources/src/schema.ts:708`); `RUN_FALLBACKS`, its comment's reasons and its row gone.
-- [ ] `untangle/hook-timeout-setting`: a hook's `timeout_s` off by default (`sandbox/runner/core/
+  `sources/src/schema.ts:708`); `RUN_FALLBACKS`, its comment's reasons and its row gone.~~
+  Done by `untangle/fallbacks-vendor-limit` (`fallbacks-vendor-limit.md`), but for the start:
+  a call's fallbacks are held to its vendor's `most` (`sources/src/catalog.ts` `fallbacksMost`)
+  at the gateway and the reserve, and the reservation's held list (`contract/src/gateway.ts`)
+  and a start's (`contract/src/sandbox.ts`) hold no count, the first held to the call's own
+  list, the second since a runner older than the owner's records would refuse a list its
+  vendor now takes; nothing of it is owed.
+- [x] `untangle/hook-timeout-setting`: a hook's `timeout_s` off by default (`sandbox/runner/core/
   engine.ts` `runHooks`, `core/hooks.ts`), the dispatcher stopping its hooks when its engine
   ends it, after research on how each engine ends a hook past its own timeout;
-  `HOOK_TIMEOUT_S` and its row gone.
-- [ ] `untangle/pairing-life`: a pairing's life its row's, no fixed one (the founder's answer of
+  `HOOK_TIMEOUT_S` and its row gone. Done there (`hook-timeout-setting.md`): each dispatch's
+  watcher stops the hooks' groups once the dispatcher is gone, by any signal, and each
+  dispatcher stops its hooks at its run's end, wherever its engine put it, and before its
+  engine's cut of it (each record's `cut_s`), so a hook with none holds on every engine.
+- [x] ~~`untangle/pairing-life`: a pairing's life its row's, no fixed one (the founder's answer of
   2026-12-19; research section 11 and its review-6069m addendum): the `pair` token minted with
   no expiry of its own and refused once its row is gone (`contract/src/routing-mac.ts`,
   `doors/src/binder.ts` `pairCode`); `device_pairings` rebuilt without `expires_at`
@@ -688,7 +719,13 @@ method and a private method a row names.
   `desktop-pairing.md:72` saying the poll ends only by an answer or the owner's cancel; the
   lines resting on `PAIR_S` rewritten: the `MAX_PAIRINGS` audit row ("a pairing refused past
   either"), `contract/src/limits.ts:174-175` ("each gone at its `PAIR_S`", "refused until one
-  ends") and `owner/src/schema.ts:2986` ("gone in `PAIR_S`"); `PAIR_S` and its row gone.
+  ends") and `owner/src/schema.ts:2986` ("gone in `PAIR_S`"); `PAIR_S` and its row gone.~~
+  Built by `untangle/pairing-life` (`pairing-life.md`): all of it, `LEASE_LIVED` renamed
+  `ROW_LIVED` for the code it now also covers; the keychain's app makes its pairing's key in
+  `desktop/app/pairing.ts`, held in memory only, since the key serves the one claim and a
+  pairing a quit cuts short is cancelled, not resumed; the withdrawal is the owner's
+  `devices/answer` refusing an approved pairing; the cancel door is `DEVICE_CANCEL_PATH`;
+  `LINK_PING_S` moved from the no-cap table to a technical-ceiling row.
 - [x] The commitments table's `limits` row (#6065, merged during this PR's CI) cites
   `platform/ci/guards/limits.test.ts` "ties every number in Worker and runner source to
   limits-audit.md, as a cap or no cap" for what it holds, and stays `owed` on the five lines

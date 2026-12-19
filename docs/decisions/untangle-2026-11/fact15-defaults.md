@@ -107,11 +107,14 @@ the deploy kit's copies and the Workers' configs.
 - [x] ~~Each ceiling's share of the 10 GB room gets its reason (`untangle/fact15-caps`), and a
   guard holds every cap and retention in source to `limits-audit.md` (`untangle/limits-guard`).~~
   Done in part: the shares in `fact15-caps.md`; the guard (`limits-guard.md`), holding what
-  `docs/commitments.md`'s `limits` row says it holds. Not done: the literal caps, and five
-  caps of no Fact 15 kind, each removed or an owner setting off by default (four by the founder's
-  answer of 2026-12-19), owed in `limits-guard.md`'s Owed (`untangle/inbound-agent-width`,
-  `untangle/fallbacks-vendor-limit`, `untangle/hook-timeout-setting`, `untangle/pairing-life`)
-  and `uncalled-doors.md`'s (`MAX_FORGET`, `untangle/uncalled-doors-drop`).
+  `docs/commitments.md`'s `limits` row says it holds. Not done: the literal caps
+  (`untangle/limits-literals`) and, of five caps of no Fact 15 kind (four removed or made an
+  owner setting by the founder's answer of 2026-12-19), the hook timeout
+  (`untangle/hook-timeout-setting`), each owed in `limits-guard.md`'s Owed. The other four are
+  built since: `untangle/inbound-agent-width` (#6115, `inbound-agent-width.md`),
+  `untangle/fallbacks-vendor-limit` (#6116, `fallbacks-vendor-limit.md`),
+  `untangle/pairing-life` (#6121, `pairing-life.md`), and `MAX_FORGET`, gone with its door
+  (`untangle/uncalled-doors-drop`, #6118, `uncalled-doors-drop.md`).
 - [x] ~~`tasks.md` Step 5's call-11 line (#5730) is ticked by whichever of
   `untangle/fact15-defaults-2`, `untangle/fact15-caps` and `untangle/limits-guard` lands last,
   since it names all three.~~ All three landed; `tasks.md` Step 5 item 11 now points at

@@ -92,9 +92,15 @@ const DEVICE_ENDED = Object.freeze({
     w`finished`],
 });
 
-/** A code in plain words: a start's, a wait's or a device's run's end, else as it came. */
+/** Why a run ended failed with no error of its own (`owner/src/runs.ts`), in plain words. */
+const RUN_ENDED = Object.freeze({
+  no_answer: [w`its engine ended without an answer TinyAssets could read, so it gave you `,
+    w`nothing`],
+});
+
+/** A code in plain words: a start's, a wait's, a device's run's or a run's end, else as it came. */
 function inWords(code) {
-  return NOT_STARTED[code] ?? WAITS[code] ?? DEVICE_ENDED[code] ?? code;
+  return NOT_STARTED[code] ?? WAITS[code] ?? DEVICE_ENDED[code] ?? RUN_ENDED[code] ?? code;
 }
 
 /**
@@ -989,7 +995,7 @@ function orderShown(name, own, platform, facts, saved) {
 
 /**
  * What `who`, a run of an agent, would be given now (`agent/model`): what and where, why it
- * would wait, or why the read was refused.
+ * would wait, or why it, or its read, would be refused.
  */
 function modelLine(who, preview) {
   // A refusal can name a file of the agent's (`agent_file_invalid`), and a wait names the
@@ -1959,18 +1965,29 @@ async function apps(arg = null) {
 
 // -- API keys -------------------------------------------------------------------------
 
+/**
+ * The owner's API keys, and a new one: named, and made for one of their AI apps or for none.
+ * A key made for an app (any of theirs, typically one that connects by a key) is that app's
+ * connection, so the app reads connected while the key is live.
+ */
 async function keys(arg = null) {
   const turn = turnOf("keys", arg);
-  const { clients } = await call("grants");
+  const [{ clients }, { apps: known }] = await Promise.all([call("grants"),
+                                                           call("tools/agents_list")]);
   const listed = clients.filter((c) => c.source === "api_key" && c.mode !== "revoked");
+  const apps = known.filter((app) => app.id !== null);
   const name = h("input", { type: "text", placeholder: w`laptop` });
+  const app = h("select", {}, h("option", { value: "" }, w`No app: my own use`),
+                apps.map((each) => h("option", { value: each.id }, each.name)));
   const minted = h("div", {});
+  const appOf = (c) => apps.find((each) => each.id === c.vendor)?.name;
   paint(turn,
        h("h1", {}, w`API keys`),
        h("section", {},
          h("h2", {}, w`Your keys`),
          listed.length === 0 ? h("p", { class: "muted" }, w`No keys.`)
-           : h("ul", {}, listed.map((c) => h("li", {}, h("b", {}, c.name), w` `,
+           : h("ul", {}, listed.map((c) => h("li", {}, h("b", {}, c.name),
+             appOf(c) === undefined ? null : w` for ${appOf(c)}`, w` `,
              h("small", {}, w`Made ${when(c.first_seen)}; ${
                c.mode === "full" ? w`everything` : w`${c.scopes.length} scopes`}`),
              action(w`Turn off`, async () => {
@@ -1983,8 +2000,10 @@ async function keys(arg = null) {
          h("p", { class: "muted" }, [w`A key does what a connected app may: everything but `,
            w`what needs you signed in here. Turn it off when you no longer use it.`]),
          field(w`Name`, name),
+         field(w`For`, app, w`The app this key is for, if any: typically one that uses a key.`),
          action(w`Make the key`, async () => {
-           const key = await call("keys", { name: name.value.trim(), scopes: [] });
+           const key = await call("keys", { name: name.value.trim(), scopes: [],
+                                            ...app.value === "" ? {} : { app: app.value } });
            fill(minted, h("p", {}, w`Copy this key now. It is not shown again.`),
                 h("p", { class: "secret" }, key.key));
          }, report),
@@ -2018,15 +2037,18 @@ const CONFINED_SAID = Object.freeze({
 });
 
 /**
- * The owner's paired computers and the pairings waiting for an answer. A pairing is the
- * desktop app's, and its code is shown here beside what it named itself, so the owner pairs
- * only the computer in front of them (RFC 8628 §5.4). `arg` is the code the desktop app's link
- * carries, which picks its pairing out.
+ * The owner's paired computers and every pairing not yet claimed: those waiting for an answer,
+ * and those approved that their computer has yet to claim, which the owner can withdraw. A
+ * pairing is the desktop app's, and its code is shown here beside what it named itself, so the
+ * owner pairs only the computer in front of them (RFC 8628 §5.4). `arg` is the code the
+ * desktop app's link carries, which picks its pairing out.
  */
 async function devices(arg = null) {
   const turn = turnOf("devices", arg);
-  const { devices: paired, pairings } = await call("devices");
-  const drawn = JSON.stringify([arg, paired, pairings]);
+  const { devices: paired, pairings: all } = await call("devices");
+  const drawn = JSON.stringify([arg, paired, all]);
+  const pairings = all.filter((p) => p.state === "pending");
+  const approved = all.filter((p) => p.state === "approved");
   if (drawn === SETTLING.shown && turn === RENDER.turn) {
     // Read again and found as painted: nothing is painted over what the owner has open.
     waitAgain(paired);
@@ -2078,6 +2100,18 @@ async function devices(arg = null) {
                say(w`Refused ${p.name}.`);
                await redraw("devices");
              }, report, { class: "danger" }))))),
+       approved.length === 0 ? null : h("section", {},
+         h("h2", {}, w`Approved, not yet claimed`),
+         h("ul", {}, approved.map((p) => h("li", {},
+           w`You approved `, h("b", {}, p.name), [w` (${SYSTEMS[p.os] ?? p.os}) with the code `],
+           h("code", {}, p.user_code), w` `, h("small", {}, w`asked ${when(p.created_at)}`),
+           h("p", { class: "muted" }, [w`It pairs when that computer next asks. If it never `,
+             w`will, withdraw it.`]),
+           action(w`Withdraw`, async () => {
+             await call("devices/answer", { user_code: p.user_code, approve: false });
+             say(w`Withdrew ${p.name}'s pairing.`);
+             await redraw("devices");
+           }, report, { class: "danger" }))))),
        h("section", {},
          h("h2", {}, w`Paired`),
          paired.length === 0 ? h("p", { class: "muted" }, w`No computer is paired.`)

@@ -113,6 +113,12 @@ export const HOST_MAX = 253;
 export const AUTHORIZE_BODY_MAX = 4 * 1024;
 /** An E2B lifecycle event's body: a few hundred bytes in practice, the metadata's included. */
 export const HOOK_BODY_MAX = 64 * 1024;
+/**
+ * An inbound binding's owner-held proof secret, an HMAC's key, at least, in characters
+ * (`owner/src/inbound.ts`): RFC 2104 §3 strongly discourages a key shorter than the hash's
+ * output (32 bytes for SHA-256); this refuses only keys far below it, none a vendor mints.
+ */
+export const INBOUND_SECRET_LEAST = 16;
 
 /**
  * An owner's protected session's life, in seconds: the object's session row expires so, and
@@ -171,8 +177,8 @@ export const PROBE_KEY_S = 3600;
  */
 export const MAX_DEVICES = 100;
 /**
- * The pairings in flight at once, each gone at its `PAIR_S`: a technical ceiling of the same
- * object's rows. Past it a new pairing is refused until one ends.
+ * The pairings in flight at once: a technical ceiling of the same object's rows. Past it a new
+ * pairing takes the oldest one's slot, that pairing gone (`owner/src/devices.ts` `pair`).
  */
 export const MAX_PAIRINGS = 16;
 
@@ -203,17 +209,6 @@ export const RECOVERY_WINDOW_S = 30 * 86_400;
  * owner's sandbox and each device), so bounded by structure.
  */
 export const ENGINE_SIGNINS = 64;
-/**
- * The most fallback models a run's start, and a call's body, may list beside its model, at the
- * sandbox, the gateway and the egress door's reserve (`model-fallbacks.md`): each is one more
- * model the door reserves the call over and its vendor may try on a refused call, every one
- * of which may count toward a free key's daily requests (OpenRouter does not say), and the
- * list rides in every request body. What a vendor takes is its source record's
- * (`Fallbacks.most`, held within this: OpenRouter's 3), which the owner hands (`runs.ts`
- * `#pick`). 7 was every other free model a free key was served on 2026-12-08: a ceiling past
- * any vendor's, so a record may raise its own up to it with no deploy-ordered change.
- */
-export const RUN_FALLBACKS = 7;
 /**
  * The latest reset a vendor may state for its limit, in seconds since the epoch: the latest
  * time a `Date` holds (ECMA-262, Time Values), so the owner is told each one as a time
@@ -264,12 +259,6 @@ export const EGRESS_PATH_MAX = 2048;
 export const KEY_NAME_MAX = 80;
 /** An inbound binding's owner-held proof secret, in characters (`owner/src/inbound.ts`). */
 export const INBOUND_SECRET_MAX = 4096;
-/**
- * The agent an inbound binding names, in characters (`owner/src/inbound.ts`): an agent id
- * (`text.ts` `AGENT_ID`, up to 128) held to its column's CHECK, which only a rebuild of that
- * exported table widens (`owner/src/schema.ts` `FORWARD`).
- */
-export const INBOUND_AGENT_MAX = 64;
 /** An inbound binding's directory route (`h:<64 hex>` or `i:<app>:<kind>:<64 hex>`). */
 export const INBOUND_ROUTE_MAX = 160;
 /** The characters a notice's detail keeps (`owner/src/notices.ts`). */

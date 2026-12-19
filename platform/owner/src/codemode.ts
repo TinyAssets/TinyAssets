@@ -27,6 +27,7 @@ import {
 } from "../../contract/src/doors";
 import { fitted, jsonBytes } from "../../contract/src/encoded";
 import { sha256Hex } from "../../contract/src/digest";
+import { TIMER_MOST_MS } from "../../contract/src/deadline";
 import {
   CLOUDFLARE_POLLS_PER_S, CODEMODE_INTERRUPT_BUDGET, CODEMODE_MEMORY_BYTES,
 } from "../../contract/src/codemode";
@@ -47,14 +48,6 @@ import type { OwnerEnv } from "./env";
 type CodemodeTools = NonNullable<
   ConstructorParameters<typeof RemoteCodemodeSandbox>[0]["tools"]>;
 
-/**
- * pi-codemode's own deadline, which its sandbox takes (its default, 5 minutes, would end a
- * script whose caller still waits): the most a timer takes, 2^31 - 1 ms (about 24.8 days), so
- * it never ends one. A script ends when its caller stops waiting (`runScript`'s `left`), or at
- * the codemode Worker's interrupt budget or VM memory (`codemode/src/codemode.ts`).
- */
-const TIMER_MOST_MS = 2 ** 31 - 1;
-
 /** What the codemode Worker serves the owner (`contract/src/codemode.ts`): code mode's VMs. */
 export type CodemodeService = OwnerEnv["CODEMODE_VM"];
 
@@ -71,6 +64,10 @@ interface CodemodeParts {
  */
 export function codemodeSandbox(parts: CodemodeParts): RemoteCodemodeSandbox {
   return new RemoteCodemodeSandbox({
+    // pi-codemode's own deadline (its default, 5 minutes, would end a script whose caller
+    // still waits): the most a timer takes, so it never ends one. A script ends when its
+    // caller stops waiting (`runScript`'s `left`), or at the codemode Worker's interrupt budget
+    // or VM memory (`codemode/src/codemode.ts`).
     timeoutMs: TIMER_MOST_MS,
     interruptBudget: CODEMODE_INTERRUPT_BUDGET,
     memoryLimitBytes: CODEMODE_MEMORY_BYTES,

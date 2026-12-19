@@ -30,6 +30,12 @@
         "OwnerDO": { "source": "src/owner-do.ts", "contract": "owner-doors#OwnerDoors" }
       }
     },
+    "postmaster": {
+      "default": "Postmaster",
+      "classes": {
+        "Postmaster": { "source": "src/index.ts", "contract": "postmaster#PostmasterService" }
+      }
+    },
     "sandbox": {
       "default": "Sandbox",
       "classes": {

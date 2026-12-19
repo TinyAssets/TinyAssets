@@ -12,13 +12,14 @@
  *
  * What an event changes durably is read here too, once, by the same matchers: the
  * conversation's session id (`init`), the run's result text (`final_text`, the last match,
- * or every match joined where the matcher says `accumulate`), its first error, and whether
- * the engine stopped at a tool call it deferred (`deferred`: Claude Code's `defer`, the turn
- * ended `tool_deferred`), which a resume of its session answers, and whether the vendor
- * refused it for its own rate limit, quota or billing (`vendor_limit`, ADR-034 decision 7),
- * with the reset the vendor stated, if any. An engine that reports a failed call and then
- * retries it itself says so (`retry`), which withdraws that error: only a call it gave up on
- * fails the run.
+ * or every match joined where the matcher says `accumulate`; of a list of blocks, its text
+ * blocks' alone; cut, when the runner cut it to fit a frame, its `ta_cut`), its first error,
+ * and whether the engine stopped at a tool call it deferred (`deferred`: Claude Code's
+ * `defer`, the turn ended `tool_deferred`), which a resume of its session answers, and whether
+ * the vendor refused it for its own rate limit, quota or billing (`vendor_limit`, ADR-034
+ * decision 7), with the reset the vendor stated, if any. An engine that reports a failed call
+ * and then retries it itself says so (`retry`), which withdraws that error: only a call it gave
+ * up on fails the run.
  */
 import { RESET_LATEST_S } from "./limits.ts";
 import { Refusal } from "./refusal.ts";
@@ -172,21 +173,67 @@ function first(matchers: readonly EventMatcher[], event: unknown): EventMatcher 
 }
 
 /**
- * A value as text: a string as it is; a list of blocks, their `text` fields joined; anything
- * else as its JSON.
+ * `pointer`, a JSON Pointer (RFC 6901: `""` the whole value, each reference token after a `/`),
+ * with `key` as one more token, its `~` and `/` written `~0` and `~1`, so every key, a dotted or
+ * an empty one too, has its own pointer. How the runner names a value it cut (`ta_cut`) and
+ * how a read names the values it read.
  */
-export function textOf(value: unknown): string | null {
+export function pointerTo(pointer: string, key: string | number): string {
+  return `${pointer}/${String(key).replaceAll("~", "~0").replaceAll("/", "~1")}`;
+}
+
+/**
+ * The text at `path` in `event`, and the pointers it was read from: a string as it is; a list
+ * of blocks, the `text` of each block that has one, joined (a block with none, as pi's
+ * reasoning, tool call and image blocks, is no text: pi-ai 1.6.0's `dist/types.d.ts`); anything
+ * else as its JSON. Null for none.
+ */
+function textAt(event: unknown, path: string): { text: string; from: string[] } | null {
+  const value = valueAt(event, path);
   if (value === undefined || value === null) {
     return null;
   }
+  const at = path === "" ? "" : path.split(".").reduce(pointerTo, "");
   if (typeof value === "string") {
-    return value;
+    return { text: value, from: [at] };
   }
-  if (Array.isArray(value) && value.length > 0 && value.every((block) =>
-    typeof block === "object" && block !== null && typeof block.text === "string")) {
-    return value.map((block: { text: string }) => block.text).join("");
+  if (Array.isArray(value) && value.every((block) => typeof block === "object" && block !== null
+                                          && !Array.isArray(block))) {
+    const texts = value.flatMap((block: { text?: unknown }, i) => typeof block.text === "string"
+      ? [{ text: block.text, from: pointerTo(pointerTo(at, i), "text") }] : []);
+    return { text: texts.map((each) => each.text).join(""), from: texts.map((each) => each.from) };
   }
-  return JSON.stringify(value);
+  return { text: JSON.stringify(value), from: [at] };
+}
+
+/**
+ * Whether the runner cut a value of `event` to fit it in a frame at, above or under one of
+ * `pointers`: its `ta_cut`, each cut value's pointer to its length before
+ * (`sandbox/runner/core/frames.ts` `fitted`; `""`, the whole event's, cut to its head).
+ */
+function cutUnder(event: unknown, pointers: readonly string[]): boolean {
+  const within = (outer: string, inner: string) =>
+    inner === outer || inner.startsWith(`${outer}/`);
+  return cutOf(event).some((at) => pointers.some((read) => within(at, read) || within(read, at)));
+}
+
+/** The pointers of what the runner cut of `event` (its `ta_cut`'s keys), or none. */
+function cutOf(event: unknown): string[] {
+  const cut = typeof event === "object" && event !== null && !Array.isArray(event)
+    ? (event as { ta_cut?: unknown }).ta_cut : undefined;
+  return typeof cut === "object" && cut !== null && !Array.isArray(cut) ? Object.keys(cut) : [];
+}
+
+/**
+ * Whether `event` was cut whole to its head (`ta_cut` at `""`, `fitted`) and a `final_text`
+ * matcher may have met it: the head keeps the event's `type` alone, so a matcher may have met
+ * it unless its own `type` is another. Its answer, if it was one, is lost.
+ */
+function answerLost(events: EngineEvents, event: unknown): boolean {
+  // `cutOf` holds a key only of an object, so `event` is one before its `type` is read.
+  return cutOf(event).includes("") && events.final_text.some((matcher) =>
+    !Object.hasOwn(matcher.match, "type")
+      || matcher.match["type"] === (event as { type?: unknown }).type);
 }
 
 /**
@@ -203,8 +250,12 @@ export interface Read {
   readonly kind: FrameKind;
   /** The session id it names (`init`), if any. */
   readonly session_id: string | null;
-  /** The result text it carries, and whether the matcher accumulates it. */
-  readonly text: { readonly value: string; readonly accumulate: boolean } | null;
+  /**
+   * The result text it carries, whether the matcher accumulates it, and whether the runner cut
+   * it to fit a frame.
+   */
+  readonly text: { readonly value: string; readonly accumulate: boolean;
+                   readonly cut: boolean } | null;
   /** The error it reports. */
   readonly error: string | null;
   /** Whether it is the engine's stop at a deferred tool call. */
@@ -234,14 +285,18 @@ export function readEvent(events: EngineEvents, event: unknown): Read {
     : init !== undefined ? "init" : first(events.tool_call, event) !== undefined ? "tool_call"
       : first(events.usage, event) !== undefined ? "usage" : "event";
   const session = init === undefined ? undefined : valueAt(event, init.path);
-  const text = result === undefined ? null : textOf(valueAt(event, result.path));
+  const text = result === undefined ? null : textAt(event, result.path);
+  // An answer cut whole is no answer: a run's earlier text never stands for it.
+  const lost = answerLost(events, event);
   return {
     kind,
     session_id: typeof session === "string" && session.length > 0 && session.length <= 256
       ? session : null,
-    text: text === null ? null : { value: text, accumulate: result?.accumulate === true },
+    text: lost ? { value: "", accumulate: false, cut: true } : text === null ? null
+      : { value: text.text, accumulate: result?.accumulate === true,
+          cut: cutUnder(event, text.from) },
     error: error === undefined ? null
-      : textOf(valueAt(event, error.path)) ?? "the engine reported an error",
+      : textAt(event, error.path)?.text ?? "the engine reported an error",
     deferred: first(events.deferred, event) !== undefined,
     vendor_limit: limit === undefined ? null : { reset: resetAt(event, limit.path) },
     retry: first(events.retry, event) !== undefined,
@@ -252,7 +307,7 @@ export function readEvent(events: EngineEvents, event: unknown): Read {
  * The code a run settles with when it failed and its engine reported the vendor's refusal for
  * its own rate limit, quota or billing (its record's `vendor_limit` matcher, ADR-034 decision
  * 7), as every client reads it: the canary waits on one whose vendor stated its reset
- * (`deploy/canary.ts`). Kept on the run from the batch that brought the refusal.
+ * (`deploy/canary.ts`). The run keeps that its engine reported it (`runs.limited`).
  */
 export const VENDOR_LIMIT = "vendor_limit";
 

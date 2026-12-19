@@ -52,6 +52,7 @@ import type { HookEvent } from "../../contract/src/agent-definition.ts";
 import type {
   CreditRead, Endpoint, ListingRead, Upstream,
 } from "../../contract/src/egress-scope.ts";
+import type { Refusal } from "../../contract/src/refusal.ts";
 import type { EngineEvents } from "../../contract/src/run-events.ts";
 import type { CredentialKind, EnginePlace } from "../../contract/src/sandbox.ts";
 
@@ -213,6 +214,10 @@ export interface Instructions {
  *   the run has hooks on the event (`dispatcherCommand`), `{dispatcher_argv}` its argv as JSON, and
  *   `{hook_events}` the run's events as JSON. Several parts of one JSON file merge, lists
  *   joined; of any other file, their texts are joined.
+ * - `cut_s`: where the engine ends a hook entry past a timeout, the one `each` sets on the
+ *   dispatcher's (`{cut_s}` in seconds, `{cut_ms}` in milliseconds), whole seconds; the
+ *   dispatcher answers before it (`sandbox/runner/core/hooks.ts`), so no engine's own reading
+ *   of a timed-out hook (Codex's and Gemini CLI's let the call through) is ever reached.
  * - `argv`: what loads a file of the run's own, added whenever the file is written.
  * - `runs`: how the engine runs the dispatcher (a shell and its arguments, or `exec`, the
  *   record's own file starting it by its argv), which its start check runs it through.
@@ -281,7 +286,7 @@ export interface DevicePlacement {
 export type DefinitionHooks =
   | { readonly events: Readonly<Record<HookEvent, string>>; readonly file: string;
       readonly template?: string; readonly each?: string; readonly argv?: readonly string[];
-      readonly device?: DevicePlacement;
+      readonly cut_s?: number; readonly device?: DevicePlacement;
       readonly runs: { readonly shell: readonly string[] } | { readonly exec: true };
       readonly fails: "open" | "closed"; readonly alterable?: string;
       readonly cite: string; readonly read: string }
@@ -408,6 +413,12 @@ export interface ApiKeyEnv {
   readonly api_key: string;
   /** The door, the connection and the sealed base path, or the door and connection alone. */
   readonly base: "sealed" | "connection";
+  /**
+   * Files a run on this provider's key writes beside the record's own (`run-files.ts`), parts
+   * of one path joined: what the engine is told of a provider it does not ship (pi's
+   * `models.json` entry of a declared endpoint, `{model_record}`).
+   */
+  readonly files?: Readonly<Record<string, string>>;
 }
 
 /** What differs by the credential a run is on. */
@@ -705,9 +716,10 @@ export interface LimitClass {
  * when the request's own model is refused, one of the fields every API the source speaks
  * lists fallbacks in (`contract/src/api-rules.ts` `fallbacks`, which the gateway meters by
  * the model that served); and `most`, the most ids that list may hold, past which the vendor
- * refuses the whole request, at most `RUN_FALLBACKS`. The owner hands a run at most `most`
- * (`owner/src/runs.ts` `#pick`), and a run's engine record writes them there
- * (`{fallbacks}`); a source naming none is handed and sent none.
+ * refuses the whole request (a vendor limit, in its own words `said`). The owner hands a run
+ * at most `most` (`owner/src/runs.ts` `#pick`), a run's engine record writes them there
+ * (`{fallbacks}`), and the egress door's reserve and the gateway hold each call's list to it
+ * (`catalog.ts` `fallbacksMost`); a source naming none is handed and sent none.
  */
 export interface Fallbacks {
   readonly path: readonly string[];
@@ -775,8 +787,13 @@ export class SourceRecordError extends Error {
 
 /** The records a catalog serves, by id. */
 export interface Sources {
-  /** The record, checked whole; undefined for an id no record has. */
+  /** The record, checked whole; undefined for an id no record has, or one `refused` holds. */
   get(id: string): SourceRecord | undefined;
-  /** Every record's id. */
+  /**
+   * Why an owner's record of `id` is held apart: its file no longer fits, so the one reader
+   * that would run its key refuses that run, saying why (`owner/src/runs.ts` `#pick`).
+   */
+  refused(id: string): Refusal | undefined;
+  /** Every record's id: each one `get` answers. */
   ids(): readonly string[];
 }
