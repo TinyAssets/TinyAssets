@@ -95,7 +95,8 @@ async function mcp(box: Box, method: string, headers: Record<string, string>) {
  * own secret.
  */
 function ended(box: Box, headers: Record<string, string>): Promise<Response> {
-  const answer = { type: "message_end", message: { role: "assistant", content: "done" } };
+  const answer = { type: "message_end", message: { role: "assistant", stopReason: "stop",
+                                                   content: [{ type: "text", text: "done" }] } };
   return call(new Request(`${EGRESS_ORIGIN}/r/${box.run}/events`, {
     method: "POST", body: JSON.stringify({ frames: [{ seq: 1, at: 1, event: answer }],
                                            end: { exit_code: 0 } }),

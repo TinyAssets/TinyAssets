@@ -35,12 +35,13 @@ import { COMMAND_MS } from "../../sandbox/runner/protocol.ts";
 import {
   loginArgv, onTerminal, pastedLine, plain, type Prompt, prompted,
 } from "../../sandbox/runner/core/login.ts";
+import { engineEnv } from "../../sandbox/runner/core/engine-env.ts";
 import { type Bounded, spawnBounded } from "../../sandbox/runner/core/spawn.ts";
 
 import { SYSTEMS } from "../install/system.ts";
 import { type Confinement, engineCommand, homeReach } from "./confine.ts";
 import { type DeviceLayout, deviceSystem } from "./layout.ts";
-import { engineHome, engineHomeEnv, signedIn, statusesOnce } from "./signins.ts";
+import { engineHome, signedIn, statusesOnce } from "./signins.ts";
 
 /** A sign-in's or sign-out's report, as the app's window shows it. */
 export interface SigninReport {
@@ -100,7 +101,7 @@ export function signIn(layout: DeviceLayout, confinement: Confinement, rec: Sign
       const argv = engineCommand(confinement, homeReach(layout, home),
                                  onTerminal(loginArgv(login, layout.bin(rec)),
                                             SYSTEMS[deviceSystem()].terminal));
-      const started = spawnBounded(argv, { env: engineHomeEnv(rec, home), cwd: home,
+      const started = spawnBounded(argv, { env: engineEnv(rec, home), cwd: home,
                                            stdio: ["pipe", "pipe", "pipe"] },
                                    Number.POSITIVE_INFINITY);
       cli = started;
@@ -185,7 +186,7 @@ export function signOut(layout: DeviceLayout, confinement: Confinement, rec: Sig
                                          logout.map((arg) => arg.replaceAll("{bin}",
                                                                             layout.bin(rec))
                                            .replaceAll("{home}", home))),
-                           { env: engineHomeEnv(rec, home), cwd: home, stdio: "ignore" },
+                           { env: engineEnv(rec, home), cwd: home, stdio: "ignore" },
                            COMMAND_MS);
         await cli.exit;
       }
