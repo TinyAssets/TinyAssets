@@ -1,0 +1,202 @@
+/**
+ * The release's signer (`build/sign-app.mjs`) as the release's signing job runs it, with
+ * Apple's tools (`codesign`, `security`, `xcrun`, `spctl`, `ditto`) stood in for on the PATH by
+ * scripts that log each call and answer as the real ones do: the Developer ID kind refuses
+ * before any tool runs when one of its secrets is missing, signs only with a certificate in a
+ * keychain of its own that is gone afterwards, has the app notarized, and zips the app only
+ * once its ticket is stapled; a notary's verdict or a Gatekeeper assessment short of that is
+ * refused, and no secret is ever said in a failure
+ * (`docs/decisions/untangle-2026-11/desktop-release-signed.md`). The real tools run on a Mac:
+ * the package check signs ad hoc on every pull request, the release signs Developer ID.
+ */
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync }
+  from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/** The build's scripts, untyped `.mjs` files, by their paths. */
+const BUILD = join(import.meta.dirname, "..", "build");
+
+const { signApp } = await import(join(BUILD, "sign-app.mjs")) as {
+  signApp: (o: { kind: string; system: string; packaged: string; out: string;
+                 env: Record<string, string | undefined> }) => { zip: string; shown: string };
+};
+const { SIGNING } = await import(join(BUILD, "mac.mjs")) as {
+  SIGNING: Record<string, { environment: string | null;
+                            secrets: Record<string, string> | null }>;
+};
+
+const SECRETS = SIGNING["developer-id"]!.secrets!;
+const PASSWORD = "p12-password-never-said";
+const CERTIFICATE = Buffer.from("the certificate's bytes").toString("base64");
+const KEY = Buffer.from("-----BEGIN PRIVATE KEY-----\nthe notary key\n").toString("base64");
+
+/** Every secret the Developer ID kind names, given. */
+function given(): Record<string, string> {
+  return { [SECRETS.certificate!]: CERTIFICATE, [SECRETS.password!]: PASSWORD,
+           [SECRETS.notaryKey!]: KEY, [SECRETS.notaryKeyId!]: "KEYID12345",
+           [SECRETS.notaryIssuer!]: "c055ca8c-e5a8-4836-b61d-aa5794eeb3f4" };
+}
+
+/**
+ * The stand-ins, in a POSIX shell: each logs its argv (one line, tab-separated) and answers as
+ * the real tool does for what the signer asks; the certificate imported and the notary's key
+ * are copied beside the log, so a test sees what each was given. `STUB_*` variables make one
+ * answer otherwise.
+ */
+const TOOLS: Record<string, string> = {
+  codesign: `authority="Authority=Developer ID Application: T (TEAM123456)"
+case " $* " in
+  *" --display "*) echo "\${STUB_AUTHORITY:-$authority}" >&2 ;;
+esac`,
+  security: `case "$1" in
+  list-keychains) [ "$3" = "-s" ] \\
+    || echo '    "/Users/runner/Library/Keychains/login.keychain-db"' ;;
+  import) if [ "$STUB_FAIL" = certificate ]; then
+      echo "security: SecKeychainItemImport: MAC verification failed" >&2; exit 1
+    fi
+    cp "$2" "$STUB_DIR/imported" ;;
+esac`,
+  xcrun: `case "$1 $2" in
+  "notarytool submit") key=""
+    while [ $# -gt 0 ]; do [ "$1" = --key ] && key="$2"; shift; done
+    cp "$key" "$STUB_DIR/notary-key"
+    printf '{"id":"0b1c","status":"%s","message":"done"}\\n' "\${STUB_NOTARY:-Accepted}" ;;
+  "notarytool log") echo '{"status":"the log","issues":null}' ;;
+  "stapler staple") touch "$3/Contents/stapled" ;;
+esac`,
+  spctl: `printf 'accepted\\n%s\\n' "\${STUB_SPCTL:-source=Notarized Developer ID}" >&2`,
+  ditto: `[ "$1" = -c ] && (cd "$(dirname "$4")" && find "$(basename "$4")" | sort) > "$5"; true`,
+};
+
+let root: string;
+let log: string;
+let packaged: string;
+let out: string;
+
+/** The tools' calls so far, each its argv. */
+function calls(): string[][] {
+  return existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean)
+    .map((line) => line.split("\t")) : [];
+}
+
+/** The calls of `tool` (and `sub`, its first argument), in order. */
+function callsOf(tool: string, sub?: string): string[][] {
+  return calls().filter(([name, first]) => name === tool && (sub === undefined || first === sub));
+}
+
+/** `signApp` for `kind` on the stand-in app, with `env`; its failure's message, or null. */
+function signed(kind: string, env: Record<string, string>): string | null {
+  try {
+    signApp({ kind, system: "darwin-arm64", packaged, out, env });
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "ta-sign-test-"));
+  log = join(root, "calls");
+  const bin = join(root, "bin");
+  mkdirSync(bin);
+  for (const [name, body] of Object.entries(TOOLS)) {
+    writeFileSync(join(bin, name), `#!/bin/sh\n(printf '%s' ${name}; for a in "$@"; do ` +
+      `printf '\\t%s' "$a"; done; echo) >> "$STUB_LOG"\n${body}\n`);
+    chmodSync(join(bin, name), 0o755);
+  }
+  vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+  vi.stubEnv("STUB_LOG", log);
+  vi.stubEnv("STUB_DIR", root);
+  // The app as packaged: its main executable and the pinned Node, each Mach-O.
+  packaged = join(root, "packaged");
+  const contents = join(packaged, "TinyAssets.app", "Contents");
+  mkdirSync(join(contents, "MacOS"), { recursive: true });
+  mkdirSync(join(contents, "Helpers"));
+  for (const code of [join(contents, "MacOS", "TinyAssets"), join(contents, "Helpers", "node")]) {
+    writeFileSync(code, Buffer.from("cffaedfe00000000", "hex"));
+  }
+  out = join(root, "out");
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("the release's signer", () => {
+  it("refuses a Developer ID signature missing any secret, naming each, before any tool runs",
+     () => {
+    const said = signed("developer-id", {});
+    expect(said).toContain(`the ${SIGNING["developer-id"]!.environment} environment`);
+    for (const name of Object.values(SECRETS)) {
+      expect(said).toContain(name);
+    }
+    const partial = { ...given(), [SECRETS.certificate!]: "not base64!" };
+    expect(signed("developer-id", partial)).toContain(SECRETS.certificate);
+    expect(calls()).toEqual([]);
+  });
+
+  it("signs with the certificate in a keychain of its own, has the app notarized, and zips " +
+     "only the stapled app, leaving no keychain or key behind", () => {
+    expect(signed("developer-id", given())).toBeNull();
+    const [made] = callsOf("security", "create-keychain");
+    const keychain = made!.at(-1)!;
+    expect(readFileSync(join(root, "imported"), "utf8")).toBe("the certificate's bytes");
+    const signing = calls().filter(([tool, first]) => tool === "codesign" && first === "--sign");
+    expect(signing).toHaveLength(3);
+    for (const call of signing) {
+      expect(call.slice(1, 5)).toEqual(["--sign", "Developer ID Application", "--keychain",
+                                        keychain]);
+    }
+    const submit = callsOf("xcrun", "notarytool").find((call) => call[2] === "submit")!;
+    expect(submit).toContain("--wait");
+    expect(submit[submit.indexOf("--key-id") + 1]).toBe("KEYID12345");
+    expect(readFileSync(join(root, "notary-key"), "utf8")).toContain("the notary key");
+    // The release's zip holds the ticket: it is made after the staple.
+    const zip = join(out, "TinyAssets-darwin-arm64.zip");
+    expect(readFileSync(zip, "utf8")).toContain("TinyAssets.app/Contents/stapled");
+    expect(callsOf("security", "delete-keychain")).toEqual([["security", "delete-keychain",
+                                                             keychain]]);
+    expect(callsOf("security", "list-keychains").at(-1)).toEqual(
+      ["security", "list-keychains", "-d", "user", "-s",
+       "/Users/runner/Library/Keychains/login.keychain-db"]);
+    expect(existsSync(submit[submit.indexOf("--key") + 1]!)).toBe(false);
+  });
+
+  it("refuses a notarization Apple did not accept, saying the notary's log, with no zip and " +
+     "no keychain left", () => {
+    vi.stubEnv("STUB_NOTARY", "Invalid");
+    expect(signed("developer-id", given())).toMatch(/notary.*Invalid[\s\S]*the log/);
+    expect(existsSync(join(out, "TinyAssets-darwin-arm64.zip"))).toBe(false);
+    expect(callsOf("security", "delete-keychain")).toHaveLength(1);
+  });
+
+  it("refuses an app Gatekeeper does not assess as notarized, even one it accepts with its " +
+     "assessments off", () => {
+    vi.stubEnv("STUB_SPCTL", "override=security disabled");
+    expect(signed("developer-id", given()))
+      .toMatch(/not assess [\s\S]*override=security disabled/);
+    expect(existsSync(join(out, "TinyAssets-darwin-arm64.zip"))).toBe(false);
+  });
+
+  it("never says a secret when a tool fails", () => {
+    vi.stubEnv("STUB_FAIL", "certificate");
+    const said = signed("developer-id", given());
+    expect(said).toMatch(/security import failed: .*MAC verification failed/);
+    for (const secret of [PASSWORD, CERTIFICATE, KEY]) {
+      expect(said).not.toContain(secret);
+    }
+    expect(callsOf("security", "delete-keychain")).toHaveLength(1);
+  });
+
+  it("signs ad hoc with no secret read, no keychain and no notarization", () => {
+    vi.stubEnv("STUB_AUTHORITY", "Signature=adhoc");
+    expect(signed("ad-hoc", given())).toBeNull();
+    expect(callsOf("codesign", "--sign").map((call) => call[2])).toEqual(["-", "-", "-"]);
+    expect(calls().filter(([tool]) => ["security", "xcrun", "spctl"].includes(tool!)))
+      .toEqual([]);
+  });
+});

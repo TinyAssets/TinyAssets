@@ -35,8 +35,10 @@ and Windows are each owed below with their branch; `runAsNode` is off since
   see the packaged page.
 - **Signing:** `build/sign-app.mjs`, one step whose identity and entitlements come from one
   table keyed by kind (`mac.mjs` `SIGNING`): `ad-hoc` now (identity `-`, the hardened runtime
-  and V8's JIT), and `developer-id`, which has no identity yet and so refuses to sign rather
-  than fall back to ad hoc. The research expected the ad-hoc kind to need
+  and V8's JIT), and `developer-id`, which had no identity yet and so refused to sign rather
+  than fall back to ad hoc (corrected: since `untangle/desktop-release-signed` the release signs
+  `developer-id` and pull requests ad hoc, `desktop-release-signed.md`). The research
+  expected the ad-hoc kind to need
   `disable-library-validation` too, since ad-hoc code has no Team ID (electron-builder adds
   it); the package check launched the app without it on both Macs, so it is not taken, as the
   protected install's runtime does not take it either (`install/system.ts`). It signs
@@ -49,7 +51,9 @@ and Windows are each owed below with their branch; `runAsNode` is off since
   in the signing job's keychain no dependency's code runs beside it: `package-app` (each Mac,
   no secret, the pinned tools) and `sign-app` (each Mac, installs nothing). Ad hoc,
   `sign-app` holds nothing; the signed path gives it the `production` environment and
-  notarization. A `version` job finds the release's number once, for every job after it.
+  notarization (corrected: the `app-store` environment, where Apple's notarizing key already
+  is, `desktop-release-signed.md`). A `version` job finds the release's number once, for
+  every job after it.
   `build` puts the signed zips beside the protected install's files, and `attest`, `verify` and
   `publish` are as they were, the notes giving the Terminal install lines and the kind.
 - **The install, before certificates:** one `curl` line in Terminal. A file `curl` fetches
@@ -239,6 +243,10 @@ runner are root's.
 
 ## The founder's install (once this is merged and the founder says go)
 
+Corrected by `untangle/desktop-release-signed`: the release now signs Developer ID and has it
+notarized, so its first install is the signed one, by a browser download or the line in step 2
+(`desktop-release-signed.md`, "The founder's steps"); steps 5 and 6 are an ad-hoc app's only.
+
 1. On the founder's go, the coordinator dispatches "Platform desktop release (manual,
    founder-approved)" on `main`. It publishes the next `desktop-v` release, `desktop-v2` if
    none comes before it: the protected install and the app.
@@ -272,11 +280,15 @@ runner are root's.
 
 ## Owed
 
-- [ ] The first packaged install, on the founder's Mac, by the steps above: no Gatekeeper
+- [x] ~~The first packaged install, on the founder's Mac, by the steps above: no Gatekeeper
   step, `codesign -dv /Applications/TinyAssets.app` saying ad hoc, signed in, quit and opened
   again still signed in, pairing showing the link online, one run reaching the device's runner
   (its start from `app.asar.unpacked`), and every prompt macOS showed recorded, with `xattr -l`
-  on the zip showing no quarantine (`live:` the founder's first packaged install, 7b's start).
+  on the zip showing no quarantine (`live:` the founder's first packaged install, 7b's start).~~
+  Re-scoped by `untangle/desktop-release-signed`: no ad-hoc app was ever released, and the
+  release now signs Developer ID, so the first packaged install is the signed one, owed
+  `live:` in `desktop-release-signed.md` with the same checks but `codesign -dv` naming the
+  Developer ID and the download quarantined.
 - [ ] Linux: `package-app` for `linux-x64` and `linux-arm64`, a `.deb` built with `dpkg-deb`
   (`chrome-sandbox` 4755 and an AppArmor profile, as Ubuntu 24.04 requires), and its launch
   check on Ubuntu (`untangle/desktop-release-linux`).
@@ -284,12 +296,18 @@ runner are root's.
   the helper's and any newer one with the install line; `release` in the app runner's report;
   the owner's floor for a device below `min_release` (A3.4), after
   `untangle/device-release-updates` lands the list (`untangle/desktop-version-feed`).
-- [ ] The signed path, on the founder's Developer ID certificate: `sign-app` in `production`
+- [x] ~~The signed path, on the founder's Developer ID certificate: `sign-app` in `production`
   with the `developer-id` kind, notarization and stapling, the install words a browser
   download, then the helper installing and updating the app (`release.json` gains `app`).
   The package check proves the second gap of "The runner's bundle" closed: rewriting a signed
   build's `app.asar`, staged SHA-256 and `Info.plist` hash together is refused, at the write or
-  at launch (`untangle/desktop-release-signed`, with `untangle/device-install-macos-signed`).
+  at launch (`untangle/desktop-release-signed`, with `untangle/device-install-macos-signed`).~~
+  Built in `untangle/desktop-release-signed` (`desktop-release-signed.md`): `sign-app` in
+  `app-store` with the `developer-id` kind, notarized and stapled, the notes wording a browser
+  download; the package check (and the release, on the Developer ID app) refuses that rewrite
+  by the seal and Gatekeeper's assessment. Owed anew there: the first signed release and the
+  refusal at the write on the founder's Mac (`live:`), and the helper installing the app
+  (`untangle/device-install-macos-signed`).
 - [x] `runAsNode` off, the first half of the open line below: the app carries the release's
   own Node, `layout.node` and the engines' `node` point at it, and the fuse table and its check
   change with it (`untangle/device-node`, #6006, `device-node.md`).
@@ -302,10 +320,12 @@ runner are root's.
   fetched by digest, root-owned and forked from the checked bytes (#5902, #5903); the
   keychain runner's was not built, a stated ceiling (Fact 15) until the signed path, owed
   on the next line (`device-install.md`, "The runner by digest").
-- [ ] On a signed build, the first gap of "The runner's bundle" closed too: the package
+- [x] ~~On a signed build, the first gap of "The runner's bundle" closed too: the package
   check refuses a `device-runner.mjs` swapped between `runner-host.ts`'s check and the
   fork, the bundle sealed inside the signed app or forked from the checked bytes
-  (`untangle/desktop-release-signed`).
+  (`untangle/desktop-release-signed`).~~ Built in `untangle/desktop-release-signed`: the bundle
+  is sealed inside the signed app, and the package check refuses it swapped
+  (`packaged.mjs sealed`). The write refused on the founder's Mac is owed `live:` there.
 - [ ] Windows: a build only with a Windows runner and a signing identity, since Smart App
   Control blocks an unsigned app with no override (`untangle/device-windows`).
 - [ ] At the cutover, the site's desktop link pointed at the release page and the repository's

@@ -16,9 +16,32 @@ The old stack's host actions: [`docs/retiring/host-actions.md`](retiring/host-ac
 | Item | Lead-only deploy action |
 |---|---|
 | Platform go-ahead deploy | `platform/deploy/checklist.md`. The setup is done (its secrets, variables and pinned locks). Your part: (1) approve `gh workflow run platform-deploy.yml -f mode=plan`, then `-f mode=dark`, which moves no route. The first real sign-in is the stage's (`tasks.md` §10 step 8). |
+| Signed Mac app (Developer ID) | No cost: a Developer ID certificate in `app-store` (below). |
 | Signed desktop updates | Supply `DESKTOP_WIN_CSC_LINK` (base64 PFX) and `DESKTOP_WIN_CSC_KEY_PASSWORD` in the restricted `production` GitHub Environment. After merging, dispatch `desktop-chat-release.yml` on `main` with version `0.1.2` or higher and verify the signed installer in the `desktop-chat-latest` release. The existing unsigned 0.1.0 shell keeps working; one manual reinstall from the release page puts it on the update channel. |
 | Workers Logs read on the deploy token | In Cloudflare, My Profile, API Tokens, edit the token stored as the `production` secret `CLOUDFLARE_API_TOKEN` and add Account, Workers Observability, Read (`platform/deploy/checklist.md`, "Before you run it"). It lets every deploy take the split stages (10%, 50%), each read for errors, and mode `logs` read the Workers' logs. Until then deploys skip the splits, their plan saying so, and nothing waits on it. Delete this row when the live check closes (`docs/decisions/untangle-2026-11/deploy-splits.md`, Owed). |
 | N1 shared Slack app | Register one TinyAssets Slack app with Events API request URL `https://tinyassets.io/hooks/inbound/slack`, OAuth redirect and required scopes. Store its signing secret as the `production` secret `INBOUND_SLACK_SIGNING_SECRET`; the platform deploy sets it on the doors. Publish the platform-owned HMAC profile for binding `slack` only after the app registration is verified. No app registration, token, or production change is performed in the N1 implementation PR. |
+
+## Signed Mac app (Developer ID)
+
+The membership is active, so this costs nothing. Until it is done, a dispatched desktop release
+stops at signing, naming each missing secret (`docs/decisions/untangle-2026-11/
+desktop-release-signed.md`). As the Account Holder, on a Mac:
+
+1. Keychain Access > Certificate Assistant > Request a Certificate From a Certificate
+   Authority: your email, Saved to disk.
+2. developer.apple.com > Certificates, Identifiers & Profiles > Certificates > +: Developer ID,
+   **Developer ID Application**; choose the request file; download the `.cer` and double-click
+   it.
+3. In Keychain Access, export that certificate with its key as a `.p12`, with a new password.
+4. In Terminal: `base64 -i <the .p12> | pbcopy`.
+5. GitHub > TinyAssets/TinyAssets > Settings > Environments > **app-store** > Add environment
+   secret: `APPLE_DEVELOPER_ID_CERT_P12_B64` (paste), then `APPLE_DEVELOPER_ID_CERT_PASSWORD`
+   (the password). Delete the `.p12` file.
+6. Notarization uses the App Store Connect key already in **app-store**: App Store Connect >
+   Users and Access > Integrations > Team Keys shows its role, which must be Developer or
+   higher; otherwise replace its three secrets with a new Team key's.
+7. On your go, the desktop release is dispatched; approve **app-store** when its signing jobs
+   wait.
 
 ## Production secrets move into a main-only GitHub Environment (2026-10-13)
 

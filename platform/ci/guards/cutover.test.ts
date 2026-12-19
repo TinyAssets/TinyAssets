@@ -100,9 +100,14 @@ function dryRunGateProblems(jobs: Data): string[] {
 
 /** A text that says what is deleted at the cutover, however its comment wraps the words. */
 const MARKER = /deleted(?:[\s*#/]|<!--)+at(?:[\s*#/])+the(?:[\s*#/])+cutover/i;
-/** The cutover's vocabulary: no file that stays may speak it. */
+/**
+ * The cutover's vocabulary: no file that stays may speak it. Apple's `security import`, a
+ * certificate into a keychain (the desktop release's signer, `desktop-release-signed.md`), is
+ * that tool's word, not the window's.
+ */
 const VOCABULARY: readonly RegExp[] = Object.freeze([
-  /\/workspace\/imported/, /old TinyAssets/i, /["'](?:import|discard)["']/, /\bIMPORT_[A-Z0-9_]+/]);
+  /\/workspace\/imported/, /old TinyAssets/i,
+  /(?<!["']security["'],\s*)["'](?:import|discard)["']/, /\bIMPORT_[A-Z0-9_]+/]);
 /** A path a text names, with a folder in it: from the root, or as a step's local action (`./x`). */
 const PATH = /(?<![\w.@/-])(?:\.\/)?((?:[\w-]|\.[\w-])[\w.-]*(?:\/[\w.-]+)+)/g;
 /** A link to a path of this repository's main, which names that path from the root. */
@@ -1115,6 +1120,7 @@ describe("the cutover's manifest", () => {
       ["platform/a.ts", "/**\n * Deleted at the\n * cutover with the job.\n */"],
       ["platform/b.md", "Your files from the old TinyAssets are in /workspace/imported."],
       ["platform/c.ts", 'const caller = "discard";'],
+      ["platform/h.mjs", 'ran(["security", "import", p12]);'],
       ["platform/d.ts", "export const IMPORTANT_IMPORTS = 1; // imports a module"],
       ["platform/e.ts", "// built by `import/bundle.ts`, ported from `tests/test_x.py`"],
       [".github/workflows/f.yml", "      - uses: ./.github/actions/gone\n      - run: python scripts/old.py"],
