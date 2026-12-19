@@ -118,9 +118,10 @@ import { remove, safeDirs, safePieces, safeRead, safeWrite, walkFiles } from "./
 import { alive, holderLine, liveHolder, withLock } from "./core/pid-lock";
 import { definitionRefusal, homeEnvFile, projectEnvRefusal, secretAtoms } from "./core/guards";
 import { agentFolder, project, skillsOf } from "./core/project";
-import { diskLow, type DiskLow, diskOf, keepReserve, letGoSessions, low, madeScratch,
-         markUsed, pruneScratch, readIndex, RESERVE_BYTES, scratchArea, scratchCleared,
-         type ScratchCleared, writeOrRelease } from "./scratch";
+import { diskLow, type DiskLow, keepReserve, letGoSessions, madeScratch, RESERVE_BYTES,
+         writeOrRelease } from "./scratch";
+import { diskOf, low, markUsed, pruneScratch, readIndex,
+         type ScratchCleared } from "./core/scratch";
 import { credentialShaped, loginArgv, onTerminal, pastedLine, plain, type Prompt,
          prompted, statesHold } from "./core/login";
 import {
@@ -147,8 +148,7 @@ import { asUser, E2B_USER, group, killAll, POOL_PREFIX, shared, SHARED_GROUP, SY
 
 const STATE = STATE_DIR;
 const STORE = storeDir(SANDBOX);
-/** Each agent's stamp of its scratch's last use (`scratch.ts`), and the runner's reserve. */
-const SCRATCH_INDEX = `${STATE}/scratch-used`;
+/** The runner's reserve (`scratch.ts`). */
 const RESERVE = `${STATE}/reserve`;
 /** What the runner keeps that is a cache alone, discarded when its format changes. */
 const CACHES: readonly string[] = Object.freeze([sessionsSeen(SANDBOX)]);
@@ -1542,19 +1542,19 @@ function liveStarts(start: StartDoc, run: string): StartDoc[] {
 }
 
 /**
- * The run's agent's scratch (`scratch.ts`): made (root's at the top, group `ta`'s below), old
- * scratch let go first (least recently used while the disk is low, never a `live` run's
- * agent), and the agent's marked used now. What went, in plain words for the agent and the
- * user, or null.
+ * The run's agent's scratch: old scratch let go first by the rule every place runs
+ * (`core/scratch.ts`: least recently used while the disk is low, never a `live` run's agent),
+ * then the agent's made (root's at the top, group `ta`'s below, `scratch.ts`) and marked used
+ * now. What went, for the agent and the user, or null.
  */
 function scratchFor(start: StartDoc, live: readonly StartDoc[]): ScratchCleared | null {
-  const index = readIndex(SCRATCH_INDEX);
-  const pruned = pruneScratch(scratchArea(), index, Date.now(),
-                              new Set(live.map((each) => each.agent)));
+  const index = readIndex(SANDBOX);
+  const now = Date.now();
+  const cleared = pruneScratch(SANDBOX, index, now, new Set(live.map((each) => each.agent)));
   madeScratch(start.agent);
-  writeOrRelease(() => markUsed(index, start.agent, Date.now()), RESERVE);
+  writeOrRelease(() => markUsed(index, start.agent, now), RESERVE);
   keepReserve(RESERVE);
-  return scratchCleared(pruned);
+  return cleared;
 }
 
 /**
