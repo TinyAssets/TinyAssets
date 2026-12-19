@@ -101,10 +101,10 @@ two-deploy change for what the environment carries); a `<PROVIDER>_MODEL` variab
 
 ## Untangle
 
-Fixed in scope: the three copies of `"custom"` are one constant; an owner's record's fields
-that nothing read are refused; the pick's records are the admission's one read, as the ranking
-is. The diff adds no shim, alias or special case: the declared provider's difference is
-`pi.json` data and one environment variable. The provider's own `models.json` part names its
+Fixed in scope: the three copies of `"custom"` are one constant; the fields only the
+platform's records carry are refused in an owner's (`PLATFORM_ONLY`, `VENDOR_KEYS`); the pick's
+records are the admission's one read, as the ranking is. The diff adds no shim, alias or
+special case: the declared provider's difference is `pi.json` data and one environment variable. The provider's own `models.json` part names its
 provider by `{provider}`, as the record's own part does, and its model by `{model_record}`, the
 run's own name for that value (`EngineRun.model_record`), first spelled `{declared_model}`.
 

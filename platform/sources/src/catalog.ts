@@ -81,10 +81,10 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
     throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record ` +
                                 "connects by a pasted key alone, with no oauth");
   }
-  const unread = [...PLATFORM_ONLY, ...VENDOR_KEYS].find((key) => value[key] !== undefined);
-  if (unread !== undefined) {
+  const carried = [...PLATFORM_ONLY, ...VENDOR_KEYS].find((key) => value[key] !== undefined);
+  if (carried !== undefined) {
     throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record ` +
-                                `carries no ${unread}, which only the platform's ` +
+                                `carries no ${carried}, which only the platform's ` +
                                 "records carry");
   }
   const record = catalogOf([...RECORDS, value]).get(id)!;
