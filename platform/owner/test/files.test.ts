@@ -606,6 +606,31 @@ describe("the manifest's queries", () => {
     }
   });
 
+  it("find a rename or delete of a folder itself among the rows below it", async () => {
+    const r = await rig();
+    const found = await runInDurableObject(r.stub, async (_i: OwnerDO, state) => {
+      const { gate, files } = storesOn(state);
+      const sql = state.storage.sql;
+      const seq = () => sql.exec<{ seq: number }>("SELECT seq FROM file_space").one().seq;
+      const below = (from: number) =>
+        sql.exec(CHANGED_IN, from, seq(), `${W}/pkg/`, `${W}/pkg0`).toArray().length;
+      const moved = (from: string, to: string) => gate.write(() => files.rename(from, to, {
+        expected: files.stat(from)!.etag, replace: false, writer: "t" }));
+      await files.write(`${W}/pkg/a`, new Uint8Array([1]), { expected: null, writer: "t" });
+      let from = seq();
+      await moved(`${W}/pkg`, `${W}/was`);
+      const away = below(from);
+      from = seq();
+      await moved(`${W}/was`, `${W}/pkg`);
+      const back = below(from);
+      from = seq();
+      await gate.write(() => files.remove(`${W}/pkg`, {
+        expected: files.stat(`${W}/pkg`)!.etag, recursive: true, writer: "t" }));
+      return { away, back, gone: below(from) };
+    });
+    expect(found).toEqual({ away: 1, back: 1, gone: 1 });
+  });
+
   it("keep every counter equal to a recount", async () => {
     const r = await rig();
     await write(r, `${W}/a/b.txt`, "x");
