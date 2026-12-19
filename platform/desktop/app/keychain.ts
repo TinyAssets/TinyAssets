@@ -74,8 +74,10 @@ export class Kept {
   /**
    * The secret sealed by the keychain at the file, replacing it whole, and whether it was. A
    * keychain that refuses now (locked, its prompt refused) or a write that fails leaves the
-   * file as it was, and is logged by its message alone, never the secret: keeping is for the
-   * next start, so the caller goes on holding the secret in memory.
+   * file as it was, and is logged by its message alone, never the secret. What a refused keep
+   * means is the caller's: the sign-in and a setting go on holding theirs in memory until the
+   * next start; the pairing fails, since a device key it cannot keep would be left behind at a
+   * quit (`pairing.ts` `pair`).
    */
   keep(secret: string): Promise<boolean> {
     return this.#writes.run(this.#file, async () => {
