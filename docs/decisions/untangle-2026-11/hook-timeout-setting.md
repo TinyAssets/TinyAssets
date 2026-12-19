@@ -4,7 +4,7 @@
 its Owed) after the founder's answer of 2026-12-19: each of the five caps of no Fact 15 kind
 removed or made an owner setting, off by default. A hook's `timeout_s` is already the owner's
 own setting, in the agent's `hooks.json`; only its 60 s default was a platform cap. Read at main
-94b08afa8 (#6069).
+94b08afa8 (#6069); review 6421981344 of #6119 answered at main 1d8a37e2f (#6115).
 
 ## Research (Fact 14), in short
 
@@ -29,8 +29,20 @@ kill reached them: under Codex's SIGKILL and Gemini's SIGTERM the dispatcher die
 on, bounded only by `HOOK_TIMEOUT_S`. A handler for SIGTERM misses Codex's SIGKILL; keeping hooks
 in the dispatcher's group misses Gemini and pi (there the dispatcher shares the CLI's group, so it
 could stop a hook only by its pid, leaving its children). Linux's parent-death signal is not
-reachable from Node, nor on macOS. The research in full:
-`/home/user/ta-work/untangle/hook-timeout-setting.research.md`.
+reachable from Node, nor on macOS.
+
+How a run's end reaches a dispatcher: in the sandbox, `killAll` ends every process of the run's
+user (`run-user.ts`). On a device the runner signals the CLI's process group alone
+(`desktop/runner/run.ts` `endGroup`, `device.ts` `halt`); a Codex dispatcher is in the session
+Codex gave it, and `codex exec` drops its hooks only at `ctrl_c`, so a device Codex run's end
+reached neither the dispatcher nor its hooks (before this change a hook stopped at 60 s). Weighed
+for that: SIGINT before SIGTERM (Codex's own shutdown drops its hooks) is one engine's behaviour
+and fails open when the runner dies; the run's own record of its dispatchers (a pid file each)
+needs the dispatcher to write where the run's user may not (the sandbox's root-owned `{system}`)
+or where the device's fence would see a change, has a pid's reuse, and a dead runner signals
+nothing. A FIFO the place holds open for the run's life needs neither: its readers see its end
+when the place closes it, or when the kernel does, however the place's process dies. The research
+in full: `/home/user/ta-work/untangle/hook-timeout-setting.research.md`.
 
 ## Decisions
 
@@ -38,29 +50,42 @@ reachable from Node, nor on macOS. The research in full:
    run's hooks file carries `timeout_s: null` (`engine.ts` `runHooks`, `RunHook`), and
    `hooks.ts` `runOne` starts a timer only for a number. A hook with none runs until it ends, its
    engine ends the dispatcher past the engine's own hook timeout (each record's dispatcher entry),
-   or the run ends.
+   or the run ends: the place holds the run's `held` FIFO (`RUN_HELD`) open for the run's life
+   (`holdRun`: `run-user.ts`, `desktop/runner/run.ts` `#runCli`), and at its close each
+   dispatcher stops each hook and fails, so a blocking event holds (`runHeld`, `watchHooks`),
+   wherever its engine put the dispatcher. A dispatcher whose run has no such FIFO, the rule
+   owner's, fails loudly; one opened after the run's end stops its hooks at once.
 2. **The dispatcher's hooks end with it, however it is ended** (`hooks.ts` `watchHooks`). Each
-   dispatch starts a watcher, a `/bin/sh` in a group of its own (`spawnBounded`), told
-   `+ <group>` as each hook starts and `- <group>` as each closes. Its stdin ends when the
-   dispatcher ends it (every hook closed: it exits, stopping nothing) or when the dispatcher dies
-   by any signal (the kernel closes the pipe); then it stops each group still open as
-   `spawnBounded` stops one, SIGTERM and SIGKILL after `KILL_GRACE_MS`. One mechanism for every
-   engine and both places; no engine named, no copy of an engine's timeout, no handler, no poll.
-   POSIX shell builtins and `sleep` only (`kill -s TERM -- -<group>` checked on dash and bash
-   `--posix`, macOS's `sh`).
-3. **What the watcher does not reach**, each said in place: a hook started in the microseconds
-   between its spawn and the dispatcher's `+` line when the dispatcher is killed in them (its
-   input is written after that line, so a hook that reads its input is never in that window);
-   a group whose id is reused between its close and the `-` line; a hook's child that leaves its
-   group (`setsid`). In the sandbox the run's end kills every process of the run's user
-   (`run-user.ts` `killAll`) whatever its group.
-4. **Tests.** `hooks.test.ts` "stops each hook's process group once it is ended" runs the
+   dispatch with a hook to run starts a watcher, a `/bin/sh` in a group of its own
+   (`spawnBounded`), told `+ <group>` as each hook starts and `- <group>` as each closes. Its
+   stdin ends when the dispatcher ends it (every hook closed: it exits 0, stopping nothing) or
+   when the dispatcher dies by any signal (the kernel closes the pipe); then it stops each group
+   still open as `spawnBounded` stops one: SIGTERM, and SIGKILL after `KILL_GRACE_MS` to those
+   still there, each second of the grace dropping the groups it finds gone (`kill -s 0`), so it
+   ends once they are. A watcher that fails (cannot start, its input refused, an exit but 0, as
+   at a kill) is a failed outcome of the dispatch, which holds on a blocking event (Fact 8). One
+   mechanism for every engine and both places; no engine named, no copy of an engine's timeout,
+   no handler. POSIX shell builtins and `sleep` only (`kill -s TERM -- -<group>` checked on dash
+   and bash `--posix`, macOS's `sh`).
+3. **What the watcher does not reach**, each said in place (`WATCHER`): a hook started in the
+   microseconds between its spawn and the dispatcher's `+` line when the dispatcher is killed in
+   them (its input is written after that line, so a hook that reads its input is never in that
+   window); a group whose id is reused between its close and the `-` line, or within the second
+   between the watcher's check and its SIGKILL; a hook's child that leaves its group (`setsid`).
+   In the sandbox the run's end kills every process of the run's user (`run-user.ts` `killAll`)
+   whatever its group.
+4. **Tests.** `hooks.test.ts`: "stops each hook's process group once it is ended" runs the
    dispatcher in a process of its own and ends it as Gemini does (SIGTERM to it) and as Codex does
-   (SIGKILL to its group), and waits on a FIFO that the hook and its child hold open, so it ends
-   only once both are gone; the hook reads its input first (decision 3). `runner.test.ts` holds
-   the run's file to `timeout_s: null` for a hook naming none.
+   (SIGKILL to its group); "holds on a watcher that fails" ends the watcher from a hook; "the
+   hooks' watcher" holds its grace to the groups still there and leaves a group told closed;
+   "the run's end" stops a waiting hook at the FIFO's close and holds, and holds on a run that no
+   one holds or that has no FIFO; "starts nothing on a call none of its hooks match" counts the
+   processes started. `device.test.ts` "stops at a run's end each hook its CLI's dispatcher runs,
+   in a session of its own" runs a fake CLI that starts the dispatcher in a session of its own, as
+   Codex does, and cancels the run. Each waits on a FIFO that the hook and its child hold open, so
+   it ends only once both are gone. `runner.test.ts` holds the run's file to `timeout_s: null`.
 
-Each change proven by a mutation, run once and restored by `sed`:
+Each change proven by a mutation, run once and restored:
 
 - `runHooks`' `?? null` made `?? 60`: `runner.test.ts` "writes each run the dispatcher's own
   file of the agent's hooks ..." fails (`timeout_s` 60, not null).
@@ -68,21 +93,30 @@ Each change proven by a mutation, run once and restored by `sed`:
   fail (they time out; the hook outlives its dispatcher).
 - A hook with no `timeout_s` given a 0 s timer: seven `hooks.test.ts` tests fail (each hook "ran
   past") and the SIGTERM end case times out.
+- The device run's `release()` dropped (`run.ts` `#runCli`): the device test times out.
+- The sandbox run's `holdRun` dropped (`run-user.ts`): `runner.test.ts` "starts the dispatcher
+  from a file every run shares ..." fails (the dispatcher cannot tell its run's end).
+- The stop at the run's end dropped (`watchHooks`): both "the run's end" tests time out.
+- The watcher's old tail (a blind `sleep` of the grace, then SIGKILL to every group it knew):
+  "stops each group still open, and ends once each is gone, not at its grace" times out.
+- `if (hooks.length === 0)` dropped: "starts nothing on a call none of its hooks match" fails.
+- The watcher's exit code unread: "holds on a watcher that fails" fails (code 0).
+- Not proven by a test: the watcher's stdin `error` listener. Its EPIPE needs a `- <group>` write
+  after the watcher died but before its exit is read, which no test can order; the listener
+  stays, as Node ends a process at an `error` event no one hears.
 
 ## Found while building (Fact 17)
 
-- The first form of the new test killed the dispatcher as soon as the hook wrote, and failed
+- The first form of the end test killed the dispatcher as soon as the hook wrote, and failed
   about half its runs on a loaded host: the hook had run before the dispatcher's `+` line. The
   hook now reads its input first, which the dispatcher writes after that line (decision 3).
-- On a device, a Codex run the runner ends (SIGTERM to the CLI's group, `desktop/runner/run.ts`
-  `endGroup`) ends Codex with no drop of its hooks (it handles only `ctrl_c`), and the
-  dispatcher, in the session Codex gave it, is outside that group: it and its hooks run on until
-  they end themselves. A hook stopped at 60 s before this change; the dispatcher was never
-  reached. Owed below, in the device runner's files.
-
-## Owed
-
-- [ ] `untangle/device-hook-sessions`: a device run's end reaches the hook dispatchers its engine
-  put in sessions of their own (Codex's, `desktop/runner/run.ts` `endGroup`, `device.ts` `halt`),
-  research first: SIGINT before SIGTERM, on which Codex shuts down and drops its hooks, or the
-  run's own record of its dispatchers.
+- Review 6421981344: the device Codex gap above, once left owed, is fixed here (decision 1);
+  the watcher's SIGKILL reached groups already gone (decision 2); a dispatch with no hook started
+  a watcher; and a watcher's death crashed the dispatcher (decision 2).
+- Linux tells a FIFO's reader opened with no writer nothing at all (no end), so `runHeld` reads it
+  once at its open: no bytes, its end, at once.
+- The guards: every process starts in the starter, so `holdRun`'s `mkfifo` runs through
+  `spawnBounded`; the hook program loads only the modules it starts on, and `node:net` (the
+  FIFO's reader) is one `node:child_process` loads itself, so the list and the core's layer
+  (`ci/kit/layers.ts`) gain it. The tests' FIFO reader is one helper (`sandbox/runner/test/
+  held.ts`), the device runner's tests let to import it.

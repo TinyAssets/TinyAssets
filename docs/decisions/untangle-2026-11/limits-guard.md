@@ -667,7 +667,8 @@ method and a private method a row names.
   engine.ts` `runHooks`, `core/hooks.ts`), the dispatcher stopping its hooks when its engine
   ends it, after research on how each engine ends a hook past its own timeout;
   `HOOK_TIMEOUT_S` and its row gone. Done there (`hook-timeout-setting.md`): each dispatch's
-  watcher stops the hooks' groups once the dispatcher is gone, by any signal.
+  watcher stops the hooks' groups once the dispatcher is gone, by any signal, and each
+  dispatcher stops its hooks at its run's end, wherever its engine put it.
 - [ ] `untangle/pairing-life`: a pairing's life its row's, no fixed one (the founder's answer of
   2026-12-19; research section 11 and its review-6069m addendum): the `pair` token minted with
   no expiry of its own and refused once its row is gone (`contract/src/routing-mac.ts`,

@@ -933,7 +933,7 @@ describe("the agent's own hooks (D5)", () => {
       }
       const file = { ...JSON.parse(withOwn.files.get("/s/hooks.pre_tool.json")!), cwd: "/" };
       expect(await dispatch(file, "pre_tool", { tool_name: tools[0], tool_input: {} },
-                            { PATH: process.env["PATH"] }), engine)
+                            { PATH: process.env["PATH"] }, new Promise(() => {})), engine)
         .toEqual({ code: 0, out: "", err: "" });
     }
   });

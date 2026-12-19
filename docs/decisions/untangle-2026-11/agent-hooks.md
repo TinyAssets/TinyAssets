@@ -51,8 +51,8 @@ and pi's template maps it onto its own events.
    reading of an answer there (a stop refused, a compaction blocked, a tool result replaced) is
    ever reached. A hook with no `timeout_s` ran `HOOK_TIMEOUT_S` (60 s); since
    `untangle/hook-timeout-setting` it runs until its engine ends the dispatcher (the engine's
-   own hook timeout, each record's) or the run ends, and its hooks end with the dispatcher
-   (`hook-timeout-setting.md`).
+   own hook timeout, each record's), its hooks ending with it, or the run ends, which each
+   dispatcher sees wherever its engine put it (`hook-timeout-setting.md`).
 2. **The admission reads `hooks.json` whole beside `mcp.json` (`launch.ts` `readAgent`)**:
    absent, no hooks; not `agentHooks`'s shape, `agent_file_invalid`, so the run is refused. The
    start carries them (`SandboxStart.hooks`), and the sandbox Worker maps them into the start
